@@ -536,13 +536,14 @@ def test_a_template_the_next_deploy_rebuilds_is_a_thing_to_do_and_said_on_its_li
     assert "ubuntu-24.04-cloudinit (9000) · next deploy rebuilds it" in said, said
 
 
-def test_a_template_with_no_record_is_said_to_be_refused_never_rebuilt() -> None:
-    fleet = _fleet(template_drift=[proxmox_filters.NO_TEMPLATE_RECORD])
-    model = S.status_report({"localhost": {"fleet": fleet}}, "now", 1_800_000_000)
-    (item,) = [it for it in model["attention"] if it["vm"] == "template"]
-    assert "refuses it" in item["text"] and "proxmox_template_rebuild" in item["command"]
-    said = "\n".join(screen.plain(line) for line in T._storage_lines(_lined(model)))
-    assert "no record, next deploy refuses it" in said and "rebuilds" not in said, said
+def test_the_template_is_the_guest_at_its_id_alone_whatever_another_of_its_name_is() -> None:
+    # A template with no record of this engine's is refused by pve/template.py's judge, which cli/status_pool.py's
+    # _template says (test_aw_status_pool.py's AW_ALONE); here, which guest that is: the one at the base's ID.
+    named = {"vmid": 9000, "name": "ubuntu-24.04-cloudinit", "type": "qemu", "template": 1}
+    at = {"vmid": 9100, "name": "other", "type": "qemu", "template": 0}
+    settings = {**SETTINGS, "template_vmid": 9100}
+    assert S.base_template([named, at], settings) == at and S.base_template([named], settings) == {}
+    assert S.base_template([at, named], {**SETTINGS, "template_vmid": None}) == named
 
 
 def test_a_missing_template_of_your_own_is_not_promised_a_build() -> None:

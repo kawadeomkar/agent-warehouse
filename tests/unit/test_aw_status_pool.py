@@ -422,6 +422,26 @@ def test_a_template_that_carries_a_vm_s_uuid_makes_it_a_twin_as_the_engine_does(
         assert "ownership.twins(" in (REPO / module).read_text(), module
 
 
+def test_the_template_said_is_the_guest_at_proxmox_template_vmid_in_the_judge_s_words_alone(made, home, tmp_path):
+    """Review 433's M2: with proxmox_template_vmid 9100, the fake's template of the base's name at 9000 is no template
+    of the report's; status says the guest at 9100 as aw deploy judges it, missing and then refused, never in 2.x's
+    words of a record."""
+    where = paths.home(REPO)
+    overrides.set(where, "proxmox_template_vmid", 9100, HOST, overrides.read(where, HOST).host.digest)
+    ran = _aw(made, home, tmp_path, "--json", "--only", "storage")
+    report = _report(ran)
+    assert report["template"]["missing"] is True and "vmid" not in report["template"], report["template"]
+    assert not [item for item in report["attention"] if item["vm"] == "template"], report["attention"]
+    _pve_vm(made.base, 9100, "other", description="")
+    ran = _aw(made, home, tmp_path, "--json", "--only", "storage")
+    report = _report(ran)
+    assert report["template"]["vmid"] == 9100, report["template"]
+    [item] = [item for item in report["attention"] if item["vm"] == "template"]
+    assert item["text"].startswith('ID 9100 holds a VM named "other"') and "9000" not in item["text"], item
+    for text in (ran.stdout, ran.stderr):
+        assert "no record of how" not in text and "earlier version" not in text
+
+
 def test_a_job_another_computer_left_on_a_vm_is_said_with_its_logs_line(made, home, tmp_path) -> None:
     job = "0123456789abcdef"
     recorded(made.base, (9012,), job=job)
@@ -775,10 +795,12 @@ def test_every_read_is_the_reader_s_and_one_failed_or_refused_is_that_read_alone
     result, never the run's end."""
     with pytest.raises(TypeError):
         engine.Proxmox()  # type: ignore[call-arg]
-    tree = ast.parse(Path(engine.__file__).read_text())
-    imported = {alias.name for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names}
-    imported |= {node.module or "" for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)}
-    assert not {name.split(".")[0] for name in imported} & {"http", "socket", "ssl", "urllib"}, sorted(imported)
+    # No module of status/ imports a way to send one (review 433's L4).
+    for module in sorted(Path(engine.__file__).parent.glob("*.py")):
+        tree = ast.parse(module.read_text())
+        imported = {alias.name for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names}
+        imported |= {node.module or "" for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)}
+        assert not {name.split(".")[0] for name in imported} & {"http", "socket", "ssl", "urllib"}, module.name
     for failure, result in (
         (TransportError("the answer was cut short"), {"status": -1, "msg": "the answer was cut short"}),
         (client.Refused(500, "Oops", "GET nodes/pve/qemu/9010/config"), {"status": 500, "msg": "HTTP Error 500: Oops"}),

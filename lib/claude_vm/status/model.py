@@ -22,7 +22,6 @@ from typing import Any
 from .. import route as routes
 from ..checks import proxmox_name
 from ..proxmox import (
-    NO_TEMPLATE_RECORD,
     built_template,
     proxmox_notes_repos,
     proxmox_tags,
@@ -218,12 +217,12 @@ def status_fleet(
     and their agent's address say), the other VMs as totals, the storages, the template and the SSH aliases.
 
     ``listing`` is /cluster/resources?type=vm; ``tagged`` and ``requested`` which VMs are this project's and which were
-    asked for; ``addressed`` the requested VMs with an address, ``configs`` its config results, each with
-    the VM it read as ``claude_vm_item``; ``lists`` the results of reading /version and the storages' listing;
-    ``contents`` the results of reading each storage's disks, each with its ``item``; ``template_config`` the result
-    of reading the template's config, and ``template_drift`` how it differs from what its settings would build
-    (proxmox_template_drift), which the next aw deploy rebuilds; ``aliases`` the names the managed SSH config holds,
-    or None with the aliases off; ``settings`` what the inventory says; ``unread`` why Proxmox could not be read, if it
+    asked for; ``addressed`` the requested VMs with an address, ``configs`` its config results, each with the VM it read
+    as ``claude_vm_item``; ``lists`` the results of reading /version and the storages' listing; ``contents`` the results
+    of reading each storage's disks, each with its ``item``; ``template_config`` the result of reading the template's
+    config (base_template's), and ``template_drift`` how it differs from what its settings would build
+    (pve/template.py's judge), which the next aw deploy rebuilds; ``aliases`` the names the managed SSH config holds, or
+    None with the aliases off; ``settings`` what the inventory says; ``unread`` why Proxmox could not be read, if it
     could not; ``hosts`` the inventory's own hosts (claude_vm_inventory_hosts), whose names a VM is never read under;
     with ``pending``, the fleet as the listing alone has it, drawn while the rest of Proxmox is read.
     """
@@ -286,7 +285,7 @@ def status_fleet(
             counts[entry["name"]] = counts.get(entry["name"], 0) + 1
     template_name = settings.get("template_name")
     # The one whose config was read.
-    built = built_template(entries, template_name)
+    built = base_template(entries, settings)
     template = (
         {
             "name": template_name,
@@ -481,7 +480,7 @@ def status_storages(lists: Json, storage: str) -> list[Record]:
 
 def status_aliases(text: str, enabled: bool = True) -> list[str] | None:
     """The VM names the managed SSH config has an alias for, or None with the aliases off: its blocks as the prune and
-    the writes read them (``ssh_config_blocks``), by either version's markers."""
+    the writes read them (``ssh_config_blocks``), by their markers."""
     if not enabled:
         return None
     return [block["name"] for block in ssh_config_blocks(text or "")]
@@ -1111,6 +1110,16 @@ def _pool(settings: Part) -> str:
     return pool if proxmox_name(pool, "pool") else ""
 
 
+def base_template(listing: Iterable[object], settings: Part) -> Part:
+    """The guest the listing has at the base template's ID (template_vmid), whatever it is, as aw deploy judges that
+    ID alone; with no ID given, a template of the person's own, the built template of its name. {} for none."""
+    vmid = settings.get("template_vmid")
+    entries = [entry for entry in listing if isinstance(entry, dict)]
+    if vmid is None:
+        return built_template(entries, settings.get("template_name"))
+    return next((entry for entry in entries if entry.get("vmid") == vmid), {})
+
+
 def _template_items(template: Part, on: str = "", settings: Part | None = None) -> list[Record]:
     """The template, when the next aw deploy rebuilds it: it differs from what its settings would build, and
     proxmox_template_rebuild leaves rebuilding on. Kept as it is, it is only said on its line. settings give its lines
@@ -1120,10 +1129,6 @@ def _template_items(template: Part, on: str = "", settings: Part | None = None) 
     if template.get("missing") or not drift or not template.get("rebuild", True):
         return []
     deploy = printed_line(settings, "deploy_all", "aw deploy")
-    if NO_TEMPLATE_RECORD in drift:
-        text = f"the template {template.get('name')} keeps no record of its build, so the next {deploy} refuses it"
-        fix = "remove it in Proxmox if it is an old build of this project's, else set proxmox_template_rebuild to false"
-        return [_item("todo", "template", text, fix)]
     text = (
         f"the template {template.get('name')} differs from its settings ({'; '.join(drift)}), so the next {deploy}"
         " rebuilds it, over root SSH"

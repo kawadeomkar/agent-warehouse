@@ -170,10 +170,15 @@ def _differences(fleet) -> dict[str, tuple[object, object, str]]:
         "reach.control_dir": ("~/.ansible/cp", control, one),
         "hop.control_dir": ("~/.ansible/cp", control, one),
         "hop.pinned": (ABSENT, True, "the new engine's hop: a probe's ProxyCommand makes no master (route.hop_argv)"),
-        "fleet.template_wanted.build": (
-            1,
-            "1",
-            "pve/template.py's wanted gives each field as a string, as proxmox_template_drift compares them",
+        "fleet.template_wanted": (
+            "what a build makes, by proxmox_template_drift",
+            ABSENT,
+            "the template is judged by pve/template.py's judge alone (cli/status_pool.py's _template; review 433)",
+        ),
+        "fleet.settings.template_vmid": (
+            ABSENT,
+            9000,
+            "the base template is the guest at its ID alone, as aw deploy judges it (status/model.py's base_template)",
         ),
         "hop.port": ("", 22, "host.yml's ssh_port is 22 unless set; 2.x's port was ssh's own where none was set"),
         **_aw_lines(),
@@ -280,6 +285,8 @@ def test_a_setting_of_each_file_and_each_secret_set_gives_each_value_that_is_not
     differences = _differences(made)
     forks = "run_forks is client.yml's; 2.x's was the forks of Ansible's configuration"
     differences["fleet.forks"] = (20, SETTINGS["run_forks"], forks)
+    custom = "a template of the person's own (proxmox_template_custom) is found by its name, never by an ID"
+    differences["fleet.settings.template_vmid"] = (ABSENT, None, custom)
     differences.update(_own_differences(new, [MACHINE]))
     differences.update(_aw_lines(f"per_vm.{MACHINE}.vm", MACHINE))
     differences.update(_keys_differences(new))

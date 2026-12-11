@@ -682,7 +682,9 @@ class Run:
         )
         self.screen.land("localhost", {"fleet": early})
         lists = [_waited(one) for one in first[1:]]
-        template = proxmox_reads.built_template(data, self.fleet["template_name"]) or None
+        based = model.base_template(data, self.settings)
+        # A container at the base template's ID has no qemu config: pve/template.py's listed refuses it unread.
+        template = based if based.get("type", "qemu") == "qemu" else None
         storages = model.status_storages(lists, self.fleet["storage"])
         vms = [vm for vm in early["vms"] if vm.get("read")]
         items = _second_wave(requested, template, storages, {vm["name"] for vm in vms})
@@ -895,10 +897,6 @@ class Run:
             for one in _picked(results, "content")
         ]
         contents = self.reader.contents(self, contents, results)
-        drift: list[str] = []
-        # A template the user built is compared with nothing: the project never rebuilds it.
-        if template_config.get("status") == 200 and not self.settings.get("template_custom"):
-            drift = proxmox_reads.proxmox_template_drift(_data(template_config), self.fleet["template_wanted"])
         whole = self.clean(
             self.reader.fleet(
                 self,
@@ -911,7 +909,6 @@ class Run:
                     lists=lists,
                     contents=contents,
                     template_config=template_config,
-                    template_drift=drift,
                     aliases=_aliases(self.fleet),
                     settings={**self.settings, "proxmox_hint": ""},
                     unread="",

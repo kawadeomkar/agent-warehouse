@@ -12,7 +12,6 @@ import textwrap
 import time
 from collections.abc import Iterable, Mapping, Sequence
 
-from ..proxmox import NO_TEMPLATE_RECORD
 from ..status.model import Part, fmt_gib, printed_line, remote_control, short_kernel, uptime_said, work_said
 from .screen import PENDING, Line, Segment, bar, cut, plural, render, seg, spark
 
@@ -159,11 +158,7 @@ def _storage_lines(model: Part) -> list[Line]:
         if template.get("drift"):
             line += [
                 seg(" · "),
-                seg("differs, kept", "d")
-                if not template.get("rebuild", True)
-                else seg("no record, next deploy refuses it", "y")
-                if NO_TEMPLATE_RECORD in template["drift"]
-                else seg("next deploy rebuilds it", "y"),
+                seg("differs, kept", "d") if not template.get("rebuild", True) else seg("next deploy rebuilds it", "y"),
             ]
         lines.append(line)
     goldens = model.get("goldens") or {}
