@@ -137,8 +137,8 @@ def _tailscale_case(facts: Facts) -> str:
 
 
 def _key(facts: Facts) -> str:
-    """The name the caller's vault keeps the key under (key_name), else today's."""
-    return str(facts.get("key_name") or "vault_tailscale_auth_key")
+    """The name the caller's vault keeps the key under (key_name), else the fleet's secret store's."""
+    return str(facts.get("key_name") or "tailscale_auth_key")
 
 
 def _tailscale_refused(facts: Facts) -> str:
@@ -168,7 +168,7 @@ def _tailscale_expired(facts: Facts) -> str:
         )
     if facts["auth_method"] != "key":
         return f"signed out of Tailscale (its key expired). {facts['login_command']} signs it in again."
-    tag = f", remove its {facts['joined_tag']} tag in Proxmox" if facts["joined_before"] else ""
+    tag = ", delete the line joined: tailscale from its notes in Proxmox" if facts["joined_before"] else ""
     return (
         "signed out of Tailscale (its key expired), and tailscale_auth_method key never signs a VM in by the browser"
         f" nor sends the key to a node that had a login: run sudo tailscale logout on it{tag}, then"
@@ -177,14 +177,15 @@ def _tailscale_expired(facts: Facts) -> str:
 
 
 def _vault(facts: Facts, program: str) -> str:
-    """The command that files the key: the caller's vault_command, else, for today's just alone, its own; ValueError on
+    """The command that files the key: the caller's vault_command, else, for today's just alone, aw's line that files
+    tailscale_auth_key, written out since no module of today's imports the printer (test_aw_layout.py); ValueError on
     any other program's road where the caller gives none, as _again's."""
     given = facts.get("vault_command")
     if given:
         return str(given)
     if program != "just":
         raise ValueError(f"{program}'s lines name the vault's own name for the key: give key_name and vault_command")
-    return "just vault"
+    return "aw vault tailscale_auth_key"
 
 
 def _tailscale_needs_login(facts: Facts, program: str) -> str:

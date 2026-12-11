@@ -6,6 +6,9 @@ its own marked open, until it is.
 
 ## 15.1 Discovery stays a playbook, not the inventory plugin
 
+> **Superseded in 3.0.** There is no discovery play and no inventory: the engine reads the fleet's pool and each
+> member's record over the API, in code ([§15.12](#1512-a-vm-is-the-fleets-by-its-pool-and-its-record)).
+
 *Decided October 2026, against `community.proxmox` 2.0.0, the pinned version, and 2.1.0, the latest, with
 ansible-core 2.21: both read in their source and run against a fake Proxmox API.*
 
@@ -66,6 +69,9 @@ So the agent starts only where its port exists, and every other listed service w
 
 ## 15.3 The command line is just, not make
 
+> **Superseded in 3.0.** The product's command line is `aw`, and `just` runs the repository's own tasks alone
+> ([§15.11](#1511-the-command-line-alone-is-the-whole-product)).
+
 `make` takes no options of a target's own: `make init --host x` fails, and `make init -- --storage
 test` runs the `test` target. So the `Makefile` grew an argument language of its own on make
 variables - `TYPE=`, `VM_NAME=`, `TAGS=`, `ROLE=`, `PROJECT=`, eleven of `init`'s - and about two hundred
@@ -81,7 +87,7 @@ How the justfile is built, and why (each tried on just 1.59.0, on macOS and in `
   so a check written as one could be switched off, and its refusal would come after just had evaluated
   what the recipe uses. Every check is a line of the recipe's own script instead: the checkout guard,
   then the recipe's rules, then `tools/env-run --bin`, `tools/check vault` and `tools/check collections` (which
-  `status`'s engine runs instead, only when it asks Ansible, [§4.6](lifecycle.md#46-toolsstatus--read-only-drawn-live)) -
+  `status`'s engine runs instead, only when it asks Ansible, [§4.6](lifecycle.md#46-aw-status-read-only-drawn-live)) -
   and `tools/check settings` where the recipe reads the settings - then the work. A recipe that includes another's work (`test` lints, `init` installs) runs it as `{{ self
   }}`, which passes on every setting, since a recursive just starts without the command line's `BIN=`.
 - **No assignment starts a program.** just evaluates every assignment a recipe uses, and the recipe's
@@ -130,7 +136,7 @@ How the justfile is built, and why (each tried on just 1.59.0, on macOS and in `
   every word after a recipe with a variadic parameter as one of its values, and runs no second recipe),
   of names given both ways (there is no `VM_NAME`), of `$(...)` that make would expand (just expands
   nothing it is given), and the table of the targets an earlier version had: the project had one user, and
-  [Upgrading](../guides/upgrading.md#make-became-just) maps every old command.
+  2.x's upgrade guide mapped every old command.
 - **What just does not do.** Shell completion completes recipe names, not their options, and
   `just deploy --help` is an unknown option: `just help deploy` is the way in.
 
@@ -147,7 +153,7 @@ user's choice. What was decided, and why:
   is written on the VM), imported statically for that editor alone, with its variables in a vars file
   (`playbooks/vars/vscode.yml`), and its family's plan of the window in the core (`lib/claude_vm/editors/vscode.py`),
   which `tasks/editor_open.yml` applies for every editor
-  ([§7.10](custom-code.md#710-libclaude_vm--the-controllers-python-as-one-package)). Static, so `--tags` reaches
+  ([§7.10](custom-code.md#710-libclaude_vm--the-package-its-rules-and-the-modules-at-its-top)). Static, so `--tags` reaches
   them and the allowlist in
   `tests/unit/test_code_session.py` follows them; every name an editor's file registers starts with `code_<editor>_`,
   since a skipped task still overwrites its register. The editors are one internal list, `claude_editors` in the
@@ -200,9 +206,10 @@ user's choice. What was decided, and why:
   key of its own in `just status --json`, every editor's windows one map by the editors list's keys beside the
   `vscode_windows` 1.0 promised; and the shared helper (`claude-start.sh`) and the ownership marker - the first
   line of every file in JSON with comments that `just code` writes for an editor to read from 1.1 on, a tasks or
-  settings file (`.zed/tasks.json` today, any other editor's later),
-  `// Written by just code (agent-warehouse); edits here are overwritten.`, without which such a file there is
-  someone else's and left as it is - are any editor's, never one editor's names. The helpers and the notes, a
+  settings file (`.zed/tasks.json` today, any other editor's later), which 1.1 wrote as
+  `// Written by just code (claude-on-proxmox); edits here are overwritten.` (`MARKER_1X`; the product writes
+  `MARKER` of `lib/claude_vm/editors/common.py` now), without which such a file there is someone else's and left
+  as it is - are any editor's, never one editor's names. The helpers and the notes, a
   script and a page, carry no marker: they are `just code`'s by where they live, its helpers' and its notes'
   directories.
 - **Every VM is made ready for any editor alike.** What `vscode_server` sets up is not VS Code's alone: Claude's
@@ -211,7 +218,7 @@ user's choice. What was decided, and why:
   files' names through 1.x.
 - **What `just code` does for any editor is named so**: `editor_claude_terminal`, `editor_files_dir`,
   `editor_session_notes`, `claude_sessions_sync`. 1.0's `vscode_*` names stay read through 1.x, the new names fed from
-  them, and `tools/check settings` names the new name while one is set ([Upgrading](../guides/upgrading.md#names-11-added)).
+  them, and `tools/check settings` names the new name while one is set.
   The new name wins wherever both are set, `-e` of the old one included; `just settings` writes the new name and
   takes the old one out, so the two are never left side by side, one of them doing nothing.
 - **One provider per run** (one hypervisor per checkout until 2.5, [§15.8](#158-a-host-is-an-inventory-source-not-a-variable)).
@@ -225,6 +232,9 @@ user's choice. What was decided, and why:
   checkout's folder. Each is read under its old name and written under its new one, the old one still read through
   2.x, so no deployed VM or machine is stranded. `tests/unit/test_persisted_names.py` lists them: a change to one
   fails it, and is the place to write that name's migration.
+  In 3.0 nothing is migrated ([§15.18](#1518-a-clean-slate-no-migration-from-1x-or-2x)): the names 3.0 writes
+  are the only ones it reads. `tests/unit/test_persisted_names.py` still holds 2.x's, and goes with the 2.x carry-over
+  (K24 to K29).
 - **Coupling only shrinks.** `tests/unit/test_ratchets.py` holds how many lines name VS Code outside its own files,
   and how many read Proxmox's API outside its own roles, file by file, to what they are, and fails when one grows.
 
@@ -234,7 +244,7 @@ user's choice. What was decided, and why:
 
 The VPN each VM joins becomes the user's choice the way the editor did, and in the long term the project has three
 such choices: the host's OS (Proxmox VE, and Unraid later), the VPN and the editor
-([§7.11](custom-code.md#711-the-choices-the-editor-the-vpn-and-later-the-hosts-os)).
+([§7.11](custom-code.md#711-the-choices-the-editor-and-the-vpn)).
 
 - **One VPN at a time**, the `vpn` setting: Tailscale or none. Unset, it follows `tailscale_enabled`, which 1.0
   promised and which stays read through 1.x; `vpn: none` is a value, not a member, since there is nothing to plan for
@@ -274,7 +284,11 @@ The question: how an agent in another project - "use agent-warehouse to deploy a
 project's commands, with every command behaving as it does at a terminal.
 
 **Decided: a stdio MCP server that is a thin adapter over the justfile** (`tools/mcp`,
-[§7.12](custom-code.md#712-libclaude_vmmcp--the-mcp-server)).
+[§7.12](custom-code.md#712-libclaude_vmmcp--the-agents-servers-parts)).
+
+In 3.0 the same server is a thin layer over `aw`: a read runs `aw` and returns what it prints, a run starts
+`aw <verb> --detach`, and the schemas come from the command line's one table
+([§4.20](lifecycle.md#420-aw-mcp-the-agents-server)). The rest of this section holds as it stands.
 
 - **Over the justfile, not beside it.** Each tool runs one recipe as `just` would, its schema made from the recipe's
   own parameters, so every check, refusal and message stays in one place and a tool cannot drift from its command; a
@@ -318,12 +332,15 @@ and a 28 ms tunnel, cold SSH each time. Today's playbook drew its first VM rows 
 
 ## 15.8 A host is an inventory source, not a variable
 
+> **Superseded in 3.0.** A host is a folder of the fleet's, with its own `host.yml`, which `aw host` lists and adds
+> ([§15.12](#1512-a-vm-is-the-fleets-by-its-pool-and-its-record)).
+
 *Decided 11 November 2026, for 2.5: each step only adds, and a checkout with one host sees no change.*
 
 One checkout drives more than one Proxmox host - a homelab and a NUC - and moving between them was swapping
 `inventory/hosts.yml` and the vault's token by hand, while a prune against one deleted the other's SSH aliases.
 
-- **A host is a folder of its own settings, laid over the shared ones** ([§7.14](custom-code.md#714-libclaude_vmhosts-and-toolshost--the-checkouts-hosts)):
+- **A host is a folder of its own settings, laid over the shared ones** ([§7.14](custom-code.md#714-libclaude_vmhosts--the-kinds-of-host-and-which-host-a-run-is-against)):
   `hosts/<name>/`, a second inventory source after `inventory/controller.yml`. With it, `groups['proxmox']` holds
   that host alone, so no playbook or role changes: Ansible's own precedence does the rest. Rejected: a variable
   naming the host in every playbook, which every read of the API, every `hosts: proxmox` play and every guard would
@@ -332,7 +349,7 @@ One checkout drives more than one Proxmox host - a homelab and a NUC - and movin
 - **The first host stays where it is**, in `inventory/`: no migration, and a checkout of one host sees nothing new.
   Moving every host under `hosts/` is a change to the resolver alone, should it be wanted.
 - **One core knows the layout, behind `tools/host`; front ends ask the command line**
-  ([§7.14](custom-code.md#714-libclaude_vmhosts-and-toolshost--the-checkouts-hosts)): every recipe asks
+  ([§7.14](custom-code.md#714-libclaude_vmhosts--the-kinds-of-host-and-which-host-a-run-is-against)): every recipe asks
   `tools/check host` for its run's host and the files and sources that host is read from, never a path of its own.
   The rules are records and functions in `lib/claude_vm/hosts/` that read and decide and never write, and `tools/host`
   is their one adapter, which prints and performs the writes. No front end imports them: the MCP server asks
@@ -374,11 +391,16 @@ fleet's SSH key. Both had one cause: the key was filed under something the VM ch
 - **A shared connection is kept per identity**, never per address alone: a session over an open master does no key
   exchange, so a VM that reports a sibling's address would otherwise ride the sibling's.
 
+In 3.0 nothing kept before 2.6 is copied in ([§15.18](#1518-a-clean-slate-no-migration-from-1x-or-2x)), and the
+rest holds, with the key kept in the fleet's vault besides.
+
 **Later, not built.** First contact with a new VM is still trust on first use. The key could be read through the
 guest agent over the API right after the clone (`agent/file-read` of `/etc/ssh/ssh_host_ed25519_key.pub`), before
 anything untrusted has run there, and the first connection made with `StrictHostKeyChecking=yes`. It needs the API's
 certificate validated, or the API is no better a channel than the LAN, and on Proxmox VE 9 a privilege the token does
 not have (`VM.GuestAgent.FileRead`).
+The owner dropped it on 2026-11-19: the key is taken at first use and pinned
+([§15.14](#1514-the-persons-keys-are-the-only-keys-and-a-new-vms-host-key-is-taken-at-first-use)).
 
 ## 15.10 The VMs are reached through the Proxmox host where it is on a tailnet
 
@@ -413,3 +435,131 @@ drops packets must not stop a fleet-wide run, or its own `just destroy`.
 `just code` or `--only ssh-config` writes the same line a deploy does.
 
 **Later, its own change.** The alias preferring a VM's tailnet address once it has joined (the roaming rebuild).
+
+## 15.11 The command line alone is the whole product
+
+*Decided by the owner on 2026-11-18, and on 2026-11-19 in the trims ("Lets keep `aw` alone"), for 3.0. It replaces
+[§15.3](#153-the-command-line-is-just-not-make).*
+
+The question: what a person runs, and whether anything must run beside it.
+
+- **The command line alone is complete.** Everything the product does is done by a command the person runs: each
+  `aw` runs the engine in a process of its own on the person's computer and ends with its run, and nothing of the
+  product is resident there or anywhere else. A control VM, with its services, its page and runs that go on while the
+  computer is closed, is an add-on a person may add later and never needs
+  ([§16.11](engine/11-control.md#1611-control--what-exists-only-with-a-control-vm)).
+- **`aw` is the product's command line.** Every verb and option is `aw <verb>`: `aw deploy alpha`, `aw status`,
+  `aw destroy`. One table of verbs and options gives the parsing, the help, the reference page and the agents' schemas,
+  with nothing generated from it into a tracked file ([§16.3](engine/3-cli.md#163-cli--the-aw-program)). There is no
+  shim that keeps `just` in front of a verb, which would be a second way to run each.
+- **`just` runs the repository's own tasks.** In a checkout, `just` installs the development environment, lints,
+  tests, builds this site, runs the Vagrant trials and cleans; it runs none of the product's verbs. 15.3's reasons
+  for `just` over `make` still hold for those tasks.
+- **The agents' server is a layer over `aw`**, not a second product: each tool runs `aw` as a child, as a terminal
+  would ([§4.20](lifecycle.md#420-aw-mcp-the-agents-server)).
+
+## 15.12 A VM is the fleet's by its pool and its record
+
+*Decided by the owner on 2026-11-18, for 3.0. It replaces [§15.1](#151-discovery-stays-a-playbook-not-the-inventory-plugin)
+and [§15.8](#158-a-host-is-an-inventory-source-not-a-variable).*
+
+In 2.x a VM was the project's by a tag, found by a discovery play and kept in an inventory. A tag is a word any user
+with the right privilege writes on any VM, and the inventory a copy of the host that lagged it.
+
+- **Ownership by pool and record.** A VM is this fleet's when it is a member of the fleet's Proxmox pool, whose
+  comment carries the fleet's mark (`agent-warehouse fleet=<id> controller=none`), and its notes hold a record of the
+  engine's that names the VM's own SMBIOS UUID, its stage and what it was made with
+  ([§3](README.md#3-the-identity-model)). Nothing
+  else makes a VM the fleet's: no tag, no name, no VMID. A VM without such a record is not the fleet's, and a guest
+  outside the pool is refused.
+- **One token per host, kept to the pool.** Each host has one token, `agent-warehouse@pve!aw`, made with privilege
+  separation, whose writes reach the pool's members, the storage, the bridges and the node, never another guest.
+- **No discovery and no inventory.** Every run reads the pool and each member's own configuration as it starts
+  ([§4.3](lifecycle.md#43-the-fleet-read-back-the-pool-and-the-records)), and a write is held to the SMBIOS UUID and
+  the configuration's digest it read; a removal is by the recorded ID alone, but that
+  `destroy_allow_unrecorded`, off by default, lets `aw destroy` delete a member with no record.
+- **A host is a folder of the fleet's**, with its `host.yml`: its address, its node, its storage and its token's ID.
+  `aw host` lists and adds them ([§4.18](lifecycle.md#418-aw-host-the-fleets-hosts)), and `--host` names the one a run
+  reaches. A pool whose comment carries no mark is taken only when it is named and the person confirms it; one that
+  carries another fleet's mark is never taken unasked.
+
+## 15.13 The vault: one file, and its key in a file or from a command
+
+*Decided by the owner on 2026-11-18 (the key in a file by default), and on 2026-11-19 in the trims (a file or a
+command only; export, import and a new kind of key with the add-on), for 3.0.*
+
+- **One file, encrypted whole.** The fleet's secrets are `vault.age` in the fleet's folder, encrypted with age to one
+  key, so no value can be read or swapped inside it without the key
+  ([§16.9](engine/9-fleet.md#169-fleet--the-fleets-files-the-settings-the-secrets-and-the-fleets-mark)).
+- **The key in a file by default.** `aw init` makes a random key once, in a file at 0600 that is in neither the
+  fleet's folder, which a person copies, nor the state folder, which a cleanup may remove; no cleanup ever removes it.
+  What a person backs up is the fleet's folder and, apart from it, the key.
+- **Or a command the person names.** `vault_key_command` is a list of words run with no shell, whose output is the
+  key: it covers a keychain, a password manager and a question at the terminal, so none of them is a way of its own.
+  A script or the agents' server names a key file with `AGENT_WAREHOUSE_VAULT_KEY_FILE`.
+- **Export, import and a new kind of key are the add-on's.** The base has no `--export` or `--import`: a second
+  computer is set up by copying the fleet's folder and the key. The base keeps one change of key,
+  `aw vault --rotate`, which seals the vault to a new key and keeps the old one beside it for the person to delete.
+
+How the key is held while a run uses it is [Secrets](security-model.md#secrets).
+
+## 15.14 The person's keys are the only keys, and a new VM's host key is taken at first use
+
+*Decided by the owner on 2026-11-18 (the person's keys), and on 2026-11-19 in the trims (the host key at first use,
+"I agree with dropping it"), for 3.0.*
+
+- **The person's keys are the only keys.** A VM's account accepts the public keys `vm_ssh_public_keys` lists, given to
+  cloud-init at the clone and added by the system play alone, and no other: the product makes no SSH key of its own,
+  and every connection it makes, like every `ssh` the person types, is the person's own key through their own agent.
+  The list only adds; a key comes off by its fingerprint with `aw deploy --only configure --remove-key <fingerprint>`, never as the
+  side effect of two lists that differ.
+- **The host key at first use.** A new VM's SSH host key is taken at its first connection and pinned under the VM's
+  identity ([§15.9](#159-a-vms-host-key-is-filed-under-its-identity-not-its-address)), in the product's known-hosts
+  file and in the fleet's vault, so another computer of the fleet checks it strictly from its first connection
+  ([§4.2](lifecycle.md#42-a-vm-made-the-clone-its-record-its-start-and-its-host-key)). Reading the key through the
+  guest agent before the first connection was dropped: the privilege it needs is never granted.
+
+## 15.15 A lock for each machine, and nothing refuses a second computer
+
+*Decided by the owner on 2026-11-18, for 3.0; the locks are the kernel's file locks (the trims of 2026-11-19).*
+
+- **A lock for each machine by default.** A run that changes something holds a lock for each machine it changes, so
+  runs on different machines go side by side and one machine is changed by one run at a time; `run_lock: fleet` makes
+  it one such run for the whole fleet. The locks are the kernel's file locks in the state folder, which the kernel
+  frees when the process ends however it ends, with no record of a process ID and no takeover
+  ([§4.16](lifecycle.md#416-a-run-one-process-its-job-its-locks-and-its-end)).
+- **Nothing refuses a second computer.** A file lock binds one computer. A run writes its job's line in each VM's
+  record while it changes it, and `aw status` on any computer shows that run; under `machine_claims: inform`, the
+  default, a run of another computer goes on and is said, and under `refuse` it stands back, with `--take-over` to
+  clear a line a computer left behind. Proxmox's own digest and task locks hold two writes to one VM apart.
+
+## 15.16 Proxmox VE 9 only
+
+*Decided by the owner on 2026-11-18, for 3.0.*
+
+The engine speaks to Proxmox VE 9 and later alone: a host whose `GET /version` answers an earlier release is refused
+before anything else is asked, and `aw init --check` says so. One version's API, privileges and behaviour are what the
+one table of privileges and the client are written against
+([§16.5](engine/5-pve.md#165-pve--the-typed-proxmox-client-and-the-one-table-of-privileges)), and every fact of
+[Failure modes](failure-modes.md) was found on VE 9.
+
+## 15.17 What the base leaves to the add-on
+
+*Decided on 2026-11-19, in the trims.*
+
+The base is kept simple on purpose: the owner's rule is that the design is simple unless one of their requirements makes
+it complex. So what only a control VM needs is the add-on's: a second account on each VM, a second token, the vault's
+export, import and a new kind of key, the template built through the API, approvals by passkey. The base keeps three
+hooks for it: the pool's mark carries `fleet=` and `controller=none` from the start, the base refuses a fleet whose mark
+names a controller, and every stored format has a number, so an older program refuses a newer one by name.
+
+## 15.18 A clean slate: no migration from 1.x or 2.x
+
+*Decided by the owner on 2026-11-21: "We do not need to focus or include any code for a migration - we can assume
+that there are no users of this project, and that the work that we are doing is from a clean slate."*
+
+3.0 starts from a clean slate. It reads nothing 1.x or 2.x left - no vault, inventory, tag, template, role, user,
+token or record of theirs - and carries no step that moves one, no `init --migrate`, and no guard that names 2.x's
+objects: a host is wiped of the earlier product before 3.0 is used. Pointed by mistake at a host that still holds
+them, the engine finds no record of its own and changes nothing: what keeps a host safe is the engine's own names,
+removal only by recorded ID, and a VM with no record of this fleet's taken for no VM of its own.

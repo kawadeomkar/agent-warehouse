@@ -1,5 +1,5 @@
 """aw status's settings, worked out from the fleet's files in the command's own process
-(lib/claude_vm/cli/status_inputs.py; docs/architecture/engine.md §16.3).
+(lib/claude_vm/cli/status_inputs.py; docs/architecture/engine/3-cli.md §16.3).
 
 The settings half of tests/unit/test_status_settings.py, which stays as it is. For E4's fleet folder as init makes it
 (tests/unit/fleet_fixture.py) beside the example files filled in as init fills them, and for the same fleet with a

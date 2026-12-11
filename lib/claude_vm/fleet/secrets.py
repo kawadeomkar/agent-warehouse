@@ -1,4 +1,4 @@
-"""The vault's closed list of named secrets (docs/architecture/engine.md §16.9).
+"""The vault's closed list of named secrets (docs/architecture/engine/9-fleet.md §16.9).
 
 `ROWS` is the list, as literals: each `Row(name, scope, kind, description)` names one secret the vault may keep, the
 scope it is kept at, the kind its value must be (`KINDS`) and what a person reads of it. The list is closed: a name

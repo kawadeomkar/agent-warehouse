@@ -1,5 +1,5 @@
 """What is the fleet's: the one rule a member of a host's pool is judged by, and the types a change is made on
-(docs/architecture/engine.md §16.5).
+(docs/architecture/engine/5-pve.md §16.5).
 
 Ownership is pool membership and a valid record of this engine's in the VM's notes, never a label. `refusal(member)` is
 the one check: why a member read from a host's pool is not the fleet's to change, "" where it is, decided from what was

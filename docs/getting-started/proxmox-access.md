@@ -1,212 +1,193 @@
 # Proxmox access
 
-The project reaches the Proxmox host two ways: over SSH as root for the one-time template build, and
-through the API, with a token, for everything after it. The token is one `just init` offers to make for
-you, over that same root SSH. Where your machine reaches the host but not its VMs' network - the host on your
-tailnet - every connection to a VM also goes through the host's sshd, as root or as an account of its own that may
-only forward ([Remote access](../guides/remote-access.md#your-proxmox-host-on-your-tailnet-and-no-subnet-router)).
+The project reaches the host two ways: over SSH as root, for the base template's build and for `aw init`'s offer to
+set up the API access, and through the API, with one token kept to the fleet's pool, for everything else. Where your
+computer reaches the host but not its VMs' network - the host on your tailnet - every connection to a VM also goes
+through the host's sshd ([Reaching your VMs from away](../guides/remote-access.md)).
 
 ## Root SSH for the template build
 
-`just deploy --only template` connects to the host over SSH as root, because importing a disk image needs `qm`.
-Everything after that uses the API token instead - but the connections to the VMs, where they are reached through
-the host (`vm_ssh_route`). Install your key so the SSH steps are not password-prompted:
+`aw deploy --only template` connects to the host over SSH as root, because building the base template needs `qm`
+and the host's image tools. `aw init` uses the same root SSH to offer to make the API access, to read the host's own
+certificates, and to find its node's name. Install your key so the SSH steps are not password-prompted:
 
 ```bash
 ssh-copy-id root@<proxmox-host>
 ```
 
+`ssh` offers the key it picks itself, from `~/.ssh/config` or its defaults; to name one for a host, set
+`ssh_identity_file` for it in `.aw/client.yml`, under `hosts:` and the host's name. Everything after the template
+uses the API token instead - but the connections to the VMs, where they are reached through the host
+(`vm_ssh_route`).
+
 ## The API token
 
-The token belongs to a dedicated user rather than root, with only the privileges the `proxmox_vm` role uses -
-but on every VM of the host, not only this project's: the grant on `/vms` propagates to all of them, so the
-token can set the SSH keys cloud-init installs on any VM there, restart it, and delete it. Keep the vault, which
-holds it, as you would a root password for those VMs - or keep the token to a pool of the project's own
-([A pool of the project's own](#a-pool-of-the-projects-own)). Four things make it up, and
-`tools/proxmox-access.sh` creates whichever of them is missing:
+`aw init` makes the token for one host, with the host's administrator's authority: over root SSH on your `y`, or by
+a script it prints for the host's root to run. What it makes is one list, in this order, and nothing else:
 
-- the role `AnsibleVM`, with the privileges below;
-- the user `ansible@pve`, with no password: it signs in by its token alone;
-- the role, for that user, on `/vms` - or, with `--pool`, on that pool in its place - on the storage for VM
-  disks, and on the bridge the VMs are on, wherever the user does not already hold what the role gives there;
-- the token `ansible@pve!ansible`, without privilege separation, so it has exactly the user's privileges.
+- the pool, `aw-fleet` unless `--pool` or `proxmox_pool` names another, its comment the fleet's mark
+  ([A pool of the project's own](#a-pool-of-the-projects-own));
+- the role `AgentWarehouse`, with what the engine calls need and nothing more;
+- the role `AgentWarehouseAudit`, `VM.Audit` alone, while `proxmox_audit_scope` is `node`, its default;
+- the role `AgentWarehouseClone`, `VM.Audit` and `VM.Clone`, only where `proxmox_template_custom` names a template
+  of yours outside the pool ([Your own base image](../guides/base-image.md));
+- the user `agent-warehouse@pve`, with no password: it signs in by its token alone;
+- the user's grants: `AgentWarehouse` on the pool, on the storage for VM disks, on each bridge the VMs are on and on
+  the node; `AgentWarehouseAudit` on `/vms`; `AgentWarehouseClone` on your template alone;
+- the token `agent-warehouse@pve!aw`, with privilege separation, its comment the fleet's mark as the pool's;
+- the token's grants, the same as the user's: a token with privilege separation holds only what both hold.
 
-The script changes nothing that exists but the role: one that lacks a privilege - as a role an older version
-made lacks what a newer one needs - is given it with `pveum role modify AnsibleVM --append 1`, which keeps every
-privilege it holds. A grant on `/vms` that does not propagate to the VMs under it, where Proxmox checks it, is
-named with the line that fixes it, and so is a token that exists already, since Proxmox shows its secret only
-once. A user that was there already and holds privileges
-on `/` is warned of before its token is made, since a token without privilege separation holds them too.
-Nothing else on the host is touched.
+So the token changes nothing outside the pool. Every VM `aw deploy` creates, the base template and every golden
+template are members of the pool, and what is the fleet's is a member of its pool that carries the engine's record in
+its notes, never a name or a tag. `VM.Audit` on `/vms` lets it read, and only read, every VM of the node, so that
+`aw status` shows the node's other VMs and a capacity made from all of them. `proxmox_audit_scope: pool` is the
+stricter opt-in: no grant on `/vms`, the token's reads of single VMs stay within the pool and your template, and
+`aw status` says the other VMs are not read. Under both, `Sys.Audit` on the node, which `aw status` needs for the
+node's capacity, also reads the node's report, and that report holds every guest's configuration.
 
-### Letting `just init` set it up
+What exists already is left as it is but for the roles: a role of the engine's that lacks a privilege is given it,
+and none it holds is taken away. A role that holds more than its own is said with the `pveum role modify` line that
+keeps it to its own, and the audit and clone roles, which reach VMs outside the pool, are not granted while they hold
+more. A grant of the engine's roles that the settings no longer make - `/vms` after `proxmox_audit_scope` went to
+`pool`, a template no longer named, a storage or bridge given before - is left, and said with the `pveum acl delete`
+line that removes it. A token of the list's ID made without privilege separation, which would hold every privilege
+of its user, is refused with the line that deletes it. Nothing else on the host is touched.
 
-Once the host's address is known, `just init` at a terminal reaches the host over root SSH, lists what it has,
-and shows what the script would run there before asking:
+### Letting `aw init` set it up
+
+At a terminal, once the host's address and the token's ID are known and the API's certificate is settled, `aw init`
+reaches the host over root SSH and asks the access script, rendered for the host's values and the fleet, what is
+there: it reads the node's name, lists the storages and bridges where none is set (and asks which, where the default
+is not on the node), and runs the script's dry run. Where something is missing it shows each object of the list,
+with its privileges and whether it is there, then the commands the script would run, and asks:
 
 ```text
-just init can set up the API access this project uses on pve.lan, as root over SSH.
-It would run there, adding only what is missing:
-  pveum role add AnsibleVM --privs VM.Allocate,VM.Clone,...,SDN.Use,Sys.Audit
-  ...
-› yes
-  no
-↑ ↓ to move · Enter to choose · Esc to decide later
+Set it up now? y or n
 ```
 
-On yes it runs the script, and the token's secret goes straight into the encrypted vault: it is never on the
-screen or on a command line. This is the one change `just init` makes on Proxmox, and it makes it only on that
-yes. When the host has no `local-lvm` (an install on ZFS has `local-zfs`) or no `vmbr0`, `just init` first asks
-which of the host's own to use, and writes the answer into `local.yml`. No, Esc, a failed root SSH or a run
-with no terminal leave the host alone, and `just init` asks for the secret instead.
+No is marked first. On `y` alone the script runs there as root (`/bin/sh -s`, reading itself from standard input,
+so no copy is left on the host), and the token's secret goes straight into the vault: it is never on the screen or
+on a command line. What it made is recorded in the host's `host.yml`, by ID, as the engine's. This is the one change
+`aw init` makes on Proxmox, and it makes it only on that `y`. No, Esc, Enter, a root SSH that does not answer, and a
+run with nobody there leave the host as it was, and `aw init` asks for the token's secret instead.
 
 ### Setting it up yourself
 
-Run `tools/proxmox-access.sh` on the Proxmox host as root: from this checkout over root SSH, or copied to the
-host and run in its shell (the web UI: the node, then *Shell*). `--dry-run` shows what it would run and runs
-nothing:
+`aw init --print-commands` prints the access script, rendered for the host's values and the fleet, for the host's
+root to run; it never writes the script into the checkout. Pipe it to the host over root SSH: first with
+`--dry-run`, which prints each command it would run and runs none, then without it, once:
 
 ```bash
-ssh root@<proxmox-host> sh -s -- --dry-run < tools/proxmox-access.sh   # what it would run
-ssh root@<proxmox-host> sh -s < tools/proxmox-access.sh                # run it
+aw init --print-commands | ssh root@<proxmox-host> sh -s -- --dry-run          # what it would run
+(umask 077; aw init --print-commands | ssh root@<proxmox-host> sh -s > ~/.config/aw-token)   # run it
 ```
+
+The script prints the token's secret last, the one line on its standard output, and everything it says to you on
+standard error; the second line keeps the secret in a file only you can read. Give the file to `aw init`
+(`aw init --token-secret-file ~/.config/aw-token`, [Your first deploy](first-deploy.md#without-a-terminal-or-scripted)),
+or type the secret at `aw init`'s question, then delete the file. A run again makes nothing that is there, and prints
+no secret. Where your computer has no root SSH to the host, keep the printed script in a file outside the checkout,
+copy it to the host and run it there as root, `sh -s -- --dry-run < <file>`, then `sh -s < <file>`.
+
+The first print writes the fleet's ID into `.aw/fleet/fleet.json`, where there is none, so that every later print and
+`aw init` render the same ID, which the script marks the pool and the token with. Give `aw init --print-commands` the
+values you would give `aw init`, and give them to both:
 
 | Option | For |
 |---|---|
-| `--storage <id>` | The storage for VM disks, when it is not `local-lvm`: `local-zfs` on an install on ZFS. It must match `proxmox_storage` in `local.yml` |
-| `--bridge <name>` | The bridge the VMs are on, when it is not `vmbr0`. It must match `proxmox_bridge` |
-| `--user <user@realm>`, `--token <name>` | Another user or token name than `ansible@pve` and `ansible`, never `root@pam`; `just init`'s token question takes the same |
-| `--pool <name>` | Grant the role on this pool, made where missing, in place of `/vms`: [A pool of the project's own](#a-pool-of-the-projects-own). `just init` passes `proxmox_pool` as it |
-| `--move <tag,...>`, `--template <vmid>` | With `--pool`, make the fleet made before the pool its members - every VM carrying one of the tags, every golden template named `<tag>-golden-...`, the template (`9000` unless given) - and then take the role on `/vms` away, once none of it is left outside. `just init` passes the ownership tag, its 1.x name while it is the default, and `proxmox_template_vmid` |
-| `--dry-run` | Print the commands it would run, and run none |
+| `--storage <id>` | The storage for VM disks, when it is not `local-lvm`: `local-zfs` on an install on ZFS |
+| `--bridge <name>` | The bridge the VMs are on, when it is not `vmbr0` |
+| `--pool <name>` | Another pool than `aw-fleet`: made where missing, or one of yours ([A pool of the project's own](#a-pool-of-the-projects-own)) |
+| `--token-user <user@realm>`, `--token-id <name>` | Another user or token name than `agent-warehouse@pve` and `aw`, never `root@pam` |
+| `--set proxmox_node=<node>` | The node, when the host is not named `pve` (`hostname -s` on the host): the script grants on that node and lists its storages and bridges |
+
+The script itself takes a few options of its own, after `sh -s --`:
+
+| Option | For |
+|---|---|
+| `--dry-run` | Print the commands it would run, each token ID quoted, and run none. The token's own line asks for JSON, whose `value` is the secret Proxmox shows once |
 | `--list` | Print the node's storages for VM disks and its bridges |
+| `--audit-scope node` or `pool` | Make the access for that `proxmox_audit_scope` in place of the host's |
+| `--no-token` | Make everything but the token, and change nothing where the token is not there |
 
-On a fresh Proxmox VE 9 host with the defaults, it runs:
-
-```text
-pveum role add AnsibleVM --privs VM.Allocate,VM.Clone,VM.Config.CPU,VM.Config.Cloudinit,VM.Config.Disk,VM.Config.Memory,VM.Config.Network,VM.Config.Options,VM.PowerMgmt,VM.Audit,VM.GuestAgent.Audit,Datastore.AllocateSpace,Datastore.Audit,SDN.Use,Sys.Audit
-pveum user add ansible@pve --comment agent-warehouse
-pveum acl modify /vms --users ansible@pve --roles AnsibleVM
-pveum acl modify /storage/local-lvm --users ansible@pve --roles AnsibleVM
-pveum acl modify /sdn/zones/localnetwork/vmbr0 --users ansible@pve --roles AnsibleVM
-pveum acl modify /nodes/pve --users ansible@pve --roles AnsibleVM
-pveum user token add ansible@pve ansible --privsep 0 --comment agent-warehouse
-```
-
-`Sys.Audit` on the node is read only: the node's CPU threads and memory, which `just status --only capacity` shows
-and a sized `just deploy` checks a VM's size against ([Size](../guides/vms.md#size)). Nothing else needs it, and a
-token without it works as before. A role made before it was added is offered it by the next `just init` at a
-terminal, with the node's grant, as `pveum role modify AnsibleVM --append 1 --privs Sys.Audit` and `pveum acl
-modify /nodes/<node> --users ansible@pve --roles AnsibleVM`: while the vault holds the token's secret, the offer
-makes no token (the script's `--no-token`), whose secret could not take its place, and says nothing where nothing
-is missing. It needs root SSH to the host, and grants on the node that SSH reaches: in a cluster, `just status`
-gives each other node the two lines above, run as root on any node.
-
-It prints the token's secret last, once: give it to `just init`, which asks for it (or to
-`--token-secret-file`, [Your first deploy](first-deploy.md#without-a-terminal-or-scripted)).
+Then `aw init` with the token's secret records in `host.yml` what you made by hand, by ID, as the administrator's:
+the pool, the user and the token, each only where its name is the engine's own default, never one you named, which
+may be an object of yours.
 
 ### A pool of the project's own
 
-On a host that runs VMs you care about, keep the token to a pool of the project's own. Set the pool's name in
-`local.yml` before `just init`, which then passes it to the script, or give it to the script yourself:
+Every fleet has a pool of its own on each host: `aw-fleet` by default, or the name `--pool` or `proxmox_pool` gives
+before the first `aw init`. Its comment carries the fleet's mark, `agent-warehouse fleet=<its ID> controller=none`,
+which says whose it is: `aw init` and every run read it, and refuse a pool another fleet marked, or one marked for a
+control VM. `aw deploy` makes each VM it creates a member as it clones it, builds the base template into the pool,
+and clones a golden template's build VM into it, so the golden is one too.
 
-```yaml
-proxmox_pool: agent-warehouse
-```
+A pool of yours that carries no mark is taken only where you name it: `--pool <name>` (or `proxmox_pool`), and then
+`aw init`'s question shows its comment and its members, and its `y` adds the mark at the end of the comment, keeping
+the rest; by hand, the script's run with `--pool <name> --take-unmarked`. Where `aw init` finds a pool that carries a
+mark and this computer holds no secret of its token, as on a second computer of the fleet, it asks whether to take
+the fleet over (the token's secret made again, every other copy of it then failing) or to use another pool, and does
+neither unasked.
 
-```bash
-ssh root@<proxmox-host> sh -s -- --pool agent-warehouse < tools/proxmox-access.sh
-```
-
-The script makes the pool where it is missing (`pveum pool add agent-warehouse --comment agent-warehouse`), adds
-`Pool.Audit` to the role, and grants the role on `/pool/agent-warehouse` in place of `/vms`. `Pool.Audit` is read
-only: without it Proxmox names no guest's pool in its listing, so neither `just init` nor `just status` could tell a
-member from a guest outside. Proxmox then gives the token the role on the pool's
-members alone: it lists no other VM, and can change none. `just deploy` makes each VM it creates a member as it
-clones it, builds the template into the pool (`qm create --pool`), and clones a golden template's build VM into
-it, so the golden is one too. The grants on the storage, the bridge and the node stay as they are. `just init`
-then checks the token's privileges on the pool, and says a template that is no member, with the line that makes
-it one.
-
-A fleet made before the pool keeps working while the token's user still holds the role on `/vms`. `just init`, at
-a terminal with root SSH to the host, offers the move with the rest: the question shows the line that makes the
-fleet's guests members - each VM carrying the ownership tag, each golden template, the template - with each named
-after it, and the line that then takes the role on `/vms` away. On `y` it runs both. A guest of the fleet in another
-pool is left there and said, and so is the grant on `/vms`, which still reaches it. `just status` says each guest of
-the fleet that is no member, with the line that makes it one. By hand, in that order - before the grant goes, a
-token that holds the role on the pool alone sees neither, and `just deploy` would try to build the template again
-over the one there:
-
-```bash
-pveum pool modify agent-warehouse --vms 9000,101,102     # the template's VMID and each VM's
-pveum acl delete /vms --users ansible@pve --roles AnsibleVM
-```
-
-A template of your own (`proxmox_template_custom`, [Your own base image](../guides/base-image.md)) must be a member
-too, or the token cannot clone it.
+A template of your own (`proxmox_template_custom`, [Your own base image](../guides/base-image.md)) outside the pool
+is cloned through the clone role on its own path, and never changed.
 
 ### Sharing the host
 
-A second person who deploys onto the same host gets a user of their own with `--user`, and a token of their own.
-Their token holds the same role on `/vms`, so it can list, reconfigure and delete your VMs as yours can theirs.
-The role is one for every user it is granted to: a privilege one person's `just init` adds to it - as a newer
-version needs, on their `y` - is every holder's, on every path it is granted on.
-The ownership tag does not separate you either. Anyone who can create a VM can tag it `agent-warehouse`, and
-every tagged VM a token lists is treated as that person's own:
+Two fleets on one host - two people, or two checkouts of one person - share the user `agent-warehouse@pve` and never
+a token: each has a pool and a token of its own, its token holding the role on its own pool alone, so each fleet's
+runs change only its own VMs. Give the second fleet its own pool and token ID (`--pool`, `--token-id`): `aw init`
+refuses a token whose comment carries another fleet's mark, naming `--token-id`. What they still share:
 
-- a fleet-wide `just deploy --only configure` sends your secrets to every one of them that takes your SSH key;
-- `just destroy <name>` deletes another person's VM of that name when you have none.
+- under `proxmox_audit_scope: node`, each token reads every VM of the node, the other fleet's among them;
+- `Sys.Audit` on the node reads every guest's configuration, under either scope;
+- the roles are one for every user and token they are granted to: a privilege one person's `aw init` adds to
+  `AgentWarehouse`, as a newer version needs, on their `y`, is every holder's, on every path it is granted on.
 
-What separates you is a pool each, [A pool of the project's own](#a-pool-of-the-projects-own): each person a
-user, a token and a pool of their own (`--user`, `--token`, `--pool`, and `proxmox_pool` in their `local.yml`),
-with no grant on `/vms`. Each token then lists and changes its own pool's VMs alone. Without pools:
-
-- give each person a tag of their own, `claude_vm_tag: <tag>` in their `local.yml`, before their first deploy
-  (VMs made under one tag are not found under another, and [User Tag Access](#user-tag-access) must allow the
-  tag and its `-unfinished`, `-tailscale` and `-sized` forms);
-- name the VMs a run is for rather than running fleet-wide.
-
-That keeps each person's runs off the others' VMs by accident, but it does not stop someone who copies your tag
-on purpose: share a host only with people you would trust with your VMs
+Anyone with root on the host, or an administrator's token, can do anything to any pool: share a host only with
+people you would trust with your VMs
 ([SECURITY.md's known trade-offs](https://github.com/kawadeomkar/agent-warehouse/blob/main/SECURITY.md#known-trade-offs-not-vulnerabilities)).
 
 ### The guest agent's privilege
 
-`VM.GuestAgent.Audit` is what lets the token read the address DHCP gave the VM; without it provisioning
-creates the VM but cannot report where it is, and the API answers every address query with 403. Do not
+`VM.GuestAgent.Audit` is what lets the token read the address DHCP gave the VM; without it a VM is created but
+cannot report where it is, and the API answers every address query with 403. The engine's role holds it. Do not
 substitute `VM.GuestAgent.Unrestricted`: it also works, but lets the token run arbitrary commands inside the VM.
-
-A role made on 8.x loses `VM.Monitor` when the host is upgraded to 9.x. The script adds what the role lacks,
-and the next `just init` at a terminal offers to run it; by hand, add the privilege to the role:
-
-```bash
-pveum role modify AnsibleVM --append 1 --privs VM.GuestAgent.Audit
-```
 
 ### User Tag Access
 
-One datacenter setting can also block provisioning: if **Datacenter → Options → User Tag Access**
-(a separate option from Tag Style) is set to `list` or `existing` rather than the default `free`, a
-non-root token cannot apply the `agent-warehouse` tag. Since that tag is how this project recognises its own
-VMs, provisioning fails or the VMs are created untagged and `just deploy --only configure` then finds nothing.
-Either leave the setting at `free`, or add `agent-warehouse`, `agent-warehouse-unfinished`,
-`agent-warehouse-tailscale` and `agent-warehouse-sized` to the allowed list. The second marks a VM whose first run
-has not finished yet, and is removed once it has started. The third records that a VM has joined Tailscale, so
-the vault's auth key is never sent to it again; without it, configure says it could not write the record. The fourth
-marks a VM created with a size of its own (`just deploy alpha --cores 8 --memory 16G`); without it, such a run
-fails at its settings call.
+The engine gives each VM it makes one label in Proxmox's list, the tag `vm_label` names (`agent-warehouse` by
+default), and a golden template's build VM the tag `<label>-build`, so that you see the product's VMs there. Nothing
+is decided from them. One datacenter setting can refuse them: if **Datacenter → Options → User Tag Access** (a
+separate option from Tag Style) is `list` or `existing` rather than the default `free`, a token that is not root's
+cannot apply a tag outside the list, and a run that creates a VM fails when it writes the label. So, before the
+first `aw deploy`, either leave the setting at `free`, or add `agent-warehouse` and `agent-warehouse-build` (or your
+`vm_label`'s two) to the allowed list. A VM whose label was refused is finished by the next `aw deploy` once the tag
+is allowed, but that run writes no label: the VM carries none until you add it in its *Tags* in Proxmox.
 
-### What `just init` checks
+### What `aw init` checks
 
-`just init` checks, read-only, that the token holds every privilege of the role on `/vms`, or on the pool
-`proxmox_pool` names, naming any it lacks and the `pveum role modify` line that adds them; with a pool, that the
-template is a member. It asks for the token's ID (Enter keeps
-`ansible@pve!ansible`) and writes a token named otherwise into `local.yml` as `proxmox_api_user` and
-`proxmox_api_token_id`; the secret goes into the encrypted `vault.yml` as `vault_proxmox_api_token_secret`
-([Your first deploy](first-deploy.md#set-up-the-project)).
+Once it has written, at a terminal or with nobody there, `aw init` checks, read-only, what a first `aw deploy` needs
+of the host, one line a check, `ok`, `!!`, `--` or `note`, with the fix after a colon:
 
-Before any of it, while nothing checks the API's certificate, it works out the certificate that makes it verify and
-keeps it ([Trusting the Proxmox certificate](#trusting-the-proxmox-certificate)).
+- the API answers, is Proxmox VE 9 or later, and takes the token;
+- the pool is there and its mark names this fleet;
+- the node, the one online, or the one root SSH reaches;
+- the base template, against what its settings would build;
+- the token's privileges on the pool, the storage, each bridge and the node, each missing one named with its path;
+  under `proxmox_audit_scope: node`, `VM.Audit` on `/vms` (a `--` line where it is not held), and a `!!` line where
+  the token holds more there, which would let it change every VM of the node;
+- a template of yours, against its clone grant;
+- root SSH, while the template is missing or is to be built again;
+- the route to the VMs, and the host's login where it goes through the host;
+- the storage and, before the template is built, the bridge, as the node lists them;
+- that the VMs get an SSH key.
+
+`aw init` exits 1 when it said a `!!` line: fix what it names and run it again. `aw init --check` runs the same
+checks again and writes nothing.
+
+Before any of it, before anything that carries the token leaves your computer, it works out the certificate that
+makes the API's verify ([Trusting the Proxmox certificate](#trusting-the-proxmox-certificate)).
 
 ## The VMs on a network of their own
 
@@ -214,16 +195,16 @@ By default the VMs share the host's bridge (`proxmox_bridge`, `vmbr0`), the netw
 and your other machines are usually on, and each runs an agent with passwordless sudo. A VM there can answer
 for another machine's address, and reach whatever that network reaches. Two things narrow it:
 
-- **Check the host's certificate** ([below](#trusting-the-proxmox-certificate)): a VM that answers for the
-  host's address then fails the handshake, and the API token is never sent to it.
+- **The host's certificate is checked** ([below](#trusting-the-proxmox-certificate)): a VM that answers for the
+  host's address fails the handshake, and the API token is never sent to it.
 - **A bridge or VLAN of the VMs' own**, which cannot reach the host's management address or the machines you
   care about: it is made on the host, as your network's design, and `proxmox_bridge` names it before the
-  template is built, since every clone takes the template's network device. The controller still needs to
+  template is built, since every clone takes the template's network device. Your computer still needs to
   reach the VMs over SSH, and the VMs the internet for their packages. Naming it changes only what is made
-  from then on: the next `just deploy` builds the template again on it, and a VM made before stays on the old
-  bridge until it is destroyed and made again. The token needs `SDN.Use` on the new bridge as on the old -
-  `pveum acl modify /sdn/zones/localnetwork/<bridge> --users ansible@pve --roles AnsibleVM` - or Proxmox
-  refuses a network device on it.
+  from then on: the next `aw deploy` builds the template again on it, and a VM made before stays on the old
+  bridge until it is destroyed and made again. The token needs its role on the new bridge as on the old, for
+  `SDN.Use`, or Proxmox refuses a network device on it: the next `aw init` at a terminal offers the grant, or the
+  printed script makes it.
 
 Proxmox's own firewall does not do it per VM by itself: a VM's firewall (`firewall=1` on its network device)
 acts only while the datacenter's firewall is on, a host setting this project never changes; its IP filter drops
@@ -234,59 +215,34 @@ having; the rest is the network's design.
 
 ## Trusting the Proxmox certificate
 
-Proxmox ships a certificate of its own CA, which nothing on this machine trusts, so until the API's certificate is
-checked every run sends the token to whatever answers on port 8006. That includes the project's own VMs: they sit on
-`proxmox_bridge`, by default `vmbr0`, usually the bridge the host's own address is on, so root on any of them - an
-agent with passwordless sudo - can try to answer for the host there, and the token it reads reaches every VM on the
-host ([The VMs on a network of their own](#the-vms-on-a-network-of-their-own)). Every recipe warns while nothing
-checks it, and `just status` says so for each host it reads.
+Proxmox ships a certificate of its own CA, which nothing on your computer trusts. The token goes only on a connection
+whose certificate verified against what the host keeps, so before `aw init` sends the host anything that carries a
+credential, it works out what that is, with requests that carry none:
 
-**`just init` sets it up.** At every run, before the token is sent anywhere, it asks the API - with no token - whether
-its certificate verifies as checking stands, and where it does, that is all. Otherwise it reads the host's own
-certificates over root SSH and tries, in this order:
+1. What checking uses now: the host's own anchor where it keeps one, else this computer's certificates (certifi's
+   list, and the file `tls_ca_file` names, a company's root, say). Where that verifies - a certificate from a public
+   CA, Proxmox's ACME support or Let's Encrypt - nothing is kept, and a renewal by that CA verifies still.
+2. Otherwise the host's own certificate files, read over root SSH: Proxmox's CA, `/etc/pve/pve-root-ca.pem`, where
+   what the host presents chains to it with its name checked, so that the CA's renewals verify; else the node's own
+   certificate (`/etc/pve/local/pveproxy-ssl.pem` where you installed one, else `/etc/pve/local/pve-ssl.pem`),
+   without its chain, its SHA-256 fingerprint recorded with it.
+3. Where what the address presents is none of the host's own, or nothing, as root SSH read them: a refusal, and
+   nothing that carries the token is sent, since something else answers at that address.
+4. Where root SSH does not answer, nothing on the host vouches for what the address presents: `aw init` shows its
+   SHA-256 fingerprint and asks whether to trust it, no being the safe answer, or keeps it only for
+   `aw init --certificate <fingerprint>`, its fingerprint the one given. Compare it with the one the host prints,
+   `openssl x509 -noout -fingerprint -sha256 -in /etc/pve/local/pve-ssl.pem`, before you say yes.
 
-1. This machine's trust store, which is all a certificate from a public CA (Proxmox's ACME support, Let's Encrypt)
-   needs: the standard library's, which Ansible's `uri` uses, and certifi's, which the Proxmox modules use, must both
-   verify it - or the bundle `REQUESTS_CA_BUNDLE` names, which both are handed. Then it sets
-   `proxmox_validate_certs: true` in `local.yml`, and keeps no file.
-2. Proxmox's CA, `/etc/pve/pve-root-ca.pem`.
-3. The node's own certificate, the one pveproxy serves (`/etc/pve/local/pveproxy-ssl.pem` where you installed one,
-   else `/etc/pve/local/pve-ssl.pem`): the node's alone, never the chain served with it, since each certificate of a
-   trust file is an anchor of its own.
-
-The first that verifies is kept in the host's trust file - `inventory/proxmox-trust.pem`, or
-`hosts/<name>/proxmox-trust.pem` for another host, git-ignored like `hosts.yml` beside it - with
-`proxmox_validate_certs: true` in `local.yml` where it is not set, so that a copy of the checkout without the file
-refuses the run rather than send the token unchecked; the run says which certificate, with its SHA-256 fingerprint.
-It keeps it at a terminal, or for `just init --certificate <fingerprint>`, which keeps it only when its fingerprint is
-the one given - the one the host prints, `openssl x509 -noout -fingerprint -sha256 -in /etc/pve/local/pve-ssl.pem`;
-without either it keeps nothing and says what it found, but still checks the rest of that run against it, so the token
-never goes out unchecked with a certificate that verifies in hand. A CA kept accepts any certificate it signs for the
-name: any node of the cluster, which is what a cluster's CA is for.
-
-It is tried rather than assumed because no one file works everywhere: Python 3.13 and later - every Python the project
-takes - check certificates strictly, and refuse Proxmox's CA where it has no `keyUsage`, as every Proxmox VE 8 host's
-has none, and every 9 host's made before pve-cluster 9.1.2 and not issued again by 9.1.8; they take the node's own
-certificate as the anchor instead.
-
-**Where nothing verifies,** what the address presents is compared with the host's certificates read over root SSH.
-The host's own under another name - a certificate that does not name the address in `hosts.yml` - is a note: reach
-Proxmox by a name or address its certificate holds. Anything else - another certificate, or none it could read -
-means nothing shows that the host answers on the API's port while root SSH reaches the host: a problem, and no step
-that would send the token runs. Only the certificate decides, read with nothing sent after the handshake, since what
-answers there sees which request carries no token and could answer that one alone. Without root SSH there is nothing
-to compare with, and the note says how to copy the file by hand.
+What it keeps is the host's anchor, `.aw/fleet/hosts/<host>/proxmox-trust.pem`, with its kind and fingerprint in the
+host's `host.yml`, and every run is checked against it. It is tried rather than assumed because no one file works
+everywhere: Python 3.13 and later check certificates strictly, and refuse Proxmox's CA as an anchor where it has no
+`keyUsage`, as every Proxmox VE 9 host's made before pve-cluster 9.1.2 and not issued again by 9.1.8 has none; the
+node's own certificate is then the anchor.
 
 **When the certificate changes.** Proxmox renews the node's certificate within two years, and a reinstalled host has
-a new CA. With checking on, the first run after that fails, saying Proxmox presents a certificate that does not
-verify. `just init` then reads the host's certificates over root SSH, with checking still on, and shows the one kept
-and the one that verifies now, each by its SHA-256 fingerprint: it puts the new one in place on a `y`, or for
-`just init --certificate <the new fingerprint>`; otherwise it keeps the old one and sends no token. A certificate that
-stopped verifying is also what someone answering in the host's place presents, so compare the fingerprint with what
-the host prints before you say yes. Nothing ever retries without checking, and nothing asks you to turn checking off.
-
-**By hand.** With no root SSH to the host, copy one of the files above yourself to the trust file's place, after
-comparing its fingerprint with the one the host prints. Take the node's certificate unless your CA has `keyUsage`.
-With `proxmox_validate_certs: true` and no trust file, the API is checked
-against this machine's trust store, or the bundle `REQUESTS_CA_BUNDLE` names. To turn checking off again, delete the
-trust file and set `proxmox_validate_certs` back to false - and every recipe warns again.
+a new CA. A run then fails, saying the host presents a certificate that does not verify. Run `aw init`: it reads the
+host's certificates again, and shows the one kept and the one that verifies now, each by its SHA-256 fingerprint; it
+puts the new one in place on a `y`, or for `aw init --certificate <the new fingerprint>`, and otherwise keeps the old
+one and sends no token. A certificate that stopped verifying is also what someone answering in the host's place
+presents, so compare the fingerprint with what the host prints before you say yes. Nothing ever retries without
+checking, and nothing turns checking off.

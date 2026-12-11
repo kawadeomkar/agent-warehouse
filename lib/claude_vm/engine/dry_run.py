@@ -1,4 +1,4 @@
-"""`deploy --check` (card G20; docs/architecture/engine.md §16.4): the refusals a real run would make, then what it
+"""`deploy --check` (card G20; §16.4): the refusals a real run would make, then what it
 would change on each VM, the system layer by layer 1's deep diff and layer 2 by each step's own difference. Nothing
 of Proxmox's, of a VM's or of the fleet's is changed."""
 
@@ -9,9 +9,11 @@ from collections.abc import Iterable, Sequence
 from typing import TYPE_CHECKING, override
 
 from ..guest import layer1
+from ..pve.client import ProxmoxError
 from ..schema.printer import said
-from ..schema.words import EXITS
+from ..schema.words import EXITS, Line
 from ..ssh import hostkeys, runner
+from ..vendors.transport import TransportError
 from . import claims, configure, create, fleet, report, routes, template
 
 if TYPE_CHECKING:
@@ -32,6 +34,11 @@ WAITS = (
     "{name}: a clone sent for it by job {job}, which no longer runs, may still be under way, so {line} would wait for"
     " it and go on with the VM it makes."
 )
+REFUSES = "a deploy would refuse it, creating nothing"
+WAITS_REFUSED = "a deploy would wait for its clone, then leave it unfinished, not given that size"
+UNSIZED = "a deploy would leave it unfinished, not given that size"
+UNREPAIRED = "a deploy would not give it that size, and would change nothing on it"
+WOULD_REFUSE = "would be refused"
 UNFINISHED = "{name}: its provision is not finished, so nothing on it was read: {line} finishes it, then configures it."
 LEFT_UNFINISHED = "not provisioned yet"
 STOPS = "{why} Check mode went no further there, so the tasks after it are not said."
@@ -71,15 +78,45 @@ class Checking(configure.Configuring):
     the real run is a bare deploy, which provisions the VM first."""
 
     chain: bool = False
+    rooms: create.Rooms | None = None
 
     @override
     async def _configure(self) -> None:
+        refused = await self._oversized() if self.chain else ""
+        if refused:
+            report.say(self.ctx, self.key, "vm", refused, "")
+            self.ended_as = WOULD_REFUSE
+            return
         if self.chain and not self._provisioned():
             text = said(UNFINISHED, {"name": self.name, "line": self.line()})
             report.say(self.ctx, self.key, "vm", text, "")
             self.ended_as = LEFT_UNFINISHED
             return
         await super()._configure()
+
+    async def _oversized(self) -> str:
+        """The run's refusal of the size its provision would send this VM, past its node (create.too_large, a kept
+        part never compared, the node read as the run reads it), said as check mode's; "" where it sends none (its
+        configuration read where its record alone does not say), fits, or the node was not read."""
+        import asyncio
+
+        found, target = self.target.record, self.target
+        if self.rooms is None:
+            return ""
+        if not create.configures(found, self.values):
+            try:
+                config = await asyncio.to_thread(create.configuration, self.host, target)
+            except (ProxmoxError, TransportError):
+                return ""
+            if not create.need_configuration(found, config):
+                return ""
+        kept = create.kept_size(found, create.Size())
+        room = await self.rooms.of(target.node) if create.sends_size(found, create.Size()) else None
+        if room is None:
+            return ""
+        ending = UNREPAIRED if found is not None and found.provisioned else UNSIZED
+        capacity = Line("status", {"only": "capacity"}, host_flag=self.host.host_flag)
+        return create.too_large(self.name, create.Size(), self.values, room, capacity, ending, kept)
 
     def _provisioned(self) -> bool:
         """Whether a deploy's provision leaves the VM as it is: its record provisioned, and the key of one that runs
@@ -181,9 +218,10 @@ class Checking(configure.Configuring):
 
 async def _made(
     ctx: Context, host: fleet.Host, requested: fleet.Requested, plan: configure.Plan, terminal: bool
-) -> None:
-    """The chain's links before a configure, read alone: the base template, and each VM a deploy would create, said.
-    fleet.Refused, for the whole run, where the template or a new VM would be refused."""
+) -> create.Rooms:
+    """The chain's links before a configure, read alone: the base template, and each VM a deploy would create, said,
+    or its size's refusal (create.too_large) where its node was read; each node the run reads (create.rooms), as it
+    read them. fleet.Refused, for the whole run, where the template or a new VM would be refused."""
     import asyncio
 
     settings = {name: value.value for name, value in host.values.items()}
@@ -197,8 +235,18 @@ async def _made(
         create.reachable(host)
         if builds is None:
             await asyncio.to_thread(create.source_of, host)
+    rooms = await create.rooms(ctx, host, found.node if requested.new else "")
+    room = rooms.read.get(found.node)
+    capacity = Line("status", {"only": "capacity"}, host_flag=host.host_flag)
     waiting = {lost.name: lost.job for lost in requested.lost}
     for name in requested.new:
+        refused = ""
+        if room is not None:
+            ending = WAITS_REFUSED if name in waiting else REFUSES
+            refused = create.too_large(name, create.Size(), settings, room, capacity, ending)
+        if refused:
+            report.say(ctx, None, "vm", refused, "")
+            continue
         fields = {
             "name": name,
             "line": claims.rerun("deploy", plan.asked, host.host_flag, names=[name]),
@@ -208,6 +256,7 @@ async def _made(
             "job": waiting.get(name, ""),
         }
         report.say(ctx, None, "vm", said(WAITS if name in waiting else CREATES, fields), "")
+    return rooms
 
 
 async def check(
@@ -224,14 +273,13 @@ async def check(
     for line in requested.said:
         report.say(ctx, None, "fleet", line, "")
     route = await routes.settle(ctx, host)
-    if chain:
-        await _made(ctx, host, requested, plan, terminal)
+    rooms = await _made(ctx, host, requested, plan, terminal) if chain else None
     if requested.targets:
         failures = configure.Failures()
         ctx.job.listen(failures)
         mine = await asyncio.to_thread(claims.this, ctx.job)
         checkings = {
-            target.identity: Checking(ctx, host, route, plan, target, failures, mine=mine, chain=chain)
+            target.identity: Checking(ctx, host, route, plan, target, failures, mine=mine, chain=chain, rooms=rooms)
             for target in requested.targets
         }
         await route.ready()

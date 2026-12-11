@@ -1,129 +1,186 @@
 # Commands
 
-Every entry point is a [`just`](https://github.com/casey/just) recipe, run from anywhere in the checkout.
-Each one uses the project's Python environment, so the tool versions locked in `uv.lock` are the ones that
-run, and each one that runs Ansible keeps a log of the whole run in `.logs/` ([Run logs](../guides/runs.md#run-logs)).
-`just` prints the same list in the terminal, and `just help <recipe>` one recipe's options.
+The product is one program, `aw`: `./aw <verb>` at a checkout's top, which finds its checkout from its own path, or
+`aw <verb>` once it is linked onto your `PATH` (`./aw install` says how). Each verb runs the engine on this computer,
+does its work and ends ([Your first deploy](../getting-started/first-deploy.md)). `aw help` lists the verbs, and
+`aw help deploy` one verb's options. [`just`](https://github.com/casey/just) is the repository's own task runner, for
+working on the code alone: its tasks are the last table below.
 
-There are few recipes, and each does the whole of its job by default: `just deploy` everything from the
-template to the editor's window, `just login` all three sign-ins, `just lint` every linter, `just test` every test.
-An option or a word narrows one to a part of it - `just deploy alpha --only configure`, `just test
-integration` - and the indented rows below are each recipe's options and words. Options go after the
-recipe's name, before or after its words; `just help deploy` lists `deploy`'s. Anything a recipe does not
-take - an unknown option, a stage it has not got, a name outside its characters - is refused before
-anything runs. The `make` targets of earlier versions are mapped in
-[Upgrading](../guides/upgrading.md#make-became-just).
+Each verb does the whole of its job by default: `aw deploy` everything from the base template to the editor's window,
+`aw login` all three sign-ins, `aw status` every section of every VM. An option or a word narrows one to a part of it
+(`aw deploy alpha --only configure`, `aw status --only vms`), and the indented rows below are each verb's options and
+words. Options go after the verb, before or after its words. Anything a verb does not take - an unknown option, a stage
+it has not got, a name outside its characters - is refused before anything runs, and the refusal names what it takes.
 
-The words a recipe takes, and how they are checked:
+The words a verb takes, and how they are checked:
 
-- **VM names**, after `deploy`, `login`, `list` and `destroy`, and one after `code`. Each starts with a letter
-  or a digit and holds only letters, digits and `. _ - ,`. Without names, `deploy`, `deploy --only
-  provision` and `destroy` act on `agent-warehouse-default`, `code` refuses to run, and the commands that
-  read VMs or configure them again act on every VM this project created; see
-  [Naming and multiple VMs](../guides/vms.md#naming-and-multiple-vms). `just deploy configure` asks whether
-  the stage or a VM so named was meant, and without a terminal runs nothing: a stage is given with `--only`.
-- **`--project`**, for `just code` only: one repository folder in the VM's projects directory.
-- **`--session`**, for `just code` only: one of this machine's Claude Code sessions, by its ID - lowercase
-  hex in groups of 8-4-4-4-12, as `/resume` lists it.
-- **A role or a variable**, one after `settings`: a role's name (`tailscale`), one of its variables
-  (`tailscale_ssh`), or a setting of `local.yml` or `vault.yml` (`vm_cores`), in lowercase letters, digits and
-  `_`. Without one, `just settings` shows the roles and its options, and `--all` lists every setting.
-- **`--value`**, for `just settings` beside one setting's name: the value to write into `local.yml`, as
-  free text but for a control character. It reaches the recipe as one argument, run by nothing, and is
-  refused unless the setting's type takes it; an expression (`{{ }}`) and a secret are refused. **`--reset`**,
-  beside one setting's name instead, puts it back to its default: its line out of `local.yml`. An empty
-  `--value` is no value: `--reset` is the way back to a default.
+- **VM names**, after `deploy`, `login`, `status` and `destroy`, and one after `code`. Each starts with a letter or a
+  digit and holds only letters, digits and `. _ -`; several are given one after another, or joined by commas. Without
+  names, `deploy` and `destroy` act on `agent-warehouse-default`, `code` refuses to run, `deploy --only configure`,
+  `--check` and `--only ssh-config` act on every VM of the fleet, `status` reads every one, and `login` reports how
+  each is signed in; see [Naming and multiple VMs](../guides/vms.md#naming-and-multiple-vms). `aw deploy configure`
+  asks whether the stage or a VM so named was meant, and without a terminal runs nothing: a stage is given with
+  `--only`.
+- **`--project`**, for `aw code` and `aw deploy`: one repository folder in the VM's projects directory.
+- **`--session`**, for `aw code` only: one of this computer's Claude Code sessions, by its ID - lowercase hex in groups
+  of 8-4-4-4-12, as `/resume` lists it.
+- **A setting or a role**, one after `settings`: a role's name (`tailscale`), one setting or role option
+  (`tailscale_ssh`), or `edit`, which opens the settings in your editor. Without one, `aw settings` shows how to use it,
+  and `--all` lists every setting. **`--value`**, beside one setting's name, writes it into the file that is its home
+  ([Settings](settings.md)), once its type takes it; **`--reset`** puts it back to its default. A secret is no setting:
+  `aw vault <name>` puts one in the vault, read hidden at the terminal or from `--file`, never from the command line.
 - **`--tags`** narrows configuration to some roles, and beside VM names means `--only configure`
-  ([Re-running one part of it](../guides/vms.md#re-running-one-part-of-it)); **`--role`** narrows `just
-  test` to some roles' scenarios. Both are checked against the role names.
+  ([Re-running one part of it](../guides/vms.md#re-running-one-part-of-it)); it is checked against the role names.
+- **A job's ID**, after `logs` and `cancel`: sixteen lowercase hex digits, as `aw logs` lists it.
 
-Settings that are not options are exported, or given before the recipe's name, as `NAME=value`:
-`ANSIBLE_ARGS` passes anything else to `ansible-playbook` (`ANSIBLE_ARGS='-f 30' just deploy --only
-provision`), `LOG_DIR` moves the run logs or, empty, turns them off, and `PYTHON` names the project's
-environment where `python3` is not it.
+`init`, `deploy`, `code`, `login` and `destroy` take the same three run options, and `status` the first of them:
+
+- **`--set <name>=<value>`** gives one setting a value for this run alone, held to its type as `--value` holds it, and
+  never a secret: `aw deploy alpha beta --set run_forks=1` reaches one VM at a time, where `run_forks`, 20 by default,
+  is how many one run reaches at once.
+- **`-v`**, up to `-vvvvv`, shows what the system layer does on each VM in place of the run drawn live.
+- **`--detach`** starts the run in a session of its own, says its job's ID and ends, the run going on
+  ([During a run](../guides/runs.md)).
+
+Most verbs take **`--host`** too, which runs against another of the fleet's hosts for one run
+([More than one Proxmox host](../guides/hosts.md)).
+
+Read from the environment, never from a file: `LOG_DIR` moves the runs' text logs, or, empty, keeps none for a run at a
+terminal, and `LOG_RETENTION_DAYS` (14) is how long they are kept; `AGENT_WAREHOUSE_HOME` moves the fleet's home;
+`AGENT_WAREHOUSE_VAULT_KEY_FILE` names the vault's key file for a script; `AGENT_WAREHOUSE_TOKEN_SECRET` gives a scripted
+`aw init` the token's secret; and `PYTHON`, in a checkout, names a virtualenv of your own for `aw install` and the
+launcher.
 
 <!-- BEGIN_GENERATED: commands -->
-<!-- Generated by `just docs` from the justfile's recipes, their `[doc]` and `[arg]` help: edit that, not this section. -->
+<!-- Generated by `just docs` from lib/claude_vm/schema/words.py, and the justfile's own tasks: edit that, not this section. -->
 
 ### Use
 
-| Recipe | What it does |
+| Command | What it does |
 |---|---|
-| `just init` | Set up this checkout, then ask for what a first deploy needs |
-| &emsp;`--address ADDRESS` | The Proxmox host's address, for its hosts.yml |
-| &emsp;`--host ON` | Set up another host of this checkout, by its name (just host lists them); a value with a dot or a colon is taken for --address through 2.x |
-| &emsp;`--token-user TOKEN_USER` | The API token's user, when it is not ansible@pve |
-| &emsp;`--token-id TOKEN_ID` | The API token's ID, the part after its user's !, when it is not ansible |
-| &emsp;`--token-secret-file TOKEN_SECRET_FILE` | A file holding the token's secret (or AGENT_WAREHOUSE_TOKEN_SECRET in the environment; never on the command line) |
-| &emsp;`--github-user GITHUB_USER` | The GitHub account whose repositories are cloned |
-| &emsp;`--storage STORAGE` | The storage for VM disks, for local.yml: written when the token can use it there |
-| &emsp;`--bridge BRIDGE` | The bridge the template is built on, for local.yml (before the template exists) |
-| &emsp;`--tailscale TAILSCALE` | Answers init's VPN question: on, each VM joins your tailnet; off, none - a VPN of yours that routes the LAN, or none at all (vpn in local.yml) |
-| &emsp;`--certificate CERTIFICATE` | The SHA-256 fingerprint of the certificate to check the API against, as the host prints it (openssl x509 -noout -fingerprint -sha256): kept, or put in place of one that changed, only when it is that one |
+| `aw init` | Set up the fleet, then ask for what a first deploy needs |
+| &emsp;`--address <address>` | The Proxmox host's address, for its host.yml [a host's name or an IP address: letters, digits, dots, colons and hyphens, e.g. pve.example], held to `[A-Za-z0-9.:-]*` |
+| &emsp;`--host <host>` | Set up another host of the fleet, by its name (aw host lists them) [a host's name: lower-case letters, digits and hyphens, starting with a letter or a digit, at most 31 characters, e.g. lab2], held to `([a-z0-9][a-z0-9-]{0,30})?` |
+| &emsp;`--token-user <user>` | The API token's user, when it is not agent-warehouse@pve [a Proxmox user and its realm, joined by @: letters, digits, dots, underscores and hyphens, e.g. ansible@pve], held to `[A-Za-z0-9._@-]*` |
+| &emsp;`--token-id <id>` | The API token's ID, the part after its user's !, when it is not aw [a name as Proxmox gives one: letters, digits, dots, underscores and hyphens, e.g. automation], held to `[A-Za-z0-9._-]*` |
+| &emsp;`--token-secret-file <file>` | A file holding the token's secret (or AGENT_WAREHOUSE_TOKEN_SECRET in the environment; never on the command line) [a file's path, with no control character, e.g. ~/secrets/token], held to `[^\x00-\x1f\x7f]*` |
+| &emsp;`--github-user <account>` | The GitHub account whose repositories are cloned [a GitHub account's name: letters, digits and hyphens, e.g. octocat], held to `[A-Za-z0-9-]*` |
+| &emsp;`--storage <storage>` | The storage for VM disks, for the host's settings: written when the token can use it there [a name as Proxmox gives one: letters, digits, dots, underscores and hyphens, e.g. local-lvm], held to `[A-Za-z0-9._-]*` |
+| &emsp;`--bridge <bridge>` | The bridge the template is built on, for the host's settings (before the template exists) [a name as Proxmox gives one: letters, digits, dots, underscores and hyphens, e.g. vmbr1], held to `[A-Za-z0-9._-]*` |
+| &emsp;`--tailscale <answer>` | Answers init's VPN question: on, each VM joins your tailnet; off, none - a VPN of yours that routes the LAN, or none at all (vpn in the fleet's settings) [on or off], held to <code>(on&#124;off)?</code> |
+| &emsp;`--certificate <fingerprint>` | The SHA-256 fingerprint of the certificate to check the API against, as the host prints it (openssl x509 -noout -fingerprint -sha256): kept, or put in place of one that changed, only when it is that one [a SHA-256 fingerprint, the part after Fingerprint= as openssl prints it: 32 pairs of hex digits joined by colons], held to `(([0-9A-Fa-f]{2}:){31}[0-9A-Fa-f]{2})?` |
 | &emsp;`--no-prompt` | Ask nothing, even at a terminal |
-| `just install` | Install the locked Python packages and the Galaxy collections: into your virtualenv, or this checkout's own |
-| &emsp;`--lock` | Update uv.lock after editing a pin in pyproject.toml, installing nothing (uv from PATH) |
-| `just vault` | Encrypt the vault, or edit it once it is encrypted |
-| &emsp;`--host ON` | That host's own vault, which holds its token, rather than the shared one (just host lists them) |
-| `just deploy [<name>...]` | Create, configure and sign in the VM(s), then open them in your editor |
-| &emsp;`--only STAGE` | Run one stage and nothing after it: template (the cloud-init template, if missing), provision (create and start), configure (every tagged VM, unless named) or ssh-config (refresh the SSH aliases; without names, also prune those of VMs that are gone) |
-| &emsp;`--check` | Dry-run configuration: ansible-playbook --check --diff (every tagged VM, unless named) |
-| &emsp;`--host ON` | Run against this host rather than the current one (just host lists them) |
-| &emsp;`-t, --tags ROLES` | Configure only these roles, comma-separated: beside VM names it means --only configure (just deploy alpha --tags claude_code) |
+| &emsp;`--check` | Run init's checks again and print their ok and !! lines, as the end of a first init does |
+| &emsp;`--print-commands` | Print the commands that make what init needs on the Proxmox host, for its root to run, rather than running them over root SSH |
+| &emsp;`--pool <pool>` | The Proxmox pool that holds the fleet's VMs, when it is not aw-fleet [a name as Proxmox gives one: letters, digits, dots, underscores and hyphens, e.g. dev-vms], held to `[A-Za-z0-9._-]*` |
+| &emsp;`--set <name>=<value>` | One setting's value for this run alone, never a secret, held to its type as settings --value holds it: --set &lt;name&gt;=&lt;value&gt;, once for each [a setting's name, then = and its value for this run, with no control character, e.g. vm_cores=8], held to `[a-z][a-z0-9_]*=[^\x00-\x1f\x7f]*` |
+| &emsp;`-v` | Say more of what the system layer does on each machine, -v to -vvvvv: any -v shows its stream in place of the run drawn live |
+| &emsp;`--detach` | Start the run in a session of its own and say its job's ID once it is under way: it goes on after this ends |
+| `aw install` | In a checkout, install the locked Python packages and git's pre-commit hook, into your virtualenv or the checkout's own; in the installed program, bring it to a signed release |
+| &emsp;`--lock` | In a checkout, update uv.lock after editing a pin in pyproject.toml, installing nothing (uv from PATH) |
+| &emsp;`--version <version>` | Bring the installed program to this release rather than the newest; refused in a checkout [a release as its tag names it: three numbers of 1 to 9 digits joined by dots, with or without a v before them, e.g. v3.0.0], held to `(v?[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}(-[0-9a-z]+(\.[0-9a-z]+)*)?)?` |
+| &emsp;`--newer` | Say whether a newer release exists, and the interpreter's version and age, changing nothing; refused in a checkout |
+| &emsp;`--rollback` | Go back to the newest release kept older than this one; refused in a checkout |
+| &emsp;`--without <group>` | Install the release without this optional part: mcp, the agents' server; refused in a checkout [mcp], held to `(mcp)?` |
+| &emsp;`--from <tree>` | A first install: install, as the installed program, the signed release this clone has checked out at its tag (.); refused in the installed program [the clone of a release's tag: . for the folder you are in, or a path that starts with / or ~, e.g. .], held to <code>(&#92;.&#124;[/~][^&#92;x00-&#92;x1f&#92;x7f]&#42;)?</code> |
+| &emsp;`--detach` | Start the run in a session of its own and say its job's ID once it is under way: it goes on after this ends |
+| `aw vault [<name>]` | List the vault's secrets, put or take out one, or edit them all in your editor |
+| &emsp;`--host <host>` | That host's own secret, its token, rather than the fleet's (aw host lists the hosts) [a host's name: lower-case letters, digits and hyphens, starting with a letter or a digit, at most 31 characters, e.g. lab2], held to `([a-z0-9][a-z0-9-]{0,30})?` |
+| &emsp;`--list` | Each secret's name, and whether it is set, never a value |
+| &emsp;`--file <file>` | With a name: the file that holds the secret's value, read once; never the value on the command line [a file's path, with no control character, e.g. ~/secrets/token], held to `[^\x00-\x1f\x7f]*` |
+| &emsp;`--remove` | With a name: take that secret out of the vault |
+| &emsp;`--rotate` | Make a new key and encrypt the vault again under it, while no run changes anything |
+| &emsp;`<name>` | One secret by its name: put from the terminal, hidden, or from --file, or taken out with --remove; none opens every secret in your editor [a secret's name in the vault: lower-case letters, digits and underscores, starting with a letter, e.g. github_token], held to `[a-z][a-z0-9_]*` |
+| `aw deploy [<name>...]` | Create, configure and sign in the VM(s), then open them in your editor |
+| &emsp;`--only <stage>` | Run one stage and nothing after it: template (the cloud-init template, if missing), provision (create and start), configure (every VM this project created, unless named) or ssh-config (refresh the SSH aliases; without names, also prune those of VMs that are gone) [one of template, provision, configure, ssh-config], held to <code>(template&#124;provision&#124;configure&#124;ssh-config)?</code> |
+| &emsp;`--check` | Change nothing: say what the run would refuse, create and change on each VM (every VM this project created, unless named), its system layer by ansible-playbook --check --diff |
+| &emsp;`--host <host>` | Run against this host, whichever is current (aw host lists them) [a host's name: lower-case letters, digits and hyphens, starting with a letter or a digit, at most 31 characters, e.g. lab2], held to `([a-z0-9][a-z0-9-]{0,30})?` |
+| &emsp;`-t, --tags <roles>` | Configure only these roles, comma-separated: beside VM names it means --only configure (aw deploy alpha --tags claude_code) [roles' names joined by commas: lower-case letters and underscores, e.g. claude_code,dev_tools], held to `[a-z_,]*` |
 | &emsp;`--start` | Start a VM this run would leave stopped (proxmox_vm_start_existing) |
-| &emsp;`--cores CORES` | Each new VM's vCPU cores, in place of the vm_cores setting |
-| &emsp;`--memory MEMORY` | Each new VM's memory: MiB, or 16G, in place of the vm_memory_mb setting |
-| &emsp;`--disk DISK` | Each new VM's root disk, as 64G or 1T, in place of the vm_disk_size setting |
-| &emsp;`--repos REPOS` | Only these of your GitHub repositories on each VM named, comma-separated, in place of the github_projects setting: kept for that VM, and added to by a later --repos |
-| &emsp;`--project PROJECT` | Open one project folder of the one VM in the editor rather than the whole projects directory, as just code --project does |
-| &emsp;`<name>` | The VMs; none means agent-warehouse-default, or every VM this project created for --only configure, --check and --only ssh-config |
-| `just code <name>` | Open a VM in your editor, VS Code by default, with Claude on the VM and this machine's recent Claude sessions copied there |
-| &emsp;`--project PROJECT` | Open one project folder on the VM rather than the whole projects directory |
-| &emsp;`--editor IDE` | Open it in this editor for this run, rather than the one the editor setting names: vscode or zed |
-| &emsp;`--host ON` | Run against this host rather than the current one (just host lists them) |
-| &emsp;`--session SESSION` | Continue one of this machine's Claude Code sessions there, by its ID as /resume lists it: its checkout brought to the session's pushed commit, ready for claude --resume |
-| &emsp;`<name>` | The one VM to open |
-| `just login [<name>...]` | Sign the VM(s) in to Claude, GitHub and Tailscale, or report how each is signed in |
-| &emsp;`--host ON` | Run against this host rather than the current one (just host lists them) |
-| &emsp;`--only SIGN_IN` | One sign-in: claude (by the browser, then Remote Control), github (the device flow, then the private repositories) or tailscale (its web login) |
-| &emsp;`<name>` | The VMs to sign in, one after another; none reports every VM this project created |
-| `just status [<name>...]` | What every VM this project created is doing, and what needs doing next, read without changing anything |
-| &emsp;`--host ON` | Run against this host rather than the current one (just host lists them) |
-| &emsp;`--only ONLY` | Only these sections, comma-separated: vms storage capacity access sign-ins system work; vms, storage and capacity read only the Proxmox API, never a VM |
+| &emsp;`--cores <cores>` | Each new VM's vCPU cores, in place of the vm_cores setting [a whole number from 1 to 999 with no leading 0, e.g. 8], held to `([1-9][0-9]{0,2})?` |
+| &emsp;`--memory <memory>` | Each new VM's memory: MiB, or 16G, in place of the vm_memory_mb setting [a whole number of MiB, or a whole number with M or G after it, capital or small, the number from 1 to 9999999 with no leading 0, e.g. 16G], held to `([1-9][0-9]{0,6}[MGmg]?)?` |
+| &emsp;`--disk <disk>` | Each new VM's root disk, as 64G or 1T, in place of the vm_disk_size setting [a whole number with G or T after it, capital or small, the number from 1 to 999999 with no leading 0, e.g. 128G], held to `([1-9][0-9]{0,5}[GTgt])?` |
+| &emsp;`--repos <repos>` | Only these of your GitHub repositories on each VM named, comma-separated, in place of the github_projects setting: kept for that VM, and added to by a later --repos [GitHub repositories' names joined by commas: letters, digits, dots, underscores and hyphens, none starting with a dot or a hyphen, at most 100 characters each, e.g. my-app,my-lib], held to `([A-Za-z0-9_][A-Za-z0-9._-]{0,99}(,[A-Za-z0-9_][A-Za-z0-9._-]{0,99})*)?` |
+| &emsp;`--project <project>` | Open one project folder of the one VM in the editor at the end, rather than the whole projects directory [a repository's name: letters, digits, dots, underscores and hyphens, at most 100 characters, e.g. my-app], held to `([A-Za-z0-9._-]{1,100})?` |
+| &emsp;`--remove-key <fingerprint>` | With --only configure: take the key of this SHA256 fingerprint, as ssh-keygen -l prints it, off each VM's account [an SSH key's fingerprint, the second word ssh-keygen -l prints: SHA256: and 43 characters of base64], held to `(SHA256:[A-Za-z0-9+/]{43})?` |
+| &emsp;`--take-over` | Under machine_claims: refuse, go on where another computer's run is recorded on a machine, and clear its record |
+| &emsp;`--set <name>=<value>` | One setting's value for this run alone, never a secret, held to its type as settings --value holds it: --set &lt;name&gt;=&lt;value&gt;, once for each [a setting's name, then = and its value for this run, with no control character, e.g. vm_cores=8], held to `[a-z][a-z0-9_]*=[^\x00-\x1f\x7f]*` |
+| &emsp;`-v` | Say more of what the system layer does on each machine, -v to -vvvvv: any -v shows its stream in place of the run drawn live |
+| &emsp;`--detach` | Start the run in a session of its own and say its job's ID once it is under way: it goes on after this ends |
+| &emsp;`<name>` | The VMs; none means agent-warehouse-default, or every VM this project created for --only configure, --check and --only ssh-config [a VM's name: letters, digits, dots, underscores and hyphens, starting with a letter or a digit, e.g. alpha], held to `[A-Za-z0-9][A-Za-z0-9._,-]*` |
+| `aw code <name>` | Open a VM in your editor, VS Code by default, with Claude on the VM and this machine's recent Claude sessions copied there |
+| &emsp;`--project <project>` | Open one project folder on the VM rather than the whole projects directory [a repository's name: letters, digits, dots, underscores and hyphens, at most 100 characters, e.g. my-app], held to `([A-Za-z0-9._-]{1,100})?` |
+| &emsp;`--editor <editor>` | Open it in this editor for this run, rather than the one the editor setting names: vscode or zed [vscode or zed], held to <code>(vscode&#124;zed)?</code> |
+| &emsp;`--host <host>` | Run against this host, whichever is current (aw host lists them) [a host's name: lower-case letters, digits and hyphens, starting with a letter or a digit, at most 31 characters, e.g. lab2], held to `([a-z0-9][a-z0-9-]{0,30})?` |
+| &emsp;`--session <session>` | Continue one of this machine's Claude Code sessions there, by its ID as /resume lists it: its project brought to the session's pushed commit, ready for claude --resume [a Claude Code session's ID, as /resume lists it: lower-case hex digits in groups of 8, 4, 4, 4 and 12, joined by hyphens], held to `([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})?` |
+| &emsp;`--take-over` | Under machine_claims: refuse, go on where another computer's run is recorded on a machine |
+| &emsp;`--set <name>=<value>` | One setting's value for this run alone, never a secret, held to its type as settings --value holds it: --set &lt;name&gt;=&lt;value&gt;, once for each [a setting's name, then = and its value for this run, with no control character, e.g. vm_cores=8], held to `[a-z][a-z0-9_]*=[^\x00-\x1f\x7f]*` |
+| &emsp;`-v` | Say more of what the system layer does on each machine, -v to -vvvvv: any -v shows its stream in place of the run drawn live |
+| &emsp;`--detach` | Start the run in a session of its own and say its job's ID once it is under way: it goes on after this ends |
+| &emsp;`<name>` | The one VM to open [a VM's name: letters, digits, dots, underscores and hyphens, starting with a letter or a digit, e.g. alpha], held to `[A-Za-z0-9][A-Za-z0-9._,-]*` |
+| `aw login [<name>...]` | Sign the VM(s) in to Claude, GitHub and Tailscale, or report how each is signed in |
+| &emsp;`--host <host>` | Run against this host, whichever is current (aw host lists them) [a host's name: lower-case letters, digits and hyphens, starting with a letter or a digit, at most 31 characters, e.g. lab2], held to `([a-z0-9][a-z0-9-]{0,30})?` |
+| &emsp;`--only <sign-in>` | One sign-in: claude (by the browser, then Remote Control), github (the device flow, then the private repositories) or tailscale (its web login) [one of claude, github, tailscale], held to <code>(claude&#124;github&#124;tailscale)?</code> |
+| &emsp;`--take-over` | Under machine_claims: refuse, go on where another computer's run is recorded on a machine |
+| &emsp;`--set <name>=<value>` | One setting's value for this run alone, never a secret, held to its type as settings --value holds it: --set &lt;name&gt;=&lt;value&gt;, once for each [a setting's name, then = and its value for this run, with no control character, e.g. vm_cores=8], held to `[a-z][a-z0-9_]*=[^\x00-\x1f\x7f]*` |
+| &emsp;`-v` | Say more of what the system layer does on each machine, -v to -vvvvv: any -v shows its stream in place of the run drawn live |
+| &emsp;`--detach` | Start the run in a session of its own and say its job's ID once it is under way: it goes on after this ends |
+| &emsp;`<name>` | The VMs to sign in, one after another; none reports every VM this project created [a VM's name: letters, digits, dots, underscores and hyphens, starting with a letter or a digit, e.g. alpha], held to `[A-Za-z0-9][A-Za-z0-9._,-]*` |
+| `aw status [<name>...]` | What every VM this project created is doing, and what needs doing next, read without changing anything |
+| &emsp;`--host <host>` | Run against this host, whichever is current (aw host lists them) [a host's name: lower-case letters, digits and hyphens, starting with a letter or a digit, at most 31 characters, e.g. lab2], held to `([a-z0-9][a-z0-9-]{0,30})?` |
+| &emsp;`--only <sections>` | Only these sections, comma-separated: vms storage capacity access sign-ins system work; vms, storage and capacity read only the Proxmox API, never a VM [one or more of vms, storage, capacity, access, sign-ins, system, work, joined by commas], held to <code>((vms&#124;storage&#124;capacity&#124;access&#124;sign-ins&#124;system&#124;work)(,(vms&#124;storage&#124;capacity&#124;access&#124;sign-ins&#124;system&#124;work))&#42;)?</code> |
 | &emsp;`--json` | The report as JSON, alone on standard output, with the same exit code |
-| &emsp;`<name>` | Only these VMs; none reads every VM this project created |
-| `just settings [<name>]` | Each setting's value and where it was set, for a role, a variable or all of them; --value sets one in local.yml, --reset puts it back |
-| &emsp;`--all` | Every setting of local.yml, and which secrets of vault.yml are set |
-| &emsp;`--changed` | Only what local.yml or vault.yml changes from the defaults; alone, all of it |
+| &emsp;`--set <name>=<value>` | One setting's value for this run alone, never a secret, held to its type as settings --value holds it: --set &lt;name&gt;=&lt;value&gt;, once for each [a setting's name, then = and its value for this run, with no control character, e.g. vm_cores=8], held to `[a-z][a-z0-9_]*=[^\x00-\x1f\x7f]*` |
+| &emsp;`<name>` | Only these VMs; none reads every VM this project created [a VM's name: letters, digits, dots, underscores and hyphens, starting with a letter or a digit, e.g. alpha], held to `[A-Za-z0-9][A-Za-z0-9._,-]*` |
+| `aw settings [<name>]` | Each setting's value and where it was set, for a role, a variable or all of them; --value sets one in the file of settings that is its home, --reset puts it back |
+| &emsp;`--all` | Every setting, and which of the vault's secrets are set |
+| &emsp;`--changed` | Only what the files of settings change from the defaults, the vault aside; alone, all of it |
 | &emsp;`--json` | The report as JSON, alone on standard output |
-| &emsp;`--host ON` | That host's values rather than the current host's; beside --value or --reset, its own local.yml is the one changed |
-| &emsp;`--reset` | Put the one setting named back to its default: its line out of local.yml, its example's back |
-| &emsp;`--value VALUE` | Set the one setting named to this value, in local.yml (never a secret: just vault; an empty value is none: --reset) |
-| &emsp;`<name>` | A role (tailscale) or one variable or setting (tailscale_ssh); none shows how to use this |
-| `just destroy [<name>...]` | Save the VM(s)' own Claude sessions here, release them from Claude, GitHub and Tailscale, then delete them |
-| &emsp;`--confirm CONFIRM` | Delete without asking, these VMs only: the same names as given, comma-separated |
-| &emsp;`--host ON` | Run against this host rather than the current one (just host lists them) |
-| &emsp;`<name>` | The VMs; none means agent-warehouse-default |
-| `just host [<name>]` | List the hosts, or make one the current host, which every command runs against unless --host names another |
+| &emsp;`--host <host>` | That host's values rather than the current host's; beside --value or --reset, its own settings are the ones changed for a setting of a host's [a host's name: lower-case letters, digits and hyphens, starting with a letter or a digit, at most 31 characters, e.g. lab2], held to `([a-z0-9][a-z0-9-]{0,30})?` |
+| &emsp;`--reset` | Put the one setting named back to its default: its line out of the file of settings that is its home |
+| &emsp;`--value <value>` | Set the one setting named to this value, in the file of settings that is its home: the fleet's, its host's or this computer's (never a secret: aw vault; an empty value is none: --reset) [one line of text, with no control character], held to `[^\x00-\x1f\x7f]*` |
+| &emsp;`<name>` | A role (tailscale) or one variable or setting (tailscale_ssh), or edit, which opens the settings in your editor; none shows how to use this [a setting's or a role's name: lower-case letters, digits and underscores, starting with a letter, e.g. vm_cores], held to `[a-z][a-z0-9_]*` |
+| `aw destroy [<name>...]` | Save the VM(s)' own Claude sessions here, release them from Claude, GitHub and Tailscale, then delete them |
+| &emsp;`--confirm <names>` | Delete without asking, these VMs only: the same names as given, comma-separated [VMs' names joined by commas: letters, digits, dots, underscores and hyphens, each starting with a letter or a digit, e.g. alpha,beta], held to `([A-Za-z0-9][A-Za-z0-9._,-]*)?` |
+| &emsp;`--host <host>` | Run against this host, whichever is current (aw host lists them) [a host's name: lower-case letters, digits and hyphens, starting with a letter or a digit, at most 31 characters, e.g. lab2], held to `([a-z0-9][a-z0-9-]{0,30})?` |
+| &emsp;`--take-over` | Under machine_claims: refuse, go on where another computer's run is recorded on a machine |
+| &emsp;`--set <name>=<value>` | One setting's value for this run alone, never a secret, held to its type as settings --value holds it: --set &lt;name&gt;=&lt;value&gt;, once for each [a setting's name, then = and its value for this run, with no control character, e.g. vm_cores=8], held to `[a-z][a-z0-9_]*=[^\x00-\x1f\x7f]*` |
+| &emsp;`-v` | Say more of what the system layer does on each machine, -v to -vvvvv: any -v shows its stream in place of the run drawn live |
+| &emsp;`--detach` | Start the run in a session of its own and say its job's ID once it is under way: it goes on after this ends |
+| &emsp;`<name>` | The VMs; none means agent-warehouse-default [a VM's name: letters, digits, dots, underscores and hyphens, starting with a letter or a digit, e.g. alpha], held to `[A-Za-z0-9][A-Za-z0-9._,-]*` |
+| `aw host [<name>]` | List the hosts, or make one the current host, which every command runs against unless --host names another |
 | &emsp;`--json` | The list as JSON, alone on standard output |
 | &emsp;`--remove` | Delete the host's folder in hosts/, after you type its name: its VMs and their SSH aliases stay |
-| &emsp;`--for VMS` | With --json: the VMs a run would name, comma-separated, to say which host it would reach |
-| &emsp;`--host ON` | With --json: the host a run would be given, to say which host it would reach |
-| &emsp;`<name>` | The host to make the current one: every command runs against it from now on |
-| `just logs` | List the run logs in .logs/, newest first |
-| `just mcp` | Let Claude Code sessions in any project run these commands, through an MCP server |
-| &emsp;`--any-branch` | Let the server run this checkout on any branch, or with tracked changes; without it, main with no tracked change only |
-| &emsp;`--attended SCREEN` | Whether someone is at this machine's screen for the sign-ins: 1, as for Claude Desktop, or 0; unset, the server decides per session |
-| &emsp;`--browser BROWSER` | What opens the sign-in pages for the runs it starts, when the default does not (BROWSER) |
-| &emsp;`--project-dir PROJECT_DIR` | Register it for this one project's folder only (Claude Code's local scope), not for every project |
+| &emsp;`--for <names>` | With --json: the VMs a run would name, comma-separated, to say which host it would reach [VMs' names joined by commas: letters, digits, dots, underscores and hyphens, each starting with a letter or a digit, e.g. alpha,beta], held to `([A-Za-z0-9][A-Za-z0-9._,-]*)?` |
+| &emsp;`--host <host>` | With --json: the host a run would be given, to say which host it would reach [a host's name: lower-case letters, digits and hyphens, starting with a letter or a digit, at most 31 characters, e.g. lab2], held to `([a-z0-9][a-z0-9-]{0,30})?` |
+| &emsp;`<name>` | The host to make the current one: every command runs against it from now on [a host's name: lower-case letters, digits and hyphens, starting with a letter or a digit, at most 31 characters, e.g. lab2], held to `[a-z0-9][a-z0-9-]{0,30}` |
+| `aw logs [<job>]` | List the jobs and where each one's run log is, newest first |
+| &emsp;`--follow` | With a job: print its log, then each line it adds, until the job ends |
+| &emsp;`--save` | With a job: say where its log is kept on this computer |
+| &emsp;`<job>` | One job's log, by its ID as logs lists it; none lists the jobs, newest first [a job's ID: sixteen lower-case hex digits, e.g. 3f9a0c1e7b2d4a58], held to `[0-9a-f]{16}` |
+| `aw cancel [<job>]` | Stop a job by its ID, from any terminal, as Ctrl-C stops it at its own |
+| &emsp;`<job>` | The job to stop, by its ID as logs lists it; none stops the one job that runs [a job's ID: sixteen lower-case hex digits, e.g. 3f9a0c1e7b2d4a58], held to `[0-9a-f]{16}` |
+| `aw mcp` | Let Claude Code sessions in any project run these commands, through an MCP server |
+| &emsp;`--any-branch` | In a checkout, let the server run it on any branch, or with tracked changes; without it, main with no tracked change only; the installed program always runs its own release |
+| &emsp;`--attended <attended>` | Whether someone is at this machine's screen for the sign-ins: 1, as for Claude Desktop, or 0; unset, the server decides per session [0 or 1], held to <code>(0&#124;1)?</code> |
+| &emsp;`--browser <browser>` | What opens the sign-in pages for the runs it starts, when the default does not (BROWSER) [one line of text, with no control character], held to `[^\x00-\x1f\x7f]*` |
+| &emsp;`--project-dir <folder>` | Register it for this one project's folder only (Claude Code's local scope), not for every project [a path that starts with / or ~, with no control character, e.g. ~/projects/app], held to `([/~][^\x00-\x1f\x7f]*)?` |
 | &emsp;`--remove` | Take the server out of Claude Code again |
 | &emsp;`--show` | Print the command, and an entry for Claude Desktop, and register nothing |
-| &emsp;`--vault-password-file VAULT_PASSWORD_FILE` | Where the vault's password is, when it is not this checkout's .vault_pass |
+| &emsp;`--vault-key-file <file>` | The file that holds the vault's key, for the runs the server starts with no terminal [a path that starts with / or ~, with no control character, e.g. ~/keys/fleet.key], held to `([/~][^\x00-\x1f\x7f]*)?` |
+
+### Before the command
+
+| Option | What it does |
+|---|---|
+| `--attended <attended>` | Someone is at this computer's screen with no terminal: 1, the sign-ins run and open their pages here and nothing asks; the agents' server gives it [0 or 1], held to <code>(0&#124;1)?</code> |
 
 ### Develop
 
 | Recipe | What it does |
 |---|---|
+| `just install` | aw install - the locked Python packages into your virtualenv, or this checkout's own, and the git hook - then the Galaxy collections Molecule needs |
+| &emsp;`--lock` | Update uv.lock after editing a pin in pyproject.toml, installing nothing: aw install --lock |
 | `just lint [<part>...]` | Every linter: the lock, YAML, Ansible, Python, types, comments, the justfile, playbook syntax, pre-commit hooks |
 | &emsp;`--all-hooks` | hooks: run every pre-commit hook, the ones lint's other parts cover too |
 | &emsp;`<part>` | lock (uv.lock against pyproject.toml), yaml (yamllint --strict), ansible (ansible-lint, production profile), python (ruff check and format --check), types (pyrefly check: its strict preset over the new engine and the reused modules that pass, but for the files that [tool.pyrefly] in pyproject.toml exempts), comments (tools/comments: each comment of a kind a check reads, the new engine held to tests/unit/comments.json), just (just --fmt --check), syntax (--syntax-check on every playbook), hooks (the pre-commit hooks the others do not cover) |
@@ -131,7 +188,7 @@ environment where `python3` is not it.
 | &emsp;`--role ROLES` | Only these roles' scenarios, comma-separated: on its own it means the role part (just test --role common,claude_code) |
 | &emsp;`--shard SHARD` | Only the I-th of N shards of the unit tests, or of the engine part alone, each group of tests whole, as CI splits them: on its own it means the unit part (just test unit --shard 2/3, just test engine --shard 1/2) |
 | &emsp;`--jobs JOBS` | Run the Molecule scenarios this many at a time, the longest first, each one's whole output in a log of its own and a line as each ends; one at a time without it, as their images share one disk (just test molecule --jobs 4) |
-| &emsp;`--short` | The short set, for a change that touches no file of main's but CLAUDE.md, docs/ and zensical.toml, and adds none to a folder today's product reads whole, any other refused naming the file (tools/check short): lint, the new engine's tests and the tests of today's suite that read the tree (tests/unit/conftest.py's TREE), in minutes where unit takes half an hour; a set of its own, with no part or other option |
+| &emsp;`--short` | The short set, for a change that touches no file of main's but CLAUDE.md, .claude/rules/, docs/ and zensical.toml, and adds none to a folder today's product reads whole, any other refused naming the file (tools/check short): lint, the new engine's tests and the tests of today's suite that read the tree (tests/unit/conftest.py's TREE), in minutes where unit takes half an hour; a set of its own, with no part or other option |
 | &emsp;`<part>` | unit (pytest over tests/unit/, a worker per CPU, no network), engine (only the new engine's tests, tests/unit/test_aw_*.py, which unit runs too: a quarter of an hour, no Docker), molecule (every Molecule scenario: role, integration, provision, system), role (the roles' own scenarios), integration (the full configure playbook against a Docker container), provision (provision.yml and discover.yml against a fake Proxmox API), system (the new engine's system play, playbooks/system.yml, converged in a Docker container by its layer-1 child) |
 | `just docs [<part>]` | Regenerate the wiki's reference pages from the files they describe |
 | &emsp;`<part>` | serve (the wiki as a site at http://127.0.0.1:8000, rebuilt as you save) or build (the site in site/, failing on a broken link or anchor) |

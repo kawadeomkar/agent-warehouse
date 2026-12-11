@@ -1,4 +1,4 @@
-"""`login`, the sign-in queue (card G12; docs/architecture/engine.md §16.4): each machine reached, then signed in to
+"""`login`, the sign-in queue (card G12; §16.4): each machine reached, then signed in to
 each provider asked, in today's order, one machine after another, the work after the sign-ins run for every machine
 once the last prompt is answered; with no name, how every machine is signed in, read at once. A provider is
 `Provider`'s shape (engine/signin_claude.py, signin_github.py, signin_tailscale.py). A failure is said in its turn and
@@ -618,7 +618,7 @@ def run(given: Any, **values: object) -> int:
             verbosity=verbosity if isinstance(verbosity, int) else 0,
             cancelled=ctx.cancelled,
             title=title,
-            host=host_name,
+            host=host_name if many else "",
         )
         try:
             host = await asyncio.to_thread(fleet.open_for_run, home, reached, words, environ, aside=view.aside)

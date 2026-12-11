@@ -1,4 +1,4 @@
-"""The one table of what the engine asks of Proxmox (lib/claude_vm/pve/privileges.py; docs/architecture/engine.md
+"""The one table of what the engine asks of Proxmox (lib/claude_vm/pve/privileges.py; docs/architecture/engine/5-pve.md
 §16.5): each call, its privilege and the kind of ACL path Proxmox checks it on, as Proxmox checks it - a configuration's
 write key by key, either of two privileges or paths where Proxmox takes either - which init grants from, the
 permission check reads and the fake Proxmox enforces.

@@ -1,4 +1,4 @@
-"""init's checks (lib/claude_vm/engine/init_checks.py; docs/architecture/engine.md §16.4).
+"""init's checks (lib/claude_vm/engine/init_checks.py; docs/architecture/engine/4-engine.md §16.4).
 
 `aw init --check`, and the end of `aw init`, run as a person runs them (aw_kit.run_aw), against the fake Proxmox
 (harness.fake_fleet, with the engine's pool, role, user and token, its requests held to the engine's table) and a

@@ -1,4 +1,4 @@
-"""GitHub's device flow, lib/claude_vm/guest/signin/github.py's attend (docs/architecture/engine.md §16.10).
+"""GitHub's device flow, lib/claude_vm/guest/signin/github.py's attend (docs/architecture/engine/10-guest.md §16.10).
 
 Every machine is F30's stand-in (tests/unit/aw_machine.py), reached through B3's runner and the stand-in ssh, which runs
 a command as sshd does (F39); its gh is F38's (tests/unit/aw_signins.py), which prints its device flow as gh 2.106.0
@@ -269,7 +269,13 @@ def test_the_command_is_x26_s_wrapper_word_for_word_under_today_s_wait(job, reac
     assert signins.WRAPPER == ("bash", "-c", X26)
     assert signins.wrapped("aw-claude-signin", ["claude"]) == ["bash", "-c", X26, "aw-claude-signin", "claude"]
     _attend(job, made)
-    words = ["timeout", "930", "bash", "-c", X26, "aw-signin", *DEVICE_FLOW]
+    # GitHub's own: X26's, its mark of a flow under way ($1) removed before its kill where it is the run's own ($2),
+    # the run killed too (card K14b, review 412).
+    unmarking = X26.replace('exec "$@"', 'm=$1 i=$2; shift 2; exec "$@"')
+    mine = '[ -L "$f" ] || [ "$(head -n 1 -- "$f")" != "$i" ] || rm -f -- "$f"'
+    unmarking = unmarking.replace("cat; kill", f'cat; f="$HOME/$m"; {mine}; kill')
+    assert signin.UNMARKING == ("bash", "-c", unmarking)
+    words = ["timeout", "930", "bash", "-c", unmarking, "aw-signin", signin.FLOW_MARK, job.id, *DEVICE_FLOW]
     assert _flow_calls(made) == [shlex.join(words)]
 
 

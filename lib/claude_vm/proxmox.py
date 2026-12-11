@@ -1123,7 +1123,8 @@ def custom_template_problems(
         problems.append(f"its CPU type has no AVX2, without which Claude Code hangs: qm set {vmid} --cpu host")
     if config.get("ciuser"):
         problems.append(
-            f"it has a cloud-init user, which makes every clone look configured: qm set {vmid} --delete ciuser"
+            "it has a cloud-init user, which a VM's own settings call writes, never its template:"
+            f" qm set {vmid} --delete ciuser"
         )
     tags = proxmox_tags(config.get("tags"))
     held = [tag for tag in tags if any(tag == each or tag.startswith(f"{each}-") for each in owned)]

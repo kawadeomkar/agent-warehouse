@@ -1,4 +1,4 @@
-"""Claude Code's sign-in on one machine (docs/architecture/engine.md §16.10): `claude auth login` held as the run's ssh
+"""Claude Code's sign-in on one machine (§16.10): `claude auth login` held as the run's ssh
 child, as the machine's user, inside the wrapper that ends it with its channel; its pages read from what it prints, the
 pasted code written to its standard input, its outcome its exit status and the probe's read of its login; and attend,
 the person's part at this computer: the browser back over forward.py's forward, the paste, or the skip. Nothing is

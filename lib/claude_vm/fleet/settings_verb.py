@@ -1,6 +1,6 @@
 """aw settings: each setting's value and the layer that set it, for one group, one name, every setting or what the
 files change, from the settings table (fleet/registry.py) under the overrides (fleet/overrides.py), with no Ansible;
-and the writes of one typed value, --value, --reset and edit (docs/architecture/engine.md §16.9).
+and the writes of one typed value, --value, --reset and edit (docs/architecture/engine/9-fleet.md §16.9).
 
 `settings` is the handler words.py's row of settings names: --value is `write`'s, --reset `reset`'s, the word edit
 `edit`'s, and anything else a read, `show`'s. The reads' forms, each on screen or, with --json, as one document alone
@@ -798,8 +798,8 @@ def _in_the_clear(row: registry.Row, texts: Sequence[str], whole: Sequence[str],
 
 def _typed(read: Read, row: registry.Row, given: str, held: _Hunted) -> object:
     """given as row's value (overrides.typed), refused where it holds a secret the vault holds: looked for in the text
-    first and again in the value it parses to, which YAML's escapes could spell another way; and vault_key_file's where
-    vaultkey.place refuses it. Never says it back."""
+    first and again in the value it parses to, which YAML's escapes could spell another way; vault_key_file's where
+    vaultkey.place refuses it; and vm_ssh_options' where a run would, by the runner's own check. Never says it back."""
     from claude_vm.fleet import vaultkey
 
     _in_the_clear(row, [given], [given], held)
@@ -810,6 +810,13 @@ def _typed(read: Read, row: registry.Row, given: str, held: _Hunted) -> object:
             vaultkey.place(read.home, value, environ=read.environ)
         except vaultkey.Refused:
             raise _Refused(KEY_PLACE.format(name=row.name)) from None
+    if row.name == "vm_ssh_options":
+        from claude_vm.ssh import runner
+
+        try:
+            runner._given(value)
+        except runner.Refused as refused:
+            raise _Refused(str(refused)) from None
     return value
 
 

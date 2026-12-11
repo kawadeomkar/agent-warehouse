@@ -1,5 +1,5 @@
 """Claude Code's settings and Remote Control, layer 2's steps claude-settings and remote-control
-(lib/claude_vm/guest/layer2/claude_settings.py and remote_control.py; docs/architecture/engine.md §16.10).
+(lib/claude_vm/guest/layer2/claude_settings.py and remote_control.py; docs/architecture/engine/10-guest.md §16.10).
 
 Every machine is F30's stand-in (tests/unit/aw_machine.py), reached through B3's runner and the stand-in ssh, its
 Claude Code a stand-in at the launcher that answers `claude auth status` from the login stored and settings.json (an

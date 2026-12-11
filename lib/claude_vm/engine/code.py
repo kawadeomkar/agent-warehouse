@@ -1,4 +1,4 @@
-"""`code`: one VM opened in the editor over its SSH alias (card G17; docs/architecture/engine.md §16.4).
+"""`code`: one VM opened in the editor over its SSH alias (card G17; docs/architecture/engine/4-engine.md §16.4).
 
 The window step of today's playbooks/code.yml in plain code, over today's pure decisions, unchanged: the editor's plan
 (editors/registry.py's `editor_open_plan`, each family's), the projects directory and `code`'s own directory on the VM
@@ -27,7 +27,13 @@ row's commands on PATH (each asked `--version` where the row says what it must a
 for the family that reads them (`SETTINGS_FAMILY`) the extension it lacks installed through its own command line (the
 one write here beyond the alias) and its settings read, never written, so that the plan says whether
 `task.allowAutomaticTasks` will ask; for a plan that writes a task file, its first line read for the marker - and the
-plan made, and refused where it refuses; then the writes on the VM, as its account, every one in `code`'s own directory:
+plan made, and refused where it refuses; GitHub's step of the window's Claude terminal, where the VM's gh is signed out
+(read on its connection): this run's own mark of its count (`helpers/github-counting-<ID>`, 0600, the run's ID; its
+path and the go's looked at first, code's own directory made where new) written, then the fleet counted as aw login
+counts it, which reads the pool again and every other running machine of it and lists the other hosts' pools
+(guest/signin/github.py's `count`), then the go (`helpers/github-go`) written where it passed, or the plan made again
+where it is held, and the mark removed, by its ID, on every way out; then the writes on the VM, as its account, every
+one in `code`'s own directory:
 that directory where anything goes into it (0755 where new, one that exists keeping its mode); the handoff's copies,
 then the carry's; then the repository sync's directory, and beyond code's own directory `git send-pack` into the
 checkout's own refs and today's `git_sync_apply`, the one writer in the checkout (engine/repository.py); the session
@@ -42,8 +48,9 @@ into a file beside it then renamed into place; then the window, the registry's c
 Claude Code's security question, or writes a setting of an editor's.
 
 Every command run on the VM is one of `READS` or `WRITES`, by name, each a fixed script or program given its values as
-arguments (tests/unit/test_aw_code.py holds it, from what the stand-in machine was sent); every command run here is one
-of `HERE`'s, the window's aside; the handoff's and the carry's are their own.
+arguments (tests/unit/test_aw_code.py holds it, from what the stand-in machine was sent), but GitHub's step's read of
+the VM's own gh, the count's probe (guest/signin/github.py's `signed_in`); every command run here is one of `HERE`'s,
+the window's aside; the handoff's and the carry's are their own.
 
 **Inside `deploy`** (`window(..., in_deploy=True)`, which card G10 composes into the chain) every failure of the window
 is said with the `code` line that opens it later - for a VM found stopped, the deploy that starts it - and stops
@@ -55,6 +62,7 @@ notes_text.
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import os
 import posixpath
@@ -146,6 +154,16 @@ EXTENSIONS_SECONDS = 60.0
 INSTALL_SECONDS = 300.0
 # How long the window's command is watched for an exit that failed before the run goes on without it.
 LAUNCH_GRACE = 2.0
+# §16.4
+GITHUB_PAST_TEN = (
+    "Not signed in to GitHub. A sign-in here would be GitHub CLI sign-in {number} of the ten GitHub keeps, by this"
+    " fleet's count, and GitHub documents that it revokes the oldest when an eleventh is made, so none is started here."
+    " From your machine, {login} counts them again and asks first."
+)
+GITHUB_UNCOUNTED = (
+    "Not signed in to GitHub. The fleet's GitHub CLI sign-ins could not be counted against the ten GitHub keeps"
+    " ({why}), so none is started here. From your machine, {login} counts them and asks first."
+)
 
 # ---------------------------------------------------------------- the commands, each by name ----
 
@@ -196,6 +214,7 @@ echo made
 # "link", and nothing written, where $1 is a link.
 FILE = """set -eu
 if [ -L "$1" ]; then echo link; exit 0; fi
+if [ -e "$1" ] && [ ! -f "$1" ]; then echo other; exit 0; fi
 umask 077
 tmp=$(mktemp "$1.XXXXXX")
 trap 'rm -f -- "$tmp"' EXIT
@@ -209,6 +228,8 @@ mv -f -- "$tmp" "$1"
 trap - EXIT
 echo written
 """
+REMOVE = """if [ -f "$1" ] && [ ! -L "$1" ] && [ "$(head -n 1 -- "$1")" = "$2" ]; then rm -f -- "$1"; fi
+echo removed"""
 # Every command code runs on the VM, by name: the reads, and the writes, each in code's own directory alone. The home is
 # getent's; every other is one of these scripts, given its values as its arguments.
 READS = {
@@ -219,7 +240,7 @@ READS = {
     "first-line": FIRST_LINE,
     "notes": NOTES,
 }
-WRITES = {"directory": DIRECTORY, "file": FILE}
+WRITES = {"directory": DIRECTORY, "file": FILE, "remove": REMOVE}
 # Every command code runs here, by name, beside the window's (the registry's own): the editor's command asked its
 # version, or its extensions, and the extension installed, which is the list's fifth write.
 HERE = {
@@ -390,6 +411,8 @@ class Opening:
         self.step_open = ""
         self.target: fleet.Target | None = None
         self.reached: runner.Target | None = None
+        self.github_held = ""
+        self.github_go: bool | None = None
         self.project = asked.project
         self.handoff = handoff.Handoff(self, asked.session)
         self.carry = carry.Carry(self)
@@ -500,6 +523,12 @@ class Opening:
             )
         if result.lines[-1:] == ("link",):
             raise Failed(self._linked(words[0]), refused=False)
+        if result.lines[-1:] == ("other",):
+            raise Failed(
+                f"{plain_text(words[0])} on {self.asked.name} is not a file: code writes a file only where there is"
+                " none or a file, so nothing was written there. Remove it.",
+                refused=False,
+            )
 
     def _linked(self, path: str) -> str:
         return (
@@ -825,6 +854,66 @@ class Opening:
             return None
         return lines[1] if lines[0] == "there" and len(lines) > 1 else ""
 
+    def github_web(self) -> bool:
+        """Whether the settings have gh signed in by GitHub's device flow: github_auth on, its method not token."""
+        return self.settings.get("github_auth") is not False and self.settings.get("github_auth_method") != "token"
+
+    async def github_decided(
+        self, target: fleet.Target, settled: Mapping[str, Any], where: str, route: routes.Route
+    ) -> None:
+        """GitHub's step of a Claude terminal the window starts under github_web, where the VM's gh is not signed in
+        (read first): this run's mark of a count under way written, the fleet counted once as aw login counts it,
+        target left out; under ten the go written (github_go True), else github_held; the mark removed on every way
+        out."""
+        from ..guest.signin import github as device
+        from . import signin_github
+
+        self.github_held, self.github_go = "", None
+        if not (settled["terminal"] and self.editor.get("claude_terminal") == "started" and self.github_web()):
+            return
+        assert self.reached is not None
+        env = dict(self.host.environ)
+        login = Line("login", {"names": [target.name], "only": signin_github.NAME}, host_flag=self.host.host_flag)
+        marked, counting = False, self.helper(settled, device.COUNTING + self.ctx.job.id)
+        try:
+            if await device.signed_in(self.ctx.job, self.reached, env):
+                return
+            await self.no_links([posixpath.dirname(counting), counting, self.helper(settled, device.GO)], where)
+            marked = True
+            await self.marked(settled)
+            pool = await signin_github.GitHub(self.host, route).counted()
+            go = device.go_file(self.settings)
+            found = await device.count(self.ctx.job, pool, env=env, own=(target.name,), go=go)
+        except (fleet.Refused, routes.Refused, runner.Refused, ProxmoxError, TransportError, OSError) as error:
+            why = one_line(str(getattr(error, "sentence", "") or error), 300).rstrip(".") or type(error).__name__
+            self.github_held = said(GITHUB_UNCOUNTED, {"why": why, "login": login})
+        else:
+            if found.number <= device.TEN:
+                await self.write("file", [self.helper(settled, device.GO), "0600"], f"{self.ctx.job.id}\n".encode())
+                self.github_go = True
+                return
+            self.github_held = said(GITHUB_PAST_TEN, {"number": found.number, "login": login})
+        finally:
+            if marked:
+                with contextlib.suppress(Exception):
+                    await self.on_machine("remove", [counting, self.ctx.job.id])
+        self.github_go = False
+
+    def helper(self, settled: Mapping[str, Any], name: str) -> str:
+        """The path on the VM of name in the helpers of code's own directory (GitHub's go and marks)."""
+        return posixpath.join(settled["files_dir"], HELPERS, name)
+
+    async def marked(self, settled: Mapping[str, Any]) -> None:
+        """This run's own mark of a count under way (COUNTING and its ID), before the count reads the fleet, its path
+        and the go's looked at first: code's own directory and its helpers made where new (as the directory step
+        makes them), then the mark, 0600, with this run's ID, so that its time is this run's and it is its own."""
+        from ..guest.signin import github as device
+
+        files_dir, mark = settled["files_dir"], self.helper(settled, device.COUNTING + self.ctx.job.id)
+        await self.write("directory", [files_dir, "0755"])
+        await self.write("directory", [posixpath.dirname(mark), "0755"])
+        await self.write("file", [mark, "0600"], f"{self.ctx.job.id}\n".encode())
+
     def plan(
         self, target: fleet.Target, settled: Mapping[str, Any], where: str, probe: Mapping[str, object]
     ) -> dict[str, Any]:
@@ -851,8 +940,8 @@ class Opening:
             "helpers": list(HELPER_NAMES),
             "probe": dict(probe),
             "remote_control": self.settings.get("claude_code_remote_control") is not False,
-            "github_signed_in": self.settings.get("github_auth") is not False
-            and str(self.settings.get("github_auth_method") or "auto") != "token",
+            "github_signed_in": self.github_web(),
+            "github_held": self.github_held,
             "clone_protocol": str(self.settings.get("github_projects_clone_protocol") or "https"),
             "login_scopes": ",".join(str(each) for each in scopes),
             "remote_control_unit": remote_control.unit(self.settings),
@@ -864,9 +953,12 @@ class Opening:
         except ValueError as error:
             raise Failed(f"{self.editor_name}'s window could not be planned: {one_line(str(error), 300)}") from None
 
-    async def editor_here(self, target: fleet.Target, settled: Mapping[str, Any], where: str) -> dict[str, Any]:
-        """The editor on this computer, and the plan of its window, refused where it refuses; given the
-        extension it lacks, for SETTINGS_FAMILY's."""
+    async def editor_here(
+        self, target: fleet.Target, settled: Mapping[str, Any], where: str, route: routes.Route
+    ) -> dict[str, Any]:
+        """The editor on this computer, and the plan of its window, refused where it refuses; given the extension it
+        lacks, for SETTINGS_FAMILY's; then GitHub's step decided over route (github_decided) and the window planned
+        again where it is held."""
         self.step("editor-here")
         probe = await self.probe(settled, where)
         plan = self.plan(target, settled, where, probe)
@@ -883,6 +975,9 @@ class Opening:
                 if status != 0:
                     why = one_line(err, 300) or f"exit {status}"
                     raise Failed(f"`{program} --install-extension {REMOTE_SSH}` failed: {why}.", refused=False)
+        await self.github_decided(target, settled, where, route)
+        if self.github_held:
+            plan = self.plan(target, settled, where, probe)
         self.step("editor-here", "done")
         return plan
 
@@ -1023,7 +1118,7 @@ class Opening:
         settled = await self.folder(home, where)
         await self.alias(route, rules, target, settled["root"])
         await self.read_repo(settled)
-        plan = await self.editor_here(target, settled, where)
+        plan = await self.editor_here(target, settled, where, route)
         await self.directory(settled, plan, where)
         await self.copy_sessions()
         await self.carry_repo()
@@ -1162,7 +1257,7 @@ def run(given: Any, **values: object) -> int:
             verbosity=verbosity if isinstance(verbosity, int) else 0,
             cancelled=ctx.cancelled,
             title=title,
-            host=host_name,
+            host=host_name if many else "",
         )
         try:
             host = await asyncio.to_thread(fleet.open_for_run, home, reached, words, environ, aside=view.aside)

@@ -1,5 +1,5 @@
 """gh's sign-in on a machine: layer 2's step `github-auth`, today's roles/github_projects/tasks/auth.yml and
-auth_status.yml in plain code (docs/architecture/engine.md §16.10).
+auth_status.yml in plain code (docs/architecture/engine/10-guest.md §16.10).
 
 Its settings: the rows `github_auth`, `github_auth_method` and `github_login_scopes`; the store's `github_token`, a
 `Secret` or none; and what the run sets for itself (`RUN_SET`): the machine's name, the host its lines name, and whether

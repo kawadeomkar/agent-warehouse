@@ -1,4 +1,4 @@
-"""The one table of the command line (lib/claude_vm/schema/words.py; docs/architecture/engine.md §16.2).
+"""The one table of the command line (lib/claude_vm/schema/words.py; docs/architecture/engine/2-schema.md §16.2).
 
 Every verb has its handler or the card that builds it, the locks a run of it takes, whether a run of it is a job, and
 the tools of the agents' server that run it or why none does; every option a kind, a pattern of schema/patterns.py
@@ -74,14 +74,7 @@ ADD_ON = {
     "the add-on's card that builds it (L18) adds its row, with the fleet's lock",
 }
 # The one number of a mapping of exit statuses that has two meanings, with why.
-SHARED = {
-    ("STATUS_EXITS", 3): (
-        {"failed", "cancelled"},
-        "today's status exits 3 for a read that failed and for one a person cancelled (lib/claude_vm/status/engine.py's"
-        " _end_for_an_interrupt, held by tests/unit/test_status_live.py, and status/hosts.py's run of several hosts),"
-        " and a script may read it: the owner's answer 2 of 2026-11-20 keeps it",
-    ),
-}
+SHARED: dict[tuple[str, int], tuple[set[str], str]] = {}
 # The verbs that need their one word, which a usage line shows without brackets, and those whose words are no word to
 # give, since they refuse any (words.py's Words.needed and Words.refused).
 NEEDED = {"code"}
@@ -686,7 +679,7 @@ def test_each_exit_status_has_one_meaning_and_each_meaning_one_status_but_the_on
                 shared[name, status] = meanings
     assert shared == {pair: meanings for pair, (meanings, _) in SHARED.items()}
     assert (EXITS["done"], EXITS["refused"], EXITS["failed"], EXITS["cancelled"]) == (0, 1, 2, 130)
-    assert STATUS_EXITS == {"nothing_wrong": 0, "problem": 1, "unread": 2, "failed": 3, "cancelled": 3}
+    assert STATUS_EXITS == {"nothing_wrong": 0, "problem": 1, "unread": 2, "failed": 3, "cancelled": 130}
 
 
 def _function(path: Path, name: str) -> ast.FunctionDef:
@@ -696,16 +689,16 @@ def _function(path: Path, name: str) -> ast.FunctionDef:
     return found
 
 
-def test_a_cancelled_status_exits_as_today_s_does() -> None:
-    # Today's status ends a read a person cancelled in _end_for_an_interrupt, by os._exit
-    # (tests/unit/test_status_live.py holds it to 3 at a terminal): the table's cancelled status is that number.
+def test_a_cancelled_status_exits_as_every_cancelled_run_does() -> None:
+    # The reused status ends a read a person cancelled in _end_for_an_interrupt, by os._exit
+    # (tests/unit/test_status_live.py holds it at a terminal): the table's cancelled status is that number, EXITS'.
     end = _function(STATUS_ENGINE, "_end_for_an_interrupt")
     calls = [node for node in ast.walk(end) if isinstance(node, ast.Call) and ast.unparse(node.func) == "os._exit"]
     assert [ast.literal_eval(call.args[0]) for call in calls] == [STATUS_EXITS["cancelled"]]
 
 
-def test_a_cancelled_status_of_several_hosts_exits_as_today_s_does() -> None:
-    # Today's status/hosts.py, which reads several hosts at once, returns from its run what a Ctrl-C there ends it
+def test_a_cancelled_status_of_several_hosts_exits_as_every_cancelled_run_does() -> None:
+    # The reused status/hosts.py, which reads several hosts at once, returns from its run what a Ctrl-C there ends it
     # with, and the table's comment cites it (review/code/H22.md 2): the table's cancelled status is that number too.
     run = _function(STATUS_HOSTS, "run")
     handlers = [

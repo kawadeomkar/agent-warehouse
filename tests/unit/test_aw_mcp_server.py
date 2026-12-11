@@ -1,4 +1,4 @@
-"""The agents' server over the program, tools/aw-mcp (lib/claude_vm/cli/mcp_serve.py; docs/architecture/engine.md
+"""The agents' server over the program, tools/mcp (lib/claude_vm/cli/mcp_serve.py; docs/architecture/engine/3-cli.md
 §16.3), driven over stdio by the SDK's own client, as Claude Code drives it.
 
 test_mcp_server.py's and test_mcp_hosts.py's cases for the reads, carried against the program's backend: the server
@@ -11,10 +11,10 @@ What it holds: the tools are the reads, the run tools, jobs and job, each with t
 today's result for the same report, the head and the data note inside it; a run's words are on its command line, its
 environment the allow list with the fleet's home and the key file the registration names and nothing of the session's
 (ANSIBLE_ARGS and the proxies among it), its standard input /dev/null, its session its own and its signals at their
-defaults; logs and log read a job's log by its ID and by its log's name, a part at a time; a warning on standard error
-reaches the result; the server never exits early, and answers a command line aw mcp would not write, and a change to
-what it runs, per call; and the server's own process imports nothing of the engine, the Proxmox client or the fleet's
-files.
+defaults; logs and log read a job's log by its ID and by its log's name, a part at a time, with no escape sequence or
+bidi character of what the run printed; a warning on standard error reaches the result; the server never exits early,
+and answers a command line aw mcp would not write, and a change to what it runs, per call; and the server's own process
+imports nothing of the engine, the Proxmox client or the fleet's files.
 """
 
 from __future__ import annotations
@@ -24,6 +24,7 @@ import asyncio
 import inspect
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -33,16 +34,17 @@ import pytest
 from harness import GIT_ENV, REPO
 from test_aw_host_verb import PROMISED_KEYS
 
-from claude_vm.cli import mcp_backend, mcp_serve
+from claude_vm.cli import mcp_backend, mcp_runs, mcp_serve
 from claude_vm.fleet import paths, vaultkey
-from claude_vm.mcp import environment
-from claude_vm.mcp.results import NOTE, json_result
+from claude_vm.mcp import checkout as checkout_state
+from claude_vm.mcp import environment, server
+from claude_vm.mcp.results import NOTE, WARNINGS, json_result
 from claude_vm.mcp.server import HOSTS_KEEP, LOG_NAME, Server
 from claude_vm.runs import listing, textlog
 from claude_vm.schema import printer
 from claude_vm.schema.patterns import PATTERNS
 
-SERVER = REPO / "tools" / "aw-mcp"
+SERVER = REPO / "tools" / "mcp"
 LIB = REPO / "lib"
 READS = {"status", "settings", "hosts", "logs", "log"}
 # The tools that change something, and those that follow and stop a job (cli/mcp_runs.py, test_aw_mcp_jobs.py), destroy
@@ -64,7 +66,7 @@ HOSTS = {
     "format_version": 1,
     "kind": "hosts",
     "current_host": "lab",
-    "hosts": [{"name": "lab", "address": "192.0.2.10", "first": True, "current": True}],
+    "hosts": [{"name": "lab", "address": "192.0.2.10", "current": True}],
     "problem": None,
 }
 JOB = "3f9a0c1e7b2d4a58"
@@ -210,22 +212,25 @@ def world(tmp_path: Path) -> dict:
     }
 
 
-def _today(world: dict) -> list[str]:
-    """The arguments today's just mcp writes."""
+def _shared(world: dict) -> list[str]:
+    """The arguments aw mcp writes that today's just mcp wrote too."""
     return [
         f"--checkout={world['checkout']}",
         f"--python={sys.executable}",
-        f"--just={world['just']}",
-        f"--uv={world['uv']}",
         f"--path={world['path']}",
         f"--home={world['home']}",
     ]
 
 
+def _today(world: dict) -> list[str]:
+    """The arguments today's just mcp writes: the shared ones, and the just and the uv it ran with."""
+    return [*_shared(world), f"--just={world['just']}", f"--uv={world['uv']}"]
+
+
 def _args(world: dict, *, key: bool = True, **extra: str) -> list[str]:
     own = [f"--program={world['program']}", f"--fleet-home={world['fleet']}", f"--state={world['state']}"]
     own += [f"--vault-key-file={world['key']}"] if key else []
-    return _today(world) + own + [f"--{name.replace('_', '-')}={value}" for name, value in extra.items()]
+    return _shared(world) + own + [f"--{name.replace('_', '-')}={value}" for name, value in extra.items()]
 
 
 def _env(world: dict, extra: dict[str, str] | None = None) -> dict[str, str]:
@@ -295,6 +300,10 @@ def test_the_tools_are_the_reads_with_the_table_s_schemas(world) -> None:
     assert status["properties"]["names"]["items"]["pattern"] == f"^(?:{PATTERNS['vm_name'].text})$"
     assert "json" not in status["properties"]
     assert tools["status"].description.startswith("What every VM this project created is doing")
+    install = "In a checkout, install the locked Python packages and git's pre-commit hook, into your virtualenv or"
+    assert tools["install"].description.startswith(install), tools["install"].description
+    installed = f"; in the installed program, bring it to a signed release. {mcp_runs.BUSY}"
+    assert tools["install"].description.endswith(installed), tools["install"].description
     assert set(tools["log"].input_schema["properties"]) == {"job", "log_name", "lines", "start"}
     # Listing the tools ran nothing: no just --dump, no aw.
     assert _runs(world) == []
@@ -421,6 +430,17 @@ def test_log_reads_any_part_of_a_job_s_log_a_piece_at_a_time(world) -> None:
     assert missing.is_error and f"there is no job {OTHER}" in _text(missing)
 
 
+def test_a_log_comes_back_with_no_escape_sequence_or_bidi_character(world) -> None:
+    """What a run printed reaches the model through text_result's visible_text: an escape sequence goes whole, and a
+    right-to-left override, which would show a line in another order than the model reads it, is a space."""
+    printed = "\x1b[31mred\x1b[0m line\nname\u202egpj.exe\n"
+    (world["root"] / "canned" / f"{JOB}.log").write_text(printed, encoding="utf-8")
+    for result in _talk(_args(world), _env(world), ("log", {"job": JOB}), ("log", {"log_name": LOG}))["results"]:
+        text = _text(result)
+        assert not result.is_error and "\x1b" not in text and "\u202e" not in text, repr(text)
+        assert text.splitlines()[1:3] == ["red line", "name gpj.exe"], repr(text)
+
+
 def test_a_report_says_what_the_run_warned_of_on_standard_error(world) -> None:
     warn = world["root"] / "canned" / "warn"
     warn.write_text("\x1b[33mwarning: settings.yml sets no vpn\x1b[0m\n")
@@ -482,15 +502,16 @@ def test_the_server_never_exits_early_and_answers_each_call_with_why(world, tmp_
     _never_reached(world)
 
 
-@pytest.mark.parametrize("changed", ["justfile", "lib/claude_vm/module.py"])
-def test_a_change_to_what_the_server_runs_makes_every_read_and_run_say_restart(world, changed) -> None:
+# Its package changed: since the flip the justfile is no tool's, and a change to it alone is none (review 393, L3; the
+# carried test_what_the_server_runs_is_read_from_its_files_alone holds that).
+def test_a_change_to_what_the_server_runs_makes_every_read_and_run_say_restart(world) -> None:
     async def calls() -> list:
         from mcp import Client, StdioServerParameters
         from mcp_types import Implementation
 
         command = [sys.executable, "-I", str(SERVER), *_args(world)]
         params = StdioServerParameters(command=command[0], args=command[1:], env=_env(world))
-        path = world["checkout"] / changed
+        path = world["checkout"] / "lib" / "claude_vm" / "module.py"
         reads = [("status", {}), ("settings", {}), ("hosts", {}), ("logs", {}), ("log", {"job": JOB})]
         # Review 119, 2: and each run tool, before anything starts.
         reads += [("deploy", {"names": ["alpha"]}), ("login", {"names": ["alpha"]}), ("code", {"name": "alpha"})]
@@ -700,3 +721,69 @@ def test_each_tool_takes_its_schema_s_properties_and_refuses_any_other_argument(
 
 def made_properties(name: str) -> set[str]:
     return set({tool.name: tool for tool in mcp_backend.tools()}[name].schema["properties"])
+
+
+# Carried from test_mcp_tools.py (K14): the reused package reads the environment only through the allow list.
+def test_the_reused_server_reads_nothing_of_its_environment_but_through_the_allow_list():
+    # Its configuration is its arguments: the environment is read once, by main, and handed to environment.py's allow
+    # list for each run; nothing else in the package reads a variable.
+    package = REPO / "lib" / "claude_vm" / "mcp"
+    readers = sorted(p.name for p in package.glob("*.py") if re.search(r"os\.environ|getenv", p.read_text()))
+    assert readers == ["environment.py", "server.py"]
+    source = (package / "server.py").read_text()
+    assert source.count("os.environ") == 1 and "os.environ" in inspect.getsource(server.main)
+    # The live entry tools/mcp calls, cli/mcp_serve.py's main, is likewise the one reader of the server it builds.
+    cli = REPO / "lib" / "claude_vm" / "cli"
+    live = sorted(p.name for p in cli.glob("mcp_*.py") if "os.environ" in p.read_text())
+    assert live == ["mcp_serve.py"] and (REPO / "tools" / "mcp").read_text().count("os.environ") == 0
+    assert mcp_serve.__file__ and Path(mcp_serve.__file__).read_text().count("os.environ") == 1
+    assert "dict(os.environ)" in inspect.getsource(mcp_serve.main)
+
+
+# Carried from test_mcp_tools.py (K14): every Claude Code session on the machine carries them.
+def test_the_instructions_stay_short():
+    assert len(server.INSTRUCTIONS) < 800 and len(mcp_serve.INSTRUCTIONS) < 800
+
+
+# Carried from test_mcp_server.py (K14).
+def test_a_warning_is_plain_short_and_survives_a_report_cut_to_fit():
+    big = {"exit": 0, "vms": ["x" * 50_000]}
+    cut = json_result(big, "on main at abc", ("exit",), "name one", "\x1b[33mwarning: no vpn\x1b[0m\n")
+    assert cut["warnings"] == "warning: no vpn" and cut["exit"] == 0 and "vms" not in cut
+    # A kept key too big to keep: the short form, with the warning still in it.
+    short = json_result(big, "on main at abc", ("vms",), "name one", "warning: no vpn")
+    assert short["warnings"] == "warning: no vpn" and "vms" not in short and "cut" in short
+    long = json_result({"exit": 0}, "on main at abc", ("exit",), "name one", "w" * 50_000)
+    assert len(long["warnings"]) <= WARNINGS and "cut from the middle" in long["warnings"]
+    assert "warnings" not in json_result({"exit": 0}, "on main at abc", ("exit",), "name one", " \n")
+
+
+# Carried from test_mcp_server.py (K14), the justfile now among what the server does not run (review 393, L3).
+def test_what_the_server_runs_is_read_from_its_files_alone(tmp_path):
+    # A checkout under a dot-folder of its own, as a worktree in .claude/worktrees/ is.
+    root = tmp_path / ".claude" / "worktrees" / "checkout"
+    for name, text in (("justfile", "set shell := ['bash']\n"), ("tools/mcp", "#!/usr/bin/env python3\n")):
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text(text)
+    module = root / "lib" / "claude_vm" / "mcp" / "jobs.py"
+    module.parent.mkdir(parents=True)
+    module.write_text("STATE = 1\n")
+    at_start = checkout_state.code(root)
+    module.write_text("STATE = 2\n")
+    assert checkout_state.code(root) != at_start
+    module.write_text("STATE = 1\n")
+    assert checkout_state.code(root) == at_start
+    # A module added, or one renamed, is a change too.
+    module.rename(module.with_name("job.py"))
+    assert checkout_state.code(root) != at_start
+    module.with_name("job.py").rename(module)
+    # Python's caches, a dot-name - Finder's, an editor's swap file - and anything outside what the server runs are not.
+    (module.parent / "__pycache__").mkdir()
+    (module.parent / "__pycache__" / "jobs.cpython-313.pyc").write_bytes(b"\0")
+    (root / "lib" / "claude_vm" / ".DS_Store").write_bytes(b"\0\0\0\1Bud1")
+    (module.parent / ".jobs.py.swp").write_bytes(b"b0VIM 9.1")
+    (root / "docs").mkdir()
+    (root / "docs" / "agents.md").write_text("A page.\n")
+    (root / "tools" / "host").write_text("#!/usr/bin/env python3\n")
+    (root / "justfile").write_text("set shell := ['bash', '-cu']\n")
+    assert checkout_state.code(root) == at_start

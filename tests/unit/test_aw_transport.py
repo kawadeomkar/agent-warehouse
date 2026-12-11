@@ -1,5 +1,5 @@
 """One HTTPS transport for every request of the new engine, and the proxy it is handed (lib/claude_vm/vendors/
-transport.py and proxy.py; docs/architecture/engine.md §16.7).
+transport.py and proxy.py; docs/architecture/engine/7-vendors.md §16.7).
 
 Every request goes to TLS servers this test starts in its own process, on loopback: a ThreadingServer wrapped in
 TLS with the CA and the node's certificate tests/unit/pki.py makes, as tests/unit/test_proxmox_trust.py's _serve does,

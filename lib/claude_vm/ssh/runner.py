@@ -1,5 +1,5 @@
 """The SSH runner: one bounded command on a machine, or one held for a sign-in, over OpenSSH's own ssh as a child
-(docs/architecture/engine.md §16.6).
+(docs/architecture/engine/6-ssh.md §16.6).
 
 A machine is a `Target`, a frozen record of everything its connection is made from: the machine's identity, the one
 IPv4 address it is reached at, the account and the port, the known-hosts file its key is checked against, the one
@@ -494,13 +494,14 @@ def _given(given: object) -> tuple[tuple[str, str], ...]:
     """The person's own options for a machine, held: each an option ssh names, given once, never one the product
     writes itself or one that would loosen the host key's check (REFUSED_OPTIONS), or one that undoes what every
     connection holds (UNDOING_OPTIONS), each said by name - by the name it was given, ssh's other names among them -
-    StrictHostKeyChecking only as yes, each value one line."""
+    StrictHostKeyChecking only as yes, each value one line of text. An option is said by a spelling these tables hold,
+    else by its place (_said): never as typed, which may be a secret pasted in the wrong place."""
     if isinstance(given, Mapping):
         given = tuple(given.items())
     if not isinstance(given, tuple) or not all(isinstance(pair, tuple) and len(pair) == 2 for pair in given):
         raise Refused("vm_ssh_options is a mapping of ssh's option names to values")
-    seen: set[str] = set()
-    for name, value in given:
+    seen: dict[str, int] = {}
+    for place, (name, value) in enumerate(given, 1):
         if not isinstance(name, str) or not _OPTION.fullmatch(name):
             raise Refused("vm_ssh_options names each option as ssh does: a letter, then letters and digits")
         lower = name.lower()
@@ -517,16 +518,37 @@ def _given(given: object) -> tuple[tuple[str, str], ...]:
                 " and no program or library of its own run here for a connection: take it out of vm_ssh_options"
             )
         if lower in seen:
-            raise Refused(f"vm_ssh_options gives {name} twice")
-        seen.add(lower)
+            if lower in _KNOWN:
+                raise Refused(f"vm_ssh_options gives {_KNOWN[lower]} twice")
+            first = _said(seen[lower])
+            raise Refused(f"in vm_ssh_options, {_said(place)} names the same option as {first}: give each once")
+        seen[lower] = place
+        if isinstance(value, (bool, int, float)):
+            raise Refused(
+                f"vm_ssh_options takes each value as text, and the value for {_said(place, lower)} is "
+                f"{'a yes or no' if isinstance(value, bool) else 'a number'}: in the {{name: value}} form, quote it,"
+                " as {ServerAliveInterval: '30'} or {TCPKeepAlive: 'yes'}, or write name=value,name=value"
+            )
         if not isinstance(value, str) or not value.strip() or _CONTROL.search(value):
-            raise Refused(f"vm_ssh_options' value for {name} is one line of text")
+            raise Refused(f"vm_ssh_options' value for {_said(place, lower)} is one line of text")
         if lower == STRICT_OPTION and value.strip().lower() != STRICT:
             raise Refused(
                 "vm_ssh_options sets StrictHostKeyChecking to other than yes: the host key's checking is only ever made"
                 " as strict as the product makes it"
             )
     return given
+
+
+_KNOWN = {**REFUSED_OPTIONS, **UNDOING_OPTIONS, STRICT_OPTION: "StrictHostKeyChecking"}
+_PLACES = ("first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth")
+
+
+def _said(place: int, lower: str = "") -> str:
+    """An option of vm_ssh_options as a refusal says it: by ssh's spelling where _KNOWN holds its name in lower case,
+    else by its place among those given (1 the first), never as it was typed."""
+    if lower in _KNOWN:
+        return _KNOWN[lower]
+    return f"the {_PLACES[place - 1]} option" if place <= len(_PLACES) else f"option number {place}"
 
 
 def _control_name(target: Target) -> str:

@@ -1,4 +1,4 @@
-"""The fleet as the engine reads it (lib/claude_vm/engine/fleet.py; docs/architecture/engine.md §16.4).
+"""The fleet as the engine reads it (lib/claude_vm/engine/fleet.py; docs/architecture/engine/4-engine.md §16.4).
 
 On a whole fleet folder (tests/unit/fleet_fixture.py, made by `aw init` with nobody there) against the fake Proxmox
 (tests/molecule/fake_pve_api.py), the engine's token held to its table of privileges: the pool's members are the fleet's

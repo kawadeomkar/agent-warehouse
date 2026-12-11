@@ -1,4 +1,4 @@
-"""The settings table (lib/claude_vm/fleet/registry.py; docs/architecture/engine.md §16.9).
+"""The settings table (lib/claude_vm/fleet/registry.py; docs/architecture/engine/9-fleet.md §16.9).
 
 Every row is well formed: a type the reader knows, never a text (a role's option of several lines alone), choices that
 hold its default, a scope and a home that agree with each other, a group and a description of one line that names no

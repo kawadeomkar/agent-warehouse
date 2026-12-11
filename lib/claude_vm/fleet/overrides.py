@@ -1,5 +1,5 @@
 """The overrides: plain files of literals in three layers under the settings table's defaults, and the values given
-with `--set` for one run above them (docs/architecture/engine.md §16.9).
+with `--set` for one run above them (docs/architecture/engine/9-fleet.md §16.9).
 
 A file is a YAML mapping of setting names to literals and nothing else: no comment of an example's, no expression, no
 anchor or alias, no key twice, no line break inside a value but a text's. Each row of the table (fleet/registry.py) has

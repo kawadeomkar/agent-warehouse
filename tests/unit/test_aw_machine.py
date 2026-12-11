@@ -1,4 +1,4 @@
-"""The stand-in machines of the new engine's tests (tests/unit/aw_machine.py; docs/architecture/engine.md §16.10).
+"""The stand-in machines of the new engine's tests (tests/unit/aw_machine.py; §16.10).
 
 Every machine here is a directory of the test's own, and every connection to one goes through B3's runner to the
 stand-in ssh, first on the test's own PATH by engine_guard.first_on_path. A command lands in the machine whose address

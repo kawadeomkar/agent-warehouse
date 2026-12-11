@@ -1,5 +1,5 @@
 """`aw code`'s carry beside the sessions: lib/claude_vm/engine/carry.py, and the helper's verbs that run today's
-claude_config_info and claude_config_carry (card G18a; docs/architecture/engine.md §16.4, §16.10).
+claude_config_info and claude_config_carry (card G18a; docs/architecture/engine/4-engine.md §16.4, §16.10).
 
 test_claude_config.py's cases, re-collected from that file by its path and run against the modules as the helper's
 script defines them (`PACKED`): they move into this file before K24 deletes it. test_code_session.py's cases of the
@@ -344,12 +344,12 @@ def test_the_sync_copies_the_vm_s_repositories_sessions_with_their_edits(world) 
 def test_the_repository_s_auto_memory_goes_to_the_vm_checkout_s_memory_folder_with_the_note(world) -> None:
     _done(_code(world))
     memory = _memory(world)
-    assert sorted(path.name for path in memory.iterdir()) == ["MEMORY.md", "carried-by-just-code.md", "feedback.md"]
+    assert sorted(path.name for path in memory.iterdir()) == ["MEMORY.md", "carried-by-aw-code.md", "feedback.md"]
     assert (memory / "feedback.md").read_text() == f"{MARKER}\n"
     index = (memory / "MEMORY.md").read_text().splitlines()
     assert index[0] == "- [Feedback](feedback.md) - how to work here" and len(index) == 2
-    assert index[1].startswith("- [Carried by just code]")
-    assert f"`{world.demo}` is `{world.checkout}` here." in (memory / "carried-by-just-code.md").read_text()
+    assert index[1].startswith("- [Carried by aw code]")
+    assert f"`{world.demo}` is `{world.checkout}` here." in (memory / "carried-by-aw-code.md").read_text()
     assert stat.S_IMODE((memory / "feedback.md").stat().st_mode) == 0o600
     assert stat.S_IMODE(memory.stat().st_mode) == 0o700
     assert (world.ours / "claude-config" / "manifest.json").is_file()

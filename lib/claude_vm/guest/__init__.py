@@ -1,6 +1,6 @@
 """What the new engine does inside a machine: the helper sent to it and never installed there, the inputs of the system
 layer that Ansible converges as a child with built-in modules only, and layer 2, the rest, in plain code
-(docs/architecture/engine.md §16.10).
+(docs/architecture/engine/10-guest.md §16.10).
 
 It imports ssh/, schema/, fleet/ and runs/ (the one starter of a child, and the run's directory), of vendors/ the
 verified downloads, keys, proxy and trust layer 2's install of Claude Code reads its release by, and of today's

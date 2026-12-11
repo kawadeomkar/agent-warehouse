@@ -1,5 +1,5 @@
 """The fleet's ID, its record and its mark (lib/claude_vm/fleet/record.py, mark.py and files.py; docs/architecture/
-engine.md §16.9).
+§16.9).
 
 A fleet's ID is a random UUID in its lowercase canonical form, held to `schema/patterns.py`'s `fleet_id`, the one
 pattern the pool's mark and an adopted machine's marker share. `fleet.json` holds it with the format number of every

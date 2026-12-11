@@ -1,5 +1,5 @@
 """Card G14: a destroy releases a VM from Claude Code, GitHub and Tailscale, and a failed release never stops its
-deletion (docs/architecture/engine.md §16.4): on F30's stand-in machines planted on the fake Proxmox's VMs, the fake
+deletion (§16.4): on F30's stand-in machines planted on the fake Proxmox's VMs, the fake
 Tailscale API over TLS, as tests/unit/test_release.py holds today's release."""
 
 from __future__ import annotations
@@ -287,7 +287,8 @@ def test_each_release_that_fails_is_said_and_never_stops_the_deletion(fake, stan
     assert expected in said, said
     assert ("Tailscale: removed from your tailnet" in said) == (fails in ("claude", "gh")), said
     assert ("signed out; GitHub" in said) == (fails != "claude"), said
-    assert "GitHub: gh signed out; its token is not one this project recorded making" in said or fails == "gh", said
+    hand = "GitHub: gh signed out; its token is not one this project recorded making (a sign-in by hand), and stays"
+    assert f"{hand} valid until revoked" in " ".join(said.split()) or fails == "gh", said
     assert _next(heard)[-1].startswith("Released - "), _next(heard)
 
 

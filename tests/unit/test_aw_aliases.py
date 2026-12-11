@@ -1,5 +1,5 @@
 """The aliases: lib/claude_vm/engine/aliases.py, `aw deploy --only ssh-config` and destroy's removal of a VM's alias
-(card G8; docs/architecture/engine.md §16.4).
+(card G8; docs/architecture/engine/4-engine.md §16.4).
 
 The SSH files are always the test's own: the managed file, the person's config and the product's known-hosts file
 under the test's home, and ssh -G asked of this computer's ssh through F30's stand-in (tests/unit/aw_machine.py), which

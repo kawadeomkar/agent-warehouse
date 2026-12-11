@@ -1,4 +1,4 @@
-"""Tailscale's web login, lib/claude_vm/guest/signin/tailscale.py's attend (docs/architecture/engine.md §16.10).
+"""Tailscale's web login, lib/claude_vm/guest/signin/tailscale.py's attend (§16.10).
 
 Every machine is F30's stand-in (tests/unit/aw_machine.py), reached through B3's runner and the stand-in ssh, as root by
 its sudo, its tailscale tests/molecule/fake_tailscale.sh, the node's state files in the machine's home. It carries

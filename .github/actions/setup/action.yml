@@ -8,11 +8,11 @@ description: >-
 inputs:
   python-version:
     # The Python of the job's virtualenv: by default the checkout's own
-    # environment's, the justfile's managed_python, which the launcher aw names
-    # too (tests/unit/test_justfile.py holds the three to one); the oldest the
-    # project takes, pyproject.toml's requires-python, for the one unit shard
-    # that runs on it (ci.yml's unit-oldest); and each of the two in turn for the
-    # engine job, which runs on both.
+    # environment's, the launcher aw's managed_python (tests/unit/test_justfile.py
+    # holds the two to one); the oldest the project takes, pyproject.toml's
+    # requires-python, for the one unit shard that runs on it (ci.yml's
+    # unit-oldest); and each of the two in turn for the engine job, which runs on
+    # both.
     description: The Python version the job's virtualenv is made on.
     default: "3.14"
   install:
@@ -28,7 +28,7 @@ runs:
   steps:
     # The runner image's own Python where it has that version, else the one
     # actions/setup-python keeps; uv uses it and never downloads its own
-    # (UV_PYTHON_DOWNLOADS in the justfile).
+    # (UV_PYTHON_DOWNLOADS in the launcher aw).
     - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
       with:
         python-version: ${{ inputs.python-version }}

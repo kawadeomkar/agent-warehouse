@@ -1,4 +1,4 @@
-"""The new engine's layout, and the rule between it and today's product (docs/architecture/engine.md §16.1).
+"""The new engine's layout, and the rule between it and today's product (§16.1).
 
 The engine that replaces the playbooks at 3.0 is built beside them: ten subpackages of lib/claude_vm/ and tools/aw,
 which runs them. The rule is one-way. Today's product never reaches the new engine, so nothing a person runs today
@@ -82,13 +82,17 @@ REACHED = {
 # What of today's product may name the new engine, each with why: a file, or a function or class of a Python file's
 # top level as <file>::<name>. The cutover's changes fill it.
 _DOCS_READER = (
-    "a reader behind tools/docs.py's --from-table, the cutover's, which imports the new engine inside itself: just docs"
-    " runs without the switch and loads none of it"
+    "a reader of tools/docs.py's, which writes its reference page from the new engine's tables since the flip (K14),"
+    " importing the new engine inside itself"
 )
 ALLOWED: dict[str, str] = {
     "tools/docs.py::commands_from_table": _DOCS_READER,
     "tools/docs.py::settings_from_table": _DOCS_READER,
     "tools/docs.py::controller_writes_from": _DOCS_READER,
+    "tools/mcp": "the agents' server's entry, which aw mcp registers: since the flip (K14) it starts the new engine's "
+    "server (cli/mcp_serve.py), its one backend",
+    "lib/claude_vm/status/model.py::aliases_line": "status's line for the aliases where the settings give none, which "
+    "only 2.x's status tool reaches: aw's printer writes it since K14c, imported inside the function",
 }
 
 # The settings every ansible-playbook run of today's reads, where the engine's Ansible folder is never named: its

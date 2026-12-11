@@ -1,5 +1,5 @@
 """A play's variables: one JSON file, given to layer 1's child as `-e @<file>`, in which no string can be read as a
-template (docs/architecture/engine.md §16.10).
+template (docs/architecture/engine/10-guest.md §16.10).
 
 ansible-core loads an extra-variables file as a trusted source, so a string in it that holds `{{`, `{%` or `{#` would be
 rendered as a template - a setting would be code. `wrap(value)` puts every string leaf as `{"__ansible_unsafe": s}`:

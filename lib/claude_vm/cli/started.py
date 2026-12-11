@@ -1,5 +1,5 @@
 """Where aw was started, as one word of WORDS, as tools/check started tells it, and the folder a run takes from there as
-a repository sync's source (docs/architecture/engine.md §16.3). Folders are compared by identity, never by name; git
+a repository sync's source (§16.3). Folders are compared by identity, never by name; git
 says each folder's repository. The standard library and the printer; runs/children.py's start_read,
 imported to ask git, and runs/detached.py's handing, imported to tell the agents' server's runs."""
 

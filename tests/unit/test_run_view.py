@@ -148,9 +148,11 @@ def test_the_stage_table_names_every_playbook_deploy_runs_in_the_order_it_runs_t
     assert sign_ins == ["Claude", "GitHub", "Tailscale"]
     named = {f.name for f in files} - {"deploy.yml", "discover.yml"}
     assert named <= set(STAGE_FILES), named - set(STAGE_FILES)
-    # What just deploy --only runs, a playbook of its own: playbooks/<the stage, - as _>.yml.
-    recipe = (REPO / "justfile").read_text()
-    only = re.search(r"\[arg\('STAGE', long='only', pattern='\(([a-z|-]+)\)\?'", recipe).group(1).split("|")
+    # What deploy --only names, a playbook of its own: playbooks/<the stage, - as _>.yml. The option is aw deploy's
+    # since the flip (K14), the one table's pattern: rewritten in place.
+    from claude_vm.schema.patterns import PATTERNS
+
+    only = re.fullmatch(r"\(([a-z|-]+)\)\?", PATTERNS["stage"].text).group(1).split("|")
     for stage in only:
         name = f"{stage.replace('-', '_')}.yml"
         assert (REPO / "playbooks" / name).is_file() and name in STAGE_FILES, name

@@ -24,8 +24,9 @@
 #                                        read, and said; and no VPN chosen, and the API's certificate not
 #                                        checked, are said, but --asking (just init, which sets both up)
 #   tools/check short <base> <main>    just test --short: the tree differs from <base>'s tip in no file of <main>'s
-#                                        but CLAUDE.md, docs/ and zensical.toml, in no new file of a folder
-#                                        today's product reads whole, nor in a test file the short set does not run
+#                                        but CLAUDE.md, .claude/rules/, docs/ and zensical.toml, in no new file of a
+#                                        folder today's product reads whole, nor in a test file the short set does not
+#                                        run
 set -eu
 # The character sets below are spelt out rather than written as ranges, so
 # no locale can widen them (a UTF-8 one may collate accented letters into
@@ -302,7 +303,7 @@ sections)
   done
   ;;
 settings)
-  # A setting 1.0 renamed (docs/guides/upgrading.md), still set in local.yml or
+  # A setting 1.0 renamed, still set in local.yml or
   # hosts.yml, would be read by nothing, without a word: each is named with the
   # name it has now. One set to "" or left empty sets nothing and passes. The
   # files are read as YAML by the environment's Python (<bin>): at the top of
@@ -344,7 +345,7 @@ RENAMED = {
 }
 
 
-# Each setting 2.1 removed with WireGuard (docs/guides/upgrading.md), still set in local.yml or hosts.yml, would
+# Each setting 2.1 removed with WireGuard, still set in local.yml or hosts.yml, would
 # be read by nothing, without a word. vpn_reach: lan, which changed nothing, is only warned of.
 # Read by nothing since 2.6, which installs Claude Code from its signed release rather than the installer script:
 # warned of, since a file that sets it changed what was installed through 2.5, and changes nothing now.
@@ -493,13 +494,13 @@ for path in paths:
             if NAMED_ANEW[name] in named:
                 # The new name is the one read: the old one beside it changes nothing.
                 print(f"warning: {path} sets both {name} and {NAMED_ANEW[name]}: {NAMED_ANEW[name]} is the one "
-                      f"used, and {name} is ignored, so take it out (docs/guides/upgrading.md)", file=sys.stderr)
+                      f"used, and {name} is ignored, so take it out", file=sys.stderr)
             else:
                 print(f"warning: {path} sets {name}, which 1.1 calls {NAMED_ANEW[name]}: it is still read, but "
-                      "rename it there (docs/guides/upgrading.md)", file=sys.stderr)
+                      "rename it there", file=sys.stderr)
         if name == "vpn" and value == "wireguard":
             print(f"error: {path} sets vpn to wireguard, which 2.1 removed: a VPN that routes your LAN reaches the "
-                  "VMs with vpn: none (docs/guides/upgrading.md)", file=sys.stderr)
+                  "VMs with vpn: none", file=sys.stderr)
             found = True
         elif name in CHOICES and value not in ("", None) and not (isinstance(value, str) and "{{" in value):
             rows, also = CHOICES[name]
@@ -514,17 +515,16 @@ for path in paths:
                 found = True
         if name == "vpn_reach" and value == "lan":
             print(f"warning: {path} sets vpn_reach, which 2.1 removed with WireGuard: lan changed nothing, so take it "
-                  "out (docs/guides/upgrading.md)", file=sys.stderr)
+                  "out", file=sys.stderr)
         elif name in RETIRED and value not in ("", None):
-            print(f"error: {path} sets {name}, which 2.1 removed with WireGuard: take it out "
-                  "(docs/guides/upgrading.md)", file=sys.stderr)
+            print(f"error: {path} sets {name}, which 2.1 removed with WireGuard: take it out", file=sys.stderr)
             found = True
         if name in REPLACED and value not in ("", None):
             print(f"warning: {path} sets {name}, which 2.6 reads no more: Claude Code is installed from its signed "
-                  f"release, {REPLACED[name]} (docs/guides/upgrading.md)", file=sys.stderr)
+                  f"release, {REPLACED[name]}", file=sys.stderr)
         if name in RENAMED and value not in ("", None):
             new, what = RENAMED[name]
-            print(f"error: {path} sets {name}, which is {new} from 1.0: {what} (docs/guides/upgrading.md)",
+            print(f"error: {path} sets {name}, which is {new} from 1.0: {what}",
                   file=sys.stderr)
             found = True
 # No VPN chosen anywhere: since 2.1 that is none, where it was Tailscale. Said once, naming the file a person sets it
@@ -532,8 +532,7 @@ for path in paths:
 if not chosen and not os.environ.get("ASKING") and any(os.path.exists(path) for path in sys.argv[2:]):
     local = next((path for path in sys.argv[2:] if path.endswith("local.yml")), sys.argv[-1])
     print(f"warning: {local} sets no vpn: since 2.1 that is none - no VM gets Tailscale, and a VM it is on keeps it,"
-          " unmanaged. Set vpn: tailscale or vpn: none to choose, or answer just init's question (docs/guides/"
-          "upgrading.md)", file=sys.stderr)
+          " unmanaged. Set vpn: tailscale or vpn: none to choose, or answer just init's question", file=sys.stderr)
 # The API's certificate not checked, once a host's hosts.yml is there: every run sends the token to whatever answers at
 # its address. Said until just init sets it up - never by just init, which does (docs/getting-started/proxmox-access.md).
 hosts = [path for path in sys.argv[2:] if os.path.basename(path) == "hosts.yml" and os.path.exists(path)]
@@ -547,16 +546,16 @@ PYTHON
   ;;
 short)
   # just test --short, the short set (docs/architecture/testing.md §11.1): for a change that touches no file of main's
-  # but CLAUDE.md, docs/ and zensical.toml, the pages' navigation, whose one test is in the set. The change is where the
-  # tree here differs from the integration branch's tip, <base>: the work tree, and what git neither tracks nor
-  # ignores, as a test run reads them - for a branch on that tip, its commits and what is not committed yet. Never
-  # <base>...HEAD: a machine sent a worktree's files over a checkout of main has none of its commits, so HEAD there is
-  # main's. Each changed path <main> has is refused by name, but those three, a deleted or renamed one too
+  # but CLAUDE.md, .claude/rules/, docs/ and zensical.toml, the pages' navigation, whose one test is in the set. The
+  # change is where the tree here differs from the integration branch's tip, <base>: the work tree, and what git neither
+  # tracks nor ignores, as a test run reads them - for a branch on that tip, its commits and what is not committed yet.
+  # Never <base>...HEAD: a machine sent a worktree's files over a checkout of main has none of its commits, so HEAD
+  # there is main's. Each changed path <main> has is refused by name, but those four, a deleted or renamed one too
   # (--no-renames); so is a new file in a folder today's product reads whole - roles/, playbooks/, filter_plugins/,
   # callback_plugins/, inventory/, molecule/, tests/molecule/ - which meets today's guards of that folder, none of them
-  # in the set, so that a change that adds one, the new engine's own included, runs the whole set; and so is a test
-  # file of tests/unit/ that is no engine file (test_aw_*.py) - pytest's test_*.py or *_test.py - which the set would
-  # not run. A branch it cannot read is a refusal, never a pass.
+  # in the set, so that a change that adds one, the new engine's own included, runs the whole set; and so is a test file
+  # of tests/unit/ that is no engine file (test_aw_*.py) - pytest's test_*.py or *_test.py - which the set would not
+  # run. A branch it cannot read is a refusal, never a pass.
   base=$2 main=$3
   top=$(git rev-parse --show-toplevel) || { echo "error: just test --short reads the change with git, and this is no git work tree" >&2; exit 1; }
   cd "$top"
@@ -585,7 +584,7 @@ short)
     $0 == "//" { past = 1; next }
     !past { main[$0] = 1; next }
     $0 == "" { next }
-    $0 == "CLAUDE.md" || $0 == "zensical.toml" || /^docs\// { next }
+    $0 == "CLAUDE.md" || $0 == "zensical.toml" || /^docs\// || /^\.claude\/rules\// { next }
     $0 in main { print "  " $0 ", which " name " has"; next }
     /^(roles|playbooks|filter_plugins|callback_plugins|inventory|molecule|tests\/molecule)\// {
       print "  " $0 ", new in a folder today\047s product reads whole, whose guards the short set does not run"
@@ -595,12 +594,12 @@ short)
       print "  " $0 ", a test the short set does not run: a test of the new engine is a file tests/unit/test_aw_*.py"
     }')
   if [ -n "$refused" ]; then
-    echo "error: just test --short is for a change that touches no file of $main's but CLAUDE.md, docs/ and zensical.toml, and the tree here differs from $base's tip in:" >&2
+    echo "error: just test --short is for a change that touches no file of $main's but CLAUDE.md, .claude/rules/, docs/ and zensical.toml, and the tree here differs from $base's tip in:" >&2
     printf '%s\n' "$refused" >&2
     echo "Run the whole set: just lint, just test unit and the scenarios that run what changed. A branch not on $base's tip differs in what landed there since: rebase it first." >&2
     exit 1
   fi
-  echo "just test --short: $count of the tree's paths differ from $base's tip, none of them $main's but CLAUDE.md, docs/ and zensical.toml"
+  echo "just test --short: $count of the tree's paths differ from $base's tip, none of them $main's but CLAUDE.md, .claude/rules/, docs/ and zensical.toml"
   ;;
 *)
   echo "usage: tools/check checkout <directory> | started <directory> | host <bin> <action> ... | vault <file>... | collections <bin> | names <name>... | project <name> | session <id> | sections <list> | settings <bin> <file>... | lock <file> <pid> <title> | unheld <file> | short <base> <main>" >&2

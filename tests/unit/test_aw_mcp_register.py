@@ -1,4 +1,4 @@
-"""aw mcp registers the agents' server over the program, tools/aw-mcp, with Claude Code (lib/claude_vm/engine/mcp.py,
+"""aw mcp registers the agents' server over the program, tools/mcp, with Claude Code (lib/claude_vm/engine/mcp.py,
 docs/architecture/engine/4-engine.md §16.4): test_mcp_register.py's cases, carried for aw mcp, through a stand-in
 claude first on PATH that records what it was asked and keeps the one entry it was given. No test runs the real
 claude, or reads or writes ~/.claude.json.
@@ -33,7 +33,7 @@ from claude_vm.fleet import overrides, paths, record, sealed, vaultkey
 NAME = "agent-warehouse"
 FLEET = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b"
 # The launcher's tools, as test_aw_install_checkout.py's checkout copies them, and the server's entry.
-TOOLS = ("env-run", "git-hook", "stale_scripts.py", "aw", "aw-mcp")
+TOOLS = ("env-run", "git-hook", "stale_scripts.py", "aw", "mcp")
 # The rules aw mcp prints, in aw's words where today's said just.
 RULES = ('"mcp__agent-warehouse__status"', '"mcp__agent-warehouse__cancel"', '"Bash(aw destroy:*)"')
 
@@ -139,8 +139,6 @@ def _expected(home: Path, checkout: Path, python: str, *extra: str, env: dict | 
     return [
         f"--checkout={checkout}",
         f"--python={python}",
-        f"--just={shutil.which('just', path=path) or 'just'}",
-        f"--uv={shutil.which('uv', path=path) or 'uv'}",
         f"--path={path}",
         f"--home={home}",
         f"--data-home={home / '.local' / 'share'}",
@@ -149,6 +147,16 @@ def _expected(home: Path, checkout: Path, python: str, *extra: str, env: dict | 
         f"--fleet-home={where.root}",
         f"--state={where.state}",
     ]
+
+
+def test_the_rules_let_every_tool_that_only_reads_run_and_ask_before_the_rest() -> None:
+    """Review 399's L10: hosts only reads, and READS left it out, so the rules asked before an agent listed the hosts.
+    The block aw mcp prints is JSON whole once braced: its allow list is READS's tools, hosts among them."""
+    text = mcp._rules()
+    rules = json.loads("{" + text[text.index('"permissions"') :] + "}")["permissions"]
+    assert rules["allow"] == [f"mcp__{NAME}__{name}" for name in mcp.READS] and f"mcp__{NAME}__hosts" in rules["allow"]
+    by_hand = ["Bash(aw destroy:*)", "Bash(aw settings:*)"]
+    assert rules["ask"] == [*(f"mcp__{NAME}__{name}" for name in mcp.ASKED), *by_hand]
 
 
 def test_it_registers_every_value_as_an_argument_reads_it_back_and_prints_the_rules(home, checkout, fleet):
@@ -160,7 +168,7 @@ def test_it_registers_every_value_as_an_argument_reads_it_back_and_prints_the_ru
     assert add[3:8] == ["--scope", "user", "--transport", "stdio", NAME]
     command = _registered(add)
     assert os.path.realpath(command[0]) == os.path.realpath(sys.executable)
-    assert command[1:3] == ["-I", str(checkout / "tools" / "aw-mcp")]
+    assert command[1:3] == ["-I", str(checkout / "tools" / "mcp")]
     assert command[3:] == _expected(home, checkout, command[0])
     asked = [["--version"], ["mcp", "get", NAME], ["mcp", "add", "--scope"], ["mcp", "get", NAME]]
     assert [call[1:4] for call in calls] == asked
@@ -347,7 +355,7 @@ def test_show_with_no_key_file_prints_the_command_and_an_entry_for_claude_deskto
     desktop = json.loads(result.stdout[result.stdout.index("{") :])
     entry = desktop["mcpServers"][NAME]
     assert os.path.realpath(entry["command"]) == os.path.realpath(sys.executable)
-    assert entry["args"][:2] == ["-I", str(checkout / "tools" / "aw-mcp")] and entry["args"][-1] == "--attended=1"
+    assert entry["args"][:2] == ["-I", str(checkout / "tools" / "mcp")] and entry["args"][-1] == "--attended=1"
     assert not [call for call in _calls(home) if call[1] == "mcp"]
     given = _mcp(home, checkout, "--show", "--attended=0").stdout
     assert given.count("--attended=0") == 2 and '"--attended=1"' not in given, given
@@ -412,7 +420,7 @@ def test_a_registered_release_runs_a_changing_tool_past_the_branch_guard_and_a_c
     assert mcp.register(mcp.Asked(), root=release, python=sys.executable, environ=environ, out=out, err=err) == 0
     [add] = _adds(home)
     command = _registered(add)
-    assert command[1:4] == ["-I", str(release / "tools" / "aw-mcp"), f"--checkout={release}"], command
+    assert command[1:4] == ["-I", str(release / "tools" / "mcp"), f"--checkout={release}"], command
     said = _deploy_said(command, home)
     assert said.startswith("deploy creates the VMs named, and none were: name them."), said
     assert _mcp(home, checkout).returncode == 0

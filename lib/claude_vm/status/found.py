@@ -231,7 +231,6 @@ def tailscale_found(part: model.Part, settings: model.Part, name: str, joined_be
             "tags_missing": [tag for tag in dict.fromkeys(tags) if tag not in mine] if tags else [],
             "settle_seconds": 0,
             "expired_elsewhere": joined and not login_ours and not pending,
-            "joined_tag": settings["joined_tag"],
             "joined_before": joined_before,
             "sign_in_follows": False,
             "auth_method": settings["auth_method"],

@@ -1,4 +1,4 @@
-"""The tracked release_signers holds the owner's key, and no other (card H14; docs/architecture/engine.md §16.3).
+"""The tracked release_signers holds the owner's key, and no other (card H14; docs/architecture/engine/3-cli.md §16.3).
 
 A release is checked against the release_signers of the release that runs (lib/claude_vm/cli/install.py), so a change
 of signer is a change someone must make on purpose: the file holds exactly one key line, its key the one O4 records

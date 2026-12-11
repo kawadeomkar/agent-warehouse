@@ -100,6 +100,14 @@ def printed_line(settings: Part, key: str, today: str, name: object = "") -> str
     return printed.replace(LINE_NAME, shlex.quote(str(name))) if name else printed
 
 
+def aliases_line(on: str) -> str:
+    """The aliases' line where the settings give none: deploy --only ssh-config as aw's printer writes it, then on,
+    the host's flag."""
+    from ..schema import printer
+
+    return printer.line("deploy", {"only": "ssh-config"}, refused=False, host_flag="") + on
+
+
 def _proxmox_way(settings: Part) -> str:
     """What to do where Proxmox was not read: the settings' own way, by the key the engine gave, else its hint."""
     return printed_line(settings, str(settings.get("proxmox_way") or ""), str(settings.get("proxmox_hint") or ""))
@@ -773,7 +781,7 @@ def _vm_items(vm: Part, settings: Part, live: bool) -> list[Record]:
             )
     aliases = settings.get("aliases_enabled")
     if aliases and vm.get("address") and vm.get("alias") is False and status == "running":
-        add("todo", "it has no SSH alias", printed_line(settings, "ssh_config", f"just deploy --only ssh-config{on}"))
+        add("todo", "it has no SSH alias", printed_line(settings, "ssh_config", aliases_line(on)))
     return items
 
 
@@ -982,7 +990,7 @@ def _ssh_items(vm: Part, settings: Part, live: bool, now: float) -> list[Record]
     add = functools.partial(_add, items, name)
     user = settings.get("vm_user") or "dev"
     on = _host_flag(settings)
-    ssh_config = printed_line(settings, "ssh_config", f"just deploy --only ssh-config{on}")
+    ssh_config = printed_line(settings, "ssh_config", aliases_line(on))
     claude_code = printed_line(settings, "claude_code", f"just deploy {name} --tags claude_code{on}", name)
     tailscale_line = printed_line(settings, "tailscale", f"just deploy {name} --tags tailscale{on}", name)
     ssh = vm.get("ssh")

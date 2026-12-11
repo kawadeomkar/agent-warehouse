@@ -292,7 +292,14 @@ child that ends with its run, the SSH runner's `ssh` children among them, a coro
 
 The children a run started are kept by kind, in memory, for the run's end (`attached.py`): `start` enters each, with its
 program's name, and `live(job, kind)` gives those still running, in the order they started. A master is entered
-nowhere, since no run ever ends one. **A run's end ends `ssh`, `ansible` and `program` children, and nothing else.**
+nowhere, since no run ever ends one. A cancel that comes while asyncio makes the child is put off: asyncio takes it
+while it connects the child's pipes by killing the child alone and reaping it, which leaves what the child forked
+meanwhile (`ssh`'s `ProxyCommand`) in a group with no leader, for good. So `start` waits for the child through it
+(`_waited`), ends its group as the SSH runner ends a cancelled call's, its second signal included
+([§16.6](6-ssh.md#166-ssh--the-runner-over-openssh)), enters nothing, and raises the last cancel, as asyncio did: the
+same exception, count and message, so a bound whose block ends at `start` still comes out a `TimeoutError`
+(`test_aw_children.py::test_a_cancel_while_asyncio_makes_a_child_ends_its_group_and_comes_out_of_start`).
+**A run's end ends `ssh`, `ansible` and `program` children, and nothing else.**
 
 **A child meant to outlive its run**, the editor or a page's opener, is `outlive(job, argv, env)`'s, the kind
 `outliving`: unmarked, in a session of its own, so that the terminal neither stops it nor hangs it up, the signals at
@@ -344,7 +351,9 @@ may hold, which `tests/unit/test_aw_children.py` holds with the signal raised in
 Nothing is written to a file, and nothing reads the process table. `tests/unit/test_aw_children.py` holds it, with real
 children that report what they were given (on Linux, a program that is not Python shows the kernel's own masks of the
 signals ignored and blocked), and holds four rules by scans of the new engine's code: a child process is started only
-through this module, by any of Python's ways, `posix`'s, a browser's opener, the standard library's own starts of
+through this module or by a starter `STARTERS` names with why - the person's editor (`fleet/editor.py`), the
+vault's key command (`fleet/vaultkey.py`), `aw mcp`'s checks (`engine/mcp.py`), the agents' server's runs
+(`cli/mcp_runs.py`), and the helper's own commands on a machine (`guest/helper/`) - by any of Python's ways, `posix`'s, a browser's opener, the standard library's own starts of
 `file` in `platform.architecture()` and of `uname -p` in `platform.processor()`, `platform.platform()` and
 `platform.uname()`, of `ldconfig` in `ctypes.util.find_library`, of `ip` in `uuid.getnode` and `uuid.uuid1`, a pager
 in `pydoc`, `imaplib.IMAP4_stream`'s command, `ensurepip` and `venv`, and a module or an attribute asked for by its

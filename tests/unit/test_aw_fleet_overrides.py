@@ -1,4 +1,4 @@
-"""The overrides (lib/claude_vm/fleet/overrides.py; docs/architecture/engine.md §16.9).
+"""The overrides (lib/claude_vm/fleet/overrides.py; docs/architecture/engine/9-fleet.md §16.9).
 
 Each layer outranks the one before, a value for one run above all; a row is read from the file of its home alone: a
 host's own from that host's settings.yml and no other host's, this computer's for a host from client.yml's map for that

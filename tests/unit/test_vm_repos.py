@@ -13,13 +13,14 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from harness import _failures, _pve, _results, fake_fleet
-from test_justfile import REPO, _just, _output, _playbook, _recording
+from harness import REPO, _failures, _pve, _results, fake_fleet
 from test_status import _status_run
 from test_vm_names import FROM_THE_HOST, PLAYBOOKS
 from test_vm_names import _playbook as _run_playbook
 
 from claude_vm import proxmox
+from claude_vm.cli import parse
+from claude_vm.schema import printer
 from claude_vm.tui.status import WIDTH, status_text
 
 CHECK = REPO / "tools" / "check"
@@ -34,14 +35,24 @@ def fleet(tmp_path):
     yield from fake_fleet(tmp_path)
 
 
-# --------------------------------------------------------------- the recipe's option ---
+# --------------------------------------------------------------- the command's option ---
+# Since the flip (K14) the option is aw deploy's, read by its parser and held by its rules (lib/claude_vm/schema/):
+# these cases were just deploy's, rewritten in place. What provision.yml takes as vm_repos is held below.
 @pytest.mark.parametrize(
     ("given", "names"),
     [("one", ["one"]), ("one,two.2,three-3", ["one", "two.2", "three-3"]), ("_x,A9", ["_x", "A9"])],
 )
-def test_deploy_passes_the_list_as_json(tmp_path: Path, given: str, names: list[str]) -> None:
-    run = _playbook(tmp_path, "deploy", "alpha", "--repos", given)
-    assert json.loads(run[run.index('{"vm_name": "alpha"}') + 2]) == {"vm_repos": names}, run
+def test_deploy_takes_the_list(given: str, names: list[str]) -> None:
+    reading = parse.read(["deploy", "alpha", "--repos", given])
+    repos = reading.values["repos"]
+    assert (repos.split(",") if isinstance(repos, str) else list(repos)) == names, reading.values
+
+
+def _refused(monkeypatch, words: list[str]) -> str:
+    monkeypatch.setattr(printer, "_program", printer.PROGRAM)
+    with pytest.raises(parse.Refused) as refused:
+        parse.read(words)
+    return refused.value.sentence
 
 
 @pytest.mark.parametrize(
@@ -53,15 +64,13 @@ def test_deploy_passes_the_list_as_json(tmp_path: Path, given: str, names: list[
         ["--repos", "a", "--only", "template"],
     ],
 )
-def test_a_list_is_refused_where_no_vm_is_provisioned(tmp_path: Path, args: list[str]) -> None:
-    result = _just("deploy", *args, settings=_recording(tmp_path))
-    assert result.returncode != 0 and "--repos gives a VM its list" in result.stderr, _output(result)
+def test_a_list_is_refused_where_no_vm_is_provisioned(monkeypatch, args: list[str]) -> None:
+    assert "--repos gives a VM its list" in _refused(monkeypatch, ["deploy", *args])
 
 
 @pytest.mark.parametrize("given", ["owner/name", ".claude", "-x", "a,,b", ",a", "a,", "a b", "a" * 101])
-def test_just_refuses_what_is_not_a_list_of_names(tmp_path: Path, given: str) -> None:
-    result = _just("deploy", "alpha", f"--repos={given}", settings=_recording(tmp_path))
-    assert result.returncode != 0, _output(result)
+def test_aw_refuses_what_is_not_a_list_of_names(monkeypatch, given: str) -> None:
+    assert _refused(monkeypatch, ["deploy", "alpha", f"--repos={given}"]).startswith("error: ")
 
 
 @pytest.mark.parametrize(

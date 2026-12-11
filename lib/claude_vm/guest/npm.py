@@ -1,5 +1,5 @@
 """Claude Code as npm installs it: the package, the read of npm's global list, and the version that list gives
-(docs/architecture/engine.md §16.10).
+(docs/architecture/engine/10-guest.md §16.10).
 
 Layer 2's install (layer2/claude_install.py) reads the list as root, as today's install_npm.yml does. Standard library
 only.

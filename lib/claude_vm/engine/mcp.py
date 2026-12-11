@@ -1,4 +1,4 @@
-"""aw mcp's handler: the agents' server, tools/aw-mcp, registered with Claude Code through its own command line, every
+"""aw mcp's handler: the agents' server, tools/mcp, registered with Claude Code through its own command line, every
 value an argument of the registered command and none an environment variable (§16.4)."""
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ PROGRAM_ROOT = Path(__file__).resolve().parents[3]
 NAME = "agent-warehouse"
 OLDEST = (2, 1, 309)
 SDK = "import mcp.server.mcpserver"
-READS = ("status", "settings", "logs", "log", "jobs", "job")
+READS = ("status", "settings", "logs", "log", "jobs", "job", "hosts")
 ASKED = ("deploy", "login", "code", "cancel")
 BY_HAND = ("destroy", "settings")
 
@@ -117,7 +117,7 @@ def register(
         assert claude is not None
         return _said(_run([claude, "mcp", "remove", "--scope", scope, NAME], where, environ), out, err)
     _checks(asked, root, python, claude, environ)
-    command = [python, "-I", str(root / "tools" / "aw-mcp"), *_arguments(asked, root, python, environ)]
+    command = [python, "-I", str(root / "tools" / "mcp"), *_arguments(asked, root, python, environ)]
     if asked.show:
         _show(scope, command, out)
         return EXITS["done"]
@@ -232,8 +232,6 @@ def _arguments(asked: Asked, root: Path, python: str, environ: Mapping[str, str]
     words = [
         f"--checkout={root}",
         f"--python={python}",
-        f"--just={shutil.which('just', path=path) or 'just'}",
-        f"--uv={shutil.which('uv', path=path) or 'uv'}",
         f"--path={path}",
         f"--home={environ.get('HOME', '')}",
     ]
@@ -304,7 +302,8 @@ def _add(
 
 
 def _rules() -> str:
-    tool = [f'"mcp__{NAME}__{name}"' for name in (*READS, *ASKED)]
+    reads = [f'"mcp__{NAME}__{name}"' for name in READS]
+    asked = [f'"mcp__{NAME}__{name}"' for name in ASKED]
     by_hand = {"destroy": printer.as_aw(Line("destroy", host_flag="")), "settings": printer.as_aw(Line("settings"))}
     bash = [f'"Bash({by_hand[verb]}:*)"' for verb in BY_HAND]
     intro = said(
@@ -314,15 +313,14 @@ def _rules() -> str:
         " ~/.claude/settings.json:\n",
         by_hand,
     )
-    rows = [", ".join(part) for part in (tool[:3], tool[3:6], tool[6:9], [tool[9], *bash])]
+    allow = [", ".join(reads[at : at + 3]) for at in range(0, len(reads), 3)]
+    ask = [", ".join(asked[:3]), ", ".join([*asked[3:], *bash])]
     return "\n".join(
         (
             intro,
             '  "permissions": {',
-            f'    "allow": [{rows[0]},',
-            f"              {rows[1]}],",
-            f'    "ask": [{rows[2]},',
-            f"            {rows[3]}]",
+            '    "allow": [' + ",\n              ".join(allow) + "],",
+            '    "ask": [' + ",\n            ".join(ask) + "]",
             "  }",
         )
     )

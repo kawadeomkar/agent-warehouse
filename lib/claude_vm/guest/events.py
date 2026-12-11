@@ -1,6 +1,6 @@
 """Layer 1's events, read: each line the product's stdout callback writes on the events pipe made one `step` event of
 the machine, handed to the run's own `emit` in the run's process, with every secret the run opened struck from it
-(docs/architecture/engine.md §16.10).
+(docs/architecture/engine/10-guest.md §16.10).
 
 The callback (guest/ansible/callback_plugins/aw_events.py) writes one JSON event a line; `Heard.read(stream)` reads them
 to the pipe's end and hands each, as it comes, to `job.emit("step", machine, text, ...)` (runs/job.py): the job's text

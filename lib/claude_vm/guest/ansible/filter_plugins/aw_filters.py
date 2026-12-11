@@ -1,5 +1,5 @@
 """The filters layer 1's child may call, and no other: plain_text, of lib/claude_vm/text.py, and sshd_match_spec, of
-lib/claude_vm/checks.py, the two the system play's roles call (docs/architecture/engine.md §16.10).
+lib/claude_vm/checks.py, the two the system play's roles call (docs/architecture/engine/10-guest.md §16.10).
 
 Only the configuration layer 1 generates names this folder (lib/claude_vm/guest/layer1.py's FILTERS), never today's
 filter_plugins/, whose filters run on this computer as a play calls them - proxmox_trust_holds opens a connection from

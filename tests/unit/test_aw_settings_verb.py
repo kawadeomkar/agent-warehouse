@@ -1,5 +1,5 @@
 """aw settings's reads, from the settings table under the overrides, with no Ansible, and its writes of one typed value
-(lib/claude_vm/fleet/settings_verb.py; docs/architecture/engine.md §16.9).
+(lib/claude_vm/fleet/settings_verb.py; docs/architecture/engine/9-fleet.md §16.9).
 
 The scenario of tests/unit/test_settings.py on the new files: two hosts, lab current and lab2, each with the settings
 it sets for itself and a value of its own; a value of the fleet's (vm_cores 4, tailscale_ssh on), one of this
@@ -69,6 +69,7 @@ from claude_vm.runs import locks
 from claude_vm.schema import printer
 from claude_vm.schema.words import EXITS, PLACEHOLDER
 from claude_vm.secret import Secret
+from claude_vm.ssh import runner
 
 FLEET = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b"
 HOSTS = {"lab": "192.0.2.20", "lab2": "192.0.2.21"}
@@ -943,6 +944,51 @@ def test_a_key_file_in_the_fleet_s_folder_is_refused_and_not_said(capsys) -> Non
     given = str(paths.fleet_dir(where) / "a-key-there")
     err = _refused(capsys, where, "never kept in", name="vault_key_file", value=given)
     assert "a-key-there" not in err
+
+
+# Each option a run's own check refuses, as a person would type it: one of every kind of its refusals, each table's
+# names by ssh's spelling and one in lower case, and two options the check takes.
+REFUSED_BY_A_RUN = (
+    *(f"{name}=x" for name in (*runner.REFUSED_OPTIONS.values(), *runner.UNDOING_OPTIONS.values())),
+    "port=2222",
+    "StrictHostKeyChecking=no",
+    "Compression=yes,compression=no",
+)
+
+
+def test_vm_ssh_options_takes_no_option_a_run_refuses_and_says_the_run_s_own_sentence(capsys) -> None:
+    """A run refuses such an option at its start (ssh/runner.py's _given): written, every run after it would stop.
+    So --value holds the value to that one check, and says its sentence, never one of its own that could differ."""
+    where = _fleet()
+    for given in REFUSED_BY_A_RUN:
+        with pytest.raises(runner.Refused) as by_a_run:
+            runner._given(overrides.typed(registry.row("vm_ssh_options"), given))
+        _refused(capsys, where, f"error: {by_a_run.value}\n", name="vm_ssh_options", value=given)
+    status, _out, err = _settings(capsys, name="vm_ssh_options", value="ServerAliveInterval=30,Compression=yes")
+    assert status == EXITS["done"], err
+    written = _literals(overrides.files(where, None)[2])["vm_ssh_options"]
+    assert written == {"ServerAliveInterval": "30", "Compression": "yes"}
+
+
+# A word of a secret's shape that fits an option's name (a letter, then letters and digits), typed as one by mistake.
+PASTED = "Letters0And0Digits0Only1"
+
+
+def test_vm_ssh_options_refusals_never_say_back_an_option_typed(capsys) -> None:
+    """Review 409, H1: a refusal names an option by ssh's spelling where the runner knows it, else by its place; and
+    M1: a number or a yes in the {name: value} form is refused saying the setting takes text."""
+    where = _fleet()
+    given = {
+        f"{PASTED}=": "value for the first option is one line of text",
+        f"Compression=yes,{PASTED}=a,{PASTED.lower()}=b": "the third option names the same option as the second option",
+        f"{{{PASTED}: 30}}": "value for the first option is a number: in the {name: value} form, quote it",
+        f"{{{PASTED}: yes}}": "value for the first option is a yes or no: in the {name: value} form, quote it",
+        "{ServerAliveInterval: 30}": "takes each value as text, and the value for the first option is a number",
+        "StrictHostKeyChecking=yes,stricthostkeychecking=yes": "vm_ssh_options gives StrictHostKeyChecking twice",
+    }
+    for value, says in given.items():
+        err = _refused(capsys, where, says, name="vm_ssh_options", value=value)
+        assert not [part for part in (PASTED, "letters0", "0and0", "only1") if part in err.lower()], err
 
 
 def test_edit_refuses_an_age_key_by_its_line_and_never_says_it(capsys, monkeypatch, tmp_path) -> None:

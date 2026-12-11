@@ -1125,12 +1125,15 @@ home, alias), and layer 1's own events lines of that machine's work:
 - **A key taken off.** Where `--remove-key` names a key (`Plan.remove_key`, its fingerprint held as `ssh-keygen -l`
   prints one), `keys.remove` takes it off the VM's account before its system layer ([§16.10](10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2), "A person's keys"): a key
   `vm_ssh_public_keys` lists, or one this computer's ssh offers, is refused by `deploy` before the run, and again for
-  each VM; one on no line of the VM's fails that VM with why, nothing changed; the lines it took are said.
+  each VM; the lines that hold it are read first (`keys.holding`), before layer 1 is decided on; the lines it took
+  are said, and a VM no line of which holds it is said to hold none and goes on, nothing changed and layer 1 decided
+  as without the flag, since a VM may never have held the key of a computer that is lost.
 - **Layer 1 left out.** Once the VM is reached, `desired.decide`
   ([§16.10](10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2), "What a machine should be") says
   whether layer 1's child runs: it is left out, its steps drawn skipped and one line saying so, only where the run
-  names no `--tags` (`Plan.named`) and no `--remove-key`, the record's `converged` is the digest the settings and code
-  make now, no row of `desired.TABLE` leaves it to the child (passwordless sudo off, a task file with no row), and the
+  names no `--tags` (`Plan.named`) and no `--remove-key` whose key a line holds, the record's `converged` is the digest
+  the settings and code make now, no row of `desired.TABLE` leaves it to the child (passwordless sudo off, a task file
+  with no row), and the
   helper's `present`, as root, finds nothing due (apt's upgrades, its lists past their age, a download left, a package
   or a file layer 1 installs gone, npm's packages at another version, cloud-init not done) and every state it reads as
   the record's `present` says the last converge left it. Else the reason is one line, where the record held a digest,
@@ -1327,7 +1330,7 @@ line where `--list-extensions` lacks it, and its settings read, never written, f
 does, where VS Code itself keeps them (the person's configuration folder, `fleet/paths.py`'s `config_home`, the one
 name of `XDG_CONFIG_HOME`); Zed: each `zeditor`, then `zed`, on `PATH` asked `--version` until one says Zed, which is taken and no command after
 it started, and its tasks file's first line read for the marker, one there that cannot be read taken as someone
-else's, left and said), the plan, refused where it refuses, and its writes on the VM as its account, all in
+else's, left and said), the plan, refused where it refuses, then GitHub's step of the Claude terminal (`github_decided`; VS Code's terminal, where `github_auth` is on and its method is not `token`): the VM's own gh read first, on its connection, and nothing more where it holds a login; else, before any count reads the fleet, this run's own mark of its count (`helpers/github-counting-<ID>` in `code`'s own directory, 0600, the run's ID in it; its path, the go's and their folder looked at for a link first, that directory and its helpers made where new), which every other count reads as a sign-in under way and the terminal never reads, then the fleet's device-flow logins counted once, as `aw login` counts them (`signin_github.py`'s `counted`, 16.10's `count`), the VM opened left out and each other signed-out VM's marks (16.10's) counted as a login, so that of two runs at once at least one sees the other; the mark removed, by its ID, on every way out the run lives through (a held count, a failed one, a fault, Ctrl-C, SIGTERM, SIGHUP, the cancel grace), and one a SIGKILL leaves only holds other counts back for fifteen minutes, said, and starts no flow; under ten, and only there, the go (`helpers/github-go`, 0600, the run's ID in it), which the terminal of the new engine's task needs to start the flow: there under fifteen minutes old by the VM's clock when the terminal starts, and linked by it, as the flow starts, to the flow's own mark (`helpers/github-flow`, never over another, then touched; none where that is a link or no file, and none while another window's flow mark on the VM is under `WAIT`), which every count reads as under way for `WAIT` and only that terminal removes, once its flow ends, where it still holds the go's ID, so that a go serves one flow and a window reopened after its flow started, or fifteen minutes after its go was written, starts none and says the `aw login` line, and no later `aw code` removes another's go or a flow's mark; at ten counted, where the count could not be read or where the step fails, no go written and the plan made again with the git protocol empty and, as GitHub's line and in the report, the sentence that names `aw login <name> --only github` with the host's `--host`, which counts again and asks before an eleventh (`test_aw_code.py`, `test_code_session.py`, `test_aw_signin_github_count.py`); and its writes on the VM as its account, all in
 `code`'s own directory: that directory where anything goes into it (0755 where new), the plan's directories (the same,
 one there keeping its mode), the helpers it names (`playbooks/files/`, unchanged, 0644) and its files, each into a file
 beside it and renamed into place where its bytes or its mode differ; every one of those paths is looked at first, and a
@@ -1350,13 +1353,14 @@ from the notes' "written by" line, these two taking `aw` or `just`, the word who
 writes does not change by a byte; Zed's marker
 keeps `just code`, which `test_persisted_names.py` pins. No trust is set and no question of VS Code's, Zed's or
 Claude Code's answered. Every command on the VM is one of `READS` or `WRITES`, by name, a fixed script given its values
-as arguments, run by one function (`Opening.on_machine`); every command here one of `HERE`'s, by `Opening.here`. The
+as arguments, run by one function (`Opening.on_machine`), but GitHub's step's read of the VM's own gh, the count's probe
+(`signed_in`, `test_aw_code.py`'s VS Code window holds it); every command here one of `HERE`'s, by `Opening.here`. The
 steps are `deploy`'s editor stage's; inside `deploy` (`window(...,
 in_deploy=True)`, which the whole chain composes) every failure is said under matter `editor` with the `code` line that opens it
 later - for a VM found stopped, under `vm`, the deploy that starts it - and the stage ends skipped, stopping nothing.
 `tests/unit/test_aw_code.py` holds it: the commands by name against what F30's stand-in machine was sent, Zed's and VS
 Code's windows through stand-ins of their commands that record how they were started, each refusal with nothing written
-and no editor started, and `tests/unit/test_code_live.py`'s cases at a terminal; `tests/unit/test_aw_session_notes.py`
+and no editor started, and the 2.x `test_code_live.py`'s cases at a terminal; `tests/unit/test_aw_session_notes.py`
 the notes, `test_session_notes.py`'s cases rendered by `notes_text` as Ansible renders them and, with `aw`, today's but
 for the program's name, every command line in them the printer's, and nothing on the stand-in machine or printed by
 its helpers saying `just` before a verb.
@@ -1610,10 +1614,10 @@ syntax-tree scan of `engine/` and `guest/` for a `report` or `next` event emitte
 the stand-in machines printing a summary line each and the NEXT STEPS block in today's order, each line ending with its
 host where the fleet has two; and the order of the engine's matters beside today's.
 
-**The agents' server registered: `mcp.py`.** `aw mcp` (card I6) is today's `just mcp` in Python: it registers the
-agents' server over the program, `tools/aw-mcp` (16.3), the entry for a checkout and for a release alike until H14 gives
+**The agents' server registered: `mcp.py`.** `aw mcp` (card I6) registers the
+agents' server over the program, `tools/mcp` (16.3), the entry for a checkout and for a release alike until H14 gives
 the installed program an entry of its own, through Claude Code's own command line, `claude mcp add
---scope user --transport stdio agent-warehouse -- <python> -I tools/aw-mcp <arguments>` (local scope, that one
+--scope user --transport stdio agent-warehouse -- <python> -I tools/mcp <arguments>` (local scope, that one
 project's, with `--project-dir`, from its repository's root), and the product writes nothing in `~/.claude.json`
 itself. Every value the server needs is an argument of the registered command, never an environment variable, which a
 project's `.claude/settings.json` could set: today's (the checkout, the interpreter `aw` runs on, `just` and `uv`, the
@@ -1635,6 +1639,6 @@ back with `claude mcp get`, and Claude Code's permission rules printed with `aw`
 (`printer.as_aw`, 16.2), since an agent in another project types `aw`, never `./aw`; `--show` prints the command and an
 entry for Claude Desktop and registers nothing, `--remove` takes the entry out; neither opens the store, so `--show`
 prints the entry whatever the vault's state (its other checks stand), and only an add is refused where a run could not
-open it. `tests/unit/test_aw_mcp_register.py` carries `tests/unit/test_mcp_register.py`'s cases against a stand-in
+open it. `tests/unit/test_aw_mcp_register.py` carries the 2.x `test_mcp_register.py`'s cases against a stand-in
 `claude`, each refusal by its sentence, starts the server from the recorded command, runs a changing tool's call from a
 registered release past the guard and refuses one from a checkout off `main`, and prints the rules for `aw` from `./aw`.

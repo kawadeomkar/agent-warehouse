@@ -14,10 +14,10 @@ from collections.abc import Iterable
 
 from claude_vm.sessions import Json, Plan, Record, claude_project_folder, git_repository, github_repository
 
-# The note just code writes beside a carried memory folder's notes, and the line that indexes it in MEMORY.md.
-NOTE = "carried-by-just-code.md"
+# The note aw code writes beside a carried memory folder's notes, and the line that indexes it in MEMORY.md.
+NOTE = "carried-by-aw-code.md"
 NOTE_LINE = (
-    f"- [Carried by just code]({NOTE}) - where the paths of the machine these notes were copied from are on this VM"
+    f"- [Carried by aw code]({NOTE}) - where the paths of the machine these notes were copied from are on this VM"
 )
 # The settings carried by default: the model and effort the person works at, preferences - a name, a level, a switch
 # that names no path and runs nothing - and what commits made there say of Claude. Each is an item of its own.
@@ -136,13 +136,13 @@ def memory_note(here_checkout: object, there_checkout: object, here_memory: obje
         return ""
     return (
         "---\n"
-        "name: carried-by-just-code\n"
-        'description: "Where the paths of the machine just code copied these notes and sessions from are on this VM"\n'
+        "name: carried-by-aw-code\n"
+        'description: "Where the paths of the machine aw code copied these notes and sessions from are on this VM"\n'
         "metadata:\n"
         "  type: reference\n"
         "---\n"
         "\n"
-        "agent-warehouse's just code copied this repository's auto memory, and its Claude Code sessions, from another\n"
+        "agent-warehouse's aw code copied this repository's auto memory, and its Claude Code sessions, from another\n"
         "machine. Older notes and resumed sessions name that machine's paths:\n"
         "\n"
         f"- `{here_checkout}` is `{there_checkout}` here.\n"
@@ -151,8 +151,8 @@ def memory_note(here_checkout: object, there_checkout: object, here_memory: obje
         "  it reaches this checkout through git alone.\n"
         "- That machine's own SSH hosts, keys and tools may not be reachable from here.\n"
         "\n"
-        "**How to apply:** read a path from before the copy through this list before acting on it. just code writes\n"
-        "this file again on each copy while it is as just code wrote it.\n"
+        "**How to apply:** read a path from before the copy through this list before acting on it. aw code writes\n"
+        "this file again on each copy while it is as aw code wrote it.\n"
     )
 
 

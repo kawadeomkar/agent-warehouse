@@ -815,8 +815,9 @@ web-login cases against `tests/molecule/fake_tailscale.sh` on stand-in machines,
 
 **GitHub's device flow.** `lib/claude_vm/guest/signin/github.py`'s `attend(ctx, *, fleet, run=None, show=None)` is one attempt at today's
 `device_flow.yml` on one machine. It reads the settings as gh's step does (`layer2/github.py`'s `wanted`), with
-`github_projects_clone_protocol` and `login_desktop`, and gh's state by that step's `read`, and starts a flow only where
-`due` holds: the run manages gh, the method takes the web (web, or auto with no token), gh reports its state, and it
+`github_projects_clone_protocol` and `login_desktop` (and `vm_projects_dir` and `editor_files_dir`, for the go's
+path: `ROWS`), and gh's state by that step's `read`, and starts a flow only where `due` holds: the run manages gh,
+the method takes the web (web, or auto with no token), gh reports its state, and it
 holds no login but one GitHub refused; a machine it does not sign in gets that step's report, no flow and `None`. `due`
 departs from today's `github_projects_login_due`, which signs in again over a login gh could not check with GitHub
 (GitHub out of reach, say): on a clean slate a login made by hand stays, and gh's step's report already says that the
@@ -824,14 +825,16 @@ run leaves it as it is. The flow is `gh auth login --hostname github.com --git-p
 --skip-ssh-key`, with `--scopes` where `github_login_scopes` sets any, run as the machine's account as a child the run
 holds (B3's `hold`), under today's wait of 930 seconds, which is also its far end's `timeout`, and under X26's wrapper,
 `lib/claude_vm/guest/signin/__init__.py`'s `WRAPPER`, which `wrapped` puts in front of a held sign-in's command with
-that sign-in's own name for bash's `$0`: `bash -c 'exec "$@" < <(exec 2>/dev/null; cat; kill -TERM 0)' aw-signin gh
-auth login …`. gh never reads its input and, with its channel gone, polls until its code expires, about
-fifteen minutes; `sshd` runs the command as the leader of a process group of its own, the process substitution alone
-holds the channel's input, so its `cat` reads its end however the channel ends (the flow ended here, the run's end
-killing its `ssh`, the run killed and the kernel closing its pipe) and `kill -TERM 0` ends the whole group, gh with it,
-while a gh that ends by itself keeps its exit status. Nothing is written on the machine for the flow and no pid is
-kept: the group is the record. Its output is read a line at a time as it comes, on both streams (`Held.lines()` and
-`errors()`): gh 2.106.0 with no terminal prints all of it on standard error. The code is the first word of GitHub's
+that sign-in's own name for bash's `$0`: `bash -c 'exec "$@" < <(exec 2>/dev/null; cat; kill -TERM 0)' aw-signin gh auth
+login …`; GitHub's own (`UNMARKING`) takes the flow's mark (`FLOW_MARK`, below) as `$1` and removes it before its
+`kill`, so that the mark ends with the flow, the run killed too. gh never reads its input and, with its channel gone,
+polls until its code expires, about fifteen minutes; `sshd` runs the command as the leader of a process group of its
+own, the process substitution alone holds the channel's input, so its `cat` reads its end however the channel ends (the
+flow ended here, the run's end killing its `ssh`, the run killed and the kernel closing its pipe) and `kill -TERM 0`
+ends the whole group, gh with it, while a gh that ends by itself keeps its exit status. Nothing is written on the
+machine for the flow but its mark, and no pid is kept: the group is the record. Its output is read a line at a time as
+it comes, on both streams (`Held.lines()` and `errors()`): gh 2.106.0 with no terminal prints all of it on standard
+error. The code is the first word of GitHub's
 shape, `XXXX-XXXX`, within 30 seconds, else the flow is ended and the machine fails with what gh said, every page it
 named that is not GitHub's own withheld. The code goes on the run's redaction list at once, so no event and no record
 carries it, and is shown in one line: by the caller's `show`, else on standard error only where `at_terminal` holds
@@ -892,7 +895,26 @@ report (`not_started`), the same logins as the line and the machines unread, and
 `aw settings github_auth_method --value auto` where the method is `web` (which never uses a stored token), and then
 `Wanted`'s `configure_command`; `attend` returns `None`.
 `tests/unit/test_aw_signin_github_count.py` holds it on eleven stand-in machines, the question at a pseudo-terminal of
-the test's own.
+the test's own. Every road that starts gh's device flow is held to the ten: `aw deploy` and `aw login` through
+`attend`, and the Claude terminal of `aw code`'s VS Code window, which `code` counts for as the window is planned,
+which starts no flow at ten counted or with no count, and which starts one only where the go its `aw code` left, once
+its count passed, was under `GO_MINUTES` (fifteen) old when the terminal started (16.4's `code`). Every sign-in leaves
+its mark on its machine before its count reads the fleet, only its owner removes it, and every count reads each
+signed-out machine's marks (`GOING`, by that machine's own clock) as a sign-in under way, counted as a login
+(`pending`) and named in the line: `attend`'s `FLOW_MARK` (`~/.config/agent-warehouse/gh-device-flow`, 0600, the run's
+ID in it), written before its count and again as its flow starts, and removed, where it is the run's own, once its flow
+ends (`_unmarked`, and the flow's wrapper `UNMARKING`), read for `WAIT`'s 930 seconds, the longest its flow runs; and,
+in `code`'s helpers (`go_file`'s folder, from `vm_projects_dir` and `editor_files_dir`, under its home), each run's
+own mark of its count (`COUNTING` and its ID, `github-counting-<ID>`, every one read), written before its count and
+removed by that run alone on every way out, which no terminal reads, and its go (`GO`, `github-go`), written only after
+a count that passed, both read for `GO_MINUTES`; and the terminal's mark of its flow (`FLOWING`, `github-flow`), read
+for `WAIT`, the go linked to it, never over another, and touched as the flow starts, and removed by that terminal alone
+once the flow ends, where it still holds the go's ID; while one is under its bound, no other window of the VM starts a
+flow, and one past it, which marks nothing, is removed before the link while it holds the ID it was read with. Every
+mark, and the go, is refused before the write where it is a link or no file (`MARK`, `code`'s `FILE`, the terminal's
+look). So of two runs that count at once, or of one that
+counts while another's flow is under way, at least one counts the other: both may be held, each saying so, and `aw
+login` asks; neither makes an eleventh unasked. `attend` and `code` both give `count` the go's path.
 
 **Claude's sign-in.** `lib/claude_vm/guest/signin/claude.py` holds `claude auth login` as the run's own `ssh` child,
 as the machine's user, for as long as the person takes, to a deadline; nothing waits on the machine once that child is
@@ -996,8 +1018,10 @@ as the account, never as root (`layer1.PLAY_NAMES` holds its one variable, the k
 variables file, which no template reads). The pattern is the key's type and base64 at the place `sshd` reads a key,
 within one line, so a line of another key whose option or comment names this one is kept; `lineinfile` writes through a
 linked `~/.ssh` and keeps the file's mode. The file is read again after, and must be what it was less those lines.
-Refused with nothing changed: a key the list names, which the next configure would put back; a key this computer's ssh
-offers the machine, which the run may be using; and a fingerprint on no line. What ssh offers is asked of ssh for each
+A fingerprint on no line is no key to take off: nothing is run or changed, and the VM is said to hold none and goes
+on, since a VM may never have held the key of a computer that is lost. Refused with nothing changed: a key the list
+names, which the next configure would put back; and a key this computer's ssh offers the machine, which the run may be
+using. What ssh offers is asked of ssh for each
 machine (`runner.shown`, `ssh -G` with the machine's whole line: the product's options, `vm_ssh_options`, the person's
 own `~/.ssh/config`): the agent its `identityagent` names (a path, `${VAR}` or ssh's older `$VAR`, else the run's
 `SSH_AUTH_SOCK`), asked for its keys, and each `identityfile`'s public half; an identity file that is there whose public

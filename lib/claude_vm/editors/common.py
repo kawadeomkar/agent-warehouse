@@ -12,10 +12,10 @@ from .model import Editor, OpenInputs, Probe, vm_path
 
 # The helpers' directory in just code's own on the VM: code_helpers_dir, a promised name.
 HELPERS: Final = "helpers"
-# The first line of every file in JSON with comments just code writes for an editor to read: one there without it is
-# someone else's, and left as it is. Written on VMs, so it stays (tests/unit/test_persisted_names.py).
-MARKER: Final = "// Written by just code (agent-warehouse); edits here are overwritten."
-# The same, as 1.x wrote it: a file that starts with it is just code's too, and is written again with MARKER.
+# The first line of every file in JSON with comments aw code writes for an editor to read: one there without it is
+# someone else's, and left as it is. Written on VMs, so it is held (tests/unit/test_persisted_names.py).
+MARKER: Final = "// Written by aw code (agent-warehouse); edits here are overwritten."
+# The same, as 1.x wrote it: a file that starts with it is aw code's too, and is written again with MARKER.
 MARKER_1X: Final = "// Written by just code (claude-on-proxmox); edits here are overwritten."
 # The program a line names where the inputs give none: today's code.yml's.
 TODAY: Final = "just"

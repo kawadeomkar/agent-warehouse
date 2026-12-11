@@ -1,5 +1,5 @@
 """GitHub's device flow on one machine, today's roles/github_projects/tasks/device_flow.yml (docs/architecture/
-engine.md §16.10): the fleet's device-flow logins counted against GitHub's ten, an eleventh asked about first, gh auth
+§16.10): the fleet's device-flow logins counted against GitHub's ten, an eleventh asked about first, gh auth
 login --web held as an ssh child under X26's wrapper, its one-time code read from either stream and shown only at an
 attached run's terminal, GitHub's own page opened and the code copied here under login_desktop, the wait for gh to
 end, gh's state read again, and the login recorded as this product's by its own marker."""
@@ -7,18 +7,19 @@ end, gh's state read again, and the login recorded as this product's by its own 
 from __future__ import annotations
 
 import dataclasses
+import posixpath
 import re
 import shutil
 import sys
 from collections.abc import AsyncIterator, Callable, Collection, Mapping
 from typing import TYPE_CHECKING
 
-from claude_vm import text
+from claude_vm import sessions, text
 from claude_vm.fleet import registry
 from claude_vm.guest import states
-from claude_vm.guest.layer2 import claude_settings, github
+from claude_vm.guest.layer2 import github
 from claude_vm.guest.layer2.step import Context, Failed
-from claude_vm.guest.signin import open_page, wrapped
+from claude_vm.guest.signin import open_page
 from claude_vm.runs import children
 from claude_vm.schema import printer
 from claude_vm.schema.words import Line
@@ -32,7 +33,7 @@ if TYPE_CHECKING:
     from claude_vm.runs.job import Job
 
 # §16.10
-ROWS = ("github_projects_clone_protocol", "login_desktop")
+ROWS = ("github_projects_clone_protocol", "login_desktop", "vm_projects_dir", "editor_files_dir")
 PROTOCOLS = registry.row("github_projects_clone_protocol").choices
 PAGE = "https://github.com/login/device"
 CODE = re.compile(r"(?<![A-Za-z0-9-])[A-Z0-9]{4}-[A-Z0-9]{4}(?![A-Za-z0-9-])")
@@ -47,7 +48,7 @@ NAME = "aw-signin"
 CLIPBOARDS = (("pbcopy",), ("wl-copy",), ("xclip", "-selection", "clipboard"))
 CLIPBOARD_SECONDS = 5.0
 DEVICE_MARKER = states.GITHUB_DEVICE_MARKER.removeprefix("~/")
-MARKER_MODE = "0600"
+FLOW_MARK = states.GITHUB_FLOW_MARK.removeprefix("~/")
 ELSEWHERE = (
     " gh on the machine named another page, not GitHub's own, so it is neither shown nor opened here: authorise only if"
     " this machine is one you just created or know to be yours."
@@ -65,6 +66,46 @@ DOCUMENTED = (
 )
 YES, NO = "y", "n"
 UNCHECKED = "unchecked"
+# §16.4
+GO = "github-go"
+COUNTING = "github-counting-"
+FLOWING = "github-flow"
+GO_MINUTES = 15
+GOING = """cd || exit 2
+now=$(date +%s)
+going() {
+  if [ -f "$1" ] && [ ! -L "$1" ] && t=$(date -r "$1" +%s 2>/dev/null) && [ $((now - t)) -lt "$2" ]; then
+    printf '%s\\n' "$1"
+  fi
+}
+while [ "$#" -ge 2 ]; do
+  case $1 in
+    *-) for f in "$1"*; do going "$f" "$2"; done ;;
+    *) going "$1" "$2" ;;
+  esac
+  shift 2
+done
+"""
+MARK = """set -eu
+f="$HOME/$1"
+if [ -L "$f" ] || { [ -e "$f" ] && [ ! -f "$f" ]; }; then echo refused; exit 0; fi
+umask 077
+mkdir -p -- "$(dirname -- "$f")"
+tmp=$(mktemp "$f.XXXXXX")
+trap 'rm -f -- "$tmp"' EXIT
+printf '%s\\n' "$2" > "$tmp"
+mv -f -- "$tmp" "$f"
+trap - EXIT
+echo marked
+"""
+UNMARK = 'f="$HOME/$1"; if [ -f "$f" ] && [ ! -L "$f" ] && [ "$(head -n 1 -- "$f")" = "$2" ]; then rm -f -- "$f"; fi'
+UNMARKING = (
+    "bash",
+    "-c",
+    'm=$1 i=$2; shift 2; exec "$@" < <(exec 2>/dev/null; cat; f="$HOME/$m";'
+    ' [ -L "$f" ] || [ "$(head -n 1 -- "$f")" != "$i" ] || rm -f -- "$f"; kill -TERM 0)',
+)
+PENDING = "pending"
 TWO_WAYS = "{login} at a terminal, which asks first; or one token for every machine, {vault}, then {configure}"
 WEB_WAYS = (
     "{login} at a terminal, which asks first; or one token for every machine, {vault}, {auto} (web never uses a stored"
@@ -87,9 +128,10 @@ class Signin:
 @dataclasses.dataclass(frozen=True)
 class Count:
     """The device-flow logins (gh's of kind oauth) this run read on the fleet's running machines, how many machines it
-    read, the running ones it could not read, by name, each counted as a login, how many it left out as stopped, and of
+    read, the running ones it could not read, by name, each counted as a login, how many it left out as stopped, of
     the unread those whose gh holds a login it could not check with GitHub, by name, and those with no Target, each by
-    name with the reason it has none."""
+    name with the reason it has none, and the signed-out ones with a sign-in under way (attend's FLOW_MARK, or aw code's
+    mark of its count, its go or its terminal's flow mark: GOING's), each a login."""
 
     logins: int = 0
     read: int = 0
@@ -97,14 +139,41 @@ class Count:
     stopped: int = 0
     unchecked: tuple[str, ...] = ()
     unreached: tuple[tuple[str, str], ...] = ()
+    pending: tuple[str, ...] = ()
 
     @property
     def number(self) -> int:
         """The number a device flow started now makes of GitHub's ten."""
-        return self.logins + len(self.unread) + 1
+        return self.logins + len(self.unread) + len(self.pending) + 1
 
 
-async def _kind(job: Job, target: runner.Target, env: Mapping[str, str]) -> str | None:
+def go_file(settings: Mapping[str, object], home: str = ".") -> str:
+    """The go aw code leaves for its window's Claude terminal (GO, in the helpers of code's own directory), from
+    vm_projects_dir and editor_files_dir as sessions.py names the folders, under home (".": the machine's own)."""
+    projects = sessions.projects_dir(settings.get("vm_projects_dir"), home)
+    return f"{sessions.just_code_dir(projects, settings.get('editor_files_dir') or '')}/helpers/{GO}"
+
+
+async def _going(job: Job, target: runner.Target, env: Mapping[str, str], go: str) -> str | None:
+    helpers = posixpath.dirname(go)
+    marks = ["./" + FLOW_MARK, str(int(WAIT))]
+    for name, seconds in ((GO, GO_MINUTES * 60), (COUNTING, GO_MINUTES * 60), (FLOWING, int(WAIT))) if go else ():
+        marks += [posixpath.join(helpers, name), str(seconds)]
+    result = await runner.run(job, target, ["sh", "-c", GOING, "sh", *marks], None, github.QUICK, env)
+    if not isinstance(result, runner.Done) or result.status not in (0, 1):
+        return None
+    return PENDING if any(line.strip() for line in result.lines) else "none"
+
+
+async def signed_in(job: Job, target: runner.Target, env: Mapping[str, str]) -> bool:
+    """Whether gh on target holds a login, as the count reads it: not where it is signed out, has no gh, could not be
+    read or holds a login it could not check with GitHub."""
+    return await _kind(job, target, env, marks=False) not in (None, UNCHECKED, "none")
+
+
+async def _kind(
+    job: Job, target: runner.Target, env: Mapping[str, str], go: str = "", marks: bool = True
+) -> str | None:
     asked = {"user": target.account, "github": {"marker": COUNT_MARKER, "marker_1x": ""}}
     found = await states.document(job, target, asked, env=env, limits=github.QUICK)
     user = found.get("user")
@@ -118,16 +187,24 @@ async def _kind(job: Job, target: runner.Target, env: Mapping[str, str]) -> str 
         return str(part.get("kind") or "none")
     active = github.active(tuple(str(status.get("stdout") or "").splitlines()))
     held = github.Found(True, state=str(active.get("state") or ""), error=str(active.get("error") or ""))
-    return UNCHECKED if held.held and not held.signed_in and not held.refused else "none"
+    if held.held and not held.signed_in and not held.refused:
+        return UNCHECKED
+    return await _going(job, target, env, go) if marks else "none"
 
 
 async def count(
-    job: Job, fleet: Mapping[str, runner.Target | str | None], *, env: Mapping[str, str], own: Collection[str] = ()
+    job: Job,
+    fleet: Mapping[str, runner.Target | str | None],
+    *,
+    env: Mapping[str, str],
+    own: Collection[str] = (),
+    go: str = "",
 ) -> Count:
-    """The device-flow logins on fleet, but the names in own, each machine by its name with its Target where it runs,
-    the reason it has none where it runs with none, and None where it is stopped: gh's kind of login as the probe reads
-    it (guest/states.py), every machine at once, its token never leaving it; a running machine it could not read, or
-    whose gh holds a login it could not check with GitHub, is named unread."""
+    """The device-flow logins on fleet but own's (each name's Target, why it has none, or None: stopped), gh's kind as
+    the probe reads it (guest/states.py) on every machine at once, its token never leaving it; a running machine it
+    could not read, or whose gh holds a login it could not check, unread; a signed-out one with a sign-in under way,
+    pending: attend's FLOW_MARK or the terminal's mark of a flow under WAIT's seconds old by its own clock, or aw code's
+    go or a run's mark of its count (COUNTING and its ID) under GO_MINUTES, in the folder of go (go_file's)."""
     import asyncio
 
     if not isinstance(fleet, Mapping) or not all(
@@ -142,13 +219,14 @@ async def count(
     others = {name: each for name, each in fleet.items() if name not in own}
     reached = {name: each for name, each in others.items() if isinstance(each, runner.Target)}
     unreached = tuple(sorted((name, each) for name, each in others.items() if isinstance(each, str)))
-    gathered = await asyncio.gather(*(_kind(job, each, env) for each in reached.values()))
+    gathered = await asyncio.gather(*(_kind(job, each, env, go) for each in reached.values()))
     kinds = dict(zip(reached, gathered, strict=True))
     unread = tuple(sorted([*(name for name, kind in kinds.items() if kind in (None, UNCHECKED)), *dict(unreached)]))
     unchecked = tuple(sorted(name for name, kind in kinds.items() if kind == UNCHECKED))
+    pending = tuple(sorted(name for name, kind in kinds.items() if kind == PENDING))
     oauth = sum(1 for kind in kinds.values() if kind == "oauth")
     running = len(reached) + len(unreached)
-    return Count(oauth, running - len(unread), unread, len(others) - running, unchecked, unreached)
+    return Count(oauth, running - len(unread), unread, len(others) - running, unchecked, unreached, pending)
 
 
 def _many(number: int, what: str) -> str:
@@ -168,6 +246,8 @@ def counted(found: Count) -> str:
     left = [f"not {', '.join(plain)}, which it could not read"] if plain else []
     if found.unchecked:
         left.append(f"not {', '.join(found.unchecked)}, where gh holds a login it could not check with GitHub")
+    if found.pending:
+        left.append(f"not {', '.join(found.pending)}, where a GitHub sign-in may be under way")
     shared: dict[str, list[str]] = {}
     for name, reason in found.unreached:
         shared.setdefault(text.one_line(reason, 200).rstrip("."), []).append(name)
@@ -192,7 +272,7 @@ def counted(found: Count) -> str:
 def certain(found: Count) -> bool:
     """Whether the logins read alone make a flow started now end another by GitHub's rule: nothing unread, or ten read
     past it."""
-    return not found.unread or found.logins >= TEN
+    return not (found.unread or found.pending) or found.logins >= TEN
 
 
 def question(want: github.Wanted, found: Count) -> str:
@@ -215,13 +295,15 @@ def next_steps(want: github.Wanted) -> str:
 def not_started(want: github.Wanted, found: Count, why: str) -> str:
     """The report of a sign-in past ten not started, for why: the logins the count's line says, where it read any, and
     the machines it could not read, each counted as one, which GitHub may end where they hold one."""
-    unread = f"a login on the {_many(len(found.unread), 'machine')} it could not read"
+    supposed = [f"a login on the {_many(len(found.unread), 'machine')} it could not read"] if found.unread else []
+    if found.pending:
+        supposed.append(f"the login of a sign-in under way on {', '.join(found.pending)}")
+    either = ", or ".join(supposed)
     if not found.logins:
-        ended = f"may end {unread}"
+        ended = f"may end {either}"
     else:
         logins = f"one of the {_many(found.logins, 'device-flow login')} this run counted on the fleet's other machines"
-        supposed = f", or {unread}" if found.unread else ""
-        ended = f"{'would' if certain(found) else 'may'} end {logins}{supposed}"
+        ended = f"{'would' if certain(found) else 'may'} end {logins}{', or ' + either if either else ''}"
     return f"{want.name}: GitHub CLI sign-in {found.number} was not started, since {why}: GitHub {ended}. {DOCUMENTED}"
 
 
@@ -423,7 +505,8 @@ def _foreign(flow: _Flow) -> bool:
 
 
 async def _started(ctx: Context, want: github.Wanted, protocol: str) -> _Flow:
-    words = wrapped(NAME, ctx.command(command(want, protocol)))
+    await _mark(ctx)
+    words = [*UNMARKING, NAME, FLOW_MARK, ctx.job.id, *ctx.command(command(want, protocol))]
     held = await runner.hold(ctx.job, ctx.target, words, dict(ctx.env), deadline=WAIT)
     return _Flow(held)
 
@@ -446,9 +529,10 @@ async def attend(
     show: Callable[[str], None] | None = None,
 ) -> Signin | None:
     """One device flow on ctx's machine where due() holds and, past GitHub's ten counted on fleet (count's, ctx's own
-    machine left out by its key and its name), run's terminal says yes; else its report alone and None. show takes the
-    line with the code; by default standard error where at_terminal holds. Signin's state is signed_in, or cancelled
-    where the run stopped; Failed where the settings are not held, gh starts no flow or the code was not approved."""
+    machine left out), run's terminal says yes, FLOW_MARK on it from before the count until the flow ends; else its
+    report alone and None. show takes the line with the code; by default standard error where at_terminal holds.
+    Signin's state is signed_in, or cancelled; Failed where the settings are not held, gh starts no flow or the code
+    was not approved."""
     protocol, opens = _held(ctx)
     want = github.wanted(ctx)
     found = await github.read(ctx)
@@ -457,7 +541,43 @@ async def attend(
         return None
     if ctx.cancelled.is_set():
         return Signin(ctx.machine, "cancelled")
-    logins = await count(ctx.job, fleet, env=ctx.env, own=(ctx.machine, want.name))
+    await _mark(ctx)
+    try:
+        return await _marked(ctx, want, protocol, opens, fleet=fleet, run=run, show=show)
+    finally:
+        await _unmarked(ctx)
+
+
+async def _mark(ctx: Context, path: str = FLOW_MARK, line: str = "") -> None:
+    """A mark (FLOW_MARK, with the run's ID) written on ctx's machine, again where it is, 0600: refused before the write
+    where it is a link or no file."""
+    result = await ctx.run(["sh", "-c", MARK, "sh", path, line or ctx.job.id], limits=github.QUICK)
+    if not (isinstance(result, runner.Done) and result.status == 0 and result.lines[-1:] == ("marked",)):
+        why = "it is a link or no file" if isinstance(result, runner.Done) and result.status == 0 else "it failed"
+        raise Failed(f"~/{path} could not be written on the machine: {why}")
+
+
+async def _unmarked(ctx: Context) -> None:
+    """FLOW_MARK removed from ctx's machine where it is the run's own; else it reads as under way until WAIT's seconds
+    pass."""
+    try:
+        await ctx.run(["sh", "-c", UNMARK, "sh", FLOW_MARK, ctx.job.id], limits=github.QUICK)
+    except Failed:
+        pass
+
+
+async def _marked(
+    ctx: Context,
+    want: github.Wanted,
+    protocol: str,
+    opens: bool,
+    *,
+    fleet: Mapping[str, runner.Target | str | None],
+    run: Run,
+    show: Callable[[str], None] | None,
+) -> Signin | None:
+    """attend's count and its flow, while FLOW_MARK on ctx's machine says to every other count that one is under way."""
+    logins = await count(ctx.job, fleet, env=ctx.env, own=(ctx.machine, want.name), go=go_file(ctx.settings))
     if logins.number > TEN and not await _past_ten(ctx, want, logins, run):
         return None
     if ctx.cancelled.is_set():
@@ -498,6 +618,6 @@ async def attend(
     if not found.signed_in:
         raise Failed(code.struck(_unapproved(want, flow, result)))
     if github.DIGEST.fullmatch(found.stored):
-        await claude_settings.write_file(ctx, DEVICE_MARKER, MARKER_MODE, f"{found.stored}\n")
+        await _mark(ctx, DEVICE_MARKER, found.stored)
     _say(ctx, *github.reported(found, want, "", login_done=True))
     return Signin(ctx.machine, "signed_in", code=code, account=found.account)

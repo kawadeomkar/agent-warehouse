@@ -53,12 +53,14 @@ runner's carries `ControlMaster=no`, the host's among them.
   `RemoteCommand`, another command or none; `ForwardX11`, `ForwardX11Trusted` and `ForwardX11Timeout`;
   `PermitLocalCommand` and `LocalCommand`, a program run here for each connection; and `PKCS11Provider`, with
   `SmartcardDevice`, its other name, and `SecurityKeyProvider`, a library loaded here. Each is refused by the name it
-  was given. They are the person's own setting, which a `Host *` of their own `~/.ssh/config` could still set; what is
-  refused is the setting the product reads. Of them, a machine's line pins `GlobalKnownHostsFile=/dev/null` after its
-  own known-hosts file, so no global file a `Host *` of the person's or the computer's `/etc/ssh/ssh_config` names, nor
-  `ssh`'s own default ones, hands its strict check a key; the Proxmox host's line keeps them, its key the person's own
-  files'. A `KnownHostsCommand` a configuration file names stays the person's own: `KnownHostsCommand=none` needs
-  OpenSSH 8.5. A machine given a jump of its own takes no hop.
+  was given. Any other option a refusal names is said by its place (`the second option`, `_said`), never as typed: a
+  word typed there may be a secret pasted in the wrong place; and a value that is not text, a number or a yes the
+  `{name: value}` form made one, is refused saying to quote it. They are the person's own setting, which a `Host *` of
+  their own `~/.ssh/config` could still set; what is refused is the setting the product reads. Of them, a machine's line
+  pins `GlobalKnownHostsFile=/dev/null` after its own known-hosts file, so no global file a `Host *` of the person's or
+  the computer's `/etc/ssh/ssh_config` names, nor `ssh`'s own default ones, hands its strict check a key; the Proxmox
+  host's line keeps them, its key the person's own files'. A `KnownHostsCommand` a configuration file names stays the
+  person's own: `KnownHostsCommand=none` needs OpenSSH 8.5. A machine given a jump of its own takes no hop.
 - **A first use.** A machine's first connection - one the run created, one being adopted, or the first a changing verb
   makes from a computer that has filed no key for it - takes the key with `StrictHostKeyChecking=accept-new` into a
   fresh scratch file of its own, under the machine's identity as `HostKeyAlias` and never by its address, and never into
@@ -147,7 +149,9 @@ its reading ends `SAID_GRACE` (1 s) after the child, and `said` is what was kept
 with no end), `Silent`, `TimedOut` or `Unreachable(said, lines)` (status 255; `Lost`, below), each line and `said` made
 plain (`text.plain_text`). The default limits are today's, `status/reach.py`'s, held equal by the test: a line of 16
 MiB, 45 s, 20 s to say anything, 64 KiB of standard error, and four of the longest lines in all. A call cancelled by its
-run ends its child's group too.
+run ends its child's group too, where the cancel comes while asyncio still connects the `ssh`'s pipes as anywhere
+else: `children.start` ends that group itself, with the second signal below, before the cancel comes out
+([§16.8](8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run)).
 
 - **A group is signalled again at its `ssh`'s end.** On macOS a child forked while its group's signal goes out may miss
   it (Linux's `fork` checks for such a signal on its way to the parent and starts over), so a call cancelled while `ssh`
@@ -178,7 +182,10 @@ run ends its child's group too.
   (`_kill`): Python 3.13 sets the return code a turn of the loop after the reap, later on macOS, so the group is
   signalled only while the return code is unset and `os.waitid`'s look does not find the `ssh` reaped. On Linux, where
   the loop reaps, that is exact; on macOS before 3.14.7 the watcher's thread may reap between the look and the signal,
-  in microseconds.
+  in microseconds. A process left for good with its group's leader gone, as CI's macOS runner showed under 3.13, is
+  none of these: it was a cancel asyncio took while it connected the `ssh`'s pipes, killing the `ssh` alone before the
+  runner held it, which `children.start` now ends with its group
+  ([§16.8](8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run)).
 - **255 is `ssh`'s or the command's own, and cannot tell which.** `ssh` exits 255 where it could not reach the machine
   or lost it, and also where the command on the machine exited 255 or was ended by a signal, which `ssh` has no status
   to pass on for. `Unreachable` keeps the lines the command printed, and no more: a command that ran and printed nothing

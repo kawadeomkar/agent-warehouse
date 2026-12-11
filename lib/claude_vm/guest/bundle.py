@@ -1,5 +1,5 @@
 """The helper as one script for a machine's standard input: its sources packed after a mark, each defined in memory
-under the name it is imported by, then its dispatcher handed a verb (docs/architecture/engine.md §16.10).
+under the name it is imported by, then its dispatcher handed a verb (docs/architecture/engine/10-guest.md §16.10).
 
 The helper is one program for the machine's own `python3`, held to Python 3.10 and to the standard library, and never
 installed: each use sends it whole on standard input, where `BOOTSTRAP`, the one word on the command line, reads it.

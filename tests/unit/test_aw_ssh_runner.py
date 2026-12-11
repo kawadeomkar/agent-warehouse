@@ -1,4 +1,4 @@
-"""The SSH runner (lib/claude_vm/ssh/runner.py; docs/architecture/engine.md §16.6).
+"""The SSH runner (lib/claude_vm/ssh/runner.py; docs/architecture/engine/6-ssh.md §16.6).
 
 Every child here is a stand-in ssh, first on the test's own PATH by engine_guard.first_on_path, that records the words,
 the environment and the standard input it was given in the test's own directory, and then does what the command it was
@@ -635,19 +635,19 @@ def test_a_machine_s_key_is_checked_in_no_global_known_hosts_file_whatever_a_per
     [
         ({"StrictHostKeyChecking": "no"}, "StrictHostKeyChecking to other than yes"),
         ({"StrictHostKeyChecking": "accept-new"}, "StrictHostKeyChecking to other than yes"),
-        ({"Compression": "yes\nProxyCommand evil"}, "value for Compression is one line"),
-        ({"Compression": ""}, "value for Compression is one line"),
+        ({"Compression": "yes\nProxyCommand evil"}, "value for the first option is one line"),
+        ({"Compression": ""}, "value for the first option is one line"),
         ({"Proxy Command": "x"}, "a letter, then letters and digits"),
         ({"-oProxyCommand": "x"}, "a letter, then letters and digits"),
         ({"9Compression": "yes"}, "a letter, then letters and digits"),
-        ((("Compression", "yes"), ("compression", "no")), "gives compression twice"),
-        ({"Compression": 1}, "value for Compression is one line"),
+        ((("Compression", "yes"), ("compression", "no")), "second option names the same option as the first"),
+        ({"Compression": 1}, "value for the first option is a number"),
     ],
 )
 def test_an_option_given_wrongly_is_refused_and_its_value_never_said(tmp_path, given, said) -> None:
     with pytest.raises(runner.Refused, match=re.escape(said)) as refused:
         _machine(tmp_path, given=given)
-    assert "evil" not in str(refused.value)
+    assert "evil" not in str(refused.value) and "compression" not in str(refused.value).lower()
 
 
 def test_a_machine_given_a_jump_of_its_own_takes_no_hop(tmp_path) -> None:
@@ -1221,7 +1221,7 @@ def test_a_255_after_output_keeps_its_lines_and_says_no_more(tmp_path, stand_in,
     result = _run(made, _machine(tmp_path), ["ran255", "first line", "second line"])
     assert result == runner.Unreachable("it died", ("first line", "second line"))
     # And nothing more: a command that ran and printed nothing reads as a machine never reached, and one that printed
-    # may go on after a connection lost, so nothing in it says whether a command ran (engine.md §16.6). A caller whose
+    # may go on after a connection lost, so nothing in it says whether a command ran (§16.6). A caller whose
     # command changes something reads the machine's state again before it tries it again.
     assert [field.name for field in dataclasses.fields(runner.Unreachable)] == ["said", "lines"]
     ran = _run(made, _machine(tmp_path), ["ran255"])
@@ -1340,8 +1340,9 @@ def test_a_child_that_never_ends_times_out_and_leaves_nothing(tmp_path, stand_in
 
 def test_a_call_cancelled_by_its_run_leaves_nothing(tmp_path, stand_in, made) -> None:
     """Cancelled once the stand-in is seen, which may be while it forks its grandchild, as a cancel may land while ssh
-    forks its ProxyCommand: on macOS that one missed the group's signal now and then (B34), and the case below holds
-    what ends it."""
+    forks its ProxyCommand: on macOS that one may miss the group's signal (B34), and the cases named
+    ..._signal_missed_... hold what ends it; or before asyncio has connected its pipes (K14d), which the next case
+    holds."""
     marker = _marker()
 
     async def cancelled() -> None:
@@ -1355,6 +1356,36 @@ def test_a_call_cancelled_by_its_run_leaves_nothing(tmp_path, stand_in, made) ->
 
     asyncio.run(cancelled())
     _gone(marker)
+
+
+def test_a_call_cancelled_while_asyncio_connects_its_ssh_s_pipes_ends_its_group(tmp_path, stand_in, made, monkeypatch):
+    """Cancelled once the stand-in has forked its grandchild and before asyncio has connected its pipes, where asyncio
+    kills the ssh alone and reaps it, the grandchild left in a group with no leader, as on CI's macOS under 3.13
+    (K14d): children.start ends the ssh's group itself, its second signal included, and the cancel comes out."""
+    marker, gate = _marker(), {}
+    real = asyncio.BaseEventLoop.connect_write_pipe
+
+    async def connecting(self, factory, pipe):
+        gate["reached"].set()
+        await gate["released"].wait()
+        return await real(self, factory, pipe)
+
+    async def cancelled() -> None:
+        gate.update(reached=asyncio.Event(), released=asyncio.Event())
+        call = asyncio.ensure_future(
+            runner.run(made, _machine(tmp_path), ["wait", marker], None, runner.LIMITS, dict(os.environ))
+        )
+        await gate["reached"].wait()
+        await asyncio.to_thread(_until, lambda: len(_by_argv(marker)) == 2, "the stand-in's grandchild started")
+        call.cancel()
+        gate["released"].set()
+        with pytest.raises(asyncio.CancelledError):
+            await call
+
+    monkeypatch.setattr(asyncio.BaseEventLoop, "connect_write_pipe", connecting)
+    asyncio.run(cancelled())
+    _gone(marker)
+    assert children.live(made) == []
 
 
 def test_a_child_the_group_s_signal_missed_ends_once_the_cancelled_call_s_ssh_is_reaped(

@@ -1,5 +1,5 @@
 """aw install in a checkout: the launcher's install_env run as a job under the fleet's lock
-(lib/claude_vm/cli/install.py, aw, tools/aw; docs/architecture/engine.md §16.3).
+(lib/claude_vm/cli/install.py, aw, tools/aw; docs/architecture/engine/3-cli.md §16.3).
 
 In checkouts the test makes, with the program's own lib/ copied in, a stand-in uv that records its words and the
 variables it is given, and the state folder in the test's own home: aw install runs the launcher's step once, as a child
@@ -812,3 +812,145 @@ def test_install_env_fails_naming_a_module_that_does_not_compile_once_the_hook_i
     named = f"error: lib/claude_vm/broken.py does not compile: {compile_error(broken)}"
     assert result.stderr.splitlines() == ["uv stand-in says on stderr: sync", named]
     assert len(_uv_runs(tmp_path)) == 1 and os.access(checkout / ".git" / "hooks" / "pre-commit", os.X_OK)
+
+
+# uv writes the path an environment was synced by into the first line of each command it installs, and make venv synced
+# through the checkout's .venv link, so every command named the link and broke when it went; a sync that installs
+# nothing rewrites none. install_env reinstalls each locked package with such a command (tools/stale_scripts.py), and
+# only those: pip's own, from making the environment, would be reinstalled on every run and never change. Carried from
+# test_justfile.py by K14, when just install became aw install's: the step runs in a checkout of the test's own.
+STALE_SCRIPTS = REPO / "tools" / "stale_scripts.py"
+
+
+def _stale_scripts():
+    return load_module(STALE_SCRIPTS, register=False)
+
+
+def _installed(site: Path, scripts: Path, package: str, commands: dict[str, str]) -> None:
+    """A package as an installer leaves it: its dist-info in site, and its commands in scripts, each starting with
+    the first line given, listed in its RECORD."""
+    info = site / f"{package}-1.0.dist-info"
+    info.mkdir(parents=True)
+    (info / "METADATA").write_text(f"Metadata-Version: 2.1\nName: {package}\nVersion: 1.0\n")
+    scripts.mkdir(parents=True, exist_ok=True)
+    record = [f"{info.name}/METADATA,,", f"{info.name}/RECORD,,"]
+    for name, first in commands.items():
+        (scripts / name).write_text(f"{first}\nimport sys\n")
+        record.append(f"{os.path.relpath(scripts / name, site)},,")
+    (info / "RECORD").write_text("\n".join(record) + "\n")
+
+
+def _sh(python: str) -> str:
+    """The first lines uv gives a command whose Python's path is too long for one, or has a space in it."""
+    return "#!/bin/sh\n'''exec' " + python + ' "$0" "$@"\n' + "' '''"
+
+
+def test_stale_scripts_names_the_locked_packages_whose_commands_start_another_python(tmp_path: Path) -> None:
+    env = tmp_path / "env"
+    scripts, site = env / "bin", env / "lib" / "site-packages"
+    # The checkout's old .venv: a link to the environment, so its Python is the same one.
+    link = tmp_path / "checkout" / ".venv"
+    link.parent.mkdir()
+    link.symlink_to(env)
+    scripts.mkdir(parents=True)
+    (scripts / "python").write_text("")
+    assert (link / "bin" / "python").resolve() == (scripts / "python").resolve()
+    far = tmp_path / ("long" * 30) / "bin" / "python"
+
+    _installed(site, scripts, "by-the-link", {"by-the-link": f"#!{link}/bin/python"})
+    _installed(site, scripts, "too-long", {"too-long": _sh(f"'{far}'")})
+    _installed(site, scripts, "current", {"current": f"#!{scripts}/python", "current-sh": _sh(f"'{scripts}/python'")})
+    _installed(site, scripts, "by-env", {"by-env": "#!/usr/bin/env python3"})
+    # uv's relocatable form: the Python beside the command, wherever the environment is.
+    beside = '"$(dirname -- "$(realpath -- "$0")")"/' + "'python'"
+    _installed(site, scripts, "relocatable", {"relocatable": _sh(beside)})
+    _installed(site, scripts, "unlocked", {"unlocked": f"#!{link}/bin/python"})
+    locked = {"by-the-link", "too-long", "current", "by-env", "relocatable"}
+
+    assert _stale_scripts().stale(scripts, [str(site)], locked) == {
+        "by-the-link": [("by-the-link", f"{link}/bin/python")],
+        "too-long": [("too-long", str(far))],
+    }
+
+
+def test_stale_scripts_looks_at_what_uv_lock_pins_by_uv_s_spelling() -> None:
+    module = _stale_scripts()
+    names = module.locked(REPO / "uv.lock")
+    assert {"ansible-core", "pytest", "markdown", "ruamel-yaml"} <= names
+    assert "pip" not in names
+    assert [module.normalized(name) for name in ("Markdown", "ruamel.yaml", "charset_normalizer")] == [
+        "markdown",
+        "ruamel-yaml",
+        "charset-normalizer",
+    ]
+
+
+def _environment_naming_its_link(tmp_path: Path) -> tuple[Path, Path, Path]:
+    """A real virtualenv whose pytest - a package uv.lock pins - starts its Python by a link to the environment, as
+    make venv left them; returns its python, that command, and the link."""
+    env = tmp_path / "env"
+    subprocess.run([sys.executable, "-m", "venv", "--without-pip", str(env)], check=True)
+    python = env / "bin" / "python"
+    paths = json.loads(
+        subprocess.run(
+            [python, "-c", "import json, sysconfig; print(json.dumps(sysconfig.get_paths()))"],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+    )
+    link = tmp_path / "checkout" / ".venv"
+    link.parent.mkdir()
+    link.symlink_to(env)
+    _installed(Path(paths["purelib"]), Path(paths["scripts"]), "pytest", {"pytest": f"#!{link}/bin/python"})
+    return python, Path(paths["scripts"]) / "pytest", link
+
+
+def _fixing_uv(tmp_path: Path, fixes: bool) -> tuple[Path, Path]:
+    """A uv that records each run's arguments, a line per run; with fixes, a reinstall rewrites the command's first
+    line as uv's does."""
+    record = tmp_path / "uv-runs"
+    uv = tmp_path / "uv"
+    fix = 'sed -i.orig "1s|.*|#!$UV_PROJECT_ENVIRONMENT/bin/python|" "$UV_PROJECT_ENVIRONMENT/bin/pytest"'
+    reinstall = f'case "$*" in *--reinstall-package*) {fix};; esac\n' if fixes else ""
+    uv.write_text(f'#!/bin/sh\necho "$*" >> {record}\n{reinstall}')
+    uv.chmod(0o755)
+    return uv, record
+
+
+def _install_env(home: Path, checkout: Path, python: Path, uv: Path) -> subprocess.CompletedProcess[str]:
+    """The launcher's install step, as aw install's run starts it, in a checkout of the test's own."""
+    env = {"PYTHON": str(python), "UV": str(uv), "AGENT_WAREHOUSE_JOB": JOB, **NO_GIT_CONFIG}
+    return run_launcher("--install-env", home=home, launcher=checkout / "aw", env=env)
+
+
+def test_install_reinstalls_a_package_whose_commands_start_another_python(home, tmp_path: Path) -> None:
+    checkout = _checkout(tmp_path, "stale", program="stand-in")
+    python, command, link = _environment_naming_its_link(tmp_path)
+    uv, record = _fixing_uv(tmp_path, fixes=True)
+    result = _install_env(home, checkout, python, uv)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert f"1 command in [{command.parent}] starts a Python outside it" in result.stderr
+    assert f"  {link}/bin/python: pytest" in result.stderr
+    first_run = record.read_text().splitlines()
+    assert len(first_run) == 1, first_run
+    assert first_run[0].endswith(f"--python {python} --reinstall-package pytest"), first_run
+    assert command.read_text().startswith(f"#!{python.parent}/python\n")
+    # Fixed, so the next install reinstalls nothing.
+    again = _install_env(home, checkout, python, uv)
+    assert again.returncode == 0, again.stdout + again.stderr
+    assert "--reinstall-package" not in record.read_text().splitlines()[-1]
+    assert "Python outside" not in again.stderr
+
+
+def test_install_fails_when_the_reinstall_left_a_command_starting_another_python(home, tmp_path: Path) -> None:
+    # Said, rather than reinstalled again on every install; and the git hook, which comes after, is not put in place.
+    checkout = _checkout(tmp_path, "stale", program="stand-in")
+    python, command, _ = _environment_naming_its_link(tmp_path)
+    uv, _ = _fixing_uv(tmp_path, fixes=False)
+    result = _install_env(home, checkout, python, uv)
+    assert result.returncode != 0
+    assert (
+        f"error: after the reinstall, 1 command in [{command.parent}] still starts a Python outside it" in result.stderr
+    )
+    assert not (checkout / ".git" / "hooks" / "pre-commit").exists()

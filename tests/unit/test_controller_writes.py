@@ -66,10 +66,24 @@ def test_every_row_says_where_what_who_when_and_what_takes_it_out():
     assert DATA["code_controller_also"]
 
 
+# The rows whose write moved to the new engine with the flip (K14), the recipe that made it gone: aw mcp registers the
+# server (lib/claude_vm/engine/mcp.py). Each is made nowhere in today's code but the new engine, and its row keeps the
+# 2.x sources, since today's files may not name the new engine (test_aw_layout.py) and K26 deletes the list.
+MOVED = {"mcp": "lib/claude_vm/engine/mcp.py"}
+
+
 def test_every_place_that_makes_a_row_s_write_is_one_of_its_sources():
     code = _code()
     for row in WRITES:
         made = {path for path, text in code if re.search(MADE_BY[row["id"]], text)} - set(NOT_HERE)
+        if row["id"] in MOVED:
+            engine = {
+                str(path.relative_to(REPO))
+                for path, text in repo_texts(untracked=True)
+                if str(path.relative_to(REPO)).startswith(NEW_ENGINE) and re.search(MADE_BY[row["id"]], text)
+            }
+            assert made == set() and engine == {MOVED[row["id"]]}, (row["id"], made, engine)
+            continue
         assert made == set(row["sources"]), (row["id"], "name each place in its row's sources, or the row is stale")
 
 
@@ -89,6 +103,10 @@ def test_the_notes_and_the_security_model_read_the_list():
     assert "    - vars/controller_writes.yml\n" in code.split("  vars_files:\n", 1)[1].split("  vars:\n", 1)[0]
     template = (REPO / "playbooks" / "templates" / "vm_session.md.j2").read_text()
     assert "{% for w in code_controller_writes if " in template
+    # The page is made from the new engine's one list since the flip (K14), which the notes' list is not: the page is
+    # held to that list, rewritten in place (test_aw_controller_writes.py holds the list to what the engine writes).
+    from claude_vm.engine.controller_writes import ROWS
+
     page = (REPO / "docs" / "architecture" / "security-model.md").read_text()
     assert "<!-- BEGIN_GENERATED: controller-writes -->" in page
-    assert all(row["path"].replace("|", "\\|") in page for row in WRITES)
+    assert all(row.path.replace("|", "\\|") in page for row in ROWS)

@@ -1,6 +1,6 @@
 """The helper's verb `export`: what of a machine's Claude Code sessions a save reads, as the machine's account, from
 `~/.claude`: each transcript's summary and whether just code's manifest records it, and each auto memory folder
-(docs/architecture/engine.md §16.10). Asked `manifest`, a path there or "", it prints one JSON document:
+(docs/architecture/engine/10-guest.md §16.10). Asked `manifest`, a path there or "", it prints one JSON document:
 `sessions` and `memory`, or `error`, why nothing was read. Python 3.10 and the standard library alone.
 """
 

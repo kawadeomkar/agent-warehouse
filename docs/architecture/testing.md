@@ -4,6 +4,22 @@ Three tiers. **No test ever talks to a real Proxmox, a real GitHub, a real Tails
 hypervisor** - nor this machine's own `tailscale`, `gh` or `claude`, which the unit harness stands in for
 with ones that fail the test if they are called.
 
+- **The unit suite, on the fakes** (§11.1). `aw`'s tests, `tests/unit/test_aw_*.py`, marked `engine`, drive the
+  program and its workflows against the fakes of §11.4 - the Proxmox API with its guest agent, Tailscale's API, a
+  vendor's download server - with real children: an `sshd` of the test's own on loopback, a real `ssh`, the system
+  layer's `ansible-playbook`. The reused modules' tests, the repository's own and, until 3.0.0, the 2.x playbooks'
+  run beside them.
+- **On Ubuntu and on macOS** ([§12](ci.md)). CI runs the whole suite on Ubuntu in six shards, one of them again on the
+  floor's Python, and the engine's tests in two halves on a hosted macOS runner, on the floor's Python and the
+  default, and on Ubuntu on the floor's: the one place macOS runs the suite, where a test says by name what macOS does
+  otherwise than Linux.
+- **The scenarios that remain** (§11.2, §11.3). Molecule converges, in a container standing in for a machine, the
+  system layer that `aw` hands to Ansible: the `system` scenario, `playbooks/system.yml` run by its layer-1 child, and
+  the role scenarios of the roles it runs, `common`, `vscode_server`, `dev_tools`, `claude_code` and `tailscale`. The
+  2.x playbooks' scenarios, `provision`, `configure` and `image`, and the 2.x roles', `proxmox_vm`,
+  `proxmox_template` and `github_projects`, run until the changes before 3.0.0 remove them with their playbooks and
+  roles. `just vagrant` (§11.5) converges a real VirtualBox VM, by hand alone.
+
 ## 11.1 Unit — `just test unit`
 
 `just test unit` runs it on pytest-xdist, a worker per CPU (`-n auto`; CI says 4, its vCPUs), with `--dist
@@ -52,7 +68,7 @@ cancel sends one, and Python's default ended the worker at once, its run and tha
 only, since a second - a hangup moments after a kill - would end the harness's kill half way; and one ignored
 on the way in stays ignored, so a suite under nohup still survives its terminal closing.
 
-`just test engine` runs the new engine's tests alone ([§16](engine.md)): every test of a file
+`just test engine` runs the engine's tests alone ([§7](custom-code.md)): every test of a file
 `tests/unit/test_aw_*.py`, which `conftest.py`'s hook marks `engine` before xdist's hook and pytest's `-m` see the
 tests, selected with `-m engine` on the same workers and groups as the unit part. They run no playbook of their own
 and take about a quarter of an hour; `just test unit` still runs them with the rest.
@@ -73,8 +89,8 @@ what its reader has not taken yet, where Linux keeps it for the reader, so a rea
 none of a run's words there. `tests/unit/test_aw_cli_rules.py` holds both: the reader behind at the end, and the last
 close on each system.
 
-`just test --short` is the short set, for a change that touches no file of `main`'s but `CLAUDE.md`, `docs/` and
-`zensical.toml`, the pages' navigation, which a new page needs a line of and whose one test is in the set: while the two
+`just test --short` is the short set, for a change that touches no file of `main`'s but `CLAUDE.md`, `.claude/rules/`,
+`docs/` and `zensical.toml`, the pages' navigation, which a new page needs a line of and whose one test is in the set: while the two
 engines share one suite, a change of the new engine's own files. `tools/check short` compares the tree it runs in - the
 work tree, and what git neither tracks nor ignores - with the tip of `base-first`, the branch the new engine is built
 on, and refuses by name each path that differs and that `main` has, a deleted or renamed one too; a new file in a
@@ -112,7 +128,7 @@ each out of every run, before any `-m` or shard reads them, unless `--trials` na
 are experiments run on the built code, with real children ([Testing](../development/testing.md#the-trials-of-the-runs-layer)),
 and no shard, no `-m engine` and no gate runs one (`tests/unit/test_aw_guards.py` holds it).
 
-Most of the new engine's code runs in the test's own process, so that process is guarded as a run is.
+Most of the engine's code runs in the test's own process, so that process is guarded as a run is.
 `engine_guard`, a fixture of the kit's that no test asks for, holds every test the `engine` marker selects, and no
 other, from setup to teardown: `HOME` and the XDG folders in the test's own home, the directory `aw_home` names
 `AGENT_WAREHOUSE_HOME`, and `XDG_RUNTIME_DIR` a folder at 0700 beside it (`aw_kit.runtime`), where `aw vault`'s
@@ -188,7 +204,7 @@ pytest over `tests/unit/`, file by file:
   two writers through `store.py`, 300 changes each at once, lose none, and a replace keeps the file's mode;
   and every file in `filter_plugins/` is an adapter that loads nothing of the core when loaded, each of its filters
   the core's function of that name.
-- **The new engine's guards** (`test_aw_guards.py`): every test of a `test_aw_*.py` file, collected as the suite
+- **The engine's guards** (`test_aw_guards.py`): every test of a `test_aw_*.py` file, collected as the suite
   collects it, is marked `engine` and set up with `conftest.py`'s own `aw_home`, made for it alone, and a 2.x file's
   tests are not marked; in a pytest of its own, an engine test that runs `ssh` by name meets the stand-in and fails,
   one that reaches past loopback fails though it swallowed the refusal, a variable the session set is gone, and a test
@@ -951,7 +967,7 @@ that no build started.
 | `provision` | `provision.yml`, `discover.yml` and `just status`'s engine end to end against the fake API, for a two-VM fleet, plus `destroy.yml` and `deploy.yml`'s template check as child runs; discovery runs in a stage of its own, finding the VMs by their tag, so a later `just deploy --only configure` needs nothing stored locally |
 | `image` | a golden template's image and scrub in a container, then the real `configure.yml` over it: configure has nothing left to install but Tailscale, which is never baked, and a sign-in left in the image fails the build. Run with `configure`, under `just test integration` |
 | `configure` | `configure.yml` end to end against a container standing in for a provisioned VM; then the sign-ins, `just code`'s session handoff with the real `claude` against a stand-in Messages API - copies resumed as the VM's own, `--continue` never picking one up, the records of requests sent left unsent, a saved copy resumed by its path - and `just destroy`'s pause of Remote Control around its save, with the real systemd |
-| `system` | the new engine's system play, `playbooks/system.yml`, against a container standing in for a machine, converged by its layer-1 child as the engine starts one, never by Molecule's own Ansible: `just test system` ([§16.10](engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)) |
+| `system` | the engine's system play, `playbooks/system.yml`, against a container standing in for a machine, converged by its layer-1 child as the engine starts one, never by Molecule's own Ansible: `just test system` ([§16.10](engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)) |
 
 The `provision` and `configure` scenarios symlink the **real** `inventory/group_vars/all/defaults.yml` into the
 scenario inventory, so the actual variable wiring is exercised rather than a copy. Test overrides live in
@@ -1079,16 +1095,16 @@ stdout and stderr for a failure message (Molecule prints task failures to stderr
 
 | Fake | Stands in for | Notes |
 |---|---|---|
-| `fake_pve_api.py` | the Proxmox REST API | TLS, token auth, stateful VMs, a guest agent, a request log; on request, a cluster listing that lags a start or stop, as a real one does; for `just status`, each VM's live figures, a day of `rrddata`, `pending`, the agent's `get-osinfo` and `get-fsinfo`, and the storages' fill and disks; pools, users, roles, ACL entries and tokens made through Proxmox's own routes, a VM's configuration written only with the digest a read gave and locked while its clone or deletion runs, a race's loser failed in its task as Proxmox fails it, and tasks by UPID that run, end and fail on cue, for the new engine |
+| `fake_pve_api.py` | the Proxmox REST API | TLS, token auth, stateful VMs, a guest agent, a request log; on request, a cluster listing that lags a start or stop, as a real one does; for `just status`, each VM's live figures, a day of `rrddata`, `pending`, the agent's `get-osinfo` and `get-fsinfo`, and the storages' fill and disks; pools, users, roles, ACL entries and tokens made through Proxmox's own routes, a VM's configuration written only with the digest a read gave and locked while its clone or deletion runs, a race's loser failed in its task as Proxmox fails it, and tasks by UPID that run, end and fail on cue, for the engine |
 | `fake_qm.sh` | `qm` on the PVE node | stateful, one config file per VMID, logs every invocation |
-| `fake_pve_cli.py` | `pveum`, `pvesh`, `pveversion`, `hostname` and `id` on the PVE node | for `tools/proxmox-access.sh`: the roles, users, ACLs and tokens in one file, answering the calls the script makes as a Proxmox VE 9.2 host was seen to - a refusal for what exists, the version's own guest-agent privilege - with every call logged and a write refused on cue; and, for the new engine's `init`, what its script runs there, as Proxmox VE 9's source answers it: a pool made with its comment, given another by `pveum pool modify --comment` and read with it by `pvesh get /pools` (with `--poolid`, or the deprecated `pools/<pool>`, its members too), an ACL entry for a token (`pveum acl modify --tokens`), a token made with `--privsep 1` and its secret made again (`pveum user token modify --regenerate`, the one change of a token it takes), a token deleted with its ACL entries, and a role's privileges, a user's and a token's comment and a token's `privsep` read back. It prints what Proxmox prints: `pvesh` compact JSON, and `pveum`'s answers the bordered table its text format draws, as a host was seen to draw it, unless `--output-format json` asks for JSON. A token is found by its user and its name, so two users' tokens of one name stay apart; a user's and a token's ID are held to Proxmox's patterns, and an ACL entry's path is normalised and refused where Proxmox refuses it; a comment is kept only where it is not empty, as Proxmox reads `user.cfg` again at every call; an option is read as its command line reads one, a boolean given bare and any other taking the next word; and a refusal is Proxmox's sentence whole, a parameter's 400 before anything else and its lock's label where Proxmox refuses inside it. An option a command does not take here, every `pvesh` read's included, is refused as an unsupported call, never ignored. One call at a time holds the state, by a lock beside it, and writes it only where it changed it, whole, so a read writes nothing (`tests/unit/test_aw_fake_pve.py`) |
+| `fake_pve_cli.py` | `pveum`, `pvesh`, `pveversion`, `hostname` and `id` on the PVE node | for `tools/proxmox-access.sh`: the roles, users, ACLs and tokens in one file, answering the calls the script makes as a Proxmox VE 9.2 host was seen to - a refusal for what exists, the version's own guest-agent privilege - with every call logged and a write refused on cue; and, for the engine's `init`, what its script runs there, as Proxmox VE 9's source answers it: a pool made with its comment, given another by `pveum pool modify --comment` and read with it by `pvesh get /pools` (with `--poolid`, or the deprecated `pools/<pool>`, its members too), an ACL entry for a token (`pveum acl modify --tokens`), a token made with `--privsep 1` and its secret made again (`pveum user token modify --regenerate`, the one change of a token it takes), a token deleted with its ACL entries, and a role's privileges, a user's and a token's comment and a token's `privsep` read back. It prints what Proxmox prints: `pvesh` compact JSON, and `pveum`'s answers the bordered table its text format draws, as a host was seen to draw it, unless `--output-format json` asks for JSON. A token is found by its user and its name, so two users' tokens of one name stay apart; a user's and a token's ID are held to Proxmox's patterns, and an ACL entry's path is normalised and refused where Proxmox refuses it; a comment is kept only where it is not empty, as Proxmox reads `user.cfg` again at every call; an option is read as its command line reads one, a boolean given bare and any other taking the next word; and a refusal is Proxmox's sentence whole, a parameter's 400 before anything else and its lock's label where Proxmox refuses inside it. An option a command does not take here, every `pvesh` read's included, is refused as an unsupported call, never ignored. One call at a time holds the state, by a lock beside it, and writes it only where it changed it, whole, so a read writes nothing (`tests/unit/test_aw_fake_pve.py`) |
 | `fake_virt_customize.sh` | `virt-customize` | so `proxmox_template` runs in a container; its log at `FAKE_VIRT_CUSTOMIZE_LOG` where a test names one |
 | `fake_virt_cat.sh` | `virt-cat` | the image's `os-release`, Ubuntu's unless a test says otherwise, from `FAKE_VIRT_CAT_OS_RELEASE` where a test names the file |
 | `fake_github_api.py` | the GitHub REST API | serves local bare repositories, in paginated responses; `/user` and `/user/repos` answer a token, private repositories included; each repository's branches, none for a never-pushed one or a fresh one - listed as GitHub lists a repository created with no commit, with a push time and a size of 0, and served as a bare repository with no commit; `POST /credentials/revoke` takes credentials unauthenticated and refuses an authenticated call, as GitHub does, and `/fake/revoked` lists what it took, so a test can hold that nothing reaches it |
-| `fake_tailscale_api.py` | Tailscale's API | the OAuth client exchange, and a device looked up and deleted by node ID, each device with the name it was started with; 403 and 404 on cue, and with `--delete` a `DELETE` answered 503 or with no answer, the device deleted or kept; `/fake/deleted` lists what went, `/fake/asked` every request made of the API; plain HTTP, or with `--tls` and a certificate and its key HTTPS, for the new engine's client, whose transport takes an `https://` address only |
+| `fake_tailscale_api.py` | Tailscale's API | the OAuth client exchange, and a device looked up and deleted by node ID, each device with the name it was started with; 403 and 404 on cue, and with `--delete` a `DELETE` answered 503 or with no answer, the device deleted or kept; `/fake/deleted` lists what went, `/fake/asked` every request made of the API; plain HTTP, or with `--tls` and a certificate and its key HTTPS, for the engine's client, whose transport takes an `https://` address only |
 | `fake_gh.sh` | `gh` | the auth commands only, installed ahead of the real one on PATH; one login per user, in a file under HOME, with every call logged; a login whose check never reached GitHub, and one GitHub refused, as gh 2.103.0 reports them; `fake-page` in its state directory makes the device flow name a page that is not GitHub's, and `fake-quit` end unapproved right after naming it |
 | `fake_tailscale.sh` | `tailscale` | output that is Tailscale's own, as the research and a Headscale run recorded it, for the commands the role runs, against a node whose state is files under HOME: `status --json` and `debug prefs` shaped as a Running and a signed-out node really print, a join with a canned key on stdin, a refused or slow key, the web login's page and an approval that lands after `up` has exited (by the clock, `approve-after`, or at the Nth status read after the page, `approve-at-read`, which no loaded machine can outrun; `up-waits` shortens `up`'s own wait), `NeedsMachineAuth`, a taken name, `NoState` reads after a start, logout resetting the prefs, a node ID (`node-id`), and with `real-daemon` an answer only while the real daemon's socket exists; a key is never written, and `calls.log` shows `KEY` in its place |
-| `fake_downloads.py` | Claude Code's and Ubuntu's download servers | static files under a directory, every request logged: a release laid out as Anthropic lays one out (the channels, a manifest and its detached signature, the binaries) and an image beside its checksum list and Ubuntu's signature of it, each signed by a key `tests/unit/signing.py` made, never a vendor's; plain HTTP, or with `--tls` and a certificate and its key HTTPS, for the new engine's verified downloads, whose transport takes an `https://` address only |
+| `fake_downloads.py` | Claude Code's and Ubuntu's download servers | static files under a directory, every request logged: a release laid out as Anthropic lays one out (the channels, a manifest and its detached signature, the binaries) and an image beside its checksum list and Ubuntu's signature of it, each signed by a key `tests/unit/signing.py` made, never a vendor's; plain HTTP, or with `--tls` and a certificate and its key HTTPS, for the engine's verified downloads, whose transport takes an `https://` address only |
 | `fake_anthropic_api.py` | the Anthropic Messages API | for the real `claude` in the `configure` scenario: one short answer to every request, streamed or not, on 127.0.0.1 only, with each request's body logged, so a test reads the system prompt and the history a resume sent |
 | `fake_claude.sh` | `claude` | `auth status` and `auth login` as probed against Claude Code: the page, the `Paste code here if prompted >` prompt, then `Login successful.`, `Login failed: ...` or `Invalid code` for the line read from stdin, writing `~/.claude/.credentials.json` on success; given `BROWSER`, it hands it the page that redirects to its own callback on `127.0.0.1` and takes a code from there as from stdin; `auth logout`; `fake-refusal`, `fake-no-page`, `fake-gone` and `fake-foreign-page` in its state directory make it refuse in other words, print an error in place of the page, exit before reading a code, or hand its browser a page that is not Claude's |
 
@@ -1110,7 +1126,7 @@ stdout and stderr for a failure message (Molecule prints task failures to stderr
 - 401 replies have an empty body, as the real API does.
 - Failures carry Proxmox's reason phrase — `VM 4013 is not running` for a stopped VM's agent,
   `QEMU guest agent is not running` while it boots (`VM_NOT_RUNNING` and `AGENT_NOT_RUNNING`, the first
-  of which the new engine's client tells a stopped VM by) — because proxmoxer copies it into the error
+  of which the engine's client tells a stopped VM by) — because proxmoxer copies it into the error
   message that callers pattern-match. A VM whose configuration turns no guest agent on (no `agent`, or
   `enabled=0`) has every agent call refused first with `No QEMU guest agent configured` (`NO_AGENT`), as
   Proxmox refuses it before whether the VM runs; every VM the fake makes takes the template's `agent`.
@@ -1153,7 +1169,7 @@ stdout and stderr for a failure message (Molecule prints task failures to stderr
   again: `NoAccess`, and those of `fake_pve_cli.py` (`PVEAuditor`); a role takes only the privileges Proxmox VE 9
   defines, as that stand-in knows them, the rest refused with Proxmox's sentence; and a made token's clone into a pool
   that does not exist is refused, as `check_pool_exist` refuses it. Today's tokens are answered by the table and the
-  whole role as above. `harness.fake_fleet(engine=True)` makes the new engine's pool, its role holding what the
+  whole role as above. `harness.fake_fleet(engine=True)` makes the engine's pool, its role holding what the
   engine's one table of privileges needs on a pool (`lib/claude_vm/pve/privileges.py`'s `needed`), its user and its
   one token, and `harness.engine_token` gives the token's ID and secret; `harness.engine_grant` grants it what `init`
   grants beside the pool; with `certificate`, a node's certificate and key of `tests/unit/pki.py`'s, the fake serves
@@ -1294,7 +1310,7 @@ does, which is how both verifies tell the two apart. `tests/molecule/prepare_pve
 `tests/molecule/prepare_github.yml` start the fake APIs in a scenario's container, once `tests/molecule/boot_wait.yml`
 has waited for its boot (§11.2).
 
-The fake answers what the new engine's Proxmox client asks; whether a real host would take it is Proxmox's own
+The fake answers what the engine's Proxmox client asks; whether a real host would take it is Proxmox's own
 schema's to say. `tests/unit/pve_schema.py` holds every request the client sends in a test of its own files
 (`tests/unit/test_aw_pve_*.py`) to Proxmox VE 9.2's schema, whatever transport the test gave it, a stand-in's included:
 it records at `Proxmox._deliver`, past the client's own refusals and before anything is sent. It fails the test that

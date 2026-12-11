@@ -10,8 +10,8 @@ at their defaults. One that only reads runs within the call; one that changes so
 (jobs.py), which the call follows (runs.py).
 
 A read's command line, its environment, its name in a sentence, the vault's refusal and each tool's schema are the
-backend's (Recipes, today's, by default): the new engine's entry builds the same Server with the program's in its
-place (docs/architecture/engine.md §16.3), and nothing here imports it.
+backend's, which every Server is given: the program's (cli/mcp_serve.py), which tools/mcp starts, or today's Recipes,
+which build gives (docs/architecture/engine/3-cli.md §16.3); nothing here imports the program's.
 """
 
 # No `from __future__ import annotations` here: the SDK reads each tool's annotations, and a Resolve(...) names a
@@ -102,11 +102,11 @@ class Recipes:
 
 
 class Server:
-    def __init__(self, config: Config | None, refusal: str, environ: dict[str, str], backend: Any = None):
+    def __init__(self, config: Config | None, refusal: str, environ: dict[str, str], backend: Any):
         self.config = config
         self.refusal = refusal
         self.environ = environ
-        self.backend = Recipes() if backend is None else backend
+        self.backend = backend
         self.code = checkout.code(config.checkout) if config else ""
         self._dumped: recipes.Json | None = None
 
@@ -333,8 +333,8 @@ HOSTS_KEEP = ("current_host", "hosts")
 
 
 def many_hosts(listed: recipes.Json) -> bool:
-    """Whether just host --json lists more than one host: a host in hosts/ beside the first, or without one."""
-    return any(not row.get("first") for row in listed.get("hosts") or [])
+    """Whether aw host --json lists more than one host."""
+    return len(listed.get("hosts") or []) > 1
 
 
 def run_host(listed: recipes.Json) -> str:
@@ -795,7 +795,7 @@ def tools(server: Server) -> list[Tool]:
 
 def build(argv: list[str], environ: dict[str, str]) -> MCPServer:
     config, refusal = parse(argv)
-    server = Server(config, refusal, environ)
+    server = Server(config, refusal, environ, Recipes())
     try:
         built = tools(server)
     except Exception as error:  # a checkout's code that cannot make its tools is said, never an exit

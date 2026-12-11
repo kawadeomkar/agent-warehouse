@@ -1,4 +1,4 @@
-"""aw's entry, which tools/aw runs (docs/architecture/engine.md §16.3): the words typed read against the one table, held
+"""aw's entry, which tools/aw runs (§16.3): the words typed read against the one table, held
 by the one check, today's habits applied, and the verb handed to its handler or refused in one sentence.
 
     aw [--attended=1] <verb> [<word>...] [<option>...]

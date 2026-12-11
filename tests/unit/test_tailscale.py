@@ -362,7 +362,7 @@ def test_a_vm_that_joined_before_is_never_handed_the_key_again(configured):
         assert "[key on stdin]" not in _calls(root, host), host
     assert _said(first)["joined-before"] == (
         "joined-before: Tailscale is installed but not signed in. just login joined-before --only tailscale signs it"
-        " in from your browser; vault_tailscale_auth_key is not sent again to a VM that joined before."
+        " in from your browser; tailscale_auth_key is not sent again to a VM that joined before."
     )
     assert _failures(first)["joined-before-key"] == (
         "tailscale : connect | Fail when the key would go to a VM that joined before: joined-before-key had a"
@@ -403,7 +403,7 @@ def test_a_refused_key_is_a_report_naming_tailscale_s_reason(configured):
     root, first, first_calls, second = configured
     assert "refused" not in _failures(first) and "slow" not in _failures(first)
     assert _said(first)["refused"] == (
-        "refused: Tailscale refused vault_tailscale_auth_key (invalid key: API key does not exist) - it has expired,"
+        "refused: Tailscale refused tailscale_auth_key (invalid key: API key does not exist) - it has expired,"
         " been used up or been revoked. Put a new one in the vault (reusable, pre-approved, tagged) and run just"
         " deploy refused --tags tailscale, or sign in by the browser: just login refused"
         " --only tailscale"
@@ -418,7 +418,7 @@ def test_a_join_still_under_way_is_this_role_s_and_a_refused_one_leaves_nothing(
     root, first, first_calls, second = configured
     assert (root / "late" / "markers" / "tailscale-joined").read_text() == "pending\n"
     assert _said(first)["late"] == (
-        "late: Tailscale did not join with vault_tailscale_auth_key (timeout waiting for Tailscale service to enter a"
+        "late: Tailscale did not join with tailscale_auth_key (timeout waiting for Tailscale service to enter a"
         ' Running state; check health with "tailscale status"). just deploy late --tags tailscale tries'
         " again, or sign in by the browser: just login late --only tailscale"
     )
@@ -436,7 +436,7 @@ def test_an_earlier_key_s_refusal_still_in_health_is_not_this_join_s(configured)
     root, first, first_calls, second = configured
     assert (root / "stale-error" / "markers" / "tailscale-joined").read_text() == "pending\n"
     assert _said(first)["stale-error"].startswith(
-        "stale-error: Tailscale did not join with vault_tailscale_auth_key (timeout waiting for Tailscale service"
+        "stale-error: Tailscale did not join with tailscale_auth_key (timeout waiting for Tailscale service"
     )
 
 
@@ -446,7 +446,7 @@ def test_a_join_refused_in_other_words_leaves_nothing_pending(configured):
     root, first, first_calls, second = configured
     assert "denied-tags" not in _failures(first)
     assert _said(first)["denied-tags"] == (
-        "denied-tags: Tailscale did not join with vault_tailscale_auth_key (backend error: requested tags"
+        "denied-tags: Tailscale did not join with tailscale_auth_key (backend error: requested tags"
         " [tag:claude-vm] are invalid or not permitted). just deploy denied-tags --tags tailscale tries"
         " again, or sign in by the browser: just login denied-tags --only tailscale"
     )
@@ -456,7 +456,7 @@ def test_an_oauth_secret_without_tags_is_refused_before_any_up(configured):
     root, first, first_calls, second = configured
     assert _ups(_calls(root, "client-no-tags")) == []
     assert _said(first)["client-no-tags"] == (
-        "client-no-tags: Tailscale refused vault_tailscale_auth_key (oauth authkeys require --advertise-tags): an"
+        "client-no-tags: Tailscale refused tailscale_auth_key (oauth authkeys require --advertise-tags): an"
         " OAuth client secret needs the tags it may apply in tailscale_advertise_tags. Set them and run just deploy"
         " client-no-tags --tags tailscale"
     )
@@ -617,8 +617,8 @@ def test_tailscale_auth_method_decides_whether_the_key_is_used(configured):
     assert _said(first)["key-method-expired-recorded"] == (
         "key-method-expired-recorded: signed out of Tailscale (its key expired), and tailscale_auth_method key never"
         " signs a VM in by the browser nor sends the key to a node that had a login: run sudo tailscale logout on it,"
-        " remove its agent-warehouse-tailscale tag in Proxmox, then just deploy key-method-expired-recorded --tags"
-        " tailscale joins it with the key."
+        " delete the line joined: tailscale from its notes in Proxmox, then just deploy key-method-expired-recorded"
+        " --tags tailscale joins it with the key."
     )
 
 
@@ -891,7 +891,7 @@ def test_just_deploy_says_a_page_left_waiting_after_its_configure_play_refused_t
     assert report["rc"] == 0, _failures(report)
     said = said["deployed"]
     assert len(said) == 2, said
-    assert said[0].startswith("deployed: Tailscale refused vault_tailscale_auth_key (invalid key: "), said
+    assert said[0].startswith("deployed: Tailscale refused tailscale_auth_key (invalid key: "), said
     assert said[1].startswith("deployed: not signed in to Tailscale yet - the page stays valid for 7 days"), said
 
 
@@ -958,7 +958,7 @@ def test_a_vm_it_cannot_sign_in_gets_one_line_and_nothing_else(web_logins):
     )
     assert _said(report)["key-only"] == (
         "key-only: Tailscale is installed but not signed in. just deploy key-only --tags tailscale joins it"
-        " with vault_tailscale_auth_key (tailscale_auth_method: key)."
+        " with tailscale_auth_key (tailscale_auth_method: key)."
     )
     assert _said(report)["expired-by-hand"].startswith(
         "expired-by-hand: signed out of Tailscale (its key expired). It was signed in outside this project"
@@ -1099,7 +1099,7 @@ def test_just_deploy_keeps_the_role_s_own_line_for_a_key_refused_or_a_page_waiti
     assert {host for host, _ in _not_started(report)} == set(cases)
     assert _ups(_calls(tmp_path, "waiting")) == [] and _ups(_calls(tmp_path, "skipped")) == []
     said, left = _said(report), _left_to_do(report)
-    assert said["refused"].startswith("refused: Tailscale refused vault_tailscale_auth_key (invalid key: "), said
+    assert said["refused"].startswith("refused: Tailscale refused tailscale_auth_key (invalid key: "), said
     assert "Put a new one in the vault" in said["refused"], said
     assert said["waiting"].startswith("waiting: not signed in to Tailscale yet - the page stays valid for 7 days"), said
     assert left["refused"]["tailscale"] == said["refused"]
@@ -1207,12 +1207,12 @@ def test_check_mode_says_what_a_run_would_do_and_does_none_of_it(tmp_path):
     )
     assert _calls(tmp_path, "check-no-package") == []
     assert said["check-would-join"] == (
-        "check-would-join: Tailscale would join with vault_tailscale_auth_key; check mode sends nothing. just"
+        "check-would-join: Tailscale would join with tailscale_auth_key; check mode sends nothing. just"
         " deploy check-would-join --tags tailscale joins it."
     )
     assert _ups(_calls(tmp_path, "check-would-join")) == []
     assert said["check-would-join-over-a-page"].startswith(
-        "check-would-join-over-a-page: Tailscale would join with vault_tailscale_auth_key; check mode sends nothing."
+        "check-would-join-over-a-page: Tailscale would join with tailscale_auth_key; check mode sends nothing."
     )
     assert said["check-drift"].endswith(" Check mode: tailscale set --hostname=check-drift would run.")
     assert not any(call.startswith("set ") for call in _calls(tmp_path, "check-drift"))

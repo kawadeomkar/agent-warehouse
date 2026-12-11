@@ -268,7 +268,7 @@ def reconcile(
                         block["name"],
                         f"its SSH alias records {name}, which lists no VM of that name: gone, or renamed",
                         model.printed_line(
-                            {"lines": printed.get(name)}, "ssh_config", f"just deploy --only ssh-config --host {name}"
+                            {"lines": printed.get(name)}, "ssh_config", model.aliases_line(f" --host {name}")
                         ),
                     )
                 )
@@ -391,7 +391,7 @@ def run(opts: HostsOpts, hosts: list[Record], start: Start | None = None, progra
     except KeyboardInterrupt:
         _ended_and_finished(children, made)
         print(f"{program} status: interrupted", file=sys.stderr)
-        return 3
+        return 130
 
 
 def _ended_and_finished(children: list[Child], made: list[HostsScreen]) -> None:

@@ -1,5 +1,5 @@
 """aw status run whole against the fake Proxmox, on E4's fleet folder (lib/claude_vm/cli/status.py; docs/architecture/
-engine.md §16.3): the new path's cases of tests/unit/test_status_live.py, which stays as it is and holds tools/status.
+§16.3): the new path's cases of tests/unit/test_status_live.py, which stays as it is and holds tools/status.
 
 `aw status --json`, through the launcher of a checkout the test makes whose table gives status its handler, as the
 repository's own gives it, prints a report with today's keys (and known_at) and today's VMs, read as its pool's members
@@ -233,7 +233,7 @@ def test_a_ctrl_c_while_read_fleet_waits_ends_the_run_within_a_slice(made, tmp_p
         timeout=120,
         check=False,
     )
-    assert done.returncode == 3, done.stderr[-2000:]
+    assert done.returncode == 130, done.stderr[-2000:]
     assert "interrupted" in done.stderr
     [after] = re.findall(r"landed after ([0-9.]+) s", done.stderr)
     assert float(after) < 3, done.stderr[-2000:]

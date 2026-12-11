@@ -1,5 +1,5 @@
 """A started VM's address from its guest agent (lib/claude_vm/pve/agent.py, and client.py's agent_interfaces;
-docs/architecture/engine.md §16.5).
+docs/architecture/engine/5-pve.md §16.5).
 
 Every poll goes to the fake Proxmox (tests/molecule/fake_pve_api.py) through harness.fake_fleet, with the engine's pool
 and its one token, granted as init grants them and held to the engine's table of privileges (enforce): the agent's call

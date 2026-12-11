@@ -53,7 +53,8 @@ nav = [
     { "Tearing down" = "guides/destroy.md" },
     { "More than one Proxmox host" = "guides/hosts.md" },
     { "What the VM trusts" = "guides/what-the-vm-trusts.md" },
-    { "Upgrading" = "guides/upgrading.md" },
+    { "A second computer, and the backup" = "guides/second-computer.md" },
+    { "A lost computer" = "guides/lost-computer.md" },
   ] },
   { "Reference" = [
     { "Commands" = "reference/commands.md" },
@@ -84,8 +85,7 @@ nav = [
     { "13. Toolchain" = "architecture/toolchain.md" },
     { "14. File map" = "architecture/file-map.md" },
     { "15. Design decisions" = "architecture/decisions.md" },
-    { "16. The engine that replaces the playbooks" = [
-      "architecture/engine.md",
+    { "16. The engine, a page a subpackage" = [
       { "16.1 The rule between the two engines" = "architecture/engine/1-the-two-engines.md" },
       { "16.2 schema/" = "architecture/engine/2-schema.md" },
       { "16.3 cli/" = "architecture/engine/3-cli.md" },

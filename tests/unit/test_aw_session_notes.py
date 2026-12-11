@@ -1,5 +1,5 @@
 """The session notes `aw code` writes on a machine, and the helpers its editors' tasks run there, every command in them
-saying aw: lib/claude_vm/engine/code.py's notes step and notes_text (card G19; docs/architecture/engine.md §16.4).
+saying aw: lib/claude_vm/engine/code.py's notes step and notes_text (card G19; §16.4).
 
 test_session_notes.py's cases carried, that file unchanged: each of its sets of facts rendered by notes_text alone as
 Ansible renders vm_session.md.j2 for today's code.yml, `just` where no program is given; with aw and the engine's own
@@ -150,9 +150,9 @@ def test_the_start_helper_names_just_for_any_value_of_its_variable_but_aw_itself
 
 @pytest.mark.parametrize("program", [AW, None])
 def test_the_claude_terminal_s_github_line_names_the_program_given_before_session(tmp_path, program) -> None:
-    argv, env = _terminal(tmp_path, status_rc=0, gh_status_rc=1, gh_login_rc=1)
-    if program:
-        argv = [*argv[:-1], program, argv[-1]]
+    # The new engine's task gives the host's flag after the program, and starts the flow only on aw code's fresh go.
+    given = {"program": program, "go": "fresh"} if program else {}
+    argv, env = _terminal(tmp_path, status_rc=0, gh_status_rc=1, gh_login_rc=1, **given)
     # Run in tmp_path, the folder whose conversation _terminal files, so that the script continues it.
     ran = subprocess.run(argv, env=env, cwd=tmp_path, capture_output=True, text=True, check=False, timeout=60)
     said = "Not signed in to GitHub. From your machine: {} login alpha --only github\n"
@@ -263,7 +263,7 @@ def test_nothing_aw_code_writes_on_the_machine_nor_its_helpers_print_says_just_a
     _ok(_code(made, Editors(tmp_path / "vscode", extension=True), "delta", "--editor", "vscode"))
     [workspace] = ours.rglob("*.code-workspace")
     tasks = {each["label"]: each for each in _json(workspace)["tasks"]["tasks"]}
-    assert tasks["Claude"]["args"][-2:] == [AW, ""]
+    assert tasks["Claude"]["args"][-3:] == [AW, "", ""]
     printed += [_task(tasks[label], root, path) for label in ("Claude", "Session notes")]
     assert f"run {AW} deploy delta --only configure" in printed[1], printed
     notes = ours / "session" / "delta-session.md"

@@ -1,5 +1,5 @@
 """The one shared control directory and the route to a host's machines (lib/claude_vm/ssh/connections.py;
-docs/architecture/engine.md §16.6).
+docs/architecture/engine/6-ssh.md §16.6).
 
 Every ssh here is a stand-in, first on the test's own PATH by engine_guard.first_on_path, as tests/unit/test_route.py's
 hop_at plays OpenSSH: it logs each call - its words, its environment, its session - and a master is a file at its

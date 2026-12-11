@@ -1,4 +1,4 @@
-"""A save of what of a machine's Claude Code sessions exists only there (docs/architecture/engine.md §16.10): `save`
+"""A save of what of a machine's Claude Code sessions exists only there (§16.10): `save`
 lists it by the helper's verb export, as the machine's account; the machine's own tar sends those names; `receive`
 unpacks the stream here under hard bounds, plain files and folders alone, 0700 and 0600, with sessions.json beside them.
 `unpack` is claude_sessions_fetch.py's, its bounds kept and a header after a header refused; a failure is a `Failed`.

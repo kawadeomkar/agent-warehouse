@@ -32,12 +32,12 @@ pytest_plugins = ("aw_kit", "pve_schema")
 ENGINE_FILES = "test_aw_"
 # The tests of today's suite that read the tree, whose result a new file or a changed page can change, marked `tree`:
 # `just test --short` runs them beside the engine's (-m "engine or tree"), for a change that touches no file of main's
-# but CLAUDE.md, docs/ and zensical.toml (docs/architecture/testing.md §11.1). Each a file, every test of it, or a file
-# and a test's name, every case of that test. Found by planting the faults such a change can make and running the whole
-# suite over them once, and by reading which of today's tests read a file only the new engine's branch has (the
-# launcher aw): test_aw_guards.py's FOUND holds what each fault failed, and what reading found, and each entry here to
-# one of them. A test of today's that a short-set change broke all the same joins it, and FOUND with it. A set literal:
-# test_aw_guards.py reads it with ast.literal_eval.
+# but CLAUDE.md, .claude/rules/, docs/ and zensical.toml (docs/architecture/testing.md §11.1). Each a file, every test
+# of it, or a file and a test's name, every case of that test. Found by planting the faults such a change can make and
+# running the whole suite over them once, and by reading which of today's tests read a file only the new engine's branch
+# has (the launcher aw): test_aw_guards.py's FOUND holds what each fault failed, and what reading found, and each entry
+# here to one of them. A test of today's that a short-set change broke all the same joins it, and FOUND with it. A set
+# literal: test_aw_guards.py reads it with ast.literal_eval.
 TREE = {
     "test_anchors.py",
     "test_ci.py",
@@ -46,7 +46,7 @@ TREE = {
     # What the project writes on this machine: every file that makes a write, CLAUDE.md's invariant, the security model.
     "test_controller_writes.py",
     # Every tracked file, for the live output's variable: a new module of the engine's could name it.
-    "test_deploy_live.py::test_no_other_test_or_scenario_draws_a_run",
+    "test_test_live.py::test_no_other_test_or_scenario_draws_a_run",
     "test_docs.py",
     # The engine's list of what it writes on the computer, the table of verbs and the settings table, as the cutover's
     # readers of tools/docs.py render them.
@@ -57,9 +57,7 @@ TREE = {
     # The launcher at the checkout's top, aw, names the managed Python the justfile and CI's setup do.
     "test_justfile.py::test_the_managed_python_is_one_version",
     # Every test file named as a live test, test_*_live.py, an engine's among them.
-    "test_live_recipes.py::test_every_live_test_runs_a_real_playbook_only_as_its_own_tests_do",
-    # Every module of the MCP server's package, a new one among them.
-    "test_mcp_tools.py::test_the_server_reads_nothing_of_its_environment_but_through_the_allow_list",
+    "test_test_live.py::test_every_live_test_runs_a_real_playbook_only_as_its_own_tests_do",
     # The key files, and the new engine's table of them, lib/claude_vm/vendors/keys.py.
     "test_pins.py",
     "test_ratchets.py",

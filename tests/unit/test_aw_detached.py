@@ -1,5 +1,5 @@
 """A detached run: the same program in a session of its own, which makes its own job, takes its own locks, writes its
-own record and keeps its own limit (docs/architecture/engine.md §16.8, runs/detached.py).
+own record and keeps its own limit (docs/architecture/engine/8-runs.md §16.8, runs/detached.py).
 
 What is held, against a stand-in of the program (STANDIN: tools/aw's own main, every verb's handler a stand-in run that
 prints, emits and ends, through runs.run) started as a person starts aw: the record, the text log and the exit record of

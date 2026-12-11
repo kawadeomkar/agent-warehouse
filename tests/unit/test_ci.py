@@ -372,7 +372,7 @@ def test_the_debian_job_runs_the_vpn_and_editor_roles_on_debian_pinned_by_digest
 
 def test_one_unit_shard_runs_on_the_oldest_python_the_project_takes_and_every_other_job_on_the_actions():
     # The setup action's default is the checkout's own environment's Python, the newest (test_justfile.py holds it
-    # to the justfile's managed_python); one shard of the unit suite runs again on requires-python's floor, so that
+    # to the launcher's managed_python); one shard of the unit suite runs again on requires-python's floor, so that
     # what only a newer Python has fails there.
     requires = tomllib.loads((REPO / "pyproject.toml").read_text())["project"]["requires-python"]
     floor = re.fullmatch(r">=([0-9]+\.[0-9]+)", requires)
@@ -402,7 +402,7 @@ LIMIT_BY_SYSTEM = re.compile(r"\$\{\{ startsWith\(matrix\.os, 'macos-'\) && ([0-
 
 def test_the_engine_job_runs_on_linux_and_on_macos_pinned_by_its_version_on_the_oldest_python_and_the_actions():
     # The new engine's suite on both systems it runs on and both ends of the Pythons it takes: requires-python's floor
-    # and the setup action's default (test_justfile.py holds that to the justfile's managed_python). Its macOS is
+    # and the setup action's default (test_justfile.py holds that to the launcher's managed_python). Its macOS is
     # named by its version, never macos-latest, which GitHub moves under a workflow; its Linux is the one every other
     # job runs on.
     requires = tomllib.loads((REPO / "pyproject.toml").read_text())["project"]["requires-python"]
@@ -890,9 +890,6 @@ def test_a_tag_that_is_no_release_is_refused_before_anything_is_published(tmp_pa
 
 # ----------------------------------------------------------------------------- what a version promises about ---
 
-# The justfile's settings that are no part of the interface: where a run keeps its working files.
-UNPROMISED_SETTINGS = {"STATUS_DIR", "LIVE_DIR"}
-
 
 def _promised(pattern: str) -> set[str]:
     """The names in backticks of the part of CONTRIBUTING.md's Releasing section that pattern's group holds."""
@@ -914,18 +911,28 @@ def _recipes(group: str) -> set[str]:
     return found
 
 
-def test_the_interface_a_version_promises_is_the_justfiles():
-    """CONTRIBUTING.md names what a version number promises about - the recipes people use, the roles --tags takes,
-    the settings every recipe reads - and what it does not, the contributor recipes. A recipe added to the justfile's
-    use group, a role to configure_roles or a setting read from the environment would otherwise fall outside the
-    promise without a word."""
-    justfile = (REPO / "justfile").read_text()
-    assert _promised(r"the `just` commands people use - (.*?) - and their options") == _recipes("use") | {"help"}
-    assert _promised(r"The contributor commands - (.*?) - the justfile's other settings") == _recipes("develop")
-    roles = re.search(r"^configure_roles := '([^']*)'$", justfile, re.M).group(1).split()
-    assert _promised(r"the role names `just deploy --tags` takes: (.*?);") == set(roles)
-    settings = set(re.findall(r"^([A-Z_]+) := env\('\1'", justfile, re.M))
-    assert _promised(r"from the environment or before its name: (.*?);") == settings - UNPROMISED_SETTINGS
+def test_the_interface_a_version_promises_is_aw_s():
+    """CONTRIBUTING.md names what a version number promises about - aw's verbs, the roles --tags takes, what aw reads
+    from the environment, the verbs that print JSON - and what it does not, the justfile's tasks. A verb, a role, a
+    variable or a --json added to aw, or a recipe to the justfile, would otherwise fall outside the promise, or inside
+    it, without a word; the launcher reads PYTHON and UV."""
+    from claude_vm.cli import before
+    from claude_vm.engine import init
+    from claude_vm.fleet import paths, vaultkey
+    from claude_vm.schema.rules import CONFIGURE_ROLES
+    from claude_vm.schema.words import VERBS
+
+    assert _promised(r"the verbs of `aw` - (.*?) - with their words") == set(VERBS)
+    assert _promised(r"The repository's own tasks, the recipes of `just` - (.*?) - the\s+role variables") == _recipes(
+        "develop"
+    )
+    assert _promised(r"the role names `aw deploy --tags` takes: (.*?);") == set(CONFIGURE_ROLES)
+    own = {paths.VARIABLE, vaultkey.VARIABLE, init.SECRET_VARIABLE, *before.ENVIRONMENT, "PYTHON", "UV"}
+    assert _promised(r"what is read from the environment: (.*?);") == own
+    text = (REPO / "CONTRIBUTING.md").read_text()
+    printed = re.search(r"^- the JSON (.*?) print,", text[text.index("## Releasing") :], re.M | re.S).group(1)
+    json = {verb.name for verb in VERBS.values() if any(each.long == "json" for each in verb.options)}
+    assert set(re.findall(r"`aw (\w+) --json`", printed)) == json
 
 
 def test_no_checkout_leaves_the_workflow_s_token_in_git_s_config():

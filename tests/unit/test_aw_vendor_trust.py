@@ -1,6 +1,6 @@
 """The computer's certificates: certifi's list by its path, with the file the setting tls_ca_file names added to it,
 and a client context that verifies against those files alone (lib/claude_vm/vendors/trust.py;
-docs/architecture/engine.md §16.7).
+docs/architecture/engine/7-vendors.md §16.7).
 
 Each server is a TLS server this test starts in its own process, on loopback, with a CA and the node's certificate
 tests/unit/pki.py makes, and it is reached through the one transport, as the vendors' calls are. A root in the setting's

@@ -1,5 +1,5 @@
 """A deploy of several machines, side by side: each VM's work on runs/fleet_run.py's runner under run_forks, and each VM
-with its own outcome (card G11; docs/architecture/engine.md §16.4 and §16.8).
+with its own outcome (card G11; docs/architecture/engine/4-engine.md §16.4 and §16.8).
 
 In this process: provision's and configure's work over several VMs goes through the runner (`fleet_run.each`), its
 bound the setting run_forks, a VM not yet made named by its name, and each VM's end read back into the verb's own
@@ -68,7 +68,11 @@ def test_each_vm_s_work_goes_through_the_runner_under_run_forks(monkeypatch) -> 
         return {machine: fleet_run.Ended(next(outcomes), None, "") for machine in machines}
 
     def requested(host, names, **reading):
-        targets = [SimpleNamespace(name=name, identity=f"id-{name}") for name in names if name != "echo"]
+        targets = [
+            SimpleNamespace(name=name, identity=f"id-{name}", node="pve", record=None)
+            for name in names
+            if name != "echo"
+        ]
         return SimpleNamespace(lost=(), said=(), new=[name for name in names if name == "echo"], targets=targets)
 
     async def ready() -> None:
@@ -80,6 +84,7 @@ def test_each_vm_s_work_goes_through_the_runner_under_run_forks(monkeypatch) -> 
     same = judging.Compared("same", "aw-template", 9000, "pve", "aw")
     monkeypatch.setattr(template, "compare", lambda *_, **__: same)
     monkeypatch.setattr(create, "_has_cloud_init", lambda host, source: True)
+    monkeypatch.setattr(create, "node_room", lambda host, node: (None, ""))
     values = {"run_forks": _value(3), "vm_ssh_public_keys": _value(["ssh-ed25519 AAAA"])}
     values[system.PASSWORDLESS], values[golden.SETTING] = _value(True), _value(False)
     host = SimpleNamespace(name="pve", host_flag="", pool="aw", client=None, password=None, values=values, aliases=())

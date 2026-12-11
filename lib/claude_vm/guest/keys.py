@@ -1,5 +1,5 @@
 r"""A person's SSH keys on a machine's account: added by layer 1 alone, and one taken off by its fingerprint
-(docs/architecture/engine.md §16.10).
+(docs/architecture/engine/10-guest.md §16.10).
 
 Adding is the system play's: `common`'s keys tasks (roles/common/tasks/keys.yml) put each key of `vm_ssh_public_keys`
 on the account and leave every other line there, so a key that is on a machine and not in the list stays (the list
@@ -18,11 +18,13 @@ the place sshd reads a key (`pattern`): after options a quoted string keeps whol
 option or comment names this key's base64 is not one of its lines; within one line (`[ \t]`, never `\s`). It reaches
 the play as a variable of the play's variables file (guest/variables.py), which no template reads, so its backslashes
 reach Python's re as written. lineinfile writes through a linked `~/.ssh` and keeps the file's mode, as the account
-left them. Then the file is read again, and it must be what it was less those lines, or the run says so.
+left them. Then the file is read again, and it must be what it was less those lines, or the run says so. A fingerprint
+that matches no line is no key to take off: `Removed` with no line, no play run and nothing changed, since a machine
+may never have held the key of a computer that is lost.
 
 Refused with a sentence, before anything is changed (`Refused`): a fingerprint that is not one; a key
-`vm_ssh_public_keys` lists, which the next configure would put back; a key this computer's ssh offers a machine, which
-the run may be using; and a fingerprint that matches no line. What ssh offers is asked of ssh itself, for each machine:
+`vm_ssh_public_keys` lists, which the next configure would put back; and a key this computer's ssh offers a machine,
+which the run may be using. What ssh offers is asked of ssh itself, for each machine:
 `ssh -G` with the machine's whole line (runner.shown: the product's options, `vm_ssh_options`, the person's own
 `~/.ssh/config`), whose `identityagent` (a path, `${VAR}`, ssh's older `$VAR`, else the run's `SSH_AUTH_SOCK`) is asked
 for its keys over the agent protocol, and whose every `identityfile` is read by its public half (`<file>.pub`, or the
@@ -121,10 +123,20 @@ class Key:
 
 @dataclasses.dataclass(frozen=True)
 class Removed:
-    """A key taken off a machine's account: its fingerprint, and how many lines held it."""
+    """A key taken off a machine's account: its fingerprint, and how many lines held it (none: it held no such key)."""
 
     fingerprint: str
     lines: int
+
+
+@dataclasses.dataclass(frozen=True)
+class Holding:
+    """What holds a key on a machine's account, read before anything is changed (holding): its fingerprint, the lines of
+    ~/.ssh/authorized_keys, and the places of those that hold it (none: it holds no such key)."""
+
+    fingerprint: str
+    before: tuple[str, ...]
+    found: frozenset[int]
 
 
 def fingerprint_of(blob: bytes) -> str:
@@ -472,6 +484,30 @@ def _last(text: str) -> str:
     return " ".join(lines[-1].split())[:600] if lines else "it said nothing"
 
 
+async def holding(
+    job: Job,
+    target: runner.Target,
+    fingerprint: str,
+    *,
+    name: str,
+    env: Mapping[str, str],
+    listed: Sequence[object] = (),
+) -> Holding:
+    """The lines of target's ~/.ssh/authorized_keys that hold the key of fingerprint, read through the runner, nothing
+    changed: Refused first where the key is one listed (vm_ssh_public_keys) or one this computer's ssh offers. remove's
+    first half, which a configure reads before it decides on layer 1."""
+    fingerprint = held(fingerprint)
+    why = refusal(fingerprint, listed, env, target.identity_file)
+    if why is None:
+        why = refusal(fingerprint, (), env, None, await _shown(job, target, env, name))
+    if why is not None:
+        raise Refused(why)
+    before = await _read(job, target, env, name)
+    keys = [parsed(line) for line in before]
+    found = {at for at, key in enumerate(keys) if key is not None and key.fingerprint == fingerprint}
+    return Holding(fingerprint, tuple(before), frozenset(found))
+
+
 async def remove(
     job: Job,
     target: runner.Target,
@@ -482,26 +518,22 @@ async def remove(
     env: Mapping[str, str],
     listed: Sequence[object] = (),
     redacted: Sequence[Secret] = (),
+    read: Holding | None = None,
 ) -> Removed:
-    """The key of fingerprint taken off target's account: each line of ~/.ssh/authorized_keys that holds it, by a
-    one-task play of layer 1's, every other line left as it was. Refused, before anything is changed, where the key is
-    one listed (vm_ssh_public_keys), one this computer's ssh offers, or on no line; Failed where the play failed or the
-    file is not what it was less those lines. name is the name a person chose for the machine, host_flag the host a
-    line names (the printer's), env the run's environment, redacted every secret the run holds."""
+    """The key of fingerprint taken off target's account: each line holding it (holding, or read where given), by a
+    one-task play of layer 1's, every other line left as it was; none taken, nothing run, where no line holds it.
+    Refused as holding is; Failed where the play failed or the file is not what it was less those lines. name is the
+    machine's name, host_flag the host a line names (the printer's), env the run's environment, redacted every secret
+    the run holds."""
     from claude_vm.guest import layer1
     from claude_vm.runs import rundir
 
-    fingerprint = held(fingerprint)
-    why = refusal(fingerprint, listed, env, target.identity_file)
-    if why is None:
-        why = refusal(fingerprint, (), env, None, await _shown(job, target, env, name))
-    if why is not None:
-        raise Refused(why)
-    before = await _read(job, target, env, name)
-    keys = [parsed(line) for line in before]
-    found = {at for at, key in enumerate(keys) if key is not None and key.fingerprint == fingerprint}
+    if read is None:
+        read = await holding(job, target, fingerprint, name=name, env=env, listed=listed)
+    fingerprint, before, found = read.fingerprint, read.before, read.found
     if not found:
-        raise Refused(f"no line of ~/{AUTHORIZED} on {name} holds the key {fingerprint}, so nothing was taken off")
+        return Removed(fingerprint, 0)
+    keys = [parsed(line) for line in before]
     path = rundir.path_for(job, f"remove-key-{target.identity}.json")
     regexp = pattern(*(key for at, key in enumerate(keys) if at in found and key is not None))
     written = play_variables.write(path, {PATTERN_VARIABLE: regexp}, secrets=redacted, names=NAMES)

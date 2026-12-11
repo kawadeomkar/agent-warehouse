@@ -1,4 +1,4 @@
-"""Where a fleet's files and its state are, for the program that is running (docs/architecture/engine.md §16.9).
+"""Where a fleet's files and its state are, for the program that is running (docs/architecture/engine/9-fleet.md §16.9).
 
 One home holds the fleet: `client.yml`, which is one computer's own and never travels; `fleet/`, what a person copies
 to a second computer (`hosts/<name>/`, `settings.yml`, `machines.yml`, `vault.age`, `fleet.json`); and, but for the
@@ -56,7 +56,7 @@ RELEASES, CHECKOUTS, CURRENT = "releases", "checkouts", "current"
 # machine the product configured (claude_code_login_dir, github_projects_state_dir): those names are reserved, and
 # this module never reads, writes or names one as its own. Code that writes a new file into that folder on a machine
 # adds its name here.
-RESERVED_ON_A_MACHINE = ("claude-login.*", "gh-login*", "gh-device-login")
+RESERVED_ON_A_MACHINE = ("claude-login.*", "gh-login*", "gh-device-login", "gh-device-flow")
 # That folder on a machine, as the code that runs there names it: in lib/claude_vm/guest/ alone, and always followed by
 # one of the reserved names (tests/unit/test_aw_fleet_paths.py).
 ON_A_MACHINE = "~/.config/agent-warehouse"

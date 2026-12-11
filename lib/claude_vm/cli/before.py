@@ -1,4 +1,4 @@
-"""The run's own words: what every handler receives beside its verb's values (docs/architecture/engine.md §16.3).
+"""The run's own words: what every handler receives beside its verb's values (docs/architecture/engine/3-cli.md §16.3).
 
 `RunWords` is one frozen record of what shapes a run of any verb rather than what the verb does: the system layer's
 verbosity (-v) and the settings for one run (--set, as typed: D5 types them) from after the verb; --detach, which C13

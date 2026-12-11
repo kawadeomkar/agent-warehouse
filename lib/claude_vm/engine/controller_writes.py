@@ -1,5 +1,5 @@
 """What the new engine writes on the person's computer outside the checkout: one row a place, in the form of today's
-playbooks/vars/controller_writes.yml (card G8; docs/architecture/engine.md §16.4).
+playbooks/vars/controller_writes.yml (card G8; docs/architecture/engine/4-engine.md §16.4).
 
 Each row says where (`path`, as a person reads it, `~/...`, or by the function of fleet/paths.py that gives it:
 `where`), what is there, who writes it, when, what takes it out, and its sources: the files of the new engine that make
@@ -165,7 +165,7 @@ ROWS: tuple[Row, ...] = (
         id="vault_key",
         path="the vault's key file (fleet/paths.py's `key_file`): at the top of the home, or the data folder's for the"
         " installed program; in neither the fleet folder nor the state folder",
-        what="the key the fleet's vault is sealed to, made once and never replaced",
+        what="the key the fleet's vault is sealed to, made once and replaced only by `aw vault --rotate`",
         writer="`aw init`, the first time (fleet/vaultkey.py)",
         when="once",
         removed_by="nothing: without it the vault cannot be opened",

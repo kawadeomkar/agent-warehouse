@@ -61,7 +61,7 @@ OURS = (
 )
 VAULT = " (github_token is every VM's, so it is not revoked)"
 HAND = (
-    "; its token is not one this project recorded making (a sign-in by hand, or one before this version), and stays"
+    "; its token is not one this project recorded making (a sign-in by hand), and stays"
     " valid until revoked - at https://github.com/settings/tokens if it is a personal access token, or under GitHub CLI"
     " at https://github.com/settings/applications, which signs out every gh you have"
 )

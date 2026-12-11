@@ -1,5 +1,5 @@
 """The base template compared with its settings in plain code: lib/claude_vm/engine/template.py, which reads, and
-lib/claude_vm/pve/template.py, which judges what was read (card E11, docs/architecture/engine.md §16.4 and §16.5).
+lib/claude_vm/pve/template.py, which judges what was read (card E11, §16.4 and §16.5).
 
 What a build makes is wanted(settings), today's role's proxmox_template_wanted as a function: the same fields, the
 role's own defaults for the options no row of the settings table names, held equal to its files here, and BUILD

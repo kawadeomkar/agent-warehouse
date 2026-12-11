@@ -1,6 +1,6 @@
 # `claude_code`
 
-Installs Claude Code, writes `~/.claude/settings.json`, and runs Remote Control as a systemd service when the VM's credentials allow it. Four entry points: `main` for `just deploy --only configure` (`--tags claude_code`), `login` for `just login --only claude` and the sign-in in `just deploy`, `after_login`, which starts Remote Control once every VM has had its sign-in, and `release` for `just destroy`.
+Claude Code's options, typed by the role's specification, and the templates of Remote Control's two systemd units. No task of the role runs in a configure: layer 2 installs Claude Code (the step `claude-install`), writes `~/.claude/settings.json` (`claude-settings`) and runs Remote Control as a systemd service where the VM's credentials allow it (`remote-control`), each read by name from the settings; `aw login --only claude` and the sign-in in `aw deploy` sign Claude in. `--tags claude_code` runs those steps alone. The task files listed below are the 2.x engine's, still in the tree until 3.0.0.
 
 Using it: [Remote Control](../../guides/remote-control.md). How it works: [§5.5](../../architecture/roles.md#55-claude_code--install-claude-code).
 

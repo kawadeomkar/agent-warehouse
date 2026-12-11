@@ -1,5 +1,5 @@
 """A run detached: the same program started in a session of its own, which makes its own job, takes its own locks,
-writes its own record and keeps its own limit, with no supervisor (docs/architecture/engine.md §16.8).
+writes its own record and keeps its own limit, with no supervisor (docs/architecture/engine/8-runs.md §16.8).
 
 The starter. `--detach` is the parser's for every verb whose run is a job (the table's column `changes`), and this
 module serves them all alike, with nothing of one verb's. The command is parsed, held by the one check and refused at

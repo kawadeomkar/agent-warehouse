@@ -1,5 +1,5 @@
 """aw's command line read against the one table, and the launcher at the checkout's top that starts it
-(lib/claude_vm/cli/, lib/claude_vm/schema/check.py, aw; docs/architecture/engine.md §16.3).
+(lib/claude_vm/cli/, lib/claude_vm/schema/check.py, aw; docs/architecture/engine/3-cli.md §16.3).
 
 Every option of every verb parses as --long value and as --long=value, --set given twice and -v counted; a prefix of an
 option is an option the verb has not got; a value outside its pattern, one with a newline after it and an option the
@@ -54,22 +54,6 @@ from claude_vm.schema.patterns import PATTERNS, full
 from claude_vm.schema.printer import said
 from claude_vm.schema.words import EXITS, VERBS, Verb
 
-# Today's justfile's recipes a person runs, whose verb names just <verb> while no card has built it, until the flip.
-TODAYS = {
-    "help",
-    "init",
-    "install",
-    "vault",
-    "deploy",
-    "code",
-    "login",
-    "status",
-    "settings",
-    "destroy",
-    "host",
-    "logs",
-    "mcp",
-}
 # A value a person may have typed where it does not belong: no sentence may say it back.
 TYPED = "swordfish"
 # A value no pattern takes: a control character in it.
@@ -496,18 +480,13 @@ UNBUILT = [verb for verb in VERBS.values() if verb.handler is None] or [_unbuilt
 
 
 @pytest.mark.parametrize("verb", UNBUILT, ids=lambda verb: verb.name)
-def test_a_verb_no_card_has_built_names_its_card_and_just_only_where_today_has_it(monkeypatch, verb) -> None:
+def test_a_verb_no_card_has_built_names_its_card_and_no_just(monkeypatch, verb) -> None:
     monkeypatch.setattr(dispatch, "lacking", lambda: [])
     with pytest.raises(parse.Refused) as refused:
         dispatch.dispatch(REPO, verb, before.RunWords(), {})
     sentence = refused.value.sentence
-    assert sentence == dispatch.not_built(verb) and f"(card {verb.card} builds it)" in sentence
-    assert (f"just {verb.name}" in sentence) is (verb.name in TODAYS), sentence
-
-
-def test_the_recipes_named_are_today_s() -> None:
-    assert dispatch.JUST_RECIPES == TODAYS
-    assert {"cancel"} <= set(VERBS) - TODAYS
+    assert sentence == dispatch.not_built(verb) and sentence.endswith(f"(card {verb.card} builds it)")
+    assert "just" not in sentence, sentence
 
 
 def test_a_changing_verb_with_no_fleet_names_aw_init_and_says_which_fleet_it_drives(monkeypatch, home, capsys) -> None:
@@ -1343,6 +1322,32 @@ def test_with_no_environment_the_launcher_makes_the_checkout_s_own_then_the_hook
     assert again.returncode == 0 and again.stderr == "" and len(_uv_runs(tmp_path)) == 1
 
 
+# A tools/aw that says, as it starts, what the launcher put in place before it: init's first question comes after.
+FIRST_SEEN = """#!/usr/bin/env python3
+import json
+import os
+import sys
+
+print(json.dumps({{"argv": sys.argv, "synced": os.path.exists({synced!r}), "hook": os.path.exists({hook!r})}}))
+"""
+
+
+def test_aw_init_in_a_fresh_clone_installs_the_environment_and_the_hook_before_init_asks_anything(
+    home, tmp_path
+) -> None:
+    # Since the flip (K14) there is no just init to install first: the launcher's own first use does it.
+    checkout = _checkout(tmp_path, "clone")
+    hook = checkout / ".git" / "hooks" / "pre-commit"
+    (checkout / "tools" / "aw").write_text(FIRST_SEEN.format(synced=str(tmp_path / "uv.args"), hook=str(hook)))
+    _uv(tmp_path)
+    result = run_launcher("init", home=home, launcher=checkout / "aw", cwd=tmp_path, **_managed(tmp_path))
+    assert result.returncode == 0, result.stderr
+    seen = _ran(result)
+    assert (seen["argv"][1:], seen["synced"], seen["hook"]) == (["init"], True, True), seen
+    assert _uv_runs(tmp_path) == [["sync", "--locked", "--managed-python", "--python", "3.14"]]
+    assert hook.read_bytes() == (REPO / "tools" / "git-hook").read_bytes()
+
+
 def test_install_lock_is_uv_lock_alone(home, tmp_path) -> None:
     # With no environment of the checkout's own, uv's own Python, asked of uv alone, in the checkout's own environment
     # and with neither of uv's variables that name a Python, which win over --managed-python (review 341's M1).
@@ -1724,12 +1729,6 @@ def test_the_launcher_says_nothing_through_echo() -> None:
     code = [line for line in LAUNCHER.read_text().splitlines() if not line.lstrip().startswith("#")]
     assert [line for line in code if re.search(r"(?<![\w-])echo(?![\w-])", line)] == []
     assert sum("printf '%s\\n'" in line for line in code) >= 10
-
-
-def test_the_launcher_s_python_version_is_the_justfile_s() -> None:
-    launcher = re.search(r"(?m)^managed_python=(\S+)$", LAUNCHER.read_text())
-    justfile = re.search(r"(?m)^managed_python := '([^']+)'$", (REPO / "justfile").read_text())
-    assert launcher and justfile and launcher[1] == justfile[1]
 
 
 def test_the_launcher_is_posix_sh_and_executable() -> None:

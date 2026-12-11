@@ -1,5 +1,5 @@
 """A raise at each point where Python takes a signal, one point a call: the model of an end at once that a signal's
-handler raises in the run's thread, wherever it is (lib/claude_vm/runs/whole.py, docs/architecture/engine.md §16.8).
+handler raises in the run's thread, wherever it is (lib/claude_vm/runs/whole.py, §16.8).
 
 Python runs a signal's handler only at certain points of the main thread's code: as a function starts or a generator
 goes on (RESUME), once a call of a C function has returned (its CALL, before the next instruction), and at a loop's

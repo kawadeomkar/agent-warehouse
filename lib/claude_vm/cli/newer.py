@@ -1,4 +1,4 @@
-"""aw install --newer in the installed program (cards H15 and H15a; docs/architecture/engine.md §16.3): a read answered
+"""aw install --newer in the installed program (cards H15 and H15a; §16.3): a read answered
 before any run, so with no lock, no job and no log, its children started by runs/children.py's start_read and waited
 for. A Ctrl-C ends the child that runs with its tree and exits 130; a SIGTERM, a SIGHUP or a SIGQUIT is taken as a
 Ctrl-C is, then the process dies of it, as a run does (runs/attached.py); one that follows the first stops nothing of

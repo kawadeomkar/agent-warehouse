@@ -413,7 +413,7 @@
         msg: >-
           NOTICE  CLAUDE_ON_PROXMOX_TOKEN_SECRET is this project's name through 1.x for
           AGENT_WAREHOUSE_TOKEN_SECRET: it is read while the new name is not set, so export the new name where you
-          set it (docs/guides/upgrading.md).
+          set it.
       when: init_secret_env_new | length == 0 and init_secret_env_old | length > 0
 
     - name: Look at the file --token-secret-file names

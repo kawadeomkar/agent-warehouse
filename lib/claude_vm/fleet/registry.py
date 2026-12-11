@@ -1,5 +1,5 @@
 """The settings table: one typed row for every setting a person may write, written by hand as literals
-(docs/architecture/engine.md §16.9).
+(docs/architecture/engine/9-fleet.md §16.9).
 
 A row is a setting's name; its type, one of `TYPES`, and its choices, empty where any value of the type is taken; its
 default, a literal or, where it is worked out from something else, one of the named functions below; its scope, one
@@ -1246,7 +1246,8 @@ ADDED: tuple[Row, ...] = (
         "proxmox_vm",
         "Repair VMs that exist, for one run: each VM the run covers has its settings applied again, its size kept as "
         "it was created, and is started, whether or not it was shut down on purpose; where its cloud-init settings "
-        "change, its next boot is a new cloud-init instance, which makes new SSH host keys. Kept in no file.",
+        "change, its next boot is a new cloud-init instance, which keeps its SSH host keys once a configure has run "
+        "(the system layer sets ssh_deletekeys: false). Kept in no file.",
     ),
     _run(
         "configure_wait_for_cloud_init",

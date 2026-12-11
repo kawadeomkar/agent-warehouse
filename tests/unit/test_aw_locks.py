@@ -1,5 +1,5 @@
 """The kernel's file locks a run holds: the fleet's, each machine's by its host and its name, and the short sections it
-waits for (lib/claude_vm/runs/locks.py, and runs/__init__.py's run, which takes them; docs/architecture/engine.md
+waits for (lib/claude_vm/runs/locks.py, and runs/__init__.py's run, which takes them; docs/architecture/engine/8-runs.md
 §16.8).
 
 Each run here is a child process of the test's, made by runs.run as a verb makes one, with the state folder in the

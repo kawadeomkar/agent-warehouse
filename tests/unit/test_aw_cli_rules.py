@@ -1,5 +1,5 @@
 """The rules between options, as plain functions the one check runs, and the habits of the command line
-(lib/claude_vm/schema/rules.py, lib/claude_vm/schema/check.py, lib/claude_vm/cli/habits.py; docs/architecture/engine.md
+(lib/claude_vm/schema/rules.py, lib/claude_vm/schema/check.py, lib/claude_vm/cli/habits.py;
 §16.2 and §16.3).
 
 Every rule of rules.py is named by a verb of the table, and every code a verb names is a rule. Each refusal of a rule or
@@ -285,8 +285,8 @@ PARSER_REFUSALS: dict[str, tuple[list[str], int, str]] = {
         ["deploy", "--only=check"],
         1,
         f"error: {AW} deploy --only takes no such value: Run one stage and nothing after it: template (the cloud-init"
-        " template, if missing), provision (create and start), configure (every tagged VM, unless named) or ssh-config"
-        " (refresh the SSH aliases; without names, also prune those of VMs that are gone)"
+        " template, if missing), provision (create and start), configure (every VM this project created, unless named)"
+        " or ssh-config (refresh the SSH aliases; without names, also prune those of VMs that are gone)"
         " [one of template, provision, configure, ssh-config]",
     ),
     "pattern-3": (

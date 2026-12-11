@@ -633,7 +633,7 @@ def _at_a_pseudo_terminal(
     explain(process, master) says of it after its output, when given.
     Every test that runs something at a terminal goes through here: the
     sign-ins' and init's prompts (_run_at_a_terminal), the live outputs
-    (test_status_live.py, test_deploy_live.py), and just code's Claude
+    (test_status_live.py, test_test_live.py), and just code's Claude
     terminal (test_code_session.py). The terminal stays open on this side, as
     a person's shell keeps theirs, until the run has ended and what it holds
     is read (_held): on macOS a terminal's last close throws away what its

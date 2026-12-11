@@ -1,4 +1,4 @@
-"""aw status's settings, worked out in this process from the fleet's files (docs/architecture/engine.md §16.3): `load`
+"""aw status's settings, worked out in this process from the fleet's files (§16.3): `load`
 gives today's status engine (lib/claude_vm/status/engine.py) the one dict today's lib/claude_vm/status/settings.py's
 `load` gives it, key for key, made from the registry's defaults under the overrides - the fleet's settings.yml, the
 host's own file and client.yml - with the run's `--set` values on top of them all, and the host's host.yml, its anchor
@@ -367,7 +367,6 @@ def _vm(
             "auth_method": value["tailscale_auth_method"],
             "key_wanted": key_wanted,
             "key_refused_locally": key_wanted and client and not tags,
-            "joined_tag": f"{value['vm_label']}-tailscale",
             "admin_page": "your control server" if value["tailscale_login_server"] else TAILSCALE_ADMIN,
             "configure_command": lines["tailscale_configure"],
             "login_command": lines["tailscale_login"],

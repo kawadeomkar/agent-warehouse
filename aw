@@ -1,6 +1,6 @@
 #!/bin/sh
-# aw, the new engine's command line, from this checkout (docs/architecture/engine.md §16.3): ./aw <verb> ..., or aw
-# with a link to this file in a folder on PATH. Until 3.0 every command is still just's; aw help lists its own.
+# aw, the new engine's command line, from this checkout (§16.3): ./aw <verb> ..., or aw
+# with a link to this file in a folder on PATH. aw help lists its verbs.
 #
 # It finds its checkout from its own path, every link to it followed and every folder by its physical path, and never
 # from the working directory, so no justfile or checkout found upward ever runs in its place. It asks tools/env-run,
@@ -11,8 +11,8 @@
 # one thing alone: started in another repository, as tools/check started tells it, or in a folder it cannot read,
 # python3 on PATH, which may be that project's virtualenv, is never run or taken. Not a version manager's choice there decides it, nor a module there.
 #
-# install_env is install's one home: what just install does to the environment, from uv.lock, and git's pre-commit
-# hook, as just init puts it. It runs in three cases and no other: by itself, once, where the checkout's own
+# install_env is install's one home: the environment, from uv.lock, and git's pre-commit hook; just install calls aw
+# install. It runs in three cases and no other: by itself, once, where the checkout's own
 # environment does not exist yet, which no run can be under way from (said on standard error, before the program, with
 # the folder it has one in where only XDG_DATA_HOME moved it);
 # for aw install --lock, which writes uv.lock and needs no environment, handing uv lock the Python pick chose, else one
@@ -35,8 +35,8 @@
 # the system shows it, carries none, and nor does anything it starts.
 set -eu
 
-# The Python version the checkout's own environment runs on: the justfile's managed_python, which
-# tests/unit/test_aw_cli_parse.py holds equal until just install calls this launcher.
+# The Python version the checkout's own environment runs on, which CI's runs on too (.github/actions/setup):
+# tests/unit/test_justfile.py holds the two to one.
 managed_python=3.14
 
 self=$0

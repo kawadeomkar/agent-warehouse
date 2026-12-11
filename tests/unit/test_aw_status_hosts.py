@@ -1,5 +1,5 @@
 """aw status against one host of a fleet of two (lib/claude_vm/cli/status.py and status_inputs.py; docs/architecture/
-engine.md §16.3): the new path's cases of tests/unit/test_status_hosts.py, which stays as it is and holds today's
+§16.3): the new path's cases of tests/unit/test_status_hosts.py, which stays as it is and holds today's
 status.
 
 The fleet is E4's folder with a second host, nuc, set up by init against a fake Proxmox of its own, each with a token of

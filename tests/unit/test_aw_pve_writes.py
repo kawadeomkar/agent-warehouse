@@ -1,4 +1,4 @@
-"""The Proxmox client's writes (lib/claude_vm/pve/client.py and answers.py; docs/architecture/engine.md §16.5).
+"""The Proxmox client's writes (lib/claude_vm/pve/client.py and answers.py; docs/architecture/engine/5-pve.md §16.5).
 
 Every write goes to the fake Proxmox (tests/molecule/fake_pve_api.py) through harness.fake_fleet with the engine's pool
 and its one token, granted as init grants them and held to the engine's table of privileges (enforce): every request a

@@ -1,4 +1,4 @@
-"""Tailscale in the sign-in queue, lib/claude_vm/engine/signin_tailscale.py (card G12b; docs/architecture/engine.md
+"""Tailscale in the sign-in queue, lib/claude_vm/engine/signin_tailscale.py (card G12b;
 §16.4).
 
 It carries test_sign_in_plays.py's and test_tailscale.py's cases of Tailscale's turn in the queue, which stay as they

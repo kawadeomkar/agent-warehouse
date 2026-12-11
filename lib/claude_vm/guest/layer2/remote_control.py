@@ -1,5 +1,5 @@
 """Remote Control on a machine: layer 2's step `remote-control`, today's roles/claude_code/tasks/remote_control.yml and
-the removal of its units in main.yml, in plain code (docs/architecture/engine.md §16.10). It runs after
+the removal of its units in main.yml, in plain code (docs/architecture/engine/10-guest.md §16.10). It runs after
 `claude-settings`, whose settings.json it reads.
 
 **Wanted or not** is decided once, by `remote_control_wanted(settings)`, today's `claude_code_remote_control_wanted`:

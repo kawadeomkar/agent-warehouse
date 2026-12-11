@@ -1,5 +1,5 @@
 """aw status's reader of the fleet, the pool's members and their records (lib/claude_vm/cli/status_pool.py;
-docs/architecture/engine.md §16.3), against the fake Proxmox on E4's fleet folder.
+docs/architecture/engine/3-cli.md §16.3), against the fake Proxmox on E4's fleet folder.
 
 The reference is tools/status, which reads the fleet by its tags: run on the same fake, the VMs tagged, then the tags
 taken off and the VMs read by aw status as the pool's members by their records, the two reports are the same but for
