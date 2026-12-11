@@ -1149,32 +1149,42 @@ def test_the_first_install_checks_the_tag_with_release_signers_line_as_aw_instal
 FENCE_BASH = re.compile(r"^```bash\n(.*?)^```", re.M | re.S)
 
 
-def _steps(page: str) -> str:
-    """The bash blocks of Installing aw's steps 1 to 4, in order, as one script."""
-    sections = re.split(r"^## ", page, flags=re.M)
-    return "\n".join(
-        block
-        for section in sections
+def _steps(page: str) -> dict[str, str]:
+    """The bash blocks of Installing aw's steps 1 to 4, by the step's number."""
+    return {
+        section[0]: "\n".join(FENCE_BASH.findall(section))
+        for section in re.split(r"^## ", page, flags=re.M)
         if section[:2] in {"1.", "2.", "3.", "4."}
-        for block in FENCE_BASH.findall(section)
-    )
+    }
 
 
-@pytest.mark.parametrize("planted", ["nothing", "a branch named as the tag", "the tag signed as another release"])
+@pytest.mark.parametrize(
+    "planted",
+    [
+        "nothing",
+        "a branch named as the tag",
+        "the tag signed as another release",
+        # the && after verify-tag: the one case whose tag git's own check refuses (review 437)
+        "a key the line does not name",
+    ],
+)
 def test_the_first_install_s_steps_refuse_a_clone_its_signed_tag_does_not_hold(tmp_path, planted):
     """Steps 1 to 4 of Installing aw, run by bash as they stand but for the repository and the key, the test's own: a
-    signed release passes; a branch named as the tag, which git clone --branch takes before the tag, and a tag object
-    the key signed as another release, under the tag's name, are each refused before step 5 runs anything."""
+    signed release passes, and leaves the shell in the clone; a PATH with a relative entry, a branch named as the tag,
+    a tag the key signed as another release and a stranger's key are each refused, the shell left where it was."""
     page = INSTALL_PAGE.read_text()
     [tag] = re.findall(r"^tag=(\S+)$", page, flags=re.M)
     [shown] = SIGNERS_LINE.findall(page)
-    home, work, origin, key = (tmp_path / name for name in ("home", "work", "origin.git", "key"))
+    home, work, origin, key, stranger = (tmp_path / name for name in ("home", "work", "origin.git", "key", "other"))
     home.mkdir()
-    subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "k", "-f", str(key)], check=True, timeout=60)
+    for each in (key, stranger):
+        made = ["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", each.name, "-f", str(each)]
+        subprocess.run(made, check=True, timeout=60)
     public = Path(f"{key}.pub").read_text().split()
     line = " ".join([*shown.split()[:2], *public[:2]])
     env = {**os.environ, **GIT_ENV}
-    signing = ["-c", "gpg.format=ssh", "-c", f"user.signingkey={key}"]
+    signer = stranger if planted == "a key the line does not name" else key
+    signing = ["-c", "gpg.format=ssh", "-c", f"user.signingkey={signer}"]
 
     def git(*words: str) -> None:
         subprocess.run(["git", "-C", str(work), *words], env=env, check=True, capture_output=True, timeout=60)
@@ -1190,26 +1200,49 @@ def test_the_first_install_s_steps_refuse_a_clone_its_signed_tag_does_not_hold(t
         git("commit", "-q", "--allow-empty", "-m", "not the release")
         git("branch", tag)
     subprocess.run(["git", "clone", "-q", "--bare", str(work), str(origin)], env=env, check=True, timeout=60)
-    script = _steps(page).replace("https://github.com/kawadeomkar/agent-warehouse.git", str(origin))
-    assert script.count(shown) == 1 and str(origin) in script
+    steps = _steps(page)
+    assert steps["2"].count(shown) == 1 and steps["3"].count("https://github.com/kawadeomkar/agent-warehouse.git") == 1
+    script = "\n".join(
+        [
+            steps["1"],
+            steps["2"].replace(shown, line),
+            steps["3"].replace("https://github.com/kawadeomkar/agent-warehouse.git", str(origin)),
+            *([f'(PATH=":$PATH"\n{steps["4"]}\n)\necho "with a relative entry: $?"'] if planted == "nothing" else []),
+            steps["4"],
+            'echo "step 4: $?"',
+            'echo "in: $PWD"',
+        ]
+    )
     done = subprocess.run(
-        ["bash", "-c", script.replace(shown, line)],
+        ["bash", "-c", script],
         cwd=home,
         env={"HOME": str(home), "PATH": "/usr/bin:/bin", "LANG": "C", "GIT_CONFIG_NOSYSTEM": "1"},
         capture_output=True,
         text=True,
         timeout=120,
     )
+    assert done.returncode == 0, done.stderr
+    said = done.stdout.splitlines()
     good = f'Good "git" signature for {shown.split()[0]} with ED25519 key'
     if planted == "nothing":
-        assert done.returncode == 0, done.stderr
-        assert good in done.stderr
-        assert done.stdout.splitlines()[-1] == f"checked: {home}/aw-{tag} holds the release {tag}, signed by its key"
+        assert said[0].startswith("refused: your PATH has an empty or relative entry") and said[1:2] == [
+            "with a relative entry: 1"
+        ], said
+        assert said[2:] == [
+            f"checked: {home}/aw-{tag} holds the release {tag}, signed by its key",
+            "step 4: 0",
+            f"in: {home}/aw-{tag}",
+        ], said
+        assert good in done.stderr, done.stderr
         return
-    assert done.returncode != 0 and "checked:" not in done.stdout, done.stdout
-    refused = "was signed as another release" if planted.startswith("the tag") else "holds another commit than the tag"
-    assert good in done.stderr, done.stderr
-    assert done.stdout.startswith("refused: ") and refused in done.stdout, done.stdout
+    refused = {
+        "a branch named as the tag": ["holds another commit than the tag"],
+        "the tag signed as another release": ["was signed as another release"],
+        "a key the line does not name": [],
+    }[planted]
+    assert said[-2:] == ["step 4: 1", f"in: {home}"] and not any("checked:" in each for each in said), said
+    assert all(each in said[0] for each in refused) and (said[0].startswith("refused: ") == bool(refused)), said
+    assert ("No principal matched." in done.stderr) == (not refused) and (good in done.stderr) == bool(refused)
 
 
 def test_the_security_models_permission_rules_are_the_ones_aw_mcp_prints():
