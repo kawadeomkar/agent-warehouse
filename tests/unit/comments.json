@@ -105,7 +105,7 @@
   "lib/claude_vm/ssh/connections.py": 29,
   "lib/claude_vm/ssh/hostkeys.py": 7,
   "lib/claude_vm/ssh/resolved.py": 1,
-  "lib/claude_vm/ssh/runner.py": 63,
+  "lib/claude_vm/ssh/runner.py": 62,
   "lib/claude_vm/vendors/__init__.py": 1,
   "lib/claude_vm/vendors/downloads.py": 26,
   "lib/claude_vm/vendors/keys.py": 6,

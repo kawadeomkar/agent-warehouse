@@ -9,8 +9,8 @@ variables below change, a file (SSL_CERT_FILE) and a folder read by subject hash
 here never reads: a root put in either and in neither file is refused, and the refusal, for an issuer OpenSSL does not
 know and for nothing else, says to add it with tls_ca_file. The rules at the end hold the new engine to never naming
 that store, certifi to one importer, and the new engine to the makers of a TLS context CONTEXTS names, by what a module
-writes, by which of today's modules that make one it imports, and by what it takes of today's trust or status from a
-module CONTEXTS names; and a module CONTEXTS names to taking names of today's modules, never a module whole, so that
+writes, by which of today's modules that make one it imports, and by what it takes of today's trust from a module
+CONTEXTS names; and a module CONTEXTS names to taking names of today's modules, never a module whole, so that
 none of today's is reached through its namespace.
 """
 

@@ -3,8 +3,8 @@
 `lib/claude_vm/ssh/` is where the runner over OpenSSH goes. It runs `ssh` as a child under hard limits, takes a
 machine's host key at first use and files it under the machine's identity, keeps one shared control directory, and holds
 the `ssh` children a run holds. It imports `schema/`, `runs/` for the one way a child is started, `fleet/` for the modes
-of a file it makes, and `secret.py`; of `lib/claude_vm/`'s own modules what `REUSED` names (`checks`, `route`, `store` and `text`), and
-nothing of `status/`, which makes TLS contexts; nothing of `engine/`, `cli/` or `control/`, and no pydantic.
+of a file it makes, and `secret.py`; of `lib/claude_vm/`'s own modules what `REUSED` names (`checks`, `route`, `store`
+and `text`); nothing of `engine/`, `cli/` or `control/`, and no pydantic.
 
 **A target: `runner.py`'s `Target`.** A frozen record of everything a connection is made from, each value held before
 any child starts: the machine's identity (`checks.HOST_KEY_ALIAS_RE`, `agent-warehouse-<its SMBIOS UUID>`); the one IPv4
