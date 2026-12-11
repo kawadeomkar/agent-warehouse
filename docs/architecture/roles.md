@@ -239,14 +239,17 @@ The sign-in is no step of a configure: it is `aw login --only claude`'s, and a b
 `anthropic_api_key` as `env.ANTHROPIC_API_KEY`, and, for a native install on a channel, `autoUpdatesChannel`, the
 channel the binary updates on (an exact version sets none). An exact version, under either install method, sets
 `env.DISABLE_AUTOUPDATER` to `"1"` instead, so Claude Code's own updater never moves the VM off its release, from its
-first start on; `claude_code_settings` wins over both, a channel or an updater setting it gives kept. The file is read
-and written as the VM's account, its content on the call's standard input and renamed into place, mode 0600.
+first start on. An updater setting `claude_code_settings` gives is kept, its own value over the step's, and so is a
+channel it gives where the step writes none (an exact version, or npm); natively on a channel, `claude_code_version`'s
+channel is written over a given one, since it names the release the VM holds. The file is read and written as the
+VM's account, its content on the call's standard input and renamed into place, mode 0600.
 
 A merge alone can only add, so a key an earlier run wrote that no setting manages now is removed, with an `env` block
 it leaves empty: a key taken out of the vault leaves the VM, where it would otherwise go on outranking the claude.ai
 login. So is `env.DISABLE_AUTOUPDATER` on a channel, and `autoUpdatesChannel` on an exact version, where
 `claude_code_settings` does not give them: a VM moved from one to the other ends as one made with the new setting.
-Each removal takes its own name alone, so the key and the updater's name never keep or drop each other. An empty file counts as `{}`, and one that is no JSON object fails, naming the file.
+Each removal takes its own name alone, so the key and the updater's name never keep or drop each other. An empty
+file counts as `{}`, and one that is no JSON object fails, naming the file.
 `claude_code_global_instructions` is `~/.claude/CLAUDE.md` as it is. The key is on the run's redaction list before the
 file is read, and no value is an argument, an event or a difference: `aw deploy --check` names the settings that
 would change, by name.
