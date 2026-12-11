@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import getpass
 import json
-import socket
 import subprocess
 import sys
 import threading
@@ -380,43 +379,6 @@ def test_a_vm_s_proxmox_and_ssh_parts_are_both_kept_whichever_lands_first() -> N
     source = (REPO / "lib" / "claude_vm" / "status" / "engine.py").read_text()
     # The probe's two, and a VM not read for the hop's sake (unread_through).
     assert source.count("self.screen.land(name,") == source.count("merge=True)") == 3
-
-
-@pytest.mark.parametrize(
-    "answer",
-    [b'HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n{"data"', b"NOT HTTP AT ALL\r\n\r\n"],
-    ids=["cut-short", "not-http"],
-)
-def test_a_read_cut_short_or_not_http_is_that_read_failed(answer: bytes) -> None:
-    # http.client's own errors (IncompleteRead, BadStatusLine) are no OSError: each is one read failed, not the run.
-    one = _got(answer)
-    assert one["status"] == -1 and one["msg"].startswith("Request failed: ") and one["json"] is None
-
-
-def test_a_refusal_whose_body_never_arrives_is_that_read_s_status_alone() -> None:
-    one = _got(b"HTTP/1.1 500 Oops\r\nContent-Length: 100\r\n\r\nshort")
-    assert one["status"] == 500 and one["msg"] == "HTTP Error 500: Oops" and one["json"] is None
-
-
-def _got(answer: bytes) -> dict:
-    """What one GET makes of a server that answers it with these bytes and hangs up."""
-    server = socket.create_server(("127.0.0.1", 0))
-
-    def serve():
-        connection, _ = server.accept()
-        with connection:
-            connection.recv(65536)
-            connection.sendall(answer)
-
-    threading.Thread(target=serve, daemon=True).start()
-    fleet = {"url": f"http://127.0.0.1:{server.getsockname()[1]}", "headers": {}, "timeout": 5}
-    api = engine.Proxmox({**fleet, "ca_path": "", "validate": True})
-    try:
-        one = api.get("version")
-    finally:
-        api.pool.shutdown()
-        server.close()
-    return one
 
 
 # ---------------------------------------------------------------------------------------- apt's answer kept ----

@@ -162,71 +162,6 @@ def test_the_fingerprint_is_the_one_openssl_prints(pve_9, tmp_path):
 # ------------------------------------------------------------------ every request reads the same ---
 
 
-def test_just_status_checks_against_the_trust_file_and_says_a_certificate_that_changed(pve_8, tmp_path):
-    from claude_vm import proxmox
-    from claude_vm.status import engine
-
-    pki, url = pve_8
-    kept = tmp_path / "proxmox-trust.pem"
-    kept.write_text(
-        trust.proxmox_trust_pick([{"name": "ca", "pem": pki["ca"]}, {"name": "node", "pem": pki["node"]}], url)["pem"]
-    )
-    fleet = {"url": url, "headers": {}, "timeout": 5, "validate": True}
-    api = engine.Proxmox({**fleet, "ca_path": str(kept)})
-    try:
-        # Proxmox's answer to no token: the certificate verified.
-        assert api.get("version")["status"] == 401
-    finally:
-        api.pool.shutdown()
-    kept.write_text(proxmox_pki(tmp_path / "renewed", key_usage=True)["ca"])
-    api = engine.Proxmox({**fleet, "ca_path": str(kept)})
-    try:
-        refused = api.get("version")
-    finally:
-        api.pool.shutdown()
-    assert refused["status"] == -1
-    hint = proxmox.proxmox_untrusted_hint(refused["msg"], str(kept))
-    assert hint.startswith(f"Proxmox presents a certificate that does not verify against {kept}. If Proxmox renewed it")
-
-
-@pytest.mark.parametrize(
-    ("msg", "trust_file", "said"),
-    [
-        (
-            "Request failed: <urlopen error [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: unable to get"
-            " local issuer certificate (_ssl.c:1032)>",
-            "inventory/proxmox-trust.pem",
-            "does not verify against inventory/proxmox-trust.pem. If Proxmox renewed it or the host was reinstalled,"
-            " aw init reads the host's own",
-        ),
-        (
-            "certificate verify failed: self-signed certificate in certificate chain",
-            "",
-            "does not verify against this machine's trust store. If Proxmox renewed it",
-        ),
-        (
-            "[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: Hostname mismatch, certificate is not"
-            " valid for '192.0.2.10'",
-            "inventory/proxmox-trust.pem",
-            "does not name the address it was reached at, the Proxmox host's ansible_host in its hosts.yml: give that a"
-            " name or address the certificate holds - on a tailnet, the node's own name, which MagicDNS resolves there",
-        ),
-        ("HTTP Error 401: No ticket", "inventory/proxmox-trust.pem", ""),
-        ("Request failed: [Errno 61] Connection refused", "", ""),
-        ("", "", ""),
-    ],
-)
-def test_a_certificate_that_did_not_verify_is_said_with_what_to_do(msg, trust_file, said):
-    from claude_vm import proxmox
-
-    hint = proxmox.proxmox_untrusted_hint(msg, trust_file)
-    assert (said in hint) if said else hint == "", hint
-    # Never a way out through a run that checks nothing: no turning checking off, no deleting the file it checks by.
-    assert "false" not in hint and "delete" not in hint, hint
-    if "verify against" in said:
-        assert "aw init reads the host's own over root SSH and asks before it trusts one in its place" in hint
-
-
 def test_every_request_to_the_api_checks_as_one_value_says():
     # proxmox_api_validate - the setting, or the trust file 2.x's init wrote - and the CA beside it; never the
     # setting alone, which a trust file turns on without changing. The inventory defaults that worked the two out went
@@ -352,7 +287,7 @@ def test_a_block_shaped_as_a_certificate_that_is_none_is_refused_not_raised(pve_
 
 def test_every_request_that_carries_the_token_follows_no_redirect():
     # Ansible's uri follows a GET's redirect with its headers, the token's among them: a redirect is an answer, never
-    # a place to send the token to. aw status refuses redirects too (its _NoRedirect).
+    # a place to send the token to. The engine's one transport follows none (lib/claude_vm/vendors/transport.py).
     import re
 
     for path in [*(REPO / "playbooks").rglob("*.yml"), *(REPO / "roles").rglob("*.yml")]:

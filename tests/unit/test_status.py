@@ -733,17 +733,6 @@ ED25519 = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI"
 # ------------------------------------------------------------------------------------ what it can do ----
 
 
-def test_the_engine_sends_nothing_but_gets_and_follows_no_redirect() -> None:
-    # The token is in the header of every request: never carried to an address a redirect names.
-    source = inspect.getsource(engine)
-    assert source.count("urllib.request.Request(") == 1 and 'method="GET"' in source
-    assert "data=" not in source
-    tree = ast.parse(source)
-    calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and getattr(n.func, "attr", "") == "Request"]
-    assert [k.value.value for call in calls for k in call.keywords if k.arg == "method"] == ["GET"]
-    assert "_NoRedirect" in source and "def redirect_request" in source
-
-
 # The kit's runs of aw, and what the status tests run it through: a run's home is the test's own directory, and its
 # ssh is what first_on_path puts first, an ssh stand-in (tests/unit/aw_machine.py's) the test names.
 RUNS = {"run_aw", "run_launcher", "aw_at_a_terminal"}

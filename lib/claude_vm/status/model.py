@@ -770,7 +770,7 @@ def _vm_items(vm: Part, settings: Part, live: bool) -> list[Record]:
                 level,
                 f"its root disk is {fill:.0%} full ({fmt_gib(root['used'])} of {fmt_gib(root['total'])} GiB):"
                 " Claude, Docker and apt fail on a full one",
-                printed_line(settings, "disk", f"free space on {name}, or grow vm_disk_size in local.yml", name),
+                printed_line(settings, "disk", "", name),
             )
     aliases = settings.get("aliases_enabled")
     if aliases and vm.get("address") and vm.get("alias") is False and status == "running":
@@ -903,13 +903,7 @@ def _ssh_refusal(vm: Part, ssh: Part, settings: Part) -> tuple[str, str]:
     if jump:
         return (
             f"not read: SSH to {address} by a jump of its own, {one_line(jump, 80)}, failed: {one_line(said, 120)}",
-            printed_line(
-                settings,
-                "jump",
-                "a jump in ansible_ssh_common_args or ansible_ssh_extra_args - the inventory's, ansible.cfg's or the"
-                " environment's (ANSIBLE_SSH_COMMON_ARGS, ANSIBLE_SSH_EXTRA_ARGS) - is its route, never the hop through"
-                " the Proxmox host: check that jump, or take it out",
-            ),
+            printed_line(settings, "jump", ""),
         )
     console = f"check {name} in Proxmox's console"
     # Through the hop, a time-out is the VM's answer coming too late - status's own limit or ssh's - over a link that
@@ -934,7 +928,7 @@ def _ssh_refusal(vm: Part, ssh: Part, settings: Part) -> tuple[str, str]:
     if kind == "denied":
         return (
             f"not read: it refused this machine's SSH key as {user}",
-            printed_line(settings, "keys", "check vm_ssh_public_keys in local.yml against the key this machine offers"),
+            printed_line(settings, "keys", ""),
         )
     return (
         f"not read: SSH to {address} failed: {one_line(said, 160)}",
@@ -1103,9 +1097,7 @@ def _ssh_items(vm: Part, settings: Part, live: bool, now: float) -> list[Record]
         elif case == "would-join":
             add(
                 "todo",
-                printed_line(
-                    settings, "tailscale_key", "Tailscale is not signed in; vault_tailscale_auth_key joins it"
-                ),
+                printed_line(settings, "tailscale_key", "Tailscale is not signed in"),
                 tailscale_line,
             )
         elif tailscale.get("left") and tailscale.get("line"):

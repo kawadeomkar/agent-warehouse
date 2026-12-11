@@ -143,44 +143,10 @@ def guest_addresses(vms: Json, configs: Json, networks: Json, nic: str = "net0")
     ]
 
 
-# What Python's ssl, and requests and urllib around it, say of an API certificate that did not verify: not trusted, or
-# not naming the address it was reached at.
-UNTRUSTED_RE = re.compile(r"CERTIFICATE_VERIFY_FAILED|certificate verify failed", re.I)
-MISMATCH_RE = re.compile(r"[Hh]ostname mismatch|match target host|not valid for|doesn't match", re.I)
-
-
-def proxmox_untrusted_hint(msg: object, trust_file: object = "") -> str:
-    """What to do when a request to the API failed because its certificate did not verify (``msg``, the error), or ""
-    for any other failure. ``trust_file`` is the file it was checked against, aw init's (proxmox_trust_file), or ""
-    for this machine's trust store. Never "turn checking off": aw init reads the host's certificates over root SSH
-    with checking on, and puts one that verifies in place only on a yes that shows both fingerprints, or the new one's
-    given (docs/getting-started/proxmox-access.md). A certificate that stopped verifying is also what someone answering
-    in the host's place presents."""
-    text = str(msg or "")
-    if not (UNTRUSTED_RE.search(text) or MISMATCH_RE.search(text)):
-        return ""
-    against = str(trust_file or "") or "this machine's trust store"
-    if MISMATCH_RE.search(text):
-        # The address is the Proxmox host's ansible_host, proxmox_api_host's default and no setting of its own: the
-        # one a person changes. Proxmox's own certificate names the node's name and LAN address, never a tailnet's.
-        return (
-            "Proxmox's certificate does not name the address it was reached at, the Proxmox host's ansible_host in"
-            " its hosts.yml: give that a name or address the certificate holds - on a tailnet, the node's own name,"
-            " which MagicDNS resolves there (docs/guides/remote-access.md)"
-        )
-    return (
-        f"Proxmox presents a certificate that does not verify against {against}. If Proxmox renewed it or the host was"
-        " reinstalled, aw init reads the host's own over root SSH and asks before it trusts one in its place; if"
-        " not, something else may answer at that address"
-    )
-
-
-# The managed SSH config on the controller (engine/aliases.py writes it):
-# one blockinfile block per VM, keyed by the VM's name, marked agent-warehouse
-# from 2.0 and claude-on-proxmox through 1.x, which a file not moved yet has.
+# The managed SSH config on the controller (engine/aliases.py writes it): one block per VM, keyed by the VM's name,
+# marked agent-warehouse.
 BLOCK_RE = re.compile(
-    r"^# BEGIN (?P<by>agent-warehouse|claude-on-proxmox): (?P<name>\S+)$\n(?P<body>.*?)^# END (?P=by): (?P=name)$",
-    re.M | re.S,
+    r"^# BEGIN agent-warehouse: (?P<name>\S+)$\n(?P<body>.*?)^# END agent-warehouse: (?P=name)$", re.M | re.S
 )
 # Inside a block, the one line that is no ssh option: where the VM was found, the inventory name of the Proxmox host
 # whose run wrote it (from 2.5). A comment, so ssh, and a checkout of an older version, read the block as before.
@@ -448,12 +414,7 @@ def proxmox_vm_drift(config: Json, wanted: Json) -> Drift:
 # found by this marker wherever it is among the notes a person may have added. A full clone copies its template's
 # notes, so each VM keeps the line too, which reads true of it as well: what it was built from.
 TEMPLATE_RECORD = "Built by agent-warehouse:"
-# The same, as 1.x's builds wrote it in the notes of every template they made: read as the record too, so that 2.0
-# rebuilds none for the record's name alone, and written as TEMPLATE_RECORD by the next build.
-TEMPLATE_RECORD_1X = "Built by claude-on-proxmox:"
-_TEMPLATE_RECORD_RE = re.compile(
-    "(?:" + re.escape(TEMPLATE_RECORD) + "|" + re.escape(TEMPLATE_RECORD_1X) + r")\s*(.*)\Z"
-)
+_TEMPLATE_RECORD_RE = re.compile(re.escape(TEMPLATE_RECORD) + r"\s*(.*)\Z")
 # What the record holds, in its order: the build steps' version, the image's URL, the packages put into it (empty
 # when none were), and the image's SHA-256, kept to say which image it was but never compared.
 TEMPLATE_RECORD_KEYS = ("build", "image", "packages", "sha256")

@@ -17,9 +17,8 @@ status's shape (status/reach.py's `read`): its reads, `{"unreachable": True, "ms
 `{"failed": True, "msg": ...}`, and a verb out of its time keeps the reads it sent before apt's simulation, the
 upgrades said not read.
 
-found.py is reused as it stands, a name taken from it and never the module: `status` makes a TLS context
-elsewhere, so this module is one tests/unit/test_aw_vendor_trust.py's CONTEXTS names, with why. Standard library and
-found.py only; nothing of Ansible is loaded, now or when a machine is read.
+found.py is reused as it stands, a name taken from it and never the module. Standard library and found.py only;
+nothing of Ansible is loaded, now or when a machine is read.
 """
 
 from __future__ import annotations

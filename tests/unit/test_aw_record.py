@@ -80,7 +80,7 @@ WHOLE = Record(
     job="3f9a0c1e7b2d4a58 from laptop (computer 0a1b2c3d4e5f6071), pid 4242, since 2026-11-23T10:00:00Z",
 )
 # Today's record line, as the fake's template carries it and every clone of it inherits: a person's text here.
-TODAY = proxmox.TEMPLATE_RECORD_1X + " build=1; sha256=" + "0" * 64
+TODAY = proxmox.TEMPLATE_RECORD + " build=1; sha256=" + "0" * 64
 
 
 def _block(*lines: str, number: str = "1") -> str:
@@ -575,7 +575,7 @@ def test_a_record_written_reads_back_field_for_field_beside_the_notes_the_vm_had
     # alpha was cloned from the fake's template, so its notes began as the template's: today's record line, which is a
     # person's text here, kept.
     had = fleet.notes()
-    assert had.startswith(proxmox.TEMPLATE_RECORD_1X) and block.parse(had) is None
+    assert had.startswith(proxmox.TEMPLATE_RECORD) and block.parse(had) is None
     whole = dataclasses.replace(WHOLE, uuid=fleet.identity())
     with fleet.client() as client:
         assert record.write(client, fleet.owned(), lambda current: whole) == whole

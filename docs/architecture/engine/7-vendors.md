@@ -180,10 +180,9 @@ vendors' trust to roots of one's own.
   Proxmox client's pin (16.5) is the other, with its reason: the host's anchor alone, made by
   `lib/claude_vm/trust.py`'s `anchored_context`, which `pin.py` binds alone, never the module, so that nothing reaches
   the rest of `trust` through its names. The reused modules that make a context are a door the names cannot see,
-  so the rule holds imports too: of the new engine, only the modules `CONTEXTS` names import `trust` or
-  `status`, which make contexts, or any module the new engine may reuse that makes one or imports one that does; no
-  module takes `trust` or `status` from a module `CONTEXTS` names; and those take names of the reused modules, never a
-  module whole. And no module of the new engine, those two included, names the interpreter's own store.
+  so the rule holds imports too: of the new engine, only the modules `CONTEXTS` names import `trust`,
+  which makes contexts, or any module the new engine may reuse that makes one or imports one that does; no module takes
+  `trust` from a module `CONTEXTS` names; and those take names of the reused modules, never a module whole. And no module of the new engine, those two included, names the interpreter's own store.
 - **What the rules cannot see.** They hold what a module writes, by any written spelling, and what it imports. A name
   built at run time (`getattr` of a string made there, `sys.modules`, `import_module` of a relative name or a
   variable), a keyword `check_hostname=False` handed to a function, and the standard library's own TLS clients
@@ -206,8 +205,8 @@ modules `CONTEXTS` names, each with why, name what makes a TLS context or gives 
 ready-made and unverified ones, `get_server_certificate`, `load_verify_locations`, `load_default_certs`,
 `set_default_verify_paths`, by any written spelling but as a type; and a call's `ssl=True`, asyncio's way to a ready-made
 one), set one of its checks (`CHECKS`: `check_hostname`, `verify_mode`, `verify_flags`, `hostname_checks_common_name`),
-or import the reused modules that do (`REUSED_CONTEXTS`, `trust` and `status`, which a test holds to every reused module
-that makes a context or imports one that does).
+or import the reused modules that do (`REUSED_CONTEXTS`, `trust` alone, which a test holds to every reused module that
+makes a context or imports one that does).
 
 **Tailscale's calls: `tailscale.py`.** `Tailscale(base_url, tls_ca_file=None, proxy=None)` is the client of Tailscale's
 API at the address its caller gives (the setting `tailscale_api_url`, `https://api.tailscale.com`), on the one transport,
