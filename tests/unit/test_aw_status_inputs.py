@@ -30,7 +30,7 @@ from test_aw_transport import _Tunnel
 
 from claude_vm import route
 from claude_vm.cli import status_inputs
-from claude_vm.fleet import overrides, paths, registry, sealed, vaultkey
+from claude_vm.fleet import hosts, overrides, paths, registry, sealed, vaultkey
 from claude_vm.secret import Secret
 from claude_vm.status import engine, found
 from claude_vm.status import inputs as engine_inputs
@@ -434,6 +434,17 @@ def test_the_token_is_the_host_s_client_s_alone_and_nothing_is_kept(made) -> Non
     with config["pool"]["client"] as client:
         assert client.version().major >= 9
     assert files() == before
+
+
+def test_the_token_s_user_and_id_are_the_host_file_s_which_the_grant_lines_name(made) -> None:
+    # A host file naming a token other than aw init's: status's grant lines name it (tests/unit/test_status.py's
+    # test_a_cluster_node_s_grant_commands_name_the_host_s_token_and_draw_within_the_report_as_the_commands).
+    where = paths.home(REPO)
+    layout = hosts.Layout(where)
+    named = {"token_user": "ops@pve", "token_id": "t1"}
+    hosts.write(layout, HOST, layout.state(HOST).digest, change=lambda raw: raw.update(named))
+    settings = status_inputs.load(where, None, status_inputs.Opts(), environ=os.environ)["fleet"]["settings"]
+    assert (settings["api_user"], settings["api_token"]) == ("ops@pve", "t1")
 
 
 def test_the_tailscale_block_reaches_the_line_that_files_the_key_through_found_on_aw_s_road(made) -> None:

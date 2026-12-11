@@ -7,6 +7,7 @@ The report is drawn as every live output is: lines of styled segments (screen.py
 from __future__ import annotations
 
 import re
+import shlex
 import textwrap
 import time
 from collections.abc import Iterable, Mapping, Sequence
@@ -220,11 +221,39 @@ def _capacity_lines(model: Part) -> list[Line]:
             more = f"its stopped {_guests(stopped)} would take {plural(stopped['vcpus'], 'vCPU')}"
             more += f" and {fmt_gib(stopped['memory'])} GiB more"
             lines.append([seg(f"{'':12}{more}", "d")])
-        # Wrapped to the report's width: aw init's line ends with the host's name, which may be a long one.
         for said in node.get("grant") or []:
-            for line in textwrap.wrap(said, WIDTH - 13, break_on_hyphens=False, subsequent_indent="  ") or [""]:
-                lines.append([seg(f"{'':12}{line}", "d")])
+            lines.extend([seg(f"{'':12}{line}", "d")] for line in _grant_drawn(said, WIDTH - 13))
     return lines
+
+
+def _grant_drawn(said: str, width: int) -> list[str]:
+    """A node's grant line drawn within width columns, as the report's lines are: aw init's line, which ends with the
+    host's name, wrapped at its spaces; a command (one starting ``pveum``, its words quoted for a shell) broken before
+    an option, which keeps its value beside it, with a shell's `` \\`` continuation, so that the lines as drawn,
+    pasted at a shell, run the command whole (tests/unit/test_status.py)."""
+    words: list[str] = []
+    if said.startswith("pveum "):
+        try:
+            words = [shlex.quote(word) for word in shlex.split(said)]
+        except ValueError:
+            words = []
+    if not words:
+        return textwrap.wrap(said, width, break_on_hyphens=False, subsequent_indent="  ") or [""]
+    units: list[str] = []
+    for word in words:
+        if units and units[-1].startswith("--") and " " not in units[-1] and not word.startswith("--"):
+            units[-1] += f" {word}"
+        else:
+            units.append(word)
+    drawn: list[str] = []
+    line = units[0]
+    for unit in units[1:]:
+        if len(line) + len(unit) + 3 > width:
+            drawn.append(f"{line} \\")
+            line = f"  {unit}"
+        else:
+            line = f"{line} {unit}"
+    return [*drawn, line]
 
 
 def _ssh_vms(model: Part) -> list[Part]:

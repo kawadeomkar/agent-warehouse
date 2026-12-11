@@ -683,10 +683,10 @@ path unit (`PathChanged=` on the credentials file, never `PathExists=`), or leav
 emits its report and its NEXT STEPS records, and none starts a sign-in. systemctl runs as root through the machine's
 sudo, and a value of the settings that is no single line is refused before a unit is made. The units' folder is a
 test's own on a stand-in, whose systemctl keeps each unit's state where `guest.states` reads it and does what systemd's
-path watch does on a tick of its own. `tests/unit/test_aw_claude_settings.py` holds the steps,
-with `test_remote_control_unit.py`'s cases: both directions converging, a
-login landing starting the service through the path unit, a stopped service left stopped, and the path unit's
-`PathChanged=` with a test of its own.
+path watch does on a tick of its own. `tests/unit/test_aw_claude_settings.py` holds the steps: both directions
+converging, a login landing starting the service through the path unit, a stopped service left stopped, and the path
+unit's `PathChanged=` with a test of its own. `tests/unit/test_remote_control_unit.py` holds the service unit's
+template.
 
 **gh's sign-in.** `lib/claude_vm/guest/layer2/github.py`'s step `github-auth` is 2.x's `auth.yml` and
 `auth_status.yml` (gone with K28) in plain code, over the rows `github_auth`, `github_auth_method` and `github_login_scopes` and the

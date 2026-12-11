@@ -254,6 +254,23 @@ def test_a_refusal_says_what_proxmox_says(fleet: str, method: str, endpoint: str
     assert (status, reason) == (400 if said.startswith("Parameter") else 500, said)
 
 
+@pytest.mark.parametrize(
+    ("append", "held"),
+    [({"append": 1}, {"VM.Audit": 1, "Sys.Audit": 1}), ({}, {"Sys.Audit": 1}), ({"append": 0}, {"Sys.Audit": 1})],
+    ids=["append=1 adds", "no append replaces", "append=0 replaces"],
+)
+def test_a_role_s_update_adds_its_privileges_with_append_and_replaces_them_without(
+    fleet: str, append: dict, held: dict
+) -> None:
+    # As pveum role modify sends it (tests/unit/test_aw_status_pool.py's grant lines run as root).
+    _ok(fleet, "POST", "access/users", userid="engine@pve")
+    _ok(fleet, "POST", "access/roles", roleid="Engine", privs="VM.Audit")
+    _ok(fleet, "PUT", "access/acl", path="/", roles="Engine", users="engine@pve")
+    token = _token(fleet, "engine@pve", "whole", privsep=0)
+    _ok(fleet, "PUT", "access/roles/Engine", privs="Sys.Audit", **append)
+    assert _permissions(fleet, token, "/") == {"/": held}
+
+
 # ---------------------------------------------------------------------------------- users and tokens ---
 def _user(base: str, user: str, held: str, path: str = "/vms") -> None:
     """A user holding the role held, made of its privileges, on path."""
