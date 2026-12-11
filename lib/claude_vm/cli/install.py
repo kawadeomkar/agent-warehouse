@@ -397,7 +397,8 @@ def installed(run: Any, found: str, **values: object) -> int:
         return folder, kept, before, named
 
     async def _repaired(step: _Steps, tag: str, folder: Path, groups: list[str]) -> int:
-        if await step.ready(folder):
+        held = synced_groups(folder)
+        if await step.ready(folder) and (not wanted or held == groups[1::2]):
             step.say(f"{tag} is the release installed now, in {folder}: nothing to install.")
             return EXITS["done"]
         status = await step.synced(folder, groups)
@@ -405,7 +406,9 @@ def installed(run: Any, found: str, **values: object) -> int:
             environment = Path(os.path.realpath(folder)) / ENVIRONMENT
             step.say(said(UNSYNCED, {"environment": environment, "line": again}), err=True)
             return status
-        step.say(f"{tag} is the release installed now, in {folder}: its environment is synced again.")
+        moved = held is not None and held != groups[1::2]
+        changed = f", {'with' if groups else 'without'} the group {OPTIONAL}" if moved else ""
+        step.say(f"{tag} is the release installed now, in {folder}: its environment is synced again{changed}.")
         return EXITS["done"]
 
     return _ran(_draft(run, home, values, away), body, home, away)
@@ -679,6 +682,15 @@ def path_said(path: Path, environ: Mapping[str, str]) -> str:
     return OFF_PATH.format(path=path, folder=folder, shell=shell, line=EXPORT.format(profile=PROFILES[shell]))
 
 
+def synced_groups(folder: Path) -> list[str] | None:
+    """The optional groups folder's environment was synced with, as its STAMP records them after the tag; None where
+    it has no readable stamp."""
+    try:
+        return (Path(os.path.realpath(folder)) / ENVIRONMENT / STAMP).read_text().splitlines()[1:]
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
 def _removed(path: Path) -> None:
     if path.is_symlink() or not path.is_dir():
         path.unlink(missing_ok=True)
@@ -936,7 +948,7 @@ class _Steps:
         if status != 0:
             self.refuse(f"{real}'s bytecode was not written: its Python ended with exit {status}.")
             return EXITS["failed"]
-        stamp.write_text(f"{folder.name}\n")
+        stamp.write_text("".join(f"{each}\n" for each in (folder.name, *groups[1::2])))
         return None
 
     async def formats(self, folder: Path, tag: str, named: str, home: paths.Home) -> int | None:

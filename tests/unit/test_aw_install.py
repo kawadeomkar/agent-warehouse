@@ -33,6 +33,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import sysconfig
 import time
 import types
 import uuid
@@ -136,7 +137,8 @@ def _release(world: World, tag: str, key: Path, signers: Path, news: str = "") -
 
 def _uv(where: Path) -> Path:
     """A uv that records its words, the variables it is given and where it ran, and its PATH and GIT_DIR apart; makes
-    the environment it is given a wrapper of the suite's Python, so that the release runs, which records the path and
+    the environment it is given a wrapper of the suite's Python (with UV_STAND_IN_NO_MCP set and no --group mcp, a
+    virtualenv whose mcp cannot be imported), so that the release runs, which records the path and
     the words it was started with in python.started, and passes over the compile of lib/claude_vm, its path kept in
     compiled.by, unless the file compiles is in this folder; with UV_STAND_IN_SLEEP set, writes its pid and sleeps
     first; with UV_STAND_IN_FAIL set, exits 2. Its python words, recorded apart, read a
@@ -153,6 +155,15 @@ def _uv(where: Path) -> Path:
         f'exec "{sys.executable}" "$@"\n'
     )
     (folder / "python").write_text(wrapper)
+    # A real virtualenv of the suite's base Python that reads the suite's packages, but an mcp that cannot be imported.
+    (folder / "without-mcp").write_text(
+        "#!/bin/sh\n"
+        f'"{Path(sys.base_prefix) / "bin" / "python3"}" -m venv --without-pip "$1" || exit 1\n'
+        'site=$(echo "$1"/lib/python*/site-packages)\n'
+        f'echo \'import site; site.addsitedir("{sysconfig.get_paths()["purelib"]}")\' > "$site/suite.pth"\n'
+        'mkdir "$site/mcp"\n'
+        'echo \'raise ModuleNotFoundError("No module named mcp")\' > "$site/mcp/__init__.py"\n'
+    )
     patch = folder / "uv-python" / "cpython-3.14.7-linux-x86_64-gnu"
     (patch / "bin").mkdir(parents=True)
     (patch / "bin" / "python3.14").write_text("")
@@ -185,7 +196,12 @@ def _uv(where: Path) -> Path:
         f'echo "GIT_DIR=${{GIT_DIR-unset}}" >> "{folder}/uv.more"\n'
         'if [ -n "${UV_STAND_IN_FAIL:-}" ]; then exit 2; fi\n'
         f'if [ -n "${{UV_STAND_IN_SLEEP:-}}" ]; then echo "$$" > "{folder}/uv.pid"; sleep 60; fi\n'
+        'case " $* " in *" --group mcp "*) ;; *) if [ -n "${UV_STAND_IN_NO_MCP:-}" ]; then\n'
+        f'  rm -rf "$UV_PROJECT_ENVIRONMENT"; /bin/sh "{folder}/without-mcp" "$UV_PROJECT_ENVIRONMENT" || exit 1\n'
+        '  echo "uv stand-in: $1"; exit 0\n'
+        "fi ;; esac\n"
         'mkdir -p "$UV_PROJECT_ENVIRONMENT/bin"\n'
+        'rm -f "$UV_PROJECT_ENVIRONMENT/bin/python"\n'
         f'cp "{folder}/python" "$UV_PROJECT_ENVIRONMENT/bin/python"\n'
         'chmod 755 "$UV_PROJECT_ENVIRONMENT/bin/python"\n'
         'echo "uv stand-in: $1"\n'
@@ -284,10 +300,10 @@ def _unchanged_outside(world: World, before: dict[str, tuple[int, int, int]]) ->
 
 
 def _first(
-    world: World, *words: str, tag: str = "v1.0.0", first: tuple[Path, ...] = ()
+    world: World, *words: str, tag: str = "v1.0.0", first: tuple[Path, ...] = (), env: dict[str, str] | None = None
 ) -> subprocess.CompletedProcess[str]:
     """A first install: a clone of tag (clone/, or clone-<tag>/ for another), the person's own, and its own aw install
-    --from . with words, the folders first first on PATH."""
+    --from . with words, the folders first first on PATH and env's variables."""
     clone = world.top / ("clone" if tag == "v1.0.0" else f"clone-{tag}")
     if not clone.exists():
         _git(world.top, "clone", "-q", "--branch", tag, str(world.source), str(clone))
@@ -300,6 +316,7 @@ def _first(
         home=world.home,
         launcher=clone / "aw",
         cwd=clone,
+        env=env,
         first_on_path=(*first, world.uv),
     )
     _unchanged_outside(world, before)
@@ -364,7 +381,7 @@ def _installed_first(world: World) -> None:
     launcher = world.home / ".local" / "bin" / "aw"
     assert launcher.read_text() == install.launcher_text(world.data) and os.access(launcher, os.X_OK)
     assert len(launcher.read_text().splitlines()) == 3
-    assert (folder / ".venv" / install.STAMP).read_text() == "v1.0.0\n"
+    assert (folder / ".venv" / install.STAMP).read_text() == "v1.0.0\nmcp\n"
     assert _uv_runs(world) == [[*SYNC, "--group", "mcp"]]
     given = [f"UV_PROJECT_ENVIRONMENT={real}/.venv", "UV_PYTHON_DOWNLOADS=automatic", f"PWD={real}"]
     assert _uv_env(world) == [[*given, "UV_COMPILE_BYTECODE=1"]]
@@ -625,6 +642,39 @@ def test_the_launcher_written_on_macos_off_path_writes_nothing_else_under_the_ho
     written = sorted(str(each.relative_to(user)) for each in user.rglob("*"))
     assert written == [".local", ".local/bin", ".local/bin/aw"], written
     assert len(said) == 1 and said[0].endswith(">> ~/.zprofile and open a new terminal."), said
+
+
+def test_a_release_installed_without_mcp_takes_the_group_back_by_the_line_aw_mcp_names(world) -> None:
+    """X47's finding 2 (card H48): on a release installed --without mcp, aw mcp named aw install, which had nothing to
+    install. It names the line that installs the running release again by its tag, which the parser takes, and which
+    syncs the release's environment again with the group, so that aw mcp then runs; asked --without mcp, the group
+    goes again."""
+    claude = world.top / "claude-bin"
+    claude.mkdir()
+    (claude / "claude").write_text('#!/bin/sh\n[ "$1" = --version ] && echo "2.1.400 (Claude Code)"\n')
+    (claude / "claude").chmod(0o755)
+    no_mcp = {"UV_STAND_IN_NO_MCP": "1"}
+    assert _first(world, "--without", "mcp", env=no_mcp).returncode == EXITS["done"]
+    folder = world.data / "releases" / "v1.0.0"
+    assert install.synced_groups(folder) == []
+    refused = _installed(world, "mcp", "--show", env=no_mcp, first=(claude,))
+    assert refused.returncode == EXITS["refused"], refused.stderr
+    [line] = [each for each in refused.stderr.splitlines() if " has no MCP SDK. Run: " in each]
+    words = shlex.split(line.split(" Run: ", 1)[1])
+    assert words == ["aw", "install", "--version", "v1.0.0"], line
+    reading = parse.read(words[1:])
+    assert (reading.verb, reading.values) == ("install", {"version": "v1.0.0"})
+    taken = _installed(world, *words[1:], env=no_mcp)
+    assert taken.returncode == EXITS["done"], taken.stderr
+    assert "v1.0.0 is the release installed now" in taken.stdout and ", with the group mcp." in taken.stdout
+    assert install.synced_groups(folder) == ["mcp"] and _uv_runs(world)[-1] == [*SYNC, "--group", "mcp"]
+    shown = _installed(world, "mcp", "--show", env=no_mcp, first=(claude,))
+    assert shown.returncode == EXITS["done"] and shown.stdout.startswith("claude mcp add"), shown.stderr
+    # Asked without it, the group goes; asked as it is held, nothing is synced.
+    assert _installed(world, *words[1:], "--without", "mcp", env=no_mcp).returncode == EXITS["done"]
+    assert install.synced_groups(folder) == [] and _uv_runs(world)[-1] == SYNC
+    again = _installed(world, *words[1:], "--without", "mcp", env=no_mcp)
+    assert "nothing to install" in again.stdout and len(_uv_runs(world)) == 3, again.stdout
 
 
 def test_a_run_killed_between_the_clone_and_the_rename_leaves_the_old_release_running(world) -> None:
