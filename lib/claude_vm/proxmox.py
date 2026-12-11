@@ -148,8 +148,8 @@ def guest_addresses(vms: Json, configs: Json, networks: Json, nic: str = "net0")
 BLOCK_RE = re.compile(
     r"^# BEGIN agent-warehouse: (?P<name>\S+)$\n(?P<body>.*?)^# END agent-warehouse: (?P=name)$", re.M | re.S
 )
-# Inside a block, the one line that is no ssh option: where the VM was found, the inventory name of the Proxmox host
-# whose run wrote it (from 2.5). A comment, so ssh, and a checkout of an older version, read the block as before.
+# Inside a block, the one line that is no ssh option: where the VM was found, the fleet's name of the Proxmox host
+# whose run wrote it. A comment, so ssh reads the block as it does any other.
 ORIGIN_RE = re.compile(r"^# origin: (?P<origin>\S+)$", re.M)
 
 
@@ -157,7 +157,7 @@ def ssh_config_blocks(content: object) -> list[dict[str, str]]:
     """The alias blocks in a managed ssh config, as ``{name, origin}``, in file order.
 
     ``origin`` is what the block records of where its VM is - a host's name - or ``""`` for a block with no record,
-    as every version before 2.5 wrote them: its host is unknown, and the next write of that VM records it.
+    as a block written by hand has none: its host is unknown, and the next write of that VM records it.
     """
     text = "" if content is None else content
     if not isinstance(text, str):
@@ -210,8 +210,8 @@ def ssh_config_prune(
     only ever written for a tagged VM, so the question is just whether that VM
     is still there - on this host. A listing says nothing of another host's VMs,
     so a block that records another host is never removed for its VM's absence
-    here, whether that host is one of ``others`` or not: a host swapped out of
-    ``inventory/hosts.yml`` by hand is still there. Returns a dict:
+    here, whether that host is one of ``others`` or not: a host taken out of
+    the fleet's hosts is still there. Returns a dict:
 
     - ``refused``: names no alias may have, whatever VM carries them: one ssh
       reads as an address, or one of ``hosts`` (``ssh_alias_refusal``). An
@@ -418,9 +418,6 @@ _TEMPLATE_RECORD_RE = re.compile(re.escape(TEMPLATE_RECORD) + r"\s*(.*)\Z")
 # What the record holds, in its order: the build steps' version, the image's URL, the packages put into it (empty
 # when none were), and the image's SHA-256, kept to say which image it was but never compared.
 TEMPLATE_RECORD_KEYS = ("build", "image", "packages", "sha256")
-# What proxmox_template_drift says of a template whose notes keep no record of its build, which a deploy refuses to
-# rebuild (pve/template.py's judge).
-NO_TEMPLATE_RECORD = "no record of how it was built, so it was built by an earlier version of this project"
 # What a template is compared on, in the order its differences are said: the settings every clone inherits from it,
 # then the record. Not cores or memory, which each VM sets for itself.
 TEMPLATE_FIELDS = (
@@ -510,8 +507,8 @@ def _template_record(config: Json) -> dict[str, str] | None:
 
 def proxmox_template_drift(config: Json, wanted: Json) -> list[str]:
     """How a template differs from what a build makes (pve/template.py): a line for each difference, "<field> <has>
-    → <wanted>" in TEMPLATE_FIELDS' order; one line alone when its notes keep no record of how it was built;
-    [] when it is what the role would build.
+    → <wanted>" in TEMPLATE_FIELDS' order, the record's fields unset where its notes keep none; [] when it is what
+    the role would build.
 
     ``config`` is the template's config, as /nodes/<node>/qemu/<vmid>/config gives it or as ``qm config`` prints it
     (through qm_config); ``wanted`` has TEMPLATE_FIELDS, as the role's own variables make them (vars/main.yml). The
@@ -520,9 +517,7 @@ def proxmox_template_drift(config: Json, wanted: Json) -> list[str]:
     """
     if not isinstance(config, dict) or not isinstance(wanted, dict):
         raise ValueError("proxmox_template_drift expects the template's config and what is wanted, as dicts")
-    record = _template_record(config)
-    if record is None:
-        return [NO_TEMPLATE_RECORD]
+    record = _template_record(config) or {}
     has = {
         "cpu": _option(config.get("cpu"), "cputype"),
         "ostype": str(config.get("ostype") or ""),

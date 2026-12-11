@@ -450,7 +450,6 @@ def _fleet(
         "ssh_config": value["claude_ssh_config"] is True,
         "ssh_config_file": str(aliases),
         "hosts": list(dict.fromkeys([LOCALHOST, name, *(other.name for other in reached.others)])),
-        "template_wanted": template.wanted(value),
         "forks": _count(value["run_forks"]),
         "route": value["vm_ssh_route"],
         "settings": {
@@ -459,6 +458,7 @@ def _fleet(
             "api_token": fields.token_id,
             "template_name": base,
             "template_custom": bool(custom),
+            "template_vmid": None if custom else value["proxmox_template_vmid"],
             "template_rebuild": value["proxmox_template_rebuild"] is True,
             "storage": value["proxmox_storage"],
             "nic": value["proxmox_nic"],

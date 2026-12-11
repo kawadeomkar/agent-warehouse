@@ -740,7 +740,7 @@ def test_a_template_whose_record_1x_wrote_keeps_no_record():
     # 3.0 reads nothing 1.x left (docs/architecture/decisions.md, 15.18): a record under 1.x's name is none.
     old = RECORD.replace("Built by agent-warehouse:", "Built by claude-on-proxmox:")
     drift = proxmox_template_drift({**BUILT, "description": old}, WANTED)
-    assert old != RECORD and drift == [proxmox_filters.NO_TEMPLATE_RECORD], drift
+    assert old != RECORD and drift == proxmox_template_drift({**BUILT, "description": ""}, WANTED), drift
 
 
 def _qm(value) -> str:
@@ -801,12 +801,15 @@ def test_the_default_key_of_a_property_string_is_read_either_way():
     assert proxmox_template_drift({**BUILT, "agent": "1", "cpu": "cputype=host"}, WANTED) == []
 
 
-def test_a_template_with_no_record_is_one_an_earlier_version_built():
+def test_a_template_with_no_record_has_each_of_the_record_s_fields_unset():
+    # pve/template.py's judge refuses a template with no record of this engine's before it compares anything.
     assert proxmox_template_drift({**BUILT, "description": "Our homelab's template."}, WANTED) == [
-        "no record of how it was built, so it was built by an earlier version of this project"
+        "build unset → 1",
+        f"image unset → {IMAGE}",
+        "packages unset → qemu-guest-agent",
     ]
     without = {key: value for key, value in BUILT.items() if key != "description"}
-    assert len(proxmox_template_drift(without, WANTED)) == 1
+    assert len(proxmox_template_drift(without, WANTED)) == 3
 
 
 def test_the_image_digest_is_kept_but_never_compared():

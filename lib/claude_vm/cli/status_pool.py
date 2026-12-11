@@ -22,8 +22,9 @@ size is never drift; and its mark that an agent's run made it, each JSON row's m
 counts against agents_vm_cap (cli/mcp_runs.py). Drift is the three kinds the design names: an observed difference
 (status's own), a deep diff (deploy --check's, card G20), and an unapplied change, whose digests differ (the record's
 against guest/desired.py's of the settings and code now, `desired` given), said with the line that applies it, and "not
-known" while the record keeps no digest to compare (card F28). The template is judged by pve/template.py's `judge`, on
-the engine's record, never another notes line.
+known" while the record keeps no digest to compare (card F28). The template is the guest at proxmox_template_vmid
+alone, as aw deploy judges it, by pve/template.py's `listed` and `judge`, on the engine's record, never another notes
+line.
 
 **Lines.** Every command a line names says aw: the model's and Tailscale's through the program they are given, and
 each of this module's through the printer (schema/printer.py), a whole line or a sentence `said` writes. New lines: a
@@ -462,24 +463,30 @@ class Pool:
         return UNAPPLIED[1]
 
     def _template(self, run: Any, shown: dict[str, Any], results: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
-        """The template's row, its drift pve/template.py's judgement of it on the engine's record: what differs, or
-        nothing where it is as its settings would build it or is refused, which its own line says."""
-        if shown.get("missing") or self.custom:
-            return shown
-        read = next((one for one in results if one.get("item", {}).get("kind") == "template"), None)
+        """The template's row, the guest at the base template's ID (status/model.py's base_template), its drift
+        pve/template.py's judgement alone, as aw deploy's: what differs, or nothing where it is as its settings would
+        build it or is refused, which its own line says. None at that ID is the row's missing, which deploy builds."""
         entry = next((one for one in self.listing if one.get("vmid") == self.base.template_id), None)
-        if read is None or entry is None or read.get("status") != 200:
+        if shown.get("missing") or self.custom or entry is None:
             return shown
         try:
-            config = answers.config(_data(read), str(entry.get("node")), int(entry["vmid"]), run.fleet["nic"])
             listed = answers.resource(entry)
         except (answers.ProxmoxError, KeyError, TypeError, ValueError):
             return shown
-        try:
-            found: Any = block.parse(config.description)
-        except block.Unreadable as unreadable:
-            found = unreadable
-        compared = template.judge(self.base, listed, config, found, self.want, readable=True)
+        compared = template.listed(self.base, listed, readable=True)
+        if compared is None:
+            read = next((one for one in results if one.get("item", {}).get("kind") == "template"), None)
+            if read is None or read.get("status") != 200:
+                return shown
+            try:
+                config = answers.config(_data(read), str(entry.get("node")), int(entry["vmid"]), run.fleet["nic"])
+            except (answers.ProxmoxError, KeyError, TypeError, ValueError):
+                return shown
+            try:
+                found: Any = block.parse(config.description)
+            except block.Unreadable as unreadable:
+                found = unreadable
+            compared = template.judge(self.base, listed, config, found, self.want, readable=True)
         shown["drift"] = list(compared.differences)
         if compared.refused:
             self.said.append(_item("todo", "template", _plain(compared.said(), 400)))
