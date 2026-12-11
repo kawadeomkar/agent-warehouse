@@ -2,12 +2,15 @@
 # Card A56: test_processes.py's second-read case failed once on macOS (PR #390's run 48775559761, Python 3.13, engine
 # half 1/2): the fork storm's root killed, one of its children left stopped. This runs, on the hosted macOS runner and
 # on both ends of the Pythons the engine takes, tests/unit/test_processes.py alone: the file once whole at the branch's
-# tip (A56's fix: an end stops what its reads named, never a group), then the case 200 times there, then, for the
-# record, the case 500 times and the new group-leaving case 10 times at d1cdf3a3's lib/claude_vm/proc.py (the end
-# before the fix), each leftover's pid, parent, group and state printed (A56-LEFT). It runs only on a push to its own
-# throwaway branch, which holds nothing but this, .github/a56/ and those printed lines in the test, and is never merged.
-# Each step's output sits between "### A56 <step>" and "### A56 <step> end: exit <n>" (.github/a56/run.sh). It uses the
-# setup action, as every job of ci.yml, and nothing past loopback after it: no account, no secret, no sudo.
+# tip (A56's fix: an end stops what its reads named, never a group); then at the tip the second-read case's
+# [ValueError] 200 times, and its [Blind] and the new group-leaving case 100 times each; then, for the record,
+# [ValueError] 500 times and the group-leaving case 10 times at d1cdf3a3's lib/claude_vm/proc.py (the end before the
+# fix, kept in .github/a56/), each process left stopped printed with its parent, group and state (A56-LEFT). A repeat
+# fails unless pytest counts exactly the runs asked (.github/a56/run.sh; run 48793016346's --dist loadgroup folded the
+# copies into one). On a lane the tip's repeats took 49 s and d1cdf3a3's 90 s at four workers; each step's limit is
+# several times that. It runs only on a push to its own throwaway branch, never merged. Each step's output sits
+# between "### A56 <step>" and "### A56 <step> end: exit <n>". It uses the setup action, as every job of ci.yml, and
+# nothing past loopback after it: no account, no secret, no sudo.
 name: A56 macOS end
 
 "on":
@@ -21,7 +24,7 @@ jobs:
   end:
     name: macOS end (Python ${{ matrix.python }})
     runs-on: macos-26
-    timeout-minutes: 45
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
@@ -40,13 +43,13 @@ jobs:
         timeout-minutes: 10
         run: /bin/bash .github/a56/run.sh whole
 
-      - name: The second-read case and the group-leaving case 200 times, at the tip
+      - name: At the tip, the second-read case [ValueError] 200 times, [Blind] and group-leaving 100 times each
         if: ${{ !cancelled() }}
-        timeout-minutes: 15
+        timeout-minutes: 25
         run: /bin/bash .github/a56/run.sh tip
 
-      - name: For the record, the second-read case 500 times at d1cdf3a3's end
+      - name: For the record, at d1cdf3a3's end, [ValueError] 500 times and group-leaving 10 times
         if: ${{ !cancelled() }}
         continue-on-error: true
-        timeout-minutes: 15
+        timeout-minutes: 30
         run: /bin/bash .github/a56/run.sh base
