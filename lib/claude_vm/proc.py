@@ -19,8 +19,8 @@ group or this one's: the new engine's run ends what it started, and goes on to s
 stopping that too, until a read finds nothing new or one cannot be made, then kills it and their groups: a stopped
 process forks nothing and exits no parent, and a worker forked between a read and a kill into a session of its own was
 PID 1's by the kill, out of reach. The stop goes to each pid a read named, never to a group: a group's stop reaches what
-no read named, which can leave the group as the stop reaches it (a `setsid`) and, where the next read fails, is named by
-no kill: it stayed stopped for good (`test_processes.py`'s group-leaving case). After `ROUNDS` reads, what the last
+no read named, which can leave the group as the stop reaches it (a `setsid`) and, where no later read names it, is named
+by no kill: it stayed stopped for good (`test_processes.py`'s group-leaving case). After `ROUNDS` reads, what the last
 found is killed unstopped. Nothing stopped is continued: SIGKILL ends it stopped. The stop, the reads and the kill run
 on a thread of their own, started before anything is stopped, which runs no handler: a handler's raise in the caller
 cuts none of it short. Whichever of the two claims the end first ends it, and the other leaves it: where that thread
@@ -240,9 +240,9 @@ def _ended(
     spared: frozenset[int] = frozenset(),
 ) -> list[int]:
     """find(table)'s pids, their groups and groups signalled with signum, but this process's group and spared; for
-    SIGKILL, where the table was read and found something, stopped first and killed (_killing), SIGQUIT held off in
-    this thread and so in the end's own, since its default would end this process between the stop and the kill. The
-    pids signalled."""
+    SIGKILL, where the table was read and found something, the pids stopped first, each alone, then they and the groups
+    killed (_killing), SIGQUIT held off in this thread and so in the end's own, since its default would end this
+    process between the stop and the kill. The pids signalled."""
     pids = find(table or {})
     if signum != signal.SIGKILL or table is None or not (pids or groups):
         _signal(pids, groups, signum, spared)
