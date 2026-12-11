@@ -1,0 +1,52 @@
+---
+# Card A56: test_processes.py's second-read case failed once on macOS (PR #390's run 48775559761, Python 3.13, engine
+# half 1/2): the fork storm's root killed, one of its children left stopped. This runs, on the hosted macOS runner and
+# on both ends of the Pythons the engine takes, tests/unit/test_processes.py alone: the file once whole at the branch's
+# tip (A56's fix: an end stops what its reads named, never a group), then the case 200 times there, then, for the
+# record, the case 500 times and the new group-leaving case 10 times at d1cdf3a3's lib/claude_vm/proc.py (the end
+# before the fix), each leftover's pid, parent, group and state printed (A56-LEFT). It runs only on a push to its own
+# throwaway branch, which holds nothing but this, .github/a56/ and those printed lines in the test, and is never merged.
+# Each step's output sits between "### A56 <step>" and "### A56 <step> end: exit <n>" (.github/a56/run.sh). It uses the
+# setup action, as every job of ci.yml, and nothing past loopback after it: no account, no secret, no sudo.
+name: A56 macOS end
+
+"on":
+  push:
+    branches: [x/a56-macos]
+
+permissions:
+  contents: read
+
+jobs:
+  end:
+    name: macOS end (Python ${{ matrix.python }})
+    runs-on: macos-26
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.13", "3.14"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: ./.github/actions/setup
+        with:
+          python-version: ${{ matrix.python }}
+
+      - name: test_processes.py whole, at the tip
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        run: /bin/bash .github/a56/run.sh whole
+
+      - name: The second-read case and the group-leaving case 200 times, at the tip
+        if: ${{ !cancelled() }}
+        timeout-minutes: 15
+        run: /bin/bash .github/a56/run.sh tip
+
+      - name: For the record, the second-read case 500 times at d1cdf3a3's end
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 15
+        run: /bin/bash .github/a56/run.sh base

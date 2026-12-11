@@ -477,8 +477,23 @@ def _stopped(folder: Path) -> list[int]:
             if state.strip().startswith("T"):
                 found.append(pid)
         if not found or time.monotonic() > deadline:
+            for pid in found:
+                shown = subprocess.run(
+                    ["ps", "-o", "pid=,ppid=,pgid=,stat=", "-p", str(pid)], capture_output=True, text=True
+                ).stdout.split()
+                pids, groups = KILLED[-1] if KILLED else ([], set())
+                ppid, pgid = (int(shown[1]), int(shown[2])) if len(shown) > 2 else (0, 0)
+                print(
+                    f"A56-LEFT pid,ppid,pgid,stat={shown} root={pids[:1]} pid_killed={pid in pids}"
+                    f" pgid_killed={pgid in groups} pgid_is_own={pgid == pid} ppid_killed={ppid in pids}"
+                    f" pids_killed={len(pids)} groups_killed={len(groups)}",
+                    flush=True,
+                )
             return found
         time.sleep(0.1)
+
+
+KILLED: list[tuple[list[int], set[int]]] = []
 
 
 def _gone(folder: Path, but: int | None = None) -> list[int]:
@@ -563,6 +578,8 @@ def _kills(monkeypatch, stops: list[str] | None = None) -> list[str]:
         elif signum == signal.SIGSTOP and stops is not None:
             stops.append(threading.current_thread().name)
         sends(pids, groups, signum, spared)
+        if signum == signal.SIGKILL:
+            KILLED.append((list(pids), set(groups)))
 
     monkeypatch.setattr(processes, "_signal", recorded)
     return sent
