@@ -6,9 +6,10 @@ allowed to fail, could fail and the pull request still merge. So the job set is 
 image every scenario runs, pinned by digest, which the weekly canary runs unpinned, and the wait for its containers'
 boot that every scenario starts with, since the boot empties /tmp under a module's payload.
 
-A release is an annotated SemVer tag on main (release.yml), its notes the pull requests merged since the last one,
-grouped by the label labels.yml gives each from its title's tag (.github/release.yml). Their scripts run here
-against a stand-in gh, which records what it was asked, and a scratch repository, never GitHub. What a version
+A release is an annotated SemVer tag on main (release.yml), signed by a key release_signers names at its commit, its
+notes the pull requests merged since the last one, grouped by the label labels.yml gives each from its title's tag
+(.github/release.yml). Their scripts run here against a stand-in gh, which records what it was asked, and a scratch
+repository with keys of the test's own, never GitHub. What a version
 number promises about, as CONTRIBUTING.md lists it, is held to the justfile.
 """
 
@@ -28,6 +29,7 @@ import yaml
 from harness import GIT_ENV
 from molecule.constants import DEFAULT_CONFIG
 
+from claude_vm.cli import release
 from claude_vm.fleet import registry
 
 REPO = Path(__file__).resolve().parents[2]
@@ -842,20 +844,38 @@ def _git(cwd: Path, *args: str) -> str:
     return subprocess.run(["git", *args], cwd=cwd, env=env, capture_output=True, text=True, check=True).stdout
 
 
+def _signers(key: Path) -> str:
+    """release_signers naming key, an Ed25519 key made here with no passphrase, under git's namespace."""
+    subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", key.name, "-f", str(key)], check=True)
+    return f'releases@agent-warehouse namespaces="git" {Path(f"{key}.pub").read_text().strip()}\n'
+
+
 @pytest.fixture(scope="module")
 def tagged(tmp_path_factory) -> Path:
     """An origin with main, a branch off it, and a tag of each kind; and a clone of it as actions/checkout leaves
-    one: every branch and tag fetched, each tag lightweight, since it fetches a pushed tag by its commit."""
+    one: every branch and tag fetched, each tag lightweight, since it fetches a pushed tag by its commit. The tags
+    on main's first commit are checked against its release_signers, which names the owner's key; main's tip, which
+    the clone holds, names the stranger's alone."""
     root = tmp_path_factory.mktemp("release")
     origin, work, checkout = root / "origin.git", root / "work", root / "checkout"
+    owner, stranger = root / "owner", root / "stranger"
+    signers = {key: _signers(key) for key in (owner, stranger)}
     _git(root, "init", "--quiet", "--bare", "--initial-branch=main", str(origin))
     _git(root, "clone", "--quiet", str(origin), str(work))
-    _git(work, "commit", "--quiet", "--allow-empty", "-m", "one")
+    (work / "release_signers").write_text(signers[owner])
+    _git(work, "add", "release_signers")
+    _git(work, "commit", "--quiet", "-m", "one")
     _git(work, "push", "--quiet", "origin", "HEAD:main")
-    _git(work, "tag", "-a", "v0.1.0", "-m", "First release\n\nEvery VM in one command.")
-    _git(work, "tag", "-a", "v1.0.0-rc.1", "-m", "The first candidate")
+    by_owner, by_stranger = (("-c", "gpg.format=ssh", "-c", f"user.signingkey={key}") for key in (owner, stranger))
+    _git(work, *by_owner, "tag", "-s", "v0.1.0", "-m", "First release\n\nEvery VM in one command.")
+    _git(work, *by_owner, "tag", "-s", "v1.0.0-rc.1", "-m", "The first candidate")
+    _git(work, *by_stranger, "tag", "-s", "v0.4.0", "-m", "Signed by a key its commit does not name")
+    _git(work, "tag", "-a", "v0.5.0", "-m", "Unsigned")
     _git(work, "tag", "-a", "v1.2", "-m", "Two parts")
     _git(work, "tag", "v0.2.0")
+    (work / "release_signers").write_text(signers[stranger])
+    _git(work, "commit", "--quiet", "-am", "two")
+    _git(work, "push", "--quiet", "origin", "HEAD:main")
     _git(work, "checkout", "--quiet", "-b", "side")
     _git(work, "commit", "--quiet", "--allow-empty", "-m", "off main")
     _git(work, "push", "--quiet", "origin", "side")
@@ -881,6 +901,7 @@ def test_an_annotated_semver_tag_on_main_is_released_its_message_first(tmp_path,
     notes = runner / "notes.md"
     assert calls == [f"release create v0.1.0 --verify-tag --title v0.1.0 --notes-file {notes} --generate-notes"]
     assert notes.read_text().startswith("First release\n\nEvery VM in one command.")
+    assert "SIGNATURE" not in notes.read_text()
 
 
 def test_a_prerelease_is_released_as_one(tmp_path, tagged):
@@ -902,6 +923,32 @@ def test_a_tag_that_is_no_release_is_refused_before_anything_is_published(tmp_pa
     run, calls, _ = _release(tmp_path, tagged, tag)
     assert run.returncode == 1 and calls == [], (run.stdout, run.stderr, calls)
     assert f"::error::{tag} {said}" in run.stdout
+
+
+@pytest.mark.parametrize(
+    "tag",
+    [
+        pytest.param("v0.4.0", id="signed-by-a-key-only-main-s-tip-names"),
+        pytest.param("v0.5.0", id="unsigned"),
+    ],
+)
+def test_a_tag_no_key_release_signers_names_at_its_commit_signed_is_refused_before_anything_is_published(
+    tmp_path, tagged, tag
+):
+    run, calls, _ = _release(tmp_path, tagged, tag)
+    assert run.returncode == 1 and calls == [], (run.stdout, run.stderr, calls)
+    said = "is not signed by a key release_signers names at its commit: delete the tag and sign it again with that key"
+    assert f"::error::{tag} {said}" in run.stdout
+
+
+def test_the_tag_is_checked_against_release_signers_at_its_commit_as_aw_install_checks_it_before_it_is_published():
+    script = _step(RELEASE, "release")
+    checked = re.sub(r"\\\n\s*", "", script[: script.index("gh release create")])
+    assert 'git show "refs/tags/$TAG^{commit}:release_signers" > "$signers"' in checked
+    (settings,) = re.findall(r"! git ((?:-c \S+ )+)verify-tag \"refs/tags/\$TAG\"; then", checked)
+    words = release.git("$signers", "verify-tag")
+    pinned = [word for before, word in zip(words, words[1:], strict=False) if before == "-c"]
+    assert sorted(each.strip('"') for each in re.findall(r"-c (\S+)", settings)) == sorted(pinned)
 
 
 # ----------------------------------------------------------------------------- what a version promises about ---
