@@ -58,19 +58,24 @@ and is not an empty directory.`): remove the folder that try made, `rm -rf "$dir
 ## 4. Check the tag
 
 ```bash
+if printf '%s:' "$PATH" | tr : '\n' | grep -qv '^/'; then echo "refused: your PATH has an empty or relative entry, through which git could run a program of the clone: take out each entry that does not start with / (a leading, trailing or doubled :, or a . among them), then run this step again"; false; fi &&
+git -C "$dir" -c gpg.format=ssh -c gpg.ssh.program=ssh-keygen -c gpg.program=/usr/bin/false -c gpg.openpgp.program=/usr/bin/false -c gpg.x509.program=/usr/bin/false -c gpg.ssh.allowedSignersFile="$HOME/aw-release-signers" verify-tag "refs/tags/$tag" &&
+{ test "$(git -C "$dir" cat-file tag "refs/tags/$tag" | sed -n 3p)" = "tag $tag" || { echo "refused: the tag $tag was signed as another release: remove $dir, and run nothing of it"; false; }; } &&
+{ test "$(git -C "$dir" rev-parse HEAD)" = "$(git -C "$dir" rev-parse "refs/tags/$tag^{commit}")" || { echo "refused: $dir holds another commit than the tag $tag: remove $dir, and run nothing of it"; false; }; } &&
 cd "$dir" &&
-git -c gpg.format=ssh -c gpg.ssh.program=ssh-keygen -c gpg.program=/usr/bin/false -c gpg.openpgp.program=/usr/bin/false -c gpg.x509.program=/usr/bin/false -c gpg.ssh.allowedSignersFile="$HOME/aw-release-signers" verify-tag "refs/tags/$tag" &&
-{ test "$(git cat-file tag "refs/tags/$tag" | sed -n 3p)" = "tag $tag" || { echo "refused: the tag $tag was signed as another release: remove $dir, and run nothing of it"; false; }; } &&
-{ test "$(git rev-parse HEAD)" = "$(git rev-parse "refs/tags/$tag^{commit}")" || { echo "refused: $dir holds another commit than the tag $tag: remove $dir, and run nothing of it"; false; }; } &&
 echo "checked: $dir holds the release $tag, signed by its key"
 ```
 
-This makes the three checks `aw install` makes of every later release. git checks the SSH signature of the tag
+This makes the checks `aw install` makes of every later release, from the folder you are in. First, your `PATH` may
+hold only absolute folders: `aw install` runs git with no other, since an empty or relative entry would find a
+program of the clone, its own `ssh-keygen` among them, in place of the system's. git then checks the SSH signature of the tag
 `refs/tags/$tag` against the file of step 2 alone: the other three signature programs are set to `/usr/bin/false`, so
 that neither an OpenPGP or X.509 signature nor a verifier your own git settings name can pass it; these are the
 settings `aw install` checks with. Then the tag must have been signed under its own name, so that a signed tag of
 another release cannot stand in for this one; and the clone must hold the tag's own commit, which `git clone
---branch` does not promise, since it takes a branch of the same name before a tag. A release the owner signed prints
+--branch` does not promise, since it takes a branch of the same name before a tag. Only once every check has passed
+does the chain go into `$dir`, where step 5 runs: after a refusal your shell is still where it was, so a step 5 pasted
+with this one finds no `./aw` to run. A release the owner signed prints
 these two lines, with your home's path where the second shows `~`, and the command ends with status 0:
 
 ```text
@@ -89,11 +94,14 @@ that fingerprint. Anything else is a refusal, which ends with status 1 and print
 | Lightweight, a name for a commit and nothing more | `error: refs/tags/v3.0.0-rc.3: cannot verify a non-tag object of type commit.` |
 | Signed by the release key as another release | git's good line, then `refused: the tag v3.0.0-rc.3 was signed as another release: …` |
 | Good, but the clone took a branch of the same name | git's good line, then `refused: … holds another commit than the tag v3.0.0-rc.3: …` |
+| Any tag, with an empty or relative entry in your `PATH` | `refused: your PATH has an empty or relative entry, …`, before git runs |
 
-After a refusal, run nothing of the clone: remove it, `cd && rm -rf "$dir"`, the folder step 3 made, and where the tag
+After a refusal, run nothing of the clone: remove it, `rm -rf "$dir"`, the folder step 3 made, and where the tag
 was one the project published, report it as `SECURITY.md` says.
 
 ## 5. Install it
+
+In the clone, where step 4 left you once its `checked:` line was printed:
 
 ```bash
 ./aw install --from .
