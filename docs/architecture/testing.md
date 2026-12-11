@@ -347,7 +347,8 @@ pytest over `tests/unit/`, file by file:
   pid; a root exited, a zombie or reaped, its group still ended - its children moved
   on the moment it exited, and a zombie no longer answers for its group; a table that cannot be read said, the
   group still ended; a kill that stops the tree first, so a worker forked in a session of its own while the tree is
-  ended goes with it, and none of it left stopped, nor killed twice, where a read of the rounds fails or raises, the
+  ended goes with it, its stop sent to what a read named alone, so a member leaving the root's group mid-end is never
+  left stopped, and none of it left stopped, nor killed twice, where a read of the rounds fails or raises, the
   kill's thread cannot start, a raise comes before it has, as it starts or while the caller waits on it, or a `Ctrl-\`
   comes between the stop and the kill; under a run, a worker its parent left found by the mark it carries, with what is
   under it, the mark's value the run's own; a SIGTERM end that stops nothing and reads the table once; an end's one read

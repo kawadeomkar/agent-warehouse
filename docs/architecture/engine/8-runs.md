@@ -636,7 +636,9 @@ run. The environments are read once an end, at its first read: from `/proc` besi
 the table's own `ps` (`-E`), so an end costs no `ps` more for the mark. An end with SIGKILL remembers nothing, since
 nothing it signals lives on for a later end to find: it stops what it found (SIGSTOP), reads the table again for what
 was forked or left meanwhile, until a read finds nothing new or one cannot be made, then kills, so a task worker
-forked between a read and the kill goes too; after `proc.ROUNDS` reads, what the last found is killed unstopped. The
+forked between a read and the kill goes too; the stop goes to each process a read named, never to a group, since a
+group's stop also reaches a member no read named, which can leave the group as the stop goes out (a `setsid`) and stay
+stopped for good where no later read names it for the kill; after `proc.ROUNDS` reads, what the last found is killed unstopped. The
 stop, the reads and the kill run on a thread of their own, started before anything is stopped, which runs no handler,
 so no handler's raise in the caller leaves a process stopped. Whichever of the two claims the end first ends it, once:
 where that thread cannot start (a task limit a fork storm reaches), or a raise in the caller comes before the thread

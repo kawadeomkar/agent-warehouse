@@ -601,6 +601,66 @@ def test_a_kill_whose_second_read_fails_kills_what_it_stopped(tmp_path, monkeypa
             processes.end(pid)
 
 
+# A helper that forks a process into the group of the pid it is given and says its pid, then, at a line, moves it into
+# a group of its own and says so: the folder it is given is in each one's command line.
+MOVES = (
+    "import os, sys, time\n"
+    "member = os.fork()\n"
+    "if member == 0:\n"
+    "    time.sleep(120)\n"
+    "    os._exit(0)\n"
+    "os.setpgid(member, int(sys.argv[2]))\n"
+    "print(member, flush=True)\n"
+    "sys.stdin.readline()\n"
+    "os.setpgid(member, member)\n"
+    "print('left', flush=True)\n"
+    "time.sleep(120)\n"
+)
+
+
+def test_a_kill_stops_what_a_read_named_never_a_group_so_one_leaving_the_group_is_never_left_stopped(
+    tmp_path, monkeypatch
+):
+    """A56: a stop sent to a group reaches a process no read named, which can be in another group by the kill (a setsid
+    racing the stop); where the read between failed, no kill named it and it stayed stopped for good, the shape the
+    fork storm's [ValueError] case above left on macOS's CI. Here a member of the root's group that no read finds
+    leaves it at the end's second read, which fails: the stop goes to what the reads named alone."""
+    root = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)", str(tmp_path)], process_group=0)
+    helper = subprocess.Popen(
+        [sys.executable, "-c", MOVES, str(tmp_path), str(root.pid)],
+        process_group=0,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+    )
+    reads, table = [], processes._table
+    assert helper.stdin is not None and helper.stdout is not None
+
+    def leaving():
+        reads.append("ps")
+        if len(reads) == 2:
+            helper.stdin.write(b"leave\n")
+            helper.stdin.flush()
+            reads.append(helper.stdout.readline())
+            raise processes.Blind("the second read fails")
+        return table()
+
+    try:
+        member = int(helper.stdout.readline())
+        assert os.getpgid(member) == root.pid
+        monkeypatch.setattr(processes, "_table", leaving)
+        processes.end(root.pid)
+        monkeypatch.undo()
+        assert reads == ["ps", "ps", b"left\n"] and os.getpgid(member) == member
+        assert root.wait(timeout=10) == -signal.SIGKILL and _stopped(tmp_path) == []
+    finally:
+        monkeypatch.undo()
+        for each in (root, helper):
+            each.kill()
+            each.wait()
+        for pid in _left_running(tmp_path):
+            processes.end(pid)
+
+
 def test_a_kill_whose_thread_cannot_start_stops_nothing_and_kills_from_the_caller(tmp_path, monkeypatch):
     """review/code/A55-388.md H1: the stop, the reads and the kill run on a thread started before anything is stopped;
     where it cannot start (`can't start new thread`, at the task limit a fork storm reaches), nothing is stopped and the
