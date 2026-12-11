@@ -228,11 +228,12 @@ git push origin v3.1.0
 ```
 
 `git tag -s` signs with the key git's `user.signingkey` names under `gpg.format=ssh`, which must be one of
-`release_signers`' lines; `git verify-tag`, run from the checkout's top, says `Good "git" signature for
-releases@agent-warehouse` where it is, and exits 1 where it is not: then delete the tag (`git tag -d <tag>`) and sign
-it again with that key. `.github/workflows/release.yml` then publishes the release: the tag's message first, then the
-PRs merged since the previous release, in the sections `.github/release.yml` makes of their labels. It refuses a
-lightweight tag, a name that is not a version, a commit `main` does not have, a tag `git verify-tag` does not take
-against `release_signers` at the tagged commit, and a signed tag whose own object names another tag (an older release
-pushed under a new version's name), before it publishes anything; delete such a tag (`git push origin
-:refs/tags/<tag>`, then `git tag -d <tag>`) and tag again.
+`release_signers`' lines; `git verify-tag`, run from the checkout's top, says
+`Good "git" signature for releases@agent-warehouse` where it is, and exits 1 where it is not: then delete the tag
+(`git tag -d <tag>`) and sign it again with that key. `.github/workflows/release.yml` then publishes the release: the
+tag's message first, then the PRs merged since the previous release, in the sections `.github/release.yml` makes of
+their labels. It refuses a lightweight tag, a name that is not a version, a commit `main` does not have, a tag whose
+last armoured block is not an SSH signature, a tag `git verify-tag` does not take against `release_signers` at the
+tagged commit, and a signed tag whose own object names another tag (an older release pushed under a new version's name),
+before it publishes anything; delete such a tag (`git push origin :refs/tags/<tag>`, then `git tag -d <tag>`) and tag
+again.

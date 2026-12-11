@@ -746,7 +746,8 @@ def _stand_in_gh(tmp_path: Path) -> Path:
 
 
 def _run(script: str, tmp_path: Path, cwd: Path, **env: str) -> tuple[subprocess.CompletedProcess, list[str]]:
-    """script as GitHub runs a step's on ubuntu-latest, bash -e with pipefail, and the calls it made of gh."""
+    """script under bash -e with pipefail, and the calls it made of gh. GitHub runs a step that sets no shell: under
+    bash -e alone, without pipefail."""
     calls = tmp_path / "gh-calls"
     calls.unlink(missing_ok=True)
     if not (tmp_path / "bin").exists():
@@ -872,6 +873,11 @@ def tagged(tmp_path_factory) -> Path:
     _git(work, *by_stranger, "tag", "-s", "v0.4.0", "-m", "Signed by a key its commit does not name")
     _git(work, "tag", "-a", "v0.5.0", "-m", "Unsigned")
     _git(work, "update-ref", "refs/tags/v0.7.0", _git(work, "rev-parse", "refs/tags/v0.1.0").strip())
+    _git(work, *by_owner, "tag", "-s", "v0.8.0", "-m", "Signed, then an armoured block after its signature")
+    junk = _git(work, "cat-file", "tag", "refs/tags/v0.8.0") + "-----BEGIN JUNK-----\n"
+    env = {"PATH": os.environ["PATH"], "HOME": str(work), **GIT_ENV}
+    made = subprocess.run(["git", "mktag"], cwd=work, env=env, input=junk, capture_output=True, text=True, check=True)
+    _git(work, "update-ref", "refs/tags/v0.8.0", made.stdout.strip())
     _git(work, "tag", "-a", "v1.2", "-m", "Two parts")
     _git(work, "tag", "v0.2.0")
     (work / "release_signers").write_text(signers[stranger])
@@ -927,13 +933,16 @@ def test_a_tag_that_is_no_release_is_refused_before_anything_is_published(tmp_pa
 
 
 UNSIGNED = "is not signed by a key release_signers names at its commit: delete the tag and sign it again with that key"
+ARMOUR = "carries no SSH signature as its last armoured block: delete the tag and sign it again (git tag -s)"
 
 
 @pytest.mark.parametrize(
     ("tag", "said"),
     [
         pytest.param("v0.4.0", UNSIGNED, id="signed-by-a-key-only-main-s-tip-names"),
-        pytest.param("v0.5.0", UNSIGNED, id="unsigned"),
+        pytest.param("v0.5.0", ARMOUR, id="unsigned"),
+        # Only this case catches an armour check that reads a block but the last: v0.8.0's signature is good.
+        pytest.param("v0.8.0", ARMOUR, id="an-armoured-block-after-its-ssh-signature"),
         pytest.param(
             "v0.7.0",
             "is a signed tag named v0.1.0: delete the tag and sign the release again under its own name",
@@ -955,8 +964,9 @@ def test_the_tag_is_checked_against_release_signers_at_its_commit_as_aw_install_
     words = release.git("$signers", "verify-tag")
     pinned = [word for before, word in zip(words, words[1:], strict=False) if before == "-c"]
     assert sorted(each.strip('"') for each in re.findall(r"-c (\S+)", settings)) == sorted(pinned)
+    armour = checked.index("grep -a -- '^-----BEGIN ' | tail -n 1)\" != '-----BEGIN SSH SIGNATURE-----' ]; then")
     named = checked.index('done <<< "$(git cat-file tag "refs/tags/$TAG")"')
-    assert checked.index("verify-tag") < named < checked.index('if [ "$named" != "$TAG" ]; then')
+    assert armour < checked.index("verify-tag") < named < checked.index('if [ "$named" != "$TAG" ]; then')
 
 
 # ----------------------------------------------------------------------------- what a version promises about ---
