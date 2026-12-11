@@ -51,7 +51,7 @@ made for it, before the template exists, so that no client can send it. `tests/u
 field round-trips; a person's lines beside the block are kept byte for byte, 2.x's record lines among them; a block of
 a format this program does not read, and every other it cannot read, is refused and never rewritten; a value with any
 line break, or anything else that is not plain text on one line, is refused; the notes' bound is counted in characters;
-and 2.x's `test_vm_repos.py`'s cases of a VM's own list are carried. Against the fake Proxmox under enforcement: a
+and a VM's own list of repositories is held. Against the fake Proxmox under enforcement: a
 record written reads back field for field; of two writers the second is refused, reads again and lands with the first's
 change kept, as does a write a person's edit came between; a second write of the same record sends nothing; a block the
 engine cannot read, a copy's record, a record that names another VM's UUID, a VM's record rewritten as a build's or a
@@ -594,8 +594,8 @@ members with one UUID, both; and a template.
   would be taken for the VM, its host key filed under its identity at its first use), and `count_made_by_agent(host)`
   how many of the fleet's own an agent's run made.
 
-`tests/unit/test_aw_fleet.py` holds it on a whole fleet folder against the fake Proxmox under enforcement, carrying
-2.x's `test_vm_names.py`'s cases and the guest addresses' of `tests/unit/test_filters.py`, with scans that nothing
+`tests/unit/test_aw_fleet.py` holds it on a whole fleet folder against the fake Proxmox under enforcement, with
+the guest addresses' cases of `tests/unit/test_filters.py` and scans that nothing
 here reads a label or a listing's status (the fake lags a pool's listing as it lags the cluster's), that `requested`
 returns a target for a change through `owned`, that nothing here holds a record to its VM and nothing but
 `ownership.py`'s `refusal` (and `build_refusal`) reads the UUID a record names; and that every writer refuses a target,
@@ -651,8 +651,8 @@ so an alias gains it only through a hop that was checked. Every `ssh` for the ho
 limits; never `-O exit`.
 
 `tests/unit/test_aw_routes.py` holds it on a whole fleet folder, the host's VMs and the host itself stand-ins
-(`tests/unit/aw_machine.py`, 16.10), the host the hop at the fake's own address, carrying
-2.x's `test_vm_route.py`'s cases: each VM through the host after the product's options, its socket named with the
+(`tests/unit/aw_machine.py`, 16.10), the host the hop at the fake's own address:
+each VM through the host after the product's options, its socket named with the
 hop, the login once at the run's start and one forward to the first VM by name; `auto` both ways, worked out at each run;
 a login refused, forwarding prohibited and `ssh` failing to use the host each stopping the run before any VM is
 reached; a VM that says nothing said and stopping nothing; a jump of a VM's own, from its options or the person's
@@ -1292,8 +1292,7 @@ does not own, one recorded for a host the fleet does not have, one with no recor
 pool member listed with no name prunes nothing. A block recorded for another host of the fleet is never touched. With
 `claude_ssh_config` off nothing is written, and the run says so. `aw destroy` removes a deleted VM's (`aliases.forget`,
 above). Its reports are matter `aliases`. `tests/unit/test_aw_aliases.py` holds it, every file in the test's own home
-and `ssh -G` this computer's own through F30's stand-in: 2.x's cases of `test_ssh_config.py` and the key's of
-`test_host_keys.py` (but the 1.x file's move, not built), the compare-and-swap against a write between the read and the
+and `ssh -G` this computer's own through F30's stand-in: the blocks and the keys, the compare-and-swap against a write between the read and the
 swap, the jump's rules against a route of the test's own, and against the fake: a block for each VM with an address,
 the prune, a VM the fleet does not own, and a destroy that leaves
 no block of its VM and its key in place.
@@ -1357,8 +1356,8 @@ in_deploy=True)`, which the whole chain composes) every failure is said under ma
 later - for a VM found stopped, under `vm`, the deploy that starts it - and the stage ends skipped, stopping nothing.
 `tests/unit/test_aw_code.py` holds it: the commands by name against what F30's stand-in machine was sent, Zed's and VS
 Code's windows through stand-ins of their commands that record how they were started, each refusal with nothing written
-and no editor started, and the 2.x `test_code_live.py`'s cases at a terminal; `tests/unit/test_aw_session_notes.py`
-the notes, the cases 2.x's `test_session_notes.py` held (moved into it when K24 deleted that file) rendered by
+and no editor started, and a terminal's cases; `tests/unit/test_aw_session_notes.py`
+the notes, rendered by
 `notes_text` as Ansible rendered them and, with `aw`, 2.x's but
 for the program's name, every command line in them the printer's, and nothing on the stand-in machine or printed by
 its helpers saying `just` before a verb.
@@ -1403,7 +1402,7 @@ stand-in machine, with this computer's Claude Code (`CLAUDE_CONFIG_DIR`) and the
 stand-in `claude` and real checkouts at both ends: a session copied with its four edits and left alone on the second
 run, one continued on the VM never written over, the bound, the sync off, a link where the sessions go, and
 `--session`'s fast-forward (a branch made, or switched to and moved `--ff-only`) and each of its refusals. `tests/unit/test_aw_handoff.py` holds the very modules the helper
-packs too: K24 moved `test_session_handoff.py`'s cases of them there.
+packs too.
 
 **The carry beside the sessions: `carry.py`.** `aw code` (card G18a) carries the rest of this computer's Claude Code
 beside the sessions, each part behind a switch of its own, on by default: the auto memory of each repository the VM has
@@ -1428,8 +1427,7 @@ never with `-y` or `--accept-command`. What fails there is said, never the run's
 shape the sentences cannot read (`shaped`). The window's report says each part in a sentence of its own, with counts,
 IDs, folders and setting names, never a file's content. Every command on the VM is the helper, `rsync`'s server, or one
 of `COMMANDS`, run by one function (`Carry.on_machine`). `tests/unit/test_aw_carry.py` holds it:
-`test_claude_config.py`'s cases run again on the modules as the helper's script defines them (moved into the test when
-K24 deleted that file), and through `code.window` on F30's stand-in machine each
+the modules as the helper's script defines them, and through `code.window` on F30's stand-in machine each
 part arriving from the test's own Claude Code, a second run writing nothing, each switch off reading and writing nothing
 of its part, a file changed on the VM left, a link where the carry goes or where its mirror goes, a session left on the
 VM keeping its new prompts here, a writer's answer it cannot read said, and a missing Claude Code directory here
@@ -1637,6 +1635,6 @@ back with `claude mcp get`, and Claude Code's permission rules printed with `aw`
 (`printer.as_aw`, 16.2), since an agent in another project types `aw`, never `./aw`; `--show` prints the command and an
 entry for Claude Desktop and registers nothing, `--remove` takes the entry out; neither opens the store, so `--show`
 prints the entry whatever the vault's state (its other checks stand), and only an add is refused where a run could not
-open it. `tests/unit/test_aw_mcp_register.py` carries the 2.x `test_mcp_register.py`'s cases against a stand-in
+open it. `tests/unit/test_aw_mcp_register.py` holds it against a stand-in
 `claude`, each refusal by its sentence, starts the server from the recorded command, runs a changing tool's call from a
 registered release past the guard and refuses one from a checkout off `main`, and prints the rules for `aw` from `./aw`.

@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import ipaddress
 import re
+import shlex
 from collections import Counter
 from collections.abc import Iterable, Sequence
 from typing import Any, TypedDict, overload
@@ -579,30 +580,42 @@ def proxmox_template_drift(config: Json, wanted: Json) -> list[str]:
     ]
 
 
-# The role 2.x's init offered to make for the API token's user (aw init's are engine/access.py's ROLES).
-ACCESS_ROLE = "AnsibleVM"
+# What aw init makes for status's token (engine/access.py's ROLE, USER and TOKEN, which status may not import): the
+# engine's role, which holds Sys.Audit and which init grants on its node to the user and to the token, and the user
+# and token's names where a fleet's host file gives none. Held equal by
+# tests/unit/test_aw_status_pool.py's test_the_grant_lines_name_the_role_the_user_and_the_token_aw_init_makes.
+ACCESS_ROLE = "AgentWarehouse"
+ACCESS_USER = "agent-warehouse@pve"
+ACCESS_TOKEN = "aw"
 
 
-def proxmox_read_grant(node: object, user: object, on: str = "", cluster: bool = False, init: str = "") -> list[str]:
-    """How the API token comes to read a node's CPU threads and memory: Sys.Audit, read only, in the role init's
-    offer makes, granted on the node, where Proxmox looks for it - the role alone is not enough where it is granted
-    elsewhere. The lines aw status prints under the node, and an agent reads in its JSON. On a host of one node,
-    aw init at a terminal offers both, by its access script over root SSH, which adds to the role what it lacks
-    and grants it on the node it runs on: the lines name that run, ``on`` (" --host <name>", or "") ending it as every
-    aw line ends, so it reaches this host whichever is current. In a cluster that node may be another, so the lines
-    are the two commands, which hold for any node (docs/getting-started/proxmox-access.md). init is that run's line
-    where the caller printed it whole (aw status's), else aw init's."""
-    user = user or "ansible@pve"
+def proxmox_read_grant(
+    node: object, user: object, on: str = "", cluster: bool = False, init: str = "", token: object = ""
+) -> list[str]:
+    """How the API token comes to read a node's CPU threads and memory: Sys.Audit on the node, where Proxmox looks for
+    it, in the engine's role, granted there to the token's user and to the token, since a token with privilege
+    separation holds only what both hold. The lines aw status prints under the node, and an agent reads in its JSON.
+    On a host of one node, aw init at a terminal offers both, by its access script over root SSH, which adds to the
+    role what it lacks and grants it on the node it runs on: the lines name that run, ``on`` (" --host <name>", or "")
+    ending it as every aw line ends, so it reaches this host whichever is current. In a cluster that node may be
+    another, so the lines are the two commands, which hold for any node (docs/guides/vms.md, CAPACITY),
+    each word quoted for a shell: a token's ID holds a !. init is that run's line where the caller printed it whole
+    (aw status's), else aw init's. token is the token's ID after its user's !."""
+    user = str(user or ACCESS_USER)
+    full_id = f"{user}!{token or ACCESS_TOKEN}"
     if cluster:
         return [
-            f"to read them, {user} needs Sys.Audit on /nodes/{node}, read-only; as root on a node of the cluster:",
-            f"pveum role modify {ACCESS_ROLE} --append 1 --privs Sys.Audit",
-            f"pveum acl modify /nodes/{node} --users {user} --roles {ACCESS_ROLE}",
+            f"to read them, the token {full_id} needs Sys.Audit on /nodes/{node}; as root on a node of the cluster:",
+            shlex.join(["pveum", "role", "modify", ACCESS_ROLE, "--append", "1", "--privs", "Sys.Audit"]),
+            shlex.join(
+                ["pveum", "acl", "modify", f"/nodes/{node}", "--users", user, "--tokens", full_id]
+                + ["--roles", ACCESS_ROLE]
+            ),
         ]
     return [
-        f"to read them, {user} needs Sys.Audit on /nodes/{node}, read-only:",
+        f"to read them, the token {full_id} needs Sys.Audit on /nodes/{node}:",
         f"{init or 'aw init' + on}, at a terminal and with root SSH to the host, offers to add it to the role"
-        f" {ACCESS_ROLE} and grant it there",
+        f" {ACCESS_ROLE} and grant that role there to {user} and its token",
     ]
 
 

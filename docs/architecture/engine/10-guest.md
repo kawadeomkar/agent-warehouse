@@ -652,8 +652,8 @@ removed, whatever happened. The installer script is never used. Under `npm`, as 
 `npm install -g` where it is absent, with its version only where an exact one is wanted, so a channel installs once and
 an exact version moves it, and what npm lists after is held to it (`guest/npm.py` reads the list). Status runs no npm on
 a machine: the probe, asked for npm's (`npm` in its `claude` ask), reads the package's files behind the `claude` on its
-PATH. The difference names the release installed and the one wanted. `tests/unit/test_aw_claude_install.py` carries
-`test_signed_downloads.py`'s cases against the step, on F30's stand-in machines and the fake download server over TLS
+PATH. The difference names the release installed and the one wanted. `tests/unit/test_aw_claude_install.py` holds
+the step, on F30's stand-in machines and the fake download server over TLS
 with keys of the test's own: each method installing once, a second run applying nothing, an exact version moving it, a
 manifest that does not verify, of another release or past
 its cap, a binary not the manifest's never run (on this computer, and on the machine where the download changes between
@@ -683,8 +683,8 @@ path unit (`PathChanged=` on the credentials file, never `PathExists=`), or leav
 emits its report and its NEXT STEPS records, and none starts a sign-in. systemctl runs as root through the machine's
 sudo, and a value of the settings that is no single line is refused before a unit is made. The units' folder is a
 test's own on a stand-in, whose systemctl keeps each unit's state where `guest.states` reads it and does what systemd's
-path watch does on a tick of its own. `tests/unit/test_aw_claude_settings.py` carries the cases of
-2.x's `test_remote_control_playbooks.py` (gone with K28) and `test_remote_control_unit.py` against the steps: both directions converging, a
+path watch does on a tick of its own. `tests/unit/test_aw_claude_settings.py` holds the steps,
+with `test_remote_control_unit.py`'s cases: both directions converging, a
 login landing starting the service through the path unit, a stopped service left stopped, and the path unit's
 `PathChanged=` with a test of its own.
 
@@ -710,7 +710,7 @@ written on its command's standard input or removed, `gh auth setup-git`; the sta
 sign-out, and nothing is ever revoked. The report is `status/lines.py`'s line with its NEXT STEPS record, but for a
 token short of a scope, a token beside a login of the person's own and a sign-in that follows, auth.yml's own
 sentences. The token joins the run's redaction list before anything is read, and no message, event, argument or
-difference carries it. `tests/unit/test_aw_github_credential.py` carries `test_github_auth.py`'s cases of the sign-in
+difference carries it. `tests/unit/test_aw_github_credential.py` holds the sign-in
 against `tests/molecule/fake_gh.sh` on stand-in machines, greps every event, file of the run and call of the stand-in
 `ssh` for every canned token, and holds that no sign-out is decided from a token's prefix.
 
@@ -744,8 +744,7 @@ one transport, and the verb puts them in the account's `known_hosts`, replacing 
 repository not cloned or a checkout git failed to pull fails the step, each named with git's last line, the rest
 cloned. The
 token joins the run's redaction list before anything is read (`github.wanted`). `tests/unit/test_aw_clones.py`
-carries the cases of `test_github_repos.py`, `test_git_clone_many.py` and `test_vm_repos.py` against
-`tests/molecule/fake_github_api.py`, local bare repositories and stand-in machines, holds that the copy chooses what
+holds the copy against `tests/molecule/fake_github_api.py`, local bare repositories and stand-in machines, holds that the copy chooses what
 2.x's module chose, and that a redirect is never followed with the token.
 
 **Tailscale's install and join.** Layer 1 installs the package, layer 2 joins it. The system play's part `tailscale`
@@ -850,8 +849,8 @@ token gh stored (made on the machine, as gh's step makes it), mode 0600, which `
 never does, and gh's step's report; an attempt that did not sign in fails the machine with why, the code's expiry or
 gh's last line, and the command for a fresh code. `attend` returns a `Signin`: the machine, `signed_in` or
 `cancelled`, the page, the code as a `Secret` and the account signed in; `None` where `due` does not hold. The base keeps `gh auth logout --hostname github.com` as the
-sign-out, which in gh 2.106.0 revokes that login's own token. `tests/unit/test_aw_signin_github.py` carries
-`test_github_auth.py`'s device-flow cases against `tests/unit/aw_signins.py`'s gh on stand-in machines, the endings
+sign-out, which in gh 2.106.0 revokes that login's own token. `tests/unit/test_aw_signin_github.py` holds
+the device flow against `tests/unit/aw_signins.py`'s gh on stand-in machines, the endings
 with nothing of the flow left on the machine, the code in no event, record or text log, the default `show` in a
 detached run whose text log holds no code, `due`'s gates and the login it leaves unchecked, and a private repository
 cloned after the sign-in.
@@ -958,8 +957,8 @@ ended and fails with 2.x's words, "the browser did not come back within N second
 child's standard input, gives the wrapper a few seconds, then ends the local `ssh` (B3's `end`); a Ctrl-C, the run's
 end and a killed run end the child just the same, through C2's registry or the kernel's close of its pipe, and the
 wrapper ends claude on the machine. Two sign-ins of one machine never overlap (G12's queue, the machine's lock), so no
-rule is kept for an earlier attempt still waiting. `tests/unit/test_aw_signin_claude.py` carries `test_claude_login.py`'s
-cases that are the problem's own against F38's stand-in claude, which, like 2.1.333, does not end at its input's end,
+rule is kept for an earlier attempt still waiting. `tests/unit/test_aw_signin_claude.py` holds the sign-in
+against F38's stand-in claude, which, like 2.1.333, does not end at its input's end,
 on stand-in machines whose `ssh` runs a command as `sshd` does (F39); the tests that need the full page, which the page
 writer gives only through Linux's `/proc`, are skipped elsewhere.
 

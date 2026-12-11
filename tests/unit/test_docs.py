@@ -864,6 +864,29 @@ def test_every_test_claude_md_names_exists():
     assert _tests_missing(spans, made_up) == gone
 
 
+# A test file's name as a page gives it, in prose, a code span or a link, with its folders or without.
+TEST_FILE = re.compile(r"(?<![\w.-])(test_\w+\.py)(?!\w)")
+
+
+def _test_files_missing(text: str, kept: set[str]) -> list[str]:
+    """Each test file text names that is no file's name in kept."""
+    return [name for name in TEST_FILE.findall(text) if name not in kept]
+
+
+def test_every_test_file_a_page_names_exists():
+    """A page that names a test file deleted or renamed points its reader at nothing: every test_*.py the wiki, a root
+    page or a rules file names, in prose, a code span or a link, is a file's name in the repository (review 431's M4:
+    testing.md named 21 gone files, which the checks of a code span's path and of CLAUDE.md's tests did not read)."""
+    kept = {path.name for path in _files()}
+    pages = [*_pages(), *(REPO / name for name in [*ROOT_PAGES, *RULE_FILES])]
+    missing = {
+        str(page.relative_to(REPO)): found for page in pages if (found := _test_files_missing(page.read_text(), kept))
+    }
+    assert missing == {}
+    said = "`test_a.py`, tests/unit/test_b.py::test_c, [x](test_d.py), test_aw_*.py and my_test_e.py"
+    assert _test_files_missing(said, {"test_a.py"}) == ["test_b.py", "test_d.py"]
+
+
 # The folders docs/architecture/file-map.md names file by file, the checkout's own top among them. Each role's page
 # lists its task files, generated, and §11.1 the unit tests, so the map gives roles/ and tests/unit/ as a whole. §16's
 # pages are the new engine's sections, one a page, named with it. The helper's folder holds the files that were

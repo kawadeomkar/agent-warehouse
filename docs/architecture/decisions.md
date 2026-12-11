@@ -154,8 +154,7 @@ user's choice. What was decided, and why:
   (the VS Code vars file, gone with K24), and its family's plan of the window in the core (`lib/claude_vm/editors/vscode.py`),
   which `tasks/editor_open.yml` applies for every editor
   ([§7.10](custom-code.md#710-libclaude_vm--the-package-its-rules-and-the-modules-at-its-top)). Static, so `--tags` reaches
-  them and the allowlist in
-  `test_code_session.py` (gone with K24) followed them; every name an editor's file registers starts with `code_<editor>_`,
+  them and an allowlist could follow them; every name an editor's file registers starts with `code_<editor>_`,
   since a skipped task still overwrites its register. The editors are one internal list, `claude_editors` in the
   inventory defaults - each one's name, whether its window runs just code's tasks as it opens, and how it gets its
   Claude terminal (`claude_terminal`: `started` as the window opens, `listed` for the user to pick, or `none`), every
@@ -202,12 +201,12 @@ user's choice. What was decided, and why:
   one host, an issue drafted for the user to file.
 - **What any editor's code does, from 1.1 on**, so nothing written before the editors become a package of their
   own goes the other way: an editor's code returns data and the playbook's tasks perform every effect - no Python
-  writes a file or starts a program around the allowlist `test_code_session.py` walked (gone with K24); no editor gets a
+  writes a file or starts a program around an allowlist; no editor gets a
   key of its own in `just status --json`, every editor's windows one map by the editors list's keys beside the
   `vscode_windows` 1.0 promised; and the shared helper (`claude-start.sh`) and the ownership marker - the first
   line of every file in JSON with comments that `just code` writes for an editor to read from 1.1 on, a tasks or
   settings file (`.zed/tasks.json` then, any other editor's later), which 1.1 wrote as
-  `// Written by just code (claude-on-proxmox); edits here are overwritten.` (`MARKER_1X`; the product writes
+  `// Written by just code (claude-on-proxmox); edits here are overwritten.` (the product writes
   `MARKER` of `lib/claude_vm/editors/common.py` now), without which such a file there is someone else's and left
   as it is - are any editor's, never one editor's names. The helpers and the notes, a
   script and a page, carry no marker: they are `just code`'s by where they live, its helpers' and its notes'

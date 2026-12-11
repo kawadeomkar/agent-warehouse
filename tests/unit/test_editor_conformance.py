@@ -130,8 +130,17 @@ def test_zfs_s_zed_is_never_the_command_run():
 # test_zed_s_claude_task_is_fixed_text_in_just_code_s_own_directory, of the same plan, with the whole task.
 
 
-def test_a_foreign_task_file_is_left_and_said():
-    plan = registry.editor_open_plan("zed", ROWS, given(probe=FOUND | {"tasks_head": '[{"label": "build"}]'}))
+# A task file's first line that is not aw code's marker: a repository's own, and the one 1.x wrote, the marker with
+# 1.x's program and project, which 3.0 takes for nobody's (docs/architecture/decisions.md §15, review 431's L2).
+FOREIGN_HEADS = (
+    '[{"label": "build"}]',
+    common.MARKER.replace("by aw ", "by just ").replace("(agent-warehouse)", "(claude-on-proxmox)"),
+)
+
+
+@pytest.mark.parametrize("head", FOREIGN_HEADS, ids=["a repository's", "1.x's marker"])
+def test_a_foreign_task_file_is_left_and_said(head):
+    plan = registry.editor_open_plan("zed", ROWS, given(probe=FOUND | {"tasks_head": head}))
     assert [w["path"] for w in plan["vm_writes"]] == ["helpers"]
     assert any("is not aw code's, so it was left as it is" in line for line in plan["report"])
 

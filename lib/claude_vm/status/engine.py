@@ -702,20 +702,11 @@ class Run:
             if listing.get("unread"):
                 self.unread(listing["unread"], "", listing["way"])
             elif status in (401, 403):
-                self.unread(
-                    f"Proxmox refused the token: {listing['msg']}",
-                    "check proxmox_api_user, proxmox_api_token_id and vault_proxmox_api_token_secret"
-                    " (docs/getting-started/proxmox-access.md)",
-                    "proxmox_token",
-                )
+                self.unread(f"Proxmox refused the token: {listing['msg']}", "", "proxmox_token")
             elif untrusted := proxmox_reads.proxmox_untrusted_hint(listing["msg"], self.fleet.get("trust_file", "")):
                 self.unread(f"Proxmox's certificate did not verify: {listing['msg']}", untrusted)
             else:
-                self.unread(
-                    f"Proxmox did not answer: {listing['msg'] or 'no response'}",
-                    "check proxmox_api_host in inventory/hosts.yml, and that the Proxmox host is up",
-                    "proxmox_address",
-                )
+                self.unread(f"Proxmox did not answer: {listing['msg'] or 'no response'}", "", "proxmox_address")
             return
         data = _data(listing)
         tagged = self.reader.members(self, api, data, _waited)

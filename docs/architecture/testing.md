@@ -31,7 +31,7 @@ a module with any other `request.getfixturevalue` stays one group, since no stat
 module's `EACH_WORKER` names the fixtures cheap enough to make again on each worker that needs one - a fake server
 no test reads back from, inventories nothing writes - which join nothing. And `tryfirst`, since xdist's own hook turns the marks into groups
 and, run first, would see none and rebuild the fixtures test by test. Grouped by module until 2026-11, a shard's
-last minutes were one worker's: `test_claude_login.py` alone held one for 500 s. pytest 9.2's `nodeid` no longer
+last minutes were one worker's: one module alone held one for 500 s. pytest 9.2's `nodeid` no longer
 reads the `_nodeid` that xdist 3.8.0 writes a test's `@<group>` onto, which made loadgroup plain load again, so pytest
 is held at 9.1.1 by an `ignore` in `.github/dependabot.yml`, and `test_shards.py`'s
 `test_xdist_puts_each_group_in_its_tests_ids_and_on_one_worker` fails if a pytest or xdist stops grouping. Plain `pytest` runs one test at a
@@ -242,14 +242,6 @@ pytest over `tests/unit/`, file by file:
   left to the temporary folder every pytest of the account shares cleans it as it ends, beside every other test's
   child, and a race lost there adds a warning to its summary; and pytest deletes the folder `--basetemp` names as it
   starts.
-- **The MCP server with more than one host** (`test_mcp_hosts.py`): a copy of the checkout with two hosts, through
-  the real just, which records every command line: the names reach `host --json --for` hyphenated, a host given
-  reaches the read and the run, no run gets a `--host` the call did not give but `destroy`'s pin of the host
-  confirmed, `init` none, a deploy that may create a VM no alias places is refused without a host, and the settings
-  dialog names the file the host given reads. `test_claude_vm.py` holds that the server imports nothing of the hosts.
-- **The vault without Ansible** (`test_vault.py`): `vault.names` reads the names Ansible's `VaultLib` reads, vault by
-  vault - plain, 1.1, 1.2 with a vault ID's label, an inline `!vault`, another password, not a mapping - in Ansible's
-  order of password files, a client script and a failing one opening nothing; `vault.values` reads strictly.
 - **Filters** (`test_filters.py`, `test_vscode_filters.py`, `test_desktop_filter.py`,
   `test_text_filter.py`): the guest-agent readers, `guest_ipv4` among them refusing anything that
   does not parse as one IPv4 address, the managed SSH config's blocks, VS Code's settings reader (since 1.1
@@ -324,20 +316,7 @@ pytest over `tests/unit/`, file by file:
   failure raised again drawn under its cause, a report's lines kept, NEXT STEPS line for line the stream's; a
   task's file the one the import nearest the play names;
   the log every line the stream logs, in order; a line per step through a pipe; `-v`, no variable and no log
-  streamed; and no other tracked file naming the variable. `test_live_commands.py` runs
-  `tools/live` in a stand-in recipe in parts, the justfile's trap at its top: passed through piped, without a title,
-  with a `-v` or a bare `-vvv`, without the engine's packages and without a state (`LIVE_DIR=`); an ignored Ctrl-C
-  kept, and 126 and 127 as a shell's; drawn as one run, the earlier part done above the next, a failed part's last
-  40 lines whole, the head and title `failed` and then `stopped` after Ctrl-C, the child's every line in the log and
-  the switch never in its environment; the state 0600 in a 0700 directory, another run's never taken over, and only
-  a run's own states pruned; a playbook as a part, whose NEXT STEPS wait for the run's end, and one Ctrl-C ended
-  before its stats said stopped; an end with no state saying nothing, and one that fails leaving the recipe's
-  status; a Ctrl-C pending before any handler taken, the part running nothing; a second Ctrl-C ending a part whose
-  child's group would not end, and a grandchild in a session of its own with it; SIGTERM and SIGHUP ending the
-  child with everything it started, the echo back; a command that asks at the
-  terminal failing at once; a passing part's warnings above; a command named past `env`, a shell's by its step; a
-  signal's exit as a shell's; no bar falling between parts; ansible-playbook's 99 said stopped; a run that ended
-  well before the steps it listed said stopped; and NEXT STEPS keeping a record's lines whole, as the stream does.
+  streamed; and no other tracked file naming the variable.
   `test_lint_live.py` runs the real `just lint` at a pseudo-terminal with `test_justfile.py`'s stand-in linters:
   each check to come until it runs, its last line, no counts, the `CHECKS` table, every line in the run's one log; a
   check that fails, its end whole, its exit code the run's and the checks it left unrun named; a just that is not
@@ -351,10 +330,7 @@ pytest over `tests/unit/`, file by file:
   idempotence test that fails, the task that changed at the end, each in Molecule 26's order; a deprecation said and
   Molecule's routine notices left in the log; a part whose lines no reader knows ended by its exit code; the lines
   Molecule's own logger writes, which the reader must know; and the plugin writing nothing without its file, and
-  ending a test whose xdist worker crashed. `test_live_recipes.py` holds every declaration to the playbooks it
-  names - each play, block and task it matches is there, each fact it reads, a stage's checklist among them, is set
-  by a task, and a VM's address and ID are where the engine reads them - and every live test that runs a real
-  playbook to the paths its own tests pin, read from its code, so a pin in a comment is none.
+  ending a test whose xdist worker crashed.
 - **The editors' plans** (`test_editor_conformance.py`): every family conforms to the seam and every row of
   `claude_editors` parses; every family's plan of every window case passes the registry, its launch never ZFS's `zed`;
   a refusal leaves nothing beside it; a foreign Zed task file is left and said, and none is written at a helper path a
@@ -402,17 +378,13 @@ pytest over `tests/unit/`, file by file:
 - **The shards** (`test_shards.py`): `--shard` collected as each CI shard collects it - two, three and six
   shards that between them run every test exactly once, the engine's two halves every one of its tests, and the tests
   that share a fixture's run in one; every name an `EACH_WORKER` lists a module-scoped fixture of its own module.
-- **The 2.x sign-ins, destroy and code, gone with K24.** `test_claude_login.py`, `test_sign_in_plays.py`,
-  `test_release.py`, `test_code_session.py`, `test_claude_config.py`, `test_session_handoff.py` and
-  `test_session_notes.py` went with the plays they ran, or with nothing left to run them through: `aw`'s tests carry
-  their cases (`test_aw_signin_claude.py`, `test_aw_login.py`, `test_aw_destroy.py`, `test_aw_release.py`,
-  `test_aw_code.py`), and the cases of the modules the helper packs, of the save's unpack and of the notes moved
-  whole into `test_aw_carry.py`, `test_aw_handoff.py`, `test_aw_export.py` and `test_aw_session_notes.py`.
-- **The 2.x guest roles' tasks, gone with K28.** `test_remote_control_playbooks.py`, `test_github_auth.py`,
-  `test_github_repos.py`, `test_git_clone_many.py` and `test_signed_downloads.py` went with the tasks and modules they
-  ran, and `test_tailscale.py` keeps the role's `system` entry alone: layer 2's tests carry their cases
-  (`test_aw_claude_settings.py`, `test_aw_github_credential.py`, `test_aw_clones.py`, `test_aw_claude_install.py`,
-  `test_aw_tailscale.py`), and the harness's own guards, which the first held, moved whole into `test_harness.py`.
+- **The sign-ins, destroy and code** (`test_aw_signin_claude.py`, `test_aw_login.py`, `test_aw_destroy.py`,
+  `test_aw_release.py`, `test_aw_code.py`): each through `aw`; the modules the helper packs, the save's unpack and the
+  notes in `test_aw_carry.py`, `test_aw_handoff.py`, `test_aw_export.py` and `test_aw_session_notes.py`.
+- **Layer 2's steps** (`test_aw_claude_settings.py`, `test_aw_github_credential.py`, `test_aw_clones.py`,
+  `test_aw_claude_install.py`, `test_aw_tailscale.py`): Claude Code's settings and Remote Control, GitHub's credential,
+  the clones, Claude Code's install and Tailscale, each on stand-in machines; `test_tailscale.py` holds the role's
+  `system` entry, and `test_harness.py` the harness's own guards.
 - **The repository sync** (`test_repo_sync.py`): the match by origin and its one line, said only for a run
   started in another repository; send-pack's lines from this machine's refs alone, a name that could be read as another
   line or an option left out; the bound, git objects and files, the changes all or none; the selection over a made-up
@@ -431,23 +403,20 @@ pytest over `tests/unit/`, file by file:
   kind is `none` (`--check`) takes no lock; a holder killed outright holds nothing; a lock file never removed, moved
   or written over; `exclusive` and the runs refuse each other. `just clean` refuses while the fleet's lock is held,
   keeps every lock file, walks no link below the state folder and keeps a job made a moment ago (`test_justfile.py`).
-- **The MCP server's runs** (`test_mcp_jobs.py`): a run as a job, its argv and `ATTENDED`, the call returning at a
-  browser block and `job` following to the end without it, a job outliving its server, `cancel` as Ctrl-C, saying
-  the stop and no earlier block, a stop before the run has a pid sent once it has one, the run's tree read before the
-  SIGINT, the session looked for under the recorded `CLAUDE_CONFIG_DIR`, the server's and the
-  supervisor's writes never lost to each other, a branch and a held lock refused, `install` refused to another client;
-  a person's stop told from the other cancellations.
-- **The MCP server's confirmations** (`test_mcp_confirm.py`): every gated tool carries the prompt; `destroy` runs with
-  `--confirm` only for the code and the names its dialog showed, with each VM's lines in it, and nothing for a decline,
-  a cancel, a generic hook's answer, other words, another client, or a held lock; `settings_set` writes an allowed
-  setting once confirmed and asks nothing for another, nor for Claude Code's version as another package; every
-  setting of the example allowed or refused; the held lock taken as a terminal takes it, in another zone.
-- **The MCP server** (`test_mcp_tools.py`, `test_mcp_server.py`, `test_mcp_register.py`): every recipe and option a
-  tool's or left out for a reason, each schema valid and anchored as `just` matches, every `env()` setting given on
-  `just`'s command line at its default; the server driven over stdio by the SDK's client against a copy of the
-  checkout and stand-in Ansible tools - a run's environment from the allow list, no terminal, a session of its own,
-  the JSON with its note, a refusal per call and never an exit; the mcp recipe with a stand-in `claude`, never the real
-  one or `~/.claude.json`.
+- **The agents' server's runs** (`test_aw_mcp_jobs.py`, `test_aw_mcp_cap.py`, `test_aw_mcp_login.py`): each run tool
+  starts `aw <verb> --detach` and returns when a page waits, `job` reading on from there to the run's end; a job
+  outliving its call and its server; `cancel` stopping a run this server started, and refusing a terminal's and another
+  server's by name; the cap on the VMs agents' runs may create, refused before any job is made; GitHub's one-time code
+  handed in the tool's result and in no file of the run's.
+- **The agents' server's confirmations** (`test_aw_mcp_confirm.py`): `destroy` and `settings_set` ask in a dialog that
+  wants a code with the names, and nothing runs for a decline, a cancel, a generic hook's answer or other words;
+  `init` and `install` ask in Claude Code's own prompt; the settings an agent may ask for are the settings table's
+  column `agent`.
+- **The agents' server** (`test_aw_mcp_tools.py`, `test_aw_mcp_server.py`, `test_aw_mcp_register.py`): every verb a
+  tool or a reason in the table, every option of a tool's verb one fate, each schema valid and its patterns the
+  table's; the server driven over stdio by the SDK's client against a checkout of its own and a stand-in `aw` - a
+  run's environment the allow list, its standard input `/dev/null`, a session of its own, a refusal per call and never
+  an exit; `aw mcp`'s registration with a stand-in `claude`, never the real one or `~/.claude.json`.
 - **`aw init`'s answers** (`test_settings_filter.py`): `lib/claude_vm/init.py`'s rule for each kind of answer, the
   accepted ones in their normal form and what each refuses, and a value written into YAML text in place of the example's
   line, read back whole.
@@ -753,8 +722,8 @@ no host key, no login and no identity is left.
   A pool a guest is a member of exists made or not, as before; the fake refuses a VMID it holds no guest for, which
   Proxmox's source would take (experiment 6 put no such VMID in a pool), since it keeps a guest's pool on the guest.
 - Users, roles, ACL entries and tokens are made as pve-access-control's API answers: `POST /access/users`,
-  `POST /access/roles`, `PUT /access/acl` (no groups), and `POST /access/users/<userid>/token/<tokenid>`, with
-  `privsep` 1 unless given, answering `info`, `value` and `full-tokenid`; `PUT` on the same path changes it, and with
+  `POST /access/roles`, `PUT /access/roles/<roleid>` (`append=1` adds, else replaces), `PUT /access/acl` (no
+  groups), and `POST /access/users/<userid>/token/<tokenid>`, with `privsep` 1 unless given, answering `info`, `value` and `full-tokenid`; `PUT` on the same path changes it, and with
   `regenerate=1` makes a new secret, the old one refused from then on. Such a token is accepted with its own secret
   alone, until its `expire`, and `GET /access/permissions` answers it from the ACL entries as Proxmox computes them:
   the deepest entries of the path win, one above it only where it propagates, and `NoAccess` among them stands alone;
