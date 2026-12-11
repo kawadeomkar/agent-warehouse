@@ -424,8 +424,8 @@ def test_a_template_that_carries_a_vm_s_uuid_makes_it_a_twin_as_the_engine_does(
 
 def test_the_template_said_is_the_guest_at_proxmox_template_vmid_in_the_judge_s_words_alone(made, home, tmp_path):
     """Review 433's M2: with proxmox_template_vmid 9100, the fake's template of the base's name at 9000 is no template
-    of the report's; status says the guest at 9100 as aw deploy judges it, missing and then refused, never in 2.x's
-    words of a record."""
+    of the report's; status says the guest at the ID as aw deploy judges it, missing, then a VM and a container
+    refused, never in 2.x's words of a record."""
     where = paths.home(REPO)
     overrides.set(where, "proxmox_template_vmid", 9100, HOST, overrides.read(where, HOST).host.digest)
     ran = _aw(made, home, tmp_path, "--json", "--only", "storage")
@@ -440,6 +440,11 @@ def test_the_template_said_is_the_guest_at_proxmox_template_vmid_in_the_judge_s_
     assert item["text"].startswith('ID 9100 holds a VM named "other"') and "9000" not in item["text"], item
     for text in (ran.stdout, ran.stderr):
         assert "no record of how" not in text and "earlier version" not in text
+    # The fake's container, 9003, whose configuration is never read as a VM's: the listing alone refuses it.
+    overrides.set(where, "proxmox_template_vmid", 9003, HOST, overrides.read(where, HOST).host.digest)
+    report = _report(_aw(made, home, tmp_path, "--json", "--only", "storage"))
+    [item] = [item for item in report["attention"] if item["vm"] == "template"]
+    assert item["text"].startswith("ID 9003 holds a container"), item
 
 
 def test_a_job_another_computer_left_on_a_vm_is_said_with_its_logs_line(made, home, tmp_path) -> None:

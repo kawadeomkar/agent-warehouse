@@ -284,8 +284,8 @@ def status_fleet(
         if "name" in entry:
             counts[entry["name"]] = counts.get(entry["name"], 0) + 1
     template_name = settings.get("template_name")
-    # The one whose config was read.
-    built = base_template(entries, settings)
+    # The one whose config was read; a container at the base template's ID too, which deploy refuses.
+    built = base_template([e for e in listing if isinstance(e, dict)], settings)
     template = (
         {
             "name": template_name,
