@@ -1,0 +1,33 @@
+# X47's macOS half: experiment 47 of the base-first plan (a release installed on a clean computer), which is kept
+# outside this repository. This branch holds nothing but the experiment, and this workflow is the only one on it: it
+# runs on a hosted macOS runner, uses no secret, uploads nothing, and prints every finding into its own log, scrubbed.
+# What it installs, the prerelease v3.0.0-rc.1 (main 155cedc9), is cloned inside the job from the repository this
+# branch is in, never copied onto the branch.
+name: X47 macOS half
+
+"on":
+  push:
+    branches: [x/x47-macos]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    name: X47 on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1, as ci.yml pins it
+        with:
+          persist-credentials: false
+
+      # macOS's own /bin/bash (3.2), as a person's Mac has it; every line it prints goes through the scrub.
+      - name: Run every case of X47 on macOS
+        shell: bash
+        run: /bin/bash x47/run.sh 2>&1 | python3 -I x47/scrub.py
