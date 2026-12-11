@@ -4,9 +4,9 @@ name: Release
 # A release is a tag: an annotated vMAJOR.MINOR.PATCH tag (Semantic Versioning; v1.0.0-rc.1 and the like for a
 # prerelease) on a commit of main, which CI gated on its way there. Pushing one publishes a GitHub release: the tag's
 # message first, then the pull requests merged since the previous release, grouped as .github/release.yml says.
-# The tag is signed by a key release_signers names at its commit, and its own object names it, as aw install checks
-# before it installs a release: any other tag is refused before anything is published. CONTRIBUTING.md says how to
-# cut one.
+# The tag is signed by a key release_signers names at its commit, its last armoured block that SSH signature, and its
+# own object names it, as aw install checks before it installs a release: any other tag is refused before anything is
+# published. CONTRIBUTING.md says how to cut one.
 "on":
   push:
     tags: ["v*"]
@@ -49,6 +49,11 @@ jobs:
           fi
           # Signed by a key release_signers names at the tagged commit, checked as aw install checks it: SSH's verifier
           # pinned to ssh-keygen, every other format's to one that refuses (lib/claude_vm/cli/release.py).
+          # The last line of the tag's object that opens an armoured block, as aw install reads it (release.py's _block).
+          if [ "$(git cat-file tag "refs/tags/$TAG" | grep -a -- '^-----BEGIN ' | tail -n 1)" != '-----BEGIN SSH SIGNATURE-----' ]; then
+            echo "::error::$TAG carries no SSH signature as its last armoured block: delete the tag and sign it again (git tag -s)"
+            exit 1
+          fi
           signers="$RUNNER_TEMP/release_signers"
           if ! git show "refs/tags/$TAG^{commit}:release_signers" > "$signers" ||
             ! git -c gpg.format=ssh -c gpg.ssh.program=ssh-keygen -c "gpg.ssh.allowedSignersFile=$signers" \

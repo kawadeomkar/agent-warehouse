@@ -87,16 +87,17 @@ local run cannot reproduce from the git index alone.
 
 Pushing a `v*` tag runs `.github/workflows/release.yml`. It refuses a tag that is not an annotated
 `vMAJOR.MINOR.PATCH` (Semantic Versioning, a hyphen making a prerelease) on a commit of `main`, signed by a
-key `release_signers` names at that commit (`git verify-tag`, its verifier pinned to `ssh-keygen` as
-`aw install` pins it, [§16.3](engine/3-cli.md)) and named by its own object as `aw install` reads it (an older
-release's signed tag pushed under a new version's name is refused), then publishes a GitHub release: the tag's
-message, then the notes GitHub generates - the pull requests merged since the previous release, in the
-sections `.github/release.yml` makes of their labels. Each pull request has that label from
-`.github/workflows/labels.yml`, which gives it the one its title's tag names (`[feat]` is `enhancement`,
-`[fix]` is `bug`) and runs again when the title changes. It runs on `pull_request_target`, so that a fork's
-pull request is labelled too: that event hands it a token that can write, so it checks nothing out, and the
-title reaches its script only as an environment variable. `tests/unit/test_ci.py` runs both scripts against a
-stand-in `gh`, the release's on a scratch repository's tags. `CONTRIBUTING.md` says how to cut a release.
+key `release_signers` names at that commit (its last armoured block an SSH signature, `git verify-tag`, its
+verifier pinned to `ssh-keygen` as `aw install` pins it, [§16.3](engine/3-cli.md)) and named by its own object
+as `aw install` reads it (an older release's signed tag pushed under a new version's name is refused), then
+publishes a GitHub release: the tag's message, then the notes GitHub generates - the pull requests merged
+since the previous release, in the sections `.github/release.yml` makes of their labels. Each pull request has
+that label from `.github/workflows/labels.yml`, which gives it the one its title's tag names (`[feat]` is
+`enhancement`, `[fix]` is `bug`) and runs again when the title changes. It runs on `pull_request_target`, so
+that a fork's pull request is labelled too: that event hands it a token that can write, so it checks nothing
+out, and the title reaches its script only as an environment variable. `tests/unit/test_ci.py` runs both
+scripts against a stand-in `gh`, the release's on a scratch repository's tags. `CONTRIBUTING.md` says how to
+cut a release.
 
 A push to `main` that changes the wiki runs `.github/workflows/docs.yml`, which builds the site
 strictly and deploys it to GitHub Pages; [This wiki](../development/docs.md#publishing) says how.
