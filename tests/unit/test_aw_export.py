@@ -7,7 +7,7 @@ this system's GNU tar, the one Debian's machines have, or a stand-in in its bin/
 up. K24 deleted test_release.py, whose save these cases carry, and the fetch module, whose own cases of unpack are
 here, held to its copy.
 - test_release.py's save: a session begun there and a copy continued there saved with their folders and the auto
-  memory, as they were, 0700 and 0600, with sessions.json beside them; a copy still as just code wrote it and a
+  memory, as they were, 0700 and 0600, with sessions.json beside them; a copy still as aw code wrote it and a
   transcript with no message left; a link the machine holds never followed nor kept, the file it names unchanged; a
   folder no Claude Code names so left out; the manifest read where editor_files_dir puts it; a machine with none of its
   own makes no folder; past destroy_sessions_max_size the save fails and keeps what arrived.
@@ -103,8 +103,8 @@ def _transcript(sid: str, cwd: str, conversation: bool = True) -> bytes:
 
 
 def _sessions(home: Path, manifest_dir: Path | None = None) -> Path:
-    """test_release.py's machine: ~/.claude/projects/ as just code and the machine's own sessions leave it, with a link
-    to a file outside the home and a session in a folder no Claude Code names so, and just code's manifest. The file
+    """test_release.py's machine: ~/.claude/projects/ as aw code and the machine's own sessions leave it, with a link
+    to a file outside the home and a session in a folder no Claude Code names so, and aw code's manifest. The file
     outside."""
     projects = home / ".claude" / "projects"
     (projects / VM_FOLDER / STARTED / "subagents").mkdir(parents=True)
@@ -265,7 +265,7 @@ def _receive(job, made: Machine, dest: Path, names=ASKED, **over) -> export.Rece
 @GNU
 def test_what_only_the_machine_has_of_its_sessions_is_saved_as_it_was(job, reach, tmp_path):
     """test_release.py's first: begun there, and a copy continued there, each with its folder, and the auto memory;
-    never a copy still as just code wrote it, which this computer has, nor a transcript without a message. A link the
+    never a copy still as aw code wrote it, which this computer has, nor a transcript without a message. A link the
     machine holds is never followed, and a folder no Claude Code names so is left out: the two entries left out."""
     alpha = reach()
     outside = _sessions(alpha.home)
@@ -325,7 +325,7 @@ def test_a_link_where_a_transcript_or_a_memory_folder_is_is_never_listed_nor_fol
 
 @GNU
 def test_the_manifest_is_read_where_editor_files_dir_puts_just_code_s_directory(job, reach, tmp_path):
-    """Read from the projects folder instead, every copy just code made would be saved as begun there."""
+    """Read from the projects folder instead, every copy aw code made would be saved as begun there."""
     alpha = reach()
     _sessions(alpha.home, alpha.home / "workspaces")
     saved = _save(job, alpha, tmp_path / "there", manifest=export.manifest("", "~/workspaces"))

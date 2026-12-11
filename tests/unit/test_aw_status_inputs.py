@@ -30,7 +30,7 @@ from test_aw_transport import _Tunnel
 
 from claude_vm import route
 from claude_vm.cli import status_inputs
-from claude_vm.fleet import overrides, paths, registry, sealed, vaultkey
+from claude_vm.fleet import hosts, overrides, paths, registry, sealed, vaultkey
 from claude_vm.secret import Secret
 from claude_vm.status import engine, found
 from claude_vm.status import inputs as engine_inputs
@@ -172,10 +172,15 @@ def _differences(fleet) -> dict[str, tuple[object, object, str]]:
         "reach.control_dir": ("~/.ansible/cp", control, one),
         "hop.control_dir": ("~/.ansible/cp", control, one),
         "hop.pinned": (ABSENT, True, "the new engine's hop: a probe's ProxyCommand makes no master (route.hop_argv)"),
-        "fleet.template_wanted.build": (
-            1,
-            "1",
-            "pve/template.py's wanted gives each field as a string, as proxmox_template_drift compares them",
+        "fleet.template_wanted": (
+            "what a build makes, by proxmox_template_drift",
+            ABSENT,
+            "the template is judged by pve/template.py's judge alone (cli/status_pool.py's _template; review 433)",
+        ),
+        "fleet.settings.template_vmid": (
+            ABSENT,
+            9000,
+            "the base template is the guest at its ID alone, as aw deploy judges it (status/model.py's base_template)",
         ),
         "hop.port": ("", 22, "host.yml's ssh_port is 22 unless set; 2.x's port was ssh's own where none was set"),
         **_aw_lines(),
@@ -211,7 +216,7 @@ def _aw_lines(at: str = "vm", vm: str = status_inputs.PLACEHOLDER) -> dict[str, 
     found[f"{at}.tailscale.vault_command"] = (
         ABSENT,
         "aw vault tailscale_auth_key",
-        "the line tailscale_report names to file the key, printed whole, where 2.x's wrote just vault",
+        "the line tailscale_report names to file the key, printed whole, where 2.x's wrote its vault recipe",
     )
     return found
 
@@ -282,6 +287,8 @@ def test_a_setting_of_each_file_and_each_secret_set_gives_each_value_that_is_not
     differences = _differences(made)
     forks = "run_forks is client.yml's; 2.x's was the forks of Ansible's configuration"
     differences["fleet.forks"] = (20, SETTINGS["run_forks"], forks)
+    custom = "a template of the person's own (proxmox_template_custom) is found by its name, never by an ID"
+    differences["fleet.settings.template_vmid"] = (ABSENT, None, custom)
     differences.update(_own_differences(new, [MACHINE]))
     differences.update(_aw_lines(f"per_vm.{MACHINE}.vm", MACHINE))
     differences.update(_keys_differences(new))
@@ -445,6 +452,17 @@ def test_the_token_is_the_host_s_client_s_alone_and_nothing_is_kept(made) -> Non
     with config["pool"]["client"] as client:
         assert client.version().major >= 9
     assert files() == before
+
+
+def test_the_token_s_user_and_id_are_the_host_file_s_which_the_grant_lines_name(made) -> None:
+    # A host file naming a token other than aw init's: status's grant lines name it (tests/unit/test_status.py's
+    # test_a_cluster_node_s_grant_commands_name_the_host_s_token_and_draw_within_the_report_as_the_commands).
+    where = paths.home(REPO)
+    layout = hosts.Layout(where)
+    named = {"token_user": "ops@pve", "token_id": "t1"}
+    hosts.write(layout, HOST, layout.state(HOST).digest, change=lambda raw: raw.update(named))
+    settings = status_inputs.load(where, None, status_inputs.Opts(), environ=os.environ)["fleet"]["settings"]
+    assert (settings["api_user"], settings["api_token"]) == ("ops@pve", "t1")
 
 
 def test_the_tailscale_block_reaches_the_line_that_files_the_key_through_found_on_aw_s_road(made) -> None:

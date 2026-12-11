@@ -25,9 +25,8 @@ script, held to reads, carries no writer. The script defines `ansible` and `ansi
 source put in `sys.modules` before the one that imports it, so the probe's own imports resolve on a machine with no
 Ansible.
 
-`reach.probe_script`, today's bundler of the probe for `just status`, is not this module's: today's product never
-imports the new engine, so the two live side by side until the cutover, held to the same document by
-`tests/unit/test_aw_guest_helper.py`.
+`reach.probe_script`, status's bundler of the probe for aw status, is not this module's: the two live side by side,
+held to the same document by `tests/unit/test_aw_guest_helper.py`.
 
 Standard library only; nothing is read when this module is imported.
 """
@@ -79,14 +78,14 @@ FLOOR_REFUSAL = (
 )
 # The modules the probe's sources are imported from, defined empty: no Ansible is on a machine for them.
 PACKAGES = ("ansible", "ansible.module_utils")
-# The probe's sources, as today's modules name them, in the order the script defines them: each imports only those
+# The probe's sources, as their modules name them, in the order the script defines them: each imports only those
 # before it.
 PROBE = ("agent_warehouse", "git_checkouts", "status_probe")
 # The name the script defines the dispatcher (helper/main.py) under, and calls last.
 DISPATCHER = "helper"
 # The verbs whose sources are the helper's own files, each by its verb: the file of this package and the name the
 # script defines it under, the one the dispatcher's VERBS gives. Each script packs its own verb's sources alone, so that
-# the probe's script, which `just status`'s rule holds to reads, carries no writer.
+# the probe's script, which aw status's rule holds to reads, carries no writer.
 OWN = {
     "clones": ("clones.py", "clones"),
     "export": ("export.py", "export"),

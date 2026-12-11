@@ -1,7 +1,7 @@
 """What every live output draws with: lines of styled text, cut and padded to a width, rendered in one palette.
 
-A line is a list of segments, (text, style): a style is one of PALETTE's keys, or "" for plain. `just status`'s
-report (tui/status.py) and every live run (tui/run.py's today, runs/view.py's the new engine's) are built as lines and
+A line is a list of segments, (text, style): a style is one of PALETTE's keys, or "" for plain. `aw status`'s
+report (tui/status.py) and every live run (tui/run.py's and runs/view.py's) are built as lines and
 rendered here, so they cut, pad, colour and measure alike; live_region.py puts them on the screen. PENDING in a
 segment's text marks where the spinner's glyph goes, for a value still being read. A run's marks (MARKS), a
 summary's head cut and parts flowed (cut_head, flow), and a report's and a failure's lines said above the region
@@ -178,7 +178,7 @@ MARKS = {
     "stopped": ("■", "y"),
 }
 
-# How many lines of what a failed task said its failure draws: twice what today's run keeps of them, run/model.py's
+# How many lines of what a failed task said its failure draws: twice what a run keeps of them, run/model.py's
 # FAILURE_LINES, which tests/unit/test_aw_run_view.py holds this to.
 FAILURE_SAID = 40
 

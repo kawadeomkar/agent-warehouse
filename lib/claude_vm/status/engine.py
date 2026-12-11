@@ -23,16 +23,12 @@ Proxmox at all (Reader.reads_proxmox) (§16.3).
 
 from __future__ import annotations
 
-import http.client
 import json
 import os
 import re
-import ssl
 import sys
 import threading
 import time
-import urllib.error
-import urllib.request
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from datetime import datetime
@@ -185,7 +181,7 @@ class Screen:
 
 
 class Emitter(Screen):
-    """The screen of a host's read for just status across hosts (claude_vm.status.hosts): nothing drawn, and what
+    """The screen of a host's read for aw status across hosts (claude_vm.status.hosts): nothing drawn, and what
     lands written as one JSON line each on standard output, for the run that draws every host's."""
 
     def __init__(self, sections: list[str]) -> None:
@@ -207,61 +203,19 @@ class Emitter(Screen):
         self.emit({"end": {"report": report, "fleet_at": self.fleet_at, "done_at": self.done_at}})
 
 
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    """The token is never carried to another address: a redirect is an answer, not a place to go."""
-
-    @override
-    def redirect_request(self, *args: object, **kwargs: object) -> None:
-        return None
-
-
 class Proxmox:
-    """GETs, a few at a time, each result in the shape of a registered uri task: item, status, json, msg. sends, where
-    the reader gives it (Reader.sends), sends each in this class's place: given a path, what the result says of it."""
+    """GETs, a few at a time, each result in the shape of a registered uri task: item, status, json, msg. sends, the
+    reader's (Reader.sends), sends each: given a path, what the result says of it."""
 
-    def __init__(self, fleet: Part, sends: Callable[[str], Record] | None = None) -> None:
+    def __init__(self, sends: Callable[[str], Record]) -> None:
         self.pool = _pool(GET_WORKERS)
         self.sends = sends
-        if sends is not None:
-            return
-        self.base = fleet["url"].rstrip("/")
-        self.headers = fleet["headers"]
-        self.timeout = fleet["timeout"]
-        context = ssl.create_default_context(cafile=fleet["ca_path"] or None)
-        if not fleet["validate"]:
-            context.check_hostname = False
-            context.verify_mode = ssl.CERT_NONE
-        self.opener = urllib.request.build_opener(_NoRedirect, urllib.request.HTTPSHandler(context=context))
 
     def get(self, item: Json) -> Record:
         if isinstance(item, dict) and item.get("skip"):
             return {"item": item, "skipped": True}
         path = item["path"] if isinstance(item, dict) else item
-        one: Record = {"item": item, "status": -1, "msg": "", "json": None}
-        if self.sends is not None:
-            return {**one, **self.sends(path)}
-        body = b""
-        try:
-            request = urllib.request.Request(f"{self.base}/{path.lstrip('/')}", headers=self.headers, method="GET")
-            with self.opener.open(request, timeout=self.timeout) as response:
-                one["status"], body = response.status, response.read()
-        except urllib.error.HTTPError as error:
-            one["status"], one["msg"] = error.code, f"HTTP Error {error.code}: {error.reason}"
-            try:
-                body = error.read()
-            except (OSError, http.client.HTTPException):
-                body = b""  # the answer's status is what is known of it
-        except ValueError:
-            # http.client's words for a header it refuses quote the header, the token in it.
-            one["msg"] = "the request could not be made"
-        except (OSError, http.client.HTTPException) as error:
-            # A connection cut short (IncompleteRead) or an answer that is no HTTP (BadStatusLine): this read failed.
-            one["msg"] = f"Request failed: {str(error) or type(error).__name__}"
-        try:
-            one["json"] = reach.loads(body) if body else None
-        except (RecursionError, ValueError):
-            one["json"] = None
-        return one
+        return {"item": item, "status": -1, "msg": "", "json": None, **self.sends(path)}
 
     def later(self, item: Json) -> Future[Record]:
         return self.pool.submit(self.get, item)
@@ -362,7 +316,7 @@ def _hop_words(name: str, hop: Record, address: str, verdict: Part | None) -> tu
         return (
             f"{label} refused to forward to {address}",
             "allow forwarding to the VMs in the host's sshd (AllowTcpForwarding, PermitOpen), or name an account that"
-            " may (vm_ssh_jump)",
+            " may (jump, in the host's host.yml)",
         )
     if why == "refused":
         why_not = one_line(reason.group(1), 60) if reason else said
@@ -419,7 +373,7 @@ class Reader(Protocol):
     """Which of the listing's VMs are the fleet's, and what of each is read: aw status's (cli/status_pool.py's Pool),
     whose methods say what each does."""
 
-    def sends(self) -> Callable[[str], Record] | None: ...
+    def sends(self) -> Callable[[str], Record]: ...
 
     def members(
         self, run: Run, api: Proxmox, data: Json, waited: Callable[[Future[Record]], Record]
@@ -721,7 +675,7 @@ class Run:
         self.probe(one["name"], one["how"], one["vm"], False, one["key"])
 
     def from_listing(self):
-        api = Proxmox(self.fleet, self.reader.sends())
+        api = Proxmox(self.reader.sends())
         try:
             self.read_fleet(api)
         finally:
@@ -736,20 +690,9 @@ class Run:
             if listing.get("unread"):
                 self.unread(listing["unread"], "", listing["way"])
             elif status in (401, 403):
-                self.unread(
-                    f"Proxmox refused the token: {listing['msg']}",
-                    "check proxmox_api_user, proxmox_api_token_id and vault_proxmox_api_token_secret"
-                    " (docs/getting-started/proxmox-access.md)",
-                    "proxmox_token",
-                )
-            elif untrusted := proxmox_reads.proxmox_untrusted_hint(listing["msg"], self.fleet.get("trust_file", "")):
-                self.unread(f"Proxmox's certificate did not verify: {listing['msg']}", untrusted)
+                self.unread(f"Proxmox refused the token: {listing['msg']}", "", "proxmox_token")
             else:
-                self.unread(
-                    f"Proxmox did not answer: {listing['msg'] or 'no response'}",
-                    "check proxmox_api_host in inventory/hosts.yml, and that the Proxmox host is up",
-                    "proxmox_address",
-                )
+                self.unread(f"Proxmox did not answer: {listing['msg'] or 'no response'}", "", "proxmox_address")
             return
         data = _data(listing)
         tagged = self.reader.members(self, api, data, _waited)
@@ -774,7 +717,9 @@ class Run:
         )
         self.landed(early)
         lists = [_waited(one) for one in first[1:]]
-        template = proxmox_reads.built_template(data, self.fleet["template_name"]) or None
+        based = model.base_template(data, self.settings)
+        # A container at the base template's ID has no qemu config: pve/template.py's listed refuses it unread.
+        template = based if based.get("type", "qemu") == "qemu" else None
         storages = model.status_storages(lists, self.fleet["storage"])
         vms = [vm for vm in early["vms"] if vm.get("read")]
         items = _second_wave(requested, template, storages, {vm["name"] for vm in vms})
@@ -987,10 +932,6 @@ class Run:
             for one in _picked(results, "content")
         ]
         contents = self.reader.contents(self, contents, results)
-        drift: list[str] = []
-        # A template the user built is compared with nothing: the project never rebuilds it.
-        if template_config.get("status") == 200 and not self.settings.get("template_custom"):
-            drift = proxmox_reads.proxmox_template_drift(_data(template_config), self.fleet["template_wanted"])
         whole = self.clean(
             self.reader.fleet(
                 self,
@@ -1003,7 +944,6 @@ class Run:
                     lists=lists,
                     contents=contents,
                     template_config=template_config,
-                    template_drift=drift,
                     aliases=_aliases(self.fleet),
                     settings={**self.settings, "proxmox_hint": ""},
                     unread="",

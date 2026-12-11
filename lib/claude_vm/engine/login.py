@@ -1,5 +1,5 @@
 """`login`, the sign-in queue (card G12; §16.4): each machine reached, then signed in to
-each provider asked, in today's order, one machine after another, the work after the sign-ins run for every machine
+each provider asked, in deploy's order, one machine after another, the work after the sign-ins run for every machine
 once the last prompt is answered; with no name, how every machine is signed in, read at once. A provider is
 `Provider`'s shape (engine/signin_claude.py, signin_github.py, signin_tailscale.py). A failure is said in its turn and
 raised at the end, but inside deploy (`queue(..., in_deploy=True)`), which raises only the work after a sign-in."""
@@ -127,7 +127,7 @@ class Provider(Protocol):
 
 
 def providers(only: str | None, *, host: fleet.Host | None, route: routes.Route | None) -> tuple[Provider, ...]:
-    """The providers a run signs in to, in today's order: --only's one, or every one built, each given the run's host
+    """The providers a run signs in to, in deploy's order: --only's one, or every one built, each given the run's host
     and route (None in a test that reaches no fleet)."""
     from ..runs import detached
     from . import signin_claude, signin_github, signin_tailscale

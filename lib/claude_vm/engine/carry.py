@@ -1,6 +1,6 @@
 """`code`'s carry beside the sessions (card G18a; §16.4): the rest of this computer's Claude Code - auto memory,
 instructions, settings, plugins, prompt history and extensions - each part behind its switch. The decisions are
-claude_config.py's; the reads and the writer are today's claude_config_info and claude_config_carry, run by the helper
+claude_config.py's; the reads and the writer are claude_config_info and claude_config_carry, run by the helper
 (guest/bundle.py's MODULES) here and on the VM through the handoff's two functions of that kind.
 """
 

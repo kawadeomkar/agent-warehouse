@@ -1,8 +1,8 @@
-"""just init's answers: what an answer must look like, and writing one into a settings file's text.
+"""aw init's answers: what an answer must look like, and writing one into a settings file's text.
 
-Each question 2.x's just init asked has a kind, and an answer of that
+Each question aw init asks has a kind, and an answer of that
 kind is accepted in one normal form or refused. A value typed at a prompt and
-one given on just init's command line go through the same filter, so both are held
+one given on aw init's command line go through the same filter, so both are held
 to the same rule before they reach a file. A refusal is a ValueError.
 """
 
@@ -111,7 +111,7 @@ def init_answer_rule(kind: str) -> str:
 
 
 def init_pick_question(candidates: Iterable[object] | None) -> dict[str, str]:
-    """How just init asks for one of ``candidates``: ``{"kind", "label"}``, ``yes_no`` for the only one there is
+    """How init asks for one of ``candidates``: ``{"kind", "label"}``, ``yes_no`` for the only one there is
     and ``choice``, a number, for several, which the question's text lists."""
     items = list(candidates or [])
     if len(items) == 1:
@@ -163,7 +163,7 @@ def with_setting(text: str, key: str, value: object, placeholder: object = "") -
     Only a line that leaves the key empty or holds ``placeholder`` - the value
     the example file ships with - is replaced, in place, trailing comment and
     all; a text without the key gets the line at its end. A key set to
-    anything else raises: just init writes only what is not set yet, and the
+    anything else raises: init writes only what is not set yet, and the
     caller has already said so.
     """
     import yaml
@@ -177,7 +177,7 @@ def with_setting(text: str, key: str, value: object, placeholder: object = "") -
         except yaml.YAMLError:
             current = object()
         if current not in (None, "", placeholder):
-            raise ValueError(f"with_setting: {key} is already set; just init writes only a value not set yet")
+            raise ValueError(f"with_setting: {key} is already set; init writes only a value not set yet")
         written = text[: match.start()] + line + text[match.end() :]
         break
     if written is None:
@@ -189,7 +189,7 @@ def with_setting(text: str, key: str, value: object, placeholder: object = "") -
     except yaml.YAMLError:
         parsed = None
     if not isinstance(parsed, dict) or parsed.get(key) != value:
-        raise ValueError(f"with_setting: {key} cannot be written into this file in place: use just vault")
+        raise ValueError(f"with_setting: {key} cannot be written into this file in place: use aw vault")
     return written
 
 

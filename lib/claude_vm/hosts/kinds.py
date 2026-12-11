@@ -1,9 +1,8 @@
 """The kinds of host a checkout's hosts can be, as literal data: for each, the inventory group its hosts.yml fills, the
-settings that are each host's own, the vault names of its secret, what just init --host asks and what just host shows.
-The resolver, just host, just init and just settings read this table and name no kind's setting themselves: a second
-kind is a row here and its roles' entry points (docs/architecture/custom-code.md §7.14). FLEET_KINDS, beside it, is
-the same kinds for the new engine's fleet of host folders (§16.9), which today's product
-never reads. Stdlib only."""
+settings that are each host's own, the vault names of its secret, what init asks of a host and what aw host shows.
+KINDS is the table of 2.x's inventory; FLEET_KINDS, beside it, the same kinds for the fleet of host folders (§16.9),
+which the resolver, aw host, aw init and aw settings read and name no kind's setting themselves: a second kind is a row
+here and its roles' entry points (docs/architecture/custom-code.md §7.14). Stdlib only."""
 
 from __future__ import annotations
 
@@ -23,7 +22,7 @@ class Kind(Checked):
     key: str
     name: str  # as the person reads it
     group: str  # the inventory group a host of this kind is in, and the one its hosts.yml fills
-    # Settings a host of this kind always sets in its own local.yml - just init --host writes each, equal to the shared
+    # Settings a host of this kind always sets in its own local.yml - init writes each, equal to the shared
     # value or not - and the resolver refuses a host without: each describes that one machine, and the shared one's
     # would otherwise fall through to it.
     always: tuple[str, ...]
@@ -38,7 +37,7 @@ class Kind(Checked):
     # file may set: one in the shared files would outrank that for every host, and send one host another's token. With
     # more than one host the resolver refuses each in every file a run reads.
     from_host: tuple[str, ...]
-    # What just host shows of each host beside its address: a column's heading and the setting it shows (always's).
+    # What aw host shows of each host beside its address: a column's heading and the setting it shows (always's).
     shown: tuple[tuple[str, str], ...]
 
 
@@ -83,15 +82,15 @@ KINDS: Final[Mapping[str, Kind]] = {
 }
 
 
-# The same kinds for the new engine's layout (§16.9), where every host is a folder of the
-# fleet's files, fleet/hosts/<name>/, the first included, and a run reads no inventory: today's product never reads
-# this table. A host still sets its own node, storage and bridge for itself, in its own settings.yml, which init
-# writes; it may set its template's ID there too, and where it does not, the table's default holds, as it does for
-# today's first host, since no shared file can supply one any more. Where its API is and the token it is reached with
-# are fields of its host.yml, and its certificate is always checked, so neither is a setting here. A setting of one
-# network or one machine is a row of scope host in the settings table, which the fleet's settings.yml and client.yml's
-# top level may never hold (the overrides' reader refuses one there by name), so none is ever inherited. Nothing is
-# made from the run's host that a file could set, and each host's secret is its own token in the one vault.
+# The same kinds for the engine's layout (§16.9), where every host is a folder of the fleet's files,
+# fleet/hosts/<name>/, the first included, and a run reads no inventory. A host still sets its own node, storage and
+# bridge for itself, in its own settings.yml, which init writes; it may set its template's ID there too, and where it
+# does not, the table's default holds, as it did for 2.x's first host, since no shared file can supply one any more.
+# Where its API is and the token it is reached with are fields of its host.yml, and its certificate is always checked,
+# so neither is a setting here. A setting of one network or one machine is a row of scope host in the settings table,
+# which the fleet's settings.yml and client.yml's top level may never hold (the overrides' reader refuses one there by
+# name), so none is ever inherited. Nothing is made from the run's host that a file could set, and each host's secret is
+# its own token in the one vault.
 FLEET_KINDS: Final[Mapping[str, Kind]] = {
     "proxmox": Kind(
         key="proxmox",

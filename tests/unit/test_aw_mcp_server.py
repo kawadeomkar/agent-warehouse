@@ -212,8 +212,12 @@ def world(tmp_path: Path) -> dict:
     }
 
 
+# 2.x's command that registered the server, which no answer names.
+TWO_X_LINE = " ".join(("just", "mcp"))
+
+
 def _shared(world: dict) -> list[str]:
-    """The arguments aw mcp writes that today's just mcp wrote too."""
+    """The arguments aw mcp writes that 2.x's mcp recipe wrote too."""
     return [
         f"--checkout={world['checkout']}",
         f"--python={sys.executable}",
@@ -222,8 +226,8 @@ def _shared(world: dict) -> list[str]:
     ]
 
 
-def _today(world: dict) -> list[str]:
-    """The arguments today's just mcp writes: the shared ones, and the just and the uv it ran with."""
+def _two_x(world: dict) -> list[str]:
+    """The arguments 2.x's mcp recipe wrote: the shared ones, and the just and the uv it ran with."""
     return [*_shared(world), f"--just={world['just']}", f"--uv={world['uv']}"]
 
 
@@ -490,8 +494,8 @@ def test_hosts_says_the_list_and_a_cut_keeps_the_keys_aw_host_promises(world) ->
 @pytest.mark.parametrize(
     ("which", "said"),
     [
-        # As 2.x's just mcp registered it: today's arguments alone.
-        ("today's", "it lacks --program, --fleet-home, --state. Run aw mcp again."),
+        # As 2.x's mcp recipe registered it: its arguments alone.
+        ("2.x's", "it lacks --program, --fleet-home, --state. Run aw mcp again."),
         ("not one", "not one aw mcp writes"),
         ("no justfile", "Run aw mcp in the checkout."),
         ("twice", "--program is given twice. Run aw mcp again."),
@@ -502,12 +506,12 @@ def test_hosts_says_the_list_and_a_cut_keeps_the_keys_aw_host_promises(world) ->
 )
 def test_the_server_never_exits_early_and_answers_each_call_with_why(world, tmp_path, which, said) -> None:
     lines = {
-        "today's": _today(world),
+        "2.x's": _two_x(world),
         "not one": ["--checkout=/nonexistent"],
         "no justfile": [*_args(world), f"--checkout={tmp_path / 'home'}"],
         "twice": [*_args(world), f"--program={world['program']}"],
         "relative": [arg if not arg.startswith("--fleet-home=") else "--fleet-home=fleet" for arg in _args(world)],
-        "no program": [*_today(world), "--program=/nonexistent/aw", f"--fleet-home={world['fleet']}", "--state=/s"],
+        "no program": [*_two_x(world), "--program=/nonexistent/aw", f"--fleet-home={world['fleet']}", "--state=/s"],
         "vault password": _args(world, vault_password_file="/nonexistent/pass"),
     }
     started = time.monotonic()
@@ -517,7 +521,7 @@ def test_the_server_never_exits_early_and_answers_each_call_with_why(world, tmp_
     assert set(talked["tools"]) == SERVED
     for result in talked["results"]:
         assert result.is_error and said in _text(result), _text(result)
-        assert "just mcp" not in _text(result)
+        assert TWO_X_LINE not in _text(result)
     assert time.monotonic() - started < 60
     assert _runs(world) == []
     _never_reached(world)

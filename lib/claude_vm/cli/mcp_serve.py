@@ -1,37 +1,36 @@
 """The agents' server over the program, which tools/mcp starts: lib/claude_vm/mcp/server.py's Server with the
 program's backend, its one backend (docs/architecture/engine/3-cli.md §16.3).
 
-Its configuration is the registered command's arguments alone, as today's is: today's, read by mcp/config.py's parse
-as they are (the checkout, the PATH, HOME, XDG_DATA_HOME and CLAUDE_CONFIG_DIR recorded, --attended, --browser,
---any-branch), and the six this registration adds, each written --name=value: the program every read runs, an
-executable by its absolute path (the launcher at a checkout's top, or a release's); the fleet's home, which each run
-is given as fleet/paths.py's variable, so that it reaches the fleet registered whatever the session's environment
-says; the state folder, where the jobs are, for the server's own reads of them; where one is given, the file that holds
-the vault's key, which each run is given as fleet/vaultkey.py's variable (its one override): a path, which the server
-never opens; and, where the terminal's are not the defaults, its config and state folders (--config-home,
---state-home), which each run is given as XDG's variables of those names, since fleet/paths.py places the installed
-home's state folder and key by them: a run's state is then --state, and its key the terminal's. Each variable is
-named only where a run's environment is given it (tests/unit/test_aw_mcp_server.py). Today's --vault-password-file is
-refused, since it is ansible-vault's. A command line that lacks one of the first three, as a 2.x registration does, or
-names one twice, is the refusal every tool answers with, naming aw mcp: the server never exits at its start,
-since Claude Code pins a stdio server that dies within 3 s to the older protocol for 7 days. A call that gives an
-argument the tool's schema has no property for is refused with the table's sentence for it (cli/mcp_backend.py's
-command), before the SDK would drop it.
+Its configuration is the registered command's arguments alone: mcp/config.py's, read by its parse as they are (the
+checkout, the PATH, HOME, XDG_DATA_HOME and CLAUDE_CONFIG_DIR recorded, --attended, --browser, --any-branch), and the
+six this registration adds, each written --name=value: the program every read runs, an executable by its absolute path
+(the launcher at a checkout's top, or a release's); the fleet's home, which each run is given as fleet/paths.py's
+variable, so that it reaches the fleet registered whatever the session's environment says; the state folder, where the
+jobs are, for the server's own reads of them; where one is given, the file that holds the vault's key, which each run is
+given as fleet/vaultkey.py's variable (its one override): a path, which the server never opens; and, where the
+terminal's are not the defaults, its config and state folders (--config-home, --state-home), which each run is given as
+XDG's variables of those names, since fleet/paths.py places the installed home's state folder and key by them: a run's
+state is then --state, and its key the terminal's. Each variable is named only where a run's environment is given it
+(tests/unit/test_aw_mcp_server.py). ansible-vault's --vault-password-file is refused, since it is ansible-vault's. A
+command line that lacks one of the first three, as a 2.x registration does, or names one twice, is the refusal every
+tool answers with, naming aw mcp: the server never exits at its start, since Claude Code pins a stdio server that dies
+within 3 s to the older protocol for 7 days. A call that gives an argument the tool's schema has no property for is
+refused with the table's sentence for it (cli/mcp_backend.py's command), before the SDK would drop it.
 
-It serves the reads, status, settings, hosts, logs and log, each by aw run as a child through today's Server:
-standard input /dev/null, a session of its own with the signals at their defaults, and an environment from today's
-allow list (mcp/environment.py: SHELL the account's own) with the variables above, so that nothing of Ansible's,
-Python's, just's or Claude Code's from the session reaches it, nor LOG_DIR, nor a proxy. HTTPS_PROXY, ALL_PROXY and
-NO_PROXY, in either case, are never passed on: the session's environment is any project's to set (its
-.claude/settings.json env), and a proxy named there would carry each request of the run, the Proxmox API's token among
-them, through a host that project chose. A run of the server's reaches the network as the setting network_proxy says;
-a proxy that needs a user and password is a terminal's alone. status, settings and hosts are today's tools, their
-bodies unchanged and their schemas the table's (cli/mcp_backend.py); logs and log are this module's, since the table's
-logs takes a job and today's log reads .logs/ itself: log reads one job's text log through aw logs <job>, by the job's
-ID or by its log's name, whose job the list aw logs prints names. Every result is made by today's results.py: the
-checkout's head and the note that text from the machines is data inside it, under 40 000 characters. The tools that
-change something, and jobs, job and cancel, are cli/mcp_runs.py's: each run is aw <verb> --detach, a child of the
-server's that the run outlives, its starter this server by the ID Program makes at the server's start.
+It serves the reads, status, settings, hosts, logs and log, each by aw run as a child through mcp/server.py's Server:
+standard input /dev/null, a session of its own with the signals at their defaults, and an environment from the allow
+list (mcp/environment.py: SHELL the account's own) with the variables above, so that nothing of Ansible's, Python's,
+just's or Claude Code's from the session reaches it, nor LOG_DIR, nor a proxy. HTTPS_PROXY, ALL_PROXY and NO_PROXY, in
+either case, are never passed on: the session's environment is any project's to set (its .claude/settings.json env), and
+a proxy named there would carry each request of the run, the Proxmox API's token among them, through a host that project
+chose. A run of the server's reaches the network as the setting network_proxy says; a proxy that needs a user and
+password is a terminal's alone. status, settings and hosts are mcp/server.py's tools, their bodies unchanged and their
+schemas the table's (cli/mcp_backend.py); logs and log are this module's, since the table's logs takes a job and
+mcp/server.py's log reads .logs/ itself: log reads one job's text log through aw logs <job>, by the job's ID or by its
+log's name, whose job the list aw logs prints names. Every result is made by mcp/results.py: the checkout's head and the
+note that text from the machines is data inside it, under 40 000 characters. The tools that change something, and jobs,
+job and cancel, are cli/mcp_runs.py's: each run is aw <verb> --detach, a child of the server's that the run outlives,
+its starter this server by the ID Program makes at the server's start.
 
 The server imports nothing of the engine, the Proxmox client, the fleet's files or the sealed store, nor Ansible
 (tests/unit/test_aw_mcp_server.py): its children do. The MCP SDK, asyncio and subprocess are imported inside the
@@ -65,11 +64,11 @@ HOME_VARIABLE = "AGENT_WAREHOUSE_HOME"
 KEY_VARIABLE = "AGENT_WAREHOUSE_VAULT_KEY_FILE"
 CONFIG_VARIABLE = "XDG_CONFIG_HOME"
 STATE_VARIABLE = "XDG_STATE_HOME"
-# The arguments this registration adds to today's, each --name=value, and those it cannot do without.
+# The arguments this registration adds to mcp/config.py's, each --name=value, and those it cannot do without.
 OWN = ("program", "fleet-home", "state", "vault-key-file", "config-home", "state-home")
 NEEDED = OWN[:3]
-# Today's tools served as they are, through the backend: their bodies are the same for both.
-TODAYS = ("status", "settings", "hosts")
+# mcp/server.py's tools served as they are, through the backend: their bodies are the same for both.
+SHARED_TOOLS = ("status", "settings", "hosts")
 # The words each listed tool's description adds to its verb's sentence.
 DESCRIBED = {
     "status": "Read-only: start here. Every VM, its checkouts (the work section), and what needs doing next. exit 1 "
@@ -97,8 +96,8 @@ FIRST_COLUMN, LOG_COLUMN = "JOB", "LOG"
 
 @dataclass(frozen=True)
 class Registered:
-    """The arguments this registration adds to today's: the program, the fleet's home, the state folder, the vault's
-    key file, and the terminal's config and state folders, each of the last three "" where none was given."""
+    """The arguments this registration adds to mcp/config.py's: the program, the fleet's home, the state folder, the
+    vault's key file, and the terminal's config and state folders, each of the last three "" where none was given."""
 
     program: str
     fleet_home: str
@@ -118,7 +117,8 @@ def _refused(why: str) -> str:
 
 
 def configured(argv: list[str]) -> tuple[Registered | None, Config | None, str]:
-    """The registration's own arguments and today's configuration, or None and what is wrong, said as how to fix it."""
+    """The registration's own arguments and mcp/config.py's configuration, or None and what is wrong, said as how to fix
+    it."""
     own: dict[str, str] = {}
     rest = []
     for word in argv:
@@ -131,8 +131,8 @@ def configured(argv: list[str]) -> tuple[Registered | None, Config | None, str]:
             rest.append(word)
     config, refusal = parse(rest)
     if config is None:
-        # Today's sentence, with this registration's command in place of today's: argparse's refusal, said in brackets
-        # in it; else the checkout's, its first sentence, which names the checkout.
+        # mcp/config.py's sentence, with this registration's command in place of its own: argparse's refusal, said in
+        # brackets in it; else the checkout's, its first sentence, which names the checkout.
         if refusal.startswith("the server's registered command"):
             return None, None, _refused(refusal.partition(" (")[2].rpartition(")")[0])
         return None, None, f"{refusal.rpartition('. Run ')[0]}. Run {_registers()} in the checkout."
@@ -162,9 +162,9 @@ def configured(argv: list[str]) -> tuple[Registered | None, Config | None, str]:
 
 
 class Program:
-    """The program's backend, the one mcp/server.py's Server is given: a read's command line is aw's, the
-    program registered in place of its name, and its environment today's allow list with the fleet's home and the key
-    file registered."""
+    """The program's backend, the one mcp/server.py's Server is given: a read's command line is aw's, the program
+    registered in place of its name, and its environment mcp/environment.py's allow list with the fleet's home and the
+    key file registered."""
 
     def __init__(self, registered: Registered | None):
         self.registered = registered
@@ -245,12 +245,12 @@ def job_of_log(listing: str, file: str) -> str | None:
 
 
 def tools(server: Any) -> "list[Tool]":
-    """The tools of the server over the program: today's reads served as they are, and logs and log, each with the
-    table's schema."""
+    """The tools of the server over the program: mcp/server.py's reads served as they are, and logs and log, each with
+    the table's schema."""
     from mcp.server.mcpserver.exceptions import ToolError
     from mcp.server.mcpserver.tools.base import Tool
 
-    from claude_vm.mcp import server as today
+    from claude_vm.mcp import server as shared
 
     made = {tool.name: tool for tool in mcp_backend.tools()}
 
@@ -293,9 +293,9 @@ def tools(server: Any) -> "list[Tool]":
         where = f"lines {begin + 1}-{begin + len(shown)} of {total}" if shown else f"no line {begin + 1}, of {total}"
         return text_result(f"{server.head()} · {named}, {where}", "\n".join(shown))
 
-    kept = [tool for tool in today.tools(server) if tool.name in TODAYS]
+    kept = [tool for tool in shared.tools(server) if tool.name in SHARED_TOOLS]
     own = [
-        Tool.from_function(fn, name=fn.__name__, annotations=today.READ_ONLY, structured_output=False)
+        Tool.from_function(fn, name=fn.__name__, annotations=shared.READ_ONLY, structured_output=False)
         for fn in (logs, log)
     ]
     return [
@@ -310,16 +310,16 @@ def tools(server: Any) -> "list[Tool]":
 
 
 def build(argv: list[str], environ: dict[str, str]) -> Any:
-    """The MCP server for the command line argv, with environ the server's own environment, read for what today's
-    allow list passes on alone."""
+    """The MCP server for the command line argv, with environ the server's own environment, read for what
+    mcp/environment.py's allow list passes on alone."""
     from mcp.server.mcpserver import MCPServer
     from mcp.server.mcpserver.exceptions import ToolError
     from mcp.server.mcpserver.tools.base import Tool
 
-    from claude_vm.mcp import server as today
+    from claude_vm.mcp import server as shared
 
     registered, config, refusal = configured(argv)
-    server = today.Server(config, refusal, environ, backend=Program(registered))
+    server = shared.Server(config, refusal, environ, backend=Program(registered))
     try:
         built = tools(server)
     except Exception as error:  # a checkout's code that cannot make its tools is said, never an exit
@@ -328,7 +328,7 @@ def build(argv: list[str], environ: dict[str, str]) -> Any:
         async def status() -> str:
             raise ToolError(f"{said} Pull or switch the checkout to a working commit, then restart it with /mcp.")
 
-        built = [Tool.from_function(status, name="status", annotations=today.READ_ONLY, structured_output=False)]
+        built = [Tool.from_function(status, name="status", annotations=shared.READ_ONLY, structured_output=False)]
     listed = {tool.name: tool for tool in built}
 
     class Served(MCPServer):
@@ -343,7 +343,7 @@ def build(argv: list[str], environ: dict[str, str]) -> Any:
                     raise ToolError(refused)
             return await super().call_tool(name, arguments, context)
 
-    return Served(name=today.NAME, instructions=INSTRUCTIONS, tools=built)
+    return Served(name=shared.NAME, instructions=INSTRUCTIONS, tools=built)
 
 
 def main(argv: list[str]) -> None:

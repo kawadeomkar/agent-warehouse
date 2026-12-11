@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import ipaddress
 import re
+import shlex
 from collections import Counter
 from collections.abc import Iterable, Sequence
 from typing import Any, TypedDict, overload
@@ -142,47 +143,13 @@ def guest_addresses(vms: Json, configs: Json, networks: Json, nic: str = "net0")
     ]
 
 
-# What Python's ssl, and requests and urllib around it, say of an API certificate that did not verify: not trusted, or
-# not naming the address it was reached at.
-UNTRUSTED_RE = re.compile(r"CERTIFICATE_VERIFY_FAILED|certificate verify failed", re.I)
-MISMATCH_RE = re.compile(r"[Hh]ostname mismatch|match target host|not valid for|doesn't match", re.I)
-
-
-def proxmox_untrusted_hint(msg: object, trust_file: object = "") -> str:
-    """What to do when a request to the API failed because its certificate did not verify (``msg``, the error), or ""
-    for any other failure. ``trust_file`` is the file it was checked against, just init's (proxmox_trust_file), or ""
-    for this machine's trust store. Never "turn checking off": just init reads the host's certificates over root SSH
-    with checking on, and puts one that verifies in place only on a yes that shows both fingerprints, or the new one's
-    given (docs/getting-started/proxmox-access.md). A certificate that stopped verifying is also what someone answering
-    in the host's place presents."""
-    text = str(msg or "")
-    if not (UNTRUSTED_RE.search(text) or MISMATCH_RE.search(text)):
-        return ""
-    against = str(trust_file or "") or "this machine's trust store"
-    if MISMATCH_RE.search(text):
-        # The address is the Proxmox host's ansible_host, proxmox_api_host's default and no setting of its own: the
-        # one a person changes. Proxmox's own certificate names the node's name and LAN address, never a tailnet's.
-        return (
-            "Proxmox's certificate does not name the address it was reached at, the Proxmox host's ansible_host in"
-            " its hosts.yml: give that a name or address the certificate holds - on a tailnet, the node's own name,"
-            " which MagicDNS resolves there (docs/guides/remote-access.md)"
-        )
-    return (
-        f"Proxmox presents a certificate that does not verify against {against}. If Proxmox renewed it or the host was"
-        " reinstalled, just init reads the host's own over root SSH and asks before it trusts one in its place; if"
-        " not, something else may answer at that address"
-    )
-
-
-# The managed SSH config on the controller (engine/aliases.py writes it):
-# one blockinfile block per VM, keyed by the VM's name, marked agent-warehouse
-# from 2.0 and claude-on-proxmox through 1.x, which a file not moved yet has.
+# The managed SSH config on the controller (engine/aliases.py writes it): one block per VM, keyed by the VM's name,
+# marked agent-warehouse.
 BLOCK_RE = re.compile(
-    r"^# BEGIN (?P<by>agent-warehouse|claude-on-proxmox): (?P<name>\S+)$\n(?P<body>.*?)^# END (?P=by): (?P=name)$",
-    re.M | re.S,
+    r"^# BEGIN agent-warehouse: (?P<name>\S+)$\n(?P<body>.*?)^# END agent-warehouse: (?P=name)$", re.M | re.S
 )
-# Inside a block, the one line that is no ssh option: where the VM was found, the inventory name of the Proxmox host
-# whose run wrote it (from 2.5). A comment, so ssh, and a checkout of an older version, read the block as before.
+# Inside a block, the one line that is no ssh option: where the VM was found, the fleet's name of the Proxmox host
+# whose run wrote it. A comment, so ssh reads the block as it does any other.
 ORIGIN_RE = re.compile(r"^# origin: (?P<origin>\S+)$", re.M)
 
 
@@ -190,7 +157,7 @@ def ssh_config_blocks(content: object) -> list[dict[str, str]]:
     """The alias blocks in a managed ssh config, as ``{name, origin}``, in file order.
 
     ``origin`` is what the block records of where its VM is - a host's name - or ``""`` for a block with no record,
-    as every version before 2.5 wrote them: its host is unknown, and the next write of that VM records it.
+    as a block written by hand has none: its host is unknown, and the next write of that VM records it.
     """
     text = "" if content is None else content
     if not isinstance(text, str):
@@ -243,8 +210,8 @@ def ssh_config_prune(
     only ever written for a tagged VM, so the question is just whether that VM
     is still there - on this host. A listing says nothing of another host's VMs,
     so a block that records another host is never removed for its VM's absence
-    here, whether that host is one of ``others`` or not: a host swapped out of
-    ``inventory/hosts.yml`` by hand is still there. Returns a dict:
+    here, whether that host is one of ``others`` or not: a host taken out of
+    the fleet's hosts is still there. Returns a dict:
 
     - ``refused``: names no alias may have, whatever VM carries them: one ssh
       reads as an address, or one of ``hosts`` (``ssh_alias_refusal``). An
@@ -395,7 +362,7 @@ def proxmox_vm_drift(config: Json, wanted: Json) -> Drift:
 
     ``config`` is the VM's config as /nodes/<node>/qemu/<vmid>/config gives it; ``wanted`` what the role sends, from
     its own variables. Deploy applies these only to a new VM or under
-    proxmox_vm_force_update, so an edited vm_cores never reaches an existing VM by itself: this is how `just status`
+    proxmox_vm_force_update, so an edited vm_cores never reaches an existing VM by itself: this is how aw status
     sees it. Hardware differences are ``{setting, wanted, has}``, the disk's size in bytes and only when it is
     smaller than asked, since the role grows a disk and never shrinks one; the cloud-init settings that differ are
     named. A config not read gives no difference at all. A VM sized when it was created (``wanted["sized"]``, its
@@ -447,18 +414,10 @@ def proxmox_vm_drift(config: Json, wanted: Json) -> Drift:
 # found by this marker wherever it is among the notes a person may have added. A full clone copies its template's
 # notes, so each VM keeps the line too, which reads true of it as well: what it was built from.
 TEMPLATE_RECORD = "Built by agent-warehouse:"
-# The same, as 1.x's builds wrote it in the notes of every template they made: read as the record too, so that 2.0
-# rebuilds none for the record's name alone, and written as TEMPLATE_RECORD by the next build.
-TEMPLATE_RECORD_1X = "Built by claude-on-proxmox:"
-_TEMPLATE_RECORD_RE = re.compile(
-    "(?:" + re.escape(TEMPLATE_RECORD) + "|" + re.escape(TEMPLATE_RECORD_1X) + r")\s*(.*)\Z"
-)
+_TEMPLATE_RECORD_RE = re.compile(re.escape(TEMPLATE_RECORD) + r"\s*(.*)\Z")
 # What the record holds, in its order: the build steps' version, the image's URL, the packages put into it (empty
 # when none were), and the image's SHA-256, kept to say which image it was but never compared.
 TEMPLATE_RECORD_KEYS = ("build", "image", "packages", "sha256")
-# What proxmox_template_drift says of a template whose notes keep no record of its build, which a deploy refuses to
-# rebuild (pve/template.py's judge).
-NO_TEMPLATE_RECORD = "no record of how it was built, so it was built by an earlier version of this project"
 # What a template is compared on, in the order its differences are said: the settings every clone inherits from it,
 # then the record. Not cores or memory, which each VM sets for itself.
 TEMPLATE_FIELDS = (
@@ -476,7 +435,7 @@ TEMPLATE_FIELDS = (
 )
 
 
-# What just deploy --repos records in a VM's notes: the repositories that VM clones, in place of the fleet's list. One
+# What aw deploy --repos records in a VM's notes: the repositories that VM clones, in place of the fleet's list. One
 # line beside the build record, found by this marker wherever it is among the notes a person may have added, and in
 # Proxmox, where the VM cannot change it: what is cloned onto a VM is never the VM's to say.
 VM_REPOS_RECORD = "agent-warehouse repositories:"
@@ -548,8 +507,8 @@ def _template_record(config: Json) -> dict[str, str] | None:
 
 def proxmox_template_drift(config: Json, wanted: Json) -> list[str]:
     """How a template differs from what a build makes (pve/template.py): a line for each difference, "<field> <has>
-    → <wanted>" in TEMPLATE_FIELDS' order; one line alone when its notes keep no record of how it was built;
-    [] when it is what the role would build.
+    → <wanted>" in TEMPLATE_FIELDS' order, the record's fields unset where its notes keep none; [] when it is what
+    the role would build.
 
     ``config`` is the template's config, as /nodes/<node>/qemu/<vmid>/config gives it or as ``qm config`` prints it
     (through qm_config); ``wanted`` has TEMPLATE_FIELDS, as the role's own variables make them (vars/main.yml). The
@@ -558,9 +517,7 @@ def proxmox_template_drift(config: Json, wanted: Json) -> list[str]:
     """
     if not isinstance(config, dict) or not isinstance(wanted, dict):
         raise ValueError("proxmox_template_drift expects the template's config and what is wanted, as dicts")
-    record = _template_record(config)
-    if record is None:
-        return [NO_TEMPLATE_RECORD]
+    record = _template_record(config) or {}
     has = {
         "cpu": _option(config.get("cpu"), "cputype"),
         "ostype": str(config.get("ostype") or ""),
@@ -579,30 +536,39 @@ def proxmox_template_drift(config: Json, wanted: Json) -> list[str]:
     ]
 
 
-# The role 2.x's just init's offer made for the API token's user.
-ACCESS_ROLE = "AnsibleVM"
+# What aw init makes for status's token (engine/access.py's ROLE, which status may not import): the engine's role,
+# which holds Sys.Audit and which init grants on its node to the user and to the token. Held equal by
+# tests/unit/test_aw_status_pool.py's test_the_grant_lines_name_the_role_the_user_and_the_token_aw_init_makes.
+ACCESS_ROLE = "AgentWarehouse"
 
 
-def proxmox_read_grant(node: object, user: object, on: str = "", cluster: bool = False, init: str = "") -> list[str]:
-    """How the API token comes to read a node's CPU threads and memory: Sys.Audit, read only, in the role just init's
-    offer makes, granted on the node, where Proxmox looks for it - the role alone is not enough where it is granted
-    elsewhere. The lines just status prints under the node, and an agent reads in its JSON. On a host of one node,
-    just init at a terminal offers both, by its access script over root SSH, which adds to the role what it lacks
-    and grants it on the node it runs on: the lines name that run, ``on`` (" --host <name>", or "") ending it as every
-    just line ends, so it reaches this host whichever is current. In a cluster that node may be another, so the lines
-    are the two commands, which hold for any node (docs/getting-started/proxmox-access.md). init is that run's line
-    where the caller printed it whole (aw status's), else just init's."""
-    user = user or "ansible@pve"
+def proxmox_read_grant(
+    node: object, user: object, token: object, on: str = "", cluster: bool = False, init: str = ""
+) -> list[str]:
+    """How the API token comes to read a node's CPU threads and memory: Sys.Audit on the node, where Proxmox looks for
+    it, in the engine's role, granted there to the token's user and to the token, since a token with privilege
+    separation holds only what both hold. The lines aw status prints under the node, and an agent reads in its JSON.
+    On a host of one node, aw init at a terminal offers both, by its access script over root SSH, which adds to the
+    role what it lacks and grants it on the node it runs on: the lines name that run, ``on`` (" --host <name>", or "")
+    ending it as every aw line ends, so it reaches this host whichever is current. In a cluster that node may be
+    another, so the lines are the two commands, which hold for any node (docs/guides/vms.md, CAPACITY),
+    each word quoted for a shell: a token's ID holds a !. user and token are the host file's token_user and token_id;
+    init is that run's line where the caller printed it whole (aw status's), else aw init's."""
+    user = str(user)
+    full_id = f"{user}!{token}"
     if cluster:
         return [
-            f"to read them, {user} needs Sys.Audit on /nodes/{node}, read-only; as root on a node of the cluster:",
-            f"pveum role modify {ACCESS_ROLE} --append 1 --privs Sys.Audit",
-            f"pveum acl modify /nodes/{node} --users {user} --roles {ACCESS_ROLE}",
+            f"to read them, the token {full_id} needs Sys.Audit on /nodes/{node}; as root on a node of the cluster:",
+            shlex.join(["pveum", "role", "modify", ACCESS_ROLE, "--append", "1", "--privs", "Sys.Audit"]),
+            shlex.join(
+                ["pveum", "acl", "modify", f"/nodes/{node}", "--users", user, "--tokens", full_id]
+                + ["--roles", ACCESS_ROLE]
+            ),
         ]
     return [
-        f"to read them, {user} needs Sys.Audit on /nodes/{node}, read-only:",
-        f"{init or 'just init' + on}, at a terminal and with root SSH to the host, offers to add it to the role"
-        f" {ACCESS_ROLE} and grant it there",
+        f"to read them, the token {full_id} needs Sys.Audit on /nodes/{node}:",
+        f"{init or 'aw init' + on}, at a terminal and with root SSH to the host, offers to add it to the role"
+        f" {ACCESS_ROLE} and grant that role there to {user} and its token",
     ]
 
 

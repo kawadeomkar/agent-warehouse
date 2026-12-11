@@ -8,9 +8,9 @@ engine at the end of a run in parts, the same way. Pure: nothing read or written
 from collections.abc import Mapping
 
 # The set_stats names the report tasks record under, each owner's own prefix,
-# and the order a VM's matters are listed in: just init's two first, as it comes first.
+# and the order a VM's matters are listed in: aw init's two first, as it comes first.
 # The new engine's own matters (its reports' say), which no report of
-# today's records, so today's lines and their order stay as they are: what a fleet's
+# 2.x records, so those lines and their order stay as they are: what a fleet's
 # read left out, the route's notes and the base template, after init's two and before
 # vm, as a deploy reaches them; layer 1's parts of a configure after vm, then the SSH aliases, before claude.
 NEXT_STATS = ("claude_vm_next", "claude_code_next", "github_projects_next", "tailscale_next", "vpn_next", "code_next")

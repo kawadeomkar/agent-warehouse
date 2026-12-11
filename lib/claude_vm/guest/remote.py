@@ -8,7 +8,7 @@ of the verb's, nothing it is asked and nothing of its input is ever on the argum
 run's `Installed` (card F9), where the machine's installed program is this release's and root's alone, read once a run
 of each machine, it runs that program instead, the verb its one word on the command line, its words and what it is
 asked framed on standard input (bundle.entry); elsewhere the script, said once by an event. It runs under the
-runner's limits (today's: a line of 16 MiB, 45 s in all, 20 s to say anything), `limits.seconds` being the call's whole
+runner's limits (a line of 16 MiB, 45 s in all, 20 s to say anything), `limits.seconds` being the call's whole
 time, the installed program's read, a second session's and the parse of the answer included, and `LINES` lines at most
 where the limits set no bound on them.
 
@@ -259,7 +259,7 @@ def _finite(word: str) -> float:
 
 
 def loads(line: str) -> object:
-    """One line's JSON, as today's status reads a VM's (status/reach.py's loads, held equal by
+    """One line's JSON, as status reads a VM's (status/reach.py's loads, held equal by
     tests/unit/test_aw_guest_remote.py): Python's parser takes NaN and makes 1e999 infinity, neither an answer."""
     return json.loads(line, parse_float=_finite, parse_constant=_no_number)
 

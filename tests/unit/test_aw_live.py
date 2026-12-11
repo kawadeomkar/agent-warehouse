@@ -241,7 +241,7 @@ def test_an_events_line_under_v_is_one_line_whatever_its_text_or_data() -> None:
 
 
 def test_next_steps_is_said_line_for_line_drawn_and_streamed(home, monkeypatch) -> None:
-    # just init's records, as test_live_commands.py's twin has them: bullets under the line that counts them, and a
+    # aw init's records, as test_live_commands.py's twin has them: bullets under the line that counts them, and a
     # paragraph longer than any terminal, whole.
     long = "Nothing is asked without a terminal: run it at one, or give the values on its command line. " * 3
     record = "Still to set:\n  the Proxmox host address\n" + long.strip()

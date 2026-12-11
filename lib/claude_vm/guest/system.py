@@ -1,5 +1,5 @@
-"""The system play: `playbooks/system.yml`, layer 1's one play, which converges a machine's system layer with today's
-three system roles as they stand, and Tailscale's package where it is the VPN, by its role's entry `system`
+"""The system play: `playbooks/system.yml`, layer 1's one play, which converges a machine's system layer with the
+three system roles, and Tailscale's package where it is the VPN, by its role's entry `system`
 (docs/architecture/engine/10-guest.md §16.10).
 
 `PLAY` is the play, `PARTS` its parts, each a role it runs under a tag of the role's own name, in their order (a part

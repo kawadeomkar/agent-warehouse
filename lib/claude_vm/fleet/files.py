@@ -16,7 +16,7 @@ path's short lock (runs/locks.py's `short`), so that no write under way loses it
 `write(path, text)` writes a file of the fleet's whole: its folder made by `folder`, then `store.replace`, which
 writes beside it, flushes and renames, so a reader finds the old file or the new one and never a part, a new file at
 `paths.FILE_MODE` (0600). A file that is there keeps its mode, and through a link the file it names is the one
-replaced, as `store.replace` does for today's settings: a file is one a person may keep elsewhere on purpose, a folder
+replaced, as `store.replace` does: a file is one a person may keep elsewhere on purpose, a folder
 is everything beneath it. A caller that reads the file and writes it from what it read holds the file's short lock
 (`locks.short`) across both.
 

@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import getpass
 import json
-import socket
 import subprocess
 import sys
 import threading
@@ -280,7 +279,7 @@ def _over_ssh(tmp_path: Path) -> tuple[str, str]:
 
 
 def test_a_connection_being_started_is_ended_by_end_all_before_the_run_ends_at_once(tmp_path) -> None:
-    # just status's Ctrl-C ends every probe, then its process at once: a connection whose start was still under way
+    # aw status's Ctrl-C ends every probe, then its process at once: a connection whose start was still under way
     # when end_all ran is waited for and ended with the rest, never left to run on by itself under init.
     program = _executable(tmp_path / "python", "#!/bin/sh\nexec sleep 60\n")
     pid_file = tmp_path / "pid"
@@ -382,43 +381,6 @@ def test_a_vm_s_proxmox_and_ssh_parts_are_both_kept_whichever_lands_first() -> N
     assert source.count("self.screen.land(name,") == source.count("merge=True)") == 3
 
 
-@pytest.mark.parametrize(
-    "answer",
-    [b'HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n{"data"', b"NOT HTTP AT ALL\r\n\r\n"],
-    ids=["cut-short", "not-http"],
-)
-def test_a_read_cut_short_or_not_http_is_that_read_failed(answer: bytes) -> None:
-    # http.client's own errors (IncompleteRead, BadStatusLine) are no OSError: each is one read failed, not the run.
-    one = _got(answer)
-    assert one["status"] == -1 and one["msg"].startswith("Request failed: ") and one["json"] is None
-
-
-def test_a_refusal_whose_body_never_arrives_is_that_read_s_status_alone() -> None:
-    one = _got(b"HTTP/1.1 500 Oops\r\nContent-Length: 100\r\n\r\nshort")
-    assert one["status"] == 500 and one["msg"] == "HTTP Error 500: Oops" and one["json"] is None
-
-
-def _got(answer: bytes) -> dict:
-    """What one GET makes of a server that answers it with these bytes and hangs up."""
-    server = socket.create_server(("127.0.0.1", 0))
-
-    def serve():
-        connection, _ = server.accept()
-        with connection:
-            connection.recv(65536)
-            connection.sendall(answer)
-
-    threading.Thread(target=serve, daemon=True).start()
-    fleet = {"url": f"http://127.0.0.1:{server.getsockname()[1]}", "headers": {}, "timeout": 5}
-    api = engine.Proxmox({**fleet, "ca_path": "", "validate": True})
-    try:
-        one = api.get("version")
-    finally:
-        api.pool.shutdown()
-        server.close()
-    return one
-
-
 # ---------------------------------------------------------------------------------------- apt's answer kept ----
 
 
@@ -493,8 +455,8 @@ GITHUB = {
     "auth_method": "auto",
     "token_wanted": False,
     "token_set": False,
-    "configure_command": "just deploy x --tags github_projects",
-    "login_command": "just login x --only github",
+    "configure_command": "aw deploy x --only configure",
+    "login_command": "aw login x --only github",
     "workflow_asked": False,
 }
 ALL_SETTINGS = {

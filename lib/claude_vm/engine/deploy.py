@@ -171,7 +171,7 @@ PAGES = ("Claude", "GitHub", "Tailscale")
 
 def pages(settings: Mapping[str, object], secrets: Mapping[str, object]) -> tuple[str, ...]:
     """The sign-ins that open a page in the browser, by a machine's settings and the vault's secrets it is handed
-    alone, in today's order: Claude's with no API key, GitHub's device flow, Tailscale's web login (§16.4)."""
+    alone, in their order: Claude's with no API key, GitHub's device flow, Tailscale's web login (§16.4)."""
     github = settings.get("github_auth_method") == "web" or (
         settings.get("github_auth_method") == "auto" and "github_token" not in secrets
     )
@@ -723,7 +723,7 @@ def asks(stage: str | None) -> bool:
 
 
 def _log_part(values: Mapping[str, object]) -> str | None:
-    """The part of the run's log's name, as today's justfile names deploy's logs: check for --check, the stage --only
+    """The part of the run's log's name, as deploy's logs are named: check for --check, the stage --only
     names, configure for --tags; none for a whole deploy."""
     if values.get("check") is True:
         return "check"

@@ -96,7 +96,8 @@ canned value and a place in those searches.
 - **Documentation** lives in the wiki in `docs/`, and changes in the same pull request as the behaviour it describes.
   Its reference pages are generated: edit their sources - which [docs/development/docs.md](docs/development/docs.md)
   lists - and run `just docs`, which the commit hook runs too.
-- **A comment of the engine's is a pointer or a directive**: `# §16.6`, `# test: tests/unit/test_x.py::test_y`,
+- **A comment of the engine's is a pointer or a directive**: `# §16.6`,
+  `# test: tests/unit/test_aw_comments.py::test_each_allowed_kind_is_let_through`,
   `# upstream: owner/repo#N`, or a tool's directive with its rule's code; a docstring says the contract in 5 lines at
   most. Any other comment is prose, held to `tests/unit/comments.json`'s count, which only goes down; a workaround's
   comment is refused everywhere. [Comments](docs/development/comments.md) has the kinds and where each content goes;

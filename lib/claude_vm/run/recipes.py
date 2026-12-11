@@ -32,7 +32,7 @@ class Step:
     named blocks every task inside which is this step's, whatever role or file it comes from, as destroy's release of
     each service. files: the task files (a path's end, tasks/session_read.yml) every task of which is this step's, a
     file another includes staying its includer's. starts: the tasks (by name) at which the step begins, running until
-    another step's begins - a run of a playbook's own tasks between its imports, as just code's are; never an import,
+    another step's begins - a run of a playbook's own tasks between its imports, as aw code's are; never an import,
     which Ansible never starts as a task. outcomes: the facts that say each VM's outcome in it, the first that holds
     winning over what its tasks' results say."""
 
@@ -133,7 +133,7 @@ LINT = ("lock", "yaml", "ansible", "python", "types", "comments", "just", "synta
 
 RECIPES = {
     # just test: lint, nested; pytest, each test a task as live_pytest.py reports it - the unit tests, the new
-    # engine's alone (engine), or with --short theirs and today's that read the tree (short); then each Molecule
+    # engine's alone (engine), or with --short theirs and the tree's (short); then each Molecule
     # scenario a step, its actions its tasks - or, with --jobs, the scenarios side by side as one part,
     # tools/molecule-lanes, the line it says as each ends its task's. Every part a command through tools/live.
     "test": Recipe(

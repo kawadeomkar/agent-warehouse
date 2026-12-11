@@ -1,6 +1,6 @@
 """What a golden image carries, declared once: the steps that build one, the play that makes it a machine of no one,
 and the key it is selected by, a digest of its options, the files its plays run and its layer-2 steps' own sources
-(§16.10). Standard library and today's golden.py at import; layer 1, layer 2 and yaml
+(§16.10). Standard library and golden.py at import; layer 1, layer 2 and yaml
 inside the functions that use them."""
 
 from __future__ import annotations

@@ -2,7 +2,7 @@
 written (docs/architecture/engine/5-pve.md §16.5).
 
 A host keeps one of two things (init's to work out, card E3). An anchor file, its node's own certificate or its CA,
-which is then the context's only source of roots: made by today's trust.anchored_context, the one way a context is
+which is then the context's only source of roots: made by trust.anchored_context, the one way a context is
 made from a certificate the host gave, strict and with a partial chain on every Python, and the name the API was
 reached at checked. Or no file, where the host's certificate verifies against the computer's certificates, as the
 vendors' do: certifi's list, with the file the setting tls_ca_file names added to it (vendors/trust.py). Where the
@@ -23,8 +23,8 @@ private name read off another object (tests/unit/test_aw_vendor_trust.py holds t
 made only by transport().
 
 This module makes the client's transport, the one connection a Proxmox token goes on, so it alone hands the transport a
-check of the peer; it touches neither http.client nor a socket. Of today's trust.py it binds anchored_context alone,
-never the module, so that no module reaches the rest of today's trust through this one's names (a context of the
+check of the peer; it touches neither http.client nor a socket. Of trust.py it binds anchored_context alone,
+never the module, so that no module reaches the rest of trust.py through this one's names (a context of the
 interpreter's own store with no name check among them). It reads no setting and no variable: the anchor's text,
 the recorded fingerprint, the certificate file's setting and the proxy are its caller's.
 """

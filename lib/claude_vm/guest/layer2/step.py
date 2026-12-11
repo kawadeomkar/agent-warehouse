@@ -2,7 +2,7 @@
 §16.10).
 
 A step is a small object with a `name` (the key its events name it by, lower-case words joined by a hyphen, as
-runs/stages.py holds a step's key), a `part` (the part of a configure it belongs to, one of today's six), and three
+runs/stages.py holds a step's key), a `part` (the part of a configure it belongs to, one of the six), and three
 methods: `probe(ctx)`, which reads the machine and returns the step's state, changing nothing; `apply(ctx, state)`,
 which brings the machine from that state to what the settings name and returns whether it changed anything, nothing
 where the state is what they name already, so that a second run applies nothing; and `difference(state)`, what `apply`
@@ -56,9 +56,9 @@ if TYPE_CHECKING:
 
 # A step's key, as runs/stages.py holds one: lower-case words of letters and digits joined by one hyphen.
 NAME = re.compile(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*")
-# The parts of a configure a step belongs to: today's six, by their roles' names.
+# The parts of a configure a step belongs to: the six, by their roles' names.
 PARTS = CONFIGURE_ROLES
-# What a machine's steps end as: today's outcomes of a machine (runs/job.py's OUTCOMES) that a step can give.
+# What a machine's steps end as: the outcomes of a machine (runs/job.py's OUTCOMES) that a step can give.
 OUTCOMES = ("succeeded", "failed", "cancelled")
 
 

@@ -1,7 +1,7 @@
 """The product's stdout callback for layer 1's child: each event of the play as one line of JSON on the events pipe, and
 nothing on the terminal (docs/architecture/engine/10-guest.md §16.10).
 
-Only the configuration layer 1 generates names it (lib/claude_vm/guest/layer1.py's CALLBACK and CALLBACKS): today's
+Only the configuration layer 1 generates names it (lib/claude_vm/guest/layer1.py's CALLBACK and CALLBACKS): any other
 ansible.cfg names its own folder, never this one. The pipe's write end is the descriptor AGENT_WAREHOUSE_EVENTS names,
 which the run handed over and alone reads (lib/claude_vm/guest/events.py); it is made non-inheritable here at once, so
 that no program a task starts holds it. A child started without one has no events to write, and refuses to start.

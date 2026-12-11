@@ -314,6 +314,9 @@ def gh_device_flow(words: list[str], state: Path) -> int:
         time.sleep(_seconds(state, "fake-expire", 1))
         _err(EXPIRED + "\n")
         return 1
+    held = time.monotonic() + LONGEST
+    while (state / "fake-approve-held").exists() and time.monotonic() < held:
+        time.sleep(0.05)
     time.sleep(_seconds(state, "fake-approve-after", 2))
     token = state / "fake-token"
     token.write_text(DEVICE_TOKEN + "\n")

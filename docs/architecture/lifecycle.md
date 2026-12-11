@@ -423,7 +423,7 @@ later connection's token goes only on a connection whose certificate verified ag
 
 **The checks** (`lib/claude_vm/engine/init_checks.py`). Once `init` has written, and on their own as `aw init --check`,
 which writes nothing and takes no value but `--host`, it checks what a first `deploy` needs of the host, each one of
-today's lines, `ok`, `!!`, `--` or `note`, with the fix after a colon: the API answers, is Proxmox VE 9 or later and
+the lines `ok`, `!!`, `--` or `note`, with the fix after a colon: the API answers, is Proxmox VE 9 or later and
 takes the token; the pool is there and its mark names this fleet with `controller=none`; the node; the base template
 (§4.1); every privilege the one table of privileges needs, on the pool, the storage, each bridge and the node, each
 missing one named with its path; `VM.Audit` on `/vms` and nothing more there; root SSH where the template is to be

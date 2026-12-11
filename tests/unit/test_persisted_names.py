@@ -87,7 +87,7 @@ LINES = [
     ("lib/claude_vm/editors/vscode.py", 'f"{helpers}/claude-terminal.sh",'),
     ("lib/claude_vm/editors/vscode.py", 'notes_helper = f"{helpers}/session-notes.sh"'),
     ("lib/claude_vm/editors/vscode.py", 'HELPERS = ("claude-terminal.sh", "session-notes.sh", "session_notes.py")'),
-    # Zed's tasks file in just code's directory, which Zed reads from the window's tree.
+    # Zed's tasks file in aw code's directory, which Zed reads from the window's tree.
     ("lib/claude_vm/editors/zed.py", 'TASKS: Final = ".zed/tasks.json"'),
     # The helpers' directory, which every editor's helpers are in, and the shared helper, whose path is in the tasks
     # file aw code writes and in a task of the user's own (docs/guides/zed.md): <projects>/.agent-warehouse/helpers/
@@ -102,11 +102,7 @@ LINES = [
         "lib/claude_vm/editors/common.py",
         'MARKER: Final = "// Written by aw code (agent-warehouse); edits here are overwritten."',
     ),
-    (
-        "lib/claude_vm/editors/common.py",
-        'MARKER_1X: Final = "// Written by just code (claude-on-proxmox); edits here are overwritten."',
-    ),
-    ("lib/claude_vm/editors/zed.py", "foreign = head is not None and head not in (common.MARKER, common.MARKER_1X)"),
+    ("lib/claude_vm/editors/zed.py", "foreign = head is not None and head != common.MARKER"),
     # The note aw code writes beside a carried memory folder's notes on the VM, which a later copy writes again while it
     # is as written and leaves otherwise.
     ("lib/claude_vm/claude_config.py", 'NOTE = "carried-by-aw-code.md"'),
@@ -128,7 +124,6 @@ LINES = [
     ("lib/claude_vm/engine/template.py", 'IMAGE_DIR = "/var/lib/vz/aw-images"'),
     # On the Proxmox host: the record of the template's build in its notes.
     ("lib/claude_vm/proxmox.py", 'TEMPLATE_RECORD = "Built by agent-warehouse:"'),
-    ("lib/claude_vm/proxmox.py", 'TEMPLATE_RECORD_1X = "Built by claude-on-proxmox:"'),
     # On every VM, in Proxmox: the label the fleet's VMs carry and the default name (2.x's inventory defaults spelt
     # them until K27 deleted the file).
     ("lib/claude_vm/engine/configure.py", 'TAG = "agent-warehouse"'),
@@ -137,14 +132,13 @@ LINES = [
     ("lib/claude_vm/vpn/common.py", 'TAILSCALE: Final = "tailscale"'),
     # On this machine: the managed SSH config, by its name from 2.0, where each VM's alias records its host.
     ("lib/claude_vm/fleet/hosts.py", 'ALIASES = (".ssh", "agent-warehouse.conf")'),
-    # On this machine: the managed SSH config's blocks, written with 2.0's markers by the engine's aliases, read with
-    # either; the checkout's own folder by both names; the git hook's text, both known.
+    # On this machine: the managed SSH config's blocks, written and read with 2.0's markers by the engine's aliases;
+    # the checkout's own folder by both names; the git hook's text, both known.
     ("lib/claude_vm/engine/aliases.py", 'MARK = "agent-warehouse"'),
     ("lib/claude_vm/engine/aliases.py", 'block = f"# BEGIN {MARK}: {name}\\n{body}# END {MARK}: {name}\\n"'),
     (
         "lib/claude_vm/proxmox.py",
-        'r"^# BEGIN (?P<by>agent-warehouse|claude-on-proxmox): (?P<name>\\S+)$\\n(?P<body>.*?)'
-        '^# END (?P=by): (?P=name)$",',
+        'r"^# BEGIN agent-warehouse: (?P<name>\\S+)$\\n(?P<body>.*?)^# END agent-warehouse: (?P=name)$", re.M | re.S',
     ),
     # And the host each block records its VM was found on (2.5), which the prune, destroy and the next write go by:
     # written as a comment line of the block, read by one pattern.
@@ -153,7 +147,7 @@ LINES = [
     ("tools/env-run", 'checkout=$(basename "$here")-$(printf %s "$here" | cksum | cut -d \' \' -f 1)'),
     ("tools/env-run", "data=${XDG_DATA_HOME:-$HOME/.local/share}/agent-warehouse/checkouts/$checkout"),
     ("tools/env-run", "legacy=${XDG_DATA_HOME:-$HOME/.local/share}/claude-on-proxmox/checkouts/$checkout"),
-    # The git hook just init copied into a clone's hooks folder, and the launcher's install does since the flip (K14),
+    # The git hook 2.x's init copied into a clone's hooks folder, and the launcher's install does since the flip (K14),
     # which a later install knows as its own by its text, 2.0's or 1.x's: by neither, it would take an installed hook
     # for someone else's, keep it as pre-commit.legacy, and pre-commit would run that one too. Its reader moved from
     # the justfile's init to the launcher, the line unchanged (rewritten in place).

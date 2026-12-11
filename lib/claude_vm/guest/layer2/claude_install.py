@@ -61,7 +61,7 @@ OPTIONS = {
 ROWS = ("claude_code_version", "tls_ca_file", "network_proxy")
 METHODS = ("native", "npm")
 CHANNELS = downloads.CHANNELS
-# A release's version: the pattern the channels name one by (today's claude_code_release_pattern).
+# A release's version: the pattern the channels name one by.
 RELEASE = downloads.RELEASE
 # The machine's platform by `uname -m`, as the role maps it; any other is named as it is, and the manifest decides.
 PLATFORMS = {"x86_64": "linux-x64", "aarch64": "linux-arm64"}
@@ -73,7 +73,7 @@ VERSIONS = ".local/share/claude/versions"
 # The install's exit status where the launcher does not resolve to the release's own file under VERSIONS.
 MISPLACED = 4
 
-# The calls' bounds: a read; the download, whose curl is bounded to 120 s on the machine, today's get_url's timeout;
+# The calls' bounds: a read; the download, whose curl is bounded to 120 s on the machine, as get_url's timeout was;
 # the install, bounded to INSTALL_SECONDS there; npm's install, bounded to NPM_SECONDS there.
 QUICK = runner.Limits(seconds=30.0, silent=None)
 DOWNLOAD_SECONDS = 120

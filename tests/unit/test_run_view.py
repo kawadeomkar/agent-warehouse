@@ -3,7 +3,7 @@
 A Run is what a drawn run keeps - its stages, each step's tasks - and every frame, line and summary is worked out from
 it alone, so each is checked here without Ansible: what a running, a waiting, a failed and a finished run look like,
 that no line is wider than the terminal at any width, and that a frame folds to the height
-(docs/architecture/custom-code.md §7.5). The runs are fed through declarations of the test's own, `TODAYS`, the
+(docs/architecture/custom-code.md §7.5). The runs are fed through declarations of the test's own, `PLAYBOOK_RUNS`, the
 declarations 2.x's playbook runs had: the model and the drawing stay for the repository's tasks (run/parts.py), whose
 own declarations, lint's and test's, are held by tests/unit/test_test_live.py. The region that draws it is
 test_live_region.py's, the lines' helpers test_screen.py's.
@@ -25,7 +25,7 @@ from claude_vm.run.recipes import Causes, Info, Outcome, Recipe, Stage, Step
 from claude_vm.tui import run as drawn
 
 # The declarations 2.x's playbook runs had, each a run of plays the model and the drawing are held over.
-# Each sign-in, as both just deploy and just login run it: its playbook, and each VM's outcome in it from the facts
+# Each sign-in, as both aw deploy and aw login run it: its playbook, and each VM's outcome in it from the facts
 # its role and play set - signed in now, skipped (Enter at Claude's prompt, a browser that never came back), failed,
 # or the work after it failed.
 SIGN_INS = (
@@ -52,12 +52,12 @@ SIGN_INS = (
         outcomes=[Outcome("claude_vm_tailscale_login_failure", "failed")],
     ),
 )
-# What a sign-in's play rescues, for its last play, or just login's, to raise: the sign-in itself, the work after it,
+# What a sign-in's play rescues, for its last play, or aw login's, to raise: the sign-in itself, the work after it,
 # and a VM its ping could not reach.
 SIGN_IN_FAILURES = Causes(
     blocks=[
         "Sign this VM in",
-        "Start Remote Control as just deploy --only configure would",
+        "Start Remote Control as aw deploy --only configure would",
         "Configure the repositories now that gh is signed in",
     ],
     unreachable=True,
@@ -68,34 +68,34 @@ SIGN_IN_FAILURES = Causes(
 CONFIGURE_FAILURES = Causes(
     blocks=[
         "Install Tailscale and keep it joined",
-        "Start Remote Control as just deploy --only configure would",
+        "Start Remote Control as aw deploy --only configure would",
         "Configure the repositories now that gh is signed in",
     ]
 )
 
 
-# The window, as just code and just deploy open it: code.yml's own tasks between its imports, each run starting at a
+# The window, as aw code and aw deploy open it: code.yml's own tasks between its imports, each run starting at a
 # task, and the task files it imports. Each editor's two files are steps by their first task, as drawn, without its
 # file's prefix: it begins the step for the rest of the file and for the rescue after it, where a file's step would
 # leave the rescue to the step before. Every editor's window file begins with the helpers' directory, so one name
 # begins the window for each of them.
-# The folder is looked for here and then on the VM, around the alias, and so is a checkout around just code's own
+# The folder is looked for here and then on the VM, around the alias, and so is a checkout around aw code's own
 # directory: one step.
 WINDOW = (
-    Step("find the VM", starts=["Refuse an editor just code cannot open", "Refuse anything but one VM"]),
-    Step("reach it", starts=["Reach the VM the way just deploy --only configure does"]),
+    Step("find the VM", starts=["Refuse an editor aw code cannot open", "Refuse anything but one VM"]),
+    Step("reach it", starts=["Reach the VM the way aw deploy --only configure does"]),
     Step("read the sessions", files=["tasks/session_read.yml"]),
     Step("the folder", starts=["Settle the folder to open", "Look for the folder on the VM"]),
     Step("alias", files=["tasks/ssh_config.yml"]),
     Step("read the repo", files=["tasks/repo_read.yml"]),
     Step("the editor here", starts=["Look for VS Code on this machine", "Look for Zed's commands on this machine"]),
-    Step("the directory", starts=["Look for just code's own directory on the VM"]),
+    Step("the directory", starts=["Look for aw code's own directory on the VM"]),
     Step("copy the sessions", files=["tasks/session_write.yml"]),
     Step("carry the repo", files=["tasks/repo_write.yml"]),
     Step("the notes", starts=["Read the session notes already on the VM"]),
-    Step("window", starts=["Look for just code's directories on the VM"]),
+    Step("window", starts=["Look for aw code's directories on the VM"]),
 )
-# just init's questions, each a step from the include that asks it, and the vault the answers go into.
+# aw init's questions, each a step from the include that asks it, and the vault the answers go into.
 INIT_QUESTIONS = (
     Step("GitHub", starts=["Ask for the GitHub username"]),
     Step("Tailscale", starts=["Ask whether the VMs use Tailscale"]),
@@ -105,12 +105,12 @@ INIT_QUESTIONS = (
     Step("secret", starts=["Ask for the API token's secret"]),
     Step("vault", starts=["Put the answers into the vault's text"]),
 )
-# What code.yml's rescue raises again outside just deploy: whatever stopped the window, which the block's rescue took.
+# What code.yml's rescue raises again outside aw deploy: whatever stopped the window, which the block's rescue took.
 WINDOW_FAILURES = Causes(blocks=["Open the VM in the editor"])
 
 
-TODAYS = {
-    # just deploy, every form of it: the whole of its playbook, and each --only stage's playbook alone.
+PLAYBOOK_RUNS = {
+    # aw deploy, every form of it: the whole of its playbook, and each --only stage's playbook alone.
     "deploy": Recipe(
         stages=[
             Stage("template", plays=["template.yml", "golden.yml"], vms=False),
@@ -130,7 +130,7 @@ TODAYS = {
             "Fail where Tailscale failed": CONFIGURE_FAILURES,
         },
     ),
-    # just login: the three sign-ins one VM after another, or each VM's state of them; one stage, so its sign-ins are
+    # aw login: the three sign-ins one VM after another, or each VM's state of them; one stage, so its sign-ins are
     # the rows. Discovery and each sign-in's own discovery, which login.yml turns off, are counted, never shown.
     "login": Recipe(
         stages=[
@@ -141,7 +141,7 @@ TODAYS = {
         window=3,
         raises={
             "Fail where a sign-in, or the work after one, failed": SIGN_IN_FAILURES,
-            # just login --only <sign-in>: that playbook's own last play.
+            # aw login --only <sign-in>: that playbook's own last play.
             "Fail where the sign-in failed": SIGN_IN_FAILURES,
             "Fail where the work after the sign-in failed": SIGN_IN_FAILURES,
         },
@@ -149,7 +149,7 @@ TODAYS = {
         columns=("time",),
         addresses_from=["discover.yml"],
     ),
-    # just destroy: the check (and starting a stopped VM to release it), each VM's release, its deletion, and the
+    # aw destroy: the check (and starting a stopped VM to release it), each VM's release, its deletion, and the
     # aliases and the report. Its release's steps are its blocks, since one role's entry points fall in two of them.
     "destroy": Recipe(
         stages=[
@@ -191,16 +191,16 @@ TODAYS = {
         },
         declines={"Abort unless confirmed": "Nothing was deleted: the deletion was not confirmed."},
     ),
-    # just code: one stage, so its steps are the rows, and the VM it opens is said in the header - its ID and address
+    # aw code: one stage, so its steps are the rows, and the VM it opens is said in the header - its ID and address
     # as vm_addresses.yml read them from Proxmox and the guest agent.
     "code": Recipe(
         stages=[Stage("editor", plays=["code.yml"], steps=WINDOW, info="vm")],
         window=1,
-        raises={"Fail as just code does, outside just deploy": WINDOW_FAILURES},
+        raises={"Fail as aw code does, outside aw deploy": WINDOW_FAILURES},
         columns=("time", "tasks"),
         addresses_from=["vm_addresses.yml"],
     ),
-    # just init, after just install: its questions, then its checks of what just deploy will need, two playbooks
+    # aw init, after just install: its questions, then its checks of what aw deploy will need, two playbooks
     # drawn as one run in parts. The checks are drawn as init_check.yml records them, and its last task's failure is
     # theirs.
     "init": Recipe(
@@ -244,12 +244,12 @@ def _plain(lines):
 
 def _stages_of(files):
     """Each play's (stage, step), from the file of its playbook alone."""
-    return view.stages_for([(f, None) for f in files], TODAYS["deploy"])
+    return view.stages_for([(f, None) for f in files], PLAYBOOK_RUNS["deploy"])
 
 
 def _drawn(title, now, **given):
-    """A drawn run of title, by the declaration of TODAYS its first word names unless one is given."""
-    return drawn.Run(title, now, **{"recipe": TODAYS[title.split()[0]], **given})
+    """A drawn run of title, by the declaration of PLAYBOOK_RUNS its first word names unless one is given."""
+    return drawn.Run(title, now, **{"recipe": PLAYBOOK_RUNS[title.split()[0]], **given})
 
 
 class Script:
@@ -586,8 +586,8 @@ def test_the_summary_drops_a_report_a_later_one_replaced_and_keeps_every_other()
         say[key] = script.run.find(key)
     script.task("configure", "k1", "remote_control | Report where to reach the session", "claude_code", took=0.1)
     # A report and its NEXT STEPS record, as each report task and the set_stats after it make them.
-    script.run.note("alpha", "alpha: gh is not signed in. just deploy signs it in next.", task=say["g1"])
-    script.run.record("alpha", "github", "alpha: gh is not signed in. just deploy signs it in next.")
+    script.run.note("alpha", "alpha: gh is not signed in. aw deploy signs it in next.", task=say["g1"])
+    script.run.record("alpha", "github", "alpha: gh is not signed in. aw deploy signs it in next.")
     script.run.note("alpha", "24 of 24 repositories selected", task=say["r1"])
     script.run.note("alpha", "Remote Control is live for alpha.", task=script.run.find("k1"))
     script.run.record("alpha", "remote_control", "")
@@ -631,7 +631,7 @@ def test_a_report_on_a_matter_a_later_report_recorded_again_is_left_out(signed_i
         _report(script, "configure", "rc", "claude_code", "alpha", "Remote Control is live.", {"remote_control": ""})
         _report(script, "login", "li", "claude_code", "alpha", "alpha: signed in as you", {"claude": ""})
     else:
-        # Under just deploy configure records nothing left, since its sign-in follows: no line to be replaced.
+        # Under aw deploy configure records nothing left, since its sign-in follows: no line to be replaced.
         said = "Remote Control is configured on alpha but not started: no login."
         _report(script, "configure", "rc", "claude_code", "alpha", said, {"remote_control": "", "claude": ""})
         _report(script, "configure", "gh", "github_projects", "alpha", "gh is not signed in.", {"github": ""})
@@ -719,7 +719,7 @@ def test_a_play_of_a_file_can_be_a_stage_of_its_own():
         ("/r/playbooks/code.yml:62", "Open a VM in the editor"),
         ("/r/plan.yml:225", "Fail each VM whose work after a sign-in failed"),
     ]
-    assert view.stages_for(plays, TODAYS["deploy"]) == [
+    assert view.stages_for(plays, PLAYBOOK_RUNS["deploy"]) == [
         ("template", None),
         ("template", None),
         ("editor", None),
@@ -928,14 +928,14 @@ def test_the_summary_says_a_long_report_by_its_first_sentence_and_leaves_next_st
     script = Script().to_configure()
     script.run.result("c6", "alpha", "ok", script.now)
     script.run.note("alpha", "VS Code is opening /home/dev/projects. The first connection takes a minute.", lines=2)
-    script.run.note("alpha", "alpha: just login alpha --only github")
+    script.run.note("alpha", "alpha: aw login alpha --only github")
     script.run.end(script.now)
     text = "\n".join(
-        script.run.summary(script.now, 100, color=False, next_steps=["alpha: just login alpha --only github"])
+        script.run.summary(script.now, 100, color=False, next_steps=["alpha: aw login alpha --only github"])
     )
     alpha = text.split("ALPHA", 1)[1].split("\n\n", 1)[0]
     assert " VS Code is opening /home/dev/projects.\n" in alpha + "\n" and "first connection" not in alpha, alpha
-    assert "just login alpha --only github" not in alpha, alpha
+    assert "aw login alpha --only github" not in alpha, alpha
     # Only tasks of a second or more are slow.
     slowest = text.split("SLOWEST", 1)[1].split("\n\n", 1)[0]
     assert "Harden sshd" not in slowest and "Install baseline packages" in slowest
@@ -998,7 +998,7 @@ def test_a_login_marks_each_vm_by_its_outcome_and_whose_turn_it_is():
 
 
 def test_a_serial_turn_is_counted_in_the_order_the_play_reaches_the_vms_not_the_order_they_were_named():
-    # just login gamma alpha: discovery adds the VMs in the cluster listing's order, alpha first, and the serial play
+    # aw login gamma alpha: discovery adds the VMs in the cluster listing's order, alpha first, and the serial play
     # takes them so; alpha's is the first turn.
     script = _login(("gamma", "alpha"))
     script.run.play_start("sign", batches=2)
@@ -1133,15 +1133,15 @@ def _code(names=("alpha",)):
                 ("f1", None, {"name": "Say how to open each VM"}),
                 ("o1", None, {"name": "Refuse anything but one VM"}),
                 ("o2", None, {"name": "List every VM in the cluster", "file": "/r/playbooks/tasks/cluster_vms.yml"}),
-                ("o3", None, {"name": "Reach the VM the way just deploy --only configure does"}),
+                ("o3", None, {"name": "Reach the VM the way aw deploy --only configure does"}),
                 ("s1", None, {"name": "Read the sessions", "file": "/r/playbooks/tasks/session_read.yml"}),
                 ("s2", None, {"name": "Read the checkouts", "file": "/r/playbooks/tasks/session_read.yml"}),
                 ("o4", None, {"name": "Settle the folder to open"}),
                 ("a1", None, {"name": "Write the alias", "file": "/r/playbooks/tasks/ssh_config.yml"}),
                 ("o5", None, {"name": "Look for the folder on the VM"}),
                 ("o6", None, {"name": "Fail when the folder is not there"}),
-                ("w1", None, {"name": "Look for just code's directories on the VM"}),
-                ("r1", None, {"name": "Fail as just code does, outside just deploy"}),
+                ("w1", None, {"name": "Look for aw code's directories on the VM"}),
+                ("r1", None, {"name": "Fail as aw code does, outside aw deploy"}),
             ],
         )
     ]
@@ -1175,7 +1175,7 @@ def test_a_step_runs_from_a_task_it_starts_at_until_another_begins_and_a_task_fi
     assert script.run.current.step == "read the sessions"
     # A failure the rescue takes runs the rescue in the step that failed, never in the window's.
     _ran(script, "o4", "Settle the folder to open", outcome="rescued")
-    _ran(script, "r1", "Fail as just code does, outside just deploy", outcome="raised")
+    _ran(script, "r1", "Fail as aw code does, outside aw deploy", outcome="raised")
     assert script.run.current.step == "the folder"
     assert not steps["window"].tasks
 
@@ -1258,7 +1258,7 @@ def test_what_is_said_above_the_region_is_kept_in_the_model_and_drawn_from_it():
 def test_a_vm_of_the_run_is_a_vm_ref_once_its_id_is_known():
     from claude_vm.refs import VmRef
 
-    run = view.Run("deploy alpha", 0.0, recipe=TODAYS["deploy"])
+    run = view.Run("deploy alpha", 0.0, recipe=PLAYBOOK_RUNS["deploy"])
     assert run.vm_ref("alpha") is None
     run.fact("alpha", "proxmox_vm_resolved_id", "4013")
     run.fact("localhost", "proxmox_vm_resolved_id", "99")
@@ -1273,7 +1273,7 @@ def test_the_runs_host_is_said_beside_its_title_never_in_it():
     started = time.strftime("%H:%M", time.localtime(STARTED))
     first = SGR.sub("", run.frame(0.0, 100, 40, "⠋", color=False)[0])
     assert first.startswith(f"agent-warehouse  deploy alpha · nuc · started {started}"), first
-    assert run.recipe is TODAYS["deploy"]
+    assert run.recipe is PLAYBOOK_RUNS["deploy"]
     plain = _drawn("deploy alpha", 0.0, started_at=STARTED)
     assert SGR.sub("", plain.frame(0.0, 100, 40, "⠋", color=False)[0]).startswith(
         f"agent-warehouse  deploy alpha · started {started}"

@@ -112,7 +112,7 @@ def site(tmp_path_factory) -> tuple[Path, subprocess.CompletedProcess]:
     under the config's directory, and a developer's own working documents are no part of the wiki."""
     zensical = Path(sys.executable).parent / "zensical"
     if not zensical.exists():
-        pytest.fail(f"{zensical} is missing: run just init")
+        pytest.fail(f"{zensical} is missing: run just install")
     root = tmp_path_factory.mktemp("wiki")
     shutil.copy(REPO / "zensical.toml", root)
     for page in _files("docs"):
@@ -315,7 +315,7 @@ def test_no_guide_of_3_0_shows_ansible_args():
 
 def test_no_guide_of_3_0_shows_a_just_line_of_a_verb_aw_took():
     """A guide this list calls 3.0 says aw for every verb aw took, so a just line of one there is a command that is
-    gone; test_commands.py holds the rest of the wiki, but the pages its NOT_YET_AW names."""
+    gone; test_commands.py holds the rest of the wiki."""
     from test_commands import _aw_verbs_after_just
 
     shown = [
@@ -324,6 +324,34 @@ def test_no_guide_of_3_0_shows_a_just_line_of_a_verb_aw_took():
         for _, line, verb in _aw_verbs_after_just((DOCS / "guides" / name).read_text(), name)
     ]
     assert shown == []
+
+
+# The words of a page or a file written while 2.x and the engine were both in the tree, which 3.0's say as what 3.0
+# does.
+BETWEEN_VERSIONS = re.compile(r"\btoday(?:'s)?\b|\bcutover\b|\buntil 3\.0\b", re.I)
+
+
+def test_no_page_says_what_3_0_does_against_today_or_the_cutover():
+    """The wiki, the root pages, the rules and the files of lib/, tools/, playbooks/, roles/ and the justfile describe
+    3.0 as it is: "today's", "the cutover" or "until 3.0" was 2.x's tree, gone with K24 to K29, so a line that still
+    says one compares 3.0 with a product that is no longer there."""
+    read = [
+        *((path, path.read_text()) for path in [*_pages(), *(REPO / name for name in [*ROOT_PAGES, *RULE_FILES])]),
+        *_texts("lib", "tools", "playbooks", "roles", "justfile"),
+    ]
+    said = [
+        f"{path.relative_to(REPO)}:{number}: {found.group(0)}"
+        for path, text in read
+        for number, line in enumerate(text.splitlines(), 1)
+        for found in BETWEEN_VERSIONS.finditer(line)
+    ]
+    assert said == []
+    assert [found.group(0) for found in BETWEEN_VERSIONS.finditer("Today's run; the cutover; until 3.0.0")] == [
+        "Today's",
+        "cutover",
+        "until 3.0",
+    ]
+    assert BETWEEN_VERSIONS.search("TODAYS_CONTEXTS, a cutoff, until 3.01") is None
 
 
 FENCE = re.compile(r"^```[^\n]*\n(.*?)^```", re.M | re.S)
@@ -834,6 +862,45 @@ def test_every_test_claude_md_names_exists():
     gone = ["test_a.py::TestA::test_c", "test_a.py::test_c[y]", "test_z.py"]
     spans = "`test_a.py::TestA::test_b[x]` `TestA` `test_b` " + " ".join(f"`{span}`" for span in gone)
     assert _tests_missing(spans, made_up) == gone
+
+
+# A test file's name as a page gives it, in prose, a code span or a link, with its folders or without.
+TEST_FILE = re.compile(r"(?<![\w./-])((?:[\w.-]+/)*test_\w+\.py)(?!\w)")
+
+
+def _test_files_missing(text: str, kept: set[str]) -> list[str]:
+    """Each test file text names that is not in kept, the repository's files by their paths from its top: one named
+    with its folders (a link's leading ../ taken off) at that path, one named alone by a file's name."""
+    names = {path.rsplit("/", 1)[-1] for path in kept}
+    found = []
+    for named in TEST_FILE.findall(text):
+        path = re.sub(r"^(\.\.?/)+", "", named)
+        if path not in (kept if "/" in path else names):
+            found.append(named)
+    return found
+
+
+def test_every_test_file_a_page_names_exists():
+    """A page that names a test file deleted or renamed points its reader at nothing: every test_*.py the wiki, a root
+    page or a rules file names, in prose, a code span or a link, is a file in the repository, at the path its folders
+    give where it names them (review 431's M4: testing.md named 21 gone files, which the checks of a code span's path
+    and of CLAUDE.md's tests did not read; review 432's L1)."""
+    kept = {path.relative_to(REPO).as_posix() for path in _files()}
+    pages = [*_pages(), *(REPO / name for name in [*ROOT_PAGES, *RULE_FILES])]
+    missing = {
+        str(page.relative_to(REPO)): found for page in pages if (found := _test_files_missing(page.read_text(), kept))
+    }
+    assert missing == {}
+    said = (
+        "`test_a.py`, tests/unit/test_b.py::test_c, [x](test_d.py), test_aw_*.py, my_test_e.py,"
+        " [y](../../tests/unit/test_a.py), tests/molecule/test_a.py and unit/test_a.py"
+    )
+    assert _test_files_missing(said, {"tests/unit/test_a.py"}) == [
+        "tests/unit/test_b.py",
+        "test_d.py",
+        "tests/molecule/test_a.py",
+        "unit/test_a.py",
+    ]
 
 
 # The folders docs/architecture/file-map.md names file by file, the checkout's own top among them. Each role's page

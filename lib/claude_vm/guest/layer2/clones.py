@@ -9,7 +9,7 @@ default where none is set); gh's sign-in's settings, read as github.py reads the
 `github_token` among them; and what the run sets for itself (`RUN_SET`): the machine's own list of repositories, its
 record's (None where it has none and follows the setting).
 
-**The listing** runs on the machine, as today's module does, where the token is: `LISTING`, a program for the machine's
+**The listing** runs on the machine, where the token is: `LISTING`, a program for the machine's
 python3 of the standard library alone, is started there with the store's token on its standard input where one is
 held, else with the token gh stored at a login there, read by `gh auth token` and piped into it on the machine, so that
 gh's token never leaves the machine and this computer makes no call to GitHub with a token. It asks GitHub's API as

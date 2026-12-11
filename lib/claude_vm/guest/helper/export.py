@@ -1,5 +1,5 @@
 """The helper's verb `export`: what of a machine's Claude Code sessions a save reads, as the machine's account, from
-`~/.claude`: each transcript's summary and whether just code's manifest records it, and each auto memory folder
+`~/.claude`: each transcript's summary and whether aw code's manifest records it, and each auto memory folder
 (docs/architecture/engine/10-guest.md §16.10). Asked `manifest`, a path there or "", it prints one JSON document:
 `sessions` and `memory`, or `error`, why nothing was read. Python 3.10 and the standard library alone.
 """
@@ -24,7 +24,7 @@ def manifest_key(folder: str, session: str) -> str:
 
 
 def read_manifest(path: str, part: str = "sessions") -> dict[str, str]:
-    """The copies just code recorded in ``path``, or {}: by default ``<folder>/<id>.jsonl`` to the digest it wrote.
+    """The copies aw code recorded in ``path``, or {}: by default ``<folder>/<id>.jsonl`` to the digest it wrote.
 
     ``part`` names another record of the same file: ``subagents``, ``<folder>/<id>/subagents/<name>`` to the
     digest of each subagent file written with its session. A reader that knows only ``sessions`` ignores it.

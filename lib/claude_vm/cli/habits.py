@@ -1,7 +1,7 @@
-"""Today's habits of the command line, which are no rule between options: ordinary code after the parse and the one
+"""The habits of the command line, which are no rule between options: ordinary code after the parse and the one
 check, before anything is imported or sent (docs/architecture/engine/3-cli.md §16.3).
 
-- A VM's name with `_`, which Proxmox refuses in a name, is taken with `-` in its place, and said in today's words
+- A VM's name with `_`, which Proxmox refuses in a name, is taken with `-` in its place, and said so
   (the justfile's hyphenate_names); and `alpha,beta` is two names, as two words are, an empty one dropped. Each name
   a word is split into is held to the names' pattern with patterns.py's `full`, as the word was: the pattern takes
   `alpha,-b` whole, and `-b` is no name, so it is refused here, in the one check's sentence of a word outside its
@@ -14,11 +14,11 @@ check, before anything is imported or sent (docs/architecture/engine/3-cli.md §
   module's, which reads no file of the fleet.
 - A stage of deploy typed where the names go (`aw deploy configure`), by habit from `just test unit`, would make a VM
   so named. Where neither --only nor --check is given, deploy asks at a terminal which was meant, as a menu
-  (lib/claude_vm/tui/choose.py) where the terminal can draw one and as today's typed question where it cannot, read
+  (lib/claude_vm/tui/choose.py) where the terminal can draw one and as a typed question where it cannot, read
   from the standard input the command was given; with no terminal it is refused. Its two answers each name the
   command line it runs, as the printer of a command writes it (lib/claude_vm/schema/printer.py), a value of --set never
   said back, since nothing has taken it yet. The answer meets the rules between options as if typed: the one check
-  runs again on what it comes to. The sentences of its three refusals are today's (deploy.1 to deploy.3), each command
+  runs again on what it comes to. Its three refusals' sentences are deploy.1 to deploy.3, each command
   in them the printer's.
 
 Standard library only, schema/ (the printer of a command, the one check and the patterns' `full`), and the menu's
@@ -39,7 +39,7 @@ from claude_vm.schema.words import Verb
 
 # The pattern of the words that name VMs, the ones these habits apply to.
 VM_NAMES = "vm_name"
-# Today's words for a name taken with a hyphen (the justfile's hyphenate_names).
+# The words for a name taken with a hyphen.
 HYPHENATED = "warning: Proxmox does not allow underscores in VM names, so {name} was changed to {changed}"
 
 
@@ -85,7 +85,7 @@ def names(verb: Verb, values: dict[str, object]) -> tuple[dict[str, object], lis
 
 # deploy's stages, as the justfile's stages names them: check is the dry run's flag, the rest --only's values.
 STAGES = ("template", "provision", "configure", "check", "ssh-config")
-# Today's sentences (deploy.1 to deploy.3), each command the printer's: no terminal to ask at; the stage
+# The sentences (deploy.1 to deploy.3), each command the printer's: no terminal to ask at; the stage
 # answered where two were given; and any other answer, Enter, the end of the input or Esc.
 NO_TERMINAL = (
     "error: {words} {what}, and there is no terminal to ask which was meant: give a stage as {as_stage}, or a VM so "
@@ -93,12 +93,12 @@ NO_TERMINAL = (
 )
 ONE_STAGE = "One stage runs at a time, given with --only: nothing was run."
 NOTHING_RUN = "Nothing was run."
-# The question, and its answers, in today's words, each answer's command line the printer's.
+# The question, and its answers, each answer's command line the printer's.
 ASKED = "{words} {what}. Did you mean"
 AS_STAGE = "s  the stage: {stage}"
 AS_VMS = "v  {a_vm} created if there is none: {vms}"
 TYPED = "{either}v, or Enter to run nothing: "
-# The menu's own answer for running nothing, the one marked when it is drawn, as Enter is today's.
+# The menu's own answer for running nothing, the one marked when it is drawn, as Enter is.
 RUN_NOTHING = "run nothing"
 
 
@@ -120,7 +120,7 @@ def _deploy(values: Mapping[str, object]) -> str:
 
 
 def _fills(stages: list[str]) -> dict[str, str]:
-    """What fills the question's sentences, as today's deploy works it out, but for its two command lines (_lines)."""
+    """What fills the question's sentences, as deploy works it out, but for its two command lines (_lines)."""
     word = stages[0]
     one = len(stages) == 1
     deploy = _deploy({})
@@ -186,7 +186,7 @@ def _at_a_terminal(stdin: TextIO) -> bool:
 
 
 def _ask(fills: Mapping[str, str], stdin: TextIO, stream: TextIO, environ: Mapping[str, str]) -> str:
-    """The answer to the question, from stdin: chosen from a menu where the terminal can draw one, else typed as today.
+    """The answer to the question, from stdin: chosen from a menu where the terminal can draw one, else typed.
     The terminal's interrupt key is KeyboardInterrupt."""
     from claude_vm.tui import choose, typed
 
@@ -227,7 +227,7 @@ def stage(
     environ: Mapping[str, str] | None = None,
 ) -> dict[str, object]:
     """values, after deploy's question where a stage was given where the names go (the names habit's values); raises
-    Refused with today's sentence where there is no terminal to ask at, or the answer runs nothing."""
+    Refused with its sentence where there is no terminal to ask at, or the answer runs nothing."""
     found = stages_given(verb, values)
     if found is None:
         return values

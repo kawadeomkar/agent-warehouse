@@ -40,8 +40,8 @@ code is a pointer to a section, a test or an upstream issue, or a tool's directi
 | [7.27](#727-libclaude_vmguest--the-helper-the-system-layers-inputs-layer-2) | `guest/`: the helper, the system layer's inputs, layer 2 | [16.10](engine/10-guest.md) |
 | [7.28](#728-libclaude_vmcontrol--what-exists-only-with-a-control-vm) | `control/`: what exists only with a control VM | [16.11](engine/11-control.md) |
 
-The 2.x engine's files that are still in the tree - the live run's model - are described under
-[Until 3.0.0](#until-300-the-2x-engines-files) at this page's end, going with the change that removes them.
+The live run's model, which draws the repository's own tasks, is described under
+[The repository's tasks' live run](#the-repositorys-tasks-live-run) at this page's end.
 
 ## 7.1 `lib/claude_vm/proxmox.py` and `checks.py` — what Proxmox answers, and what a VM or a person supplies
 
@@ -73,8 +73,7 @@ that parses as one IPv4 address inside `100.64.0.0/10`, else `""`: tailscaled on
 it is held to the same rule as `guest_ipv4`.
 
 **`guest_addresses(vms, configs, networks, nic="net0")`** — `net_mac` and `guest_ipv4`, composed the one
-way every reader of the fleet's addresses needs (`aw status`'s engine, and until 3.0.0
-`tasks/vm_addresses.yml`, which the 2.x playbooks import): the cluster listing's VMs, each with an `address`, the
+way every reader of the fleet's addresses needs (`aw status`'s engine): the cluster listing's VMs, each with an `address`, the
 IPv4 its agent reports on the interface whose MAC is its config's `nic`, from the `/config` and
 `/agent/network-get-interfaces` replies a `uri` loop registered, one per VM in the same order. A VM whose
 request failed or was skipped, that is stopped, whose agent has not answered, that has no such NIC or
@@ -131,8 +130,7 @@ and port, local address and port), or the loopback address where there is none (
 `common` and `vscode_server` both ask sshd with it ([§5.7](roles.md#57-vscode_server--what-an-editors-remote-server-needs-on-the-host)).
 **`built_template(vms, name)`** — the built template named `name` in a listing, or `{}`: the first qemu VM
 of that name whose `template` is set, never a VM that merely shares the name, nor a container's template.
-Which one `aw status` reads and reports; until 3.0.0, also how the 2.x deploy and init find
-one.
+Which one `aw status` reads and reports.
 **`proxmox_tags(tags)`** — a VM's tags as a list of whole tags, each trimmed, an empty one left out, their
 case as given: split on `;`, as Proxmox joins them on the wire, or `,`, as `proxmox_kvm` sends them and
 some versions echo them back ([§3](README.md#3-the-identity-model)). The one parser of them:
@@ -492,8 +490,7 @@ same, since a lone surrogate in a prompt could not be UTF-8. It writes `settings
 `to_nice_json(indent=2)` writes it, the form layer 2's `claude-settings` step writes too, so that the next run finds it
 unchanged.
 
-Covered by `tests/unit/test_aw_handoff.py`, with real git checkouts and canned transcripts, which K24 moved
-`test_session_handoff.py`'s cases into, by `tests/unit/test_aw_export.py` (the save's unpack) and by
+Covered by `tests/unit/test_aw_handoff.py`, with real git checkouts and canned transcripts, by `tests/unit/test_aw_export.py` (the save's unpack) and by
 `tests/unit/test_aw_carry.py` (the settings and memory).
 
 ## 7.7 `lib/claude_vm/status/` — aw status's model and its run
@@ -549,7 +546,8 @@ things of one VM.
 
 **`status/engine.py`** — the run: the screen (`Screen`, the outline, then each VM as what is read of it lands, in the
 region every live output shares, §7.8, the lines its frame leaves out said to be "shown when the run ends"), the
-Proxmox GETs (`Proxmox`, eight at a time, each result in the shape a `uri` task registers, so the model reads either),
+Proxmox GETs (`Proxmox`, eight at a time, each sent by the reader's `sends`, aw status's `Pool` in
+`lib/claude_vm/cli/status_pool.py`, its result in the shape a `uri` task registers),
 and the order of it all - through the Proxmox host, the route settled before the probes, the hop's login by the first
 VM that takes it, each VM's line asked of its ssh before its probe, and the hop's words after them for a VM that did
 not answer (`settle_route`, `hop_login`, `through`, `held_to_route`, `recheck`;
@@ -720,7 +718,7 @@ line (`collapsed`), to the screen and the log.
   the question's words (`above`) are written once the terminal is raw, and the change back is made with the run's
   signals held off and only while the run is the terminal's foreground. The engine's
   questions ask it, reading on the loop, never in a thread
-  ([§16.8](engine/8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run)); `ask` is unchanged for today's.
+  ([§16.8](engine/8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run)); `ask` is unchanged for `tools/live`'s.
 
 **`Output`**, beside it, is what every live output does around its region, whatever it draws: whether to draw
 (`can_draw()`, unless the caller decided), whether to colour (the caller's `ANSIBLE_NOCOLOR`), the region, and the
@@ -733,7 +731,7 @@ copy of that logic.
 bold, dim, and the colours of done, to do, failed, running and waiting. `cut` (to a width, ending in a dim
 "…"), `pad`, `right` (a tail aligned to the edge, dropped before it would crowd the line), `render` (in the
 palette or plain, `PENDING` drawn as the spinner's glyph), `bar`, `spark`, `fill` (wrapped, never cut),
-`duration` and `clock`, and `plural`; and what a run draws, today's (`tui/run.py`) and the engine's
+`duration` and `clock`, and `plural`; and what a run draws, `tools/live`'s (`tui/run.py`) and the engine's
 (`runs/view.py`) alike: `MARKS`, a state's mark and style, `cut_head` and `flow`, a summary's head and its parts, and
 `report_lines` and `failure_lines`, a report and a failure said whole above the region. A line is measured in characters, one each: a terminal set to draw
 East Asian ambiguous-width characters double-wide (`█`, `●`, `·`) wraps a frame drawn with them.
@@ -777,8 +775,8 @@ is drawn as one run, its parts in turn:
   session of its own - ansible-core's task worker, detached by `WorkerProcess._detach`; a nested run's part -
   outlives the group, and a child that ended at the first leaves them under PID 1 or a subreaper, where no walk
   from it finds them; `proc.end_under`, which ends what is under a process and never the process, is the engine's
-  ([§16.8](engine/8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run)), and nothing of today's product
-  calls it. SIGTERM or SIGHUP - a kill, a timeout, the tab closing - is sent on to the child's session,
+  ([§16.8](engine/8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run)), and nothing
+  else calls it. SIGTERM or SIGHUP - a kill, a timeout, the tab closing - is sent on to the child's session,
   which no terminal signals, and to everything under it, since a playbook sends its task worker a SIGTERM on but
   not a SIGHUP, which would leave the worker behind; the region goes,
   the echo comes back, the state is saved said stopped, and the part dies of the same signal. A child a signal ended
@@ -847,10 +845,7 @@ is drawn as one run, its parts in turn:
 
 Covered by `tests/unit/test_live_region.py` (the region against a stand-in `Display`, whose `display`,
 `prompt_until`, `do_var_prompt` and lock it holds to ansible-core's), `tests/unit/test_screen.py`,
-`tests/unit/test_vt.py` (the small terminal, a stream cut anywhere), the 2.x `test_live_commands.py` until K14
-removed it (a stand-in recipe in parts at a pseudo-terminal: passed through piped, without a title, with a `-v` and
-without the engine's packages; drawn as one run, its failed part's end whole, its log every line, its state the run's
-alone, Ctrl-C, a playbook as a part, and an end with no state), and each output's own live tests.
+`tests/unit/test_vt.py` (the small terminal, a stream cut anywhere), and each output's own live tests.
 
 ## 7.10 `lib/claude_vm/` — the package, its rules, and the modules at its top
 
@@ -887,9 +882,8 @@ it imports, and the engine imports Ansible only as a child.
   one is built (an exact `str`, `int` or `bool`, a `Literal` by membership, a tuple item by item), then by the
   record's own `validate`. **`wire.py`**'s `to_wire` is the one way a record leaves: `format_version` and `kind`
   first, then its fields and the values its properties derive, through JSON, so a tuple arrives as a list.
-- **`store.py`** - `replace` swaps a file for new text atomically, keeping its mode (through a symlink, the file it names), and
-  `locked`, around a read and a replace, holds an exclusive `flock` on the file's folder, so two writers never
-  lose one's change.
+- **`store.py`** - `replace` swaps a file for new text atomically, keeping its mode (through a symlink, the file it
+  names).
 - **`refs.py`** names a VM and a command, the records the editors', the VPN's and status's models are made of: `VmRef`
   (a name, and a VM ID in Proxmox's range), `Action` (a command and its words, `line` its one display form) and
   `NextStep`.
@@ -1048,9 +1042,9 @@ stand-in for the download server over TLS.
 ## 7.16 `lib/claude_vm/trust.py` — the certificate the Proxmox API is checked against
 
 `aw init` keeps the certificate that makes the API's verify, before the token is sent anywhere
-([§4.13](lifecycle.md#413-aw-init---check-and-the-apis-certificate)), and every request reads it after
-(`proxmox_api_validate` and `proxmox_api_ca_path` in the inventory defaults). Which certificate that is depends on
-the host, so it is tried, never assumed: every Python the project runs on (3.13 or later) verifies with
+([§4.13](lifecycle.md#413-aw-init---check-and-the-apis-certificate)), and every request reads it after, as the host's
+anchor of the engine's Proxmox client (`lib/claude_vm/pve/pin.py`), which has no unchecked mode. Which certificate
+that is depends on the host, so it is tried, never assumed: every Python the project runs on (3.13 or later) verifies with
 `VERIFY_X509_STRICT`, which refuses a CA without `keyUsage` - every Proxmox VE 8 host's, and every 9 host's made before
 pve-cluster 9.1.2 and not issued again by 9.1.8 - and with `VERIFY_X509_PARTIAL_CHAIN`, which takes the node's own
 certificate as an anchor. No probe here sends the token: each that asks whether a certificate verifies is a `HEAD
@@ -1077,8 +1071,7 @@ Never a `GET`: Proxmox holds the 401 of one with no token back three seconds, wh
 - **`proxmox_trust_shown(url)`** reads what the address presents the same way and gives it whole, as PEM with its
   fingerprint: for the engine's `init` (`lib/claude_vm/engine/certificate.py`,
   [§16.4](engine/4-engine.md#164-engine--the-workflows-one-module-a-verb)), which keeps it as the host's anchor only where a
-  person vouched for it by its fingerprint, or root SSH showed it to be the host's own. Nothing of today's product
-  calls it.
+  person vouched for it by its fingerprint, or root SSH showed it to be the host's own.
 - **`anchored_context(pem)`** is the one public way to a context of the module's, for the engine's Proxmox client
   (`lib/claude_vm/pve/pin.py`, [§16.5](engine/5-pve.md#165-pve--the-typed-proxmox-client-and-the-one-table-of-privileges)),
   so that there stays one way to make a context from a certificate the host gave: a client context over the
@@ -1086,15 +1079,11 @@ Never a `GET`: Proxmox holds the 401 of one with no token back three seconds, wh
   ready-made context has set by hand, and a `ValueError` where `pem` holds none. It is made by hand, not by
   `_context`: the standard library's ready-made context, which `_context` makes, opens the file `SSLKEYLOGFILE` names
   as it is made, unless Python ignores the environment, and the client that carries the token logs no session's keys.
-  Nothing of today's product calls it.
 
 Only `-----BEGIN CERTIFICATE-----` blocks of what was read from the host are ever kept or tried (`pem_certificates`),
-and a file larger than a certificate file is none. A trust file there turns checking on, whatever
-`proxmox_validate_certs` says - another host's `local.yml` holds the value its first run wrote - and `aw init` writes
-`proxmox_validate_certs: true` beside a file it keeps where `local.yml` sets none, so that a copy of the checkout
-without the file refuses rather than sends the token unchecked. A certificate that changed is said where the API's
-failures are put into words (`proxmox_untrusted_hint` in `lib/claude_vm/proxmox.py`, for `aw status`), never retried
-without checking. Covered by `tests/unit/test_proxmox_trust.py`, against a local TLS server serving a node's
+and a file larger than a certificate file is none. A certificate that changed is `Unverified` in the
+engine's Proxmox client, which `aw status` says by its way (`CERTIFICATE_WAYS` in `lib/claude_vm/cli/status_pool.py`),
+never retried without checking. Covered by `tests/unit/test_proxmox_trust.py`, against a local TLS server serving a node's
 certificate under a CA made as Proxmox makes one (`tests/unit/pki.py`), and `tests/unit/test_aw_engine_certificate.py`,
 which runs the engine's step against the same.
 
@@ -1148,7 +1137,7 @@ that takes, and runs nothing of Ansible's.
   configuration and runs its `Match exec`, and of `ssh_shown`, which reads none - one being started too, and starts none
   after, for a caller about to end at once (`aw status`'s Ctrl-C), so that no `ssh -G` is left to run a person's
   `Match exec`: each is checked against the door, started and recorded in one step under the lock `end_all` takes, which
-  shuts the door under it. Each of those ends, and the kill at a limit, ends today's callers' ssh by its pid alone,
+  shuts the door under it. Each of those ends, and the kill at a limit, ends status's engine's ssh by its pid alone,
   since it shares their own process group, and one the engine starts in a process group of its own
   (`process_group=0`, and `preexec_fn` to put its signals at their defaults, as it starts each child of its own, so
   that an `ssh` asking at the terminal is stopped by SIGTTIN or SIGTTOU even where the engine was started with them
@@ -1404,15 +1393,10 @@ is the plugins of that child, under `guest/ansible/`. How it works:
 The add-on's place: its services and its page. The command line alone writes nothing here. How it will work:
 [§16.11](engine/11-control.md#1611-control--what-exists-only-with-a-control-vm).
 
-## Until 3.0.0: the 2.x engine's files
+## The repository's tasks' live run
 
-The files below are still in the tree, reached by nothing but their own tests, until the changes before 3.0.0 remove
-them; each part here goes with the change that removes its files. Section 7.5 keeps its number, which those files'
-own comments cite. The subject each served, where 3.0 has one, is the numbered section above.
-
-| The 2.x files | Its subject |
-|---|---|
-| [`lib/claude_vm/run/model.py`, `run/recipes.py`, `tui/run.py`](#75-the-live-runs-model) | `tools/live`'s run, §7.8 |
+The live run's model draws the repository's own tasks, `tools/live`'s run (§7.8): `lib/claude_vm/run/model.py`,
+`run/recipes.py` and `tui/run.py`. Section 7.5 keeps its number, which those files' own comments cite.
 
 ### 7.5 The live run's model
 
@@ -1422,4 +1406,4 @@ tasks' declarations (`Recipe`, `Stage`, `Step`, `Outcome`, `Causes`, `Info`), wh
 how it is drawn; `tui/run.py` its frame, a line per step, the summary. The stdout callback, the Ansible live engine
 that drew a playbook run, and the declarations of 2.x's deploy, login, destroy, code and init went with K27 (the
 labels of 2.x's deploy are kept as data where the engine's stage table is held to them,
-`tests/unit/test_run_view.py`'s `TODAYS`).
+`tests/unit/test_run_view.py`'s `PLAYBOOK_RUNS`).

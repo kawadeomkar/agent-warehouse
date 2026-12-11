@@ -1,4 +1,4 @@
-"""What of this machine's Claude Code just code carries to a VM beside the sessions (docs/architecture/custom-code.md
+"""What of this machine's Claude Code aw code carries to a VM beside the sessions (docs/architecture/custom-code.md
 §7.6): the auto memory of each repository the VM has a checkout of. ``claude_config_plan`` is the one entry point,
 each part a function of its own.
 
@@ -255,7 +255,7 @@ def claude_memory_plan(
 
 
 def claude_settings_refused(extra: Iterable[object] | None) -> list[str]:
-    """The names of ``extra`` (claude_settings_sync_keys) just code never carries, sorted: a tier-0 setting, one
+    """The names of ``extra`` (claude_settings_sync_keys) aw code never carries, sorted: a tier-0 setting, one
     carried part by part, or a name that is no settings key."""
     return sorted(
         {
@@ -267,7 +267,7 @@ def claude_settings_refused(extra: Iterable[object] | None) -> list[str]:
 
 
 def claude_settings_asked(extra: Iterable[object] | None = ()) -> Plan:
-    """What claude_config_info reads values of: the settings carried by default, ``extra`` that just code may carry,
+    """What claude_config_info reads values of: the settings carried by default, ``extra`` that aw code may carry,
     and the parts of SETTINGS_PARTS. Never a value of anything else."""
     keys = list(dict.fromkeys([*SETTINGS, *(str(key) for key in extra or [] if not claude_settings_refused([key]))]))
     return {"keys": keys, "parts": {key: list(parts) for key, parts in SETTINGS_PARTS.items()}}
@@ -285,7 +285,7 @@ def claude_settings_plan(
     names - while it is still as carried, but never one of ``managed``. Where this machine's file could not be read
     there are no items, so nothing there changes, nor is removed for seeming gone here. ``left`` names what of
     this machine's settings stays here and why: ``role``, ``program`` (SETTINGS_PROGRAMS, unless named in ``extra``),
-    ``never`` (SETTINGS_NEVER and the parts of SETTINGS_PARTS not carried) and ``other`` (a setting just code does
+    ``never`` (SETTINGS_NEVER and the parts of SETTINGS_PARTS not carried) and ``other`` (a setting aw code does
     not know).
     """
     found = found or {}
@@ -382,7 +382,7 @@ def claude_config_plan(
     dest: object,
     options: Record | None = None,
 ) -> Plan:
-    """Everything just code carries beside the sessions, as one plan: the parts ``options`` turns on, from ``here``,
+    """Everything aw code carries beside the sessions, as one plan: the parts ``options`` turns on, from ``here``,
     claude_config_info's reading of this machine's Claude Code directory.
 
     ``options``: ``memory`` (claude_memory_sync) and ``note``, the memory folders' note; ``instructions``

@@ -2,7 +2,7 @@
 (docs/architecture/engine/8-runs.md §16.8).
 
 Every run is a job, at a terminal or detached. `create` makes `jobs/<id>/` in the state folder, the ID sixteen hex
-digits as today's MCP jobs have, opens its `lock` and takes `flock(LOCK_EX)` on it before anything else is written,
+digits as the MCP server's jobs have, opens its `lock` and takes `flock(LOCK_EX)` on it before anything else is written,
 then writes `job.json`. The descriptor stays open, non-inheritable (PEP 446), for the life of the process that made the
 job: no child holds the lock, and the kernel lets it go when that process ends, however it ends. So a job's state is
 derived, never stored: `running` while that lock is held, `cancelling` while it is held and a stop is recorded, the

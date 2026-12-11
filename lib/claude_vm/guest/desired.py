@@ -79,7 +79,7 @@ class Read:
 TABLE: Mapping[str, Read] = MappingProxyType(
     {
         "playbooks/system.yml": Read(
-            sha256="f00e9ceb3e3fecb1d9cd1482351f1888cba432ed07108aed5f096cb0be7fe5b0",
+            sha256="2130f00af8c1040a0fc7067f11d7a9631cf86689fce34fcade02ad818b0f75ce",
             paths=(
                 "{aw_page_writer}",
                 "/usr/local/lib/agent-warehouse",
@@ -152,7 +152,7 @@ TABLE: Mapping[str, Read] = MappingProxyType(
             units=("{common_masked_units}",),
         ),
         "roles/vscode_server/tasks/main.yml": Read(
-            sha256="3ad33ac69f031d7db35c7776694721b0cb876f3fb9cfd2d5ef94c4c9ccb7e218",
+            sha256="41234277011ef92deefe198fdbb3d96f47bf88f49f8a482ed715d9dae5c610a8",
             paths=(*SSHD, "/etc/sysctl.d/60-vscode-server.conf", "/proc/sys/fs/inotify/max_user_watches"),
             packages=("bash", "tar"),
         ),

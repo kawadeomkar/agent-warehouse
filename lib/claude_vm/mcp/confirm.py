@@ -37,7 +37,7 @@ def code(*asked: str) -> str:
 
 def destroy_message(names: list[str], report: Json, typed: str, host: str = "") -> str:
     """The deletion's dialog: what goes and what to type - first, since Claude Code shows a dialog's first lines and
-    folds the rest - then a line per VM from just status's report, each value a VM supplied made one line, and what of
+    folds the rest - then a line per VM from aw status's report, each value a VM supplied made one line, and what of
     its work exists nowhere else. With more than one host, the host it goes from."""
     on = f" on the Proxmox host {host}" if host else " on Proxmox"
     lines = [
@@ -93,7 +93,7 @@ ALLOWED = {
     "vm_disk_size": "the VMs' size",
     "vm_default_name": "the VM a deploy without names creates",
     # The editor.
-    "editor": "the editor just code opens",
+    "editor": "the editor aw code opens",
     "editor_claude_terminal": "the editor's Claude terminal",
     "editor_session_notes": "the session notes",
     # Which of the user's own repositories are cloned.
@@ -106,18 +106,18 @@ ALLOWED = {
     "deploy_code": "whether a deploy opens the editor",
     "destroy_release": "whether a destroy signs the VM out first",
     "destroy_save_sessions": "whether a destroy saves the VM's sessions first",
-    "claude_sessions_sync": "whether just code copies this machine's sessions",
-    "claude_sessions_sync_max_size": "how much of this machine's sessions just code copies",
-    "claude_sessions_sync_subagents": "whether just code copies the sessions' subagents",
-    "claude_memory_sync": "whether just code copies this machine's auto memory",
-    "claude_instructions_sync": "whether just code copies this machine's global instructions",
-    "claude_settings_sync": "whether just code copies this machine's portable settings",
-    "claude_plugins_sync": "whether just code installs this machine's plugins on the VMs",
-    "claude_history_sync": "whether just code copies the copied sessions' prompt history",
-    "claude_extensions_sync": "whether just code copies this machine's skills, agents and commands",
-    "repo_sync": "whether just code carries the local repository",
-    "repo_sync_ignored": "whether just code carries the local repository's ignored files",
-    "repo_sync_max_size": "how much of the local repository just code carries",
+    "claude_sessions_sync": "whether aw code copies this machine's sessions",
+    "claude_sessions_sync_max_size": "how much of this machine's sessions aw code copies",
+    "claude_sessions_sync_subagents": "whether aw code copies the sessions' subagents",
+    "claude_memory_sync": "whether aw code copies this machine's auto memory",
+    "claude_instructions_sync": "whether aw code copies this machine's global instructions",
+    "claude_settings_sync": "whether aw code copies this machine's portable settings",
+    "claude_plugins_sync": "whether aw code installs this machine's plugins on the VMs",
+    "claude_history_sync": "whether aw code copies the copied sessions' prompt history",
+    "claude_extensions_sync": "whether aw code copies this machine's skills, agents and commands",
+    "repo_sync": "whether aw code carries the local repository",
+    "repo_sync_ignored": "whether aw code carries the local repository's ignored files",
+    "repo_sync_max_size": "how much of the local repository aw code carries",
     # The sign-ins' timing and starts.
     "claude_code_login_approval_timeout": "how long a sign-in waits",
     "github_login_auto_start": "whether GitHub's sign-in starts by itself",

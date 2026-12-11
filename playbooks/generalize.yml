@@ -1,9 +1,9 @@
 ---
-# The new engine's generalise play (docs/architecture/engine/10-guest.md §16.10, "An image"): a build machine
-# made a machine of no one once an image's steps have run on it, by today's scrub as it stands. Its variables are the
-# account whose home it scrubs, vm_user, and, in a container alone, the scrub's switch for one, else the SMBIOS UUID
-# the machine must show, claude_vm_golden_build_uuid, which the scrub holds it to before each deletion: given to it as
-# the import's own claude_vm_golden_held_to, the one name the shared tasks read (tasks/golden_identity.yml).
+# The engine's generalise play (docs/architecture/engine/10-guest.md §16.10, "An image"): a build machine made a machine
+# of no one once an image's steps have run on it, by the scrub (tasks/golden_generalize.yml). Its variables are the
+# account whose home it scrubs, vm_user, and, in a container alone, the scrub's switch for one, else the SMBIOS UUID the
+# machine must show, claude_vm_golden_build_uuid, which the scrub holds it to before each deletion: given to it as the
+# import's own claude_vm_golden_held_to, the one name the shared tasks read (tasks/golden_identity.yml).
 #
 # Every task this play reaches calls a state module of ansible.builtin, or is a command or shell with its reason
 # listed (tests/unit/test_aw_layer1_ratchet.py).

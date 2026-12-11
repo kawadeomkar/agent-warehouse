@@ -4,7 +4,7 @@
 `prune(log_dir, jobs_dir, retention)` deletes three kinds of thing and nothing else, each older than the retention as
 `find -mtime +<days>` counts it (whole days past, so 0 keeps a day):
 
-- a log file in LOG_DIR named as runs/textlog.py and tools/run-logged name one (`LOG_NAME`, today's `[0-9]*-*.log`),
+- a log file in LOG_DIR named as runs/textlog.py and tools/run-logged name one (`LOG_NAME`, `[0-9]*-*.log`),
   at its top, a file and never a link, as tools/run-logged prunes them, and only where LOG_DIR is itself a folder,
   never a link: a LOG_DIR that is a link is said and nothing in it is pruned;
 - a job's folder in the jobs folder, named by a job's ID, a directory and never a link, whose lock is free (job.py's

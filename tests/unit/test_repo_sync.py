@@ -98,7 +98,7 @@ def test_one_repository_by_its_origins_is_synced_whatever_the_folders_are_called
         pytest.param({**HERE, "origin": ""}, THERE, "/Users/me/code/demo has no origin to match it by", id="no-origin"),
         pytest.param(HERE, {**THERE, "at_top": False}, "on alpha is not a git checkout", id="inside-another"),
         pytest.param(HERE, {"git": False}, "on alpha is not a git checkout", id="no-checkout"),
-        # On the VM only a GitHub origin names a repository, as just deploy clones it.
+        # On the VM only a GitHub origin names a repository, as aw deploy clones it.
         pytest.param(HERE, {**THERE, "origin": "/srv/demo.git"}, "on alpha has no GitHub origin", id="not-github"),
     ],
 )
@@ -839,7 +839,7 @@ def test_a_branch_the_vm_is_ahead_on_or_committed_to_aside_is_left(tmp_path, pat
     assert "Ahead there, by a pull or a commit: pulled." in said
     line = core.repo_sync_next(core.repo_sync_plan(_selected(), MATCH), "alpha", "demo", applied, " --host nuc")
     assert line.startswith("demo on alpha: aside there has commits of its own, so the sync left it as it is.")
-    assert line.endswith("just code alpha --project demo --host nuc")
+    assert line.endswith("aw code alpha --project demo --host nuc")
 
 
 def test_the_vm_on_main_with_feat_here_ends_on_feat_with_main_moved_in_the_same_run(tmp_path, patch_module):
@@ -1569,7 +1569,7 @@ def test_a_branch_whose_commits_not_here_are_its_upstream_s_is_said_so_with_a_pu
     assert line == (
         "demo on alpha: side there has commits of its own and main there has commits of its upstream's that this"
         " machine has not fetched, so the sync left them as they are. Pull those commits here and push or drop that"
-        " work there, then: just code alpha --project demo --editor zed"
+        " work there, then: aw code alpha --project demo --editor zed"
     ), line
 
 
@@ -1579,12 +1579,12 @@ def test_a_branch_whose_commits_not_here_are_its_upstream_s_is_said_so_with_a_pu
         (
             {"upstream": ["main"]},
             "demo on alpha: main there has commits of its upstream's that this machine has not fetched, so the sync"
-            " left it as it is. Pull those commits here, then: just code alpha --project demo",
+            " left it as it is. Pull those commits here, then: aw code alpha --project demo",
         ),
         (
             {"own": ["a", "b"]},
             "demo on alpha: a and b there have commits of their own, so the sync left them as they are. Push or drop"
-            " that work there, then: just code alpha --project demo",
+            " that work there, then: aw code alpha --project demo",
         ),
     ],
     ids=["one branch behind its upstream", "two branches of their own"],

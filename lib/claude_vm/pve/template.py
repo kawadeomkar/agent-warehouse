@@ -8,7 +8,7 @@ fleet/opened.py's client_for, and judges it by these same functions (card G16), 
 lines, the record's UUID held here whichever reader read it, and each field's form by the reader (below). Nothing here
 reads or sends anything: it imports nothing of engine/ and not the client (tests/unit/test_aw_engine_template.py).
 
-`wanted(settings)` is what a build makes, field by field, in the fields today's lib/claude_vm/proxmox.py compares a
+`wanted(settings)` is what a build makes, field by field, in the fields lib/claude_vm/proxmox.py compares a
 template on (`TEMPLATE_FIELDS`): first the settings every clone inherits from it, its CPU type, OS type, bridge and
 storage, and the SCSI controller, guest agent, serial port and display every build gives it; then what went into its
 disk, which its configuration cannot show and its record keeps: the build steps' version (`BUILD`), the image's URL
@@ -42,29 +42,29 @@ read, so that a reader reads a configuration only where it is judged: a qemu gue
   pool` a guest outside the pool is invisible, so missing cannot be told from another's guest, and the build asks the
   host over root SSH before it makes anything (card E12).
 - `same`: this engine's template, as its settings would build it.
-- `different`: this engine's template, with a line for each difference, `<field> <has> → <wanted>`, from today's
-  `proxmox_template_drift`, which stays where it is. Under `proxmox_template_rebuild: false` a difference is only said,
-  with the `deploy --only template` line, and the template is kept and cloned from as it is, as today's deploy clones
+- `different`: this engine's template, with a line for each difference, `<field> <has> → <wanted>`, from proxmox.py's
+  `proxmox_template_drift`. Under `proxmox_template_rebuild: false` a difference is only said,
+  with the `deploy --only template` line, and the template is kept and cloned from as it is, as deploy clones
   from it (`usable`).
 - `refused`: the guest at the template's ID is not this project's build, or is where no clone could use it, said in
-  one sentence with the way on, as today's role refuses it, and left as it is, never rebuilt: a container; a guest
+  one sentence with the way on, and left as it is, never rebuilt: a container; a guest
   that is no member of the fleet's pool; a template on another node than `proxmox_node`; a VM that is no template; a
   template of another name; and a template whose notes hold no record of this engine's build, one it cannot read, a
   copy of another VM's, or a record of another kind. Whether it is a template, and its name, are read from its own
   configuration, never the listing's, which lags what a run just did by up to ten seconds, as the build's own last look
   at it would meet.
 - `custom`: `proxmox_template_custom` names a template of the person's own, which is only read and cloned, never
-  compared or rebuilt, and held by today's `custom_template_problems` to what a clone needs: `why` holds each thing it
-  lacks, with what fixes it, and then nothing is made from it. Where the token may not read the guests outside its
-  pool and none of that name is listed, it is `unseen` too, said with the `init` line: init grants the token `VM.Audit`
-  and `VM.Clone` on that template's own path (card E1), never on the pool, whose role would reach it.
+  compared or rebuilt, and held by proxmox.py's `custom_template_problems` to what a clone needs: `why` holds each
+  thing it lacks, with what fixes it, and then nothing is made from it. Where the token may not read the guests
+  outside its pool and none of that name is listed, it is `unseen` too, said with the `init` line: init grants the
+  token `VM.Audit` and `VM.Clone` on that template's own path (card E1), never on the pool, whose role would reach it.
 
 A template is this engine's only where its notes hold engine/record.py's record of kind `template`, written for that
 template (its own UUID, which a template's record names from its first write: only a VM's first form names none), and
 it is a member of the pool: anything else at the ID is refused and left, so that no VM of the new engine stands on a
 template it may not rebuild, and a person's own template at the ID is never destroyed. A person's own template is
 cloned only where `proxmox_template_custom` names it. The image's digest the record keeps is said nowhere and never
-compared, as today.
+compared.
 
 The judgement does not read the cloud-init drive (card E12's L4): `cloud_init(config)` says whether a configuration has
 one, which `deploy` reads before it clones (card G3) and before it calls its template the same (card E13), and
@@ -156,7 +156,7 @@ GUESTS = "/vms"
 # The most characters of a name Proxmox gave that a sentence says, and of a line of a difference.
 NAME_MOST = 100
 LINE_MOST = 300
-# A drive of a VM's configuration, by its key: what a cloud-init drive is among (today's custom template check).
+# A drive of a VM's configuration, by its key: what a cloud-init drive is among (proxmox.py's custom template check).
 DRIVE = re.compile(r"(ide|scsi|sata|virtio)\d+")
 # The outcomes a build is for: nothing at the ID, an ID the token may not read, and this engine's template that differs.
 BUILT_FOR = (MISSING, UNSEEN, DIFFERENT)
@@ -178,7 +178,7 @@ def option(settings: Mapping[str, object], name: str) -> object:
 
 
 def wanted(settings: Mapping[str, object]) -> dict[str, str]:
-    """What a build makes, by today's TEMPLATE_FIELDS, each as a string as proxmox_template_drift compares it: the
+    """What a build makes, by proxmox.py's TEMPLATE_FIELDS, each as a string as proxmox_template_drift compares it: the
     settings every clone inherits, then the build's version, the image's URL and the packages put into the image,
     comma-joined, none without the guest agent."""
     if not isinstance(settings, Mapping):
@@ -234,7 +234,7 @@ class Compared:
     @property
     def usable(self) -> bool:
         """Whether a VM may be cloned from it as it is: this engine's template as its settings would build it, or one
-        whose differences are kept under proxmox_template_rebuild: false, as today's deploy clones from it, or a
+        whose differences are kept under proxmox_template_rebuild: false, as deploy clones from it, or a
         template of the person's own that lacks nothing a clone needs."""
         return (
             self.outcome == SAME
@@ -410,7 +410,7 @@ Fields = Mapping[str, str | tuple[str, ...] | None]
 
 
 def _recorded(found: Fields) -> str:
-    """The record's template fields in the one line today's proxmox_template_drift reads them from: the build's
+    """The record's template fields in the one line proxmox_template_drift reads them from: the build's
     version, the image's URL, the packages and the image's digest, which it keeps and never compares."""
     return proxmox.proxmox_template_record(
         {
@@ -423,7 +423,7 @@ def _recorded(found: Fields) -> str:
 
 
 def _differences(config: VmConfig, found: Fields, want: Mapping[str, str]) -> tuple[str, ...]:
-    """How the template differs from want, by today's proxmox_template_drift: its qm settings read from its
+    """How the template differs from want, by proxmox.py's proxmox_template_drift: its qm settings read from its
     configuration, so a change made in Proxmox's page is seen, and what went into its disk from its record."""
     drift = proxmox.proxmox_template_drift({**config.values, "description": _recorded(found)}, dict(want))
     return tuple(_plain(line, LINE_MOST) for line in drift)
@@ -514,7 +514,7 @@ def custom(
     readable: bool,
     host_flag: str,
 ) -> Compared:
-    """A template of the person's own, named name, which proxmox_template_custom names: held by today's
+    """A template of the person's own, named name, which proxmox_template_custom names: held by proxmox.py's
     custom_template_problems to what a clone needs, from the listing and the configuration of the template custom_id
     names (config, needed only where it names one); disk and nic are the boot disk and network card a VM is resized and
     addressed by. Unseen where none of that name is listed and the token may not read every guest (readable), said

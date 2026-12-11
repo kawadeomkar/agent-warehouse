@@ -1,4 +1,4 @@
-"""A run of the new engine drawn as today's runs are: runs/model.py's Run with tui/'s lines, palette and cut
+"""A run of the new engine drawn as tui/'s runs are: runs/model.py's Run with tui/'s lines, palette and cut
 (docs/architecture/engine/8-runs.md §16.8).
 
 `View(run, started_at=...)` gives what a person reads of a run at a terminal and off one, from the model alone: the
@@ -8,16 +8,16 @@ that is no terminal (`ended_lines`), what is said above the region (`above`: eac
 each failure with where and why, the run's own among them), the summary at the end (`summary`), and the terminal's
 title (`title_text`). Lines are built with tui/screen.py alone, with the marks, a report's and a failure's lines, a
 report's first sentence and a summary's head and parts (MARKS, report_lines, failure_lines, first_sentence, cut_head,
-flow) that today's runs are drawn with there too, so they cut, pad, colour and wrap as every live output does, and no
-module of today's run model (run/) is loaded; no line of a frame or a summary is wider than the screen.
+flow) that tui/run.py draws with there too, so they cut, pad, colour and wrap as every live output does, and no
+module of run/'s model is loaded; no line of a frame or a summary is wider than the screen.
 
 A machine is said by the name a person chose (the model's `name`), never by its identity, the key its events carry.
-What the events said is made visible before it is drawn, as today's engine makes every report: a wait's words, a line
+What the events said is made visible before it is drawn, as every report is made: a wait's words, a line
 of work and a name one line (text.one_line: no line break, tab, control or format character), and each line of a
 report or a failure visible (text.visible_text), its tabs expanded and its blank first and last lines dropped.
 
 The model has no tasks, so there is no count, bar, percentage or window of tasks: a machine's latest line of work
-(`latest`) stands where today's window of tasks stood, and a stage's or a step's row says each machine's mark where
+(`latest`) stands where a window of tasks would, and a stage's or a step's row says each machine's mark where
 the run has more than one. A stage or a step of work that is each machine's is said off a terminal once every machine
 of the run is through it (or the run has ended), so a fleet whose machines reach a stage one after another says it
 once, at its end. Nothing here prints, reads a clock, a file or the terminal: every time is given, and the caller
@@ -41,7 +41,7 @@ WINDOW = 5
 ENDED = {"succeeded": "done", "failed": "failed", "cancelled": "stopped", "declined": "declined"}
 # The states in which a stage or a step has ended.
 OVER = ("done", "skipped", "failed", "stopped")
-# The said column of a line off a terminal, as today's: each machine's mark there, or their count when they do not fit.
+# The said column of a line off a terminal, each machine's mark there, or their count when they do not fit.
 SAID = 36
 
 Segments = list[tuple[str, str]]
@@ -357,7 +357,7 @@ class View:
         return ended if ended is not None else now
 
     def _began(self, wait: model.Wait) -> str:
-        """A wait as it began, off a terminal: its stage and step, whose, and what it waits for, in today's columns; a
+        """A wait as it began, off a terminal: its stage and step, whose, and what it waits for, in its columns; a
         wait for you said so, a short section's (another run's) as its own words say."""
         where = self._label(wait.stage) or self.run.declared.title
         if wait.step is not None:
@@ -399,7 +399,7 @@ class View:
 
     def _report(self, report: model.Report, cols: int, color: bool) -> list[tuple[str, str]]:
         """A report, whole: under its machine's name, which leads unless the report names it itself; each line visible,
-        as today's engine makes every report."""
+        as every report is made."""
         lines = _visible(report.text)
         if not lines:
             return []
@@ -444,7 +444,7 @@ class View:
 
     def _head(self, now: float) -> Segments:
         """The summary's first line: done; done, with the machines that failed; failed, and where; stopped; or declined,
-        the person's answer, as today's: no failure."""
+        the person's answer: no failure."""
         run = self.run
         total = run.seconds(now)
         minutes, seconds = divmod(round(total), 60)
@@ -489,7 +489,7 @@ class View:
         """The summary at the run's end: how it ended; each stage's mark and time, with each machine's mark where there
         are several, and its steps' times with your time in them; what it never reached, where it failed or stopped;
         the last word of each report on each machine, but what NEXT STEPS will say whole (next_steps, by default the
-        run's); and the totals. A run the person declined is its head alone, as today's: its answer was said above.
+        run's); and the totals. A run the person declined is its head alone: its answer was said above.
         Each line cut to cols - 1, the head losing its clock first."""
         run = self.run
         limit = cols - 1
@@ -584,7 +584,7 @@ class View:
 
 
 def _visible(text: str) -> list[str]:
-    """text's lines as a person reads them, as today's engine makes a report's: no escape, control or format character
+    """text's lines as a person reads them, as a report's are: no escape, control or format character
     (a right-to-left override), tabs expanded, trailing spaces and the blank first and last lines dropped."""
     lines = [visible_text(line).rstrip().expandtabs(4) for line in text.splitlines()]
     while lines and not lines[0].strip():

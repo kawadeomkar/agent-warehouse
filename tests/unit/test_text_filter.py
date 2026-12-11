@@ -93,11 +93,11 @@ def test_full_stop_ends_the_sentence_once(reason, sentence):
 
 def test_a_retry_line_ends_the_reason_s_sentence_and_the_line_with_the_command():
     # No stop after the command, which would be pasted along with it.
-    assert retry_line("One or more items failed", "just deploy alpha --tags github_projects") == (
-        "One or more items failed. Retry it with: just deploy alpha --tags github_projects"
+    assert retry_line("One or more items failed", "aw deploy alpha --only configure") == (
+        "One or more items failed. Retry it with: aw deploy alpha --only configure"
     )
-    assert retry_line("Connection refused.", "just login alpha --only claude") == (
-        "Connection refused. Retry it with: just login alpha --only claude"
+    assert retry_line("Connection refused.", "aw login alpha --only claude") == (
+        "Connection refused. Retry it with: aw login alpha --only claude"
     )
 
 

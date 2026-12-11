@@ -5,13 +5,13 @@
 that machine and matter: line while something is left to do, "" once nothing is, which takes back a line an earlier
 report of the same machine and matter left; `also` gives a report's further matters, each its line after the first,
 where one report records several (Remote Control's, card F11). So NEXT STEPS is recorded by each report and never
-read off what was said, as today's report tasks record theirs with set_stats (docs/architecture/custom-code.md
-§7.5). The run's model folds the records by machine and matter in today's order (runs/model.py's `next_steps`, by
+read off what was said (docs/architecture/custom-code.md
+§7.5). The run's model folds the records by machine and matter in their order (runs/model.py's `next_steps`, by
 run/next_steps.py's MATTERS), and the run's end prints them after the summary, which leaves them out, under the heading
 NEXT STEPS (runs/live.py).
 
 The machine is the one every event of it names (its identity, or a VM's stand-in key until its join), or None for the
-run's own. The matter is one of MATTERS: today's, and the engine's own, which no report of today's records, each at a
+run's own. The matter is one of MATTERS, each at a
 named place of that list. The line is the printer's whole line (schema/printer.py's `line`), or a sentence `said` writes
 that names its command, made by the caller with the host's flag (`host_flag`), and handed on here whole: one line, never
 a form (no placeholder), never added to. A line or a text a machine printed reaches the run only made plain, as every

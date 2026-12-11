@@ -1,4 +1,4 @@
-"""`just status`'s WORK: what of each checkout on a VM is on no remote or not committed (guest/helper/git_checkouts.py).
+"""aw status's WORK: what of each checkout on a VM is on no remote or not committed (guest/helper/git_checkouts.py).
 
 git_checkouts_info's read runs in this process against real throwaway repositories, git with this machine's config shut
 out (GIT_CONFIG_GLOBAL=/dev/null, as every test here runs git): a worktree under .claude/worktrees/ and one outside

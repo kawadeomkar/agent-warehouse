@@ -132,7 +132,7 @@ def where(layout: Layout, request: Request) -> Where:
 
 
 def listing(layout: Layout, asked: Where | None = None) -> HostList:
-    """Every host from its files alone, no vault opened: what just host shows, and its --json, with ``asked``, the run
+    """Every host from its files alone, no vault opened: what aw host shows, and its --json, with ``asked``, the run
     a caller asked about."""
     try:
         every: list[Host] = layout.every()

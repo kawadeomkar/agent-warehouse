@@ -2,7 +2,7 @@
 its role's own meta/argument_specs.yml and handed to the role variable of the same name unchanged
 (docs/architecture/engine/9-fleet.md §16.9).
 
-A person may set such an option under the role's own name, as today's settings verb lets them: in the fleet's
+A person may set such an option under the role's own name, as the settings verb lets them: in the fleet's
 settings.yml at its top level, one value for the whole fleet (home fleet, scope global), or for one run with --set.
 fleet/overrides.py takes its name where it takes a row's. No row is made for it and no fate is entered for it by hand:
 the role's spec is the one source of its type, its choices and its description, and an option set nowhere is no
@@ -52,7 +52,7 @@ ROW_TYPES = MappingProxyType(
 )
 # The entry point a role runs by default, which comes first where an option is listed by several.
 MAIN = "main"
-# A name the vault held started so before the cutover, which the settings verb still refuses as the vault's.
+# A name a vault holds starts so, which the settings verb refuses as the vault's.
 VAULT_NAME = "vault_"
 # §16.9
 REACHED: Mapping[str, tuple[str, ...]] = MappingProxyType({"vm_user": ("claude_code_user",)})

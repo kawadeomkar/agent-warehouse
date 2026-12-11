@@ -53,7 +53,7 @@ SLIPS = [
     {"next_steps": (NextStep(vm=VmRef(name="alpha", vmid=4014), matter="editor", action=None),)},  # another VM
     # A helper the YAML does not list, its directory made: the rule on the names alone, no other rule beside it.
     {"helpers": ("vault.yml",), "vm_writes": (VmDirectory(kind="directory", path="helpers"),)},
-    # just code's own folders, which YAML writes: the session copies' manifest, the notes', a helper's file.
+    # aw code's own folders, which YAML writes: the session copies' manifest, the notes', a helper's file.
     {"vm_writes": (VmFile(kind="file", path="claude-sessions/manifest.json", mode="0600", content="{}"),)},
     {"vm_writes": (VmDirectory(kind="directory", path="session"),)},
     {
@@ -130,8 +130,17 @@ def test_zfs_s_zed_is_never_the_command_run():
 # test_zed_s_claude_task_is_fixed_text_in_just_code_s_own_directory, of the same plan, with the whole task.
 
 
-def test_a_foreign_task_file_is_left_and_said():
-    plan = registry.editor_open_plan("zed", ROWS, given(probe=FOUND | {"tasks_head": '[{"label": "build"}]'}))
+# A task file's first line that is not aw code's marker: a repository's own, and the one 1.x wrote, the marker with
+# 1.x's program and project, which 3.0 takes for nobody's (docs/architecture/decisions.md §15, review 431's L2).
+FOREIGN_HEADS = (
+    '[{"label": "build"}]',
+    common.MARKER.replace("by aw ", "by just ").replace("(agent-warehouse)", "(claude-on-proxmox)"),
+)
+
+
+@pytest.mark.parametrize("head", FOREIGN_HEADS, ids=["a repository's", "1.x's marker"])
+def test_a_foreign_task_file_is_left_and_said(head):
+    plan = registry.editor_open_plan("zed", ROWS, given(probe=FOUND | {"tasks_head": head}))
     assert [w["path"] for w in plan["vm_writes"]] == ["helpers"]
     assert any("is not aw code's, so it was left as it is" in line for line in plan["report"])
 
@@ -325,10 +334,10 @@ def _held(found: dict[str, int], allowed: dict[str, int], what: str) -> None:
     assert fallen == {}, f"fewer lines name {what} than the table allows, so lower it, (now, allowed): {fallen}"
 
 
-# VS Code's own: its role and its family's module (its check file of just code's and its variables went with K24).
+# VS Code's own: its role and its family's module (its check file of 2.x's code and its variables went with K24).
 # Elsewhere a line counts that names it or one of its own terms - its CLI's, its workspace files', its task runner's -
 # once the names 1.x promises are taken out of it: the vscode_* settings, the vscode_server role and its variables,
-# its files on every VM, the vscode_windows key of just status --json.
+# its files on every VM, the vscode_windows key of aw status --json.
 VSCODE_OWN = re.compile(r"^(roles/vscode_server/|lib/claude_vm/editors/vscode\.py$)")
 VSCODE_ELSEWHERE = {
     # aw status's settings carry the editors' rows 2.x's inventory defaults held (claude_editors), for the probe's
@@ -368,7 +377,7 @@ def test_vs_code_is_named_outside_its_own_files_no_more_than_it_is_now() -> None
     _held(_lines_naming(VSCODE_TERMS, VSCODE_OWN, VSCODE_PROMISED), VSCODE_ELSEWHERE, "VS Code")
 
 
-# Zed's own: its family's module in the core (its two task files of just code's went with K24). Elsewhere, a line that
+# Zed's own: its family's module in the core (its two task files of 2.x's code went with K24). Elsewhere, a line that
 # names it.
 ZED_OWN = re.compile(r"^(lib/claude_vm/editors/zed\.py)$")
 ZED_ELSEWHERE = {

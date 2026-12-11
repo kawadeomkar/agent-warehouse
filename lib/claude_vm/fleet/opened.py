@@ -16,7 +16,7 @@ person exported is in it.
 
 Here, and not in engine/, so that status, which may not import the engine (card G15's boundary), opens a host as every
 workflow does (card G16), and the two never part. It imports fleet/, pve/ for the client, vendors/ for the proxy's
-check and the certificates' refusal, schema/, and of today's lib/claude_vm/ only hosts/ and text.py; nothing of
+check and the certificates' refusal, schema/, and of lib/claude_vm/'s own modules only hosts/ and text.py; nothing of
 engine/, no pydantic, ansible or MCP SDK (tests/unit/test_aw_ownership.py).
 """
 

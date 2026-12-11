@@ -8,7 +8,7 @@
   what it never does.
 
 aw status itself, run over a fleet folder against the fake Proxmox, is tests/unit/test_aw_status_read.py's,
-test_aw_status_vms.py's, test_aw_status_route.py's, test_aw_status_live.py's and test_aw_status_pool.py's.
+test_aw_status_roles.py's, test_aw_status_route.py's, test_aw_status_live.py's and test_aw_status_pool.py's.
 """
 
 from __future__ import annotations
@@ -16,8 +16,10 @@ from __future__ import annotations
 import ast
 import inspect
 import io
+import itertools
 import json
 import re
+import shlex
 import signal
 import sys
 
@@ -162,7 +164,7 @@ def test_status_clean_cuts_a_roles_line_longer_than_a_field() -> None:
     assert len(cleaned["claude"]["line"]) == S.LINE_LIMIT
     assert len(cleaned["claude"]["version"]) == S.FIELD_LIMIT
     assert cleaned["claude"]["n"] == 3 and cleaned["claude"]["on"] is True
-    # A node's grant lines carry a command too - just init's, ending with the host's --host - and are kept as long.
+    # A node's grant lines carry a command too - aw init's, ending with the host's --host - and are kept as long.
     (node,) = S.status_clean({"capacity": [{"node": "n" * 1000, "grant": ["g" * 1000]}]})["capacity"]
     assert len(node["grant"][0]) == S.LINE_LIMIT and len(node["node"]) == S.FIELD_LIMIT
 
@@ -437,6 +439,42 @@ def test_proxmox_not_answering_is_one_unread_item_with_the_hint() -> None:
     ]
 
 
+def _commands_drawn(drawn: list[str]) -> list[str]:
+    """Each command in drawn lines, as a shell joins its lines: a backslash that ends a line, and the newline, gone."""
+    joined = "\n".join(line.strip() for line in drawn).replace("\\\n", "")
+    return [line for line in joined.split("\n") if line.startswith("pveum ")]
+
+
+def test_a_cluster_node_s_grant_commands_name_the_host_s_token_and_draw_within_the_report_as_the_commands() -> None:
+    # Two nodes the token cannot read, one's name as long as Proxmox lets one be; the host's file names a token of its
+    # own, which aw status's settings pass on (cli/status_inputs.py).
+    long = "node-" + "x" * 58
+    listed = {"status": 200, "json": {"data": [{"node": "pve"}, {"node": long}]}}
+    lists = [{"item": "cluster/resources?type=node", **listed}]
+    settings = {**SETTINGS, "api_user": "ops@pve", "api_token": "t1"}
+    fleet = S.status_fleet([], tagged=[], requested=[], lists=lists, settings=settings)
+    assert [(node["node"], node["read"]) for node in fleet["capacity"]] == [(long, False), ("pve", False)]
+    role = proxmox_filters.ACCESS_ROLE
+    for node in fleet["capacity"]:
+        acl = ["pveum", "acl", "modify", f"/nodes/{node['node']}", "--users", "ops@pve", "--tokens", "ops@pve!t1"]
+        assert node["grant"][1:] == [
+            shlex.join(["pveum", "role", "modify", role, "--append", "1", "--privs", "Sys.Audit"]),
+            shlex.join([*acl, "--roles", role]),
+        ]
+        # The token's ! quoted, so that an interactive bash, root's, takes no history expansion from it.
+        assert " --tokens 'ops@pve!t1' " in node["grant"][2] and node["grant"][2].count("!") == 1
+    drawn = [screen.plain(line) for line in T._capacity_lines({"capacity": S.status_clean(fleet)["capacity"]})]
+    assert max(len(line) for line in drawn) <= T.WIDTH
+    assert _commands_drawn(drawn) == [command for node in fleet["capacity"] for command in node["grant"][1:]]
+    # The commands are broken between words alone, each line after a continuation indented under its command; the
+    # long node's acl command takes three lines.
+    went_on = [after for before, after in itertools.pairwise(drawn) if before.endswith(" \\")]
+    assert went_on and all(line.startswith(f"{'':14}") and line[14] != " " for line in went_on)
+    acl = drawn.index(f"{'':12}pveum acl modify \\")
+    assert drawn[acl + 1] == f"{'':14}/nodes/{long} \\"
+    assert not drawn[acl + 2].endswith("\\")
+
+
 # ----------------------------------------------------------------------------------------------- report ----
 
 
@@ -498,13 +536,14 @@ def test_a_template_the_next_deploy_rebuilds_is_a_thing_to_do_and_said_on_its_li
     assert "ubuntu-24.04-cloudinit (9000) · next deploy rebuilds it" in said, said
 
 
-def test_a_template_with_no_record_is_said_to_be_refused_never_rebuilt() -> None:
-    fleet = _fleet(template_drift=[proxmox_filters.NO_TEMPLATE_RECORD])
-    model = S.status_report({"localhost": {"fleet": fleet}}, "now", 1_800_000_000)
-    (item,) = [it for it in model["attention"] if it["vm"] == "template"]
-    assert "refuses it" in item["text"] and "proxmox_template_rebuild" in item["command"]
-    said = "\n".join(screen.plain(line) for line in T._storage_lines(_lined(model)))
-    assert "no record, next deploy refuses it" in said and "rebuilds" not in said, said
+def test_the_template_is_the_guest_at_its_id_alone_whatever_another_of_its_name_is() -> None:
+    # A template with no record of this engine's is refused by pve/template.py's judge, which cli/status_pool.py's
+    # _template says (test_aw_status_pool.py's AW_ALONE); here, which guest that is: the one at the base's ID.
+    named = {"vmid": 9000, "name": "ubuntu-24.04-cloudinit", "type": "qemu", "template": 1}
+    at = {"vmid": 9100, "name": "other", "type": "qemu", "template": 0}
+    settings = {**SETTINGS, "template_vmid": 9100}
+    assert S.base_template([named, at], settings) == at and S.base_template([named], settings) == {}
+    assert S.base_template([at, named], {**SETTINGS, "template_vmid": None}) == named
 
 
 def test_a_missing_template_of_your_own_is_not_promised_a_build() -> None:
@@ -693,17 +732,6 @@ ED25519 = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI"
 
 
 # ------------------------------------------------------------------------------------ what it can do ----
-
-
-def test_the_engine_sends_nothing_but_gets_and_follows_no_redirect() -> None:
-    # The token is in the header of every request: never carried to an address a redirect names.
-    source = inspect.getsource(engine)
-    assert source.count("urllib.request.Request(") == 1 and 'method="GET"' in source
-    assert "data=" not in source
-    tree = ast.parse(source)
-    calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and getattr(n.func, "attr", "") == "Request"]
-    assert [k.value.value for call in calls for k in call.keywords if k.arg == "method"] == ["GET"]
-    assert "_NoRedirect" in source and "def redirect_request" in source
 
 
 # The kit's runs of aw, and what the status tests run it through: a run's home is the test's own directory, and its
@@ -979,7 +1007,7 @@ def _claude(**kw):
         "remote_control_wanted": True,
         "service": RUNNING_RC,
         "path_unit": {},
-        "login_command": "just login x --only claude",
+        "login_command": "aw login x --only claude",
         "unit": "claude-remote-control",
         **kw,
     }
@@ -1020,7 +1048,7 @@ GITHUB = {
     "unchecked": False,
     "account": "",
     "managed": True,
-    "line": "not signed in to GitHub, so only public repositories are cloned and git push fails there. Run just login"
+    "line": "not signed in to GitHub, so only public repositories are cloned and git push fails there. Run aw login"
     " x --only github to sign in by the device flow; that run clones the private repositories too.",
     "left": True,
 }
@@ -1078,7 +1106,7 @@ SSH_STATES = {
             dns_name="",
             left=True,
             line="not signed in to Tailscale yet - the page stays valid for 7 days and x joins by itself"
-            " once you approve it; just login x --only tailscale gives a fresh page.",
+            " once you approve it; aw login x --only tailscale gives a fresh page.",
         )
     },
     "unread": {"unread": {"system": "x", "claude": "y", "github": "z", "tailscale": "w", "work": "v"}},

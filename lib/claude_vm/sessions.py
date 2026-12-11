@@ -7,7 +7,7 @@ recorded directory is a checkout of, by that checkout's git origin: never by
 a folder's name, which a renamed clone, a subfolder or another owner's
 repository of the same name all get wrong (docs/architecture/lifecycle.md §4.9).
 aw destroy's save decides here what of a VM's sessions exists
-only there, before just destroy deletes it (§4.5).
+only there, before aw destroy deletes it (§4.5).
 Nothing here reads a file: the modules do, and only these values reach a filter. A refusal is a ValueError.
 """
 
@@ -26,7 +26,7 @@ _FOLDER_LENGTH = 200
 # A Claude Code worktree: <checkout>/.claude/worktrees/<name>, or a folder inside one.
 _WORKTREE = re.compile(r"^(?P<checkout>/.+?)/\.claude/worktrees/[^/]+(?:/.*)?\Z")
 _VERSION = re.compile(r"^(\d+(?:\.\d+)*)")
-# What just destroy saves by: a folder as Claude Code names one, and a session's ID. Anything else
+# What aw destroy saves by: a folder as Claude Code names one, and a session's ID. Anything else
 # a VM reports is left out, since the names travel to tar and become paths on this machine.
 _SAVED_FOLDER = re.compile(r"[A-Za-z0-9-]+")
 _SESSION_ID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
@@ -56,7 +56,7 @@ def claude_project_folder(path: object) -> str:
     if len(folder) > _FOLDER_LENGTH:
         raise ValueError(
             f"{path} is too long a path for a Claude Code project folder ({len(folder)} characters, at most"
-            f" {_FOLDER_LENGTH}): Claude Code shortens such a name in a way just code does not repeat."
+            f" {_FOLDER_LENGTH}): Claude Code shortens such a name in a way aw code does not repeat."
         )
     return folder
 
@@ -88,7 +88,7 @@ def git_repository(url: object) -> str:
 def github_repository(url: object) -> str:
     """Return the ``owner/repo`` a GitHub origin names, lowercased, or "" for any other URL.
 
-    The VM's checkouts are the ones just deploy cloned from GitHub, so on the VM nothing else names
+    The VM's checkouts are the ones aw deploy cloned from GitHub, so on the VM nothing else names
     a repository: not a local path, which names only folders, nor another host's repository of the
     same owner and name, which is another repository.
     """
@@ -101,8 +101,8 @@ def github_repository(url: object) -> str:
 def projects_dir(given: object, home: object) -> str:
     """Where a VM's repositories live: ``given`` (vm_projects_dir), else projects in ``home``, the VM user's home.
 
-    configure.yml's alias, just code, just status, destroy's save and the roles that clone into it and open Remote
-    Control there all name it so, and the save must name exactly what just code names to find its manifest
+    configure.yml's alias, aw code, aw status, destroy's save and the roles that clone into it and open Remote
+    Control there all name it so, and the save must name exactly what aw code names to find its manifest
     (just_code_dir): one definition, so none can say it another way. No trailing "/".
     """
     path = str(given or "") or f"{str(home).rstrip('/')}/projects"
@@ -110,9 +110,9 @@ def projects_dir(given: object, home: object) -> str:
 
 
 def just_code_dir(projects: object, given: object = "") -> str:
-    """just code's own directory on a VM: ``given`` (editor_files_dir), else .agent-warehouse in ``projects``.
+    """aw code's own directory on a VM: ``given`` (editor_files_dir), else .agent-warehouse in ``projects``.
 
-    code.yml keeps the workspace files and the session copies' manifest there, and just destroy's
+    code.yml keeps the workspace files and the session copies' manifest there, and aw destroy's
     save reads the manifest from it: one definition, so the two cannot disagree. No trailing "/".
     """
     path = str(given or "") or f"{str(projects).rstrip('/')}/.agent-warehouse"
@@ -426,14 +426,14 @@ def _session_problem(
             " cannot be checked."
         )
     if _version(version) is None:
-        return f"Claude Code is not installed on {vm} yet: just deploy {vm} --only configure installs it."
+        return f"Claude Code is not installed on {vm} yet: aw deploy {vm} --only configure installs it."
     if not entry.get("checkout") and project and names:
         return f"--project {project} on {vm} is not a checkout of {repo}; {names} is."
     if not entry.get("checkout") and names:
         return f"{vm} has more than one checkout of {repo} ({names}): name the one to open with --project <folder>."
     if not entry.get("checkout"):
         return (
-            f"{vm} has no checkout of {repo}. just deploy {vm} --only configure clones your own repositories; one of"
+            f"{vm} has no checkout of {repo}. aw deploy {vm} --only configure clones your own repositories; one of"
             " another owner's, or a fork, is not cloned."
         )
     if (_version(session.get("version")) or ()) > (_version(version) or ()):
@@ -454,10 +454,10 @@ def _written(mtime: Json) -> str:
 
 
 def claude_sessions_saved(sessions: Iterable[Record] | None, memory: Iterable[object] | None, dest: object) -> Plan:
-    """What of a VM's Claude Code sessions just destroy saves into ``dest``, and the list kept beside them.
+    """What of a VM's Claude Code sessions aw destroy saves into ``dest``, and the list kept beside them.
 
     ``sessions`` and ``memory`` are claude_sessions_info's for the VM, read with its manifest. Saved:
-    every session that holds a message and is not a copy just code wrote that is still as written -
+    every session that holds a message and is not a copy aw code wrote that is still as written -
     this machine has that one - with the folder beside it, and every auto memory folder. What the VM
     reports is not trusted: a session or folder not named as Claude Code names them is left out and
     counted, never handed on. Returns ``files``, relative to the VM's projects folder, for
@@ -530,7 +530,7 @@ def claude_sessions_cap(size: object) -> int:
 
 
 def claude_sessions_listed(rows: Iterable[Sequence[Json]] | None) -> str:
-    """just code's words for the sessions it left out: each ``[before, ids, after]`` with IDs, the IDs between.
+    """aw code's words for the sessions it left out: each ``[before, ids, after]`` with IDs, the IDs between.
 
     An ID is said by its first eight characters, as /resume lists it; nothing of a transcript is.
     """

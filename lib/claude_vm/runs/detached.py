@@ -11,7 +11,7 @@ and marks its own children. Its environment is the caller's, the proxy's variabl
 and their lower-case forms) among them, since a proxy that needs a user and a password is given there alone
 (network_proxy refuses one), with the program as it was started handed on (schema/printer.py's `handed`), so that the
 lines the run prints say it: the run is the person's own command, as it would be at their terminal, and the allow list
-of today's MCP server (lib/claude_vm/mcp/environment.py) stays that server's own. `detach` then reads what the run
+of the MCP server (lib/claude_vm/mcp/environment.py) stays that server's own. `detach` then reads what the run
 says, within STARTING seconds: each line it says before it is under way is said again on the starter's standard
 error, as it came (a refusal, a lock another run holds among them, which leaves no job, or a line the printer would not
 write); the line `started <job id>` ends the read, and the starter prints the job's ID and the two lines that follow it

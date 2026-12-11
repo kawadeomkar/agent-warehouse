@@ -1,5 +1,5 @@
 """VS Code's family: its settings reader - the user's own settings here, read and never written - and the plan of its
-window, the workspace file and the helpers just code writes on the VM, and what VS Code will ask."""
+window, the workspace file and the helpers aw code writes on the VM, and what VS Code will ask."""
 
 from __future__ import annotations
 
@@ -103,14 +103,14 @@ def vscode_setting(text: str, key: str, default: object = "", unparsable: object
     return node
 
 
-# --- VS Code's family: the workspace file just code writes on the VM, its helpers, the window and what is said ------
+# --- VS Code's family: the workspace file aw code writes on the VM, its helpers, the window and what is said --------
 # VS Code's own helpers, which the workspace's tasks run by path with `bash -l <helper> <arguments>`.
 HELPERS = ("claude-terminal.sh", "session-notes.sh", "session_notes.py")
 WORKSPACE_SUFFIX = ".code-workspace"
 
 
 def _workspace_file(inputs: OpenInputs) -> str:
-    """The workspace file, under just code's directory: one project's in project/, so a repository that shares the
+    """The workspace file, under aw code's directory: one project's in project/, so a repository that shares the
     projects directory's name cannot collide with the whole directory's."""
     if inputs.project:
         return f"project/{inputs.project}{WORKSPACE_SUFFIX}"
@@ -236,7 +236,7 @@ def _workspace(inputs: OpenInputs) -> dict[str, object]:
 
 
 def _said(inputs: OpenInputs, auto: object, terminal: bool, again: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
-    """What is said of the window, from what the user's own settings say VS Code will ask; again is the just code
+    """What is said of the window, from what the user's own settings say VS Code will ask; again is the aw code
     line that opens the whole projects directory's window."""
     vm, root, probe = inputs.vm.name, inputs.root, inputs.probe
     below = common.below(inputs.files_dir, root)

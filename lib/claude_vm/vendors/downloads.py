@@ -37,7 +37,7 @@ this module's: the steps that use these calls are the guest's and the template's
 
 Blocking. It reads no setting and no variable: the addresses, the certificate file's setting (tls_ca_file) and the
 proxies are its caller's (proxy.choose gives the one for each URL), and the key is keys.py's, unless a caller names its
-own, as today's proxmox_template_image_key and _fingerprint name one for an image of one's own.
+own, as the settings proxmox_template_image_key and _fingerprint name one for an image of one's own.
 """
 
 from __future__ import annotations
@@ -74,17 +74,17 @@ __all__ = [
 USER_AGENT = "agent-warehouse"
 # The channels a release is named by, each a file under the base address that holds one version.
 CHANNELS = ("stable", "latest")
-# A release's version as the channels name one: today's claude_code_release_pattern, held whole with fullmatch
+# A release's version as the channels name one: held whole with fullmatch
 # (tests/unit/test_aw_downloads.py holds the two equal).
 RELEASE = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?")
-# The first release whose manifest Anthropic signed: today's claude_code_signed_since, the oldest the role installs.
+# The first release whose manifest Anthropic signed, the oldest the engine installs.
 SIGNED_SINCE = "2.1.89"
-# A channel's pointer at most, in bytes: today's, under 256 characters. A manifest, a signature or a checksum list at
-# most, and what the transport reads of any answer: today's manifest and its signature under 1 MiB, which no release's
+# A channel's pointer at most, in bytes: under 256 characters. A manifest, a signature or a checksum list at
+# most, and what the transport reads of any answer: a manifest and its signature under 1 MiB, which no release's
 # is, and a checksum list, which for a release of Ubuntu's is a few kilobytes.
 POINTER_MOST = 255
 DOCUMENT_MOST = 1024 * 1024 - 1
-# Each wait of a call, and the whole call, in seconds: today's uri waited 30 s for Anthropic's files, tried three
+# Each wait of a call, and the whole call, in seconds: 30 s for Anthropic's files, tried three
 # times, and 60 s for a checksum list, once; the transport tries a GET again within the deadline.
 CLAUDE_READ, CLAUDE_DEADLINE = 30.0, 90.0
 LIST_READ, LIST_DEADLINE = 60.0, 120.0
@@ -300,8 +300,8 @@ def _fetched(url: str, what: str, tls_ca_file: str | os.PathLike[str] | None, pr
 
 
 def _digest(listing: bytes, file_name: str, wanted: bytes, url: str, kind: str) -> str:
-    """The digest of the one line of listing that names wanted, the line read as today's role reads it: NotListed where
-    no line or more than one does."""
+    """The digest of the one line of listing that names wanted, the line read as sha256sum's list writes it: NotListed
+    where no line or more than one does."""
     digests = [
         found.group(1).decode("ascii")
         for line in listing.split(b"\n")
@@ -321,7 +321,7 @@ def claude_release(
     proxy: str | None = None,
 ) -> Release:
     """The release of Claude Code wanted names, a channel (stable or latest) or a version, from Anthropic's downloads at
-    base (today's claude_code_download_url), once its manifest's signature verifies by key: see the module's docstring
+    base, once its manifest's signature verifies by key: see the module's docstring
     for the order of the checks. Connections verify against certifi's list and the file tls_ca_file names, where it
     names one, through proxy, an http:// URL, where there is one. Raises NotARelease, NotServed, Oversized, Unverified,
     NotThisRelease, NotFetched with the transport's error, and trust.Unusable where the certificates cannot be used."""
@@ -397,13 +397,13 @@ def signed_digest(
     list_proxy: str | None = None,
     signature_proxy: str | None = None,
 ) -> str:
-    """The SHA-256 of file_name, 64 lower-case hex digits, as the checksum list at list_url gives it (today's
-    proxmox_template_image_checksum, sha256:<its URL>), once its detached signature at signature_url (today's
+    """The SHA-256 of file_name, 64 lower-case hex digits, as the checksum list at list_url gives it (the setting
+    proxmox_template_image_checksum, sha256:<its URL>), once its detached signature at signature_url (the setting
     proxmox_template_image_signature) verifies by key: Ubuntu's cloud image key by default, a keys.Key, or the armored
-    text of a person's own key (today's proxmox_template_image_key) with the fingerprint of a primary key in it. Each
-    document is fetched over https from its own URL, on a transport of its URL's host: the two may be on two hosts, each
-    reached through the proxy chosen for its own URL (proxy.choose's), list_proxy and signature_proxy, an http:// URL,
-    or none. Connections verify against certifi's list and the file tls_ca_file names, where it names one. Raises
+    text of a person's own key (the setting proxmox_template_image_key) with the fingerprint of a primary key in it.
+    Each document is fetched over https from its own URL, on a transport of its URL's host: the two may be on two hosts,
+    each reached through the proxy chosen for its own URL (proxy.choose's), list_proxy and signature_proxy, an http://
+    URL, or none. Connections verify against certifi's list and the file tls_ca_file names, where it names one. Raises
     ValueError or TypeError for a URL, a file name or a key that is not one, before anything is fetched; NotServed,
     Oversized, Unverified, NotListed, NotFetched with the transport's error, and trust.Unusable where the certificates
     cannot be used."""
@@ -426,7 +426,7 @@ def listed_digest(
     proxy: str | None = None,
 ) -> str:
     """The SHA-256 of file_name as the unsigned checksum list at list_url gives it - an image held to its checksum
-    alone, today's proxmox_template_image_checksum as sha256:<the list's URL> with no signature set - read with the
+    alone, the setting proxmox_template_image_checksum as sha256:<the list's URL> with no signature set - read with the
     same line reader as a signed list, over https, on a transport of its URL's host, through proxy, the one chosen for
     list_url. Raises as signed_digest does, but Unverified: nothing signs it."""
     wanted = _file_name(file_name)

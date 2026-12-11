@@ -293,7 +293,7 @@ class Context:
 
     def decline(self, why: str) -> None:
         """The person's answer ends the run, why said as its end: once the body returns a status other than 0 and 130
-        (exit 1, as today's), the record says `declined`, never `failed`, and the view says it as the answer it is. A
+        (exit 1), the record says `declined`, never `failed`, and the view says it as the answer it is. A
         Ctrl-C, a signal or an error the body raises ends the run as it would have, and a body that goes on and returns
         0 succeeded."""
         if not isinstance(why, str):

@@ -54,7 +54,7 @@ JOBS, LOCKS, LOGS, STATUS, COMPUTER = BENEATH_STATE
 RELEASES, CHECKOUTS, CURRENT = "releases", "checkouts", "current"
 # §16.9
 STAGED_PREFIX = ".importing-"
-# Never this module's. The installed program's home is the folder today's roles write a sign-in's files into on every
+# Never this module's. The installed program's home is the folder the roles write a sign-in's files into on every
 # machine the product configured (claude_code_login_dir, github_projects_state_dir): those names are reserved, and
 # this module never reads, writes or names one as its own. Code that writes a new file into that folder on a machine
 # adds its name here.

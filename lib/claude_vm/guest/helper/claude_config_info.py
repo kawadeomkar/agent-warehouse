@@ -1,15 +1,15 @@
 #!/usr/bin/python
-"""Read the parts of a Claude Code configuration directory just code carries to a VM beside the sessions."""
+"""Read the parts of a Claude Code configuration directory aw code carries to a VM beside the sessions."""
 
 from __future__ import annotations
 
 DOCUMENTATION = r"""
 ---
 module: claude_config_info
-short_description: Read what of a Claude Code configuration directory just code carries beside the sessions
+short_description: Read what of a Claude Code configuration directory aw code carries beside the sessions
 version_added: "2.8.0"
 description:
-  - Lists, in a Claude Code configuration directory, what just code carries to a VM beside the sessions
+  - Lists, in a Claude Code configuration directory, what aw code carries to a VM beside the sessions
     (docs/architecture/custom-code.md §7.6), by name, size and SHA-256: each auto memory folder, with the files it
     holds (none, where it was emptied), and the global instructions with their rules. Nothing of a file's content
     is returned but the values of the settings asked for, and the import paths C(CLAUDE.md) names.
@@ -119,7 +119,7 @@ instructions:
   type: list
   elements: dict
 imports:
-  description: The paths C(CLAUDE.md) imports by C(@path), at most 20; just code carries none of them.
+  description: The paths C(CLAUDE.md) imports by C(@path), at most 20; aw code carries none of them.
   returned: always
   type: list
   elements: str

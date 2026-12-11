@@ -41,7 +41,7 @@ in (card E18), the one thing a conversion to a template is made on (pve/client.p
 a VM whose record is of kind build, or golden once the run has written the golden's record on it, and names its own
 UUID, whose job is the asking run's own and whose VMID its own clone's task made; never a template, never a VM of the
 fleet (a record of kind vm), never another run's build VM, never a clone of a golden (whose record names the golden's
-UUID). E18's order is today's: the golden's record written on the build VM, read back as a clone would read it, the
+UUID). E18's order: the golden's record written on the build VM, read back as a clone would read it, the
 Building made from that read, and converted, so that the conversion holds the digest of the configuration that holds
 the golden's record.
 `build_refusal` says why not, as `refusal` does for `owned`. The two never make one another: an Owned is never
@@ -50,15 +50,15 @@ converted, and a Building is never written as a VM of the fleet is.
 Two roads beside `owned` make an Owned of what is no VM of the fleet's, each for card E18 alone and never by loosening
 `owned`: `built(member, job=, clone=)`, the asking run's own build VM, at the VMID its own clone made, with no record
 yet but the one line its clone was sent with, naming the run's job (`build_notes`), so its first write is the build's
-record, or a build's or a golden's
-record naming its own UUID and the run's job, for the build's writes, its stop and its deletion where the build fails;
-and `aged(member)`, an image of this engine's whose age alone may delete it: a golden, a template whose record is a
-golden's, or a build VM a run left, whose record is a build's or a golden's, each naming its own UUID and carrying it
-alone. Its age is its caller's to judge, by today's `golden_collectable` and `build_leftovers`, from the same read, and
-the deletion holds the digest of that read; an aged Owned of a VM that is no template, a build VM a run left, which may
-run, is stopped too on the way to its deletion, the stop holding that digest as the deletion does, and a golden's never
-(`Owned.template`). `built_refusal` and `aged_refusal` say why not. A template's record is read
-as any member's is, which only these two read: `refusal` and `build_refusal` refuse a template first.
+record, or a build's or a golden's record naming its own UUID and the run's job, for the build's writes, its stop and
+its deletion where the build fails; and `aged(member)`, an image of this engine's whose age alone may delete it: a
+golden, a template whose record is a golden's, or a build VM a run left, whose record is a build's or a golden's, each
+naming its own UUID and carrying it alone. Its age is its caller's to judge, by proxmox.py's `golden_collectable` and
+`build_leftovers`, from the same read, and the deletion holds the digest of that read; an aged Owned of a VM that is no
+template, a build VM a run left, which may run, is stopped too on the way to its deletion, the stop holding that digest
+as the deletion does, and a golden's never (`Owned.template`). `built_refusal` and `aged_refusal` say why not. A
+template's record is read as any member's is, which only these two read: `refusal` and `build_refusal` refuse a template
+first.
 
 Plain code: the standard library, and of the package pve/record.py's rules and pve/answers.py's records of what was read
 alone; nothing of engine/, and not the client, which imports it (tests/unit/test_aw_ownership.py).

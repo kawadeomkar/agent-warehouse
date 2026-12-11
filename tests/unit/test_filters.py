@@ -245,7 +245,7 @@ class TestGuestAddresses:
 
     def test_reads_the_nic_it_is_given(self):
         # A template whose LAN NIC is net1: reading net0 regardless is the bug
-        # that left such a VM out of just deploy --only configure and blank in just status.
+        # that left such a VM out of 2.x's deploy --only configure and blank in its status.
         config = uri_result({"net0": "virtio=02:00:00:00:00:01,bridge=vmbr1", "net1": NET0})
         network = uri_result({"result": [LO, DOCKER0, ETH0]})
         assert guest_addresses([ALPHA], [config], [network], "net1")[0]["address"] == "192.0.2.51"
@@ -441,7 +441,7 @@ class TestSshAliasRefusal:
 
 
 class TestSshHostname:
-    """Where an alias points: the alias's block, the Include check and just code's connection read the one rule."""
+    """Where an alias points: the alias's block, the Include check and aw code's connection read the one rule."""
 
     def test_the_address_the_agent_reported(self):
         assert checks.ssh_hostname({"name": "alpha", "address": "192.0.2.51"}) == "192.0.2.51"
@@ -480,7 +480,7 @@ class TestSshdMatchSpec:
 
 
 class TestProxmoxName:
-    # just init writes what the host reported into local.yml, which every later run reads as a template: a node,
+    # 2.x's init wrote what the host reported into local.yml, which every later run reads as a template: a node,
     # storage or bridge name that Proxmox would never give is neither offered nor written.
     @pytest.mark.parametrize(
         ("value", "kind"),
@@ -558,9 +558,10 @@ class TestSshConfigBlocks:
         text = "# BEGIN agent-warehouse: alpha\nHost alpha\n# END agent-warehouse: beta\n"
         assert ssh_config_blocks(text) == []
 
-    def test_reads_the_blocks_of_a_file_as_1x_marked_them(self):
-        # The managed file under its 1.x name, which the prune and just status read until a write moves it.
-        assert ssh_config_blocks(MANAGED.replace("agent-warehouse", "claude-on-proxmox")) == ssh_config_blocks(MANAGED)
+    def test_a_block_1x_marked_is_no_block(self):
+        # 3.0 reads nothing 1.x left (docs/architecture/decisions.md, 15.18): its markers are no block of the file.
+        marked_1x = MANAGED.replace("agent-warehouse", "claude-on-proxmox")
+        assert ssh_config_blocks(MANAGED) and ssh_config_blocks(marked_1x) == []
 
     def test_a_block_whose_markers_name_two_spellings_is_not_a_block(self):
         text = "# BEGIN claude-on-proxmox: alpha\nHost alpha\n# END agent-warehouse: alpha\n"
@@ -735,10 +736,11 @@ def test_a_template_its_settings_would_build_differs_in_nothing():
     assert proxmox_template_drift(BUILT, WANTED) == []
 
 
-def test_a_template_whose_record_1x_wrote_differs_in_nothing_for_that():
-    # Every template 1.x built keeps its record under 1.x's name: read as the record, so none is rebuilt for it.
+def test_a_template_whose_record_1x_wrote_keeps_no_record():
+    # 3.0 reads nothing 1.x left (docs/architecture/decisions.md, 15.18): a record under 1.x's name is none.
     old = RECORD.replace("Built by agent-warehouse:", "Built by claude-on-proxmox:")
-    assert old != RECORD and proxmox_template_drift({**BUILT, "description": old}, WANTED) == []
+    drift = proxmox_template_drift({**BUILT, "description": old}, WANTED)
+    assert old != RECORD and drift == proxmox_template_drift({**BUILT, "description": ""}, WANTED), drift
 
 
 def _qm(value) -> str:
@@ -753,13 +755,13 @@ def test_qm_config_reads_as_the_api_gives_it():
 
 
 def test_qm_config_decodes_the_description_proxmox_ve_9_2_printed():
-    # As qm config 9000 printed a template this role built through 1.x, on Proxmox VE 9.2.24; the API gave it decoded.
+    # Encoded as qm config 9000 printed a template's notes on Proxmox VE 9.2.24; the API gave them decoded.
     line = (
-        "description: Built by claude-on-proxmox%3A build=1; image=https%3A//cloud-images.ubuntu.com/minimal/releases/"
+        "description: Built by agent-warehouse%3A build=1; image=https%3A//cloud-images.ubuntu.com/minimal/releases/"
         "noble/release/ubuntu-24.04-minimal-cloudimg-amd64.img; packages=qemu-guest-agent; sha256=3839f148c5a3"
     )
     config = qm_config(f"name: ubuntu-24.04-cloudinit\n{line}\ncpu: host")
-    assert config["description"].startswith(f"Built by claude-on-proxmox: build=1; image={IMAGE}; packages=")
+    assert config["description"].startswith(f"Built by agent-warehouse: build=1; image={IMAGE}; packages=")
     assert "no record" not in " ".join(proxmox_template_drift({**BUILT, "description": config["description"]}, WANTED))
 
 
@@ -799,12 +801,15 @@ def test_the_default_key_of_a_property_string_is_read_either_way():
     assert proxmox_template_drift({**BUILT, "agent": "1", "cpu": "cputype=host"}, WANTED) == []
 
 
-def test_a_template_with_no_record_is_one_an_earlier_version_built():
+def test_a_template_with_no_record_has_each_of_the_record_s_fields_unset():
+    # pve/template.py's judge refuses a template with no record of this engine's before it compares anything.
     assert proxmox_template_drift({**BUILT, "description": "Our homelab's template."}, WANTED) == [
-        "no record of how it was built, so it was built by an earlier version of this project"
+        "build unset → 1",
+        f"image unset → {IMAGE}",
+        "packages unset → qemu-guest-agent",
     ]
     without = {key: value for key, value in BUILT.items() if key != "description"}
-    assert len(proxmox_template_drift(without, WANTED)) == 1
+    assert len(proxmox_template_drift(without, WANTED)) == 3
 
 
 def test_the_image_digest_is_kept_but_never_compared():

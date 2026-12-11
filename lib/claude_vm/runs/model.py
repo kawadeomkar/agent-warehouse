@@ -37,7 +37,7 @@ visible: a tab, a line break and Unicode's format characters stay here):
   machine for every machine of the run: a machine with no part of its own in a stage reads every machine's, where that
   began before the machine's own end, and its own begin while that runs takes its start, so its time goes on. A stage
   that ended reads failed for a machine where a step of it failed for that machine (and for the run, where one did for
-  any): the failure wins, as today's.
+  any): the failure wins.
 - `step`, its text a step's key and `stage` the key of the stage that declares it: it begins or ends as a stage does,
   and its start begins its stage where that had not begun for its machine (one that has ended for it is not begun
   again, its failure and its time kept). A `step` that names no stage is a line of a machine's work, such as each of
@@ -71,7 +71,7 @@ that ends failed only because of a failure already said, such as a step's of the
 nor does a run that fails only because its machines did, with nothing left open.
 
 Reused as it stands: run/next_steps.py's ordering. Not reused: run/model.py, whose input is Ansible's plays and which
-stays today's product's. It imports nothing of tui/ (tests/unit/test_aw_run_model.py).
+stays tools/live's. It imports nothing of tui/ (tests/unit/test_aw_run_model.py).
 """
 
 from __future__ import annotations
@@ -639,8 +639,8 @@ class Run:
         return [{"machine": machine, "matter": matter, "line": line} for (machine, matter), line in self._next.items()]
 
     def next_steps(self) -> list[str]:
-        """NEXT STEPS' lines in today's order (run/next_steps.py's function, by its MATTERS): by machine, by the name a
-        person chose as today's orders by VM name, the run's own first, then by matter, each line once."""
+        """NEXT STEPS' lines in their order (run/next_steps.py's function, by its MATTERS): by machine, by the name a
+        person chose, the run's own first, then by matter, each line once."""
         records: dict[str, dict[str, str]] = {}
         for (machine, matter), line in self._next.items():
             records.setdefault("" if machine is None else self.name(machine), {})[matter] = line

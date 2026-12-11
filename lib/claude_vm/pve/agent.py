@@ -3,13 +3,13 @@
 
 The agent runs inside the VM, so what it reports is the VM's to choose, and the address it gives becomes what every
 connection to the VM dials. So address() reads it only on the network card whose MAC the VM's configuration gives -
-a bridge the guest grows later (docker0) is never taken - and only through today's checks.guest_ipv4 as it stands,
+a bridge the guest grows later (docker0) is never taken - and only through checks.guest_ipv4,
 which takes nothing but what ipaddress.IPv4Address parses as one address that a card can answer at: never 0.0.0.0,
 multicast, broadcast or the reserved range, and never "192.0.2.7" with a newline and a ProxyCommand after it, which
-would be a directive of its own in an SSH config. Of two good addresses on the card it takes the first, as today.
+would be a directive of its own in an SSH config. Of two good addresses on the card it takes the first.
 
-wait_for_address() reads the VM's configuration first, and then polls the agent, as today's product polls
-network-get-interfaces, pausing longer each time up to today's five seconds, until the card has such an address, within
+wait_for_address() reads the VM's configuration first, and then polls the agent's
+network-get-interfaces, pausing longer each time up to five seconds, until the card has such an address, within
 a deadline, and stops at once where waiting cannot help: a VM whose configuration turns no guest agent on, its agent key
 absent or off (NoAgent, whose sentence names the setting, before the agent is asked: Proxmox answers an agent turned off
 as one not started yet), a token without the agent's privilege (Denied, at the first 401 or 403), a VM that is not
@@ -45,7 +45,7 @@ __all__ = ["NoAddress", "address", "reported", "wait_for_address"]
 
 # How long a VM's address is waited for, where the workflow names no other: 2.x's, 60 polls five seconds apart.
 DEADLINE = 300.0
-# The pauses between polls, growing to the last, which is kept: today's five seconds once the agent is slow to come.
+# The pauses between polls, growing to the last, which is kept: five seconds once the agent is slow to come.
 PAUSES = (1.0, 2.0, 5.0)
 
 

@@ -1,9 +1,8 @@
 ---
 # The new engine's system play: one machine's system layer, converged by its layer-1 child, which writes the one host's
 # inventory (named by the machine's identity), the configuration and the variables, and starts this play
-# (§16.10). Today's three system roles, as they stand and under today's tags, after the
-# opening tasks of the guest play today's product runs: the wait, the base's check by raw, the facts, cloud-init's wait
-# and root's temporary directory, copied here as they stand (tests/unit/test_aw_layer1_play.py holds the two equal).
+# (§16.10). The three system roles, each under its own tag, after the opening tasks: the wait, the base's check by raw,
+# the facts, cloud-init's wait and root's temporary directory (tests/unit/test_aw_layer1_play.py holds their names).
 # Then Tailscale's package, where it is the VPN, by the role's entry system under the tag tailscale, and never in an
 # image; and under common's part, the page writer Claude's sign-in hands claude. Under the tag image alone, an image's
 # part instead: the image entries of common and dev_tools. Nothing here prompts, reports or calls a vendor: the
@@ -14,7 +13,7 @@
 - name: Converge the machine's system layer
   hosts: all
   become: true
-  # Gathered below, once the base check has named anything the machine cannot run, as the guest play today does.
+  # Gathered below, once the base check has named anything the machine cannot run.
   gather_facts: false
   vars:
     # Every variable that makes the connection to the machine, says how its modules run there or how they become
@@ -231,9 +230,8 @@
 
     # The VM chooses what cloud-init prints, so only the names of the modules
     # that failed are quoted, through plain_text. A first boot that failed has
-    # left the VM half set up - a package upgrade cut short, say - and building
-    # it again is the sure way past one that will not happen twice: a mirror,
-    # a download corrupted on its way to the disk.
+    # left the VM half set up - a package upgrade cut short, say; the way past
+    # it is the engine's to say (engine/configure.py's CLOUD_INIT_FAILED).
     - name: Fail with what cloud-init reported
       vars:
         configure_cloud_init_failed: >-
@@ -249,11 +247,6 @@
         msg: >-
           {{ inventory_hostname }}: cloud-init's first boot ended in an error
           ({{ configure_cloud_init_where }}), so the VM may be half set up. /var/log/cloud-init-output.log on it says why.
-          Building it again is the sure way past a failure that will not repeat - a mirror, a corrupted download:
-          just destroy {{ inventory_hostname }}{{ claude_host_flag | default('') }}, then just deploy
-          {{ inventory_hostname }}{{ claude_host_flag | default('') }}. Or repair it by hand, then
-          ANSIBLE_ARGS='-e configure_wait_for_cloud_init=false' just deploy {{ inventory_hostname }} --only
-          configure{{ claude_host_flag | default('') }}.
       when:
         - configure_wait_for_cloud_init | default(true) | bool
         - configure_cloud_init.rc | default(0) not in [0, 2]

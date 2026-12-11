@@ -336,7 +336,7 @@ def test_the_escape_scan_reads_a_literal_as_ansible_does(tmp_path):
     rows = tmp_path / "vars" / "main.yml"
     rows.parent.mkdir()
     rows.write_text(
-        'rows:\n  - when: "`just code` runs, \\\\Z"\n'  # a double-quoted \\Z, which YAML reads as \Z
+        'rows:\n  - when: "`aw code` runs, \\\\Z"\n'  # a double-quoted \\Z, which YAML reads as \Z
         "  - what: >-\n      {% if x is match('\\Z') %}{% endif %}\n"
     )
     # In a file of variables a "when" is words: only what holds {{ or {% is an expression there.

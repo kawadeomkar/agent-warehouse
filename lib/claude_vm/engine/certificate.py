@@ -1,7 +1,7 @@
 """The API's certificate, worked out before any request that carries a credential (§16.4).
 
 Before init sends a Proxmox host a token or a password, `work_out(host, given, root_ssh, ask)` settles what its API's
-certificate is held to, by probes that carry no credential - today's lib/claude_vm/trust.py's, as just init makes
+certificate is held to, by probes that carry no credential - lib/claude_vm/trust.py's, as aw init makes
 them - and returns what the host keeps from then on (`Kept`), or why nothing that carries a credential may be sent
 (`Refusal`). In this order:
 
@@ -75,7 +75,7 @@ if TYPE_CHECKING:
     from ..runs.job import Job
 
 # The host's certificate files, read over root SSH in this order: Proxmox's CA, and the node's certificate pveproxy
-# serves - a custom or ACME one where that is there, else the one Proxmox made - as today's init reads them.
+# serves - a custom or ACME one where that is there, else the one Proxmox made - as Proxmox serves them.
 HOST_FILES: Mapping[str, str] = MappingProxyType(
     {
         "ca": "/etc/pve/pve-root-ca.pem",
@@ -89,7 +89,7 @@ MOST = 65536
 TIMEOUT = 10.0
 # How much of the computer's certificate files is read for the probe: certifi's list is about 300 KiB.
 STORE_MOST = 16 * 1024 * 1024
-# What reading the host's files over root SSH may take: one line a file, its base64, and the time today's run gives.
+# What reading the host's files over root SSH may take: one line a file, its base64, and the time the run gives.
 LIMITS = runner.Limits(line=2 * MOST, most=8 * MOST, seconds=runner.SECONDS)
 # Run by the host's shell for each file named after it: one line, "-" where it is not a file of at most MOST bytes,
 # else "+" and its bytes in base64 on that line alone. The size is looked at before anything is read.
