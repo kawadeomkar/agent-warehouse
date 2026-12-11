@@ -622,8 +622,8 @@ def test_a_kill_stops_what_a_read_named_never_a_group_so_one_leaving_the_group_i
     tmp_path, monkeypatch
 ):
     """A56: a stop sent to a group reaches a process no read named, which can be in another group by the kill (a setsid
-    racing the stop); where the read between failed, no kill named it and it stayed stopped for good, the shape the
-    fork storm's [ValueError] case above left on macOS's CI. Here a member of the root's group that no read finds
+    racing the stop); where no later read named it, no kill did and it stayed stopped for good, the shape the fork
+    storm's [ValueError] case above left on macOS's CI. Here a member of the root's group that no read finds
     leaves it at the end's second read, which fails: the stop goes to what the reads named alone."""
     root = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)", str(tmp_path)], process_group=0)
     helper = subprocess.Popen(
