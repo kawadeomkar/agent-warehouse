@@ -332,7 +332,8 @@ launcher, since the clone's refuses `--version`, or gives no line where `~/.loca
 `PATH` cut to its absolute entries (`release.py`'s `cleaned`), since each runs in or on a tree a release brought. The
 trust in a release tree's `.git/config` rests on git having written it: this run's own `git clone`, and for a first
 install the person's clone, whose `origin` alone is read. **A first install** has no release before it: the person
-clones the tag, checks it with `git verify-tag` and the one signers line the documentation gives, and runs that clone's
+clones the tag, checks it with `git verify-tag` and the one signers line
+[Installing aw](../../getting-started/install.md#2-write-the-signers-line) gives, and runs that clone's
 own `./aw install --from .`, which does the steps above from the fetch on, cloning the tag `HEAD` is at (one release's;
 where several name it, the one final release among them, which it says) from the clone itself and checking it against
 the clone's `release_signers`, and records the clone's `origin` as the repository later installs fetch from; the clone
@@ -385,7 +386,8 @@ replaces the one and a cleanup
 removes the other. `tests/unit/test_aw_install.py` holds it, with releases the test signs with keys of its own in a bare
 repository of its own and a stand-in `uv`, the vault's key file beside `releases/` byte for byte after every case, the
 person's git config sending hooks into the tree among them; and `tests/unit/test_aw_release_signers.py` holds the
-tracked `release_signers` to the owner's one key.
+tracked `release_signers` to the owner's one key, and `tests/unit/test_docs.py` the line
+[Installing aw](../../getting-started/install.md) gives to that file's, and its check's settings to `release.git`'s.
 
 **A release's check: `release.py`.** A release is an annotated git tag the owner signs with an SSH key (`git tag -s`
 under `gpg.format=ssh`, at their own terminal); nothing is built, uploaded or copied, and the tree is the tag's tree.

@@ -1,0 +1,164 @@
+# Installing aw
+
+`aw` runs two ways: from a checkout of the repository, as `./aw` at its top ([Your first deploy](first-deploy.md)),
+or installed, as a program of its own. An installed `aw` is a release, a git tag the project's owner signs, checked
+before it runs and kept in a folder of its own, with `aw` on your `PATH` in every folder; `aw install` later brings the
+next release, checked the same way. This page is the first install, on macOS or Linux, step by step: run each step's
+commands in one terminal, in order, and read what they print before going on.
+
+## What you need
+
+- **git**, 2.34 or later (the first that checks an SSH signature), and `ssh-keygen`, which comes with OpenSSH. On a
+  Mac, git comes with Apple's Command Line Tools: where `git --version` offers to install them instead of printing a
+  version, accept, or run `xcode-select --install`. On Ubuntu, `sudo apt install git` where it is missing;
+  `ssh-keygen` is there already.
+- **uv** 0.13.4 or later, on your `PATH` ([Requirements](requirements.md) says how to get it).
+- **The network.** The first install downloads the Python the program runs on (3.14, a build uv downloads) and every
+  package `uv.lock` pins, from PyPI, each held to the lock's hash; nothing is compiled. A first install cannot be made
+  offline. Later, an install takes from the network only what uv's cache does not hold already: see
+  [Later installs](#later-installs).
+
+You need no Python of your own, no `just`, and no administrator's rights: everything is written under your home.
+
+## 1. Choose the release
+
+```bash
+tag=v3.0.0-rc.3
+```
+
+The commands below read the release's tag from `$tag`, so run them in this terminal. A release is a tag whose name is
+a version; a hyphen makes a release candidate. The tags up to `v2.7.0` are not signed, and step 4 refuses them.
+
+## 2. Write the signers line
+
+```bash
+printf '%s\n' 'releases@agent-warehouse namespaces="git" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIG6LAbYjjqMwEW+fYr8Rk2ocms5Kk/hWYIRSOQKbwwuO' > ~/aw-release-signers
+```
+
+This writes the one key the project's releases are signed with into a file of git's allowed-signers form, and prints
+nothing. The key's fingerprint is `SHA256:kUMLVZoFbUtaqLvbgXIa1Z3GLT0MrdYz/x+6g/stg0s`. Take the line from this page,
+never from the clone you are about to check: the same line is in the release's `release_signers`, but a tag checked
+against the file it carries proves only that it agrees with itself.
+
+## 3. Clone the release
+
+```bash
+git clone --branch "$tag" https://github.com/kawadeomkar/agent-warehouse.git ~/agent-warehouse
+```
+
+git prints `Cloning into '…/agent-warehouse'...`, then `Note: switching to '<commit>'.` and a paragraph on the
+detached `HEAD`: the clone is the release's commit, on no branch, as it should be. A newer git also prints
+`warning: refs/tags/v3.0.0-rc.3 <object> is not a commit!`, which says only that the tag is an annotated tag, as every
+release is. Where `~/agent-warehouse` exists already, git refuses (`fatal: destination path '…' already exists and is not
+an empty directory.`): clone into another folder, and use that folder in step 4.
+
+## 4. Check the tag
+
+```bash
+cd ~/agent-warehouse
+git -c gpg.format=ssh -c gpg.ssh.program=ssh-keygen -c gpg.program=/usr/bin/false -c gpg.openpgp.program=/usr/bin/false -c gpg.x509.program=/usr/bin/false -c gpg.ssh.allowedSignersFile="$HOME/aw-release-signers" verify-tag "$tag"
+```
+
+git checks the tag's SSH signature against the file of step 2 alone: the other three signature programs are set to
+`/usr/bin/false`, so that neither an OpenPGP or X.509 signature nor a verifier your own git settings name can pass the
+check. These are the settings `aw install` checks every later release with. A release the owner signed prints this
+one line, and the command ends with status 0:
+
+```text
+Good "git" signature for releases@agent-warehouse with ED25519 key SHA256:kUMLVZoF…stg0s
+```
+
+The fingerprint is shortened here; git prints it whole, and it must be the one step 2 gives,
+`SHA256:kUMLVZoFbUtaqLvbgXIa1Z3GLT0MrdYz/x+6g/stg0s`. Go on only after that line, with that principal and that
+fingerprint. Anything else is a refusal, which ends with status 1:
+
+| The tag | What git says |
+|---|---|
+| Signed by a key the signers line does not name | `Good "git" signature with ED25519 key SHA256:…` with another fingerprint and no principal, then `No principal matched.`: the signature is good, but the key is not the project's |
+| Annotated, with no signature (every tag up to `v2.7.0`) | `error: no signature found` |
+| Lightweight, a name for a commit and nothing more | `error: v3.0.0-rc.3: cannot verify a non-tag object of type commit.` |
+
+After a refusal, do not run anything of the clone: remove it (`cd ~ && rm -rf ~/agent-warehouse`), and where the tag
+was one the project published, report it as `SECURITY.md` says.
+
+## 5. Install it
+
+```bash
+./aw install --from .
+```
+
+The clone is a checkout, so its launcher first makes the clone's own environment, saying `This checkout has no Python
+environment yet: it is made first, from uv.lock, as ./aw install makes it.`: uv downloads Python 3.14 and the lock's
+packages, the repository's own tools among them (about 300 MB, in `~/.local/share/agent-warehouse/checkouts/`), with
+a line for each. The installed program never uses that environment.
+
+Then the install itself, in its own folder, `~/.local/share/agent-warehouse/releases/v3.0.0-rc.3/`: it clones the
+tag the clone is at from the clone, checks its signature again against the clone's `release_signers` (the file step 4
+showed you can trust), makes the release's own environment with the packages the program runs on (about 40), writes
+the launcher `~/.local/bin/aw`, and records the clone's `origin`, this repository, as where later installs fetch from.
+It ends, with your home's path where these lines show `~`:
+
+```text
+Wrote ~/.local/bin/aw, which runs the installed program: have ~/.local/bin on your PATH.
+aw is now v3.0.0-rc.3, in ~/.local/share/agent-warehouse/releases/v3.0.0-rc.3.
+Nothing removes a release's folder yet: remove one you no longer need from ~/.local/share/agent-warehouse/releases yourself, never the one ~/.local/share/agent-warehouse/current names.
+Python 3.14 is on the newest patch this uv knows.
+```
+
+The installed program needs nothing of the clone after this: keep it to read the release's files, or remove it with
+its environment under `~/.local/share/agent-warehouse/checkouts/`. Where a newer release is installed already,
+`--from` refuses, and names the installed `aw` and its `aw install --version v3.0.0-rc.3`, which goes back to this one;
+an installed `aw` is updated with `aw install` ([Later installs](#later-installs)).
+
+## 6. Put ~/.local/bin on your PATH
+
+Open a new terminal and run `aw --version`. Where it prints the release, as below, this step is done. Where the shell
+says it has no command `aw`, `~/.local/bin` is not on your `PATH`.
+
+**On Ubuntu**, `~/.profile` adds `~/.local/bin` when you log in, once the folder exists: log out and in again, or run
+`. ~/.profile` in the terminal.
+
+**On macOS** nothing adds it, unless uv's own installer did: it adds the folder to your shell's files, where
+`brew install uv` does not. For zsh, the shell a Mac starts:
+
+```bash
+echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zprofile
+```
+
+For bash:
+
+```bash
+echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bash_profile
+```
+
+Then open a new terminal, and check:
+
+```bash
+aw --version
+```
+
+It prints the release, where it is installed and the Python it runs on:
+
+```text
+aw v3.0.0-rc.3, installed in ~/.local/share/agent-warehouse/releases/v3.0.0-rc.3, on Python 3.14.10
+```
+
+## 7. Set up the fleet
+
+The installed program runs `aw init` from any folder, and keeps the fleet in `~/.config/agent-warehouse/` where a
+checkout keeps it in `.aw/`: its state in `~/.local/state/agent-warehouse/`, and the vault's key in
+`~/.local/share/agent-warehouse/vault-key` ([Your first deploy](first-deploy.md#the-fleets-files-and-where-they-are) says what each file
+holds). Go on with [Proxmox access](proxmox-access.md) and then [Your first deploy](first-deploy.md), writing `aw`
+where they write `./aw`.
+
+## Later installs
+
+- `aw install --newer` says whether the repository has a newer release, and changes nothing.
+- `aw install` installs the newest: it fetches the tag from the repository the clone's `origin` named, checks it
+  against the `release_signers` of the release that runs (so a new key reaches you only in a release the key before
+  it signed), installs it beside the one that runs and switches to it. A release candidate is never offered as the
+  newest; `aw install --version v3.0.0-rc.3` installs one by its tag.
+- `aw install --rollback` goes back to the release before, which is kept.
+
+An update needs the repository for its tag. Its packages come from uv's cache where it holds them: a release whose
+`uv.lock` pins nothing new installs with no download from PyPI, and one that pins a new version needs PyPI for it.
