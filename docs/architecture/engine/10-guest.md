@@ -1181,7 +1181,8 @@ vault's: one it did not write is the owner's, neither removed nor written over, 
 by it; the marker is written with the vault's key and removed with the product's own. Each name is reserved in
 `fleet/paths.py`'s `RESERVED_ON_A_MACHINE`. `tests/unit/test_aw_machine_signins.py` holds the three markers after the
 three sign-ins on a listed stand-in machine, the claude marker's mode, the key never revealed in the run nor sent to it,
-and an owner's API key left in place.
+and an owner's API key left in place. The pin's updater name and channel (card F52) are written and removed on a listed
+machine by their own names, as on a VM, an owner's key kept beside them (`tests/unit/test_aw_claude_settings.py`).
 
 **Claude's sign-in kept on the machine** (card F16a, the add-on's: L27's sign-in from any device, which needs an attempt
 that outlives the run that started it). `lib/claude_vm/guest/signin/keeper.py` is 2.x's keeper (`browser_login.yml`,
