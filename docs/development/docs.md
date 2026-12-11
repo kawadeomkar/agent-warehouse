@@ -143,7 +143,10 @@ Pages) for the deploy to run.
 - a file of `docs/` is past pre-commit's `check-added-large-files` limit (500 KB), or the hook passes over one:
   split the page, as §16 is split into a page a section;
 - the README's set-up commands, files table or Proxmox token commands differ from the copies in
-  [Your first deploy](../getting-started/first-deploy.md) and [Proxmox access](../getting-started/proxmox-access.md).
+  [Your first deploy](../getting-started/first-deploy.md) and [Proxmox access](../getting-started/proxmox-access.md);
+- a page, a root page, a rules file, a file of `lib/`, `tools/`, `playbooks/` or `roles/`, or the justfile describes
+  3.0 against the product before it, by the day the two stood side by side or by the switch from one to the other,
+  instead of saying what 3.0 does.
 
 ## Writing a page
 

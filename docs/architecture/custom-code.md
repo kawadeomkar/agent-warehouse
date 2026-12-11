@@ -866,9 +866,8 @@ it imports, and the engine imports Ansible only as a child.
   one is built (an exact `str`, `int` or `bool`, a `Literal` by membership, a tuple item by item), then by the
   record's own `validate`. **`wire.py`**'s `to_wire` is the one way a record leaves: `format_version` and `kind`
   first, then its fields and the values its properties derive, through JSON, so a tuple arrives as a list.
-- **`store.py`** - `replace` swaps a file for new text atomically, keeping its mode (through a symlink, the file it names), and
-  `locked`, around a read and a replace, holds an exclusive `flock` on the file's folder, so two writers never
-  lose one's change.
+- **`store.py`** - `replace` swaps a file for new text atomically, keeping its mode (through a symlink, the file it
+  names).
 - **`refs.py`** names a VM and a command, the records the editors', the VPN's and status's models are made of: `VmRef`
   (a name, and a VM ID in Proxmox's range), `Action` (a command and its words, `line` its one display form) and
   `NextStep`.

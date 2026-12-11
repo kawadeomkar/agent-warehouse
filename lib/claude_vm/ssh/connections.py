@@ -105,8 +105,8 @@ UNSHARED = (
     " the most macOS binds a socket's path to, less the 17 ssh adds while it binds one): each connection to a machine,"
     " and to the Proxmox host, logs in alone, which is slower"
 )
-# Why the route through the Proxmox host is refused from a long home, in the new engine's words: route.hop_settings'
-# own names a setting of 2.x's inventory.
+# Why the route through the Proxmox host is refused from a long home, in the new engine's words. Its way out is
+# route.LONG_WAY_OUT, as route.hop_settings' own refusal's is: both raise it.
 LONG_HOP = (
     "VMs would be reached through {label}, on one shared connection whose socket, {socket}, would be longer than"
     " {most} bytes, the most a shared connection's socket may be"

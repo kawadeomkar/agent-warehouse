@@ -242,9 +242,10 @@ def test_every_just_command_named_is_one_the_justfile_accepts() -> None:
     assert problems == [], "\n".join(problems)
 
 
-# Where a `just <verb>` of aw's is looked for: where a just command is told, and the new engine's code.
-NEW_ENGINE = ("schema", "cli", "engine", "pve", "ssh", "vendors", "runs", "fleet", "guest", "control")
-AW_VERB_SOURCES = [*SOURCES, *(f"lib/claude_vm/{package}/**/*.py" for package in NEW_ENGINE)]
+# Where a `just <verb>` of aw's is looked for: where a just command is told, every module of lib/ and the fakes the
+# Molecule scenarios start; but REFUSED_ON_PURPOSE's three, decisions.md's history and the two tests that name such a
+# line to refuse it.
+AW_VERB_SOURCES = [*SOURCES, "lib/**/*.py", "tests/molecule/**/*.py"]
 
 
 def _aw_verbs_after_just(text: str, name: str = ""):

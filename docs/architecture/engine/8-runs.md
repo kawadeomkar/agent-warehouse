@@ -535,8 +535,7 @@ run in create's own clone follow side by side while another run finds `nextid` f
 a lock the test's process holds is never opened
 again by a probe, a read or a second take, each short write waits while another process holds its short lock, two
 writers under one, in two processes or two threads, keep both changes, and `take` of twenty machines beside 400 lock
-files stays under a tenth of a second; with scans that no module of the new engine calls `store.locked`, that the module
-keeps no pid, removes, moves or copies over no file, never truncates a record in any spelling and names a machine's lock from its host and name alone, that only it and `job.py` take a
+files stays under a tenth of a second; with scans that the module keeps no pid, removes, moves or copies over no file, never truncates a record in any spelling and names a machine's lock from its host and name alone, that only it and `job.py` take a
 `flock` (by any import of it) or a POSIX lock, and only it names the locks' folder (by `paths`' names, the literal
 `locks` or a constant of a module's own that holds it), that no module of the new engine removes the state folder or
 the locks' folder, which hold every lock file (a `Home`'s `state` among them, and a remover by any name the module
@@ -956,7 +955,7 @@ else, but under `login_desktop` to the clipboard (card I8); its locks are taken 
 
 **A run over several machines: `fleet_run.py`.** `each(context, machines, body, most, names=...)` starts `body(machine)`
 for each machine, by the key its events name it by (its identity, or a VM's stand-in until its join), never more than
-`most` at once: the setting `run_forks`, 20 by default as Ansible's `forks`, which `--set run_forks=30`
+`most` at once: the setting `run_forks`, 20 by default as `forks` in the repository's `ansible.cfg`, which `--set run_forks=30`
 changes for one run, and which the verb passes. Experiment 62 kept 20 for a laptop driving a fleet, layer 1's form A
 unchanged, with two behaviours to weigh, not faults: a machine whose remote task hangs holds its turn until layer 1's
 quiet limit of 3,600 s, and after a Ctrl-C that machine's ssh master stays until its remote task ends. The machines

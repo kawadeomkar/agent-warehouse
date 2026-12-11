@@ -112,7 +112,7 @@ roles/                            one role per concern, each with defaults/, met
 lib/claude_vm/                    the package (§7.10), and at its top the modules its parts reuse: records.py, every
                                   record's base, and wire.py, its one way out; refs.py, a VM and a command as data;
                                   proc.py, the processes under one, and their end; store.py, a file replaced
-                                  atomically under a lock on its folder; __init__.py, what
+                                  atomically; __init__.py, what
                                   a filter adapter shares, and the check tools/aw, tools/mcp and tools/docs.py make
                                   of their package; init.py, the
                                   rules an answer to a fleet's first settings follows; text.py and desktop.py, what a
