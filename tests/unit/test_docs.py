@@ -18,7 +18,10 @@ and links from docs/ that work on GitHub and break on the site.
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -1107,6 +1110,34 @@ def test_the_quick_start_matches_the_wiki():
     assert fragment(readme, "ssh-copy-id") == fragment(started / "proxmox-access.md", "ssh-copy-id")
     for marker in ("git clone", "aw deploy alpha\n```", "| File | Contents |"):
         assert fragment(readme, marker) == fragment(started / "first-deploy.md", marker), marker
+
+
+SIGNERS_LINE = re.compile(r'[\w.@+-]+ namespaces="[^"]*" ssh-[a-z0-9-]+ [A-Za-z0-9+/]+=*')
+FINGERPRINT = re.compile(r"SHA256:[A-Za-z0-9+/]{43}")
+
+
+def test_the_first_install_checks_the_tag_with_release_signers_line_as_aw_install_does():
+    """Installing aw gives the line a first install checks its tag with, so that a person takes it from the page and
+    never from the tag it checks: the page's one signers line is release_signers' one line, each fingerprint it shows
+    that key's, and its git verify-tag sets what release.git sets, reading the file the page writes. A new key changes
+    release_signers and the page in one commit."""
+    from claude_vm.cli import release
+
+    page = (DOCS / "getting-started" / "install.md").read_text()
+    signers = [each for each in (REPO / "release_signers").read_text().splitlines() if each and each[0] != "#"]
+    assert len(signers) == 1 and SIGNERS_LINE.findall(page) == signers
+    principal, key = signers[0].split()[0], signers[0].split()[-1]
+    fingerprint = "SHA256:" + base64.b64encode(hashlib.sha256(base64.b64decode(key)).digest()).decode().rstrip("=")
+    assert set(FINGERPRINT.findall(page)) == {fingerprint}
+    assert f'Good "git" signature for {principal} with ED25519 key {fingerprint[:15]}…{fingerprint[-5:]}' in page
+    [written] = re.findall(r"^printf .* > (\S+)$", page, flags=re.M)
+    [check] = [line for line in page.splitlines() if line.startswith("git ") and " verify-tag " in line]
+    words = shlex.split(check)
+    given = dict(words[i + 1].split("=", 1) for i, word in enumerate(words) if word == "-c")
+    pinned = release.git(written)
+    wanted = dict(pinned[i + 1].split("=", 1) for i, word in enumerate(pinned) if word == "-c")
+    assert given["gpg.ssh.allowedSignersFile"].replace("$HOME/", "~/", 1) == written
+    assert {**given, "gpg.ssh.allowedSignersFile": written} == wanted
 
 
 def test_the_security_models_permission_rules_are_the_ones_aw_mcp_prints():
