@@ -88,9 +88,10 @@ local run cannot reproduce from the git index alone.
 Pushing a `v*` tag runs `.github/workflows/release.yml`. It refuses a tag that is not an annotated
 `vMAJOR.MINOR.PATCH` (Semantic Versioning, a hyphen making a prerelease) on a commit of `main`, signed by a
 key `release_signers` names at that commit (`git verify-tag`, its verifier pinned to `ssh-keygen` as
-`aw install` pins it, [§16.3](engine/3-cli.md)), then publishes a GitHub release: the tag's message, then the
-notes GitHub generates - the pull requests merged since the previous release, in the sections
-`.github/release.yml` makes of their labels. Each pull request has that label from
+`aw install` pins it, [§16.3](engine/3-cli.md)) and named by its own object as `aw install` reads it (an older
+release's signed tag pushed under a new version's name is refused), then publishes a GitHub release: the tag's
+message, then the notes GitHub generates - the pull requests merged since the previous release, in the
+sections `.github/release.yml` makes of their labels. Each pull request has that label from
 `.github/workflows/labels.yml`, which gives it the one its title's tag names (`[feat]` is `enhancement`,
 `[fix]` is `bug`) and runs again when the title changes. It runs on `pull_request_target`, so that a fork's
 pull request is labelled too: that event hands it a token that can write, so it checks nothing out, and the
