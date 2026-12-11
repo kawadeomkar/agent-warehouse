@@ -6,10 +6,10 @@ allowed to fail, could fail and the pull request still merge. So the job set is 
 image every scenario runs, pinned by digest, which the weekly canary runs unpinned, and the wait for its containers'
 boot that every scenario starts with, since the boot empties /tmp under a module's payload.
 
-A release is an annotated SemVer tag on main (release.yml), signed by a key release_signers names at its commit, its
-notes the pull requests merged since the last one, grouped by the label labels.yml gives each from its title's tag
-(.github/release.yml). Their scripts run here against a stand-in gh, which records what it was asked, and a scratch
-repository with keys of the test's own, never GitHub. What a version
+A release is an annotated SemVer tag on main (release.yml), signed under its own name by a key release_signers names
+at its commit, its notes the pull requests merged since the last one, grouped by the label labels.yml gives each from
+its title's tag (.github/release.yml). Their scripts run here against a stand-in gh, which records what it was asked,
+and a scratch repository with keys of the test's own, never GitHub. What a version
 number promises about, as CONTRIBUTING.md lists it, is held to the justfile.
 """
 
@@ -871,6 +871,7 @@ def tagged(tmp_path_factory) -> Path:
     _git(work, *by_owner, "tag", "-s", "v1.0.0-rc.1", "-m", "The first candidate")
     _git(work, *by_stranger, "tag", "-s", "v0.4.0", "-m", "Signed by a key its commit does not name")
     _git(work, "tag", "-a", "v0.5.0", "-m", "Unsigned")
+    _git(work, "update-ref", "refs/tags/v0.7.0", _git(work, "rev-parse", "refs/tags/v0.1.0").strip())
     _git(work, "tag", "-a", "v1.2", "-m", "Two parts")
     _git(work, "tag", "v0.2.0")
     (work / "release_signers").write_text(signers[stranger])
@@ -925,19 +926,24 @@ def test_a_tag_that_is_no_release_is_refused_before_anything_is_published(tmp_pa
     assert f"::error::{tag} {said}" in run.stdout
 
 
+UNSIGNED = "is not signed by a key release_signers names at its commit: delete the tag and sign it again with that key"
+
+
 @pytest.mark.parametrize(
-    "tag",
+    ("tag", "said"),
     [
-        pytest.param("v0.4.0", id="signed-by-a-key-only-main-s-tip-names"),
-        pytest.param("v0.5.0", id="unsigned"),
+        pytest.param("v0.4.0", UNSIGNED, id="signed-by-a-key-only-main-s-tip-names"),
+        pytest.param("v0.5.0", UNSIGNED, id="unsigned"),
+        pytest.param(
+            "v0.7.0",
+            "is a signed tag named v0.1.0: delete the tag and sign the release again under its own name",
+            id="v0.1.0-s-signed-object-under-a-new-version-s-name",
+        ),
     ],
 )
-def test_a_tag_no_key_release_signers_names_at_its_commit_signed_is_refused_before_anything_is_published(
-    tmp_path, tagged, tag
-):
+def test_a_tag_aw_install_would_refuse_is_refused_before_anything_is_published(tmp_path, tagged, tag, said):
     run, calls, _ = _release(tmp_path, tagged, tag)
     assert run.returncode == 1 and calls == [], (run.stdout, run.stderr, calls)
-    said = "is not signed by a key release_signers names at its commit: delete the tag and sign it again with that key"
     assert f"::error::{tag} {said}" in run.stdout
 
 
@@ -949,6 +955,8 @@ def test_the_tag_is_checked_against_release_signers_at_its_commit_as_aw_install_
     words = release.git("$signers", "verify-tag")
     pinned = [word for before, word in zip(words, words[1:], strict=False) if before == "-c"]
     assert sorted(each.strip('"') for each in re.findall(r"-c (\S+)", settings)) == sorted(pinned)
+    named = checked.index('done <<< "$(git cat-file tag "refs/tags/$TAG")"')
+    assert checked.index("verify-tag") < named < checked.index('if [ "$named" != "$TAG" ]; then')
 
 
 # ----------------------------------------------------------------------------- what a version promises about ---
