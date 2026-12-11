@@ -15,28 +15,31 @@ process with it; the root's group is signalled whether or not it can still be lo
 a group leader, a child that has exited, a zombie, no longer answers for its group on macOS, and its children moved on
 the moment it exited, found under it no more. `end_under` signals what is under a process and never the process, its
 group or this one's: the new engine's run ends what it started, and goes on to say how it ended. An end that kills
-(SIGKILL) stops what its read found first (SIGSTOP), with their groups, and reads the table again for what they forked
-or left meanwhile, stopping that too, until a read finds nothing new or one cannot be made, then kills: a stopped
+(SIGKILL) stops what its read found first (SIGSTOP), and reads the table again for what they forked or left meanwhile,
+stopping that too, until a read finds nothing new or one cannot be made, then kills it and their groups: a stopped
 process forks nothing and exits no parent, and a worker forked between a read and a kill into a session of its own was
-PID 1's by the kill, out of reach. After `ROUNDS` reads, what the last found is killed unstopped. Nothing stopped is
-continued: SIGKILL ends it stopped. The stop, the reads and the kill run on a thread of their own, started before
-anything is stopped, which runs no handler: a handler's raise in the caller cuts none of it short. Whichever of the two
-claims the end first ends it, and the other leaves it: where that thread cannot start (a task limit a fork storm
-reaches), or a raise in the caller comes before the thread has claimed it, nothing is stopped and the kill goes out from
-the caller, once. What the thread raises is raised in the caller after the kill, which waits for it even where its wait
-is cut short by a raise. SIGQUIT is held off in both meanwhile, since its default (a Ctrl-\\) would end the process
-between the stop and the kill and leave the tree stopped. A SIGTERM or SIGHUP end stops nothing, since a stopped process
-could take no grace; what outlives it is killed by a later end. `end_under` also ends each process carrying a mark it is
-given (`carrying`'s), with what is under it, as layer1's end does: a worker whose parent exited before the end is under
-no process the end reads. On macOS a word of a process's arguments that is the mark reads as carrying it too (ps -E
-prints the environment after them): the value is the job's own, random, so a process whose arguments name it was handed
-it by the run. The environments are read once an end, at its first read, and on macOS in the same ps as the table. The
-interrupts are held off while the table is read and the tree signalled, since a second one - a hangup moments after a
-kill - would otherwise end the end itself. `_held_off` holds them around a call: blocked and put back by `_signal`'s own
-call, which changes the mask before it runs a handler due, the block inside the `try` that puts it back and that `try`'s
-body one call, so that a handler that raises anywhere in the hold leaves none of them blocked in the thread, for every
-program it starts after. A loop stays out of the `try` itself: CPython 3.14's exception table leaves out the backward
-jump an `if` with no `else` ends a loop's body with, where a handler's raise passes the `finally` by.
+PID 1's by the kill, out of reach. The stop goes to each pid a read named, never to a group: a group's stop reaches what
+no read named, which can leave the group as the stop reaches it (a `setsid`) and, where the next read fails, is named by
+no kill: it stayed stopped for good (`test_processes.py`'s group-leaving case). After `ROUNDS` reads, what the last
+found is killed unstopped. Nothing stopped is continued: SIGKILL ends it stopped. The stop, the reads and the kill run
+on a thread of their own, started before anything is stopped, which runs no handler: a handler's raise in the caller
+cuts none of it short. Whichever of the two claims the end first ends it, and the other leaves it: where that thread
+cannot start (a task limit a fork storm reaches), or a raise in the caller comes before the thread has claimed it,
+nothing is stopped and the kill goes out from the caller, once. What the thread raises is raised in the caller after the
+kill, which waits for it even where its wait is cut short by a raise. SIGQUIT is held off in both meanwhile, since its
+default (a Ctrl-\\) would end the process between the stop and the kill and leave the tree stopped. A SIGTERM or SIGHUP
+end stops nothing, since a stopped process could take no grace; what outlives it is killed by a later end. `end_under`
+also ends each process carrying a mark it is given (`carrying`'s), with what is under it, as layer1's end does: a worker
+whose parent exited before the end is under no process the end reads. On macOS a word of a process's arguments that is
+the mark reads as carrying it too (ps -E prints the environment after them): the value is the job's own, random, so a
+process whose arguments name it was handed it by the run. The environments are read once an end, at its first read, and
+on macOS in the same ps as the table. The interrupts are held off while the table is read and the tree signalled, since
+a second one - a hangup moments after a kill - would otherwise end the end itself. `_held_off` holds them around a call:
+blocked and put back by `_signal`'s own call, which changes the mask before it runs a handler due, the block inside the
+`try` that puts it back and that `try`'s body one call, so that a handler that raises anywhere in the hold leaves none
+of them blocked in the thread, for every program it starts after. A loop stays out of the `try` itself: CPython 3.14's
+exception table leaves out the backward jump an `if` with no `else` ends a loop's body with, where a handler's raise
+passes the `finally` by.
 
 A mask is a thread's own: a signal sent to the process goes to any thread that does not block it, and Python then runs
 its handler in the main thread wherever that is, inside the hold too. So in a process whose main thread takes this hold
@@ -197,14 +200,16 @@ def _carries(pid: int, mark: bytes) -> bool:
 
 
 def _signal(pids: list[int], groups: set[int], signum: int, spared: frozenset[int] = frozenset()) -> None:
-    """Signal each of pids, their groups and groups, but this process's own group and the groups spared."""
+    """Signal each of pids, and but for SIGSTOP their groups and groups, but this process's own group and the groups
+    spared; each pid's group added to groups, for the kill after a stop."""
     own = os.getpgrp()
     for each in pids:
         with contextlib.suppress(ProcessLookupError, PermissionError):
             groups.add(os.getpgid(each))
-    for group in groups - {own, *spared}:
-        with contextlib.suppress(ProcessLookupError, PermissionError):
-            os.killpg(group, signum)
+    if signum != signal.SIGSTOP:
+        for group in groups - {own, *spared}:
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.killpg(group, signum)
     for each in pids:
         with contextlib.suppress(ProcessLookupError, PermissionError):
             os.kill(each, signum)
@@ -303,9 +308,9 @@ def _stopped(
     groups: set[int],
     spared: frozenset[int],
 ) -> None:
-    """pids and their groups stopped, and the table read again, what find finds in it that pids lacks added to them and
-    stopped too, until a read finds nothing new or one cannot be made; once ROUNDS reads have, what the last found is
-    added unstopped, for the kill."""
+    """pids stopped, each alone (_signal), their groups kept for the kill, and the table read again, what find finds in
+    it that pids lacks added to them and stopped too, until a read finds nothing new or one cannot be made; once ROUNDS
+    reads have, what the last found is added unstopped, for the kill."""
     for _ in range(ROUNDS):
         _signal(pids, groups, signal.SIGSTOP, spared)
         try:
