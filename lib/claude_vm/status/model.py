@@ -387,9 +387,9 @@ def status_fleet(
             nodes,
             [e for e in listing if isinstance(e, dict) and e.get("type", "qemu") in ("qemu", "lxc")],
             settings.get("api_user") or "",
+            settings.get("api_token") or "",
             _host_flag(settings),
             printed_line(settings, "init", ""),
-            settings.get("api_token") or "",
         ),
         "template": template
         if template
@@ -416,16 +416,16 @@ def status_fleet(
 
 
 def status_capacity(
-    nodes: Json, entries: Sequence[Part], user: str = "", host_flag: str = "", init: str = "", token: str = ""
+    nodes: Json, entries: Sequence[Part], user: str, token: str, host_flag: str = "", init: str = ""
 ) -> list[Record]:
     """Each node's CPU threads and memory beside what the guests on it hold - every VM and container, this project's and
-    others' - for
-    the size of the next one: how much memory is in use now and free, and how much the running VMs could take of it
-    (``unallocated``, which ballooning and an idle guest can leave above what is free). A node's figures are read only
-    with Sys.Audit; without it Proxmox lists the node alone, ``read`` is false, and ``grant`` says how to give it to
-    the API token, ``token`` of ``user``: the lines the report prints, and an agent reads in the JSON - aw init's run,
-    ending with ``host_flag``, on a host of one node, and the commands in a cluster, where that run grants it on
-    one node only. init is that run's line where the caller printed it (aw status's), else the default."""
+    others' - for the size of the next one: how much memory is in use now and free, and how much the running VMs could
+    take of it (``unallocated``, which ballooning and an idle guest can leave above what is free). A node's figures are
+    read only with Sys.Audit; without it Proxmox lists the node alone, ``read`` is false, and ``grant`` says how to
+    give it to the API token ``token`` of ``user`` (the host file's token_id and token_user): the lines the report
+    prints, and an agent reads in the JSON - aw init's run, ending with ``host_flag``, on a host of one node, and the
+    commands in a cluster, where that run grants it on one node only. init is that run's line where the caller printed
+    it (aw status's), else the default."""
     # Each node a JSON object of Proxmox's, its figures read as numbers only where read holds each to be one.
     named: list[Json] = sorted(
         (n for n in nodes or [] if isinstance(n, dict) and n.get("node")), key=lambda n: n["node"]
@@ -461,7 +461,7 @@ def status_capacity(
                 **held,
                 "grant": []
                 if read or node.get("status", "") not in ("online", "")
-                else grant(node["node"], user, host_flag, cluster=len(named) > 1, init=init, token=token),
+                else grant(node["node"], user, token, host_flag, cluster=len(named) > 1, init=init),
             }
         )
     return shown

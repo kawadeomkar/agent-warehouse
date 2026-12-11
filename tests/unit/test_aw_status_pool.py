@@ -789,14 +789,14 @@ def test_the_grant_lines_name_the_role_the_user_and_the_token_aw_init_makes() ->
     """status's names for what aw init makes are engine/access.py's, which it may not import: the role holds Sys.Audit
     and init grants it on its node to the user and to the token, so the line of a host of one node, which sends a
     person to aw init, says what init does there (review 431's M3: the lines named 2.x's role, given to the user)."""
-    assert (proxmox.ACCESS_ROLE, proxmox.ACCESS_USER, proxmox.ACCESS_TOKEN) == (access.ROLE, access.USER, access.TOKEN)
+    assert proxmox.ACCESS_ROLE == access.ROLE
     made = access.objects(access.Host(FLEET, "pve", "local-lvm", ("vmbr0",)))
     [role] = [each for each in made if isinstance(each, access.Role) and each.name == access.ROLE]
     full_id = f"{access.USER}!{access.TOKEN}"
     assert "Sys.Audit" in role.privileges, role
     granted = {(each.path, each.role, each.subject) for each in made if isinstance(each, access.Grant)}
     assert {("/nodes/pve", access.ROLE, who) for who in (access.USER, full_id)} <= granted
-    said, run = proxmox.proxmox_read_grant("pve", "", " --host nuc")
+    said, run = proxmox.proxmox_read_grant("pve", access.USER, access.TOKEN, " --host nuc")
     assert full_id in said and run.startswith("aw init --host nuc,") and f"role {access.ROLE} " in run, run
 
 

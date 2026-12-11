@@ -8,7 +8,7 @@
   what it never does.
 
 aw status itself, run over a fleet folder against the fake Proxmox, is tests/unit/test_aw_status_read.py's,
-test_aw_status_vms.py's, test_aw_status_route.py's, test_aw_status_live.py's and test_aw_status_pool.py's.
+test_aw_status_roles.py's, test_aw_status_route.py's, test_aw_status_live.py's and test_aw_status_pool.py's.
 """
 
 from __future__ import annotations
@@ -16,8 +16,10 @@ from __future__ import annotations
 import ast
 import inspect
 import io
+import itertools
 import json
 import re
+import shlex
 import signal
 import sys
 
@@ -435,6 +437,42 @@ def test_proxmox_not_answering_is_one_unread_item_with_the_hint() -> None:
     assert [(it["level"], it["text"], it["command"]) for it in model["attention"]] == [
         ("unread", "Could not list the VMs", "check proxmox_api_host")
     ]
+
+
+def _commands_drawn(drawn: list[str]) -> list[str]:
+    """Each command in drawn lines, as a shell joins its lines: a backslash that ends a line, and the newline, gone."""
+    joined = "\n".join(line.strip() for line in drawn).replace("\\\n", "")
+    return [line for line in joined.split("\n") if line.startswith("pveum ")]
+
+
+def test_a_cluster_node_s_grant_commands_name_the_host_s_token_and_draw_within_the_report_as_the_commands() -> None:
+    # Two nodes the token cannot read, one's name as long as Proxmox lets one be; the host's file names a token of its
+    # own, which aw status's settings pass on (cli/status_inputs.py).
+    long = "node-" + "x" * 58
+    listed = {"status": 200, "json": {"data": [{"node": "pve"}, {"node": long}]}}
+    lists = [{"item": "cluster/resources?type=node", **listed}]
+    settings = {**SETTINGS, "api_user": "ops@pve", "api_token": "t1"}
+    fleet = S.status_fleet([], tagged=[], requested=[], lists=lists, settings=settings)
+    assert [(node["node"], node["read"]) for node in fleet["capacity"]] == [(long, False), ("pve", False)]
+    role = proxmox_filters.ACCESS_ROLE
+    for node in fleet["capacity"]:
+        acl = ["pveum", "acl", "modify", f"/nodes/{node['node']}", "--users", "ops@pve", "--tokens", "ops@pve!t1"]
+        assert node["grant"][1:] == [
+            shlex.join(["pveum", "role", "modify", role, "--append", "1", "--privs", "Sys.Audit"]),
+            shlex.join([*acl, "--roles", role]),
+        ]
+        # The token's ! quoted, so that an interactive bash, root's, takes no history expansion from it.
+        assert " --tokens 'ops@pve!t1' " in node["grant"][2] and node["grant"][2].count("!") == 1
+    drawn = [screen.plain(line) for line in T._capacity_lines({"capacity": S.status_clean(fleet)["capacity"]})]
+    assert max(len(line) for line in drawn) <= T.WIDTH
+    assert _commands_drawn(drawn) == [command for node in fleet["capacity"] for command in node["grant"][1:]]
+    # The commands are broken between words alone, each line after a continuation indented under its command; the
+    # long node's acl command takes three lines.
+    went_on = [after for before, after in itertools.pairwise(drawn) if before.endswith(" \\")]
+    assert went_on and all(line.startswith(f"{'':14}") and line[14] != " " for line in went_on)
+    acl = drawn.index(f"{'':12}pveum acl modify \\")
+    assert drawn[acl + 1] == f"{'':14}/nodes/{long} \\"
+    assert not drawn[acl + 2].endswith("\\")
 
 
 # ----------------------------------------------------------------------------------------------- report ----

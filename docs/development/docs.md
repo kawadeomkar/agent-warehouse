@@ -134,7 +134,7 @@ Pages) for the deploy to run.
 - a page, `CLAUDE.md` or a rules file names a repository path in backticks that is neither a file or folder of
   the checkout nor one git ignores on purpose, as a file moved or renamed leaves its old path behind;
 - a page, a root page or a rules file names a test file (`test_*.py`), in prose, a code span or a link, that is no
-  file of the repository;
+  file of the repository, or not one at the path its folders give where it names them;
 - a rule group of `CLAUDE.md` or a rules file is past 8 lines, links no section of `docs/`, or names no test
   that holds it or one that does not exist; a rules file's `paths:` glob names no file of the checkout, a
   file or test one of its groups names is one its globs miss, the file is past 200 lines, or `CLAUDE.md`
