@@ -456,6 +456,7 @@ def _fleet(
         "settings": {
             "tag": label,
             "api_user": fields.token_user,
+            "api_token": fields.token_id,
             "template_name": base,
             "template_custom": bool(custom),
             "template_rebuild": value["proxmox_template_rebuild"] is True,

@@ -102,11 +102,7 @@ LINES = [
         "lib/claude_vm/editors/common.py",
         'MARKER: Final = "// Written by aw code (agent-warehouse); edits here are overwritten."',
     ),
-    (
-        "lib/claude_vm/editors/common.py",
-        'MARKER_1X: Final = "// Written by just code (claude-on-proxmox); edits here are overwritten."',
-    ),
-    ("lib/claude_vm/editors/zed.py", "foreign = head is not None and head not in (common.MARKER, common.MARKER_1X)"),
+    ("lib/claude_vm/editors/zed.py", "foreign = head is not None and head != common.MARKER"),
     # The note aw code writes beside a carried memory folder's notes on the VM, which a later copy writes again while it
     # is as written and leaves otherwise.
     ("lib/claude_vm/claude_config.py", 'NOTE = "carried-by-aw-code.md"'),

@@ -471,8 +471,7 @@ same, since a lone surrogate in a prompt could not be UTF-8. It writes `settings
 `to_nice_json(indent=2)` writes it, the form layer 2's `claude-settings` step writes too, so that the next run finds it
 unchanged.
 
-Covered by `tests/unit/test_aw_handoff.py`, with real git checkouts and canned transcripts, which K24 moved
-`test_session_handoff.py`'s cases into, by `tests/unit/test_aw_export.py` (the save's unpack) and by
+Covered by `tests/unit/test_aw_handoff.py`, with real git checkouts and canned transcripts, by `tests/unit/test_aw_export.py` (the save's unpack) and by
 `tests/unit/test_aw_carry.py` (the settings and memory).
 
 ## 7.7 `lib/claude_vm/status/` — aw status's model and its run
@@ -826,10 +825,7 @@ is drawn as one run, its parts in turn:
 
 Covered by `tests/unit/test_live_region.py` (the region against a stand-in `Display`, whose `display`,
 `prompt_until`, `do_var_prompt` and lock it holds to ansible-core's), `tests/unit/test_screen.py`,
-`tests/unit/test_vt.py` (the small terminal, a stream cut anywhere), the 2.x `test_live_commands.py` until K14
-removed it (a stand-in recipe in parts at a pseudo-terminal: passed through piped, without a title, with a `-v` and
-without the engine's packages; drawn as one run, its failed part's end whole, its log every line, its state the run's
-alone, Ctrl-C, a playbook as a part, and an end with no state), and each output's own live tests.
+`tests/unit/test_vt.py` (the small terminal, a stream cut anywhere), and each output's own live tests.
 
 ## 7.10 `lib/claude_vm/` — the package, its rules, and the modules at its top
 

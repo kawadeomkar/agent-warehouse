@@ -85,7 +85,8 @@ take (experiment 6 put no such VMID in a pool).
 
 Users, roles, ACL entries and tokens are made as pve-access-control's API2
 modules make them: POST /access/users (userid, expire), POST /access/roles
-(roleid, privs), PUT /access/acl (path, roles, users, tokens, propagate,
+(roleid, privs), PUT /access/roles/<roleid> (privs, appended with append=1,
+else in place of the role's), PUT /access/acl (path, roles, users, tokens, propagate,
 delete; the fake has no groups), and POST
 /access/users/<userid>/token/<tokenid> (privsep, 1 unless given; expire, the
 user's unless given; comment), which answers info, value - the token's
@@ -1579,6 +1580,17 @@ class Handler(BaseHTTPRequestHandler):
                 return self._refused("create role failed", f"role '{roleid}' already exists")
             privs = set(privs)
             ROLES[roleid] = privs
+            return self._reply(200, None)
+        if len(rest) == 2 and rest[0] == "roles" and method == "PUT":
+            # As update_role: the role must exist; its privileges, held to those defined, are appended with append=1
+            # and replace the role's otherwise.
+            privs = split_list(params.get("privs"))
+            unknown = [privilege for privilege in privs if privilege not in DEFINED]
+            if unknown:
+                return self._parameters_refused({"privs": INVALID_PRIVILEGE.format(privilege=unknown[0])})
+            if rest[1] not in ROLES:
+                return self._refused("update role failed", f"role '{rest[1]}' does not exist")
+            ROLES[rest[1]] = (ROLES[rest[1]] if truthy(params.get("append", "0")) else set()) | set(privs)
             return self._reply(200, None)
         if rest == ["acl"] and method == "PUT":
             return self._acl(params)

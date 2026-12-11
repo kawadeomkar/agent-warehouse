@@ -587,7 +587,7 @@ so a `destroy` call that names `confirm` hears the table's sentence; a verb's wo
 what the one check refuses, its rules among them (`settings.5` refuses `settings edit` beside `--json`, which both settings
 tools give, so neither opens an editor on the person's screen), so that the printer's words that the program is at fault are never
 said of an agent's value; and last a line the printer will not write, its `Unwritten` said as the refusal. It imports
-`schema/` and the standard library alone. `tests/unit/test_aw_mcp_tools.py` carries `test_mcp_tools.py`'s holds against
+`schema/` and the standard library alone. `tests/unit/test_aw_mcp_tools.py` holds the tools against
 the table: every verb a tool or a reason, every option and word one fate for each tool that runs it, one added with
 no fate failing by name, every verb whose run is a job started detached; each word a tool does not take tried and
 refused with no child started; a value with a space one word, a word with a leading `-` refused; the schemas valid,
@@ -732,4 +732,4 @@ a release) is refused, never said back. The dialog says the file the read names 
 settings <name> --value <value> --json` (or `--reset`). The server keeps no list of settings of its own, and loads
 nothing of `fleet/`: the program it runs answers for the table it holds. `init` asks nothing and makes nothing on
 Proxmox (`--no-prompt`, fixed), and takes no secret or secret's file (`--token-secret-file` and `--print-commands`
-refused by the table). `tests/unit/test_aw_mcp_confirm.py` holds it, with `test_mcp_confirm.py`'s cases carried.
+refused by the table). `tests/unit/test_aw_mcp_confirm.py` holds it.

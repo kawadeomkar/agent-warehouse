@@ -214,6 +214,7 @@ def test_a_guest_of_another_pool_moves_only_with_allow_move_and_a_refusal_writes
         ("POST", "access/users", {"userid": "engine@pve"}, "create user failed: user 'engine@pve' already exists"),
         ("POST", "access/users", {"userid": "x@pve", "groups": "admins"}, "create user failed: no such group 'admins'"),
         ("POST", "access/roles", {"roleid": "Engine"}, "create role failed: role 'Engine' already exists"),
+        ("PUT", "access/roles/Absent", {"privs": "Sys.Audit"}, "update role failed: role 'Absent' does not exist"),
         (
             "PUT",
             "access/acl",
