@@ -60,7 +60,20 @@ def version(root: Path) -> str:
 
 
 def main(argv: list[str]) -> int:
-    """argv as tools/aw hands it on: its own path, then the words typed. Returns the exit status."""
+    """argv as tools/aw hands it on: its own path, then the words typed. Returns the exit status, the verb's own where
+    standard output was closed under it: said quietly, standard output then /dev/null (§16.3)."""
+    status = EXITS["refused"]
+    try:
+        status = _main(argv)
+        sys.stdout.flush()
+    except BrokenPipeError:
+        devnull = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(devnull, sys.stdout.fileno(), inheritable=False)
+        os.close(devnull)
+    return status
+
+
+def _main(argv: list[str]) -> int:
     program, words = argv[0], argv[1:]
     os.environ.pop(MARKER, None)
     printer.started_as(os.environ.pop(STARTED_AS, None))

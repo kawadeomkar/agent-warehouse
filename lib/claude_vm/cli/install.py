@@ -14,7 +14,7 @@ import shutil
 import signal
 import sys
 import tempfile
-from collections.abc import Awaitable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TextIO
 from urllib.parse import urlsplit
@@ -651,6 +651,13 @@ def _with_user(origin: str) -> bool:
     return password is not None or (user is not None and not origin.lower().startswith(SSH_URLS))
 
 
+def not_a_commit(tag: str) -> Callable[[str], bool]:
+    """Whether a line is git's warning that tag, an annotated tag, is not a commit, which git clone --branch says of
+    every release (X47's finding 4): nothing a person acts on."""
+    start, end = f"warning: refs/tags/{tag} ", " is not a commit!"
+    return lambda said: said.startswith(start) and said.endswith(end) and len(said) > len(start) + len(end)
+
+
 def _removed(path: Path) -> None:
     if path.is_symlink() or not path.is_dir():
         path.unlink(missing_ok=True)
@@ -797,27 +804,36 @@ class _Steps:
         against signers, and only then checked out. None where it is, else the status."""
         from claude_vm.cli import release
 
-        argv = ["git", *PINNED, "clone", "--no-local", "--no-checkout", "--depth", "1", "--branch", tag, "--"]
+        argv = ["git", *PINNED, "clone", "--quiet", "--no-local", "--no-checkout", "--depth", "1", "--branch", tag]
+        argv += ["--"]
         argv += [source, str(folder)]
-        status = await _relayed(self.ctx, argv, folder.parent, release.cleaned(self.environ), self.away)
+        cleaned = release.cleaned(self.environ)
+        status = await _relayed(self.ctx, argv, folder.parent, cleaned, self.away, dropped=not_a_commit(tag))
         if status is None:
             return EXITS["cancelled"]
+        plain = release.plain(source)
         if status != 0:
-            self.refuse(f"git clone of {tag} from {release.plain(source)} ended with exit {status}.")
+            self.refuse(f"git clone of {tag} from {plain} ended with exit {status}.")
             return EXITS["failed"]
-        moved = f"{folder} is not at the tag {tag}, which git clone was asked for."
-        head = await self.checked(folder, tag, signers, moved)
+        where = f"the clone of {tag} from {plain}"
+        moved = f"The clone of {tag} from {plain} is not at the tag {tag}, which git clone was asked for."
+        head = await self.checked(folder, tag, signers, moved, where, plain)
         if head is None:
             return EXITS["failed"]
         argv = ["git", *PINNED, "checkout", "--quiet", "--force", "--detach", head]
-        return None if await self.read(argv, folder, f"{folder}'s tree: git checkout") is not None else EXITS["failed"]
+        checkout = await self.read(argv, folder, f"The tree of {where}: git checkout")
+        return None if checkout is not None else EXITS["failed"]
 
-    async def checked(self, folder: Path, tag: str, signers: Path, moved: str) -> str | None:
+    async def checked(
+        self, folder: Path, tag: str, signers: Path, moved: str, where: str | None = None, named: str | None = None
+    ) -> str | None:
         """The commit of folder's HEAD, where it is the tag's and the tag passes the check against signers, by folder's
-        own .git alone; None, said (moved where HEAD is another commit), where not."""
+        own .git alone; None, said (moved where HEAD is another commit), where not. Each sentence names folder as where
+        says (the tag's tree as named), and the signers as the release_signers of the program that runs."""
         from claude_vm.cli import release
 
-        head = await self.read(["git", "rev-parse", "--verify", "HEAD"], folder, f"{folder}'s HEAD: git rev-parse")
+        shown = where or str(folder)
+        head = await self.read(["git", "rev-parse", "--verify", "HEAD"], folder, f"The HEAD of {shown}: git rev-parse")
         tagged = await self.read(
             ["git", "rev-parse", "--verify", f"refs/tags/{tag}^{{commit}}"], folder, f"The tag {tag}: git rev-parse"
         )
@@ -826,7 +842,10 @@ class _Steps:
         if head.strip() != tagged.strip():
             self.refuse(moved)
             return None
-        refused = await release.verify(self.ctx.job, str(folder), tag, str(signers), self.environ)
+        own = str(PROGRAM_ROOT / SIGNERS)
+        refused = await release.verify(
+            self.ctx.job, str(folder), tag, str(signers), self.environ, tree_named=named, signers_named=own
+        )
         if refused is not None:
             self.refuse(refused)
             return None
@@ -968,11 +987,17 @@ class _Steps:
 
 
 async def _relayed(
-    ctx: Context, argv: list[str], cwd: Path, env: Mapping[str, str], away: bool, heard: list[str] | None = None
+    ctx: Context,
+    argv: list[str],
+    cwd: Path,
+    env: Mapping[str, str],
+    away: bool,
+    heard: list[str] | None = None,
+    dropped: Callable[[str], bool] | None = None,
 ) -> int | None:
     """argv run in cwd with env as a child of ctx's run, in a group of its own, each line it says an event of the run,
-    said on its stream where the run is attached and kept in heard where given; at the run's cancel its group is sent
-    SIGINT (§16.3). Its exit status, None where the run was cancelled."""
+    said on its stream where the run is attached and kept in heard where given, but a line dropped takes; at the run's
+    cancel its group is sent SIGINT (§16.3). Its exit status, None where the run was cancelled."""
     import asyncio
 
     from claude_vm.runs import children
@@ -993,7 +1018,9 @@ async def _relayed(
     assert process.stdout is not None and process.stderr is not None
     out = None if away else sys.stdout
     err = None if away else sys.stderr
-    relayed = asyncio.gather(_relay(ctx, process.stdout, out, heard), _relay(ctx, process.stderr, err, heard))
+    relayed = asyncio.gather(
+        _relay(ctx, process.stdout, out, heard, dropped), _relay(ctx, process.stderr, err, heard, dropped)
+    )
     ended = asyncio.ensure_future(_ended(process, relayed))
     stopped = asyncio.ensure_future(ctx.cancelled.wait())
     try:
@@ -1014,8 +1041,15 @@ async def _ended(process: Process, relayed: Awaitable[object]) -> int:
     return await process.wait()
 
 
-async def _relay(ctx: Context, stream: StreamReader, shown: TextIO | None, heard: list[str] | None = None) -> None:
-    """Each line stream gives, to its end: an event of the run, said on shown where there is one, kept in heard."""
+async def _relay(
+    ctx: Context,
+    stream: StreamReader,
+    shown: TextIO | None,
+    heard: list[str] | None = None,
+    dropped: Callable[[str], bool] | None = None,
+) -> None:
+    """Each line stream gives, to its end: an event of the run, said on shown where there is one, kept in heard; none
+    of it where dropped takes the line."""
     kept = b""
     while True:
         read = await stream.read(CHUNK)
@@ -1024,7 +1058,8 @@ async def _relay(ctx: Context, stream: StreamReader, shown: TextIO | None, heard
         kept += read
         *lines, kept = kept.split(b"\n")
         for each in lines:
-            _said(ctx, each, shown, heard)
+            if dropped is None or not dropped(each.decode("utf-8", "replace").rstrip("\r")):
+                _said(ctx, each, shown, heard)
         while len(kept) >= CHUNK:
             _said(ctx, kept[:CHUNK], shown, heard)
             kept = kept[CHUNK:]
@@ -1036,6 +1071,7 @@ def _said(ctx: Context, raw: bytes, shown: TextIO | None, heard: list[str] | Non
     decoded = raw.decode("utf-8", "replace").rstrip("\r")
     ctx.emit("report", None, decoded)
     if shown is not None:
-        print(decoded, file=shown, flush=True)
+        with contextlib.suppress(BrokenPipeError):
+            print(decoded, file=shown, flush=True)
     if heard is not None:
         heard.append(decoded)

@@ -283,15 +283,24 @@ def _unchanged_outside(world: World, before: dict[str, tuple[int, int, int]]) ->
     assert not differ, [(path, before.get(path), after.get(path)) for path in differ]
 
 
-def _first(world: World, *words: str, tag: str = "v1.0.0") -> subprocess.CompletedProcess[str]:
+def _first(
+    world: World, *words: str, tag: str = "v1.0.0", first: tuple[Path, ...] = ()
+) -> subprocess.CompletedProcess[str]:
     """A first install: a clone of tag (clone/, or clone-<tag>/ for another), the person's own, and its own aw install
-    --from . with words."""
+    --from . with words, the folders first first on PATH."""
     clone = world.top / ("clone" if tag == "v1.0.0" else f"clone-{tag}")
     if not clone.exists():
         _git(world.top, "clone", "-q", "--branch", tag, str(world.source), str(clone))
     before = _outside(world)
     result = run_launcher(
-        "install", "--from", ".", *words, home=world.home, launcher=clone / "aw", cwd=clone, first_on_path=(world.uv,)
+        "install",
+        "--from",
+        ".",
+        *words,
+        home=world.home,
+        launcher=clone / "aw",
+        cwd=clone,
+        first_on_path=(*first, world.uv),
     )
     _unchanged_outside(world, before)
     return result
@@ -474,13 +483,23 @@ def test_the_installed_program_goes_to_the_newest_release_or_another_and_keeps_t
 def test_a_tag_the_running_release_does_not_allow_leaves_no_folder_and_the_link_and_launcher_as_they_were(
     world,
 ) -> None:
-    """The newest tag signed by a key the running release's signers file does not name, though its own names it."""
+    """The newest tag signed by a key the running release's signers file does not name, though its own names it. X47's
+    finding 5 (card H49): the refusal named the staging folder, removed, and the signers' copy in the temporary
+    folder, gone; it names the repository and the running release's release_signers, and no path under TMPDIR, a
+    folder of the test's own, as macOS's /var/folders is."""
     _installed_first(world)
     _release(world, "v1.2.0", world.stranger, world.stranger)
     launcher = (world.home / ".local" / "bin" / "aw").read_bytes()
-    result = _installed(world, "install")
+    tmpdir = world.home / "tmpdir"
+    tmpdir.mkdir()
+    result = _installed(world, "install", env={"TMPDIR": str(tmpdir)})
     assert result.returncode == EXITS["failed"], result.stderr
-    assert "No principal matched" in result.stderr, result.stderr
+    signers = Path(os.path.realpath(world.data / "releases" / "v1.0.0")) / "release_signers"
+    refused = f"error: The tag v1.2.0 of {world.source} is no release signed by a key {signers} allows: git verify-tag"
+    assert refused in result.stderr and "No principal matched" in result.stderr, result.stderr
+    words = result.stdout + result.stderr
+    assert str(tmpdir) not in words, words
+    assert "aw-signers-" not in words and "/.v1.2.0." not in words, words
     assert not (world.data / "releases" / "v1.2.0").exists()
     assert _current(world) == "releases/v1.0.0"
     assert (world.home / ".local" / "bin" / "aw").read_bytes() == launcher
@@ -489,6 +508,55 @@ def test_a_tag_the_running_release_does_not_allow_leaves_no_folder_and_the_link_
     taken = _installed(world, "install", "--version", "v1.1.0")
     assert taken.returncode == EXITS["done"], taken.stderr
     assert _current(world) == "releases/v1.1.0"
+
+
+def test_git_s_warning_that_the_annotated_tag_is_no_commit_is_not_said(world) -> None:
+    """X47's finding 4 (card H49): git clone --branch of an annotated tag says, on git 2.39 to 2.53, that the tag is not
+    a commit, which reached the person on every install that fetched. A git first on PATH says it before the real git
+    runs, as those do; the run says it nowhere."""
+    real = shutil.which("git")
+    folder = world.top / "warning-git"
+    folder.mkdir()
+    (folder / "git").write_text(
+        "#!/bin/sh\n"
+        'case " $* " in *" clone "*)\n'
+        f'  touch "{world.home}/git-warned"\n'
+        '  for word; do [ "${prev:-}" = --branch ] &&'
+        ' echo "warning: refs/tags/$word $(printf %040d 7) is not a commit!" >&2; prev=$word; done ;;\n'
+        "esac\n"
+        f'exec "{real}" "$@"\n'
+    )
+    (folder / "git").chmod(0o755)
+    result = _first(world, first=(folder,))
+    assert result.returncode == EXITS["done"], result.stderr
+    assert (world.home / "git-warned").exists()
+    assert "is not a commit!" not in result.stdout + result.stderr, result.stderr
+
+
+def test_the_line_dropped_is_git_s_warning_of_the_tag_cloned_alone() -> None:
+    dropped = install.not_a_commit("v1.0.0")
+    oid = "0" * 40
+    assert dropped(f"warning: refs/tags/v1.0.0 {oid} is not a commit!")
+    assert not dropped(f"warning: refs/tags/v1.1.0 {oid} is not a commit!")
+    assert not dropped("warning: refs/tags/v1.0.0  is not a commit!")
+    assert not dropped(f"warning: refs/tags/v1.0.0 {oid} is not a commit! (and more)")
+    assert not dropped("warning: refs/tags/v1.0.0 is not a commit!")
+    assert not dropped(f"fatal: refs/tags/v1.0.0 {oid} is not a commit!")
+
+
+def test_aw_ends_quietly_with_its_status_when_its_standard_output_is_closed(world) -> None:
+    """X47's finding 6 (card H49): `aw install | head -1` printed Python's BrokenPipeError once the reader closed. With
+    its standard output a pipe no one reads, aw says nothing on standard error and keeps its status."""
+    _installed_first(world)
+    read, write = os.pipe()
+    os.close(read)
+    try:
+        result = _installed(world, "install", "--version", "v1.0.0", out=write)
+    finally:
+        os.close(write)
+    said = [each for each in result.stderr.splitlines() if not each.startswith("aw drives the fleet in ")]
+    assert (result.returncode, said) == (EXITS["done"], []), result.stderr
+    assert [each.read()["outcome"] for each in _jobs()] == ["succeeded"] * 2
 
 
 def test_a_run_killed_between_the_clone_and_the_rename_leaves_the_old_release_running(world) -> None:

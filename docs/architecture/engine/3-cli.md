@@ -10,7 +10,10 @@ a question show; a line offered as the command to run holds none. A line the pri
 which only the code asks it for, is said by `main.py` as a refusal is, in the printer's sentence and with the words
 that it is the program's own fault, and exits 1, wherever it is raised, a handler's run included: where the run ends
 the process at once with a call still in a thread, so that the error never reaches `main`, the run says it in the same
-line (16.8). Never a traceback. `aw --version` says what runs: in an installed program (`fleet/paths.py`'s `kind`) "aw
+line (16.8). Never a traceback, nor Python's word that it could not flush a standard output the reader closed
+(`aw install | head -1`): `main.py` points it at `/dev/null` then, and `aw` exits with the verb's own status, or 1 where
+the verb's own print met the closed output; `install`'s run keeps saying its lines to its log
+(`tests/unit/test_aw_install.py::test_aw_ends_quietly_with_its_status_when_its_standard_output_is_closed`). `aw --version` says what runs: in an installed program (`fleet/paths.py`'s `kind`) "aw
 v3.0.0, installed in `<folder>`, on Python 3.14.9", the release's tag and its folder's real path, and in a checkout "aw
 from the checkout `<folder>`, on Python 3.14.9", the interpreter's version from `sys.version_info`.
 It imports `schema/` and what it needs to answer at once. It imports `engine/` only inside the function that dispatches
@@ -301,12 +304,15 @@ finished sync writes, `.venv/aw-synced`, which is taken away before any sync sta
 pass` runs; else it is synced again. Then `current` is switched to it, nothing fetched, and a kept release is never
 removed. A link there, or a `release.json` of another tag, is refused in a sentence. A folder without a readable
 `release.json` is a leftover of a run that ended early and is removed, never where it is the tree of the program that
-runs (refused: run `aw install` from the installed program). The fetch: `git clone --no-local --no-checkout --depth 1
---branch <tag>` into a staging folder beside it, `releases/.<tag>.<pid>/`, its `HEAD` held to the tag's commit, every
+runs (refused: run `aw install` from the installed program). The fetch: `git clone --quiet --no-local --no-checkout --depth 1
+--branch <tag>` (`--quiet`: its progress would name the staging folder) into a staging folder beside it, `releases/.<tag>.<pid>/`, its `HEAD` held to the tag's commit, every
 git that writes the tree given `-c core.hooksPath=/dev/null -c core.fsmonitor=false`, so that no hook (the person's, or
 one a hooks folder of theirs or a relative `core.hooksPath` finds in the tree) and no monitor runs; git takes the
-environment's proxy itself. The check: `release.verify` against the running program's `release_signers` as read, through
+environment's proxy itself. git's warning that the tag is not a commit, which `clone --branch` says of every annotated
+tag, is dropped from what the run says (`install.py`'s `not_a_commit`). The check: `release.verify` against the running program's `release_signers` as read, through
 the copy, never the new tree's own, so each release vouches for the next and a change of key is signed by the old one.
+Its refusal names the repository the tag came from and that program's `release_signers`, in git's words too, never the
+staging folder or the copy, which are gone when it is read and sit wherever `tempfile` puts them (`$TMPDIR` on macOS).
 Only then is the tree checked out (`git checkout --force --detach` of the tag's commit), so that a filter or anything
 else the person's git config runs on a tree's files runs on a checked one alone, and the staging folder renamed to
 `releases/<tag>/`, before the sync, since a uv environment's scripts name its real path and would not survive a rename.
