@@ -1,0 +1,35 @@
+---
+# X56's macOS half: experiment 56 of the base-first plan (a run's files), which is kept outside this repository. This
+# branch holds nothing but the experiment, and this workflow is the only one on it: it runs on a hosted macOS runner,
+# uses no secret, uploads nothing, and prints every finding into its own log, scrubbed. agent-warehouse itself is
+# fetched inside the job, at main 155cedc9, from the repository this branch is pushed to.
+name: X56 macOS half
+
+"on":
+  push:
+    branches: [x/x56-macos]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    name: X56 on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1, as ci.yml pins it
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0, as the setup action pins it
+        with:
+          python-version: "3.14"
+
+      - name: Run every case of X56
+        run: bash x56/run-macos.sh
