@@ -498,9 +498,8 @@ VMS = {
             "net0": "virtio=BC:24:11:00:23:28,bridge=vmbr0",
             # Every VM's own, as Proxmox gives one to each VM it creates: what a VM's SSH host key is filed under.
             "smbios1": "uuid=9a0e1c2d-3b4f-4a5b-8c6d-7e8f90a1b2c3",
-            # As a 1.x build recorded it, on purpose: every scenario's deploy then holds that 2.0 rebuilds no template
-            # for its record's 1.x name alone.
-            "description": "Built by claude-on-proxmox: build=1;"
+            # The record a build leaves in its notes (proxmox.py's TEMPLATE_RECORD), as proxmox_template_drift reads it.
+            "description": "Built by agent-warehouse: build=1;"
             " image=https://cloud-images.ubuntu.com/minimal/releases/noble/release/ubuntu-24.04-minimal-cloudimg-amd64.img;"
             " packages=qemu-guest-agent; sha256=0000000000000000000000000000000000000000000000000000000000000000",
             "template": 1,

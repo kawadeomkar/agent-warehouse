@@ -112,8 +112,7 @@ on the same states, frozen at their last commit (no role runs since K28); GitHub
 layer 2, the sign-in and `aw status` alike, one `REFUSED` in `lib/claude_vm/status/lines.py`; `settings` is one machine's in the shape status keeps, the probe's ask under `asked`. It runs as root only where a part root reads is asked
 (Tailscale's), and where sudo refuses, as the machine's user once more, within what is left of `limits.seconds`, root's
 part said not read, as `aw status` does; every other read is the user's, with no `sudo` at all. found.py is
-reused as it stands, one name taken from it, so `states.py` is one of the modules `tests/unit/test_aw_vendor_trust.py`'s
-`CONTEXTS` names (`status` makes a TLS context elsewhere), and no module of Ansible is loaded.
+reused as it stands, one name taken from it, and no module of Ansible is loaded.
 `tests/unit/test_aw_guest_remote.py` holds it on F30's stand-in machines: each bound, each refusal and each answer
 above, the tree of a verb out of its time ended (`claude_vm.proc`'s), the command line held to the bootstrap with every
 canary of a verb's words, its ask, its input and the password in no word of `ssh`'s and no file of the machine's,

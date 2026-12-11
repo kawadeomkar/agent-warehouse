@@ -66,18 +66,6 @@ CONTEXTS: dict[str, str] = {
     " credential, by name (pick, presented, shown and its probe of a PEM text, never its store); it makes no context"
     " itself, and holds what it keeps to the client's through pin.kept"
     " (tests/unit/test_aw_engine_certificate.py)",
-    "lib/claude_vm/guest/states.py": "a machine's states as status says them: one name of today's status, found.py's"
-    " ssh_found, which makes no context and imports none of status that does (its engine reads the Proxmox API); it"
-    " makes no context itself",
-    "lib/claude_vm/guest/layer2/github.py": "gh's sign-in: two names of today's status, lines.py's github_login_report"
-    " and github_too_old_said, the words aw status says of gh too, which make no context and import none of status"
-    " that does; it makes no context itself",
-    "lib/claude_vm/guest/layer2/tailscale.py": "Tailscale's join: one name of today's status, lines.py's"
-    " tailscale_report, the words aw status says of the VPN too, which makes no context and imports none of status that"
-    " does; it makes no context itself",
-    "lib/claude_vm/cli/status.py": "aw status's entry: two names of today's status, its engine's run, whose reads of"
-    " the Proxmox API its reader of the pool sends (cli/status_pool.py), by the engine's own client, and hosts.py's,"
-    " which reads every host by a child of this program each; it makes no context itself",
 }
 # What makes a TLS context or gives one roots, by any written spelling but as a type: the class, the standard library's
 # ready-made contexts and its unverified ones (_create_stdlib_context is another name of one), get_server_certificate,
@@ -101,7 +89,6 @@ MAKERS = frozenset(
 # that imports one can have a context made where no name above is written, so it is one CONTEXTS names.
 REUSED_CONTEXTS = {
     "trust": "the certificate init keeps for the Proxmox API, tried in contexts made as the run's clients make theirs",
-    "status": "status's engine, whose reads of the Proxmox API verify against the certificate kept, or not",
 }
 # What loosens a context's checks once it is made: its name check, whether a certificate is required, its flags
 # (VERIFY_X509_STRICT among them), and a name taken from the subject's common name.
@@ -526,7 +513,7 @@ def _todays_making() -> set[str]:
 
 def test_todays_contexts_names_every_module_of_today_that_makes_one() -> None:
     making = _todays_making()
-    assert {"claude_vm.trust", "claude_vm.status.engine"} <= making, sorted(making)
+    assert "claude_vm.trust" in making and not any(_within(module, ("status",)) for module in making), sorted(making)
     assert sorted(module for module in making if not _within(module, REUSED_CONTEXTS)) == []
     assert [name for name in REUSED_CONTEXTS if not any(_within(module, (name,)) for module in making)] == []
     assert all(reason.strip() for reason in REUSED_CONTEXTS.values())
@@ -546,8 +533,8 @@ def _base(node: ast.ImportFrom, package: str | None) -> str:
 
 
 def _taken_from_contexts(tree: ast.AST, package: str | None) -> list[str]:
-    """Each place tree takes today's trust or status from the namespace of a module CONTEXTS names, which bound them for
-    itself: `from <it> import trust`, or `<it>.trust` read off a name it was imported as. The imports of that module
+    """Each place tree takes today's trust from the namespace of a module CONTEXTS names, which bound it for itself:
+    `from <it> import trust`, or `<it>.trust` read off a name it was imported as. The imports of that module
     alone would not show them (review/code/B21.md 1)."""
     contexts = _contexts_modules()
     bound: set[str] = set()
@@ -580,7 +567,7 @@ def _contexts_made(source: str, path: Path) -> list[str]:
 
 def _todays_modules_whole(source: str, path: Path) -> list[str]:
     """Each of today's modules that make a context (REUSED_CONTEXTS) that a file at path imports whole, as a module:
-    `import claude_vm.trust`, `from .. import trust`, `from ..status import engine`, import_module of one. A name taken
+    `import claude_vm.trust`, `from .. import trust`, import_module of one. A name taken
     from one (`from ..trust import anchored_context`) is not."""
     tree, package = ast.parse(source), _package(path)
     found = []
@@ -617,7 +604,7 @@ def test_a_module_contexts_names_takes_names_of_today_s_modules_never_a_module_w
         ("from .. import trust", True),
         ("import claude_vm.trust", True),
         ("import claude_vm.trust as today", True),
-        ("from ..status import engine", True),
+        ("from ..status import engine", False),
         ("from ..trust import *", True),
         ("importlib.import_module('claude_vm.trust')", True),
         ("from ..trust import anchored_context", False),
@@ -634,13 +621,13 @@ def test_the_whole_module_scan_sees_each_way(source, whole) -> None:
     [
         ("from .. import trust", True),
         ("from ..trust import _context as made", True),
-        ("import claude_vm.status.engine", True),
-        ("from ..status import engine", True),
+        ("import claude_vm.status.engine", False),
+        ("from ..status import engine", False),
         ("importlib.import_module('claude_vm.trust')", True),
         ("from ..vendors import trust", False),
         ("from .. import proxmox", False),
         ("from ..pve.pin import trust as today", True),
-        ("from claude_vm.pve.pin import status", True),
+        ("from claude_vm.pve.pin import status", False),
         ("from ..vendors.trust import trust", True),
         ("from ..pve import pin\npin.trust._context(None, None, None)", True),
         ("import claude_vm.pve.pin as held\nheld.trust", True),

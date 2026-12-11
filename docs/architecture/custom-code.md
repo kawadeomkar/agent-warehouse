@@ -527,7 +527,8 @@ things of one VM.
 
 **`status/engine.py`** — the run: the screen (`Screen`, the outline, then each VM as what is read of it lands, in the
 region every live output shares, §7.8, the lines its frame leaves out said to be "shown when the run ends"), the
-Proxmox GETs (`Proxmox`, eight at a time, each result in the shape a `uri` task registers, so the model reads either),
+Proxmox GETs (`Proxmox`, eight at a time, each sent by the reader's `sends`, aw status's `Pool` in
+`lib/claude_vm/cli/status_pool.py`, its result in the shape a `uri` task registers),
 and the order of it all - through the Proxmox host, the route settled before the probes, the hop's login by the first
 VM that takes it, each VM's line asked of its ssh before its probe, and the hop's words after them for a VM that did
 not answer (`settle_route`, `hop_login`, `through`, `held_to_route`, `recheck`;
@@ -1060,9 +1061,9 @@ Only `-----BEGIN CERTIFICATE-----` blocks of what was read from the host are eve
 and a file larger than a certificate file is none. A trust file there turns checking on, whatever
 `proxmox_validate_certs` says - another host's `local.yml` holds the value its first run wrote - and `aw init` writes
 `proxmox_validate_certs: true` beside a file it keeps where `local.yml` sets none, so that a copy of the checkout
-without the file refuses rather than sends the token unchecked. A certificate that changed is said where the API's
-failures are put into words (`proxmox_untrusted_hint` in `lib/claude_vm/proxmox.py`, for `aw status`), never retried
-without checking. Covered by `tests/unit/test_proxmox_trust.py`, against a local TLS server serving a node's
+without the file refuses rather than sends the token unchecked. A certificate that changed is `Unverified` in the
+engine's Proxmox client, which `aw status` says by its way (`CERTIFICATE_WAYS` in `lib/claude_vm/cli/status_pool.py`),
+never retried without checking. Covered by `tests/unit/test_proxmox_trust.py`, against a local TLS server serving a node's
 certificate under a CA made as Proxmox makes one (`tests/unit/pki.py`), and `tests/unit/test_aw_engine_certificate.py`,
 which runs the engine's step against the same.
 
