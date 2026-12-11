@@ -131,6 +131,13 @@ UNRECORDED_AWAY = (
     "error: this fleet keeps {kept}, so {line} writes no job of its own, and a detached run is followed by its job:"
     " run {line} at a terminal"
 )
+ON_PATH = "Wrote {path}, which runs the installed program: have {folder} on your PATH."
+OFF_PATH = (
+    "Wrote {path}, which runs the installed program: {folder} is not on your PATH, and nothing on macOS puts it there;"
+    " for {shell}, your login shell, run {line} and open a new terminal."
+)
+EXPORT = """echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/{profile}"""
+PROFILES = {"zsh": ".zprofile", "bash": ".bash_profile"}
 WITH_USER = (
     "{tree}'s origin names a user or a password, which release.json would keep and a run's log would show: set it to"
     " the repository's address alone, and clone the tag again."
@@ -658,6 +665,20 @@ def not_a_commit(tag: str) -> Callable[[str], bool]:
     return lambda said: said.startswith(start) and said.endswith(end) and len(said) > len(start) + len(end)
 
 
+def path_said(path: Path, environ: Mapping[str, str]) -> str:
+    """The sentence after the launcher is written at path: on macOS, where its folder is not on environ's PATH, the
+    line that puts it there for the account's login shell, zsh's or bash's, as the account database names it; else
+    ON_PATH. Said, never done: no shell's file is read or written (§16.3)."""
+    from claude_vm.mcp.environment import login_shell
+
+    folder = path.parent
+    on_path = {os.path.realpath(each) for each in environ.get("PATH", "").split(os.pathsep) if os.path.isabs(each)}
+    shell = os.path.basename(login_shell())
+    if sys.platform != "darwin" or os.path.realpath(folder) in on_path or shell not in PROFILES:
+        return ON_PATH.format(path=path, folder=folder)
+    return OFF_PATH.format(path=path, folder=folder, shell=shell, line=EXPORT.format(profile=PROFILES[shell]))
+
+
 def _removed(path: Path) -> None:
     if path.is_symlink() or not path.is_dir():
         path.unlink(missing_ok=True)
@@ -983,7 +1004,7 @@ class _Steps:
         staged.write_text(text)
         staged.chmod(0o755)
         os.replace(staged, path)
-        self.say(f"Wrote {path}, which runs the installed program: have {path.parent} on your PATH.")
+        self.say(path_said(path, self.environ))
 
 
 async def _relayed(

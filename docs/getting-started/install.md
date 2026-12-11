@@ -124,6 +124,10 @@ Nothing removes a release's folder yet: remove one you no longer need from ~/.lo
 Python 3.14 is on the newest patch this uv knows.
 ```
 
+On macOS, where `~/.local/bin` is not on your `PATH`, the first line says so and gives the line of step 6 for your
+login shell, zsh or bash, in place of the last words: `… is not on your PATH, and nothing on macOS puts it there; for
+zsh, your login shell, run echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zprofile and open a new terminal.`
+
 The installed program needs nothing of the clone after this: keep it to read the release's files, or remove it. Where a newer release is installed already,
 `--from` refuses; where `~/.local/bin/aw` is the installed program's launcher, it names it and its `aw install
 --version v3.0.0-rc.3`, which goes back to this one. An installed `aw` is updated with `aw install`
@@ -138,7 +142,8 @@ says it has no command `aw`, `~/.local/bin` is not on your `PATH`.
 `. ~/.profile` in the terminal.
 
 **On macOS** nothing adds it, unless uv's own installer did: it adds the folder to your shell's files, where
-`brew install uv` does not. For zsh, the shell a Mac starts:
+`brew install uv` does not. Step 5 said the line for your login shell where the folder was missing; for zsh, the shell
+a Mac starts:
 
 ```bash
 echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zprofile

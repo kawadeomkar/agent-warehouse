@@ -559,6 +559,74 @@ def test_aw_ends_quietly_with_its_status_when_its_standard_output_is_closed(worl
     assert [each.read()["outcome"] for each in _jobs()] == ["succeeded"] * 2
 
 
+def _account_s_shell(monkeypatch, where: Path, name: str) -> None:
+    """The account database's login shell, a program named name in where, as pwd.getpwuid answers it."""
+    shell = where / "shells" / name
+    shell.parent.mkdir(exist_ok=True)
+    shell.write_text("#!/bin/sh\n")
+    shell.chmod(0o755)
+    monkeypatch.setattr("pwd.getpwuid", lambda uid: types.SimpleNamespace(pw_shell=str(shell)))
+
+
+def test_on_macos_the_launcher_s_sentence_gives_the_login_shell_s_line_where_its_folder_is_off_path(
+    monkeypatch, tmp_path
+) -> None:
+    """X47's case P5 (card H51): on macOS nothing puts ~/.local/bin on PATH, and the install said only to have it
+    there. Where the folder is off the run's PATH, the sentence gives the line for the account's login shell, as the
+    account database names it and never as SHELL does (each row's SHELL is another shell); for another shell, with the
+    folder on PATH, and on Linux, the sentence as it was."""
+    path = tmp_path / "home" / ".local" / "bin" / "aw"
+    folder = path.parent
+    off, on = "/usr/bin:/bin", f"/usr/bin:{folder}:/bin"
+    plain = f"Wrote {path}, which runs the installed program: have {folder} on your PATH."
+    rows = [
+        ("darwin", "zsh", off, "/bin/bash", ".zprofile"),
+        ("darwin", "bash", off, "/bin/zsh", ".bash_profile"),
+        ("darwin", "fish", off, "/bin/zsh", None),
+        ("darwin", "zsh", on, "/bin/bash", None),
+        ("linux", "zsh", off, "/bin/bash", None),
+    ]
+    for platform, shell, path_env, shell_env, profile in rows:
+        _account_s_shell(monkeypatch, tmp_path, shell)
+        monkeypatch.setattr(sys, "platform", platform)
+        said = install.path_said(path, {"PATH": path_env, "SHELL": shell_env})
+        monkeypatch.undo()
+        line = f"""echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/{profile}"""
+        wanted = plain if profile is None else install.OFF_PATH.format(path=path, folder=folder, shell=shell, line=line)
+        assert said == wanted, (platform, shell, path_env)
+
+
+def test_the_line_said_for_zsh_and_bash_puts_the_launcher_s_folder_first_on_that_shell_s_path(home) -> None:
+    """Card H51: each line, run by its own shell (sh where this computer has none: only macOS shows zsh's own), writes
+    its profile, which that shell's login then reads with ~/.local/bin first on PATH. The line K32's page gives."""
+    page = (REPO / "docs" / "getting-started" / "install.md").read_text()
+    for shell, profile in install.PROFILES.items():
+        line = install.EXPORT.format(profile=profile)
+        assert f"```bash\n{line}\n```" in page, line
+        program = shutil.which(shell) or "/bin/sh"
+        subprocess.run([program, "-c", line], cwd=home, check=True, timeout=60)
+        assert (home / profile).read_text() == 'export PATH="$HOME/.local/bin:$PATH"\n'
+        read = [program, "-c", f'. ~/{profile}; printf %s "$PATH"']
+        first = subprocess.run(read, cwd=home, check=True, capture_output=True, text=True, timeout=60).stdout
+        assert first.split(os.pathsep)[0] == f"{home}/.local/bin", (shell, first)
+
+
+def test_the_launcher_written_on_macos_off_path_writes_nothing_else_under_the_home(monkeypatch, tmp_path) -> None:
+    """Card H51: the line is said, never run: under the stand-in home the launcher is the one file written, and no
+    shell's file is read or written."""
+    user, data = tmp_path / "home", tmp_path / "data"
+    user.mkdir()
+    _account_s_shell(monkeypatch, tmp_path, "zsh")
+    monkeypatch.setattr(sys, "platform", "darwin")
+    said: list[str] = []
+    ctx = types.SimpleNamespace(emit=lambda kind, step, text: said.append(text))
+    install._Steps(ctx, True, {"PATH": "/usr/bin:/bin", "SHELL": "/bin/bash"}).launcher(user, data)
+    monkeypatch.undo()
+    written = sorted(str(each.relative_to(user)) for each in user.rglob("*"))
+    assert written == [".local", ".local/bin", ".local/bin/aw"], written
+    assert len(said) == 1 and said[0].endswith(">> ~/.zprofile and open a new terminal."), said
+
+
 def test_a_run_killed_between_the_clone_and_the_rename_leaves_the_old_release_running(world) -> None:
     _installed_first(world)
     launcher = world.home / ".local" / "bin" / "aw"

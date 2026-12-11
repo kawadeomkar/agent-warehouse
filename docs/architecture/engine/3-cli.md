@@ -328,7 +328,12 @@ finished. Then
 steps: it marks the release whole. On a refusal, or any step that fails, the staging folder or the unwhole
 `releases/<tag>/` is removed, and a write that fails (`OSError`) before the switch ends the run in a sentence, nothing
 switched. Then the launcher is written where no file is at `~/.local/bin/aw` (another file there, a link to a checkout's
-launcher or a dangling link among them, is left and said), and last `current` is switched by one rename of a link made
+launcher or a dangling link among them, is left and said), with a sentence that says to have `~/.local/bin` on `PATH`:
+on macOS, where nothing puts it there and the run's `PATH` lacks it, the sentence gives the line that does for the
+account's login shell, as the account database names it (`mcp/environment.py`'s `login_shell`, never `$SHELL`), zsh's
+`~/.zprofile` or bash's `~/.bash_profile`, as [Installing aw](../../getting-started/install.md#6-put-localbin-on-your-path)
+gives it, and the sentence as it is for another shell; the line is said, never run, and no shell's file is read or
+written (`install.py`'s `path_said`), and last `current` is switched by one rename of a link made
 beside it, so that a run killed at any step before leaves the release before running, and a run cancelled at any step
 before (a Ctrl-C during a kept release's check, or while an older release is asked what it reads, among them: the
 cancel is read again just before the launcher and the switch) ends `cancelled`, nothing switched; a sentence that
