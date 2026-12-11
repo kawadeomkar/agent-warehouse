@@ -432,12 +432,14 @@ def test_the_template_said_is_the_guest_at_proxmox_template_vmid_in_the_judge_s_
     report = _report(ran)
     assert report["template"]["missing"] is True and "vmid" not in report["template"], report["template"]
     assert not [item for item in report["attention"] if item["vm"] == "template"], report["attention"]
+    # A member of the pool, so that its configuration, the one read at 9100, is what judges it.
     _pve_vm(made.base, 9100, "other", description="")
+    _pve(made.base, "PUT", "pools", poolid=ENGINE_POOL, vms="9100")
     ran = _aw(made, home, tmp_path, "--json", "--only", "storage")
     report = _report(ran)
     assert report["template"]["vmid"] == 9100, report["template"]
     [item] = [item for item in report["attention"] if item["vm"] == "template"]
-    assert item["text"].startswith('ID 9100 holds a VM named "other"') and "9000" not in item["text"], item
+    assert item["text"].startswith("ID 9100 holds a VM, not the finished template") and "9000" not in item["text"], item
     for text in (ran.stdout, ran.stderr):
         assert "no record of how" not in text and "earlier version" not in text
     # The fake's container, 9003, whose configuration is never read as a VM's: the listing alone refuses it.
