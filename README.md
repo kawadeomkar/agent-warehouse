@@ -86,7 +86,8 @@ uv downloads, and the versions `uv.lock` pins - in a folder of this checkout's o
 it, or name its Python with `PYTHON=`, and run `./aw install` first. The first `./aw` says, as it makes the
 environment, how to run `aw` from any folder. To install `aw` as a program of its own instead, a release whose signed
 tag you check before it runs, with `aw` on your `PATH` and `aw install` for its updates, follow
-[Installing aw](docs/getting-started/install.md), then come back here for `aw init`.
+[Installing aw](docs/getting-started/install.md), and go on as its last step says: the installed program runs `aw init`
+from any folder and keeps the fleet in `~/.config/agent-warehouse/`, where a checkout keeps it in `.aw/`.
 
 Enter at a question leaves it for the next `aw init`. What you answer goes into `.aw/` at the checkout's top, which git
 ignores:
