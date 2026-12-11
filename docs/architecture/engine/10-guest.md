@@ -622,7 +622,7 @@ and given with `--set`, with no `group_vars` or `host_vars` beside the play or t
 
 **A kind of machine's profile.** `wiring.profile(kind, account, own)` gives what a kind lays over a person's settings, from
 `PROFILES`, written by hand as plain data. A VM's is empty, so its variables are what they were: none of the switches
-below is handed the play, and each stands at its role default, today's behaviour. A machine of the person's own (card
+below is handed the play, and each stands at its role default. A machine of the person's own (card
 J2; adopted, never owned) keeps what its owner set, so its profile is the machines plan's, with its own account as
 `vm_user` (none is made): no wait for cloud-init (`configure_wait_for_cloud_init`), no cloud-init drop-in of the play's
 (`system_cloud_init_drop_in`, the play's own option, which a profile alone lays and no setting holds), no helper
@@ -1185,11 +1185,11 @@ and an owner's API key left in place.
 that outlives the run that started it). `lib/claude_vm/guest/signin/keeper.py` is 2.x's keeper (`browser_login.yml`,
 gone with K28) behind the helper's verbs `signin-start`, `signin-complete` and `signin-end`, run as the machine's
 account, each one document and its own exit status (`DONE`, `IN_THE_WAY` for another attempt, `FAILED` or `BAD`, as the
-marker's); no workflow of 3.0 calls it, and the base's sign-in above is unchanged. Its files are today's, in the
+marker's); no workflow of 3.0 calls it, and the base's sign-in above is unchanged. Its files are that keeper's, in the
 machine's `~/.config/agent-warehouse` (`FILES`, each a name `paths.RESERVED_ON_A_MACHINE` reserves), and one more,
 `claude-login.status`. `start(ctx, told=, record=)` finds `claude` as `claude.py` does, then `signin-start` looks for an
 earlier attempt: a pid in the pidfile whose process is still a `claude auth login` (`ps -ww`) and whose reaper has
-recorded no end. One is refused, with today's words, while the run its record names is under way or cannot be asked
+recorded no end. One is refused, with 2.x's words, while the run its record names is under way or cannot be asked
 about (`refused`, by `desktop.controller_run_state`'s rule alone: only a run of this computer, since it last started,
 with no process of that start at its pid, is gone), and the person is told how to end it by hand; one of a run that is
 gone is ended first (`signin-end`, below) and the start made again. Otherwise every file of an earlier attempt is
@@ -1199,7 +1199,7 @@ computer's name and start, the run's pid and its start) and the attempt's ID. A 
 started in a session of its own on `/dev/null`, so it outlives the verb as Ansible's async wrapper outlives a task, and
 never a bare fork, opens the pipe read-write as claude's standard input, the output file new (`O_EXCL`) as its output
 and error, starts `claude auth login` itself, so the pid it records is claude's, waits for it to the attempt's deadline
-(`claude.Bounds.deadline`, today's half hour and the answers), ends it there, still its own unreaped child, and records
+(`claude.Bounds.deadline`, the base sign-in's half hour and the answers), ends it there, still its own unreaped child, and records
 its exit status with the attempt's ID; the verb waits for the page and the full one and answers what claude printed,
 which reaches a `Signin` only through `plain_text` and `claude.pages`. `complete(ctx, signin, code)` puts the code on
 the run's redaction list and hands it to `WRITER`, a plain program on the machine's `python3` that takes it on its

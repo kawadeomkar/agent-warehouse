@@ -752,7 +752,7 @@ asked, and the machine is decided again on the new read as the run was asked, wi
 only `--adopt` adopts or takes, and an agent's run is `agent`. Each decision's sentence is said for its machine first, a
 take's naming what it takes the machine from (the other fleet's ID, the control VM's, or the reader's reason) and by
 what (its name typed, or `--adopt`), a refusal's with its line; then a yes, `--adopt` or a take writes the marker
-`render` makes, the machine's name, today's date, this fleet's ID and `controller=none`, by J5's write under sudo with
+`render` makes, the machine's name, the date it is adopted on, this fleet's ID and `controller=none`, by J5's write under sudo with
 the VMs' password; a write that fails is named, the machine said not taken, and skipped. A machine the start stops
 (refused, not reached, or its write failed) has its end, failed, so that the run's summary counts it. What was decided
 (`Decided`: the fleet, each marker as read, how each was asked) goes with the run, and every later changing read keeps

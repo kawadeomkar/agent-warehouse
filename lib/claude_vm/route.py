@@ -100,8 +100,8 @@ ROUTES = ("auto", "direct", "host")
 TAILNET = (ipaddress.ip_network("100.64.0.0/10"), ipaddress.ip_network("fd7a:115c:a1e0::/48"))
 
 # What may reach the hop's command. A user and a host name as ssh takes them, never starting with "-", which ssh would
-# read as an option; a port; a path, absolute or as the user wrote it, of these characters only. _USER is 2.x's own
-# copy of schema/patterns.py's account, which the cutover removes with this module.
+# read as an option; a port; a path, absolute or as the user wrote it, of these characters only. _USER is this module's
+# own copy of schema/patterns.py's account.
 _USER = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]{0,63}")
 _NAME = re.compile(r"(?=.{1,253}\Z)[A-Za-z0-9_](?:[A-Za-z0-9_-]{0,62})(?:\.[A-Za-z0-9_](?:[A-Za-z0-9_-]{0,62}))*\.?")
 _PATH = re.compile(r"[A-Za-z0-9_./+@,=-]{1,4096}")

@@ -474,7 +474,7 @@ async def adopting(ctx: Context, host: fleet.Host, asked: Asked) -> Adopting | N
             again = line("deploy", {"names": [target.name]}, refused=False, host_flag="")
             report.say(ctx, target.identity, "vm", decision.sentence, "" if decision.outcome is ADOPTED else again)
         if decision.outcome is adoption.Outcome.ADOPT:
-            data = marker.render(target.name, datetime.date.today(), fleet_id)
+            data = marker.render(target.name, datetime.datetime.now().date(), fleet_id)
             password = remote.Password(lambda: host.password)
             written = await marker.write(ctx.job, at, data, env=env, password=password)
             if not isinstance(written, marker.Done):

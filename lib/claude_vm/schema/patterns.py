@@ -14,8 +14,7 @@ A pattern of the developer's recipes (lint, test, docs, vagrant, clean) is not t
 justfile's. Four patterns here no option takes: `fleet_id`, the ID the pool's mark and an adopted machine's marker
 carry; `date`, the day a marker says its machine was adopted on; `account`, an account as ssh logs in with one; and
 `machine_address`, a host name a machine listed in machines.yml is reached at: every reader of one in the new engine
-holds a value to it here, so that the readers never differ (2.x's route.py keeps its own copy of `account` until the
-cutover).
+holds a value to it here, so that the readers never differ (route.py keeps its own copy of `account`).
 
 Beside `PATTERNS` and outside `full`: `SYSTEM_ACCOUNTS`, a list of names, not a pattern, the accounts the Debian
 family's cloud images have for themselves; and `AUTOMATION`, the inner text of the automation account's name, no

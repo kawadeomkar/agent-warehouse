@@ -588,7 +588,7 @@ them to no host's pool. One whose key this computer has not filed is never diall
 run whose every name is a listed machine's, and, with several hosts, the machines' own read, one child more named as
 their host is (`machines`, `--emit --host machines`) beside each host's, whose own reads list none, so that each is read
 once; that child alone is handed no vault key. A machine's CPU count and root disk are not read: the probe reads
-neither, and adding them changes today's document. `tests/unit/test_aw_status_machines.py` holds it: the fleet's report
+neither, and adding them changes the probe's document. `tests/unit/test_aw_status_machines.py` holds it: the fleet's report
 with one machine added, aw's own with none listed but for the machine's row, a machine read under its identity, strict
 options first and no password though the vault holds one, beside one never dialled; one read with Proxmox's listing
 refused, and none where the pool lists its name; two hosts and one machine read once; no request to the fake where no
