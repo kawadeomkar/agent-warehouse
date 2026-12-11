@@ -26,6 +26,10 @@ test_remote_control_unit.py holds the units' templates, which remote_control.ren
   name what would change, settings by their names alone, and change nothing.
 - The settings: the options each step reads are claude_code's passed through, with the role's own defaults; whether
   Remote Control is wanted is decided in one place, which aw status reads too.
+- The pin (card F52, X22's case i): an exact claude_code_version turns Claude Code's own updater off
+  (env.DISABLE_AUTOUPDATER) from the first run, under either install method; a channel writes the bytes it wrote
+  before; a machine moved either way ends as one made with the new setting, the key and the updater's name each
+  removed by its own name alone; claude_code_settings' own updater setting and channel are kept.
 - The invariant with a test of its own: the path unit watches with PathChanged=, never PathExists=.
 """
 
@@ -476,10 +480,10 @@ def test_the_key_joins_the_run_s_redaction_list_before_anything_is_read(job, sig
 def test_an_env_of_null_is_no_env_and_the_key_no_setting_manages_still_goes():
     # Review 96's 7: claude_code_settings' env of null raised AttributeError, and the key stayed on the machine.
     on_disk = claude_settings.File(True, True, json.dumps({"env": {"A": "1", "ANTHROPIC_API_KEY": "old"}}))
-    text, changes = claude_settings.planned(on_disk, {"env": None})
+    text, changes = claude_settings.planned(on_disk, {"env": None}, ())
     assert json.loads(text) == {"env": {"A": "1"}} and changes == ("env.ANTHROPIC_API_KEY removed",)
     alone = claude_settings.File(True, True, '{"env": {"ANTHROPIC_API_KEY": "old"}}')
-    text, changes = claude_settings.planned(alone, {"env": None, "theme": "dark"})
+    text, changes = claude_settings.planned(alone, {"env": None, "theme": "dark"}, ())
     assert json.loads(text) == {"theme": "dark"} and changes == ("env removed", "theme set")
 
 
@@ -489,7 +493,129 @@ def test_an_env_that_is_neither_null_nor_a_mapping_is_refused_before_anything_is
     with pytest.raises(step.Failed, match="^claude_code_settings' env is a mapping of environment variables"):
         claude_settings.managed(SimpleNamespace(settings={"claude_code_settings": {"env": env, "theme": "dark"}}))
     held = {"claude_code_settings": {"env": None, "theme": "dark"}, "claude_code_version": "2.1.0"}
+    assert claude_settings.managed(SimpleNamespace(settings=held)) == {"env": {UPDATER: "1"}, "theme": "dark"}
+    held = {**held, "claude_code_version": "stable", "claude_code_install_method": "npm"}
     assert claude_settings.managed(SimpleNamespace(settings=held)) == {"env": None, "theme": "dark"}
+
+
+# ---------------------------------------------------------------------------------------------- the pin ---
+UPDATER = "DISABLE_AUTOUPDATER"
+PIN = "2.1.332"
+
+
+def _through(job: jobs.Job, made: Machine, **settings: object) -> step.Difference | None:
+    """claude-settings' probe and apply on made with the run's settings over this file's: the difference it found."""
+    ctx = _ctx(job, made, _settings(**settings))
+    found = asyncio.run(ClaudeSettings().probe(ctx))
+    difference = ClaudeSettings().difference(found)
+    assert asyncio.run(ClaudeSettings().apply(ctx, found)) is (difference is not None)
+    return difference
+
+
+def _again(job: jobs.Job, made: Machine, **settings: object) -> None:
+    """A second run writes nothing and has no difference."""
+    path = made.home / ".claude" / "settings.json"
+    before = path.read_bytes() if path.exists() else None
+    assert _through(job, made, **settings) is None
+    assert (path.read_bytes() if path.exists() else None) == before
+
+
+def _changed(*names: str) -> step.Difference:
+    return step.Difference("~/.claude/settings.json", "present", ", ".join(names))
+
+
+def _planned(on_disk: str | None, **settings: object) -> tuple[str | None, tuple[str, ...]]:
+    """What the step writes to a settings.json of on_disk's text (None: absent), decided in this process as its probe
+    decides it, and the settings that change; held to write nothing again where it is written."""
+    ctx = SimpleNamespace(settings=_settings(**settings))
+    wanted, unmanaged = claude_settings.managed(ctx), claude_settings.dropped(ctx)
+    now = claude_settings.File(False) if on_disk is None else claude_settings.File(True, True, on_disk)
+    text, changes = claude_settings.planned(now, wanted, unmanaged)
+    written = text if claude_settings._due(now, text) else on_disk
+    if written is not None:
+        again = claude_settings.File(True, True, written)
+        then, still = claude_settings.planned(again, wanted, unmanaged)
+        assert not claude_settings._due(again, then) and still == (), (written, still)
+    return written, changes
+
+
+def test_an_exact_version_turns_the_updater_off_from_the_first_run(job, signed_in):
+    """X22's case i: 2.1.332 installed alone moved itself to 2.1.345 at its first interactive start."""
+    pinned = {"claude_code_version": PIN}
+    said = _through(job, signed_in, **pinned)
+    assert said == step.Difference("~/.claude/settings.json", "absent", f"env.{UPDATER} set")
+    assert _settings_json(signed_in) == {"env": {UPDATER: "1"}}
+    _again(job, signed_in, **pinned)
+
+
+def test_an_exact_version_under_npm_and_a_channel_after_it():
+    pinned = {"claude_code_version": PIN, "claude_code_install_method": "npm"}
+    assert _planned(None, **pinned) == (f'{{\n  "env": {{\n    "{UPDATER}": "1"\n  }}\n}}\n', (f"env.{UPDATER} set",))
+    # Under npm on a channel nothing else is managed: the file is read for the stale name all the same.
+    assert _planned(json.dumps({"env": {UPDATER: "1"}}), claude_code_install_method="npm") == ("{}\n", ("env removed",))
+
+
+def test_a_channel_writes_the_bytes_it_wrote_before():
+    keyed = f'  "env": {{\n    "ANTHROPIC_API_KEY": "{API_KEY}"\n  }}\n'
+    for channel in ("stable", "latest"):
+        for method, key, wrote in (
+            ("native", False, f'{{\n  "autoUpdatesChannel": "{channel}"\n}}\n'),
+            ("native", True, f'{{\n  "autoUpdatesChannel": "{channel}",\n{keyed}}}\n'),
+            ("npm", False, None),
+            ("npm", True, f"{{\n{keyed}}}\n"),
+        ):
+            given: dict[str, object] = {"claude_code_version": channel, "claude_code_install_method": method}
+            if key:
+                given["anthropic_api_key"] = Secret(API_KEY)
+            assert _planned(None, **given)[0] == wrote, (channel, method, key)
+
+
+def test_a_machine_moved_between_a_channel_and_an_exact_version_ends_as_one_made_with_it(job, signed_in):
+    """The key's case through the machine, the probe's unmanaged names with it; the other envs in this process."""
+    keyed = {"anthropic_api_key": Secret(API_KEY)}
+    _through(job, signed_in, **keyed)
+    channel = {"autoUpdatesChannel": "stable", "env": {"ANTHROPIC_API_KEY": API_KEY}}
+    assert _settings_json(signed_in) == channel
+    assert _through(job, signed_in, claude_code_version=PIN, **keyed) == _changed(
+        "autoUpdatesChannel removed", f"env.{UPDATER} set"
+    )
+    assert _settings_json(signed_in) == {"env": {"ANTHROPIC_API_KEY": API_KEY, UPDATER: "1"}}
+    _again(job, signed_in, claude_code_version=PIN, **keyed)
+    assert _through(job, signed_in, **keyed) == _changed("autoUpdatesChannel set", f"env.{UPDATER} removed")
+    assert _settings_json(signed_in) == channel
+    _again(job, signed_in, **keyed)
+
+
+@pytest.mark.parametrize("kept", [{}, {"MINE": "x"}], ids=["nothing else", "a name of the person's own"])
+def test_a_settings_json_moved_either_way_keeps_what_else_its_env_holds(kept):
+    channel = {"autoUpdatesChannel": "stable", **({"env": kept} if kept else {})}
+    text, changes = _planned(json.dumps({"env": kept}) if kept else None)
+    assert json.loads(text or "") == channel
+    text, changes = _planned(text, claude_code_version=PIN)
+    assert json.loads(text or "") == {"env": {**kept, UPDATER: "1"}}
+    assert changes == ("autoUpdatesChannel removed", f"env.{UPDATER} set")
+    text, changes = _planned(text)
+    assert json.loads(text or "") == channel
+    assert changes == ("autoUpdatesChannel set", f"env.{UPDATER} removed" if kept else "env removed")
+
+
+def test_claude_code_settings_own_updater_setting_and_channel_are_kept():
+    own: dict[str, object] = {"claude_code_settings": {"env": {UPDATER: "1"}}}
+    text, _ = _planned(None, **own)
+    assert json.loads(text or "") == {"autoUpdatesChannel": "stable", "env": {UPDATER: "1"}}
+    own = {"claude_code_settings": {"autoUpdatesChannel": "latest"}, "claude_code_version": PIN}
+    assert _planned(text, **own)[1] == ("autoUpdatesChannel changed",)
+    assert json.loads(_planned(text, **own)[0] or "") == {"autoUpdatesChannel": "latest", "env": {UPDATER: "1"}}
+    # Merged over what the step would write, as the key's env is: a value of its own wins.
+    given = {"claude_code_settings": {"env": {UPDATER: "0"}}, "claude_code_version": PIN}
+    assert claude_settings.managed(SimpleNamespace(settings=given)) == {"env": {UPDATER: "0"}}
+
+
+def test_an_exact_version_with_the_key_taken_out_removes_the_key_and_keeps_the_name():
+    text, _ = _planned(None, claude_code_version=PIN, anthropic_api_key=Secret(API_KEY))
+    assert json.loads(text or "") == {"env": {"ANTHROPIC_API_KEY": API_KEY, UPDATER: "1"}}
+    text, changes = _planned(text, claude_code_version=PIN)
+    assert json.loads(text or "") == {"env": {UPDATER: "1"}} and changes == ("env.ANTHROPIC_API_KEY removed",)
 
 
 @pytest.mark.parametrize("why", ["console", "blocker"])
@@ -675,15 +801,17 @@ def test_a_settings_json_that_is_not_a_json_object_is_named(job, signed_in, on_d
 
 def test_settings_merge_as_settings_yml_merges_them():
     on_disk = claude_settings.File(True, True, json.dumps({"env": {"A": "1", "ANTHROPIC_API_KEY": "old"}, "x": [1]}))
-    text, changes = claude_settings.planned(on_disk, {"env": {"B": "2"}, "x": [2]})
+    text, changes = claude_settings.planned(on_disk, {"env": {"B": "2"}, "x": [2]}, ())
     assert json.loads(text) == {"env": {"A": "1", "B": "2"}, "x": [2]}
     assert changes == ("env.ANTHROPIC_API_KEY removed", "env.B set", "x changed")
     assert text == json.dumps(json.loads(text), indent=2, sort_keys=True) + "\n"
     # A key no setting manages goes, and the env block with it where nothing else is left in it.
-    text, changes = claude_settings.planned(claude_settings.File(True, True, '{"env": {"ANTHROPIC_API_KEY": "k"}}'), {})
+    text, changes = claude_settings.planned(
+        claude_settings.File(True, True, '{"env": {"ANTHROPIC_API_KEY": "k"}}'), {}, ()
+    )
     assert json.loads(text) == {} and changes == ("env removed",)
     # Nothing managed and no key named: the file is not even parsed.
-    assert claude_settings.planned(claude_settings.File(True, True, "{not json"), {}) == (None, ())
+    assert claude_settings.planned(claude_settings.File(True, True, "{not json"), {}, ()) == (None, ())
 
 
 def test_the_global_instructions_are_written_as_they_are(job, signed_in):

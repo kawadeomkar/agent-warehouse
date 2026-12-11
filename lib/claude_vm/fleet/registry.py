@@ -865,8 +865,9 @@ ROWS: tuple[Row, ...] = (
         "stable",
         "claude_code",
         "Claude Code release channel: stable, latest, or an exact version of 2.1.89 or later, the first release "
-        "Anthropic signs, like 2.1.311. A channel is the update setting written into ~/.claude/settings.json; what is "
-        "installed is always the release it names, its signature checked here.",
+        "Anthropic signs, like 2.1.311. A channel is the update setting written into ~/.claude/settings.json; an exact "
+        "version turns Claude Code's own updater off on the VM (DISABLE_AUTOUPDATER), so it stays on that release. "
+        "What is installed is always the release it names, its signature checked here.",
         agent=True,
         values=VERSION_FROM_AN_AGENT,
     ),

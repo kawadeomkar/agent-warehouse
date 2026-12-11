@@ -17,6 +17,9 @@ as a site with search, at <https://kawadeomkar.github.io/agent-warehouse/>.
 
 - [Requirements](getting-started/requirements.md) - your computer, and what the project assumes of the
   Proxmox host: Proxmox VE 9, storage, DHCP, more than one node.
+- [Installing aw](getting-started/install.md) - the program installed from a signed release, with `aw` on your
+  `PATH`: the tag cloned and checked against the signers line the page gives, `./aw install --from .`, and the
+  updates `aw install` brings.
 - [Proxmox access](getting-started/proxmox-access.md) - root SSH for the base template, and the one API
   token, kept to the fleet's pool, which `aw init` offers to make (or `aw init --print-commands` prints, for the
   host's root to run).
