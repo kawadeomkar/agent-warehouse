@@ -8,11 +8,13 @@ set. What the run writes is 2.x's, decided as its settings.yml decided it:
 
 - The managed settings are `claude_code_settings`, the key in its `env` block where one is set, and, natively, the
   update channel (`autoUpdatesChannel`) where `claude_code_version` is stable or latest: merged as Ansible's `combine`
-  merges them, mappings key by key, any other value replaced.
+  merges them, mappings key by key, any other value replaced. Where `claude_code_version` is an exact version, for
+  either install method, Claude Code's own updater is off (`env.DISABLE_AUTOUPDATER`, "1", where
+  `claude_code_settings`' `env` gives none), and a channel `claude_code_settings` does not give is removed.
 - `~/.claude/settings.json` is read as the machine's account (its bytes, and whether its mode is 0600), parsed only
-  where something is managed or its text names the key: empty or blank is `{}`, anything but a JSON object fails,
-  naming the file. A key an earlier run wrote there, and that no setting manages now, is stale: removed, with the `env`
-  block where nothing else is left in it.
+  where something is managed or its text names the key or the updater's name: empty or blank is `{}`, anything but a
+  JSON object fails, naming the file. A key or an updater's name an earlier run wrote there, and that no setting
+  manages now, is stale: removed, each by its own name, with the `env` block where nothing else is left in it.
 - Where something is managed or a key is stale, the file is the settings on the machine with the managed ones merged
   over them, written as Ansible's `to_nice_json(indent=2)` writes it with a newline after, mode 0600, as the account:
   its content on the call's standard input, into a file beside it that is then renamed into place. It is written only
@@ -45,8 +47,10 @@ from claude_vm.ssh import runner
 OPTIONS = {"claude_code_install_method": "native", "claude_code_global_instructions": ""}
 ROWS = ("claude_code_settings", "claude_code_version")
 SECRET = "anthropic_api_key"
-# The key's name in settings.json's env block, and the channels the binary updates itself on.
+# The key's and the updater's names in settings.json's env block, and the channels the binary updates itself on.
 KEY = "ANTHROPIC_API_KEY"
+UPDATER = "DISABLE_AUTOUPDATER"
+CHANNEL = "autoUpdatesChannel"
 CHANNELS = ("stable", "latest")
 # The files, under the account's home, and the mode each is written with.
 SETTINGS = ".claude/settings.json"
@@ -191,9 +195,16 @@ def managed(ctx: Context) -> dict[str, object]:
     if key is not None:
         wanted = combined(wanted, {"env": {KEY: key.reveal()}})
     method, version = _setting(ctx, "claude_code_install_method"), _setting(ctx, "claude_code_version")
+    if version not in CHANNELS and not (isinstance(env := wanted.get("env"), Mapping) and UPDATER in env):
+        wanted = combined(wanted, {"env": {UPDATER: "1"}})
     if method == "native" and version in CHANNELS:
-        wanted["autoUpdatesChannel"] = version
+        wanted[CHANNEL] = version
     return wanted
+
+
+def dropped(ctx: Context) -> tuple[str, ...]:
+    """The settings the run removes where it does not manage them: the channel where the version is exact."""
+    return () if _setting(ctx, "claude_code_version") in CHANNELS else (CHANNEL,)
 
 
 def changed_names(now: Mapping[str, object], wanted: Mapping[str, object], under: str = "") -> list[str]:
@@ -239,13 +250,16 @@ def _due(now: File, wanted: str | None) -> bool:
     return wanted is not None and not (now.there and now.content == wanted and now.mode_held)
 
 
-def planned(file: File, wanted: Mapping[str, object]) -> tuple[str | None, tuple[str, ...]]:
-    """settings.json's text as the run writes it (None where it writes nothing) and the settings that change."""
-    names_key = file.there and KEY in file.content
+def planned(
+    file: File, wanted: Mapping[str, object], dropped: tuple[str, ...] = ()
+) -> tuple[str | None, tuple[str, ...]]:
+    """settings.json's text as the run writes it (None where it writes nothing) and the settings that change; each of
+    dropped that wanted does not give is removed."""
+    named = file.there and any(name in file.content for name in (KEY, UPDATER, *dropped))
     if "env" in wanted and wanted["env"] is None:
         # An env of null is no env: what the file's env holds is kept, and the key no setting manages still goes.
         wanted = {name: value for name, value in wanted.items() if name != "env"}
-    if not wanted and not names_key:
+    if not wanted and not named:
         return None, ()
     on_disk: object = {}
     if file.there and file.content.strip():
@@ -260,15 +274,21 @@ def planned(file: File, wanted: Mapping[str, object]) -> tuple[str | None, tuple
         )
     env = on_disk.get("env")
     given = wanted.get("env") or ()
-    stale = (
-        (not isinstance(given, Container) or KEY not in given) and names_key and isinstance(env, Mapping) and KEY in env
-    )
-    if not wanted and not stale:
+    stale = [
+        name
+        for name in (KEY, UPDATER)
+        if (not isinstance(given, Container) or name not in given)
+        and name in file.content
+        and isinstance(env, Mapping)
+        and name in env
+    ]
+    gone = [name for name in dropped if name not in wanted and name in on_disk]
+    if not wanted and not stale and not gone:
         return None, ()
-    merged = combined(on_disk, wanted)
+    merged = {name: value for name, value in combined(on_disk, wanted).items() if name not in gone}
     if stale:
         now = merged.get("env")
-        left = {name: value for name, value in (now.items() if isinstance(now, Mapping) else ()) if name != KEY}
+        left = {name: value for name, value in (now.items() if isinstance(now, Mapping) else ()) if name not in stale}
         merged = {name: value for name, value in merged.items() if name != "env"}
         if left:
             merged["env"] = left
@@ -292,7 +312,7 @@ class ClaudeSettings:
         if not isinstance(instructions, str):
             raise Failed("claude_code_global_instructions is the text of a CLAUDE.md")
         settings = await read_file(ctx, SETTINGS, SETTINGS_MODE)
-        settings_wanted, changes = planned(settings, wanted)
+        settings_wanted, changes = planned(settings, wanted, dropped(ctx))
         on_disk = await read_file(ctx, INSTRUCTIONS, INSTRUCTIONS_MODE) if instructions else File(False)
         return Found(settings, settings_wanted, changes, on_disk, instructions or None)
 

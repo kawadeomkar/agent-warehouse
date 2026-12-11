@@ -664,10 +664,12 @@ version `guest.states` reads after it, the steps' runner, and a scan of the step
 **Claude Code's settings and Remote Control.** Two steps follow it, 2.x's `settings.yml`, `main.yml` and
 `remote_control.yml` (gone with K28) in plain code. `claude_settings.py`'s `claude-settings` merges the managed settings
 (`claude_code_settings`, the vault's `anthropic_api_key` in its `env` block, natively the update channel where
-`claude_code_version` is one) into `~/.claude/settings.json` as Ansible's recursive `combine` does, read and written as
-the machine's account, its content on the call's standard input and renamed into place, mode 0600; an empty file is
-`{}`, one that is no JSON object fails naming it, and a key an earlier run wrote that no setting manages now is
-removed, with an `env` block it leaves empty. `claude_code_global_instructions` is `~/.claude/CLAUDE.md` as it is. The
+`claude_code_version` is one, and `env.DISABLE_AUTOUPDATER` where it is an exact version, so Claude Code's own updater
+never moves the machine off the pin) into `~/.claude/settings.json` as Ansible's recursive `combine` does, read and
+written as the machine's account, its content on the call's standard input and renamed into place, mode 0600; an empty
+file is `{}`, one that is no JSON object fails naming it, and a key or an updater's name an earlier run wrote that no
+setting manages now is removed, each by its own name, with an `env` block it leaves empty, as is a channel on an exact
+version. `claude_code_global_instructions` is `~/.claude/CLAUDE.md` as it is. The
 key is on the run's redaction list before the file is read, and no value is an argument, an event or a difference: the
 difference names the settings that change by name. `remote_control.py`'s `remote-control` decides once whether Remote
 Control is wanted (`remote_control_wanted`, the rule: `claude_code_remote_control` and no key, since a key outranks
