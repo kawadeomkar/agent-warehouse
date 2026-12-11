@@ -311,10 +311,10 @@ holds the two equal, and the machine's listing and the client equal on one fake.
 
 `tests/unit/test_aw_github.py` runs the calls against `tests/molecule/fake_github_api.py` over TLS (`--tls`), its
 certificate's CA given as `tls_ca_file`; the fake keeps every request with its version header and the login its token
-belongs to (`/fake/asked`), and answers `/rate_limit`. It carries the cases of 2.x's `test_github_repos.py` (gone with
-K28) by name, and holds that every request carried the version header, that no exception, log line or `repr` says the
-token (written to a file `aw_kit.searched_for` reads, GitHub's words echoing it included), and that a page linking its
-next page to another host, scheme, port, user or path is not followed.
+belongs to (`/fake/asked`), and answers `/rate_limit`. It carries 2.x's cases of the listing by name, and holds
+that every request carried the version header, that no exception, log line or `repr` says the token (written to a
+file `aw_kit.searched_for` reads, GitHub's words echoing it included), and that a page linking its next page to
+another host, scheme, port, user or path is not followed.
 
 **Verified downloads: `keys.py` and `downloads.py`.** What a machine installs that its vendor signs is held to the
 signature here, on the computer, before a digest from it goes anywhere, as 2.x's roles held it
