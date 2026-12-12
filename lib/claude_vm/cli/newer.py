@@ -6,6 +6,8 @@ the end it began."""
 
 from __future__ import annotations
 
+import os
+import shutil
 import signal
 import sys
 from collections.abc import Mapping
@@ -16,8 +18,11 @@ from claude_vm.cli import install, release
 from claude_vm.schema.words import EXITS
 
 HELD = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT)
-READS = (("find", "--system", install.MANAGED_PYTHON), ("list", install.MANAGED_PYTHON, "--output-format", "json"))
-UNSET = ("VIRTUAL_ENV", "CONDA_PREFIX")
+READS = (
+    ("find", "--managed-python", "--system", install.MANAGED_PYTHON),
+    ("list", install.MANAGED_PYTHON, "--output-format", "json"),
+)
+UNSET = ("VIRTUAL_ENV", "CONDA_PREFIX", "UV_INTERNAL__PARENT_INTERPRETER")
 
 
 class Signalled(BaseException):
@@ -72,12 +77,15 @@ def _answered(source: str, running: str, root: Path, cwd: Path, environ: Mapping
 
 
 def interpreter(environ: Mapping[str, str], cwd: Path) -> tuple[bool, str]:
-    """--newer's line of the interpreter, from READS (uv python find --system 3.14 and uv python list 3.14
-    --output-format json), run in cwd with no variable UNSET names, which need no network; with whether uv answered
-    so, its refusal where it did not."""
+    """--newer's line of the interpreter, from READS (uv python find --managed-python --system 3.14 and uv python list
+    3.14 --output-format json), run in cwd with no variable UNSET names and PATH the folder of the uv they run alone,
+    which need no network; with whether uv answered so, its refusal where it did not."""
     # §16.3
     answers = []
-    kept = {name: value for name, value in environ.items() if name not in UNSET}
+    kept = {name: value for name, value in release.cleaned(environ).items() if name not in UNSET}
+    uv = shutil.which("uv", path=kept["PATH"])
+    if uv:
+        kept["PATH"] = os.path.dirname(uv)
     for asked in READS:
         argv = ["uv", "python", *asked]
         read, answer = _read(argv, cwd, kept, " ".join(argv))

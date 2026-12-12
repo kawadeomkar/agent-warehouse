@@ -858,9 +858,9 @@ def _checkout(where: Path, name: str, *, program: str = "stand-in") -> Path:
 
 
 def _uv(where: Path) -> Path:
-    """A uv that records each run - its words, the two variables it is given and where it ran - and, for a sync into
-    a folder under the test's home (the checkout's own environment), makes the environment's python: a wrapper of the
-    suite's own Python. It never writes outside the test's home."""
+    """A uv that records each run - its words, the two variables it is given, where it ran, and the three that name or
+    start a Python - and, for a sync into a folder under the test's home (the checkout's own environment), makes the
+    environment's python: a wrapper of the suite's own Python. It never writes outside the test's home."""
     uv = where / "uv-bin" / "uv"
     uv.parent.mkdir(parents=True)
     uv.write_text(
@@ -870,6 +870,7 @@ def _uv(where: Path) -> Path:
         f'echo "UV_PYTHON_DOWNLOADS=${{UV_PYTHON_DOWNLOADS:-}}" >> "{where}/uv.env"\n'
         f'echo "PWD=$(pwd -P)" >> "{where}/uv.env"\n'
         'echo "UV_PYTHON=${UV_PYTHON-unset} UV_INTERNAL__PARENT_INTERPRETER=${UV_INTERNAL__PARENT_INTERPRETER-unset}"'
+        ' "CONDA_PREFIX=${CONDA_PREFIX-unset}"'
         f' >> "{where}/uv.env"\n'
         'if [ "$1" = sync ]; then\n'
         "  case ${UV_PROJECT_ENVIRONMENT:-} in\n"
@@ -890,7 +891,7 @@ def _uv_env(where: Path) -> list[str]:
 
 
 def _uv_envs(where: Path) -> list[list[str]]:
-    """Each run's four lines: the two variables, where it ran, and uv's two that name a Python."""
+    """Each run's four lines: the two variables, where it ran, and the three that name or start a Python."""
     lines = _lines(where / "uv.env")
     return [lines[at : at + 4] for at in range(0, len(lines), 4)]
 
@@ -1387,15 +1388,20 @@ def test_aw_init_in_a_fresh_clone_installs_the_environment_and_the_hook_before_i
 
 def test_install_lock_is_uv_lock_alone(home, tmp_path) -> None:
     # With no environment of the checkout's own, uv's own Python, asked of uv alone, in the checkout's own environment
-    # and with neither of uv's variables that name a Python, which win over --managed-python (review 341's M1).
+    # and with neither of uv's variables that name a Python, which win over --managed-python (review 341's M1), nor
+    # CONDA_PREFIX, whose Python uv runs to read it (H53).
     checkout = _checkout(tmp_path, "lock")
     _uv(tmp_path)
-    named = {"UV_PYTHON": "/elsewhere/bin/python", "UV_INTERNAL__PARENT_INTERPRETER": "/elsewhere/bin/python"}
+    named = {
+        "UV_PYTHON": "/elsewhere/bin/python",
+        "UV_INTERNAL__PARENT_INTERPRETER": "/elsewhere/bin/python",
+        "CONDA_PREFIX": "/elsewhere",
+    }
     result = run_launcher("install", "--lock", home=home, launcher=checkout / "aw", **_managed(tmp_path, **named))
     assert result.returncode == 0, result.stderr
     assert _uv_runs(tmp_path) == [["python", "find", "--managed-python", "--system"], ["lock", "--managed-python"]]
     data = subprocess.check_output([checkout / "tools" / "env-run", "--data"], env=environment(home), text=True)
-    unset = "UV_PYTHON=unset UV_INTERNAL__PARENT_INTERPRETER=unset"
+    unset = "UV_PYTHON=unset UV_INTERNAL__PARENT_INTERPRETER=unset CONDA_PREFIX=unset"
     own = [f"UV_PROJECT_ENVIRONMENT={Path(data.strip()) / 'venv'}", "UV_PYTHON_DOWNLOADS=never"]
     assert [[*env[:2], env[3]] for env in _uv_envs(tmp_path)] == [[*own, unset]] * 2
     assert result.stdout == "" and not (checkout / ".git" / "hooks" / "pre-commit").exists()

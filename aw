@@ -212,7 +212,7 @@ install_env() {
   # (§16.3).
   if [ "${1:-}" = --lock ]; then
     pick
-    unset UV_PYTHON UV_INTERNAL__PARENT_INTERPRETER
+    unset UV_PYTHON UV_INTERNAL__PARENT_INTERPRETER CONDA_PREFIX
     if [ -n "$python" ] && [ -f "$python" ] && [ -x "$python" ]; then
       if [ "$kind" = own ]; then
         floor

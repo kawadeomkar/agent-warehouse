@@ -210,10 +210,12 @@ sentence, below), else, where that is the checkout's own and not made yet, one o
 later, naming `uv python install 3.14`, which works with a lock a pin edited no longer matches and from any start
 (`aw install`'s `uv sync --locked` does neither), and otherwise in the find's own first line; a Python of the person's
 own that cannot be run in the sentence above. It hands `uv lock` its environment too, `UV_PROJECT_ENVIRONMENT`, the
-one that Python is or the checkout's own, and takes `UV_PYTHON` and `UV_INTERNAL__PARENT_INTERPRETER` out of uv's
-environment: uv reads the project's environment (that variable, else a `.venv` at the checkout's top) and starts it,
+one that Python is or the checkout's own, and takes `UV_PYTHON`, `UV_INTERNAL__PARENT_INTERPRETER` and `CONDA_PREFIX`
+out of uv's environment: uv reads the project's environment (that variable, else a `.venv` at the checkout's top) and
+starts it,
 and uses it where it is the Python handed; `UV_PYTHON` names a Python that wins over `--managed-python`, and the other
-a Python uv starts first beside it; so an exported one, another project's, would be started or taken; and for its one word of its own, `--install-env`, which `aw install`'s run passes it as a
+a Python uv starts first beside it, and the conda environment `CONDA_PREFIX` names has its Python started to read it;
+so an exported one, another project's, would be started or taken; and for its one word of its own, `--install-env`, which `aw install`'s run passes it as a
 child carrying the job's marker, `AGENT_WAREHOUSE_JOB`, and which is refused, naming `aw install`, without it. Where
 the launcher made the checkout's own environment first, for an `aw install`, it exports `AGENT_WAREHOUSE_ENV_MADE`,
 that environment's Python, and the step syncs it no second time; every other start takes the variable out, so an
@@ -363,16 +365,20 @@ SIGHUP or a SIGQUIT, taken as a Ctrl-C is, after which `aw` dies of the signal, 
 is taken, so that the second hangup a closed window sends does not stop the end the first began
 (`tests/unit/test_aw_install.py`). It says one line of the newest release among the repository's
 tags (`git ls-remote --tags`, as above) above the running one, its signature checked only when it is installed, or that
-there is none; and one of the interpreter, from `uv python find --system 3.14` and `uv python list 3.14 --output-format
-json`, which need no network, both run with `VIRTUAL_ENV` and `CONDA_PREFIX` taken out of their environment: uv then
-neither takes nor runs the Python of a virtualenv that variable names or a `.venv` above the folder holds, nor a conda
-environment's (`uv python list` has no `--system`, and lists none of them), so the line names no other project's
-Python, whose `.pth` files would run. The installed version is the listed CPython 3.14 entry whose `path` (read from
-the working folder, as uv prints it) is the interpreter `find` resolves to, its age the build tag in the first line
-of `BUILD` in its install folder, and the newest known the highest patch listed, its age the tag in its download's
-URL, an entry with a `url` and no `path` being known and not installed; the line says what this uv knows, not what
-exists ("the newest this uv knows; a newer uv may know a newer patch"). A read that fails is said, and
-`--newer` exits 1.
+there is none; and one of the interpreter, from `uv python find --managed-python --system 3.14` and
+`uv python list 3.14 --output-format json`, which need no network. uv runs each Python it looks at to read it, its
+`.pth` files with it, and would look at another project's: the virtualenv `VIRTUAL_ENV` names, the conda environment
+`CONDA_PREFIX` names or a `.venv` above the folder, which `find` takes without `--system`; the Python
+`UV_INTERNAL__PARENT_INTERPRETER` names, on either read; each `python3` on `PATH` as `list` reads, an activated
+virtualenv's among them (`list` has no `--system`); and, where uv has no 3.14 of its own, the first `python3` on `PATH`
+that `find` takes without `--managed-python`. So both reads run with those three variables taken out of their
+environment and a `PATH` of the folder of the `uv` they run alone, and the line names uv's own 3.14, the one
+`aw install` syncs a release on, or says, in uv's words, that there is none. The installed version is the listed
+CPython 3.14 entry whose `path` (read from the working folder, as uv prints it) is the interpreter `find` resolves to,
+its age the build tag in the first line of `BUILD` in its install folder, and the newest known the highest patch
+listed, its age the tag in its download's URL, an entry with a `url` and no `path` being known and not installed; the
+line says what this uv knows, not what exists ("the newest this uv knows; a newer uv may know a newer patch"). A read
+that fails is said, and `--newer` exits 1.
 **`--rollback`** takes no other option either: it goes back to the newest whole release kept in `releases/` that is
 older than the one `current` names (than the release that runs, where `current` names none whole), as semver orders
 them, not to the release installed before, so a second `--rollback` goes further back; the switch names the release
