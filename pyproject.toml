@@ -51,7 +51,7 @@ dev = [
 # Dependabot groups all five.
 docs = [
     "docsible==0.8.0",
-    "zensical==0.1.4",
+    "zensical==0.1.5",
     "markdown==3.11.4",
     "pymdown-extensions==13.1.2",
     "markdown-it-py==4.3.0",
