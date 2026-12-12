@@ -100,8 +100,8 @@ values you would give `aw init`, and give them to both:
 
 | Option | For |
 |---|---|
-| `--storage <id>` | The storage for VM disks, when it is not `local-lvm`: `local-zfs` on an install on ZFS |
-| `--bridge <name>` | The bridge the VMs are on, when it is not `vmbr0` |
+| `--storage <id>` | The storage for VM disks, where none is set and the node lists several (with one, the script takes it); to `aw init` too where that one is not `local-lvm`, as `local-zfs` on an install on ZFS |
+| `--bridge <name>` | The bridge the VMs are on, where none is set and the node lists several (with one, the script takes it); to `aw init` too where that one is not `vmbr0` |
 | `--pool <name>` | Another pool than `aw-fleet`: made where missing, or one of yours ([A pool of the project's own](#a-pool-of-the-projects-own)) |
 | `--token-user <user@realm>`, `--token-id <name>` | Another user or token name than `agent-warehouse@pve` and `aw`, never `root@pam` |
 | `--set proxmox_node=<node>` | The node, when the host is not named `pve` (`hostname -s` on the host): the script grants on that node and lists its storages and bridges |
