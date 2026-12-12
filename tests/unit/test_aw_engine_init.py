@@ -2478,8 +2478,11 @@ def test_the_template_s_bridge_set_is_never_asked_and_is_the_one_granted_and_car
     assert "proxmox_bridge" not in overrides.read(_home(), "pve").host.settings
     if answer == engine_init.NO:
         assert " --bridge vmbr1 --print-commands | ssh root@127.0.0.1 sh -s -- --dry-run here" in person.said()
-        # The secret typed, the lists that follow read with it: the storage the offer took is given there.
+        # The secret typed, the client the lists that follow are given reads the pool's mark with it (the storage the
+        # offer took is given there, so the lists ask nothing).
         assert len(person.question(SECRET_LABEL)) == 1, person.asked
+        read = [each["path"] for each in fake.calls() if each["token"] == ENGINE_TOKEN]
+        assert any(path.startswith("/api2/json/pools") for path in read), read
 
 
 def test_the_template_s_bridge_set_is_never_asked_by_the_lists_with_a_secret_given(fake, pve_host, monkeypatch) -> None:
@@ -3130,9 +3133,11 @@ def test_print_commands_renders_a_storage_given_and_a_bridge_set_unchanged(fake,
     assert "is given or set" not in ran.stderr, ran.stderr
 
 
-def test_init_and_its_print_refuse_a_storage_or_bridge_set_for_the_run_naming_the_option(fake, secret_file) -> None:
+def test_init_and_its_print_refuse_a_storage_or_bridge_set_for_the_run_naming_the_option(
+    fake, secret_file, tmp_path
+) -> None:
     # Reviews 445 and 446: --storage and --bridge give them, and init writes them, aw settings the template's bridge;
-    # --set stays this run's alone.
+    # --set stays this run's alone. The template's bridge is given()'s refusal, the first row's path, held in-process.
     _first(fake, secret_file, *EVERY)
     files = _files()
     for words, refusal in (
@@ -3141,10 +3146,14 @@ def test_init_and_its_print_refuse_a_storage_or_bridge_set_for_the_run_naming_th
             ("--print-commands", "--set", "proxmox_bridge=vmbr1"),
             "init takes no --set proxmox_bridge: --bridge gives it",
         ),
-        (("--set", "proxmox_template_bridge=vmbr1"), "init takes no --set proxmox_template_bridge: it is the fleet's"),
     ):
         ran = _init(fake, *words)
         assert ran.returncode == 1 and refusal in " ".join(ran.stderr.split()), ran
+    with pytest.raises(engine_init.Refused) as refused:
+        engine_init.given({}, ["proxmox_template_bridge=vmbr1"], cwd=str(tmp_path), environ={})
+    assert str(refused.value).startswith(
+        "init takes no --set proxmox_template_bridge: it is the fleet's setting, which"
+    ), refused.value
     assert _files() == files
 
 
