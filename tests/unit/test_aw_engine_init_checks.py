@@ -276,20 +276,31 @@ def test_the_template_s_bridge_set_is_the_bridge_checked_with_nobody_there_and_n
     assert "proxmox_bridge" not in overrides.read(where, "pve").host.settings
 
 
-@pytest.mark.parametrize("card", ["vmbr1", "vmbr0"], ids=["the_template_s", "another"])
-def test_the_template_there_has_its_card_s_bridge_written_nowhere_where_the_template_s_bridge_is_set(lab, card) -> None:
+@pytest.mark.parametrize(
+    ("card", "template"),
+    [("vmbr1", "vmbr1"), ("vmbr0", "vmbr1"), ("vmbr1", "")],
+    ids=["the_template_s", "another", "unset"],
+)
+def test_the_template_there_has_its_card_s_bridge_written_only_where_the_template_s_bridge_is_unset(
+    lab, card, template
+) -> None:
     # Review 449, H1: the first init after the deploy that built the template on proxmox_template_bridge's vmbr1, and a
     # template on vmbr0 the setting since moved from, which deploy rebuilds: the card's bridge is said, never written.
+    # Review 450, L1: with the setting unset, the card's bridge is written, as before card E21.
     _bridged(lab, card)
     where = paths.home(REPO)
-    overrides.set(where, "proxmox_template_bridge", "vmbr1", None, overrides.read(where, "pve").fleet.digest)
+    if template:
+        overrides.set(where, "proxmox_template_bridge", template, None, overrides.read(where, "pve").fleet.digest)
     engine_grant(lab.made.base, "/sdn/zones/localnetwork/vmbr1", BRIDGE_PRIVILEGES)
     _pve(lab.made.base, "PUT", "fake/bridges", node="pve", bridges="vmbr0,vmbr1")
     ran = lab.aw("--no-prompt")
-    assert f"{OK}bridge {card}, the template's: not written, as proxmox_template_bridge is vmbr1" in ran.stdout, (
-        ran.stdout
-    )
-    assert "proxmox_bridge" not in overrides.read(where, "pve").host.settings
+    own = overrides.read(where, "pve").host.settings
+    if template:
+        said = f"{OK}bridge {card}, the template's: not written, as proxmox_template_bridge is {template}"
+        assert said in ran.stdout and "proxmox_bridge" not in own, ran.stdout
+    else:
+        assert f"{OK}bridge {card}, the template's: written into {SETTINGS}" in ran.stdout, ran.stdout
+        assert own["proxmox_bridge"] == card, own
 
 
 # ---------------------------------------------------------------- the privileges ----

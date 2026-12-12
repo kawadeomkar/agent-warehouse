@@ -660,10 +660,10 @@ async def _storage(at: _Run, node: str) -> None:
 
 
 async def _bridge(at: _Run, node: str, found: judging.Compared | None, bridges: Sequence[str]) -> None:
-    """The bridge: where the template is there, its network cards' (each held to SDN.Use by the privileges check), the
-    first settled where none is set; before it is built, the one in effect, as the node lists it to the token
-    (_unasked). Where the fleet sets proxmox_template_bridge, that is the bridge, and nothing is settled (review 446,
-    449)."""
+    """The bridge: where the template is there, its first network card's, said and settled where none is set (every
+    card's held to SDN.Use by the privileges check); before it is built, the one in effect, as the node lists it to
+    the token (_unasked). Where the fleet sets proxmox_template_bridge, that is the bridge, and nothing is settled
+    (review 446, 449)."""
     from ..pve.answers import ProxmoxError
     from ..vendors.transport import TransportError
 
