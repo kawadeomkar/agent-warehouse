@@ -182,7 +182,9 @@ where they write `./aw`.
 - `aw install` installs the newest: it fetches the tag from the repository the clone's `origin` named, checks it
   against the `release_signers` of the release that runs (so a new key reaches you only in a release the key before
   it signed), installs it beside the one that runs and switches to it. A release candidate is never offered as the
-  newest; `aw install --version v3.0.0-rc.3` installs one by its tag.
+  newest; `aw install --version v3.0.0-rc.3` installs one by its tag. Where the project changed its key, which takes
+  two releases, a program older than both refuses the second: install the first by its tag, which the second's release
+  notes name, with `aw install --version`, then `aw install`.
 - `aw install --rollback` goes back to the release before, which is kept.
 
 An update needs the repository for its tag. Its packages come from uv's cache where it holds them: a release whose

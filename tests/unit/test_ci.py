@@ -738,10 +738,15 @@ def _step(workflow: dict, job: str) -> str:
 
 
 def _stand_in_gh(tmp_path: Path) -> Path:
-    """A gh that records each call, a line of its arguments, and does nothing."""
+    """A gh that records each call, a line of its arguments. release list answers with the file $GH_RELEASES, a tag a
+    line as its --jq leaves them, and fails where $GH_FAILS is set; release create adds its tag to that file."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    (bin_dir / "gh").write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$GH_CALLS"\n')
+    (bin_dir / "gh").write_text(
+        '#!/bin/sh\nprintf "%s\\n" "$*" >> "$GH_CALLS"\ncase "$1 $2" in\n'
+        '  "release list") [ -z "$GH_FAILS" ] && cat "$GH_RELEASES" ;;\n'
+        '  "release create") printf "%s\\n" "$3" >> "$GH_RELEASES" ;;\nesac\n'
+    )
     (bin_dir / "gh").chmod(0o755)
     return bin_dir
 
@@ -855,16 +860,20 @@ def _signers(key: Path) -> str:
 @pytest.fixture(scope="module")
 def tagged(tmp_path_factory) -> Path:
     """An origin with main, a branch off it, and a tag of each kind; and a clone of it as actions/checkout leaves
-    one: every branch and tag fetched, each tag lightweight, since it fetches a pushed tag by its commit. The tags
-    on main's first commit are checked against its release_signers, which names the owner's key; then a change of
-    key from the owner's to the newcomer's in two releases, v1.1.0 naming both and v1.3.0 the newcomer's alone; main's
-    tip, which the clone holds, names the stranger's alone, its v2.0.0 signed by the stranger."""
+    one: every branch and tag fetched, each tag lightweight, since it fetches a pushed tag by its commit. main's
+    first commit has no release_signers (v0.0.1); the tags on its second are checked against a release_signers naming
+    the owner's key; its third names the owner's and the newcomer's (v1.0.0, v1.1.0-rc.1 and v1.4.0, signed by the
+    owner), its fourth the newcomer's alone (v1.3.0, signed by the newcomer), and its tip, which the clone holds, the
+    stranger's alone (v2.0.0, signed by the stranger, and a lightweight v1.2.5). Which tags have a GitHub release is
+    each test's own: _release's published."""
     root = tmp_path_factory.mktemp("release")
     origin, work, checkout = root / "origin.git", root / "work", root / "checkout"
     owner, newcomer, stranger = root / "owner", root / "newcomer", root / "stranger"
     signers = {key: _signers(key) for key in (owner, newcomer, stranger)}
     _git(root, "init", "--quiet", "--bare", "--initial-branch=main", str(origin))
     _git(root, "clone", "--quiet", str(origin), str(work))
+    _git(work, "commit", "--quiet", "--allow-empty", "-m", "zero")
+    _git(work, "tag", "-a", "v0.0.1", "-m", "Before release_signers")
     (work / "release_signers").write_text(signers[owner])
     _git(work, "add", "release_signers")
     _git(work, "commit", "--quiet", "-m", "one")
@@ -886,13 +895,16 @@ def tagged(tmp_path_factory) -> Path:
     _git(work, "tag", "v0.2.0")
     (work / "release_signers").write_text(signers[owner] + signers[newcomer])
     _git(work, "commit", "--quiet", "-am", "two")
-    _git(work, *by_owner, "tag", "-s", "v1.1.0", "-m", "Names the newcomer's key beside the owner's")
+    _git(work, *by_owner, "tag", "-s", "v1.0.0", "-m", "Names the newcomer's key beside the owner's")
+    _git(work, *by_owner, "tag", "-s", "v1.1.0-rc.1", "-m", "A candidate naming both keys")
+    _git(work, *by_owner, "tag", "-s", "v1.4.0", "-m", "Names both keys, after a refused v1.3.0")
     (work / "release_signers").write_text(signers[newcomer])
     _git(work, "commit", "--quiet", "-am", "three")
     _git(work, *by_newcomer, "tag", "-s", "v1.3.0", "-m", "Names the newcomer's key alone")
     (work / "release_signers").write_text(signers[stranger])
     _git(work, "commit", "--quiet", "-am", "four")
     _git(work, *by_stranger, "tag", "-s", "v2.0.0", "-m", "Signed by a key only its own commit names")
+    _git(work, "tag", "v1.2.5")
     _git(work, "push", "--quiet", "origin", "HEAD:main")
     _git(work, "checkout", "--quiet", "-b", "side")
     _git(work, "commit", "--quiet", "--allow-empty", "-m", "off main")
@@ -906,20 +918,31 @@ def tagged(tmp_path_factory) -> Path:
     return checkout
 
 
-def _release(tmp_path: Path, checkout: Path, tag: str):
+LIST = "release list --exclude-drafts --limit 1000 --json tagName --jq .[].tagName"
+# Releases made by hand on GitHub, of a tag off main and of a name that is no version: neither is ever a release before.
+BY_HAND = ("v1.2.0", "v1.2")
+
+
+def _release(tmp_path: Path, checkout: Path, tag: str, published: tuple[str, ...] = (), **env: str):
+    """The step run for tag, with the GitHub releases published before the first run in tmp_path and those its runs
+    there published since."""
     runner = tmp_path / "runner"
-    runner.mkdir()
-    run, calls = _run(_step(RELEASE, "release"), tmp_path, checkout, TAG=tag, RUNNER_TEMP=str(runner))
+    runner.mkdir(exist_ok=True)
+    releases = tmp_path / "releases"
+    if not releases.exists():
+        releases.write_text("".join(f"{each}\n" for each in published))
+    script = _step(RELEASE, "release")
+    run, calls = _run(script, tmp_path, checkout, TAG=tag, RUNNER_TEMP=str(runner), GH_RELEASES=str(releases), **env)
     _git(checkout, "tag", "--force", tag, f"{tag}^{{commit}}")  # as the next run's checkout finds it
     return run, calls, runner
 
 
 def test_an_annotated_semver_tag_on_main_is_released_its_message_first(tmp_path, tagged):
-    """v0.1.0 is the first release: no older tag on main, so its own commit's release_signers alone checks it."""
+    """v0.1.0 is the first release: none is published before it, so its own commit's release_signers alone checks it."""
     run, calls, runner = _release(tmp_path, tagged, "v0.1.0")
     assert run.returncode == 0, (run.stdout, run.stderr)
     notes = runner / "notes.md"
-    assert calls == [f"release create v0.1.0 --verify-tag --title v0.1.0 --notes-file {notes} --generate-notes"]
+    assert calls == [LIST, f"release create v0.1.0 --verify-tag --title v0.1.0 --notes-file {notes} --generate-notes"]
     assert notes.read_text().startswith("First release\n\nEvery VM in one command.")
     assert "SIGNATURE" not in notes.read_text()
 
@@ -927,8 +950,12 @@ def test_an_annotated_semver_tag_on_main_is_released_its_message_first(tmp_path,
 def test_a_prerelease_is_released_as_one(tmp_path, tagged):
     run, calls, _ = _release(tmp_path, tagged, "v1.0.0-rc.1")
     assert run.returncode == 0, (run.stdout, run.stderr)
-    (call,) = calls
-    assert call.startswith("release create v1.0.0-rc.1 ") and call.endswith(" --generate-notes --prerelease")
+    read, call = calls
+    assert (
+        read == LIST
+        and call.startswith("release create v1.0.0-rc.1 ")
+        and call.endswith(" --generate-notes --prerelease")
+    )
 
 
 @pytest.mark.parametrize(
@@ -943,6 +970,7 @@ def test_a_tag_that_is_no_release_is_refused_before_anything_is_published(tmp_pa
     run, calls, _ = _release(tmp_path, tagged, tag)
     assert run.returncode == 1 and calls == [], (run.stdout, run.stderr, calls)
     assert f"::error::{tag} {said}" in run.stdout
+    assert ": delete the tag " in run.stdout.splitlines()[-1]
 
 
 UNSIGNED = "is not signed by a key release_signers names at its commit: delete the tag and sign it again with that key"
@@ -967,44 +995,117 @@ def test_a_tag_aw_install_would_refuse_is_refused_before_anything_is_published(t
     run, calls, _ = _release(tmp_path, tagged, tag)
     assert run.returncode == 1 and calls == [], (run.stdout, run.stderr, calls)
     assert f"::error::{tag} {said}" in run.stdout
+    assert ": delete the tag " in run.stdout.splitlines()[-1]
 
 
 def test_the_tag_is_checked_against_release_signers_at_its_commit_as_aw_install_checks_it_before_it_is_published():
     script = _step(RELEASE, "release")
     checked = re.sub(r"\\\n\s*", "", script[: script.index("gh release create")])
-    assert 'for at in "$TAG" ${older:+"$older"}; do' in checked
-    assert 'git show "refs/tags/$at^{commit}:release_signers" > "$signers"' in checked
+    assert 'git show "refs/tags/$1^{commit}:release_signers" > "$signers"' in checked
     (settings,) = re.findall(r"! git ((?:-c \S+ )+)verify-tag \"refs/tags/\$TAG\"; then", checked)
     words = release.git("$signers", "verify-tag")
     pinned = [word for before, word in zip(words, words[1:], strict=False) if before == "-c"]
     assert sorted(each.strip('"') for each in re.findall(r"-c (\S+)", settings)) == sorted(pinned)
     armour = checked.index("grep -a -- '^-----BEGIN ' | tail -n 1)\" != '-----BEGIN SSH SIGNATURE-----' ]; then")
     named = checked.index('done <<< "$(git cat-file tag "refs/tags/$TAG")"')
-    assert armour < checked.index("verify-tag") < named < checked.index('if [ "$named" != "$TAG" ]; then')
+    assert armour < checked.index("verify-tag") < checked.index('vouched "$TAG"\n') < named
+    assert named < checked.index('if [ "$named" != "$TAG" ]; then') < checked.index("gh release list")
 
 
-def test_a_change_of_key_in_two_releases_is_published_both_times(tmp_path, tagged):
-    """v1.1.0 names the newcomer's key beside the owner's and the owner signs it, as v1.0.0-rc.1, the release before
-    it, asks; v1.3.0 names the newcomer's alone and the newcomer signs it, as v1.1.0 asks. v1.3.0's release before it
-    is v1.1.0: v1.2.0 is off main and v1.2 no version, each naming a key that did not sign it."""
-    for tag in ("v1.1.0", "v1.3.0"):
-        (tmp_path / tag).mkdir()
-        run, calls, _ = _release(tmp_path / tag, tagged, tag)
-        assert run.returncode == 0, (tag, run.stdout, run.stderr)
-        (call,) = calls
-        assert call.startswith(f"release create {tag} --verify-tag "), call
+def _published(run, calls: list[str], tag: str) -> None:
+    assert run.returncode == 0, (tag, run.stdout, run.stderr)
+    read, made = calls
+    assert read == LIST and made.startswith(f"release create {tag} --verify-tag "), calls
+
+
+def _refused(run, calls: list[str], said: str) -> None:
+    assert run.returncode == 1 and calls == [LIST], (run.stdout, run.stderr, calls)
+    assert run.stdout.splitlines()[-1] == said
+
+
+def _upgrade_refusal(tag: str, at: str, what: str) -> str:
+    return (
+        f"::error::{tag} is not signed by a key release_signers names at {at}, {what}, which an upgrade from {at}"
+        " checks it against: delete the tag and sign it again with a key named both there and at its own commit, or,"
+        f" where no key is named at both, first commit to main a release_signers naming a key of {at}'s beside the new"
+        " one (a change of key takes two final releases: CONTRIBUTING.md, Releasing)"
+    )
+
+
+def test_a_change_of_key_in_two_final_releases_is_published_both_times(tmp_path, tagged):
+    """CONTRIBUTING's change of key: v1.0.0 names the newcomer's key beside the owner's and the owner signs it, as
+    v1.0.0-rc.1 and v0.1.0 ask; v1.3.0 names the newcomer's alone and the newcomer signs it, as v1.0.0, published by
+    the run before, asks. v1.0.0-rc.1, which names the owner's alone, is below v1.0.0 (sort -V puts it above), and
+    neither BY_HAND release counts, though each is newer than v1.0.0: v1.2.0 is off main and v1.2 no version."""
+    for tag in ("v1.0.0", "v1.3.0"):
+        run, calls, _ = _release(tmp_path, tagged, tag, ("v0.1.0", "v1.0.0-rc.1", *BY_HAND))
+        _published(run, calls, tag)
 
 
 def test_a_tag_signed_by_a_key_only_its_own_commit_names_is_refused_as_an_upgrade_would_refuse_it(tmp_path, tagged):
-    """v2.0.0's own release_signers names the stranger's key, which signed it, but v1.3.0's, the release before it on
-    main, names the newcomer's alone: every program installed from v1.3.0 checks v2.0.0 against that file (§16.3)."""
-    run, calls, _ = _release(tmp_path, tagged, "v2.0.0")
+    """v2.0.0's own release_signers names the stranger's key, which signed it, but v1.3.0's, the release before it,
+    names the newcomer's alone: every program installed from v1.3.0 checks v2.0.0 against that file (§16.3)."""
+    run, calls, _ = _release(tmp_path, tagged, "v2.0.0", ("v0.1.0", "v1.0.0", "v1.3.0"))
+    _refused(run, calls, _upgrade_refusal("v2.0.0", "v1.3.0", "the release before it"))
+
+
+def test_a_final_release_is_checked_against_the_final_release_before_it_across_a_candidate(tmp_path, tagged):
+    """v1.1.0-rc.1 names both keys and the owner signs it; v1.3.0, signed by the newcomer, passes it, but plain aw
+    install, which takes no prerelease, upgrades v0.1.0's programs to v1.3.0 straight, against v0.1.0's file."""
+    run, calls, _ = _release(tmp_path, tagged, "v1.1.0-rc.1", ("v0.1.0",))
+    _published(run, calls, "v1.1.0-rc.1")
+    run, calls, _ = _release(tmp_path, tagged, "v1.3.0")
+    _refused(run, calls, _upgrade_refusal("v1.3.0", "v0.1.0", "the final release before it"))
+
+
+def test_a_lightweight_tag_left_on_main_is_no_release_before_the_next(tmp_path, tagged):
+    """v1.2.5, lightweight on main's tip, which names the stranger's key alone, is refused and never published: v1.3.0
+    is checked against v1.0.0, the release before it, which its programs run."""
+    run, calls, _ = _release(tmp_path, tagged, "v1.2.5", ("v0.1.0", "v1.0.0"))
     assert run.returncode == 1 and calls == [], (run.stdout, run.stderr, calls)
-    assert run.stdout.splitlines()[-1] == (
-        "::error::v2.0.0 is not signed by a key release_signers names at v1.3.0, the release before it, which an"
-        " upgrade from v1.3.0 checks it against: delete the tag and sign it again with a key named both there and at"
-        " its own commit (a change of key takes two releases: CONTRIBUTING.md, Releasing)"
+    assert run.stdout.splitlines()[-1].startswith("::error::v1.2.5 is a lightweight tag: delete the tag ")
+    run, calls, _ = _release(tmp_path, tagged, "v1.3.0")
+    _published(run, calls, "v1.3.0")
+
+
+def test_a_refused_tag_left_on_main_is_no_release_before_contributing_s_next_release(tmp_path, tagged):
+    """v1.3.0, signed by the newcomer alone straight after v0.1.0, is refused and left on main; v1.4.0, CONTRIBUTING's
+    first release of the change, naming both keys and signed by the owner, is checked against v0.1.0, not v1.3.0."""
+    run, calls, _ = _release(tmp_path, tagged, "v1.3.0", ("v0.1.0",))
+    _refused(run, calls, _upgrade_refusal("v1.3.0", "v0.1.0", "the release before it"))
+    run, calls, _ = _release(tmp_path, tagged, "v1.4.0")
+    _published(run, calls, "v1.4.0")
+
+
+def test_a_release_before_whose_commit_has_no_release_signers_refuses_the_tag(tmp_path, tagged):
+    """v0.0.1's commit has no release_signers, so no program of it can check v0.1.0: a missing file is refused, never
+    read as no release before."""
+    run, calls, _ = _release(tmp_path, tagged, "v0.1.0", ("v0.0.1",))
+    _refused(
+        run,
+        calls,
+        "::error::v0.0.1, the release before it, has no release_signers at its commit, so no program of it can check"
+        " v0.1.0: delete the tag",
     )
+
+
+def test_a_failed_read_of_the_releases_or_the_tags_stops_the_step_before_anything_is_published(tmp_path, tagged):
+    """A gh release list or a git tag --merged that fails stops the step, never read as no release before: v0.1.0,
+    which none precedes, would be published."""
+    reading = tmp_path / "gh"
+    reading.mkdir()
+    run, calls, _ = _release(reading, tagged, "v0.1.0", GH_FAILS="1")
+    assert run.returncode != 0 and calls == [LIST], (run.stdout, run.stderr, calls)
+    failing = tmp_path / "git"
+    failing.mkdir()
+    _stand_in_gh(failing)
+    real = shutil.which("git")
+    (failing / "bin" / "git").write_text(
+        f'#!/bin/sh\ncase " $* " in *" --merged "*) exit 128 ;; esac\nexec {real} "$@"\n'
+    )
+    (failing / "bin" / "git").chmod(0o755)
+    run, calls, _ = _release(failing, tagged, "v0.1.0")
+    assert run.returncode != 0 and calls == [], (run.stdout, run.stderr, calls)
 
 
 # Semantic Versioning's precedence, rising: semver.org's item 11, its examples first; then numbers past 64 bits, ASCII
@@ -1038,11 +1139,18 @@ RISING = (
 
 def test_the_release_before_a_tag_is_found_by_semantic_versioning_s_precedence():
     """The step's own order and below, run once over every pair of RISING in its order, each pair both ways and each
-    version against itself: sort -V and a comparison of the numbers as words both put a pair here the wrong way."""
+    version against itself: sort -V and a comparison of the numbers as words both put a pair here the wrong way. Run
+    under en_US.UTF-8 where the system has it, whose collation is not ASCII's, which the step's order asks."""
     script = _step(RELEASE, "release")
     functions = script[script.index("order() {") : script.index("\n}\n", script.index("below() {")) + 3]
     probe = functions + 'for a in "$@"; do for b in "$@"; do below "$a" "$b" && echo "$a $b"; done; done; true'
-    run = subprocess.run(["bash", "-c", probe, "-", *RISING], capture_output=True, text=True, check=False, timeout=60)
+    listed = subprocess.run(["locale", "-a"], capture_output=True, text=True, check=False).stdout.split()
+    env = dict(os.environ)
+    if any(name.lower().replace("-", "") == "en_us.utf8" for name in listed):
+        env["LC_ALL"] = "en_US.UTF-8"  # its collation puts rc below RC, where ASCII puts RC first
+    run = subprocess.run(
+        ["bash", "-c", probe, "-", *RISING], capture_output=True, text=True, check=False, timeout=60, env=env
+    )
     assert run.returncode == 0 and run.stderr == "", run.stderr
     said = run.stdout.splitlines()
     assert said == [f"{a} {b}" for i, a in enumerate(RISING) for b in RISING[i + 1 :]], said

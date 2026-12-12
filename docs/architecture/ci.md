@@ -89,9 +89,11 @@ Pushing a `v*` tag runs `.github/workflows/release.yml`. It refuses a tag that i
 `vMAJOR.MINOR.PATCH` (Semantic Versioning, a hyphen making a prerelease) on a commit of `main`, signed by a
 key `release_signers` names at that commit (its last armoured block an SSH signature, `git verify-tag`, its
 verifier pinned to `ssh-keygen` as `aw install` pins it, [§16.3](engine/3-cli.md)) and at the release before it, the
-newest older `v*` tag on `main` by Semantic Versioning's precedence, as an upgrade from that release checks it (the
-step works the order out in bash, since `sort -V` puts a prerelease above its release; the checkout's full fetch
-brings every tag), and named by its own object
+newest older `v*` tag on `main` with a published GitHub release by Semantic Versioning's precedence, as an upgrade
+from that release checks it, and for a final tag at the newest older final release too, which plain `aw install`
+upgrades from (the checkout's full fetch brings every tag; one read-only `gh release list`, drafts left out, says
+which have a release, and its failure stops the step; the step works the order out in bash, since `sort -V` puts a
+prerelease above its release), and named by its own object
 as `aw install` reads it (an older release's signed tag pushed under a new version's name is refused), then
 publishes a GitHub release: the tag's message, then the notes GitHub generates - the pull requests merged
 since the previous release, in the sections `.github/release.yml` makes of their labels. Each pull request has
