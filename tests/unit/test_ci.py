@@ -833,13 +833,17 @@ def test_a_title_without_a_tag_is_warned_of_and_its_old_label_taken_off(tmp_path
 @NEEDS_JQ
 def test_a_forks_pull_request_is_left_unlabelled_with_one_notice_and_asks_nothing_of_gh(tmp_path):
     """A fork's pull request gets a token that cannot write: no gh call, not even the old tag's label taken off, and
-    one notice naming the label its title's tag gives, for the maintainer. A head repository GitHub left empty (the
-    fork deleted) is a fork's too."""
-    for head in ("someone/agent-warehouse", ""):
-        run, made = _label(tmp_path, "[fix] Hold Ctrl-C off", ["enhancement"], head=head)
-        assert run.returncode == 0 and made == [], (run.stdout, run.stderr, made)
+    one notice naming the label its title's tag gives, for the maintainer, or that its title has none. A head
+    repository GitHub left empty (the fork deleted) is a fork's too."""
+    for title, head, said in (
+        ("[fix] Hold Ctrl-C off", "someone/agent-warehouse", "its title's [fix] gives bug,"),
+        ("[fix] Hold Ctrl-C off", "", "its title's [fix] gives bug,"),
+        ("Hold Ctrl-C off", "someone/agent-warehouse", "its title has no tag to give one"),
+    ):
+        run, made = _label(tmp_path, title, ["enhancement"], head=head)
+        assert run.returncode == 0 and made == [], (title, head, run.stdout, run.stderr, made)
         (line,) = run.stdout.splitlines()
-        assert line.startswith("::notice::A pull request from a fork is not labelled here") and "gives bug," in line
+        assert line.startswith("::notice::A pull request from a fork is not labelled here") and said in line, line
 
 
 @NEEDS_JQ

@@ -105,7 +105,8 @@ deleted fork's, is a fork's too). Under `pull_request` the file runs as the pull
 which gives a branch of the repository's own nothing its author could not push anyway; it checks nothing out,
 and the title reaches its script only as an environment variable. GitHub starts no `pull_request` run for a pull
 request with a merge conflict, so one opened with a conflict is labelled at its next edit or reopening after the
-conflict is resolved. `tests/unit/test_ci.py` runs both
+conflict is resolved, and one retitled while it has a conflict keeps its old label until that next run.
+`tests/unit/test_ci.py` runs both
 scripts against a stand-in `gh`, the release's on a scratch repository's tags. `CONTRIBUTING.md` says how to
 cut a release.
 
