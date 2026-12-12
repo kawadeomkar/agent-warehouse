@@ -660,20 +660,24 @@ async def _storage(at: _Run, node: str) -> None:
 
 
 async def _bridge(at: _Run, node: str, found: judging.Compared | None, bridges: Sequence[str]) -> None:
-    """The bridge: where the template is there, its network cards' (each held to SDN.Use above), the first settled
-    where none is set; before it is built, the one in effect, as the node lists it to the token (_unasked), the
-    template's where the fleet sets proxmox_template_bridge, which nothing settles (review 446)."""
+    """The bridge: where the template is there, its network cards' (each held to SDN.Use by the privileges check), the
+    first settled where none is set; before it is built, the one in effect, as the node lists it to the token
+    (_unasked). Where the fleet sets proxmox_template_bridge, that is the bridge, and nothing is settled (review 446,
+    449)."""
     from ..pve.answers import ProxmoxError
     from ..vendors.transport import TransportError
 
+    templated = at.settings.get("proxmox_template_bridge") not in (None, "")
+    bridge = str(judging.option(at.settings, "proxmox_template_bridge"))
     if _there(found) and found is not None and not found.refused:
+        if templated and bridges:
+            at.say(OK, f"bridge {bridges[0]}, the template's: not written, as proxmox_template_bridge is {bridge}")
+            return
         # bridges holds the names of Proxmox's format alone: where the cards name none, nothing is settled.
         written = bool(bridges) and at.settle("proxmox_bridge", bridges[0])
         if written:
             at.say(OK, f"bridge {bridges[0]}, the template's: {at.into}")
         return
-    templated = at.settings.get("proxmox_template_bridge") not in (None, "")
-    bridge = str(judging.option(at.settings, "proxmox_template_bridge"))
     if not node:
         at.say(UNCHECKED, f"the bridge {_name(bridge, 'bridge')} is not checked: the node is not known")
         return
