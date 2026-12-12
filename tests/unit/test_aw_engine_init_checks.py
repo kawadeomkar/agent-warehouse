@@ -205,11 +205,15 @@ def test_with_nobody_there_a_storage_or_bridge_none_sets_is_the_default_only_whe
     _pve(lab.made.base, "PUT", "fake/storages", node="pve", storages="local-lvm:lvmthin,tank:zfspool")
     _pve(lab.made.base, "PUT", "fake/bridges", node="pve", bridges="vmbr0,vmbr1")
     ran = lab.aw("--no-prompt")
-    for setting, listed, option in (("storage", "local-lvm, tank", "local-lvm"), ("bridge", "vmbr0, vmbr1", "vmbr0")):
+    refusals = (
+        ("storage", "local-lvm, tank", "local-lvm", "aw init --storage <storage>"),
+        ("bridge", "vmbr0, vmbr1", "vmbr0", "aw init --bridge <bridge>"),
+    )
+    for setting, listed, default, option in refusals:
         [line] = [each for each in _lines(ran, PROBLEM) if f"proxmox_{setting} is not set" in each]
-        assert line.startswith(
+        assert line == (
             f"{PROBLEM}proxmox_{setting} is not set for pve, and the token can use {listed} on pve: init takes the"
-            f" default, {option}, only where it is the one listed: aw init --{setting} <"
+            f" default, {default}, only where it is the one listed: {option} gives the one to use"
         ), line
         assert not [each for each in _lines(ran, OK) if each.startswith(f"{OK}{setting} ")], ran.stdout
     assert {"proxmox_storage", "proxmox_bridge"}.isdisjoint(overrides.read(where, "pve").host.settings)
