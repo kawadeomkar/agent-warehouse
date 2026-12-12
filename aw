@@ -13,10 +13,12 @@
 #
 # install_env is install's one home: the environment, from uv.lock, and git's pre-commit hook; just install calls aw
 # install. It runs in three cases and no other: by itself, once, where the checkout's own
-# environment does not exist yet, but for a first install (install --from), which runs on uv's own Python and makes
-# none (first_python), which no run can be under way from (said on standard error, before the program, with
+# environment does not exist yet, which no run can be under way from (said on standard error, before the program, with
 # the folder it has one in where only XDG_DATA_HOME moved it), where for aw install the step syncs it no second time
-# (AGENT_WAREHOUSE_ENV_MADE, which the launcher alone sets);
+# (AGENT_WAREHOUSE_ENV_MADE, which the launcher alone sets), but for a first install (install --from), which makes none
+# and runs on uv's own Python (first_python): uv python find --system, so that no virtualenv VIRTUAL_ENV names or a
+# .venv above the folder holds is taken, and where uv has none, uv python install --no-bin, so that nothing but the
+# launcher is put in ~/.local/bin;
 # for aw install --lock, which writes uv.lock and needs no environment, handing uv lock the Python pick chose, else one
 # of uv's own, and its environment, so that uv never searches PATH for one nor takes one an exported variable of uv's
 # names; and for --install-env, the one word of the
@@ -170,9 +172,9 @@ first_python() {
     exit 1
   }
   unset UV_PYTHON UV_INTERNAL__PARENT_INTERPRETER
-  if ! python=$(UV_PYTHON_DOWNLOADS=never "$uv" python find --managed-python "$managed_python" 2>/dev/null); then
-    UV_PYTHON_DOWNLOADS=automatic "$uv" python install "$managed_python" >&2
-    python=$(UV_PYTHON_DOWNLOADS=never "$uv" python find --managed-python "$managed_python")
+  if ! python=$(UV_PYTHON_DOWNLOADS=never "$uv" python find --managed-python --system "$managed_python" 2>/dev/null); then
+    UV_PYTHON_DOWNLOADS=automatic "$uv" python install --no-bin "$managed_python" >&2
+    python=$(UV_PYTHON_DOWNLOADS=never "$uv" python find --managed-python --system "$managed_python")
   fi
 }
 
