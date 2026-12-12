@@ -1,0 +1,53 @@
+---
+# Card A57: an end names every member of a group it signals (review 439's M1), so each is stopped and killed by its own
+# pid. This runs, on the hosted macOS runner and on both ends of the Pythons the engine takes,
+# tests/unit/test_processes.py alone: the file once whole at the branch's tip; then at the tip A57's three cases 200
+# times each, and A56's group-leaving case (both ways) and the second-read case ([ValueError], [Blind]) 200 times each;
+# then, for the record, A57's two process cases and the group-leaving case (both ways) 10 times each at 08c655395's
+# lib/claude_vm/proc.py (the end before A57, kept in .github/a57/), where all but the group-leaving case joining after
+# the first read fail by design. A repeat fails unless pytest counts exactly the runs asked (.github/a57/run.sh, A56's).
+# Each step's output sits between "### A57 <step>" and "### A57 <step> end: exit <n>". It runs only on a push to its own
+# throwaway branch, never merged, uses the setup action as every job of ci.yml, and nothing past loopback after it: no
+# account, no secret, no sudo.
+name: A57 macOS end
+
+"on":
+  push:
+    branches: [x/a57-macos]
+
+permissions:
+  contents: read
+
+jobs:
+  end:
+    name: macOS end (Python ${{ matrix.python }})
+    runs-on: macos-26
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.13", "3.14"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: ./.github/actions/setup
+        with:
+          python-version: ${{ matrix.python }}
+
+      - name: test_processes.py whole, at the tip
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        run: /bin/bash .github/a57/run.sh whole
+
+      - name: At the tip, A57's cases, the group-leaving case and the second-read case 200 times each
+        if: ${{ !cancelled() }}
+        timeout-minutes: 30
+        run: /bin/bash .github/a57/run.sh tip
+
+      - name: For the record, at 08c655395's end, A57's process cases and the group-leaving case 10 times each
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 15
+        run: /bin/bash .github/a57/run.sh base
