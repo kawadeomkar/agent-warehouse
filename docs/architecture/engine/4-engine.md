@@ -275,7 +275,9 @@ header says it was rendered by `aw init` for the host's node and fleet, and its 
 as the printer writes them (16.2), the header said through `said` with each a `Line`, with `--host` and the host's name
 for a further host (`host_flag`, which every caller gives, as the token's sentence names it too). Its options change the
 values the list is made of: `--storage`, `--bridge`, `--user`, `--token`, `--pool` and `--audit-scope node|pool`, each
-the host's value where not given; and a person's own template, which `proxmox_template_custom` names (`custom`), is
+the host's value where not given; and with `from_node` (card E21), the storage or the bridge that is neither given
+nor set is rendered empty, and the script takes the node's only one, said, else stops naming its option, never a
+default; and a person's own template, which `proxmox_template_custom` names (`custom`), is
 looked up on the host by its name, the one guest of that name and a template on the node, with the bridges its network
 cards are on, so the host it is rendered for has the base template's bridge alone and no template's ID. Each object is
 one call of the script's fixed interpreter (16.5, `pve/script.py`), its values the script's shell variables: the list is
@@ -480,7 +482,10 @@ the run said it makes again (`token modify`) is never deleted where the vault ca
 make it, and deleting it would leave the fleet with none; the next `init` asks again. One a take-over adds, the token
 gone, is the run's own, and deleted as any token the run made (review 76).
 `aw init --print-commands` prints the same script on standard output, and on standard error how to
-run it as root, reading `host.yml`, the settings and `fleet.json` alone: no vault, run, lock or request. Its one write
+run it as root, reading `host.yml`, the settings and `fleet.json` alone: no vault, run, lock or request. Where neither
+the command line nor a layer of the settings names the storage or the bridge (nor `proxmox_template_bridge` the
+bridge), it renders it `from_node` and says so (card E21). The offer's by-hand line, after a `n` or a root SSH that
+does not answer, names the storage and the bridge it was given or settled (`_by_hand`), so the print renders them. Its one write
 (card E8): with no `fleet.json`, the fleet's ID it renders is written there and said, so that a second print and the
 offer render the same ID, and a by-hand run again after a partial one is never refused as another fleet's.
 

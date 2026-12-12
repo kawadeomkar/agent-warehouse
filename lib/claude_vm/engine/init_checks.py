@@ -3,20 +3,20 @@
 
 `check(home, host, environ=, job=, write=, staged=)` opens the host as every workflow does (fleet/opened.py's `connect`,
 lenient as `settings` and `vault` are, so that a host whose own settings.yml sets no node yet is opened), and `run(host,
-job=, own=, write=, staged=)` checks it, in this order: the API answers and is Proxmox VE 9 or later, and the token
-is accepted; the pool is there and its mark names this fleet with `controller=none` (fleet/mark.py's `may_change`, D2's
+job=, own=, write=, staged=)` checks it, in this order: the API answers and is Proxmox VE 9 or later, and the token is
+accepted; the pool is there and its mark names this fleet with `controller=none` (fleet/mark.py's `may_change`, D2's
 sentence for any other); the node, settled where the host's own settings.yml sets none (the one node online, else the
 node root SSH says the host is, `hostname -s`); the base template, compared with its settings (engine/template.py's
-`compare`, E11); the permission check, the token's privileges on each path read from `/access/permissions` with no
-`userid` (with one, a token is refused on `/access` even for its own user) and held to what pve/privileges.py's one
-table needs there (`needed`), on the pool, the storage, each bridge a clone's source has a network card on and the node,
-each missing privilege named with its path; `VM.Audit` on `/vms` where `proxmox_audit_scope` is `node`, a `--` line
-where it is not held, and a `!!` line where the token holds more there, which lets it change every VM of the node; a
-template of the person's own held to the clone grant on its own path; root SSH, where the template is missing or is to
-be rebuilt; the route to the VMs, settled by engine/routes.py, and the hop's login where it goes through the host, an
-SSH connection that runs nothing; the storage and, before the template is built, the bridge, each as the node lists it
-to the token, where the host's settings.yml sets none the default taken only where it is the one listed (card E21);
-and that the machines get an SSH key.
+`compare`, E11); the storage and, before the template is built, the bridge, each as the node lists it to the token,
+where the host's settings.yml sets none the default taken only where it is the one listed (card E21); the permission
+check, the token's privileges on each path read from `/access/permissions` with no `userid` (with one, a token is
+refused on `/access` even for its own user) and held to what pve/privileges.py's one table needs there (`needed`), on
+the pool, the storage, each bridge a clone's source has a network card on and the node, each missing privilege named
+with its path, never a default's path the storage's or the bridge's check refused; `VM.Audit` on `/vms` where
+`proxmox_audit_scope` is `node`, a `--` line where it is not held, and a `!!` line where the token holds more there,
+which lets it change every VM of the node; a template of the person's own held to the clone grant on its own path; root
+SSH, where the template is missing or is to be rebuilt; the route to the VMs, settled by engine/routes.py, and the hop's
+login where it goes through the host, an SSH connection that runs nothing; and that the machines get an SSH key.
 
 Each check is a `Check(state, text, fix)`, its state one of the four prefixes (`ok`, `!!`, `--` and `note`), its
 line in its form (`line`). A `!!` is a problem for deploy, and init exits 1 exactly when it said one (`Checked.exit`).
@@ -201,6 +201,7 @@ class _Run:
     wrote: list[str] = dataclasses.field(default_factory=list)
     # A further host's own settings, written once every check has passed (card E10); None for the fleet's one host.
     staged: dict[str, object] | None = None
+    unasked: set[str] = dataclasses.field(default_factory=set)
 
     @property
     def client(self) -> Proxmox:
@@ -493,12 +494,15 @@ def _held(client: Proxmox, path: str) -> frozenset[str]:
 
 
 async def _privileges(at: _Run, node: str, bridges: Sequence[str]) -> None:
-    """The permission check: on each path the engine's calls are checked on, what the one table needs there."""
+    """The permission check: on each path the engine's calls are checked on, what the one table needs there; never a
+    default's path that _unasked refused to take (card E21)."""
     from ..pve.answers import ProxmoxError
     from ..vendors.transport import TransportError
 
-    kinds = [("pool", at.host.pool), ("storage", str(at.settings["proxmox_storage"]))]
-    kinds += [("bridge", bridge) for bridge in bridges]
+    kinds = [("pool", at.host.pool)]
+    kinds += [] if "storage" in at.unasked else [("storage", str(at.settings["proxmox_storage"]))]
+    refused = str(at.settings["proxmox_bridge"]) if "bridge" in at.unasked else None
+    kinds += [("bridge", bridge) for bridge in bridges if bridge != refused]
     if node:
         kinds.append(("node", node))
     checked = []
@@ -617,6 +621,7 @@ def _unasked(at: _Run, what: str, default: str, node: str, reported: Sequence[st
     listed = proxmox_names(reported, what)
     if at.own.get(setting) not in (None, "") or not listed or listed == [default]:
         return False
+    at.unasked.add(what)
     at.say(
         PROBLEM,
         f"{setting} is not set for {at.host.name}, and the token can use {_listed(reported, what)} on {node}",
@@ -761,11 +766,11 @@ async def run(
         found, bridges = (None, ()) if not node else await _template(at)
         if not node:
             at.say(UNCHECKED, "the base template is not checked: the node is not known")
+        await _storage(at, node)
+        await _bridge(at, node, found, bridges)
         await _privileges(at, node, bridges or (str(judging.option(at.settings, "proxmox_template_bridge")),))
         await _every_guest(at, found)
         await _root_ssh(at, found)
-        await _storage(at, node)
-        await _bridge(at, node, found, bridges)
     else:
         at.say(UNCHECKED, "nothing else of the Proxmox host is checked: the API did not take the token, as above")
     await _route(at)

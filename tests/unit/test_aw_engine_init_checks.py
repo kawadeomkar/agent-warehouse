@@ -228,6 +228,22 @@ def test_with_nobody_there_a_storage_or_bridge_none_sets_is_the_default_only_whe
     assert (settings["proxmox_storage"], settings["proxmox_bridge"]) == ("tank", "vmbr0")
 
 
+def test_a_default_none_chose_has_no_path_of_its_own_checked_for_privileges(lab) -> None:
+    # Review 442, M1: the token holds its storage and bridge on the owner's own alone, none set; a line naming the
+    # default's path would steer to a grant on the storage nobody chose.
+    lab.set_up(template=False, **{"local-lvm": None, "vmbr0": None})
+    where = paths.home(REPO)
+    for setting in ("proxmox_storage", "proxmox_bridge"):
+        overrides.unset(where, setting, "pve", overrides.read(where, "pve").host.digest)
+    engine_grant(lab.made.base, "/storage/tank", ",".join(sorted(privileges.needed("storage"))))
+    engine_grant(lab.made.base, "/sdn/zones/localnetwork/vmbr1", ",".join(sorted(privileges.needed("bridge"))))
+    _pve(lab.made.base, "PUT", "fake/storages", node="pve", storages="local-lvm:lvmthin,tank:zfspool")
+    _pve(lab.made.base, "PUT", "fake/bridges", node="pve", bridges="vmbr0,vmbr1")
+    ran = lab.aw("--no-prompt")
+    assert len([each for each in _lines(ran, PROBLEM) if " is not set for pve" in each]) == 2, ran.stdout
+    assert "/storage/local-lvm" not in ran.stdout and "localnetwork/vmbr0" not in ran.stdout, ran.stdout
+
+
 # ---------------------------------------------------------------- the privileges ----
 
 

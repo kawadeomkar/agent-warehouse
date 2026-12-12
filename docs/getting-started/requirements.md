@@ -82,8 +82,9 @@ See [Network Configuration](https://pve.proxmox.com/wiki/Network_Configuration).
 
 A default LVM install gives you two: `local` for ISOs and templates, and `local-lvm` for VM disks.
 **An install on ZFS has no `local-lvm`** — it has `local-zfs` instead. `aw init` lists the node's storages for
-VM disks and settles which one, asking you at a terminal where `local-lvm` is not among them; or give it as
-`aw init --storage local-zfs`, which writes it into the host's settings.
+VM disks and never takes the default unasked: the only one there is taken, and said; of several it asks which at a
+terminal, `local-lvm` first and marked as the default, and with nobody there it stops, saying what the node lists.
+Or give it as `aw init --storage local-zfs`, which writes it into the host's settings.
 
 The same setting is how a storage of the project's own is handed to it: an admin who provisions a
 dedicated pool for these VMs (on a NAS, say) gives you its id, you give it to `aw init --storage <id>`, and the
