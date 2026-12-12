@@ -123,7 +123,9 @@ lib/claude_vm/                    the package (§7.10), and at its top the modul
                                   choices share (§7.11); golden.py, a golden template's key (§7.13); openpgp.py, a
                                   vendor's signature (§7.15); trust.py, the API's certificate (§7.16); route.py, how
                                   this machine reaches a host's VMs (§7.17); repo_sync.py, the repository sync's
-                                  decisions (§7.18); secret.py (below)
+                                  decisions (§7.18); account.py, the account's login shell as the account database
+                                  names it, for the MCP server's runs and the install's PATH line (§16.3); secret.py
+                                  (below)
 lib/claude_vm/tui/                every live output (§7.8): live_region.py, the region drawn in place at the bottom of a
                                   terminal, all else above, and screen.py, its lines: styled segments, cut, aligned,
                                   coloured in one palette; choose.py, a question with a few answers asked as a menu

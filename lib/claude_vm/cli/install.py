@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, TextIO
 from urllib.parse import urlsplit
 
-from claude_vm import text
+from claude_vm import account, text
 from claude_vm.cli import started
 from claude_vm.fleet import paths
 from claude_vm.schema import patterns
@@ -672,11 +672,9 @@ def path_said(path: Path, environ: Mapping[str, str]) -> str:
     """The sentence after the launcher is written at path: on macOS, where its folder is not on environ's PATH, the
     line that puts it there for the account's login shell, zsh's or bash's, as the account database names it; else
     ON_PATH. Said, never done: no shell's file is read or written (§16.3)."""
-    from claude_vm.mcp.environment import login_shell
-
     folder = path.parent
     on_path = {os.path.realpath(each) for each in environ.get("PATH", "").split(os.pathsep) if os.path.isabs(each)}
-    shell = os.path.basename(login_shell())
+    shell = os.path.basename(account.login_shell())
     if sys.platform != "darwin" or os.path.realpath(folder) in on_path or shell not in PROFILES:
         return ON_PATH.format(path=path, folder=folder)
     return OFF_PATH.format(path=path, folder=folder, shell=shell, line=EXPORT.format(profile=PROFILES[shell]))

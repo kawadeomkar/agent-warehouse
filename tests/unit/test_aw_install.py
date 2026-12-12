@@ -665,15 +665,19 @@ def test_the_line_said_for_zsh_and_bash_puts_the_launcher_s_folder_first_on_that
 
 def test_the_launcher_written_on_macos_off_path_writes_nothing_else_under_the_home(monkeypatch, tmp_path) -> None:
     """Card H51: the line is said, never run: under the stand-in home the launcher is the one file written, and no
-    shell's file is read or written."""
+    shell's file is read or written; nor is the MCP server's package imported for it (review 440, Later 6)."""
     user, data = tmp_path / "home", tmp_path / "data"
     user.mkdir()
+    for name in [each for each in sys.modules if each == "claude_vm.mcp" or each.startswith("claude_vm.mcp.")]:
+        monkeypatch.delitem(sys.modules, name)
     _account_s_shell(monkeypatch, tmp_path, "zsh")
     monkeypatch.setattr(sys, "platform", "darwin")
     said: list[str] = []
     ctx = types.SimpleNamespace(emit=lambda kind, step, text: said.append(text))
     install._Steps(ctx, True, {"PATH": "/usr/bin:/bin", "SHELL": "/bin/bash"}).launcher(user, data)
+    imported = sorted(each for each in sys.modules if each.startswith("claude_vm.mcp"))
     monkeypatch.undo()
+    assert imported == [], imported
     written = sorted(str(each.relative_to(user)) for each in user.rglob("*"))
     assert written == [".local", ".local/bin", ".local/bin/aw"], written
     assert len(said) == 1 and said[0].endswith(">> ~/.zprofile and open a new terminal."), said

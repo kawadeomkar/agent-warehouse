@@ -335,7 +335,7 @@ steps: it marks the release whole. On a refusal, or any step that fails, the sta
 switched. Then the launcher is written where no file is at `~/.local/bin/aw` (another file there, a link to a checkout's
 launcher or a dangling link among them, is left and said), with a sentence that says to have `~/.local/bin` on `PATH`:
 on macOS, where nothing puts it there and the run's `PATH` lacks it, the sentence gives the line that does for the
-account's login shell, as the account database names it (`mcp/environment.py`'s `login_shell`, never `$SHELL`), zsh's
+account's login shell, as the account database names it (`account.py`'s `login_shell`, never `$SHELL`), zsh's
 `~/.zprofile` or bash's `~/.bash_profile`, as [Installing aw](../../getting-started/install.md#6-put-localbin-on-your-path)
 gives it, and the sentence as it is for another shell; the line is said, never run, and no shell's file is read or
 written (`install.py`'s `path_said`), and last `current` is switched by one rename of a link made
