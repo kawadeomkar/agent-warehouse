@@ -788,6 +788,113 @@ def test_a_kill_names_each_member_of_a_group_it_signals_never_of_this_group_a_sp
     assert processes._named(find, table, [10, 16, 17], {14, own}, frozenset()) == [11, 12, 14, 19, 13]
 
 
+def test_an_end_spares_the_groups_above_this_process_so_it_never_names_itself_or_what_started_it():
+    """review/code/A57-441.md M1: a member of a group the kill signals can be a process above this one, and what is
+    under it this process, which a stop by its pid would stop for good. The groups of this process and of each above
+    it as the table lists them (_above) are spared, so no member of theirs is named."""
+    own, parent = os.getpgrp(), os.getppid()
+    table = {
+        os.getpid(): (parent, "a start", own),
+        parent: (900001, "a start", 900050),
+        900001: (1, "a start", 900060),
+        1: (0, "a start", 1),
+        900070: (1, "a start", 900050),
+    }
+
+    def find(table, also):
+        pids = [900070]
+        for each in also:
+            pids.extend(under for under in (each, *processes.descendants(each, table)) if under not in pids)
+        return pids
+
+    assert processes._above(table) == {own, 900050, 900060, 1}
+    assert os.getpid() in processes._named(find, table, [900070], set(), frozenset())
+    assert processes._named(find, table, [900070], set(), processes._above(table)) == []
+
+
+# A process that starts, in its own group, one that waits and one that, in a group of its own, ends it with proc.end
+# (ENDS, the lib folder and the folder given), each pid to the folder's "pids": the folder is in each one's command
+# line.
+ABOVE = (
+    "import subprocess, sys, time\n"
+    "folder, lib, ends = sys.argv[1:4]\n"
+    "root = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)', folder])\n"
+    "ender = subprocess.Popen([sys.executable, '-I', '-c', ends, lib, str(root.pid), folder], process_group=0)\n"
+    "open(folder + '/pids', 'w').write(f'{root.pid} {ender.pid}')\n"
+    "time.sleep(120)\n"
+)
+ENDS = (
+    "import sys\n"
+    "sys.path.insert(0, sys.argv[1])\n"
+    "from claude_vm import proc\n"
+    "ended = proc.end(int(sys.argv[2]))\n"
+    "open(sys.argv[3] + '/ended', 'w').write(str(ended))\n"
+)
+
+
+def test_an_end_whose_root_is_in_the_group_of_its_parent_kills_the_root_alone_and_stops_nothing_above(tmp_path):
+    """review/code/A57-441.md M1, P3: X ends S, which X's parent A started in A's group. X's end named A as a member of
+    S's group, and X itself under A, and stopped itself before any kill. It ends S alone: X returns, A runs on, and
+    nothing is left stopped."""
+    above = subprocess.Popen([sys.executable, "-c", ABOVE, str(tmp_path), str(REPO / "lib"), ENDS], process_group=0)
+    pids, ended = tmp_path / "pids", tmp_path / "ended"
+    started: list[int] = []
+    try:
+        _until(lambda: pids.exists() and len(pids.read_text().split()) == 2, "the root and the ender started")
+        started.extend(int(each) for each in pids.read_text().split())
+        _until(lambda: ended.exists() and ended.read_text() != "", "the end returned", timeout=10)
+        assert ended.read_text() == f"[{started[0]}]"
+        _until(lambda: _state(started[0]).startswith("Z"), "the root killed")
+        assert above.poll() is None and not _state(above.pid).startswith(("T", "Z"))
+        assert _stopped(tmp_path) == []
+    finally:
+        for pid in started:
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(pid, signal.SIGKILL)
+        above.kill()
+        above.wait()
+        for pid in _left_running(tmp_path):
+            processes.end(pid)
+
+
+# A run's root that starts a child in its own group, its pid to the folder's "child", and waits.
+UNDER = (
+    "import subprocess, sys, time\n"
+    "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)', sys.argv[1]])\n"
+    "open(sys.argv[1] + '/child', 'w').write(str(child.pid))\n"
+    "time.sleep(120)\n"
+)
+
+
+def test_an_end_under_a_root_names_no_member_of_the_root_s_group_which_it_spares(tmp_path):
+    """review/code/A57-441.md L1, P4: end_under never signals the root's group (aw cancel's last kill ends a run from
+    another process, and an attached run's group holds just), so a process moved into it that is no child of the root
+    is named by no read, the first or a round's, and runs on."""
+    root = subprocess.Popen([sys.executable, "-c", UNDER, str(tmp_path)], process_group=0)
+    helper = subprocess.Popen(
+        [sys.executable, "-c", SETSIDS, str(tmp_path), str(root.pid)],
+        process_group=0,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+    )
+    assert helper.stdout is not None
+    child_file = tmp_path / "child"
+    try:
+        member = int(helper.stdout.readline())
+        _until(lambda: child_file.exists() and child_file.read_text().isdigit(), "the root's child started")
+        child = int(child_file.read_text())
+        assert processes.end_under(root.pid) == [child]
+        _until(lambda: _state(child).startswith("Z"), "the root's child killed")
+        assert root.poll() is None and not _state(member).startswith(("T", "Z"))
+        assert _stopped(tmp_path) == []
+    finally:
+        for each in (root, helper):
+            each.kill()
+            each.wait()
+        for pid in _left_running(tmp_path):
+            processes.end(pid)
+
+
 def test_a_kill_whose_thread_cannot_start_stops_nothing_and_kills_from_the_caller(tmp_path, monkeypatch):
     """review/code/A55-388.md H1: the stop, the reads and the kill run on a thread started before anything is stopped;
     where it cannot start (`can't start new thread`, at the task limit a fork storm reaches), nothing is stopped and the
