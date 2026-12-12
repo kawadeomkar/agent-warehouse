@@ -1305,6 +1305,19 @@ def _named(value: overrides.Value, layer: str = "") -> str:
     return "" if value.layer == "default" or layer not in ("", value.layer) else str(value.value)
 
 
+def _from_node(typed: Given, resolved: Mapping[str, overrides.Value]) -> list[str]:
+    """Which of the storage and the bridge --print-commands leaves to the script to take from the node, neither given
+    nor set (the bridge nor by proxmox_template_bridge): card E21. A function of its own, as the loop's back edge sits
+    outside the exception table (tests/unit/test_aw_back_edges.py)."""
+    return [
+        what
+        for what in ("storage", "bridge")
+        if not getattr(typed, what)
+        and not _named(resolved[LISTED[what][0]])
+        and not (what == "bridge" and resolved["proxmox_template_bridge"].value)
+    ]
+
+
 def _by_hand(address: str, host_flag: str, carried: Mapping[str, str] | None = None) -> str:
     """How the person sets the access up by hand: the script printed, piped to the host's root; with the storage and
     the bridge carried, those the run was given or the person picked, which the print would not read (card E21)."""
@@ -2707,13 +2720,7 @@ def print_commands(run: Any, values: Mapping[str, object]) -> int:
             raise Refused(" ".join([*differs, never]))
         fields = state.fields
         fleet_id = fleet.fleet if fleet is not None else record.new_id()
-        from_node = [
-            what
-            for what in ("storage", "bridge")
-            if not getattr(typed, what)
-            and not _named(resolved[LISTED[what][0]])
-            and not (what == "bridge" and resolved["proxmox_template_bridge"].value)
-        ]
+        from_node = _from_node(typed, resolved)
         _host, text = _script(
             found,
             fleet_id=fleet_id,
