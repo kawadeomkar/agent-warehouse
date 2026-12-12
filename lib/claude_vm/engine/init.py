@@ -481,7 +481,15 @@ def given(
     """values as the dispatch hands them (only what was given, each held by its pattern), each held to its kind, and
     the token's secret read from --token-secret-file or taken from the environment (variable, taken's): the typed
     mapping init takes. environ is read for the home a ~ names, never for the secret. Refused, in its words, for the
-    first that is not of its kind, the secret never said."""
+    first that is not of its kind, the secret never said, and for --set of the storage or the bridge, which --storage
+    and --bridge give and init writes (review 445)."""
+    for word in settings:
+        name = str(word).partition("=")[0]
+        if name in ("proxmox_storage", "proxmox_bridge"):
+            option = name.removeprefix("proxmox_")
+            raise Refused(
+                f"init takes no --set {name}: --{option} gives it, and init writes it into the host's settings.yml"
+            )
     address = _text(values, "address")
     if address and not answers.init_answer(address, "host"):
         raise Refused(f"--address ({address}) is not {_rule('host')}")
@@ -1299,16 +1307,15 @@ def _said_lines(result: runner.Result) -> list[str]:
     return [one_line(each, None) for each in getattr(result, "said", "").splitlines() if each.strip()]
 
 
-def _named(value: overrides.Value, layer: str = "") -> str:
-    """A setting's value where a layer of the fleet's files or the run names it (layer, where given, alone), "" where it
-    is its row's default."""
-    return "" if value.layer == "default" or layer not in ("", value.layer) else str(value.value)
+def _named(value: overrides.Value) -> str:
+    """A setting's value where a layer above its row's default names it, "" where it is that default."""
+    return "" if value.layer == "default" else str(value.value)
 
 
 def _from_node(typed: Given, resolved: Mapping[str, overrides.Value]) -> list[str]:
-    """Which of the storage and the bridge --print-commands leaves to the script to take from the node, neither given
-    nor set (the bridge nor by proxmox_template_bridge): card E21. A function of its own, as the loop's back edge sits
-    outside the exception table (tests/unit/test_aw_back_edges.py)."""
+    """What --print-commands renders for the script to take from the node (as_script's from_node): "storage" and
+    "bridge", in that order, each where neither the command line nor a layer of the settings names it (the bridge nor
+    proxmox_template_bridge)."""
     return [
         what
         for what in ("storage", "bridge")
@@ -1827,12 +1834,12 @@ async def _offer(
     token_named = bool(typed.token_user or typed.token_id) or full_id != OWN_TOKEN
     host_flag = typed.host
     asking.step("access")
-    carried = {
-        what: getattr(typed, what) or _named(found.values[LISTED[what][0]], "run") for what in ("storage", "bridge")
-    }
+    carried = {"storage": typed.storage, "bridge": typed.bridge}
     try:
         node = str(own.get("proxmox_node") or "") or await _node(shell, address, _way_on(found, typed, (), carried))
         chosen = {what: getattr(typed, what) or _named(found.values[LISTED[what][0]]) for what in ("storage", "bridge")}
+        if not chosen["bridge"] and (template_bridge := _named(found.values["proxmox_template_bridge"])):
+            chosen["bridge"] = carried["bridge"] = template_bridge
 
         def render(storage: str, bridge: str) -> tuple[access.Host, str]:
             return _script(

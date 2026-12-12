@@ -77,9 +77,9 @@ and its API access, in the same two ways as for the first host - over root SSH o
 the VPN, the VMs' SSH key and Tailscale's auth key are every host's, and `--github-user` and `--tailscale` are refused
 beside `--host`. The host's pool carries the fleet's own mark, as the first host's does. Then its checks settle its
 node, storage and bridge, and write them, with its pool (`aw-fleet` unless `--pool` names another), into its own
-`settings.yml`, only once every check has passed: until then, a run against it is refused. Its storage and bridge are
-never asked: where the node lists the token several and none is given, the checks say which, and `aw init --host nuc
---storage <storage>` (or `--bridge <bridge>`) gives the one to use.
+`settings.yml`, only once every check has passed: until then, a run against it is refused. At a terminal its offer
+asks its storage and bridge as the first host's does, where the node lists several; with nobody there its checks say
+which, and `aw init --host nuc --storage <storage>` (or `--bridge <bridge>`) gives the one to use.
 
 Its token's secret is typed at the question, or given in a file, `--token-secret-file`: an exported
 `AGENT_WAREHOUSE_TOKEN_SECRET`, as [the first deploy](../getting-started/first-deploy.md) may use for the first host,

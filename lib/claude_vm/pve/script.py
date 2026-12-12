@@ -343,7 +343,7 @@ listed() { # listed <name> <names>
   return 1
 }
 listing() { printf '%s' "$*" | sed 's/ /, /g'; }
-# Card E21: with none given or set, the node's only storage for VM disks and its only bridge, said; never a default.
+# With none given or set, the node's only storage for VM disks and its only bridge, said.
 if [ -z "$storage" ]; then
   set -- $storages
   [ $# != 0 ] || die "node $node has no storage for VM disks enabled"

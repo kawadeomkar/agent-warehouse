@@ -2444,17 +2444,17 @@ def test_a_storage_given_and_a_bridge_the_host_s_settings_name_are_never_asked(f
     _set_up_on(pve_host, storage="tank", bridge="vmbr1")
 
 
-def test_a_storage_set_for_the_run_is_given_never_asked_nor_called_the_default(fake, pve_host, job) -> None:
-    # Review 442, L1: --set's value is given as --storage's is; the by-hand line carries it, as the print reads none.
+def test_the_template_s_bridge_set_is_never_asked_and_is_the_one_granted_and_carried(fake, pve_host, job) -> None:
+    # Review 445, H4: proxmox_template_bridge names the bridge the script grants, as the print reads it.
     with_port(fake.port)
-    _state_of(pve_host, **LISTS["storage"][2])
+    _state_of(pve_host, **LISTS["bridge"][2])
+    overrides.set(_home(), "proxmox_template_bridge", "vmbr1", None, overrides.read(_home(), "pve").fleet.digest)
     person = _Person({SET_UP: engine_init.NO})
-    given = engine_init.Given(certificate=trust.pem_fingerprint(fake.pki["node"]), settings=("proxmox_storage=tank",))
-    _offered(fake, person, job, pve_host, given)
-    assert person.question("Storage") == [] and engine_init.DEFAULT_SAID not in person.said()
+    _offered(fake, person, job, pve_host)
+    assert person.question(engine_init.LISTED["bridge"][2]) == [], person.asked
     [question] = person.question(SET_UP)
-    assert "/storage/tank" in question and "/storage/local-lvm" not in question, question
-    assert " --storage tank --print-commands | ssh root@127.0.0.1 sh -s -- --dry-run here" in person.said()
+    assert "localnetwork/vmbr1" in question and "localnetwork/vmbr0" not in question, question
+    assert " --bridge vmbr1 --print-commands | ssh root@127.0.0.1 sh -s -- --dry-run here" in person.said()
 
 
 def test_the_storage_and_bridge_picked_are_named_in_the_by_hand_line_after_a_n(fake, pve_host, job) -> None:
@@ -3084,10 +3084,27 @@ def test_print_commands_with_none_set_refuses_where_the_node_lists_several(fake,
 
 
 def test_print_commands_renders_a_storage_given_and_a_bridge_set_unchanged(fake, secret_file) -> None:
-    fleet, ran = _printed_with_none_set(fake, secret_file, "--storage", "tank", "--set", "proxmox_bridge=vmbr1")
+    fleet = _first(fake, secret_file, *EVERY)
+    overrides.unset(_home(), "proxmox_storage", "pve", overrides.read(_home(), "pve").host.digest)
+    overrides.set(_home(), "proxmox_bridge", "vmbr1", "pve", overrides.read(_home(), "pve").host.digest)
+    ran = _init(fake, "--print-commands", "--storage", "tank")
     assert ran.returncode == 0, ran
     assert ran.stdout == access.as_script(_engine_s(fleet, storage="tank", bridges=("vmbr1",)), "", host_flag="")
     assert "is given or set" not in ran.stderr, ran.stderr
+
+
+def test_init_and_its_print_refuse_a_storage_or_bridge_set_for_the_run_naming_the_option(fake, secret_file) -> None:
+    # Review 445's ruling: --storage and --bridge give them, and init writes them; --set stays this run's alone.
+    _first(fake, secret_file, *EVERY)
+    files = _files()
+    for words, name, option in (
+        (("--set", "proxmox_storage=tank"), "proxmox_storage", "--storage"),
+        (("--print-commands", "--set", "proxmox_bridge=vmbr1"), "proxmox_bridge", "--bridge"),
+    ):
+        ran = _init(fake, *words)
+        said_now = " ".join(ran.stderr.split())
+        assert ran.returncode == 1 and f"init takes no --set {name}: {option} gives it" in said_now, ran
+    assert _files() == files
 
 
 # ---------------------------------------------------------------- the pool's mark on the offer (card E8) ----

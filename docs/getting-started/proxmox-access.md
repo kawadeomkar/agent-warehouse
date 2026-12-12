@@ -179,14 +179,15 @@ of the host, one line a check, `ok`, `!!`, `--` or `note`, with the fix after a 
 - the pool is there and its mark names this fleet;
 - the node, the one online, or the one root SSH reaches;
 - the base template, against what its settings would build;
-- the token's privileges on the pool, the storage, each bridge and the node, each missing one named with its path;
-  under `proxmox_audit_scope: node`, `VM.Audit` on `/vms` (a `--` line where it is not held), and a `!!` line where
-  the token holds more there, which would let it change every VM of the node;
+- the storage and, before the template is built, the bridge, as the node lists them, the default taken where none
+  is set only when it is the one listed;
+- the token's privileges on the pool, the storage, each bridge and the node, each missing one named with its path,
+  but never on a default the line above did not take; under `proxmox_audit_scope: node`, `VM.Audit` on `/vms` (a `--`
+  line where it is not held), and a `!!` line where the token holds more there, which would let it change every VM of
+  the node;
 - a template of yours, against its clone grant;
 - root SSH, while the template is missing or is to be built again;
 - the route to the VMs, and the host's login where it goes through the host;
-- the storage and, before the template is built, the bridge, as the node lists them, the default taken where none
-  is set only when it is the one listed;
 - that the VMs get an SSH key.
 
 `aw init` exits 1 when it said a `!!` line: fix what it names and run it again. `aw init --check` runs the same
