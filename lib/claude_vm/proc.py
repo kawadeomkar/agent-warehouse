@@ -243,8 +243,9 @@ def _read(marked: tuple[str, str] | None) -> tuple[Table, dict[int, str]]:
 def _above(table: Table) -> frozenset[int]:
     """This process's group and the group of each process above it, as table lists their parents: groups an end never
     signals, nor names a member of (_named), so that it never stops or kills itself or what started it."""
-    above, each = {os.getpgrp()}, os.getppid()
-    while each in table and table[each][2] not in above:
+    above, seen, each = {os.getpgrp()}, set[int](), os.getppid()
+    while each in table and each not in seen:
+        seen.add(each)
         above.add(table[each][2])
         each = table[each][0]
     return frozenset(above)

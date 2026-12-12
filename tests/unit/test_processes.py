@@ -812,6 +812,19 @@ def test_an_end_spares_the_groups_above_this_process_so_it_never_names_itself_or
     assert processes._named(find, table, [900070], set(), processes._above(table)) == []
 
 
+def test_the_groups_above_this_process_are_each_one_s_whatever_group_its_child_shares():
+    """A57, the coordinator on _above: a shell's job shares its group with what started it, and the walk up the parents
+    goes on past a group already found, to every group above (a pid seen, or one the table lacks, ends it)."""
+    own, parent = os.getpgrp(), os.getppid()
+    table = {
+        os.getpid(): (parent, "a start", own),
+        parent: (900001, "a start", own),
+        900001: (900002, "a start", 900050),
+        900002: (900001, "a start", 900060),
+    }
+    assert processes._above(table) == {own, 900050, 900060}
+
+
 # A process that starts, in its own group, one that waits and one that, in a group of its own, ends it with proc.end
 # (ENDS, the lib folder and the folder given), each pid to the folder's "pids": the folder is in each one's command
 # line.
