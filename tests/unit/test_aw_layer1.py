@@ -853,7 +853,7 @@ def test_a_sigkill_of_the_child_ends_what_carries_its_mark(
             await _begun(alpha, running)
             process = held["process"]
             remembered.update(proc.snapshot(process.pid))
-            workers = [pid for pid, (parent, _) in proc._table().items() if parent == process.pid] if worker else []
+            workers = [pid for pid, (parent, _, _) in proc._table().items() if parent == process.pid] if worker else []
             for pid in (process.pid, *workers):
                 os.kill(pid, signal.SIGKILL)
             done, _ = await asyncio.wait([running], timeout=ENDS_WITHIN)

@@ -1349,14 +1349,14 @@ def test_a_kill_stops_then_kills_and_a_sigterm_end_remembers_first(jobs_dir, mon
     MARKER), its environments read once an end: from /proc beside the table, or in the table's own ps (macOS). An end
     with a signal the tree may outlive remembers it first, and stops nothing."""
     child, orphan = 2**22 + 1, 2**22 + 2
-    table = {child: (os.getpid(), "a start"), orphan: (1, "a start")}
+    table = {child: (os.getpid(), "a start", child), orphan: (1, "a start", orphan)}
     reads: list[str] = []
     marks: list[tuple[str, ...]] = []
     sent: list[tuple[list[int], int]] = []
     monkeypatch.setattr(proc, "_table", lambda: reads.append("ps") or dict(table))
     monkeypatch.setattr(proc, "_carrying", lambda *mark: marks.append(mark) or [orphan])
 
-    def shown(mark: str) -> tuple[dict[int, tuple[int, str]], list[int]]:
+    def shown(mark: str) -> tuple[dict[int, tuple[int, str, int]], list[int]]:
         reads.append("ps")
         marks.append(tuple(mark.split("=", 1)))
         return dict(table), [orphan]

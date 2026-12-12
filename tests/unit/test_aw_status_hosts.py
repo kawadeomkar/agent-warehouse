@@ -290,7 +290,7 @@ def test_a_run_stopped_ends_every_host_s_read_and_what_it_started(two, home, sen
         on_path = (refusing_ssh(home),)
         rc, output = aw_at_a_terminal("status", home=home, first_on_path=on_path, act=act, size=(100, 30), timeout=120)
         until = time.monotonic() + 3
-        while (left := [pid for pid, (_, start) in proc._table().items() if reads.get(pid) == start]) and (
+        while (left := [pid for pid, (_, start, _) in proc._table().items() if reads.get(pid) == start]) and (
             time.monotonic() < until
         ):
             time.sleep(0.05)
