@@ -85,6 +85,8 @@ THREADED_PATCH = {
 OTHER_PATCH = {**INSTALLED_PATCH, "key": "cpython-3.14.6-linux-x86_64-gnu", "version": "3.14.6", "path": "/elsewhere"}
 PATCH_KNOWN = "Python 3.14.7, built 2026-09-29; this uv knows 3.14.9, built 2026-10-21: aw install upgrades it."
 PATCH_NEWEST = "Python 3.14.7, built 2026-09-29: the newest this uv knows; a newer uv may know a newer patch."
+# --newer's reads of uv, in their order.
+READS = [["python", "find", "--system", "3.14"], ["python", "list", "3.14", "--output-format", "json"]]
 
 
 @dataclass
@@ -139,9 +141,12 @@ def _uv(where: Path) -> Path:
     the environment it is given a wrapper of the suite's Python, so that the release runs, which records the path and
     the words it was started with in python.started, and passes over the compile of lib/claude_vm, its path kept in
     compiled.by, unless the file compiles is in this folder; with UV_STAND_IN_SLEEP set, writes its pid and sleeps
-    first; with UV_STAND_IN_FAIL set, exits 2. Its python words, recorded apart, read a
-    stand-in of uv's folder (find, UV_STAND_IN_FIND; list, the file UV_STAND_IN_LIST) or answer as UV_STAND_IN_UPGRADE
-    says (upgrade: "waits" writes its pid in upgrade.pid and sleeps). Its folder, for first_on_path."""
+    first; with UV_STAND_IN_FAIL set, exits 2. Its python words, recorded apart with whether VIRTUAL_ENV and
+    CONDA_PREFIX were set, read a stand-in of uv's folder (find, UV_STAND_IN_FIND, but as uv does without --system the
+    virtualenv VIRTUAL_ENV names, the conda environment CONDA_PREFIX names or a .venv in the working folder or one above
+    it up to where; list, the file UV_STAND_IN_LIST, and refused with --system, which uv's list has not) or answer as
+    UV_STAND_IN_UPGRADE says (upgrade: "waits" writes its pid in upgrade.pid and sleeps). Its folder, for
+    first_on_path."""
     folder = where / "uv-bin"
     folder.mkdir()
     wrapper = (
@@ -164,9 +169,19 @@ def _uv(where: Path) -> Path:
         "#!/bin/sh\n"
         'if [ "$1" = python ]; then\n'
         f'  echo "$*" >> "{folder}/uv.python"\n'
+        '  echo "VIRTUAL_ENV=${VIRTUAL_ENV-unset} CONDA_PREFIX=${CONDA_PREFIX-unset}" \\\n'
+        f'    >> "{folder}/uv.python.env"\n'
         '  case "$2" in\n'
-        f'    find) echo "${{UV_STAND_IN_FIND:-{found}}}" ;;\n'
-        f'    list) cat "${{UV_STAND_IN_LIST:-{folder}/list.json}}" ;;\n'
+        '    find) case " $* " in *" --system "*) ;; *)\n'
+        '      [ -n "${VIRTUAL_ENV:-}" ] && { echo "$VIRTUAL_ENV/bin/python"; exit 0; }\n'
+        '      [ -n "${CONDA_PREFIX:-}" ] && { echo "$CONDA_PREFIX/bin/python"; exit 0; }\n'
+        f'      above=$PWD; while case $above in "{where}" | "{where}"/*) ;; *) false ;; esac; do\n'
+        '        [ -x "$above/.venv/bin/python" ] && { echo "$above/.venv/bin/python"; exit 0; }; above=${above%/*}\n'
+        "      done ;; esac\n"
+        f'      echo "${{UV_STAND_IN_FIND:-{found}}}" ;;\n'
+        '    list) case " $* " in *" --system "*)\n'
+        "      echo \"error: unexpected argument '--system' found\" >&2; exit 2 ;; esac\n"
+        f'      cat "${{UV_STAND_IN_LIST:-{folder}/list.json}}" ;;\n'
         '    upgrade) case "${UV_STAND_IN_UPGRADE:-}" in\n'
         '      installed) echo "Installed Python 3.14.9 in 886ms" >&2 ;;\n'
         '      offline) echo "error: Failed to install cpython-3.14.9-linux-x86_64-gnu" >&2; exit 1 ;;\n'
@@ -1211,8 +1226,7 @@ def test_newer_answers_with_no_run_while_one_holds_the_fleet_and_changes_nothing
         PATCH_KNOWN,
     ], said.stdout
     assert [path for path in before.keys() | after.keys() if before.get(path) != after.get(path)] == []
-    reads = [["python", "find", "3.14"], ["python", "list", "3.14", "--output-format", "json"]]
-    assert _uv_python(world)[asked:] == reads
+    assert _uv_python(world)[asked:] == READS
     world.source.rename(world.top / "gone.git")
     unread = _installed(world, "install", "--newer")
     assert unread.returncode == EXITS["refused"], unread.stderr
@@ -1248,7 +1262,7 @@ def test_the_interpreter_s_line_says_what_this_uv_knows_or_that_uv_cannot_be_ask
     empty = tmp_path / "no-uv"
     empty.mkdir()
     on_path = f"{folder}{os.pathsep}{os.defpath}"
-    absent = "error: uv python find 3.14 did not start (No such file or directory)."
+    absent = "error: uv python find --system 3.14 did not start (No such file or directory)."
     rows = {
         "a newer patch known": ({"PATH": on_path}, (True, PATCH_KNOWN)),
         "none": ({"PATH": on_path, "UV_STAND_IN_LIST": str(folder / "newest.json")}, (True, PATCH_NEWEST)),
@@ -1260,6 +1274,32 @@ def test_the_interpreter_s_line_says_what_this_uv_knows_or_that_uv_cannot_be_ask
     for listed, why in ((unlisted, "which is none of those uv python list 3.14 lists"), ("{}", "answered no list")):
         with pytest.raises(ValueError, match=why):
             install.interpreter_line(str(found), listed, folder)
+
+
+def test_newer_s_reads_neither_take_nor_run_a_virtualenv_s_python_nor_a_conda_environment_s(home, tmp_path) -> None:
+    """Without --system, uv python find takes the virtualenv VIRTUAL_ENV names, the conda environment CONDA_PREFIX
+    names or a .venv above the working folder, and runs that Python to read it, its .pth files with it (review 443,
+    Later 1): with each, --newer's line is uv's own 3.14's, find is given --system, and neither read either variable.
+    uv python list takes none of them, and has no --system (uv 0.13.5 refuses the word)."""
+    folder = _uv(tmp_path)
+    for each in ("anc/.venv", "conda"):
+        python = tmp_path / each / "bin" / "python"
+        python.parent.mkdir(parents=True)
+        python.write_text("#!/bin/sh\n")
+        python.chmod(0o755)
+    below = tmp_path / "anc" / "data"
+    below.mkdir()
+    on_path = f"{folder}{os.pathsep}{os.defpath}"
+    rows = {
+        "a .venv above": ({"PATH": on_path}, below),
+        "VIRTUAL_ENV": ({"PATH": on_path, "VIRTUAL_ENV": str(tmp_path / "anc" / ".venv")}, folder),
+        "CONDA_PREFIX": ({"PATH": on_path, "CONDA_PREFIX": str(tmp_path / "conda")}, folder),
+    }
+    for row, (env, cwd) in rows.items():
+        asked = len(harness._lines(folder / "uv.python"))
+        assert reading.interpreter(env, cwd) == (True, PATCH_KNOWN), row
+        assert [line.split() for line in harness._lines(folder / "uv.python")][asked:] == READS, row
+        assert harness._lines(folder / "uv.python.env")[asked:] == ["VIRTUAL_ENV=unset CONDA_PREFIX=unset"] * 2, row
 
 
 def test_step_6_s_sentence_says_what_uv_changed_and_a_refusal_fails_no_install(world) -> None:
