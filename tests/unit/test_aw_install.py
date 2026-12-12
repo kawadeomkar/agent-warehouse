@@ -392,7 +392,7 @@ def _installed_first(world: World) -> None:
     launcher = world.home / ".local" / "bin" / "aw"
     assert launcher.read_text() == install.launcher_text(world.data) and os.access(launcher, os.X_OK)
     assert len(launcher.read_text().splitlines()) == 3
-    assert (folder / ".venv" / install.STAMP).read_text() == "v1.0.0\nmcp\n"
+    assert (folder / ".venv" / install.STAMP).read_text() == "v1.0.0\ngroups: mcp\n"
     assert _uv_runs(world) == [[*SYNC, "--group", "mcp"]]
     given = [f"UV_PROJECT_ENVIRONMENT={real}/.venv", "UV_PYTHON_DOWNLOADS=automatic", f"PWD={real}"]
     assert _uv_env(world) == [[*given, "UV_COMPILE_BYTECODE=1"]]
@@ -714,6 +714,39 @@ def test_a_release_installed_without_mcp_takes_the_group_back_by_the_line_aw_mcp
     assert install.synced_groups(folder) == [] and _uv_runs(world)[-1] == SYNC
     again = _installed(world, *words[1:], "--without", "mcp", env=no_mcp)
     assert "nothing to install" in again.stdout and len(_uv_runs(world)) == 3, again.stdout
+
+
+def test_a_stamp_of_one_line_reads_as_unknown_and_any_version_of_the_running_release_syncs_it_once(world) -> None:
+    """Review 440's Later 2 (card H48): a program before H48 wrote the stamp as the tag alone, which read as no group,
+    so --without mcp kept mcp and said nothing to install. Such a stamp is unknown: --version of the running release
+    syncs it once, as asked, and says no group changed; asked again, nothing is synced."""
+    _installed_first(world)
+    folder = world.data / "releases" / "v1.0.0"
+    (folder / ".venv" / install.STAMP).write_text("v1.0.0\n")
+    assert install.synced_groups(folder) is None
+    synced = _installed(world, "install", "--version", "v1.0.0", "--without", "mcp")
+    assert synced.returncode == EXITS["done"], synced.stderr
+    assert "its environment is synced again." in synced.stdout and _uv_runs(world)[-1] == SYNC, synced.stdout
+    assert install.synced_groups(folder) == []
+    again = _installed(world, "install", "--version", "v1.0.0", "--without", "mcp")
+    assert "nothing to install" in again.stdout and len(_uv_runs(world)) == 2, again.stdout
+
+
+def test_a_kept_release_installed_without_mcp_takes_the_group_back_where_current_names_another(world) -> None:
+    """Review 440's Later 3 (card H48): aw mcp's line names the running program's release, which current need not
+    name; going back to a kept release compared no groups, switched, and brought no mcp. It syncs the kept release
+    again where its groups are not those asked."""
+    no_mcp = {"UV_STAND_IN_NO_MCP": "1"}
+    assert _first(world, "--without", "mcp", env=no_mcp).returncode == EXITS["done"]
+    assert _installed(world, "install", env=no_mcp).returncode == EXITS["done"]
+    assert _current(world) == "releases/v1.1.0"
+    old = world.data / "releases" / "v1.0.0"
+    back = _installed(world, "install", "--version", "v1.0.0", env=no_mcp)
+    assert back.returncode == EXITS["done"], back.stderr
+    said = f"{os.path.realpath(old)}/.venv is synced again, with the group mcp."
+    assert said in back.stdout.splitlines(), back.stdout
+    assert install.synced_groups(old) == ["mcp"] and _uv_runs(world)[-1] == [*SYNC, "--group", "mcp"]
+    assert _current(world) == "releases/v1.0.0" and len(_uv_runs(world)) == 3
 
 
 def test_a_run_killed_between_the_clone_and_the_rename_leaves_the_old_release_running(world) -> None:

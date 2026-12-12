@@ -304,9 +304,12 @@ checked as a fetched tree is, by its own `.git` and no network (its `HEAD` at th
 running program's `release_signers`), and its tracked files as the tag has them (`git status --porcelain
 --untracked-files=no`, pinned as below, showing nothing), refused and left as it is where either fails, so a release
 whose key was retired, or whose files were changed, does not come back. Its environment is whole where the stamp a
-finished sync writes, `.venv/aw-synced` (the tag, then each optional group synced, a line each; `install.py`'s
-`synced_groups`), which is taken away before any sync starts, is there and its `python -I -c
-pass` runs; else it is synced again. Then `current` is switched to it, nothing fetched, and a kept release is never
+finished sync writes, `.venv/aw-synced` (the tag, then a line `groups:` naming the optional groups synced;
+`install.py`'s `synced_groups`, which reads a stamp without that line, a program's before it, as unknown, so that
+`--version` of the running release syncs it once), which is taken away before any sync starts, is there and its `python -I -c
+pass` runs; else it is synced again, and so is a whole one synced with other optional groups than the install asks,
+so that the line `aw mcp`'s refusal names brings `mcp` back where `current` names another release. Then `current` is
+switched to it, nothing fetched, and a kept release is never
 removed. A link there, or a `release.json` of another tag, is refused in a sentence. A folder without a readable
 `release.json` is a leftover of a run that ended early and is removed, never where it is the tree of the program that
 runs (refused: run `aw install` from the installed program). The fetch: `git clone --quiet --no-local --no-checkout --depth 1

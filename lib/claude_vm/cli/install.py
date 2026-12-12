@@ -46,6 +46,7 @@ SIGNERS = "release_signers"
 CURRENT = paths.CURRENT
 ENVIRONMENT = ".venv"
 STAMP = "aw-synced"
+GROUPS = "groups:"
 MANAGED_PYTHON = "3.14"
 OPTIONAL = "mcp"
 LAUNCHER = (".local", "bin", "aw")
@@ -681,12 +682,13 @@ def path_said(path: Path, environ: Mapping[str, str]) -> str:
 
 
 def synced_groups(folder: Path) -> list[str] | None:
-    """The optional groups folder's environment was synced with, as its STAMP records them after the tag; None where
-    it has no readable stamp."""
+    """The optional groups folder's environment was synced with, as its STAMP's GROUPS line records them after the
+    tag; None, unknown, where it has no readable stamp or one without that line, as a program before H48 wrote it."""
     try:
-        return (Path(os.path.realpath(folder)) / ENVIRONMENT / STAMP).read_text().splitlines()[1:]
+        lines = (Path(os.path.realpath(folder)) / ENVIRONMENT / STAMP).read_text().splitlines()
     except (OSError, UnicodeDecodeError):
         return None
+    return lines[1].removeprefix(GROUPS).split() if len(lines) == 2 and lines[1].startswith(GROUPS) else None
 
 
 def _removed(path: Path) -> None:
@@ -899,9 +901,13 @@ class _Steps:
                 self.refuse(f"{folder} has files changed from its tag {tag}: {release.plain(changed)}")
             self.say(f"{folder} is kept as it is, and nothing is switched.")
             return EXITS["refused"]
-        if await self.ready(folder):
+        environment = Path(os.path.realpath(folder)) / ENVIRONMENT
+        if not await self.ready(folder):
+            self.say(f"{environment} is not a whole environment: it is synced again.")
+        elif synced_groups(folder) != groups[1::2]:
+            self.say(f"{environment} is synced again, {'with' if groups else 'without'} the group {OPTIONAL}.")
+        else:
             return None
-        self.say(f"{Path(os.path.realpath(folder)) / ENVIRONMENT} is not a whole environment: it is synced again.")
         return await self.synced(folder, groups)
 
     async def ready(self, folder: Path) -> bool:
@@ -946,7 +952,7 @@ class _Steps:
         if status != 0:
             self.refuse(f"{real}'s bytecode was not written: its Python ended with exit {status}.")
             return EXITS["failed"]
-        stamp.write_text("".join(f"{each}\n" for each in (folder.name, *groups[1::2])))
+        stamp.write_text(f"{folder.name}\n{' '.join([GROUPS, *groups[1::2]])}\n")
         return None
 
     async def formats(self, folder: Path, tag: str, named: str, home: paths.Home) -> int | None:
