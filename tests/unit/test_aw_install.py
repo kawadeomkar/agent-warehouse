@@ -731,7 +731,7 @@ def test_a_release_installed_without_mcp_takes_the_group_back_by_the_line_aw_mcp
 def test_a_stamp_of_one_line_reads_as_unknown_and_any_version_of_the_running_release_syncs_it_once(world) -> None:
     """Review 440's Later 2 (card H48): a program before H48 wrote the stamp as the tag alone, which read as no group,
     so --without mcp kept mcp and said nothing to install. Such a stamp is unknown: --version of the running release
-    syncs it once, as asked, and says no group changed; asked again, nothing is synced."""
+    syncs it once, as asked, and says no group changed; asked again, nothing is synced; kept, the same."""
     _installed_first(world)
     folder = world.data / "releases" / "v1.0.0"
     (folder / ".venv" / install.STAMP).write_text("v1.0.0\n")
@@ -742,17 +742,31 @@ def test_a_stamp_of_one_line_reads_as_unknown_and_any_version_of_the_running_rel
     assert install.synced_groups(folder) == []
     again = _installed(world, "install", "--version", "v1.0.0", "--without", "mcp")
     assert "nothing to install" in again.stdout and len(_uv_runs(world)) == 2, again.stdout
+    # Kept, where current names another: synced again, and no group said changed (review 443's Later 3).
+    assert _installed(world, "install").returncode == EXITS["done"]
+    (folder / ".venv" / install.STAMP).write_text("v1.0.0\n")
+    back = _installed(world, "install", "--version", "v1.0.0")
+    said = f"{os.path.realpath(folder)}/.venv is synced again: its stamp does not say its groups."
+    assert said in back.stdout.splitlines() and install.synced_groups(folder) == ["mcp"], back.stdout
 
 
 def test_a_kept_release_installed_without_mcp_takes_the_group_back_where_current_names_another(world) -> None:
     """Review 440's Later 3 (card H48): aw mcp's line names the running program's release, which current need not
     name; going back to a kept release compared no groups, switched, and brought no mcp. It syncs the kept release
-    again where its groups are not those asked."""
+    again where its groups are not those asked, once it is checked: never one whose tracked files changed."""
     no_mcp = {"UV_STAND_IN_NO_MCP": "1"}
     assert _first(world, "--without", "mcp", env=no_mcp).returncode == EXITS["done"]
     assert _installed(world, "install", env=no_mcp).returncode == EXITS["done"]
     assert _current(world) == "releases/v1.1.0"
     old = world.data / "releases" / "v1.0.0"
+    # Checked before its groups are synced: a tracked file changed is refused, nothing synced (review 443's Later 2).
+    news = (old / "NEWS").read_text()
+    (old / "NEWS").write_text("changed\n")
+    changed = _installed(world, "install", "--version", "v1.0.0", env=no_mcp)
+    assert changed.returncode == EXITS["refused"], changed.stderr
+    assert f"error: {old} has files changed from its tag v1.0.0: M NEWS" in changed.stderr.splitlines()
+    assert install.synced_groups(old) == [] and len(_uv_runs(world)) == 2
+    (old / "NEWS").write_text(news)
     back = _installed(world, "install", "--version", "v1.0.0", env=no_mcp)
     assert back.returncode == EXITS["done"], back.stderr
     said = f"{os.path.realpath(old)}/.venv is synced again, with the group mcp."

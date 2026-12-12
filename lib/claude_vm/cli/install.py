@@ -902,9 +902,12 @@ class _Steps:
             self.say(f"{folder} is kept as it is, and nothing is switched.")
             return EXITS["refused"]
         environment = Path(os.path.realpath(folder)) / ENVIRONMENT
+        held = synced_groups(folder)
         if not await self.ready(folder):
             self.say(f"{environment} is not a whole environment: it is synced again.")
-        elif synced_groups(folder) != groups[1::2]:
+        elif held is None:
+            self.say(f"{environment} is synced again: its stamp does not say its groups.")
+        elif held != groups[1::2]:
             self.say(f"{environment} is synced again, {'with' if groups else 'without'} the group {OPTIONAL}.")
         else:
             return None

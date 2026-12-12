@@ -307,7 +307,7 @@ whose key was retired, or whose files were changed, does not come back. Its envi
 finished sync writes, `.venv/aw-synced` (the tag, then a line `groups:` naming the optional groups synced;
 `install.py`'s `synced_groups`, which reads a stamp without that line, a program's before it, as unknown, so that
 `--version` of the running release syncs it once), which is taken away before any sync starts, is there and its `python -I -c
-pass` runs; else it is synced again, and so is a whole one synced with other optional groups than the install asks,
+pass` runs; else it is synced again, and so is a whole one synced with other optional groups than the install asks, or whose stamp does not say them,
 so that the line `aw mcp`'s refusal names brings `mcp` back where `current` names another release. Then `current` is
 switched to it, nothing fetched, and a kept release is never
 removed. A link there, or a `release.json` of another tag, is refused in a sentence. A folder without a readable
