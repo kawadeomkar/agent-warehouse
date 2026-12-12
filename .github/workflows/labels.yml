@@ -5,12 +5,16 @@ name: Labels
 # [build] (CONTRIBUTING.md) - and a release's notes group the pull requests merged since the last one by label
 # (.github/release.yml), so each pull request is labelled from its title, and labelled again when the title changes.
 #
-# pull_request_target, not pull_request: under pull_request a fork's pull request gets a read-only token and could
-# not be labelled. pull_request_target runs this file as the base branch has it, with a token that can write, so the
-# job checks nothing out and runs nothing of the pull request's: the title reaches the script only as an environment
-# variable, never inside it, where a title could become a command.
+# pull_request, not pull_request_target: GitHub no longer starts pull_request_target on a public repository unless
+# an Actions policy allows it (gh.io/securely-using-pull_request_target), and no policy is loosened for labels. Under
+# pull_request a pull request of this repository's own branches gets a token that can write; a fork's gets one that
+# cannot, so the job leaves a fork's pull request unlabelled, says so in one notice naming the label its title's tag
+# gives, and ends 0: the maintainer labels it. The job tells a fork's by its head repository, which GitHub writes into
+# the event from where the branch lives, against this repository's name. It checks nothing out and runs nothing of the
+# pull request's: the title reaches the script only as an environment variable, never inside it, where a title could
+# become a command.
 "on":
-  pull_request_target:
+  pull_request:
     types: [opened, edited, reopened]
 
 permissions:
@@ -26,6 +30,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           NUMBER: ${{ github.event.pull_request.number }}
           TITLE: ${{ github.event.pull_request.title }}
           AUTHOR: ${{ github.event.pull_request.user.login }}
@@ -48,6 +53,16 @@ jobs:
           # The first tag in the title: a stacked pull request's starts [1/2] [Topic] [feat].
           kind=$(printf '%s\n' "$TITLE" | grep -o -E "\[(${tags// /|})\]" | head -n 1 | tr -d '[]' || true)
           want=$(label_of "$kind")
+          # A fork's pull request, whose token cannot write: nothing is asked of gh.
+          if [ "$HEAD_REPO" != "$REPO" ]; then
+            if [ -n "$want" ]; then
+              gives="its title's [$kind] gives $want, which a maintainer adds"
+            else
+              gives="its title has no tag to give one (CONTRIBUTING.md)"
+            fi
+            echo "::notice::A pull request from a fork is not labelled here, since its token cannot write: $gives"
+            exit 0
+          fi
           # A title retagged: the label of its old tag goes.
           for other in $tags; do
             label=$(label_of "$other")
