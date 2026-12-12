@@ -143,8 +143,8 @@ def _uv(where: Path) -> Path:
     compiled.by, unless the file compiles is in this folder; with UV_STAND_IN_SLEEP set, writes its pid and sleeps
     first; with UV_STAND_IN_FAIL set, exits 2. Its python words, recorded apart, read a
     stand-in of uv's folder (find, UV_STAND_IN_FIND, but as uv does without --system the virtualenv VIRTUAL_ENV names
-    or a .venv in the working folder or one above it up to where, and with UV_STAND_IN_NO_PYTHON none before an
-    install; list, the file
+    or a .venv in the working folder or one above it up to where, running CONDA_PREFIX's python to ask it, as uv does
+    with or without, and with UV_STAND_IN_NO_PYTHON none before an install; list, the file
     UV_STAND_IN_LIST) or answer as UV_STAND_IN_UPGRADE
     says (upgrade: "waits" writes its pid in upgrade.pid and sleeps). Its folder, for first_on_path."""
     folder = where / "uv-bin"
@@ -179,7 +179,8 @@ def _uv(where: Path) -> Path:
         'if [ "$1" = python ]; then\n'
         f'  echo "$*" >> "{folder}/uv.python"\n'
         '  case "$2" in\n'
-        '    find) case " $* " in *" --system "*) ;; *)\n'
+        '    find) [ -z "${CONDA_PREFIX:-}" ] || "$CONDA_PREFIX/bin/python" -I -c "" 2>/dev/null\n'
+        '      case " $* " in *" --system "*) ;; *)\n'
         '      [ -n "${VIRTUAL_ENV:-}" ] && { echo "$VIRTUAL_ENV/bin/python"; exit 0; }\n'
         f'      above=$PWD; while case $above in "{where}" | "{where}"/*) ;; *) false ;; esac; do\n'
         '        [ -x "$above/.venv/bin/python" ] && { echo "$above/.venv/bin/python"; exit 0; }; above=${above%/*}\n'
@@ -416,15 +417,21 @@ def test_a_first_install_from_a_clone_of_a_tag_makes_the_release_its_environment
     assert paths.kind(world.top / "clone") == "checkout"
 
 
-@pytest.mark.parametrize(("without", "installed"), [((), True), (("--without", "mcp"), False)])
+@pytest.mark.parametrize("road", ["activated", "first on PATH", "conda"])
 def test_a_first_install_from_a_clone_with_no_environment_makes_neither_the_clone_s_environment_nor_its_hook(
-    world, without, installed
+    world, road
 ) -> None:
-    """X47's finding 1 (card H47): from a clone with no environment of its own, PYTHON unset and python3 no
-    virtualenv's, the launcher made the clone's whole checkout environment, dev and docs among it, and its git hook,
-    before the release's. A first install runs on uv's own Python 3.14, never a .venv above the clone (review 440, H1),
-    which the launcher asks uv for, installed first where uv has none, and syncs the release's environment alone, with
-    the mcp group or without it; the release then runs."""
+    """X47's finding 1 (card H47): from a clone with no environment of its own, PYTHON unset, the launcher made the
+    clone's whole checkout environment, dev and docs among it, and its git hook, before the release's. A first install
+    runs on uv's own Python 3.14, which the launcher asks uv for, installed first where uv has none, and syncs the
+    release's environment alone, with the mcp group or without it; the release then runs. Never a virtualenv's, whose
+    .pth would run: one activated or first on PATH, a .venv above the clone, or CONDA_PREFIX's (reviews 440 and 443)."""
+    without, installed = (("--without", "mcp"), False) if road == "first on PATH" else ((), True)
+    uvs_own = Path(sys.base_prefix) / "bin" / "python3"
+    ours = world.top / "ours"
+    subprocess.run([uvs_own, "-m", "venv", "--without-pip", ours], check=True)
+    [site] = ours.glob("lib/python*/site-packages")
+    (site / "mark.pth").write_text(f"import pathlib; pathlib.Path({str(world.top / 'pth-ran')!r}).touch()\n")
     above = world.top / ".venv" / "bin"
     above.mkdir(parents=True)
     (above / "python").write_text(f'#!/bin/sh\ntouch "{world.top}/.venv/ran"\nexit 1\n')
@@ -436,8 +443,13 @@ def test_a_first_install_from_a_clone_with_no_environment_makes_neither_the_clon
     (no_virtualenv / "python3").write_text(NO_VIRTUALENV)
     (no_virtualenv / "python3").chmod(0o755)
     data = subprocess.check_output([clone / "tools" / "env-run", "--data"], env=environment(world.home), text=True)
-    uvs_own = Path(sys.base_prefix) / "bin" / "python3"
     env = {"PYTHON": "", "UV_STAND_IN_FIND": str(uvs_own), **({} if installed else {"UV_STAND_IN_NO_PYTHON": "1"})}
+    first_on_path = (world.uv, ours / "bin") if road != "conda" else (world.uv, no_virtualenv)
+    if road == "activated":
+        env["VIRTUAL_ENV"] = str(ours)
+    elif road == "conda":
+        (ours / "conda-meta").mkdir()
+        env["CONDA_PREFIX"] = str(ours)
     before = _outside(world)
     result = run_launcher(
         "install",
@@ -448,9 +460,9 @@ def test_a_first_install_from_a_clone_with_no_environment_makes_neither_the_clon
         launcher=clone / "aw",
         cwd=clone,
         env=env,
-        first_on_path=(world.uv, no_virtualenv),
+        first_on_path=first_on_path,
     )
-    # The clone's hook would show here, under clone/.git/hooks.
+    # The clone's hook, or the mark of a .pth, would show here, under clone/.git/hooks or world.top.
     _unchanged_outside(world, before)
     assert result.returncode == EXITS["done"], result.stderr
     assert "no Python environment yet" not in result.stderr, result.stderr
@@ -459,7 +471,7 @@ def test_a_first_install_from_a_clone_with_no_environment_makes_neither_the_clon
     find = ["python", "find", "--managed-python", "--system", "3.14"]
     first = [] if installed else [find, ["python", "install", "--no-bin", "3.14"]]
     assert _uv_python(world) == [*first, find, ["python", "upgrade", "3.14"]]
-    assert not (world.top / ".venv" / "ran").exists()
+    assert not (world.top / ".venv" / "ran").exists() and not (world.top / "pth-ran").exists()
     assert _current(world) == "releases/v1.0.0"
     version = _installed(world, "--version")
     assert version.stdout.startswith("aw v1.0.0, installed in "), version.stderr

@@ -108,8 +108,8 @@ In the clone, where step 4 left you once its `checked:` line was printed:
 ```
 
 The clone's launcher runs the install on uv's own Python 3.14, which uv downloads first where it has none (it says
-`Installed Python 3.14.…`), and makes no environment for the clone and no git hook in it: the release's environment is
-the one the install makes.
+`Installed Python 3.14.…`), never on a virtualenv of yours, even an activated one, and makes no environment for the
+clone and no git hook in it: the release's environment is the one the install makes.
 
 The install works in its own folder, `~/.local/share/agent-warehouse/releases/v3.0.0-rc.3/`: it clones the
 tag the clone is at from the clone, checks its signature again against the clone's `release_signers` (the file step 4

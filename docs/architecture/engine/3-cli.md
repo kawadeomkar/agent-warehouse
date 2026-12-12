@@ -358,9 +358,11 @@ install the person's clone, whose `origin` alone is read. **A first install** ha
 clones the tag, checks it with `git verify-tag` and the one signers line
 [Installing aw](../../getting-started/install.md#2-write-the-signers-line) gives, and runs that clone's
 own `./aw install --from .`, which does the steps above from the fetch on (where the clone has no environment and
-`PYTHON` is unset, the launcher makes none and puts no git hook in the clone: it runs the program on uv's own Python
-3.14, which `uv python find --managed-python --system 3.14` names (`--system`: never a virtualenv `VIRTUAL_ENV` names
-or a `.venv` in the folder or one above it, whose `.pth` files would run), installing it first where uv has none
+`PYTHON` is unset, the launcher makes none and puts no git hook in the clone: it decides so before it asks `python3`
+anything (`aw`'s `first`), so that no virtualenv, activated or first on `PATH`, runs the install, and runs the program
+on uv's own Python 3.14, which `uv python find --managed-python --system 3.14` names (`--system`: never a virtualenv
+`VIRTUAL_ENV` names or a `.venv` in the folder or one above it, whose `.pth` files would run; `CONDA_PREFIX` unset,
+whose Python uv would run to ask it), installing it first where uv has none
 (`uv python install --no-bin`: nothing put in `~/.local/bin` beside the launcher), so that the release's
 environment, its runtime groups alone, is the one environment the install makes), cloning the tag `HEAD` is at (one release's;
 where several name it, the one final release among them, which it says) from the clone itself and checking it against

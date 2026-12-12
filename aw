@@ -15,10 +15,11 @@
 # install. It runs in three cases and no other: by itself, once, where the checkout's own
 # environment does not exist yet, which no run can be under way from (said on standard error, before the program, with
 # the folder it has one in where only XDG_DATA_HOME moved it), where for aw install the step syncs it no second time
-# (AGENT_WAREHOUSE_ENV_MADE, which the launcher alone sets), but for a first install (install --from), which makes none
-# and runs on uv's own Python (first_python): uv python find --system, so that no virtualenv VIRTUAL_ENV names or a
-# .venv above the folder holds is taken, and where uv has none, uv python install --no-bin, so that nothing but the
-# launcher is put in ~/.local/bin;
+# (AGENT_WAREHOUSE_ENV_MADE, which the launcher alone sets), but for a first install (install --from) with PYTHON
+# unset, which makes none and runs on uv's own Python, decided before python3 is asked anything (first), so that no
+# virtualenv of yours, activated or first on PATH, runs it: uv python find --system (first_python), so that none
+# VIRTUAL_ENV names or a .venv above the folder holds is taken, CONDA_PREFIX unset, which uv would run to ask, and where
+# uv has none, uv python install --no-bin, so that nothing but the launcher is put in ~/.local/bin;
 # for aw install --lock, which writes uv.lock and needs no environment, handing uv lock the Python pick chose, else one
 # of uv's own, and its environment, so that uv never searches PATH for one nor takes one an exported variable of uv's
 # names; and for --install-env, the one word of the
@@ -171,11 +172,26 @@ first_python() {
     printf '%s\n' "error: no $uv: install uv (https://docs.astral.sh/uv/getting-started/installation/), or name it with UV=" >&2
     exit 1
   }
-  unset UV_PYTHON UV_INTERNAL__PARENT_INTERPRETER
+  unset UV_PYTHON UV_INTERNAL__PARENT_INTERPRETER CONDA_PREFIX
   if ! python=$(UV_PYTHON_DOWNLOADS=never "$uv" python find --managed-python --system "$managed_python" 2>/dev/null); then
     UV_PYTHON_DOWNLOADS=automatic "$uv" python install --no-bin "$managed_python" >&2
     python=$(UV_PYTHON_DOWNLOADS=never "$uv" python find --managed-python --system "$managed_python")
   fi
+}
+
+# §16.3
+first() {
+  [ -z "${PYTHON:-}" ] || return 1
+  first_install "$@" || return 1
+  which=$(cd "$checkout" && tools/env-run --started=elsewhere --which) || return 1
+  case $which in
+  "managed /"*) own=${which#managed } ;;
+  "managed "*) own=$checkout/${which#managed } ;;
+  *) return 1 ;;
+  esac
+  ! [ -x "$own" ] || return 1
+  first_python
+  kind=first
 }
 
 # Which environment the checkout runs, asked from the checkout's own folder - a version manager picks python3 by the
@@ -364,8 +380,9 @@ if [ "$#" -eq 2 ] && [ "$1" = install ] && [ "$2" = --lock ]; then
   exit 0
 fi
 
-pick
+first "$@" || pick
 case $kind in
+first) ;;
 managed)
   # Started in another repository, the checkout's own is made only where it was asked for (aw install): python3 on PATH
   # may be that project's virtualenv, which a person may have meant, so PYTHON is named, as tools/env-run
@@ -378,9 +395,7 @@ managed)
     printf '%s\n' "error: this checkout has no Python environment yet, and aw was started in another repository, so python3 on PATH, which may be that project's virtualenv, is not taken: set PYTHON to a virtualenv of this project's, or run $(program) install, which makes this checkout's own" >&2
     exit 1
   fi
-  if ! [ -x "$python" ] && first_install "$@"; then
-    first_python
-  elif ! [ -x "$python" ]; then
+  if ! [ -x "$python" ]; then
     # The one the checkout has where XDG_DATA_HOME is unset, which a moved XDG_DATA_HOME leaves behind: said with both
     # folders, before another is made.
     kept=
