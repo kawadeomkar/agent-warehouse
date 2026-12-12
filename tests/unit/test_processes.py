@@ -601,16 +601,18 @@ def test_a_kill_whose_second_read_fails_kills_what_it_stopped(tmp_path, monkeypa
             processes.end(pid)
 
 
-# A helper that forks a process into the group of the pid it is given and says its pid, then, at a line, moves it into
-# a group of its own and says so: the folder it is given is in each one's command line.
+# A helper that forks a process and says its pid, then, at a line, moves it into the group of the pid it is given, and
+# at the next into a group of its own, saying so each time: the folder it is given is in each one's command line.
 MOVES = (
     "import os, sys, time\n"
     "member = os.fork()\n"
     "if member == 0:\n"
     "    time.sleep(120)\n"
     "    os._exit(0)\n"
-    "os.setpgid(member, int(sys.argv[2]))\n"
     "print(member, flush=True)\n"
+    "sys.stdin.readline()\n"
+    "os.setpgid(member, int(sys.argv[2]))\n"
+    "print('joined', flush=True)\n"
     "sys.stdin.readline()\n"
     "os.setpgid(member, member)\n"
     "print('left', flush=True)\n"
@@ -618,13 +620,23 @@ MOVES = (
 )
 
 
+def _moved(helper: subprocess.Popen, reads: list) -> None:
+    """MOVES's next move asked of helper, its word on it kept in reads."""
+    assert helper.stdin is not None and helper.stdout is not None
+    helper.stdin.write(b"move\n")
+    helper.stdin.flush()
+    reads.append(helper.stdout.readline())
+
+
+@pytest.mark.parametrize("joins", ["after the first read", "before the end"])
 def test_a_kill_stops_what_a_read_named_never_a_group_so_one_leaving_the_group_is_never_left_stopped(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, joins
 ):
     """A56: a stop sent to a group reaches a process no read named, which can be in another group by the kill (a setsid
     racing the stop); where no later read named it, no kill did and it stayed stopped for good, the shape the fork
-    storm's [ValueError] case above left on macOS's CI. Here a member of the root's group that no read finds
-    leaves it at the end's second read, which fails: the stop goes to what the reads named alone."""
+    storm's [ValueError] case above left on macOS's CI. Here a member of the root's group leaves it at the end's second
+    read, which fails. Joining after the first read, no read finds it, and the stop goes to what the reads named alone;
+    joining before, the first read names it (A57), and it is stopped and killed by its pid, out of the group."""
     root = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)", str(tmp_path)], process_group=0)
     helper = subprocess.Popen(
         [sys.executable, "-c", MOVES, str(tmp_path), str(root.pid)],
@@ -633,25 +645,30 @@ def test_a_kill_stops_what_a_read_named_never_a_group_so_one_leaving_the_group_i
         stdout=subprocess.PIPE,
     )
     reads, table = [], processes._table
-    assert helper.stdin is not None and helper.stdout is not None
+    assert helper.stdout is not None
 
     def leaving():
         reads.append("ps")
-        if len(reads) == 2:
-            helper.stdin.write(b"leave\n")
-            helper.stdin.flush()
-            reads.append(helper.stdout.readline())
+        if reads.count("ps") == 2:
+            _moved(helper, reads)
             raise processes.Blind("the second read fails")
-        return table()
+        read = table()
+        if joins == "after the first read":
+            _moved(helper, reads)
+        return read
 
     try:
         member = int(helper.stdout.readline())
-        assert os.getpgid(member) == root.pid
+        if joins == "before the end":
+            _moved(helper, reads)
         monkeypatch.setattr(processes, "_table", leaving)
         processes.end(root.pid)
         monkeypatch.undo()
-        assert reads == ["ps", "ps", b"left\n"] and os.getpgid(member) == member
         assert root.wait(timeout=10) == -signal.SIGKILL and _stopped(tmp_path) == []
+        if joins == "before the end":
+            assert reads == [b"joined\n", "ps", "ps", b"left\n"] and _gone(tmp_path, but=helper.pid) == []
+        else:
+            assert reads == ["ps", b"joined\n", "ps", b"left\n"] and os.getpgid(member) == member
     finally:
         monkeypatch.undo()
         for each in (root, helper):
@@ -659,6 +676,116 @@ def test_a_kill_stops_what_a_read_named_never_a_group_so_one_leaving_the_group_i
             each.wait()
         for pid in _left_running(tmp_path):
             processes.end(pid)
+
+
+# A helper that forks a process into the group of the pid it is given and says its pid; that process calls setsid at a
+# line, then waits: the folder it is given is in each one's command line.
+SETSIDS = (
+    "import os, sys, time\n"
+    "member = os.fork()\n"
+    "if member == 0:\n"
+    "    sys.stdin.readline()\n"
+    "    os.setsid()\n"
+    "    time.sleep(120)\n"
+    "    os._exit(0)\n"
+    "os.setpgid(member, int(sys.argv[2]))\n"
+    "print(member, flush=True)\n"
+    "time.sleep(120)\n"
+)
+# A run's root that forks a child and exits, the child forking as FORKS does, left in the root's group.
+EXITS = "import os\nif os.fork():\n    os._exit(0)\n" + FORKS
+
+
+def _state(pid: int) -> str:
+    return subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
+
+
+def test_a_kill_names_a_member_of_the_root_s_group_at_its_first_read_so_one_calling_setsid_after_is_killed(
+    tmp_path, monkeypatch
+):
+    """review/code/A56-439.md M1, P1: since A56 a member of the root's group that no parentage names ran through the
+    rounds unstopped, and one calling setsid at the second read escaped the kill, running. A read names every member
+    of a group the kill signals, so it is stopped by its pid before that read and killed by its pid."""
+    root = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)", str(tmp_path)], process_group=0)
+    helper = subprocess.Popen(
+        [sys.executable, "-c", SETSIDS, str(tmp_path), str(root.pid)],
+        process_group=0,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+    )
+    reads, table = [], processes._table
+    assert helper.stdin is not None and helper.stdout is not None
+
+    def setsid():
+        reads.append("ps")
+        if len(reads) == 2:
+            helper.stdin.write(b"setsid\n")
+            helper.stdin.flush()
+            _until(lambda: (state := _state(member)).startswith("T") or "s" in state, "the member stopped or a leader")
+        return table()
+
+    try:
+        member = int(helper.stdout.readline())
+        assert os.getpgid(member) == root.pid
+        monkeypatch.setattr(processes, "_table", setsid)
+        assert processes.end(root.pid) == [root.pid]
+        monkeypatch.undo()
+        assert root.wait(timeout=10) == -signal.SIGKILL and _stopped(tmp_path) == []
+        assert _gone(tmp_path, but=helper.pid) == []
+    finally:
+        monkeypatch.undo()
+        for each in (root, helper):
+            each.kill()
+            each.wait()
+        for pid in _left_running(tmp_path):
+            processes.end(pid)
+
+
+def test_a_kill_whose_root_exited_names_each_member_of_its_group_and_what_is_under_it(tmp_path):
+    """review/code/A56-439.md M1, P2: a root that exited leaves its children in its group, under it no more, and since
+    A56 such a child forked workers through the rounds that setsid out of the kill. A read names each member of the
+    root's group with what is under it, so each worker it forked is stopped and killed by its pid, none left stopped."""
+    root = subprocess.Popen([sys.executable, "-c", EXITS, str(tmp_path)], process_group=0)
+    try:
+        assert root.wait(timeout=10) == 0
+        _until(lambda: (tmp_path / "forking").exists(), "the child forking")
+        time.sleep(0.1)
+        assert processes.end(root.pid) == [root.pid]
+        stopped = _stopped(tmp_path)
+        assert _gone(tmp_path) == [] and stopped == []
+    finally:
+        root.kill()
+        root.wait()
+        for pid in _left_running(tmp_path):
+            processes.end(pid)
+
+
+def test_a_kill_names_each_member_of_a_group_it_signals_never_of_this_group_a_spared_one_or_none():
+    """A57: the members a kill names (_named) are every process of a group it signals, the groups it was given and each
+    named pid's group as the table lists it, with what find takes under each, read again for a group a member brought;
+    never one of this process's group, a spared group, or group 0, which ps may show a zombie in."""
+    own = os.getpgrp()
+    table = {
+        10: (1, "a start", 10),
+        11: (1, "a start", 10),
+        12: (11, "a start", 12),
+        13: (1, "a start", 12),
+        14: (1, "a start", 14),
+        15: (1, "a start", own),
+        16: (1, "a start", 20),
+        17: (1, "a start", 0),
+        18: (1, "a start", 0),
+        19: (1, "a start", 20),
+    }
+
+    def find(table, also):
+        pids = [10, 16, 17]
+        for each in also:
+            pids.extend(under for under in (each, *processes.descendants(each, table)) if under not in pids)
+        return pids
+
+    assert processes._named(find, table, [10, 16, 17], set(), frozenset({20})) == [11, 12, 13]
+    assert processes._named(find, table, [10, 16, 17], {14, own}, frozenset()) == [11, 12, 14, 19, 13]
 
 
 def test_a_kill_whose_thread_cannot_start_stops_nothing_and_kills_from_the_caller(tmp_path, monkeypatch):
@@ -866,21 +993,21 @@ def test_a_ctrl_backslash_between_the_stop_and_the_kill_waits_for_the_kill(tmp_p
 
 def test_an_end_s_one_read_of_the_table_and_the_environments_splits_as_the_table_alone():
     """macOS's ps -E prints the environment after a command, and an end reads both in one ps (SHOWN_TABLE_PS): each
-    start is lstart's five words in C's locale, the same as a read of the table alone keeps, and a mark found only as a
-    whole word after it. The first line is the pid ps ran as, left out."""
+    process's group after its parent, each start lstart's five words in C's locale, the same as a read of the table
+    alone keeps, and a mark found only as a whole word after it. The first line is the pid ps ran as, left out."""
     shown = (
         "4000\n"
-        "  101     1 Mon Dec  8 01:21:51 2026     /usr/bin/python3 -c x A55_MARK=7f HOME=/h\n"
-        "  102   101 Tue Dec 16 11:02:03 2026     sleep 9 A55_MARK=7f0 PATH=/bin\n"
-        " 4000   101 Tue Dec 16 11:02:04 2026     ps -axEww A55_MARK=7f\n"
-        "  103   102 Tue Dec 16 11:02:04 2026\n"
+        "  101     1   101 Mon Dec  8 01:21:51 2026     /usr/bin/python3 -c x A55_MARK=7f HOME=/h\n"
+        "  102   101   101 Tue Dec 16 11:02:03 2026     sleep 9 A55_MARK=7f0 PATH=/bin\n"
+        " 4000   101   101 Tue Dec 16 11:02:04 2026     ps -axEww A55_MARK=7f\n"
+        "  103   102   103 Tue Dec 16 11:02:04 2026\n"
     )
     table, marked = processes._listed(shown, "A55_MARK=7f")
     assert table == {
-        101: (1, "Mon Dec 8 01:21:51 2026"),
-        102: (101, "Tue Dec 16 11:02:03 2026"),
-        103: (102, "Tue Dec 16 11:02:04 2026"),
+        101: (1, "Mon Dec 8 01:21:51 2026", 101),
+        102: (101, "Tue Dec 16 11:02:03 2026", 101),
+        103: (102, "Tue Dec 16 11:02:04 2026", 103),
     }
     assert marked == [101]
-    alone = "4000\n  101     1 Mon Dec  8 01:21:51 2026\n"
+    alone = "4000\n  101     1   101 Mon Dec  8 01:21:51 2026\n"
     assert processes._listed(alone) == ({101: table[101]}, [])
