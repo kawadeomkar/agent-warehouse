@@ -21,7 +21,7 @@ from claude_vm.runs import attached, stop
 from claude_vm.runs import job as jobs
 from claude_vm.tui import live_region
 
-TREE = {4242: (1, "Mon Dec  1 10:00:00 2026"), 4243: (4242, "Mon Dec  1 10:00:01 2026")}
+TREE = {4242: (1, "Mon Dec  1 10:00:00 2026", 4242), 4243: (4242, "Mon Dec  1 10:00:01 2026", 4242)}
 REMEMBERED = {4243: TREE[4243][1]}
 
 

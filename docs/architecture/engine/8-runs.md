@@ -635,14 +635,22 @@ the terminal has not written at one. A Ctrl-Z is no end of the ladder's: the ter
 is everything under the run's process, ended by `proc.end_under(pid, remembered, signum, marked=…)`, which signals
 every process under a process, what was remembered of it, by each one's start, and each process that carries the
 job's mark (`children.MARKER`), which finds a worker whose parent exited before the end, each with what is under it and
-their groups, and never the process, its group or the caller's: 2.x's `end` signalled the root too, which here is the
-run. The environments are read once an end, at its first read: from `/proc` beside the table on Linux, and on macOS in
+their groups, and never the process, its group or the caller's, nor the group of a process above the caller as the
+table lists it, so that the end never stops or kills itself or what started it: 2.x's `end` signalled the root too,
+which here is the run. The environments are read once an end, at its first read: from `/proc` beside the table on
+Linux, and on macOS in
 the table's own `ps` (`-E`), so an end costs no `ps` more for the mark. An end with SIGKILL remembers nothing, since
 nothing it signals lives on for a later end to find: it stops what it found (SIGSTOP), reads the table again for what
 was forked or left meanwhile, until a read finds nothing new or one cannot be made, then kills, so a task worker
-forked between a read and the kill goes too; after `proc.ROUNDS` reads, what the last found is killed unstopped. The
-stop, the reads and the kill run on a thread of their own, started before anything is stopped, which runs no handler,
-so no handler's raise in the caller leaves a process stopped. Whichever of the two claims the end first ends it, once:
+forked between a read and the kill goes too; the stop goes to each process a read named, never to a group, since a
+group's stop also reaches a member no read named, which can leave the group as the stop goes out (a `setsid`) and stay
+stopped for good where no later read names it for the kill. So each read also names every member of a group the kill
+signals, by the group `ps` lists beside each process, with what is under it, each then stopped and killed by its own
+pid even where it leaves the group after the read (a root's children once it has exited above all, under it no more,
+which would otherwise run through the rounds and could `setsid` out of the kill); after `proc.ROUNDS` reads, what the
+last found is killed unstopped. The stop, the reads and the kill run on a thread of their own, started before
+anything is stopped, which runs no handler, so no handler's raise in the caller leaves a process stopped. Whichever
+of the two claims the end first ends it, once:
 where that thread cannot start (a task limit a fork storm reaches), or a raise in the caller comes before the thread
 has claimed it, nothing is stopped and the kill goes out from the caller; what the thread raises is raised in the
 caller after the kill. SIGQUIT is held off meanwhile, since its default would end the caller between the stop and the
