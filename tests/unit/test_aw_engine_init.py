@@ -2279,8 +2279,9 @@ def test_a_y_at_the_offer_makes_every_object_and_seals_the_secret_the_script_pri
     fake, pve_host, job, tmp_path
 ) -> None:
     # The host holds nothing of the engine's. The node is read over root SSH, settings.yml naming none, and the
-    # storage and the bridge in effect are those the node lists, unasked; the dry run's commands are in the question,
-    # and nothing is changed on the host before the y (the invariant: nothing runs on Proxmox without a y).
+    # storage and the bridge are each the only one the stand-in node lists, taken and said; the dry run's commands are
+    # in the question, and nothing is changed on the host before the y (the invariant: nothing runs on Proxmox without
+    # a y).
     with_port(fake.port)
     home = sorted(path.name for path in pve_host.home.iterdir())
     at_the_question: list[list[str]] = []
@@ -2441,6 +2442,46 @@ def test_a_storage_given_and_a_bridge_the_host_s_settings_name_are_never_asked(f
     assert person.question("Storage") == [] and person.question("Bridge") == [], person.asked
     assert "/bin/sh -s -- --list" not in _ran(pve_host)
     _set_up_on(pve_host, storage="tank", bridge="vmbr1")
+
+
+def test_a_storage_set_for_the_run_is_given_never_asked_nor_called_the_default(fake, pve_host, job) -> None:
+    # Review 442, L1: --set's value is given as --storage's is; the by-hand line carries it, as the print reads none.
+    with_port(fake.port)
+    _state_of(pve_host, **LISTS["storage"][2])
+    person = _Person({SET_UP: engine_init.NO})
+    given = engine_init.Given(certificate=trust.pem_fingerprint(fake.pki["node"]), settings=("proxmox_storage=tank",))
+    _offered(fake, person, job, pve_host, given)
+    assert person.question("Storage") == [] and engine_init.DEFAULT_SAID not in person.said()
+    [question] = person.question(SET_UP)
+    assert "/storage/tank" in question and "/storage/local-lvm" not in question, question
+    assert " --storage tank --print-commands | ssh root@127.0.0.1 sh -s -- --dry-run here" in person.said()
+
+
+def test_the_storage_and_bridge_picked_are_named_in_the_by_hand_line_after_a_n(fake, pve_host, job) -> None:
+    # Review 442, H1: the print the line names reads no pick, so without them it would render the default.
+    with_port(fake.port)
+    _state_of(pve_host, **LISTS["storage"][2], **LISTS["bridge"][2])
+    picks = {engine_init.LISTED[what][2]: UP + ENTER for what in LISTS}
+    person = _Person({**picks, SET_UP: engine_init.NO})
+    _offered(fake, person, job, pve_host)
+    line = " --storage tank --bridge vmbr1 --print-commands | ssh root@127.0.0.1 sh -s -- --dry-run here"
+    [question] = person.question(SET_UP)
+    assert line in " ".join(question.split()), question
+    [nothing] = [each for each in person.said().splitlines() if each.startswith("Nothing was made on 127.0.0.1")]
+    assert line in nothing, nothing
+
+
+def test_enter_at_the_menu_of_several_chooses_none_and_nothing_is_run_but_the_reads(fake, pve_host, job) -> None:
+    # Review 442, M2: Enter leaves the menu, the default first in it never taken by it.
+    with_port(fake.port)
+    _state_of(pve_host, **LISTS["storage"][2])
+    before = (pve_host.bin / "pve-state.json").read_bytes()
+    person = _Person({engine_init.LISTED["storage"][2]: ENTER})
+    _offered(fake, person, job, pve_host)
+    assert "no storage was chosen, so init makes nothing on 127.0.0.1" in person.said(), person.said()
+    assert person.question(SET_UP) == [] and _ran(pve_host) == READS[:2]
+    assert _pve_cli_writes(pve_host.bin) == [] and (pve_host.bin / "pve-state.json").read_bytes() == before
+    assert _reached().fields.made == ()
 
 
 def _vault_refuses(*_args, **_kwargs) -> None:
@@ -2993,6 +3034,60 @@ def test_print_commands_with_no_fleet_json_writes_the_id_it_renders_and_a_second
     assert "Wrote" not in second.stderr
     assert set(_files()) == {*files, name}
     assert {each: data for each, data in _files().items() if each != name} == files
+
+
+def _printed_with_none_set(fake: Fake, secret_file: Path, *words: str) -> tuple[str, subprocess.CompletedProcess]:
+    """The fleet's ID, and --print-commands with words where the host's settings.yml sets no storage and no bridge."""
+    fleet = _first(fake, secret_file, *EVERY)
+    for setting in ("proxmox_storage", "proxmox_bridge"):
+        overrides.unset(_home(), setting, "pve", overrides.read(_home(), "pve").host.digest)
+    return fleet, _init(fake, "--print-commands", *words)
+
+
+def _run_there(script: str, folder: Path, state: dict, *words: str) -> subprocess.CompletedProcess:
+    """script run by hand as root on a stand-in host of state, with --dry-run and words."""
+    return subprocess.run(
+        ["/bin/sh", "-s", "--", "--dry-run", *words],
+        input=script,
+        env={"PATH": os.pathsep.join([str(_pve_cli(folder, state)), "/usr/bin", "/bin"]), "LC_ALL": "C"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def test_print_commands_with_none_set_takes_the_node_s_only_storage_and_bridge_said(
+    fake, secret_file, tmp_path
+) -> None:
+    # Card E21, review 442's H2: with nobody there the print is the road, and it never renders the default unasked.
+    fleet, ran = _printed_with_none_set(fake, secret_file)
+    assert ran.returncode == 0, ran
+    assert ran.stdout == access.as_script(_engine_s(fleet), "", host_flag="", from_node=("storage", "bridge"))
+    assert "No storage nor bridge is given or set" in " ".join(ran.stderr.split()), ran.stderr
+    only = _run_there(ran.stdout, tmp_path / "only", {**LISTS["storage"][3], **LISTS["bridge"][3]})
+    assert only.returncode == 0, only.stderr
+    assert "storage tank: the only one node pve lists for VM disks" in only.stderr
+    assert "bridge vmbr1: the only one node pve lists" in only.stderr
+    assert "/storage/tank" in only.stdout and "/sdn/zones/localnetwork/vmbr1" in only.stdout, only.stdout
+    assert "local-lvm" not in only.stdout and "vmbr0" not in only.stdout, only.stdout
+
+
+def test_print_commands_with_none_set_refuses_where_the_node_lists_several(fake, secret_file, tmp_path) -> None:
+    _, ran = _printed_with_none_set(fake, secret_file)
+    for what, other in (("storage", "bridge"), ("bridge", "storage")):
+        several = _run_there(ran.stdout, tmp_path / what, {**LISTS[what][2], **LISTS[other][3]})
+        said_there = " ".join(several.stderr.split())
+        assert several.returncode != 0 and several.stdout == "", several
+        assert f"no {what} is given or set, and node pve lists " in said_there, said_there
+        assert f"{LISTS[what][0]}" in said_there and f"{LISTS[what][1]}" in said_there
+        assert f"give the one to use with --{what}" in said_there, said_there
+
+
+def test_print_commands_renders_a_storage_given_and_a_bridge_set_unchanged(fake, secret_file) -> None:
+    fleet, ran = _printed_with_none_set(fake, secret_file, "--storage", "tank", "--set", "proxmox_bridge=vmbr1")
+    assert ran.returncode == 0, ran
+    assert ran.stdout == access.as_script(_engine_s(fleet, storage="tank", bridges=("vmbr1",)), "", host_flag="")
+    assert "is given or set" not in ran.stderr, ran.stderr
 
 
 # ---------------------------------------------------------------- the pool's mark on the offer (card E8) ----

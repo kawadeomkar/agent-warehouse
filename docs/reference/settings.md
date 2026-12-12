@@ -40,7 +40,7 @@ default ("worked out" where it is made from something else at run time), the fil
 | Setting | Type | Default | Kept in | Secret | What it is |
 |---|---|---|---|---|---|
 | `proxmox_node` | `str` | `pve` | each host |  | Proxmox node name as shown in the PVE UI: the node that holds the template, where new VMs are cloned. init writes it in place of the default when the default does not fit the host. |
-| `proxmox_storage` | `str` | `local-lvm` | each host |  | The storage for VM disks, and for the template's. init writes it in place of the default when the default does not fit the host. |
+| `proxmox_storage` | `str` | `local-lvm` | each host |  | The storage for VM disks, and for the template's. init asks which where the node lists several, takes the only one, and with nobody there writes the default only where it is the one listed. |
 | `proxmox_pool` | `str` | `""` | each host |  | The pool on the host the fleet's VMs, its template and its golden templates are members of, and where the token's role is granted, with VM.Audit on /vms beside it to read the node's other VMs (proxmox_audit_scope). Empty: the fleet's own pool, which init makes. |
 | `proxmox_nic` | `str` | `net0` | the fleet |  | Which NIC of the template carries the LAN address: its MAC is how a VM's own address is told apart from bridges the guest grows later (docker0). Change it only if the template was built with something other than a single net0. |
 | `vm_user` | `str` | `dev` | the fleet |  | Login user on the VM. |
@@ -60,7 +60,7 @@ default ("worked out" where it is made from something else at run time), the fil
 
 | Setting | Type | Default | Kept in | Secret | What it is |
 |---|---|---|---|---|---|
-| `proxmox_bridge` | `str` | `vmbr0` | each host |  | The bridge the template's NIC is attached to, which every clone inherits. Set it before the template is built, and grant the token SDN.Use on it. init writes it in place of the default when the default does not fit the host. |
+| `proxmox_bridge` | `str` | `vmbr0` | each host |  | The bridge the template's NIC is attached to, which every clone inherits. Set it before the template is built, and grant the token SDN.Use on it. init asks which where the node lists several, takes the only one, and with nobody there writes the default only where it is the one listed. |
 | `proxmox_template_vmid` | `int` | `9000` | each host |  | The ID the template every VM is cloned from is built under. On a cluster, build one per node with an ID and a name of its own ([docs/getting-started/requirements.md](../getting-started/requirements.md)). |
 | `proxmox_template_name` | `str` | `ubuntu-24.04-cloudinit` | the fleet |  | The name of the template every VM is cloned from. On a cluster, build one per node with an ID and a name of its own ([docs/getting-started/requirements.md](../getting-started/requirements.md)). |
 | `proxmox_template_rebuild` | `bool` | `true` | the fleet |  | deploy rebuilds the template when it differs from what its settings would build - CPU type, OS type, bridge, storage, image, packages. VMs are full clones and do not depend on it. false keeps it as it is, the differences said: for a template a linked clone still uses, which Proxmox will not remove. A template at that ID and name with no record of this project's build is refused and left, since it may be yours. |

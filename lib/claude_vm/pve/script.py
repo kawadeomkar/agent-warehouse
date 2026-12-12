@@ -307,8 +307,10 @@ plain match "$re_pool" "$pool" || die "$(sentence refused-pool) (--pool)"
 plain match "$re_user" "$user" && [ "${#user}" -le "$user_most" ] || die "$(sentence refused-user) (--user)"
 [ "$user" != root@pam ] || die "$(sentence refused-root) (--user)"
 plain match "$re_token" "$token" || die "$(sentence refused-token) (--token)"
-plain match "$re_storage" "$storage" || die "$(sentence refused-storage) (--storage)"
-plain match "$re_bridge" "$bridge" || die "$(sentence refused-bridge) (--bridge)"
+[ -z "$storage" ] && [ "$storage_from_node" = 1 ] || plain match "$re_storage" "$storage" \
+  || die "$(sentence refused-storage) (--storage)"
+[ -z "$bridge" ] && [ "$bridge_from_node" = 1 ] || plain match "$re_bridge" "$bridge" \
+  || die "$(sentence refused-bridge) (--bridge)"
 plain match "$re_scope" "$audit_scope" || die "$(sentence refused-scope) (--audit-scope)"
 
 uid=$(id -u </dev/null) || die "id did not say who runs this"
@@ -341,6 +343,23 @@ listed() { # listed <name> <names>
   return 1
 }
 listing() { printf '%s' "$*" | sed 's/ /, /g'; }
+# Card E21: with none given or set, the node's only storage for VM disks and its only bridge, said; never a default.
+if [ -z "$storage" ]; then
+  set -- $storages
+  [ $# != 0 ] || die "node $node has no storage for VM disks enabled"
+  [ $# = 1 ] || die "no storage is given or set, and node $node lists $(listing $storages) for VM disks: give the" \
+    "one to use with --storage"
+  storage=$1
+  say "storage $storage: the only one node $node lists for VM disks"
+fi
+if [ -z "$bridge" ]; then
+  set -- $bridges_here
+  [ $# != 0 ] || die "node $node has no bridge"
+  [ $# = 1 ] || die "no bridge is given or set, and node $node lists $(listing $bridges_here): give the one to use" \
+    "with --bridge"
+  bridge=$1
+  say "bridge $bridge: the only one node $node lists"
+fi
 if ! listed "$storage" "$storages"; then
   [ -n "$storages" ] || die "node $node has no storage for VM disks enabled"
   die "storage $storage is not on node $node for VM disks: give one of $(listing $storages) with --storage"

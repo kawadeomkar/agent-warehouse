@@ -265,8 +265,8 @@ ROWS: tuple[Row, ...] = (
         "str",
         "local-lvm",
         "proxmox_vm",
-        "The storage for VM disks, and for the template's. init writes it in place of the default when the default "
-        "does not fit the host.",
+        "The storage for VM disks, and for the template's. init asks which where the node lists several, takes the "
+        "only one, and with nobody there writes the default only where it is the one listed.",
     ),
     _host(
         "proxmox_bridge",
@@ -274,8 +274,8 @@ ROWS: tuple[Row, ...] = (
         "vmbr0",
         "proxmox_template",
         "The bridge the template's NIC is attached to, which every clone inherits. Set it before the template is "
-        "built, and grant the token SDN.Use on it. init writes it in place of the default when the default does not "
-        "fit the host.",
+        "built, and grant the token SDN.Use on it. init asks which where the node lists several, takes the only one, "
+        "and with nobody there writes the default only where it is the one listed.",
     ),
     _host(
         "proxmox_pool",

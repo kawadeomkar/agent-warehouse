@@ -82,6 +82,11 @@ aw init --print-commands | ssh root@<proxmox-host> sh -s -- --dry-run          #
 (umask 077; aw init --print-commands | ssh root@<proxmox-host> sh -s > ~/.config/aw-token)   # run it
 ```
 
+Where neither the command line nor the host's settings name the storage for VM disks or the bridge, the script never
+takes a default: on the host it takes the only one the node lists, and says so, and otherwise stops, saying what the
+node lists, for `--storage` or `--bridge` to give the one to use (to `aw init --print-commands`, or to the script itself
+after `sh -s --`).
+
 The script prints the token's secret last, the one line on its standard output, and everything it says to you on
 standard error; the second line keeps the secret in a file only you can read. Give the file to `aw init`
 (`aw init --token-secret-file ~/.config/aw-token`, [Your first deploy](first-deploy.md#without-a-terminal-or-scripted)),
