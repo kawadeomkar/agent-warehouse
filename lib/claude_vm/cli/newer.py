@@ -6,8 +6,6 @@ the end it began."""
 
 from __future__ import annotations
 
-import os
-import shutil
 import signal
 import sys
 from collections.abc import Mapping
@@ -20,7 +18,8 @@ from claude_vm.schema.words import EXITS
 HELD = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT)
 READS = (
     ("find", "--managed-python", "--system", install.MANAGED_PYTHON),
-    ("list", install.MANAGED_PYTHON, "--output-format", "json"),
+    ("find", "--managed-python", "--system", "--show-version", install.MANAGED_PYTHON),
+    ("list", install.MANAGED_PYTHON, "--only-downloads", "--output-format", "json"),
 )
 
 
@@ -76,15 +75,12 @@ def _answered(source: str, running: str, root: Path, cwd: Path, environ: Mapping
 
 
 def interpreter(environ: Mapping[str, str], cwd: Path) -> tuple[bool, str]:
-    """--newer's line of the interpreter, from READS (uv python find --managed-python --system 3.14 and uv python list
-    3.14 --output-format json), run in cwd with release.for_uv's environment and PATH the folder of the uv they run
-    alone, which need no network; with whether uv answered so, its refusal where it did not."""
+    """--newer's line of the interpreter, from READS (uv's own 3.14, by its path and by its version, and the downloads
+    of 3.14 this uv knows), run in cwd with release.for_uv's environment, none of which searches PATH or needs the
+    network; with whether uv answered so, its refusal where it did not."""
     # §16.3
     answers = []
     kept = release.for_uv(environ)
-    uv = shutil.which("uv", path=kept["PATH"])
-    if uv:
-        kept["PATH"] = os.path.dirname(uv)
     for asked in READS:
         argv = ["uv", "python", *asked]
         read, answer = _read(argv, cwd, kept, " ".join(argv))
@@ -92,7 +88,7 @@ def interpreter(environ: Mapping[str, str], cwd: Path) -> tuple[bool, str]:
             return False, f"error: {answer}"
         answers.append(answer)
     try:
-        return True, install.interpreter_line(answers[0].strip(), answers[1], cwd)
+        return True, install.interpreter_line(answers[0].strip(), answers[1].strip(), answers[2], cwd)
     except ValueError as error:
         return False, f"error: {error}."
 
