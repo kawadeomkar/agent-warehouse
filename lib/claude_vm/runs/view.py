@@ -5,11 +5,12 @@
 live frame (`frame`: the stages, the running stage's steps, each machine's latest line of work under it, and a
 footer; a run of one stage drawn as its steps), a line as each step and stage ends and as each wait begins, for output
 that is no terminal (`ended_lines`), what is said above the region (`above`: each report whole, wrapped and never cut,
-each failure with where and why, the run's own among them), the summary at the end (`summary`), and the terminal's
-title (`title_text`). Lines are built with tui/screen.py alone, with the marks, a report's and a failure's lines, a
-report's first sentence and a summary's head and parts (MARKS, report_lines, failure_lines, first_sentence, cut_head,
-flow) that tui/run.py draws with there too, so they cut, pad, colour and wrap as every live output does, and no
-module of run/'s model is loaded; no line of a frame or a summary is wider than the screen.
+each failure with where and why, the run's own among them, and where a region is drawn each wait for you as it opens,
+its page on a line of its own), the summary at the end (`summary`), and the terminal's title (`title_text`). Lines are
+built with tui/screen.py alone, with the marks, a report's and a failure's lines, a report's first sentence and a
+summary's head and parts (MARKS, report_lines, failure_lines, first_sentence, cut_head, flow) that tui/run.py draws
+with there too, so they cut, pad, colour and wrap as every live output does, and no module of run/'s model is loaded;
+no line of a frame or a summary is wider than the screen.
 
 A machine is said by the name a person chose (the model's `name`), never by its identity, the key its events carry.
 What the events said is made visible before it is drawn, as every report is made: a wait's words, a line
@@ -83,6 +84,11 @@ class View:
         self._reports = 0
         self._failures = 0
         self._waits = 0
+        # §16.8
+        self._opened = 0
+        self._handed: dict[str | None, tuple[int, str]] = {}
+        self._doing: dict[int, str] = {}
+        self._question: str | None = None
 
     # --- where it is ------------------------------------------------------------------------------------------
     def _failed_in(self, stage: Stage) -> bool:
@@ -133,6 +139,7 @@ class View:
     # --- the live frame ---------------------------------------------------------------------------------------
     def frame(self, now: float, cols: int, rows: int, glyph: str, color: bool = True) -> list[str]:
         """The region's lines: each cut to cols - 1, and few enough for rows - 1 where folding can make them so."""
+        self._bind()
         limit = cols - 1
         head = self._header(limit)
         body = self._stages(now, limit, glyph, fold=0)
@@ -191,23 +198,33 @@ class View:
         return said
 
     def _waiting_line(self, indent: int, stage: Stage, step: str | None, now: float, limit: int, labelled: bool):
-        """The wait for you at a stage (or at one of its steps): what the run waits for, whose, and since when."""
+        """The wait for you at a stage (or at one of its steps): its label (the stage's, on the stage's row over its
+        step's own; else its step's), what to do in a few words (handed by the terminal's seam, else what it waits for
+        cut), whose, and since when, whose and the clock never cut."""
         waits = [
             wait
             for wait in self.run.waiting()
             if wait.yours and wait.stage == stage.key and (step is None or wait.step == step)
         ]
         first = waits[0]
-        said = f"{self._label(stage.key, first.step)}: " if first.step is not None else ""
-        said += one_line(first.text, None)
-        machines = list(dict.fromkeys(self._name(wait.machine) for wait in waits if wait.machine is not None))
-        if machines:
-            said += f" · {', '.join(machines)}"
-        said += f" · {screen.clock(now - first.since)}"
         head = [(" " * indent, ""), ("⏸ ", "y")]
         if labelled:
             head.append((stage.label.ljust(13), "b"))
-        return screen.cut([*head, (said, "y")], limit)
+        elif first.step is not None:
+            head.append((f"{self._label(stage.key, first.step)}: ", "y"))
+        machines = list(dict.fromkeys(self._name(wait.machine) for wait in waits if wait.machine is not None))
+        tail = f" · {', '.join(machines)}" if machines else ""
+        tail += f" · {screen.clock(now - first.since)}"
+        room = max(1, limit - screen.width(head) - len(tail))
+        words = screen.cut([(self._doing.get(id(first)) or self._unnamed(first), "y")], room)
+        return screen.cut([*head, *words, (tail, "y")], limit)
+
+    def _unnamed(self, wait: model.Wait) -> str:
+        """What a wait waits for, one line, without the name of its machine it leads with."""
+        said = one_line(wait.text, None)
+        if wait.machine is not None:
+            said = said.removeprefix(f"{self._name(wait.machine)}: ")
+        return said
 
     def _stages(self, now: float, limit: int, glyph: str, fold: int) -> list[Segments]:
         lines: list[Segments] = []
@@ -376,26 +393,64 @@ class View:
         return f"{mark} {label.ljust(28)} {said:<{SAID}} {screen.duration(self.run.seconds(now, stage.key, step))}"
 
     # --- what is said above the region ------------------------------------------------------------------------
-    def above(self, cols: int, color: bool = True) -> list[tuple[str, str]]:
+    def above(self, cols: int, color: bool = True, *, waits: bool = False) -> list[tuple[str, str]]:
         """What is said above the region since the last call, in the order said: each report whole, under its machine,
-        wrapped and never cut; each failure with where it happened, whose and why, and where the log has the rest. As
-        (coloured, plain) pairs, which the caller prints."""
+        wrapped and never cut; each failure with where it happened, whose and why, and where the log has the rest; with
+        waits (a region is drawn), each wait for you as it opened, as a report is, its page on a line of its own, but
+        the question asked's own (asking). As (coloured, plain) pairs, which the caller prints."""
+        self._bind()
         reports = self.run.reports[self._reports :]
         failures = self.run.failures[self._failures :]
+        opened = self.run.waits[self._opened :] if waits else []
         self._reports += len(reports)
         self._failures += len(failures)
+        self._opened += len(opened)
         said = sorted(
             [(report.at, 0, number, report) for number, report in enumerate(reports)]
-            + [(failure.at, 1, number, failure) for number, failure in enumerate(failures)],
+            + [(failure.at, 1, number, failure) for number, failure in enumerate(failures)]
+            + [(wait.since, 2, number, wait) for number, wait in enumerate(opened) if self._said_above(wait)],
             key=lambda item: item[:3],
         )
         out: list[tuple[str, str]] = []
         for _, _, _, item in said:
             if isinstance(item, model.Report):
                 out += self._report(item, cols, color)
+            elif isinstance(item, model.Wait):
+                out += self._wait(item, cols, color)
             else:
                 out += self._failure(item, cols, color)
         return out
+
+    def hand(self, machine: str | None, line: str, doing: str, cols: int, color: bool = True) -> list[tuple[str, str]]:
+        """The terminal's seam: line, said above the region now as a report is (none where empty), and doing, the
+        words the region's line says of machine's next wait for you; never the model's, an event's or the record's."""
+        self._handed[machine] = (len(self.run.waits), doing)
+        if not line:
+            return []
+        return self._report(model.Report(machine, line, {}, 0.0), cols, color)
+
+    def asking(self, question: str | None) -> None:
+        """The question up at the run's terminal (None: none), whose own wait is on the screen as it asks."""
+        self._question = question
+
+    def _bind(self) -> None:
+        """The words the seam handed, kept for the first wait for you of their machine opened since."""
+        for machine, (since, doing) in list(self._handed.items()):
+            wait = next((each for each in self.run.waits[since:] if each.yours and each.machine == machine), None)
+            if wait is not None:
+                del self._handed[machine]
+                self._doing[id(wait)] = doing
+
+    def _said_above(self, wait: model.Wait) -> bool:
+        """Whether a wait opened is said above: a wait for you but the question's own."""
+        return wait.yours and (self._question is None or wait.text != self._question)
+
+    def _wait(self, wait: model.Wait, cols: int, color: bool) -> list[tuple[str, str]]:
+        """A wait for you as it opened: its words whole, under its machine, as a report is; its page on a line of its
+        own, whole, where its event carried one."""
+        page = wait.data.get("page")
+        text = wait.text + (f"\n{one_line(page, None)}" if isinstance(page, str) and page else "")
+        return self._report(model.Report(wait.machine, text, {}, wait.since), cols, color)
 
     def _report(self, report: model.Report, cols: int, color: bool) -> list[tuple[str, str]]:
         """A report, whole: under its machine's name, which leads unless the report names it itself; each line visible,

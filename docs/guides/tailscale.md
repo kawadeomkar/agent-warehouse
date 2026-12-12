@@ -31,7 +31,8 @@ to a browser), and `web` is the web login only, with a key in the vault left unu
 - **The web login**, with no secret at all. `aw login alpha --only tailscale` - and `aw deploy`'s
   step, which starts by itself (`tailscale_login_auto_start`; `false` asks first, and a run with no
   terminal then leaves the VM, saying so) - opens Tailscale's
-  sign-in page here (under `login_desktop`, its default; otherwise it shows the page) and waits up to five minutes
+  sign-in page here (under `login_desktop`, its default; the page is said above the run's live view all the same, on
+  a line of its own) and waits up to five minutes
   (`tailscale_login_timeout`) for you to sign in and approve the VM. A VM you approve later joins by itself: the page
   stays valid for 7 days, and the next configure records the login. `aw deploy` leaves out a VM whose Claude sign-in
   you skipped, and says so, with `aw login alpha --only tailscale` to sign it in later.

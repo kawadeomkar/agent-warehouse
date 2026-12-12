@@ -329,10 +329,10 @@ def test_a_wait_for_the_browser_is_said_on_its_stage_in_the_footer_and_the_title
     theirs = today.run.frame(now, 120, 40, "⠋", color=False)
     view = _fed(TO_THE_SIGN_IN)
     ours = view.frame(now, 120, 40, "⠋", color=False)
-    # The stage's row: the step, what the run waits for, whose and since when - today's says the browser in its own
-    # words, and how long it may still take, which the wait here does not carry.
+    # The stage's row: what the run waits for, whose and since when, the step's row under it saying the step (C59) -
+    # today's says the browser in its own words, and how long it may still take, which the wait here does not carry.
     stage = next(line for line in ours if line.startswith(" ⏸ "))
-    assert stage == f" ⏸ {'sign in':<13}Claude: {SIGN_IN} · alpha · 1:05"
+    assert stage == f" ⏸ {'sign in':<13}{SIGN_IN} · alpha · 1:05"
     assert " ⏸ sign in      Claude: waiting for you in the browser · alpha · 1:05 of up to 10:00" in theirs
     # The step's row and the footer, as today's.
     for lines in (ours, theirs):
@@ -554,6 +554,77 @@ def test_a_failure_is_said_above_with_where_whose_and_why_in_todays_form() -> No
         f"    the whole output: {LOG}",
         "",
     ]
+
+
+GITHUB_WAIT = (
+    "alpha: GitHub's device flow waits for the code this run's terminal shows to be entered at"
+    " https://github.com/login/device. This is GitHub CLI sign-in 1 of the ten GitHub keeps: this run counted no"
+    " device-flow login with no other running machine of the fleet read."
+)
+GITHUB_PAGE = "https://github.com/login/device"
+TAILSCALE = "https://login.tailscale.com/a/1f2e"
+DOING = "enter ABCD-EFGH at github.com/login/device"
+LOGIN = Declared("login", tuple(stage for stage in DEPLOY.stages if stage.key == "sign-in"))
+
+
+def _at_github(machines=("alpha",)) -> View:
+    """A view at GitHub's device flow of alpha, the region's words handed by the terminal's seam first."""
+    view = _fed(TO_THE_SIGN_IN[:-1], machines)
+    view.above(80, color=False, waits=True)
+    assert view.hand("alpha", "", DOING, 80, color=False) == []
+    for now, kind, text, data in (
+        (122.0, "step", "claude", {"stage": "sign-in", "outcome": "done"}),
+        (122.0, "step", "github", {"stage": "sign-in"}),
+        (123.0, "waiting", GITHUB_WAIT, {"page": GITHUB_PAGE}),
+    ):
+        view.run.feed(jobs.Event(now, kind, "alpha", text, data), now)
+    return view
+
+
+def test_a_wait_for_you_is_said_above_once_whole_under_its_machine_its_page_on_a_line_of_its_own() -> None:
+    view = _at_github()
+    plain = [line for _, line in view.above(80, color=False, waits=True)]
+    assert plain[0].startswith("  alpha  GitHub's device flow waits for the code"), plain
+    assert " ".join(" ".join(plain[:-1]).split()) == " ".join(f"alpha {GITHUB_WAIT.removeprefix('alpha: ')}".split())
+    assert plain[-1] == f"         {GITHUB_PAGE}" and all(len(line) <= 79 for line in plain), plain
+    assert view.above(80, color=False, waits=True) == []
+    view.run.feed(jobs.Event(130.0, "waiting", "alpha", "", {}), 130.0)
+    assert view.above(80, color=False, waits=True) == []
+    lines = _fed(TO_THE_SIGN_IN)
+    assert [line for _, line in lines.above(80, color=False)] == ["  alpha is up at 192.0.2.61"]
+    section = _fed([(1.0, _event("stage", None, "template")), (2.0, _event("waiting", None, "x", section=SECTION))])
+    assert section.above(80, color=False, waits=True) == []
+
+
+def test_the_question_s_own_wait_is_not_said_above_and_a_wait_opened_meanwhile_is() -> None:
+    view = _fed(TO_THE_SIGN_IN[:-1], ("alpha", "beta"))
+    view.above(80, color=False, waits=True)
+    view.asking("Sign alpha in to GitHub?")
+    for now, machine, text, data in (
+        (122.0, "alpha", "Sign alpha in to GitHub?", {}),
+        (123.0, "beta", "beta: sign in to Tailscale at https://login.tailscale.com/a/1f2e", {"page": TAILSCALE}),
+    ):
+        view.run.feed(jobs.Event(now, "waiting", machine, text, data), now)
+    plain = [line for _, line in view.above(80, color=False, waits=True)]
+    view.asking(None)
+    assert plain == [
+        "  beta  sign in to Tailscale at https://login.tailscale.com/a/1f2e",
+        f"        {TAILSCALE}",
+    ]
+
+
+def test_the_region_s_line_of_a_wait_fits_80_columns_with_the_seam_s_words_its_machine_and_clock() -> None:
+    frame = _at_github().frame(126.0, 80, 40, "⠋", color=False)
+    assert f" ⏸ {'sign in':<13}{DOING} · alpha · 0:03" in frame, frame
+    assert re.search(r"^     ⏸ GitHub +0:04$", "\n".join(frame), re.M), frame
+    flat = _fed([(1.0, _event("step", "alpha", "github", stage="sign-in"))], declared=LOGIN)
+    flat.hand("alpha", "", DOING, 80, color=False)
+    flat.run.feed(jobs.Event(2.0, "waiting", "alpha", GITHUB_WAIT, {"page": GITHUB_PAGE}), 2.0)
+    assert f" ⏸ GitHub: {DOING} · alpha · 0:01" in flat.frame(3.0, 80, 40, "⠋", color=False)
+    waiting = [*TO_THE_SIGN_IN[:-1], (121.1, _event("waiting", "alpha", GITHUB_WAIT))]
+    cut = _fed(waiting).frame(124.1, 80, 40, "⠋", color=False)
+    line = next(each for each in cut if each.startswith(" ⏸ "))
+    assert line == f" ⏸ {'sign in':<13}GitHub's device flow waits for the code this ru… · alpha · 0:03", line
 
 
 # ---------------------------------------------------------------- the summary ----
