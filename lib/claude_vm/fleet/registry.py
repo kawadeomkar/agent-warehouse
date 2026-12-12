@@ -275,7 +275,8 @@ ROWS: tuple[Row, ...] = (
         "proxmox_template",
         "The bridge the template's NIC is attached to, which every clone inherits. Set it before the template is "
         "built, and grant the token SDN.Use on it. init asks which where the node lists several, takes the only one, "
-        "and with nobody there writes the default only where it is the one listed.",
+        "and with nobody there writes the default only where it is the one listed; where proxmox_template_bridge is "
+        "set, init neither asks nor writes it.",
     ),
     _host(
         "proxmox_pool",

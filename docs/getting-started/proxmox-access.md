@@ -180,7 +180,8 @@ of the host, one line a check, `ok`, `!!`, `--` or `note`, with the fix after a 
 - the node, the one online, or the one root SSH reaches;
 - the base template, against what its settings would build;
 - the storage and, before the template is built, the bridge, as the node lists them, the default taken where none
-  is set only when it is the one listed;
+  is set only when it is the one listed; where the fleet sets `proxmox_template_bridge`, the bridge is that one, and
+  nothing is written for it;
 - the token's privileges on the pool, the storage, each bridge and the node, each missing one named with its path,
   but never on a default the line above did not take; under `proxmox_audit_scope: node`, `VM.Audit` on `/vms` (a `--`
   line where it is not held), and a `!!` line where the token holds more there, which would let it change every VM of

@@ -244,10 +244,12 @@ def test_a_default_none_chose_has_no_path_of_its_own_checked_for_privileges(lab)
     assert "/storage/local-lvm" not in ran.stdout and "localnetwork/vmbr0" not in ran.stdout, ran.stdout
 
 
-def test_the_template_s_bridge_set_names_the_bridge_with_nobody_there(lab) -> None:
-    # Review 445, H4: proxmox_template_bridge names the bridge the template is built on, so none is refused unasked,
-    # as before card E21.
-    lab.set_up(template=False)
+@pytest.mark.parametrize("default", [None, ",".join(sorted(privileges.needed("bridge")))], ids=["alone", "both"])
+def test_the_template_s_bridge_set_is_the_bridge_checked_with_nobody_there_and_none_written(lab, default) -> None:
+    # Reviews 445, H4, and 446, H1: proxmox_template_bridge is the bridge the template is built on and the token
+    # granted on, so it is the one held to the list; proxmox_bridge, which decides nothing while it is set, is never
+    # written, the default listed beside it or not.
+    lab.set_up(template=False, vmbr0=default)
     where = paths.home(REPO)
     overrides.unset(where, "proxmox_bridge", "pve", overrides.read(where, "pve").host.digest)
     overrides.set(where, "proxmox_template_bridge", "vmbr1", None, overrides.read(where, "pve").fleet.digest)
@@ -255,7 +257,8 @@ def test_the_template_s_bridge_set_names_the_bridge_with_nobody_there(lab) -> No
     _pve(lab.made.base, "PUT", "fake/bridges", node="pve", bridges="vmbr0,vmbr1")
     ran = lab.aw("--no-prompt")
     assert not [each for each in _lines(ran, PROBLEM) if "bridge" in each or "vmbr" in each], ran.stdout
-    assert f"{OK}bridge vmbr0: the token can use it, written into {SETTINGS}" in ran.stdout, ran.stdout
+    assert f"{OK}bridge vmbr1, the template's (proxmox_template_bridge): the token can use it" in ran.stdout, ran.stdout
+    assert "proxmox_bridge" not in overrides.read(where, "pve").host.settings
 
 
 # ---------------------------------------------------------------- the privileges ----
