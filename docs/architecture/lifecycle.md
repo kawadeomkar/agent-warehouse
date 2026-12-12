@@ -377,8 +377,8 @@ lock. Every step finds what is there and goes on, so a run that stops anywhere i
 3. **The offer**, at a terminal alone, between the token's ID and its secret: what `init` would make on the host is one
    list in code (`lib/claude_vm/engine/access.py`), rendered each time as one script and never written into the
    checkout. Over root SSH the node is read first (`hostname -s`) where the settings name none; where no storage or
-   bridge is given or set, the script's `--list` is read, and the one in effect taken where the node lists it, else the
-   person asked which from what it lists; then its dry run is read, and where something is missing, the plan (each
+   bridge is given or set, the script's `--list` is read, and the only one it lists taken and said, else the person
+   asked which, the default in effect first and marked so, never taken unasked; then its dry run is read, and where something is missing, the plan (each
    object with its privileges, and whether it is there) and the commands are shown with "Set it up now? y or n", no
    first. On a `y` the script runs on the host as root, `sh -s` reading it from standard input: the pool `aw-fleet` (or
    `proxmox_pool`), its comment the fleet's mark; the role `AgentWarehouse`, whose privileges are what the one table of

@@ -10,7 +10,9 @@ problem since deploy refuses it, and root SSH that fails where the template is m
 key; the template's bridge without SDN.Use; the hop's login where the route goes through the host. And the pool's mark
 that names another fleet or a control VM, with D2's sentence; a pool that is not there, said, never a traceback;
 `VM.Audit` on `/vms` missing (a `--` line) or with more beside it (a problem); the node settled and written where the
-host's own settings.yml sets none, and `--check` writing nothing, nor taking `--set`; a redirect, never followed; a
+host's own settings.yml sets none, and `--check` writing nothing, nor taking `--set`; the storage and the bridge where
+it sets none, with nobody there, written only where the default is the one the node lists, else a problem naming the
+option that gives one (card E21); a redirect, never followed; a
 name the host reports outside Proxmox's own format (a template's bridge) never written and said as JSON, and one the
 client refuses a problem, never a traceback (review 81). The exit status is 1 exactly when a `!!` line was said. The
 invariants with tests of their own: every call the checks make is a read (the fake records each request's method, and
@@ -189,6 +191,37 @@ def test_init_ends_with_the_same_checks_and_writes_the_node_it_settles_where_non
     assert {entry["method"] for entry in lab.sent()} == {"GET"}
     again = lab.aw("--no-prompt")
     assert again.returncode == 0 and "written into" not in again.stdout, again
+
+
+def test_with_nobody_there_a_storage_or_bridge_none_sets_is_the_default_only_where_it_is_the_one_listed(lab) -> None:
+    # Card E21, from K23a's clean start: local-lvm, the default, was taken because the node listed it, beside the
+    # storage the owner puts every VM on. No template, so that the bridge is the one in effect, not the template's.
+    lab.set_up(template=False)
+    where = paths.home(REPO)
+    for setting in ("proxmox_storage", "proxmox_bridge"):
+        overrides.unset(where, setting, "pve", overrides.read(where, "pve").host.digest)
+    engine_grant(lab.made.base, "/storage/tank", "Datastore.Audit")
+    engine_grant(lab.made.base, "/sdn/zones/localnetwork/vmbr1", "SDN.Audit")
+    _pve(lab.made.base, "PUT", "fake/storages", node="pve", storages="local-lvm:lvmthin,tank:zfspool")
+    _pve(lab.made.base, "PUT", "fake/bridges", node="pve", bridges="vmbr0,vmbr1")
+    ran = lab.aw("--no-prompt")
+    for setting, listed, option in (("storage", "local-lvm, tank", "local-lvm"), ("bridge", "vmbr0, vmbr1", "vmbr0")):
+        [line] = [each for each in _lines(ran, PROBLEM) if f"proxmox_{setting} is not set" in each]
+        assert line.startswith(
+            f"{PROBLEM}proxmox_{setting} is not set for pve, and the token can use {listed} on pve: init takes the"
+            f" default, {option}, only where it is the one listed: aw init --{setting} <"
+        ), line
+        assert not [each for each in _lines(ran, OK) if each.startswith(f"{OK}{setting} ")], ran.stdout
+    assert {"proxmox_storage", "proxmox_bridge"}.isdisjoint(overrides.read(where, "pve").host.settings)
+    # The storage given as the line said, beside the two still listed; the bridge's default now the one listed: each
+    # taken, and written.
+    _pve(lab.made.base, "PUT", "fake/bridges", node="pve", bridges="vmbr0")
+    ran = lab.aw("--no-prompt", "--storage", "tank")
+    assert not [each for each in _lines(ran, PROBLEM) if " is not set for pve" in each], ran.stdout
+    assert f"{OK}storage tank: the token can use it" in ran.stdout, ran.stdout
+    assert f"{OK}bridge vmbr0: the token can use it, written into {SETTINGS}" in ran.stdout, ran.stdout
+    settings = overrides.read(where, "pve").host.settings
+    assert (settings["proxmox_storage"], settings["proxmox_bridge"]) == ("tank", "vmbr0")
 
 
 # ---------------------------------------------------------------- the privileges ----

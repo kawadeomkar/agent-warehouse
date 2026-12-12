@@ -15,7 +15,8 @@ where it is not held, and a `!!` line where the token holds more there, which le
 template of the person's own held to the clone grant on its own path; root SSH, where the template is missing or is to
 be rebuilt; the route to the VMs, settled by engine/routes.py, and the hop's login where it goes through the host, an
 SSH connection that runs nothing; the storage and, before the template is built, the bridge, each as the node lists it
-to the token; and that the machines get an SSH key.
+to the token, where the host's settings.yml sets none the default taken only where it is the one listed (card E21);
+and that the machines get an SSH key.
 
 Each check is a `Check(state, text, fix)`, its state one of the four prefixes (`ok`, `!!`, `--` and `note`), its
 line in its form (`line`). A `!!` is a problem for deploy, and init exits 1 exactly when it said one (`Checked.exit`).
@@ -47,7 +48,7 @@ from ..hosts import model
 from ..pve import privileges
 from ..pve import template as judging
 from ..schema.printer import said
-from ..schema.words import EXITS, Line
+from ..schema.words import EXITS, PLACEHOLDER, Line
 from ..ssh import runner
 from ..text import one_line
 from . import access, routes, template
@@ -73,6 +74,7 @@ SETTLED = ("proxmox_node", "proxmox_storage", "proxmox_bridge")
 BRIDGE = re.compile(r"(?:^|,)bridge=([^,]+)")
 NET = re.compile(r"net[0-9]{1,2}")
 ONLINE = "online"
+UNASKED = "init takes the default, {default}, only where it is the one listed: {init} gives the one to use"
 
 
 @dataclasses.dataclass(frozen=True)
@@ -608,8 +610,24 @@ async def _route(at: _Run) -> None:
         at.say(OK, f"the VMs are reached through {found.label}, and its login works")
 
 
+def _unasked(at: _Run, what: str, default: str, node: str, reported: Sequence[str]) -> bool:
+    """Card E21: where the host's own settings.yml sets no storage (or bridge) and the node lists the token any but the
+    default alone, a problem naming init's option that gives one, since no default is taken unasked; whether it was."""
+    setting = f"proxmox_{what}"
+    listed = proxmox_names(reported, what)
+    if at.own.get(setting) not in (None, "") or not listed or listed == [default]:
+        return False
+    at.say(
+        PROBLEM,
+        f"{setting} is not set for {at.host.name}, and the token can use {_listed(reported, what)} on {node}",
+        at.fix(UNASKED, init=Line("init", {what: PLACEHOLDER}, host_flag=at.flag), default=_name(default, what)),
+    )
+    return True
+
+
 async def _storage(at: _Run, node: str) -> None:
-    """The storage for VM disks, as the node lists it to the token, settled where the host's settings.yml sets none."""
+    """The storage for VM disks, as the node lists it to the token, settled where the host's settings.yml sets none
+    and it is the one listed (_unasked)."""
     from ..pve.answers import ProxmoxError
     from ..vendors.transport import TransportError
 
@@ -623,6 +641,8 @@ async def _storage(at: _Run, node: str) -> None:
         at.say(PROBLEM, f"Proxmox would not list the storages on {node} ({_error(error)})")
         return
     listed = proxmox_names(reported, "storage")
+    if _unasked(at, "storage", storage, node, reported):
+        return
     if storage not in listed:
         at.say(
             PROBLEM,
@@ -636,7 +656,7 @@ async def _storage(at: _Run, node: str) -> None:
 
 async def _bridge(at: _Run, node: str, found: judging.Compared | None, bridges: Sequence[str]) -> None:
     """The bridge: where the template is there, its network cards' (each held to SDN.Use above), the first settled
-    where none is set; before it is built, the one in effect, as the node lists it to the token."""
+    where none is set; before it is built, the one in effect, as the node lists it to the token (_unasked)."""
     from ..pve.answers import ProxmoxError
     from ..vendors.transport import TransportError
 
@@ -656,6 +676,8 @@ async def _bridge(at: _Run, node: str, found: judging.Compared | None, bridges: 
         at.say(PROBLEM, f"Proxmox would not list the bridges on {node} ({_error(error)})")
         return
     listed = proxmox_names(reported, "bridge")
+    if _unasked(at, "bridge", bridge, node, reported):
+        return
     if bridge not in listed:
         at.say(
             PROBLEM,

@@ -39,7 +39,10 @@ environment to the lock and puts the hook back.
    would make there - the pool, the roles, the user, their grants and the token - and the commands it would run,
    and runs it on `y`, putting the token's secret straight into the vault
    ([Letting `aw init` set it up](proxmox-access.md#letting-aw-init-set-it-up)). It changes nothing on the host on
-   `n`, Enter or Esc, and asks nothing when the host is set up already or root SSH does not answer.
+   `n`, Enter or Esc, and asks nothing when the host is set up already or root SSH does not answer. Where the host's
+   settings and the command line name no storage for VM disks, or no bridge, it first lists the node's: the only one
+   there is taken, and said; of several it asks which, the default (`local-lvm`, `vmbr0`) first and marked as the
+   default, and takes none of them unasked.
 5. **The token's secret**, unless `aw init` made the token in this run: the one the script printed, when you ran it
    yourself ([Setting it up yourself](proxmox-access.md#setting-it-up-yourself)). It is not shown as you type.
 6. **The node, the storage for VM disks and the bridge**, where the host's settings name none: each a menu of what
@@ -109,7 +112,9 @@ nothing, and the two together open every secret of the fleet. No cleanup removes
 With no terminal, or with `--no-prompt`, `aw init` asks nothing, makes nothing on Proxmox and writes nothing but what
 its command line gives it, so it can be scripted. Each answer is an option of `aw init`'s, and the token's secret
 comes from a file, or from the environment, never from the command line, which your shell keeps in its history and
-the process list shows (a word after the options is refused without being said). Nor does it offer to set up the API
+the process list shows (a word after the options is refused without being said). With no storage or bridge given or
+set, its checks take the default only where it is the one the node lists to the token; where the node lists others,
+they say which, and `--storage` or `--bridge` gives the one to use. Nor does it offer to set up the API
 access: run the printed script on the host yourself
 ([Setting it up yourself](proxmox-access.md#setting-it-up-yourself)) and hand over the secret it prints:
 

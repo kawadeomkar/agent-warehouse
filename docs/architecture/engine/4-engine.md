@@ -435,8 +435,9 @@ question. `tests/unit/test_aw_engine_init.py` holds it at a pseudo-terminal of i
 certificate is settled, `attended` offers to make what is missing on the host: `as_script` rendered for the host's
 values and the fleet's ID (`fleet.json`'s where there is one) is run there as root over root SSH in batch mode, `/bin/sh
 -s` reading it from standard input, no copy left on the host. The node is read first where `settings.yml` names none
-(`hostname -s`); the script's `--list` gives the storages and bridges where none is given or set (the one in effect
-where the node lists it, else a question); then its `--dry-run`, with `--no-token` where the vault holds the token's
+(`hostname -s`); the script's `--list` gives the storages and bridges where none is given or set (the only one the
+node lists, taken and said, else `_picked`'s menu, the default in effect first and marked so, which Enter leaves); then
+its `--dry-run`, with `--no-token` where the vault holds the token's
 secret or one is given. Where something is missing, the plan (each object of the list with its privileges, and whether
 it is there), the dry run's commands and what the script said are shown with the question, "Set it up now? y or n",
 no first, and the script runs on a `y` alone. On the `y`, `fleet.json` is written first where there is none, with the
@@ -498,7 +499,9 @@ pool, the storage, each bridge a clone's source has a network card on and the no
 `proxmox_audit_scope: node` (a `--` line where it is not held) and anything more there, which changes every VM of the
 node (a `!!` line); a template of the person's own held to its clone grant; root SSH, where the template is missing or
 is to be rebuilt; the route, by `routes.py`'s `settle`, and the hop's login where it goes through the host; the storage
-and, before the template is built, the bridge, each as the node lists it; and that the machines get an SSH key. Each
+and, before the template is built, the bridge, each as the node lists it, where the host's `settings.yml` sets none the
+default settled only where it is the one listed, else a `!!` line naming `init`'s `--storage` or `--bridge`
+(`_unasked`); and that the machines get an SSH key. Each
 name the host reports (the nodes, `hostname -s`, the storages and bridges listed, the template's cards' bridges) is held
 to Proxmox's own format (`checks.proxmox_name`) before it is settled, written or put in a path; a name outside it is
 said as JSON alone, and a name the client refuses is a `!!` line. Every call is a read: the client's GETs, which follow
