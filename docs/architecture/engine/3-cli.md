@@ -363,12 +363,16 @@ SIGHUP or a SIGQUIT, taken as a Ctrl-C is, after which `aw` dies of the signal, 
 is taken, so that the second hangup a closed window sends does not stop the end the first began
 (`tests/unit/test_aw_install.py`). It says one line of the newest release among the repository's
 tags (`git ls-remote --tags`, as above) above the running one, its signature checked only when it is installed, or that
-there is none; and one of the interpreter, from `uv python find 3.14` and `uv python list 3.14 --output-format json`,
-which need no network: the installed version is the listed CPython 3.14 entry whose `path` (read from the working
-folder, as uv prints it) is the interpreter `find` resolves to, its age the build tag in the first line of `BUILD` in
-its install folder, and the newest known the highest patch listed, its age the tag in its download's URL, an entry
-with a `url` and no `path` being known and not installed; the line says what this uv knows, not what exists ("the
-newest this uv knows; a newer uv may know a newer patch"). A read that fails is said, and `--newer` exits 1.
+there is none; and one of the interpreter, from `uv python find --system 3.14` and `uv python list 3.14 --output-format
+json`, which need no network, both run with `VIRTUAL_ENV` and `CONDA_PREFIX` taken out of their environment: uv then
+neither takes nor runs the Python of a virtualenv that variable names or a `.venv` above the folder holds, nor a conda
+environment's (`uv python list` has no `--system`, and lists none of them), so the line names no other project's
+Python, whose `.pth` files would run. The installed version is the listed CPython 3.14 entry whose `path` (read from
+the working folder, as uv prints it) is the interpreter `find` resolves to, its age the build tag in the first line
+of `BUILD` in its install folder, and the newest known the highest patch listed, its age the tag in its download's
+URL, an entry with a `url` and no `path` being known and not installed; the line says what this uv knows, not what
+exists ("the newest this uv knows; a newer uv may know a newer patch"). A read that fails is said, and
+`--newer` exits 1.
 **`--rollback`** takes no other option either: it goes back to the newest whole release kept in `releases/` that is
 older than the one `current` names (than the release that runs, where `current` names none whole), as semver orders
 them, not to the release installed before, so a second `--rollback` goes further back; the switch names the release
