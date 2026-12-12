@@ -342,7 +342,9 @@ pytest over `tests/unit/`, file by file:
   match goes to `aw status`'s probe as its fields alone, through `editor_servers`, which `cli/status_inputs.py` calls.
 - **Processes** (`test_processes.py`): `lib/claude_vm/proc.py` listing a grandchild in a session of its own
   and ending it with its parent, where a kill of the group left it reparented; a child of pytest's own group
-  ended alone, never the group; a pid remembered by its start signalled only while the process of that start is
+  ended alone, never the group, and a root in the group of the ender's parent ended alone, nothing above the ender
+  stopped; a process moved into a run's group spared by `end_under`'s reads; a pid remembered by its start signalled
+  only while the process of that start is
   at it, never once another has it; what a root long gone left ended by each process's start, never by the root's
   pid; a root exited, a zombie or reaped, its group still ended - its children moved
   on the moment it exited, and a zombie no longer answers for its group; a table that cannot be read said, the

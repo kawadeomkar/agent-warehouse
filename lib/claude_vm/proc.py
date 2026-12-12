@@ -10,8 +10,9 @@ where nothing leads to them. `snapshot` keeps a tree with each process's start, 
 a pid remembered is signalled only while the process of that start is still at it, never once another has it. `carrying`
 finds a tree's processes by a mark their environment carries, where this system shows environments (Linux's /proc,
 macOS's ps -E), for a worker that left its tree before any snapshot could see it. `end` signals a process, every process
-under it and each of their groups but this process's own, so a child started in this group is ended alone, never this
-process with it; the root's group is signalled whether or not it can still be looked up, since both callers start it as
+under it and each of their groups but this process's own and, where the table was read, those of the processes above it
+(`_above`), so a child started in this group, or in the group of one above it, is ended alone, never this process or one
+above it with it; the root's group is signalled whether or not it can still be looked up, since both callers start it as
 a group leader, a child that has exited, a zombie, no longer answers for its group on macOS, and its children moved on
 the moment it exited, found under it no more. `end_under` signals what is under a process and never the process, its
 group or this one's: the new engine's run ends what it started, and goes on to say how it ended. An end that kills
@@ -239,6 +240,16 @@ def _read(marked: tuple[str, str] | None) -> tuple[Table, dict[int, str]]:
     return table, {each: table[each][1] for each in found if each in table}
 
 
+def _above(table: Table) -> frozenset[int]:
+    """This process's group and the group of each process above it, as table lists their parents: groups an end never
+    signals, nor names a member of (_named), so that it never stops or kills itself or what started it."""
+    above, each = {os.getpgrp()}, os.getppid()
+    while each in table and table[each][2] not in above:
+        above.add(table[each][2])
+        each = table[each][0]
+    return frozenset(above)
+
+
 def _named(find: Find, table: Table, named: list[int], groups: set[int], spared: frozenset[int]) -> list[int]:
     """What find takes under each process of table in a group the kill signals (groups, and each named or found pid's
     group as table lists it, but none, this process's and spared), that named lacks, until no group is new: the
@@ -261,12 +272,13 @@ def _ended(
     signum: int,
     spared: frozenset[int] = frozenset(),
 ) -> list[int]:
-    """find(table)'s pids, their groups and groups signalled with signum, but this process's group and spared; for
-    SIGKILL, where the table was read and found something, the pids and every member of those groups (_named) stopped
-    first, each alone, then they and the groups killed (_killing), SIGQUIT held off in this thread and so in the end's
-    own, since its default would end this process between the stop and the kill. The pids signalled, the members
-    aside."""
+    """find(table)'s pids, their groups and groups signalled with signum, but the groups of this process and of those
+    above it where table was read (_above), and spared; for SIGKILL, where the table was read and found something, the
+    pids and every member of those groups (_named) stopped first, each alone, then they and the groups killed
+    (_killing), SIGQUIT held off in this thread and so in the end's own, since its default would end this process
+    between the stop and the kill. The pids signalled, the members aside."""
     pids = find(table or {}, ())
+    spared = spared if table is None else spared | _above(table)
     if signum != signal.SIGKILL or table is None or not (pids or groups):
         _signal(pids, groups, signum, spared)
         return pids
@@ -338,7 +350,7 @@ def _stopped(
     spared: frozenset[int],
 ) -> None:
     """pids and members stopped, each alone (_signal), their groups kept for the kill, and the table read again, what
-    find finds in it that neither lacks added to pids and the members it names (_named) to members, stopped too, until
+    find finds in it that neither holds added to pids and the members it names (_named) to members, stopped too, until
     a read finds nothing new or one cannot be made; once ROUNDS reads have, what the last found is added unstopped, for
     the kill."""
     for _ in range(ROUNDS):
