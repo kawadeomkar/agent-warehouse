@@ -46,8 +46,9 @@ host.yml's address, where no stand-in machine is), the stand-in pveum, pvesh, ho
 tests/molecule/fake_pve_cli.py in its bin. A y makes every object of E1's list, the vault holds the secret the script
 printed, made records each object by this engine, and the same again asks nothing; n, Enter or Esc leave the host byte
 for byte as it was, and the secret is then asked; the dry run's commands are in the question, nothing changed on the
-host before the y; the plan says what the audit scope lets the token read; a bridge the node lists in place of the one
-in effect is asked; a vault that cannot be written, and a secret printed that is no UUID (refused by the host's script,
+host before the y; the plan says what the audit scope lets the token read; a storage or a bridge the node lists beside
+the default in effect is asked, the default first, the only one listed taken and said, and one given or set never asked
+(card E21); a vault that cannot be written, and a secret printed that is no UUID (refused by the host's script,
 or by the computer's own check), each have the token the run made deleted again; with the secret held the script runs
 with --no-token and makes only what is missing; a token there whose secret is held nowhere is never offered (until card
 E8); with nobody there the host is never reached; and a token of the person's own records the pool and the roles
@@ -2373,18 +2374,73 @@ def test_the_plan_says_what_the_audit_scope_lets_the_token_read(fake, pve_host, 
     assert ("VM.Audit on /vms" in question) == (scope == access.NODE_SCOPE)
 
 
-def test_a_bridge_the_node_lists_in_place_of_the_one_in_effect_is_asked_and_the_access_set_up_on_it(
-    fake, pve_host, job
+# Card E21: what the stand-in node lists of a storage or a bridge - the default in effect, one of the person's own,
+# both of them (the person's own first), and that one alone.
+TANK = {"storage": "tank", "type": "zfspool", "content": "images,rootdir"}
+LVM = {"storage": "local-lvm", "type": "lvmthin", "content": "images,rootdir"}
+LISTS = {
+    "storage": ("local-lvm", "tank", {"storages": [TANK, LVM]}, {"storages": [TANK]}),
+    "bridge": ("vmbr0", "vmbr1", {"bridges": ["vmbr1", "vmbr0"]}, {"bridges": ["vmbr1"]}),
+}
+
+
+def _set_up_on(host: Machine, storage: str = "local-lvm", bridge: str = "vmbr0") -> None:
+    """The access the offer set up on host is on storage and bridge alone: each written as the host's setting, nothing
+    of E1's list missing for them, and every grant on a storage's or a bridge's path on them, none on another."""
+    settings = overrides.read(_home(), "pve").host.settings
+    assert (settings["proxmox_storage"], settings["proxmox_bridge"]) == (storage, bridge), settings
+    state = _state_of(host)
+    listed = access.objects(_engine_s(record.read(_home()).fleet, storage=storage, bridges=(bridge,)))
+    assert access.plan(listed, _found(state), host_flag="").steps == ()
+    for what, name in (("storage", storage), ("bridge", bridge)):
+        path = engine_init.LISTED[what][3]
+        assert {acl["path"] for acl in state["acls"] if acl["path"].startswith(path)} == {path + name}, state["acls"]
+
+
+@pytest.mark.parametrize("what", list(LISTS))
+def test_two_the_node_lists_are_asked_the_default_first_and_the_access_set_up_on_the_one_picked(
+    fake, pve_host, job, what
 ) -> None:
+    # Card E21, from K23a's clean start: the default in effect, listed beside a storage of the owner's own, was taken
+    # unasked and granted on. Now it is asked, the default first and said to be it, the other picked at the real menu.
     with_port(fake.port)
-    _state_of(pve_host, bridges=["vmbr1"])
-    person = _Person({"Use vmbr1?": engine_init.YES, SET_UP: engine_init.YES})
+    default, other, listed, _ = LISTS[what]
+    _state_of(pve_host, **listed)
+    title = engine_init.LISTED[what][2]
+    person = _Person({title: UP + ENTER, SET_UP: engine_init.YES})
     _offered(fake, person, job, pve_host)
-    # The storage in effect is one the node lists: unasked.
-    assert len(person.question("Use vmbr1?")) == 1 and person.question("Use local-lvm?") == []
-    assert overrides.read(_home(), "pve").host.settings["proxmox_bridge"] == "vmbr1"
-    host = _engine_s(record.read(_home()).fleet, bridges=("vmbr1",))
-    assert access.plan(access.objects(host), _found(_state_of(pve_host)), host_flag="").steps == ()
+    [question] = person.question(title)
+    first, second = f"  1) {default}  ({engine_init.DEFAULT_SAID})", f"  2) {other}"
+    assert first in question and second in question and question.index(first) < question.index(second), question
+    _set_up_on(pve_host, **{what: other})
+
+
+@pytest.mark.parametrize("what", list(LISTS))
+def test_the_only_one_the_node_lists_is_taken_unasked_and_said(fake, pve_host, job, what) -> None:
+    with_port(fake.port)
+    _, only, _, listed = LISTS[what]
+    _state_of(pve_host, **listed)
+    title = engine_init.LISTED[what][2]
+    person = _Person({SET_UP: engine_init.YES})
+    _offered(fake, person, job, pve_host)
+    assert person.question(title) == [] and person.question(f"Use {only}?") == []
+    assert f"{title} {only}: the only {what} pve lists, as root sees it" in person.said(), person.said()
+    _set_up_on(pve_host, **{what: only})
+
+
+def test_a_storage_given_and_a_bridge_the_host_s_settings_name_are_never_asked(fake, pve_host, job) -> None:
+    # Each listed beside the default: the storage given on the command line, the bridge set in the host's settings.yml.
+    with_port(fake.port)
+    _state_of(pve_host, **LISTS["storage"][2], **LISTS["bridge"][2])
+    layers = overrides.read(_home(), "pve")
+    digest = layers.host.digest if layers.host is not None else overrides.MISSING
+    overrides.set(_home(), "proxmox_bridge", "vmbr1", "pve", digest)
+    person = _Person({SET_UP: engine_init.YES})
+    given = engine_init.Given(certificate=trust.pem_fingerprint(fake.pki["node"]), storage="tank")
+    _offered(fake, person, job, pve_host, given)
+    assert person.question("Storage") == [] and person.question("Bridge") == [], person.asked
+    assert "/bin/sh -s -- --list" not in _ran(pve_host)
+    _set_up_on(pve_host, storage="tank", bridge="vmbr1")
 
 
 def _vault_refuses(*_args, **_kwargs) -> None:

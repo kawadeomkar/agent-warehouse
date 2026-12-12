@@ -64,20 +64,20 @@ value of the run.
 **The offer** (card E7), at a terminal alone, between the token's ID and its secret, once the certificate is settled:
 the access script, engine/access.py's `as_script` rendered for the host's values and the fleet's ID (fleet.json's where
 there is one), is run on the host as root over root SSH in batch mode, `/bin/sh -s` reading it from its standard input,
-never a copy left there: its `--list` where no storage or bridge is given or set (the one in effect where the node lists
-it, else the person asked), the node read first where settings.yml names none (`hostname -s`), then its `--dry-run`,
-with `--no-token` where the vault holds the token's secret or one is given. Where something is missing, the plan (each
-object of the list with its privileges, and whether it is there), the dry run's commands and what the script said are
-shown, with the question "Set it up now? y or n", no first; and on y alone the script runs. Its standard output,
-the token's secret, is held to a UUID and sealed in the vault before anything else runs, then read back; where it is
-not there as printed, or the script printed none, or failed after it made the token, the token the run made is deleted
-again, and init stops. What it made of the engine's own names (the pool, the user, the token, the roles and their
-grants) is recorded in host.yml's made, with this engine its maker, from the commands it said it ran (its `+` lines).
-Another fleet's token or pool, or one with a control VM, and neither at the question below, end init with nothing
-written: no secret of a token that can never be this fleet's is asked for or sent.
-No, Esc, Enter, root SSH that does not answer, a script that refuses otherwise, nothing missing, and a token there whose
-secret is held nowhere here, in a pool nothing shows is this fleet's, leave the host as it was, said, and the secret is
-then asked for. With nobody there no offer is made.
+never a copy left there: its `--list` where no storage or bridge is given or set (the only one the node lists, said,
+else the person asked which, the default in effect first: card E21), the node read first where settings.yml names none
+(`hostname -s`), then its `--dry-run`, with `--no-token` where the vault holds the token's secret or one is given. Where
+something is missing, the plan (each object of the list with its privileges, and whether it is there), the dry run's
+commands and what the script said are shown, with the question "Set it up now? y or n", no first; and on y alone the
+script runs. Its standard output, the token's secret, is held to a UUID and sealed in the vault before anything else
+runs, then read back; where it is not there as printed, or the script printed none, or failed after it made the token,
+the token the run made is deleted again, and init stops. What it made of the engine's own names (the pool, the user, the
+token, the roles and their grants) is recorded in host.yml's made, with this engine its maker, from the commands it said
+it ran (its `+` lines). Another fleet's token or pool, or one with a control VM, and neither at the question below, end
+init with nothing written: no secret of a token that can never be this fleet's is asked for or sent. No, Esc, Enter,
+root SSH that does not answer, a script that refuses otherwise, nothing missing, and a token there whose secret is held
+nowhere here, in a pool nothing shows is this fleet's, leave the host as it was, said, and the secret is then asked for.
+With nobody there no offer is made.
 
 **The pool's mark** (card E8). Before the dry run the pool is read over root SSH (pve/script.py's `pool_read`), which
 decides only what is asked; the script decides again. A pool whose comment carries no mark is taken only where it is
@@ -323,6 +323,7 @@ QUESTIONED = {
     "bridge": "The bridge the template's network card is on, which every clone inherits, {where}.",
 }
 SEEN_THERE = "What your token can see there:"
+DEFAULT_SAID = "the default"
 # The most of a public key file read.
 PUBLIC_KEY_MOST = 16384
 
@@ -1624,18 +1625,21 @@ def _unanswered(address: str, result: runner.Result, way_on: str) -> str:
     return f"root SSH to {address} did not answer as asked ({_why(result)}), so init makes nothing there: {way_on}"
 
 
-async def _picked(asking: _Asking, what: str, names: Sequence[str], node: str) -> str:
-    """The storage or the bridge to set the access up on, of those the node lists as root sees them: a yes or no for
-    the only one, yes marked first, as E5's menus; a menu of several, which Enter leaves. "" where it was left."""
+async def _picked(asking: _Asking, what: str, names: Sequence[str], node: str, default: str) -> str:
+    """The storage or the bridge to set the access up on, of the several the node lists as root sees them (card E21):
+    a menu, the default in effect first and said to be the default where the node lists it, which Enter leaves, so
+    that no default is taken unasked. "" where it was left."""
     from claude_vm.runs.ask import Choice
 
     title = LISTED[what][2]
+    names = sorted(names, key=lambda name: name != default)
+    notes = [DEFAULT_SAID if name == default else "" for name in names]
     text = (QUESTIONED[what].format(where=f"on {node}"), f"{node} lists, as root sees it:")
-    rows = [f"  {'-  ' if len(names) == 1 else f'{number}) '}{name}" for number, name in enumerate(names, 1)]
-    if len(names) == 1:
-        answer = await asking.ask(_question([*text, *rows], f"Use {names[0]}?", colon=False), "", _yes_no(), enter=YES)
-        return names[0] if answer == YES else ""
-    choices = [Choice(name, name, "") for name in names]
+    rows = [
+        f"  {number}) {name}{f'  ({note})' if note else ''}"
+        for number, (name, note) in enumerate(zip(names, notes, strict=True), 1)
+    ]
+    choices = [Choice(name, name, note) for name, note in zip(names, notes, strict=True)]
     return str(await asking.ask(_question([*text, *rows], title, colon=False), "", choices))
 
 
@@ -1773,25 +1777,25 @@ async def _offer(
     fleet_id: str,
 ) -> tuple[Given, _Offered | None]:
     """The offer (card E7), at a terminal, between the token's ID and its secret, the certificate settled: the access
-    script rendered for the host's values (_script), its node read over root SSH where settings.yml names none; where
-    no storage or bridge is given or set, the script's --list, and one in effect that the node lists, else the person
-    asked which; then the script's --dry-run, with --no-token where the vault holds the token's secret or one is given.
-    Where something is missing, the plan (E1's list rendered for people), the commands and what the script said are
-    shown, and the person asked "Set it up now? y or n", no first; on y alone, fleet.json is written where there is
-    none, with the ID the pool is marked with, then the script is run as root over root SSH, /bin/sh reading it from its
-    standard input, in a shield with what follows it (a run ended inside it anyway says the token's delete line where
-    the token may be there unheld). Its one line on standard output, the token's secret, held to a UUID and
-    sealed in the vault at once (_keep), then host.yml's record of what it made (_record); where the vault cannot be
-    written, or no secret was printed, the token the run made (its add said, then a later command, the run's end or
-    the script's words that it made it) is deleted again (_rescue), and init stops. The given
-    values with what the offer settled: the storage and the bridge asked, and after a y the node, the storage and the
-    bridge the access was set up on, and the secret, and the pool and the token another pool was named with (card E8);
-    and what the offer did, None where it ran nothing. Before the dry run the pool is read as root sees it, and a pool
-    nobody marked, or a fleet's pool with no token's secret held or given, is asked about as the module's docstring
-    says (card E8). Root SSH that does not answer, a script that refuses, nothing missing, a token there whose secret
-    is held nowhere here in a pool nothing shows is this fleet's, no, Esc and Enter: each leaves the host as it was,
-    said, and the secret is then asked for; but Refused, with nothing written, where the token or the pool is
-    another fleet's, and where the question of which is meant is answered with neither."""
+    script rendered for the host's values (_script), its node read over root SSH where settings.yml names none; where no
+    storage or bridge is given or set, the script's --list, the only one the node lists taken and said, else the person
+    asked which (_picked); then the script's --dry-run, with --no-token where the vault holds the token's secret or one
+    is given. Where something is missing, the plan (E1's list rendered for people), the commands and what the script
+    said are shown, and the person asked "Set it up now? y or n", no first; on y alone, fleet.json is written where
+    there is none, with the ID the pool is marked with, then the script is run as root over root SSH, /bin/sh reading it
+    from its standard input, in a shield with what follows it (a run ended inside it anyway says the token's delete line
+    where the token may be there unheld). Its one line on standard output, the token's secret, held to a UUID and sealed
+    in the vault at once (_keep), then host.yml's record of what it made (_record); where the vault cannot be written,
+    or no secret was printed, the token the run made (its add said, then a later command, the run's end or the script's
+    words that it made it) is deleted again (_rescue), and init stops. The given values with what the offer settled: the
+    storage and the bridge asked or taken, and after a y the node, the storage and the bridge the access was set up on,
+    and the secret, and the pool and the token another pool was named with (card E8); and what the offer did, None where
+    it ran nothing. Before the dry run the pool is read as root sees it, and a pool nobody marked, or a fleet's pool
+    with no token's secret held or given, is asked about as the module's docstring says (card E8). Root SSH that does
+    not answer, a script that refuses, nothing missing, a token there whose secret is held nowhere here in a pool
+    nothing shows is this fleet's, no, Esc and Enter: each leaves the host as it was, said, and the secret is then asked
+    for; but Refused, with nothing written, where the token or the pool is another fleet's, and where the question of
+    which is meant is answered with neither."""
     address = typed.address
     own: Mapping[str, object] = {} if found.layers.host is None else found.layers.host.settings
     full_id = f"{token_user}!{token_id}"
@@ -1835,13 +1839,13 @@ async def _offer(
             for what in chosen:
                 if chosen[what]:
                     continue
-                if in_effect[what] in there[what]:
-                    # The one in effect, and on the node: as the offer settles it, unasked.
-                    chosen[what] = in_effect[what]
-                    continue
                 if not there[what]:
                     raise _NotOffered(f"{node} lists no {what} root can use, so init makes nothing on {address}")
-                picked = await _picked(asking, what, there[what], node)
+                if len(there[what]) == 1:
+                    picked = there[what][0]
+                    asking.say(f"{LISTED[what][2]} {picked}: the only {what} {node} lists, as root sees it")
+                else:
+                    picked = await _picked(asking, what, there[what], node, in_effect[what])
                 if not picked:
                     raise _NotOffered(f"no {what} was chosen, so init makes nothing on {address}")
                 chosen[what] = picked

@@ -57,8 +57,8 @@ of its user, is refused with the line that deletes it. Nothing else on the host 
 
 At a terminal, once the host's address and the token's ID are known and the API's certificate is settled, `aw init`
 reaches the host over root SSH and asks the access script, rendered for the host's values and the fleet, what is
-there: it reads the node's name, lists the storages and bridges where none is set (and asks which, where the default
-is not on the node), and runs the script's dry run. Where something is missing it shows each object of the list,
+there: it reads the node's name, lists the storages and bridges where none is given or set (taking the only one the
+node lists, and saying so, or asking which of several, the default first), and runs the script's dry run. Where something is missing it shows each object of the list,
 with its privileges and whether it is there, then the commands the script would run, and asks:
 
 ```text
@@ -180,7 +180,8 @@ of the host, one line a check, `ok`, `!!`, `--` or `note`, with the fix after a 
 - a template of yours, against its clone grant;
 - root SSH, while the template is missing or is to be built again;
 - the route to the VMs, and the host's login where it goes through the host;
-- the storage and, before the template is built, the bridge, as the node lists them;
+- the storage and, before the template is built, the bridge, as the node lists them, the default taken where none
+  is set only when it is the one listed;
 - that the VMs get an SSH key.
 
 `aw init` exits 1 when it said a `!!` line: fix what it names and run it again. `aw init --check` runs the same
