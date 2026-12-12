@@ -19,7 +19,9 @@
 # unset, which makes none and runs on uv's own Python, decided before python3 is asked anything (first), so that no
 # virtualenv of yours, activated or first on PATH, runs it: uv python find --system (first_python), so that none
 # VIRTUAL_ENV names or a .venv above the folder holds is taken, CONDA_PREFIX unset, which uv would run to ask, and where
-# uv has none, uv python install --no-bin, so that nothing but the launcher is put in ~/.local/bin;
+# uv has none, uv python install --no-bin, so that nothing but the launcher is put in ~/.local/bin, each run in the
+# checkout's folder, so that no uv.toml or [tool.uv] of the folder aw was started in configures it; a start it cannot
+# read (unread) is refused as for any verb;
 # for aw install --lock, which writes uv.lock and needs no environment, handing uv lock the Python pick chose, else one
 # of uv's own, and its environment, so that uv never searches PATH for one nor takes one an exported variable of uv's
 # names; and for --install-env, the one word of the
@@ -137,10 +139,14 @@ told() {
 # for a folder gone before it started - may be another repository's, so it is elsewhere here too: nothing on PATH
 # runs there. A tools/check that does not answer tells nothing (unknown).
 where=
+unread() {
+  ! start=$(pwd -P 2>/dev/null) || [ "${start#/}" = "$start" ] || ! (cd "$start") 2>/dev/null
+}
+
 elsewhere() {
   [ -z "${PYTHON:-}" ] || return 1
   if [ -z "$where" ]; then
-    if ! start=$(pwd -P 2>/dev/null) || [ "${start#/}" = "$start" ] || ! (cd "$start") 2>/dev/null; then
+    if unread; then
       where=unread
     else
       where=$( (cd "$checkout" && tools/check started "$start") 2>/dev/null) || where=unknown
@@ -173,9 +179,9 @@ first_python() {
     exit 1
   }
   unset UV_PYTHON UV_INTERNAL__PARENT_INTERPRETER CONDA_PREFIX
-  if ! python=$(UV_PYTHON_DOWNLOADS=never "$uv" python find --managed-python --system "$managed_python" 2>/dev/null); then
-    UV_PYTHON_DOWNLOADS=automatic "$uv" python install --no-bin "$managed_python" >&2
-    python=$(UV_PYTHON_DOWNLOADS=never "$uv" python find --managed-python --system "$managed_python")
+  if ! python=$(cd "$checkout" && UV_PYTHON_DOWNLOADS=never "$uv" python find --managed-python --system "$managed_python" 2>/dev/null); then
+    (cd "$checkout" && UV_PYTHON_DOWNLOADS=automatic "$uv" python install --no-bin "$managed_python") >&2
+    python=$(cd "$checkout" && UV_PYTHON_DOWNLOADS=never "$uv" python find --managed-python --system "$managed_python")
   fi
 }
 
@@ -190,8 +196,7 @@ first() {
   *) return 1 ;;
   esac
   ! [ -x "$own" ] || return 1
-  first_python
-  kind=first
+  ! unread
 }
 
 # Which environment the checkout runs, asked from the checkout's own folder - a version manager picks python3 by the
@@ -380,7 +385,12 @@ if [ "$#" -eq 2 ] && [ "$1" = install ] && [ "$2" = --lock ]; then
   exit 0
 fi
 
-first "$@" || pick
+if first "$@"; then
+  first_python
+  kind=first
+else
+  pick
+fi
 case $kind in
 first) ;;
 managed)

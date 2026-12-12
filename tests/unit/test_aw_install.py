@@ -144,7 +144,8 @@ def _uv(where: Path) -> Path:
     first; with UV_STAND_IN_FAIL set, exits 2. Its python words, recorded apart, read a
     stand-in of uv's folder (find, UV_STAND_IN_FIND, but as uv does without --system the virtualenv VIRTUAL_ENV names
     or a .venv in the working folder or one above it up to where, running CONDA_PREFIX's python to ask it, as uv does
-    with or without, and with UV_STAND_IN_NO_PYTHON none before an install; list, the file
+    with or without, and with UV_STAND_IN_NO_PYTHON none before an install, which fails with UV_STAND_IN_INSTALL_FAILS;
+    each python word's working folder kept in uv.python.where; list, the file
     UV_STAND_IN_LIST) or answer as UV_STAND_IN_UPGRADE
     says (upgrade: "waits" writes its pid in upgrade.pid and sleeps). Its folder, for first_on_path."""
     folder = where / "uv-bin"
@@ -177,7 +178,7 @@ def _uv(where: Path) -> Path:
     (folder / "uv").write_text(
         "#!/bin/sh\n"
         'if [ "$1" = python ]; then\n'
-        f'  echo "$*" >> "{folder}/uv.python"\n'
+        f'  echo "$*" >> "{folder}/uv.python"; echo "$PWD" >> "{folder}/uv.python.where"\n'
         '  case "$2" in\n'
         '    find) [ -z "${CONDA_PREFIX:-}" ] || "$CONDA_PREFIX/bin/python" -I -c "" 2>/dev/null\n'
         '      case " $* " in *" --system "*) ;; *)\n'
@@ -188,7 +189,9 @@ def _uv(where: Path) -> Path:
         f'      [ -n "${{UV_STAND_IN_NO_PYTHON:-}}" ] && ! [ -e "{folder}/python-installed" ] && {{\n'
         '        echo "error: No interpreter found for Python 3.14 in managed installations" >&2; exit 2; }\n'
         f'      echo "${{UV_STAND_IN_FIND:-{found}}}" ;;\n'
-        f'    install) touch "{folder}/python-installed"; echo "Installed Python 3.14.9 in 886ms" >&2 ;;\n'
+        '    install) [ -z "${UV_STAND_IN_INSTALL_FAILS:-}" ] || {\n'
+        '      echo "error: Failed to install cpython-3.14.9-linux-x86_64-gnu" >&2; exit 2; }\n'
+        f'      touch "{folder}/python-installed"; echo "Installed Python 3.14.9 in 886ms" >&2 ;;\n'
         f'    list) cat "${{UV_STAND_IN_LIST:-{folder}/list.json}}" ;;\n'
         '    upgrade) case "${UV_STAND_IN_UPGRADE:-}" in\n'
         '      installed) echo "Installed Python 3.14.9 in 886ms" >&2 ;;\n'
@@ -445,6 +448,13 @@ def test_a_first_install_from_a_clone_with_no_environment_makes_neither_the_clon
     data = subprocess.check_output([clone / "tools" / "env-run", "--data"], env=environment(world.home), text=True)
     env = {"PYTHON": "", "UV_STAND_IN_FIND": str(uvs_own), **({} if installed else {"UV_STAND_IN_NO_PYTHON": "1"})}
     first_on_path = (world.uv, ours / "bin") if road != "conda" else (world.uv, no_virtualenv)
+    # Another project's uv configuration, where the person started aw: uv never runs there (review 444, B1).
+    start, source = clone, "."
+    if road == "first on PATH":
+        start, source = world.top / "project", str(clone)
+        start.mkdir()
+        (start / "uv.toml").write_text('python-downloads-json-url = "file:///their-pythons.json"\n')
+        (start / "pyproject.toml").write_text('[tool.uv]\npython-downloads-json-url = "file:///their-pythons.json"\n')
     if road == "activated":
         env["VIRTUAL_ENV"] = str(ours)
     elif road == "conda":
@@ -454,11 +464,11 @@ def test_a_first_install_from_a_clone_with_no_environment_makes_neither_the_clon
     result = run_launcher(
         "install",
         "--from",
-        ".",
+        source,
         *without,
         home=world.home,
         launcher=clone / "aw",
-        cwd=clone,
+        cwd=start,
         env=env,
         first_on_path=first_on_path,
     )
@@ -471,12 +481,55 @@ def test_a_first_install_from_a_clone_with_no_environment_makes_neither_the_clon
     find = ["python", "find", "--managed-python", "--system", "3.14"]
     first = [] if installed else [find, ["python", "install", "--no-bin", "3.14"]]
     assert _uv_python(world) == [*first, find, ["python", "upgrade", "3.14"]]
+    launched = (world.uv / "uv.python.where").read_text().splitlines()[: len(first) + 1]
+    assert {os.path.realpath(each) for each in launched} == {os.path.realpath(clone)}, launched
     assert not (world.top / ".venv" / "ran").exists() and not (world.top / "pth-ran").exists()
     assert _current(world) == "releases/v1.0.0"
     version = _installed(world, "--version")
     assert version.stdout.startswith("aw v1.0.0, installed in "), version.stderr
     logs = _installed(world, "logs")
     assert logs.returncode == EXITS["done"], logs.stderr
+
+
+def test_a_first_install_whose_python_install_fails_ends_with_uv_s_own_error_and_exit(world) -> None:
+    """Review 444's B2 (card H47): where uv has no Python 3.14 and cannot install one (offline, say), the launcher ends
+    with uv's own error and its exit status, never the shell's words for a failed exec of no Python."""
+    clone = world.top / "clone"
+    _git(world.top, "clone", "-q", "--branch", "v1.0.0", str(world.source), str(clone))
+    env = {"PYTHON": "", "UV_STAND_IN_NO_PYTHON": "1", "UV_STAND_IN_INSTALL_FAILS": "1"}
+    before = _outside(world)
+    result = run_launcher(
+        "install", "--from", ".", home=world.home, launcher=clone / "aw", cwd=clone, env=env, first_on_path=(world.uv,)
+    )
+    _unchanged_outside(world, before)
+    assert result.returncode == 2, result.stderr
+    assert result.stderr.splitlines()[-1] == "error: Failed to install cpython-3.14.9-linux-x86_64-gnu", result.stderr
+    assert "exec" not in result.stderr and _uv_runs(world) == [] and not (world.data / "releases").exists()
+
+
+def test_a_first_install_from_a_checkout_with_its_own_environment_runs_on_it(world) -> None:
+    """Review 444's low (card H47): install --from in a checkout that has its own environment runs on that one, as
+    before H47, and asks uv for no Python of its own."""
+    clone = world.top / "clone"
+    _git(world.top, "clone", "-q", "--branch", "v1.0.0", str(world.source), str(clone))
+    data = subprocess.check_output([clone / "tools" / "env-run", "--data"], env=environment(world.home), text=True)
+    own = Path(data.strip()) / "venv" / "bin" / "python"
+    own.parent.mkdir(parents=True)
+    own.write_text(f'#!/bin/sh\necho "$@" > "{world.top}/own-ran"\n')
+    own.chmod(0o755)
+    result = run_launcher(
+        "install",
+        "--from",
+        ".",
+        home=world.home,
+        launcher=clone / "aw",
+        cwd=clone,
+        env={"PYTHON": ""},
+        first_on_path=(world.uv,),
+    )
+    assert result.returncode == 0, result.stderr
+    assert (world.top / "own-ran").read_text() == f"-I {os.path.realpath(clone)}/tools/aw install --from .\n"
+    assert _uv_python(world) == []
 
 
 @pytest.mark.parametrize("words", [(), ("init",), ("install",), ("settings",), ("logs",), ("mcp",)])

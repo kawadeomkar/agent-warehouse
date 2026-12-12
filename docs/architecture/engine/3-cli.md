@@ -189,7 +189,7 @@ started elsewhere no `python3` on `PATH` is run at all, and `install_env` asks i
 only by `aw install`: any other verb is refused, exit 1, naming `PYTHON`, as `tools/env-run --started=elsewhere --bin`
 names it, since that project's virtualenv may be the one a person meant. A start it cannot read, gone or not to be
 entered, which the launcher finds itself before it asks, may be another repository's, so it is `elsewhere` there too and nothing on `PATH` runs; where the checkout's
-own is not made yet, every verb, `aw install` with them, is refused there, since `aw install`'s step starts in that
+own is not made yet, every verb, `aw install` and a first install (`install --from`) with them, is refused there, since `aw install`'s step starts in that
 folder, but `aw install --lock`, which starts nothing there. A shell may say a word of its own on running in a folder that is gone (dash's `getcwd() failed`, bash's `shell-init`) before any line of the launcher runs, which the launcher cannot stop: its tests allow one such line ahead of `aw`'s own (`tests/unit/test_aw_cli_parse.py::test_one_word_of_the_shell_s_on_a_folder_that_is_gone_is_allowed_ahead_of_aw_s_and_no_other`). The checkout's own environment named by a relative path (a relative
 `XDG_DATA_HOME`) is the checkout's too, never the working folder's. A Python that cannot be run is the launcher's own
 sentence, never the shell's words for a failed `exec`, and so is a copy of the launcher outside its checkout, which
@@ -362,7 +362,8 @@ own `./aw install --from .`, which does the steps above from the fetch on (where
 anything (`aw`'s `first`), so that no virtualenv, activated or first on `PATH`, runs the install, and runs the program
 on uv's own Python 3.14, which `uv python find --managed-python --system 3.14` names (`--system`: never a virtualenv
 `VIRTUAL_ENV` names or a `.venv` in the folder or one above it, whose `.pth` files would run; `CONDA_PREFIX` unset,
-whose Python uv would run to ask it), installing it first where uv has none
+whose Python uv would run to ask it; uv run in the checkout's folder, so that no `uv.toml` or `[tool.uv]` of the folder
+`aw` was started in names where uv downloads a Python from), installing it first where uv has none
 (`uv python install --no-bin`: nothing put in `~/.local/bin` beside the launcher), so that the release's
 environment, its runtime groups alone, is the one environment the install makes), cloning the tag `HEAD` is at (one release's;
 where several name it, the one final release among them, which it says) from the clone itself and checking it against
