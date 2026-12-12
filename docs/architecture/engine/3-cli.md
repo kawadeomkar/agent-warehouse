@@ -312,7 +312,9 @@ The environment: `uv sync --locked --managed-python --python 3.14 --no-default-g
 path>` (no `--group` with `--without mcp`; never `dev` or `docs`; `--project`, so that a `UV_PROJECT` of the person's
 names no other project), in the release's tree by its real path, into its own `.venv` by its real path
 (`UV_PROJECT_ENVIRONMENT`), so that nothing in it names `current`, with the bytecode of every package
-in it (`UV_COMPILE_BYTECODE`), and then the release's `lib/claude_vm` compiled by the release's Python, to which
+in it (`UV_COMPILE_BYTECODE`), and with `VIRTUAL_ENV`, `CONDA_PREFIX` and `UV_INTERNAL__PARENT_INTERPRETER` out of
+uv's environment (`release.py`'s `for_uv`), since uv runs the Python each names to read it, `.pth` files and all; and
+then the release's `lib/claude_vm` compiled by the release's Python, to which
 the running program gives the text of its own `tools/bytecode.py` (`-c`), so that it runs no script of the release it
 fetched; a module that does not compile fails the install as a failed sync does; its stamp written once both have
 finished. Then

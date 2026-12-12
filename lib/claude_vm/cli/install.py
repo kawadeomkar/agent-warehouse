@@ -875,7 +875,7 @@ class _Steps:
         stamp = real / ENVIRONMENT / STAMP
         stamp.unlink(missing_ok=True)
         env = {
-            **release.cleaned(self.environ),
+            **release.for_uv(self.environ),
             "UV_COMPILE_BYTECODE": "1",
             "UV_PROJECT_ENVIRONMENT": str(real / ENVIRONMENT),
             "UV_PYTHON_DOWNLOADS": "automatic",

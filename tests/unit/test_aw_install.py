@@ -140,7 +140,10 @@ def _release(world: World, tag: str, key: Path, signers: Path, news: str = "") -
 
 
 def _uv(where: Path) -> Path:
-    """A uv that records its words, the variables it is given and where it ran, and its PATH and GIT_DIR apart; makes
+    """A uv that records its words, the variables it is given and where it ran, its PATH and GIT_DIR apart, and apart
+    again VIRTUAL_ENV, CONDA_PREFIX and UV_INTERNAL__PARENT_INTERPRETER, which name a Python real uv runs (the one
+    UV_INTERNAL__PARENT_INTERPRETER names, and CONDA_PREFIX's where CONDA_DEFAULT_ENV says it is conda's base, it runs
+    on every sync and python word, as this one does); makes
     the environment it is given a wrapper of the suite's Python, so that the release runs, which records the path and
     the words it was started with in python.started, and passes over the compile of lib/claude_vm, its path kept in
     compiled.by, unless the file compiles is in this folder; with UV_STAND_IN_SLEEP set, writes its pid and sleeps
@@ -172,6 +175,12 @@ def _uv(where: Path) -> Path:
     (folder / "list.json").write_text(json.dumps([KNOWN_PATCH, {**INSTALLED_PATCH, "path": str(found)}]))
     (folder / "uv").write_text(
         "#!/bin/sh\n"
+        "queried() {\n"
+        '  p=${UV_INTERNAL__PARENT_INTERPRETER:-}; [ -n "$p" ] && "$p" </dev/null >/dev/null 2>&1\n'
+        '  c=${CONDA_PREFIX:-}; [ "${CONDA_DEFAULT_ENV:-}" = base ] || c=\n'
+        '  [ -n "$c" ] && "$c/bin/python" </dev/null >/dev/null 2>&1\n'
+        "  :\n"
+        "}\n"
         'if [ "$1" = python ]; then\n'
         f'  echo "$*" >> "{folder}/uv.python"\n'
         '  echo "VIRTUAL_ENV=${VIRTUAL_ENV-unset} CONDA_PREFIX=${CONDA_PREFIX-unset}" \\\n'
@@ -180,7 +189,7 @@ def _uv(where: Path) -> Path:
         '  ask() { "$1" </dev/null >/dev/null 2>&1; echo "$1"; }\n'
         "  on_path() { kept=$IFS; IFS=:; for dir in $PATH; do IFS=$kept\n"
         '    [ -x "$dir/python3" ] && { ask "$dir/python3"; [ "$1" = first ] && exit 0; }; done >&3; IFS=$kept; }\n'
-        '  [ -n "${UV_INTERNAL__PARENT_INTERPRETER:-}" ] && ask "$UV_INTERNAL__PARENT_INTERPRETER" >/dev/null\n'
+        "  queried\n"
         '  case "$2" in\n'
         '    find) case " $* " in *" --system "*) ;; *)\n'
         '      [ -n "${VIRTUAL_ENV:-}" ] && { ask "$VIRTUAL_ENV/bin/python"; exit 0; }\n'
@@ -209,6 +218,9 @@ def _uv(where: Path) -> Path:
         f'echo "UV_PYTHON_DOWNLOADS=${{UV_PYTHON_DOWNLOADS:-}}" >> "{folder}/uv.env"\n'
         f'echo "PWD=$(pwd -P)" >> "{folder}/uv.env"\n'
         f'echo "UV_COMPILE_BYTECODE=${{UV_COMPILE_BYTECODE:-}}" >> "{folder}/uv.env"\n'
+        '{ echo "VIRTUAL_ENV=${VIRTUAL_ENV-unset} CONDA_PREFIX=${CONDA_PREFIX-unset}" \\\n'
+        f'  "UV_INTERNAL__PARENT_INTERPRETER=${{UV_INTERNAL__PARENT_INTERPRETER-unset}}"; }} >> "{folder}/uv.unset"\n'
+        "queried\n"
         f'echo "PATH=$PATH" >> "{folder}/uv.more"\n'
         f'echo "GIT_DIR=${{GIT_DIR-unset}}" >> "{folder}/uv.more"\n'
         'if [ -n "${UV_STAND_IN_FAIL:-}" ]; then exit 2; fi\n'
@@ -429,8 +441,13 @@ def test_aw_help_says_the_same_words_in_the_installed_program_and_in_a_checkout_
 
 def test_the_installed_program_goes_to_the_newest_release_or_another_and_keeps_the_one_before(world) -> None:
     _installed_first(world)
-    newer = _installed(world, "install", "--without", "mcp")
+    # Three variables that name a Python uv runs to read it (review 444, Later 2): the sync is given none of them.
+    named = {each: str(world.top / "elsewhere" / each) for each in ("VIRTUAL_ENV", "CONDA_PREFIX")}
+    named["UV_INTERNAL__PARENT_INTERPRETER"] = str(world.top / "elsewhere" / "bin" / "python")
+    newer = _installed(world, "install", "--without", "mcp", env=named)
     assert newer.returncode == EXITS["done"], newer.stderr
+    unset = "VIRTUAL_ENV=unset CONDA_PREFIX=unset UV_INTERNAL__PARENT_INTERPRETER=unset"
+    assert harness._lines(world.uv / "uv.unset")[-1] == unset
     assert _current(world) == "releases/v1.1.0"
     assert (world.data / "releases" / "v1.0.0" / "release.json").is_file()
     said = newer.stdout.splitlines()
@@ -1291,10 +1308,11 @@ def test_the_interpreter_s_line_says_what_this_uv_knows_or_that_uv_cannot_be_ask
 
 def test_newer_s_reads_take_and_run_no_python_but_uv_s_own_on_any_road(home, tmp_path) -> None:
     """uv takes, and runs to read it (its .pth files with it), the virtualenv VIRTUAL_ENV names, the conda environment
-    CONDA_PREFIX names or a .venv above the folder unless find is given --system; the Python
-    UV_INTERNAL__PARENT_INTERPRETER names on every read; each python3 on PATH as list reads, an activated virtualenv's
-    among them; and, where it has no 3.14 of its own, the first python3 on PATH unless find is given --managed-python
-    (review 443, Later 1; H53's probe of uv 0.13.5). On each road --newer runs none, and its line is uv's own 3.14's."""
+    CONDA_PREFIX names or a .venv above the folder unless find is given --system; that conda environment's Python, where
+    it is conda's base (CONDA_DEFAULT_ENV=base), and the Python UV_INTERNAL__PARENT_INTERPRETER names, on every read;
+    each python3 on PATH as list reads, an activated virtualenv's among them; and, where it has no 3.14 of its own,
+    the first python3 on PATH unless find is given --managed-python (review 443, Later 1; H53's probe of uv 0.13.5).
+    On each road --newer runs none, and its line is uv's own 3.14's."""
     folder = _uv(tmp_path)
     ran = tmp_path / "ran"
     venvs = ("anc/.venv/bin/python", "anc/.venv/bin/python3", "conda/bin/python", "parent/bin/python")
@@ -1314,7 +1332,11 @@ def test_newer_s_reads_take_and_run_no_python_but_uv_s_own_on_any_road(home, tmp
         # VIRTUAL_ENV in UNSET
         "VIRTUAL_ENV": ({"PATH": on_path, "VIRTUAL_ENV": str(venv)}, folder, PATCH_KNOWN),
         # CONDA_PREFIX in UNSET
-        "CONDA_PREFIX": ({"PATH": on_path, "CONDA_PREFIX": str(tmp_path / "conda")}, folder, PATCH_KNOWN),
+        "CONDA_PREFIX": (
+            {"PATH": on_path, "CONDA_PREFIX": str(tmp_path / "conda"), "CONDA_DEFAULT_ENV": "base"},
+            folder,
+            PATCH_KNOWN,
+        ),
         # UV_INTERNAL__PARENT_INTERPRETER in UNSET
         "the parent interpreter": (
             {"PATH": on_path, "UV_INTERNAL__PARENT_INTERPRETER": str(tmp_path / "parent" / "bin" / "python")},
