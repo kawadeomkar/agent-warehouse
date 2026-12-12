@@ -100,6 +100,12 @@ def in_a_virtualenv() -> bool:
     return sys.prefix != sys.base_prefix
 
 
+def first_install(verb: Verb, values: Mapping[str, object]) -> bool:
+    """Whether this is a first install, install --from, which runs on the standard library alone: on uv's own Python
+    where the checkout has no environment (§16.3)."""
+    return verb.name == "install" and values.get("from_") is not None
+
+
 def lacking(needs: tuple[str, ...] = NEEDS) -> list[str]:
     """The modules of needs this interpreter's environment cannot import: found by their spec, never imported."""
     return [name for name in needs if importlib.util.find_spec(name) is None]
@@ -186,7 +192,7 @@ def dispatch(
     cannot run here. A run --detach asks for is started detached instead, from the program's path as main was handed
     it (started_from; program_root's tools/aw where none was given), and its starter's exit status returned."""
     env = os.environ if environ is None else environ
-    if not in_a_virtualenv():
+    if not in_a_virtualenv() and not first_install(verb, values):
         raise Refused(NO_VIRTUALENV.format(python=sys.executable))
     if verb.name not in WITHOUT_PACKAGES and (missing := lacking()):
         install = printer.line("install", {}, refused=False)

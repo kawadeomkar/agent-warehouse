@@ -47,20 +47,37 @@ def git(signers: str, *words: str) -> list[str]:
     ]
 
 
-async def verify(job: Job, tree: str, tag: str, signers: str, env: Mapping[str, str]) -> str | None:
+async def verify(
+    job: Job,
+    tree: str,
+    tag: str,
+    signers: str,
+    env: Mapping[str, str],
+    *,
+    tree_named: str | None = None,
+    signers_named: str | None = None,
+) -> str | None:
     """None where the annotated tag `tag` of the git tree `tree` carries that name and an SSH signature by a key the
     file `signers` allows under git's namespace (`git`), by `git verify-tag`; each child is job's run's, within
-    SECONDS. One refusing sentence otherwise, git's own words and every value through text.one_line."""
+    SECONDS. One refusing sentence otherwise, git's own words and every value through text.one_line, the tree said as
+    tree_named and the file as signers_named where given, in git's words too."""
     if not tag or not patterns.full("release", tag):
         return f"{plain(repr(tag))} is no release's tag: {patterns.form('release')}."
     cwd, allowed = os.path.abspath(tree), os.path.abspath(signers)
-    name, ref = f"The tag {tag} of {plain(cwd)}", f"refs/tags/{tag}"
+    told = {cwd: tree_named or cwd, allowed: signers_named or allowed}
+
+    def said(err: bytes) -> bytes:
+        for path, shown in told.items():
+            err = err.replace(path.encode(), shown.encode())
+        return err
+
+    name, ref = f"The tag {tag} of {plain(told[cwd])}", f"refs/tags/{tag}"
     read = await captured(job, git(allowed, "cat-file", "tag", ref), cwd, env, f"{name} was not read: git cat-file")
     if isinstance(read, str):
         return read
     status, payload, err = read
     if status != 0:
-        return refusal(f"{name} is no annotated tag there: git cat-file said", status, err)
+        return refusal(f"{name} is no annotated tag there: git cat-file said", status, said(err))
     block = _block(payload)
     if block != SSH_ARMOUR:
         found = plain(block.decode(errors="replace")) if block else "none"
@@ -71,8 +88,8 @@ async def verify(job: Job, tree: str, tag: str, signers: str, env: Mapping[str, 
         return checked
     status, out, err = checked
     if status != 0:
-        sentence = f"{name} is no release signed by a key {plain(allowed)} allows: git verify-tag said"
-        return refusal(sentence, status, err)
+        sentence = f"{name} is no release signed by a key {plain(told[allowed])} allows: git verify-tag said"
+        return refusal(sentence, status, said(err))
     named = _named(out.decode(errors="replace"))
     if named != tag:
         return (

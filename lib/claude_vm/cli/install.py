@@ -14,12 +14,12 @@ import shutil
 import signal
 import sys
 import tempfile
-from collections.abc import Awaitable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TextIO
 from urllib.parse import urlsplit
 
-from claude_vm import text
+from claude_vm import account, text
 from claude_vm.cli import started
 from claude_vm.fleet import paths
 from claude_vm.schema import patterns
@@ -46,6 +46,7 @@ SIGNERS = "release_signers"
 CURRENT = paths.CURRENT
 ENVIRONMENT = ".venv"
 STAMP = "aw-synced"
+GROUPS = "groups:"
 MANAGED_PYTHON = "3.14"
 OPTIONAL = "mcp"
 LAUNCHER = (".local", "bin", "aw")
@@ -131,6 +132,13 @@ UNRECORDED_AWAY = (
     "error: this fleet keeps {kept}, so {line} writes no job of its own, and a detached run is followed by its job:"
     " run {line} at a terminal"
 )
+ON_PATH = "Wrote {path}, which runs the installed program: have {folder} on your PATH."
+OFF_PATH = (
+    "Wrote {path}, which runs the installed program: {folder} is not on your PATH, and nothing on macOS puts it there;"
+    " for {shell}, your login shell, run {line} and open a new terminal."
+)
+EXPORT = """echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/{profile}"""
+PROFILES = {"zsh": ".zprofile", "bash": ".bash_profile"}
 WITH_USER = (
     "{tree}'s origin names a user or a password, which release.json would keep and a run's log would show: set it to"
     " the repository's address alone, and clone the tag again."
@@ -390,7 +398,8 @@ def installed(run: Any, found: str, **values: object) -> int:
         return folder, kept, before, named
 
     async def _repaired(step: _Steps, tag: str, folder: Path, groups: list[str]) -> int:
-        if await step.ready(folder):
+        held = synced_groups(folder)
+        if await step.ready(folder) and (not wanted or held == groups[1::2]):
             step.say(f"{tag} is the release installed now, in {folder}: nothing to install.")
             return EXITS["done"]
         status = await step.synced(folder, groups)
@@ -398,7 +407,9 @@ def installed(run: Any, found: str, **values: object) -> int:
             environment = Path(os.path.realpath(folder)) / ENVIRONMENT
             step.say(said(UNSYNCED, {"environment": environment, "line": again}), err=True)
             return status
-        step.say(f"{tag} is the release installed now, in {folder}: its environment is synced again.")
+        moved = held is not None and held != groups[1::2]
+        changed = f", {'with' if groups else 'without'} the group {OPTIONAL}" if moved else ""
+        step.say(f"{tag} is the release installed now, in {folder}: its environment is synced again{changed}.")
         return EXITS["done"]
 
     return _ran(_draft(run, home, values, away), body, home, away)
@@ -651,6 +662,35 @@ def _with_user(origin: str) -> bool:
     return password is not None or (user is not None and not origin.lower().startswith(SSH_URLS))
 
 
+def not_a_commit(tag: str) -> Callable[[str], bool]:
+    """Whether a line is git's warning that tag, an annotated tag, is not a commit, which git clone --branch says of
+    every release (X47's finding 4): nothing a person acts on."""
+    start, end = f"warning: refs/tags/{tag} ", " is not a commit!"
+    return lambda said: said.startswith(start) and said.endswith(end) and len(said) > len(start) + len(end)
+
+
+def path_said(path: Path, environ: Mapping[str, str]) -> str:
+    """The sentence after the launcher is written at path: on macOS, where its folder is not on environ's PATH, the
+    line that puts it there for the account's login shell, zsh's or bash's, as the account database names it; else
+    ON_PATH. Said, never done: no shell's file is read or written (§16.3)."""
+    folder = path.parent
+    on_path = {os.path.realpath(each) for each in environ.get("PATH", "").split(os.pathsep) if os.path.isabs(each)}
+    shell = os.path.basename(account.login_shell())
+    if sys.platform != "darwin" or os.path.realpath(folder) in on_path or shell not in PROFILES:
+        return ON_PATH.format(path=path, folder=folder)
+    return OFF_PATH.format(path=path, folder=folder, shell=shell, line=EXPORT.format(profile=PROFILES[shell]))
+
+
+def synced_groups(folder: Path) -> list[str] | None:
+    """The optional groups folder's environment was synced with, as its STAMP's GROUPS line records them after the
+    tag; None, unknown, where it has no readable stamp or one without that line, as a program before H48 wrote it."""
+    try:
+        lines = (Path(os.path.realpath(folder)) / ENVIRONMENT / STAMP).read_text().splitlines()
+    except (OSError, UnicodeDecodeError):
+        return None
+    return lines[1].removeprefix(GROUPS).split() if len(lines) == 2 and lines[1].startswith(GROUPS) else None
+
+
 def _removed(path: Path) -> None:
     if path.is_symlink() or not path.is_dir():
         path.unlink(missing_ok=True)
@@ -797,27 +837,36 @@ class _Steps:
         against signers, and only then checked out. None where it is, else the status."""
         from claude_vm.cli import release
 
-        argv = ["git", *PINNED, "clone", "--no-local", "--no-checkout", "--depth", "1", "--branch", tag, "--"]
+        argv = ["git", *PINNED, "clone", "--quiet", "--no-local", "--no-checkout", "--depth", "1", "--branch", tag]
+        argv += ["--"]
         argv += [source, str(folder)]
-        status = await _relayed(self.ctx, argv, folder.parent, release.cleaned(self.environ), self.away)
+        cleaned = release.cleaned(self.environ)
+        status = await _relayed(self.ctx, argv, folder.parent, cleaned, self.away, dropped=not_a_commit(tag))
         if status is None:
             return EXITS["cancelled"]
+        plain = release.plain(source)
         if status != 0:
-            self.refuse(f"git clone of {tag} from {release.plain(source)} ended with exit {status}.")
+            self.refuse(f"git clone of {tag} from {plain} ended with exit {status}.")
             return EXITS["failed"]
-        moved = f"{folder} is not at the tag {tag}, which git clone was asked for."
-        head = await self.checked(folder, tag, signers, moved)
+        where = f"the clone of {tag} from {plain}"
+        moved = f"The clone of {tag} from {plain} is not at the tag {tag}, which git clone was asked for."
+        head = await self.checked(folder, tag, signers, moved, where, plain)
         if head is None:
             return EXITS["failed"]
         argv = ["git", *PINNED, "checkout", "--quiet", "--force", "--detach", head]
-        return None if await self.read(argv, folder, f"{folder}'s tree: git checkout") is not None else EXITS["failed"]
+        checkout = await self.read(argv, folder, f"The tree of {where}: git checkout")
+        return None if checkout is not None else EXITS["failed"]
 
-    async def checked(self, folder: Path, tag: str, signers: Path, moved: str) -> str | None:
+    async def checked(
+        self, folder: Path, tag: str, signers: Path, moved: str, where: str | None = None, named: str | None = None
+    ) -> str | None:
         """The commit of folder's HEAD, where it is the tag's and the tag passes the check against signers, by folder's
-        own .git alone; None, said (moved where HEAD is another commit), where not."""
+        own .git alone; None, said (moved where HEAD is another commit), where not. Each sentence names folder as where
+        says (the tag's tree as named), and the signers as the release_signers of the program that runs."""
         from claude_vm.cli import release
 
-        head = await self.read(["git", "rev-parse", "--verify", "HEAD"], folder, f"{folder}'s HEAD: git rev-parse")
+        shown = where or str(folder)
+        head = await self.read(["git", "rev-parse", "--verify", "HEAD"], folder, f"The HEAD of {shown}: git rev-parse")
         tagged = await self.read(
             ["git", "rev-parse", "--verify", f"refs/tags/{tag}^{{commit}}"], folder, f"The tag {tag}: git rev-parse"
         )
@@ -826,7 +875,10 @@ class _Steps:
         if head.strip() != tagged.strip():
             self.refuse(moved)
             return None
-        refused = await release.verify(self.ctx.job, str(folder), tag, str(signers), self.environ)
+        own = str(PROGRAM_ROOT / SIGNERS)
+        refused = await release.verify(
+            self.ctx.job, str(folder), tag, str(signers), self.environ, tree_named=named, signers_named=own
+        )
         if refused is not None:
             self.refuse(refused)
             return None
@@ -849,9 +901,16 @@ class _Steps:
                 self.refuse(f"{folder} has files changed from its tag {tag}: {release.plain(changed)}")
             self.say(f"{folder} is kept as it is, and nothing is switched.")
             return EXITS["refused"]
-        if await self.ready(folder):
+        environment = Path(os.path.realpath(folder)) / ENVIRONMENT
+        held = synced_groups(folder)
+        if not await self.ready(folder):
+            self.say(f"{environment} is not a whole environment: it is synced again.")
+        elif held is None:
+            self.say(f"{environment} is synced again: its stamp does not say its groups.")
+        elif held != groups[1::2]:
+            self.say(f"{environment} is synced again, {'with' if groups else 'without'} the group {OPTIONAL}.")
+        else:
             return None
-        self.say(f"{Path(os.path.realpath(folder)) / ENVIRONMENT} is not a whole environment: it is synced again.")
         return await self.synced(folder, groups)
 
     async def ready(self, folder: Path) -> bool:
@@ -896,7 +955,7 @@ class _Steps:
         if status != 0:
             self.refuse(f"{real}'s bytecode was not written: its Python ended with exit {status}.")
             return EXITS["failed"]
-        stamp.write_text(f"{folder.name}\n")
+        stamp.write_text(f"{folder.name}\n{' '.join([GROUPS, *groups[1::2]])}\n")
         return None
 
     async def formats(self, folder: Path, tag: str, named: str, home: paths.Home) -> int | None:
@@ -964,15 +1023,21 @@ class _Steps:
         staged.write_text(text)
         staged.chmod(0o755)
         os.replace(staged, path)
-        self.say(f"Wrote {path}, which runs the installed program: have {path.parent} on your PATH.")
+        self.say(path_said(path, self.environ))
 
 
 async def _relayed(
-    ctx: Context, argv: list[str], cwd: Path, env: Mapping[str, str], away: bool, heard: list[str] | None = None
+    ctx: Context,
+    argv: list[str],
+    cwd: Path,
+    env: Mapping[str, str],
+    away: bool,
+    heard: list[str] | None = None,
+    dropped: Callable[[str], bool] | None = None,
 ) -> int | None:
     """argv run in cwd with env as a child of ctx's run, in a group of its own, each line it says an event of the run,
-    said on its stream where the run is attached and kept in heard where given; at the run's cancel its group is sent
-    SIGINT (§16.3). Its exit status, None where the run was cancelled."""
+    said on its stream where the run is attached and kept in heard where given, but a line dropped takes; at the run's
+    cancel its group is sent SIGINT (§16.3). Its exit status, None where the run was cancelled."""
     import asyncio
 
     from claude_vm.runs import children
@@ -993,7 +1058,9 @@ async def _relayed(
     assert process.stdout is not None and process.stderr is not None
     out = None if away else sys.stdout
     err = None if away else sys.stderr
-    relayed = asyncio.gather(_relay(ctx, process.stdout, out, heard), _relay(ctx, process.stderr, err, heard))
+    relayed = asyncio.gather(
+        _relay(ctx, process.stdout, out, heard, dropped), _relay(ctx, process.stderr, err, heard, dropped)
+    )
     ended = asyncio.ensure_future(_ended(process, relayed))
     stopped = asyncio.ensure_future(ctx.cancelled.wait())
     try:
@@ -1014,8 +1081,15 @@ async def _ended(process: Process, relayed: Awaitable[object]) -> int:
     return await process.wait()
 
 
-async def _relay(ctx: Context, stream: StreamReader, shown: TextIO | None, heard: list[str] | None = None) -> None:
-    """Each line stream gives, to its end: an event of the run, said on shown where there is one, kept in heard."""
+async def _relay(
+    ctx: Context,
+    stream: StreamReader,
+    shown: TextIO | None,
+    heard: list[str] | None = None,
+    dropped: Callable[[str], bool] | None = None,
+) -> None:
+    """Each line stream gives, to its end: an event of the run, said on shown where there is one, kept in heard; none
+    of it where dropped takes the line."""
     kept = b""
     while True:
         read = await stream.read(CHUNK)
@@ -1024,7 +1098,8 @@ async def _relay(ctx: Context, stream: StreamReader, shown: TextIO | None, heard
         kept += read
         *lines, kept = kept.split(b"\n")
         for each in lines:
-            _said(ctx, each, shown, heard)
+            if dropped is None or not dropped(each.decode("utf-8", "replace").rstrip("\r")):
+                _said(ctx, each, shown, heard)
         while len(kept) >= CHUNK:
             _said(ctx, kept[:CHUNK], shown, heard)
             kept = kept[CHUNK:]
@@ -1036,6 +1111,7 @@ def _said(ctx: Context, raw: bytes, shown: TextIO | None, heard: list[str] | Non
     decoded = raw.decode("utf-8", "replace").rstrip("\r")
     ctx.emit("report", None, decoded)
     if shown is not None:
-        print(decoded, file=shown, flush=True)
+        with contextlib.suppress(BrokenPipeError):
+            print(decoded, file=shown, flush=True)
     if heard is not None:
         heard.append(decoded)

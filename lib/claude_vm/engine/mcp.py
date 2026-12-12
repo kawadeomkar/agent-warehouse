@@ -133,10 +133,14 @@ def _said(done: Any, out: TextIO, err: TextIO) -> int:
 
 def _checks(asked: Asked, root: Path, python: str, claude: str | None, environ: Mapping[str, str]) -> None:
     if _run([python, "-I", "-c", SDK], root, environ).returncode != 0:
+        from claude_vm.fleet import paths
+
+        installed = paths.kind(root, environ) == "installed"
+        again = Line("install", {"version": root.name}) if installed else Line("install")
         raise Refused(
             said(
                 "error: the environment in {bin} has no MCP SDK. Run: {install}",
-                {"bin": str(Path(python).parent), "install": Line("install")},
+                {"bin": str(Path(python).parent), "install": again},
             )
         )
     if claude is not None:

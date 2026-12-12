@@ -86,7 +86,8 @@ aw mcp
 `aw mcp` checks first, and refuses with what to do:
 
 - `claude` is on your `PATH`, and Claude Code is 2.1.309 or later, the oldest the server was tried with;
-- the environment has the MCP SDK, which `aw install` puts there;
+- the environment has the MCP SDK, which `aw install` puts there; an installed `aw` installed `--without mcp` gets
+  it back with `aw install --version` of the release it runs, the line the refusal gives;
 - in a checkout, it is on `main` with no tracked change, since the settings and the vault are its own (below);
 - a run with no terminal can open the vault: its key comes from the file `vault_key_file` names, or the command
   `vault_key_command` names, and one that waits for a terminal cannot answer a run the server starts. Where the key is

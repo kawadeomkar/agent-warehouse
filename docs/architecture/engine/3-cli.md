@@ -10,7 +10,10 @@ a question show; a line offered as the command to run holds none. A line the pri
 which only the code asks it for, is said by `main.py` as a refusal is, in the printer's sentence and with the words
 that it is the program's own fault, and exits 1, wherever it is raised, a handler's run included: where the run ends
 the process at once with a call still in a thread, so that the error never reaches `main`, the run says it in the same
-line (16.8). Never a traceback. `aw --version` says what runs: in an installed program (`fleet/paths.py`'s `kind`) "aw
+line (16.8). Never a traceback, nor Python's word that it could not flush a standard output the reader closed
+(`aw install | head -1`): `main.py` points it at `/dev/null` then, and `aw` exits with the verb's own status, or 1 where
+the verb's own print met the closed output; `install`'s run keeps saying its lines to its log
+(`tests/unit/test_aw_install.py::test_aw_ends_quietly_with_its_status_when_its_standard_output_is_closed`). `aw --version` says what runs: in an installed program (`fleet/paths.py`'s `kind`) "aw
 v3.0.0, installed in `<folder>`, on Python 3.14.9", the release's tag and its folder's real path, and in a checkout "aw
 from the checkout `<folder>`, on Python 3.14.9", the interpreter's version from `sys.version_info`.
 It imports `schema/` and what it needs to answer at once. It imports `engine/` only inside the function that dispatches
@@ -95,7 +98,8 @@ is the exit status. An option that is a verb of its own has its handler in `BY_O
 the option is given at all: `init --export`'s, `fleet/export.py`'s, and `init --import`'s, `engine/init_import.py`'s
 ([§16.9](9-fleet.md#169-fleet--the-fleets-files-the-settings-the-secrets-and-the-fleets-mark)), so `engine/init.py`
 never sees either; given empty, it is refused in one sentence (`EMPTY`), and no handler runs. Before it, in this order: a Python that is no virtualenv's (`sys.prefix` is its base's) is refused
-for every verb, in a sentence that names `PYTHON`, since the project runs only from a virtualenv and the launcher runs
+for every verb but a first install (`install --from`, `dispatch.py`'s `first_install`), which runs on the standard
+library alone, in a sentence that names `PYTHON`, since the project runs only from a virtualenv and the launcher runs
 whatever `PYTHON` names; an environment that lacks the packages the engine needs (`NEEDS`: `ansible`, `pyrage` and
 `certifi`, each found by its spec, never imported) is refused, naming `aw install`, for every verb but `install` and
 `help`; a verb no card has built yet is refused naming the card that builds it; and a verb whose run
@@ -185,8 +189,8 @@ started elsewhere no `python3` on `PATH` is run at all, and `install_env` asks i
 only by `aw install`: any other verb is refused, exit 1, naming `PYTHON`, as `tools/env-run --started=elsewhere --bin`
 names it, since that project's virtualenv may be the one a person meant. A start it cannot read, gone or not to be
 entered, which the launcher finds itself before it asks, may be another repository's, so it is `elsewhere` there too and nothing on `PATH` runs; where the checkout's
-own is not made yet, every verb, `aw install` with them, is refused there, since `aw install`'s step starts in that
-folder, but `aw install --lock`, which starts nothing there. A shell may say a word of its own on running in a folder that is gone (dash's `getcwd() failed`, bash's `shell-init`) before any line of the launcher runs, which the launcher cannot stop: its tests allow one such line ahead of `aw`'s own (`tests/unit/test_aw_cli_parse.py::test_one_word_of_the_shell_s_on_a_folder_that_is_gone_is_allowed_ahead_of_aw_s_and_no_other`). The checkout's own environment named by a relative path (a relative
+own is not made yet, every verb, `aw install` and a first install (`install --from`) with them, is refused there, since `aw install`'s step starts in that
+folder (a first install told to run the same command from a folder it can read, never to set `PYTHON` or run a bare `aw install`, the roads it keeps off), but `aw install --lock`, which starts nothing there. A shell may say a word of its own on running in a folder that is gone (dash's `getcwd() failed`, bash's `shell-init`) before any line of the launcher runs, which the launcher cannot stop: its tests allow one such line ahead of `aw`'s own (`tests/unit/test_aw_cli_parse.py::test_one_word_of_the_shell_s_on_a_folder_that_is_gone_is_allowed_ahead_of_aw_s_and_no_other`). The checkout's own environment named by a relative path (a relative
 `XDG_DATA_HOME`) is the checkout's too, never the working folder's. A Python that cannot be run is the launcher's own
 sentence, never the shell's words for a failed `exec`, and so is a copy of the launcher outside its checkout, which
 finds none of its tools: link to it, never copy it. `install`'s one home is its function `install_env`: what `just
@@ -203,7 +207,7 @@ nothing of 1.x. A virtualenv of the person's own
 below Python 3.13, `pyproject.toml`'s floor, is refused before `uv` starts, as the Python named says its version, in
 `just install`'s sentence, before `tools/env-run --bin` refuses it in the words of `just install`, and `tools/aw` refuses
 an interpreter below it before it imports anything of the checkout's, in the same sentence. It runs in three cases and no other: by itself, once, where the checkout's own environment does
-not exist yet, saying so on standard error before it runs the program (where `XDG_DATA_HOME` alone moved the folder
+not exist yet, but for a first install (`install --from`, below), saying so on standard error before it runs the program (where `XDG_DATA_HOME` alone moved the folder
 away from the one the checkout has, it names both folders, in one sentence, before it makes another); for `aw install --lock`, which writes `uv.lock`
 and needs no environment, handing `uv lock` its Python, never leaving uv to find one, since `uv lock` left to it
 starts each `python3` on `PATH` it meets, another project's virtualenv among them, wherever uv has no Python of its
@@ -291,21 +295,32 @@ where it is not whole and says so (where that fails, it says to run `aw install`
 there is no newer release and does nothing, so a repository that loses its newest tag cannot move anyone back, or the
 one `--version` names, with or without its `v`, older or newer, a kept whole release of that name being taken before the
 repository is asked, so a rollback costs no network. Where `releases/<tag>/` holds that tag's readable `release.json` it
-is a kept release: `current` naming it already, nothing is done but the check of its environment below; else it is
+is a kept release: `current` naming it already, nothing is done but the check of its environment below, and where
+`--version` names it, of its groups: an environment synced with other optional groups than the install asks (`mcp`,
+or none with `--without mcp`), as its stamp records them, is synced again with those asked and says so, so that `aw
+install --version` of the running release brings the `mcp` group back to a release installed without it, the line
+`aw mcp`'s refusal names there (16.4; `tests/unit/test_aw_install.py::test_a_release_installed_without_mcp_takes_the_group_back_by_the_line_aw_mcp_names`); else it is
 checked as a fetched tree is, by its own `.git` and no network (its `HEAD` at the tag's commit, the tag against the
 running program's `release_signers`), and its tracked files as the tag has them (`git status --porcelain
 --untracked-files=no`, pinned as below, showing nothing), refused and left as it is where either fails, so a release
 whose key was retired, or whose files were changed, does not come back. Its environment is whole where the stamp a
-finished sync writes, `.venv/aw-synced`, which is taken away before any sync starts, is there and its `python -I -c
-pass` runs; else it is synced again. Then `current` is switched to it, nothing fetched, and a kept release is never
+finished sync writes, `.venv/aw-synced` (the tag, then a line `groups:` naming the optional groups synced;
+`install.py`'s `synced_groups`, which reads a stamp without that line, a program's before it, as unknown, so that
+`--version` of the running release syncs it once), which is taken away before any sync starts, is there and its `python -I -c
+pass` runs; else it is synced again, and so is a whole one synced with other optional groups than the install asks, or whose stamp does not say them,
+so that the line `aw mcp`'s refusal names brings `mcp` back where `current` names another release. Then `current` is
+switched to it, nothing fetched, and a kept release is never
 removed. A link there, or a `release.json` of another tag, is refused in a sentence. A folder without a readable
 `release.json` is a leftover of a run that ended early and is removed, never where it is the tree of the program that
-runs (refused: run `aw install` from the installed program). The fetch: `git clone --no-local --no-checkout --depth 1
---branch <tag>` into a staging folder beside it, `releases/.<tag>.<pid>/`, its `HEAD` held to the tag's commit, every
+runs (refused: run `aw install` from the installed program). The fetch: `git clone --quiet --no-local --no-checkout --depth 1
+--branch <tag>` (`--quiet`: its progress would name the staging folder) into a staging folder beside it, `releases/.<tag>.<pid>/`, its `HEAD` held to the tag's commit, every
 git that writes the tree given `-c core.hooksPath=/dev/null -c core.fsmonitor=false`, so that no hook (the person's, or
 one a hooks folder of theirs or a relative `core.hooksPath` finds in the tree) and no monitor runs; git takes the
-environment's proxy itself. The check: `release.verify` against the running program's `release_signers` as read, through
+environment's proxy itself. git's warning that the tag is not a commit, which newer git says on
+`clone --branch` of an annotated tag, is dropped from what the run says (`install.py`'s `not_a_commit`). The check: `release.verify` against the running program's `release_signers` as read, through
 the copy, never the new tree's own, so each release vouches for the next and a change of key is signed by the old one.
+Its refusal names the repository the tag came from and that program's `release_signers`, in git's words too, never the
+staging folder or the copy, which are gone when it is read and sit wherever `tempfile` puts them (`$TMPDIR` on macOS).
 Only then is the tree checked out (`git checkout --force --detach` of the tag's commit), so that a filter or anything
 else the person's git config runs on a tree's files runs on a checked one alone, and the staging folder renamed to
 `releases/<tag>/`, before the sync, since a uv environment's scripts name its real path and would not survive a rename.
@@ -321,7 +336,12 @@ finished. Then
 steps: it marks the release whole. On a refusal, or any step that fails, the staging folder or the unwhole
 `releases/<tag>/` is removed, and a write that fails (`OSError`) before the switch ends the run in a sentence, nothing
 switched. Then the launcher is written where no file is at `~/.local/bin/aw` (another file there, a link to a checkout's
-launcher or a dangling link among them, is left and said), and last `current` is switched by one rename of a link made
+launcher or a dangling link among them, is left and said), with a sentence that says to have `~/.local/bin` on `PATH`:
+on macOS, where nothing puts it there and the run's `PATH` lacks it, the sentence gives the line that does for the
+account's login shell, as the account database names it (`account.py`'s `login_shell`, never `$SHELL`), zsh's
+`~/.zprofile` or bash's `~/.bash_profile`, as [Installing aw](../../getting-started/install.md#6-put-localbin-on-your-path)
+gives it, and the sentence as it is for another shell; the line is said, never run, and no shell's file is read or
+written (`install.py`'s `path_said`), and last `current` is switched by one rename of a link made
 beside it, so that a run killed at any step before leaves the release before running, and a run cancelled at any step
 before (a Ctrl-C during a kept release's check, or while an older release is asked what it reads, among them: the
 cancel is read again just before the launcher and the switch) ends `cancelled`, nothing switched; a sentence that
@@ -337,7 +357,15 @@ trust in a release tree's `.git/config` rests on git having written it: this run
 install the person's clone, whose `origin` alone is read. **A first install** has no release before it: the person
 clones the tag, checks it with `git verify-tag` and the one signers line
 [Installing aw](../../getting-started/install.md#2-write-the-signers-line) gives, and runs that clone's
-own `./aw install --from .`, which does the steps above from the fetch on, cloning the tag `HEAD` is at (one release's;
+own `./aw install --from .`, which does the steps above from the fetch on (where the clone has no environment and
+`PYTHON` is unset, the launcher makes none and puts no git hook in the clone: it decides so before it asks `python3`
+anything (`aw`'s `first`), so that no virtualenv, activated or first on `PATH`, runs the install, and runs the program
+on uv's own Python 3.14, which `uv python find --managed-python --system 3.14` names (`--system`: never a virtualenv
+`VIRTUAL_ENV` names or a `.venv` in the folder or one above it, whose `.pth` files would run; `CONDA_PREFIX` unset,
+whose Python uv would run to ask it; uv run in the checkout's folder, so that no `uv.toml` or `[tool.uv]` of the folder
+`aw` was started in names where uv downloads a Python from), installing it first where uv has none
+(`uv python install --no-bin`: nothing put in `~/.local/bin` beside the launcher), so that the release's
+environment, its runtime groups alone, is the one environment the install makes), cloning the tag `HEAD` is at (one release's;
 where several name it, the one final release among them, which it says) from the clone itself and checking it against
 the clone's `release_signers`, and records the clone's `origin` as the repository later installs fetch from; the clone
 is left a checkout. An `origin` that names a user or a password (an SSH address's user alone excepted) is refused, in a

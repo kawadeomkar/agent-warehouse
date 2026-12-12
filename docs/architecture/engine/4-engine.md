@@ -1824,7 +1824,9 @@ given `--vault-key-file`, and the terminal's config and state folders where they
 `--vault-key-file <path>` names the file that holds the vault's key, `~` taken as the home, and is refused where it is
 not a file; the server gives it to each run as `AGENT_WAREHOUSE_VAULT_KEY_FILE` (16.9), and one exported in the shell
 at registration is read for nothing. Its checks are 2.x's, in 2.x's order and in `aw`'s words: a folder for
-`--project-dir`, `claude` on `PATH` (but for `--show`), the MCP SDK in the interpreter's environment, Claude Code
+`--project-dir`, `claude` on `PATH` (but for `--show`), the MCP SDK in the interpreter's environment (refused naming
+`aw install`, and in an installed program `aw install --version` of its own release, which syncs the group back to a
+release installed `--without mcp`, 16.3), Claude Code
 2.1.309 or later, a checkout on `main` with no tracked change unless `--any-branch`; and
 one changed: where a run with no terminal could not open the vault (16.9's `vaultkey.open`, with `--vault-key-file` as
 its one override), it registers nothing, in one sentence that says the store's own and names `--vault-key-file`. A

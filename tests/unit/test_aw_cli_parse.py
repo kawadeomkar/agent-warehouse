@@ -796,6 +796,11 @@ def test_a_python_that_is_no_virtualenv_s_is_refused_for_every_verb_before_anyth
         sentence = refused.value.sentence
         assert sentence == dispatch.NO_VIRTUALENV.format(python=sys.executable), verb.name
     assert "PYTHON" in sentence and "aw install" not in sentence
+    # A first install, install --from, runs on the standard library alone, on uv's own Python (card H47).
+    ran = []
+    monkeypatch.setattr(dispatch, "_load", lambda handler: lambda run, **values: ran.append((handler, values)))
+    assert dispatch.dispatch(REPO, VERBS["install"], before.RunWords(), {"from_": "."}) == EXITS["done"]
+    assert ran == [("cli.install:install", {"from_": "."})]
 
 
 def test_main_exits_1_on_a_refusal_and_says_the_habit_first(monkeypatch, capsys) -> None:
@@ -1262,16 +1267,22 @@ def test_started_in_a_folder_it_cannot_read_the_launcher_runs_nothing_on_path(ho
     checkout, start, bin_dir, env = _taken_away(tmp_path, how)
     _uv(tmp_path)
     if how == "gone" or os.geteuid() != 0:
-        refused = _from_taken_away(home, checkout, start, bin_dir, env, "install")
-        assert (refused.returncode, refused.stdout, _uv_runs(tmp_path)) == (1, "", [])
-        assert _past_the_shell_s_word(refused.stderr) == (
-            "error: this checkout has no Python environment yet, and aw was started in a folder it cannot read, which"
-            " may be another project's, so python3 on PATH is not taken: set PYTHON to a virtualenv of this project's,"
-            f" or run {shlex.quote(str(checkout / 'aw'))} install from a folder it can read, which makes this"
-            " checkout's own\n"
-        )
-        start.mkdir(exist_ok=True)
-        (tmp_path / "taken").unlink()
+        # A first install (install --from) too, which asks python3 nothing, by the shell's own check (review 444, B3).
+        # It is told to run the same words from a folder it can read, never the roads it keeps off (review 448, L2).
+        unread = "error: this checkout has no Python environment yet, and aw was started in a folder it cannot read,"
+        said = {
+            ("install",): f"{unread} which may be another project's, so python3 on PATH is not taken: set PYTHON to a"
+            f" virtualenv of this project's, or run {shlex.quote(str(checkout / 'aw'))} install from a folder it can"
+            " read, which makes this checkout's own\n",
+            ("install", "--from", str(checkout)): f"{unread} which may be another project's: run the same command from"
+            " a folder it can read\n",
+        }
+        for words, sentence in said.items():
+            refused = _from_taken_away(home, checkout, start, bin_dir, env, *words)
+            assert (refused.returncode, refused.stdout, _uv_runs(tmp_path)) == (1, "", []), refused.stderr
+            assert _past_the_shell_s_word(refused.stderr) == sentence
+            start.mkdir(exist_ok=True)
+            (tmp_path / "taken").unlink()
     data = subprocess.check_output([checkout / "tools" / "env-run", "--data"], env=environment(home, env), text=True)
     own = _made_by_uv(Path(data.strip()) / "venv")
     result = _from_taken_away(home, checkout, start, bin_dir, env, "status")
