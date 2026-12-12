@@ -208,8 +208,8 @@ install_env() {
   # uv lock is handed its Python, the one pick chose or one of uv's own, and its environment, the one that Python is
   # or the checkout's own, since a uv lock left to find one starts each python3 on PATH it meets, another project's
   # virtualenv among them, wherever uv has none of its own, and one of uv's own words for a Python or an environment
-  # (UV_PYTHON, UV_INTERNAL__PARENT_INTERPRETER, UV_PROJECT_ENVIRONMENT, a .venv here) chooses or starts another
-  # (§16.3).
+  # (UV_PYTHON, UV_INTERNAL__PARENT_INTERPRETER, UV_PROJECT_ENVIRONMENT, a .venv here) chooses or starts another, as
+  # conda's base CONDA_PREFIX names is started (§16.3); the syncs below take the last two out too.
   if [ "${1:-}" = --lock ]; then
     pick
     unset UV_PYTHON UV_INTERNAL__PARENT_INTERPRETER CONDA_PREFIX
@@ -243,6 +243,7 @@ install_env() {
     return
   fi
   pick
+  unset UV_INTERNAL__PARENT_INTERPRETER CONDA_PREFIX
   case $kind in
   own)
     floor

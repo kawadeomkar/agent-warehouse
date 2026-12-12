@@ -546,30 +546,28 @@ def _number(value: object) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value >= 1
 
 
-def interpreter_line(found: str, listed: str, cwd: Path) -> str:
-    """--newer's line of the interpreter: the entry of uv python list's JSON (listed) whose path is the interpreter
-    uv python find names (found), paths read from cwd, its version and build; and the newest patch of 3.14 it lists.
-    ValueError where they do not agree."""
+def interpreter_line(found: str, version: str, downloads: str, cwd: Path) -> str:
+    """--newer's line of the interpreter: uv's own 3.14, the one uv python find names (found, read from cwd), its
+    version (version, as --show-version says it) and the build in its install folder; and the newest patch of 3.14
+    among the downloads this uv knows (downloads, uv python list --only-downloads's JSON). ValueError where an answer
+    is none of those."""
+    number = _patch({"version": version})
+    if not found or number is None:
+        shown = text.one_line(version or "nothing", 200)
+        raise ValueError(f"uv python find {MANAGED_PYTHON} names {shown}, which is no patch of {MANAGED_PYTHON}")
     try:
-        entries = json.loads(listed)
+        entries = json.loads(downloads)
     except ValueError:
         entries = None
     if not isinstance(entries, list):
-        raise ValueError(f"uv python list {MANAGED_PYTHON} answered no list of interpreters") from None
-    patches = [(number, each) for each in entries if isinstance(each, dict) and (number := _patch(each)) is not None]
-    target = os.path.realpath(cwd / found)
-    mine = [(number, each) for number, each in patches if _resolved(cwd, each.get("path")) == target]
-    if not found or not mine:
-        shown = text.one_line(found or "nothing", 200)
-        listing = f"uv python list {MANAGED_PYTHON}"
-        raise ValueError(f"uv python find {MANAGED_PYTHON} names {shown}, which is none of those {listing} lists")
-    number, entry = mine[0]
-    known_number, known = max(patches, key=lambda pair: pair[0])
-    filled = {"version": entry["version"], "built": _built_on(_built(Path(target)))}
-    if known_number <= number:
+        raise ValueError(f"uv python list {MANAGED_PYTHON} --only-downloads answered no list of downloads") from None
+    known = [(patch, each) for each in entries if isinstance(each, dict) and (patch := _patch(each)) is not None]
+    filled = {"version": version, "built": _built_on(_built(Path(os.path.realpath(cwd / found))))}
+    if not known or max(patch for patch, _ in known) <= number:
         return said(PATCH_NEWEST, filled)
-    built = _built(Path(_resolved(cwd, known.get("path")) or "")) or _built_by(known.get("url"))
-    return said(PATCH_KNOWN, {**filled, "newest": known["version"], "newest_built": _built_on(built), "line": AGAIN})
+    _, newest = max(known, key=lambda pair: pair[0])
+    built = _built_by(newest.get("url"))
+    return said(PATCH_KNOWN, {**filled, "newest": newest["version"], "newest_built": _built_on(built), "line": AGAIN})
 
 
 def _patch(entry: dict[str, Any]) -> int | None:
@@ -579,10 +577,6 @@ def _patch(entry: dict[str, Any]) -> int | None:
         return None
     minor, _, patch = version.rpartition(".") if isinstance(version, str) else ("", "", "")
     return int(patch) if minor == MANAGED_PYTHON and patch.isascii() and patch.isdigit() and len(patch) < 5 else None
-
-
-def _resolved(cwd: Path, path: object) -> str | None:
-    return os.path.realpath(cwd / path) if isinstance(path, str) and path else None
 
 
 def _built(python: Path) -> str | None:

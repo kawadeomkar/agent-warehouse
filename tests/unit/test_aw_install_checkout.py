@@ -54,6 +54,12 @@ from claude_vm.schema.words import EXITS, Line
 
 # git that reads no config of the developer's.
 NO_GIT_CONFIG = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+# Conda's base activated, and a parent interpreter, as a person's shell may hand aw them.
+CONDA_AND_PARENT = {
+    "CONDA_PREFIX": "/elsewhere/conda",
+    "CONDA_DEFAULT_ENV": "base",
+    "UV_INTERNAL__PARENT_INTERPRETER": "/elsewhere/parent/bin/python",
+}
 # A tools/aw that says which checkout it is and with which Python, for the launcher's own cases.
 PROGRAM = """#!/usr/bin/env python3
 import json
@@ -113,8 +119,9 @@ def _checkout(where: Path, name: str, *, program: str = "real") -> Path:
 
 
 def _uv(where: Path) -> dict[str, str]:
-    """A uv that records each run - its words, the variables it is given and where it ran - says one line on each
-    stream, and ends with UV_STAND_IN_EXIT's status (0 where it is not set): the variable that names it, for env."""
+    """A uv that records each run - its words, the variables it is given and where it ran, and apart CONDA_PREFIX and
+    UV_INTERNAL__PARENT_INTERPRETER, whose Python real uv runs on a sync - says one line on each stream, and ends with
+    UV_STAND_IN_EXIT's status (0 where it is not set): the variable that names it, for env."""
     uv = where / "uv-bin" / "uv"
     uv.parent.mkdir(parents=True)
     uv.write_text(
@@ -125,6 +132,8 @@ def _uv(where: Path) -> dict[str, str]:
         f'echo "AGENT_WAREHOUSE_JOB=${{AGENT_WAREHOUSE_JOB:-}}" >> "{where}/uv.env"\n'
         f'echo "PWD=$(pwd -P)" >> "{where}/uv.env"\n'
         f'echo "UV_COMPILE_BYTECODE=${{UV_COMPILE_BYTECODE:-}}" >> "{where}/uv.env"\n'
+        'echo "CONDA_PREFIX=${CONDA_PREFIX-unset}" \\\n'
+        f'  "UV_INTERNAL__PARENT_INTERPRETER=${{UV_INTERNAL__PARENT_INTERPRETER-unset}}" >> "{where}/uv.unset"\n'
         'echo "uv stand-in: $1"\n'
         'echo "uv stand-in says on stderr: $1" >&2\n'
         'exit "${UV_STAND_IN_EXIT:-0}"\n'
@@ -228,7 +237,7 @@ def _ended(job: jobs.Job, within: float = 60) -> dict:
 @pytest.mark.parametrize("kind", ["your virtualenv", "the checkout's own", "the checkout's own, from another project"])
 def test_install_runs_the_launcher_s_step_once_as_a_job_that_succeeds(home, tmp_path, kind) -> None:
     checkout = _checkout(tmp_path, "co")
-    env = {**_uv(tmp_path), **NO_GIT_CONFIG}
+    env = {**_uv(tmp_path), **NO_GIT_CONFIG, **CONDA_AND_PARENT}
     first_on_path: tuple[Path, ...] = ()
     start = tmp_path
     if kind == "your virtualenv":
@@ -261,6 +270,8 @@ def test_install_runs_the_launcher_s_step_once_as_a_job_that_succeeds(home, tmp_
     # environment's bytecode, and the checkout's own code is compiled by the environment's Python.
     marked = f"AGENT_WAREHOUSE_JOB={made.id}"
     assert _uv_env(tmp_path) == [*given, marked, f"PWD={checkout}", "UV_COMPILE_BYTECODE=1"]
+    # Neither sync is handed conda's base or the parent interpreter, whose Python uv would run (review 447 B4).
+    assert harness._lines(tmp_path / "uv.unset") == ["CONDA_PREFIX=unset UV_INTERNAL__PARENT_INTERPRETER=unset"]
     assert uncompiled(checkout / "lib" / "claude_vm") == []
     hook = checkout / ".git" / "hooks" / "pre-commit"
     assert hook.read_bytes() == (REPO / "tools" / "git-hook").read_bytes() and os.access(hook, os.X_OK)
