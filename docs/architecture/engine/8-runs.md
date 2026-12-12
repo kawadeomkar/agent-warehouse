@@ -1092,8 +1092,11 @@ row its mark, its label and its time at the right edge and, where the run has tw
 machine's, each machine's mark (`alpha ✓ · beta ⠴ · gamma ○`, or their count where they do not fit; a machine that has
 ended is to come, `○`, in a stage begun after its end); under the running
 stage its steps, and under the stage or step under way each machine's latest line of work (`latest`, where `tui/run.py`'s
-window of tasks stood) and each wait for another run's section, with the time since; a wait for you on the stage's row,
-with what the run waits for, whose and since when; folded to the height as `tui/run.py`'s (the steps to come, then the stages to
+window of tasks stood) and each wait for another run's section, with the time since; a wait for you on the stage's row
+(a run drawn as its steps, on its step's, the step's label first), with what to do in a few words, whose and since
+when, whose and the clock never cut, so that it fits 80 columns with one machine: the words the terminal's seam handed
+for that machine's next wait for you (`hand`), else what the run waits for, its machine's name it leads with left
+out, cut; folded to the height as `tui/run.py`'s (the steps to come, then the stages to
 come, on a line each); a run of one stage drawn as its steps; and a footer (the run's clock, the stage or step it is at,
 waiting for you, stopping once a person stopped it, the log). `title_text(now)` says where the run is, waiting for you, or
 how it ended (done, failed, stopped, declined), with no percentage, since nothing counts tasks. `ended_lines(now)` gives a line as
@@ -1101,9 +1104,14 @@ each step and stage ends, and as each wait begins, for output that is no termina
 happened: a stage of each machine's work is said once every machine of the run is through it or ended (or the run is
 over), so a fleet whose machines reach a stage one after another says it once; a wait is said once, with its stage and
 step, whose and what it waits for, a wait for you said so (`⏸ sign in / Claude ... waiting for you · alpha: Approve the
-sign-in in your browser`), a short section's in its own words. `above(cols, color)` gives what is said above the region
-since its last call, in the order said: each report whole, under its machine, wrapped and never cut, and each failure
-with where, whose, why and the log, the run's own among them. `summary(now, cols, color, next_steps)` gives how the run
+sign-in in your browser`), a short section's in its own words. `above(cols, color, waits=)` gives what is said above
+the region since its last call, in the order said: each report whole, under its machine, wrapped and never cut, each
+failure with where, whose, why and the log, the run's own among them, and with `waits` (where a region is drawn) each
+wait for you once, as it opens, whole, under its machine as a report is, its page on a line of its own where its
+event carried one; its end says nothing there, its outcome being the step's. The wait a question opens is not said
+(`asking`, which `Live.aside` sets): the question is on the screen. `hand(machine, line, doing, cols, color)` is the
+terminal's seam: the line said above now as a report is, and `doing` the words of that machine's next wait for you,
+which no event, record or log holds. `summary(now, cols, color, next_steps)` gives how the run
 ended (done; done with the machines that failed; failed, and where, with the run's own why in place of the clock where
 it failed of its own error; stopped, and where; or `declined · <time>`, a run the person declined, its head alone, as
 with no ✗ and no failed count), each stage's mark and time with each machine's mark and its steps' times and your time in
@@ -1145,7 +1153,13 @@ mode made again and the region drawn below the shell's lines. A `Ctrl-\` while i
 where its default is in place instead, the hold does the same as at a Ctrl-Z before the quit. A Ctrl-Z or a `Ctrl-\`
 held off while the settings go back is raised at its default once they are back, what was typed unseen thrown away
 first (`uninterrupted`), as the region's `NOFLSH` kept it from the terminal's own key. What is
-said above (`View.above`: each report whole, each failure) printed above the region after each event; and while it
+said above (`View.above`: each report whole, each failure, each wait for you as it opens) printed above the region
+after each event; what a flow hands the terminal's seam (`live.hand(job, machine, line, doing)`: the line said above
+the region whole, kept while a question is up, and the region's words for that machine's next wait, the run's
+region alone, never an event; `False` where no region is drawn, and the caller says the line as it did, so lines and
+`-v` are as they were) - GitHub's device flow hands the line with its code, the page and the count, and `enter
+<code> at github.com/login/device` for the region's line (`guest/signin/github.py`'s `DOING`), which a frame, never
+the text log, shows; and while it
 draws, standard error said above the region too, a whole line at a time, so that the ladder's `stopping` line at a
 Ctrl-C, or a warning, never lands inside the region (`live.py`'s `_Above`, whose encoding is the real stream's, read
 when asked: a property where typeshed's `TextIOBase` declares an attribute, so the type gate's finding on it is

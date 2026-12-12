@@ -30,7 +30,8 @@ from harness import REPO, _lines
 from test_aw_clones import _settings as clone_settings
 from test_aw_clones import _there
 from test_aw_configure import _provisioned
-from test_aw_destroy import CSI, WINDOW
+from test_aw_destroy import CSI
+from vt import VT
 
 from claude_vm.engine import configure, fleet, login, routes, signin_github
 from claude_vm.fleet import paths
@@ -44,6 +45,11 @@ from claude_vm.runs import job as jobs
 api = test_aw_clones.api
 made = test_aw_login.made
 QUICK = {"fake-approve-after": "0.1"}
+TERM = {"TERM": "xterm-256color"}
+WHOLE = re.compile(
+    rf"echo enter the code {DEVICE_CODE} at https://github\.com/login/device and authorise GitHub CLI there\. This run"
+    r" waits for that: .* This is GitHub CLI sign-in 2 of the ten GitHub keeps: .* makes at most ten in an hour\."
+)
 
 
 @pytest.fixture
@@ -478,23 +484,42 @@ def test_gh_s_state_wants_the_device_flow_only_where_it_signs_gh_in_its_line_the
 def test_aw_login_two_names_only_github_walks_two_stand_in_machines_through_the_device_flow_each_cloning_after(
     made, api
 ) -> None:
-    """The card's done line, `aw login alpha beta --only github`, under the names the fake leaves free: each machine
-    signs gh in by the fake's device flow, its code shown at the terminal with the count, echo's second of the ten once
-    delta signed in, then each clones its private repository, after the last flow."""
+    """The card's done line, `aw login alpha beta --only github`, under the names the fake leaves free, at a terminal of
+    80 columns under the region: each machine signs gh in by the fake's device flow, its code shown above the region
+    whole with the count, echo's second of the ten once delta signed in, the code on the region's line of the wait
+    (C59), and in no record or log; then each clones its private repository, after the last flow."""
     vms = _provisioned(made, "delta", "echo")
-    for _, each in vms.values():
-        for name, value in QUICK.items():
-            (each.home / ".config" / "gh" / name).write_text(value)
+    for name, approve in (("delta", "0.1"), ("echo", "0.6")):
+        (vms[name][1].home / ".config" / "gh" / "fake-approve-after").write_text(approve)
     url = api("pub-one", "secret:private")
     sets = ("login_desktop=false", "github_username=molecule", f"github_projects_api_url={url}")
     asked = ("login", "delta", "echo", "--only", "github", *(word for each in sets for word in ("--set", each)))
     folder = made.root / SSH_FOLDER
-    rc, output = aw_at_a_terminal(*asked, home=made.home, first_on_path=(folder,), size=WINDOW, timeout=240)
+    screen, seen = VT(80, 50), {}
+    region = re.compile(rf"^ ⏸ GitHub: enter {DEVICE_CODE} at github\.com/login/device · echo · \d:\d\d$")
+
+    def act(chunk: bytes, output: bytes, master: int, process) -> None:
+        screen.feed(chunk)
+        lines = [line.rstrip() for line in screen.lines]
+        if "echo" not in seen and not screen.in_frame and any(region.match(line) for line in lines):
+            seen["echo"] = lines
+
+    rc, output = aw_at_a_terminal(
+        *asked, home=made.home, env=TERM, first_on_path=(folder,), size=(80, 50), act=act, timeout=240, poll=0.05
+    )
     shown = " ".join(CSI.sub("", output.decode(errors="replace")).split())
     assert rc == 0, shown
     codes = [match.start() for match in re.finditer(f"enter the code {DEVICE_CODE}", shown)]
-    assert len(codes) == 2 and shown.index("delta: enter the code") < shown.index("echo: enter the code"), shown
+    assert len(codes) == 2 and shown.index("delta enter the code") < shown.index("echo enter the code"), shown
     assert "This is GitHub CLI sign-in 2 of the ten" in shown[codes[1] :], shown
+    on_screen = " ".join(" ".join(seen.get("echo", [])).split())
+    assert WHOLE.search(on_screen), "\n".join(seen.get("echo", [])) or shown
+    assert screen.frame_wraps == 0
+    ran = [job for job in jobs.listed(paths.jobs_dir(paths.home(REPO))) if job.read().get("verb") == "login"]
+    files = [path for job in ran for path in sorted(job.folder.rglob("*")) if path.is_file()]
+    files += [Path(str(job.read().get("log"))) for job in ran]
+    assert len(ran) == 1 and all(path.is_file() for path in files), files
+    assert [path for path in files if DEVICE_CODE.encode() in path.read_bytes()] == []
     (_, delta), (_, echo) = vms["delta"], vms["echo"]
     assert _there(delta) == ["pub-one", "secret"] and _there(echo) == ["pub-one", "secret"], shown
     last_flow = (echo.home / ".config" / "gh" / "fake-token").stat().st_mtime_ns
