@@ -64,20 +64,20 @@ value of the run.
 **The offer** (card E7), at a terminal alone, between the token's ID and its secret, once the certificate is settled:
 the access script, engine/access.py's `as_script` rendered for the host's values and the fleet's ID (fleet.json's where
 there is one), is run on the host as root over root SSH in batch mode, `/bin/sh -s` reading it from its standard input,
-never a copy left there: its `--list` where no storage or bridge is given or set (the one in effect where the node lists
-it, else the person asked), the node read first where settings.yml names none (`hostname -s`), then its `--dry-run`,
-with `--no-token` where the vault holds the token's secret or one is given. Where something is missing, the plan (each
-object of the list with its privileges, and whether it is there), the dry run's commands and what the script said are
-shown, with the question "Set it up now? y or n", no first; and on y alone the script runs. Its standard output,
-the token's secret, is held to a UUID and sealed in the vault before anything else runs, then read back; where it is
-not there as printed, or the script printed none, or failed after it made the token, the token the run made is deleted
-again, and init stops. What it made of the engine's own names (the pool, the user, the token, the roles and their
-grants) is recorded in host.yml's made, with this engine its maker, from the commands it said it ran (its `+` lines).
-Another fleet's token or pool, or one with a control VM, and neither at the question below, end init with nothing
-written: no secret of a token that can never be this fleet's is asked for or sent.
-No, Esc, Enter, root SSH that does not answer, a script that refuses otherwise, nothing missing, and a token there whose
-secret is held nowhere here, in a pool nothing shows is this fleet's, leave the host as it was, said, and the secret is
-then asked for. With nobody there no offer is made.
+never a copy left there: its `--list` where no storage or bridge is given or set (the only one the node lists, said,
+else the person asked which, the default in effect first: card E21), the node read first where settings.yml names none
+(`hostname -s`), then its `--dry-run`, with `--no-token` where the vault holds the token's secret or one is given. Where
+something is missing, the plan (each object of the list with its privileges, and whether it is there), the dry run's
+commands and what the script said are shown, with the question "Set it up now? y or n", no first; and on y alone the
+script runs. Its standard output, the token's secret, is held to a UUID and sealed in the vault before anything else
+runs, then read back; where it is not there as printed, or the script printed none, or failed after it made the token,
+the token the run made is deleted again, and init stops. What it made of the engine's own names (the pool, the user, the
+token, the roles and their grants) is recorded in host.yml's made, with this engine its maker, from the commands it said
+it ran (its `+` lines). Another fleet's token or pool, or one with a control VM, and neither at the question below, end
+init with nothing written: no secret of a token that can never be this fleet's is asked for or sent. No, Esc, Enter,
+root SSH that does not answer, a script that refuses otherwise, nothing missing, and a token there whose secret is held
+nowhere here, in a pool nothing shows is this fleet's, leave the host as it was, said, and the secret is then asked for.
+With nobody there no offer is made.
 
 **The pool's mark** (card E8). Before the dry run the pool is read over root SSH (pve/script.py's `pool_read`), which
 decides only what is asked; the script decides again. A pool whose comment carries no mark is taken only where it is
@@ -338,6 +338,7 @@ QUESTIONED = {
     "bridge": "The bridge the template's network card is on, which every clone inherits, {where}.",
 }
 SEEN_THERE = "What your token can see there:"
+DEFAULT_SAID = "the default"
 # The most of a public key file read.
 PUBLIC_KEY_MOST = 16384
 
@@ -494,10 +495,25 @@ def given(
     environ: Mapping[str, str],
     variable: Variable = UNSET,
 ) -> Given:
-    """values as the dispatch hands them (only what was given, each held by its pattern), each held to its kind, and
-    the token's secret read from --token-secret-file or taken from the environment (variable, taken's): the typed
-    mapping init takes. environ is read for the home a ~ names, never for the secret. Refused, in its words, for the
-    first that is not of its kind, the secret never said."""
+    """values as the dispatch hands them (only what was given, each held by its pattern), each held to its kind, and the
+    token's secret read from --token-secret-file or taken from the environment (variable, taken's): the typed mapping
+    init takes. environ is read for the home a ~ names, never for the secret. Refused, in its words, for the first that
+    is not of its kind, the secret never said, and for --set of the storage or the bridge, which --storage and --bridge
+    give and init writes, or of the template's bridge, the fleet's, which aw settings writes (review 446)."""
+    for word in settings:
+        name = str(word).partition("=")[0]
+        if name == "proxmox_template_bridge":
+            raise Refused(
+                said(
+                    "init takes no --set {name}: it is the fleet's setting, which {settings} writes",
+                    {"name": name, "settings": Line("settings", {"name": name, "value": PLACEHOLDER})},
+                )
+            )
+        if name in ("proxmox_storage", "proxmox_bridge"):
+            option = name.removeprefix("proxmox_")
+            raise Refused(
+                f"init takes no --set {name}: --{option} gives it, and init writes it into the host's settings.yml"
+            )
     address = _text(values, "address")
     if address and not answers.init_answer(address, "host"):
         raise Refused(f"--address ({address}) is not {_rule('host')}")
@@ -1325,12 +1341,32 @@ def _said_lines(result: runner.Result) -> list[str]:
     return [one_line(each, None) for each in getattr(result, "said", "").splitlines() if each.strip()]
 
 
-def _by_hand(address: str, host_flag: str) -> str:
-    """How the person sets the access up by hand: the script printed, piped to the host's root."""
+def _named(value: overrides.Value) -> str:
+    """A setting's value where a layer above its row's default names it, "" where it is that default."""
+    return "" if value.layer == "default" else str(value.value)
+
+
+def _from_node(typed: Given, resolved: Mapping[str, overrides.Value]) -> list[str]:
+    """What --print-commands renders for the script to take from the node (as_script's from_node): "storage" and
+    "bridge", in that order, each where neither the command line nor a layer of the settings names it (the bridge nor
+    proxmox_template_bridge)."""
+    return [
+        what
+        for what in ("storage", "bridge")
+        if not getattr(typed, what)
+        and not _named(resolved[LISTED[what][0]])
+        and not (what == "bridge" and resolved["proxmox_template_bridge"].value)
+    ]
+
+
+def _by_hand(address: str, host_flag: str, carried: Mapping[str, str] | None = None) -> str:
+    """How the person sets the access up by hand: the script printed, piped to the host's root; with the storage and
+    the bridge carried, those the run was given or the person picked, which the print would not read (card E21)."""
+    named = {key: value for key, value in (carried or {}).items() if value}
     return said(
         "to set it up yourself, run {print_commands} | ssh root@{address} sh -s -- --dry-run here to see each command"
         " it would run there, then the same without --dry-run",
-        {"print_commands": Line("init", {"print_commands": True}, host_flag=host_flag), "address": address},
+        {"print_commands": Line("init", {"print_commands": True, **named}, host_flag=host_flag), "address": address},
     )
 
 
@@ -1385,19 +1421,20 @@ def _script(
     bridge: str,
     pool: str,
     host_flag: str,
+    from_node: Sequence[str] = (),
 ) -> tuple[access.Host, str]:
     """The access script rendered for the host (engine/access.py's as_script), and the Host it was rendered for: the
     host's settings as they are resolved, with the node, the storage, the bridge and the pool this run gives, the
     fleet's ID (fleet.json's where there is one), the token's user and ID, and a person's own template by the name
     proxmox_template_custom gives, which the script looks up on the host with the bridges of its network cards, as on
     the road by hand (card E1's point 2: the lookup is the script's, never a second reader here). Refused, saying why,
-    where a value is none Proxmox makes an object by."""
+    where a value is none Proxmox makes an object by. from_node: as_script's (card E21)."""
     settings = {name: value.value for name, value in found.values.items()}
     settings.update(proxmox_node=node, proxmox_storage=storage, proxmox_bridge=bridge, proxmox_pool=pool)
     custom = settings.get("proxmox_template_custom") or ""
     try:
         host = access.Host.of(settings, fleet=fleet_id, user=user, token=token)
-        return host, access.as_script(host, str(custom), host_flag=host_flag)
+        return host, access.as_script(host, str(custom), host_flag=host_flag, from_node=from_node)
     except access.Refused as error:
         raise Refused(f"the access script cannot be rendered for the host {found.name}: {error}") from None
 
@@ -1497,11 +1534,11 @@ def _with_pool(typed: Given, **values: object) -> Line:
     return Line("init", values | ({"pool": typed.pool} if typed.pool else {}), host_flag=typed.host)
 
 
-def _way_on(found: _Set, typed: Given, again: Sequence[str] = ()) -> str:
+def _way_on(found: _Set, typed: Given, again: Sequence[str] = (), carried: Mapping[str, str] | None = None) -> str:
     """What to do where root SSH does not answer: the commands by hand only where the fleet has its ID and is not being
     taken over, since they write a new one where there is none, which would shut the take-over."""
     if found.fleet is not None and not again:
-        return _by_hand(typed.address, typed.host)
+        return _by_hand(typed.address, typed.host, carried)
     return said(ONCE_REACHED, {"init": _with_pool(typed)})
 
 
@@ -1651,18 +1688,21 @@ def _unanswered(address: str, result: runner.Result, way_on: str) -> str:
     return f"root SSH to {address} did not answer as asked ({_why(result)}), so init makes nothing there: {way_on}"
 
 
-async def _picked(asking: _Asking, what: str, names: Sequence[str], node: str) -> str:
-    """The storage or the bridge to set the access up on, of those the node lists as root sees them: a yes or no for
-    the only one, yes marked first, as E5's menus; a menu of several, which Enter leaves. "" where it was left."""
+async def _picked(asking: _Asking, what: str, names: Sequence[str], node: str, default: str) -> str:
+    """The storage or the bridge to set the access up on, of the several the node lists as root sees them (card E21):
+    a menu, the default in effect first and said to be the default where the node lists it, which Enter leaves, so
+    that no default is taken unasked. "" where it was left."""
     from claude_vm.runs.ask import Choice
 
     title = LISTED[what][2]
+    names = sorted(names, key=lambda name: name != default)
+    notes = [DEFAULT_SAID if name == default else "" for name in names]
     text = (QUESTIONED[what].format(where=f"on {node}"), f"{node} lists, as root sees it:")
-    rows = [f"  {'-  ' if len(names) == 1 else f'{number}) '}{name}" for number, name in enumerate(names, 1)]
-    if len(names) == 1:
-        answer = await asking.ask(_question([*text, *rows], f"Use {names[0]}?", colon=False), "", _yes_no(), enter=YES)
-        return names[0] if answer == YES else ""
-    choices = [Choice(name, name, "") for name in names]
+    rows = [
+        f"  {number}) {name}{f'  ({note})' if note else ''}"
+        for number, (name, note) in enumerate(zip(names, notes, strict=True), 1)
+    ]
+    choices = [Choice(name, name, note) for name, note in zip(names, notes, strict=True)]
     return str(await asking.ask(_question([*text, *rows], title, colon=False), "", choices))
 
 
@@ -1800,25 +1840,25 @@ async def _offer(
     fleet_id: str,
 ) -> tuple[Given, _Offered | None]:
     """The offer (card E7), at a terminal, between the token's ID and its secret, the certificate settled: the access
-    script rendered for the host's values (_script), its node read over root SSH where settings.yml names none; where
-    no storage or bridge is given or set, the script's --list, and one in effect that the node lists, else the person
-    asked which; then the script's --dry-run, with --no-token where the vault holds the token's secret or one is given.
-    Where something is missing, the plan (E1's list rendered for people), the commands and what the script said are
-    shown, and the person asked "Set it up now? y or n", no first; on y alone, fleet.json is written where there is
-    none, with the ID the pool is marked with, then the script is run as root over root SSH, /bin/sh reading it from its
-    standard input, in a shield with what follows it (a run ended inside it anyway says the token's delete line where
-    the token may be there unheld). Its one line on standard output, the token's secret, held to a UUID and
-    sealed in the vault at once (_keep), then host.yml's record of what it made (_record); where the vault cannot be
-    written, or no secret was printed, the token the run made (its add said, then a later command, the run's end or
-    the script's words that it made it) is deleted again (_rescue), and init stops. The given
-    values with what the offer settled: the storage and the bridge asked, and after a y the node, the storage and the
-    bridge the access was set up on, and the secret, and the pool and the token another pool was named with (card E8);
-    and what the offer did, None where it ran nothing. Before the dry run the pool is read as root sees it, and a pool
-    nobody marked, or a fleet's pool with no token's secret held or given, is asked about as the module's docstring
-    says (card E8). Root SSH that does not answer, a script that refuses, nothing missing, a token there whose secret
-    is held nowhere here in a pool nothing shows is this fleet's, no, Esc and Enter: each leaves the host as it was,
-    said, and the secret is then asked for; but Refused, with nothing written, where the token or the pool is
-    another fleet's, and where the question of which is meant is answered with neither."""
+    script rendered for the host's values (_script), its node read over root SSH where settings.yml names none; where no
+    storage or bridge is given or set, the script's --list, the only one the node lists taken and said, else the person
+    asked which (_picked); then the script's --dry-run, with --no-token where the vault holds the token's secret or one
+    is given. Where something is missing, the plan (E1's list rendered for people), the commands and what the script
+    said are shown, and the person asked "Set it up now? y or n", no first; on y alone, fleet.json is written where
+    there is none, with the ID the pool is marked with, then the script is run as root over root SSH, /bin/sh reading it
+    from its standard input, in a shield with what follows it (a run ended inside it anyway says the token's delete line
+    where the token may be there unheld). Its one line on standard output, the token's secret, held to a UUID and sealed
+    in the vault at once (_keep), then host.yml's record of what it made (_record); where the vault cannot be written,
+    or no secret was printed, the token the run made (its add said, then a later command, the run's end or the script's
+    words that it made it) is deleted again (_rescue), and init stops. The given values with what the offer settled: the
+    storage and the bridge asked or taken, and after a y the node, the storage and the bridge the access was set up on,
+    and the secret, and the pool and the token another pool was named with (card E8); and what the offer did, None where
+    it ran nothing. Before the dry run the pool is read as root sees it, and a pool nobody marked, or a fleet's pool
+    with no token's secret held or given, is asked about as the module's docstring says (card E8). Root SSH that does
+    not answer, a script that refuses, nothing missing, a token there whose secret is held nowhere here in a pool
+    nothing shows is this fleet's, no, Esc and Enter: each leaves the host as it was, said, and the secret is then asked
+    for; but Refused, with nothing written, where the token or the pool is another fleet's, and where the question of
+    which is meant is answered with neither."""
     address = typed.address
     own: Mapping[str, object] = {} if found.layers.host is None else found.layers.host.settings
     full_id = f"{token_user}!{token_id}"
@@ -1828,12 +1868,14 @@ async def _offer(
     token_named = bool(typed.token_user or typed.token_id) or full_id != OWN_TOKEN
     host_flag = typed.host
     asking.step("access")
+    carried = {"storage": typed.storage, "bridge": typed.bridge}
+    templated = False
     try:
-        node = str(own.get("proxmox_node") or "") or await _node(shell, address, _way_on(found, typed))
-        chosen = {
-            "storage": typed.storage or str(own.get("proxmox_storage") or ""),
-            "bridge": typed.bridge or str(own.get("proxmox_bridge") or ""),
-        }
+        node = str(own.get("proxmox_node") or "") or await _node(shell, address, _way_on(found, typed, (), carried))
+        chosen = {what: getattr(typed, what) or _named(found.values[LISTED[what][0]]) for what in ("storage", "bridge")}
+        if not chosen["bridge"] and (template_bridge := _named(found.values["proxmox_template_bridge"])):
+            chosen["bridge"] = carried["bridge"] = template_bridge
+            templated = True
 
         def render(storage: str, bridge: str) -> tuple[access.Host, str]:
             return _script(
@@ -1853,7 +1895,7 @@ async def _offer(
             listed = render(**{what: chosen[what] or in_effect[what] for what in chosen})[1]
             listing = await shell([*SH, "--list"], listed, READ_SECONDS)
             if not (isinstance(listing, runner.Done) and listing.status == 0):
-                raise _NotOffered(_unanswered(address, listing, _way_on(found, typed)))
+                raise _NotOffered(_unanswered(address, listing, _way_on(found, typed, (), carried)))
             there: dict[str, list[str]] = {"storage": [], "bridge": []}
             for each in listing.lines:
                 what, _, name = each.partition(" ")
@@ -1862,13 +1904,13 @@ async def _offer(
             for what in chosen:
                 if chosen[what]:
                     continue
-                if in_effect[what] in there[what]:
-                    # The one in effect, and on the node: as the offer settles it, unasked.
-                    chosen[what] = in_effect[what]
-                    continue
                 if not there[what]:
                     raise _NotOffered(f"{node} lists no {what} root can use, so init makes nothing on {address}")
-                picked = await _picked(asking, what, there[what], node)
+                if len(there[what]) == 1:
+                    picked = there[what][0]
+                    asking.say(f"{LISTED[what][2]} {picked}: the only {what} {node} lists, as root sees it")
+                else:
+                    picked = carried[what] = await _picked(asking, what, there[what], node, in_effect[what])
                 if not picked:
                     raise _NotOffered(f"no {what} was chosen, so init makes nothing on {address}")
                 chosen[what] = picked
@@ -1942,11 +1984,11 @@ async def _offer(
                         raise Refused(f"{why}; nothing was written{forgetting and f'. {forgetting}'}")
                 raise _NotOffered(why)
             if not isinstance(dry, runner.Done):
-                raise _NotOffered(_unanswered(address, dry, _way_on(found, typed, again)))
+                raise _NotOffered(_unanswered(address, dry, _way_on(found, typed, again, carried)))
             try:
                 commands = [shlex.split(each) for each in dry.lines]
             except ValueError:
-                raise _NotOffered(_unanswered(address, dry, _way_on(found, typed, again))) from None
+                raise _NotOffered(_unanswered(address, dry, _way_on(found, typed, again, carried))) from None
             sayings = [each for each in _said_lines(dry) if not each.startswith(DRY_RUN_HEADS)]
             if no_token or any(_token_line(each, full_id) for each in commands):
                 break
@@ -1974,7 +2016,7 @@ async def _offer(
         asking.step("access", "skipped")
         return typed, None
 
-    by_hand = said(NOT_TAKEN, {"init": _with_pool(typed)}) if again else _by_hand(address, host_flag)
+    by_hand = said(NOT_TAKEN, {"init": _with_pool(typed)}) if again else _by_hand(address, host_flag, carried)
     appended = any((named := _object_of(each)) is not None and named[0] == "role" and not named[2] for each in commands)
     lines = [
         said(
@@ -2093,7 +2135,8 @@ async def _offer(
         if stop:
             raise Refused(stop)
     asking.step("access", "done")
-    typed = dataclasses.replace(typed, node=node, storage=chosen["storage"], bridge=chosen["bridge"])
+    bridge = typed.bridge if templated else chosen["bridge"]
+    typed = dataclasses.replace(typed, node=node, storage=chosen["storage"], bridge=bridge)
     if secret is not None:
         typed = dataclasses.replace(typed, secret=secret, secret_from="the token's secret the access script printed")
     return typed, _Offered(made, tuple(ran), secret, tuple(wrote), fleet_id)
@@ -2482,7 +2525,8 @@ async def _the_host(
             for key in LISTED:
                 asking.passed(key, "skipped")
         elif asking is not None:
-            typed = await _the_lists(asking, client, typed, own, address)
+            template_bridge = _named(found.values["proxmox_template_bridge"])
+            typed = await _the_lists(asking, client, typed, own, address, template_bridge)
     finally:
         if client is not None:
             client.close()
@@ -2490,18 +2534,24 @@ async def _the_host(
 
 
 async def _the_lists(
-    asking: _Asking, client: Proxmox | None, typed: Given, own: Mapping[str, object], address: str
+    asking: _Asking,
+    client: Proxmox | None,
+    typed: Given,
+    own: Mapping[str, object],
+    address: str,
+    template_bridge: str = "",
 ) -> Given:
-    """The node, the storage and the bridge, each asked where the host's own settings.yml sets none and none was given:
-    a menu of what the host lists to the token (none without a token's secret, and a storage or a bridge none without a
-    node). Each answer is then a value given."""
+    """The node, the storage and the bridge, each asked where the host's own settings.yml sets none and none was given,
+    the bridge never where the fleet's proxmox_template_bridge names it (review 446): a menu of what the host lists to
+    the token (none without a token's secret, and a storage or a bridge none without a node). Each answer is then a
+    value given."""
     import asyncio
 
     from ..pve.answers import ProxmoxError
     from ..vendors.transport import TransportError
 
     node = str(own.get("proxmox_node") or typed.node)
-    given_now = {"node": typed.node, "storage": typed.storage, "bridge": typed.bridge}
+    given_now = {"node": typed.node, "storage": typed.storage, "bridge": typed.bridge or template_bridge}
     for what in ("node", "storage", "bridge"):
         setting, word, title, _path = LISTED[what]
         if given_now[what] or own.get(setting) not in (None, ""):
@@ -2770,6 +2820,12 @@ PRINTED = (
 )
 
 
+FROM_NODE = (
+    "No {what} is given or set, and the script never takes a default: run there, it takes the only one the node lists,"
+    " and otherwise stops, saying what the node lists, for {options} to give the one to use"
+)
+
+
 # What --print-commands says of its one write (card E8).
 WROTE_ID = (
     "Wrote {file}: the fleet {fleet}, whose ID this script marks the pool with, so that the next print and {init}"
@@ -2810,6 +2866,7 @@ def print_commands(run: Any, values: Mapping[str, object]) -> int:
             raise Refused(" ".join([*differs, never]))
         fields = state.fields
         fleet_id = fleet.fleet if fleet is not None else record.new_id()
+        from_node = _from_node(typed, resolved)
         _host, text = _script(
             found,
             fleet_id=fleet_id,
@@ -2820,6 +2877,7 @@ def print_commands(run: Any, values: Mapping[str, object]) -> int:
             bridge=typed.bridge or str(resolved["proxmox_bridge"].value),
             pool=typed.pool or str(resolved["proxmox_pool"].value or access.POOL),
             host_flag=typed.host,
+            from_node=from_node,
         )
         wrote = ""
         if fleet is None:
@@ -2847,6 +2905,9 @@ def print_commands(run: Any, values: Mapping[str, object]) -> int:
         },
     )
     print(sentence, file=sys.stderr)
+    if from_node:
+        options = " or ".join(f"--{what}" for what in from_node)
+        print(said(FROM_NODE, {"what": " nor ".join(from_node), "options": options}), file=sys.stderr)
     if wrote:
         print(wrote, file=sys.stderr)
     return EXITS["done"]

@@ -276,7 +276,9 @@ header says it was rendered by `aw init` for the host's node and fleet, and its 
 as the printer writes them (16.2), the header said through `said` with each a `Line`, with `--host` and the host's name
 for a further host (`host_flag`, which every caller gives, as the token's sentence names it too). Its options change the
 values the list is made of: `--storage`, `--bridge`, `--user`, `--token`, `--pool` and `--audit-scope node|pool`, each
-the host's value where not given; and a person's own template, which `proxmox_template_custom` names (`custom`), is
+the host's value where not given; and with `from_node` (card E21), the storage or the bridge that is neither given
+nor set is rendered empty, and the script takes the node's only one, said, else stops naming its option, never a
+default; and a person's own template, which `proxmox_template_custom` names (`custom`), is
 looked up on the host by its name, the one guest of that name and a template on the node, with the bridges its network
 cards are on, so the host it is rendered for has the base template's bridge alone and no template's ID. Each object is
 one call of the script's fixed interpreter (16.5, `pve/script.py`), its values the script's shell variables: the list is
@@ -436,8 +438,13 @@ question. `tests/unit/test_aw_engine_init.py` holds it at a pseudo-terminal of i
 certificate is settled, `attended` offers to make what is missing on the host: `as_script` rendered for the host's
 values and the fleet's ID (`fleet.json`'s where there is one) is run there as root over root SSH in batch mode, `/bin/sh
 -s` reading it from standard input, no copy left on the host. The node is read first where `settings.yml` names none
-(`hostname -s`); the script's `--list` gives the storages and bridges where none is given or set (the one in effect
-where the node lists it, else a question); then its `--dry-run`, with `--no-token` where the vault holds the token's
+(`hostname -s`); the script's `--list` gives the storages and bridges where none is given or set (the only one the
+node lists, taken and said, else `_picked`'s menu, the default in effect first and marked so, which Enter leaves), the
+bridge set where the fleet sets `proxmox_template_bridge`, which the script grants and nothing asks again (`_the_lists`
+neither) or writes as `proxmox_bridge`; `init` and `--print-commands` refuse `--set proxmox_storage` and `--set
+proxmox_bridge`, naming `--storage` and `--bridge`, which `init` writes, and `--set proxmox_template_bridge`, the
+fleet's, naming `aw settings`; then
+its `--dry-run`, with `--no-token` where the vault holds the token's
 secret or one is given. Where something is missing, the plan (each object of the list with its privileges, and whether
 it is there), the dry run's commands and what the script said are shown with the question, "Set it up now? y or n",
 no first, and the script runs on a `y` alone. On the `y`, `fleet.json` is written first where there is none, with the
@@ -480,7 +487,11 @@ the run said it makes again (`token modify`) is never deleted where the vault ca
 make it, and deleting it would leave the fleet with none; the next `init` asks again. One a take-over adds, the token
 gone, is the run's own, and deleted as any token the run made (review 76).
 `aw init --print-commands` prints the same script on standard output, and on standard error how to
-run it as root, reading `host.yml`, the settings and `fleet.json` alone: no vault, run, lock or request. Its one write
+run it as root, reading `host.yml`, the settings and `fleet.json` alone: no vault, run, lock or request. Where neither
+the command line nor a layer of the settings names the storage or the bridge (nor `proxmox_template_bridge` the
+bridge), it renders it `from_node` and says so (card E21). The offer's by-hand line, after a `n` or a root SSH that
+does not answer, names the storage and the bridge given, picked at the menu, or the template's bridge (`_by_hand`),
+so the print renders them; a lone one taken is not named, as the print takes it from the node too. Its one write
 (card E8): with no `fleet.json`, the fleet's ID it renders is written there and said, so that a second print and the
 offer render the same ID, and a by-hand run again after a partial one is never refused as another fleet's.
 
@@ -493,13 +504,16 @@ but a further host's (below): never a `--set` value of the run), through the anc
 the certificate is settled. In this order: the API answers, is Proxmox VE 9 or later and takes the token; the pool is
 there and its mark names this fleet with `controller=none` (`fleet/mark.py`'s sentence for any other); the node, settled
 where the host's own `settings.yml` sets none (the one node online, else the node root SSH's `hostname -s` names); the
-base template, by `template.py`'s `compare`; the permission check, `/access/permissions` read with no `userid` on the
-pool, the storage, each bridge a clone's source has a network card on and the node, each held to what
-`pve/privileges.py`'s `needed` says there and each missing privilege named with its path; `VM.Audit` on `/vms` under
+base template, by `template.py`'s `compare`; the storage and, before the template is built, the bridge, each as the
+node lists it, where the host's `settings.yml` sets none the default settled only where it is the one listed, else
+a `!!` line naming `init`'s `--storage` or `--bridge` (`_unasked`), and where the fleet sets
+`proxmox_template_bridge` the bridge that one, held to the list and never settled as `proxmox_bridge`; the permission check, `/access/permissions` read with no `userid` on the pool, the storage, each bridge a
+clone's source has a network card on and the node, each held to what `pve/privileges.py`'s `needed` says there and
+each missing privilege named with its path, never the path of a default `_unasked` refused; `VM.Audit` on `/vms` under
 `proxmox_audit_scope: node` (a `--` line where it is not held) and anything more there, which changes every VM of the
 node (a `!!` line); a template of the person's own held to its clone grant; root SSH, where the template is missing or
-is to be rebuilt; the route, by `routes.py`'s `settle`, and the hop's login where it goes through the host; the storage
-and, before the template is built, the bridge, each as the node lists it; and that the machines get an SSH key. Each
+is to be rebuilt; the route, by `routes.py`'s `settle`, and the hop's login where it goes through the host; and that
+the machines get an SSH key. Each
 name the host reports (the nodes, `hostname -s`, the storages and bridges listed, the template's cards' bridges) is held
 to Proxmox's own format (`checks.proxmox_name`) before it is settled, written or put in a path; a name outside it is
 said as JSON alone, and a name the client refuses is a `!!` line. Every call is a read: the client's GETs, which follow

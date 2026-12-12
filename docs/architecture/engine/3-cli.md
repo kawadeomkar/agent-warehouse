@@ -196,7 +196,9 @@ sentence, never the shell's words for a failed `exec`, and so is a copy of the l
 finds none of its tools: link to it, never copy it. `install`'s one home is its function `install_env`: what `just
 install` does to the environment, a sync of a virtualenv of the person's own with `--inexact` and no download after
 `tools/stale_scripts.py`'s reinstall, or of the checkout's own exactly the lock's on the Python version `managed_python`
-names, which the `justfile`'s holds equal, a uv that made no Python there refused at once; in each sync uv
+names, which the `justfile`'s holds equal, a uv that made no Python there refused at once; each sync with
+`UV_INTERNAL__PARENT_INTERPRETER` and `CONDA_PREFIX` out of uv's environment, as the installed program's is (below),
+whose Python a sync runs; in each sync uv
 writes the bytecode of every package in the environment, the person's own packages too, and removes nothing for it
 (`UV_COMPILE_BYTECODE`); then git's pre-commit hook, as `just install` puts it, but nowhere where `core.hooksPath` is set;
 and last the checkout's `lib/claude_vm` compiled by the environment's Python (`tools/bytecode.py`, which `just install`
@@ -217,10 +219,13 @@ sentence, below), else, where that is the checkout's own and not made yet, one o
 later, naming `uv python install 3.14`, which works with a lock a pin edited no longer matches and from any start
 (`aw install`'s `uv sync --locked` does neither), and otherwise in the find's own first line; a Python of the person's
 own that cannot be run in the sentence above. It hands `uv lock` its environment too, `UV_PROJECT_ENVIRONMENT`, the
-one that Python is or the checkout's own, and takes `UV_PYTHON` and `UV_INTERNAL__PARENT_INTERPRETER` out of uv's
-environment: uv reads the project's environment (that variable, else a `.venv` at the checkout's top) and starts it,
+one that Python is or the checkout's own, and takes `UV_PYTHON`, `UV_INTERNAL__PARENT_INTERPRETER` and `CONDA_PREFIX`
+out of uv's environment: uv reads the project's environment (that variable, else a `.venv` at the checkout's top) and
+starts it,
 and uses it where it is the Python handed; `UV_PYTHON` names a Python that wins over `--managed-python`, and the other
-a Python uv starts first beside it; so an exported one, another project's, would be started or taken; and for its one word of its own, `--install-env`, which `aw install`'s run passes it as a
+a Python uv starts first beside it, and conda's base, which uv takes `CONDA_PREFIX` for where `CONDA_DEFAULT_ENV`
+is `base`, `root` or any name but that folder's own, or `_CONDA_ROOT` names it, has its Python started to read it;
+so an exported one, another project's, would be started or taken; and for its one word of its own, `--install-env`, which `aw install`'s run passes it as a
 child carrying the job's marker, `AGENT_WAREHOUSE_JOB`, and which is refused, naming `aw install`, without it. Where
 the launcher made the checkout's own environment first, for an `aw install`, it exports `AGENT_WAREHOUSE_ENV_MADE`,
 that environment's Python, and the step syncs it no second time; every other start takes the variable out, so an
@@ -328,7 +333,11 @@ The environment: `uv sync --locked --managed-python --python 3.14 --no-default-g
 path>` (no `--group` with `--without mcp`; never `dev` or `docs`; `--project`, so that a `UV_PROJECT` of the person's
 names no other project), in the release's tree by its real path, into its own `.venv` by its real path
 (`UV_PROJECT_ENVIRONMENT`), so that nothing in it names `current`, with the bytecode of every package
-in it (`UV_COMPILE_BYTECODE`), and then the release's `lib/claude_vm` compiled by the release's Python, to which
+in it (`UV_COMPILE_BYTECODE`), and with `VIRTUAL_ENV`, `CONDA_PREFIX` and `UV_INTERNAL__PARENT_INTERPRETER` out of
+uv's environment (`release.py`'s `for_uv`): a sync runs, `.pth` files and all, the Python the parent interpreter
+names and conda's base's (`CONDA_PREFIX`, where uv takes it for the base, as above), and runs no virtualenv
+`VIRTUAL_ENV` names, only warning that it is passed over (H53's probes of uv 0.13.5); and
+then the release's `lib/claude_vm` compiled by the release's Python, to which
 the running program gives the text of its own `tools/bytecode.py` (`-c`), so that it runs no script of the release it
 fetched; a module that does not compile fails the install as a failed sync does; its stamp written once both have
 finished. Then
@@ -386,7 +395,7 @@ life (16.8), and every checkout and the installed program of the account stand o
 covers; the person removes an old patch with `uv python uninstall 3.14.<n>` when nothing runs. **`--newer`** changes
 nothing and takes no other option of the installed program's, nor `--detach`: a read has nothing to detach, and the
 pair is refused as the others are. It is answered before any run (`cli/newer.py`): no lock, no job and no log, so it
-answers while a run holds the fleet; its three children (`git ls-remote`, `uv python find` and `uv python list`) are
+answers while a run holds the fleet; its four children (`git ls-remote`, `uv python find` twice and `uv python list`) are
 started by `children.start_read` (16.8), unmarked, each in a session of its own on `/dev/null` with the signals at their
 defaults, so that a question one asks at the terminal fails at once in its own words; each is waited for within
 `release.py`'s 60 s, and its tree ended where it does not end in time, at a Ctrl-C, which exits 130, and at a SIGTERM, a
@@ -394,12 +403,26 @@ SIGHUP or a SIGQUIT, taken as a Ctrl-C is, after which `aw` dies of the signal, 
 is taken, so that the second hangup a closed window sends does not stop the end the first began
 (`tests/unit/test_aw_install.py`). It says one line of the newest release among the repository's
 tags (`git ls-remote --tags`, as above) above the running one, its signature checked only when it is installed, or that
-there is none; and one of the interpreter, from `uv python find 3.14` and `uv python list 3.14 --output-format json`,
-which need no network: the installed version is the listed CPython 3.14 entry whose `path` (read from the working
-folder, as uv prints it) is the interpreter `find` resolves to, its age the build tag in the first line of `BUILD` in
-its install folder, and the newest known the highest patch listed, its age the tag in its download's URL, an entry
-with a `url` and no `path` being known and not installed; the line says what this uv knows, not what exists ("the
-newest this uv knows; a newer uv may know a newer patch"). A read that fails is said, and `--newer` exits 1.
+there is none; and one of the interpreter, from three reads of uv that need no network unless
+`python-downloads-json-url` names a remote file: `uv python find
+--managed-python --system 3.14`, the path of uv's own 3.14, and the same with `--show-version`, its version; and
+`uv python list 3.14 --only-downloads --output-format json`, the downloads of 3.14 this uv knows. uv runs each Python
+it looks at to read it, its `.pth` files with it, and would look at another project's: the virtualenv `VIRTUAL_ENV`
+names, the conda environment `CONDA_PREFIX` names or a `.venv` above the folder, which `find` takes without
+`--system`; conda's base (`CONDA_PREFIX`, where uv takes it for the base, as above) and the Python
+`UV_INTERNAL__PARENT_INTERPRETER` names, which `find` runs with `--system` too; each `python3` on `PATH`, so an activated
+virtualenv's or conda's own, which `list` runs with `--managed-python` too, but not with `--only-downloads`, which looks at no Python; and, where uv has no
+3.14 of its own, the first `python3` on `PATH`, which `find` takes without `--managed-python`. So the reads run with
+`VIRTUAL_ENV`, `CONDA_PREFIX` and `UV_INTERNAL__PARENT_INTERPRETER` taken out of their environment (`for_uv`) and
+`PATH` whole, which a `uv` that is a script, a version manager's shim, needs to start, and none runs a Python but
+uv's own 3.14, which a find runs to read it (H53's probes of uv 0.13.5; reviews 447 and 451). The line names uv's own 3.14, the one `aw install` syncs a release on,
+or says, in uv's words, that there is none: its version as `--show-version` says it, its age the build tag in the
+first line of `BUILD` in the install folder of the interpreter `find` names (read from the working folder); and the
+newest known the highest patch of the default CPython 3.14 among the downloads, its age the tag in its URL, so that
+a Python of another's beside uv, which `uv python upgrade` never goes to, is never taken for it; the downloads are
+listed with `UV_PYTHON_DOWNLOADS=never` or `python-downloads = "never"` too, so the line is the same there; the
+line says what this uv knows, not what exists ("the newest this uv knows; a newer uv may know a newer patch"). A read
+that fails is said, and `--newer` exits 1.
 **`--rollback`** takes no other option either: it goes back to the newest whole release kept in `releases/` that is
 older than the one `current` names (than the release that runs, where `current` names none whole), as semver orders
 them, not to the release installed before, so a second `--rollback` goes further back; the switch names the release

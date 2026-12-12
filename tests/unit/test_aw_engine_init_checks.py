@@ -10,7 +10,9 @@ problem since deploy refuses it, and root SSH that fails where the template is m
 key; the template's bridge without SDN.Use; the hop's login where the route goes through the host. And the pool's mark
 that names another fleet or a control VM, with D2's sentence; a pool that is not there, said, never a traceback;
 `VM.Audit` on `/vms` missing (a `--` line) or with more beside it (a problem); the node settled and written where the
-host's own settings.yml sets none, and `--check` writing nothing, nor taking `--set`; a redirect, never followed; a
+host's own settings.yml sets none, and `--check` writing nothing, nor taking `--set`; the storage and the bridge where
+it sets none, with nobody there, written only where the default is the one the node lists, else a problem naming the
+option that gives one (card E21); a redirect, never followed; a
 name the host reports outside Proxmox's own format (a template's bridge) never written and said as JSON, and one the
 client refuses a problem, never a traceback (review 81). The exit status is 1 exactly when a `!!` line was said. The
 invariants with tests of their own: every call the checks make is a read (the fake records each request's method, and
@@ -189,6 +191,116 @@ def test_init_ends_with_the_same_checks_and_writes_the_node_it_settles_where_non
     assert {entry["method"] for entry in lab.sent()} == {"GET"}
     again = lab.aw("--no-prompt")
     assert again.returncode == 0 and "written into" not in again.stdout, again
+
+
+def test_with_nobody_there_a_storage_or_bridge_none_sets_is_the_default_only_where_it_is_the_one_listed(lab) -> None:
+    # Card E21, from K23a's clean start: local-lvm, the default, was taken because the node listed it, beside the
+    # storage the owner puts every VM on. No template, so that the bridge is the one in effect, not the template's.
+    lab.set_up(template=False)
+    where = paths.home(REPO)
+    for setting in ("proxmox_storage", "proxmox_bridge"):
+        overrides.unset(where, setting, "pve", overrides.read(where, "pve").host.digest)
+    engine_grant(lab.made.base, "/storage/tank", "Datastore.Audit")
+    engine_grant(lab.made.base, "/sdn/zones/localnetwork/vmbr1", "SDN.Audit")
+    _pve(lab.made.base, "PUT", "fake/storages", node="pve", storages="local-lvm:lvmthin,tank:zfspool")
+    _pve(lab.made.base, "PUT", "fake/bridges", node="pve", bridges="vmbr0,vmbr1")
+    ran = lab.aw("--no-prompt")
+    refusals = (
+        ("storage", "local-lvm, tank", "local-lvm", "aw init --storage <storage>"),
+        ("bridge", "vmbr0, vmbr1", "vmbr0", "aw init --bridge <bridge>"),
+    )
+    for setting, listed, default, option in refusals:
+        [line] = [each for each in _lines(ran, PROBLEM) if f"proxmox_{setting} is not set" in each]
+        assert line == (
+            f"{PROBLEM}proxmox_{setting} is not set for pve, and the token can use {listed} on pve: init takes the"
+            f" default, {default}, only where it is the one listed: {option} gives the one to use"
+        ), line
+        assert not [each for each in _lines(ran, OK) if each.startswith(f"{OK}{setting} ")], ran.stdout
+    assert {"proxmox_storage", "proxmox_bridge"}.isdisjoint(overrides.read(where, "pve").host.settings)
+    # The storage given as the line said, beside the two still listed; the bridge's default now the one listed: each
+    # taken, and written.
+    _pve(lab.made.base, "PUT", "fake/bridges", node="pve", bridges="vmbr0")
+    ran = lab.aw("--no-prompt", "--storage", "tank")
+    assert not [each for each in _lines(ran, PROBLEM) if " is not set for pve" in each], ran.stdout
+    assert f"{OK}storage tank: the token can use it" in ran.stdout, ran.stdout
+    assert f"{OK}bridge vmbr0: the token can use it, written into {SETTINGS}" in ran.stdout, ran.stdout
+    settings = overrides.read(where, "pve").host.settings
+    assert (settings["proxmox_storage"], settings["proxmox_bridge"]) == ("tank", "vmbr0")
+
+
+def test_a_default_none_chose_has_no_path_of_its_own_checked_for_privileges(lab) -> None:
+    # Review 442, M1: the token holds its storage and bridge on the owner's own alone, none set; a line naming the
+    # default's path would steer to a grant on the storage nobody chose.
+    lab.set_up(template=False, **{"local-lvm": None, "vmbr0": None})
+    where = paths.home(REPO)
+    for setting in ("proxmox_storage", "proxmox_bridge"):
+        overrides.unset(where, setting, "pve", overrides.read(where, "pve").host.digest)
+    engine_grant(lab.made.base, "/storage/tank", ",".join(sorted(privileges.needed("storage"))))
+    engine_grant(lab.made.base, "/sdn/zones/localnetwork/vmbr1", ",".join(sorted(privileges.needed("bridge"))))
+    _pve(lab.made.base, "PUT", "fake/storages", node="pve", storages="local-lvm:lvmthin,tank:zfspool")
+    _pve(lab.made.base, "PUT", "fake/bridges", node="pve", bridges="vmbr0,vmbr1")
+    ran = lab.aw("--no-prompt")
+    assert len([each for each in _lines(ran, PROBLEM) if " is not set for pve" in each]) == 2, ran.stdout
+    assert "/storage/local-lvm" not in ran.stdout and "localnetwork/vmbr0" not in ran.stdout, ran.stdout
+
+
+BRIDGE_PRIVILEGES = ",".join(sorted(privileges.needed("bridge")))
+
+
+@pytest.mark.parametrize(
+    ("vmbr0", "vmbr1"),
+    [(None, BRIDGE_PRIVILEGES), (BRIDGE_PRIVILEGES, BRIDGE_PRIVILEGES), (BRIDGE_PRIVILEGES, None)],
+    ids=["alone", "both", "unseen"],
+)
+def test_the_template_s_bridge_set_is_the_bridge_checked_with_nobody_there_and_none_written(lab, vmbr0, vmbr1) -> None:
+    # Reviews 445, H4, 446, H1, and 449, M1: proxmox_template_bridge is the bridge the template is built on and the
+    # token granted on, so it is the one held to the list, the default listed beside it or not, and the setting the !!
+    # names where the token cannot see it; proxmox_bridge, which decides nothing while it is set, is never written.
+    lab.set_up(template=False, vmbr0=vmbr0)
+    where = paths.home(REPO)
+    overrides.unset(where, "proxmox_bridge", "pve", overrides.read(where, "pve").host.digest)
+    overrides.set(where, "proxmox_template_bridge", "vmbr1", None, overrides.read(where, "pve").fleet.digest)
+    if vmbr1:
+        engine_grant(lab.made.base, "/sdn/zones/localnetwork/vmbr1", vmbr1)
+    _pve(lab.made.base, "PUT", "fake/bridges", node="pve", bridges="vmbr0,vmbr1")
+    ran = lab.aw("--no-prompt")
+    said = [each for each in _lines(ran, PROBLEM) if each.startswith(f"{PROBLEM}bridge ")]
+    if vmbr1:
+        assert said == [], ran.stdout
+        assert f"{OK}bridge vmbr1, the template's (proxmox_template_bridge): the token can use it" in ran.stdout
+    else:
+        assert said == [
+            f"{PROBLEM}bridge vmbr1: the token cannot see it on pve (vmbr0): set proxmox_template_bridge in the fleet's"
+            " settings.yml to one it can use, before the template is built"
+        ], ran.stdout
+    assert "proxmox_bridge" not in overrides.read(where, "pve").host.settings
+
+
+@pytest.mark.parametrize(
+    ("card", "template"),
+    [("vmbr1", "vmbr1"), ("vmbr0", "vmbr1"), ("vmbr1", "")],
+    ids=["the_template_s", "another", "unset"],
+)
+def test_the_template_there_has_its_card_s_bridge_written_only_where_the_template_s_bridge_is_unset(
+    lab, card, template
+) -> None:
+    # Review 449, H1: the first init after the deploy that built the template on proxmox_template_bridge's vmbr1, and a
+    # template on vmbr0 the setting since moved from, which deploy rebuilds: the card's bridge is said, never written.
+    # Review 450, L1: with the setting unset, the card's bridge is written, as before card E21.
+    _bridged(lab, card)
+    where = paths.home(REPO)
+    if template:
+        overrides.set(where, "proxmox_template_bridge", template, None, overrides.read(where, "pve").fleet.digest)
+    engine_grant(lab.made.base, "/sdn/zones/localnetwork/vmbr1", BRIDGE_PRIVILEGES)
+    _pve(lab.made.base, "PUT", "fake/bridges", node="pve", bridges="vmbr0,vmbr1")
+    ran = lab.aw("--no-prompt")
+    own = overrides.read(where, "pve").host.settings
+    if template:
+        said = f"{OK}bridge {card}, the template's: not written, as proxmox_template_bridge is {template}"
+        assert said in ran.stdout and "proxmox_bridge" not in own, ran.stdout
+    else:
+        assert f"{OK}bridge {card}, the template's: written into {SETTINGS}" in ran.stdout, ran.stdout
+        assert own["proxmox_bridge"] == card, own
 
 
 # ---------------------------------------------------------------- the privileges ----
