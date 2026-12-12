@@ -231,12 +231,22 @@ git push origin v3.1.0
 `release_signers`' lines; `git verify-tag`, run from the checkout's top, says
 `Good "git" signature for releases@agent-warehouse` where it is, and exits 1 where it is not: then delete the tag
 (`git tag -d <tag>`) and sign it again with that key. [Installing aw](docs/getting-started/install.md) writes the
-signers line out for a first install, which a person takes from the page and never from the tag: a key added to or
-taken out of `release_signers` changes the page in the same commit (`tests/unit/test_docs.py` holds the two equal),
-and the release a first install takes, the page's `tag=` line and the lines it shows, is changed to the new tag on
+signers line out for a first install, which a person takes from the page and never from the tag: a change of key
+changes the page in the commit of its second release, below (`tests/unit/test_docs.py` holds the two equal), and the
+release a first install takes, the page's `tag=` line and the lines it shows, is changed to the new tag on
 `main` before it is tagged. `.github/workflows/release.yml` then publishes the release: the tag's message first, then
 the PRs merged since the previous release, in the sections `.github/release.yml` makes of their labels. It refuses a
 lightweight tag, a name that is not a version, a commit `main` does not have, a tag whose last armoured block is not
-an SSH signature, a tag `git verify-tag` does not take against `release_signers` at the tagged commit, and a signed
-tag whose own object names another tag (an older release pushed under a new version's name), before it publishes
-anything; delete such a tag (`git push origin :refs/tags/<tag>`, then `git tag -d <tag>`) and tag again.
+an SSH signature, a tag `git verify-tag` does not take against `release_signers` at the tagged commit or at the release
+before it, and a signed tag whose own object names another tag (an older release pushed under a new version's name),
+before it publishes anything; delete such a tag (`git push origin :refs/tags/<tag>`, then `git tag -d <tag>`) and tag
+again.
+
+**A change of key takes two releases.** `aw install` checks a new release against the `release_signers` of the release
+that runs, never the new one's ([§16.3](docs/architecture/engine/3-cli.md)), so the release workflow checks each tag
+against `release_signers` at its commit, as a first install does, and at the release before it, the newest older `v*`
+tag on `main` by Semantic Versioning (a prerelease below its release), as an upgrade from that release does. The first
+release names both keys in `release_signers` and is signed by the old key; the next names the new key alone and is
+signed by the new key, and its commit changes the signers line [Installing aw](docs/getting-started/install.md) writes.
+`tests/unit/test_aw_release_signers.py` and `tests/unit/test_docs.py` hold the file to one key and the page to it: the
+first release's commit lets them take both keys, the second's holds them to the new one.

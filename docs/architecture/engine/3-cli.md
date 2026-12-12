@@ -323,7 +323,8 @@ git that writes the tree given `-c core.hooksPath=/dev/null -c core.fsmonitor=fa
 one a hooks folder of theirs or a relative `core.hooksPath` finds in the tree) and no monitor runs; git takes the
 environment's proxy itself. git's warning that the tag is not a commit, which newer git says on
 `clone --branch` of an annotated tag, is dropped from what the run says (`install.py`'s `not_a_commit`). The check: `release.verify` against the running program's `release_signers` as read, through
-the copy, never the new tree's own, so each release vouches for the next and a change of key is signed by the old one.
+the copy, never the new tree's own, so each release vouches for the next and a change of key is signed by the old one
+(the release workflow refuses a tag that the release before it on `main` does not vouch for: [CI](../ci.md)).
 Its refusal names the repository the tag came from and that program's `release_signers`, in git's words too, never the
 staging folder or the copy, which are gone when it is read and sit wherever `tempfile` puts them (`$TMPDIR` on macOS).
 Only then is the tree checked out (`git checkout --force --detach` of the tag's commit), so that a filter or anything
