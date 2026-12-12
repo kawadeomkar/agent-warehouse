@@ -12,7 +12,7 @@ description = "The controller's Python for the playbooks, and the linters and te
 requires-python = ">=3.13"
 # What the playbooks, and the new engine beside them (tools/aw), need on the controller.
 dependencies = [
-    "ansible-core==2.22.0",
+    "ansible-core==2.22.1",
     # The new engine's vault: one age file of named secrets, encrypted whole (lib/claude_vm/fleet/sealed.py).
     "pyrage==1.4.0",
     # The vendors' certificates: certifi's list, named by its path (lib/claude_vm/vendors/trust.py).
