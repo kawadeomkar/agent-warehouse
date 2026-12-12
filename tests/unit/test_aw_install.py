@@ -507,6 +507,29 @@ def test_a_first_install_whose_python_install_fails_ends_with_uv_s_own_error_and
     assert "exec" not in result.stderr and _uv_runs(world) == [] and not (world.data / "releases").exists()
 
 
+@pytest.mark.parametrize("under", ["checkout", "start"])
+def test_a_relative_uv_is_found_where_a_first_install_runs_it(world, under) -> None:
+    """Review 448's L1 (card H47): a first install runs uv in the checkout's folder, so a relative UV is looked for
+    there, never in the folder aw was started in: one the checkout holds runs, one the start alone holds is no uv."""
+    clone, start = world.top / "clone", world.top / "project"
+    _git(world.top, "clone", "-q", "--branch", "v1.0.0", str(world.source), str(clone))
+    start.mkdir()
+    (clone if under == "checkout" else start).joinpath("bin").mkdir()
+    (clone if under == "checkout" else start).joinpath("bin", "uv").symlink_to(world.uv / "uv")
+    env = {"PYTHON": "", "UV": "./bin/uv", "UV_STAND_IN_FIND": str(Path(sys.base_prefix) / "bin" / "python3")}
+    words = ("install", "--from", str(clone))
+    result = run_launcher(*words, home=world.home, launcher=clone / "aw", cwd=start, env=env, first_on_path=(world.uv,))
+    if under == "checkout":
+        assert result.returncode == EXITS["done"], result.stderr
+        assert _uv_python(world)[0] == ["python", "find", "--managed-python", "--system", "3.14"]
+    else:
+        assert (result.returncode, _uv_python(world)) == (1, []), result.stderr
+        assert result.stderr == (
+            "error: no ./bin/uv: install uv (https://docs.astral.sh/uv/getting-started/installation/), or name it with"
+            " UV=\n"
+        )
+
+
 def test_a_first_install_from_a_checkout_with_its_own_environment_runs_on_it(world) -> None:
     """Review 444's low (card H47): install --from in a checkout that has its own environment runs on that one, as
     before H47, and asks uv for no Python of its own."""

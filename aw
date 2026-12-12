@@ -174,7 +174,7 @@ first_install() {
 
 # §16.3
 first_python() {
-  command -v "$uv" >/dev/null 2>&1 || {
+  (cd "$checkout" && command -v "$uv") >/dev/null 2>&1 || {
     printf '%s\n' "error: no $uv: install uv (https://docs.astral.sh/uv/getting-started/installation/), or name it with UV=" >&2
     exit 1
   }
@@ -397,6 +397,10 @@ managed)
   # Started in another repository, the checkout's own is made only where it was asked for (aw install): python3 on PATH
   # may be that project's virtualenv, which a person may have meant, so PYTHON is named, as tools/env-run
   # --started=elsewhere --bin names it. Started in a folder it cannot read, none is made: aw install is refused there.
+  if ! [ -x "$python" ] && [ "$where" = unread ] && first_install "$@"; then
+    printf '%s\n' "error: this checkout has no Python environment yet, and aw was started in a folder it cannot read, which may be another project's: run the same command from a folder it can read" >&2
+    exit 1
+  fi
   if ! [ -x "$python" ] && [ "$where" = unread ]; then
     printf '%s\n' "error: this checkout has no Python environment yet, and aw was started in a folder it cannot read, which may be another project's, so python3 on PATH is not taken: set PYTHON to a virtualenv of this project's, or run $(program) install from a folder it can read, which makes this checkout's own" >&2
     exit 1

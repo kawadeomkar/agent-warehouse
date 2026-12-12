@@ -1268,15 +1268,19 @@ def test_started_in_a_folder_it_cannot_read_the_launcher_runs_nothing_on_path(ho
     _uv(tmp_path)
     if how == "gone" or os.geteuid() != 0:
         # A first install (install --from) too, which asks python3 nothing, by the shell's own check (review 444, B3).
-        for words in (("install",), ("install", "--from", str(checkout))):
+        # It is told to run the same words from a folder it can read, never the roads it keeps off (review 448, L2).
+        unread = "error: this checkout has no Python environment yet, and aw was started in a folder it cannot read,"
+        said = {
+            ("install",): f"{unread} which may be another project's, so python3 on PATH is not taken: set PYTHON to a"
+            f" virtualenv of this project's, or run {shlex.quote(str(checkout / 'aw'))} install from a folder it can"
+            " read, which makes this checkout's own\n",
+            ("install", "--from", str(checkout)): f"{unread} which may be another project's: run the same command from"
+            " a folder it can read\n",
+        }
+        for words, sentence in said.items():
             refused = _from_taken_away(home, checkout, start, bin_dir, env, *words)
             assert (refused.returncode, refused.stdout, _uv_runs(tmp_path)) == (1, "", []), refused.stderr
-            assert _past_the_shell_s_word(refused.stderr) == (
-                "error: this checkout has no Python environment yet, and aw was started in a folder it cannot read,"
-                " which may be another project's, so python3 on PATH is not taken: set PYTHON to a virtualenv of this"
-                f" project's, or run {shlex.quote(str(checkout / 'aw'))} install from a folder it can read, which makes"
-                " this checkout's own\n"
-            )
+            assert _past_the_shell_s_word(refused.stderr) == sentence
             start.mkdir(exist_ok=True)
             (tmp_path / "taken").unlink()
     data = subprocess.check_output([checkout / "tools" / "env-run", "--data"], env=environment(home, env), text=True)
