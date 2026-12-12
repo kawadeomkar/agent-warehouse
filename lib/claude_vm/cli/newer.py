@@ -22,7 +22,6 @@ READS = (
     ("find", "--managed-python", "--system", install.MANAGED_PYTHON),
     ("list", install.MANAGED_PYTHON, "--output-format", "json"),
 )
-UNSET = ("VIRTUAL_ENV", "CONDA_PREFIX", "UV_INTERNAL__PARENT_INTERPRETER")
 
 
 class Signalled(BaseException):
@@ -78,11 +77,11 @@ def _answered(source: str, running: str, root: Path, cwd: Path, environ: Mapping
 
 def interpreter(environ: Mapping[str, str], cwd: Path) -> tuple[bool, str]:
     """--newer's line of the interpreter, from READS (uv python find --managed-python --system 3.14 and uv python list
-    3.14 --output-format json), run in cwd with no variable UNSET names and PATH the folder of the uv they run alone,
-    which need no network; with whether uv answered so, its refusal where it did not."""
+    3.14 --output-format json), run in cwd with release.for_uv's environment and PATH the folder of the uv they run
+    alone, which need no network; with whether uv answered so, its refusal where it did not."""
     # §16.3
     answers = []
-    kept = {name: value for name, value in release.cleaned(environ).items() if name not in UNSET}
+    kept = release.for_uv(environ)
     uv = shutil.which("uv", path=kept["PATH"])
     if uv:
         kept["PATH"] = os.path.dirname(uv)

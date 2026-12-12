@@ -24,6 +24,7 @@ SAID = 600
 REFUSING = "/usr/bin/false"
 SSH_ARMOUR = b"-----BEGIN SSH SIGNATURE-----"
 ARMOUR = b"-----BEGIN "
+UNSET = ("VIRTUAL_ENV", "CONDA_PREFIX", "UV_INTERNAL__PARENT_INTERPRETER")
 
 
 def git(signers: str, *words: str) -> list[str]:
@@ -90,6 +91,12 @@ def cleaned(env: Mapping[str, str]) -> dict[str, str]:
     found = [each for each in kept.get("PATH", "").split(os.pathsep) if os.path.isabs(each)]
     kept["PATH"] = os.pathsep.join(found) or os.defpath
     return kept
+
+
+def for_uv(env: Mapping[str, str]) -> dict[str, str]:
+    """env cleaned for a uv that finds or syncs a Python: no variable UNSET names, whose Python uv would run."""
+    # §16.3
+    return {name: value for name, value in cleaned(env).items() if name not in UNSET}
 
 
 async def captured(
