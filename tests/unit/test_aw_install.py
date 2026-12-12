@@ -595,6 +595,22 @@ def test_aw_ends_quietly_with_its_status_when_its_standard_output_is_closed(worl
     assert [each.read()["outcome"] for each in _jobs()] == ["succeeded"] * 2
 
 
+def test_a_verb_s_failed_status_is_kept_when_standard_output_is_closed(monkeypatch, capsys) -> None:
+    """Review 440's Later 4 (card H49): the status kept on a closed output is the verb's own, a failure's too, never 0
+    for every closed output; nothing said on standard error."""
+    read, write = os.pipe()
+    os.close(read)
+    closed = open(write, "w")
+    monkeypatch.setattr(sys, "stdout", closed)
+    monkeypatch.setattr(main, "_main", lambda argv: print("words no one reads") or 3)
+    try:
+        assert main.main(["aw", "status"]) == 3
+    finally:
+        monkeypatch.undo()
+        closed.close()
+    assert capsys.readouterr().err == ""
+
+
 def _account_s_shell(monkeypatch, where: Path, name: str) -> None:
     """The account database's login shell, a program named name in where, as pwd.getpwuid answers it."""
     shell = where / "shells" / name
