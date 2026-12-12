@@ -109,14 +109,15 @@ nothing, and the two together open every secret of the fleet. No cleanup removes
 
 ### Without a terminal, or scripted
 
-With no terminal, or with `--no-prompt`, `aw init` asks nothing, makes nothing on Proxmox and writes what its command
-line gives it and what its checks settle (below), so it can be scripted. Each answer is an option of `aw init`'s, and the token's secret
-comes from a file, or from the environment, never from the command line, which your shell keeps in its history and
-the process list shows (a word after the options is refused without being said). With no storage or bridge given or
-set, its checks take the default only where it is the one the node lists to the token; where the node lists others,
-they say which, and `--storage` or `--bridge` gives the one to use. The printed script does the same where neither is
-given or set: run there, it takes the node's only one and otherwise stops, naming the option. Nor does it offer to set
-up the API access: run the printed script on the host yourself
+With no terminal, or with `--no-prompt`, `aw init` asks nothing, makes nothing on Proxmox and writes what its
+command line gives it and what its checks settle (below), so it can be scripted. Each answer is an option of
+`aw init`'s, and the token's secret comes from a file, or from the environment, never from the command line, which
+your shell keeps in its history and the process list shows (a word after the options is refused without being said).
+With no storage or bridge given or set, its checks take the default only where it is the one the node lists to the
+token; where the node lists another, alone or beside it, they say which, and `--storage` or `--bridge` gives the one
+to use. The printed script, where neither is given or set, takes the node's only one and otherwise stops, naming the
+option; where the one it took is not the default, give that same one to `aw init` with `--storage` (or `--bridge`).
+Nor does it offer to set up the API access: run the printed script on the host yourself
 ([Setting it up yourself](proxmox-access.md#setting-it-up-yourself)) and hand over the secret it prints:
 
 ```console

@@ -244,6 +244,20 @@ def test_a_default_none_chose_has_no_path_of_its_own_checked_for_privileges(lab)
     assert "/storage/local-lvm" not in ran.stdout and "localnetwork/vmbr0" not in ran.stdout, ran.stdout
 
 
+def test_the_template_s_bridge_set_names_the_bridge_with_nobody_there(lab) -> None:
+    # Review 445, H4: proxmox_template_bridge names the bridge the template is built on, so none is refused unasked,
+    # as before card E21.
+    lab.set_up(template=False)
+    where = paths.home(REPO)
+    overrides.unset(where, "proxmox_bridge", "pve", overrides.read(where, "pve").host.digest)
+    overrides.set(where, "proxmox_template_bridge", "vmbr1", None, overrides.read(where, "pve").fleet.digest)
+    engine_grant(lab.made.base, "/sdn/zones/localnetwork/vmbr1", ",".join(sorted(privileges.needed("bridge"))))
+    _pve(lab.made.base, "PUT", "fake/bridges", node="pve", bridges="vmbr0,vmbr1")
+    ran = lab.aw("--no-prompt")
+    assert not [each for each in _lines(ran, PROBLEM) if "bridge" in each or "vmbr" in each], ran.stdout
+    assert f"{OK}bridge vmbr0: the token can use it, written into {SETTINGS}" in ran.stdout, ran.stdout
+
+
 # ---------------------------------------------------------------- the privileges ----
 
 

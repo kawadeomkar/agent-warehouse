@@ -615,11 +615,14 @@ async def _route(at: _Run) -> None:
 
 
 def _unasked(at: _Run, what: str, default: str, node: str, reported: Sequence[str]) -> bool:
-    """Card E21: where the host's own settings.yml sets no storage (or bridge) and the node lists the token any but the
-    default alone, a problem naming init's option that gives one, since no default is taken unasked; whether it was."""
+    """Card E21: where the host's own settings.yml sets no storage (or bridge, nor the fleet proxmox_template_bridge)
+    and the node lists the token any but the default alone, a problem naming init's option that gives one, since no
+    default is taken unasked; whether it was."""
     setting = f"proxmox_{what}"
     listed = proxmox_names(reported, what)
     if at.own.get(setting) not in (None, "") or not listed or listed == [default]:
+        return False
+    if what == "bridge" and at.settings.get("proxmox_template_bridge") not in (None, ""):
         return False
     at.unasked.add(what)
     at.say(
