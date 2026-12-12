@@ -148,7 +148,7 @@ def _uv(where: Path) -> Path:
     """A uv that records its words, the variables it is given and where it ran, its PATH and GIT_DIR apart, and apart
     again VIRTUAL_ENV, CONDA_PREFIX and UV_INTERNAL__PARENT_INTERPRETER; runs, as real uv 0.13.5 does on a sync, a find
     and a list but its --only-downloads (H53's probes), the Python UV_INTERNAL__PARENT_INTERPRETER names and conda's
-    base, CONDA_PREFIX where CONDA_DEFAULT_ENV=base; makes
+    base, CONDA_PREFIX where CONDA_DEFAULT_ENV=base (one of the ways uv takes it for the base); makes
     the environment it is given a wrapper of the suite's Python, so that the release runs, which records the path and
     the words it was started with in python.started, and passes over the compile of lib/claude_vm, its path kept in
     compiled.by, unless the file compiles is in this folder; with UV_STAND_IN_SLEEP set, writes its pid and sleeps
@@ -1288,8 +1288,8 @@ def test_the_release_line_says_the_newest_release_above_the_running_one_or_none(
 
 
 def test_the_interpreter_s_line_says_what_this_uv_knows_or_that_uv_cannot_be_asked(home, tmp_path) -> None:
-    """uv's answers through the stand-in; uv absent, a sentence. Then the line from answers that are no patch of 3.14
-    or no list of downloads, in this process."""
+    """uv's answers through the stand-in; uv absent, a sentence. Then, in this process, the line where the patch
+    installed is above every download or none is listed, and from answers that are no patch of 3.14 or no list."""
     folder = _uv(tmp_path)
     found = folder / "uv-python" / "cpython-3.14-linux-x86_64-gnu" / "bin" / "python3.14"
     (folder / "newest.json").write_text(json.dumps([THREADED_PATCH, INSTALLED_PATCH]))
@@ -1304,6 +1304,9 @@ def test_the_interpreter_s_line_says_what_this_uv_knows_or_that_uv_cannot_be_ask
     }
     for row, (env, line) in rows.items():
         assert reading.interpreter(env, folder) == line, row
+    # A download older than the patch installed is never one aw install upgrades to (review 451, Later 1).
+    for listed in (json.dumps([{**KNOWN_PATCH, "version": "3.14.5"}]), "[]"):
+        assert install.interpreter_line(str(found), "3.14.7", listed, folder) == PATCH_NEWEST, listed
     for version, listed, why in (("3.14", "[]", "names 3.14, which is no patch of 3.14"), ("3.14.7", "{}", "no list")):
         with pytest.raises(ValueError, match=why):
             install.interpreter_line(str(found), version, listed, folder)
@@ -1312,9 +1315,10 @@ def test_the_interpreter_s_line_says_what_this_uv_knows_or_that_uv_cannot_be_ask
 def test_newer_s_reads_take_and_run_no_python_but_uv_s_own_on_any_road(home, tmp_path) -> None:
     """uv takes, and runs to read it (its .pth files with it), the virtualenv VIRTUAL_ENV names, the conda environment
     CONDA_PREFIX names or a .venv above the folder unless find is given --system; conda's base and the Python
-    UV_INTERNAL__PARENT_INTERPRETER names on a find; each python3 on PATH, uv's own folder's first, on a list but its
-    --only-downloads; and, with no 3.14 of its own, the first python3 on PATH unless find is given --managed-python
-    (reviews 443 and 447; H53's probes of uv 0.13.5). On each road --newer runs none, and says uv's own 3.14."""
+    UV_INTERNAL__PARENT_INTERPRETER names on a find; each python3 on PATH, an activated virtualenv's among them, on
+    a list but its --only-downloads; and, with no 3.14 of its own, the first python3 on PATH unless find is given
+    --managed-python (reviews 443, 447 and 451; H53's probes of uv 0.13.5). On each road --newer runs none but uv's
+    own 3.14, and says it."""
     folder = _uv(tmp_path)
     ran = tmp_path / "ran"
     venvs = ("anc/.venv/bin/python", "anc/.venv/bin/python3", "conda/bin/python", "conda/bin/python3")

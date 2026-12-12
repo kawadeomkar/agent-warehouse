@@ -77,7 +77,8 @@ def _answered(source: str, running: str, root: Path, cwd: Path, environ: Mapping
 def interpreter(environ: Mapping[str, str], cwd: Path) -> tuple[bool, str]:
     """--newer's line of the interpreter, from READS (uv's own 3.14, by its path and by its version, and the downloads
     of 3.14 this uv knows), run in cwd with release.for_uv's environment, none of which searches PATH or needs the
-    network; with whether uv answered so, its refusal where it did not."""
+    network unless python-downloads-json-url names a remote file; with whether uv answered so, its refusal where it
+    did not."""
     # §16.3
     answers = []
     kept = release.for_uv(environ)
