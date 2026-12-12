@@ -615,14 +615,11 @@ async def _route(at: _Run) -> None:
 
 
 def _unasked(at: _Run, what: str, default: str, node: str, reported: Sequence[str]) -> bool:
-    """Card E21: where the host's own settings.yml sets no storage (or bridge, nor the fleet proxmox_template_bridge)
-    and the node lists the token any but the default alone, a problem naming init's option that gives one, since no
-    default is taken unasked; whether it was."""
+    """Card E21: where the host's own settings.yml sets no storage (or bridge) and the node lists the token any but the
+    default alone, a problem naming init's option that gives one, since no default is taken unasked; whether it was."""
     setting = f"proxmox_{what}"
     listed = proxmox_names(reported, what)
     if at.own.get(setting) not in (None, "") or not listed or listed == [default]:
-        return False
-    if what == "bridge" and at.settings.get("proxmox_template_bridge") not in (None, ""):
         return False
     at.unasked.add(what)
     at.say(
@@ -664,7 +661,8 @@ async def _storage(at: _Run, node: str) -> None:
 
 async def _bridge(at: _Run, node: str, found: judging.Compared | None, bridges: Sequence[str]) -> None:
     """The bridge: where the template is there, its network cards' (each held to SDN.Use above), the first settled
-    where none is set; before it is built, the one in effect, as the node lists it to the token (_unasked)."""
+    where none is set; before it is built, the one in effect, as the node lists it to the token (_unasked), the
+    template's where the fleet sets proxmox_template_bridge, which nothing settles (review 446)."""
     from ..pve.answers import ProxmoxError
     from ..vendors.transport import TransportError
 
@@ -674,7 +672,8 @@ async def _bridge(at: _Run, node: str, found: judging.Compared | None, bridges: 
         if written:
             at.say(OK, f"bridge {bridges[0]}, the template's: {at.into}")
         return
-    bridge = str(at.settings["proxmox_bridge"])
+    templated = at.settings.get("proxmox_template_bridge") not in (None, "")
+    bridge = str(judging.option(at.settings, "proxmox_template_bridge"))
     if not node:
         at.say(UNCHECKED, f"the bridge {_name(bridge, 'bridge')} is not checked: the node is not known")
         return
@@ -684,14 +683,20 @@ async def _bridge(at: _Run, node: str, found: judging.Compared | None, bridges: 
         at.say(PROBLEM, f"Proxmox would not list the bridges on {node} ({_error(error)})")
         return
     listed = proxmox_names(reported, "bridge")
-    if _unasked(at, "bridge", bridge, node, reported):
+    if not templated and _unasked(at, "bridge", bridge, node, reported):
         return
+    setting = f"proxmox_bridge in {at.settings_file}"
+    if templated:
+        setting = "proxmox_template_bridge in the fleet's settings.yml"
     if bridge not in listed:
         at.say(
             PROBLEM,
             f"bridge {_name(bridge, 'bridge')}: the token cannot see it on {node} ({_listed(reported, 'bridge')})",
-            f"set proxmox_bridge in {at.settings_file} to one it can use, before the template is built",
+            f"set {setting} to one it can use, before the template is built",
         )
+        return
+    if templated:
+        at.say(OK, f"bridge {bridge}, the template's (proxmox_template_bridge): the token can use it")
         return
     written = at.settle("proxmox_bridge", bridge)
     at.say(OK, f"bridge {bridge}: the token can use it{f', {at.into}' if written else ''}")

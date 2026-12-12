@@ -478,13 +478,20 @@ def given(
     environ: Mapping[str, str],
     variable: Variable = UNSET,
 ) -> Given:
-    """values as the dispatch hands them (only what was given, each held by its pattern), each held to its kind, and
-    the token's secret read from --token-secret-file or taken from the environment (variable, taken's): the typed
-    mapping init takes. environ is read for the home a ~ names, never for the secret. Refused, in its words, for the
-    first that is not of its kind, the secret never said, and for --set of the storage or the bridge, which --storage
-    and --bridge give and init writes (review 445)."""
+    """values as the dispatch hands them (only what was given, each held by its pattern), each held to its kind, and the
+    token's secret read from --token-secret-file or taken from the environment (variable, taken's): the typed mapping
+    init takes. environ is read for the home a ~ names, never for the secret. Refused, in its words, for the first that
+    is not of its kind, the secret never said, and for --set of the storage or the bridge, which --storage and --bridge
+    give and init writes, or of the template's bridge, the fleet's, which aw settings writes (review 446)."""
     for word in settings:
         name = str(word).partition("=")[0]
+        if name == "proxmox_template_bridge":
+            raise Refused(
+                said(
+                    "init takes no --set {name}: it is the fleet's setting, which {settings} writes",
+                    {"name": name, "settings": Line("settings", {"name": name, "value": PLACEHOLDER})},
+                )
+            )
         if name in ("proxmox_storage", "proxmox_bridge"):
             option = name.removeprefix("proxmox_")
             raise Refused(
@@ -1835,11 +1842,13 @@ async def _offer(
     host_flag = typed.host
     asking.step("access")
     carried = {"storage": typed.storage, "bridge": typed.bridge}
+    templated = False
     try:
         node = str(own.get("proxmox_node") or "") or await _node(shell, address, _way_on(found, typed, (), carried))
         chosen = {what: getattr(typed, what) or _named(found.values[LISTED[what][0]]) for what in ("storage", "bridge")}
         if not chosen["bridge"] and (template_bridge := _named(found.values["proxmox_template_bridge"])):
             chosen["bridge"] = carried["bridge"] = template_bridge
+            templated = True
 
         def render(storage: str, bridge: str) -> tuple[access.Host, str]:
             return _script(
@@ -2099,7 +2108,8 @@ async def _offer(
         if stop:
             raise Refused(stop)
     asking.step("access", "done")
-    typed = dataclasses.replace(typed, node=node, storage=chosen["storage"], bridge=chosen["bridge"])
+    bridge = typed.bridge if templated else chosen["bridge"]
+    typed = dataclasses.replace(typed, node=node, storage=chosen["storage"], bridge=bridge)
     if secret is not None:
         typed = dataclasses.replace(typed, secret=secret, secret_from="the token's secret the access script printed")
     return typed, _Offered(made, tuple(ran), secret, tuple(wrote), fleet_id)
@@ -2418,7 +2428,8 @@ async def _the_host(
             for key in LISTED:
                 asking.passed(key, "skipped")
         elif asking is not None:
-            typed = await _the_lists(asking, client, typed, own, address)
+            template_bridge = _named(found.values["proxmox_template_bridge"])
+            typed = await _the_lists(asking, client, typed, own, address, template_bridge)
     finally:
         if client is not None:
             client.close()
@@ -2426,18 +2437,24 @@ async def _the_host(
 
 
 async def _the_lists(
-    asking: _Asking, client: Proxmox | None, typed: Given, own: Mapping[str, object], address: str
+    asking: _Asking,
+    client: Proxmox | None,
+    typed: Given,
+    own: Mapping[str, object],
+    address: str,
+    template_bridge: str = "",
 ) -> Given:
-    """The node, the storage and the bridge, each asked where the host's own settings.yml sets none and none was given:
-    a menu of what the host lists to the token (none without a token's secret, and a storage or a bridge none without a
-    node). Each answer is then a value given."""
+    """The node, the storage and the bridge, each asked where the host's own settings.yml sets none and none was given,
+    the bridge never where the fleet's proxmox_template_bridge names it (review 446): a menu of what the host lists to
+    the token (none without a token's secret, and a storage or a bridge none without a node). Each answer is then a
+    value given."""
     import asyncio
 
     from ..pve.answers import ProxmoxError
     from ..vendors.transport import TransportError
 
     node = str(own.get("proxmox_node") or typed.node)
-    given_now = {"node": typed.node, "storage": typed.storage, "bridge": typed.bridge}
+    given_now = {"node": typed.node, "storage": typed.storage, "bridge": typed.bridge or template_bridge}
     for what in ("node", "storage", "bridge"):
         setting, word, title, _path = LISTED[what]
         if given_now[what] or own.get(setting) not in (None, ""):
