@@ -103,6 +103,7 @@ from ..ssh import runner
 from ..text import one_line
 from ..vendors.transport import TimedOut, TransportError, Unreachable
 from . import fleet_keys, record
+from .record import Record
 
 if TYPE_CHECKING:
     from ..secret import Secret
@@ -212,7 +213,7 @@ class Target:
     vmid: int
     user: str
     address: str = ""
-    record: record.Record | None = None
+    record: Record | None = None
     running: bool = False
     template: bool = False
     unread: str = ""

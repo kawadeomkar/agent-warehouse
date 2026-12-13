@@ -10,7 +10,7 @@ import contextlib
 import os
 import signal
 import sys
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Generator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -116,7 +116,7 @@ def _across(opts: status_inputs.Opts, every: list[dict[str, object]], key: Secre
 
 
 @contextlib.contextmanager
-def _taken() -> Iterator[None]:
+def _taken() -> Generator[None]:
     """The first SIGTERM, SIGHUP or SIGQUIT taken as a Ctrl-C, which ends every read, and those after it as none; one
     ignored on the way in stays ignored. A SIGQUIT goes on as a signal proc.py's hold keeps off a start: the first of
     SIGTERM and SIGHUP taken, else SIGINT, handed to a KeyboardInterrupt where it is not Python's own."""

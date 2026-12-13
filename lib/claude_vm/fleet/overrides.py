@@ -510,6 +510,7 @@ def _loader():
     and an alias is how a small file is made to read as a large one; and a scalar it cannot make a value of
     (UNREADABLE), by its line."""
     import yaml
+    import yaml.composer
 
     class Literals(yaml.SafeLoader):
         # YAML 1.2's integers alone (INTEGER), in place of YAML 1.1's, which the safe loader resolves.

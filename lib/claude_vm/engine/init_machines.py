@@ -116,7 +116,7 @@ async def check(home: paths.Home, run: Any, *, environ: Mapping[str, str], key: 
             found = await asyncio.to_thread(fleet.requested, host, listed, change=False, addresses=False)
             route = await routes.settle(run, host, vms=False)
             reached = await route.targets(found.targets)
-        except (fleet.Refused, routes.Refused, routes.Unusable) as error:
+        except (fleet.Refused, routes.Refused) as error:
             return _unchecked(error)
         each = [_machine(run, host, target, at) for target, at in zip(found.targets, reached, strict=True)]
         return Checked(tuple(check for checks in await asyncio.gather(*each) for check in checks))

@@ -54,7 +54,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Generator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Protocol, cast
@@ -351,7 +351,7 @@ def _seal(where: paths.Home, identity: Identity, held: _Held, number: int, *, ke
 
 
 @contextlib.contextmanager
-def _locked(where: paths.Home) -> Iterator[int]:
+def _locked(where: paths.Home) -> Generator[int]:
     """fleet.json's short lock, which fleet.json's writer holds too, for the block: yields fleet.json's number
     for the vault, read under it. Refused where there is no fleet.json, before any folder is made, or where a link
     stands where the fleet's folder goes."""
@@ -369,7 +369,7 @@ def _locked(where: paths.Home) -> Iterator[int]:
 
 
 @contextlib.contextmanager
-def held(where: paths.Home) -> Iterator[None]:
+def held(where: paths.Home) -> Generator[None]:
     """The vault's short lock for the block, the one each write holds: a reader that takes it waits out a write, a
     rotation's two renames among them (fleet/vaultkey.py)."""
     with _locked(where):

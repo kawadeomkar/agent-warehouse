@@ -137,7 +137,7 @@ import os
 import shlex
 import stat
 import sys
-from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, MutableMapping, Sequence
+from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping, MutableMapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -1812,7 +1812,7 @@ def _ran_of(
 
 
 @contextlib.asynccontextmanager
-async def _said_if_ended(asking: _Asking, sentence: str, held: Sequence[bool]) -> AsyncIterator[None]:
+async def _said_if_ended(asking: _Asking, sentence: str, held: Sequence[bool]) -> AsyncGenerator[None]:
     """The y's phase, whose end by a second Ctrl-C, the grace's end, SIGHUP or SIGTERM says sentence (the token's
     delete line) where held[0] is still false then: a token the run may have made, its secret held nowhere."""
     import asyncio

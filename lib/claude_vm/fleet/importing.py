@@ -11,7 +11,7 @@ import os
 import shutil
 import stat
 import tempfile
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Generator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -243,7 +243,7 @@ class Interrupts:
         self.came = False
 
     @contextlib.contextmanager
-    def taken(self) -> Iterator[Interrupts]:
+    def taken(self) -> Generator[Interrupts]:
         import signal
         import threading
 
@@ -281,7 +281,7 @@ class Interrupts:
             raise KeyboardInterrupt
 
     @contextlib.contextmanager
-    def held(self) -> Iterator[None]:
+    def held(self) -> Generator[None]:
         self.holding += 1
         try:
             yield
@@ -300,7 +300,7 @@ INTERRUPTS = Interrupts()
 
 
 @contextlib.contextmanager
-def staged(home: paths.Home, found: Export) -> Iterator[paths.Home]:
+def staged(home: paths.Home, found: Export) -> Generator[paths.Home]:
     """found's files written into a new folder in home's root (paths.staging), locked as its own, with this computer's
     client.yml beside them for the readers, for the block; the folder taken out at its end, and each folder made for it
     above. Its making and its removal are each held whole (INTERRUPTS): a signal is raised once either ends. The

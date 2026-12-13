@@ -19,6 +19,7 @@ from typing import Final
 from claude_vm.control.service.api import Refused
 from claude_vm.fleet import files, sealed, secrets
 from claude_vm.fleet.registry import ValueRule
+from claude_vm.fleet.sealed import Identity
 from claude_vm.schema import patterns
 from claude_vm.secret import Secret
 
@@ -79,7 +80,7 @@ class Store:
         self.recipient = recipient
         self.slots = dict(slots)
         self.kept = dict(kept)
-        self._identity: sealed.Identity | None = None
+        self._identity: Identity | None = None
 
     @classmethod
     def load(cls, folder: Path) -> Store | None:
@@ -118,7 +119,7 @@ class Store:
         self.hold(identity)
         return True
 
-    def opened(self, slot: str, secret: Secret) -> sealed.Identity | None:
+    def opened(self, slot: str, secret: Secret) -> Identity | None:
         """The identity secret opens slot to, not held, or None; Refused slot.unknown where no such slot is,
         Unreadable where the identity's public half is not the recipient the file keeps, the file changed."""
         wrapped = self.slots.get(slot)
@@ -131,7 +132,7 @@ class Store:
             raise Unreadable("the store's recipient is not its identity's: the file was changed")
         return identity
 
-    def hold(self, identity: sealed.Identity) -> None:
+    def hold(self, identity: Identity) -> None:
         """identity, one opened gave, held: the store unsealed."""
         self._identity = identity
 
@@ -187,7 +188,7 @@ class Store:
         """The store's document as its file holds it but its recipient: the ciphertexts and the wrapped slots alone."""
         return _document(None, self.slots, self.kept)
 
-    def _held(self) -> sealed.Identity:
+    def _held(self) -> Identity:
         if self._identity is None:
             raise Refused("store.sealed")
         return self._identity
@@ -251,11 +252,11 @@ def _parsed(data: bytes) -> tuple[str, dict[str, str], dict[str, Kept]]:
     return recipient, slots, found
 
 
-def _wrapped(identity: sealed.Identity, secret: Secret) -> str:
+def _wrapped(identity: Identity, secret: Secret) -> str:
     return base64.b64encode(sealed.age().passphrase.encrypt(str(identity).encode(), secret.reveal())).decode()
 
 
-def _unwrapped(wrapped: str, secret: Secret) -> sealed.Identity | None:
+def _unwrapped(wrapped: str, secret: Secret) -> Identity | None:
     pyrage = sealed.age()
     try:
         text = pyrage.passphrase.decrypt(base64.b64decode(wrapped), secret.reveal())
@@ -270,7 +271,7 @@ def _sealed(recipient: str, entry: str, version: int, plain: str) -> str:
     return pyrage.encrypt(data, [pyrage.x25519.Recipient.from_str(recipient)], armored=True).decode()
 
 
-def _opened(identity: sealed.Identity, entry: str, kept: Kept) -> Secret:
+def _opened(identity: Identity, entry: str, kept: Kept) -> Secret:
     pyrage = sealed.age()
     try:
         plain = json.loads(pyrage.decrypt(kept.age.encode(), [identity]))

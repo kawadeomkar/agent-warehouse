@@ -163,7 +163,6 @@ def init_import(run: Any, **values: Any) -> int:
     --confirm's fleet ID), then each host read and checked as a run, and the folder written; --list shows and writes
     nothing. The exit status."""
     from claude_vm.fleet import vaultkey
-    from claude_vm.hosts import model
     from claude_vm.runs import ask, locks
 
     given, confirm, listing = str(values["import_"]), str(values.get("confirm") or ""), values.get("list") is True
@@ -199,8 +198,6 @@ def init_import(run: Any, **values: Any) -> int:
         return _refused(str(refused))
     except (hosts.Refused, opened.Refused, overrides.Refused, paths.Refused, sealed.Refused) as error:
         return _refused(f"{importing.sentence(error)}: {NOTHING}")
-    except model.Refused as error:
-        return _refused(f"error: {error}: {NOTHING}")
 
 
 def _staged(

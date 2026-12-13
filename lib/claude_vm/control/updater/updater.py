@@ -23,7 +23,7 @@ import sys
 import time
 import tomllib
 import zipfile
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from pathlib import Path
 from types import ModuleType
 from typing import TYPE_CHECKING, Any
@@ -192,7 +192,7 @@ def decode(line: bytes) -> dict[str, Any]:
         raise Refused(f"A request is one line of {LINE} bytes at most.")
     try:
         request = json.loads(line, object_pairs_hook=_once)
-    except (ValueError, UnicodeDecodeError):
+    except ValueError:
         raise Refused("A request is one JSON object on one line, with no member twice.") from None
     if not isinstance(request, dict) or request.get("request") not in REQUESTS:
         raise Refused(f"A request names one of {', '.join(REQUESTS)}.")
@@ -244,7 +244,7 @@ def report(place: Place) -> dict[str, Any]:
 
 
 @contextlib.contextmanager
-def _held(place: Place) -> Iterator[None]:
+def _held(place: Place) -> Generator[None]:
     """The releases' folder locked for one request at a time; Refused where another holds it."""
     try:
         handle = os.open(place.releases, os.O_RDONLY | os.O_DIRECTORY)
@@ -598,7 +598,7 @@ def store_format(path: Path) -> int | None:
 
 
 @contextlib.contextmanager
-def _folder(path: Path) -> Iterator[int | None]:
+def _folder(path: Path) -> Generator[int | None]:
     """path's folder as a descriptor, never opened through a link at its name; None where there is none."""
     try:
         handle = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)

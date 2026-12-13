@@ -81,7 +81,7 @@ import re
 import stat
 import threading
 import time
-from collections.abc import AsyncIterator, Iterator, Mapping, Sequence
+from collections.abc import AsyncGenerator, Generator, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -468,7 +468,7 @@ def take(job: jobs.Job, kind: str, machines: Sequence[tuple[str, str]], policy: 
 
 
 @contextlib.contextmanager
-def exclusive(state: str | os.PathLike[str], command: str) -> Iterator[None]:
+def exclusive(state: str | os.PathLike[str], command: str) -> Generator[None]:
     """The fleet's lock, exclusively, for one write of a verb that is no run (host <name>, vault --rotate), for just
     clean's part of the state folder (prune.py's clean), or for the whole of an install whose job goes outside the fleet
     (cli/install.py's _ran): command, as typed, written as the holder's record (no job, no pid) for a person who reads
@@ -494,7 +494,7 @@ def exclusive(state: str | os.PathLike[str], command: str) -> Iterator[None]:
 
 
 @contextlib.contextmanager
-def releases(folder: str | os.PathLike[str]) -> Iterator[bool]:
+def releases(folder: str | os.PathLike[str]) -> Generator[bool]:
     """The lock of the installed program's releases, folder's RELEASES_LOCK, which are the computer's and no fleet's
     (cli/install.py), a folder that is there: taken exclusively without waiting, True, or False where another holds
     it; let go at the block's end, and never handed to a child."""
@@ -548,7 +548,7 @@ def folder_let_go(held: int) -> None:
 
 
 @contextlib.asynccontextmanager
-async def section(ctx: Context, name: str, *, shared: bool = False, machine: str | None = None) -> AsyncIterator[None]:
+async def section(ctx: Context, name: str, *, shared: bool = False, machine: str | None = None) -> AsyncGenerator[None]:
     """One short section of the run ctx gives, by its lock file's name (lock_sets.section_name, `<word>-<host>`): its
     lock taken, shared or exclusively, waiting for it where another run holds it, with a `waiting` event that names it
     (about machine, by the key its events name: its identity, or a VM's stand-in until its join, runs/job.py; or the
@@ -632,7 +632,7 @@ def _short_path(state: str | os.PathLike[str], target: str | os.PathLike[str], *
 
 
 @contextlib.contextmanager
-def short(state: str | os.PathLike[str], target: str | os.PathLike[str], *, reading: bool = False) -> Iterator[None]:
+def short(state: str | os.PathLike[str], target: str | os.PathLike[str], *, reading: bool = False) -> Generator[None]:
     """target's short lock, for one read and write of it: a lock file of its own in state's locks/, named from target's
     real path, taken exclusively and waited for, this process's other threads before it; let go at the block's end.
     reading makes nothing: where no write has made the lock file, the block runs without it. Refused, never waited

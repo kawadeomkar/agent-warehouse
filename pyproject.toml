@@ -12,7 +12,7 @@ description = "The controller's Python for the playbooks, and the linters and te
 requires-python = ">=3.13"
 # What the playbooks, and the new engine beside them (tools/aw), need on the controller.
 dependencies = [
-    "ansible-core==2.22.0",
+    "ansible-core==2.22.1",
     # The new engine's vault: one age file of named secrets, encrypted whole (lib/claude_vm/fleet/sealed.py).
     "pyrage==1.4.0",
     # The vendors' certificates: certifi's list, named by its path (lib/claude_vm/vendors/trust.py).
@@ -24,7 +24,7 @@ dependencies = [
 # group by default.
 dev = [
     "ansible-lint==26.11.1",
-    "molecule==26.11.1",
+    "molecule==26.12.0",
     "molecule-plugins[docker]==26.11.0",
     # Required by the Docker driver for Molecule
     "docker==7.2.0",
@@ -37,7 +37,7 @@ dev = [
     "ruff==0.17.6",
     # just lint types: the one type checker, over the new engine's code ([tool.pyrefly] below). Pinned exactly, since it
     # releases often and a new release may find what the last did not.
-    "pyrefly==1.4.1",
+    "pyrefly==1.5.2",
     # The uv CI runs: .github/actions/setup installs the version uv.lock pins, so Dependabot
     # bumps it with everything else.
     "uv==0.13.10",
@@ -51,7 +51,7 @@ dev = [
 # Dependabot groups all five.
 docs = [
     "docsible==0.8.0",
-    "zensical==0.1.4",
+    "zensical==0.1.5",
     "markdown==3.11.4",
     "pymdown-extensions==13.1.2",
     "markdown-it-py==4.3.0",
@@ -70,7 +70,7 @@ control = [
     "fido2==2.2.1",
     "segno==1.6.6",
     "starlette==1.10.0",
-    "uvicorn==0.54.0",
+    "uvicorn==0.55.0",
 ]
 
 [tool.uv]
@@ -148,6 +148,24 @@ project-includes = [
 # The files that failed the preset when the gate came (A17): a list that only shrinks, a file leaving it in the change
 # that makes it pass. tests/unit/test_aw_types.py holds it.
 project-excludes = []
+
+# The kinds of finding Pyrefly 1.5 added, each either an error, every finding of it fixed so that none comes back, or
+# off for the reason beside it. An except clause that one before it already takes is dead code or a wrong order: fixed,
+# never turned off.
+[tool.pyrefly.errors]
+deprecated = "error"
+implicit-import = "error"
+redundant-cast = "error"
+unreachable-except-clause = "error"
+# A str(), int() or bool() of a value already typed so is how a value read from outside (the environment, a document,
+# a setting, a module's arguments) is held to the type its annotation only promises: the check cannot tell one from a
+# conversion that does nothing, and taking one away would change what a run does with a value of another type.
+unnecessary-type-conversion = false
+# PyYAML ships no types, and its stubs are a package of their own: what it gives is checked where it is read.
+untyped-import = false
+# It reads a flag as constant after a narrowing that a write it cannot see ends, another task's across an await or a
+# closure's nonlocal: every finding of it here was one.
+redundant-condition = false
 
 [tool.ruff]
 line-length = 120

@@ -336,7 +336,7 @@ class Read:
         try:
             key = vaultkey.open(self.home, key_file=key_file, key_command=key_command, environ=self.environ)
             self.opened = dict(sealed.read(self.home, key) or {})
-        except (vaultkey.Refused, sealed.Refused) as error:
+        except vaultkey.Refused as error:
             self.unread = VAULT_UNREAD + str(error).removeprefix("error: ")
 
     # ------------------------------------------------------------------------------------------- the forms ----
@@ -731,7 +731,7 @@ def _hunted(read: Read) -> _Hunted:
     try:
         key = vaultkey.open(read.home, key_file=key_file, key_command=key_command, environ=read.environ)
         opened = sealed.read(read.home, key) or {}
-    except (vaultkey.Refused, sealed.Refused) as error:
+    except vaultkey.Refused as error:
         raise _Refused(f"{VAULT_SHUT} ({str(error).removeprefix('error: ')})") from None
     held = tuple(
         value

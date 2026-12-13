@@ -67,7 +67,7 @@ import sys
 import threading
 import time
 import weakref
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Generator, Mapping
 from typing import IO, NoReturn, Protocol, override
 
 from claude_vm.runs import job as jobs
@@ -109,7 +109,7 @@ def _the_log(job: jobs.Job, stream: IO[str]) -> bool:
         return False
     try:
         mine, its = os.fstat(stream.fileno()), os.fstat(held)
-    except (OSError, ValueError, AttributeError, io.UnsupportedOperation):
+    except (OSError, ValueError, AttributeError):
         return False
     return (mine.st_dev, mine.st_ino) == (its.st_dev, its.st_ino)
 
@@ -347,7 +347,7 @@ class Live:
         """The stream's width, for what is said above the region and the summary: WIDTH where it is no terminal."""
         try:
             return os.get_terminal_size(self._stream.fileno()).columns
-        except (OSError, ValueError, AttributeError, io.UnsupportedOperation):
+        except (OSError, ValueError, AttributeError):
             return WIDTH
 
     def _look(self, now: float) -> None:
@@ -442,7 +442,7 @@ class Live:
 
     # --- a question -------------------------------------------------------------------------------------------
     @contextlib.contextmanager
-    def aside(self) -> Iterator[None]:
+    def aside(self) -> Generator[None]:
         """The region out of the way of a question asked inside, as the region steps aside for a prompt
         (tui/live_region.py's LiveRegion.aside): erased and paused, the echo on; after, the echo off again and the
         region drawn once the run has worked half a second more. What this view would say meanwhile, standard error's

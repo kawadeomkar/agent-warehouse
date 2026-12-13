@@ -60,7 +60,7 @@ The rules that bind the system layer: the layer-1 play (`playbooks/system.yml`, 
   with its owner: `10-` and `15-` are `common`'s, `20-` is `vscode_server`'s. The `vscode_server` scenario's side
   effect and `tests/unit/test_filters.py`'s `TestSshdMatchSpec` hold it.
 - **ansible-core 2.22**: a non-boolean conditional is a fatal error, not a warning. The role scenarios
-  (`roles/common/molecule/default` and the rest) and `molecule/system` run the roles' conditionals on 2.22.0, the
+  (`roles/common/molecule/default` and the rest) and `molecule/system` run the roles' conditionals on 2.22.1, the
   version `pyproject.toml` pins, which no unit test holds
   ([§11.2](../../docs/architecture/testing.md#112-role-scenarios--just-test-role)).
 - **A conditional decodes a string literal's escapes; `{{ }}` does not.** Ansible evaluates `when`, `changed_when`,
