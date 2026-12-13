@@ -40,11 +40,12 @@ processes, the command line's checks and its printer, and the live view. `CLAUDE
   hidden answer a `Secret`; what was typed and not read is thrown away, and a Ctrl-C or a Ctrl-Z puts the terminal's
   settings back as found (`tests/unit/test_aw_ask.py`).
 - **`aw deploy` is drawn live, and nothing a person must read is drawn only there.** Read
-  [What `aw deploy` shows](../../docs/guides/runs.md#what-aw-deploy-shows) first. Every event of a run reaches its text log,
-  line for line and in order (`tests/unit/test_aw_logs.py`); what a VM said is drawn as one line of plain text; reports,
-  failures and NEXT STEPS are said above the region for good, whole, a report wrapped and never cut, and a refusal the
-  person chose is said as their answer, never as a failure (`tests/unit/test_aw_run_view.py`). Piped, or with `-v`,
-  nothing is drawn, and nothing in `runs/` writes an escape sequence or reads `/dev/tty` itself
+  [What `aw deploy` shows](../../docs/guides/runs.md#what-aw-deploy-shows) first. Every event of a run reaches its text
+  log, line for line and in order (`tests/unit/test_aw_logs.py`); what a VM said is drawn as one line of plain text;
+  reports, failures and NEXT STEPS are said above the region for good, whole, a report wrapped and never cut, and a
+  refusal the person chose is said as their answer, never as a failure (`tests/unit/test_aw_run_view.py`); so is a wait
+  for you, its page on its own line, GitHub's code kept on the region's line (`tests/unit/test_aw_live_waits.py`).
+  Piped, or with `-v`, nothing is drawn, and nothing in `runs/` writes an escape sequence or reads `/dev/tty` itself
   (`tests/unit/test_aw_live.py`).
 - **One run that changes something at a time on each machine, from a terminal or MCP.** Read
   [§4.16](../../docs/architecture/lifecycle.md#416-a-run-one-process-its-job-its-locks-and-its-end) first. Every such run takes

@@ -1094,9 +1094,9 @@ ended is to come, `○`, in a stage begun after its end); under the running
 stage its steps, and under the stage or step under way each machine's latest line of work (`latest`, where `tui/run.py`'s
 window of tasks stood) and each wait for another run's section, with the time since; a wait for you on the stage's row
 (a run drawn as its steps, on its step's, the step's label first), with what to do in a few words, whose and since
-when, whose and the clock never cut, so that it fits 80 columns with one machine: the words the terminal's seam handed
-for that machine's next wait for you (`hand`), else what the run waits for, its machine's name it leads with left
-out, cut; folded to the height as `tui/run.py`'s (the steps to come, then the stages to
+when, so that it fits 80 columns with one machine: the words the terminal's seam handed for that machine's next wait
+for you (`hand`), their first two (`enter <code>`) never cut, else what the run waits for, its machine's name it leads
+with left out, cut; a long name is cut before those first two, and the clock never; folded to the height as `tui/run.py`'s (the steps to come, then the stages to
 come, on a line each); a run of one stage drawn as its steps; and a footer (the run's clock, the stage or step it is at,
 waiting for you, stopping once a person stopped it, the log). `title_text(now)` says where the run is, waiting for you, or
 how it ended (done, failed, stopped, declined), with no percentage, since nothing counts tasks. `ended_lines(now)` gives a line as

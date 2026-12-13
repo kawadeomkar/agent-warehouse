@@ -567,17 +567,19 @@ DOING = "enter ABCD-EFGH at github.com/login/device"
 LOGIN = Declared("login", tuple(stage for stage in DEPLOY.stages if stage.key == "sign-in"))
 
 
-def _at_github(machines=("alpha",)) -> View:
-    """A view at GitHub's device flow of alpha, the region's words handed by the terminal's seam first."""
-    view = _fed(TO_THE_SIGN_IN[:-1], machines)
+def _at_github(machines=("alpha",), name="alpha") -> View:
+    """A view at GitHub's device flow of alpha (or of name, in its place), the region's words handed by the terminal's
+    seam first."""
+    events = [(now, (kind, name if who == "alpha" else who, *rest)) for now, (kind, who, *rest) in TO_THE_SIGN_IN[:-1]]
+    view = _fed(events, tuple(name if each == "alpha" else each for each in machines))
     view.above(80, color=False, waits=True)
-    assert view.hand("alpha", "", DOING, 80, color=False) == []
+    assert view.hand(name, "", DOING, 80, color=False) == []
     for now, kind, text, data in (
         (122.0, "step", "claude", {"stage": "sign-in", "outcome": "done"}),
         (122.0, "step", "github", {"stage": "sign-in"}),
         (123.0, "waiting", GITHUB_WAIT, {"page": GITHUB_PAGE}),
     ):
-        view.run.feed(jobs.Event(now, kind, "alpha", text, data), now)
+        view.run.feed(jobs.Event(now, kind, name, text, data), now)
     return view
 
 
@@ -625,6 +627,19 @@ def test_the_region_s_line_of_a_wait_fits_80_columns_with_the_seam_s_words_its_m
     cut = _fed(waiting).frame(124.1, 80, 40, "⠋", color=False)
     line = next(each for each in cut if each.startswith(" ⏸ "))
     assert line == f" ⏸ {'sign in':<13}GitHub's device flow waits for the code this ru… · alpha · 0:03", line
+
+
+def test_the_region_s_line_keeps_the_code_and_the_clock_and_cuts_a_long_name_first() -> None:
+    long = "dev-workstation-for-the-billing-projects"
+    assert len(long) == 40
+    for cols, name, said in (
+        (80, long, f"enter ABCD-EFGH… · {long[:36]}…"),
+        (60, "alpha", "enter ABCD-EFGH at github.c… · alpha"),
+        (60, long, f"enter ABCD-EFGH… · {long[:16]}…"),
+    ):
+        frame = _at_github(name=name).frame(126.0, cols, 40, "⠋", color=False)
+        line = next(each for each in frame if each.startswith(" ⏸ "))
+        assert line == f" ⏸ {'sign in':<13}{said} · 0:03" and len(line) == cols - 1, (cols, line)
 
 
 # ---------------------------------------------------------------- the summary ----
