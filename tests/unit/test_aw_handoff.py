@@ -2270,8 +2270,9 @@ EDITS_SOURCE = {
     # A subagent's transcript, edited as its session's but never given the session's own two entries (own=False); the
     # source as card K28a typed it, its syntax tree without the annotations and docstrings the same as before but for
     # one tuple assignment split in two (edit_transcript's out and bound). Recorded again by card K29a, whose change is
-    # the words of edit_transcript's two refusals alone, which write no byte of a copy.
-    2: "d310bc3363a36aedb1fba74a13a444dc189ad11417c5ebeff2a55ef4ee2f6495",
+    # the words of edit_transcript's two refusals alone, which write no byte of a copy; and by card A59, whose is a type
+    # checker's ignore taken out of edit_transcript, which ignored nothing.
+    2: "e8be36af9b7cef7f4e1c44b82767fbd6225482e0451b21b60910a43fdfa69038",
 }
 
 

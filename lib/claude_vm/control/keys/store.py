@@ -19,9 +19,10 @@ from typing import Final
 from claude_vm.control.service.api import Refused
 from claude_vm.fleet import files, sealed, secrets
 from claude_vm.fleet.registry import ValueRule
-from claude_vm.fleet.sealed import Identity
 from claude_vm.schema import patterns
 from claude_vm.secret import Secret
+
+type Identity = sealed.Identity
 
 FORMAT: Final = 1
 FILE: Final = "store.json"
