@@ -632,14 +632,16 @@ def test_the_region_s_line_of_a_wait_fits_80_columns_with_the_seam_s_words_its_m
 def test_the_region_s_line_keeps_the_code_and_the_clock_and_cuts_a_long_name_first() -> None:
     long = "dev-workstation-for-the-billing-projects"
     assert len(long) == 40
-    for cols, name, said in (
-        (80, long, f"enter ABCD-EFGH… · {long[:36]}…"),
-        (60, "alpha", "enter ABCD-EFGH at github.c… · alpha"),
-        (60, long, f"enter ABCD-EFGH… · {long[:16]}…"),
+    for cols, name, now, said in (
+        (80, long, 126.0, f"{'sign in':<13}enter ABCD-EFGH… · {long[:36]}… · 0:03"),
+        (60, "alpha", 126.0, f"{'sign in':<13}enter ABCD-EFGH at github.c… · alpha · 0:03"),
+        (60, long, 126.0, f"{'sign in':<13}enter ABCD-EFGH… · {long[:16]}… · 0:03"),
+        (80, long, 723.0, f"{'sign in':<13}enter ABCD-EFGH… · {long[:35]}… · 10:00"),
+        (40, long, 723.0, f"{'sign in':<12}enter ABCD-EFGH… · 10:00"),
     ):
-        frame = _at_github(name=name).frame(126.0, cols, 40, "⠋", color=False)
+        frame = _at_github(name=name).frame(now, cols, 40, "⠋", color=False)
         line = next(each for each in frame if each.startswith(" ⏸ "))
-        assert line == f" ⏸ {'sign in':<13}{said} · 0:03" and len(line) == cols - 1, (cols, line)
+        assert line == f" ⏸ {said}" and len(line) == cols - 1, (cols, line)
 
 
 # ---------------------------------------------------------------- the summary ----
