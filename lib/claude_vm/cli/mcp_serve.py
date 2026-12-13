@@ -70,6 +70,7 @@ CONFIG_VARIABLE = "XDG_CONFIG_HOME"
 STATE_VARIABLE = "XDG_STATE_HOME"
 # The arguments this registration adds to mcp/config.py's, each --name=value, and those it cannot do without.
 OWN = ("program", "fleet-home", "state", "vault-key-file", "config-home", "state-home")
+RELEASE_PROGRAM = ("tools", "aw")
 NEEDED = OWN[:3]
 # mcp/server.py's tools served as they are, through the backend: their bodies are the same for both.
 SHARED_TOOLS = ("status", "settings", "hosts")
@@ -165,7 +166,7 @@ def configured(argv: list[str]) -> tuple[Registered | None, Config | None, str]:
         return None, None, _refused(f"--program={own['program']} is no program this account can run")
     checkout = os.path.realpath(config.checkout)
     program, python = resolved(own["program"]), resolved(config.python)
-    interpreted = program == os.path.join(checkout, "tools", "aw")
+    interpreted = program == os.path.join(checkout, *RELEASE_PROGRAM)
     if interpreted and not (os.path.isabs(python) and os.path.isfile(python) and os.access(python, os.X_OK)):
         return None, None, _refused(f"--python={config.python} is no program this account can run")
     config = replace(config, checkout=Path(checkout), python=python)
