@@ -199,8 +199,9 @@ class View:
 
     def _waiting_line(self, indent: int, stage: Stage, step: str | None, now: float, limit: int, labelled: bool):
         """The wait for you at a stage (or at one of its steps): its label (the stage's, on the stage's row over its
-        step's own; else its step's), what to do in a few words (handed by the terminal's seam, its first two never
-        cut, else what it waits for, cut), whose (cut before the words' first two) and since when, never cut."""
+        step's own, padded less where the words need it; else its step's), what to do in a few words (handed by the
+        terminal's seam, its first two whole wherever the label and the clock leave them room, else what it waits for,
+        cut), whose (cut before the words' first two) and since when, never cut."""
         waits = [
             wait
             for wait in self.run.waiting()
@@ -218,7 +219,11 @@ class View:
         handed = self._doing.get(id(first))
         said = handed or self._unnamed(first)
         keep = min(len(said), len(" ".join(handed.split()[:2])) + 1 if handed else 1)
-        room = limit - screen.width(head) - len(clock)
+        room = limit - len(clock) - screen.width(head)
+        if labelled and room < keep:
+            narrower = max(len(stage.label) + 1, 13 - (keep - room))
+            room += 13 - narrower
+            head[-1] = (stage.label.ljust(narrower), "b")
         whose: Segments = [(names, "y")]
         if len(names) > room - keep:
             whose = screen.cut(whose, room - keep) if room - keep >= len(" · …") else []
