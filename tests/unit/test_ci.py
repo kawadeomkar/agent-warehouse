@@ -771,19 +771,24 @@ def _run(script: str, tmp_path: Path, cwd: Path, **env: str) -> tuple[subprocess
     return run, calls.read_text().splitlines() if calls.exists() else []
 
 
-def _label(tmp_path: Path, title: str, labels=(), author: str = "octocat"):
-    env = {"REPO": "o/r", "NUMBER": "7", "TITLE": title, "AUTHOR": author, "LABELS": json.dumps(list(labels))}
+def _label(tmp_path: Path, title: str, labels=(), author: str = "octocat", head: str = "o/r"):
+    env = {"REPO": "o/r", "HEAD_REPO": head, "NUMBER": "7", "TITLE": title, "AUTHOR": author}
+    env["LABELS"] = json.dumps(list(labels))
     return _run(_step(LABELS, "label"), tmp_path, tmp_path, **env)
 
 
-def test_the_labels_are_written_by_the_base_branchs_workflow_with_nothing_of_the_pull_requests():
-    # pull_request_target hands a token that writes: nothing of the pull request may be checked out, and its title
-    # reaches the script as a variable, never inside it.
-    assert set(LABELS["on"]) == {"pull_request_target"}
+def test_the_labels_are_written_on_pull_request_with_nothing_of_the_pull_request_checked_out():
+    """pull_request, which GitHub starts on a public repository where it no longer starts pull_request_target unless
+    an Actions policy allows it: the token writes for this repository's own branches, so nothing of the pull request
+    is checked out, its title reaches the script as a variable, never inside it, and a fork's is told by the head
+    repository GitHub writes into the event."""
+    assert LABELS["on"] == {"pull_request": {"types": ["opened", "edited", "reopened"]}}
     assert LABELS["permissions"] == {"pull-requests": "write"}
     (step,) = LABELS["jobs"]["label"]["steps"]
     assert "uses" not in step and "${{" not in step["run"]
     assert step["env"]["TITLE"] == "${{ github.event.pull_request.title }}"
+    assert step["env"]["REPO"] == "${{ github.repository }}"
+    assert step["env"]["HEAD_REPO"] == "${{ github.event.pull_request.head.repo.full_name }}"
 
 
 @NEEDS_JQ
@@ -829,6 +834,22 @@ def test_a_title_without_a_tag_is_warned_of_and_its_old_label_taken_off(tmp_path
     assert run.returncode == 0, run.stderr
     assert made == ["api --method DELETE repos/o/r/issues/7/labels/enhancement"]
     assert "::warning::The title has none of [feat]" in run.stdout
+
+
+@NEEDS_JQ
+def test_a_forks_pull_request_is_left_unlabelled_with_one_notice_and_asks_nothing_of_gh(tmp_path):
+    """A fork's pull request gets a token that cannot write: no gh call, not even the old tag's label taken off, and
+    one notice naming the label its title's tag gives, for the maintainer, or that its title has none. A head
+    repository GitHub left empty (the fork deleted) is a fork's too."""
+    for title, head, said in (
+        ("[fix] Hold Ctrl-C off", "someone/agent-warehouse", "its title's [fix] gives bug,"),
+        ("[fix] Hold Ctrl-C off", "", "its title's [fix] gives bug,"),
+        ("Hold Ctrl-C off", "someone/agent-warehouse", "its title has no tag to give one"),
+    ):
+        run, made = _label(tmp_path, title, ["enhancement"], head=head)
+        assert run.returncode == 0 and made == [], (title, head, run.stdout, run.stderr, made)
+        (line,) = run.stdout.splitlines()
+        assert line.startswith("::notice::A pull request from a fork is not labelled here") and said in line, line
 
 
 @NEEDS_JQ

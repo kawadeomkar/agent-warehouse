@@ -175,7 +175,10 @@ rather than with a colon, so the PR list reads as a changelog; pick one tag for 
 summary in the same voice as the commit subjects (what the change does, not what you did).
 `.github/workflows/labels.yml` labels each PR from its tag - `enhancement`, `bug`, `cleanup`, `documentation`,
 `test`, `ci` or `build` - and labels it again when the title changes, and a release's notes list each PR under its
-label: the title is what the release notes say.
+label: the title is what the release notes say. It runs on `pull_request`, since GitHub no longer starts
+`pull_request_target` on a public repository unless an Actions policy allows it, so a PR from a fork, whose token
+cannot write, is not labelled: its run says so in one notice naming the label the title's tag gives, and the
+maintainer adds it by hand.
 
 ## Releasing
 

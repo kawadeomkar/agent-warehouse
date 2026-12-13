@@ -89,19 +89,29 @@ Pushing a `v*` tag runs `.github/workflows/release.yml`. It refuses a tag that i
 `vMAJOR.MINOR.PATCH` (Semantic Versioning, a hyphen making a prerelease) on a commit of `main`, signed by a key
 `release_signers` names at that commit (its last armoured block an SSH signature, `git verify-tag`, its verifier
 pinned to `ssh-keygen` as `aw install` pins it, [§16.3](engine/3-cli.md)) and at the release before it, the newest
-older `v*` tag on `main` with a published GitHub release by Semantic Versioning's precedence, as an upgrade from
-that release checks it, and every tag, a candidate too, at the newest older final release, which plain `aw install`
+older `v*` tag on `main` with a published GitHub release by Semantic Versioning's precedence, as an upgrade from that
+release checks it, and every tag, a candidate too, at the newest older final release, which plain `aw install`
 upgrades from and `aw install --version` takes a candidate from (the checkout's full fetch brings every tag; one
 read-only `gh release list`, drafts left out, says which have a release, and its failure stops the step; the step
 works the order out in bash, since `sort -V` puts a prerelease above its release), and named by its own object as
-`aw install` reads it (an older release's signed tag pushed under a new version's name is refused), then publishes
-a GitHub release: the tag's message, then the notes GitHub generates - the pull requests merged since the previous
+`aw install` reads it (an older release's signed tag pushed under a new version's name is refused), then publishes a
+GitHub release: the tag's message, then the notes GitHub generates - the pull requests merged since the previous
 release, in the sections `.github/release.yml` makes of their labels. Each pull request has that label from
 `.github/workflows/labels.yml`, which gives it the one its title's tag names (`[feat]` is `enhancement`, `[fix]` is
-`bug`) and runs again when the title changes. It runs on `pull_request_target`, so that a fork's pull request is
-labelled too: that event hands it a token that can write, so it checks nothing out, and the title reaches its
-script only as an environment variable. `tests/unit/test_ci.py` runs both scripts against a stand-in `gh`, the
-release's on a scratch repository's tags. `CONTRIBUTING.md` says how to cut a release.
+`bug`) and runs again when the title changes. It runs on `pull_request`, never `pull_request_target`, which GitHub no
+longer starts on a public repository unless an Actions policy allows it (none is loosened for labels). A pull request
+of the repository's own branches gets a token that can write; a fork's gets one that cannot, so the script asks
+nothing of `gh` for it, prints one notice naming the label its title's tag gives, and ends 0, and the maintainer
+labels it by hand. It tells a fork's by `github.event.pull_request.head.repo.full_name` against `github.repository`:
+GitHub writes the head repository into the event from where the pull request's branch lives, and only someone who can
+push to the repository can put a branch there, so the pull request cannot make itself look like the repository's own
+(an empty one, a deleted fork's, is a fork's too). Under `pull_request` the file runs as the pull request's merge
+commit has it, which gives a branch of the repository's own nothing its author could not push anyway; it checks
+nothing out, and the title reaches its script only as an environment variable. GitHub starts no `pull_request` run for
+a pull request with a merge conflict, so one opened with a conflict is labelled at its next edit or reopening after
+the conflict is resolved, and one retitled while it has a conflict keeps its old label until that next run.
+`tests/unit/test_ci.py` runs both scripts against a stand-in `gh`, the release's on a scratch repository's tags.
+`CONTRIBUTING.md` says how to cut a release.
 
 A push to `main` that changes the wiki runs `.github/workflows/docs.yml`, which builds the site
 strictly and deploys it to GitHub Pages; [This wiki](../development/docs.md#publishing) says how.
