@@ -110,7 +110,7 @@ waits for it the stage's row says what it waits for and since when, the footer s
 rings:
 
 ```
- ⏸ sign in      Claude: Approve the sign-in in your browser · alpha · 0:28
+ ⏸ sign in      Approve the sign-in in your browser · alpha · 0:28
      ⏸ Claude                                                                                  0:30
 ```
 

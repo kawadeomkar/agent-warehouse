@@ -6,21 +6,29 @@ tests/unit/test_aw_live.py's canned runs are, a fleet of two at its sign-ins: Gi
 terminal's seam (runs/live.py's hand), the wait it opens, and after the region's redraws and a report of the other
 machine's, the screen holds the code line whole and the region's line holds the code; a wait with a page (Tailscale's
 web login) said above whole, its page on a line of its own; a question's own wait not said again, and a wait opened
-while the question is up said once it ends, after the answer. `aw login --only github` on the stand-in machines, through
-the flow itself, is tests/unit/test_aw_login_github.py's.
+while the question is up said once it ends, after the answer. At the owner's 80x24, one machine with deploy's sign-in
+steps drawn, the line with the code passes into the scrollback, and the code and the page stay on the screen on every
+frame of the wait (the region's line and the page's own). Where no region is drawn (lines, -v) the line is on standard
+error as before and the seam is not taken. `aw login --only github` on the stand-in machines, through the flow itself,
+is tests/unit/test_aw_login_github.py's.
 """
 
 from __future__ import annotations
 
+import io
 import json
 import re
 from pathlib import Path
 from types import SimpleNamespace
 
 import test_aw_live as canned
+from live_kit import FOOTER
 from vt import VT
 
 from claude_vm.guest.signin import github as device
+from claude_vm.runs import live
+from claude_vm.runs.stages import DEPLOY
+from claude_vm.secret import Secret
 
 COLS, ROWS = 80, 40
 CODE = "WXYZ-2345"
@@ -53,11 +61,12 @@ STEPS = """        if kind == "hand":
 """
 
 
-def _run() -> str:
-    """test_aw_live.py's child, of two machines, with a hand to the seam and a question as runs/ask.py asks one."""
-    emit, machines = "        ctx.emit(kind, machine, text, **data)\n", '    ["alpha"],\n'
-    assert canned.RUN.count(emit) == 1 and canned.RUN.count(machines) == 1
-    return canned.RUN.replace(emit, STEPS).replace(machines, '    ["alpha", "beta"],\n')
+def _run(machines: str = '["alpha", "beta"]') -> str:
+    """test_aw_live.py's child, of two machines (or those given), with a hand to the seam and a question as
+    runs/ask.py asks one."""
+    emit, alpha = "        ctx.emit(kind, machine, text, **data)\n", '    ["alpha"],\n'
+    assert canned.RUN.count(emit) == 1 and canned.RUN.count(alpha) == 1
+    return canned.RUN.replace(emit, STEPS).replace(alpha, f"    {machines},\n")
 
 
 def _step(machine: str, key: str, **data: object) -> list:
@@ -86,6 +95,13 @@ def _events(folder: Path) -> None:
         [0.3, ["waiting", "beta", "", {}]],
     ]
     (folder / "events.json").write_text(json.dumps(paused))
+
+
+DONE = {"outcome": "done"}
+
+
+def _stage(key: str, **data: object) -> list:
+    return ["stage", "alpha", key, data]
 
 
 def _joined(lines: list[str]) -> str:
@@ -121,3 +137,59 @@ def test_a_wait_is_said_above_whole_and_github_s_code_stays_on_the_screen_and_in
     assert f"         {device.PAGE}" in transcript and f"         {TAILSCALE}" in transcript, "\n".join(transcript)
     answered = transcript.index(f"{QUESTION} yes")
     assert transcript.index(f"        {BETA_PAGE}") > answered and every.count(QUESTION) == 1, "\n".join(transcript)
+
+
+def test_where_no_region_is_drawn_github_s_line_is_on_standard_error_as_before_and_the_seam_is_not_taken(
+    home, capsys
+) -> None:
+    for verbosity, mode in ((0, live.LINES), (1, live.STREAM)):
+        with canned._job() as made:
+            out = io.StringIO()
+            view = live.Live(made, DEPLOY, out, verbosity=verbosity)
+            assert view.mode == mode
+            device._at_terminal(SimpleNamespace(job=made, machine="alpha"), LINE, Secret(CODE))
+            view.close()
+        assert capsys.readouterr().err == f"{LINE}\n" and CODE not in out.getvalue(), (mode, out.getvalue())
+
+
+def test_at_the_owner_s_80x24_one_machine_s_code_and_page_stay_on_the_screen_while_github_waits(
+    home, tmp_path, monkeypatch
+) -> None:
+    monkeypatch.setattr(canned, "CHILD", [canned.sys.executable, "-I", "-X", "utf8", "-c", _run('["alpha"]')])
+    paused = [
+        [0.03, ["stage", None, "template", {}]],
+        [0.03, ["stage", None, "template", {"outcome": "done"}]],
+        *[[0.03, _stage(key, **ended)] for key in ("provision", "configure", "aliases") for ended in ({}, DONE)],
+        [0.03, _stage("sign-in")],
+        [0.03, _step("alpha", "claude")],
+        [0.03, _step("alpha", "claude", outcome="done")],
+        [0.03, _step("alpha", "github")],
+        [0.03, ["hand", "alpha", LINE, {"doing": DOING}]],
+        [0.03, ["waiting", "alpha", WAITS, {"page": device.PAGE, "handed": False}]],
+        [0.03, ["await", None, "seen", {}]],
+        [0.03, ["waiting", "alpha", "", {}]],
+    ]
+    (tmp_path / "events.json").write_text(json.dumps(paused))
+    region = re.compile(rf"^ ⏸ sign in {{6}}{re.escape(DOING)} · alpha · \d:\d\d$")
+    screens: list[list[str]] = []
+    frames = [0]
+
+    def act(output: bytes, screen: VT, master: int, folder: Path) -> None:
+        if len(screens) == 5 or screen.in_frame or DOING.encode() not in output:
+            return
+        lines = [line.rstrip() for line in screen.lines]
+        drawn = output.split(DOING.encode(), 1)[1].count(canned.SYNC_ON)
+        said = screens or f"         {device.PAGE}" in lines
+        if said and drawn > frames[0] and any(FOOTER.match(line) for line in lines):
+            frames[0] = drawn
+            screens.append(lines)
+            if len(screens) == 5:
+                (folder / "seen").write_text("")
+
+    ran = canned._at_a_terminal(home, tmp_path, "0", cols=COLS, rows=24, act=act).ran
+    ran.assert_drawn_and_gone()
+    assert len(screens) == 5 and ran.screen.frame_wraps == 0
+    for lines in screens:
+        shown = "\n".join(lines)
+        assert [line for line in lines if region.match(line)] and f"         {device.PAGE}" in lines, shown
+        assert re.search(r"^ +✓ Claude\b", shown, re.M) and re.search(r"^ +⏸ GitHub\b", shown, re.M), shown
