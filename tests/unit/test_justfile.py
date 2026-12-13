@@ -1365,6 +1365,23 @@ def _env_run(*args: str, python: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run([str(ENV_RUN), *args], env=env, capture_output=True, text=True, check=False, timeout=60)
 
 
+def test_ansible_playbook_starts_without_cryptography_s_dsa_warning() -> None:
+    """cryptography 51 warns as ansible-core 2.22's _ssh_agent imports DSA, on every start of ansible-playbook and in
+    ansible-lint, which records every warning whatever a filter says: pyproject.toml holds cryptography at 50.0.2 until
+    a release of either takes the warning away, and a bump before then fails here."""
+    checked = subprocess.run(
+        [str(ENV_RUN), "ansible-playbook", "--syntax-check", "playbooks/generalize.yml"],
+        cwd=REPO,
+        env=_env({"PYTHON": sys.executable}),
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=120,
+    )
+    assert checked.returncode == 0, _output(checked)
+    assert "DSA is deprecated" not in checked.stdout + checked.stderr, _output(checked)
+
+
 def test_env_run_runs_a_tool_of_python_s_environment() -> None:
     result = _env_run("python", "-c", "import sys; print(sys.prefix)", python=sys.executable)
     assert result.returncode == 0, result.stderr

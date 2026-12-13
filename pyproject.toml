@@ -40,7 +40,7 @@ dev = [
     "pyrefly==1.5.2",
     # The uv CI runs: .github/actions/setup installs the version uv.lock pins, so Dependabot
     # bumps it with everything else.
-    "uv==0.13.10",
+    "uv==0.13.13",
 ]
 # The wiki in docs/: docsible renders each role's reference page - its variables, tasks and a
 # flowchart of each task file - with tools/templates/role.md.j2 (just docs), and Zensical builds the
@@ -79,6 +79,10 @@ package = false
 # just install installs the docs and mcp groups too: just docs and the unit tests use the first, the MCP server the
 # second.
 default-groups = ["dev", "docs", "mcp"]
+# cryptography, which ansible-core brings, held at 50.0.2: 51 warns as ansible-core 2.22's _ssh_agent imports DSA, on
+# every start of ansible-playbook and in ansible-lint, which records every warning whatever a filter says
+# (tests/unit/test_justfile.py holds it). A constraint, not a dependency: nothing of the engine imports it.
+constraint-dependencies = ["cryptography==50.0.2"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests/unit"]

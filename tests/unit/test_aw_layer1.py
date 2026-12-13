@@ -539,6 +539,7 @@ def test_the_child_s_environment_is_the_allow_list_and_the_engine_s_own(made, ro
     assert directory is not None
     assert found[layer1.CONFIG_VARIABLE] == str(directory / layer1.CONFIG)
     assert found[layer1.UNTRUSTED_VARIABLE] == "ignore"
+    assert "DSA is deprecated" not in ended.said, ended.said
     assert found[layer1.EVENTS_VARIABLE].isdigit()
     assert found[children.MARKER] == made.id
     assert found["SSH_AUTH_SOCK"] == agent
