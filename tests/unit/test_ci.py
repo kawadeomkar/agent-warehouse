@@ -862,10 +862,10 @@ def tagged(tmp_path_factory) -> Path:
     """An origin with main, a branch off it, and a tag of each kind; and a clone of it as actions/checkout leaves
     one: every branch and tag fetched, each tag lightweight, since it fetches a pushed tag by its commit. main's
     first commit has no release_signers (v0.0.1); the tags on its second are checked against a release_signers naming
-    the owner's key; its third names the owner's and the newcomer's (v1.0.0, v1.1.0-rc.1 and v1.4.0, signed by the
-    owner), its fourth the newcomer's alone (v1.3.0, signed by the newcomer), and its tip, which the clone holds, the
-    stranger's alone (v2.0.0, signed by the stranger, and a lightweight v1.2.5). Which tags have a GitHub release is
-    each test's own: _release's published."""
+    the owner's key; its third names the owner's and the newcomer's (v1.0.0, v1.1.0-rc.1, v1.4.0, v1.5.0-rc.1 and
+    v1.6.0, signed by the owner), its fourth the newcomer's alone (v1.1.0-rc.2, v1.3.0-rc.1 and v1.3.0, signed by the
+    newcomer), and its tip, which the clone holds, the stranger's alone (v2.0.0 and v1.5.0, signed by the stranger, and
+    a lightweight v1.2.5). Which tags have a GitHub release is each test's own: _release's published."""
     root = tmp_path_factory.mktemp("release")
     origin, work, checkout = root / "origin.git", root / "work", root / "checkout"
     owner, newcomer, stranger = root / "owner", root / "newcomer", root / "stranger"
@@ -898,13 +898,18 @@ def tagged(tmp_path_factory) -> Path:
     _git(work, *by_owner, "tag", "-s", "v1.0.0", "-m", "Names the newcomer's key beside the owner's")
     _git(work, *by_owner, "tag", "-s", "v1.1.0-rc.1", "-m", "A candidate naming both keys")
     _git(work, *by_owner, "tag", "-s", "v1.4.0", "-m", "Names both keys, after a refused v1.3.0")
+    _git(work, *by_owner, "tag", "-s", "v1.5.0-rc.1", "-m", "The candidate of a final refused and left on main")
+    _git(work, *by_owner, "tag", "-s", "v1.6.0", "-m", "Names both keys, after a refused v1.5.0")
     (work / "release_signers").write_text(signers[newcomer])
     _git(work, "commit", "--quiet", "-am", "three")
     _git(work, *by_newcomer, "tag", "-s", "v1.3.0", "-m", "Names the newcomer's key alone")
+    _git(work, *by_newcomer, "tag", "-s", "v1.3.0-rc.1", "-m", "The candidate of the change's second release")
+    _git(work, *by_newcomer, "tag", "-s", "v1.1.0-rc.2", "-m", "A change of key begun in a candidate")
     (work / "release_signers").write_text(signers[stranger])
     _git(work, "commit", "--quiet", "-am", "four")
     _git(work, *by_stranger, "tag", "-s", "v2.0.0", "-m", "Signed by a key only its own commit names")
     _git(work, "tag", "v1.2.5")
+    _git(work, *by_stranger, "tag", "-s", "v1.5.0", "-m", "Signed by a key its candidate's commit does not name")
     _git(work, "push", "--quiet", "origin", "HEAD:main")
     _git(work, "checkout", "--quiet", "-b", "side")
     _git(work, "commit", "--quiet", "--allow-empty", "-m", "off main")
@@ -1056,6 +1061,35 @@ def test_a_final_release_is_checked_against_the_final_release_before_it_across_a
     _published(run, calls, "v1.1.0-rc.1")
     run, calls, _ = _release(tmp_path, tagged, "v1.3.0")
     _refused(run, calls, _upgrade_refusal("v1.3.0", "v0.1.0", "the final release before it"))
+
+
+def test_a_change_of_key_begun_in_a_candidate_is_refused_at_the_candidate_s_own_push(tmp_path, tagged):
+    """v1.1.0-rc.1 names both keys and the owner signs it; v1.1.0-rc.2 names the newcomer's alone and the newcomer
+    signs it, as v1.1.0-rc.1 asks, but a program of v0.1.0, the final release before it, whose file names the owner's
+    alone, takes it by aw install --version v1.1.0-rc.2: a candidate is checked against the final release before it
+    too."""
+    run, calls, _ = _release(tmp_path, tagged, "v1.1.0-rc.1", ("v0.1.0",))
+    _published(run, calls, "v1.1.0-rc.1")
+    run, calls, _ = _release(tmp_path, tagged, "v1.1.0-rc.2")
+    _refused(run, calls, _upgrade_refusal("v1.1.0-rc.2", "v0.1.0", "the final release before it"))
+
+
+def test_a_candidate_of_the_second_release_of_a_change_of_key_is_published_and_then_its_release(tmp_path, tagged):
+    """CONTRIBUTING's way with a candidate: after v1.0.0, naming both keys, v1.3.0-rc.1 and v1.3.0 name the newcomer's
+    alone and the newcomer signs them; v1.0.0 is the release before the candidate and the final release before both."""
+    for tag in ("v1.3.0-rc.1", "v1.3.0"):
+        run, calls, _ = _release(tmp_path, tagged, tag, ("v0.1.0", "v1.0.0"))
+        _published(run, calls, tag)
+
+
+def test_a_release_counts_as_published_by_its_whole_name_never_by_its_candidate_s(tmp_path, tagged):
+    """v1.5.0, signed by the stranger, is refused against v1.5.0-rc.1, its published candidate, and left on main; the
+    releases gh lists hold the name v1.5.0 inside v1.5.0-rc.1, but v1.6.0 is checked against the candidate, never
+    against v1.5.0's file, which names the stranger's alone."""
+    run, calls, _ = _release(tmp_path, tagged, "v1.5.0", ("v0.1.0", "v1.5.0-rc.1"))
+    _refused(run, calls, _upgrade_refusal("v1.5.0", "v1.5.0-rc.1", "the release before it"))
+    run, calls, _ = _release(tmp_path, tagged, "v1.6.0")
+    _published(run, calls, "v1.6.0")
 
 
 def test_a_lightweight_tag_left_on_main_is_no_release_before_the_next(tmp_path, tagged):

@@ -4,11 +4,11 @@ name: Release
 # A release is a tag: an annotated vMAJOR.MINOR.PATCH tag (Semantic Versioning; v1.0.0-rc.1 and the like for a
 # prerelease) on a commit of main, which CI gated on its way there. Pushing one publishes a GitHub release: the tag's
 # message first, then the pull requests merged since the previous release, grouped as .github/release.yml says.
-# The tag is signed by a key release_signers names at its commit, as a first install checks it, and at the published
-# release before it on main and the final one before it, as an upgrade from either checks it; its last armoured block
-# is that SSH signature, and its own object names it, as aw install checks before it installs a release: any other
-# tag is refused before anything is published. CONTRIBUTING.md says how to cut one, and how to change the key, in two
-# final releases.
+# The tag, a prerelease too, is signed by a key release_signers names at its commit, as a first install checks it, and
+# at the published release before it on main and the final one before it, as an upgrade from either checks it (aw
+# install --version takes a prerelease from a final release); its last armoured block is that SSH signature, and its own
+# object names it, as aw install checks before it installs a release: any other tag is refused before anything is
+# published. CONTRIBUTING.md says how to cut one, and how to change the key, in two final releases.
 "on":
   push:
     tags: ["v*"]
@@ -91,14 +91,15 @@ jobs:
             echo "::error::$TAG is a signed tag named ${named:-nothing}: delete the tag and sign the release again under its own name"
             exit 1
           fi
-          # The releases an installed program upgrades from (§16.3): of the v* tags on main, every one of which checkout's
-          # full fetch brought, those with a published GitHub release, drafts left out, read once. The release before is
-          # the newest older one by Semantic Versioning's precedence (semver.org, item 11), worked out here in bash:
-          # sort -V puts a prerelease above its release. A final tag is also checked against the newest older final
-          # release, which plain aw install, taking no prerelease, upgrades from. order prints <, = or > between two
-          # dot-separated lists of identifiers: digits alone compare as numbers of any length and below any other
-          # identifier, which compares in ASCII; of two lists equal as far as both go, the shorter is the lower. below
-          # says whether version $1 is lower than version $2.
+          # The releases an installed program upgrades from (§16.3): of the v* tags on main, every one of which
+          # checkout's full fetch brought, those with a published GitHub release, drafts left out, read once. The
+          # release before is the newest older one by Semantic Versioning's precedence (semver.org, item 11), worked out
+          # here in bash: sort -V puts a prerelease above its release. Every tag, a prerelease too, is also checked
+          # against the newest older final release, which plain aw install, taking no prerelease, upgrades from, and aw
+          # install --version takes a prerelease from. order prints <, = or > between two dot-separated lists of
+          # identifiers: digits alone compare as numbers of any length and below any other identifier, which compares in
+          # ASCII; of two lists equal as far as both go, the shorter is the lower. below says whether version $1 is
+          # lower than version $2.
           order() {
             local LC_ALL=C left=$1. right=$2. x y
             while [ -n "$left" ] && [ -n "$right" ]; do
@@ -149,10 +150,9 @@ jobs:
           if [ -n "$before" ]; then
             vouched "$before" "the release before it"
           fi
-          case $TAG in
-            *-*) ;;
-            *) if [ -n "$final" ] && [ "$final" != "$before" ]; then vouched "$final" "the final release before it"; fi ;;
-          esac
+          if [ -n "$final" ] && [ "$final" != "$before" ]; then
+            vouched "$final" "the final release before it"
+          fi
           # The tag's message, without its signature if it is signed, then the generated notes after it.
           git tag --list --format='%(contents:subject)%0a%0a%(contents:body)' "$TAG" > "$RUNNER_TEMP/notes.md"
           # A version with a hyphen is a prerelease (SemVer), which GitHub never marks the latest release.
