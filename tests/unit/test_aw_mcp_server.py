@@ -754,9 +754,9 @@ def test_a_release_s_tools_aw_is_run_by_the_registered_python_each_path_read_onc
     (tree / ".venv" / "bin" / "python").symlink_to(sys.executable)
     current = tmp_path / "current"
     current.symlink_to(tree)
-    named = {**world, "checkout": current, "program": current / "tools" / "aw"}
-    args = [word for word in _args(named) if not word.startswith("--python=")]
-    registered, config, refusal = mcp_serve.configured([*args, f"--python={current / '.venv' / 'bin' / 'python'}"])
+    named = {**world, "checkout": current, "program": current.joinpath(*mcp_serve.RELEASE_PROGRAM)}
+    words = [word for word in _args(named) if not word.startswith("--python=")]
+    registered, config, refusal = mcp_serve.configured([*words, f"--python={current / '.venv' / 'bin' / 'python'}"])
     assert refusal == "" and registered is not None and config is not None
     python = str(tree / ".venv" / "bin" / "python")
     assert registered.starts() == [python, "-I", str(tree / "tools" / "aw")] and (config.checkout, config.python) == (
@@ -766,7 +766,7 @@ def test_a_release_s_tools_aw_is_run_by_the_registered_python_each_path_read_onc
     registered, _, refusal = mcp_serve.configured(_args(world))
     assert registered is not None and registered.starts() == [str(world["program"])], refusal
     for given in ("python3", str(tmp_path / "no-python")):
-        _, config, refusal = mcp_serve.configured([*args, f"--python={given}"])
+        _, config, refusal = mcp_serve.configured([*words, f"--python={given}"])
         assert config is None and f"--python={given} is no program this account can run" in refusal, refusal
 
 
