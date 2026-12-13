@@ -1632,7 +1632,7 @@ project's, with `--project-dir`, from its repository's root), and the product wr
 itself. Every value the server needs is an argument of the registered command, never an environment variable, which a
 project's `.claude/settings.json` could set: 2.x's (the checkout, the interpreter `aw` runs on, `just` and `uv`, the
 shell's `PATH` and `HOME`, and where set `XDG_DATA_HOME`, `CLAUDE_CONFIG_DIR`, `--attended`, `--any-branch` and
-`--browser`) and the server's own (the launcher as `--program`, the fleet's folder and its state folder, and where
+`--browser`) and the server's own (the program as `--program`: a checkout's launcher, a release's `tools/aw`, the fleet's folder and its state folder, and where
 given `--vault-key-file`, and the terminal's config and state folders where they are not their defaults, as
 `fleet/paths.py`'s `installed` gives them).
 `--vault-key-file <path>` names the file that holds the vault's key, `~` taken as the home, and is refused where it is
@@ -1644,7 +1644,17 @@ one changed: where a run with no terminal could not open the vault (16.9's `vaul
 its one override), it registers nothing, in one sentence that says the store's own and names `--vault-key-file`. A
 release (`release.json`, `fleet/paths.py`'s `kind`) is a clone of its tag, its HEAD detached: it registers with no
 branch check, the server's branch guard (16.3) passes it by, and `--any-branch` is refused from it, with nothing left
-for it to allow, in a sentence that names `aw mcp` without it. A registration of the name is replaced, the entry read
+for it to allow, in a sentence that names `aw mcp` without it. From the release the link `current` names (`install.py`'s,
+16.3), what is registered names that link wherever it would name the release's folder (`_named`): the interpreter, the
+entry `tools/mcp`, `--checkout`, `--python` (the release's own `.venv/bin/python`, the one `aw mcp` runs on) and
+`--program`, its `tools/aw`, which the server starts on that Python as `~/.local/bin/aw` does, never the launcher; any
+other release, run by hand, registers its own folder. So the registration follows the release `aw install` makes current
+with no step of the person's and no read of Claude Code's configuration: Claude Code starts the server anew for each
+session, the server resolves `current` once at its start, as `~/.local/bin/aw` does (16.3), and a session started after
+an install runs the new release while one already running keeps its own, whose folder is kept. The other way, a
+registration that names the release's folder and an `aw install` that says to run `aw mcp` again, would leave every
+server on the old release until the person did, and would have `aw install` ask `claude mcp get` what was registered
+(`tests/unit/test_aw_mcp_register.py`). A registration of the name is replaced, the entry read
 back with `claude mcp get`, and Claude Code's permission rules printed with `aw`'s commands, `aw` however it was started
 (`printer.as_aw`, 16.2), since an agent in another project types `aw`, never `./aw`; `--show` prints the command and an
 entry for Claude Desktop and registers nothing, `--remove` takes the entry out; neither opens the store, so `--show`

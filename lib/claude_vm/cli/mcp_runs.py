@@ -662,7 +662,7 @@ def tools(server: Any) -> "list[Tool]":
         named = ",".join(name.replace("_", "-") for name in names)
         values = {"json": True, "for_": named} | ({"host": host} if host else {})
         words = printer.argv("host", values, refused=False, host_flag="")
-        rc, out, err = await asked(server, [server.backend.registered.program, *words[1:]])
+        rc, out, err = await asked(server, [*server.backend.registered.starts(), *words[1:]])
         try:
             listed = json.loads(out) if rc == 0 else None
         except ValueError:
@@ -675,7 +675,7 @@ def tools(server: Any) -> "list[Tool]":
     async def read(verb: str, values: dict[str, Any], host_flag: str | None, exits: tuple[int, ...]) -> Any:
         """aw <verb> --json's document, run as a read of the server's; its error the call's, where it said none."""
         words = printer.argv(verb, values, refused=False, host_flag=host_flag)
-        rc, out, err = await asked(server, [server.backend.registered.program, *words[1:]])
+        rc, out, err = await asked(server, [*server.backend.registered.starts(), *words[1:]])
         with contextlib.suppress(ValueError):
             if rc in exits:
                 return json.loads(out)

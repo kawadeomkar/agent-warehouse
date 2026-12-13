@@ -58,6 +58,18 @@ if ! [ -f "$checkout/tools/env-run" ] || ! [ -f "$checkout/tools/aw" ]; then
   printf '%s\n' "error: $launcher is a copy of aw outside its checkout, so it finds none of the checkout's tools: link to the aw at the top of your checkout with ln -s, never copy it" >&2
   exit 1
 fi
+# A release aw install made, told as fleet/paths.py's kind tells one (its release.json, its real path
+# <data>/releases/<tag>, <data> named agent-warehouse), runs as ~/.local/bin/aw runs it: its own .venv, whole where its
+# stamp is, on its tools/aw. It never makes a checkout's environment or writes git's hook there (§16.3).
+releases=${checkout%/*}
+data=${releases%/*}
+if [ -f "$checkout/release.json" ] && [ "${releases##*/}" = releases ] && [ "${data##*/}" = agent-warehouse ]; then
+  if [ -f "$checkout/.venv/aw-synced" ] && [ -x "$checkout/.venv/bin/python" ]; then
+    exec "$checkout/.venv/bin/python" -I "$checkout/tools/aw" "$@"
+  fi
+  printf '%s\n' "error: $checkout is a release aw install made, and its environment, $checkout/.venv, is not whole, so it is not run: run the installed program, ~/.local/bin/aw, whose aw install syncs the release it runs again" >&2
+  exit 1
+fi
 
 # A file's physical path, every link to it followed and its folder by its physical path, as the launcher's own is
 # found above; empty where its folder cannot be entered.

@@ -4,7 +4,9 @@ program's backend, its one backend (docs/architecture/engine/3-cli.md §16.3).
 Its configuration is the registered command's arguments alone: mcp/config.py's, read by its parse as they are (the
 checkout, the PATH, HOME, XDG_DATA_HOME and CLAUDE_CONFIG_DIR recorded, --attended, --browser, --any-branch), and the
 six this registration adds, each written --name=value: the program every read runs, an executable by its absolute path
-(the launcher at a checkout's top, or a release's); the fleet's home, which each run is given as fleet/paths.py's
+(the launcher at a checkout's top), or a release's tools/aw, which --python runs isolated, as ~/.local/bin/aw does; each
+path read once, its folders' links resolved at the server's start, so that a release's current switched under a living
+server changes no run it starts; the fleet's home, which each run is given as fleet/paths.py's
 variable, so that it reaches the fleet registered whatever the session's environment says; the state folder, where the
 jobs are, for the server's own reads of them; where one is given, the file that holds the vault's key, which each run is
 given as fleet/vaultkey.py's variable (its one override): a path, which the server never opens; and, where the
@@ -44,7 +46,9 @@ import os
 import posixpath
 import re
 import secrets
-from dataclasses import dataclass
+import sys
+from dataclasses import dataclass, replace
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, override
 
 from claude_vm.cli import mcp_backend, mcp_runs
@@ -97,7 +101,8 @@ FIRST_COLUMN, LOG_COLUMN = "JOB", "LOG"
 @dataclass(frozen=True)
 class Registered:
     """The arguments this registration adds to mcp/config.py's: the program, the fleet's home, the state folder, the
-    vault's key file, and the terminal's config and state folders, each of the last three "" where none was given."""
+    vault's key file, the terminal's config and state folders, each of the last three "" where none was given, and the
+    Python that runs the program, "" where it is an executable of its own (the launcher)."""
 
     program: str
     fleet_home: str
@@ -105,6 +110,20 @@ class Registered:
     vault_key_file: str = ""
     config_home: str = ""
     state_home: str = ""
+    python: str = ""
+
+    def starts(self) -> list[str]:
+        """The words a run of the program starts with: the program, or the Python that runs it, isolated, and it."""
+        return [self.python, "-I", self.program] if self.python else [self.program]
+
+
+def resolved(path: str) -> str:
+    """An absolute path with its folder's links resolved and its own name kept, since a virtualenv's python is a link
+    to its base's; any other path as it is (§16.3)."""
+    if not os.path.isabs(path):
+        return path
+    folder, name = os.path.split(path)
+    return os.path.join(os.path.realpath(folder), name)
 
 
 def _registers() -> str:
@@ -144,6 +163,12 @@ def configured(argv: list[str]) -> tuple[Registered | None, Config | None, str]:
         return None, None, _refused(f"{', '.join(relative)} is no absolute path")
     if not (os.path.isfile(own["program"]) and os.access(own["program"], os.X_OK)):
         return None, None, _refused(f"--program={own['program']} is no program this account can run")
+    checkout = os.path.realpath(config.checkout)
+    program, python = resolved(own["program"]), resolved(config.python)
+    interpreted = program == os.path.join(checkout, "tools", "aw")
+    if interpreted and not (os.path.isabs(python) and os.path.isfile(python) and os.access(python, os.X_OK)):
+        return None, None, _refused(f"--python={config.python} is no program this account can run")
+    config = replace(config, checkout=Path(checkout), python=python)
     if config.vault_password_file:
         return (
             None,
@@ -151,12 +176,13 @@ def configured(argv: list[str]) -> tuple[Registered | None, Config | None, str]:
             _refused("--vault-password-file is ansible-vault's: aw opens the vault with --vault-key-file"),
         )
     registered = Registered(
-        own["program"],
+        program,
         own["fleet-home"],
         own["state"],
         own.get("vault-key-file", ""),
         own.get("config-home", ""),
         own.get("state-home", ""),
+        python if interpreted else "",
     )
     return registered, config, ""
 
@@ -198,7 +224,7 @@ class Program:
         what else it gives (destroy's confirm). Refused, a ValueError, before any child starts."""
         assert self.registered is not None
         argv = mcp_backend.command(tool, arguments, {"attended": server.attended(), **(given or {})})
-        return [self.registered.program, *argv[1:]]
+        return [*self.registered.starts(), *argv[1:]]
 
     def said(self, tool: str) -> str:
         return printer.line(mcp_backend.runs()[tool], {}, refused=True, host_flag="")
@@ -347,6 +373,7 @@ def build(argv: list[str], environ: dict[str, str]) -> Any:
 
 
 def main(argv: list[str]) -> None:
+    sys.path[:] = [os.path.realpath(entry) for entry in sys.path]  # §16.3
     mcp = build(argv, dict(os.environ))
     _, config, _ = configured(argv)
     if config is not None:

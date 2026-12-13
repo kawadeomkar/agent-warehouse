@@ -742,6 +742,53 @@ def test_each_tool_takes_its_schema_s_properties_and_refuses_any_other_argument(
     _never_reached(world)
 
 
+def test_a_release_s_tools_aw_is_run_by_the_registered_python_each_path_read_once_through_its_links(world, tmp_path):
+    """I11: a release's program is its tools/aw, which a run starts on --python, isolated, as ~/.local/bin/aw runs it;
+    the launcher is run by itself. The checkout, --python and --program are read once at the start, each folder's links
+    resolved and a virtualenv's python kept by its name, so that current switched later changes no run's words."""
+    tree = world["checkout"]
+    (tree / "tools").mkdir()
+    (tree / "tools" / "aw").write_text("")
+    (tree / "tools" / "aw").chmod(0o755)
+    (tree / ".venv" / "bin").mkdir(parents=True)
+    (tree / ".venv" / "bin" / "python").symlink_to(sys.executable)
+    current = tmp_path / "current"
+    current.symlink_to(tree)
+    named = {**world, "checkout": current, "program": current / "tools" / "aw"}
+    args = [word for word in _args(named) if not word.startswith("--python=")]
+    registered, config, refusal = mcp_serve.configured([*args, f"--python={current / '.venv' / 'bin' / 'python'}"])
+    assert refusal == "" and registered is not None and config is not None
+    python = str(tree / ".venv" / "bin" / "python")
+    assert registered.starts() == [python, "-I", str(tree / "tools" / "aw")] and (config.checkout, config.python) == (
+        tree,
+        python,
+    )
+    registered, _, refusal = mcp_serve.configured(_args(world))
+    assert registered is not None and registered.starts() == [str(world["program"])], refusal
+    for given in ("python3", str(tmp_path / "no-python")):
+        _, config, refusal = mcp_serve.configured([*args, f"--python={given}"])
+        assert config is None and f"--python={given} is no program this account can run" in refusal, refusal
+
+
+def test_the_server_reads_its_own_modules_by_their_real_paths_before_it_builds(monkeypatch, tmp_path) -> None:
+    """I11: the server started through a release's current imports the rest of its packages from the release it
+    started on, whatever current names later: sys.path's folders are resolved before anything is built."""
+    real = tmp_path / "v3.0.0" / "site-packages"
+    real.mkdir(parents=True)
+    (tmp_path / "current").symlink_to(tmp_path / "v3.0.0")
+    monkeypatch.setattr(sys, "path", [str(tmp_path / "current" / "site-packages")])
+    seen = []
+
+    def build(argv: list[str], environ: dict[str, str]) -> None:
+        seen.append(list(sys.path))
+        raise SystemExit(0)
+
+    monkeypatch.setattr(mcp_serve, "build", build)
+    with pytest.raises(SystemExit):
+        mcp_serve.main([])
+    assert seen == [[str(real)]]
+
+
 def made_properties(name: str) -> set[str]:
     return set({tool.name: tool for tool in mcp_backend.tools()}[name].schema["properties"])
 

@@ -114,7 +114,10 @@ only `USER`, `LOGNAME`, `TMPDIR`, `LANG` and the `LC_` variables, `SSH_AUTH_SOCK
 | `--remove` | takes the server out again |
 
 Run `aw mcp` again when this checkout, its environment, your `PATH`, `XDG_DATA_HOME`, `CLAUDE_CONFIG_DIR` or the
-vault's key file moves. After a `git pull` or an edit that changes the server's own code, a running server answers
+vault's key file moves. From the installed program, `aw mcp` registers the release `~/.local/bin/aw` runs, through the
+link `~/.local/share/agent-warehouse/current`, and the server runs it as `~/.local/bin/aw` does, on the release's own
+environment: after an `aw install`, sessions started from then on run the new release with no new registration, and a
+session already running keeps the release it started with. After a `git pull` or an edit that changes the server's own code, a running server answers
 every call with "restart this server with /mcp" - but `jobs`, `job` and `cancel`, so a run under way can still be
 followed and stopped. It does not see its environment change, so after an `aw install` that moved a package it runs
 on - the MCP SDK, which Dependabot raises often - restart it yourself with `/mcp`.

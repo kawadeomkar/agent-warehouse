@@ -184,6 +184,8 @@ where they write `./aw`.
   it signed), installs it beside the one that runs and switches to it. A release candidate is never offered as the
   newest; `aw install --version v3.0.0-rc.3` installs one by its tag.
 - `aw install --rollback` goes back to the release before, which is kept.
+- The agents' server, where you registered it with `aw mcp`, follows: Claude Code sessions started after the switch run
+  the release it switched to, and one already running keeps its own ([Agents](../guides/agents.md#register-it)).
 
 An update needs the repository for its tag. Its packages come from uv's cache where it holds them: a release whose
 `uv.lock` pins nothing new installs with no download from PyPI, and one that pins a new version needs PyPI for it.
