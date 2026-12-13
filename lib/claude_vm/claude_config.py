@@ -1,4 +1,4 @@
-"""What of this machine's Claude Code just code carries to a VM beside the sessions (docs/architecture/custom-code.md
+"""What of this machine's Claude Code aw code carries to a VM beside the sessions (docs/architecture/custom-code.md
 §7.6): the auto memory of each repository the VM has a checkout of. ``claude_config_plan`` is the one entry point,
 each part a function of its own.
 
@@ -14,10 +14,10 @@ from collections.abc import Iterable
 
 from claude_vm.sessions import Json, Plan, Record, claude_project_folder, git_repository, github_repository
 
-# The note just code writes beside a carried memory folder's notes, and the line that indexes it in MEMORY.md.
-NOTE = "carried-by-just-code.md"
+# The note aw code writes beside a carried memory folder's notes, and the line that indexes it in MEMORY.md.
+NOTE = "carried-by-aw-code.md"
 NOTE_LINE = (
-    f"- [Carried by just code]({NOTE}) - where the paths of the machine these notes were copied from are on this VM"
+    f"- [Carried by aw code]({NOTE}) - where the paths of the machine these notes were copied from are on this VM"
 )
 # The settings carried by default: the model and effort the person works at, preferences - a name, a level, a switch
 # that names no path and runs nothing - and what commits made there say of Claude. Each is an item of its own.
@@ -136,13 +136,13 @@ def memory_note(here_checkout: object, there_checkout: object, here_memory: obje
         return ""
     return (
         "---\n"
-        "name: carried-by-just-code\n"
-        'description: "Where the paths of the machine just code copied these notes and sessions from are on this VM"\n'
+        "name: carried-by-aw-code\n"
+        'description: "Where the paths of the machine aw code copied these notes and sessions from are on this VM"\n'
         "metadata:\n"
         "  type: reference\n"
         "---\n"
         "\n"
-        "agent-warehouse's just code copied this repository's auto memory, and its Claude Code sessions, from another\n"
+        "agent-warehouse's aw code copied this repository's auto memory, and its Claude Code sessions, from another\n"
         "machine. Older notes and resumed sessions name that machine's paths:\n"
         "\n"
         f"- `{here_checkout}` is `{there_checkout}` here.\n"
@@ -151,8 +151,8 @@ def memory_note(here_checkout: object, there_checkout: object, here_memory: obje
         "  it reaches this checkout through git alone.\n"
         "- That machine's own SSH hosts, keys and tools may not be reachable from here.\n"
         "\n"
-        "**How to apply:** read a path from before the copy through this list before acting on it. just code writes\n"
-        "this file again on each copy while it is as just code wrote it.\n"
+        "**How to apply:** read a path from before the copy through this list before acting on it. aw code writes\n"
+        "this file again on each copy while it is as aw code wrote it.\n"
     )
 
 
@@ -255,7 +255,7 @@ def claude_memory_plan(
 
 
 def claude_settings_refused(extra: Iterable[object] | None) -> list[str]:
-    """The names of ``extra`` (claude_settings_sync_keys) just code never carries, sorted: a tier-0 setting, one
+    """The names of ``extra`` (claude_settings_sync_keys) aw code never carries, sorted: a tier-0 setting, one
     carried part by part, or a name that is no settings key."""
     return sorted(
         {
@@ -267,7 +267,7 @@ def claude_settings_refused(extra: Iterable[object] | None) -> list[str]:
 
 
 def claude_settings_asked(extra: Iterable[object] | None = ()) -> Plan:
-    """What claude_config_info reads values of: the settings carried by default, ``extra`` that just code may carry,
+    """What claude_config_info reads values of: the settings carried by default, ``extra`` that aw code may carry,
     and the parts of SETTINGS_PARTS. Never a value of anything else."""
     keys = list(dict.fromkeys([*SETTINGS, *(str(key) for key in extra or [] if not claude_settings_refused([key]))]))
     return {"keys": keys, "parts": {key: list(parts) for key, parts in SETTINGS_PARTS.items()}}
@@ -285,7 +285,7 @@ def claude_settings_plan(
     names - while it is still as carried, but never one of ``managed``. Where this machine's file could not be read
     there are no items, so nothing there changes, nor is removed for seeming gone here. ``left`` names what of
     this machine's settings stays here and why: ``role``, ``program`` (SETTINGS_PROGRAMS, unless named in ``extra``),
-    ``never`` (SETTINGS_NEVER and the parts of SETTINGS_PARTS not carried) and ``other`` (a setting just code does
+    ``never`` (SETTINGS_NEVER and the parts of SETTINGS_PARTS not carried) and ``other`` (a setting aw code does
     not know).
     """
     found = found or {}
@@ -382,7 +382,7 @@ def claude_config_plan(
     dest: object,
     options: Record | None = None,
 ) -> Plan:
-    """Everything just code carries beside the sessions, as one plan: the parts ``options`` turns on, from ``here``,
+    """Everything aw code carries beside the sessions, as one plan: the parts ``options`` turns on, from ``here``,
     claude_config_info's reading of this machine's Claude Code directory.
 
     ``options``: ``memory`` (claude_memory_sync) and ``note``, the memory folders' note; ``instructions``

@@ -1,5 +1,5 @@
 """A helper verb run on a machine, and the probe's answer as found.py's states (lib/claude_vm/guest/remote.py and
-guest/states.py; docs/architecture/engine.md §16.10).
+guest/states.py; docs/architecture/engine/10-guest.md §16.10).
 
 Every machine is F30's stand-in (tests/unit/aw_machine.py), its home made with the states of test_status_vms.py's
 cases, reached through B3's runner and the stand-in ssh; the machine's python3 is the test's own Python, or a stand-in
@@ -46,7 +46,7 @@ from pathlib import Path
 import pytest
 from aw_kit import environment, searched_for
 from aw_machine import Machine, filed, left, machine, ssh_stand_in, target, unbounded
-from harness import REPO, _executable
+from harness import REPO, _executable, _text
 from test_status_vms import CASES, EDITORS
 
 from claude_vm import text
@@ -152,8 +152,8 @@ with open(os.path.join(sys.argv[1], "rest.bin"), "wb") as out:
 # A machine's sudo password, and another.
 RIGHT = "the-right-one"
 WRONG = "not-the-right-one"
-# One machine's settings in the shape status keeps (status/settings.py's VM): the lines' commands are words of the
-# test's own.
+# One machine's settings in the shape status keeps (cli/status_inputs.py's per-VM vm): the lines' commands are words of
+# the test's own.
 SETTINGS = {
     "claude": {
         "method": "native",
@@ -183,10 +183,10 @@ SETTINGS = {
         "auth_method": "auto",
         "key_wanted": False,
         "key_refused_locally": False,
-        "joined_tag": "agent-warehouse-tailscale",
         "admin_page": "ADMIN",
         "configure_command": "CONFIGURE",
         "login_command": "LOGIN-TAILSCALE",
+        "program": "aw",
     },
     "vpn": "tailscale",
     "projects_dir": "",
@@ -204,26 +204,21 @@ def job(home: Path) -> Iterator[jobs.Job]:
 
 
 def _asked(made: Machine) -> dict:
-    """What today's just status asks a machine's probe for, in status/settings.py's ASKED shape, for a stand-in: every
-    read, but apt's simulation, which would run this computer's apt."""
+    """What aw status asks a machine's probe for, in the shape cli/status_inputs.py's load gives it, for a stand-in:
+    every read, but apt's simulation, which would run this computer's apt."""
     home = made.home
     return {
         "user": pwd.getpwuid(os.getuid()).pw_name,
         "limit": 25,
         "system": {"root": str(made.system), "upgrades": False, "timeout": 5, "editors": EDITORS, "known": {}},
         "claude": {"unit": "claude-remote-control"},
-        "github": {
-            "marker": str(home / ".config" / "agent-warehouse" / "gh-login"),
-            "marker_1x": str(home / ".config" / "claude-on-proxmox" / "gh-login"),
-        },
+        "github": {"marker": str(home / ".config" / "agent-warehouse" / "gh-login")},
         "work": {"dir": str(home / "projects")},
         "tailscale": {
             "wanted": True,
             "foreign": [str(home / "foreign" / "tailscaled")],
             "marker": str(home / "markers" / "tailscale-installed"),
-            "marker_1x": "",
             "joined": str(home / "markers" / "tailscale-joined"),
-            "joined_1x": "",
         },
     }
 
@@ -459,7 +454,7 @@ def test_a_verb_it_does_not_take_is_the_dispatcher_s_one_line(tmp_path, engine_g
     answer = _helper(job, alpha, "nosuch", stdin=b"\nnever said = (\n")
     verbs = (
         "claude_config_carry, claude_config_info, claude_sessions_copy, claude_sessions_info, clones, export,"
-        " git_checkouts_info, present, probe"
+        " git_checkouts_info, git_sync_apply, git_sync_info, present, probe"
     )
     assert answer == remote.Answer(2, (), f'helper: no verb "nosuch": the verbs are {verbs}'), answer
 
@@ -537,7 +532,7 @@ def test_no_word_nothing_asked_nothing_of_its_input_and_no_password_is_on_ssh_s_
     )
     verbs = (
         "claude_config_carry, claude_config_info, claude_sessions_copy, claude_sessions_info, clones, export,"
-        " git_checkouts_info, present, probe"
+        " git_checkouts_info, git_sync_apply, git_sync_info, present, probe"
     )
     assert answer == remote.Answer(2, (), f'helper: no verb "canary-verb": the verbs are {verbs}'), answer
     # Two connections: sudo -n, refused for want of the password, then -S with it.
@@ -751,7 +746,7 @@ def test_a_wrong_password_is_marked_refused_however_its_session_ends(tmp_path, e
         again = _helper(job, alpha, asked={}, as_root=True, password=given, limits=limits)
         assert again == remote.NotRun("sudo: a password is required", sudo=True), again
     assert [entry["S"] for entry in alpha.sudo_calls()] == [False, True]
-    assert (alpha.directory / "sent.log").read_text() == "sent\n"
+    assert _text(alpha.directory / "sent.log") == "sent\n"
 
 
 def _side_by_side(job: jobs.Job, machines: list[Machine], password: remote.Password, limits: runner.Limits) -> list:

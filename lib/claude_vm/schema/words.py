@@ -1,5 +1,5 @@
 """The one table of the command line: every verb a person types after aw, with its words and its options, and the exit
-statuses beside it (docs/architecture/engine.md §16.2).
+statuses beside it (docs/architecture/engine/2-schema.md §16.2).
 
 Each verb is a row: its words and options, each option with its kind, the name of the pattern its value is held to,
 what a value may be in words and an example of one where its own differ from the pattern's, its help and its fate for
@@ -9,7 +9,7 @@ that run it, or why none does. The parser, the one check, help and the reference
 locks and the agents' schemas read it when they run. Written by hand as literals: nothing is generated from it into
 another file or into it from another.
 
-Today's verbs keep today's words and help, with aw where they said just, but where a later card changed one. The rules
+The verbs keep their words and help, but where a later card changed one. The rules
 are named by code (deploy.4, check.names.1): the sentence is the rule's own, written where the rule is (rules.py).
 
 A sentence of the table, of the rules or of any part of the new engine that names a command names it as a `Line` in a
@@ -109,7 +109,7 @@ class Words:
     what a word may be in words and an example of one, their own in place of the pattern's, as an option's are: None
     for the pattern's. needed and refused say, side by side, what the number does not: needed, that the verb needs its
     one word (code's VM), which a usage line then
-    shows without brackets (aw code <name>); refused, that the words are no word to give, as today's EXTRA is (init's
+    shows without brackets (aw code <name>); refused, that the words are no word to give, as EXTRA is (init's
     and mcp's, which each refuse any): help leaves them out of a usage line and the command reference out of its rows,
     and says no form for them, nor does the refusal of one outside its pattern, and the one check refuses no
     placeholder of them, which the verb's own rule refuses as any word. agent_needed, that an agent's tool needs a word
@@ -213,7 +213,6 @@ LINES: dict[str, Line] = {
     "mcp": Line("mcp"),
     # deploy --tags' help: beside VM names it means --only configure.
     "tags_beside_names": Line("deploy", {"names": ["alpha"], "tags": "claude_code"}, host_flag=""),
-    "code_project": Line("code", {"project": PLACEHOLDER}, host_flag=""),
 }
 
 
@@ -229,13 +228,13 @@ def placeholder(item: Option | Words) -> str:
 
 # ---------------------------------------------------------------- the fates an agent's tool gives ----
 
-# Why no tool runs a verb, as today's agents' server says it (lib/claude_vm/mcp/recipes.py's NO_TOOL), with aw where it
-# said just.
+# Why no tool runs a verb, as 2.x's agents' server said it (its recipes' NO_TOOL), with aw where
+# it said just.
 NO_TOOL_HELP = "the tools' own descriptions say what {help} says"
 NO_TOOL_VAULT = "the vault is edited at a terminal, by the person: no tool takes or returns a secret"
 NO_TOOL_MCP = "it registers this server: the person's command"
 
-# Why a tool does not take an option, as today's agents' server says it (lib/claude_vm/mcp/recipes.py's LEFT_OUT).
+# Why a tool does not take an option, as 2.x's agents' server said it (its recipes' LEFT_OUT).
 LOCK_LEFT_OUT = "it rewrites uv.lock after a pin is edited: a contributor's, at a terminal"
 VALUE_LEFT_OUT = "a write into a file of settings: settings_set's, after the person confirms"
 ONE_SETTING = "settings_set changes the one setting named"
@@ -551,10 +550,14 @@ _VERBS: tuple[Verb, ...] = (
                 "stage",
                 "stage",
                 "Run one stage and nothing after it: template (the cloud-init template, if missing), provision (create "
-                "and start), configure (every tagged VM, unless named) or ssh-config (refresh the SSH aliases; without "
-                "names, also prune those of VMs that are gone)",
+                "and start), configure (every VM this project created, unless named) or ssh-config (refresh the SSH "
+                "aliases; without names, also prune those of VMs that are gone)",
             ),
-            _flag("check", "Dry-run configuration: ansible-playbook --check --diff (every tagged VM, unless named)"),
+            _flag(
+                "check",
+                "Change nothing: say what the run would refuse, create and change on each VM (every VM this project "
+                "created, unless named), its system layer by ansible-playbook --check --diff",
+            ),
             HOST,
             _value(
                 "tags",
@@ -583,8 +586,8 @@ _VERBS: tuple[Verb, ...] = (
                 "project",
                 "project",
                 "project",
-                "Open one project folder of the one VM in the editor rather than the whole projects directory, as "
-                "{code_project} does",
+                "Open one project folder of the one VM in the editor at the end, rather than the whole projects "
+                "directory",
             ),
             _value(
                 "remove-key",
@@ -617,7 +620,7 @@ _VERBS: tuple[Verb, ...] = (
             "deploy.11",
             "deploy.12",
             "deploy.15",
-            "deploy.16",
+            "deploy.14",
         ),
         handler="engine.deploy:deploy",
         card="G3",
@@ -994,19 +997,16 @@ EXITS: dict[str, int] = {
     # or a check before the work.
     "refused": 1,
     # A changing run that began and failed: a machine's step failed, the others going on, or the run stopped short of
-    # what was asked (card G3: the first changing verb settles it, as no contract of today's records one).
+    # what was asked (card G3: the first changing verb settles it, as no contract records one).
     "failed": 2,
     # A run a person cancelled: Ctrl-C at its terminal, or aw cancel from any other.
     "cancelled": 130,
 }
 
-# What status exits with, by meaning, as today: its report's code (lib/claude_vm/status/model.py's status_report), the
-# read that failed, and a read a person cancelled. A refusal of status before it reads anything exits 1, as today, and
-# says so in its one sentence. Today's status gives 3 for a read that failed and for one a person cancelled
-# (lib/claude_vm/status/engine.py's _end_for_an_interrupt, and status/hosts.py's run with several hosts), and a script
-# may read it: so 3 keeps both meanings here, the one number of these two mappings that has two. A status cancelled
-# before its read starts ends as any verb's run does, with EXITS' cancelled, 130, as today's recipe does in its checks
-# before tools/status reads anything: so a cancelled status exits 130 before its read and 3 during it.
+# What status exits with, by meaning: its report's code (lib/claude_vm/status/model.py's status_report), the read that
+# failed, and a read a person cancelled. A refusal of status before it reads anything exits 1, and says so in its one
+# sentence. A read a person cancelled exits 130, as every cancelled run does (EXITS' cancelled), before its read and
+# during it (lib/claude_vm/status/engine.py's _end_for_an_interrupt, and status/hosts.py's run with several hosts).
 STATUS_EXITS: dict[str, int] = {
     # The report: nothing is wrong.
     "nothing_wrong": 0,
@@ -1016,6 +1016,6 @@ STATUS_EXITS: dict[str, int] = {
     "unread": 2,
     # The read itself failed.
     "failed": 3,
-    # A read a person cancelled: 3, as a read that failed, as today.
-    "cancelled": 3,
+    # A read a person cancelled: 130, as every cancelled run.
+    "cancelled": 130,
 }

@@ -1,4 +1,4 @@
-"""Claude's callback forwarded from this computer to a machine for a sign-in (docs/architecture/engine.md §16.10): B3's
+"""Claude's callback forwarded from this computer to a machine for a sign-in (§16.10): B3's
 forward, a connection of its own, one -L for each loopback family to the port claude's full page names, held by the
 run until the sign-in ends, its far end `timeout <deadline> cat` on a pipe the run holds; and login_desktop, whether a
 browser here takes the page at all."""

@@ -1,5 +1,5 @@
 """A started VM's address from its guest agent (lib/claude_vm/pve/agent.py, and client.py's agent_interfaces;
-docs/architecture/engine.md §16.5).
+docs/architecture/engine/5-pve.md §16.5).
 
 Every poll goes to the fake Proxmox (tests/molecule/fake_pve_api.py) through harness.fake_fleet, with the engine's pool
 and its one token, granted as init grants them and held to the engine's table of privileges (enforce): the agent's call
@@ -815,7 +815,7 @@ def test_the_agent_s_call_is_one_row_of_the_table_on_the_vm() -> None:
 
 
 def test_today_s_wait_is_the_default_deadline_and_the_pauses_grow_to_today_s() -> None:
-    # roles/proxmox_vm polls 60 times, 5 s apart.
+    # 2.x's proxmox_vm role polled 60 times, 5 s apart.
     assert DEADLINE == 300.0 and PAUSES[-1] == 5.0 and list(PAUSES) == sorted(PAUSES)
 
 

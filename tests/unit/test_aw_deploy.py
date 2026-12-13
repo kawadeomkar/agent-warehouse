@@ -1,5 +1,5 @@
 """deploy as one command, the chain of links a bare deploy walks: lib/claude_vm/engine/deploy.py (card G10;
-docs/architecture/engine.md §16.4).
+docs/architecture/engine/4-engine.md §16.4).
 
 In this process, each link a stand-in that records it: each `--only` form runs its link and nothing after it, and a
 bare deploy every link in order (LINKS); two names open no window and record each VM's code line; a sign-in is asked
@@ -7,7 +7,7 @@ only where deploy_sign_in is on and a person can answer, at the terminal or atte
 configure failed goes no further, the run exits 2, and so does the work after a sign-in that failed, raised at the
 finish; the names are read and the route settled before the template, and a refusal there exits 1 with no link
 run. What a deploy says before its minutes of configuring carries
-tests/unit/test_deploy_report.py's cases (opening); its template's sentence is engine/template.py's, which
+2.x's test_deploy_report.py's cases (opening); its template's sentence is engine/template.py's, which
 tests/unit/test_aw_engine_template.py holds, a template with no record of this engine's refused and never rebuilt
 among them.
 
@@ -22,6 +22,7 @@ and no window; a template to build with no terminal and no way to build it refus
 
 from __future__ import annotations
 
+import ast
 import asyncio
 import contextlib
 import dataclasses
@@ -48,7 +49,20 @@ from test_aw_destroy import CSI
 from test_aw_login import OFF as LOGIN_OFF
 from test_aw_login import _native
 
-from claude_vm.engine import aliases, claims, code, configure, create, deploy, fleet, golden, login, routes, template
+from claude_vm.engine import (
+    aliases,
+    claims,
+    code,
+    configure,
+    create,
+    deploy,
+    destroy,
+    fleet,
+    golden,
+    login,
+    routes,
+    template,
+)
 from claude_vm.fleet import hosts, paths
 from claude_vm.hosts.model import Request
 from claude_vm.pve import record as block
@@ -69,6 +83,8 @@ SETTINGS = {
     "vpn": "tailscale",
 }
 WAITS = "opens a page in your browser, and the run waits for you there."
+# A repository sync's source as cli/started.py hands it: the folder and its word.
+SOURCE = ("/src/app", "elsewhere")
 
 
 # ---------------------------------------------------------------- in this process: the links ----
@@ -398,7 +414,8 @@ def test_once_a_configure_took_its_key_off_its_line_to_run_again_names_no_remove
         return SimpleNamespace(lines=1, fingerprint=FINGERPRINT)
 
     monkeypatch.setattr(configure.keys, "remove", remove)
-    asyncio.run(configuring._remove_key(None))  # type: ignore[arg-type]
+    holds = configure.keys.Holding(FINGERPRINT, ("a key's line",), frozenset({0}))
+    asyncio.run(configuring._remove_key(None, holds))  # type: ignore[arg-type]
     counts = SimpleNamespace(unreachable=0, failed=0, recap=0)
     ended = SimpleNamespace(counts=counts, status=0, said="", quiet=False)
     said = configuring._failed(ended)  # type: ignore[arg-type]
@@ -762,6 +779,134 @@ def test_the_stop_for_the_sign_ins_is_said_up_front_the_editor_named_and_several
     assert "opening" not in deploy.opening(["alpha"], {**SETTINGS, "deploy_code": False}, secrets, True)
 
 
+def test_a_deploy_given_a_project_says_it_and_hands_its_window_the_project_and_the_folder_it_carries_from(
+    monkeypatch,
+) -> None:
+    secrets = {"anthropic_api_key": "k", "github_token": "t", "tailscale_auth_key": KEY}
+    said = deploy.opening(["alpha"], SETTINGS, secrets, True, "demo")
+    assert said.endswith(", which takes several minutes, and opening demo on alpha in VS Code."), said
+    Links(monkeypatch)
+    windows: list[code.Asked] = []
+
+    async def window(ctx, host, asked, *, in_deploy, route):
+        windows.append(asked)
+        return True
+
+    monkeypatch.setattr(code, "window", window)
+    asked = deploy.Asked(
+        None, ("delta",), create.Plan(), configure.Plan(), terminal=True, project="demo", source=SOURCE
+    )
+    assert asyncio.run(deploy.walk(Run(), _host(), asked)) == EXITS["done"]
+    assert [(each.name, each.project, each.source) for each in windows] == [("delta", "demo", SOURCE)]
+
+
+def test_a_project_where_deploy_code_is_off_is_refused_before_the_run_and_kept_where_it_is_on(
+    monkeypatch, capsys, tmp_path
+) -> None:
+    kept: list[deploy.Asked] = []
+
+    class Kept(deploy.Asked):
+        def __init__(self, *given: object, **named: object) -> None:
+            super().__init__(*given, **named)  # type: ignore[arg-type]
+            kept.append(self)
+            raise LookupError("kept")
+
+    many = {"lab": False}
+    monkeypatch.setattr(paths, "home", lambda root, environ: tmp_path)
+    monkeypatch.setattr(hosts, "Layout", lambda home, environ: SimpleNamespace(many=lambda: many["lab"]))
+    reached = SimpleNamespace(host=SimpleNamespace(name="lab"), notes=())
+    monkeypatch.setattr(hosts, "reach", lambda layout, request: reached)
+    monkeypatch.setattr(deploy.overrides, "run_values", lambda words, **given: {})
+    on = {"deploy_code": SimpleNamespace(value=False)}
+    monkeypatch.setattr(deploy.overrides, "resolve", lambda *given, **more: on)
+    monkeypatch.setattr(deploy, "Asked", Kept)
+    run = SimpleNamespace(set=(), source=SOURCE)
+    assert deploy.deploy(run, names=["alpha"], project="demo") == EXITS["refused"]
+    many["lab"] = True
+    assert deploy.deploy(run, names=["alpha"], project="demo") == EXITS["refused"]
+    assert capsys.readouterr().err.splitlines() == [
+        "error: --project is the folder the editor's window opens at the end of the deploy, and deploy_code is false,"
+        f" so this deploy opens none. Leave --project out, or open the folder afterwards with {line}."
+        for line in ("aw code alpha --project demo", "aw code alpha --project demo --host lab")
+    ]
+    on["deploy_code"] = SimpleNamespace(value=True)
+    with pytest.raises(LookupError, match="kept"):
+        deploy.deploy(run, names=["alpha"], project="demo")
+    assert [(each.chosen, each.project, each.source) for each in kept] == [(("alpha",), "demo", SOURCE)]
+
+
+def _calls(node: ast.AST, owner: str, attr: str) -> list[ast.Call]:
+    """The calls in node of owner.attr, or of asyncio.to_thread with owner.attr, its arguments then the function's."""
+    found = []
+    for call in ast.walk(node):
+        if not isinstance(call, ast.Call):
+            continue
+        func, args = call.func, call.args
+        if isinstance(func, ast.Attribute) and func.attr == "to_thread" and args:
+            func, args = args[0], args[1:]
+        if isinstance(func, ast.Attribute) and func.attr == attr and ast.unparse(func.value) == owner:
+            found.append(ast.Call(func, list(args), call.keywords))
+    return found
+
+
+@pytest.mark.parametrize("many", [False, True], ids=["one host", "two hosts"])
+def test_a_run_resolves_its_host_once_hands_it_on_and_says_it_beside_the_title_only_with_two_hosts(
+    tmp_path, monkeypatch, many: bool
+) -> None:
+    # 2.x's test_hosts.py held both of a recipe (K14 removed it); here, aw's. A second resolution inside a run could
+    # land on another host once the current one changed, and the header names the host beside the title only where the
+    # fleet has more than one (runs/view.py).
+    from claude_vm import runs
+    from claude_vm.runs import detached, live, locks, model, textlog
+    from claude_vm.runs.view import View
+
+    reached = SimpleNamespace(host=SimpleNamespace(name="lab"), notes=())
+    asked, opened, views = [], [], []
+    monkeypatch.setattr(paths, "home", lambda root, environ: SimpleNamespace(root=tmp_path, state=tmp_path))
+    monkeypatch.setattr(hosts, "Layout", lambda home, environ: SimpleNamespace(many=lambda: many))
+    monkeypatch.setattr(hosts, "reach", lambda layout, request: asked.append(request) or reached)
+    monkeypatch.setattr(deploy.overrides, "run_values", lambda words, **given: {})
+    settings = {"vm_default_name": SimpleNamespace(value="alpha")}
+    monkeypatch.setattr(deploy.overrides, "resolve", lambda *given, **more: settings)
+    settings[golden.SETTING] = settings["run_lock"] = settings["run_detached_limit"] = SimpleNamespace(value=False)
+    monkeypatch.setattr(locks, "policy_of", lambda value: None)
+    monkeypatch.setattr(detached, "limit_of", lambda value: None)
+    monkeypatch.setattr(textlog, "logs", lambda *given, **more: None)
+    monkeypatch.setattr(fleet, "key_ready", lambda *given: None)
+    monkeypatch.setattr(runs, "Draft", lambda *given, **more: None)
+    monkeypatch.setattr(runs, "run", lambda draft, body: asyncio.run(body(SimpleNamespace(job=None, cancelled=None))))
+
+    class Seen:
+        def __init__(self, job: object, declared: object, **given: object) -> None:
+            views.append((declared, given))
+            self.aside = None
+
+    def opening(home: object, given: object, *rest: object, **more: object) -> None:
+        opened.append(given)
+        raise fleet.Refused("opened")
+
+    monkeypatch.setattr(live, "Live", Seen)
+    monkeypatch.setattr(fleet, "open_for_run", opening)
+    assert deploy.deploy(SimpleNamespace(set=()), names=["alpha"]) == EXITS["refused"]
+    assert len(asked) == 1 and opened == [reached], (asked, opened)
+    ((declared, given),) = views
+    header = View(model.Run(declared, 0.0, ("alpha",)), started_at=0.0, title=given["title"], host=given["host"])
+    first = header.frame(0.0, 120, 20, "|", color=False)[0]
+    said = rf"agent-warehouse  {re.escape(given['title'])}{' · lab' if many else ''} · started \d\d:\d\d"
+    assert re.match(said, first), first
+    # Every verb that runs on one host does as deploy does: one resolution, handed to the host it opens, and the host
+    # said beside the title only with more than one.
+    for module in (deploy, login, code, destroy):
+        tree = ast.parse(Path(module.__file__).read_text())  # type: ignore[arg-type]
+        (handler,) = [each for each in tree.body if _calls(each, "hosts", "reach")]
+        assert len(_calls(handler, "hosts", "reach")) == 1, module.__name__
+        assert [ast.unparse(each.args[1]) for each in _calls(handler, "fleet", "open_for_run")] == ["reached"]
+        (view,) = _calls(handler, "live", "Live")
+        assert [ast.unparse(each.value) for each in view.keywords if each.arg == "host"] == [
+            "host_name if many else ''"
+        ], module.__name__
+
+
 # ---------------------------------------------------------------- through tools/aw, against the fake ----
 
 
@@ -831,8 +976,8 @@ def _deployed(
 def test_a_deploy_that_stood_back_offers_its_own_line_which_walks_every_link_to_the_editor(made, tmp_path) -> None:
     """Under machine_claims: refuse, a bare deploy stands back from another computer's line on delta (exit 2, nothing
     asked, no window) and offers its own line, a bare deploy with --take-over. Run as printed at a terminal, it takes
-    the line over and, as today's `just deploy alpha`, ends at the window with every sign-in skipped by Enter: exit 0,
-    the sign-in's line left in NEXT STEPS, its five stages drawn in today's order (review 249, finding 1)."""
+    the line over and, as a bare `aw deploy alpha` does, ends at the window with every sign-in skipped by Enter: exit 0,
+    the sign-in's line left in NEXT STEPS, its five stages drawn in their order (review 249, finding 1)."""
     machine = _delta(made)
     _ok(made.deploy("delta"))
     theirs = _theirs(made, tmp_path)

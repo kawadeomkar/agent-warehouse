@@ -3,7 +3,7 @@
 ansible-galaxy's response cache (ansible-core 2.21) writes an empty entry for a request before it makes it, and when
 the request fails with an error it retries - a 502, a timeout - the retry finds that entry and stops with "Missing
 expected 'results' in ansible-galaxy cache", never asking Galaxy again: one bad answer from Galaxy failed a first
-`just init`. `just install` therefore runs it with --no-cache (test_justfile.py holds the recipe's arguments), and this
+`aw init`. `just install` therefore runs it with --no-cache (test_justfile.py holds the recipe's arguments), and this
 runs it so against a Galaxy that fails the first listing of versions with a 502, then serves a collection built here.
 Nothing reaches the real Galaxy, and nothing is written under the developer's ~/.ansible.
 

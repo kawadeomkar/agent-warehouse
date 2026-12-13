@@ -1,5 +1,5 @@
 """The live view of a run, drawn from its events in the run itself (lib/claude_vm/runs/live.py;
-docs/architecture/engine.md §16.8).
+docs/architecture/engine/8-runs.md §16.8).
 
 At a pseudo-terminal of the test's own (harness._at_a_pseudo_terminal), each run here is a child process made by
 runs.run as a verb makes one, whose body makes the live view and emits one of tests/unit/test_aw_run_view.py's canned
@@ -241,7 +241,7 @@ def test_an_events_line_under_v_is_one_line_whatever_its_text_or_data() -> None:
 
 
 def test_next_steps_is_said_line_for_line_drawn_and_streamed(home, monkeypatch) -> None:
-    # just init's records, as test_live_commands.py's twin has them: bullets under the line that counts them, and a
+    # aw init's records, as test_live_commands.py's twin has them: bullets under the line that counts them, and a
     # paragraph longer than any terminal, whole.
     long = "Nothing is asked without a terminal: run it at one, or give the values on its command line. " * 3
     record = "Still to set:\n  the Proxmox host address\n" + long.strip()
@@ -1175,12 +1175,6 @@ def test_the_newest_frame_is_the_last_drawn_whole_and_none_while_one_is_drawn(ou
 def test_each_drawing_case_of_todays_parts_has_its_twin_here() -> None:
     here = {name for name in globals() if name.startswith("test_")}
     assert set(TWINS.values()) <= here, set(TWINS.values()) - here
-    todays = REPO / "tests" / "unit" / "test_live_commands.py"
-    # Until K14 removes it with today's parts, each case named is one of its own.
-    if todays.is_file():
-        tree = ast.parse(todays.read_text())
-        names = {node.name for node in ast.walk(tree) if isinstance(node, ast.FunctionDef)}
-        assert set(TWINS) <= names, set(TWINS) - names
 
 
 def test_a_run_of_one_stage_is_drawn_as_its_steps_off_a_terminal_too(home, monkeypatch) -> None:

@@ -1,5 +1,5 @@
 """The access script init runs on a Proxmox host as root (lib/claude_vm/engine/access.py's as_script, around
-lib/claude_vm/pve/script.py's fixed text; docs/architecture/engine.md §16.4): rendered, then run as `sh -s` under
+lib/claude_vm/pve/script.py's fixed text; §16.4): rendered, then run as `sh -s` under
 /bin/sh, itself on standard input as root SSH hands it over, against the stand-in pveum and pvesh
 (tests/molecule/fake_pve_cli.py), never a real host.
 
@@ -35,7 +35,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from harness import _pve_cli, _pve_cli_calls, _pve_cli_state, _pve_cli_writes, repo_texts
+from harness import _pve_cli, _pve_cli_calls, _pve_cli_state, _pve_cli_writes, _text, repo_texts
 
 from claude_vm.engine import access
 from claude_vm.fleet import mark, record
@@ -334,7 +334,7 @@ def test_what_the_script_does_is_what_plan_decides_of_the_same_host(tmp_path, st
     again = _run(tmp_path, *args, "--dry-run", custom=custom, config=config)
     assert (again.returncode, again.stdout) == (0, ""), again.stderr
     if custom:
-        assert set((tmp_path / "front" / "asked.log").read_text().splitlines()) == {
+        assert set(_text(tmp_path / "front" / "asked.log").splitlines()) == {
             f"get /nodes/pve/qemu/{TEMPLATE}/config --output-format json"
         }
 

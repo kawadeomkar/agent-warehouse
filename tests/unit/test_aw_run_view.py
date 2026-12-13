@@ -1,4 +1,4 @@
-"""A run of the new engine drawn as today's runs are (lib/claude_vm/runs/view.py; docs/architecture/engine.md §16.8).
+"""A run of the new engine drawn as today's runs are (lib/claude_vm/runs/view.py; §16.8).
 
 Canned runs, as lists of the events a run emits - a deploy of one machine, of three, one failing in configure (alone
 and in a fleet), one waiting for a sign-in, one a person stopped, and a run of one stage - each timed as the matching
@@ -410,7 +410,7 @@ def test_no_line_of_a_frame_is_wider_than_the_terminal_and_a_frame_folds_to_its_
 def test_a_folded_frame_says_what_is_to_come_on_one_line_as_todays() -> None:
     lines = _fed(ONE_IN_THE_EDITOR).frame(134.0, 100, 14, "⠋", color=False)
     then = next(line for line in lines if line.startswith("     ○ then "))
-    assert then.startswith("     ○ then read the sessions, the folder, alias, the editor here,") and then.endswith("…")
+    assert then.startswith("     ○ then read the sessions, the folder, alias, read the repo,") and then.endswith("…")
     assert len(then) == 99 and " ○ then golden template" in lines
     folded = todays.Script().to_configure().run.frame(117.0, 100, 14, "⠋", color=False)
     assert "     ○ then dev_tools" in folded and " ○ then sign in, editor" in folded
@@ -519,7 +519,7 @@ def test_a_report_is_said_above_whole_wrapped_under_its_machine_and_never_cut_as
     said = view.above(80, color=False)
     plain = [line for _, line in said]
     # As today's run says the same report.
-    today = drawn.Run("deploy alpha beta", 0.0)
+    today = todays._drawn("deploy alpha beta", 0.0)
     first = today.report("alpha", [f"alpha: {words} {url}", "  then the notes"], ["", ""])
     expected = drawn.report_lines(first, 80, False)
     expected += drawn.report_lines(today.report("beta", ["beta is up at 192.0.2.62"], [""]), 80, False)
@@ -540,7 +540,8 @@ def test_a_failure_is_said_above_with_where_whose_and_why_in_todays_form() -> No
     plain = [line for _, line in view.above(100, color=False)]
     assert plain == ["", f"✗ configure · beta: {APT} (19 s)", f"    the whole output: {LOG}", ""]
     # Today's failure, as the same function draws it.
-    failure = drawn.Run("deploy", 0.0).failure("common", "alpha", "alpha", "Write the motd", 19.0, "failed", [], LOG)
+    today = todays._drawn("deploy", 0.0)
+    failure = today.failure("common", "alpha", "alpha", "Write the motd", 19.0, "failed", [], LOG)
     theirs = [line for _, line in drawn.failure_lines(failure, 100, False)]
     assert theirs[1] == "✗ common · alpha: Write the motd (19 s)"
     # A failure of several lines says the rest under it; one of the run's own, its machine when it has one.
@@ -984,6 +985,6 @@ def test_a_failure_draws_twice_the_lines_today_s_run_keeps_of_what_it_said() -> 
 
 def test_a_view_draws_a_runs_model_and_nothing_else() -> None:
     with pytest.raises(TypeError, match="runs.model.Run"):
-        View(drawn.Run("deploy alpha", 0.0), started_at=STARTED)
+        View(todays._drawn("deploy alpha", 0.0), started_at=STARTED)
     assert _fed([], ("alpha", "beta")).title == "deploy alpha beta"
     assert _fed([], title="deploy --check alpha").title == "deploy --check alpha"

@@ -27,7 +27,6 @@ from pathlib import Path
 
 import aw_signins
 import pytest
-import yaml
 from aw_machine import Machine, filed, machine, ssh_stand_in, target
 from aw_signins import (
     ABSENT,
@@ -57,9 +56,10 @@ from aw_signins import (
     TWO_ACCOUNTS,
     VISIT,
 )
-from harness import REPO
+from harness import REPO, _lines
 
 from claude_vm.fleet import paths
+from claude_vm.guest.signin import claude
 from claude_vm.runs import job as jobs
 from claude_vm.ssh import runner
 
@@ -117,7 +117,7 @@ def _gh(made: Machine) -> Path:
 
 def _log(folder: Path) -> list[str]:
     log = folder / "calls.log"
-    return log.read_text().splitlines() if log.exists() else []
+    return _lines(log)
 
 
 def _knob(folder: Path, name: str, text: str = "") -> None:
@@ -212,8 +212,7 @@ async def _still_running(held: runner.Held, seconds: float = 1.0) -> bool:
 
 
 def _page_pattern() -> re.Pattern[str]:
-    variables = yaml.safe_load((REPO / "roles" / "claude_code" / "vars" / "main.yml").read_text())
-    return re.compile(variables["claude_code_login_page_pattern"])
+    return re.compile(claude.PAGE_PATTERN)
 
 
 def _shown(shown: bytes | str) -> tuple[str, str]:

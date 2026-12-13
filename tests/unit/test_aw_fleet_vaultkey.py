@@ -1,5 +1,5 @@
 """The vault's key: a file of this computer's own, found in one order (lib/claude_vm/fleet/vaultkey.py;
-docs/architecture/engine.md §16.9).
+docs/architecture/engine/9-fleet.md §16.9).
 
 The key is made once, `O_EXCL` at 0600, at paths.key_file by default, and never written over. A run finds it in one
 order: AGENT_WAREHOUSE_VAULT_KEY_FILE, the one override, which names a file read and never run, even where it may be
@@ -68,7 +68,7 @@ WORD = "made-up-token-0000"
 NOT_A_KEY = "made-up-not-a-key-0000"
 COMMAND_WORD = "made-up-command-word-0000"
 FAKES = (WORD, NOT_A_KEY, COMMAND_WORD)
-# The new engine's subpackages, where ANSIBLE_VAULT_PASSWORD_FILE is never named (tests/unit/test_aw_layout.py's NEW).
+# The new engine's subpackages, where ANSIBLE_VAULT_PASSWORD_FILE is never named (tests/unit/test_aw_packages.py's NEW).
 NEW = ("schema", "cli", "engine", "pve", "ssh", "vendors", "runs", "fleet", "guest", "control")
 
 
@@ -331,7 +331,7 @@ def test_a_command_s_output_is_the_key_with_no_terminal_in_a_session_of_its_own(
     words = [str(folder / "x-kept"), COMMAND_WORD, "two words; $HOME"]
     key = _open(fleet, home, "", key_command=words)
     assert key.reveal() == made.reveal()
-    recorded = (tmp_path / "argv").read_text().splitlines()
+    recorded = harness._lines(tmp_path / "argv")
     assert recorded[:2] == [COMMAND_WORD, "two words; $HOME"]
     assert int(recorded[3]) == int(recorded[2]) != os.getsid(0) and made.reveal() not in "".join(recorded)
 
@@ -419,9 +419,8 @@ def test_a_key_s_command_never_reaches_this_machine_s_keychain(home: Path, fleet
     with pytest.raises(vaultkey.Failed) as refused:
         _open(fleet, home, "", key_command=["secret-tool", "lookup", "service", COMMAND_WORD])
     assert "saying nothing, as a keyring's command does" in _refused(refused, seen)
-    log = root / ".refused" / "calls.log"
-    assert log.read_text() == f"secret-tool lookup service {COMMAND_WORD}\n"
-    log.unlink()
+    assert harness._refused_calls(root) == f"secret-tool lookup service {COMMAND_WORD}\n"
+    (root / ".refused" / "calls.log").unlink()
 
 
 # The one test that names macOS's security or Linux's secret-tool as a program, each reaching the guard's refusing
@@ -1036,7 +1035,7 @@ def test_a_run_of_aw_opens_the_vault_with_the_command_client_yml_names(home: Pat
     paths.client_file(fleet).write_text(f"vault_key_command: [x-kept, {COMMAND_WORD}]\n")
     ran = run_aw("vault", "--list", home=home, first_on_path=[folder])
     assert ran.returncode == EXITS["done"] and "github_token" in ran.stdout, ran.stderr
-    assert (tmp_path / "argv").read_text().splitlines()[0] == COMMAND_WORD
+    assert harness._lines(tmp_path / "argv")[0] == COMMAND_WORD
     assert searched_for([made], tmp_path / "argv") == []
     assert made.reveal() not in ran.stdout + ran.stderr
 
@@ -2144,7 +2143,9 @@ def test_a_run_reads_the_key_only_through_vaultkey() -> None:
     assert all(VARIABLE in texts[rel] for rel in GIVE_THE_VARIABLE), "an exception that names nothing any more"
     named = {rel for rel, text in texts.items() if re.search(r"\bvault-key\b(?!-)", text)}
     assert "lib/claude_vm/fleet/paths.py" in named
-    assert named <= {"lib/claude_vm/fleet/paths.py", "lib/claude_vm/fleet/vaultkey.py"}, sorted(named)
+    # And the repository sync's patterns of what it never carries to a VM, which keep the key file here.
+    never_carried = "lib/claude_vm/guest/helper/git_sync.py"
+    assert named <= {"lib/claude_vm/fleet/paths.py", "lib/claude_vm/fleet/vaultkey.py", never_carried}, sorted(named)
     engine = [rel for rel in texts if rel.startswith(tuple(f"lib/claude_vm/{package}/" for package in NEW))]
     assert len(engine) > 40, len(engine)
     ansible = "ANSIBLE_VAULT_PASSWORD_FILE"

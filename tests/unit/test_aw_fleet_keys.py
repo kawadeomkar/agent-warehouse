@@ -1,5 +1,5 @@
 """A machine's SSH host key kept with the fleet: lib/claude_vm/engine/fleet_keys.py and the vault's map of host keys
-(docs/architecture/engine.md §16.6, §16.9). Two fleet folders, one a copy of the other, against one fake Proxmox."""
+(§16.6, §16.9). Two fleet folders, one a copy of the other, against one fake Proxmox."""
 
 from __future__ import annotations
 

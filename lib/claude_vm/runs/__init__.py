@@ -4,7 +4,7 @@ generated files, the kernel's file locks it holds, its end on a signal, a run de
 session of its own, and the run as a person reads it, from its verb's declared stages and its events (stages.py,
 model.py), drawn with tui/ (view.py), live in the run's own process as it emits them (live.py), and the questions it
 asks the person at its terminal, with the safe answer where nobody is there (ask.py), and a run over several machines,
-side by side under a bound, each with its own outcome (fleet_run.py) (docs/architecture/engine.md §16.8).
+side by side under a bound, each with its own outcome (fleet_run.py) (docs/architecture/engine/8-runs.md §16.8).
 
 `run(draft, body)` is the one entry a verb whose run is a job calls (the table's column `changes`): it makes the job the
 draft describes (job.py), which takes the job's own lock, makes the run's directory (rundir.py), takes the locks the
@@ -18,9 +18,9 @@ ladder takes are held off, so that a Ctrl-C, a hangup or a kill in between reach
 never leaving a job that reads lost. Its modules are imported only when it is called, so that what reads a job
 (logs, cancel) loads none of them.
 
-It imports schema/, the printer of a command among it for the line that cancels a run, and fleet/, and of today's
-lib/claude_vm/ only what tests/unit/test_aw_layout.py's REUSED names; nothing of cli/, engine/ or control/, no
-pydantic, and never today's claude_vm.ansible. Imported by cli/ and engine/; nothing of today's product imports it.
+It imports schema/, the printer of a command among it for the line that cancels a run, and fleet/, and of
+lib/claude_vm/'s own modules only those it needs; nothing of cli/, engine/ or control/, and no pydantic. Imported by
+cli/ and engine/; none of lib/claude_vm/'s own modules imports it.
 """
 
 from __future__ import annotations
@@ -89,7 +89,6 @@ def run(draft: Draft, body: Body) -> int:
     import _signal  # pyrefly: ignore[missing-import]
     import contextlib
     import signal
-    import time
 
     from claude_vm.runs import attached, detached, lock_sets, locks, rundir
     from claude_vm.runs import job as jobs
@@ -146,12 +145,7 @@ def run(draft: Draft, body: Body) -> int:
             _logged(made, draft, at_a_terminal)
         ending = None
         if away:
-            if limit:
-                ending = limit
-                try:
-                    made.update(deadline=time.time() + limit)
-                except (OSError, jobs.Gone) as error:  # information: the run counts its limit itself
-                    print(f"warning: job {made.id}'s record cannot say its deadline: {error}", file=sys.stderr)
+            ending = limit or None
             detached.under_way(made)
         try:
             return attached.run(made, body, mask=found, limit=ending, own_dir=draft.own_dir, away=away)

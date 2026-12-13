@@ -1,9 +1,9 @@
 """Tailscale's join, layer 2's step vpn-join (lib/claude_vm/guest/layer2/tailscale.py), and its package, layer 1's
-part tailscale (roles/tailscale/tasks/system.yml; docs/architecture/engine.md §16.10).
+part tailscale (roles/tailscale/tasks/system.yml; docs/architecture/engine/10-guest.md §16.10).
 
 Every machine is F30's stand-in (tests/unit/aw_machine.py), reached through B3's runner and the stand-in ssh, as root by
 its sudo, its tailscale tests/molecule/fake_tailscale.sh, the node's state files in the machine's home; the keys
-test_tailscale.py's canned ones, never a real one. test_tailscale.py is unchanged and still holds today's role.
+KEYS' canned ones, never a real one.
 
 - Its cases of the join, carried against the step: a first join sends the key once, on tailscale up's standard input,
   and records the node key of the login it made, and a second run sends nothing; a VM whose record says it joined
@@ -37,9 +37,9 @@ from pathlib import Path
 import pytest
 import yaml
 from aw_machine import TOOLS, Machine, filed, machine, machine_path, ssh_stand_in, target
-from harness import FAKES, REPO
-from test_tailscale import KEYS, NODE
+from harness import FAKES, REPO, _lines
 
+from claude_vm.cli import status_inputs
 from claude_vm.fleet import passthrough, registry, secrets
 from claude_vm.guest import system, wiring
 from claude_vm.guest.layer2 import step, tailscale
@@ -47,6 +47,20 @@ from claude_vm.guest.layer2.tailscale import VpnJoin
 from claude_vm.runs import job as jobs
 from claude_vm.secret import Secret
 from claude_vm.ssh import runner
+
+# Canned keys: the stand-in decides by the class in the middle. Every one is
+# searched for in every report, argv and file.
+KEYS = {
+    "good": "tskey-auth-kGood0CNTRL-TestOnly00000000000000000",
+    "tagged": "tskey-auth-kTagged0CNTRL-TestOnly000000000000000",
+    "expired": "tskey-auth-kExpired0CNTRL-TestOnly00000000000000",
+    "slow": "tskey-auth-kSlow0CNTRL-TestOnly0000000000000000",
+    "late": "tskey-auth-kLate0CNTRL-TestOnly0000000000000000",
+    "denied": "tskey-auth-kDenied0CNTRL-TestOnly00000000000000",
+    "client": "tskey-client-kTestOnly0CNTRL-TestOnly0000000000000",
+}
+# The node key of a login the role made, as its joined marker holds it.
+NODE = "1" * 64
 
 SOURCE = REPO / "lib" / "claude_vm" / "guest" / "layer2" / "tailscale.py"
 ROLE = REPO / "roles" / "tailscale"
@@ -123,8 +137,7 @@ def _state(made: Machine, name: str) -> str | None:
 
 
 def _ts_calls(made: Machine) -> list[str]:
-    path = made.home / ".tailscale-fake" / "calls.log"
-    return path.read_text().splitlines() if path.exists() else []
+    return _lines(made.home / ".tailscale-fake" / "calls.log")
 
 
 def _settings(made: Machine, key: str | None = None, **over: object) -> dict[str, object]:
@@ -509,8 +522,17 @@ def test_a_state_that_never_settles_sends_nothing(job, reach, monkeypatch):
     assert "Tailscale is still connecting (NoState) after 2 seconds, so nothing was changed." in _said(heard)[0][0]
 
 
-@pytest.mark.parametrize("ran", [True, False], ids=["up-ran", "up-never-ran"])
-def test_an_up_that_ends_unreachable_is_never_sent_again_in_its_run(job, reach, monkeypatch, ran):
+@pytest.mark.parametrize(
+    ("ran", "ended"),
+    [
+        (True, runner.Unreachable("Connection to the machine closed by remote host.")),
+        (False, runner.Unreachable("Connection to the machine closed by remote host.")),
+        # A connection lost once up had begun is an Unreachable: the key is not sent again either.
+        (False, runner.Lost(runner.LOST.format(logs="aw logs 0123456789abcdef"), ("began",))),
+    ],
+    ids=["up-ran", "up-never-ran", "up-lost"],
+)
+def test_an_up_that_ends_unreachable_is_never_sent_again_in_its_run(job, reach, monkeypatch, ran, ended):
     real = tailscale.run
     ups: list[list[str]] = []
 
@@ -519,7 +541,7 @@ def test_an_up_that_ends_unreachable_is_never_sent_again_in_its_run(job, reach, 
             ups.append(list(words))
             if ran:
                 await real(ctx, words, limits, stdin)
-            return runner.Unreachable("Connection to the machine closed by remote host.")
+            return ended
         return await real(ctx, words, limits, stdin)
 
     monkeypatch.setattr(tailscale, "run", lost)
@@ -662,8 +684,8 @@ def test_the_settings_read_are_the_rows_the_option_the_secret_and_what_the_run_s
     # The step's part is the VPN's choice too (vpn's value tailscale), and the name of its matter.
     assert named - {VpnJoin.part} == {*tailscale.ROWS, *tailscale.OPTIONS, *run_set, *({tailscale.SECRET} & every)}
     assert passthrough.option("tailscale_marker_dir").refused is None
-    for name in ("tailscale_joined_before", "tailscale_sign_in_follows"):
-        assert passthrough.option(name).refused == passthrough.SET_BY_A_RUN, name
+    # What the run sets is no setting: no row, and no option of a role's.
+    assert not {"tailscale_joined_before", "tailscale_sign_in_follows"} & every
     assert secrets.row(tailscale.SECRET) is not None
     assert registry.row("tailscale_auth_method").choices == tailscale.METHODS
     assert registry.row("vpn").choices == ("none", tailscale.CHOSEN)
@@ -673,6 +695,15 @@ def test_the_settings_read_are_the_rows_the_option_the_secret_and_what_the_run_s
     )
     role_vars = yaml.safe_load((ROLE / "vars" / "main.yml").read_text())
     assert tailscale.FOREIGN == tuple(role_vars["tailscale_foreign_paths"])
+
+
+def test_status_reads_the_step_s_own_paths_and_the_installs_it_calls_foreign():
+    # aw status keeps copies of its own (cli/status_inputs.py), which no role's run holds since K28.
+    assert status_inputs.TAILSCALE_FOREIGN == tailscale.FOREIGN
+    assert status_inputs.TAILSCALE_DIR == tailscale.OPTIONS["tailscale_marker_dir"]
+    source = (REPO / "lib" / "claude_vm" / "cli" / "status_inputs.py").read_text()
+    for name in (tailscale.INSTALLED, tailscale.JOINED):
+        assert f'f"{{TAILSCALE_DIR}}/{name}"' in source, name
 
 
 # ------------------------------------------------------------------ the package, layer 1's ----
@@ -687,16 +718,12 @@ def test_the_system_entry_reads_what_is_installed_and_installs_only_where_chosen
     assert [task["ansible.builtin.include_tasks"] for task in tasks] == ["ownership.yml", "install.yml"]
     assert "when" not in tasks[0]
     assert tasks[1]["when"] == ["tailscale_wanted | bool", "tailscale_ours | bool"]
-    # main.yml's include of install.yml is the same, under the same conditions.
-    main = {task.get("ansible.builtin.include_tasks"): task.get("when") for task in _tasks("main.yml")}
-    assert main["install.yml"] == tasks[1]["when"]
-    # The entry's spec, every one of its options main's too, as main has it.
+    # The role's one entry point, its spec every option the role has, each with its default.
     specs = yaml.safe_load((ROLE / "meta" / "argument_specs.yml").read_text())["argument_specs"]
+    assert list(specs) == ["system"]
     entry = specs["system"]["options"]
     assert set(entry) == {"tailscale_wanted", "tailscale_upload_logs", "tailscale_daemon_flags", "tailscale_marker_dir"}
-    for name, spec in entry.items():
-        kept = {key: value for key, value in specs["main"]["options"][name].items() if key != "description"}
-        assert {key: value for key, value in spec.items() if key != "description"} == kept, name
+    assert set(yaml.safe_load((ROLE / "defaults" / "main.yml").read_text())) == set(entry)
 
 
 def test_the_log_switch_is_a_drop_in_written_before_the_package_and_its_row_reaches_it():
@@ -723,10 +750,10 @@ def test_the_play_reaches_the_entry_by_the_part_tailscale_alone_and_no_image_doe
     assert imaged and "tailscale" not in imaged
     specs = yaml.safe_load((ROLE / "meta" / "argument_specs.yml").read_text())["argument_specs"]
     assert "image" not in specs and not (ROLE / "tasks" / "image.yml").exists()
-    # Off never reaches the role's other files: the entry includes neither names.yml nor any of the join's.
+    # Off never reaches the join's files, gone with K28: the entry names none of them.
     text = (ROLE / "tasks" / "system.yml").read_text()
     for other in ("names.yml", "state.yml", "connect.yml", "settings.yml", "report.yml", "unmanaged.yml"):
-        assert other not in text.replace("main.yml's 1.x move (names.yml)", ""), other
+        assert other not in text, other
 
 
 # ------------------------------------------------------------------ every harness keeps the fake first ----

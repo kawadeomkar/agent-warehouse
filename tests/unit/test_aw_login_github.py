@@ -1,4 +1,4 @@
-"""GitHub in the sign-in queue, lib/claude_vm/engine/signin_github.py (card G12a; docs/architecture/engine.md §16.4).
+"""GitHub in the sign-in queue, lib/claude_vm/engine/signin_github.py (card G12a; §16.4).
 
 It carries test_sign_in_plays.py's GitHub cases, which stays as it is: the device flow decided machine by machine from
 that machine's own Claude sign-in (skipped: held back, said with the line that starts it; answered or not asked:
@@ -26,7 +26,7 @@ import test_aw_login
 from aw_kit import aw_at_a_terminal
 from aw_machine import SSH_FOLDER, Machine, filed, machine, ssh_stand_in, target
 from aw_signins import DEVICE_CODE
-from harness import REPO
+from harness import REPO, _lines
 from test_aw_clones import _settings as clone_settings
 from test_aw_clones import _there
 from test_aw_configure import _provisioned
@@ -83,9 +83,9 @@ def _said(heard: list[jobs.Event], machine: str) -> list[tuple[str, str]]:
 
 
 def test_how_the_flow_goes_is_decided_from_each_machine_s_own_facts() -> None:
-    """Today's playbooks/vars/sign_in.yml: started where Claude was not asked, or auto_start is on and Claude's sign-in
-    was not skipped; held back where it was skipped; with auto_start off, Enter starts it where Claude signed in, y
-    elsewhere, a failed Claude sign-in too, where today a code entered and refused takes Enter (§16.4 says the one
+    """2.x's sign-in variables (K24 deleted them): started where Claude was not asked, or auto_start is on and Claude's
+    sign-in was not skipped; held back where it was skipped; with auto_start off, Enter starts it where Claude signed
+    in, y elsewhere, a failed Claude sign-in too, where today a code entered and refused takes Enter (§16.4 says the one
     case). The work after is configure's github_projects steps."""
     rows = [
         (None, True, signin_github.GO),
@@ -411,7 +411,7 @@ class _Claude:
 
 def _flows(made: Machine) -> list[str]:
     log = made.home / ".config" / "gh" / "calls.log"
-    return [line for line in (log.read_text().splitlines() if log.exists() else []) if line.startswith("auth login ")]
+    return [line for line in _lines(log) if line.startswith("auth login ")]
 
 
 def test_github_held_where_claude_was_skipped_clones_after_the_last_flow_a_failure_raised_in_deploy(

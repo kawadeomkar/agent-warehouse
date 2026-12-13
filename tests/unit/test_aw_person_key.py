@@ -1,4 +1,4 @@
-"""A run with the person's own key (card B38; docs/architecture/engine.md §16.6 and §16.10), against the real OpenSSH:
+"""A run with the person's own key (card B38; §16.6 and §16.10), against the real OpenSSH:
 an sshd of the test's own on loopback, run as this account, and a real ssh-agent behind a stand-in that counts its
 signatures (aw_agent_tap.py, run as a program). The machine's Target is the runner's own, at an address of RFC 5737's
 that an ssh of the test's own (-F, a configuration of the test's alone) sends to the sshd: nothing of the account's
@@ -37,7 +37,7 @@ from types import SimpleNamespace
 
 import pytest
 import yaml
-from harness import REPO
+from harness import REPO, _lines, _text
 
 from claude_vm import route
 from claude_vm.engine import routes
@@ -116,11 +116,11 @@ class Rig:
     def signs(self) -> int:
         """The signatures the stand-in agent was asked for."""
         log = self.folder / "tap.log"
-        return sum(" sign " in line for line in log.read_text().splitlines()) if log.exists() else 0
+        return sum(" sign " in line for line in _lines(log))
 
     def asked(self) -> float:
         """When the stand-in agent was last asked for a signature."""
-        log = (self.folder / "tap.log").read_text().splitlines()
+        log = _lines(self.folder / "tap.log")
         return max(float(line.split()[0]) for line in log if " sign " in line)
 
     def master(self, target: runner.Target) -> int | None:
@@ -825,7 +825,7 @@ def test_a_golden_s_bake_goes_on_past_its_keys_deletion_and_leaves_no_connection
     again = connections.Connections(rig.short / "cp", rig.env()).ensure(rig.job, rig.target(rig.folder / "user"))
     refused = asyncio.run(again)
     assert refused is not None and runner.key_refused(refused.said), refused
-    assert re.findall(r"ControlPersist=(\S+)", log.read_text()) == [f"{golden.BAKING}s", "60s"]
+    assert re.findall(r"ControlPersist=(\S+)", _text(log)) == [f"{golden.BAKING}s", "60s"]
     assert not build.target.known_hosts.exists() and not connections.socket_path(build.target).exists()
     _until(lambda: build.pid is not None and _gone(build.pid), 5)
 

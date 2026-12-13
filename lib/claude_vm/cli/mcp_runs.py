@@ -1,5 +1,5 @@
 """The agents' server's tools that change something, over the program: each run aw <verb> --detach followed by its
-job, destroy and settings_set once the person's dialog is answered, and jobs, job and cancel (engine.md §16.3).
+job, destroy and settings_set once the person's dialog is answered, and jobs, job and cancel (§16.3).
 
 Imports nothing of engine/, pve/ or fleet/; the MCP SDK, asyncio and subprocess inside the functions that serve.
 """
@@ -11,11 +11,12 @@ import re
 import signal
 import threading
 import time
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any, TypeGuard
 
 from claude_vm.cli import mcp_backend
+from claude_vm.cli.started import held as folder_held
 from claude_vm.mcp import cancels
 from claude_vm.mcp.results import ERROR_ROOM, LIMIT, WARNINGS, capped, error_result, text_result
 from claude_vm.runs import job as jobs
@@ -30,6 +31,8 @@ if TYPE_CHECKING:
 JOBS = "jobs"
 SERVER = "AGENT_WAREHOUSE_MCP_SERVER"
 CODE = "AGENT_WAREHOUSE_MCP_CODE"
+FOLDER = "AGENT_WAREHOUSE_MCP_FOLDER"
+SOURCE_TOOLS = ("deploy", "code")
 RUNNING = ("running", "cancelling")
 SUCCEEDED = "succeeded"
 POLL = 0.5
@@ -55,14 +58,17 @@ DESCRIBED = {
     "deploy": "Minutes, longer with a template build. Say first that pages will open in the user's browser to "
     "approve. Name every VM to create: there is no default VM here. A VM for a repository X: status first, and if a "
     "VM's work lists X, code(name, project=X) alone; else name the VM after X (lowercase, - for _, no dots), "
-    "deploy(names=[name], repos=X) so that it clones X alone, then code(name, project=X). Size a new VM with cores, "
+    "deploy(names=[name], repos=X, project=X) so that it clones X alone and opens it. Size a new VM with cores, "
     "memory and disk in place of the settings - read status(only='capacity') first - and never ask for one the node "
     "lacks; a VM that exists is never resized. With more than one host, a deploy that may create a VM names one. "
-    f"Past {CAP} VMs on a host that agents' runs made, a deploy that would create one more is refused. {BUSY}",
+    f"Past {CAP} VMs on a host that agents' runs made, a deploy that would create one more is refused. With project, "
+    "a deploy or code also carries the repository of this session's own folder to the VM's checkout of it - its "
+    f"branches, changes not committed and ignored working files - never over work made on the VM. {BUSY}",
     "login": f"Say first that pages will open in the user's browser to approve. {BUSY}",
-    "code": "To move this conversation there: session = the ID `echo $CLAUDE_CODE_SESSION_ID` prints in Bash, then "
-    f"stop working here, where it would diverge. {BUSY}",
-    "install": f"The Python environment every run and this server use, from uv.lock. {BUSY}",
+    "code": "With project or session it carries this session's repository there first (deploy says how). To move "
+    "this conversation there: session = the ID `echo $CLAUDE_CODE_SESSION_ID` prints in Bash, then stop working here, "
+    f"where it would diverge; its work need not be pushed where its repository is carried. {BUSY}",
+    "install": BUSY,
     "init": "With the values given, asking nothing, and never a secret: the vault, the token's secret and the "
     f"Tailscale key stay the user's, at a terminal. {BUSY}",
     "destroy": "The user confirms twice: Claude Code's prompt, then a dialog showing what each VM holds, where they "
@@ -283,8 +289,8 @@ def released(tree: Path) -> bool:
 
 
 def branch_refusal(server: Any) -> str:
-    """Why a run may not start from the checkout as it is, or "": the branch guard of today's server, said with aw; none
-    for a release, a clone of its tag, told as fleet/paths.py's kind tells it (§16.4)."""
+    """Why a run may not start from the checkout as it is, or "": the branch guard of mcp/server.py's, said with aw;
+    none for a release, a clone of its tag, told as fleet/paths.py's kind tells it (§16.4)."""
     from claude_vm.mcp import checkout
 
     config = server.config
@@ -301,12 +307,44 @@ def branch_refusal(server: Any) -> str:
     )
 
 
+def session_folder(tool: str, environ: Mapping[str, str]) -> str:
+    """The folder tool's run carries its repository from, named to it in FOLDER: for SOURCE_TOOLS the calling
+    session's folder, CLAUDE_PROJECT_DIR, where cli/started.py's held holds it; "" for every other tool and any other
+    folder, whose run carries none (§16.3)."""
+    folder = environ.get("CLAUDE_PROJECT_DIR", "") if tool in SOURCE_TOOLS else ""
+    return folder if folder_held(folder) else ""
+
+
+def install_refusal(path: str, checkout: Path, python: str) -> str:
+    """Why install is refused: python3 on path, found from checkout as the launcher finds it, is a virtualenv's other
+    than python's, the one this server runs on, and may be another project's (§16.3); "" otherwise."""
+    for entry in path.split(os.pathsep):
+        found = Path(checkout, entry, "python3")
+        if found.is_file() and os.access(found, os.X_OK):
+            break
+    else:
+        return ""
+    venv = found.parent.parent
+    if not (venv / "pyvenv.cfg").is_file():
+        return ""
+    with contextlib.suppress(OSError):
+        if os.path.samefile(venv, Path(python).parent.parent):
+            return ""
+    return printer.said(
+        "error: python3 on the PATH {mcp} recorded is {venv}'s, a virtualenv other than the one this server runs on,"
+        " which may be another project's, so install, which would sync it, is refused: run {install} at a terminal in"
+        " {checkout}, or {mcp} again where python3 is this project's or no virtualenv",
+        {"mcp": Line("mcp"), "venv": str(venv), "install": Line("install"), "checkout": str(checkout)},
+    )
+
+
 def _child(server: Any, argv: list[str], env: dict[str, str], out: int, *, pass_fds: tuple[int, ...] = ()) -> Any:
-    """argv started as one of the server's children: in a session of its own, standard input /dev/null, the signals
-    at their defaults, its standard output and error out, and pass_fds, where given, at their numbers."""
+    """argv started as one of the server's children: in the checkout, in a session of its own, standard input
+    /dev/null, the signals at their defaults, its standard output and error out, and pass_fds, where given, at their
+    numbers."""
     import subprocess
 
-    from claude_vm.mcp.jobs import default_signals
+    from claude_vm.mcp.server import default_signals
 
     return subprocess.Popen(
         argv,
@@ -398,7 +436,9 @@ async def _started(
 
     from mcp.server.mcpserver.exceptions import ToolError
 
+    folder = session_folder(tool, server.environ)
     given = {**server.env(), SERVER: server.backend.server_id, CODE: str(pass_fds[0])}
+    given |= {FOLDER: folder} if folder else {}
     process = _child(server, argv, given, subprocess.PIPE, pass_fds=pass_fds)
     held = threading.Lock()
     kept: dict[str, Any] = {}
@@ -475,12 +515,16 @@ def waits(
     return text_result(first, body)
 
 
+def duration(seconds: float) -> str:
+    """seconds as a run's length is said: minutes and seconds, or seconds alone under a minute."""
+    minutes, rest = divmod(int(seconds), 60)
+    return f"{minutes} min {rest} s" if minutes else f"{rest} s"
+
+
 def ended(server: Any, job: jobs.Job, record: jobs.Record, state: str, lines: list[str], fine: tuple[str, ...]) -> str:
     """A call's result at the run's end: what its log said in the call, each machine's outcome and NEXT STEPS; an end
     not in fine is the call's error."""
     from mcp.server.mcpserver.exceptions import ToolError
-
-    from claude_vm.mcp.runs import duration
 
     first = f"{_head(server, record)}: {state}"
     began, end = record.get("started"), record.get("ended")
@@ -585,7 +629,7 @@ def tools(server: Any) -> "list[Tool]":
     from mcp_types import CallToolResult
 
     from claude_vm.mcp import confirm
-    from claude_vm.mcp import server as today
+    from claude_vm.mcp import server as shared
 
     made = {tool.name: tool for tool in mcp_backend.tools()}
     cap_held = asyncio.Lock()
@@ -600,7 +644,7 @@ def tools(server: Any) -> "list[Tool]":
         config = server.check(vault=False)
         if tool in GATED_TOOLS:
             line = terminal or Line(mcp_backend.runs()[tool], host_flag="")
-            refusal = today.client_refusal(ctx, tool, printer.said("{line}", {"line": line}))
+            refusal = shared.client_refusal(ctx, tool, printer.said("{line}", {"line": line}))
             if refusal:
                 raise ToolError(refusal)
         return config
@@ -691,13 +735,13 @@ def tools(server: Any) -> "list[Tool]":
         if names and not host and not check and only in ("", "provision"):
             listed = await hosts_for(names)
             where = listed.get("where")
-            unplaced = today.many_hosts(listed) and isinstance(where, dict) and bool(where.get("unplaced"))
+            unplaced = shared.many_hosts(listed) and isinstance(where, dict) and bool(where.get("unplaced"))
         refusal = deploy_refusal(names or [], only, check, host, unplaced)
         if refusal:
             raise ToolError(refusal)
         if not names or check or only not in ("", "provision"):
             return await run("deploy", argv, wait_seconds, ctx)
-        on = host or (today.run_host(listed) if listed else "")
+        on = host or (shared.run_host(listed) if listed else "")
         async with cap_held:
             refusal = await capped(names, on, on or current_host(listed))
             if refusal:
@@ -722,14 +766,17 @@ def tools(server: Any) -> "list[Tool]":
         wait_seconds: int | None = None,
     ) -> str:
         config = ready("code", ctx)
-        refusal = today.session_refusal(config, server.environ, session)
+        refusal = shared.session_refusal(config, server.environ, session)
         if refusal:
             raise ToolError(refusal)
         arguments = {"name": name, "project": project, "editor": editor, "host": host, "session": session}
         return await run("code", command("code", arguments), wait_seconds, ctx)
 
     async def install(ctx: Context, wait_seconds: int | None = None) -> str:
-        ready("install", ctx)
+        config = ready("install", ctx)
+        refusal = install_refusal(config.path, config.checkout, config.python)
+        if refusal:
+            raise ToolError(refusal)
         return await run("install", command("install", {}), wait_seconds, ctx)
 
     async def init(
@@ -764,22 +811,22 @@ def tools(server: Any) -> "list[Tool]":
             raise ToolError("destroy deletes the VMs named, and none were: name them")
         command("destroy", {"names": named, "host": host}, {"confirm": ",".join(named)})
         ready("destroy", ctx, destroy_line(named, host))
-        return named, today.run_host(await hosts_for(named, host))
+        return named, shared.run_host(await hosts_for(named, host))
 
     def destroy_code(named: list[str], where: str) -> str:
         return f"{confirm.code('destroy', *([where] if where else []), *named)} {' '.join(named)}"
 
     async def ask_destroy(
         about: Annotated[tuple[list[str], str], Resolve(destroyed)], host: str = ""
-    ) -> Elicit[today.Typed]:
+    ) -> Elicit[shared.Typed]:
         named, where = about
         arguments = {"names": named, "only": "vms,work", "host": where or host}
         report, _ = await server.report("status", arguments, {0, 1, 2})
-        return Elicit(confirm.destroy_message(named, report, destroy_code(named, where), where), today.Typed)
+        return Elicit(confirm.destroy_message(named, report, destroy_code(named, where), where), shared.Typed)
 
     async def destroy(
         ctx: Context,
-        answer: Annotated[ElicitationResult[today.Typed], Resolve(ask_destroy)],
+        answer: Annotated[ElicitationResult[shared.Typed], Resolve(ask_destroy)],
         about: Annotated[tuple[list[str], str], Resolve(destroyed)],
         names: list[str] | None = None,
         host: str = "",
@@ -787,7 +834,7 @@ def tools(server: Any) -> "list[Tool]":
     ) -> str:
         named, where = await destroyed(ctx, names, host)
         shown = about[1]
-        refused, on = today.answered(answer, destroy_code(named, shown)), shown
+        refused, on = shared.answered(answer, destroy_code(named, shown)), shown
         if not refused and where != shown:
             refused, on = moved(shown, where), where
         if refused:
@@ -813,7 +860,7 @@ def tools(server: Any) -> "list[Tool]":
 
     async def ask_setting(
         ctx: Context, name: str = "", value: str = "", reset: bool = False, host: str = ""
-    ) -> Elicit[today.Typed]:
+    ) -> Elicit[shared.Typed]:
         terminal = setting_asked(ctx, name, value, reset, host)
         report, _ = await server.report("settings", {"name": name, "host": host}, {0})
         rows = report.get("settings")
@@ -836,18 +883,18 @@ def tools(server: Any) -> "list[Tool]":
         current = json.dumps(row["value"]) if row.get("kind") == "value" and row.get("value") is not None else ""
         typed = setting_code(name, value, reset, host)
         said = confirm.setting_message(name, current, "" if reset else value, typed, str(agent.get("file")))
-        return Elicit(said, today.Typed)
+        return Elicit(said, shared.Typed)
 
     async def settings_set(
         ctx: Context,
-        answer: Annotated[ElicitationResult[today.Typed], Resolve(ask_setting)],
+        answer: Annotated[ElicitationResult[shared.Typed], Resolve(ask_setting)],
         name: str = "",
         value: str = "",
         reset: bool = False,
         host: str = "",
     ) -> CallToolResult:
         terminal = setting_asked(ctx, name, value, reset, host)
-        refused = today.answered(answer, setting_code(name, value, reset, host))
+        refused = shared.answered(answer, setting_code(name, value, reset, host))
         if refused:
             said = {"why": refused, "line": terminal}
             raise ToolError(printer.said("Nothing was changed: {why}. At a terminal: {line}", said))
@@ -923,9 +970,9 @@ def tools(server: Any) -> "list[Tool]":
         (job, "job"),
         (cancel, "cancel"),
     ):
-        annotations = today.CHANGES if name in (*RUN_TOOLS, "cancel", "settings_set") else today.READ_ONLY
-        annotations = today.DELETES if name == "destroy" else annotations
-        meta = today.GATED if name in GATED_TOOLS else None
+        annotations = shared.CHANGES if name in (*RUN_TOOLS, "cancel", "settings_set") else shared.READ_ONLY
+        annotations = shared.DELETES if name == "destroy" else annotations
+        meta = shared.GATED if name in GATED_TOOLS else None
         structured = None if name == "settings_set" else False
         tool = Tool.from_function(fn, name=name, annotations=annotations, meta=meta, structured_output=structured)
         extra = DESCRIBED[name]

@@ -10,13 +10,13 @@ from __future__ import annotations
 import pytest
 from vt import VT
 
-# just status's: a frame, colours, characters of three and four bytes, erase and cursor up.
+# aw status's: a frame, colours, characters of three and four bytes, erase and cursor up.
 STATUS = (
     b"\x1b[?2026h\x1b[1;36mVMS\x1b[0m \xe2\x97\x8f alpha\r\n"
-    b"\x1b[36m               \xe2\x86\x92 just deploy alpha\x1b[0m\x1b[K\r\n\x1b[2A\r\x1b[J"
+    b"\x1b[36m               \xe2\x86\x92 aw deploy alpha\x1b[0m\x1b[K\r\n\x1b[2A\r\x1b[J"
     b"\xe2\xa0\x8b reading \xf0\x9f\x99\x82\x1b[?2026l"
 )
-# just deploy's: a title by BEL and by ST, a frame, pause's ESC [ before its carriage return and its erase, a bell.
+# aw deploy's: a title by BEL and by ST, a frame, pause's ESC [ before its carriage return and its erase, a bell.
 DEPLOY = (
     b"\x1b]0;deploy alpha\x07\x1b[?2026h\rone\x1b[K\ntwo\x1b[K\x1b[J\x1b[?2026l\x1b[1A\r\x1b[J"
     b"alpha: paste the code:\r\nabc123^M\x1b[\r\x1b[\x1b[K\x1b]0;t\x1b\\"

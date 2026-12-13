@@ -1,4 +1,4 @@
-"""The one way a run starts a child (lib/claude_vm/runs/children.py; docs/architecture/engine.md §16.8).
+"""The one way a run starts a child (lib/claude_vm/runs/children.py; docs/architecture/engine/8-runs.md §16.8).
 
 Each child here is a real process, a probe that reports what it was given: its environment's marker, its process group
 and session, the signals it ignores or blocks (as Python reads them, and on Linux as the kernel shows a program that is
@@ -26,6 +26,7 @@ import errno
 import itertools
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -38,8 +39,8 @@ from pathlib import Path
 
 import pytest
 from harness import REPO, _default_signals, repo_files
-from test_aw_layout import NEW_MODULES
 from test_aw_locks import _flocks_and_lock_folders
+from test_aw_packages import NEW_MODULES
 
 from claude_vm import proc, route
 from claude_vm.cli import main
@@ -1008,6 +1009,97 @@ def test_a_stop_sent_to_a_child_s_group_is_read_at_every_look_till_it_goes_on(ma
     assert not report["problems"], said
 
 
+CANCELS = {
+    "timeout-block-ends-at-start": ("block", "timeout", TimeoutError, 1, 0, (), True),
+    "cancel-in-a-block": ("block", "cancel", asyncio.CancelledError, 1, 1, ("why-K14d",), True),
+    "wait-for-start-times-out": ("wait_for", "timeout", TimeoutError, 1, 0, (), True),
+    "wait-for-start-cancelled": ("wait_for", "cancel", asyncio.CancelledError, 1, 1, ("why-K14d",), True),
+    "a-timeout-and-a-cancel": ("block", "twice", asyncio.CancelledError, 2, 1, None, True),
+    "a-cancel-while-the-group-ends": ("block", "again", asyncio.CancelledError, 2, 2, ("again",), True),
+    "refused": ("block", "refused", asyncio.CancelledError, 1, 1, ("why-K14d",), False),
+}
+
+
+@pytest.mark.parametrize("case", CANCELS)
+def test_a_cancel_while_asyncio_makes_a_child_ends_its_group_and_comes_out_of_start(made, monkeypatch, case) -> None:
+    """A cancel while asyncio makes the child, which asyncio takes by killing the child alone and leaving its group,
+    waits for the child (K14d): start ends its group as the SSH runner does and raises the last cancel, its count and
+    message as asyncio's, so a bound whose block ends at start still comes out a TimeoutError (review 417's M1)."""
+    from claude_vm.ssh import runner
+
+    shape, way, raised, seen_count, end_count, message, ended = CANCELS[case]
+    child, gate, handed, ends, seen = types.SimpleNamespace(pid=4242, returncode=None), {}, [], [], {}
+
+    async def making(*argv, **given):
+        gate["reached"].set()
+        await gate["released"].wait()
+        if way == "refused":
+            raise FileNotFoundError(errno.ENOENT, "no such program")
+        return child
+
+    async def reaping(process, caught=None) -> None:
+        gate["ending"].set()
+        await gate["ended"].wait()
+        ends.append(("reaped", process.pid))
+
+    async def started():
+        null = asyncio.subprocess.DEVNULL
+        try:
+            return await children.start(made, ["true"], children.GROUP, {}, null, null, null, children.PROGRAM)
+        except asyncio.CancelledError as error:
+            seen.update(count=asyncio.current_task().cancelling(), message=error.args)
+            raise
+
+    async def call() -> None:
+        if shape == "wait_for":
+            handed.append(await asyncio.wait_for(started(), 0.01 if way == "timeout" else None))
+            return
+        async with asyncio.timeout(None) as bound:
+            gate["bound"] = bound
+            handed.append(await started())
+
+    async def until(task: asyncio.Task, count: int) -> None:
+        while task.cancelling() < count:
+            await asyncio.sleep(0)
+
+    async def cancelled() -> asyncio.Task:
+        gate.update({name: asyncio.Event() for name in ("reached", "released", "ending", "ended")})
+        task = asyncio.ensure_future(call())
+        async with asyncio.timeout(10):
+            await driven(task)
+        return task
+
+    async def driven(task: asyncio.Task) -> None:
+        await gate["reached"].wait()
+        if way in ("timeout", "twice") and shape == "block":
+            gate["bound"].reschedule(asyncio.get_running_loop().time())
+            await until(task, 1)
+        if way != "timeout":
+            task.cancel("why-K14d")
+        await until(task, 2 if way == "twice" else 1)
+        if way == "again":
+            gate["released"].set()
+            await gate["ending"].wait()
+            task.cancel("again")
+            await until(task, 2)
+        gate["released"].set()
+        gate["ended"].set()
+        await asyncio.wait([task])
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", making)
+    monkeypatch.setattr(runner, "_kill", lambda process, signum=signal.SIGKILL: ends.append(("killed", process.pid)))
+    monkeypatch.setattr(runner, "_reaped", reaping)
+    task = asyncio.run(cancelled())
+    assert children.live(made) == [] and handed == []
+    if raised is TimeoutError:
+        assert type(task.exception()) is TimeoutError
+    else:
+        assert task.cancelled()
+    assert (seen["count"], task.cancelling()) == (seen_count, end_count)
+    assert message is None or seen["message"] == message
+    assert ends == ([("killed", 4242), ("reaped", 4242)] if ended else [])
+
+
 # How long the loop may go without a beat while a child is stopped, and when the watchdog ends the child, which frees
 # a loop held till the child's end.
 BEAT_GAP = 1.0
@@ -1329,7 +1421,7 @@ def test_route_s_ssh_in_a_group_of_its_own_is_watched_and_said_asking_and_one_in
 
 
 def test_a_kill_s_handler_reads_route_s_ssh_without_the_lock_its_own_thread_may_hold(made) -> None:
-    """A Ctrl-Z's handler (the terminal's hold) and a kill's or a second Ctrl-C's (the ladder's, whose end of the tree
+    """A Ctrl-Z's handler (the terminal's hold) and a SIGHUP's or a SIGTERM's (the ladder's, whose end of the tree
     remembers it first inside its own hold of the interrupts: _held, children.opening, children.outliving and the
     process table, as the ladder's remember does on one made without its loop, and the watch's children.watched) run in
     the run's thread wherever it is, inside route.py's lock too, which the watch once took every ASKING_POLL. One that
@@ -1367,6 +1459,9 @@ def test_a_kill_s_handler_reads_route_s_ssh_without_the_lock_its_own_thread_may_
 
 # ---------------------------------------------------------------- the rules ----
 
+# The helper's modules, said of each below.
+HELPER_MODULE = "a module of the helper's, a program for a machine run by the machine's own python3 and never imported"
+HELPER_MODULE += " by a run"
 # The modules of the new engine's code that start a child process, each with why: the SSH runner starts its ssh
 # children through children.start too. route.py, which opens and checks the hop to a host's VMs, is today's and lies
 # outside it.
@@ -1380,6 +1475,15 @@ STARTERS = {
     "lib/claude_vm/guest/helper/clones.py": "the helper's verb clones, a program for a machine run by the machine's own"
     " python3 and never imported by a run: its git commands, in git_run alone, each in a process group of its own"
     " (tests/unit/test_aw_clones.py)",
+    "lib/claude_vm/guest/helper/agent_warehouse.py": HELPER_MODULE
+    + ": ps, where /proc cannot say a process's command line (tests/unit/test_aw_handoff.py)",
+    "lib/claude_vm/guest/helper/claude_config_info.py": HELPER_MODULE
+    + ": the machine's claude, asked its plugins (tests/unit/test_aw_handoff.py)",
+    "lib/claude_vm/guest/helper/claude_sessions_info.py": HELPER_MODULE
+    + ": the machine's claude, asked its version, and a pool of readers forked from the module"
+    " (tests/unit/test_aw_handoff.py)",
+    "lib/claude_vm/guest/helper/status_probe.py": HELPER_MODULE
+    + ": the probe's reads, each a program of the machine's (tests/unit/test_status_vms.py)",
     "lib/claude_vm/guest/helper/basic.py": "the helper's stand-in of Ansible's AnsibleModule, a program for a"
     " machine run by the machine's own python3 (or this computer's, as a run's child, for code's reads here) and"
     " never imported by a run: a module's commands, in AnsibleModule.run_command alone (tests/unit/test_aw_handoff.py)",
@@ -1457,6 +1561,13 @@ STARTING_MODULES = {
 STARTS_ANYWHERE = {"Popen", "create_subprocess_exec", "create_subprocess_shell", "subprocess_exec", "subprocess_shell"}
 # What forks a process with no exec after it.
 FORKS = {"os.fork", "os.forkpty", "pty.fork", "posix.fork", "posix.forkpty"}
+# The modules that fork with no exec, each with why: programs for a machine, which hold no lock.
+FORKERS = {
+    "lib/claude_vm/guest/helper/claude_sessions_info.py": HELPER_MODULE
+    + ": its readers, forked from it since Ansible's zip cannot be imported afresh",
+    "lib/claude_vm/guest/helper/status_probe.py": HELPER_MODULE
+    + ": the child that becomes the machine's user for its reads",
+}
 
 
 def _code() -> list[Path]:
@@ -1511,9 +1622,21 @@ def _starts(text: str) -> list[str]:
         if called in ("importlib.import_module", "__import__"):
             if isinstance(first, ast.Constant) and first.value in STARTING_MODULES:
                 found.append(f"line {node.lineno}: {first.value} imported by its name")
-        elif called == "getattr" and (_dotted(first, names) or "") in STARTING_MODULES:
-            found.append(f"line {node.lineno}: an attribute of {_dotted(first, names)} by its name")
+        elif called == "getattr" and (module := _dotted(first, names) or "") in STARTING_MODULES:
+            if not _a_constant_s_name(module, node.args[1] if len(node.args) > 1 else None):
+                found.append(f"line {node.lineno}: an attribute of {module} by its name")
     return found
+
+
+def _a_constant_s_name(module: str, name: ast.expr | None) -> bool:
+    """Whether name is a constant's, written out in capitals and no starter: getattr(os, "O_NOFOLLOW", 0) for a flag
+    a system may lack, which starts nothing."""
+    if not isinstance(name, ast.Constant) or not isinstance(name.value, str):
+        return False
+    if not re.fullmatch(r"[A-Z][A-Z0-9_]*", name.value):
+        return False
+    dotted = f"{module}.{name.value}"
+    return not (dotted in STARTS or dotted.startswith(STARTS_PREFIXES) or name.value in STARTS_ANYWHERE)
 
 
 def _forks(text: str) -> list[str]:
@@ -1654,7 +1777,10 @@ def test_no_process_is_forked_without_an_exec() -> None:
     # A forked child keeps every descriptor, a lock's among them, until it execs: one that never does holds the lock
     # past its run's end.
     found = {_rel(path): where for path in _code() if (where := _forks(path.read_text()))}
-    assert found == {}, "a process is forked only to exec at once, as children.start's does"
+    assert {path: where for path, where in found.items() if path not in FORKERS} == {}, (
+        "a process is forked only to exec at once, as children.start's does"
+    )
+    assert set(FORKERS) <= set(found), "an exception that names nothing any more"
 
 
 def test_pass_fds_and_set_inheritable_appear_only_where_handing_names() -> None:
@@ -1795,6 +1921,9 @@ def test_every_module_of_runs_that_takes_a_lock_is_one_holders_reads() -> None:
         ),
         ("__import__('os').system('x')", ["line 1: os imported by its name"]),
         ("import os\ngetattr(os, 'system')('x')", ["line 2: an attribute of os by its name"]),
+        # A constant's name, which starts nothing, is no start; a name the call is not given is one.
+        ("import os\ngetattr(os, 'O_NOFOLLOW', 0)", []),
+        ("import os\ngetattr(os, flag, 0)", ["line 2: an attribute of os by its name"]),
         ("import importlib\nimportlib.import_module(f'claude_vm.{module}')", []),
         ("import importlib\nimportlib.import_module('claude_vm.runs')", []),
         ("getattr(module, function)", []),

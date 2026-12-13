@@ -1,4 +1,4 @@
-"""The printer of a command (lib/claude_vm/schema/printer.py; docs/architecture/engine.md §16.2 and §16.3): the one way
+"""The printer of a command (lib/claude_vm/schema/printer.py; §16.2 and §16.3): the one way
 the new engine writes the command line a person types, the program as it was started and a verb's values, from the one
 table, and the one way a sentence names a command.
 
@@ -52,11 +52,11 @@ from pathlib import Path
 
 import pytest
 from aw_kit import LAUNCHER, environment, imports_of, on_path, run_aw, run_launcher
-from harness import REPO
+from harness import REPO, _lines
 from test_aw_cli_parse import SAMPLES
 from test_aw_cli_rules import REFUSALS
 from test_aw_cli_words import SECRET_TEXT
-from test_aw_layout import NEW
+from test_aw_packages import NEW
 
 from claude_vm.cli import dispatch, habits, main, parse
 from claude_vm.cli import help as helps
@@ -772,8 +772,8 @@ GIVEN_BACK = _given_back()
 @pytest.mark.parametrize(("verb", "words", "values", "sentence"), GIVEN_BACK, ids=[" ".join(c[1]) for c in GIVEN_BACK])
 def test_a_placeholder_given_back_is_refused_as_a_word_and_as_json(verb, words, values, sentence) -> None:
     # The owner's ruling of 2026-11-22 (review/code/OWNER-9.md 1): a placeholder stands for a value and never runs as
-    # one, through the command line, an agent's tool or the add-on's broker alike, in a sentence that says only aw's own
-    # text; and the printer never prints one as a value.
+    # one, through the command line, an agent's tool or the add-on's service alike, in a sentence that says only aw's
+    # own text; and the printer never prints one as a value.
     with pytest.raises(parse.Refused) as refused:
         parse.read(words)
     assert refused.value.sentence == sentence
@@ -973,7 +973,7 @@ def _paste(tmp_path: Path, shell: str, forms: list[str], held: bool) -> tuple[di
     left, made = {}, {}
     for number, form in enumerate(forms):
         if (said_to := root / f"{number}.said").exists():
-            left[number] = said_to.read_text().splitlines()
+            left[number] = _lines(said_to)
         named = set(re.findall(r"<([^<>]+)>", form)) if held else set()
         if there := sorted(path.name for path in (root / str(number)).iterdir() if path.name not in named):
             made[number] = there
@@ -1299,11 +1299,13 @@ PRINTER = "lib/claude_vm/schema/printer.py"
 PRINTERS = {PRINTER}
 # The functions outside it that name a command in a sentence, each with why.
 NAMED_IN_A_SENTENCE = {
-    ("lib/claude_vm/cli/dispatch.py", "not_built"): "today's just <verb>, which does a verb's work until the flip, "
-    "when K14 takes the clause out: no command of aw's, so none the printer writes",
     ("lib/claude_vm/engine/controller_writes.py", ""): "the list of what the engine writes on the computer, data a "
-    "person reads as today's playbooks/vars/controller_writes.yml is, names the commands that write and take out each "
+    "person reads as 2.x's list of them was, names the commands that write and take out each "
     "place: no line to run, so none the printer writes",
+    ("lib/claude_vm/guest/helper/claude_config_info.py", ""): "an Ansible module's documentation, which says what"
+    " the module is for: no line to run, so none the printer writes",
+    ("lib/claude_vm/guest/helper/claude_sessions_info.py", ""): "an Ansible module's documentation, which says what"
+    " the module is for: no line to run, so none the printer writes",
     ("lib/claude_vm/cli/main.py", "version"): "aw --version's line, the program, the release that runs and its folder "
     "(aw v3.0.0, installed in <folder>), names a version, not a command: no line to run, so none the printer writes",
 }
@@ -1325,9 +1327,9 @@ _FILLED = re.escape(FIELD) + r"|\{|%|\$|-"
 COMMAND = re.compile(
     # aw, which is no word of prose: before any of those, anywhere in a string.
     rf"(?<![\w/.-])(?:\./)?aw\s+(?:\Z|{_FILLED}|{_WORD})"
-    # Today's just, an English word too: before a value, a field or an option; after run, a backtick or a quote; and
+    # just, an English word too: before a value, a field or an option; after run, a backtick or a quote; and
     # where no word of prose comes before it, a recipe the string ends at, or that a value, an option or a closing
-    # mark follows. So prose that says just (just deploy it, you just install uv) is left alone.
+    # mark follows. So prose that says just (just lint it, you just install uv) is left alone.
     rf"|(?<![\w/.-])just\s+(?:\Z|{_FILLED})"
     rf"|(?:(?<=\b[Rr]un\s)|(?<=[`'\"(]))just\s+{_WORD}"
     rf"|(?<![\w/.-])(?<![A-Za-z]\s)just\s+{_WORD}(?=\Z|\s*(?:{_FILLED}|[`'\")]))"
@@ -2478,7 +2480,7 @@ def test_the_scan_of_a_line_extended_sees_every_road(source: str, lines: list) -
         ('def g():\n    return ("aw help", "x")', [(2, "g")]),
         ('x = "aw help deploy"', [(1, "")]),
         # Anywhere in a string, as review/code/H9.md found them: in a sentence, indented, as ./aw, after a tab, a
-        # field of str.format, and today's just.
+        # field of str.format, and just.
         ('x = "error: aw deploy refused"', [(1, "")]),
         ('x = f"error: the fleet is held by job {job}: `aw cancel {job}` stops it"', [(1, "")]),
         ("x = f'  aw login {vm} --only github'", [(1, "")]),
@@ -2490,13 +2492,13 @@ def test_the_scan_of_a_line_extended_sees_every_road(source: str, lines: list) -
         ('x = "aw %s" % verb', [(1, "")]),
         ('x = "aw %s --only %s" % (verb, stage)', [(1, "")]),
         ('x = Template("aw $verb")', [(1, "")]),
-        # Today's just as a command: alone, before an option or a value, in backticks, after a sentence's colon.
-        ('x = "just deploy"', [(1, "")]),
-        ('x = "error: just deploy --only configure"', [(1, "")]),
+        # just as a command: alone, before an option or a value, in backticks, after a sentence's colon.
+        ('x = "just lint"', [(1, "")]),
+        ('x = "error: just test --short"', [(1, "")]),
         ("x = 'use `just test unit` first'", [(1, "")]),
-        ('x = f"until then, use today\'s just {verb}"', [(1, "")]),
+        ('x = f"use the repository\'s just {verb}"', [(1, "")]),
         # Prose that says just, which the scan leaves alone (review/code/H25.md 6).
-        ('x = "just deploy it"', []),
+        ('x = "just lint it"', []),
         ('x = "you just install uv"', []),
         ('x = "it will just help"', []),
         # Prose that names the program, and what the scan cannot see: pieces joined at run time, which only the

@@ -8,9 +8,9 @@
 # role writes the other two, and checks the sshd one against what sshd
 # actually runs with.
 #
-# None of it is VS Code's alone, so the role runs whichever editor just code
+# None of it is VS Code's alone, so the role runs whichever editor aw code
 # opens: Claude's sign-in in the browser forwards its callback to the VM over
-# `ssh -L` for every editor (roles/claude_code/tasks/browser_login.yml), Zed's
+# `ssh -L` for every editor (aw login --only claude), Zed's
 # port forwards are `ssh -L` too, the keepalives reap any editor's session left
 # on a sleeping laptop, and any file watcher needs the inotify limit. Its name
 # is VS Code's through 1.x, the --tags name 1.0 promised.

@@ -1,4 +1,4 @@
-"""Every just command the project names is one the justfile accepts.
+"""Every just command the project names is one the justfile accepts, and none is a verb of aw's.
 
 The playbooks' messages, the roles' NEXT STEPS lines, the session notes, the wiki, the README,
 CLAUDE.md, CI and the justfile's own messages tell a person what to type. Each `just <recipe> ...` in
@@ -9,6 +9,9 @@ them is checked against `just --json`:
 - no word after the recipe is a `NAME=value` (a setting goes before the recipe, or just reads it as a VM name);
 - no word is a misspelt part (a word that is no part and close to none is the prose after the command);
 - no word is a second recipe, which just would run after the first, or refuse as a part.
+
+Since the flip (K14) the justfile holds the repository's own tasks alone and the product's command is aw: a
+`just <verb>` of a verb of aw's that is no task fails, but on a line a run left on a machine (test_persisted_names.py).
 
 A command split by Jinja (`'just deploy ' ~ name ~ ' --tags x'`), an f-string or a shell variable is read
 with a placeholder for what it splices in.
@@ -29,9 +32,9 @@ import difflib
 import re
 from pathlib import Path
 
+from harness import just_json, repo_files
 from harness import just_settings as _settings
 from harness import public_recipes as _recipes
-from harness import repo_files
 
 from claude_vm.schema.patterns import full
 from claude_vm.schema.words import BEFORE, VERBS, Option, Verb
@@ -43,7 +46,7 @@ SOURCES = [
     "CONTRIBUTING.md",
     "SECURITY.md",
     "CLAUDE.md",
-    "deploy.yml",
+    ".claude/rules/**/*.md",
     "*.cfg",
     "Vagrantfile",
     "docs/**/*.md",
@@ -54,7 +57,6 @@ SOURCES = [
     "roles/*/defaults/*.yml",
     "roles/*/templates/*",
     "inventory/group_vars/all/*",
-    "filter_plugins/*.py",
     "callback_plugins/*.py",
     "tools/*",
     "tests/unit/*.py",
@@ -63,7 +65,7 @@ SOURCES = [
     ".pre-commit-config.yaml",
 ]
 # What tells the history: the make commands of earlier versions.
-HISTORY = {"docs/guides/upgrading.md", "docs/architecture/decisions.md"}
+HISTORY = {"docs/architecture/decisions.md"}
 # What is about refusals, and so names commands that are refused on purpose.
 REFUSED_ON_PURPOSE = {"tests/unit/test_justfile.py", "tests/unit/test_commands.py", "docs/architecture/decisions.md"}
 PLACEHOLDER = "X"
@@ -240,6 +242,57 @@ def test_every_just_command_named_is_one_the_justfile_accepts() -> None:
     assert problems == [], "\n".join(problems)
 
 
+# Where a `just <verb>` of aw's is looked for: where a just command is told, every module of lib/ and the fakes the
+# Molecule scenarios start; but REFUSED_ON_PURPOSE's three, decisions.md's history and the two tests that name such a
+# line to refuse it.
+AW_VERB_SOURCES = [*SOURCES, "lib/**/*.py", "tests/molecule/**/*.py"]
+
+
+def _aw_verbs_after_just(text: str, name: str = ""):
+    """Each `just <verb>` in text whose verb is aw's and no task of the justfile's: its file, its line and the verb."""
+    verbs = set(VERBS) - set(just_json()["recipes"])
+    for found, line, _, recipe, _ in _matches(text, name):
+        if recipe in verbs:
+            yield found, line, recipe
+
+
+def _naming_aw_verbs_after_just() -> dict[str, list[str]]:
+    # A line a run left on a machine, which changes only with a migration, names what it did: where it is, and in
+    # test_persisted_names.py's record of it, which is read with those lines taken out.
+    from test_persisted_names import LINES
+
+    persisted = {(where, line) for where, line in LINES}
+    listed = set(repo_files(untracked=True))
+    paths = sorted({path for pattern in AW_VERB_SOURCES for path in REPO.glob(pattern) if path in listed})
+    named: dict[str, list[str]] = {}
+    for path in paths:
+        name = str(path.relative_to(REPO))
+        if name in REFUSED_ON_PURPOSE:
+            continue
+        try:
+            text = path.read_text()
+        except UnicodeDecodeError:
+            continue
+        if name == "tests/unit/test_persisted_names.py":
+            for _, kept in LINES:
+                text = text.replace(kept, "")
+        lines = text.splitlines()
+        for _, line, verb in _aw_verbs_after_just(text, name):
+            if (name, lines[line - 1].strip()) not in persisted:
+                named.setdefault(name, []).append(f"{name}:{line}: just {verb}")
+    return named
+
+
+def test_no_just_command_names_a_verb_of_aw_s() -> None:
+    left = [line for lines in _naming_aw_verbs_after_just().values() for line in lines]
+    assert left == [], "the product's command is aw since the flip (K14):\n" + "\n".join(left)
+    assert [verb for *_, verb in _aw_verbs_after_just("just deploy alpha, just lint, then just status --json")] == [
+        "deploy",
+        "status",
+    ]
+    assert list(_aw_verbs_after_just("aw deploy alpha; a VM just deployed; just install")) == []
+
+
 def _misspelt(word: str) -> bool:
     """A word after just that is close to a recipe's name and is not one, nor an inflection of one (a VM just
     deployed)."""
@@ -255,45 +308,40 @@ def test_no_recipe_named_is_misspelt() -> None:
         if _misspelt(recipe)
     ]
     assert misspelt == [], "\n".join(misspelt)
-    assert _misspelt("deplyo") and _misspelt("destory") and _misspelt("instal")
-    assert not _misspelt("deployed") and not _misspelt("lists") and not _misspelt("deploy")
+    assert _misspelt("vagarnt") and _misspelt("claen") and _misspelt("instal")
+    assert not _misspelt("installed") and not _misspelt("lints") and not _misspelt("install")
 
 
 def test_the_check_catches_what_it_is_for() -> None:
     recipes = _recipes()
-    assert _problem(recipes["deploy"], recipes, ["alpha", "--type", "configure"]) == "no option --type"
-    assert "a setting goes before it" in _problem(recipes["deploy"], recipes, ["alpha", "TAGS=claude_code"])
+    assert _problem(recipes["test"], recipes, ["unit", "--type", "x"]) == "no option --type"
+    assert "a setting goes before it" in _problem(recipes["test"], recipes, ["unit", "TAGS=claude_code"])
     assert _problem(recipes["vagrant"], recipes, ["destroy"]) is None
-    assert _problem(recipes["deploy"], recipes, ["alpha", "--tags", "claude_code", "--check"]) is None
+    assert _problem(recipes["test"], recipes, ["--role", "common", "--jobs", "4"]) is None
     assert _problem(recipes["test"], recipes, ["unit", "before", "pushing"]) is None
-    assert (
-        _problem(recipes["test"], recipes, ["integartion"])
-        == "integartion is none of unit, engine, molecule, role, integration, provision, system"
-    )
+    assert _problem(recipes["test"], recipes, ["sytsem"]) == "sytsem is none of unit, engine, molecule, role, system"
     assert _problem(recipes["lint"], recipes, ["synatx"]) is not None
     assert _problem(recipes["docs"], recipes, ["serv"]) is not None
-    assert _problem(recipes["deploy"], recipes, ["--only", "configre"]) is not None
-    assert _problem(recipes["login"], recipes, ["alpha", "--only", "gihub"]) is not None
-    assert _problem(recipes["deploy"], recipes, ["alpha", "--tags", "Claude-Code"]) is not None
-    assert _problem(recipes["deploy"], recipes, ["--tags", "<role>"]) is None
+    assert _problem(recipes["test"], recipes, ["--role", "Common"]) is not None
+    assert _problem(recipes["test"], recipes, ["--shard", "1/x"]) is not None
+    assert _problem(recipes["test"], recipes, ["--role", "<role>"]) is None
     assert _problem(recipes["test"], recipes, ["#", "every", "test"]) is None
-    assert [words for *_, words in _commands_in("just deploy and just login --only github")] == [
+    assert [words for *_, words in _commands_in("just lint and just test --role common")] == [
         ["and"],
-        ["--only", "github"],
+        ["--role", "common"],
     ]
+    # A just command of a verb that is aw's is no task's, so it is not one this check reads (the test above fails it).
+    assert list(_commands_in("just deploy alpha")) == []
     # Chained: a second recipe after one that takes no more words, or among parts.
-    assert "second recipe" in _problem(recipes["logs"], recipes, ["clean"])
+    assert "second recipe" in _problem(recipes["install"], recipes, ["clean"])
     assert "second word" in _problem(recipes["docs"], recipes, ["serve", "lint"])
-    assert "second word" in _problem(recipes["help"], recipes, ["deploy", "test"])
     assert "just refuses it" in _problem(recipes["lint"], recipes, ["docs"])
-    assert _problem(recipes["logs"], recipes, ["lists", "them"]) is None
-    assert _problem(recipes["help"], recipes, ["deploy"]) is None
-    assert _problem(recipes["init"], recipes, ["--address", "pve.lan", "--no-prompt"]) is None
-    assert _problem(recipes["deploy"], recipes, ["--tags", "$roles"]) is None
+    assert _problem(recipes["install"], recipes, ["first", "then"]) is None
+    assert _problem(recipes["test"], recipes, ["--role", "$roles"]) is None
     # Settings before the recipe, which the test holds to the justfile's.
-    [(_, _, settings, recipe, words)] = _matches("just ANSIBLE_ARGS='-f 30' LOG_DIR=x deploy alpha")
-    assert (settings, recipe, words) == (["ANSIBLE_ARGS", "LOG_DIR"], "deploy", ["alpha"])
-    assert {"ANSIBLE_ARGS", "LOG_DIR", "PYTHON", "BIN"} <= _settings() and "TYPE" not in _settings()
+    [(_, _, settings, recipe, words)] = _matches("just PYTHON='/a b' LOG_DIR=x test unit")
+    assert (settings, recipe, words) == (["PYTHON", "LOG_DIR"], "test", ["unit"])
+    assert {"LOG_DIR", "PYTHON", "BIN", "AW"} <= _settings() and not {"TYPE", "ANSIBLE_ARGS"} & _settings()
 
 
 # aw, the words before its verb, the verb, and its words, which run as a just command's do: to the end of their code

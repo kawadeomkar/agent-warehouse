@@ -1,4 +1,4 @@
-"""A job: one run's folder, its record and its own kernel lock (lib/claude_vm/runs/job.py; docs/architecture/engine.md
+"""A job: one run's folder, its record and its own kernel lock (lib/claude_vm/runs/job.py;
 §16.8).
 
 Each state is made by a run of a child process of the test's, as a real run is a process of its own: the job's lock is
@@ -36,7 +36,7 @@ import harness
 import pytest
 from aw_kit import environment, imports_of, searched_for
 from harness import REPO, repo_files
-from test_aw_layout import _imported, _package
+from test_aw_packages import _imported, _package
 
 from claude_vm.fleet import paths
 from claude_vm.runs import job as jobs
@@ -59,8 +59,8 @@ PROCESS_TABLE: dict[str, str] = {
     " ended by end_under while the job's lock is held",
 }
 # What reads a process's start or the process table, in any module of runs/: ps's start column, Linux's /proc but this
-# process's own cgroup (detached.py's session scope, experiment 58), a library of processes, today's MCP jobs' reading
-# of a start (mcp/jobs.py's started, desktop.py's PS_ENV), a pidfd.
+# process's own cgroup (detached.py's session scope, experiment 58), a library of processes, 2.x's MCP jobs' reading
+# of a start (desktop.py's PS_ENV), a pidfd.
 READS_A_PROCESS = re.compile(r"lstart|/proc\b|\bpsutil\b|\bPS_ENV\b|\bpidfd")
 # The one module that reads a file of /proc, and the one file: its own cgroup (§16.8's session line), never a path on.
 CGROUP_READER = "claude_vm/runs/detached.py"
@@ -322,7 +322,6 @@ def test_the_record_holds_what_the_run_is(jobs_dir) -> None:
             "attached": False,
             "pid": os.getpid(),
             "started": record["started"],
-            "deadline": None,
             "stop": None,
             "directory": None,
             "log": None,
@@ -332,14 +331,17 @@ def test_the_record_holds_what_the_run_is(jobs_dir) -> None:
             "machine_outcomes": {},
         }
         assert before <= record["started"] <= time.time()
-        # What later cards write: the locks held, the run's directory and log, a deadline, a stop.
-        job.update(locks=["fleet", "machine-pve@alpha"], directory=jobs_dir / "x", log=Path("/l/run.log"), deadline=9.5)
-        assert {name: job.read()[name] for name in ("locks", "directory", "log", "deadline")} == {
+        # What later cards write: the locks held, the run's directory and log, a stop. No time a run ends by: a
+        # detached run's limit counts time awake, which no clock of the record's says (C58, X61's night leg).
+        stop = {"by": "cancel", "at": 9.5}
+        job.update(locks=["fleet", "machine-pve@alpha"], directory=jobs_dir / "x", log=Path("/l/run.log"), stop=stop)
+        assert {name: job.read()[name] for name in ("locks", "directory", "log", "stop")} == {
             "locks": ["fleet", "machine-pve@alpha"],
             "directory": str(jobs_dir / "x"),
             "log": "/l/run.log",
-            "deadline": 9.5,
+            "stop": stop,
         }
+        assert "deadline" not in jobs.FIELDS and "deadline" not in job.read()
         with pytest.raises(ValueError, match="no field"):
             job.update(outcomes="x")
         # The pid is what cancel signals while the job's lock is held: only create writes it, and the start with it.
@@ -381,7 +383,7 @@ def test_two_writers_of_one_record_lose_neither_change(jobs_dir, home) -> None:
         "from claude_vm.runs import job as jobs\n"
         "found = jobs.find(sys.argv[1], sys.argv[2])\n"
         "sys.stdin.readline()\n"
-        "for i in range(100):\n    found.update(deadline=i)\n"
+        "for i in range(100):\n    found.update(stop={'by': 'cancel', 'at': i})\n"
     )
     with _run(jobs_dir, "next", home) as (run, (job_id,)):
         other = subprocess.Popen(
@@ -399,7 +401,7 @@ def test_two_writers_of_one_record_lose_neither_change(jobs_dir, home) -> None:
             if other.poll() is None:
                 harness._end(other)
     record = jobs.find(jobs_dir, job_id).read()
-    assert record["deadline"] == 99
+    assert record["stop"] == {"by": "cancel", "at": 99}
     assert record["next"] == [{"machine": "alpha", "matter": f"m{i}", "line": f"line {i}"} for i in range(100)]
 
 
@@ -1121,11 +1123,11 @@ def test_a_change_is_refused_as_gone_only_where_the_record_is_gone(made, monkeyp
     monkeypatch.setattr(jobs, "open", refused, raising=False)
     if said is None:
         with pytest.raises(OSError) as raised:
-            made.update(deadline=1.0)
+            made.update(stop=None)
         assert raised.value is error
     else:
         with pytest.raises(jobs.Gone, match=said):
-            made.update(deadline=1.0)
+            made.update(stop=None)
     assert made.read() == {} and jobs.state(made) == ("running" if said is None else None)
     monkeypatch.undo()
     assert _folder(made) == before
@@ -1140,7 +1142,7 @@ def test_a_record_that_is_no_record_is_refused_to_a_writer_as_one_that_cannot_be
     # Damaged by an outside hand, since a record is replaced whole: refused, and left as it is; a reader reads it as {}.
     made.record.write_bytes(written)
     with pytest.raises(jobs.Gone, match="cannot be read"):
-        made.update(deadline=1.0)
+        made.update(stop=None)
     assert made.record.read_bytes() == written and made.read() == {} and jobs.state(made) == "running"
 
 
@@ -1161,7 +1163,7 @@ def test_a_directory_where_the_record_goes_is_no_record(made) -> None:
     made.record.mkdir()
     try:
         with pytest.raises(jobs.Gone, match="cannot be read"):
-            made.update(deadline=1.0)
+            made.update(stop=None)
         assert made.read() == {} and jobs.state(made) == "running" and made.record.is_dir()
     finally:
         made.record.rmdir()

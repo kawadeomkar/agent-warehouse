@@ -18,7 +18,6 @@ from pathlib import Path
 
 import jinja2
 import jinja2.lexer
-import pytest
 import yaml
 from harness import repo_files
 
@@ -27,7 +26,7 @@ REPO = Path(__file__).resolve().parents[2]
 # A match or search test, or the test's name handed to select, reject, selectattr or rejectattr: the pattern is
 # the argument that follows.
 TEST = re.compile(r"\bis\s+(?:not\s+)?(?:match|search|regex)\s*\(|['\"](?:match|search|regex)['\"]\s*,")
-# A variable whose value is an anchored pattern, read by name in a test elsewhere: claude_ssh_word, *_pattern.
+# A variable whose value is an anchored pattern, read by name in a test elsewhere: *_pattern.
 ASSIGNED = re.compile(r"""^\s*(?P<name>[a-z_][a-z0-9_]*):\s*(?P<q>['"])\^.*(?<!\\)\$(?P=q)\s*$""", re.M)
 # A variable named for the pattern it holds, read with match, search or regex wherever it is used: its value, quoted.
 NAMED = re.compile(r"""^\s*(?P<name>[a-z_][a-z0-9_]*_pattern):\s*(?P<q>['"])(?P<value>.*)(?P=q)\s*$""", re.M)
@@ -275,8 +274,8 @@ def _escape_findings(path: Path, root: Path = REPO) -> list[str]:
 
 
 # Where the files Ansible reads are: the roles (their Molecule scenarios too), the playbook scenarios and the files
-# they share, the playbooks, deploy's playbook at the checkout's top, the inventory.
-READ_BY_ANSIBLE = ("roles/", "molecule/", "tests/molecule/", "playbooks/", "deploy.yml", "inventory/")
+# they share, the playbooks, the inventory.
+READ_BY_ANSIBLE = ("roles/", "molecule/", "tests/molecule/", "playbooks/", "inventory/")
 
 
 def _read_by_ansible() -> list[Path]:
@@ -337,7 +336,7 @@ def test_the_escape_scan_reads_a_literal_as_ansible_does(tmp_path):
     rows = tmp_path / "vars" / "main.yml"
     rows.parent.mkdir()
     rows.write_text(
-        'rows:\n  - when: "`just code` runs, \\\\Z"\n'  # a double-quoted \\Z, which YAML reads as \Z
+        'rows:\n  - when: "`aw code` runs, \\\\Z"\n'  # a double-quoted \\Z, which YAML reads as \Z
         "  - what: >-\n      {% if x is match('\\Z') %}{% endif %}\n"
     )
     # In a file of variables a "when" is words: only what holds {{ or {% is an expression there.
@@ -353,8 +352,8 @@ def test_the_escape_scan_reads_a_literal_as_ansible_does(tmp_path):
         "{{ y | replace('\\n', ' ') | regex_replace('(a)', '\\1') }}\n"
     )
     assert _escape_findings(template, tmp_path) == ["1: '\\s+'", "1: '\\1'"]
-    # deploy's playbook, at the checkout's top, is read too.
-    assert REPO / "deploy.yml" in _read_by_ansible()
+    # A playbook is read too.
+    assert REPO / "playbooks" / "system.yml" in _read_by_ansible()
 
 
 def test_a_literal_is_decoded_as_ansible_s_own_templar_decodes_it():
@@ -377,56 +376,3 @@ def test_a_literal_is_decoded_as_ansible_s_own_templar_decodes_it():
     # Written once there, it reads the same, with the warning the scan finds.
     warned: list[str] = []
     assert _decoded("'a\\Z'", warned=warned) == "a\\Z" and warned
-
-
-def _literal(path: str, before: str) -> str:
-    """The pattern written as the first string literal after ``before`` in ``path``, as Ansible reads it: YAML reads
-    the scalar first; then a literal inside {{ }} of a value Ansible templates is read as written, and a conditional's
-    decoded as Jinja's lexer decodes it; a scalar that is the pattern itself, outside any expression (a variable whose
-    value is the pattern), is what YAML gives."""
-    text = (REPO / path).read_text(encoding="utf-8")
-    at = text.index(before) + len(before)
-    for document in yaml.compose_all(text, Loader=yaml.SafeLoader):
-        for node, key in _scalars(document):
-            start, end = node.start_mark.index, node.end_mark.index
-            if start < at < end:
-                made = _expression(node, key, data=False)
-                assert made, f"{before!r} in {path} is in no expression"
-                source, escaping = made
-                after = source.index(before) + len(before)
-                _at, raw, escaped = next(one for one in _literals(source, escaping) if one[0] >= after)
-                return _decoded(raw, escaped)
-            if start >= at:
-                return node.value
-    raise AssertionError(f"no scalar after {before!r} in {path}")
-
-
-@pytest.mark.parametrize(
-    ("what", "pattern", "good"),
-    [
-        # The one a VM supplies: the folder its registry names for --session's session.
-        ("--session's folder", _literal("playbooks/tasks/session_read.yml", "session.name | string is match("), "x"),
-        (
-            "Tailscale's sign-in page",
-            _literal("roles/tailscale/vars/main.yml", "tailscale_web_page is match("),
-            "https://login.tailscale.com/a/0123abcd",
-        ),
-        ("an alias's word", _literal("playbooks/tasks/ssh_config.yml", "claude_ssh_word:"), "alpha"),
-        # A device's name, as the role holds it to the hostname it joined as.
-        (
-            "a device's name",
-            "^"
-            + re.escape("web")
-            + _literal(
-                "roles/tailscale/vars/main.yml",
-                "tailscale_api_device_name is match('^' ~ (tailscale_hostname | lower | regex_escape) ~",
-            ),
-            "web-2",
-        ),
-    ],
-)
-def test_each_value_held_to_a_shape_refuses_a_trailing_newline(what, pattern, good):
-    # Ansible's match test is re.match: the newline is what $ lets through.
-    assert re.match(pattern, good), what
-    assert not re.match(pattern, good + "\n"), what
-    assert not re.match(pattern, good + "\nProxyCommand x"), what

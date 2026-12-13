@@ -1,5 +1,5 @@
 """VS Code's family: its settings reader - the user's own settings here, read and never written - and the plan of its
-window, the workspace file and the helpers just code writes on the VM, and what VS Code will ask."""
+window, the workspace file and the helpers aw code writes on the VM, and what VS Code will ask."""
 
 from __future__ import annotations
 
@@ -103,14 +103,14 @@ def vscode_setting(text: str, key: str, default: object = "", unparsable: object
     return node
 
 
-# --- VS Code's family: the workspace file just code writes on the VM, its helpers, the window and what is said ------
+# --- VS Code's family: the workspace file aw code writes on the VM, its helpers, the window and what is said --------
 # VS Code's own helpers, which the workspace's tasks run by path with `bash -l <helper> <arguments>`.
 HELPERS = ("claude-terminal.sh", "session-notes.sh", "session_notes.py")
 WORKSPACE_SUFFIX = ".code-workspace"
 
 
 def _workspace_file(inputs: OpenInputs) -> str:
-    """The workspace file, under just code's directory: one project's in project/, so a repository that shares the
+    """The workspace file, under aw code's directory: one project's in project/, so a repository that shares the
     projects directory's name cannot collide with the whole directory's."""
     if inputs.project:
         return f"project/{inputs.project}{WORKSPACE_SUFFIX}"
@@ -139,13 +139,15 @@ def _claude_lines(inputs: OpenInputs) -> list[str]:
         signed_in_unwatched,
         f"/etc/systemd/system/{inputs.remote_control_unit}.path",
         _github_said(inputs),
-        inputs.clone_protocol,
-        inputs.login_scopes,
+        "" if inputs.github_held else inputs.clone_protocol,
+        "" if inputs.github_held else inputs.login_scopes,
         vm,
     ]
 
 
 def _github_said(inputs: OpenInputs) -> str:
+    if inputs.github_held:
+        return inputs.github_held
     return (
         "Signed in to GitHub. To clone your private repositories here too, run on your machine:"
         f" {common.program(inputs)} deploy {inputs.vm.name} --tags github_projects{inputs.host_flag}"
@@ -205,6 +207,7 @@ def _workspace(inputs: OpenInputs) -> dict[str, object]:
             inputs.remote_control_unit,
             inputs.timezone,
             *common.helper_program(inputs),
+            *([inputs.host_flag] if inputs.program else []),
             inputs.session_id,
         ],
         "options": {"cwd": target},
@@ -233,7 +236,7 @@ def _workspace(inputs: OpenInputs) -> dict[str, object]:
 
 
 def _said(inputs: OpenInputs, auto: object, terminal: bool, again: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
-    """What is said of the window, from what the user's own settings say VS Code will ask; again is the just code
+    """What is said of the window, from what the user's own settings say VS Code will ask; again is the aw code
     line that opens the whole projects directory's window."""
     vm, root, probe = inputs.vm.name, inputs.root, inputs.probe
     below = common.below(inputs.files_dir, root)
@@ -302,7 +305,7 @@ def _said(inputs: OpenInputs, auto: object, terminal: bool, again: str) -> tuple
                 + "."
             )
         notes_said += " editor_session_notes: false turns them off."
-    github = " and to GitHub" if _github_said(inputs) else ""
+    github = " and to GitHub" if _github_said(inputs) and not inputs.github_held else ""
     said = (
         f"VS Code is opening {inputs.target} on {vm} ({inputs.reach}).",
         "The first connection installs VS Code Server on the VM and takes a minute.",
@@ -310,6 +313,7 @@ def _said(inputs: OpenInputs, auto: object, terminal: bool, again: str) -> tuple
         + first_time
         if terminal
         else "",
+        inputs.github_held if terminal else "",
         (
             '"Tasks: Run Task", Shell opens a shell in the same folder beside it.'
             if auto == "off"

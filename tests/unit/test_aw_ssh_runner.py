@@ -1,9 +1,10 @@
-"""The SSH runner (lib/claude_vm/ssh/runner.py; docs/architecture/engine.md §16.6).
+"""The SSH runner (lib/claude_vm/ssh/runner.py; docs/architecture/engine/6-ssh.md §16.6).
 
 Every child here is a stand-in ssh, first on the test's own PATH by engine_guard.first_on_path, that records the words,
 the environment and the standard input it was given in the test's own directory, and then does what the command it was
 asked to run says: prints lines, prints one with no end or past the bound, says nothing, never ends, exits 255 as an
-unreachable machine does or as a command that printed first and died does, holds its standard input open for a line,
+unreachable machine does, as a command that printed first and died does, or with nothing said once it printed, as a
+connection lost in a sleep and an ssh at its SIGTERM end, holds its standard input open for a line,
 or, for a forward, plays the far end: with a command, cat, it reads its standard input to its end and ends, as ssh ends
 with the command on the machine, and with none (-N) it never ends; a forward's far end is held on a stand-in machine
 too (aw_machine), where its cat runs as a machine's own command. This machine's real ssh is run by its path for ssh -G
@@ -20,9 +21,9 @@ import asyncio
 import contextlib
 import copy
 import dataclasses
-import json
 import os
 import re
+import shlex
 import shutil
 import signal
 import subprocess
@@ -38,13 +39,16 @@ import pytest
 import test_aw_trials
 from aw_kit import searched_for
 from harness import REPO, repo_files
-from test_aw_layout import NEW
+from test_aw_packages import NEW
 from test_processes import _by_argv, _until
 
 from claude_vm import checks, route
 from claude_vm.fleet import paths
+from claude_vm.guest import remote
+from claude_vm.guest.layer2 import claude_install, claude_settings, clones, github, tailscale
 from claude_vm.runs import children
 from claude_vm.runs import job as jobs
+from claude_vm.schema import printer
 from claude_vm.secret import Secret
 from claude_vm.ssh import runner
 
@@ -121,6 +125,15 @@ elif what == "ran255":
     say(*rest)
     sys.stderr.write("it died\n")
     sys.exit(255)
+elif what == "lost":
+    # A command that printed, then a connection lost with nothing said, as across a sleep (X61's night leg).
+    say(*rest)
+    sys.exit(255)
+elif what == "termed":
+    # ssh at the SIGTERM a held child's end() sends: 255, saying nothing at LogLevel=ERROR.
+    signal.signal(signal.SIGTERM, lambda *_: os._exit(255))
+    say(*rest)
+    time.sleep(300)
 elif what == "noend":
     sys.stdout.write("partial")
 elif what == "flood":
@@ -191,7 +204,7 @@ def made(home: Path) -> Iterator[jobs.Job]:
 
 def _calls(folder: Path) -> list[dict]:
     log = folder / "calls.jsonl"
-    return [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+    return harness._json_lines(log)
 
 
 def _machine(tmp_path: Path, **over) -> runner.Target:
@@ -437,7 +450,7 @@ def test_the_identity_file_then_the_hop_then_the_person_s_options_follow_the_pro
 
 
 def test_the_default_limits_are_today_s() -> None:
-    # status/reach.py's, which the runner may not import: status/ makes TLS contexts (test_aw_vendor_trust.py).
+    # status/reach.py's, which the runner keeps a copy of.
     from claude_vm.status import reach
 
     assert (runner.LINE_BYTES, runner.SECONDS, runner.CONNECT_SECONDS, runner.START_SECONDS) == (
@@ -623,19 +636,19 @@ def test_a_machine_s_key_is_checked_in_no_global_known_hosts_file_whatever_a_per
     [
         ({"StrictHostKeyChecking": "no"}, "StrictHostKeyChecking to other than yes"),
         ({"StrictHostKeyChecking": "accept-new"}, "StrictHostKeyChecking to other than yes"),
-        ({"Compression": "yes\nProxyCommand evil"}, "value for Compression is one line"),
-        ({"Compression": ""}, "value for Compression is one line"),
+        ({"Compression": "yes\nProxyCommand evil"}, "value for the first option is one line"),
+        ({"Compression": ""}, "value for the first option is one line"),
         ({"Proxy Command": "x"}, "a letter, then letters and digits"),
         ({"-oProxyCommand": "x"}, "a letter, then letters and digits"),
         ({"9Compression": "yes"}, "a letter, then letters and digits"),
-        ((("Compression", "yes"), ("compression", "no")), "gives compression twice"),
-        ({"Compression": 1}, "value for Compression is one line"),
+        ((("Compression", "yes"), ("compression", "no")), "second option names the same option as the first"),
+        ({"Compression": 1}, "value for the first option is a number"),
     ],
 )
 def test_an_option_given_wrongly_is_refused_and_its_value_never_said(tmp_path, given, said) -> None:
     with pytest.raises(runner.Refused, match=re.escape(said)) as refused:
         _machine(tmp_path, given=given)
-    assert "evil" not in str(refused.value)
+    assert "evil" not in str(refused.value) and "compression" not in str(refused.value).lower()
 
 
 def test_a_machine_given_a_jump_of_its_own_takes_no_hop(tmp_path) -> None:
@@ -909,7 +922,7 @@ def test_a_forward_s_deadline_is_a_number_of_seconds(tmp_path, seconds) -> None:
 def test_the_ansible_child_is_given_the_same_options_in_the_same_order(tmp_path) -> None:
     for name, target in _forms(tmp_path):
         given = runner.ansible_vars(target)
-        common = checks.ssh_args_split(given["ansible_ssh_common_args"])
+        common = shlex.split(given["ansible_ssh_common_args"])
         words = runner.argv(target, ["true"])
         assert common == runner.options(target) == words[1 : words.index("-l")], name
         assert (
@@ -1070,7 +1083,7 @@ def test_the_proxmox_host_from_a_long_home_connects_alone_as_a_machine_does(stan
         for words, path in (
             (runner.argv(host, ["hostname", "-s"]), expected),
             (runner.forward_argv(host, [spec], 60), "ControlPath=none"),
-            (checks.ssh_args_split(runner.ansible_vars(host)["ansible_ssh_common_args"]), expected),
+            (shlex.split(runner.ansible_vars(host)["ansible_ssh_common_args"]), expected),
         ):
             assert [word for word in words if word.startswith("ControlPath=")] == [path], control
             assert [word for word in words if word.startswith("ControlMaster=")] == ["ControlMaster=no"], control
@@ -1209,12 +1222,73 @@ def test_a_255_after_output_keeps_its_lines_and_says_no_more(tmp_path, stand_in,
     result = _run(made, _machine(tmp_path), ["ran255", "first line", "second line"])
     assert result == runner.Unreachable("it died", ("first line", "second line"))
     # And nothing more: a command that ran and printed nothing reads as a machine never reached, and one that printed
-    # may go on after a connection lost, so nothing in it says whether a command ran (engine.md §16.6). A caller whose
+    # may go on after a connection lost, so nothing in it says whether a command ran (§16.6). A caller whose
     # command changes something reads the machine's state again before it tries it again.
     assert [field.name for field in dataclasses.fields(runner.Unreachable)] == ["said", "lines"]
     ran = _run(made, _machine(tmp_path), ["ran255"])
     never = _run(made, _machine(tmp_path), ["unreachable"])
     assert isinstance(ran, runner.Unreachable) and isinstance(never, runner.Unreachable) and ran.lines == never.lines
+
+
+def test_a_255_with_nothing_said_once_the_command_began_says_the_connection_was_lost(
+    tmp_path, stand_in, made, monkeypatch
+) -> None:
+    """X61's night leg: a step whose far side had printed lost its connection across a sleep, and ssh exited 255 saying
+    nothing at LogLevel=ERROR. Lost says so in one sentence, that the command may have run or still run, and the run's
+    log by its job's line through the printer, as the program was started; ssh's own words keep their place (ran255),
+    and a 255 before the command printed anything is Unreachable with nothing said, a call and a held child alike."""
+    target = _machine(tmp_path)
+    monkeypatch.setattr(printer, "_program", printer.PROGRAM)
+    printer.started_as("./aw")
+    sentence = runner.LOST.format(logs=printer.line("logs", {"job": made.id}, refused=True))
+    lost = _run(made, target, ["lost", "began"])
+    # Every branch of a 255 keeps a Lost as it keeps an Unreachable: it never says the command did not run.
+    assert lost == runner.Lost(sentence, ("began",)) and isinstance(lost, runner.Unreachable)
+    assert sentence.startswith("the connection to the machine ended once its command had begun, and ssh said nothing")
+    assert "it may have run there, or be running still" in sentence and f"(./aw logs {made.id} has what" in sentence
+    assert _run(made, target, ["lost"]) == runner.Unreachable("", ())
+
+    async def held() -> runner.Result:
+        child = await runner.hold(made, target, ["lost", "began"], dict(os.environ), deadline=60)
+        try:
+            return await child.result()
+        finally:
+            await child.end()
+
+    assert asyncio.run(held()) == runner.Lost(sentence, ("began",))
+
+
+def test_a_held_child_its_caller_ended_is_never_lost(tmp_path, stand_in, made) -> None:
+    """ssh exits 255 at the SIGTERM end() sends, saying nothing, after the command printed: the caller's own end, which
+    no lost connection explains, stays an Unreachable with nothing said."""
+
+    async def ended() -> runner.Result:
+        child = await runner.hold(made, _machine(tmp_path), ["termed", "began"], dict(os.environ), deadline=60)
+        async for _ in child.lines():
+            break
+        await child.end()
+        return await child.result()
+
+    assert asyncio.run(ended()) == runner.Unreachable("", ("began",))
+
+
+def test_a_lost_connection_s_sentence_is_what_each_step_of_layer_2_says_and_a_password_struck_keeps_it_lost() -> None:
+    logs = printer.line("logs", {"job": "0123456789abcdef"}, refused=True)
+    lost = runner.Lost(runner.LOST.format(logs=logs), ("began",))
+    silent, worded = runner.Unreachable("", ()), runner.Unreachable("Connection closed by remote host.", ())
+    for failure in (
+        claude_install._failure,
+        claude_settings._failure,
+        clones._failure,
+        github._failure,
+        tailscale.failure,
+    ):
+        assert failure(lost) == lost.said, failure
+        # A silent 255 may have ended a command that printed nothing yet; ssh's own words keep the step's.
+        assert failure(silent) == runner.UNSAID, failure
+        assert failure(worded).startswith("the machine was not reached (ssh's exit 255)"), failure
+    struck = remote._struck(lost, (Secret(CANARY),), runner.LIMITS.said)
+    assert struck == lost and type(struck) is runner.Lost
 
 
 def test_escape_sequences_in_what_the_machine_said_are_gone(tmp_path, stand_in, made) -> None:
@@ -1267,8 +1341,9 @@ def test_a_child_that_never_ends_times_out_and_leaves_nothing(tmp_path, stand_in
 
 def test_a_call_cancelled_by_its_run_leaves_nothing(tmp_path, stand_in, made) -> None:
     """Cancelled once the stand-in is seen, which may be while it forks its grandchild, as a cancel may land while ssh
-    forks its ProxyCommand: on macOS that one missed the group's signal now and then (B34), and the case below holds
-    what ends it."""
+    forks its ProxyCommand: on macOS that one may miss the group's signal (B34), and the cases named
+    ..._signal_missed_... hold what ends it; or before asyncio has connected its pipes (K14d), which the next case
+    holds."""
     marker = _marker()
 
     async def cancelled() -> None:
@@ -1282,6 +1357,36 @@ def test_a_call_cancelled_by_its_run_leaves_nothing(tmp_path, stand_in, made) ->
 
     asyncio.run(cancelled())
     _gone(marker)
+
+
+def test_a_call_cancelled_while_asyncio_connects_its_ssh_s_pipes_ends_its_group(tmp_path, stand_in, made, monkeypatch):
+    """Cancelled once the stand-in has forked its grandchild and before asyncio has connected its pipes, where asyncio
+    kills the ssh alone and reaps it, the grandchild left in a group with no leader, as on CI's macOS under 3.13
+    (K14d): children.start ends the ssh's group itself, its second signal included, and the cancel comes out."""
+    marker, gate = _marker(), {}
+    real = asyncio.BaseEventLoop.connect_write_pipe
+
+    async def connecting(self, factory, pipe):
+        gate["reached"].set()
+        await gate["released"].wait()
+        return await real(self, factory, pipe)
+
+    async def cancelled() -> None:
+        gate.update(reached=asyncio.Event(), released=asyncio.Event())
+        call = asyncio.ensure_future(
+            runner.run(made, _machine(tmp_path), ["wait", marker], None, runner.LIMITS, dict(os.environ))
+        )
+        await gate["reached"].wait()
+        await asyncio.to_thread(_until, lambda: len(_by_argv(marker)) == 2, "the stand-in's grandchild started")
+        call.cancel()
+        gate["released"].set()
+        with pytest.raises(asyncio.CancelledError):
+            await call
+
+    monkeypatch.setattr(asyncio.BaseEventLoop, "connect_write_pipe", connecting)
+    asyncio.run(cancelled())
+    _gone(marker)
+    assert children.live(made) == []
 
 
 def test_a_child_the_group_s_signal_missed_ends_once_the_cancelled_call_s_ssh_is_reaped(
@@ -1967,15 +2072,14 @@ def _names_ssh(source: str, kind_named: bool = False) -> list[str]:
 # The modules that name ssh as a value of their own, never the program, each with why. There the bare word alone
 # passes: a path to ssh, a command line that starts with it, and a start of the ssh kind are found as anywhere else.
 SSH_AS_A_VALUE = {
-    "lib/claude_vm/fleet/registry.py": "the settings table: ssh is github_projects_clone_protocol's choice, as the "
-    "github_projects role's argument spec gives it",
-    "lib/claude_vm/cli/status_inputs.py": "aw status's settings in today's shape: ssh is a VM's connection kind, as"
-    " Ansible names its plugin, and the key of Tailscale's SSH setting; the program is the runner's SSH_PROGRAM",
+    "lib/claude_vm/fleet/registry.py": "the settings table: ssh is github_projects_clone_protocol's choice",
+    "lib/claude_vm/cli/status_inputs.py": "aw status's settings: ssh is the key of Tailscale's SSH setting; the program"
+    " is the runner's SSH_PROGRAM",
 }
 BARE = ": 'ssh'"
 # How many bare words each module of SSH_AS_A_VALUE holds, each a value its reason names: one more is a finding the
 # exemption would let through unseen (review/code/D3.md 7).
-SSH_BARE = {"lib/claude_vm/fleet/registry.py": 1, "lib/claude_vm/cli/status_inputs.py": 2}
+SSH_BARE = {"lib/claude_vm/fleet/registry.py": 1, "lib/claude_vm/cli/status_inputs.py": 1}
 
 
 def test_a_child_named_ssh_is_started_only_in_ssh() -> None:

@@ -1,7 +1,7 @@
 """A gathered fact is read through ansible_facts, never as a top-level ansible_* variable.
 
 ansible-core deprecates injecting facts as top-level variables (INJECT_FACTS_AS_VARS)
-and 2.24 stops: the first `just deploy` of a new VM printed a deprecation for each
+and 2.24 stops: the first deploy of a new VM printed a deprecation for each
 of the ten reads common and dev_tools made that way, and each would have become an
 undefined variable on that upgrade. ansible.cfg and Molecule's shared config turn the
 injection off now, and so does every ansible.cfg these tests write, so a read that
@@ -40,9 +40,6 @@ NOT_FACTS = {
     "ansible_control_path",
     "ansible_ssh_timeout",
     "ansible_check_mode",
-    "ansible_play_batch",
-    "ansible_play_hosts",
-    "ansible_play_hosts_all",
     "ansible_ssh_args",
     "ansible_ssh_executable",
     "ansible_control_path_dir",
@@ -164,7 +161,6 @@ def test_the_scan_sees_what_it_guards():
     assert NAME.findall("{{ ansible_facts.ansible_architecture }}") == ["ansible_facts", "ansible_architecture"]
     assert NAME.findall("{{ ansible_facts['ansible_architecture'] }}") == ["ansible_facts", "ansible_architecture"]
     assert REPO / "roles" / "common" / "handlers" / "main.yml" in _tracked()
-    assert REPO / "inventory" / "group_vars" / "all" / "local.yml.example" in _tracked()
 
 
 def test_the_config_guard_sees_what_it_guards():

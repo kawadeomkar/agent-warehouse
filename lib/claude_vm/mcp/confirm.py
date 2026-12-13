@@ -5,7 +5,7 @@ before every call whatever the permission rules say, which no hook of the callin
 and dontAsk deny; and the server's own dialog, a form elicitation, which shows what is at stake but which a project's
 Elicitation hook can answer. So the prompt is the human gate, and the dialog shows the person what they approve and
 wants a code that changes with what is asked: a generic hook that accepts every dialog fails to match, and nothing
-runs. A hook written to read the code would pass - but a project that ships one could run just destroy from a hook
+runs. A hook written to read the code would pass - but a project that ships one could run aw destroy from a hook
 directly, so the code guards against accidents, not against the project.
 """
 
@@ -21,7 +21,7 @@ from claude_vm.status.model import work_said
 from claude_vm.text import one_line
 
 if TYPE_CHECKING:
-    from claude_vm.mcp.recipes import Json
+    from claude_vm.mcp.results import Json
 
 # A code the person can read and type: no 0/O or 1/I/L.
 ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
@@ -37,7 +37,7 @@ def code(*asked: str) -> str:
 
 def destroy_message(names: list[str], report: Json, typed: str, host: str = "") -> str:
     """The deletion's dialog: what goes and what to type - first, since Claude Code shows a dialog's first lines and
-    folds the rest - then a line per VM from just status's report, each value a VM supplied made one line, and what of
+    folds the rest - then a line per VM from aw status's report, each value a VM supplied made one line, and what of
     its work exists nowhere else. With more than one host, the host it goes from."""
     on = f" on the Proxmox host {host}" if host else " on Proxmox"
     lines = [
@@ -93,7 +93,7 @@ ALLOWED = {
     "vm_disk_size": "the VMs' size",
     "vm_default_name": "the VM a deploy without names creates",
     # The editor.
-    "editor": "the editor just code opens",
+    "editor": "the editor aw code opens",
     "editor_claude_terminal": "the editor's Claude terminal",
     "editor_session_notes": "the session notes",
     # Which of the user's own repositories are cloned.
@@ -106,18 +106,18 @@ ALLOWED = {
     "deploy_code": "whether a deploy opens the editor",
     "destroy_release": "whether a destroy signs the VM out first",
     "destroy_save_sessions": "whether a destroy saves the VM's sessions first",
-    "claude_sessions_sync": "whether just code copies this machine's sessions",
-    "claude_sessions_sync_max_size": "how much of this machine's sessions just code copies",
-    "claude_sessions_sync_subagents": "whether just code copies the sessions' subagents",
-    "claude_memory_sync": "whether just code copies this machine's auto memory",
-    "claude_instructions_sync": "whether just code copies this machine's global instructions",
-    "claude_settings_sync": "whether just code copies this machine's portable settings",
-    "claude_plugins_sync": "whether just code installs this machine's plugins on the VMs",
-    "claude_history_sync": "whether just code copies the copied sessions' prompt history",
-    "claude_extensions_sync": "whether just code copies this machine's skills, agents and commands",
-    "repo_sync": "whether just code carries the local repository",
-    "repo_sync_ignored": "whether just code carries the local repository's ignored files",
-    "repo_sync_max_size": "how much of the local repository just code carries",
+    "claude_sessions_sync": "whether aw code copies this machine's sessions",
+    "claude_sessions_sync_max_size": "how much of this machine's sessions aw code copies",
+    "claude_sessions_sync_subagents": "whether aw code copies the sessions' subagents",
+    "claude_memory_sync": "whether aw code copies this machine's auto memory",
+    "claude_instructions_sync": "whether aw code copies this machine's global instructions",
+    "claude_settings_sync": "whether aw code copies this machine's portable settings",
+    "claude_plugins_sync": "whether aw code installs this machine's plugins on the VMs",
+    "claude_history_sync": "whether aw code copies the copied sessions' prompt history",
+    "claude_extensions_sync": "whether aw code copies this machine's skills, agents and commands",
+    "repo_sync": "whether aw code carries the local repository",
+    "repo_sync_ignored": "whether aw code carries the local repository's ignored files",
+    "repo_sync_max_size": "how much of the local repository aw code carries",
     # The sign-ins' timing and starts.
     "claude_code_login_approval_timeout": "how long a sign-in waits",
     "github_login_auto_start": "whether GitHub's sign-in starts by itself",
@@ -223,25 +223,3 @@ VALUES = {
         "stable, latest or a version as 2.1.319",
     ),
 }
-
-
-def setting_refusal(name: str) -> str:
-    if name in ALLOWED:
-        return ""
-    return (
-        f"{name} is not a setting an agent may change: where credentials go, what runs on the VMs or reaches this "
-        f"machine, and who reaches the VMs stay the user's. Ask the user to run it at a terminal: "
-        f"just settings {name} --value=<value>"
-    )
-
-
-def value_refusal(name: str, value: str) -> str:
-    """Why value is not one an agent may give the setting, or nothing - never the value said back, which may be a
-    secret typed in the wrong place."""
-    pattern, said = VALUES.get(name, (None, ""))
-    if not value or pattern is None or pattern.fullmatch(value):
-        return ""
-    return (
-        f"{name} takes {said} from an agent: any other value is a package npm installs as root on every VM. Ask the "
-        f"user to run it at a terminal: just settings {name} --value=<value>"
-    )

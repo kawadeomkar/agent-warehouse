@@ -1,4 +1,4 @@
-"""destroy's handler and the deletion of the VMs it names, the core (cards G5 and G8; docs/architecture/engine.md
+"""destroy's handler and the deletion of the VMs it names, the core (cards G5 and G8;
 §16.4): the names confirmed, each VM read again, deleted with its disks, and its SSH alias removed.
 
 **Before the run.** The host chosen (fleet/hosts.py's reach) and the settings read for it with the run's `--set` values.
@@ -6,10 +6,10 @@
 validator (schema/rules.py's destroy.2 refused it at the parse already). With `destroy_save_sessions` (card G13) its
 size and folder are held first, and in the run each VM's sessions are saved before it is stopped; with
 `destroy_release` (card G14) each is then released by engine/release.py, which never stops its deletion
-(docs/architecture/engine.md §16.4). With no terminal to ask at (runs/ask.py's `terminal()`, decided before the run
+(§16.4). With no terminal to ask at (runs/ask.py's `terminal()`, decided before the run
 draws anything) and no `--confirm`, the answer is no: said as the person's answer, never as a failure - the question
 not asked, and `Nothing was deleted: the deletion was not confirmed.` - before any job is made, exit 1 (EXITS'
-refused), as today's destroy takes its prompt's default.
+refused), as a prompt's default.
 
 **The run**, under each VM's lock and the fleet's shared (the verb's row: machines), the live view made first:
 
@@ -21,11 +21,11 @@ refused), as today's destroy takes its prompt's default.
    template, a VM outside the pool, one whose record names another UUID or one with no SMBIOS UUID. Under
    `machine_claims: refuse` a VM whose record names another computer's run is refused too, with the run's own line and
    `--take-over`, which goes on past it; under inform it is said (engine/claims.py's `stand_back`, card G22).
-2. The question, today's: a CONFIRM DELETION block that names the VMs, by the names Proxmox gives them, each made one
+2. The question: a CONFIRM DELETION block that names the VMs, by the names Proxmox gives them, each made one
    line, their disks, and the host where the fleet has more than one, then `Type yes to continue`, whose safe answer is
-   "" (no). `yes` takes it, and today's `true`, in any case; under `destroy_confirm: names`, the stricter opt-in, the
+   "" (no). `yes` takes it, and `true`, in any case; under `destroy_confirm: names`, the stricter opt-in, the
    names of the VMs typed in its place, held by `confirm.names`. `--confirm` answers it. Anything else is the person's
-   answer, said in today's words, and the run ends declined (`Context.decline`, exit 1), never failed: nothing is
+   answer, said back, and the run ends declined (`Context.decline`, exit 1), never failed: nothing is
    deleted.
 3. Each VM side by side, every one said in one line. Read again from its own endpoint whether it runs (`current`); one
    that runs is stopped (the client's `stop`, followed with the run's stopping event, so a Ctrl-C leaves it stopped and
@@ -97,16 +97,16 @@ DECLARED = Declared("destroy", (CHECKING, DELETING, Stage(aliases.STAGE, "SSH al
 DECLARED_SAVING = Declared("destroy", (CHECKING, SAVING, DELETING, Stage(aliases.STAGE, "SSH aliases")))
 # What the VM's own endpoint says of one that runs.
 RUNNING = "running"
-# What takes the question, in any case, as today's assert takes confirm_destroy.
+# What takes the question, in any case.
 YES = ("yes", "true")
 TITLE = "CONFIRM DELETION"
-# The person's answer, as today's destroy says it.
+# The person's answer, as destroy says it back.
 DECLINED = "Nothing was deleted: the deletion was not confirmed."
 # The same with no terminal to ask at, and the line that answers it: a template said whole (said's {line}).
 UNASKED = "Nothing was deleted: the deletion was not confirmed. With no terminal to ask at, {line} answers it."
 # A VM's line where it was deleted: the view says it under the VM's name.
 DELETED = "deleted, with its disks."
-# NEXT STEPS' matter of every report destroy says (engine/report.py's say): today's, a VM not deleted leaving its line.
+# NEXT STEPS' matter of every report destroy says (engine/report.py's say): a VM not deleted leaves its line.
 MATTER = "destroy"
 SUDO = remote.SUDO
 PYTHON = bundle.PYTHON
@@ -292,7 +292,7 @@ def _error(error: BaseException) -> str:
 
 
 def question(names: Sequence[str], host: str = "", takes: str = "yes") -> str:
-    """The deletion's question, today's: the block that names the VMs (each made one line of plain text), their disks
+    """The deletion's question: the block that names the VMs (each made one line of plain text), their disks
     and, where given, the host, then what to type."""
     listed = ", ".join(one_line(name, None) for name in names)
     on = f" on {one_line(host, None)}" if host else ""
@@ -302,7 +302,7 @@ def question(names: Sequence[str], host: str = "", takes: str = "yes") -> str:
 
 
 def answered(answer: str, names: Sequence[str], takes: str = "yes") -> str | None:
-    """None where answer confirms the deletion of names - yes (or today's true), in any case, or under takes "names" the
+    """None where answer confirms the deletion of names - yes (or true), in any case, or under takes "names" the
     names themselves, as confirm.names holds them; else what is said after DECLINED ("" for nothing more)."""
     typed = answer.strip()
     if takes == "names":
@@ -423,7 +423,7 @@ def destroy(run: Any, **values: object) -> int:
             verbosity=verbosity if isinstance(verbosity, int) else 0,
             cancelled=ctx.cancelled,
             title=title,
-            host=host_name,
+            host=host_name if many else "",
         )
         try:
             host = await asyncio.to_thread(fleet.open_for_run, home, reached, words, environ, aside=view.aside)
@@ -509,7 +509,7 @@ async def delete(ctx: Context, host: fleet.Host, names: Sequence[str], how: How)
         answer = await ask.ask(ctx, question(shown, how.host, how.takes), "")
         why = answered(str(answer), names, how.takes)
         if why is not None:
-            # The person's answer, said in today's words and never as a failure: the check done, nothing deleted, and
+            # The person's answer, said back and never as a failure: the check done, nothing deleted, and
             # the run declined, exit 1.
             ctx.emit("stage", None, CHECK, outcome="done")
             report.say(ctx, None, MATTER, DECLINED + why, "")
@@ -1195,7 +1195,7 @@ def _stopped_units(ran: runner.Result | remote.NotRun, service: str) -> list[str
 
 
 def _saved_line(saved: Saved) -> str:
-    """The sessions line of a save that held, as today's play words it."""
+    """The sessions line of a save that held, in its words."""
     projects = f"the auto memory of {len(saved.memory)} project(s)"
     if not saved.sessions:
         if saved.memory:

@@ -47,12 +47,3 @@ common_backslash: '\'
 # The sshd hardening and apt's setting, by path.
 common_sshd_hardening: /etc/ssh/sshd_config.d/10-agent-warehouse.conf
 common_apt_downloads: /etc/apt/apt.conf.d/90agent-warehouse-downloads
-
-# Each file by its name through 1.x and its name from 2.0, which names.yml
-# moves it to (2.x), and the tmux block's 1.x marker, which tmux.yml takes out.
-common_names_1x:
-  - {old: /etc/ssh/sshd_config.d/10-claude-on-proxmox.conf, new: "{{ common_sshd_hardening }}"}
-  - {old: /etc/ssh/sshd_config.d/15-claude-on-proxmox-path.conf, new: "{{ common_ssh_path_dropin }}"}
-  - {old: /etc/apt/apt.conf.d/90claude-on-proxmox-downloads, new: "{{ common_apt_downloads }}"}
-  - {old: /etc/cloud/cloud.cfg.d/99-claude-on-proxmox-user.cfg, new: "{{ common_cloud_init_user_cfg }}"}
-common_tmux_marker_1x: "# {mark} claude-on-proxmox: common_tmux_settings"

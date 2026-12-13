@@ -1,5 +1,5 @@
 """A host of the fleet, opened from the fleet's files: its client, its pool and what its runs are held to
-(docs/architecture/engine.md §16.9).
+(docs/architecture/engine/9-fleet.md §16.9).
 
 `connect(home, reached)` opens the host a run is against (hosts.py's `reach` chose it): `fleet.json`'s record, the vault
 opened with its key as vaultkey.py finds it, the host's token's secret from it, and one client (pve/client.py) pinned as
@@ -16,7 +16,7 @@ person exported is in it.
 
 Here, and not in engine/, so that status, which may not import the engine (card G15's boundary), opens a host as every
 workflow does (card G16), and the two never part. It imports fleet/, pve/ for the client, vendors/ for the proxy's
-check and the certificates' refusal, schema/, and of today's lib/claude_vm/ only hosts/ and text.py; nothing of
+check and the certificates' refusal, schema/, and of lib/claude_vm/'s own modules only hosts/ and text.py; nothing of
 engine/, no pydantic, ansible or MCP SDK (tests/unit/test_aw_ownership.py).
 """
 

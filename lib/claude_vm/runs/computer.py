@@ -1,5 +1,5 @@
 """This computer's own ID, kept in the fleet's state folder beside its jobs and named on each line a run leaves on a
-machine (docs/architecture/engine.md §16.8): `read(state)` it, "" where none is kept, and `own(state)` it, made at its
+machine (§16.8): `read(state)` it, "" where none is kept, and `own(state)` it, made at its
 first use."""
 
 from __future__ import annotations

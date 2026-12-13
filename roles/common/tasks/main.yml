@@ -1,8 +1,4 @@
 ---
-# Before anything writes them, the files this role keeps by their 1.x names.
-- name: Move this role's files from their 1.x names
-  ansible.builtin.include_tasks: names.yml
-
 - name: Configure apt, and bring the packages up to date
   ansible.builtin.include_tasks: apt.yml
 

@@ -1,5 +1,5 @@
 """Which host: a run's, from --host, a nested recipe's host, the VMs named and hosts/current, in that order; and the
-hosts as just host lists them (docs/architecture/custom-code.md §7.14). Reads the layout's files and the managed SSH
+hosts as aw hosts lists them (docs/architecture/custom-code.md §7.14). Reads the layout's files and the managed SSH
 config, never a vault, never the environment and never a password script, so whoever asks runs nothing that may ask a
 person. Writes nothing."""
 
@@ -8,13 +8,12 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Protocol
 
-from .model import SHARED_HOSTS, Choice, Host, HostList, HostRow, Note, Refused, Request, Where
+from .model import Choice, Host, HostList, HostRow, Note, Refused, Request, Where
 
 
 class Layout(Protocol):
-    """What these rules read of a checkout's hosts: today's hosts/layout.py's Layout has it, and so has the new
-    engine's fleet/hosts.py's, which takes these rules over a layout of its own and loads neither today's layout nor
-    the vault reader it imports."""
+    """What these rules read of a fleet's hosts: fleet/hosts.py's Layout, which takes these rules over the fleet's
+    folders; writing_runs names the runs that write a VM's alias, as its program says them."""
 
     @property
     def hosts_rel(self) -> str: ...
@@ -35,27 +34,19 @@ class Layout(Protocol):
 
     def origins(self, names: list[str]) -> dict[str, str]: ...
 
-
-# The runs that write a VM's alias, as a warning names them: today's recipes, where a layout names none of its own (the
-# new engine's, fleet/hosts.py's, names them as its program does).
-WRITING_RUNS = "just deploy, just code"
+    @property
+    def writing_runs(self) -> str: ...
 
 
 def pick(layout: Layout, given: str = "", lenient: bool = False) -> Host | None:
-    """The host given (--host, or a nested recipe's host=), else the one hosts/current names, else the first. None for
-    a checkout with no host at all - before just init - which runs as it always did."""
+    """The host given (--host, or a nested recipe's host=), else the one hosts/current names, else the first, which the
+    layout refuses where there are several. None for a fleet with no host at all - before aw init."""
     if given:
         return layout.named(given, "--host names", lenient)
     current = layout.current_name()
     if current:
         return layout.named(current, f"{layout.hosts_rel}/current names", lenient)
-    first = layout.first()
-    if first is None and layout.many():
-        raise Refused(
-            f"{SHARED_HOSTS} names no host, and {layout.hosts_rel}/current none of {', '.join(layout.folders())}: "
-            "choose one with just host <name>"
-        )
-    return first
+    return layout.first()
 
 
 def choose(layout: Layout, request: Request) -> Choice:
@@ -76,14 +67,14 @@ def choose(layout: Layout, request: Request) -> Choice:
             if elsewhere:
                 # A name two hosts each have, made before a name was one host's: the run reaches the VM of the name on
                 # the host given, the alias stays the other's, and a run that would write it is refused
-                # (tasks/vm_names.yml).
+                # (2.x's tasks/vm_names.yml, which K25 deleted).
                 said = ", ".join(f"{name} is {origin}'s" for name, origin in sorted(elsewhere.items()))
                 notes.append(
                     Note(
                         level="warning",
                         text=f"{said}, as its SSH alias records, and this run is against {given}: it reaches the VM "
                         f"of the name on {given}. A VM name belongs to one host, so the alias stays where it is, and a "
-                        f"run here that would write it - {getattr(layout, 'writing_runs', WRITING_RUNS)} - is refused: "
+                        f"run here that would write it - {layout.writing_runs} - is refused: "
                         "give one of them another name",
                     )
                 )
@@ -141,7 +132,7 @@ def where(layout: Layout, request: Request) -> Where:
 
 
 def listing(layout: Layout, asked: Where | None = None) -> HostList:
-    """Every host from its files alone, no vault opened: what just host shows, and its --json, with ``asked``, the run
+    """Every host from its files alone, no vault opened: what aw host shows, and its --json, with ``asked``, the run
     a caller asked about."""
     try:
         every: list[Host] = layout.every()

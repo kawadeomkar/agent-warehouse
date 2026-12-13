@@ -1,4 +1,4 @@
-"""A secret the new engine holds, which is never said (docs/architecture/engine.md §16.1).
+"""A secret the new engine holds, which is never said (docs/architecture/engine/1-the-two-engines.md §16.1).
 
 A token's secret, a key, a password: wrapped in a `Secret` as soon as it is read, it is a mark wherever it is shown -
 `repr`, `str`, an f-string, `%`, `format`, a log line, a traceback's locals - and it refuses to be pickled or turned

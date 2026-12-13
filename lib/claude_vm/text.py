@@ -1,4 +1,4 @@
-"""Text a VM printed, made safe before a message on this machine quotes it; filter_plugins/text.py's filters.
+"""Text a VM printed, made safe before a message on this machine quotes it.
 
 The VM's user controls what claude, gh and ssh print there, and ansible-core
 2.21 writes a failure's [ERROR] line to the terminal and the run log raw, so an
@@ -8,10 +8,10 @@ sequences' payload behind as text: a base64 clipboard write, a window title.
 
 banner draws the block that sets a moment the run waits for the person apart
 from the task output around it: in a pause or vars_prompt prompt, which
-ansible-core prints as written, and in the stdout callback
-(callback_plugins/agent_warehouse.py), so both look the same.
+ansible-core prints as written, and in 2.x's stdout callback, so both looked the
+same.
 
-one_line keeps a value a VM chose to one line of a report: `just status`
+one_line keeps a value a VM chose to one line of a report: `aw status`
 (claude_vm.status.model) draws its report from them, and every live run
 (claude_vm.run.model) its reports, and a newline in a directory's name
 would otherwise start a line of its own - a forged item with a command to run.
@@ -21,22 +21,14 @@ message of its own.
 full_stop, retry_line and and_list are the words those messages are built with,
 so each is written once: a quoted reason ending its sentence, the command that
 retries a failure, a list said as "a, b and c".
-
-plain_events is for the stdout callbacks: what a module returns as warnings,
-deprecations or a failure's message is the VM's to choose, and Display prints
-it as it is, so each callback prints those through plain_summary.
 """
 
 from __future__ import annotations
 
-import contextlib
-import dataclasses
-import enum
 import re
 import shutil
 import unicodedata
-from collections.abc import Iterable, Iterator
-from typing import Any
+from collections.abc import Iterable
 
 # Each escape sequence whole: a string sequence (OSC, DCS, SOS, PM, APC) up to
 # its terminator, or the end of its line when it has none; a CSI with its
@@ -165,75 +157,6 @@ def banner(body: object, title: object, host: object = "", topic: object = "", w
     lines = body if isinstance(body, (list, tuple)) else [body]
     text = "\n".join(plain_text(line) for line in lines if line is not None).strip("\n")
     return f"{rule}\n##  {heading}\n{rule}\n" + (f"{text}\n" if text else "")
-
-
-def plain_summary(summary: object) -> object:
-    """Return ansible-core's warning, deprecation or error summary with every string in it through visible_text.
-
-    A module's result chooses its warnings' and deprecations' text, and a failed
-    one its message, which Display prints as [WARNING], [DEPRECATION WARNING]
-    and [ERROR] lines, raw, on the terminal and in the run log: a VM's root can
-    make any module on it return them. visible_text, as every live report has:
-    no escape sequence, and no bidi override to make a line read in an order of
-    its own. The summary is a frozen dataclass of events, chained events and
-    plugin details, rebuilt here field by field; an enum is kept as it is (some
-    are strings), and None stays None.
-    """
-    if isinstance(summary, enum.Enum):
-        return summary
-    if isinstance(summary, str):
-        return visible_text(summary)
-    if isinstance(summary, tuple):
-        return tuple(plain_summary(item) for item in summary)
-    if dataclasses.is_dataclass(summary) and not isinstance(summary, type):
-        fields = dataclasses.fields(summary)
-        return dataclasses.replace(
-            summary, **{field.name: plain_summary(getattr(summary, field.name)) for field in fields if field.init}
-        )
-    return summary
-
-
-class _PlainResult:
-    """A callback's current task result whose warnings, deprecations and error read through plain_summary."""
-
-    # §7.4: ansible-core's task result, which a module of claude_vm does not import (§7.10), read by its attributes.
-    def __init__(self, result: Any) -> None:
-        self._result = result
-
-    @property
-    def warnings(self) -> list[object]:
-        return [plain_summary(warning) for warning in self._result.warnings]
-
-    @property
-    def deprecations(self) -> list[object]:
-        return [plain_summary(deprecation) for deprecation in self._result.deprecations]
-
-    @property
-    def exception(self) -> object:
-        exception = self._result.exception
-        return plain_summary(exception) if exception is not None else None
-
-    def __getattr__(self, name: str) -> object:
-        return getattr(self._result, name)
-
-
-@contextlib.contextmanager
-def plain_events(callback: Any) -> Iterator[None]:  # §7.4: an ansible-core callback, as _PlainResult's result
-    """Inside, the callback's _handle_warnings and _handle_exception print the current result's events plain.
-
-    ansible-core's CallbackBase reads them from _current_task_result, the
-    result each hook is called for; the stdout callbacks wrap both methods in
-    this, so every hook that prints a result's warnings or error does it plain.
-    """
-    current = getattr(callback, "_current_task_result", None)
-    if current is None:
-        yield
-        return
-    callback._current_task_result = _PlainResult(current)
-    try:
-        yield
-    finally:
-        callback._current_task_result = current
 
 
 def plural(count: int, word: str, words: str | None = None) -> str:

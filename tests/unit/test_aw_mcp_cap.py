@@ -4,7 +4,7 @@ docs/architecture/engine/3-cli.md, "The cap on what agents create").
 Before the agents' server starts a deploy that may create a VM, it reads agents_vm_cap (aw settings) and the named
 host's VMs (aw status --json --only vms), each a child, and counts the rows whose record says an agent's run made them:
 past the cap it refuses, naming the setting, the count and the cap, before any job is made. Held here through
-tools/aw-mcp, with test_aw_mcp_jobs.py's stand-in aw, whose status and settings are the program's own, against the
+tools/mcp, with test_aw_mcp_jobs.py's stand-in aw, whose status and settings are the program's own, against the
 fake Proxmox of E4's whole fleet; and cap_refusal alone for what the fake cannot easily say (a host not read).
 """
 
@@ -39,9 +39,9 @@ AGENTS = (9010, 9011, 9012, 9013, 9014)
 PERSON = 9015
 DEFAULT = 5
 # aw host --json's list, as the stand-in says it: the fleet's one host, the current one, as the stand-in's runs record.
-PVE = {"hosts": [{"name": HOST, "first": True, "current": True}], "where": {"unplaced": []}}
+PVE = {"hosts": [{"name": HOST, "current": True}], "where": {"unplaced": []}}
 TWO = {
-    "hosts": [{"name": HOST, "first": True, "current": True}, {"name": "attic", "first": False}],
+    "hosts": [{"name": HOST, "current": True}, {"name": "attic"}],
     "where": {"unplaced": [], "host": "attic"},
 }
 
@@ -131,10 +131,12 @@ def test_a_sixth_create_is_refused_before_any_job_and_neither_a_person_s_vm_nor_
     (sixth,) = _calls(world, ("deploy", {"names": ["eta"]}))
     assert "eta" in _refused(sixth, DEFAULT, DEFAULT)
     assert len(jobs.listed(world.jobs_dir)) == before and _started(world) == []
-    (existing,) = _calls(world, ("deploy", {"names": ["alpha"]}))
+    (existing,) = _calls(world, ("deploy", {"names": ["alpha"], "project": "demo"}))
     assert not existing.is_error, _text(existing)
     (started,) = _started(world)
     assert "alpha" in started and "eta" not in started, started
+    # The folder the window opens reaches the run (mcp_runs.py's deploy).
+    assert "--project=demo" in started or started[started.index("--project") + 1] == "demo", started
     assert [each["verb"] for each in world.notes("run")] == ["deploy"]
     assert _status_hosts(world) == [None, None]
     assert len(jobs.listed(world.jobs_dir)) == before + 1

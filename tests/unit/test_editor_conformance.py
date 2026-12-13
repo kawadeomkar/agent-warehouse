@@ -12,23 +12,24 @@ import typing
 from pathlib import Path
 
 import pytest
-import yaml
 from harness import EDITOR_FILES_DIR as FD
 from harness import EDITOR_PROBE as FOUND
 from harness import EDITOR_ROOT as ROOT
 from harness import VSCODE_CLI as CODE
 from harness import ZEDITOR as ZED
-from harness import _run
 from harness import editor_inputs as given
+from harness import repo_texts
 
+from claude_vm.cli import status_inputs
 from claude_vm.editors import common, model, registry
 from claude_vm.editors.family import Family
 from claude_vm.editors.model import FamilyName, OpenPlan, VmDirectory, VmFile
-from claude_vm.refs import Action, NextStep, VmRef
-from claude_vm.wire import to_wire
+from claude_vm.engine import handoff
+from claude_vm.refs import NextStep, VmRef
 
 REPO = Path(__file__).resolve().parents[2]
-ROWS = yaml.safe_load((REPO / "inventory/group_vars/all/defaults.yml").read_text())["claude_editors"]
+# The editors' rows, as aw status hands them (2.x's inventory defaults' claude_editors, which K27 deleted).
+ROWS = {key: dict(row) for key, row in status_inputs.EDITORS.items()}
 # The inputs, as code.yml gives them: given(), harness.editor_inputs, ZFS's zed first on PATH (FOUND).
 
 
@@ -52,7 +53,7 @@ SLIPS = [
     {"next_steps": (NextStep(vm=VmRef(name="alpha", vmid=4014), matter="editor", action=None),)},  # another VM
     # A helper the YAML does not list, its directory made: the rule on the names alone, no other rule beside it.
     {"helpers": ("vault.yml",), "vm_writes": (VmDirectory(kind="directory", path="helpers"),)},
-    # just code's own folders, which YAML writes: the session copies' manifest, the notes', a helper's file.
+    # aw code's own folders, which YAML writes: the session copies' manifest, the notes', a helper's file.
     {"vm_writes": (VmFile(kind="file", path="claude-sessions/manifest.json", mode="0600", content="{}"),)},
     {"vm_writes": (VmDirectory(kind="directory", path="session"),)},
     {
@@ -125,14 +126,23 @@ def test_zfs_s_zed_is_never_the_command_run():
     assert plan["launch"] == [ZED, f"ssh://alpha{ROOT}"]
 
 
-# Zed's task file, marked and written as to_nice_json writes it: test_code_session.py's
+# Zed's task file, marked and written as to_nice_json writes it: test_aw_session_notes.py's
 # test_zed_s_claude_task_is_fixed_text_in_just_code_s_own_directory, of the same plan, with the whole task.
 
 
-def test_a_foreign_task_file_is_left_and_said():
-    plan = registry.editor_open_plan("zed", ROWS, given(probe=FOUND | {"tasks_head": '[{"label": "build"}]'}))
+# A task file's first line that is not aw code's marker: a repository's own, and the one 1.x wrote, the marker with
+# 1.x's program and project, which 3.0 takes for nobody's (docs/architecture/decisions.md §15, review 431's L2).
+FOREIGN_HEADS = (
+    '[{"label": "build"}]',
+    common.MARKER.replace("by aw ", "by just ").replace("(agent-warehouse)", "(claude-on-proxmox)"),
+)
+
+
+@pytest.mark.parametrize("head", FOREIGN_HEADS, ids=["a repository's", "1.x's marker"])
+def test_a_foreign_task_file_is_left_and_said(head):
+    plan = registry.editor_open_plan("zed", ROWS, given(probe=FOUND | {"tasks_head": head}))
     assert [w["path"] for w in plan["vm_writes"]] == ["helpers"]
-    assert any("is not just code's, so it was left as it is" in line for line in plan["report"])
+    assert any("is not aw code's, so it was left as it is" in line for line in plan["report"])
 
 
 def test_with_nothing_written_the_window_opens_whatever_files_dir_names():
@@ -179,35 +189,35 @@ def test_vs_code_opens_its_workspace_or_the_folder_over_the_alias():
 
 
 @pytest.mark.parametrize("other", [False, True], ids=["the setting's editor", "--editor's"])
-def test_the_just_code_line_a_plan_says_names_the_editor_a_run_chose_against_the_setting(other):
-    # A bare just code opens the setting's editor: where --editor chose another, code.yml's code_editor_flag
+def test_the_aw_code_line_a_plan_says_names_the_editor_a_run_chose_against_the_setting(other):
+    # A bare aw code opens the setting's editor: where --editor chose another, code.yml's code_editor_flag
     # (editor_flag) follows the name in the line that opens the projects directory's window again, as in the notes.
     def report(key):
         one = given(target=f"{ROOT}/bot", project="bot", editor_flag=f" --editor {key}" if other else "")
         return " ".join(registry.editor_open_plan(key, ROWS, one)["report"])
 
     zed, vscode = report("zed"), report("vscode")
-    assert f"The window of just code alpha{' --editor zed' if other else ''} lists a task," in zed, zed
-    assert f"Trusting the window of just code alpha{' --editor vscode' if other else ''} instead" in vscode, vscode
+    assert f"The window of aw code alpha{' --editor zed' if other else ''} lists a task," in zed, zed
+    assert f"Trusting the window of aw code alpha{' --editor vscode' if other else ''} instead" in vscode, vscode
 
 
-def test_with_more_than_one_host_every_just_line_a_plan_says_or_writes_names_the_vms_host():
+def test_with_more_than_one_host_every_aw_line_a_plan_says_or_writes_names_the_vms_host():
     # claude_host_flag (host_flag), after the --editor where there is one: the report's lines, and the Claude
     # terminal's, which VS Code's tasks file carries onto the VM.
     one = given(target=f"{ROOT}/bot", project="bot", editor_flag=" --editor zed", host_flag=" --host nuc")
     zed = " ".join(registry.editor_open_plan("zed", ROWS, one)["report"])
-    assert "The window of just code alpha --editor zed --host nuc lists a task," in zed, zed
+    assert "The window of aw code alpha --editor zed --host nuc lists a task," in zed, zed
     plan = registry.editor_open_plan("vscode", ROWS, given(host_flag=" --host nuc"))
     written = json.dumps(plan)
-    assert "just deploy alpha --tags claude_code --host nuc" in written, written
-    assert "just deploy alpha --only configure --host nuc" in written, written
-    for line in re.findall(r"just (?:deploy|login|code) alpha[^\"]*", written):
+    assert "aw deploy alpha --tags claude_code --host nuc" in written, written
+    assert "aw deploy alpha --only configure --host nuc" in written, written
+    for line in re.findall(r"aw (?:deploy|login|code) alpha[^\"]*", written):
         assert " --host nuc" in line, line
 
 
 def test_the_folders_no_plan_writes_are_the_ones_code_yml_writes_itself():
-    code = (REPO / "playbooks" / "code.yml").read_text()
-    assert common.KEPT == ("claude-sessions", "session") and all(f"/{name}" in code for name in common.KEPT)
+    # code.yml's code_session_dir and code_notes_dir, as they stood when K24 deleted it; the handoff's folder now.
+    assert common.KEPT == ("claude-sessions", "session") and handoff.SUBDIR == common.KEPT[0]
 
 
 @pytest.mark.parametrize("name", OUTSIDE)
@@ -290,43 +300,103 @@ def test_each_row_s_window_match_goes_to_the_module_as_its_fields_alone():
     ]
 
 
-def test_the_filter_takes_ansible_s_own_values(tmp_path):
-    # Lazy and tagged values, as code.yml hands them; the plan kept as a fact, as the window step keeps none. And the
-    # apply's NEXT STEPS record, as tasks/editor_open.yml writes it, from steps with an action and without: the line
-    # is the action's own, on the wire, and '' once nothing is left.
-    inputs = given(terminal="{{ switch }}", target="{{ where }}", vm={"name": "alpha", "vmid": "{{ listed.vmid }}"})
-    apply = yaml.safe_load((REPO / "playbooks/tasks/editor_open.yml").read_text())
-    (record,) = [
-        task["ansible.builtin.set_stats"]["data"]["code_next"] for task in apply if "ansible.builtin.set_stats" in task
-    ]
-    vm = VmRef(name="alpha", vmid=4013)
-    steps = (
-        NextStep(vm=vm, matter="editor", action=Action(recipe="code", args=("alpha", "--project", "my repo"))),
-        NextStep(vm=vm, matter="window", action=None),
-    )
-    play = {
-        "hosts": "localhost",
-        "gather_facts": False,
-        "vars": {
-            "rows": ROWS,
-            "inputs": inputs,
-            "switch": True,
-            "where": ROOT,
-            "listed": {"vmid": 4013},
-            "claude_vm_names": ["alpha"],
-            "code_plan": {"next_steps": [to_wire(step) for step in steps]},
-        },
-        "tasks": [
-            {"ansible.builtin.set_fact": {"kept": "{{ 'zed' | editor_open_plan(rows, inputs) }}"}},
-            {"name": "Say", "ansible.builtin.debug": {"msg": "{{ [kept.kind] + kept.launch }}"}},
-            {"name": "Servers", "ansible.builtin.debug": {"msg": "{{ rows | editor_servers | map(attribute='key') }}"}},
-            {"name": "Next", "ansible.builtin.debug": {"msg": record}},
-        ],
-    }
-    (tmp_path / "plan.yml").write_text(yaml.safe_dump([play]))
-    report = _run(tmp_path, tmp_path / "plan.yml", {}, timeout=120)
-    assert report["rc"] == 0, report["stderr"][-2000:]
-    tasks = report["plays"][0]["tasks"]
-    said = {task["task"]["name"]: task["hosts"]["localhost"].get("msg") for task in tasks}
-    assert said["Say"] == ["open_plan", ZED, f"ssh://alpha{ROOT}"] and said["Servers"] == list(ROWS)
-    assert said["Next"] == {"alpha": {"editor": "just code alpha --project 'my repo'", "window": ""}}
+# ------------------------------------------------ each editor named elsewhere, never more than now ---
+# What one editor is to the rest of the code, held to what it is now (docs/architecture/decisions.md §15.4): each
+# editor's own files may name it as they like; anywhere else, a mention is one more place a second editor has to be
+# threaded through. So each table below is how many lines name it in each file outside its own, today. A file whose
+# count grows, or a file new to the table, fails; one whose count falls fails too, until its number here is lowered to
+# match, so the table tightens by itself. Raising a number is a decision, made in the commit that needs it and said in
+# its message. Moved from 2.x's test_ratchets.py with card K25, which deleted its Proxmox table with the Proxmox roles.
+# The code: what runs, and what decides how it runs. Not the docs, the tests or the scenarios, which describe it.
+CODE_DIRS = ["playbooks", "roles", "lib", "tools", "justfile"]
+
+
+def _lines_naming(pattern: str, own: re.Pattern, kept: str = "") -> dict[str, int]:
+    """Each file of the code outside `own` that has lines matching pattern, and how many; a line's names that 1.x
+    promises (kept), which can never go, are taken out of it before it is matched."""
+    found = {}
+    for file, text in repo_texts(*CODE_DIRS):
+        path = str(file.relative_to(REPO))
+        if own.search(path) or "/molecule/" in path:
+            continue
+        count = sum(
+            1 for line in text.splitlines() if re.search(pattern, re.sub(kept, "", line) if kept else line, re.I)
+        )
+        if count:
+            found[path] = count
+    return found
+
+
+def _held(found: dict[str, int], allowed: dict[str, int], what: str) -> None:
+    grown = {path: (count, allowed.get(path, 0)) for path, count in found.items() if count > allowed.get(path, 0)}
+    fallen = {path: (found.get(path, 0), count) for path, count in allowed.items() if found.get(path, 0) < count}
+    assert grown == {}, f"more lines name {what} than before, (now, allowed): {grown}"
+    assert fallen == {}, f"fewer lines name {what} than the table allows, so lower it, (now, allowed): {fallen}"
+
+
+# VS Code's own: its role and its family's module (its check file of 2.x's code and its variables went with K24).
+# Elsewhere a line counts that names it or one of its own terms - its CLI's, its workspace files', its task runner's -
+# once the names 1.x promises are taken out of it: the vscode_* settings, the vscode_server role and its variables,
+# its files on every VM, the vscode_windows key of aw status --json.
+VSCODE_OWN = re.compile(r"^(roles/vscode_server/|lib/claude_vm/editors/vscode\.py$)")
+VSCODE_ELSEWHERE = {
+    # aw status's settings carry the editors' rows 2.x's inventory defaults held (claude_editors), for the probe's
+    # windows and the line under ACCESS: data, by design (card G15).
+    "lib/claude_vm/cli/status_inputs.py": 4,
+    "lib/claude_vm/editors/model.py": 1,
+    "lib/claude_vm/editors/registry.py": 5,
+    "lib/claude_vm/editors/zed.py": 1,
+    # The new engine's settings table carries today's settings and their sentences, which name the editors as data, by
+    # design: editor's default and choices, and the descriptions of the editor's own settings.
+    "lib/claude_vm/fleet/registry.py": 7,
+    # The new engine's patterns of the command line name the editors as data, by design: code's --editor.
+    "lib/claude_vm/schema/patterns.py": 1,
+    # The new engine's table of verbs carries today's help sentences, which name the editors: code's and --editor's.
+    "lib/claude_vm/schema/words.py": 2,
+    # The list of what the new engine writes on the computer carries today's row of VS Code's extension, data a person
+    # reads, as 2.x's list did (card G8), and the editor whose own row it is, so another's notes leave it out (K26).
+    "lib/claude_vm/engine/controller_writes.py": 7,
+    # aw code, the engine's code.yml (card G17): the family whose extension it installs and whose settings it reads,
+    # where they are, and the helpers of the family's terminal, imported from its module.
+    "lib/claude_vm/engine/code.py": 6,
+    "playbooks/files/claude-terminal.sh": 2,
+    "playbooks/files/session-notes.sh": 3,
+    "lib/claude_vm/guest/helper/status_probe.py": 1,
+    "lib/claude_vm/guest/helper/vm_session.md.j2": 6,
+}
+
+
+VSCODE_TERMS = r"vscode|vs code|\.code-workspace|ssh-remote\+|code --remote|\bcode -r\b|tasks: run task|remote - ssh"
+VSCODE_PROMISED = (
+    r"vscode_(claude_terminal|workspaces_dir|session_notes|claude_sessions|remote|user_settings_file|windows)\b"
+    r"|vscode_server\w*|[0-9]{2}-vscode-server\.conf"
+)
+
+
+def test_vs_code_is_named_outside_its_own_files_no_more_than_it_is_now() -> None:
+    _held(_lines_naming(VSCODE_TERMS, VSCODE_OWN, VSCODE_PROMISED), VSCODE_ELSEWHERE, "VS Code")
+
+
+# Zed's own: its family's module in the core (its two task files of 2.x's code went with K24). Elsewhere, a line that
+# names it.
+ZED_OWN = re.compile(r"^(lib/claude_vm/editors/zed\.py)$")
+ZED_ELSEWHERE = {
+    # aw status's settings carry the editors' rows, as VS Code's table says (card G15).
+    "lib/claude_vm/cli/status_inputs.py": 6,
+    "lib/claude_vm/editors/model.py": 1,
+    "lib/claude_vm/editors/registry.py": 4,
+    # aw code, the engine's code.yml (card G17): Zed's task file's place, imported from its module.
+    "lib/claude_vm/engine/code.py": 1,
+    # The new engine's settings table names the editors as data, by design: editor's choices and its sentences.
+    "lib/claude_vm/fleet/registry.py": 4,
+    # The new engine's patterns of the command line name the editors as data, by design: code's --editor.
+    "lib/claude_vm/schema/patterns.py": 1,
+    # The new engine's table of verbs carries today's help sentences, which name the editors: --editor's.
+    "lib/claude_vm/schema/words.py": 1,
+    "roles/vscode_server/meta/argument_specs.yml": 1,
+    "roles/vscode_server/tasks/main.yml": 1,
+}
+
+
+def test_zed_is_named_outside_its_own_files_no_more_than_it_is_now() -> None:
+    _held(_lines_naming(r"\bzed\b|zeditor", ZED_OWN), ZED_ELSEWHERE, "Zed")

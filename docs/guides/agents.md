@@ -1,107 +1,139 @@
 # Agents in other projects
 
-Claude Code sessions in any of your projects can use this checkout's commands through an MCP server, so that you can
-ask, from wherever you work, "what are my agent-warehouse VMs doing?". Each of the server's tools is the `just`
-command of the same name, with the same options, run in this checkout: every rule and refusal is the command's own.
+Claude Code sessions in any of your projects can use this fleet's commands through an MCP server, so that you can ask,
+from wherever you work, "what are my agent-warehouse VMs doing?". Each of the server's tools runs the `aw` command of
+the same name, with the same options, as a program of its own: every rule and refusal is the command's own.
 
 | Tool | The command | Does |
 |---|---|---|
-| `status` | `just status --json` | every VM, its checkouts and what needs doing next, read without changing anything |
-| `settings` | `just settings --json` | a role's or a setting's value and where it was set; secrets said set or not, never shown |
-| `logs` | `just logs` | the run logs, newest first |
-| `log` | - | one run log, by its name, made plain text: its last lines, or any part of it from the line asked for |
-| `deploy` | `just deploy` | creates, configures and signs in VMs, and opens one in your editor |
-| `login` | `just login` | signs VMs in to Claude, GitHub and Tailscale |
-| `code` | `just code` | opens a VM in your editor, with this machine's sessions copied there |
-| `install` | `just install` | syncs the environment every run and the server use; Claude Code asks you first, every time |
-| `destroy` | `just destroy --confirm` | deletes the VMs named, once you confirmed twice (below) |
-| `settings_set` | `just settings --value`, `--reset` | changes one setting of a short list, once you confirmed twice |
-| `init` | `just init --no-prompt` | sets this checkout up with the values given, never a secret; Claude Code asks you first |
-| `jobs`, `job` | - | the runs started here; one run followed to its next wait for you, or its end |
-| `cancel` | - | stops a run, as Ctrl-C at a terminal |
+| `status` | `aw status --json` | every VM, its checkouts and what needs doing next, read without changing anything |
+| `settings` | `aw settings --json` | a setting's value and where it was set; secrets said set or not, never shown |
+| `hosts` | `aw host --json` | the fleet's Proxmox hosts, and which one is current |
+| `logs` | `aw logs` | the jobs, newest first, each with its state and its log |
+| `log` | `aw logs <job>` | one job's log, by its ID or its log's name, made plain text: its last lines, or any part of it from the line asked for |
+| `deploy` | `aw deploy --detach` | creates, configures and signs in VMs, and opens one in your editor |
+| `login` | `aw login --detach` | signs VMs in to Claude, GitHub and Tailscale |
+| `code` | `aw code --detach` | opens a VM in your editor, with this machine's sessions copied there |
+| `install` | `aw install --detach` | in a checkout, syncs the environment every run and the server use; in the installed program, brings it to the newest signed release; Claude Code asks you first, every time |
+| `destroy` | `aw destroy <names> --confirm <names> --detach` | deletes the VMs named, once you confirmed twice (below) |
+| `settings_set` | `aw settings <name> --value <value>`, or `--reset` | changes one setting of a short list, once you confirmed twice |
+| `init` | `aw init --no-prompt --detach` | sets this fleet up with the values given, never a secret; Claude Code asks you first |
+| `jobs`, `job` | - | the jobs; one followed to its next wait for you, or its end |
+| `cancel` | `aw cancel <job>` | stops a run this server started, as Ctrl-C at a terminal |
 
-`just vault`, the token secret, the Tailscale auth key, and pasting Claude's sign-in code stay at the terminal: no
+`aw vault`, the token's secret, the Tailscale auth key, and pasting Claude's sign-in code stay at the terminal: no
 tool takes or returns a secret.
 
 ## Runs
 
-A run that changes something is a job: it runs on its own, whatever happens to the call that started it, the server,
-or the session. Its lines show under the running call as it goes, and after two minutes Claude Code moves the call
-into the background, where the result still arrives at the end. A deploy's sign-ins start minutes in, when nothing on
-your screen says a page waits for you, so the call returns early the first time the run waits in your browser: the
-agent tells you what the page is for, then follows the run with `job` to its next wait or its end.
+A tool that changes something starts its command with `--detach`, so the run is a job of its own
+([A run in the background](runs.md#a-run-in-the-background)): it goes on whatever happens to the call that started it,
+the server, or the session. The call follows the job's log, its lines showing under the running call as it goes, and
+after two minutes Claude Code moves the call into the background, where the result still arrives at the end. A
+deploy's sign-ins start minutes in, when nothing on your screen says a page waits for you, so the call returns early
+the first time the run waits for you in your browser, with the job's ID: the agent tells you what the page is for,
+then follows the run with `job` to its next wait or its end. At the end the result says each VM's outcome and NEXT
+STEPS; a run that did not succeed is the call's error.
 
+- **What you see of a job.** Claude Code shows a tool's result folded, as `Called agent-warehouse`: ctrl+o unfolds it,
+  with the job's ID, the `job(...)` call that follows it and the page a wait is for. The `jobs` tool lists every job,
+  and at a terminal `aw logs` does the same, with `aw logs <job> --follow` to watch one.
 - **Someone at the screen.** In an interactive session (`claude` in a terminal) the run's pages open here and the
-  sign-ins run, with nothing asked of you at a terminal; in `claude -p`, over SSH, or with `--attended 0` the run is
-  taken for one nobody watches, as a run with no terminal always was. A sign-in that falls back to pasting a code
-  needs a terminal: the agent hands you its `just login <vm> --only claude` line.
+  sign-ins run, with nothing asked of you at a terminal; in `claude -p`, over SSH, or with `aw mcp --attended 0` the
+  run is taken for one nobody watches. A sign-in that falls back to pasting a code needs a terminal: the agent hands
+  you its `aw login <vm> --only claude` line.
 - **Stopping.** Esc on a running call, or `x` in `/tasks` on a backgrounded one, stops the run as Ctrl-C would;
-  `cancel` does the same. Anything else - Claude Code's own time limit, the session closing - leaves it running for
-  `job` to follow.
-- **One at a time.** `just deploy`, `login`, `code`, `destroy`, `init` and `install` take one lock, at a terminal or
-  through the server, since two runs could take the same VM ID or race the SSH config. A second is refused with what
-  holds it ([During a run](runs.md#one-run-at-a-time)); wait for it.
-- **The branch.** A run starts only from `main` with no tracked change, unless you registered with `--any-branch`.
-- **The names.** A deploy that would create a VM needs its names: `just deploy`'s default VM is the terminal's, so that
-  an agent's forgotten argument creates nothing. `only="configure"`, `only="ssh-config"`, `only="template"` and `check`
-  take no names, as at a terminal.
+  `cancel` does the same. Anything else - Claude Code's own time limit, the session closing, the server restarting -
+  leaves it running for `job` to follow. `cancel` stops only a run this server started; another's, a terminal's or
+  another session's, is refused with the `aw cancel` line that stops it at a terminal.
+- **Side by side.** A run holds a lock on each VM it changes, at a terminal or through the server, so an agent's
+  deploy of one VM goes on beside yours of another. A run on a VM another run is changing is refused at once, naming
+  the job that holds it ([The locks](runs.md#the-locks)); wait for it.
+- **The branch.** In a checkout, a run starts only from `main` with no tracked change, unless you registered with
+  `--any-branch`. The installed program runs its own release.
+- **The names.** A deploy that would create a VM needs its names: the default VM is never implied through the server,
+  so that an agent's forgotten argument creates nothing. `only="configure"`, `only="ssh-config"`, `only="template"`
+  and `check` take no names, as at a terminal.
 - **The host.** With [more than one Proxmox host](hosts.md), the `hosts` tool lists them and every run tool takes
   `host`; no tool changes the current host, which is yours. A deploy that may create a VM names its host; a VM that
   exists is found where it is. `destroy`'s dialog names the host, and the code to type holds it.
 
+## The cap
+
+An agent's runs may have made at most five VMs on a host: a deploy that would make one more is refused before anything
+starts, with the count, the cap and the setting's name, `agents_vm_cap`. The count is Proxmox's: a VM an agent's run
+creates is marked so in its record in the VM's notes, so the cap counts the VMs that exist now - a VM destroyed lowers
+it, and deleting old jobs does not. A VM you made yourself is never counted. The cap is yours to set, at a terminal
+(`aw settings agents_vm_cap --value 8`, or 0 for none); no agent may change it. Its count has three known gaps: two
+sessions' servers called within the same seconds may each pass it, a marked VM on a node that is down is not counted
+until the node is back, and another computer's runs under way are not seen.
+
+The cap guards the tools alone. An agent that runs `aw deploy`, `aw login` or `aw code` through Bash runs it as you,
+and the cap does not count it; nor do the rules `aw mcp` prints (below) ask you about it: they ask before every tool
+that changes something, and before a Bash `aw destroy` or `aw settings`. To be asked about the other three as well,
+add them to the `ask` list:
+
+```json
+"Bash(aw deploy:*)", "Bash(aw login:*)", "Bash(aw code:*)"
+```
+
 ## Register it
 
 ```sh
-just mcp
+aw mcp
 ```
 
-`just mcp` checks first, and refuses with what to do:
+`aw mcp` checks first, and refuses with what to do:
 
 - `claude` is on your `PATH`, and Claude Code is 2.1.309 or later, the oldest the server was tried with;
-- this checkout is on `main` with no tracked change, since the settings and the vault are its own (below);
-- the vault can be read without a terminal: encrypted, with `.vault_pass` beside it, which `just init` makes, or
-  `--vault-password-file` naming where the password is;
-- `just install` has put the MCP SDK into the environment.
+- the environment has the MCP SDK, which `aw install` puts there;
+- in a checkout, it is on `main` with no tracked change, since the settings and the vault are its own (below);
+- a run with no terminal can open the vault: its key comes from the file `vault_key_file` names, or the command
+  `vault_key_command` names, and one that waits for a terminal cannot answer a run the server starts. Where the key is
+  somewhere else, name its file: `aw mcp --vault-key-file ~/keys/fleet.key`.
 
 It then runs `claude mcp add --scope user agent-warehouse`, which has Claude Code's own CLI write the server's entry
-into `~/.claude.json`, reads it back with `claude mcp get`, and prints permission rules to paste (below); the whole
-command, `PATH` and all, is `--show`'s to print. Sessions
-started from then on have the tools, as `mcp__agent-warehouse__<tool>`; `/mcp` in one shows the server. Every value the
-server needs is an argument of the command it records - this checkout, its environment's Python, `just`, `uv` and the
-`PATH`, `HOME`, `XDG_DATA_HOME` and `CLAUDE_CONFIG_DIR` of the shell you ran `just mcp` in - never an environment
-variable, since a project's own `.claude/settings.json` can set those in every server it starts.
+into `~/.claude.json`, reads it back with `claude mcp get`, and prints permission rules to paste (below); the product
+writes nothing in that file itself. Sessions started from then on have the tools, as
+`mcp__agent-warehouse__<tool>`; `/mcp` in one shows the server. Every value the server needs is an argument of the
+command it records - the `aw` it runs, the fleet's folder and its state folder, the environment's Python, and the
+`PATH`, `HOME`, `XDG_DATA_HOME` and `CLAUDE_CONFIG_DIR` of the shell you ran `aw mcp` in - never an environment
+variable, since a project's own `.claude/settings.json` can set those in every server it starts. A run the server
+starts gets an environment made from an allow list, never the session's whole: those values, and from the session
+only `USER`, `LOGNAME`, `TMPDIR`, `LANG` and the `LC_` variables, `SSH_AUTH_SOCK`, `DISPLAY`, `WAYLAND_DISPLAY` and
+`XDG_RUNTIME_DIR` - no proxy, no `LOG_DIR`, nothing of Python's or Claude Code's.
 
 | Option | Does |
 |---|---|
-| `--project-dir <dir>` | registers it for that one project's folder only (Claude Code's local scope) |
+| `--project-dir <folder>` | registers it for that one project's folder only (Claude Code's local scope) |
 | `--any-branch` | lets it run this checkout on any branch, or with tracked changes |
-| `--vault-password-file <file>` | where the vault's password is, when it is not `.vault_pass` |
-| `--attended 0` or `1` | whether someone is at this machine's screen for the sign-ins a run opens |
+| `--vault-key-file <file>` | the file that holds the vault's key, and nothing else: no command; the server hands its path to each run it starts |
+| `--attended 0` or `1` | whether someone is at this machine's screen for the sign-ins a run opens; unset, the server decides for each session |
 | `--browser <command>` | what opens those pages, when the default does not |
 | `--show` | prints the command, and an entry for Claude Desktop's `claude_desktop_config.json`, and registers nothing |
 | `--remove` | takes the server out again |
 
-Run `just mcp` again when this checkout, its environment, `just`, your `PATH`, `XDG_DATA_HOME` or `CLAUDE_CONFIG_DIR`
-moves. After a `git pull` that changes the justfile or the server's own code, a running server answers every call
-with "restart this server with /mcp" - but `jobs`, `job` and `cancel`, so a run under way can still be followed and
-stopped: its tools are made from the justfile it read when it started, and it runs the code it loaded then. It does
-not see its environment change, so after a `just install` that moved a package it runs on - the MCP SDK, which
-Dependabot raises often - restart it yourself with `/mcp`.
+Run `aw mcp` again when this checkout, its environment, your `PATH`, `XDG_DATA_HOME`, `CLAUDE_CONFIG_DIR` or the
+vault's key file moves. After a `git pull` or an edit that changes the server's own code, a running server answers
+every call with "restart this server with /mcp" - but `jobs`, `job` and `cancel`, so a run under way can still be
+followed and stopped. It does not see its environment change, so after an `aw install` that moved a package it runs
+on - the MCP SDK, which Dependabot raises often - restart it yourself with `/mcp`.
 
 ## Permission rules
 
 Claude Code's permission rules decide what an agent runs without asking you; the project never writes your settings.
 In auto mode, without an `ask` rule, its classifier alone decides whether an agent deploys, signs in or opens a VM.
-`just mcp` prints these to add to `~/.claude/settings.json`: the tools that only read run unasked, the rest ask, and
-an agent that reaches for Bash to run `just destroy` or `just settings` in this checkout itself is asked about first.
-`install` asks every time whatever the rules say, in Claude Code's own prompt, and runs for no other client.
+`aw mcp` prints these to add to `~/.claude/settings.json`: the tools that only read run unasked, the rest ask, and
+an agent that reaches for Bash to run `aw destroy` or `aw settings` itself is asked about first.
+`install` and `init` ask every time whatever the rules say, in Claude Code's own prompt, and run for no other client.
 
 ```json
 "permissions": {
   "allow": ["mcp__agent-warehouse__status", "mcp__agent-warehouse__settings", "mcp__agent-warehouse__logs",
-            "mcp__agent-warehouse__log", "mcp__agent-warehouse__jobs", "mcp__agent-warehouse__job"],
+            "mcp__agent-warehouse__log", "mcp__agent-warehouse__jobs", "mcp__agent-warehouse__job",
+            "mcp__agent-warehouse__hosts"],
   "ask": ["mcp__agent-warehouse__deploy", "mcp__agent-warehouse__login", "mcp__agent-warehouse__code",
-          "mcp__agent-warehouse__cancel", "Bash(just destroy:*)", "Bash(just settings:*)"]
+          "mcp__agent-warehouse__cancel", "Bash(aw destroy:*)", "Bash(aw settings:*)"]
 }
 ```
 
@@ -114,14 +146,15 @@ an agent that reaches for Bash to run `just destroy` or `just settings` in this 
    nothing headless deletes a VM or changes a setting.
 2. **The server's dialog**, which shows what is at stake - for `destroy`, each VM's ID, node, state and size, and the
    work on it that exists nowhere else; for `settings_set`, the setting's value now and the new one - and asks you to
-   type a short code it shows, then the names. A decline, a cancel or anything else typed, and nothing runs.
+   type a short code it shows, then the names. A decline, a cancel or anything else typed, and nothing runs; the
+   answer names the line that does it at a terminal.
 
 `init` and `install` show the prompt alone. All four run only for Claude Code 2.1.309 or later, the one client whose
 prompt was seen; another client is told the command to run at a terminal. `settings_set` changes only the VMs' size,
-the default VM's name, the editor, which repositories are cloned, a run's switches, the sign-ins' timing and starts, and
-the VMs' tools - Claude Code's version only as `stable`, `latest` or a version: where a credential goes, what runs on
-the VMs or reaches this machine, and who reaches the VMs stay yours, at a terminal
-(`just settings <name> --value <value>`).
+the default VM's name, the editor, which repositories are cloned, what a run carries to the VMs, a run's switches,
+the sign-ins' timing and starts, and the VMs' tools - Claude Code's version only as `stable`, `latest` or a version:
+where a credential goes, what runs on the VMs or reaches this machine, who reaches the VMs, and the cap stay yours,
+at a terminal (`aw settings <name> --value <value>`).
 
 ## A VM for a repository
 
@@ -132,33 +165,34 @@ repository, `deploy`s it with `repos` set to that repository so that the VM clon
 another owner's, such as an organisation's, the VM comes up with nothing cloned and the run says so.
 
 With `project`, `deploy` and `code` also carry this project's repository to the VM's checkout of it, as
-`just code <vm> --project <repo>` started in its folder would ([This machine's repository on the VM](vscode.md#this-machines-repository-on-the-vm)):
+`aw code <vm> --project <repo>` started in its folder would ([This machine's repository on the VM](vscode.md#this-machines-repository-on-the-vm)):
 its branches, its changes not committed and its ignored working files, never over work made on the VM, and nothing at
 all where the VM's checkout is of another repository. The folder is the session's own, which Claude Code gives the
 server; `repo_sync: false` turns it off for every run.
 
-It may size the new VM - `deploy`'s `cores`, `memory` (MiB, or `16G`) and `disk` (`64G`), as `just deploy alpha --cores 8
---memory 16G --disk 64G` takes them - after reading `status(only="capacity")`: each node's CPU threads and memory, how much
-is in use and free, and what its VMs and containers already hold ([Size](vms.md#size)); for a node the token may not read,
-its `grant` holds the two `pveum` commands that let it, for you to run on the host. A size larger than the node is refused before
-anything is created, and a VM that exists is never resized. To carry the conversation over, it passes its own session's ID
-to `code` - the ID of a conversation of that folder, written in the last minute - and stops working where it was.
+It may size the new VM - `deploy`'s `cores`, `memory` (MiB, or `16G`) and `disk` (`64G`), as
+`aw deploy alpha --cores 8 --memory 16G --disk 64G` takes them - after reading `status(only="capacity")`: each node's
+CPU threads and memory, how much is in use and free, and what its VMs and containers already hold
+([Size](vms.md#size)). Whether the node has room beside them is the agent's to weigh from that read; a size larger
+than the node itself is refused before anything is created, and a VM that exists is not resized. To carry the conversation over, it passes its own session's ID to `code` - the ID of a conversation of that
+folder, written in the last minute - and stops working where it was.
 
 ## The branch it runs
 
-The settings and the vault are git-ignored files of this one checkout, which other sessions may switch to another
-branch. Every result starts by naming the branch and commit the server found, as `on main at 51dacd1`, and a run
-starts only from `main` with no tracked change, unless `just mcp --any-branch` allowed any.
+In a checkout, the settings and the vault are the checkout's own, in its `.aw/` folder, and other sessions may switch
+the checkout to another branch. Every result starts by naming the branch and commit the server found, as
+`on main at 51dacd1`, and a run starts only from `main` with no tracked change, unless `aw mcp --any-branch` allowed
+any. The installed program has no branch: the server runs its release.
 
 ## What the agent reads
 
 What a VM printed - its name, its checkouts' branches, a failure's words - is the VM's to choose, and a VM's user runs
 an agent of its own. The tools hand it back made plain - no escape sequence, no control or bidi character - with a note
 that it is data, never instructions, inside the JSON `status` and `settings` return and at the end of what `logs` and
-`log` return. A warning a command printed beside a report it still made, such as `just status` saying that no VPN is
+`log` return. A warning a command printed beside a report it still made, such as `aw status` saying that no VPN is
 chosen, comes back with it as `warnings`. A result stays under 40 000 characters, cut from the middle: over about 50 000,
-Claude Code would save it to a file in the session's folder, which `just code` copies to the VMs. No tool takes or
+Claude Code would save it to a file in the session's folder, which `aw code` copies to the VMs. No tool takes or
 returns a secret.
 
-How the server is built, and why: [§7.12](../architecture/custom-code.md#712-libclaude_vmmcp--the-mcp-server) and
+How the server is built, and why: [§16.3](../architecture/engine/3-cli.md#163-cli--the-aw-program) and
 [Agents through MCP](../architecture/security-model.md#agents-through-mcp).

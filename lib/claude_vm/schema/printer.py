@@ -1,5 +1,5 @@
 """The printer of a command: the one way the new engine writes the command line a person types, from a verb and its
-values, and the one way a sentence names a command (docs/architecture/engine.md §16.2). NEXT STEPS, status's repair
+values, and the one way a sentence names a command (§16.2). NEXT STEPS, status's repair
 lines, a refusal's way out, the lines a detached run's start prints and the session notes on a machine all print
 through it, and every sentence of the new engine that names a command names it as a Line, said through `said`.
 

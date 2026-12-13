@@ -1,8 +1,8 @@
 """The golden image, a deploy's last link (card E18; docs/architecture/engine/4-engine.md §16.4): `select` chooses each
 new VM's template by an equal key on its node, `build` clones the base into the pool as a build VM, bakes and
 generalises it and makes it a golden, and `collect` deletes the images of this engine's that their age gives up, each
-decided by today's functions of lib/claude_vm/proxmox.py. An image is this engine's by its record alone. Blocking but
-build, which a workflow awaits; standard library, fleet/, pve/, engine/record.py and today's proxmox.py at import."""
+decided by the functions of lib/claude_vm/proxmox.py. An image is this engine's by its record alone. Blocking but
+build, which a workflow awaits; standard library, fleet/, pve/, engine/record.py and proxmox.py at import."""
 
 from __future__ import annotations
 
@@ -143,7 +143,7 @@ def on(host: Any) -> bool:
 
 
 def option(host: Any, name: str) -> object:
-    """A golden's option no row names: the run's settings' value where they hold one, else the role's default."""
+    """A golden's option: the run's settings' value where they hold one, else its row's default."""
     found = host.values.get(name)
     return OPTIONS[name] if found is None else found.value
 
@@ -189,8 +189,8 @@ def _image(config: VmConfig) -> record.Record | None:
     return found if found is not None and found.kind in record.IMAGES and found.uuid else None
 
 
-def _today(found: record.Record, name: str, node: str, template: bool) -> dict[str, object]:
-    """found as today's functions read an image: its config, with today's record line of its kind in its notes."""
+def _as_proxmox_py(found: record.Record, name: str, node: str, template: bool) -> dict[str, object]:
+    """found as proxmox.py's functions read an image: its config, with their record line of its kind in its notes."""
     if found.kind == GOLDEN:
         values = {"key": found.key, "build": found.build, "node": node, "built": found.built, "disk": found.disk}
         notes = proxmox.golden_record(values)
@@ -232,7 +232,7 @@ def select(host: Any, name: str, disk: str, base: Compared, *, key_digest: str, 
         if found is None or found.kind != GOLDEN or not config.template:
             continue
         listing.append({"type": "qemu", "name": config.name, "node": node, "vmid": entry.vmid, "template": 1})
-        configs[str(entry.vmid)] = _today(found, config.name, node, True)
+        configs[str(entry.vmid)] = _as_proxmox_py(found, config.name, node, True)
     made = proxmox.golden_choice(
         listing,
         configs,
@@ -320,7 +320,7 @@ def _images(host: Any) -> list[tuple[fleet.Target, fleet.Owned]]:
 
 def _ahead(found: record.Record, at: str) -> record.Record:
     """found, its built made at where it is ahead of at by FRESH seconds or less: a build another computer's clock
-    stamped, fresh, which today's build_leftovers would take for stale."""
+    stamped, fresh, which proxmox.py's build_leftovers would take for stale."""
     try:
         ahead = (datetime.strptime(found.built, STAMP) - datetime.strptime(at, STAMP)).total_seconds()
     except ValueError:
@@ -334,7 +334,10 @@ def leftovers(host: Any, key: str, *, at: str | None = None) -> Collected:
     when = at or now()
     images = [(target, owned) for target, owned in _images(host) if not target.template and target.record is not None]
     builds = [
-        {"vmid": str(target.vmid), "config": _today(_ahead(target.record, when), target.name, target.node, False)}
+        {
+            "vmid": str(target.vmid),
+            "config": _as_proxmox_py(_ahead(target.record, when), target.name, target.node, False),
+        }
         for target, _ in images
         if target.record is not None
     ]
@@ -396,7 +399,7 @@ def collect(host: Any, *, at: str | None = None) -> Collected:
         if found is None or config.digest != owned.digest:
             continue
         goldens.append((target, owned))
-        ages.append({"vmid": str(target.vmid), "config": _today(found, config.name, target.node, True)})
+        ages.append({"vmid": str(target.vmid), "config": _as_proxmox_py(found, config.name, target.node, True)})
     return _deleted(host, goldens, proxmox.golden_collectable(ages, at or now(), COLLECT_AGE))
 
 

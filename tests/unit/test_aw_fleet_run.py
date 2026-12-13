@@ -1,5 +1,5 @@
 """A run over several machines: side by side under a bound, each machine with its own events and outcome
-(lib/claude_vm/runs/fleet_run.py; docs/architecture/engine.md §16.8).
+(lib/claude_vm/runs/fleet_run.py; docs/architecture/engine/8-runs.md §16.8).
 
 In this process, each run on a job of the test's own, made in its fleet home, with the run's cancel flag the test's:
 thirty machines never more than twenty at once (the setting run_forks's default, as today's forks) and every free turn

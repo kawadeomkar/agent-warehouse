@@ -1,13 +1,12 @@
 """Layer 2's one shape for a step, its runner, and the step that installs Claude Code (lib/claude_vm/guest/layer2/;
-docs/architecture/engine.md §16.10).
+docs/architecture/engine/10-guest.md §16.10).
 
 Every machine is F30's stand-in (tests/unit/aw_machine.py), reached through B3's runner and the stand-in ssh; a release
 is served by the fake download server (tests/molecule/fake_downloads.py) over TLS, with a node's certificate
 tests/unit/pki.py made, whose CA stands in for certifi's roots here and is the machine's curl's (a stand-in in its
 bin/ hands curl the CA's file, and nothing else), and signed by keys tests/unit/signing.py makes, never Anthropic's.
 The binary a release serves is a stand-in for Claude Code's that says its version and installs itself as the real
-one's `install` does, as tests/unit/test_signed_downloads.py's does; test_signed_downloads.py is unchanged and still
-holds today's role.
+one's `install` does. It carries the cases of the deleted test_signed_downloads.py (card K28).
 
 - Its cases, carried against the step: the release a channel names, or a version, installed as that release, its
   binary the signed manifest's and what the launcher resolves to the same, the download gone; the installer script
@@ -46,9 +45,8 @@ import threading
 from pathlib import Path
 
 import pytest
-import yaml
 from aw_machine import SYSTEM_PATH, Machine, filed, machine, ssh_stand_in, target
-from harness import REPO, _executable
+from harness import REPO, _executable, _json_lines, _lines, _stop
 from pki import proxmox_pki
 from signing import Signer
 from test_aw_downloads import _certifi, _served
@@ -65,7 +63,6 @@ from claude_vm.vendors import downloads, keys
 # (tests/unit/conftest.py).
 EACH_WORKER = {"pki", "signer"}
 SOURCE = REPO / "lib" / "claude_vm" / "guest" / "layer2" / "claude_install.py"
-DEFAULTS = REPO / "roles" / "claude_code" / "defaults" / "main.yml"
 RELEASE = "2.1.400"
 NEXT = "2.1.401"
 OLD = "2.1.50"
@@ -75,8 +72,7 @@ STEP = "claude-install"
 
 def _binary(version: str = RELEASE) -> bytes:
     """The stand-in for Claude Code's binary: says its version, or says what it was asked and installs itself as the
-    real one's `install` does, into ~/.local/share/claude/versions/, linked from ~/.local/bin
-    (test_signed_downloads.py's BINARY)."""
+    real one's `install` does, into ~/.local/share/claude/versions/, linked from ~/.local/bin."""
     return f"""#!/bin/sh
 [ "$1" = --version ] && {{ echo "{version} (Claude Code)"; exit 0; }}
 printf '%s\\n' "$*" >> "$HOME/asked"
@@ -199,7 +195,7 @@ class Vendor:
     def asked(self) -> list[str]:
         """Every path asked of the fake, in order."""
         log = self.root / "requests"
-        return log.read_text().splitlines() if log.exists() else []
+        return _lines(log)
 
 
 @pytest.fixture
@@ -211,8 +207,7 @@ def vendor(tmp_path, pki, signer, monkeypatch):
     try:
         yield Vendor(tmp_path / "served", base, keys.Key(key, signer.fingerprint), signer)
     finally:
-        server.terminate()
-        server.wait(timeout=10)
+        _stop(server)
 
 
 @pytest.fixture
@@ -283,7 +278,7 @@ def _install(job: jobs.Job, made: Machine, vendor: Vendor, **settings: object) -
 def _asked(made: Machine) -> list[str]:
     """What the release's binary was asked, each time it ran but for its version."""
     asked = made.home / "asked"
-    return asked.read_text().splitlines() if asked.exists() else []
+    return _lines(asked)
 
 
 def _downloads(made: Machine) -> list[str]:
@@ -298,7 +293,7 @@ def _launched(made: Machine) -> str:
 
 def _npm_calls(made: Machine) -> list[dict]:
     log = made.directory / "npm.log"
-    return [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+    return _json_lines(log)
 
 
 # ---------------------------------------------------------------------------------------------- native ---
@@ -655,11 +650,10 @@ def test_steps_are_held_before_anything_runs(job, alpha, names, said):
 
 # ---------------------------------------------------------------------------------------------- the settings ---
 def test_the_options_read_are_claude_code_s_passed_through_with_the_role_s_own_defaults():
-    defaults = yaml.safe_load(DEFAULTS.read_text())
     for name, default in claude_install.OPTIONS.items():
         option = passthrough.option(name)
         assert (option.role, option.refused) == ("claude_code", None), option
-        assert defaults[name] == default
+        assert passthrough.default(option) == (True, default)
     assert passthrough.option("claude_code_install_method").choices == claude_install.METHODS
     assert all(registry.row(name).name == name for name in claude_install.ROWS)
     # The step reads these and no other: every setting it names is one of them.

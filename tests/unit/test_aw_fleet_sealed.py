@@ -1,5 +1,5 @@
 """The vault: one age file of named secrets, encrypted whole (lib/claude_vm/fleet/sealed.py and secrets.py;
-docs/architecture/engine.md §16.9).
+docs/architecture/engine/9-fleet.md §16.9).
 
 The closed list of names, each with its scope and kind, and the entry a host's own is kept under. A
 put, a read and a removal with keys the test makes, the file armored age at 0600 beside `fleet.json`; a file sealed to

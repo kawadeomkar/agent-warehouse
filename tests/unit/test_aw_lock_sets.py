@@ -1,5 +1,5 @@
 """The locks each verb's run takes (lib/claude_vm/runs/lock_sets.py, and runs/__init__.py's run, which hands its kind
-to runs/locks.py's take; docs/architecture/engine.md §16.8).
+to runs/locks.py's take; docs/architecture/engine/8-runs.md §16.8).
 
 Every verb of the table takes the kind its column gives, or for deploy, host and vault the kind its words come to, as
 the dispatch hands them: a table of each verb, and of each verb's words that matter. Every row whose column is words

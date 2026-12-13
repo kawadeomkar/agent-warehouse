@@ -7,8 +7,8 @@
 # it without touching the repository.
 #
 # The rules match at any depth. Ansible loads group_vars/ and host_vars/ beside
-# every inventory source and beside every playbook - deploy.yml at the root,
-# the rest in playbooks/ - and -i accepts a hosts file from anywhere. Anchoring
+# every inventory source and beside every playbook - those in playbooks/ -
+# and -i accepts a hosts file from anywhere. Anchoring
 # the rules to inventory/ and the root to spare a Molecule fixture once let
 # playbooks/group_vars/all/vault.yml and inventory/prod/hosts.yml through, so
 # tracked fixtures are exempted by name in `allowed` instead.
@@ -45,6 +45,10 @@ patterns=(
   # computer's own settings and the state of its runs, which name every machine
   # by address. At any depth, as .gitignore has it.
   '(^|/)\.aw/'
+  # The new engine's key and its encrypted files, wherever a fleet's home lies:
+  # the key that opens the vault, by its name, and any age file (vault.age).
+  '(^|/)vault-key$'
+  '\.age$'
   # The certificate just init trusts the Proxmox API's by, beside each host's
   # hosts.yml: it names the host and its address.
   '(^|/)proxmox-trust\.pem$'
@@ -73,10 +77,10 @@ patterns=(
   '(^|/)\.cache/init/'
   # A build VM's host key, by its address, while a golden template is built.
   '(^|/)\.cache/golden/'
-  # Claude Code's files of one person's: the local settings, which hold the rules a person approved, and a
-  # session's worktrees, each a checkout of its own. The project's .claude/settings.json is committed.
-  '(^|/)\.claude/settings\.local\.json$'
-  '(^|/)\.claude/worktrees/'
+  # Claude Code's files of one person's, at any depth: the local settings, which hold the rules a person approved, a
+  # session's worktrees, each a checkout of its own, the scheduled tasks' lock (scheduled_tasks.lock) and whatever
+  # else it writes there. The project's .claude/settings.json and its rules, .claude/rules/*.md, are exempted below.
+  '(^|/)\.claude/'
   # Working documents beside the wiki: a plan, a review or a smoke runbook
   # names the Proxmox host and the VMs. The wiki itself is exempted below.
   '^docs/'
@@ -100,6 +104,11 @@ allowed=(
   '^docs/README\.md$'
   '^docs/(getting-started|guides|reference|architecture|development)/.+\.md$'
   '^docs/stylesheets/[^/]+\.css$'
+  # Claude Code's files of the project's, at the checkout's top: its settings, and each area's rules (CLAUDE.md), a
+  # file of their folder's own, never one of a folder in it, nor one whose name starts with a dot (.env.md, which the
+  # secrets' rules above refuse).
+  '^\.claude/settings\.json$'
+  '^\.claude/rules/[^./][^/]*\.md$'
 )
 
 pattern=$(IFS='|'; echo "${patterns[*]}")

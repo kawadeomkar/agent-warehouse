@@ -1,5 +1,5 @@
 """The overrides: plain files of literals in three layers under the settings table's defaults, and the values given
-with `--set` for one run above them (docs/architecture/engine.md §16.9).
+with `--set` for one run above them (docs/architecture/engine/9-fleet.md §16.9).
 
 A file is a YAML mapping of setting names to literals and nothing else: no comment of an example's, no expression, no
 anchor or alias, no key twice, no line break inside a value but a text's. Each row of the table (fleet/registry.py) has
@@ -95,7 +95,7 @@ CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")
 # What a text of several lines may never hold: every control character CONTROL refuses but the line's end, \n.
 TEXT_CONTROL = re.compile(r"[\x00-\x09\x0b-\x1f\x7f-\x9f\u2028\u2029]")
 EXPRESSION = "takes a value, never an expression ({{ }}, {% %} or {# #})"
-# Typed text for a boolean, in either case, as today's settings take it.
+# Typed text for a boolean, in either case.
 TRUE = ("true", "yes", "on", "y", "t", "1")
 FALSE = ("false", "no", "off", "n", "f", "0")
 # A whole number typed: at most 18 digits, more than any setting takes, so that int() never meets Python's limit of

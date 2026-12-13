@@ -1,4 +1,4 @@
-"""What a golden image carries (lib/claude_vm/guest/image.py; docs/architecture/engine.md §16.10).
+"""What a golden image carries (lib/claude_vm/guest/image.py; docs/architecture/engine/10-guest.md §16.10).
 
 An image is declared once: build_steps names what runs against a build machine - the system play under the tag image,
 which imports the image entries of common and dev_tools and nothing else, then layer 2's Claude Code install - and
@@ -214,8 +214,8 @@ def test_the_install_step_reads_its_image_options_and_how_this_computer_fetches_
     rows = {row.name: row for row in registry.rows()}
     assert not [name for name in named | {"vm_user"} if name in rows and rows[name].secret]
     specs = yaml.safe_load((REPO / "roles" / "claude_code" / "meta" / "argument_specs.yml").read_text())
-    main = specs["argument_specs"]["main"]["options"]
-    assert not [name for name, spec in main.items() if name in named and spec.get("no_log")]
+    entry = specs["argument_specs"]["image_options"]["options"]
+    assert not [name for name, spec in entry.items() if name in named and spec.get("no_log")]
 
 
 # ------------------------------------------------------------------------------------- the options and the key ----
@@ -229,8 +229,9 @@ def test_the_options_are_each_baked_role_s_image_options_as_the_steps_are_given_
         assert set(made[role]) == set(image.option_names(role)), role
     assert made["claude_code"]["claude_code_user"] == settings["vm_user"].value == made["common"]["common_user"]
     assert made["claude_code"]["claude_code_version"] == settings["claude_code_version"].value
-    # The options' names are the role's image_options entry's, which test_golden.py holds to what its image reaches.
-    for role in golden.BAKED:
+    # The options' names are the role's image_options entry's, which test_golden.py holds to what its image reaches;
+    # Claude Code's install is layer 2's, which the test above holds to them.
+    for role in image.PARTS:
         (task,) = yaml.safe_load((REPO / "roles" / role / "tasks" / "image_options.yml").read_text())
         assert set(task["ansible.builtin.set_fact"][f"{role}_image_options"]) == set(image.option_names(role))
 

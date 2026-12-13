@@ -1,5 +1,5 @@
 """aw's command line read against the one table, and the launcher at the checkout's top that starts it
-(lib/claude_vm/cli/, lib/claude_vm/schema/check.py, aw; docs/architecture/engine.md §16.3).
+(lib/claude_vm/cli/, lib/claude_vm/schema/check.py, aw; docs/architecture/engine/3-cli.md §16.3).
 
 Every option of every verb parses as --long value and as --long=value, --set given twice and -v counted; a prefix of an
 option is an option the verb has not got; a value outside its pattern, one with a newline after it and an option the
@@ -17,7 +17,11 @@ one the checkout's folder picks, never the working folder's - not a version mana
 project's virtualenv, not a module planted there - and, of every kind of Python, the one tools/env-run --which names,
 asked only where the launcher cannot tell it; with no environment yet it makes the checkout's own, with the
 stand-in uv given today's just install's words, once, puts the git hook in place and then runs the program; aw install
---lock is uv lock alone; core.hooksPath set, no hook; --install-env only from a job; a virtualenv of the person's own is
+--lock is uv lock alone, handed the Python the launcher chose (by its path) or uv's own and its environment, with uv's
+variables that name a Python taken out, and with the real uv starts no virtualenv's Python on PATH, as the project's
+.venv or as UV_PROJECT_ENVIRONMENT from another repository or a start gone before it, refused where neither is there,
+in the floor's sentence below 3.13 and in the find's own words where it fails otherwise; core.hooksPath set,
+no hook; --install-env only from a job; a virtualenv of the person's own is
 never installed into unasked; a Python that cannot be run, no uv and a uv that made no Python are its own sentences;
 every line it says that names a path or the program is said through printf as it is, from folders a shell would split
 or whose names hold a backslash, and the program as the printer quotes a word, a path typed that starts with = among
@@ -39,7 +43,7 @@ from pathlib import Path
 
 import pytest
 from aw_kit import LAUNCHER, environment, imports_of, on_path, run_aw, run_launcher
-from harness import GIT_ENV, REPO
+from harness import GIT_ENV, REPO, _lines
 
 from claude_vm.cli import before, dispatch, habits, parse
 from claude_vm.cli.main import main
@@ -50,22 +54,6 @@ from claude_vm.schema.patterns import PATTERNS, full
 from claude_vm.schema.printer import said
 from claude_vm.schema.words import EXITS, VERBS, Verb
 
-# Today's justfile's recipes a person runs, whose verb names just <verb> while no card has built it, until the flip.
-TODAYS = {
-    "help",
-    "init",
-    "install",
-    "vault",
-    "deploy",
-    "code",
-    "login",
-    "status",
-    "settings",
-    "destroy",
-    "host",
-    "logs",
-    "mcp",
-}
 # A value a person may have typed where it does not belong: no sentence may say it back.
 TYPED = "swordfish"
 # A value no pattern takes: a control character in it.
@@ -492,18 +480,13 @@ UNBUILT = [verb for verb in VERBS.values() if verb.handler is None] or [_unbuilt
 
 
 @pytest.mark.parametrize("verb", UNBUILT, ids=lambda verb: verb.name)
-def test_a_verb_no_card_has_built_names_its_card_and_just_only_where_today_has_it(monkeypatch, verb) -> None:
+def test_a_verb_no_card_has_built_names_its_card_and_no_just(monkeypatch, verb) -> None:
     monkeypatch.setattr(dispatch, "lacking", lambda: [])
     with pytest.raises(parse.Refused) as refused:
         dispatch.dispatch(REPO, verb, before.RunWords(), {})
     sentence = refused.value.sentence
-    assert sentence == dispatch.not_built(verb) and f"(card {verb.card} builds it)" in sentence
-    assert (f"just {verb.name}" in sentence) is (verb.name in TODAYS), sentence
-
-
-def test_the_recipes_named_are_today_s() -> None:
-    assert dispatch.JUST_RECIPES == TODAYS
-    assert {"cancel"} <= set(VERBS) - TODAYS
+    assert sentence == dispatch.not_built(verb) and sentence.endswith(f"(card {verb.card} builds it)")
+    assert "just" not in sentence, sentence
 
 
 def test_a_changing_verb_with_no_fleet_names_aw_init_and_says_which_fleet_it_drives(monkeypatch, home, capsys) -> None:
@@ -862,7 +845,7 @@ def _checkout(where: Path, name: str, *, program: str = "stand-in") -> Path:
     (checkout / "tools").mkdir(parents=True)
     _git(checkout, "init", "--quiet")
     shutil.copy2(LAUNCHER, checkout / "aw")
-    for tool in ("env-run", "git-hook", "stale_scripts.py", "bytecode.py"):
+    for tool in ("env-run", "check", "git-hook", "stale_scripts.py", "bytecode.py"):
         shutil.copy2(REPO / "tools" / tool, checkout / "tools" / tool)
     shutil.copy2(REPO / "uv.lock", checkout / "uv.lock")
     (checkout / "justfile").write_text("# a justfile above, which aw never runs\n")
@@ -886,6 +869,8 @@ def _uv(where: Path) -> Path:
         f'echo "UV_PROJECT_ENVIRONMENT=${{UV_PROJECT_ENVIRONMENT:-}}" >> "{where}/uv.env"\n'
         f'echo "UV_PYTHON_DOWNLOADS=${{UV_PYTHON_DOWNLOADS:-}}" >> "{where}/uv.env"\n'
         f'echo "PWD=$(pwd -P)" >> "{where}/uv.env"\n'
+        'echo "UV_PYTHON=${UV_PYTHON-unset} UV_INTERNAL__PARENT_INTERPRETER=${UV_INTERNAL__PARENT_INTERPRETER-unset}"'
+        f' >> "{where}/uv.env"\n'
         'if [ "$1" = sync ]; then\n'
         "  case ${UV_PROJECT_ENVIRONMENT:-} in\n"
         '  "$HOME"/*)\n'
@@ -901,7 +886,13 @@ def _uv(where: Path) -> Path:
 
 def _uv_env(where: Path) -> list[str]:
     """The two variables the first run of uv was given."""
-    return (where / "uv.env").read_text().splitlines()[:2]
+    return _lines(where / "uv.env")[:2]
+
+
+def _uv_envs(where: Path) -> list[list[str]]:
+    """Each run's four lines: the two variables, where it ran, and uv's two that name a Python."""
+    lines = _lines(where / "uv.env")
+    return [lines[at : at + 4] for at in range(0, len(lines), 4)]
 
 
 def _uv_runs(where: Path) -> list[list[str]]:
@@ -1132,6 +1123,195 @@ def test_the_python_the_launcher_runs_is_the_one_env_run_names(home, tmp_path, m
     assert KINDS[kind] in (None, not (checkout / "tools" / "asked").exists())
 
 
+@pytest.mark.parametrize("how", ["told, from its project", "asked, from its project", "told, from no repository"])
+def test_started_in_another_repository_the_launcher_never_takes_its_virtualenv_on_path(home, tmp_path, how) -> None:
+    # PYTHON unset and python3 on PATH another project's virtualenv: told by the launcher with no Python started, or
+    # named by tools/env-run --which through a wrapper it cannot tell, which records each run. Started in that project,
+    # the checkout's own runs, as tools/check started and tools/env-run --started=elsewhere say, and that python3 is
+    # never run; from a folder in no repository, that virtualenv, as before.
+    checkout = _checkout(tmp_path, "mine")
+    (checkout / "tools" / "aw").write_text(SAYS_PYTHON)
+    project = tmp_path / "project"
+    (project / "src").mkdir(parents=True)
+    _git(project, "init", "--quiet")
+    theirs = _made_by_uv(project / ".venv")
+    bin_dir = theirs.parent
+    if how.startswith("asked"):
+        bin_dir = tmp_path / "wrapper"
+        bin_dir.mkdir()
+        (bin_dir / "python3").write_text(f'#!/bin/sh\necho ran >> "{tmp_path}/ran"\nexec "{theirs}" "$@"\n')
+        (bin_dir / "python3").chmod(0o755)
+    env = {"PYTHON": "", **NO_GIT_CONFIG}
+    data = subprocess.check_output([checkout / "tools" / "env-run", "--data"], env=environment(home, env), text=True)
+    own = _made_by_uv(Path(data.strip()) / "venv")
+    start = project / "src" if how.endswith("its project") else tmp_path
+    result = run_launcher("status", home=home, launcher=checkout / "aw", cwd=start, env=env, first_on_path=(bin_dir,))
+    assert (result.returncode, result.stderr) == (0, ""), result.stderr
+    assert Path(result.stdout.strip()).parent == (own if how.endswith("its project") else theirs).parent
+    assert not (tmp_path / "ran").exists()
+
+
+def test_started_in_another_repository_with_no_environment_the_launcher_makes_none_unasked(home, tmp_path) -> None:
+    # As tools/env-run --started=elsewhere --bin refuses: python3 on PATH, that project's virtualenv, may be the one a
+    # person meant, so PYTHON is named, and the checkout's own is made only by aw install.
+    checkout = _checkout(tmp_path, "mine")
+    project = tmp_path / "project"
+    project.mkdir()
+    _git(project, "init", "--quiet")
+    theirs = _made_by_uv(project / ".venv")
+    _uv(tmp_path)
+    env = {"PYTHON": "", "UV": str(tmp_path / "uv-bin" / "uv"), **NO_GIT_CONFIG}
+    result = run_launcher(
+        "status", home=home, launcher=checkout / "aw", cwd=project, env=env, first_on_path=(theirs.parent,)
+    )
+    assert (result.returncode, result.stdout, _uv_runs(tmp_path)) == (1, "", [])
+    assert result.stderr == (
+        "error: this checkout has no Python environment yet, and aw was started in another repository, so python3 on"
+        " PATH, which may be that project's virtualenv, is not taken: set PYTHON to a virtualenv of this project's, or"
+        f" run {shlex.quote(str(checkout / 'aw'))} install, which makes this checkout's own\n"
+    )
+    # aw install, which that sentence names, makes it there, as at a first use.
+    made = run_launcher(
+        "install", home=home, launcher=checkout / "aw", cwd=project, env=env, first_on_path=(theirs.parent,)
+    )
+    assert (made.returncode, _ran(made)["argv"][1:]) == (0, ["install"]), made.stderr
+    assert _uv_runs(tmp_path) == [["sync", "--locked", "--managed-python", "--python", "3.14"]]
+
+
+# How a dirname first on PATH, which the launcher runs before it asks where it was started, takes that folder, its
+# working folder, away the first time it runs, as a shell left in it would have it: gone, or not to be entered.
+TAKEN_AWAY = {"gone": "rmdir", "not to be entered": "chmod 0"}
+# A shell's own word on running in a folder that is gone, which it may print before any line of the launcher runs:
+# dash's (Ubuntu's /bin/sh) and bash's. One such line ahead of aw's own is allowed, and no other (§16.3).
+SHELL_S_WORD = re.compile(
+    r"(?:sh: [0-9]+: getcwd\(\) failed|shell-init: error retrieving current directory: getcwd: cannot access parent"
+    r" directories): No such file or directory\n"
+)
+
+
+def _past_the_shell_s_word(stderr: str) -> str:
+    """stderr past one leading line of SHELL_S_WORD's, where it opens with one."""
+    found = SHELL_S_WORD.match(stderr)
+    return stderr[found.end() :] if found else stderr
+
+
+def _taken_away(tmp_path: Path, how: str) -> tuple[Path, Path, Path, dict[str, str]]:
+    """A checkout, a start in another repository's folder, and first on PATH a dirname that takes the start away as
+    TAKEN_AWAY's how and a python3 that records each run and runs that project's virtualenv: the checkout, the start,
+    their folder, and the environment, PYTHON unset."""
+    checkout = _checkout(tmp_path, "mine")
+    (checkout / "tools" / "aw").write_text(SAYS_PYTHON)
+    project = tmp_path / "project"
+    (project / "src").mkdir(parents=True)
+    _git(project, "init", "--quiet")
+    theirs = _made_by_uv(project / ".venv")
+    bin_dir = tmp_path / "wrapper"
+    bin_dir.mkdir()
+    (bin_dir / "python3").write_text(f'#!/bin/sh\necho ran >> "{tmp_path}/ran"\nexec "{theirs}" "$@"\n')
+    (bin_dir / "python3").chmod(0o755)
+    dirname, taken = shutil.which("dirname"), tmp_path / "taken"
+    (bin_dir / "dirname").write_text(
+        f'#!/bin/sh\n[ -e "{taken}" ] || {{ : > "{taken}" && {TAKEN_AWAY[how]} "$(pwd -P)"; }}\nexec "{dirname}" "$@"\n'
+    )
+    (bin_dir / "dirname").chmod(0o755)
+    return checkout, project / "src", bin_dir, {"PYTHON": "", "UV": str(tmp_path / "uv-bin" / "uv"), **NO_GIT_CONFIG}
+
+
+def _from_taken_away(
+    home: Path, checkout: Path, start: Path, bin_dir: Path, env: dict[str, str], *words: str
+) -> subprocess.CompletedProcess[str]:
+    try:
+        return run_launcher(*words, home=home, launcher=checkout / "aw", cwd=start, env=env, first_on_path=(bin_dir,))
+    finally:
+        if start.exists():
+            start.chmod(0o755)
+
+
+@pytest.mark.parametrize("how", TAKEN_AWAY)
+def test_started_in_a_folder_it_cannot_read_the_launcher_runs_nothing_on_path(home, tmp_path, how) -> None:
+    # That folder may be another repository's, so python3 on PATH is neither run nor taken: the checkout's own runs; and
+    # where the checkout has none, none is made there, aw install's step being one that starts in that folder. As root
+    # a folder of mode 0 is entered, and is another repository's, which is the same but for aw install.
+    checkout, start, bin_dir, env = _taken_away(tmp_path, how)
+    _uv(tmp_path)
+    if how == "gone" or os.geteuid() != 0:
+        refused = _from_taken_away(home, checkout, start, bin_dir, env, "install")
+        assert (refused.returncode, refused.stdout, _uv_runs(tmp_path)) == (1, "", [])
+        assert _past_the_shell_s_word(refused.stderr) == (
+            "error: this checkout has no Python environment yet, and aw was started in a folder it cannot read, which"
+            " may be another project's, so python3 on PATH is not taken: set PYTHON to a virtualenv of this project's,"
+            f" or run {shlex.quote(str(checkout / 'aw'))} install from a folder it can read, which makes this"
+            " checkout's own\n"
+        )
+        start.mkdir(exist_ok=True)
+        (tmp_path / "taken").unlink()
+    data = subprocess.check_output([checkout / "tools" / "env-run", "--data"], env=environment(home, env), text=True)
+    own = _made_by_uv(Path(data.strip()) / "venv")
+    result = _from_taken_away(home, checkout, start, bin_dir, env, "status")
+    assert (result.returncode, _past_the_shell_s_word(result.stderr)) == (0, ""), result.stderr
+    assert Path(result.stdout.strip()).parent == own.parent
+    assert not (tmp_path / "ran").exists()
+
+
+DASH = "sh: 0: getcwd() failed: No such file or directory\n"
+DENIED = "sh: 0: getcwd() failed: Permission denied\n"
+GONE = ": No such file or directory\n"
+BASH = (
+    "shell-init: error retrieving current directory: getcwd: cannot access parent directories: No such file or"
+    " directory\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("stderr", "past"),
+    [
+        (f"{DASH}error: x\n", "error: x\n"),
+        (f"{BASH}error: x\n", "error: x\n"),
+        (f"{DASH}{DASH}error: x\n", f"{DASH}error: x\n"),
+        (f"error: x\n{DASH}", f"error: x\n{DASH}"),
+        (f"{DENIED}error: x\n", f"{DENIED}error: x\n"),
+        ("sh: 0: cd: can't cd to x\nerror: x\n", "sh: 0: cd: can't cd to x\nerror: x\n"),
+        (f"sh: 0: cd: can't cd to x{GONE}error: x\n", f"sh: 0: cd: can't cd to x{GONE}error: x\n"),
+    ],
+)
+def test_one_word_of_the_shell_s_on_a_folder_that_is_gone_is_allowed_ahead_of_aw_s_and_no_other(stderr, past) -> None:
+    assert _past_the_shell_s_word(stderr) == past
+
+
+# The shells a launcher may run under that this machine has: dash, Ubuntu's /bin/sh, and bash, macOS's.
+SHELLS = [shell for shell in ("dash", "bash") if shutil.which(shell)]
+
+
+@pytest.mark.skipif(not SHELLS, reason="neither dash nor bash is here")
+@pytest.mark.parametrize("shell", SHELLS)
+def test_started_in_a_folder_gone_before_its_shell_started_the_launcher_runs_nothing_on_path(
+    home, tmp_path, shell
+) -> None:
+    # A shell left in a folder that was then removed starts aw: the launcher's shell never knew that folder, and dash's
+    # pwd -P answers "" there with exit 0. A shell of the test's own removes the folder it starts in, then runs the
+    # launcher under shell; with no environment of the checkout's own none is made, then with one it runs.
+    checkout, start, bin_dir, env = _taken_away(tmp_path, "gone")
+    (bin_dir / "dirname").unlink()
+    _uv(tmp_path)
+    given = environment(home, env, first_on_path=(bin_dir,))
+
+    def gone_first() -> subprocess.CompletedProcess[str]:
+        start.mkdir(exist_ok=True)
+        removes = 'rmdir "$(pwd -P)" && exec "$0" "$@"'
+        argv = ["/bin/sh", "-c", removes, str(shutil.which(shell)), str(checkout / "aw"), "status"]
+        return subprocess.run(argv, cwd=start, env=given, capture_output=True, text=True, timeout=120)
+
+    refused = gone_first()
+    assert (refused.returncode, refused.stdout, _uv_runs(tmp_path)) == (1, "", []), refused.stderr
+    assert "and aw was started in a folder it cannot read" in refused.stderr
+    data = subprocess.check_output([checkout / "tools" / "env-run", "--data"], env=environment(home, env), text=True)
+    own = _made_by_uv(Path(data.strip()) / "venv")
+    result = gone_first()
+    assert result.returncode == 0, result.stderr
+    assert Path(result.stdout.strip()).parent == own.parent
+    assert not (tmp_path / "ran").exists()
+
+
 @pytest.mark.parametrize("python_set", [True, False], ids=["PYTHON set", "python3 a virtualenv's"])
 def test_a_module_in_the_folder_it_is_run_from_never_runs(home, tmp_path, python_set) -> None:
     # A repository a person cloned and runs aw in: python puts the folder it runs in first on sys.path, and sysconfig
@@ -1163,7 +1343,7 @@ def test_with_no_environment_the_launcher_makes_the_checkout_s_own_then_the_hook
     # Today's just install's words for the checkout's own environment, from the checkout's top, once.
     assert _uv_runs(tmp_path) == [["sync", "--locked", "--managed-python", "--python", "3.14"]]
     assert _uv_env(tmp_path) == [f"UV_PROJECT_ENVIRONMENT={venv}", "UV_PYTHON_DOWNLOADS=automatic"]
-    assert (tmp_path / "uv.env").read_text().splitlines()[2] == f"PWD={checkout.resolve()}"
+    assert _lines(tmp_path / "uv.env")[2] == f"PWD={checkout.resolve()}"
     hook = checkout / ".git" / "hooks" / "pre-commit"
     assert hook.read_bytes() == (REPO / "tools" / "git-hook").read_bytes() and os.access(hook, os.X_OK)
     # The program as it was started, by its path, with no aw on PATH that is it: quoted where a shell needs it.
@@ -1179,14 +1359,159 @@ def test_with_no_environment_the_launcher_makes_the_checkout_s_own_then_the_hook
     assert again.returncode == 0 and again.stderr == "" and len(_uv_runs(tmp_path)) == 1
 
 
+# A tools/aw that says, as it starts, what the launcher put in place before it: init's first question comes after.
+FIRST_SEEN = """#!/usr/bin/env python3
+import json
+import os
+import sys
+
+print(json.dumps({{"argv": sys.argv, "synced": os.path.exists({synced!r}), "hook": os.path.exists({hook!r})}}))
+"""
+
+
+def test_aw_init_in_a_fresh_clone_installs_the_environment_and_the_hook_before_init_asks_anything(
+    home, tmp_path
+) -> None:
+    # Since the flip (K14) there is no init recipe to install first: the launcher's own first use does it.
+    checkout = _checkout(tmp_path, "clone")
+    hook = checkout / ".git" / "hooks" / "pre-commit"
+    (checkout / "tools" / "aw").write_text(FIRST_SEEN.format(synced=str(tmp_path / "uv.args"), hook=str(hook)))
+    _uv(tmp_path)
+    result = run_launcher("init", home=home, launcher=checkout / "aw", cwd=tmp_path, **_managed(tmp_path))
+    assert result.returncode == 0, result.stderr
+    seen = _ran(result)
+    assert (seen["argv"][1:], seen["synced"], seen["hook"]) == (["init"], True, True), seen
+    assert _uv_runs(tmp_path) == [["sync", "--locked", "--managed-python", "--python", "3.14"]]
+    assert hook.read_bytes() == (REPO / "tools" / "git-hook").read_bytes()
+
+
 def test_install_lock_is_uv_lock_alone(home, tmp_path) -> None:
+    # With no environment of the checkout's own, uv's own Python, asked of uv alone, in the checkout's own environment
+    # and with neither of uv's variables that name a Python, which win over --managed-python (review 341's M1).
     checkout = _checkout(tmp_path, "lock")
     _uv(tmp_path)
-    result = run_launcher("install", "--lock", home=home, launcher=checkout / "aw", **_managed(tmp_path))
+    named = {"UV_PYTHON": "/elsewhere/bin/python", "UV_INTERNAL__PARENT_INTERPRETER": "/elsewhere/bin/python"}
+    result = run_launcher("install", "--lock", home=home, launcher=checkout / "aw", **_managed(tmp_path, **named))
     assert result.returncode == 0, result.stderr
-    assert _uv_runs(tmp_path) == [["lock"]]
-    assert _uv_env(tmp_path) == ["UV_PROJECT_ENVIRONMENT=", "UV_PYTHON_DOWNLOADS=never"]
+    assert _uv_runs(tmp_path) == [["python", "find", "--managed-python", "--system"], ["lock", "--managed-python"]]
+    data = subprocess.check_output([checkout / "tools" / "env-run", "--data"], env=environment(home), text=True)
+    unset = "UV_PYTHON=unset UV_INTERNAL__PARENT_INTERPRETER=unset"
+    own = [f"UV_PROJECT_ENVIRONMENT={Path(data.strip()) / 'venv'}", "UV_PYTHON_DOWNLOADS=never"]
+    assert [[*env[:2], env[3]] for env in _uv_envs(tmp_path)] == [[*own, unset]] * 2
     assert result.stdout == "" and not (checkout / ".git" / "hooks" / "pre-commit").exists()
+    # python3 here a virtualenv, told by its name: handed by the path the launcher found, never the name, which uv
+    # would look for on PATH (review 341's L3), in that virtualenv.
+    theirs = _made_by_uv(tmp_path / "theirs")
+    told = run_launcher(
+        "install",
+        "--lock",
+        home=home,
+        launcher=checkout / "aw",
+        env={"PYTHON": "", "UV": str(tmp_path / "uv-bin" / "uv"), **NO_GIT_CONFIG},
+        first_on_path=(theirs.parent,),
+    )
+    assert told.returncode == 0, told.stderr
+    assert _uv_runs(tmp_path)[2:] == [["lock", "--python", str(theirs)]]
+    assert _uv_envs(tmp_path)[2][0] == f"UV_PROJECT_ENVIRONMENT={theirs.parent.parent}"
+    # A virtualenv of your own below the floor: just install's sentence, before uv (review 341's L1).
+    below = tmp_path / "below" / "python"
+    below.parent.mkdir()
+    says = '[ "$1" = --version ] && echo "Python 3.12.3" && exit 0'
+    below.write_text(f'#!/bin/sh\n{says}\nexec "{sys.executable}" "$@"\n')
+    below.chmod(0o755)
+    env = {"PYTHON": str(below), "UV": str(tmp_path / "uv-bin" / "uv")}
+    refused = run_launcher("install", "--lock", home=home, launcher=checkout / "aw", env=env)
+    assert (refused.returncode, len(_uv_runs(tmp_path))) == (1, 3), refused.stderr
+    assert refused.stderr.startswith(f"error: [{below}] is Python 3.12.3, and this project needs Python 3.13 or later")
+    # A find that fails but for want of a Python: its own first line, nothing more (review 341's L2).
+    failing = tmp_path / "failing-uv" / "uv"
+    failing.parent.mkdir()
+    failing.write_text("#!/bin/sh\necho \"error: unexpected argument '--system' found\" >&2\necho more >&2\nexit 2\n")
+    failing.chmod(0o755)
+    said = run_launcher("install", "--lock", home=home, launcher=checkout / "aw", **_managed(tmp_path, UV=str(failing)))
+    assert (said.returncode, said.stdout) == (1, "")
+    assert said.stderr == (
+        "error: this checkout has no Python environment yet, and uv python find --managed-python --system, which asks"
+        " uv for a Python of its own for uv lock, failed: error: unexpected argument '--system' found\n"
+    )
+    # A Python of your own that cannot be run: the launcher's sentence, and no uv.
+    named = "/nonexistent/aw-test/python"
+    env = {"PYTHON": named, "UV": str(tmp_path / "uv-bin" / "uv")}
+    unrunnable = run_launcher("install", "--lock", home=home, launcher=checkout / "aw", env=env)
+    assert (unrunnable.returncode, unrunnable.stdout, len(_uv_runs(tmp_path))) == (1, "", 3)
+    assert unrunnable.stderr == (
+        f"error: the Python {named} cannot be run: set PYTHON to a virtualenv's python, or leave it unset and aw makes"
+        " this checkout's own\n"
+    )
+
+
+def _marked(where: Path) -> tuple[Path, Path]:
+    """Another project's virtualenv, whose every start a .pth file of its own writes a line to its mark: its python and
+    the mark, empty, once a start of its own has shown that the mark works."""
+    python, mark = _virtualenv(where), where.parent / "started"
+    purelib = subprocess.check_output(
+        [python, "-c", "import sysconfig; print(sysconfig.get_path('purelib'))"], text=True
+    )
+    marks = f"import os; open({str(mark)!r}, 'a').write('started\\n')\n"
+    (Path(purelib.strip()) / "aw_test_mark.pth").write_text(marks)
+    subprocess.run([python, "-c", "pass"], check=True, timeout=60)
+    assert mark.read_text()
+    mark.write_text("")
+    return python, mark
+
+
+REAL_UV = shutil.which("uv")
+
+
+@pytest.mark.skipif(REAL_UV is None, reason="no uv here")
+@pytest.mark.parametrize("how", ["activated, from its project", "first on PATH, from a folder gone before aw started"])
+def test_install_lock_never_starts_a_virtualenv_s_python_on_path(home, tmp_path, how) -> None:
+    # Review 339's run Q: the real uv, with no Python of its own (an empty UV_PYTHON_INSTALL_DIR) and a cache of each
+    # run's own, which would otherwise hold its last reading of a Python in place of a start. Left to find a Python,
+    # uv lock starts each python3 on PATH, that project's virtualenv first. Refused, then handed the checkout's own:
+    # that virtualenv never starts, and uv.lock is as it was. uv reads the project's environment too, and starts it:
+    # that virtualenv as a .venv at the checkout's top in the first row, exported as UV_PROJECT_ENVIRONMENT in the
+    # second (review 341's M1).
+    checkout = _checkout(tmp_path, "mine")
+    shutil.copy2(REPO / "pyproject.toml", checkout / "pyproject.toml")
+    project = tmp_path / "project"
+    (project / "src").mkdir(parents=True)
+    _git(project, "init", "--quiet")
+    theirs, mark = _marked(project / ".venv")
+    (tmp_path / "no-pythons").mkdir()
+    env = {"PYTHON": "", "UV": str(REAL_UV), "UV_PYTHON_INSTALL_DIR": str(tmp_path / "no-pythons"), **NO_GIT_CONFIG}
+    env |= {"UV_OFFLINE": "1", "UV_NO_CONFIG": "1"}
+    if how.startswith("activated"):
+        env["VIRTUAL_ENV"] = str(theirs.parent.parent)
+        (checkout / ".venv").symlink_to(theirs.parent.parent, target_is_directory=True)
+    else:
+        env["UV_PROJECT_ENVIRONMENT"] = str(theirs.parent.parent)
+    given = environment(home, env, first_on_path=(theirs.parent,))
+
+    def lock(run: int) -> subprocess.CompletedProcess[str]:
+        given["UV_CACHE_DIR"] = str(tmp_path / f"uv-cache-{run}")
+        start, argv = project / "src", [str(checkout / "aw"), "install", "--lock"]
+        if how.endswith("gone before aw started"):
+            # Under /bin/sh, dash on Ubuntu, which then knows no folder: its pwd -P answers "".
+            start.mkdir(exist_ok=True)
+            argv = ["/bin/sh", "-c", 'rmdir "$(pwd -P)" && exec "$0" "$@"', *argv]
+        return subprocess.run(argv, cwd=start, env=given, capture_output=True, text=True, timeout=120)
+
+    refused = lock(1)
+    assert (refused.returncode, refused.stdout, mark.read_text()) == (1, "", "")
+    program = shlex.quote(str(checkout / "aw"))
+    # The sentence, last: dash says first that it found no folder.
+    assert refused.stderr.splitlines()[-1] == (
+        "error: this checkout has no Python environment yet and uv has no Python of its own of 3.13 or later, so uv"
+        f" lock has none to run, and it never looks for one on PATH: run {shlex.quote(str(REAL_UV))} python install"
+        f" 3.14, then {program} install --lock again, or set PYTHON to a virtualenv of this project's"
+    )
+    data = subprocess.check_output([checkout / "tools" / "env-run", "--data"], env=environment(home, env), text=True)
+    _made_by_uv(Path(data.strip()) / "venv")
+    locked = lock(2)
+    assert (locked.returncode, mark.read_text()) == (0, ""), locked.stderr
+    assert "Resolved" in locked.stderr
+    assert (checkout / "uv.lock").read_bytes() == (REPO / "uv.lock").read_bytes()
 
 
 def test_install_says_how_to_put_aw_on_path_where_aw_on_path_is_not_this_launcher(home, tmp_path) -> None:
@@ -1281,7 +1606,7 @@ def test_install_env_from_a_job_syncs_your_virtualenv_as_just_install_does(home,
     assert _uv_env(tmp_path)[:2] == [f"UV_PROJECT_ENVIRONMENT={sys.prefix}", "UV_PYTHON_DOWNLOADS=never"]
     assert (checkout / ".git" / "hooks" / "pre-commit").exists()
     locked = run_launcher("--install-env", "--lock", home=home, launcher=checkout / "aw", env=env)
-    assert locked.returncode == 0 and _uv_runs(tmp_path)[-1] == ["lock"]
+    assert locked.returncode == 0 and _uv_runs(tmp_path)[-1] == ["lock", "--python", sys.executable]
 
 
 def test_your_virtualenv_without_the_packages_is_never_installed_into_unasked(home, tmp_path) -> None:
@@ -1441,12 +1766,6 @@ def test_the_launcher_says_nothing_through_echo() -> None:
     code = [line for line in LAUNCHER.read_text().splitlines() if not line.lstrip().startswith("#")]
     assert [line for line in code if re.search(r"(?<![\w-])echo(?![\w-])", line)] == []
     assert sum("printf '%s\\n'" in line for line in code) >= 10
-
-
-def test_the_launcher_s_python_version_is_the_justfile_s() -> None:
-    launcher = re.search(r"(?m)^managed_python=(\S+)$", LAUNCHER.read_text())
-    justfile = re.search(r"(?m)^managed_python := '([^']+)'$", (REPO / "justfile").read_text())
-    assert launcher and justfile and launcher[1] == justfile[1]
 
 
 def test_the_launcher_is_posix_sh_and_executable() -> None:

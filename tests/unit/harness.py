@@ -54,6 +54,7 @@ import sys
 import tempfile
 import termios
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 import warnings
@@ -158,7 +159,7 @@ PASSED_ON = frozenset(
         "ANSIBLE_COLLECTIONS_PATH",
         "ANSIBLE_COLLECTIONS_PATHS",
         # The new engine's home, which tests/unit/conftest.py puts in each test's own directory: never the
-        # developer's fleet folder (fleet/paths.py). Nothing of today's product reads it.
+        # developer's fleet folder (fleet/paths.py). Nothing of lib/claude_vm/'s own modules reads it.
         "AGENT_WAREHOUSE_HOME",
     }
 )
@@ -182,10 +183,17 @@ exit 1
 REFUSED_TOOLS = ("ssh", "ansible-playbook", "security", "secret-tool")
 
 
-# What the stand-ins record, each in a file of its own: read as it is, empty while the file is missing - nothing
-# called that stand-in yet.
+# What the stand-ins and the fakes record, each in a file of its own, a line an entry: read to its last newline, since
+# the stand-in or the fake may still be writing the line after it (a request's, read torn while a run goes on, failed
+# a test's json.loads); empty while the file is missing - nothing called that stand-in yet. The harness, the engine's
+# tests (test_aw_*.py) and their kits (aw_*.py) read every such log here, after its run as while it goes on
+# (test_aw_guards.py's test_a_log_still_being_written_is_read_to_its_last_whole_line).
 def _text(path: Path) -> str:
-    return path.read_text() if path.exists() else ""
+    try:
+        written = path.read_bytes()
+    except FileNotFoundError:
+        return ""
+    return written[: written.rfind(b"\n") + 1].decode()
 
 
 def _lines(path: Path) -> list[str]:
@@ -214,37 +222,6 @@ def _executable(path: Path, text: str) -> Path:
     return path
 
 
-# Every user on the Ubuntu VMs the github_projects role configures has a group
-# of the same name, which its directory task sets; macOS has none for the
-# developer. Asked for that group, the modules of a host made with own_group
-# get the user's own primary group instead, so the role runs to its end here
-# as on a VM. It is the sitecustomize of OWN_GROUP_PYTHON, the interpreter
-# wrapper with root/pylib on its PYTHONPATH.
-OWN_GROUP = """import grp
-import os
-import pwd
-
-_getgrnam = grp.getgrnam
-_me = pwd.getpwuid(os.getuid()).pw_name
-
-
-def _getgrnam_or_own(name):
-    try:
-        return _getgrnam(name)
-    except KeyError:
-        if name != _me:
-            raise
-        return grp.getgrgid(os.getgid())
-
-
-grp.getgrnam = _getgrnam_or_own
-"""
-_WRAPPER = STAND_INS["python"].splitlines(keepends=True)
-_EXEC = next(index for index, line in enumerate(_WRAPPER) if line.startswith("exec "))
-OWN_GROUP_PYTHON = "".join(
-    [*_WRAPPER[:_EXEC], 'PYTHONPATH="$(dirname "$(dirname "$0")")/pylib"\n', "export PYTHONPATH\n", *_WRAPPER[_EXEC:]]
-)
-
 # ssh, scp and sftp for a VM that is down: what ssh says when nothing listens,
 # and the exit status the ssh plugin takes for "unreachable".
 SSH_REFUSED = """#!/bin/sh
@@ -271,22 +248,17 @@ printf '%s:x:1000:1000:%s:%s:/bin/bash\\n' "$2" "$2" "$HOME"
 """
 
 
-def _local_hosts(
-    root: Path, names: Iterable[str], tools: dict | None = None, *, own_group: bool = False, address: str = "192.0.2.10"
-) -> dict:
+def _local_hosts(root: Path, names: Iterable[str], tools: dict | None = None, *, address: str = "192.0.2.10") -> dict:
     """Stand-in VMs over the local connection, one per name, each with a directory of its own under root; their
     hostvars, which the caller adds to.
 
-    root/bin holds the interpreter wrapper (STAND_INS["python"], or with own_group OWN_GROUP_PYTHON) and each of
-    tools, {name: text}, which the wrapper puts first on the modules' PATH; each host's interpreter is a link to it in
-    its own directory, its HOME. address is the ansible_host each is given, none when empty.
+    root/bin holds the interpreter wrapper (STAND_INS["python"]) and each of tools, {name: text}, which the wrapper puts
+    first on the modules' PATH; each host's interpreter is a link to it in its own directory, its HOME. address is the
+    ansible_host each is given, none when empty.
     """
     bin_dir = root / "bin"
     bin_dir.mkdir(parents=True)
-    _executable(bin_dir / "python", OWN_GROUP_PYTHON if own_group else STAND_INS["python"])
-    if own_group:
-        (root / "pylib").mkdir()
-        (root / "pylib" / "sitecustomize.py").write_text(OWN_GROUP)
+    _executable(bin_dir / "python", STAND_INS["python"])
     for name, text in (tools or {}).items():
         _executable(bin_dir / name, text)
     hosts = {}
@@ -411,27 +383,11 @@ def _env(root: Path, config: str = "", **settings: str) -> dict:
     env.update(
         ANSIBLE_CONFIG=ansible_config(root, config),
         ANSIBLE_ROLES_PATH=str(REPO / "roles"),
-        ANSIBLE_FILTER_PLUGINS=str(REPO / "filter_plugins"),
-        # As ansible.cfg's library and module_utils: playbooks a test writes elsewhere use just code's and destroy's
-        # modules too, and those import what they share.
-        ANSIBLE_LIBRARY=str(REPO / "playbooks" / "library"),
-        ANSIBLE_MODULE_UTILS=str(REPO / "playbooks" / "module_utils"),
-        # As ansible.cfg's action_plugins: a playbook a test writes elsewhere asks just init's questions too.
-        ANSIBLE_ACTION_PLUGINS=str(REPO / "playbooks" / "action_plugins"),
+        ANSIBLE_FILTER_PLUGINS=str(REPO / "lib" / "claude_vm" / "guest" / "ansible" / "filter_plugins"),
         ANSIBLE_NOCOLOR="1",
     )
     env.update(settings)
     return env
-
-
-def _left_to_do(report: dict) -> dict:
-    """What a run's reports recorded for NEXT STEPS: {vm: {matter: line}}, an empty line for nothing left."""
-    records: dict = {}
-    for stat, by_vm in (report.get("global_custom_stats") or {}).items():
-        if stat.endswith("_next"):
-            for vm, matters in by_vm.items():
-                records.setdefault(vm, {}).update(matters)
-    return records
 
 
 def _inventory(root: Path, hosts: dict, ordered: bool) -> Path:
@@ -482,7 +438,7 @@ def _run(
         [str(ANSIBLE_PLAYBOOK), "-i", str(inventory), *args, str(playbook)],
         cwd=root,
         # Custom stats shown: the report then carries what the run recorded
-        # for NEXT STEPS (callback_plugins/agent_warehouse.py), _left_to_do.
+        # for NEXT STEPS (2.x's stdout callback's).
         env=_env(root, ANSIBLE_STDOUT_CALLBACK="ansible.builtin.json", ANSIBLE_SHOW_CUSTOM_STATS="1", **(env or {})),
         # Never the developer's terminal: a pause would wait on it. With no
         # terminal the sign-in's prompt returns at once, as in an unattended run.
@@ -625,8 +581,8 @@ def _at_a_pseudo_terminal(
     explain(process, master) says of it after its output, when given.
     Every test that runs something at a terminal goes through here: the
     sign-ins' and init's prompts (_run_at_a_terminal), the live outputs
-    (test_status_live.py, test_deploy_live.py), and just code's Claude
-    terminal (test_code_session.py). The terminal stays open on this side, as
+    (test_aw_status_live.py, test_test_live.py), and aw code's Claude
+    terminal (test_aw_session_notes.py). The terminal stays open on this side, as
     a person's shell keeps theirs, until the run has ended and what it holds
     is read (_held): on macOS a terminal's last close throws away what its
     reader has not taken yet, so a reader behind at the run's end got none of
@@ -895,13 +851,6 @@ def _task_seconds(report: dict, task: str, host: str) -> float:
     raise AssertionError(f"no task {task!r} ran for {host}")
 
 
-def _init_next(report: dict) -> dict:
-    """What a run of just init's recorded for NEXT STEPS, by matter: just init's only, under a key no VM can have."""
-    left = _left_to_do(report)
-    assert set(left) <= {"just init"}, left
-    return left.get("just init", {})
-
-
 def _leaked(report: dict, secrets) -> list:
     """Each of `secrets` the report holds, and MASKED where ansible-core masked a value it registered: nothing of a
     test's run is vaulted, so a no_log value reached the output. Module arguments reach a report only with
@@ -983,20 +932,6 @@ def _rendering(tasks: Iterable[dict], pattern: re.Pattern, *, ignore: Iterable[s
     return rendering
 
 
-def _deploy_import(root: Path, target: str) -> Path:
-    """deploy.yml's import of target - playbooks/github_login.yml, say - as it stands, its vars and its condition with
-    it, in a playbook of root's own that imports target by its whole path; returns that playbook."""
-    entries = [
-        entry
-        for entry in yaml.safe_load((REPO / "deploy.yml").read_text())
-        if entry.get("ansible.builtin.import_playbook") == target
-    ]
-    assert len(entries) == 1, entries
-    playbook = root / f"deploy_{Path(target).stem}.yml"
-    playbook.write_text(yaml.safe_dump([{**entries[0], "ansible.builtin.import_playbook": str(REPO / target)}]))
-    return playbook
-
-
 def _role_tasks_play(role: str, tasks_from: Iterable[str], name: str) -> dict:
     """A play named name that runs each of a role's task files of tasks_from, in order, on every stand-in VM: the
     part of the role under test, as its main.yml runs it."""
@@ -1020,27 +955,6 @@ def _scenario_vars(paths: Iterable[Path]) -> dict:
     for path in paths:
         merged.update(yaml.safe_load(path.read_text()) or {})
     return merged
-
-
-def verify_plays(scenario: Path) -> list[tuple[Path, dict]]:
-    """Every play a scenario's verify runs, with its file: each verify*.yml, and each file of the scenario's own one
-    imports (the provision scenario's checks are in three, which CI runs as two jobs), every file once."""
-    found, seen = [], set()
-
-    def read(path: Path) -> None:
-        if path in seen:
-            return
-        seen.add(path)
-        for play in yaml.safe_load(path.read_text()) or []:
-            target = str(play.get("ansible.builtin.import_playbook", ""))
-            if target and "/" not in target:
-                read(scenario / target)
-            else:
-                found.append((path, play))
-
-    for path in sorted(scenario.glob("verify*.yml")):
-        read(path)
-    return found
 
 
 # --------------------------------------------------------------------- just ---
@@ -1088,7 +1002,7 @@ GIT_ENV = {
 
 def _bare_repos(git_root: Path, specs: Iterable[str]) -> None:
     """One bare repository in git_root per spec - a name, or name:visibility as the fake GitHub takes it - with a
-    commit on main, as the Molecule prepare makes them: what tests/molecule/fake_github_api.py serves from there."""
+    commit on main: what tests/molecule/fake_github_api.py serves from there."""
     env = {**os.environ, **GIT_ENV}
     for spec in specs:
         name = spec.split(":")[0]
@@ -1157,7 +1071,7 @@ def _pve_cli_calls(directory: Path) -> list[list[str]]:
 
 def _pve_cli_writes(directory: Path) -> list[str]:
     """The calls the stand-ins in directory took that change the host: every pveum but its one read, `user
-    permissions` (tools/proxmox-access.sh lists with pvesh)."""
+    permissions` (the access script lists with pvesh)."""
     return [
         " ".join(call)
         for call in _pve_cli_calls(directory)
@@ -1198,9 +1112,23 @@ def _start(script: Path, *args: str) -> tuple[subprocess.Popen, int]:
     said = server.stdout.readline() if select.select([server.stdout], [], [], 30)[0] else ""
     if not said.strip().isdigit():
         server.kill()
-        server.wait(timeout=10)
-        pytest.fail(f"{script.name} did not start: {said}{server.stderr.read()}")
+        _, err = server.communicate(timeout=10)
+        pytest.fail(f"{script.name} did not start: {said}{err}")
     return server, int(said)
+
+
+def _stop(server: subprocess.Popen, within: float = 10) -> None:
+    """End a fake _start started, killed where it outlives within seconds, and close the pipes it was given: left to the
+    collector, each is a ResourceWarning."""
+    server.terminate()
+    try:
+        server.wait(timeout=within)
+    except subprocess.TimeoutExpired:
+        server.kill()
+        server.wait()
+    finally:
+        server.stdout.close()
+        server.stderr.close()
 
 
 def _serve(script: Path, *args: str):
@@ -1209,8 +1137,7 @@ def _serve(script: Path, *args: str):
     try:
         yield f"http://127.0.0.1:{port}"
     finally:
-        server.terminate()
-        server.wait(timeout=10)
+        _stop(server)
 
 
 def _certificate(directory: Path) -> tuple[Path, Path]:
@@ -1275,8 +1202,8 @@ def _pve_vm(base: str, vmid: int, name: str, *, running: bool = False, agent_pol
         for _ in range(agent_polls):
             try:
                 _pve(base, "GET", f"nodes/pve/qemu/{vmid}/agent/network-get-interfaces")
-            except Exception:  # the fake refuses the first polls on purpose
-                pass
+            except urllib.error.HTTPError as refused:  # the fake refuses the first polls on purpose
+                refused.close()
 
 
 def _pve_vars(directory: Path, base: str, pinned: dict | None = None) -> Path:

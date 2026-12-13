@@ -21,11 +21,11 @@ holds it with `full`. One pattern no option takes: `fleet_id`, the ID the pool's
 carry, a UUID in its lowercase canonical form (16.9). `full(name, value)` is the one way to hold a value to a pattern:
 it holds the value whole, with `re.fullmatch` of the named pattern's text compiled once on its first use, so a value
 with a newline after it is refused, and a name `PATTERNS` does not have raises `KeyError`. An option's pattern takes the
-empty value where today's does, since an empty value is no value given. A rule that is more than one pattern is the
+empty value, since an empty value is no value given. A rule that is more than one pattern is the
 check's, never this module's: two values together, a word that starts with `-`, the cap of 2000 characters on `--repos`,
 the `.` and `..` that `--project`'s pattern takes and a rule refuses. A `Pattern` is a pattern's text with its words and
 examples and nothing more: there are no request records, no registry of operations and no coded refusals. A size's unit
-is taken capital or small (`--memory 16g` as `16G`, `--disk 1t` as `1T`), the examples capital, where today's `justfile`
+is taken capital or small (`--memory 16g` as `16G`, `--disk 1t` as `1T`), the examples capital, where `tools/check size`
 takes a capital one alone: the card that reads a size makes the two spellings one value.
 
 `form(name)` is what help and a refusal say a value may be, after the option's or the words' help: the words and the
@@ -46,7 +46,7 @@ is read as a definition: the command reference's rows (16.3).
 
 The developer's recipes (`lint`, `test`, `docs`, `vagrant`, `clean`) keep their own patterns in the `justfile`, which
 are not the command line's. `tests/unit/test_aw_schema.py` holds each pattern to values it takes and values it refuses,
-most of them those today's tests of the `justfile` give the same pattern, each value it takes refused with a newline
+most of them those 2.x's tests of the `justfile` gave the same pattern, each value it takes refused with a newline
 after it, a size's unit small as well as capital; each pattern's words and examples, every example held by its pattern
 and a near miss of each, written there, refused, no words with a pattern's own characters, the form as it is made from
 them, an option's own words and example in it, the patterns that show no example, a set written there, and the owner's
@@ -55,7 +55,7 @@ read them as taking refused and its words holding the clause, written there, tha
 module loads nothing outside the standard library.
 
 **The table: `words.py`.** `VERBS` is the one table of the command line: every verb a person types after `aw`, in the
-order help lists them, today's thirteen and `cancel`: the base's alone, since `control` is the add-on's,
+order help lists them, 2.x's thirteen and `cancel`: the base's alone, since `control` is the add-on's,
 which adds its row when it is built. Each row is a `Verb`: its group and its sentence; its `Words`, what the usage calls
 one, whether it takes several, the name the handler receives them by, their pattern and help, and side by side whether
 the verb needs its one word (`needed`: `code`'s VM, which a usage line shows without brackets)
@@ -91,20 +91,20 @@ the printer as every module does. `placeholder` gives the name help gives a valu
 command reference and a line that shows a command's form write it: lower case, in angle brackets, never quoted
 (`--cores <cores>`, `--set <name>=<value>`, `aw code <name>`, `<name>...` for several).
 
-Today's verbs keep today's words and help, with `aw` where a sentence said `just`, but where a later card changed one:
+The verbs keep 2.x's words and help, with `aw` where a sentence said `just`, but where a later card changed one:
 `mcp` takes the vault's key file as `--vault-key-file`, `init --host` names a host of the fleet alone, held to the
 pattern of a host's name, and `settings`' word may be `edit`, which opens the settings in your editor. A sentence is
 said of the fleet, since `aw` runs from a checkout and as the installed program alike: the fleet's settings and its
-vault where today's said local.yml and vault.yml, and the jobs and their logs where it said .logs/; one true of a
+vault where 2.x's said local.yml and vault.yml, and the jobs and their logs where it said .logs/; one true of a
 checkout alone says so (in a checkout), and `tests/unit/test_aw_cli_help.py` scans the table for it. Beside the table,
 `EXITS` names the exit status of every verb but `status` (0 done, 1 refused before anything ran, 2 a run that
 began and failed, a machine of it or the whole, 130 cancelled)
-and `STATUS_EXITS` those of `status` (today's 0, 1, 2 and 3, and 3 for a read a person cancelled, as today's `status`
+and `STATUS_EXITS` those of `status` (0, 1, 2 and 3, and 3 for a read a person cancelled, as `status`
 gives it, in its run of one host and of several); a refusal of `status` before it reads anything, the parser's or its
 handler's, exits `EXITS`' 1, the number of "a problem" in its report; within each, no meaning has two numbers and no
-number two meanings, but `status`'s 3, which today means a read that failed and one a person cancelled, and a script may
-read. A `status` cancelled before its read starts ends as any verb's run does, with `EXITS`' 130, as today's recipe does in its checks
-before `tools/status` reads anything: a cancelled `status` exits 130 before its read and 3 during it. The table holds no
+number two meanings, but `status`'s 3, which means a read that failed and one a person cancelled, and a script may
+read. A `status` cancelled before its read starts ends as any verb's run does, with `EXITS`' 130: a cancelled `status` exits
+130 before its read and 3 during it. The table holds no
 option whose value is a secret: a secret reaches a verb from a file it names or from the terminal. Two options take free
 text a person may type one into: `--set`, whose values `fleet/overrides.py`'s `run_values` types and refuses a secret's
 name or value in, never saying it back ([§16.9](9-fleet.md#169-fleet--the-fleets-files-the-settings-the-secrets-and-the-fleets-mark)), and `settings --value`, whose write is to hold its value the same way.
@@ -122,11 +122,11 @@ absent, the tools that run each verb, each reason why no tool runs one said with
 option and word of a verb a tool runs a property of the tool's schema but where a ruling the test names says otherwise,
 each value's name as its placeholder writes it, the two values of free text, the verbs that need their word and those
 that refuse any, the exit statuses, the one pair that shares a number held with its reason, and `status`'s 3 for a read
-a person cancelled read from today's `lib/claude_vm/status/engine.py` and `lib/claude_vm/status/hosts.py`, and the
+a person cancelled read from `lib/claude_vm/status/engine.py` and `lib/claude_vm/status/hosts.py`, and the
 module's imports.
 
 **The one check: `check.py`.** `check(verb, values)` is the check every entry runs on a verb's values: the parser of the
-command line, the agents' server through `aw`, and the add-on's broker on JSON. It holds each value to its kind and to
+command line, the agents' server through `aw`, and the add-on's service on JSON. It holds each value to its kind and to
 the pattern the table names, with `full`; then runs the rules between options the verb's row names, in that order; then
 holds the verb's words to their number. It returns nothing or the one sentence of the first refusal: an option the verb
 has not got, a value of the wrong type, the placeholder a line that shows a command's form writes for it, one outside
@@ -152,25 +152,28 @@ is held; `detach` is a flag of every verb whose run is a job. `check_before` hol
 same way, and `formed` is the check but for the rules between options, which the printer of a command (16.3) holds a
 line to.
 
-**The rules between options: `rules.py`.** Each rule between options of today's command line is one plain function with
-its code (`deploy.4`, `check.names.1`) and today's sentence: `Rule(code, verbs, sentence, breaks, lines)`, where
+**The rules between options: `rules.py`.** Each rule between options of the command line is one plain function with
+its code (`deploy.4`, `check.names.1`) and its sentence: `Rule(code, verbs, sentence, breaks, lines)`, where
 `breaks` takes a verb's values and returns nothing where they keep the rule, or what fills the sentence's fields where
 they break it, a value or a `Line`, and `lines` are the commands the sentence names whatever the values; `Rule.check`
 gives nothing or the sentence, said, so each command in it is the printer's line (`aw code <name>`,
-`aw deploy --only configure --tags claude_code`). They are today's rules of `deploy`, `code`, `settings`, `destroy`,
+`aw deploy --only configure --tags claude_code`). They are the rules of `deploy`, `code`, `settings`, `destroy`,
 `host`, `help`, `init` and `mcp`, said before any check or tool, and the three argument checks of `tools/check` that are
 more than one pattern: `host --for`'s VM names, split at its commas and each held with `full` to the one pattern of a
 VM's name, the 2000 characters of `--repos`, and the `.` and `..` of `--project`. One is the new engine's own:
 `deploy.13`, that `--check`, a dry run whose run takes no lock (16.8), takes neither `--take-over` nor
-`--remove-key`, each of which writes on a machine, as `deploy.8` has it take no `--only`. `RULES` holds them by code,
-and `run` runs the codes a row names in order and stops at the first sentence. No rule repeats a value's own pattern:
-`tools/check`'s other checks of one value (the size, the repositories' spelling, the project's characters and length,
-the session, status's sections, every other VM name) held the JSON the `justfile`'s scripts join, behind `just`'s
-pattern, and are the pattern's alone here, and so is a token file's name, named relative to the working folder whatever
-its path. A sentence says back no value that may be a secret, and only a value that has met its pattern first, as `just`
-holds a value to its pattern before a recipe's script runs. What reads more than the values is no rule here but its
-verb's own: the fleet's files (`vault`'s, and `deploy`'s VM name another host's alias records), the file system,
-`claude` and the branch (`mcp`'s), and a terminal (`host --remove`'s question).
+`--remove-key`, each of which writes on a machine, as `deploy.8` has it take no `--only`; and `deploy --project`'s, as
+2.x's deploy's: `deploy.14`, that only a whole deploy opens the window, not beside `--only`, `--check` or `--tags`, its line the
+VM's own where one is named and else the form, `aw deploy <name>... --project <project>`, never a whole deploy of the
+default VM, `deploy.15`, that a deploy for several VMs opens none, and `check.project.2`, run for `deploy` as for `code`. `RULES`
+holds them by code, and `run` runs the codes a row names in order and stops at the first sentence. No rule repeats a
+value's own pattern: `tools/check`'s other checks of one value (the size, the repositories' spelling, the project's
+characters and length, the session, status's sections, every other VM name) held the JSON the `justfile`'s scripts join,
+behind `just`'s pattern, and are the pattern's alone here, and so is a token file's name, named relative to the working
+folder whatever its path. A sentence says back no value that may be a secret, and only a value that has met its pattern
+first, as `just` holds a value to its pattern before a recipe's script runs. What reads more than the values is no rule
+here but its verb's own: the fleet's files (`vault`'s, and `deploy`'s VM name another host's alias records), the file
+system, `claude` and the branch (`mcp`'s), and a terminal (`host --remove`'s question).
 
 **The printer of a command: `printer.py`.** The one way the new engine writes a command line a person types, for NEXT
 STEPS, `status`'s repair lines, a refusal's way out, the lines a detached run's start prints and the session notes on a
@@ -246,10 +249,10 @@ It imports the standard library and `schema/` alone. No module of the new engine
 names a command outside it: a syntax-tree scan reads the whole text of every string, constants and f-strings alike, for
 `aw`, as a word of its own and from `./` too, followed by a verb of the table, a recipe of the repository's own, a
 formatted value, a field of `str.format` or of a `%` template, a `Template`'s `$`, an option or a space that ends the
-string; and for today's `just` where it reads as a command, not as prose (`just deploy it`): before a value, a field or
+string; and for `just` where it reads as a command, not as prose (`just lint it`): before a value, a field or
 an option, after `run`, a backtick or a quote, or with no word of prose before it and a recipe that ends the string or
-that a value, an option or a closing mark follows. Its one exception is `cli/dispatch.py`'s `not_built`, whose
-`just <verb>` is today's program, which the flip takes out. Only the printer names the program, as started or as its
+that a value, an option or a closing mark follows. Its one exception is `cli/dispatch.py`'s `not_built`, which
+names a verb no card has built yet. Only the printer names the program, as started or as its
 constant (`program`, `_program`, `PROGRAM`), by any name a module binds to the printer or imports from it; only the
 printer and the check name a sentence's field `program`; the check's `command`, the program and a verb, is used only by
 the modules that refuse (the check, the printer, `cli/parse.py` and `cli/dispatch.py`) and by help, for its usage lines

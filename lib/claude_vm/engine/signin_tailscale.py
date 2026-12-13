@@ -1,4 +1,4 @@
-"""Tailscale, the sign-in queue's last provider (cards G12b, G12c; docs/architecture/engine.md §16.4): its state read
+"""Tailscale, the sign-in queue's last provider (cards G12b, G12c; §16.4): its state read
 as the join reads it (guest/layer2/tailscale.py), on a Context without the store's key, its web login wanted by that
 machine's facts and attended through guest/signin/tailscale.py (card F19), and a login seen, by the state or there, or a
 sign-in under way, written to the VM's record by configure's plan of members and writer (configure.joined and

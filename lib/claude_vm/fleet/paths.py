@@ -1,4 +1,4 @@
-"""Where a fleet's files and its state are, for the program that is running (docs/architecture/engine.md §16.9).
+"""Where a fleet's files and its state are, for the program that is running (docs/architecture/engine/9-fleet.md §16.9).
 
 One home holds the fleet: `client.yml`, which is one computer's own and never travels; `fleet/`, what a person copies
 to a second computer (`hosts/<name>/`, `settings.yml`, `machines.yml`, `vault.age`, `fleet.json`); and, but for the
@@ -52,11 +52,11 @@ HOSTS = "hosts"
 BENEATH_STATE = ("jobs", "locks", "logs", "status", "computer")
 JOBS, LOCKS, LOGS, STATUS, COMPUTER = BENEATH_STATE
 RELEASES, CHECKOUTS, CURRENT = "releases", "checkouts", "current"
-# Never this module's. The installed program's home is the folder today's roles write a sign-in's files into on every
+# Never this module's. The installed program's home is the folder the roles write a sign-in's files into on every
 # machine the product configured (claude_code_login_dir, github_projects_state_dir): those names are reserved, and
 # this module never reads, writes or names one as its own. Code that writes a new file into that folder on a machine
 # adds its name here.
-RESERVED_ON_A_MACHINE = ("claude-login.*", "gh-login*", "gh-device-login")
+RESERVED_ON_A_MACHINE = ("claude-login.*", "gh-login*", "gh-device-login", "gh-device-flow")
 # That folder on a machine, as the code that runs there names it: in lib/claude_vm/guest/ alone, and always followed by
 # one of the reserved names (tests/unit/test_aw_fleet_paths.py).
 ON_A_MACHINE = "~/.config/agent-warehouse"
@@ -270,6 +270,35 @@ def inside(path: str | os.PathLike[str], folder: str | os.PathLike[str]) -> bool
 
 def _same(a: Path, b: Path) -> bool:
     return inside(a, b) and inside(b, a)
+
+
+def _fleet_s(where: Home) -> tuple[Path, Path, Path]:
+    return where.root, where.state, where.key_file
+
+
+def holds(where: Home, path: str | os.PathLike[str]) -> bool:
+    """Whether path is the fleet's own by its place: in its home or its state folder, or its key file, as inside says
+    (every link read, each folder by its identity). It only reads."""
+    return any(inside(path, place) for place in _fleet_s(where))
+
+
+def lies_in(where: Home, folder: str | os.PathLike[str]) -> bool:
+    """Whether a place of the fleet's own (its home, its state folder, its key file) is folder or lies beneath it, as
+    inside says. It only reads."""
+    return any(inside(place, folder) for place in _fleet_s(where))
+
+
+def paths_in(where: Home, folder: str | os.PathLike[str]) -> list[str] | None:
+    """The places of the fleet's own that lie in folder (lies_in), each by its path from folder with every link read;
+    None where one lies in it by its identity alone, as through a bind mount. It only reads."""
+    real, found = os.path.realpath(folder), list[str]()
+    for place in _fleet_s(where):
+        if inside(place, folder):
+            relative = os.path.relpath(os.path.realpath(place), real)
+            if relative == os.pardir or relative.startswith(os.pardir + os.sep):
+                return None
+            found.append(relative)
+    return found
 
 
 def another_home(path: str | os.PathLike[str], where: Home, environ: Mapping[str, str] | None = None) -> Path | None:

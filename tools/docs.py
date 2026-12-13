@@ -2,16 +2,17 @@
 
     python tools/docs.py                # rewrite every generated section (just docs), with the project's Python
     python tools/docs.py --check        # exit 1 naming each page that is out of date
-    python tools/docs.py --from-table   # the cutover's readers, with --check too: see below
 
 Each generated section sits between two marker lines in a page that is otherwise written by hand,
 so context goes above and below it and survives every run:
 
-    docs/reference/commands.md       BEGIN_GENERATED: commands       the justfile's recipes, by `just --json`
-    docs/reference/settings.md       BEGIN_GENERATED: settings       local.yml.example and vault.yml.example,
-                                                                     with defaults and wiring from
-                                                                     defaults.yml and the roles' defaults,
-                                                                     and each role variable's description
+    docs/reference/commands.md       BEGIN_GENERATED: commands       the one table of verbs (schema/words.py),
+                                                                     written by cli/reference.py's commands(),
+                                                                     then the repository's own tasks
+                                                                     (REPOSITORY_TASKS), by `just --json`
+    docs/reference/settings.md       BEGIN_GENERATED: settings       the settings table (fleet/registry.py) and
+                                                                     the vault's named secrets
+                                                                     (fleet/secrets.py)
     docs/reference/roles/<role>.md   BEGIN_GENERATED: role           roles/<role>/: the variables from
                                                                      meta/argument_specs.yml, the internal
                                                                      values from vars/main.yml, and every
@@ -20,22 +21,13 @@ so context goes above and below it and survives every run:
                                                                      tools/templates/role.md.j2
     docs/architecture/security-model.md
                                      BEGIN_GENERATED: controller-writes
-                                                                     playbooks/vars/controller_writes.yml:
-                                                                     what the project writes on this
-                                                                     machine outside the checkout, the
-                                                                     list the session notes show too
+                                                                     the engine's own list
+                                                                     (engine/controller_writes.py): what the
+                                                                     product writes on this computer
+                                                                     outside the checkout
 
-With --from-table, three sections are read from the new engine's tables instead, as the cutover will have them:
-
-    commands            the one table of verbs (schema/words.py), written by cli/reference.py's
-                        commands(), then the repository's own tasks (REPOSITORY_TASKS) from the justfile
-    settings            the settings table (fleet/registry.py) and the vault's named secrets
-                        (fleet/secrets.py)
-    controller-writes   the engine's own list (engine/controller_writes.py)
-
-Those three readers alone name the new engine, each inside itself, so a run without the switch loads none of it
-(docs/architecture/engine.md §16.1). Each gives its section and the source the page names. The role pages are
-docsible's either way.
+The three readers of the new engine's tables name it, each inside itself (§16.1), and
+each gives its section and the source the page names.
 
 A role without a page gets one, holding only its title and the markers. Text taken from a source is
 escaped outside code spans, so a placeholder such as <name> reads as text on GitHub and on the site
@@ -59,13 +51,13 @@ import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 DOCS = ROOT / "docs"
-GROUP_VARS = ROOT / "inventory" / "group_vars" / "all"
+# A value that is another variable's value and nothing else ("{{ name }}").
+ALIAS = re.compile(r"^\{\{\s*([a-z_][a-z0-9_]*)\s*\}\}\Z")
 
 sys.path.insert(0, str(ROOT / "lib"))  # the controller's package (docs/architecture/custom-code.md §7.10)
-from claude_vm import plugin
-from claude_vm.wiring import alias_of, parse_example, role_of, roles, set_by, specs, wiring
+import claude_vm
 
-plugin.own(str(ROOT / "lib"))  # this checkout's package, never another's that sys.path had first
+claude_vm.own(str(ROOT / "lib"))  # this checkout's package, never another's that sys.path had first
 
 ROLE_TEMPLATE = ROOT / "tools" / "templates" / "role.md.j2"
 
@@ -135,7 +127,7 @@ def _word(parameter: dict) -> str:
 
 
 def _usage(name: str, recipe: dict) -> str:
-    """`just deploy [<name>...]`: the recipe and the words it takes, its options in the rows below it."""
+    """`just test [<part>...]`: the task and the words it takes, its options in the rows below it."""
     words = []
     for parameter in recipe["parameters"]:
         if parameter["long"] or parameter["short"] or parameter["name"] == "EXTRA":
@@ -205,7 +197,8 @@ def value(v) -> str:
     if v == "":
         return '`""`'
     if isinstance(v, str) and "{{" in v:
-        same = alias_of(v)
+        same = ALIAS.match(v)
+        same = same.group(1) if same else None
         return f"same as `{same}`" if same else "computed"
     dumped = yaml.safe_dump(v, default_flow_style=True, width=1000).strip().removesuffix("...").strip()
     if "|" in dumped:
@@ -217,64 +210,6 @@ def value(v) -> str:
 def _prose(lines: list[str]) -> str:
     """A comment block as one paragraph, escaped, its docs/ paths linked from docs/reference/."""
     return re.sub(r"\bdocs/([\w./-]+\.md)", r"[docs/\1](../\1)", escape(" ".join(lines)))
-
-
-def _notes(name: str, feeds: dict[str, list[str]], role_specs: dict) -> list[str]:
-    """What a setting does, from the description of the role variable it is or ends up in."""
-    targets = [name] if role_of(name, role_specs) else set_by(name, feeds, role_specs)
-    notes = []
-    for var in targets:
-        role = role_of(var, role_specs)
-        sentence = first_sentence(role_specs[role][var].get("description"))
-        where = f"[`{role}`](roles/{role}.md)"
-        if var == name:
-            notes.append(f"{escape(sentence)} A variable of {where}." if sentence else f"A variable of {where}.")
-        else:
-            notes.append(f"Sets `{var}` ({where}): {escape(sentence)}" if sentence else f"Sets `{var}` ({where}).")
-    return notes
-
-
-def settings() -> str:
-    defaults, feeds = wiring()
-    role_specs = specs()
-    # The setting a role variable is set through, for a default that is one: vm_memory_mb, not
-    # proxmox_vm_memory_mb, is what the reader of this page sets.
-    fed_by = {var: setting for setting, variables in feeds.items() for var in variables}
-    out = []
-    for title, groups in parse_example(GROUP_VARS / "local.yml.example", secret=False):
-        out += [f"### {title}", ""]
-        for prose, found in groups:
-            out += [_prose(prose), ""] if prose else []
-            out += ["| Setting | Default | Notes |", "|---|---|---|"]
-            for name, example in found:
-                if name not in defaults:
-                    # A comment line read as a setting, or a typo: either way the page would lie.
-                    raise SystemExit(f"local.yml.example sets {name}, which has no default anywhere")
-                default = defaults[name]
-                computed = isinstance(default, str) and "{{" in default
-                if not computed and example is not None and default is not None:
-                    if not isinstance(example, type(default)) and not isinstance(default, type(example)):
-                        raise SystemExit(
-                            f"local.yml.example gives {name} a {type(example).__name__}, but its default is a "
-                            f"{type(default).__name__}: a comment line read as a setting?"
-                        )
-                notes = _notes(name, feeds, role_specs)
-                if example not in ("", [], {}, None) and example != default:
-                    notes.append(f"For example {value(example)}.")
-                shown = value(default)
-                same = alias_of(default)
-                if same in fed_by:
-                    shown = f"same as `{fed_by[same]}`"
-                out.append(f"| `{name}` | {shown} | {' '.join(notes)} |")
-            out.append("")
-    for title, groups in parse_example(GROUP_VARS / "vault.yml.example", secret=True):
-        out += [f"### Secrets: {title}", ""]
-        for prose, found in groups:
-            out += [_prose(prose), ""] if prose else []
-            out += ["| Secret, in `vault.yml` | Notes |", "|---|---|"]
-            out += [f"| `{name}` | {' '.join(_notes(name, feeds, role_specs))} |" for name, _ in found]
-            out.append("")
-    return "\n".join(out)
 
 
 # ---------------------------------------------------------------- roles ----
@@ -295,8 +230,8 @@ def internals(role: str) -> str:
     share = "All" if computed == len(values) else f"{computed} of the"
     count = f" {share} {len(values)} are computed during a run, from earlier tasks' results." if computed else ""
     return (
-        f"## Internal values\n\nSet in `roles/{role}/vars/main.yml`. These are not settings: Ansible ranks a "
-        f"role's vars above `local.yml`, so a value set there has no effect.{count} Each one's purpose is the first "
+        f"## Internal values\n\nSet in `roles/{role}/vars/main.yml`. These are not settings: no setting and no "
+        f"option reaches them.{count} Each one's purpose is the first "
         "sentence of the comment above it, where it has one of its own.\n\n"
         f"| Name | Purpose | Value |\n|---|---|---|\n{rows}"
     )
@@ -340,27 +275,17 @@ def _literal(v) -> str:
 
 
 def set_through() -> dict[str, str]:
-    """The sentence a role variable's description ends with when a setting of the example files reaches it through
-    the wiring: the nearest such setting, and the file it is set in. A variable that is a setting itself has none."""
-    _, feeds = wiring()
-    files = {}
-    for name, secret in (("local.yml.example", False), ("vault.yml.example", True)):
-        for _, groups in parse_example(GROUP_VARS / name, secret):
-            files.update({setting: name.removesuffix(".example") for _, found in groups for setting, _ in found})
-    sources: dict[str, list[str]] = {}
-    for setting, variables in feeds.items():
-        for var in variables:
-            sources.setdefault(var, []).append(setting)
+    """The sentence a role variable's description ends with when a setting of the fleet's reaches it
+    (passthrough.reached), or a secret of the vault's (passthrough.THE_VAULT_S). A variable that is a setting itself
+    has none."""
+    from claude_vm.fleet import passthrough, registry
+
     out = {}
-    for var in sources:
-        level, seen = [] if var in files else sources[var], set()
-        while level:
-            found = [setting for setting in level if setting in files]
-            if found:
-                out[var] = "Set through " + " or ".join(f"`{s}` in {files[s]}" for s in found) + "."
-                break
-            seen.update(level)
-            level = [source for setting in level for source in sources.get(setting, []) if source not in seen]
+    for row in registry.rows():
+        for var in passthrough.reached(row.name):
+            out.setdefault(var, f"Set through the setting `{row.name}`.")
+    for var, secret in passthrough.THE_VAULT_S.items():
+        out.setdefault(var, f"Set through the vault's `{secret}`.")
     return out
 
 
@@ -368,8 +293,10 @@ def _role_section(role: str, section: str) -> str:
     """docsible's output, finished: internal values put in, missing defaults filled, the setting each variable is set
     through said, text escaped and blank lines collapsed - outside the flowcharts' fences, which pass through as they
     are."""
+    from claude_vm.fleet import passthrough
+
     defaults = yaml.safe_load((ROOT / "roles" / role / "defaults" / "main.yml").read_text()) or {}
-    own = specs()[role]
+    own = passthrough.specs()[role]
     through = {var: said for var, said in set_through().items() if var in own}
     out: list[str] = []
     fence = False
@@ -430,18 +357,10 @@ def writes_table(rows: list[tuple[str, str, str, str, str, str]], also: list[str
     return "\n".join(out + [""] + [f"- {escape(line)}" for line in also])
 
 
-def controller_writes() -> str:
-    """What the project writes on this machine outside the checkout: the list the session notes show too."""
-    data = yaml.safe_load((ROOT / "playbooks" / "vars" / "controller_writes.yml").read_text())
-    fields = ("path", "setting", "what", "writer", "when", "removed_by")
-    rows = [tuple(w.get(field) or "" for field in fields) for w in data["code_controller_writes"]]
-    return writes_table(rows, data["code_controller_also"])
-
-
 # ---------------------------------------------------------- from the tables ----
 
 
-# The justfile's recipes that are the repository's own tasks, which the cutover keeps: install is aw install's, run
+# The justfile's recipes that are the repository's own tasks, which 3.0 keeps: install is aw install's, run
 # from the checkout. Every other recipe that names a verb of aw's is the product's, which the one table lists.
 REPOSITORY_TASKS = ("install", "lint", "test", "docs", "vagrant", "clean")
 # The heading the repository's tasks share on the commands page.
@@ -521,23 +440,18 @@ def controller_writes_from(rows=None, also=None) -> tuple[str, str]:
 # ---------------------------------------------------------------- main ----
 
 
-def expected(from_table: bool = False) -> dict[Path, str]:
-    """Every generated page, as the sources say it should read now: with from_table, as the new engine's tables do."""
+def expected() -> dict[Path, str]:
+    """Every generated page, as the sources say it should read now."""
+    from claude_vm.fleet import passthrough
+
     pages: dict[Path, str] = {}
     page = DOCS / "reference" / "commands.md"
-    if from_table:
-        made, source = commands_from_table()
-    else:
-        made, source = commands(), "the justfile's recipes, their `[doc]` and `[arg]` help"
+    made, source = commands_from_table()
     pages[page] = inject(page, page.read_text(), "commands", made, source)
     page = DOCS / "reference" / "settings.md"
-    if from_table:
-        made, source = settings_from_table()
-    else:
-        made = settings()
-        source = "inventory/group_vars/all/local.yml.example and vault.yml.example, the defaults and argument_specs"
+    made, source = settings_from_table()
     pages[page] = inject(page, page.read_text(), "settings", made, source)
-    for role in roles():
+    for role in passthrough.roles():
         page = DOCS / "reference" / "roles" / f"{role}.md"
         text = (
             page.read_text()
@@ -546,30 +460,17 @@ def expected(from_table: bool = False) -> dict[Path, str]:
         )
         pages[page] = role_page(role, page, text)
     page = DOCS / "architecture" / "security-model.md"
-    if from_table:
-        made, source = controller_writes_from()
-    else:
-        made, source = controller_writes(), "playbooks/vars/controller_writes.yml"
+    made, source = controller_writes_from()
     pages[page] = inject(page, page.read_text(), "controller-writes", made, source)
     return pages
-
-
-# What --check says with the switch: today's readers write the pages up to the cutover.
-FROM_TABLE_ADVICE = (
-    "That is the new engine's tables against today's pages, which just docs keeps writing from today's sources until"
-    " the cutover: commit none of it before then."
-)
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--check", action="store_true", help="fail if a generated section is out of date")
-    parser.add_argument(
-        "--from-table", action="store_true", help="read the new engine's tables, as the cutover will (see above)"
-    )
     args = parser.parse_args()
     stale = []
-    for path, text in expected(args.from_table).items():
+    for path, text in expected().items():
         current = path.read_text() if path.exists() else None
         if current == text:
             continue
@@ -578,8 +479,7 @@ def main() -> int:
             path.write_text(text)
     if args.check and stale:
         names = ", ".join(str(p) for p in stale)
-        advice = FROM_TABLE_ADVICE if args.from_table else "Run just docs and commit the result."
-        print(f"Out of date: {names}. {advice}", file=sys.stderr)
+        print(f"Out of date: {names}. Run just docs and commit the result.", file=sys.stderr)
         return 1
     for path in stale:
         print(f"wrote {path}")

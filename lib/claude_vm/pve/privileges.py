@@ -1,5 +1,5 @@
 """The one table of what the engine asks of Proxmox: each API call, the privilege it needs and the kind of ACL path
-Proxmox checks it on, as Proxmox checks it (docs/architecture/engine.md §16.5).
+Proxmox checks it on, as Proxmox checks it (docs/architecture/engine/5-pve.md §16.5).
 
 init grants from it (needed: E1 makes the engine's role of it), the permission check names what the token lacks of it
 (E6), and the fake Proxmox (tests/molecule/fake_pve_api.py) enforces it when a test turns that on (for_request), so

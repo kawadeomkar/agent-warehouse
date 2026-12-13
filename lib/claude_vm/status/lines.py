@@ -1,25 +1,25 @@
-"""What the roles say of a VM's sign-ins, as functions of what is known of it: the line, and whether it leaves something
+"""What is said of a VM's sign-ins, as functions of what is known of it: the line, and whether it leaves something
 to do.
 
-One definition for both who say it: the roles' own reports (roles/github_projects/tasks/login_report.yml and
-roles/tailscale/tasks/report.yml, through filter_plugins/status.py), and just status, which reads the same state its
-own way (claude_vm.status.found) and shows the same line. NEXT STEPS and the report never say two things of one VM.
+One definition for every one who says it: layer 2's sign-ins (guest/layer2/), and aw status, which reads the same
+state its own way (claude_vm.status.found) and shows the same line. NEXT STEPS and the report never say
+two things of one VM.
 
 Nothing here reads or writes anything, and no token or key reaches it: each takes whether one is set. A command a
-line names is given in its facts (configure_command, login_command), made by the caller with the host's flag; where a
-sentence names the program itself, its name is the parameter program: just for today's roles and just status, by
-default, so that what they say does not change, and aw from the new engine, until the cutover removes the default.
+line names is given in its facts (configure_command, login_command, reconfigure_command, vault_command), made by the
+caller with the host's flag; where a sentence names the program itself, its name is the parameter program, which every
+caller gives.
 """
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from typing import Any
 
 from ..text import one_line, plain_text
 
-# What a line is said from: a role's report hands it through Ansible's filter (filter_plugins/status.py) as Jinja made
-# each value, and found.py and layer 2 make it; each line reads the facts it names.
+# What a line is said from, as found.py and layer 2 make it; each line reads the facts it names.
 type Facts = Mapping[str, Any]
 
 
@@ -92,6 +92,10 @@ def github_login_report(facts: Facts) -> dict[str, object]:
     return {"line": line, "left": bool(left)}
 
 
+# gh's check of a login refused by GitHub, as gh's state error says it, a 401 alone; any other error, a 403 among
+# them, is a login gh could not check with GitHub: layer 2's sign-in and aw status read it alike.
+REFUSED = re.compile(r"HTTP 401")
+
 # The cases that leave something to do whatever else holds.
 TAILSCALE_OPEN = frozenset(
     {
@@ -137,8 +141,8 @@ def _tailscale_case(facts: Facts) -> str:
 
 
 def _key(facts: Facts) -> str:
-    """The name the caller's vault keeps the key under (key_name), else today's."""
-    return str(facts.get("key_name") or "vault_tailscale_auth_key")
+    """The name the caller's vault keeps the key under (key_name), else the fleet's secret store's."""
+    return str(facts.get("key_name") or "tailscale_auth_key")
 
 
 def _tailscale_refused(facts: Facts) -> str:
@@ -168,7 +172,7 @@ def _tailscale_expired(facts: Facts) -> str:
         )
     if facts["auth_method"] != "key":
         return f"signed out of Tailscale (its key expired). {facts['login_command']} signs it in again."
-    tag = f", remove its {facts['joined_tag']} tag in Proxmox" if facts["joined_before"] else ""
+    tag = ", delete the line joined: tailscale from its notes in Proxmox" if facts["joined_before"] else ""
     return (
         "signed out of Tailscale (its key expired), and tailscale_auth_method key never signs a VM in by the browser"
         f" nor sends the key to a node that had a login: run sudo tailscale logout on it{tag}, then"
@@ -177,14 +181,12 @@ def _tailscale_expired(facts: Facts) -> str:
 
 
 def _vault(facts: Facts, program: str) -> str:
-    """The command that files the key: the caller's vault_command, else, for today's just alone, its own; ValueError on
-    any other program's road where the caller gives none, as _again's."""
+    """The command that files the key: the caller's vault_command; ValueError where the caller gives none, as
+    _again's."""
     given = facts.get("vault_command")
     if given:
         return str(given)
-    if program != "just":
-        raise ValueError(f"{program}'s lines name the vault's own name for the key: give key_name and vault_command")
-    return "just vault"
+    raise ValueError(f"{program}'s lines name the vault's own name for the key: give key_name and vault_command")
 
 
 def _tailscale_needs_login(facts: Facts, program: str) -> str:
@@ -224,18 +226,15 @@ def _tailscale_needs_login(facts: Facts, program: str) -> str:
 
 
 def _again(facts: Facts, program: str) -> str:
-    """The command that configures the VM again, for check mode's two lines: the caller's reconfigure_command, else, for
-    today's just alone, the line written here. Check mode's alone: just status reads no run in check mode, and names no
-    such command. On any other program's road the caller gives it, made by the printer with the host's flag: ValueError
-    where it does not, so that no line names a VM without its host."""
+    """The command that configures the VM again, for check mode's two lines: the caller's reconfigure_command, made with
+    the host's flag; ValueError where it gives none, so that no line names a VM without its host. Check mode's alone:
+    status reads no run in check mode, and names no such command."""
     given = facts.get("reconfigure_command")
     if given:
         return given
-    if program != "just":
-        raise ValueError(
-            f"{program}'s lines name a VM's command whole, from the printer with its host: give reconfigure_command"
-        )
-    return f"just deploy {facts['name']} --only configure"
+    raise ValueError(
+        f"{program}'s lines name a VM's command whole, from the printer with its host: give reconfigure_command"
+    )
 
 
 def _tailscale_line(case: str, facts: Facts, program: str) -> str:
@@ -314,7 +313,7 @@ def _tailscale_line(case: str, facts: Facts, program: str) -> str:
     return f"Tailscale is {backend}."
 
 
-def tailscale_report(facts: Facts, program: str = "just") -> dict[str, object]:
+def tailscale_report(facts: Facts, program: str) -> dict[str, object]:
     """How the VM is on Tailscale, as {"case", "line", "left"}. ``left`` is whether NEXT STEPS records the line: a page
     waiting, a login expired, a key refused, a node stopped or still connecting, an approval or a sign-in to come, a
     name taken or tags missing; never a node that runs as it should, or a Tailscale this role leaves alone. program is

@@ -1,4 +1,4 @@
-"""Tailscale's web login on one machine, today's roles/tailscale/tasks/web_login.yml (docs/architecture/engine.md
+"""Tailscale's web login on one machine, 2.x's tailscale role's web_login.yml in plain code (
 §16.10): one keyless tailscale up an attempt, the page read once and opened here only where it is Tailscale's own or
 under tailscale_login_server, the wait for Running or NeedsMachineAuth, and whether a login was seen, for the record."""
 
@@ -37,7 +37,7 @@ def held(ctx: Context) -> tuple[int, bool]:
 
 
 def possible(found: tailscale.Found, want: tailscale.Wanted) -> bool:
-    """Whether the web login would sign the machine in, today's tailscale_login_possible: the role's Tailscale settled
+    """Whether the web login would sign the machine in: the role's Tailscale settled
     in NeedsLogin, a method that is not key, and no expired login made by hand."""
     return (
         want.chosen
@@ -61,7 +61,7 @@ def wait_said(timeout: int) -> str:
 
 
 def page_said(want: tailscale.Wanted, page: str, *, opens: bool, timeout: int) -> str:
-    """Where to sign in, as today's "Say where to sign in": the page, whether it opens here, the wait and the tag."""
+    """Where to sign in: the page, whether it opens here, the wait and the tag."""
     if trusted(page, want.server):
         how = "(the page opens in your browser, if this machine allows it). " if opens else ""
     else:
@@ -98,7 +98,10 @@ def _say(ctx: Context, said: str, left: str) -> None:
 async def _state(ctx: Context, want: tailscale.Wanted) -> tuple[Mapping[str, object] | None, str]:
     result = await tailscale.run(ctx, tailscale.STATUS)
     if isinstance(result, runner.Unreachable):
-        raise Failed(f"{want.name} was not reached while its Tailscale sign-in was read: {tailscale.failure(result)}")
+        raise Failed(
+            f"{want.name} was not reached, or its connection was lost, while its Tailscale sign-in was read:"
+            f" {tailscale.failure(result)}"
+        )
     if isinstance(result, runner.Done) and result.status == 0:
         with contextlib.suppress(ValueError):
             state = json.loads("\n".join(result.lines))

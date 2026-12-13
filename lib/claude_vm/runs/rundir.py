@@ -1,5 +1,5 @@
 """A run's short-lived directory: where its generated files go - the layer-1 child's configuration, its inventory and
-its variables - for as long as the run lives (docs/architecture/engine.md §16.8).
+its variables - for as long as the run lives (docs/architecture/engine/8-runs.md §16.8).
 
 `make(job)` makes one directory for a run with `tempfile.mkdtemp`, named `aw-run-<the job's ID>-<random>`, at mode
 0700, under the per-user temporary directory (`tempfile.gettempdir()`: the first of `TMPDIR`, `TEMP` and `TMP` that
@@ -12,7 +12,7 @@ once its job is dropped, and a call for another process's job is refused, as `ma
 
 What goes there: the layer-1 child's generated files, and a machine's first use's scratch known-hosts file
 (ssh/connections.py). No secret is ever written here: a named secret, the vault's key, a token, Claude's code and a
-Tailscale key travel on standard input or stay in memory, as today. No control socket is made here either: every
+Tailscale key travel on standard input or stay in memory. No control socket is made here either: every
 shared connection lives in the one control directory (`paths.control_dir`). This module makes and removes the
 directory, and writes no file in it.
 """

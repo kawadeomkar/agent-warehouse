@@ -1,4 +1,4 @@
-"""A release's signed tag, checked with git verify-tag (lib/claude_vm/cli/release.py; docs/architecture/engine.md
+"""A release's signed tag, checked with git verify-tag (lib/claude_vm/cli/release.py; docs/architecture/engine/3-cli.md
 §16.3).
 
 With Ed25519 keys and repositories the test makes in its own directory, and the system's own git and ssh-keygen: a tag

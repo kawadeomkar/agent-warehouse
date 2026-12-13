@@ -1,9 +1,8 @@
 ---
 # The new engine's system play: one machine's system layer, converged by its layer-1 child, which writes the one host's
 # inventory (named by the machine's identity), the configuration and the variables, and starts this play
-# (docs/architecture/engine.md §16.10). Today's three system roles, as they stand and under today's tags, after the
-# opening tasks of the guest play today's product runs: the wait, the base's check by raw, the facts, cloud-init's wait
-# and root's temporary directory, copied here as they stand (tests/unit/test_aw_layer1_play.py holds the two equal).
+# (§16.10). The three system roles, each under its own tag, after the opening tasks: the wait, the base's check by raw,
+# the facts, cloud-init's wait and root's temporary directory (tests/unit/test_aw_layer1_play.py holds their names).
 # Then Tailscale's package, where it is the VPN, by the role's entry system under the tag tailscale, and never in an
 # image; and under common's part, the page writer Claude's sign-in hands claude. Under the tag image alone, an image's
 # part instead: the image entries of common and dev_tools. Nothing here prompts, reports or calls a vendor: the
@@ -14,7 +13,7 @@
 - name: Converge the machine's system layer
   hosts: all
   become: true
-  # Gathered below, once the base check has named anything the machine cannot run, as the guest play today does.
+  # Gathered below, once the base check has named anything the machine cannot run.
   gather_facts: false
   vars:
     # Every variable that makes the connection to the machine, says how its modules run there or how they become
@@ -76,11 +75,11 @@
       - ansible_user
     # The engine waited for the machine before it started this play, and its shared connection carries every login
     # of it: the opening tasks never run wait_for_connection, whose reset would stop that connection
-    # (docs/architecture/engine.md §16.10).
+    # (docs/architecture/engine/10-guest.md §16.10).
     configure_wait_for_connection: false
 
   pre_tasks:
-    # Today's check of the options in effect (playbooks/tasks/host_keys.yml's), made whole: each variable of the
+    # 2.x's check of the options in effect (its host-keys task file's), made whole: each variable of the
     # connection is the inventory's the engine wrote, as written, or set nowhere. Read as the host's own variables are,
     # every source of them laid over the inventory - an extra variable, a variables file beside the play, a vars plugin
     # - since one would loosen the host key's checking or replace the program with no word said. The play's own vars
@@ -120,7 +119,7 @@
     # want of Python, is said by name below rather than as a timeout. Never
     # where configure_wait_for_connection is false, as the new engine's system
     # play sets it: wait_for_connection begins each try by stopping the shared
-    # connection it rides (ssh -O stop) (docs/architecture/engine.md §16.10).
+    # connection it rides (ssh -O stop) (docs/architecture/engine/10-guest.md §16.10).
     - name: Wait for the VM to accept connections
       tags: [always]
       block:
@@ -231,9 +230,8 @@
 
     # The VM chooses what cloud-init prints, so only the names of the modules
     # that failed are quoted, through plain_text. A first boot that failed has
-    # left the VM half set up - a package upgrade cut short, say - and building
-    # it again is the sure way past one that will not happen twice: a mirror,
-    # a download corrupted on its way to the disk.
+    # left the VM half set up - a package upgrade cut short, say; the way past
+    # it is the engine's to say (engine/configure.py's CLOUD_INIT_FAILED).
     - name: Fail with what cloud-init reported
       vars:
         configure_cloud_init_failed: >-
@@ -249,11 +247,6 @@
         msg: >-
           {{ inventory_hostname }}: cloud-init's first boot ended in an error
           ({{ configure_cloud_init_where }}), so the VM may be half set up. /var/log/cloud-init-output.log on it says why.
-          Building it again is the sure way past a failure that will not repeat - a mirror, a corrupted download:
-          just destroy {{ inventory_hostname }}{{ claude_host_flag | default('') }}, then just deploy
-          {{ inventory_hostname }}{{ claude_host_flag | default('') }}. Or repair it by hand, then
-          ANSIBLE_ARGS='-e configure_wait_for_cloud_init=false' just deploy {{ inventory_hostname }} --only
-          configure{{ claude_host_flag | default('') }}.
       when:
         - configure_wait_for_cloud_init | default(true) | bool
         - configure_cloud_init.rc | default(0) not in [0, 2]
@@ -278,7 +271,7 @@
   tasks:
     # A later cloud-init instance (its settings changed in Proxmox, the VM renamed, a repair) would make new SSH host
     # keys, which every computer then refuses, and lock the account's password: this drop-in keeps both, written at
-    # every converge where cloud-init's settings folder is (docs/architecture/engine.md §16.10). A cipassword set in
+    # every converge where cloud-init's settings folder is (§16.10). A cipassword set in
     # Proxmox still puts its own password back at each new instance.
     - name: Look for cloud-init's settings folder
       ansible.builtin.stat:
@@ -303,7 +296,7 @@
       tags: [always]
 
     # Tailscale, where it is the VPN: its package alone, by the role's entry system, imported so that the part's tag
-    # reaches every task it includes. Its join is layer 2's step vpn-join (docs/architecture/engine.md §16.10).
+    # reaches every task it includes. Its join is layer 2's step vpn-join (docs/architecture/engine/10-guest.md §16.10).
     - name: Install Tailscale where it is the VPN
       ansible.builtin.import_role:
         name: tailscale
@@ -311,7 +304,7 @@
       tags: [tailscale]
 
     # The page writer Claude's sign-in hands claude as its BROWSER, which writes the page claude gives it to claude's
-    # own output: one fixed file, root's, under common's part, never a sign-in's (docs/architecture/engine.md §16.10).
+    # own output: one fixed file, root's, under common's part, never a sign-in's (§16.10).
     - name: Put Claude's sign-in page writer on the machine
       ansible.builtin.copy:
         dest: /usr/local/bin/aw-signin-page
@@ -323,7 +316,7 @@
         mode: "0755"
       tags: [common]
 
-    # An image's part of the system layer (engine.md §16.10, "An image"), run under the tag image alone and never in a
+    # An image's part of the system layer (§16.10, "An image"), run under the tag image alone and never in a
     # converge (never): the image entries of common and dev_tools as they stand, each imported so that the tag reaches
     # every task it includes. Claude Code's install is layer 2's; the VPN and the editors' needs are in no image.
     - name: Put common's part of an image on the machine

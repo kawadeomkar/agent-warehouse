@@ -1,5 +1,5 @@
 """The SSH runner: one bounded command on a machine, or one held for a sign-in, over OpenSSH's own ssh as a child
-(docs/architecture/engine.md §16.6).
+(docs/architecture/engine/6-ssh.md §16.6).
 
 A machine is a `Target`, a frozen record of everything its connection is made from: the machine's identity, the one
 IPv4 address it is reached at, the account and the port, the known-hosts file its key is checked against, the one
@@ -14,11 +14,11 @@ account, port, ssh program, options or hop are no longer what the route decided 
 other way of changing one), so that nothing dials a machine by a road the route did not give it: a first use's
 known-hosts file is all that changes after the route. The Proxmox host itself is the second form of it
 (`proxmox_host`), for root SSH and as the hop: no identity, its key in the person's own known-hosts file, taken at first
-use as `ssh` reaches it today, and no mark.
+use as `ssh` reaches it, and no mark.
 
 `argv` builds the whole command line, each value one word and none through a shell: the product's options first, since
 `ssh` keeps the first value it is given for an option, then the hop's, then the person's, then `--`, the address and the
-command joined with `shlex.join`. No `-F`: the person's own `~/.ssh/config` is read, as today, where a key, an agent or
+command joined with `shlex.join`. No `-F`: the person's own `~/.ssh/config` is read, where a key, an agent or
 a jump of theirs is named. Every `ssh` here carries `BatchMode=yes`, so a key that wants a passphrase fails in one
 sentence and never waits at a terminal it cannot reach, and `ControlMaster=no`: a child rides a master the engine opened
 in the shared directory (`connections.py`'s `ensure`), or connects alone where none lives, and is never a master itself.
@@ -54,10 +54,10 @@ session, `sshd` sends it no signal, so a command that neither reads nor writes g
 its far end by its own limit, and `hold` by its deadline where it has one: `timeout` for those seconds, rounded up, so
 that the local end, ended first, is the one the caller sees, and the far end ends where nothing here can end it. An exit
 status of 255 is `ssh`'s own failure, or the command's own 255, or a signal that ended the command, which `ssh` cannot
-pass on: `Unreachable` keeps the lines the command printed, and cannot say which it was. A command that ran and printed
-nothing reads as a machine never reached, and one that printed may go on after a connection lost, so `Unreachable` never
-says that a command did not run: a caller whose command changes something, above all one that must run once, reads the
-machine's state again before it tries the machine again.
+pass on: `Unreachable` keeps the lines the command printed, and cannot say which it was; where it printed and `ssh` said
+nothing, it is `Lost`, which says so (LOST). A command that ran and printed nothing reads as a machine never reached, so
+`Unreachable` never says that a command did not run: a caller whose command changes something, above all one that must
+run once, reads the machine's state again before it tries the machine again.
 
 A secret reaches a child only on its standard input: a `Secret` is revealed in `_bytes` alone, never in a word or a
 variable. Only the address is a value a machine supplied, held to one IPv4 address; nothing else of a machine's reaches
@@ -82,6 +82,8 @@ from typing import TYPE_CHECKING, override
 
 from claude_vm import checks, route, text
 from claude_vm.runs import children
+from claude_vm.schema import printer
+from claude_vm.schema.words import Line
 from claude_vm.secret import Secret
 
 if TYPE_CHECKING:
@@ -96,16 +98,15 @@ if TYPE_CHECKING:
 KNOWN_HOSTS = Path("~/.ssh/agent-warehouse.known_hosts")
 # The person's own known-hosts files, which a first use never writes: the Proxmox host's key alone is kept there.
 PERSONS_KNOWN_HOSTS = (Path("~/.ssh/known_hosts"), Path("~/.ssh/known_hosts2"))
-# The ssh program where ssh_executable names none: the one found on PATH. aw status hands it to today's status engine.
+# The ssh program where ssh_executable names none: the one found on PATH. aw status hands it to status's engine.
 SSH_PROGRAM = "ssh"
 # The policy of the two forms that take a key at first use - a machine's first connection, into a scratch file, and the
-# Proxmox host's, into the person's own file as ansible.cfg's ssh_args take it today - and of every other connection.
+# Proxmox host's, into the person's own file as Ansible's ssh_args take it - and of every other connection.
 ACCEPT_NEW = "accept-new"
 STRICT = "yes"
 
-# Today's limits on a connection to a VM, as status/reach.py has them (tests/unit/test_aw_ssh_runner.py holds them
-# equal, since the new engine imports nothing of status/, which makes TLS contexts): a line of 16 MiB, 45 s in all,
-# 10 s to connect, 20 s to say a first word.
+# The limits on a connection to a VM, as status/reach.py has them (tests/unit/test_aw_ssh_runner.py holds them
+# equal): a line of 16 MiB, 45 s in all, 10 s to connect, 20 s to say a first word.
 LINE_BYTES = 16 * 1024 * 1024
 SECONDS = 45
 CONNECT_SECONDS = 10
@@ -115,7 +116,7 @@ START_SECONDS = 20
 # after them and the forwards' clearing after PreferredAuthentications (_pinned): a child, never a master; no prompt,
 # ever; the computer's X display never handed to the machine, and no program run here for a connection (each known to
 # every OpenSSH, so pinned, where a person's ForwardX11 yes or Ubuntu's own ForwardX11Trusted would otherwise reach
-# it); today's limits on a connection and on its silence; a key and nothing else; no terminal; and ssh's own words kept
+# it); the limits on a connection and on its silence; a key and nothing else; no terminal; and ssh's own words kept
 # to its errors (the hop's ssh keeps INFO, which route.py reads).
 FIRST = ("ControlMaster=no", "BatchMode=yes", "ForwardX11=no", "PermitLocalCommand=no")
 MACHINE_FIRST = ("GlobalKnownHostsFile=/dev/null",)  # §16.6
@@ -492,13 +493,14 @@ def _given(given: object) -> tuple[tuple[str, str], ...]:
     """The person's own options for a machine, held: each an option ssh names, given once, never one the product
     writes itself or one that would loosen the host key's check (REFUSED_OPTIONS), or one that undoes what every
     connection holds (UNDOING_OPTIONS), each said by name - by the name it was given, ssh's other names among them -
-    StrictHostKeyChecking only as yes, each value one line."""
+    StrictHostKeyChecking only as yes, each value one line of text. An option is said by a spelling these tables hold,
+    else by its place (_said): never as typed, which may be a secret pasted in the wrong place."""
     if isinstance(given, Mapping):
         given = tuple(given.items())
     if not isinstance(given, tuple) or not all(isinstance(pair, tuple) and len(pair) == 2 for pair in given):
         raise Refused("vm_ssh_options is a mapping of ssh's option names to values")
-    seen: set[str] = set()
-    for name, value in given:
+    seen: dict[str, int] = {}
+    for place, (name, value) in enumerate(given, 1):
         if not isinstance(name, str) or not _OPTION.fullmatch(name):
             raise Refused("vm_ssh_options names each option as ssh does: a letter, then letters and digits")
         lower = name.lower()
@@ -515,16 +517,37 @@ def _given(given: object) -> tuple[tuple[str, str], ...]:
                 " and no program or library of its own run here for a connection: take it out of vm_ssh_options"
             )
         if lower in seen:
-            raise Refused(f"vm_ssh_options gives {name} twice")
-        seen.add(lower)
+            if lower in _KNOWN:
+                raise Refused(f"vm_ssh_options gives {_KNOWN[lower]} twice")
+            first = _said(seen[lower])
+            raise Refused(f"in vm_ssh_options, {_said(place)} names the same option as {first}: give each once")
+        seen[lower] = place
+        if isinstance(value, (bool, int, float)):
+            raise Refused(
+                f"vm_ssh_options takes each value as text, and the value for {_said(place, lower)} is "
+                f"{'a yes or no' if isinstance(value, bool) else 'a number'}: in the {{name: value}} form, quote it,"
+                " as {ServerAliveInterval: '30'} or {TCPKeepAlive: 'yes'}, or write name=value,name=value"
+            )
         if not isinstance(value, str) or not value.strip() or _CONTROL.search(value):
-            raise Refused(f"vm_ssh_options' value for {name} is one line of text")
+            raise Refused(f"vm_ssh_options' value for {_said(place, lower)} is one line of text")
         if lower == STRICT_OPTION and value.strip().lower() != STRICT:
             raise Refused(
                 "vm_ssh_options sets StrictHostKeyChecking to other than yes: the host key's checking is only ever made"
                 " as strict as the product makes it"
             )
     return given
+
+
+_KNOWN = {**REFUSED_OPTIONS, **UNDOING_OPTIONS, STRICT_OPTION: "StrictHostKeyChecking"}
+_PLACES = ("first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth")
+
+
+def _said(place: int, lower: str = "") -> str:
+    """An option of vm_ssh_options as a refusal says it: by ssh's spelling where _KNOWN holds its name in lower case,
+    else by its place among those given (1 the first), never as it was typed."""
+    if lower in _KNOWN:
+        return _KNOWN[lower]
+    return f"the {_PLACES[place - 1]} option" if place <= len(_PLACES) else f"option number {place}"
 
 
 def _control_name(target: Target) -> str:
@@ -757,7 +780,7 @@ class Limits:
                 raise Refused(f"the limit {name} is a number of seconds, more than 0")
 
 
-# Today's: a line of 16 MiB, 45 s in all, 20 s to say a first word, 64 KiB of standard error (status/reach.py's), and
+# A line of 16 MiB, 45 s in all, 20 s to say a first word, 64 KiB of standard error (status/reach.py's), and
 # four of the longest lines in all.
 LIMITS = Limits()
 # ssh -G's: it reads the configuration and dials nothing, though a person's Match exec may take a few seconds.
@@ -814,7 +837,32 @@ class Unreachable:
     lines: tuple[str, ...] = ()
 
 
+@dataclasses.dataclass(frozen=True)
+class Lost(Unreachable):
+    """ssh exited 255 and said nothing once the command had begun (it had printed): the connection lost, as across a
+    sleep, or the command ended there with no status to pass on. said is LOST, with the run's own log's line."""
+
+
 Result = Done | Cut | Silent | TimedOut | Unreachable
+
+# §16.6
+LOST = (
+    "the connection to the machine ended once its command had begun, and ssh said nothing: lost, as across a sleep or"
+    " a change of network, or the command ended there; it may have run there, or be running still ({logs} has what"
+    " this run kept, where it keeps a log)"
+)
+# §16.6
+UNSAID = (
+    "the machine was not reached, or its connection ended before the command printed anything, and ssh said nothing"
+    " (exit 255): it may have run there"
+)
+
+
+def unreached(result: Unreachable, words: str) -> str:
+    """What an Unreachable says: a Lost's sentence, UNSAID where ssh said nothing, else words, the caller's own for
+    ssh's words."""
+    return result.said if isinstance(result, Lost) else words if result.said else UNSAID
+
 
 # §16.6
 OPEN = 45.0
@@ -1112,7 +1160,11 @@ class _Output:
         return None
 
 
-def _result(process: Process, output: _Output, said: str, timed_out: bool = False, silent: bool = False) -> Result:
+def _result(
+    process: Process, output: _Output, said: str, job: str | None, timed_out: bool = False, silent: bool = False
+) -> Result:
+    """How the child ended. job names the run's log a Lost names: None where the caller ended the child, which no
+    lost connection explains."""
     lines = tuple(output.lines)
     if silent:
         return Silent(said)
@@ -1121,7 +1173,9 @@ def _result(process: Process, output: _Output, said: str, timed_out: bool = Fals
     if output.cut is not None:
         return Cut(output.cut, lines, said)
     if process.returncode == 255:
-        return Unreachable(said, lines)
+        if said or not output.spoke or job is None:
+            return Unreachable(said, lines)
+        return Lost(printer.said(LOST, {"logs": Line("logs", {"job": job})}), lines)
     assert process.returncode is not None
     return Done(process.returncode, lines, said)
 
@@ -1207,7 +1261,7 @@ async def _ran(
         _kill(process)
         await _reaped(process)
         said = await _collected(saying)
-        return _result(process, output, said, timed_out=timed_out, silent=silent)
+        return _result(process, output, said, job.id, timed_out=timed_out, silent=silent)
     finally:
         # However the call ends - a breach, its caller cancelled, started raising - nothing of it is left running.
         _kill(process)
@@ -1228,11 +1282,13 @@ class Held:
     its standard input when the caller has one, bytes written after it, its output read while it runs, its end the
     caller's, its deadline's or the run's (children.py's registry)."""
 
-    def __init__(self, process: Process, limits: Limits, deadline: float | None) -> None:
+    def __init__(self, process: Process, limits: Limits, deadline: float | None, job: str) -> None:
         import asyncio
 
         loop = asyncio.get_running_loop()
         self.process = process
+        self._job = job
+        self._ended_here = False
         self._input = process.stdin
         self._output = _Output(process.stdout, limits)
         self._said = _Said(process.stderr, limits.said)
@@ -1350,6 +1406,7 @@ class Held:
         if self._timer is not None:
             self._timer.cancel()
         if self.process.returncode is None and self._reaping is None:
+            self._ended_here = True
             _kill(self.process, signal.SIGTERM)
             try:
                 await asyncio.wait_for(asyncio.shield(self._ending(killed=False)), END_GRACE)
@@ -1368,15 +1425,16 @@ class Held:
         if self._timer is not None:
             self._timer.cancel()
         said = await _collected(self._said)
-        return _result(self.process, self._output, said, timed_out=self._timed_out)
+        job = None if self._ended_here else self._job
+        return _result(self.process, self._output, said, job, timed_out=self._timed_out)
 
 
 class Forwarded(Held):
     """A held forward (forward): its standard input a pipe held open and never written, whose end its far end reads,
     kept from its process (process.stdin is None); every writer refused (_stdin), close() its end."""
 
-    def __init__(self, process: Process, limits: Limits, deadline: float | None) -> None:
-        super().__init__(process, limits, deadline)
+    def __init__(self, process: Process, limits: Limits, deadline: float | None, job: str) -> None:
+        super().__init__(process, limits, deadline, job)
         process.stdin = None
 
     @override
@@ -1411,7 +1469,7 @@ async def _held[H: Held](
     try:
         if started is not None:
             started(process)
-        return kind(process, limits, deadline)
+        return kind(process, limits, deadline, job.id)
     except BaseException:
         _kill(process)
         await _reaped(process)

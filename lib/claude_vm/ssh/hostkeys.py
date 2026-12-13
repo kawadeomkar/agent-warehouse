@@ -1,5 +1,5 @@
 """A machine's SSH host key: a key line parsed, filed under the machine's identity in the product's own known-hosts
-file, and taken at a first connection from a scratch file of its own (docs/architecture/engine.md §16.6).
+file, and taken at a first connection from a scratch file of its own (docs/architecture/engine/6-ssh.md §16.6).
 
 A machine is named by its identity, `agent-warehouse-<its SMBIOS UUID>` (`checks.HOST_KEY_ALIAS_RE`), which Proxmox
 holds and the machine cannot change, never by the address it reports: no function here takes an address. `parse` holds

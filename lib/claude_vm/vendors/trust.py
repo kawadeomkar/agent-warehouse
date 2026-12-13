@@ -1,5 +1,5 @@
 """The computer's certificates: certifi's list, with the file the setting tls_ca_file names added to it, and the TLS
-context made from them alone (docs/architecture/engine.md §16.7).
+context made from them alone (docs/architecture/engine/7-vendors.md §16.7).
 
 GitHub, Tailscale and the download servers are verified against them, and so is the Proxmox API wherever its host keeps
 no anchor file of its own (pve/pin.py). certifi's bundle is named by the path certifi gives, the same on every system;
@@ -24,7 +24,7 @@ from ..schema.words import Line
 
 # The computer's setting that names a file of certificates added to certifi's: every refusal of a file names it.
 SETTING = "tls_ca_file"
-# What a context verifies with beside the files: the flags the standard library's ready-made context sets, and today's
+# What a context verifies with beside the files: the flags the standard library's ready-made context sets, and Python's
 # requests on it, which a context made by hand, as this one is, lacks.
 FLAGS = ssl.VERIFY_X509_STRICT | ssl.VERIFY_X509_PARTIAL_CHAIN
 

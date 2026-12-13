@@ -1,7 +1,7 @@
 """A line typed at a terminal for a verb of the new engine that is no run - `aw vault`'s questions, `aw host
 --remove`'s, `aw settings edit`'s and deploy's where no menu is drawn - read in the main thread with Python's own Ctrl-C
 armed, so that a Ctrl-C whose handler is due as the wait begins raises within STEP, never once a line is typed. A
-run's questions are runs/ask.py's, read on its loop (docs/architecture/engine.md §16.8)."""
+run's questions are runs/ask.py's, read on its loop (docs/architecture/engine/8-runs.md §16.8)."""
 
 from __future__ import annotations
 

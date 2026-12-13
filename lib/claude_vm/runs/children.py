@@ -1,8 +1,8 @@
 """The one way a run starts a child: in a process group or a session of its own, with the job's marker, with the
 signals at their defaults, handed no descriptor but those its caller names and never a lock (docs/architecture/
-engine.md §16.8).
+§16.8).
 
-`MARKER`, `AGENT_WAREHOUSE_JOB`, carries the job's ID into every process a run starts, as today's MCP jobs set it.
+`MARKER`, `AGENT_WAREHOUSE_JOB`, carries the job's ID into every process a run starts, as the MCP server's jobs set it.
 `start` gives each child the marker itself, whatever environment it is handed, so no caller can forget it; `unmarked`
 takes it out, for the two kinds of child that must not carry it, which a run never ends: a shared SSH master, which
 other runs may ride after this one ends, and a child meant to outlive its run (`outlive`). A run carries no marker of
@@ -58,11 +58,11 @@ from claude_vm.schema import patterns
 
 if TYPE_CHECKING:
     import subprocess
-    from asyncio import AbstractEventLoop
+    from asyncio import AbstractEventLoop, CancelledError, Future
     from asyncio.subprocess import Process
 
-# The variable that carries the job's ID into every process a run starts: today's MCP jobs' name. Whatever reads it
-# matches the job's ID, never the name alone, since today's jobs and the new engine's live in different folders.
+# The variable that carries the job's ID into every process a run starts: the MCP server's jobs' name. Whatever reads it
+# matches the job's ID, never the name alone, since the MCP server's jobs and a run's live in different folders.
 MARKER = "AGENT_WAREHOUSE_JOB"
 
 # How a child is kept from the run's terminal: a process group of its own, or a session of its own.
@@ -430,25 +430,57 @@ async def start(
     _refuse_locks([*handed, *_inherited(stdout, stderr)])
     environment = unmarked(env) if kind == MASTER else {**env, MARKER: job_id}
     watching(asyncio.get_running_loop())
-    process = await asyncio.create_subprocess_exec(
-        *words,
-        stdin=stdin,
-        stdout=stdout,
-        stderr=stderr,
-        env=environment,
-        close_fds=True,
-        pass_fds=tuple(pass_fds),
-        preexec_fn=_default_signals,
-        cwd=cwd,
-        process_group=0 if own == GROUP else None,
-        start_new_session=own != GROUP,
+    creating = asyncio.ensure_future(
+        asyncio.create_subprocess_exec(
+            *words,
+            stdin=stdin,
+            stdout=stdout,
+            stderr=stderr,
+            env=environment,
+            close_fds=True,
+            pass_fds=tuple(pass_fds),
+            preexec_fn=_default_signals,
+            cwd=cwd,
+            process_group=0 if own == GROUP else None,
+            start_new_session=own != GROUP,
+        )
     )
+    cancel = await _waited(creating)
+    if cancel is not None:
+        if not creating.cancelled() and creating.exception() is None:
+            cancel = await _ended(creating.result()) or cancel
+        raise cancel
+    process = creating.result()
     if kind != MASTER:
         # Entered under its kind for the run's end; a shared master never, since no run ends one.
         _CHILDREN.setdefault(job_id, []).append(Child(kind, process, _program(words)))
     else:
         _OPENING.append(process)
     return process
+
+
+async def _waited[T](future: Future[T]) -> CancelledError | None:
+    """future waited for to its end through any cancel of the caller's (§16.8): the last cancel caught, or None."""
+    import asyncio
+
+    cancel = None
+    while not future.done():
+        try:
+            await asyncio.wait([future])
+        except asyncio.CancelledError as error:
+            cancel = error
+    return cancel
+
+
+async def _ended(process: Process) -> CancelledError | None:
+    """process's group ended as the SSH runner ends a cancelled call's, its second signal included, and waited for
+    through any cancel (§16.6, §16.8): the last cancel caught, or None."""
+    import asyncio
+
+    from claude_vm.ssh import runner
+
+    runner._kill(process)
+    return await _waited(asyncio.ensure_future(runner._reaped(process)))
 
 
 def outlive(job: jobs.Job, argv: Sequence[str], env: Mapping[str, str]) -> subprocess.Popen[bytes]:

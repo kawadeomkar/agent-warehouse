@@ -1,9 +1,8 @@
-# The Claude terminal of a task the user starts in an editor's window (playbooks/code.yml): fixed text, copied to
+# The Claude terminal of a task the user starts in an editor's window (aw code's): fixed text, copied to
 # the VM unchanged into the helpers' directory of code's own directory there, and run by code's task, or by a task
 # of the user's own, as `bash <this file>`, with no arguments, in the folder the terminal opens in. Any editor's:
 # nothing in it is one editor's, and a task of the user's own names its path, so the path stays. The line without
-# claude names aw where AGENT_WAREHOUSE_PROGRAM is exactly aw, as the new engine's task sets it, and just for any
-# other value or none, as today's code.yml and a task of the user's own leave it: never the value itself.
+# claude names aw.
 #
 # Each run is a terminal of its own, so several can run side by side, and none starts a second claude on a
 # conversation a claude already has open: two processes would write one transcript. Claude Code keeps a registry
@@ -26,14 +25,13 @@
 # repository's root, whose json.py, subprocess.py or re.py would then run in place of the standard library's -
 # before Claude Code asks whether the folder is trusted, and able to have the check ask for a --continue. -I also
 # leaves out the PYTHON* variables and the user's site-packages. A pid counts as a running claude as the modules
-# count it, playbooks/module_utils/agent_warehouse.py's four functions below copied unchanged (a test holds them
+# count it, the helper's agent_warehouse.py's four functions below copied unchanged (a test holds them
 # equal): the native binary, or Claude Code's npm package under node, by the process's argv, from /proc or ps; one
 # whose argv cannot be read counts as running.
 #
 # No exec, so the script ends with exit 0 whatever claude did.
 if ! command -v claude >/dev/null 2>&1; then
-  case ${AGENT_WAREHOUSE_PROGRAM-} in aw) program=aw;; *) program=just;; esac
-  printf '%s\n' "Claude Code is not installed on this VM yet: on your machine, $program deploy <vm> --only configure."
+  printf '%s\n' "Claude Code is not installed on this VM yet: on your machine, aw deploy <vm> --only configure."
   exit 0
 fi
 python3 -I - "$PWD" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}" >/dev/null 2>&1 <<'EOF'
@@ -45,7 +43,7 @@ import subprocess
 import sys
 
 
-def alive(pid):
+def alive(pid: int) -> bool:
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
@@ -57,13 +55,13 @@ def alive(pid):
     return True
 
 
-def is_claude(argv):
+def is_claude(argv: list[str]) -> bool:
     """Whether a process's argv is Claude Code's: the native binary, or the npm package under node."""
     names = [os.path.basename(arg) for arg in argv[:2]]
     return "claude" in names or any("@anthropic-ai/claude-code" in arg for arg in argv[:2])
 
 
-def process_argv(pid, proc="/proc"):
+def process_argv(pid: int, proc: str = "/proc") -> list[str] | None:
     """The argv of process ``pid``, from /proc where there is one, else ps; None when it cannot be read."""
     if os.path.isdir(os.path.join(proc, "self")):
         try:
@@ -87,7 +85,7 @@ def process_argv(pid, proc="/proc"):
     return found.stdout.split()
 
 
-def running_claude(pid, proc="/proc"):
+def running_claude(pid: int, proc: str = "/proc") -> bool:
     """Whether ``pid`` is a running claude. A pid reused by another program since is not; one unreadable is."""
     if not alive(pid):
         return False

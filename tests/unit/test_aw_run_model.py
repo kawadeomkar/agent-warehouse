@@ -1,5 +1,5 @@
 """A run as a person reads it, from a verb's declared stages and its events (lib/claude_vm/runs/model.py and
-runs/stages.py; docs/architecture/engine.md §16.8).
+runs/stages.py; docs/architecture/engine/8-runs.md §16.8).
 
 Canned lists of events, as a run emits them, and what the model holds after each: a deploy of one machine, of three,
 one with a machine failing in configure, one waiting for a sign-in, and one a person cancelled. NEXT STEPS is said once
@@ -36,10 +36,10 @@ import itertools
 import pytest
 from aw_kit import imports_of
 from harness import REPO
+from test_run_view import PLAYBOOK_RUNS
 
 from claude_vm.fleet import paths
 from claude_vm.run import next_steps as todays_next_steps
-from claude_vm.run import recipes
 from claude_vm.runs import job as jobs
 from claude_vm.runs import model
 from claude_vm.runs.stages import DEPLOY, Declared, Stage, Step
@@ -1055,19 +1055,13 @@ def test_a_machines_failed_end_right_after_a_failed_step_of_its_open_stage_says_
     assert more.marks(stage, other) == {"alpha": "failed"}
 
 
-# Today's repository sync's steps of the editor's window (main's #299 to #305), which the engine does not run yet: the
-# repo-sync port card runs them.
-REPO_SYNC_STEPS = ("read the repo", "carry the repo")
-
-
 def test_deploys_stages_are_todays_labels() -> None:
-    todays = recipes.RECIPES["deploy"]
+    todays = PLAYBOOK_RUNS["deploy"]
     assert [stage.label for stage in DEPLOY.stages] == [stage.key for stage in todays.stages]
     assert [stage.quiet for stage in DEPLOY.stages] == [stage.quiet for stage in todays.stages]
     assert [stage.each_machine for stage in DEPLOY.stages] == [stage.vms for stage in todays.stages]
     for ours, theirs in zip(DEPLOY.stages, todays.stages, strict=True):
-        theirs_labels = [step.label for step in theirs.steps if step.label not in REPO_SYNC_STEPS]
-        assert [step.label for step in ours.steps] == theirs_labels, ours.key
+        assert [step.label for step in ours.steps] == [step.label for step in theirs.steps], ours.key
     assert DEPLOY.title == "deploy" and DEPLOY.stage("sign-in").step("github").label == "GitHub"
     assert DEPLOY.stage("build") is None and DEPLOY.stage("configure").step("common") is None
 
