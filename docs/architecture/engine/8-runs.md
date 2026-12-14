@@ -1007,7 +1007,11 @@ writes the declaration: `Declared(title, stages)`, each `Stage` with a key, whic
 person reads, its `Step`s (each a key and a label), whether its work is each machine's (its rows mark each machine; the
 template's and the golden template's are the host's and mark none), and whether it is quiet (counted, and drawn only
 once something in it failed). Keys are lower-case words joined by hyphens; a stage declares every step its events may
-name, or none. Pure data. `stages.DEPLOY` is `deploy`'s, with 2.x's labels (`lib/claude_vm/run/recipes.py`): template,
+name, or none. Pure data. A run declares the steps it may run, as its options leave them (destroy's, login's and
+configure's `declared`), and a declared step a machine passes over by what the run reads of it ends skipped where the
+run decides it, with no begin, so that a step is drawn to come only while the run may still run it (card C60): a run
+never leaves a step it passed over drawn as one still to come. `stages.DEPLOY` is `deploy`'s, with 2.x's labels
+(`lib/claude_vm/run/recipes.py`): template,
 provision, configure, SSH aliases, sign in (Claude, GitHub, Tailscale), editor (the window's ten steps), a quiet
 finish, golden template.
 
@@ -1033,7 +1037,7 @@ makes it (a tab, a line break and Unicode's format characters stay, and a drawer
 | Event | What the model makes of it |
 |---|---|
 | `stage`, its text a stage's key | No `outcome`: the stage begins. `outcome` done, skipped or failed (with `why`): it ends, and so does whatever of its steps is still open for it |
-| `step`, its text a step's key, `stage` its stage | Begins or ends that step as a stage does; its start begins its stage where that had not begun for its machine, never one that has ended for it (its failure and its time kept) |
+| `step`, its text a step's key, `stage` its stage | Begins or ends that step as a stage does (one that ends skipped with no begin is passed over, `Part.passed`); its start begins its stage where that had not begun for its machine, never one that has ended for it (its failure and its time kept) |
 | `step` that names no stage | A line of a machine's work (each of layer 1's events): kept as that machine's latest line, beginning and ending nothing |
 | `report` | Kept whole, in order, to be printed above the region |
 | `waiting` | Opens the wait of its machine and its `section`, in place of one open; an empty text ends that wait alone |
@@ -1104,7 +1108,8 @@ leads with left out, cut; a long name is cut before those first two, and the clo
 come, on a line each); a run of one stage drawn as its steps; and a footer (the run's clock, the stage or step it is at,
 waiting for you, stopping once a person stopped it, the log). `title_text(now)` says where the run is, waiting for you, or
 how it ended (done, failed, stopped, declined), with no percentage, since nothing counts tasks. `ended_lines(now)` gives a line as
-each step and stage ends, and as each wait begins, for output that is no terminal, in its columns and the order they
+each step (but one passed over, `Progress.passed`: every part of it ended skipped with no begin) and stage ends, and
+as each wait begins, for output that is no terminal, in its columns and the order they
 happened: a stage of each machine's work is said once every machine of the run is through it or ended (or the run is
 over), so a fleet whose machines reach a stage one after another says it once; a wait is said once, with its stage and
 step, whose and what it waits for, a wait for you said so (`⏸ sign in / Claude ... waiting for you · alpha: Approve the
@@ -1119,7 +1124,8 @@ which no event, record or log holds. `summary(now, cols, color, next_steps)` giv
 ended (done; done with the machines that failed; failed, and where, with the run's own why in place of the clock where
 it failed of its own error; stopped, and where; or `declined · <time>`, a run the person declined, its head alone, as
 with no ✗ and no failed count), each stage's mark and time with each machine's mark and its steps' times and your time in
-them, what it never reached, each machine's reports a line each (the run's own under THIS MACHINE) but what NEXT STEPS
+them (but a step passed over, which did nothing: drawn `–` while the run went on, it is said in neither), what it
+never reached, each machine's reports a line each (the run's own under THIS MACHINE) but what NEXT STEPS
 says whole, and the totals; NEXT STEPS itself is the caller's to print after it, as a run of the repository's prints it. No line of a
 frame or a summary is wider than `cols - 1`. A machine is said by the name a person chose (the model's `name`), never by
 its identity, wherever a machine is said: the title, the marks, a line of work, a wait, a report's head, a failure's

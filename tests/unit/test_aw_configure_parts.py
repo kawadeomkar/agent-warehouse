@@ -33,7 +33,7 @@ from test_aw_configure import TOUCHED, Swapped, _provisioned, _tasks
 from test_aw_create import Made, _making, _ok, _open
 from test_aw_tailscale import KEYS, NODE, ON_STDIN
 
-from claude_vm.engine import aliases, configure, fleet
+from claude_vm.engine import aliases, configure, deploy, fleet
 from claude_vm.engine.record import Record
 from claude_vm.fleet import hosts, overrides, paths, sealed
 from claude_vm.guest import desired, system
@@ -213,10 +213,45 @@ def test_layer_2_s_steps_are_today_s_order_each_of_its_part() -> None:
     for part, names in {**STOOD_IN, "tailscale": ("vpn-join",)}.items():
         made = configure.layer_2(part)
         assert tuple(each.name for each in made) == names and {each.part for each in made} == {part}
+        assert configure.PART_STEPS[part] == names
     declared = [each.key for each in configure.STEPS]
     assert [key for key in declared if key in ORDER] == ORDER
     with pytest.raises(ValueError):
         configure.layer_2("common")
+
+
+def test_a_configure_declares_only_the_steps_its_options_leave_it() -> None:
+    # Card C60: a step its options rule out is never declared, so never drawn to come: start without --start, the key
+    # without --remove-key, a part --tags leaves out; a dry run declares what it reads.
+    def keys(plan: configure.Plan, check: bool = False) -> list[str]:
+        [stage] = configure.declared(plan, check=check).stages
+        assert stage.key == configure.STAGE
+        return [each.key for each in stage.steps]
+
+    every = [each.key for each in configure.STEPS]
+    layer_2 = [key for part in configure.LAYER_2 for key in configure.PART_STEPS[part]]
+    assert keys(configure.Plan.read()) == [key for key in every if key not in ("start", "key")]
+    assert keys(configure.Plan.read(None, True)) == [key for key in every if key != "key"]
+    removing = dataclasses.replace(configure.Plan.read(), remove_key="SHA256:held")
+    assert keys(removing) == [key for key in every if key != "start"]
+    assert keys(configure.Plan.read("common")) == ["reach", "system", "home", "alias"]
+    claude = ["claude-install", "claude-settings", "remote-control"]
+    assert keys(configure.Plan.read("claude_code")) == ["reach", *claude, "home", "alias"]
+    assert keys(configure.Plan.read("tailscale")) == ["reach", "tailscale", "vpn-join", "home", "alias"]
+    assert keys(configure.Plan.read(), check=True) == ["reach", "system", *layer_2]
+    assert keys(dataclasses.replace(removing, start=True), check=True) == ["reach", "system", *layer_2]
+    assert keys(configure.Plan.read("tailscale"), check=True) == ["reach", "system", "vpn-join"]
+    assert keys(configure.Plan.read("claude_code"), check=True) == ["reach", *claude]
+    # deploy's: the stage's own, and the chain's configure stage, as the plan declares it.
+    plan = configure.Plan.read("common")
+    assert deploy.declared(configure.STAGE, True, plan) == configure.declared(plan)
+    assert deploy.declared(configure.STAGE, True, plan, check=True) == configure.declared(plan, check=True)
+    for images in (True, False):
+        chain = deploy.declared(None, images, plan)
+        kept = [each.key for each in deploy.CHAIN.stages if images or each.key != deploy.GOLDEN]
+        assert [each.key for each in chain.stages] == kept
+        assert chain.stage(configure.STAGE) == configure.declared(plan).stages[0]
+    assert deploy.declared("provision", True, plan).stages[0].key == "provision"
 
 
 def test_the_join_field_s_one_writer_adds_and_sets_the_stage_and_keyed_only_where_given(monkeypatch) -> None:

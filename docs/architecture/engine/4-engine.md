@@ -707,7 +707,10 @@ the comparison does not hold it). With golden images on, each clone asks `golden
 section for a golden of its key (`Making._chosen`), which passes the same cloud-init check (one that does not is left, and another built in its place); the base is judged again
 all the same, and is what is cloned where no golden is of the key, its disk is too small for one, an image option
 holds a secret or the goldens cannot be read, each said. A VM cloned from a golden is configured in full, as any new
-VM: its options are the image's, since its key and its configure are made from the same settings. Then for each VM, each step an event of the run and each safe to run again:
+VM: its options are the image's, since its key and its configure are made from the same settings. Then for each VM, each step an event of the run and each safe to run again;
+a step the VM passes over ends skipped where the run decides it (the clone of a VM there already, the settings and the
+resize where nothing needs configuring, the resize of a disk large enough, the start of a running VM), so that the live
+view draws none of them to come (card C60):
 
 - **The clone.** Under the short section `nextid-<host>` the next free VMID is asked for and the clone sent onto it,
   full, onto `proxmox_storage`, into the pool, carrying the record's first form (kind `vm`, stage `cloning`, the name
@@ -989,7 +992,10 @@ line that answers it, exit 1. In the run, the live view made first:
   limit.
 - **Its release**, with `destroy_release` on (it is by default), `engine/release.py`'s three steps after the save, in a
   stage `release` of its own (with the save off, it holds the start, the reach, the sudo and the pause the save would
-  have: one route, one reach, one sudo step and one `Password` serve both). A release never stops the deletion: each step is caught
+  have: one route, one reach, one sudo step and one `Password` serve both). A step of the save's, the release's or the
+  deletion's the VM passes over ends skipped there, so that none is drawn to come (card C60): the start of a running
+  VM, the stop of a stopped one, the sudo of one not reached, the pause where sudo failed, and the sessions, or the
+  release's steps, of one not reached or whose sudo failed. A release never stops the deletion: each step is caught
   (`release.caught`) and said as `<part>: <what became of it>`, in one line `Released - ...` before the deletion's (or
   `it had nothing signed in to end`); a read a step cannot make (lost, timed out, or answered with nothing it can read:
   `claude auth status`, the token gh holds, `tailscaled`'s unit, `tailscale status --json`) is said `could not be
@@ -1123,7 +1129,12 @@ each VM the body of a run over several machines (`fleet_run.each`, at most `run_
 whose end is the runner's: `Configuring.run` returns what it says (configured, or left stopped), raises `Failed` to fail
 and `asyncio.CancelledError` where the run's stop ended it. Then for each VM, each step an event of the run, declared as
 configure's (`DECLARED`: start, reach, key taken off, system layer, layer 2's steps, Tailscale's package and its join,
-home, alias), and layer 1's own events lines of that machine's work:
+home, alias), and layer 1's own events lines of that machine's work. A run declares those its options leave it
+(`declared`, card C60): start only with `--start`, the key only with `--remove-key`, the system layer and layer 2's
+steps of the parts `--tags` names; a dry run reach, the system layer and layer 2's steps alone. A declared step a VM
+passes over by what the run reads of it and its host (the chain's start on a running VM, Tailscale's package where
+`vpn` is not tailscale, the alias where none is written) ends skipped as the VM goes on (`_passed`), before it is
+reached, so that the live view draws no step to come that the run will never run:
 
 - **Provisioned and running.** A VM whose record is not provisioned fails, naming the provision line. A stopped one is
   said and left, never waited on, unless the plan starts it (`start`, which only the whole chain gives: `deploy`
@@ -1518,7 +1529,7 @@ starting and configuring it), whose state was not read
 its `vm_ssh_options` say) or not answering is said, with the line that signs it in later, and failed at the end; one
 with no name, which no line can name, is said by its name and VMID (`target.said`) and passed; `routes.Unusable` alone stops the run. Then, one machine
 after another, never two `attend` calls at once, each provider asked (`--only`'s one, else every one built, in 2.x's
-order: Claude, GitHub, Tailscale) reads that machine's state, nothing changed on it, and says it with NEXT STEPS's line; where
+order: Claude, GitHub, Tailscale; the run declares only those, `declared`) reads that machine's state, nothing changed on it, and says it with NEXT STEPS's line; where
 the provider's `wanted` says a sign-in is wanted there, from that machine's facts alone (`Facts`: each provider's state
 read and how its sign-in ended, kept per machine, never one fact for the run, so that GitHub's and Tailscale's decide
 from Claude's skip or answer on that machine), and a person can answer (a terminal, as `runs/ask.py`'s `terminal`

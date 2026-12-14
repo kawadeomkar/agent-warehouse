@@ -233,11 +233,16 @@ class Kept:
             self.said[event.machine] = event.text
 
 
-def declared(stage: str | None, images: bool) -> Declared:
-    """What a run of the stage declares: the chain's golden template only where golden images are on (images)."""
+def declared(stage: str | None, images: bool, plan: configure.Plan, *, check: bool = False) -> Declared:
+    """What a run of the stage declares: the chain's golden template only where golden images are on (images), and
+    configure's steps those its plan may run (configure.declared, a dry run's where check)."""
+    configuring = configure.declared(plan, check=check)
+    if stage == configure.STAGE:
+        return configuring
     if stage is not None:
         return DECLARED.get(stage, create.DECLARED)
-    return CHAIN if images else Declared(CHAIN.title, tuple(each for each in CHAIN.stages if each.key != GOLDEN))
+    stages = (configuring.stages[0] if each.key == configure.STAGE else each for each in CHAIN.stages)
+    return Declared(CHAIN.title, tuple(each for each in stages if images or each.key != GOLDEN))
 
 
 async def _golden(ctx: Context, host: fleet.Host, route: routes.Route, choices: Sequence[golden.Choice]) -> None:
@@ -444,7 +449,9 @@ def deploy(run: Any, **values: object) -> int:
 
         view = live.Live(
             ctx.job,
-            declared(configure.STAGE if check else stage, settings[golden.SETTING].value is True),
+            declared(
+                configure.STAGE if check else stage, settings[golden.SETTING].value is True, configuring, check=check
+            ),
             verbosity=verbosity if isinstance(verbosity, int) else 0,
             cancelled=ctx.cancelled,
             title=title,
