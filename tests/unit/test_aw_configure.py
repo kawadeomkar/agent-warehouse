@@ -376,10 +376,17 @@ def swapped(monkeypatch, tmp_path, made, engine_guard) -> Swapped:
 
 
 def _configured(
-    names: tuple[str, ...], plan: configure.Plan, job: jobs.Job, short: Path | None = None, kept: list | None = None
+    names: tuple[str, ...],
+    plan: configure.Plan,
+    job: jobs.Job,
+    short: Path | None = None,
+    kept: list | None = None,
+    *,
+    aliased: bool = True,
 ) -> tuple[configure.Configured, ...]:
     """The frame run in this process, against the fleet's host as a run opens it: its environment's HOME short where
-    given, short enough for a shared connection's socket in its .ansible/cp; its context put in kept, where given."""
+    given, short enough for a shared connection's socket in its .ansible/cp; its context put in kept, where given; its
+    aliases off where aliased is false, as claude_ssh_config: false has them."""
     where = paths.home(REPO)
 
     async def body() -> tuple[configure.Configured, ...]:
@@ -390,7 +397,7 @@ def _configured(
             kept.append(ctx)
         with fleet.connect(where, hosts.reach(hosts.Layout(where), Request())) as opened:
             environ = opened.environ if short is None else {**opened.environ, "HOME": str(short)}
-            host = dataclasses.replace(opened, environ=environ)
+            host = dataclasses.replace(opened, environ=environ, aliases=opened.aliases and aliased)
             return await configure.configure(ctx, host, names, plan)
 
     return asyncio.run(body())
@@ -909,15 +916,18 @@ def test_a_stopped_vm_is_started_first_where_the_plan_says(made, job, heard, swa
     assert written == [[str(vmid), "config"], ["status", "start"], [str(vmid), "config"], [str(vmid), "config"]]
 
 
+@pytest.mark.parametrize("aliased", [True, False], ids=["an alias written", "no alias written"])
 def test_a_running_vm_s_start_is_passed_over_before_it_is_reached_and_no_declared_step_is_left_to_come(
-    made, job, heard, swapped
+    made, job, heard, swapped, aliased
 ) -> None:
     # Card C60: the chain's --start on a VM that runs: its start, declared, ends skipped with no begin before the VM
-    # is reached, and stays so; every event the run emits is one the model takes of what it declares.
+    # is reached, and stays so; every event the run emits is one the model takes of what it declares. Tailscale's
+    # package, declared, is passed over where vpn is not tailscale, and the alias where the run writes none (review
+    # 460, finding 2). Layer 2 runs nothing here (Swapped), so its steps alone are left to come.
     [(vmid, machine)] = _provisioned(made, "delta").values()
     swapped.machines[machine.identity] = machine
     plan = configure.Plan.read(None, True)
-    [done] = _configured(("delta",), plan, job)
+    [done] = _configured(("delta",), plan, job, aliased=aliased)
     assert done.outcome == "succeeded" and made.status(vmid) == "running"
     run = model.Run(configure.declared(plan), 0.0)
     declared = [step.key for step in run.declared.stages[0].steps]
@@ -931,6 +941,11 @@ def test_a_running_vm_s_start_is_passed_over_before_it_is_reached_and_no_declare
         run.feed(event, 1.0)
     assert reached == 1 and run.state(configure.STAGE, "start") == "skipped"
     assert [key for key in ("reach", "system", "home") if run.state(configure.STAGE, key) != "done"] == []
+    layer_2 = {key for keys in configure.PART_STEPS.values() for key in keys}
+    assert {"tailscale", "alias"} <= set(declared)
+    assert [key for key in declared if key not in layer_2 and run.state(configure.STAGE, key) == "to come"] == []
+    assert run.progress(configure.STAGE, "tailscale").passed
+    assert run.progress(configure.STAGE, "alias").passed is not aliased
 
 
 # A terminal the live view draws its region at (live_region.can_draw): not dumb, and UTF-8 for its glyphs.
