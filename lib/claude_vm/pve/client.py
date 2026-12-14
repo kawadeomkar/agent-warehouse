@@ -74,7 +74,7 @@ from ..checks import proxmox_name
 from ..schema.patterns import full
 from ..schema.printer import said
 from ..schema.words import Line
-from ..secret import Secret
+from ..secret import Secret, struck_all
 from ..text import one_line
 from ..vendors.transport import (
     UNKNOWN_ISSUER,
@@ -123,6 +123,7 @@ __all__ = [
     "Proxmox",
     "ProxmoxError",
     "Refused",
+    "Session",
     "Stopped",
     "Task",
     "TaskFailed",
@@ -136,6 +137,8 @@ __all__ = [
 
 # Where every path of the API is, under the host's address.
 API = "/api2/json"
+# §16.5
+CSRF = "CSRFPreventionToken"
 # The oldest Proxmox VE the engine speaks to: 9 (the owner's decision 6 of the nine; O9).
 LEAST_MAJOR = 9
 # What the engine asks /cluster/resources to list, by its type. Proxmox's schema takes vm, storage, node and sdn alone
@@ -489,6 +492,22 @@ class Token:
             raise TypeError("a token's secret is a Secret")
 
 
+@dataclasses.dataclass(frozen=True)
+class Session:
+    """An administrator's ticket for one run, held in memory alone: its user@realm, the ticket and the CSRF value a
+    write sends beside it, each a Secret (pve/access.py's login makes one, §16.5)."""
+
+    user: str
+    ticket: Secret
+    csrf: Secret
+
+    def __post_init__(self) -> None:
+        if not (isinstance(self.user, str) and "@" in self.user and full("token_user", self.user)):
+            raise ValueError("a session's user is user@realm, of the names Proxmox gives")
+        if not (isinstance(self.ticket, Secret) and isinstance(self.csrf, Secret)):
+            raise TypeError("a session's ticket and its CSRF value are each a Secret")
+
+
 def _node(node: str) -> str:
     if not proxmox_name(node, "node"):
         raise ValueError("a node is named as Proxmox names one")
@@ -651,13 +670,14 @@ def _refusal(said: str, vmid: int, asked: str, newid: int | None = None) -> Prox
 
 class Proxmox:
     """The client of the API at url (https://host:port), its connections verified as pinned says (pin.kept), sending
-    token, through proxy where there is one: an http:// URL, which proxy.choose works out for the API's address."""
+    token, or an administrator's Session (None before its login, §16.5), through proxy where there is one: an
+    http:// URL, which proxy.choose works out for the API's address."""
 
-    def __init__(self, url: str, pinned: pin.Pin, token: Token, proxy: str | None = None) -> None:
+    def __init__(self, url: str, pinned: pin.Pin, token: Token | Session | None, proxy: str | None = None) -> None:
         if not isinstance(pinned, pin.Pin):
             raise TypeError("the client is given the Pin its connections are verified with")
-        if not isinstance(token, Token):
-            raise TypeError("the client is given a Token")
+        if token is not None and not isinstance(token, Token | Session):
+            raise TypeError("the client is given a Token, a Session or None")
         parts = urllib.parse.urlsplit(url)
         if parts.path not in ("", "/"):
             raise ValueError("the API's address is https://host:port, with no path: the client adds /api2/json")
@@ -665,7 +685,8 @@ class Proxmox:
         # The host's address as its record gives it, which a certificate that does not name it is said with.
         self._address = parts.hostname or ""
         self._token = token
-        self._said = f"Proxmox(token={token.id!r})"
+        user = token.user if isinstance(token, Session) else None
+        self._said = f"Proxmox(token={token.id!r})" if isinstance(token, Token) else f"Proxmox(session={user!r})"
         self._transport: Transport = pin.transport(f"{url.rstrip('/')}{API}", pinned, proxy)
         # The guest agent's calls, on connections of their own that wait AGENT_READ for each read; agent_call_most, the
         # longest one of them usefully runs, a connection made and one read waited for, which agent.py holds a poll to.
@@ -739,7 +760,11 @@ class Proxmox:
         """method path with query and form, carrying the token, on the guest agent's transport where agent says so,
         else the API's: the transport's answer. Only _request calls it, past every refusal of its own."""
         # test: tests/unit/test_aw_pve_schema.py::test_the_recorder_holds_the_client_past_its_refusals
-        headers = {"Authorization": (f"PVEAPIToken={self._token.id}=", self._token.secret)}
+        held = self._token
+        if isinstance(held, Session):
+            headers = {"Cookie": ("PVEAuthCookie=", held.ticket)} | ({} if method == "GET" else {CSRF: held.csrf})
+        else:
+            headers = {"Authorization": (f"PVEAPIToken={held.id}=", held.secret)} if held else {}
         return (self._agent if agent else self._transport).request(
             method, path, headers=headers, query=query, form=form, deadline=deadline
         )
@@ -747,8 +772,9 @@ class Proxmox:
     def _words(self, text: str, most: int | None) -> str:
         """Proxmox's words as they may be said: one line of plain text, the token's secret struck from them before
         they are cut, as they came and again once made plain, so that no part of a secret a peer echoed is said."""
-        secret = self._token.secret
-        return one_line(secret.struck(one_line(secret.struck(text), None)), most)
+        held = self._token
+        secrets = (held.secret,) if isinstance(held, Token) else (held.ticket, held.csrf) if held else ()
+        return one_line(struck_all(one_line(struck_all(text, secrets), None), secrets), most)
 
     def _ask(
         self, path: str, query: Mapping[str, str] | None = None, deadline: float | None = None, agent: bool = False
@@ -873,7 +899,8 @@ class Proxmox:
         and every one where it holds Sys.Audit on the node, whose others are left out here."""
         node, source = _node(node), _vmid(source)
         query = {"source": "active", "typefilter": "qmclone", "vmid": str(source)}
-        user, _, tokenid = self._token.id.partition("!")
+        held = self._token
+        user, _, tokenid = (held.id if isinstance(held, Token) else held.user if held else "").partition("!")
         found = answers.running(self._get(f"nodes/{node}/tasks", query), node)
         mine = ("qmclone", str(source), user, tokenid)
         return tuple(each for each in found if (each.type, each.id, each.user, each.tokenid) == mine)

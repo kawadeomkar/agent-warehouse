@@ -1742,19 +1742,18 @@ def test_a_fleet_whose_engine_token_sent_a_call_no_row_names_fails_at_its_end(tm
 def test_the_engine_s_token_adds_no_guest_to_a_pool_and_a_resize_is_held_to_its_disk_s_storage(
     tmp_path: Path,
 ) -> None:
-    """No row of the engine's table writes a pool, so a guest the engine's token holds is still refused it, as a call
-    no row names, and nothing changes; a disk grown needs Datastore.AllocateSpace on the storage its configuration
+    """No row of the engine's own table writes a pool: a write of a pool is the administrator's (privileges.py's
+    ACCESS_CALLS, card B14), needing Pool.Allocate, which init never grants, so a guest the engine's token holds is
+    still refused it, and nothing changes; a disk grown needs Datastore.AllocateSpace on the storage its configuration
     puts it on (qemu-server's resize_vm), as the engine's table says, checked in the resize's task."""
     for base, token in _enforced(tmp_path, storage=False):
         engine_grant(base, "/vms/9011", "VM.Allocate,VM.Config.Disk")
-        said = SAID["NO_ROW"].format(method="PUT", path="/pools")
+        said = SAID["PERMISSION_REFUSED"].format(path=f"/pool/{ENGINE_POOL}", privilege="Pool.Allocate")
         assert _call(base, "PUT", "pools", token, poolid=ENGINE_POOL, vms="9011") == (
             SAID["PERMISSION_REFUSED_STATUS"],
             said,
         )
         assert {vm["vmid"] for vm in _ok(base, "GET", "pools", poolid=ENGINE_POOL)[0]["members"]} == {9000, 9010}
-        # Read here: the fixture's end holds it empty.
-        (tmp_path / "pve" / "unmatched.log").unlink()
         resize = "nodes/pve/qemu/9011/resize"
         # Checked in its task (experiment 6, least/d-Datastore.AllocateSpace): the call taken, the task failing with the
         # 403.

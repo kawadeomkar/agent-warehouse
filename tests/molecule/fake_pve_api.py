@@ -92,8 +92,33 @@ delete; the fake has no groups), and POST
 user's unless given; comment), which answers info, value - the token's
 secret, a UUID - and full-tokenid; PUT on the same path changes privsep,
 expire and comment, deletes the comment, and with regenerate=1 makes a new
-secret, answering the token's info with value and full-tokenid. A token made
+secret, answering the token's info with value and full-tokenid; DELETE takes
+the token and every ACL entry naming it. A token made
 so is accepted with its own secret alone, until its expire if it has one.
+What exists is listed whole to whoever asks, as an administrator sees it:
+GET /access/roles (roleid, privs comma-joined, special for Proxmox's own),
+GET /access/users (userid, enable, expire, comment; with full=1 its tokens,
+each tokenid with its info) and GET /access/acl (path, type, ugid, roleid,
+propagate); Proxmox lists to a token only what it may audit, which no test asks.
+
+An administrator logs in as pve-access-control answers it on Proxmox VE 9.2.27
+(experiment X6a). PUT /api2/json/fake/administrator?userid=&password=[&code=]
+makes one: a user holding Administrator on /, whose realm asks that one-time
+code where one is given. POST /access/ticket, which asks no token, takes its
+username and password and answers a ticket, its CSRFPreventionToken, the
+username and cap; with a code asked, a half ticket and NeedTFA: 1, which every
+other call refuses, and the second step sends tfa-challenge=<the half ticket>
+with password=totp:<code>. A whole ticket sent as the password renews it, the
+old one still taken. A wrong user, password or code is a 401 with LOGIN_REFUSED
+alone. A request with no token whose cookie names a whole ticket
+(PVEAuthCookie=<ticket>) is its user's session: answered as that user's token
+without privilege separation would be, under its user's ID, held to the
+engine's table under enforcement as a made token is; a write without one of
+the CSRF values given that user is a 401 with CSRF_REFUSED. A call on a user's
+tokens is refused, the bare 403, to a made token or a session that does not
+hold on /access/users/<userid> what the table's row of the call names: a token
+with privilege separation manages no token, its own included, and an
+administrator's token without it manages another user's.
 
 GET /access/permissions answers the fake's own tokens - any token ID with the secret
 the fake was started with, the noagent one among them - as above, from the
@@ -113,8 +138,9 @@ again, nor one whose ID starts with PVE; a role takes only the privileges
 Proxmox VE 9.2 defines, the 47 that stand-in knows. A clone a made token sends
 into a pool that does not exist is refused, with the bare 403 the host said
 before check_pool_exist; a made token is refused every call on tokens, its own
-included; and its GET /access/permissions for another userid, its own user's
-included, is the 403 on /access. A deleted VM's ACL entries go with it, and an
+included, but where it holds User.Modify on the user (below); and its GET
+/access/permissions for another userid, its own user's included, is the 403 on
+/access. A deleted VM's ACL entries go with it, and an
 ACL entry's path Proxmox does not know is the schema's 400.
 
 Everything else a made token asks is answered as one of the fake's own tokens is, nothing
@@ -426,6 +452,15 @@ TOKEN_ID_REFUSED = "value does not match the regex pattern"
 # the body empty (auth/secrets, auth/expiry).
 AUTH_FAILED = "Authentication failed!"
 NO_TICKET = "No ticket"
+# An administrator's session (experiment X6a, PVE 9.2.27): the cookie its ticket is sent in, the header a write carries
+# its CSRF value in, a write without the right one, and a login Proxmox does not take - a wrong user, password or
+# one-time code - each a 401 with these words alone, the body empty. The name a session stands in for a token's under in
+# the handler, which no token of /access can take (TOKEN_ID: two characters at least, and none is made of it here).
+SESSION_COOKIE = re.compile(r"(?:^|[;\s])PVEAuthCookie=([^;]*)")
+CSRF_HEADER = "CSRFPreventionToken"
+CSRF_REFUSED = "Permission denied - invalid csrf token"
+LOGIN_REFUSED = "authentication failure"
+SESSION = "ticket"
 # A guest agent's call, refused with a 500 before the agent is asked, as qemu-server's assert_agent_available refuses
 # it: no agent key in the configuration, running or stopped, before anything else; the VM stopped; its agent not
 # answering, after three seconds for agent 1 and at once for agent 0 (create/full, power/start-then-shutdown).
@@ -626,6 +661,12 @@ POOLS = {}
 USERS = {}
 ACL = {}
 TOKENS = {}
+# The administrators a fixture made (PUT /api2/json/fake/administrator): each user's password and the one-time code its
+# realm asks ("" for none); each ticket POST /access/ticket gave, by its text, with its user and whether it is whole or
+# the half a one-time code's second step takes; and the CSRF values given each user, any of which a write of its takes.
+LOGINS = {}
+SESSIONS = {}
+CSRF_VALUES = {}
 
 
 def stand_in():
@@ -652,6 +693,8 @@ ROLES = {
     "Administrator": set(DEFINED),
     **{name: set(privs) for name, privs in (CLI.DEFAULT["roles"] if CLI else {}).items()},
 }
+# Proxmox's own roles, which GET /access/roles lists as special.
+BUILTIN_ROLES = frozenset(ROLES)
 # Whether a made token's requests are held to the engine's table (PUT /api2/json/fake/enforce?on=1), and the table:
 # lib/claude_vm/pve/privileges.py, read from the checkout's lib/ beside this file when enforcement is first turned on.
 ENFORCE = {"on": 0}
@@ -824,9 +867,9 @@ def role_privileges(roles):
 def acl_privileges(full_id, path):
     """What a token made through /access holds at path, each privilege with its propagate flag, as Proxmox computes it
     (PVE::RPCEnvironment::permissions): with privsep=0 its user's; with privsep=1 its own entries', cut to what its
-    user holds there, propagating only where both do."""
+    user holds there, propagating only where both do. A session's, by its user's ID alone, is its user's."""
     user = role_privileges(roles_at("user", full_id.split("!", 1)[0], path))
-    if not TOKENS[full_id]["privsep"]:
+    if "!" not in full_id or not TOKENS[full_id]["privsep"]:
         return user
     own = role_privileges(roles_at("token", full_id, path))
     return {name: int(bool(flag and user[name])) for name, flag in own.items() if name in user}
@@ -846,6 +889,30 @@ def acl_permissions(full_id, path=None):
     paths |= {f"/storage/{storage}" for pool in POOLS.values() for storage in pool["storage"]}
     held = {path: acl_privileges(full_id, path) for path in sorted(paths)}
     return {path: privs for path, privs in held.items() if privs}
+
+
+def signed_in(user, whole):
+    """A ticket for user and its CSRF value, kept, as POST /access/ticket answers them: whole, or the half a one-time
+    code's second step takes, which every other call refuses."""
+    stamp = f"{int(time.time()):08X}"
+    ticket = f"PVE:{user}:{stamp}::{uuid.uuid4().hex}" if whole else f"PVE:!tfa!{user}:{stamp}::{uuid.uuid4().hex}"
+    csrf = f"{stamp}:{uuid.uuid4().hex}"
+    SESSIONS[ticket] = {"user": user, "whole": whole}
+    CSRF_VALUES.setdefault(user, set()).add(csrf)
+    answer = {"ticket": ticket, "CSRFPreventionToken": csrf, "username": user}
+    return answer | ({"cap": {}} if whole else {"NeedTFA": 1})
+
+
+def user_entry(userid, full):
+    """A user as GET /access/users lists it; with full, its tokens too, each with its settings."""
+    entry = {"userid": userid, **{k: v for k, v in USERS[userid].items() if k in ("enable", "expire", "comment")}}
+    if full:
+        entry["tokens"] = [
+            {"tokenid": full_id.split("!", 1)[1], **token_info(token)}
+            for full_id, token in sorted(TOKENS.items())
+            if full_id.split("!", 1)[0] == userid
+        ]
+    return entry
 
 
 def token_info(token):
@@ -1307,7 +1374,7 @@ class Handler(BaseHTTPRequestHandler):
         fail on. Each row the request is decided by - held on a path, read by a listing (_sees), or needing nothing -
         is recorded in decided.log (_decided)."""
         path = "/" + "/".join(parts)
-        rows = table().for_request(method, path)
+        rows = table().for_request(method, path, table().ROWS)
         if not rows:
             self._unmatched({"method": method, "path": path})
             return NO_ROW.format(method=method, path=path)
@@ -1318,7 +1385,7 @@ class Handler(BaseHTTPRequestHandler):
             return NO_KEY.format(key=uncovered[0], method=method, path=path)
         task = TASK_RECORDS.get(parts[3], {}) if parts[2:3] == ["tasks"] and len(parts) > 3 else {}
         for call, at in rows:
-            row = table().CALLS.index(call)
+            row = table().ROWS.index(call)
             if not call.privileges:
                 self._decided(row, "nothing")
                 continue
@@ -1403,6 +1470,12 @@ class Handler(BaseHTTPRequestHandler):
             return [f"/pool/{params['poolid']}"] if params.get("poolid") else None
         if kind == "pool" and params.get("pool"):
             return [f"/pool/{params['pool']}"]
+        if kind == "poolid" and params.get("poolid"):
+            return [f"/pool/{params['poolid']}"]
+        if kind == "realm" and "@" in params.get("userid", ""):
+            return [f"/access/realm/{params['userid'].rpartition('@')[2]}"]
+        if kind == "acl" and params.get("path"):
+            return [acl_path(params["path"])]
         if kind == "new" and clone and params.get("newid"):
             return [f"/vms/{params['newid']}"]
         linked = clone and str(params.get("full", "")) == "0"
@@ -1555,7 +1628,11 @@ class Handler(BaseHTTPRequestHandler):
             if groups:
                 # The fake has no groups.
                 return self._refused("create user failed", f"no such group '{groups[0]}'")
-            USERS[userid] = {"expire": int(params.get("expire", "0")), "enable": int(truthy(params.get("enable", "1")))}
+            USERS[userid] = {
+                "expire": int(params.get("expire", "0")),
+                "enable": int(truthy(params.get("enable", "1"))),
+                **({"comment": params["comment"]} if params.get("comment") else {}),
+            }
             return self._reply(200, None)
         if len(rest) == 2 and rest[0] == "users" and method == "PUT":
             # A user's expire and enable changed, as update_user changes them: its tokens are refused once either says.
@@ -1596,13 +1673,38 @@ class Handler(BaseHTTPRequestHandler):
             return self._reply(200, None)
         if rest == ["acl"] and method == "PUT":
             return self._acl(params)
-        if len(rest) == 4 and rest[0] == "users" and rest[2] == "token" and method in ("POST", "PUT"):
-            if self.made:
-                # A token manages no token, its own included: the userid-param self rule takes no token
-                # (auth/token-api).
+        if rest == ["roles"] and method == "GET":
+            listed = [
+                {"roleid": roleid, "privs": ",".join(sorted(privs)), "special": int(roleid in BUILTIN_ROLES)}
+                for roleid, privs in sorted(ROLES.items())
+            ]
+            return self._reply(200, listed)
+        if rest == ["users"] and method == "GET":
+            return self._reply(200, [user_entry(userid, truthy(params.get("full", "0"))) for userid in sorted(USERS)])
+        if rest == ["acl"] and method == "GET":
+            listed = [
+                {"path": path, "type": kind, "ugid": who, "roleid": role, "propagate": flag}
+                for (path, kind, who, role), flag in sorted(ACL.items())
+            ]
+            return self._reply(200, listed)
+        if len(rest) == 4 and rest[0] == "users" and rest[2] == "token" and method in ("POST", "PUT", "DELETE"):
+            if self.made and not self._manages_tokens(method):
+                # The userid-param self rule takes no token, so a token manages no token, its own included, but where
+                # its privileges hold what the table's row of the call names on the user (auth/token-api; X6a: an
+                # administrator's token without privilege separation makes another user's).
                 return self._reply(PERMISSION_REFUSED_STATUS, None, PERMISSION_REFUSED_ANY)
             return self._token(method, rest[1], rest[3], params)
         return self._reply(404, None)
+
+    def _manages_tokens(self, method):
+        """Whether this request's made token, or session, holds on the user's path what each row of its call on a
+        token names, as Proxmox checks it whatever enforcement says; False where the table cannot be read."""
+        try:
+            rows = table().for_request(method, self.routed, table().ROWS)
+        except ImportError:
+            return False
+        held = [set(call.privileges) & set(acl_privileges(self.owner, at[0])) for call, at in rows if call.privileges]
+        return bool(held) and all(held)
 
     def _acl(self, params):
         """PUT /access/acl: each role given to, or with delete=1 taken from, each user and token named, at the path."""
@@ -1635,7 +1737,7 @@ class Handler(BaseHTTPRequestHandler):
         return self._reply(200, None)
 
     def _token(self, method, userid, tokenid, params):
-        """A user's token: made (POST), or changed and its secret made again (PUT)."""
+        """A user's token: made (POST), changed and its secret made again (PUT), or deleted (DELETE)."""
         full_id = f"{userid}!{tokenid}"
         if not re.fullmatch(TOKEN_ID, tokenid):
             return self._parameters_refused({"tokenid": TOKEN_ID_REFUSED})
@@ -1653,8 +1755,16 @@ class Handler(BaseHTTPRequestHandler):
             made = TOKENS[full_id]
             return self._reply(200, {"full-tokenid": full_id, "info": token_info(made), "value": made["value"]})
         made = TOKENS.get(full_id)
+        if made is None and method == "DELETE":
+            return self._refused("delete token failed", f"no such token '{tokenid}' for user '{userid}'")
         if made is None:
             return self._refused("updating token info failed", f"no such token '{tokenid}' for user '{userid}'")
+        if method == "DELETE":
+            # As delete_token: the token, and every ACL entry that names it.
+            del TOKENS[full_id]
+            for entry in [entry for entry in ACL if entry[1:3] == ("token", full_id)]:
+                del ACL[entry]
+            return self._reply(200, None)
         deleted = split_list(params.get("delete"))
         if any(key != "comment" for key in deleted):
             return self._reply(400, None, "Parameter verification failed.")
@@ -1671,12 +1781,32 @@ class Handler(BaseHTTPRequestHandler):
             answer |= {"value": made["value"], "full-tokenid": full_id}
         return self._reply(200, answer)
 
+    def _ticket(self, params):
+        """POST /access/ticket, as pve-access-control answers it (X6a): a user's password, a whole ticket of its own
+        (its renewal, the old one still taken), or a half ticket's second step, tfa-challenge with password
+        totp:<code>; where the realm asks a one-time code, the password alone gives the half ticket and NeedTFA."""
+        user, password = params.get("username", ""), params.get("password", "")
+        login, held = LOGINS.get(user), SESSIONS.get(params.get("tfa-challenge", "")) or SESSIONS.get(password)
+        if "tfa-challenge" in params:
+            taken = held and not held["whole"] and held["user"] == user and login and login["code"]
+            if not (taken and password == f"totp:{login['code']}"):
+                return self._reply_empty(401, LOGIN_REFUSED)
+            return self._reply(200, signed_in(user, True))
+        if held and held["whole"] and held["user"] == user:
+            return self._reply(200, signed_in(user, True))
+        if not login or password != login["password"]:
+            return self._reply_empty(401, LOGIN_REFUSED)
+        return self._reply(200, signed_in(user, not login["code"]))
+
     def _handle(self, method):
         # A handler answers every request of its connection: a hold is one request's (HOLD_NEXT).
         self.holding = False
         path = self.path.partition("#")[0].partition("?")[0]
         params = self._params()
         token = TOKEN_RE.match(self.headers.get("Authorization", ""))
+        # A request with no token may carry an administrator's ticket in its cookie, its session.
+        cookie = None if token else SESSION_COOKIE.search(self.headers.get("Cookie", ""))
+        signed = SESSIONS.get(unquote(cookie.group(1))) if cookie else None
         with STATE_DIR.joinpath("calls.log").open("a") as log:
             # The agent tells a request the playbooks made themselves through
             # `uri` ("ansible-httpget") from one a community.proxmox module
@@ -1687,17 +1817,31 @@ class Handler(BaseHTTPRequestHandler):
                 "params": params,
                 "token": token and token.group(2),
                 "agent": self.headers.get("User-Agent", ""),
+                **({"session": signed["user"]} if signed else {}),
             }
             log.write(json.dumps(entry) + "\n")
 
-        if not token and TOKENLESS["answer"] == "none":
+        if method == "POST" and unquote(path).removeprefix("/api2/json").strip("/") == "access/ticket":
+            # Asks no token and no ticket (user => 'world').
+            return self._ticket(params)
+
+        if not token and not cookie and TOKENLESS["answer"] == "none":
             self.close_connection = True
             return None
         if method == "HEAD":
             return self._reply_empty(501, "method 'HEAD' not available")
+        if cookie and not (signed and signed["whole"]):
+            return self._reply_empty(401, AUTH_FAILED)
+        if signed and method != "GET" and self.headers.get(CSRF_HEADER) not in CSRF_VALUES[signed["user"]]:
+            return self._reply_empty(401, CSRF_REFUSED)
+        if signed:
+            # A session is answered as its user's token without privilege separation would be, under its user's ID.
+            token = TOKEN_RE.match(f"PVEAPIToken={signed['user']}!{SESSION}=")
         # A token made through /access is held to its own secret, until its expire and its user's, while its user is
         # enabled; any other, to the fake's.
         made = token and TOKENS.get(f"{token.group(1)}!{token.group(2)}")
+        if signed:
+            made = {"privsep": 0, "expire": 0, "value": ""}
         user = USERS.get(token.group(1), {}) if made else {}
         now = time.time()
         expired = made and (0 < made["expire"] <= now or 0 < user.get("expire", 0) <= now or not user.get("enable", 1))
@@ -1710,7 +1854,7 @@ class Handler(BaseHTTPRequestHandler):
             # role look better-informed than it can be in production.
             return self._reply_empty(401, AUTH_FAILED)
         # The token a task this request makes is recorded as made by.
-        self.owner = f"{token.group(1)}!{token.group(2)}"
+        self.owner = signed["user"] if signed else f"{token.group(1)}!{token.group(2)}"
         # Under enforcement a made token is held to the engine's table; what a listing shows it of each kind of entry is
         # the privilege its call's row names (_refusal fills it).
         self.made = bool(made)
@@ -1764,6 +1908,13 @@ class Handler(BaseHTTPRequestHandler):
         if parts == ["version"]:
             release = ".".join(VERSION["version"].split(".")[:2])
             return self._reply(200, {"version": VERSION["version"], "release": release, "repoid": "fake"})
+        if parts[:2] == ["fake", "administrator"] and method == "PUT":
+            # Not a PVE endpoint: a user with a password, Administrator on /, and the one-time code its realm asks where
+            # one is given, as an administrator is made on the host.
+            USERS.setdefault(params["userid"], {"expire": 0, "enable": 1})
+            LOGINS[params["userid"]] = {"password": params["password"], "code": params.get("code", "")}
+            ACL[("/", "user", params["userid"], "Administrator")] = 1
+            return self._reply(200, None)
         if parts[:2] == ["fake", "privileges"] and method == "PUT":
             # Not a PVE endpoint: a fixture's privileges for one token at one path.
             PRIVILEGES[(params["token"], params["path"])] = [p for p in params.get("privs", "").split(",") if p]

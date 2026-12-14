@@ -279,7 +279,8 @@ rows say that the source alone did not:
   with none named, or for a linked clone, on every storage its source's volumes are on. The engine names one. A
   deletion checks no storage.
 - **`Pool.Allocate`** is not granted: the token is refused every write of its pool, its comment and its members
-  included. `VM.Clone` alone on a template outside the pool clones it.
+  included (the administrator's row of `PUT /pools` below names it). `VM.Clone` alone on a template outside the pool
+  clones it.
 
 One row the experiment did not try, a gap named here: a clone's task found among the node's running tasks
 (`clones_running`, `GET /nodes/<node>/tasks`), which needs no privilege by Proxmox's source (`PVE/API2/Tasks.pm`: a
@@ -586,6 +587,42 @@ address on another card, each no address; shapes of an answer that raise nothing
 and during one. Its rules: the agent's calls go on connections whose reads wait less; the words that tell a stopped VM
 are the fake's; and no error of the wait says the token's secret. `tests/unit/test_aw_pve_privileges.py` holds that no
 call writes a pool and that the role on the pool holds no `Pool.*` privilege but `Pool.Audit`.
+
+**The administrator's calls: `access.py`** (the add-on's, card B14; experiment X6a, Proxmox VE 9.2.27, 2026-12-14).
+What `init` makes on a host with an administrator's authority, through the API, where no root SSH is there: nothing of
+3.0 imports it. `Administrator` is the client (`client.py`'s `Proxmox`) sent with that authority, a `Session` its login
+made or an administrator's own `Token`; each write is sent once, and it decides nothing: `init` reads what exists and
+sends only what is missing, so that a second run sends no write.
+
+- **The login.** `login(url, pin, user, password, one_time_code)` sends `POST /access/ticket` (`username`, `password`,
+  `new-format=1`), which asks no authority, and holds the answer's ticket and its CSRF value in memory, each a `Secret`,
+  as a `Session`: `client.py` alone writes them, the ticket in the `PVEAuthCookie` cookie on every request and the CSRF
+  value in the `CSRFPreventionToken` header on every write, never on a read (Proxmox refuses a write without it, 401).
+  A realm that asks a one-time code answers the password alone with a half ticket and `NeedTFA`, which every other
+  call refuses; the second step sends `tfa-challenge=<the half ticket>` with `password=totp:<code>`. Without a code
+  that is `CodeNeeded`; a user, password or code Proxmox does not take is `LoginRefused`, each with nothing made. A
+  ticket lasts two hours: `renew()` sends the ticket as the password and holds the new one, the old one still taken.
+  The password, the code and the ticket go only in a form's or a header's value, and are struck from Proxmox's words.
+- **The writes**, each `Proxmox`'s refusal by status (401 or 403 `Denied`, any other `Refused`): `pool_make` and
+  `pool_comment` (`POST` and `PUT /pools`), `role_make` and `role_append` (`append=1`: nothing taken away),
+  `user_make`, `acl_set` (a role for a user or a token on a path, propagating), `token_make` (with privilege
+  separation unless told; its secret, which Proxmox says once, a `Secret` at once, in a `Token`), `token_regenerate`
+  (a new secret, the old one refused from then, the token's settings and grants kept) and `token_delete` (its grants
+  with it). A create answers nothing. Each value is held to the form Proxmox gives it before anything is sent.
+- **The reads that say what exists**, each a frozen record: `roles()` (a role's privileges, and whether it is
+  Proxmox's own), `users()` (`GET /access/users?full=1`: a user's comment and its tokens, each with its comment,
+  privilege separation and expire), `acl()` (each entry's path, role, kind and subject) and the client's `pool` (its
+  comment and members, which asks `Pool.Audit` on the pool on 9.2.27). From them `init` tells the fleet's objects from
+  another's (E1, E8): this module says what is there, never whose.
+- **Its rows.** `privileges.py`'s `ACCESS_CALLS`, on the kinds of `ACCESS_KINDS` (`/access`, a realm, a user, a pool
+  by its `poolid`, an entry's own path), are each call's check as Proxmox makes it: `Sys.Modify` for a role,
+  `Realm.AllocateUser` for a user, `User.Modify` on the user for a token, `Permissions.Modify` on the path for an
+  entry, `Pool.Allocate` for a pool. They are apart from `CALLS`, so `needed` never reads them and no role `init`
+  grants holds one: the engine's tokens are refused every one (`tests/unit/test_aw_pve_access.py`). The fake holds a
+  session, and an administrator's token, to them as to the rest under enforcement.
+- **What X6a found that the calls carry.** A token with privilege separation holds only what its user also holds, so
+  each role granted the token is granted its user too, on the same paths. An administrator's token without privilege
+  separation makes other users' tokens; a token regenerating itself is refused.
 
 **The access script's fixed text: `script.py`.** The script `init` runs on a host as root (16.4, `engine/access.py`'s
 `as_script`) is the list's calls, rendered there, inside the fixed text here, after its first lines, which `access.py`

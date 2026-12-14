@@ -219,7 +219,8 @@ lib/claude_vm/pve/                the typed Proxmox VE client, and the one table
                                   judges by too, and the Owned every write of a VM takes, which it alone makes;
                                   script.py, the access script's fixed text, its shell and its Perl around the calls
                                   engine/access.py renders; commands.py, the base template's build as argument lists
-                                  run over root SSH, each value held to its form, which runs nothing
+                                  run over root SSH, each value held to its form, which runs nothing; access.py, the
+                                  add-on's: an administrator's login and the calls init makes with that authority
 lib/claude_vm/ssh/                the runner over OpenSSH: ssh as a child, host keys taken at first use, the control
                                   directory, the children a run holds; resolved.py, ssh -G of a configuration file, for
                                   the aliases

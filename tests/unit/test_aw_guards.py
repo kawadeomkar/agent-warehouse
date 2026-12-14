@@ -112,6 +112,9 @@ REVEALS: dict[str, str] = {
     "lib/claude_vm/guest/layer1.py": "the become password of a machine whose sudo asks (card F24), read in _become"
     " alone to hold it to one line, and in _serve's answer alone, written on the socket of the run's directory to the"
     " run's own user, for a name the run declared for the child: never in a file, a command's words or said",
+    "lib/claude_vm/pve/access.py": "an administrator's one-time code, read in _answer alone to hold it to its digits"
+    " and wrapped again at once as the second step's password, totp:<code>, which the transport sends (card B14): never"
+    " written or said",
     "lib/claude_vm/guest/remote.py": "the VM user's sudo password, read in _forms alone, once a run at its first ask,"
     " to make the forms a machine may say it back in, each wrapped again at once as a Secret and struck from what the"
     " machine said (card F33): never sent on, written or said",
@@ -165,6 +168,8 @@ WIDER_THAN_A_TEST: dict[str, str] = {
     " the fake's, made the same way",
     "test_aw_access_objects.py::pki": "a certificate authority made in process with cryptography, for the fake"
     " Proxmox: it starts nothing and reaches nothing",
+    "test_aw_pve_access.py::pki": "a certificate authority made in process with cryptography, for the fake Proxmox:"
+    " it starts nothing and reaches nothing",
     "test_aw_pve_writes.py::pki": "a certificate authority made in process with cryptography, for the fake Proxmox: it"
     " starts nothing and reaches nothing",
     "test_aw_record.py::pki": "a certificate authority made in process with cryptography, for the fake Proxmox: it"

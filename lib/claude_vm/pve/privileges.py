@@ -52,7 +52,18 @@ from __future__ import annotations
 
 import dataclasses
 
-__all__ = ["CALLS", "CONFIG_ANY", "KINDS", "Call", "for_request", "keys", "needed"]
+__all__ = [
+    "ACCESS_CALLS",
+    "ACCESS_KINDS",
+    "CALLS",
+    "CONFIG_ANY",
+    "KINDS",
+    "ROWS",
+    "Call",
+    "for_request",
+    "keys",
+    "needed",
+]
 
 # Where a row of each kind is checked, by the name its object has in a call's route or its parameters.
 KINDS = {
@@ -177,6 +188,35 @@ CALLS = (
 )
 
 
+# §16.5
+ACCESS_KINDS = {
+    "access": (None, "/access"),
+    "realm": ("realm", "/access/realm/{realm}"),
+    "user": ("userid", "/access/users/{userid}"),
+    "poolid": ("poolid", "/pool/{poolid}"),
+    "acl": ("path", "{path}"),
+}
+TOKEN = "/access/users/{userid}/token/{tokenid}"
+
+# §16.5
+ACCESS_CALLS = (
+    Call("ticket", "POST", "/access/ticket", None, None),
+    Call("roles", "GET", "/access/roles", None, None),
+    Call("users", "GET", "/access/users", None, None),
+    Call("acl", "GET", "/access/acl", None, None),
+    Call("pool_make", "POST", "/pools", "Pool.Allocate", "poolid"),
+    Call("pool_comment", "PUT", "/pools", "Pool.Allocate", "poolid"),
+    Call("role_make", "POST", "/access/roles", "Sys.Modify", "access"),
+    Call("role_append", "PUT", "/access/roles/{roleid}", "Sys.Modify", "access"),
+    Call("user_make", "POST", "/access/users", "Realm.AllocateUser", "realm"),
+    Call("acl_set", "PUT", "/access/acl", "Permissions.Modify", "acl"),
+    Call("token_make", "POST", TOKEN, "User.Modify", "user"),
+    Call("token_regenerate", "PUT", TOKEN, "User.Modify", "user"),
+    Call("token_delete", "DELETE", TOKEN, "User.Modify", "user"),
+)
+ROWS = (*CALLS, *ACCESS_CALLS)
+
+
 def _parts(route: str) -> list[str]:
     return route.strip("/").split("/")
 
@@ -202,12 +242,14 @@ def _matches(route: str, path: str) -> dict[str, str] | None:
     return named
 
 
-def for_request(method: str, path: str) -> tuple[tuple[Call, tuple[str | None, ...]], ...]:
+def for_request(
+    method: str, path: str, rows: tuple[Call, ...] = CALLS
+) -> tuple[tuple[Call, tuple[str | None, ...]], ...]:
     """The rows of the call a request is, each with, for each kind of ACL path it may be checked on (its kinds, in
     order), the concrete path the request's own path names, else None (the call names it in its parameters, or lists
-    such objects); () where no row names the call. path is below /api2/json, with no query."""
+    such objects); () where no row names the call. path is below /api2/json, with no query; rows ROWS for the fake."""
     found = []
-    for call in CALLS:
+    for call in rows:
         if call.method != method:
             continue
         named = _matches(call.route, path)
@@ -215,8 +257,8 @@ def for_request(method: str, path: str) -> tuple[tuple[Call, tuple[str | None, .
             continue
         paths = []
         for kind in call.kinds:
-            key, template = KINDS[kind]
-            paths.append(template.format(**{key: named[key]}) if key in named else None)
+            key, template = KINDS[kind] if kind in KINDS else ACCESS_KINDS[kind]
+            paths.append(template if key is None else template.format(**{key: named[key]}) if key in named else None)
         found.append((call, tuple(paths)))
     return tuple(found)
 
