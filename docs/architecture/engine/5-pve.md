@@ -618,8 +618,11 @@ sends only what is missing, so that a second run sends no write.
   by its `poolid`, an entry's own path), are each call's check as Proxmox makes it: `Sys.Modify` for a role,
   `Realm.AllocateUser` for a user, `User.Modify` on the user for a token, `Permissions.Modify` on the path for an
   entry, `Pool.Allocate` for a pool. They are apart from `CALLS`, so `needed` never reads them and no role `init`
-  grants holds one: the engine's tokens are refused every one (`tests/unit/test_aw_pve_access.py`). The fake holds a
-  session, and an administrator's token, to them as to the rest under enforcement.
+  grants holds one. Under enforcement the fake holds a session, and an administrator's token without privilege
+  separation, to `ROWS`, these rows with the rest; a token with privilege separation, as the engine's are, to `CALLS`
+  alone, so that an administrator's call one sends, a write or a read of the access lists, is a call no row names,
+  refused and recorded as unmatched, which fails its test unless the test expects it
+  (`tests/unit/test_aw_pve_access.py`).
 - **What X6a found that the calls carry.** A token with privilege separation holds only what its user also holds, so
   each role granted the token is granted its user too, on the same paths. An administrator's token without privilege
   separation makes other users' tokens; a token regenerating itself is refused.

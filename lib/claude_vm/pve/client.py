@@ -6,7 +6,8 @@ on the fleet's pool, a Token whose secret is a Secret, handed to the transport a
 revealed there alone. It goes only on a connection pin.py made, whose certificate verified against what the host keeps
 before anything was written; a certificate that did not is Unverified, its remedy told by OpenSSL's verify code, never
 by its words. The first request a client sends is GET /version, which needs no privilege: a host below
-Proxmox VE 9 is refused before any other request goes. A redirect is an answer, never followed (the transport follows
+Proxmox VE 9 is refused before any other request goes, but for an administrator's login (pve/access.py), which comes
+before it, since /version asks a credential. A redirect is an answer, never followed (the transport follows
 none); a 401 or a 403 is Denied, by its status alone, never by its words, since Proxmox names a VM in its reasons ("VM
 4013 is not running"), and so is a task that ended with a 403's words; any other answer but a 200 is Refused, with
 Proxmox's reason made plain. No method returns the token, and no error says it: the transport's errors say no header's

@@ -12,6 +12,7 @@ from ..checks import proxmox_name
 from ..schema.patterns import full
 from ..secret import Secret, struck_all
 from ..text import one_line
+from ..vendors.transport import Answer
 from . import answers, pin
 from .answers import Malformed, ProxmoxError
 from .client import ACL_PATH, CSRF, Denied, Proxmox, Refused, Session, Token
@@ -149,16 +150,33 @@ def _answer(code: Secret) -> Secret:
     return Secret(f"totp:{plain}")
 
 
-def _held(value: Any, name: str) -> Secret:
-    if not (isinstance(value, str) and SENT.fullmatch(value)):
-        raise Malformed(f"Proxmox answered the login with no {name} it could be sent back as")
-    return Secret(value)
+def _sendable(value: Any) -> Secret | None:
+    return Secret(value) if isinstance(value, str) and SENT.fullmatch(value) else None
 
 
-def _mapping(value: Any, asked: str) -> Mapping[str, Any]:
-    if not isinstance(value, Mapping):
-        raise Malformed(f"Proxmox answered {asked} with no object")
-    return value
+def _signed(body: bytes) -> tuple[bool, Secret | None, Secret | None] | None:
+    """A login's 200: whether it asks a one-time code, its ticket, its CSRF value, each a Secret or None; None for no
+    object. In a frame of its own, so that no frame an error is raised through holds the ticket plain."""
+    try:
+        found = answers.data(body, TICKET)
+    except Malformed:
+        return None
+    if not isinstance(found, Mapping):
+        return None
+    return bool(found.get("NeedTFA")), _sendable(found.get("ticket")), _sendable(found.get(CSRF))
+
+
+def _minted(body: bytes, full_id: str) -> Token | None:
+    """A token's making or regeneration's 200 as a Token, or None where it holds no secret for full_id. In a frame of
+    its own, so that no frame an error is raised through holds the secret plain."""
+    try:
+        found = answers.data(body, "a token's secret")
+    except Malformed:
+        return None
+    secret = _sendable(found.get("value")) if isinstance(found, Mapping) else None
+    if secret is None or found.get("full-tokenid") != full_id:
+        return None
+    return Token(full_id, secret)
 
 
 def _entries(value: Any, asked: str) -> list[Mapping[str, Any]]:
@@ -234,19 +252,23 @@ class Administrator(Proxmox):
         if not isinstance(password, Secret) or not isinstance(one_time_code, Secret | None):
             raise TypeError("a password and a one-time code are each a Secret")
         given = _answer(one_time_code) if one_time_code is not None else None
-        answer = self._ticket({"username": user, "password": password, "new-format": 1}, (password,))
-        if answer.get("NeedTFA"):
+        asks, ticket, csrf = self._ticket({"username": user, "password": password, "new-format": 1}, (password,))
+        if asks:
             if given is None:
                 raise CodeNeeded()
-            half = _held(answer.get("ticket"), "ticket")
-            form = {"username": user, "tfa-challenge": half, "password": given, "new-format": 1}
-            answer = self._ticket(form, (password, half, given))
-        if answer.get("NeedTFA"):
+            if ticket is None:
+                raise Malformed("Proxmox answered the login with no ticket it could be sent back as")
+            form = {"username": user, "tfa-challenge": ticket, "password": given, "new-format": 1}
+            asks, ticket, csrf = self._ticket(form, (password, ticket, given))
+        if asks:
             raise Malformed("Proxmox asked a second one-time code of the administrator's login")
-        ticket, csrf = answer.get("ticket"), answer.get(CSRF)
-        return Session(user, _held(ticket, "ticket"), _held(csrf, "CSRF value"))
+        if ticket is None or csrf is None:
+            raise Malformed("Proxmox answered the login with no ticket and CSRF value it could be sent back as")
+        return Session(user, ticket, csrf)
 
-    def _ticket(self, form: Mapping[str, Any], secrets: tuple[Secret, ...]) -> Mapping[str, Any]:
+    def _ticket(
+        self, form: Mapping[str, Any], secrets: tuple[Secret, ...]
+    ) -> tuple[bool, Secret | None, Secret | None]:
         asked = f"POST {TICKET}"
         answer = self._request("POST", TICKET, form=form)
         if answer.status in (401, 403):
@@ -254,7 +276,11 @@ class Administrator(Proxmox):
         if answer.status != 200:
             said = one_line(struck_all(self._words(struck_all(answer.reason, secrets), None), secrets), 200)
             raise Refused(answer.status, said, asked)
-        return _mapping(answers.data(answer.body, asked), asked)
+        signed = _signed(answer.body)
+        del answer
+        if signed is None:
+            raise Malformed(f"Proxmox answered {asked} with no object")
+        return signed
 
     def hold(self, session: Session) -> None:
         """Send session from now on: a login's, or its renewal's in place of the one before. Never in place of a
@@ -275,15 +301,27 @@ class Administrator(Proxmox):
             raise TypeError("only a session is renewed")
         self.hold(self.ticket(held.user, held.ticket))
 
-    def _administer(self, method: str, path: str, form: Mapping[str, Any] | None = None) -> Any:
+    def _sent(self, method: str, path: str, form: Mapping[str, Any] | None = None) -> Answer:
         self.version()
         asked = f"{method} {path}"
         answer = self._request(method, path, form=form)
         if answer.status == 200:
-            return answers.data(answer.body, asked)
+            return answer
         if answer.status in (401, 403):
             raise Denied(answer.status, asked)
         raise Refused(answer.status, self._words(answer.reason, 200), asked)
+
+    def _administer(self, method: str, path: str, form: Mapping[str, Any] | None = None) -> Any:
+        return answers.data(self._sent(method, path, form).body, f"{method} {path}")
+
+    def _mint(self, method: str, userid: str, name: str, form: Mapping[str, Any]) -> Token:
+        path = self._token_path(userid, name)
+        answer = self._sent(method, path, form)
+        token = _minted(answer.body, f"{userid}!{name}")
+        del answer
+        if token is None:
+            raise Malformed(f"Proxmox answered {method} {path} with no secret for that token")
+        return token
 
     def pool_make(self, poolid: str, comment: str) -> None:
         """POST pools: the pool, with its comment."""
@@ -314,17 +352,12 @@ class Administrator(Proxmox):
 
     def token_make(self, userid: str, name: str, comment: str, privsep: bool = True) -> Token:
         """POST access/users/<userid>/token/<name>: the token, its secret, which Proxmox says once, a Secret at once."""
-        made = self._administer(
-            "POST",
-            self._token_path(userid, name),
-            {"privsep": int(bool(privsep)), "comment": _comment(comment)},
-        )
-        return self._made(made, userid, name)
+        return self._mint("POST", userid, name, {"privsep": int(bool(privsep)), "comment": _comment(comment)})
 
     def token_regenerate(self, userid: str, name: str) -> Token:
         """PUT access/users/<userid>/token/<name> with regenerate: its new secret, the old one refused from now on, its
         settings and grants kept."""
-        return self._made(self._administer("PUT", self._token_path(userid, name), {"regenerate": 1}), userid, name)
+        return self._mint("PUT", userid, name, {"regenerate": 1})
 
     def token_delete(self, userid: str, name: str) -> None:
         """DELETE access/users/<userid>/token/<name>: the token, and every grant naming it."""
@@ -333,15 +366,6 @@ class Administrator(Proxmox):
     @staticmethod
     def _token_path(userid: str, name: str) -> str:
         return f"access/users/{_userid(userid)}/token/{_token_name(name)}"
-
-    @staticmethod
-    def _made(value: Any, userid: str, name: str) -> Token:
-        asked = "a token's secret"
-        made = _mapping(value, asked)
-        full_id, secret = made.get("full-tokenid"), made.get("value")
-        if full_id != f"{userid}!{name}" or not (isinstance(secret, str) and SENT.fullmatch(secret)):
-            raise Malformed("Proxmox answered a token's making with no secret for that token")
-        return Token(full_id, Secret(secret))
 
     def roles(self) -> tuple[FoundRole, ...]:
         """GET access/roles: every role, with its privileges."""

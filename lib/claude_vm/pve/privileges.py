@@ -19,6 +19,10 @@ says where Proxmox checks it:
 - bridge, /sdn/zones/localnetwork/<bridge>, a bridge of the node's own network;
 - node, /nodes/<node>.
 
+The administrator's calls (ACCESS_CALLS, card B14) are rows of their own, on kinds of their own (ACCESS_KINDS: /access,
+a realm, a user, a pool by its poolid, an entry's own path), apart from CALLS: needed() reads none of them, and no row
+of theirs is one init grants.
+
 Where Proxmox takes either of two privileges, or either of two paths, the row says so: its privilege, or its kind, is
 then a tuple of the alternatives, any of which suffices (a node's storages take Datastore.Audit or
 Datastore.AllocateSpace, a node's bridges SDN.Use or SDN.Audit, a clone's VM.Allocate the pool's path or the new
@@ -40,10 +44,10 @@ storages and bridges, a storage's disks, each by its VM): Proxmox's own code say
 which, and so does the fake's, which refuses a row it can place in none of these ways and records each row it decides a
 request by, so that a test holds every row to a check the fake makes (tests/unit/test_aw_pve_writes.py).
 
-No call writes a pool, so of Pool.* the table names Pool.Audit alone: a new VM joins the fleet's pool through its
-clone's pool, which needs VM.Allocate on the pool and nothing of Pool.*. A token whose role is on its pool alone could
-add no guest it did not already hold, and Pool.Allocate would let it rewrite its pool's comment, the fleet's mark, and
-delete the pool once empty.
+No call of CALLS writes a pool, so of Pool.* the engine's rows name Pool.Audit alone: a new VM joins the fleet's pool
+through its clone's pool, which needs VM.Allocate on the pool and nothing of Pool.*. A token whose role is on its pool
+alone could add no guest it did not already hold, and Pool.Allocate would let it rewrite its pool's comment, the
+fleet's mark, and delete the pool once empty.
 
 Standard library only: the fake imports this module with nothing but the checkout's lib/ on its path.
 """

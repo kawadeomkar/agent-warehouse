@@ -461,6 +461,10 @@ CSRF_HEADER = "CSRFPreventionToken"
 CSRF_REFUSED = "Permission denied - invalid csrf token"
 LOGIN_REFUSED = "authentication failure"
 SESSION = "ticket"
+# What calls.log writes in place of a login's secrets, and the administrator fixture's, by the route they are sent to:
+# a mark, as it writes a token's name and never its secret (card B14).
+STRUCK_PARAMS = {"access/ticket": ("password", "tfa-challenge"), "fake/administrator": ("password", "code")}
+STRUCK = "<struck>"
 # A guest agent's call, refused with a 500 before the agent is asked, as qemu-server's assert_agent_available refuses
 # it: no agent key in the configuration, running or stopped, before anything else; the VM stopped; its agent not
 # answering, after three seconds for agent 1 and at once for agent 0 (create/full, power/start-then-shutdown).
@@ -889,6 +893,12 @@ def acl_permissions(full_id, path=None):
     paths |= {f"/storage/{storage}" for pool in POOLS.values() for storage in pool["storage"]}
     held = {path: acl_privileges(full_id, path) for path in sorted(paths)}
     return {path: privs for path, privs in held.items() if privs}
+
+
+def logged_params(path, params):
+    """params as calls.log writes them: each of STRUCK_PARAMS' for the route path names a mark."""
+    struck = STRUCK_PARAMS.get(unquote(path).removeprefix("/api2/json").strip("/"), ())
+    return {key: STRUCK if key in struck else value for key, value in params.items()}
 
 
 def signed_in(user, whole):
@@ -1374,7 +1384,7 @@ class Handler(BaseHTTPRequestHandler):
         fail on. Each row the request is decided by - held on a path, read by a listing (_sees), or needing nothing -
         is recorded in decided.log (_decided)."""
         path = "/" + "/".join(parts)
-        rows = table().for_request(method, path, table().ROWS)
+        rows = table().for_request(method, path, self._rows())
         if not rows:
             self._unmatched({"method": method, "path": path})
             return NO_ROW.format(method=method, path=path)
@@ -1430,7 +1440,7 @@ class Handler(BaseHTTPRequestHandler):
             log.write(json.dumps(entry) + "\n")
 
     def _decided(self, row, by):
-        """That this request of a made token was decided by the table's row at index row of CALLS, by: held on a path
+        """That this request of a made token was decided by the table's row at index row of ROWS, by: held on a path
         it was checked on ("path"), read by a listing for its entries ("listing"), or needing nothing ("nothing"). Once
         a request each, in decided.log, for the test that every row is one the fake decides a request the client sends
         by."""
@@ -1696,11 +1706,17 @@ class Handler(BaseHTTPRequestHandler):
             return self._token(method, rest[1], rest[3], params)
         return self._reply(404, None)
 
+    def _rows(self):
+        """The rows this request's made token is held to: the engine's table (CALLS) for a token with privilege
+        separation, as the engine's are, so that an administrator's call it sends is a call no row names; the
+        administrator's too (ROWS) for a session or a token without it (card B14)."""
+        return table().ROWS if self.administers else table().CALLS
+
     def _manages_tokens(self, method):
         """Whether this request's made token, or session, holds on the user's path what each row of its call on a
         token names, as Proxmox checks it whatever enforcement says; False where the table cannot be read."""
         try:
-            rows = table().for_request(method, self.routed, table().ROWS)
+            rows = table().for_request(method, self.routed, self._rows())
         except ImportError:
             return False
         held = [set(call.privileges) & set(acl_privileges(self.owner, at[0])) for call, at in rows if call.privileges]
@@ -1814,7 +1830,7 @@ class Handler(BaseHTTPRequestHandler):
             entry = {
                 "method": method,
                 "path": path,
-                "params": params,
+                "params": logged_params(path, params),
                 "token": token and token.group(2),
                 "agent": self.headers.get("User-Agent", ""),
                 **({"session": signed["user"]} if signed else {}),
@@ -1858,6 +1874,7 @@ class Handler(BaseHTTPRequestHandler):
         # Under enforcement a made token is held to the engine's table; what a listing shows it of each kind of entry is
         # the privilege its call's row names (_refusal fills it).
         self.made = bool(made)
+        self.administers = self.made and not made["privsep"]
         self.enforced = self.made and bool(ENFORCE["on"])
         self.entries = {}
         self.decided = set()

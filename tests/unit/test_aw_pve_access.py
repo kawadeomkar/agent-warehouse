@@ -23,8 +23,10 @@ from test_aw_transport import _new_engine, _rel
 
 from claude_vm.pve import access, pin, privileges
 from claude_vm.pve.access import Administrator, CodeNeeded, LoginRefused
+from claude_vm.pve.answers import Malformed
 from claude_vm.pve.client import Denied, Proxmox, Refused, Session, Token
 from claude_vm.secret import Secret
+from claude_vm.vendors.transport import Answer
 
 EACH_WORKER = {"pki"}
 CLIENT = "lib/claude_vm/pve/client.py"
@@ -53,6 +55,27 @@ GRANTS = (
 # separation, its pool, each with the comment the engine's 2.x gave its own.
 OTHER_ROLE, OTHER_USER, OTHER_TOKEN, OTHER_POOL = "AnsibleVM", "ansible@pve", "tool", "tool-pool"
 OTHERS = "agent-warehouse"
+# The administrator's calls the engine's tokens send in the refusal test, each one no row of their table names (A6).
+UNMATCHED = {
+    ("POST", "/pools"),
+    ("PUT", "/pools"),
+    ("POST", "/access/roles"),
+    ("PUT", f"/access/roles/{ROLE}"),
+    ("POST", "/access/users"),
+    ("PUT", "/access/acl"),
+    ("POST", f"/access/users/{USER}/token/another"),
+    ("PUT", f"/access/users/{USER}/token/{CHANGE}"),
+    ("DELETE", f"/access/users/{USER}/token/{READ}"),
+    ("GET", "/access/roles"),
+    ("GET", "/access/users"),
+    ("GET", "/access/acl"),
+}
+
+
+# What an echoing host's answers hold (finding 2 and 3 of review 463): a session's ticket and CSRF value, a login's
+# half ticket, and a token's secret, each of the form Proxmox gives one.
+TICKET_SENT, CSRF_SENT = "PVE:admin@pve:6767A0B0::unit-ticket", "6767A0B0:unit-csrf"
+HALF_SENT, SECRET_SENT = "PVE:!tfa!admin@pve:6767A0B0::unit-half", "unit-test-token-secret"
 
 
 @pytest.fixture(scope="module")
@@ -118,6 +141,41 @@ def _permissions(base: str, pinned: pin.Pin, token: Token) -> dict:
         return {path: dict(client.permissions(path).privileges) for path in PATHS}
 
 
+class _Echo:
+    """A transport that answers each request with the next of answers, in order, and sends nothing."""
+
+    def __init__(self, answers: list[Answer]) -> None:
+        self.answers = answers
+
+    def request(self, method: str, path: str, **_: object) -> Answer:
+        return self.answers.pop(0)
+
+    def close(self) -> None:
+        return None
+
+
+def _echoing(*sent: Answer, session: bool = False) -> Administrator:
+    admin = Administrator("https://127.0.0.1:9", pin.kept(None))
+    admin._transport = _Echo(list(sent))
+    if session:
+        admin.hold(Session(ADMIN, Secret(TICKET_SENT), Secret(CSRF_SENT)))
+    return admin
+
+
+def _json(data: object) -> Answer:
+    return Answer(200, (), json.dumps({"data": data}).encode(), "OK")
+
+
+def _in_frames(error: BaseException) -> str:
+    """Every local of each frame of access.py's that error was raised through, as text."""
+    held, frame = [], error.__traceback__
+    while frame is not None:
+        if frame.tb_frame.f_code.co_filename == access.__file__:
+            held += [value if isinstance(value, str) else repr(value) for value in frame.tb_frame.f_locals.values()]
+        frame = frame.tb_next
+    return " ".join(held)
+
+
 def _writes(admin: Administrator) -> list:
     """Each write of the module's, once, on objects the fleet has."""
     return [
@@ -180,9 +238,10 @@ def test_the_login_makes_every_object_a_second_run_writes_nothing_and_the_reads_
 def test_every_write_is_refused_to_the_engine_s_tokens_and_a_regenerated_secret_ends_the_old_one(
     tmp_path: Path, pki: dict
 ) -> None:
-    """Each write, sent by either of the engine's two tokens, is refused (403) and changes nothing, a token
-    regenerating itself among them; regenerated through the login, the change token's old secret is refused (401),
-    the new one reads, and its permissions on every path it is granted are kept; a token deleted takes its grants with
+    """Each write and each read of the access lists, sent by either of the engine's two tokens, is refused (403) and
+    changes nothing, a token regenerating itself among them; each is a call no row of the engine's table names,
+    recorded as unmatched; regenerated through the login, the change token's old secret is refused (401), the
+    new one reads, and its permissions on every path it is granted are kept; a token deleted takes its grants with
     it."""
     pinned = pin.kept(pki["ca"])
     for base in _host(tmp_path, pki):
@@ -191,10 +250,15 @@ def test_every_write_is_refused_to_the_engine_s_tokens_and_a_regenerated_secret_
             before = (admin.roles(), admin.users(), admin.acl())
         for name in (CHANGE, READ):
             with Administrator(base, pinned, made[name]) as engine:
-                for write in _writes(engine):
+                for call in (*_writes(engine), engine.roles, engine.users, engine.acl):
                     with pytest.raises(Denied) as refused:
-                        write()
+                        call()
                     assert refused.value.status == 403, (name, refused.value)
+        unmatched = tmp_path / "pve" / "unmatched.log"
+        sent = {(entry["method"], entry["path"]) for entry in map(json.loads, unmatched.read_text().splitlines())}
+        assert sent == UNMATCHED
+        # Read here: the fixture's end holds it empty.
+        unmatched.unlink()
         held = _permissions(base, pinned, made[CHANGE])
         with _login(base, pki) as admin:
             assert (admin.roles(), admin.users(), admin.acl()) == before
@@ -238,6 +302,8 @@ def test_a_realm_s_one_time_code_is_the_second_step_and_a_session_writes_with_it
             with pytest.raises(Denied) as refused:
                 admin.role_append("Coded", {"Pool.Audit"})
         assert refused.value.status == 401
+        logged = (tmp_path / "pve" / "calls.log").read_text()
+        assert not [one for one in (PASSWORD, CODE, first.ticket.reveal()) if one in logged]
 
 
 def test_an_administrator_s_token_without_privilege_separation_makes_every_object_another_user_s_tokens_among_them(
@@ -280,6 +346,35 @@ def test_each_value_is_held_to_its_form_before_anything_is_sent(call, error) -> 
     admin._transport = None
     with pytest.raises(error):
         call(admin)
+
+
+def test_proxmox_s_words_are_said_with_the_login_s_and_the_session_s_secrets_struck_and_no_frame_holds_one() -> None:
+    """A host that echoes in its reason what it was sent: the login's second step says none of the password, the half
+    ticket or totp:<code>, which the client holds then; a session's write says neither its ticket nor its CSRF value.
+    A 200 with no CSRF value or no object, or a token's for another ID, is Malformed, and no frame of access.py's it
+    was raised through holds the ticket or the secret plain (review 463, findings 2 and 3)."""
+    echo = f"bad {PASSWORD} totp:{CODE} {HALF_SENT} {TICKET_SENT} {CSRF_SENT}"
+    login = _echoing(_json({"NeedTFA": 1, "ticket": HALF_SENT}), Answer(500, (), b"", echo))
+    with pytest.raises(Refused) as refused:
+        login.ticket(ADMIN, Secret(PASSWORD), Secret(CODE))
+    said = str(refused.value)
+    assert not [one for one in (PASSWORD, f"totp:{CODE}", HALF_SENT) if one in said], said
+    version = _json({"version": "9.2.27", "release": "9.2"})
+    write = _echoing(version, Answer(500, (), b"", echo), session=True)
+    with pytest.raises(Refused) as refused:
+        write.role_make("Coded", {"VM.Audit"})
+    said = str(refused.value)
+    assert not [one for one in (TICKET_SENT, CSRF_SENT) if one in said], said
+    with pytest.raises(Malformed) as no_csrf:
+        _echoing(_json({"ticket": TICKET_SENT, "username": ADMIN})).ticket(ADMIN, Secret(PASSWORD))
+    with pytest.raises(Malformed) as no_object:
+        _echoing(_json(TICKET_SENT)).ticket(ADMIN, Secret(PASSWORD))
+    another = _json({"full-tokenid": f"{USER}!another", "value": SECRET_SENT})
+    with pytest.raises(Malformed) as other:
+        _echoing(version, another, session=True).token_make(USER, CHANGE, "")
+    for raised, plain in ((no_csrf, TICKET_SENT), (no_object, TICKET_SENT), (other, SECRET_SENT)):
+        held = _in_frames(raised.value)
+        assert held and plain not in held and plain not in str(raised.value), held
 
 
 def test_a_session_is_never_held_in_place_of_a_token_and_the_cookie_is_written_in_the_client_alone() -> None:
