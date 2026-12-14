@@ -1,8 +1,9 @@
 """The health record, one call that says what would otherwise be found too late: the release, the schema's and the
 store's versions, SQLite's, uptime, the jobs by state and the oldest open one, the scheduler's held flag and last tick,
-the last backup, the newest status read, the seal, free disk, the addresses sshd listens on, a restart pending, and
-from the updater's report whether the firewall's table is loaded, or "none" where the machine has no firewall by
-design, and the product's units left to restart, by a Python patch or a library update (§16.11)."""
+the last backup, the newest status read, the seal and the key the machine slot rests on, free disk, the addresses sshd
+listens on, a restart pending, and from the updater's report whether the firewall's table is loaded, or "none" where
+the machine has no firewall by design, and the product's units left to restart, by a Python patch or a library
+update (docs/architecture/engine/11-control.md §16.11)."""
 
 from __future__ import annotations
 
@@ -18,6 +19,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
 from claude_vm.control import names
+from claude_vm.control.keys import slots
 from claude_vm.control.service import api, jobs
 from claude_vm.control.service.attention import newest_read
 
@@ -99,8 +101,9 @@ def _free(folder: str | Path) -> int | None:
 
 class Health:
     """The record of the service whose store, scheduler and release are given; sealed is the seal's state, backup the
-    last backup's record ({"at", "check"}, or None); the free disk is folder's, the addresses sshd's port's in tables,
-    a restart pending is reboot's existence, and report the updater's; uptime is a monotonic clock read once."""
+    last backup's record ({"at", "check"}, or None); the machine slot's key is slot's record, the free disk folder's,
+    the addresses sshd's port's in tables, a restart pending is reboot's existence, and report the updater's; uptime
+    is a monotonic clock read once at the start."""
 
     def __init__(
         self,
@@ -114,6 +117,7 @@ class Health:
         tables: Sequence[str | Path] = TABLES,
         reboot: str | Path = REBOOT_REQUIRED,
         report: Report = reported,
+        slot: str | Path = names.SLOT_KEY,
         uptime: Callable[[], float] = time.monotonic,
     ) -> None:
         self.store = store
@@ -125,6 +129,7 @@ class Health:
         self.tables = tuple(tables)
         self.reboot = Path(reboot)
         self.report = report
+        self.slot = slot
         self.uptime = uptime
         self.started = uptime()
 
@@ -154,6 +159,7 @@ class Health:
             "backup": await _part(self.backup),
             "status_read": None if newest is None else newest[1],
             "sealed": None if sealed is None else bool(sealed),
+            "slot": await _part(functools.partial(asyncio.to_thread, slots.recorded, self.slot)),
             "disk_free": await _part(functools.partial(asyncio.to_thread, _free, self.folder)),
             "listening": await _part(functools.partial(asyncio.to_thread, listening, self.tables)),
             "restart_pending": await _part(functools.partial(asyncio.to_thread, self.reboot.exists)),

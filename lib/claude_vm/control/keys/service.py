@@ -254,8 +254,9 @@ def in_jobs_slice(group: str | None, unit: str) -> bool:
 
 class Holder:
     """The key holder over the store in folder: accounts gives each peer's role by uid, group a job's control group by
-    pid, and kinds what each kind of job may be granted; fault is given each failure answered internal. The service
-    gives it the devices the bridge may attach."""
+    pid, and kinds what each kind of job may be granted; fault is given each failure answered internal, and keep the
+    identity to carry across a restart, or None to drop it (kept). The service gives it the devices the bridge may
+    attach."""
 
     def __init__(
         self,
@@ -266,6 +267,7 @@ class Holder:
         kinds: Mapping[str, Allowed] = GRANTS,
         clock: Callable[[], float] = time.time,
         fault: Callable[[str, BaseException], None] | None = None,
+        keep: Callable[[store.Identity | None], None] | None = None,
     ) -> None:
         self.accounts = accounts
         self.folder = folder
@@ -273,6 +275,7 @@ class Holder:
         self.kinds = kinds
         self.clock = clock
         self.fault = fault
+        self.keep = keep
         self.store = Store.load(folder)
         self.devices: dict[str, Device] = {}
         self.attached: dict[str, set[Peer]] = {}
@@ -430,6 +433,17 @@ class Holder:
             connected, sock=sock, limit=api.LINE_MOST, backlog=socket.SOMAXCONN, cleanup_socket=False
         )
 
+    def kept(self, method: str = UNLOCK) -> None:
+        """The identity given to keep while the store is unsealed and has no machine slot (unlock: ask), keep told to
+        drop it otherwise; a keep that fails is given to fault as method's."""
+        if self.keep is None:
+            return
+        held = self.store
+        try:
+            self.keep(None if held is None or store.MACHINE in held.slots else held.identity)
+        except OSError as error:
+            self._failed(method, error)
+
     def _failed(self, method: str, error: BaseException) -> None:
         if self.fault is not None:
             self.fault(method, error)
@@ -562,6 +576,7 @@ class Holder:
             if identity is not None:
                 self._still(UNLOCK, peer)
                 held.hold(identity)
+                self.kept(UNLOCK)
                 if failures:
                     self._count(slot, now, None)
                 return {"sealed": False}
@@ -602,6 +617,7 @@ class Holder:
         async with self._serial():
             if self.store is not None:
                 self.store.lock()
+            self.kept(LOCK)
         return {"sealed": True}
 
     async def _open(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
@@ -700,11 +716,13 @@ class Holder:
                 self.store = await asyncio.to_thread(Store.create, self.folder, {slot: secret})
             else:
                 raise Refused("store.none")
+            self.kept(SLOT_ADD)
         return {}
 
     async def _slot_remove(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
         async with self._serial():
             self._made().remove_slot(given["slot"])
+            self.kept(SLOT_REMOVE)
         return {}
 
     async def _rekey(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
@@ -714,6 +732,7 @@ class Holder:
             raise Refused("arguments")
         async with self._serial():
             await asyncio.to_thread(self._made().rekey, Secret(given["secret"]))
+            self.kept(REKEY)
         return {}
 
 

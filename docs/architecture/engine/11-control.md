@@ -329,3 +329,23 @@ name or version is never released; the identity is wrapped by each slot's secret
 which seals every secret again and keeps the passphrase's slot alone, is one atomic write. Its names are the vault's
 closed list and the add-on's own, the audit token and the probe key; age, the names' checks and the atomic write are the
 base's ([§16.9](9-fleet.md)) (`tests/unit/test_control_keys.py`).
+
+The machine slot, `lib/claude_vm/control/keys/slots.py`, lets the key holder open the store at its start with no
+person: a slot whose secret, 32 random bytes, systemd hands the key holder's unit as a credential. Root makes it while
+the store is unsealed: `systemd-creds encrypt` seals the secret to the host's key file and, wherever the kernel's TPM
+device (`/dev/tpmrm0`) is there and `has-tpm2` says `+driver` and `+libraries`, to the TPM too
+(`--with-key=host+tpm2 --tpm2-pcrs=`, no PCR bound, which 255 binds PCR 7 without). It is never `auto` and never judged
+by `has-tpm2`'s exit status: on a VM without UEFI firmware, as the control VM is, `has-tpm2` says `partial` and exits 1
+with a working TPM, and `auto` then seals to the host's key alone without a word (experiment X33). A TPM whose libraries
+are missing is refused, never sealed past; with no TPM the slot rests on the host's key file alone. The key is read
+back from the credential's header (its first 16 bytes name the key's type), a credential on another key than the one
+named is refused, and the key is recorded in a root's file the health record reads, `none` where no slot is made. Then
+the slot goes into the store and, last, a drop-in of the key holder's unit names the credential in
+`LoadCredentialEncrypted=`, so the drop-in exists only while the slot and the credential do (a unit whose credential is
+missing does not start); a removal takes the drop-in out first and the credential last. A make that fails takes out what
+it wrote; one where a slot is there is refused. At its start the key holder opens the store by the machine slot where
+the credential is in its credentials folder, and otherwise by the identity systemd hands back from the unit's descriptor
+store: under "ask me after every restart" (no machine slot) the key holder, once unsealed, keeps its identity there, a
+sealed memory file sent on the unit's notify socket, and takes it out at a lock or once a machine slot exists, so a
+restart of its own needs no person, and a unit that failed, whose store systemd empties, does
+(`tests/unit/test_control_slots.py`).

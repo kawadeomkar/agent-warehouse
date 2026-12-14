@@ -28,6 +28,7 @@ FORMAT: Final = 1
 FILE: Final = "store.json"
 MOST: Final = 1 << 20
 PASSPHRASE: Final = "passphrase"
+MACHINE: Final = "machine"
 SLOT: Final = re.compile(r"[a-z][a-z0-9-]{0,31}")
 MEMBERS: Final = frozenset({"format", "recipient", "slots", "secrets"})
 AUDIT_TOKEN: Final = "audit_token"
@@ -108,6 +109,11 @@ class Store:
     def sealed(self) -> bool:
         return self._identity is None
 
+    @property
+    def identity(self) -> Identity | None:
+        """The identity held, or None while sealed."""
+        return self._identity
+
     def names(self) -> dict[str, int]:
         """Each secret kept, by its entry, with its version."""
         return {entry: kept.version for entry, kept in sorted(self.kept.items())}
@@ -127,11 +133,17 @@ class Store:
         if wrapped is None:
             raise Refused("slot.unknown")
         identity = _unwrapped(wrapped, secret)
-        if identity is None:
+        return None if identity is None else self._checked(identity)
+
+    def restored(self, text: str) -> Identity | None:
+        """The identity text holds, not held, or None where it holds none; Unreadable where its public half is not
+        the recipient the file keeps."""
+        pyrage = sealed.age()
+        try:
+            identity = pyrage.x25519.Identity.from_str(text)
+        except pyrage.IdentityError:
             return None
-        if str(identity.to_public()) != self.recipient:
-            raise Unreadable("the store's recipient is not its identity's: the file was changed")
-        return identity
+        return self._checked(identity)
 
     def hold(self, identity: Identity) -> None:
         """identity, one opened gave, held: the store unsealed."""
@@ -188,6 +200,11 @@ class Store:
     def exported(self) -> str:
         """The store's document as its file holds it but its recipient: the ciphertexts and the wrapped slots alone."""
         return _document(None, self.slots, self.kept)
+
+    def _checked(self, identity: Identity) -> Identity:
+        if str(identity.to_public()) != self.recipient:
+            raise Unreadable("the store's recipient is not its identity's: the file was changed")
+        return identity
 
     def _held(self) -> Identity:
         if self._identity is None:

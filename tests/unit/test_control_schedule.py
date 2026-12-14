@@ -578,13 +578,14 @@ TCP6 = (
 
 @pytest.mark.anyio
 async def test_the_health_record_says_each_of_its_parts(tmp_path: Path) -> None:
-    """Each part read from the store, the scheduler, the seal, the backup's record, the disk, the kernel's tables of
-    TCP sockets (only those listening at sshd's port, each address once; a table that cannot be read passed over, none
-    read null), the restart's mark, and from the updater's report the firewall's table (or "none" by design) and the
-    product's units left to restart, by a patch or a library update; a seal, a backup's record or a report that cannot
-    be read, or a part of it out of its form, is null; and an agent's device is not told the oldest open job."""
+    """Each part read from the store, the scheduler, the seal, the machine slot's record (none where no slot is made),
+    the backup's record, the disk, the kernel's tables of TCP sockets (only those listening at sshd's port, each address
+    once; a table that cannot be read passed over, none read null), the restart's mark, and from the updater's report
+    the firewall's table (or "none" by design) and the product's units left to restart, by a patch or a library
+    update; a seal, a backup's record or a report that cannot be read, or a part of it out of its form, is null; and
+    an agent's device is not told the oldest open job."""
     async with _service(tmp_path) as service:
-        tcp, tcp6, reboot = tmp_path / "tcp", tmp_path / "tcp6", tmp_path / "reboot-required"
+        tcp, tcp6, reboot, slot = tmp_path / "tcp", tmp_path / "tcp6", tmp_path / "reboot-required", tmp_path / "slot"
         tcp.write_text(TCP)
         tcp6.write_text(TCP6)
         await _read_ended(service, "0000000000000002", 950)
@@ -626,13 +627,16 @@ async def test_the_health_record_says_each_of_its_parts(tmp_path: Path) -> None:
             tables=(tcp, tcp6, tmp_path / "absent"),
             reboot=reboot,
             report=report,
+            slot=slot,
             uptime=lambda: next(times),
         )
         said = await record.record()
         reboot.write_text("")
+        slot.write_text("host\n")
         service.seal.failing = True
         later = await record.record()
-        assert (later["restart_pending"], later["sealed"], later["uptime"], later["backup"]) == (True, None, 70, None)
+        said_later = (later["restart_pending"], later["sealed"], later["uptime"], later["backup"], later["slot"])
+        assert said_later == (True, None, 70, None, "host")
         assert (later["firewall"], later["restart"]) == (None, None)
         assert ((await record.record())["firewall"], health.NO_FIREWALL) == (updater.NO_FIREWALL, updater.NO_FIREWALL)
         assert ((await record.record())["firewall"], reports) == (None, [])
@@ -659,6 +663,7 @@ async def test_the_health_record_says_each_of_its_parts(tmp_path: Path) -> None:
         "backup": {"at": 800, "check": "ok"},
         "status_read": 950,
         "sealed": False,
+        "slot": "none",
         "listening": ["0.0.0.0", "::1", "::ffff:127.0.0.1"],
         "restart_pending": False,
         "firewall": True,
