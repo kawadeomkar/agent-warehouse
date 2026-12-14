@@ -778,10 +778,11 @@ no host key, no login and no identity is left.
   source's reading: experiment 6's host had one node). What Proxmox checks in a method's code instead (a configuration
   write's keys, a clone's and a resize's storage and bridges, another's task) is a 403 here where Proxmox's schema
   would answer a 400 first; the client refuses a malformed name before sending it. A request for an object that does
-  not exist is answered as Proxmox answers it, the privilege checked first there too; a pool read by its `poolid` needs
-  none, so one that does not exist is `500 pool '<pool>' does not exist` to any token (experiment 6, `auth/pool-writes`),
-  and the pools listed with no `poolid`, which the engine never asks, are those the token holds `Pool.Audit` on
-  (`POOLS_LISTED`, Proxmox's own check, as `DECLARED_AUDIT` is); a request to a node the cluster does not have is the
+  not exist is answered as Proxmox answers it, the privilege checked first there too; a pool read by its `poolid` asks
+  `Pool.Audit` on the pool (experiment 6a), so one that does not exist is the 403 on its path to a token without it
+  there, as the deprecated `GET /pools/<pool>`'s declared check answers it, and `500 pool '<pool>' does not exist` only
+  past that; the pools listed with no `poolid`, which the engine never asks, are those the token holds the same row on,
+  read as a listing (`LISTINGS`); a request to a node the cluster does not have is the
   403 on that node's path, to a token without `Sys.Audit` there. The path is read as Proxmox's router reads one, decoded whole, then split, an empty part dropped,
   and a form, a body's or a query's, as `decode_urlencoded` reads one: its fields split on `&` or `;`, each value cut
   at its next `=`; `delete=0` deletes nothing, as `update_vm_api` reads it. A linked clone that names a storage is

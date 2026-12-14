@@ -675,9 +675,16 @@ def test_a_token_refused_the_guest_agent_ends_the_read_at_once(fake) -> None:
     assert len(asked) == 1
 
 
-def test_a_token_proxmox_does_not_take_is_said_at_the_pool_s_read_with_what_takes_a_token(fake) -> None:
-    """The pool's read by its poolid needs no privilege (experiment 6, auth/pool-writes; card E14): its Denied is a
-    token not taken, so the sentence sends the person to the token's secret, its expiry and its user, never a grant."""
+def test_a_token_refused_or_not_taken_is_said_at_the_pool_s_read_with_what_each_needs(fake) -> None:
+    """The pool's read by its poolid asks Pool.Audit on the pool from Proxmox VE 9.2.27 (experiment 6a; card B39): its
+    403 names that and the role on the pool, never the secret; a token not taken (401) sends the person to the token's
+    secret, its expiry and its user, never a grant."""
+    _pve(fake.base, "PUT", "access/acl", path=f"/pool/{ENGINE_POOL}", roles=ENGINE_ROLE, tokens=TOKEN, delete=1)
+    sentence = _refused()
+    assert sentence.startswith("Proxmox refused the token the privilege it needs (403) to GET "), sentence
+    assert f": reading the pool {ENGINE_POOL} on " in sentence and "secret" not in sentence
+    gives = "which the role on the pool gives, so nothing was read"
+    assert sentence.endswith(f"needs {fleet.POOL_PRIVILEGE} on it, {gives}")
     _pve(fake.base, "PUT", f"access/users/{ENGINE_USER}", enable=0)
     sentence = _refused()
     assert sentence.startswith("Proxmox did not take the token (401) to GET "), sentence
@@ -859,6 +866,12 @@ def test_the_other_hosts_give_their_machines_not_stopped_and_a_host_not_read_wit
     running = (("nuc", "echo (VMID 9021)"), ("nuc", "echo (VMID 9022)"), ("nuc", "the VM with no name (VMID 9023)"))
     with _host() as host:
         assert fleet.elsewhere(host) == fleet.Elsewhere(running)
+        # Its own token refused its pool (experiment 6a; card B39): that host unread, as any refusal leaves it.
+        grant = {"path": f"/pool/{ENGINE_POOL}", "roles": ENGINE_ROLE, "tokens": TOKEN}
+        _pve(nuc, "PUT", "access/acl", **grant, delete=1)
+        [(other, why)] = fleet.elsewhere(host).unread
+        assert other == "nuc" and "(403)" in why, why
+        _pve(nuc, "PUT", "access/acl", **grant)
         _pve(nuc, "PUT", "fake/refuse", suffix="pools", methods="GET")
         [(other, why)] = fleet.elsewhere(host).unread
         assert other == "nuc" and "refused by the fixture" in why, why
@@ -904,12 +917,15 @@ def test_the_engine_opens_a_host_and_judges_a_member_by_what_status_may_import()
 
 
 def test_a_host_that_does_not_answer_is_said_and_passed(fake, nuc) -> None:
+    said = "nuc did not answer, so whether it has a VM of these names is not known: its alias, once written, records it"
+    # Its own token refused its pool (experiment 6a; card B39), as one that does not answer at all.
+    _pve(nuc, "PUT", "access/acl", path=f"/pool/{ENGINE_POOL}", roles=ENGINE_ROLE, tokens=TOKEN, delete=1)
+    found = _requested("delta", create=True)
+    assert found.new == ("delta",) and found.said[-1] == said
     with_port(_free_port(), "nuc")
     found = _requested("delta", create=True)
     assert found.new == ("delta",)
-    assert found.said[-1] == (
-        "nuc did not answer, so whether it has a VM of these names is not known: its alias, once written, records it"
-    )
+    assert found.said[-1] == said
 
 
 # --------------------------------------------------------------------------------------- the pool's mark ----
@@ -989,5 +1005,6 @@ def test_nothing_here_reads_a_label_or_the_listing_s_status_for_a_decision() -> 
         node.lineno for node in ast.walk(tree) if isinstance(node, ast.Constant) and node.value in ("vm_label", "tags")
     ]
     assert labels == [] and named == []
-    # A VM's state is read from its own endpoint, in _running; another host's, which no run here changes, its listing's.
-    assert _reading("status") == {"_running", "elsewhere"}
+    # A VM's state is read from its own endpoint, in _running; another host's, which no run here changes, its listing's;
+    # and _pool reads a refusal's HTTP status, 401 or 403, never a VM's (card B39).
+    assert _reading("status") == {"_running", "elsewhere", "_pool"}

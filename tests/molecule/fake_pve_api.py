@@ -124,8 +124,9 @@ token is held to the engine's one table of privileges,
 lib/claude_vm/pve/privileges.py, read from the checkout's lib/ beside this file,
 the fake keeping none of its own. A request is refused (403) where the token
 lacks, on its path, the privilege a row of its call names - the path the
-request's own path names, or its parameters (a clone's pool, its new VM and its
-storage; a clone with no storage on its source's disk's), or its VM's
+request's own path names, or its parameters (a pool read's poolid; a clone's
+pool, its new VM and its storage; a clone with no storage on its source's
+disk's), or its VM's
 configuration (a clone's bridges, its source's network cards'; the storage of
 the disk a resize grows) - by the same
 function that answers GET /access/permissions. Where a row names either of two
@@ -142,7 +143,7 @@ clone that names no storage, or a linked one, is held on every storage its
 source's disks are on; a resize's storage is checked in its task, which fails
 with the 403's status and words. A task's owner needs nothing to read it; a
 listing (/cluster/resources, a node's storages and bridges, a storage's disks,
-each by its VM: LISTINGS) shows each entry only where the token holds what each
+each by its VM, the pools: LISTINGS) shows each entry only where the token holds what each
 of its rows names on it,
 and a node's
 figures only so, and a guest's pool only where its pool's row is held; and a
@@ -156,11 +157,15 @@ check is answered as Proxmox answers it, 403 first, before the parameters are
 verified and before the request goes to its node, one that is down included,
 which then answers 595; a privilege Proxmox checks in the method's code (the keys
 of a configuration's write, a clone's and a resize's storage, a task of
-another's) is answered 403 here where Proxmox's schema would answer 400 first. A
-request for an object that does not exist is answered as Proxmox answers it, the
-privilege checked first there too, a pool read by its poolid needing none; the
-pools listed with no poolid, which the engine never asks, are those held with
-POOLS_LISTED (Proxmox's own check, not the table's); one to a node the
+another's, a pool read's by its poolid) is answered 403 here where Proxmox's
+schema would answer 400 first. A request for an object that does not exist is
+answered as Proxmox answers it, the privilege checked first there too: a pool
+read by its poolid that is not there is the 403 on its path to a token without
+the row's privilege there, as the deprecated GET /pools/<poolid>'s declared
+check answers it (experiment 6a asked no missing pool of such a token), and
+its 500 only past that; the pools listed with no poolid, which the engine
+never asks, are those the token holds the pool read's row on (LISTINGS); one
+to a node the
 cluster does not have is the 403 on that node's path, to a made token without
 Sys.Audit there. The fake's own tokens are answered as above, enforcement or not.
 
@@ -371,10 +376,6 @@ PERMISSION_REFUSED_STATUS = 403
 PERMISSION_REFUSED = "Permission check failed ({path}, {privilege})"
 PRIVILEGES_JOINED = "|"
 PERMISSION_REFUSED_ANY = "Permission check failed"
-# What GET /pools with no poolid lists a made token under enforcement: the pools it holds this on (PVE/API2/Pool.pm;
-# least/d-Pool.Audit's listing, []). The engine's client never asks it, so the table has no row for it: Proxmox's own
-# check, as DECLARED_AUDIT is.
-POOLS_LISTED = "Pool.Audit"
 # The declared check of GET /access/permissions for another userid, on /access (auth/permissions), and of a request
 # to a node the cluster does not have, on that node's path (auth/400).
 DECLARED_AUDIT = "Sys.Audit"
@@ -661,10 +662,12 @@ TABLE = []
 # name is checked so, and only where its route lists that kind, or it is checked by nothing. The cluster's listing names
 # a guest's pool only where its pool's row is held (PVE/API2/Cluster.pm); a node's storages and bridges (pve-storage's
 # PVE/API2/Storage/Status.pm, pve-manager's PVE/API2/Network.pm); a storage's disks, each by its VM
-# (PVE/API2/Storage/Content.pm, check_volume_access; reads/ro, least/d-VM.Config.Disk).
+# (PVE/API2/Storage/Content.pm, check_volume_access; reads/ro, least/d-VM.Config.Disk); and the pools listed with no
+# poolid, each by the pool read's row (PVE/API2/Pool.pm; least/d-Pool.Audit's listing, []).
 CONTENT_ROUTE = "/nodes/{node}/storage/{storage}/content"
 LISTINGS = {
     "/cluster/resources": ("vm", "storage", "node", "pool"),
+    "/pools": ("pool",),
     "/nodes/{node}/storage": ("storage",),
     "/nodes/{node}/network": ("bridge",),
     CONTENT_ROUTE: ("vm",),
@@ -1386,7 +1389,8 @@ class Handler(BaseHTTPRequestHandler):
     @staticmethod
     def _named(kind, parts, params):
         """The ACL paths a call names in its parameters, or its VM's configuration does, for a row of kind that its
-        path does not name: a pool by pool, a clone's new VM by newid, a storage by storage - a full clone's
+        path does not name: a pool by pool, a pool read's by poolid (experiment 6a; before the pool is looked for, so
+        one that is not there is the 403 too), a clone's new VM by newid, a storage by storage - a full clone's
         alone - and a clone's with none, or a linked clone's, every storage its source's disks are on (qemu-server's
         check_storage_access_clone; outside/two-storages), a clone's bridges, every one its source's network cards are
         on, none for a source with none (least/d-SDN.Use), a resize's the storage of the disk it grows (resize_vm).
@@ -1397,6 +1401,8 @@ class Handler(BaseHTTPRequestHandler):
         resize = vmid is not None and parts[4:] == ["resize"]
         if kind == "pool" and params.get("pool"):
             return [f"/pool/{params['pool']}"]
+        if kind == "pool" and parts == ["pools"] and params.get("poolid"):
+            return [f"/pool/{params['poolid']}"]
         if kind == "new" and clone and params.get("newid"):
             return [f"/vms/{params['newid']}"]
         linked = clone and str(params.get("full", "")) == "0"
@@ -1451,11 +1457,7 @@ class Handler(BaseHTTPRequestHandler):
             audited = [
                 name
                 for name in sorted(pool_names())
-                if (
-                    POOLS_LISTED in acl_privileges(self.owner, f"/pool/{name}")
-                    if self.enforced
-                    else "Pool.Audit" in privileges(token.group(2), f"/pool/{name}")
-                )
+                if self._sees("pool", f"/pool/{name}", "Pool.Audit" in privileges(token.group(2), f"/pool/{name}"))
             ]
             return self._reply(200, [{"poolid": name, **POOLS.get(name, {}).get("info", {})} for name in audited])
         if not poolid:
