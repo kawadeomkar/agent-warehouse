@@ -801,7 +801,7 @@ no host key, no login and no identity is left.
   `Administrator` are there and never made again, and a role ID starting `PVE` in any case is a 400. An ACL path Proxmox
   does not know, a token ID its pattern refuses, a pool ID with a space or a `:`, and `GET /pools` with `type` and no
   `poolid` are the schema's 400, each under its parameter; a nested pool under no parent is `create_pool`'s 500; the
-  deprecated `POST /pools/<pool>` is 501; `GET /pools?poolid=` is answered to any token with every member; an empty
+  deprecated `POST /pools/<pool>` is 501; `GET /pools?poolid=` is answered to a token holding `Pool.Audit` on the pool, with every member; an empty
   `comment` removes the key. A deleted VM's ACL entries go with it. Every refusal's body says its words again as its
   `message`, a 400's `Parameter verification failed.`. A deletion of a running VM is refused at the call; a start of a
   running VM fails in its task, and a start, a stop, a shutdown and a resize of a locked VM fail in theirs; a resize

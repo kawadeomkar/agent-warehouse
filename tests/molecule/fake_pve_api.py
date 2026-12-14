@@ -1399,10 +1399,10 @@ class Handler(BaseHTTPRequestHandler):
         vmid = int(parts[3]) if len(parts) > 3 and parts[2] == "qemu" and parts[3].isdigit() else None
         clone = vmid is not None and parts[4:] == ["clone"]
         resize = vmid is not None and parts[4:] == ["resize"]
+        if kind == "pool" and parts == ["pools"]:
+            return [f"/pool/{params['poolid']}"] if params.get("poolid") else None
         if kind == "pool" and params.get("pool"):
             return [f"/pool/{params['pool']}"]
-        if kind == "pool" and parts == ["pools"] and params.get("poolid"):
-            return [f"/pool/{params['poolid']}"]
         if kind == "new" and clone and params.get("newid"):
             return [f"/vms/{params['newid']}"]
         linked = clone and str(params.get("full", "")) == "0"

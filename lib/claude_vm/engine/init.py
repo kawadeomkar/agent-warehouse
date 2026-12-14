@@ -805,9 +805,9 @@ def _connect(
 
 async def _mark(client: Proxmox, token_id: str, pool: str, address: str, host_flag: str) -> mark.Mark:
     """The mark in the pool's comment, read with the token given, through client: Refused where Proxmox does not take
-    the token for the pool, the pool is not there, or its comment carries no mark, or one that does not read. A pool
-    with no mark is refused naming the two ways it is taken (card E8): named at a terminal, on a y, or by hand with the
-    script's --pool and --take-unmarked, on address, for the host host_flag names."""
+    the token or refuses it the pool, the pool is not there, or its comment carries no mark, or one that does not
+    read. A pool with no mark is refused naming the two ways it is taken (card E8): named at a terminal, on a y, or by
+    hand with the script's --pool and --take-unmarked, on address, for the host host_flag names."""
     import asyncio
 
     from ..pve.answers import ProxmoxError
@@ -817,6 +817,13 @@ async def _mark(client: Proxmox, token_id: str, pool: str, address: str, host_fl
     try:
         found = await asyncio.to_thread(client.pool, pool)
     except Denied as error:
+        if error.status != 401:
+            ((read, _),) = privileges.for_request("GET", "/pools")
+            raise Refused(
+                f"{error}: {token_id} was taken, but reading the pool {pool} needs {read.privilege} on it, or the pool"
+                " is not there, so nothing shows the fleet it belongs to, and nothing was written. Check the pool's"
+                " name, and that the token's role is granted on it"
+            ) from None
         raise Refused(
             f"{error}: {token_id} with the secret given was not taken for the pool {pool}, so nothing shows the fleet"
             " it belongs to, and nothing was written. Check the token's ID, its secret, its expiry and its user's"

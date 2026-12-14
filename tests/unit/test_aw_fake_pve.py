@@ -1805,6 +1805,9 @@ def test_a_pool_is_read_by_its_poolid_only_with_pool_audit_on_it_and_then_with_e
     _ok(base, "PUT", "pools", poolid="other", vms="9011")
     for pool in ("other", "absent"):
         assert _call(base, "GET", "pools", token, poolid=pool) == _refused(f"/pool/{pool}", "Pool.Audit")
+    # Placed by its poolid alone, never by a pool parameter Proxmox's schema does not have there (review 462, 5).
+    refused = _refused("/pool/other", "Pool.Audit")
+    assert _call(base, "GET", "pools", token, poolid="other", pool=ENGINE_POOL) == refused
     _ok(base, "PUT", "access/acl", path="/vms/9010", roles="NoAccess", tokens=token[0])
     (pool,) = _ok(base, "GET", "pools", token, poolid=ENGINE_POOL)
     assert [member["vmid"] for member in pool["members"]] == [9000, 9010]

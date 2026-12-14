@@ -441,8 +441,18 @@ def _pool(host: Host) -> Pool:
     except Denied as error:
         if error.status != 401:
             raise Refused(
-                f"{error}: reading the pool {host.pool} on {host.name}, where the fleet's VMs are, needs"
-                f" {POOL_PRIVILEGE} on it, which the role on the pool gives, so nothing was read"
+                said(
+                    "{error}: reading the pool {pool} on {host}, where the fleet's VMs are, needs {privilege} on it,"
+                    " which the role on the pool gives, or the pool is not there, so nothing was read: {init} makes"
+                    " it and grants the role on it",
+                    {
+                        "error": str(error),
+                        "pool": host.pool,
+                        "host": host.name,
+                        "privilege": POOL_PRIVILEGE,
+                        "init": Line("init", {"host": host.name}),
+                    },
+                )
             ) from None
         raise Refused(
             f"{error}: the token was not taken for the pool {host.pool} on {host.name}, where the fleet's VMs are,"
@@ -943,7 +953,7 @@ def _elsewhere(host: Host, names: Sequence[str]) -> list[str]:
                 )
     for other in unanswered:
         lines.append(
-            f"{other} did not answer, so whether it has a VM of these names is not known: its alias, once written,"
+            f"{other} could not be read, so whether it has a VM of these names is not known: its alias, once written,"
             " records it"
         )
     return lines

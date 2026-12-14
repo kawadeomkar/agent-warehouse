@@ -677,14 +677,16 @@ def test_a_token_refused_the_guest_agent_ends_the_read_at_once(fake) -> None:
 
 def test_a_token_refused_or_not_taken_is_said_at_the_pool_s_read_with_what_each_needs(fake) -> None:
     """The pool's read by its poolid asks Pool.Audit on the pool from Proxmox VE 9.2.27 (experiment 6a; card B39): its
-    403 names that and the role on the pool, never the secret; a token not taken (401) sends the person to the token's
-    secret, its expiry and its user, never a grant."""
+    403 names that and the role on the pool, or a pool not there, which the fake answers the same (review 462, 2), never
+    the secret; a token not taken (401) sends the person to the token's secret, its expiry and its user, never a grant.
+    The privilege said is the table's pool row's (review 462, 3)."""
+    assert [call.privileges for call, _ in privileges.for_request("GET", "/pools")] == [(fleet.POOL_PRIVILEGE,)]
     _pve(fake.base, "PUT", "access/acl", path=f"/pool/{ENGINE_POOL}", roles=ENGINE_ROLE, tokens=TOKEN, delete=1)
     sentence = _refused()
     assert sentence.startswith("Proxmox refused the token the privilege it needs (403) to GET "), sentence
     assert f": reading the pool {ENGINE_POOL} on " in sentence and "secret" not in sentence
-    gives = "which the role on the pool gives, so nothing was read"
-    assert sentence.endswith(f"needs {fleet.POOL_PRIVILEGE} on it, {gives}")
+    assert f"needs {fleet.POOL_PRIVILEGE} on it, which the role on the pool gives, or the pool is not there" in sentence
+    assert sentence.endswith("makes it and grants the role on it") and " aw init " in sentence, sentence
     _pve(fake.base, "PUT", f"access/users/{ENGINE_USER}", enable=0)
     sentence = _refused()
     assert sentence.startswith("Proxmox did not take the token (401) to GET "), sentence
@@ -842,7 +844,7 @@ def test_a_file_of_certificates_that_cannot_be_used_is_said_on_each_road_never_a
     # Another host's, while it asks whether that host has a VM of the name: said, and passed.
     _anchorless("nuc")
     found = _requested("delta", create=True)
-    assert found.new == ("delta",) and found.said[-1].startswith("nuc did not answer")
+    assert found.new == ("delta",) and found.said[-1].startswith("nuc could not be read")
     # The run's host's, as it opens it: one sentence, which names the setting.
     where = paths.home(REPO)
     reached = hosts.reach(hosts.Layout(where), Request())
@@ -917,8 +919,10 @@ def test_the_engine_opens_a_host_and_judges_a_member_by_what_status_may_import()
 
 
 def test_a_host_that_does_not_answer_is_said_and_passed(fake, nuc) -> None:
-    said = "nuc did not answer, so whether it has a VM of these names is not known: its alias, once written, records it"
-    # Its own token refused its pool (experiment 6a; card B39), as one that does not answer at all.
+    said = (
+        "nuc could not be read, so whether it has a VM of these names is not known: its alias, once written, records it"
+    )
+    # Its own token refused its pool (experiment 6a; card B39), as one that does not answer at all (review 462, 7).
     _pve(nuc, "PUT", "access/acl", path=f"/pool/{ENGINE_POOL}", roles=ENGINE_ROLE, tokens=TOKEN, delete=1)
     found = _requested("delta", create=True)
     assert found.new == ("delta",) and found.said[-1] == said
@@ -959,13 +963,20 @@ def _functions(path: Path = FLEET) -> dict[str, ast.FunctionDef]:
     return {node.name: node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef)}
 
 
-def _reading(attribute: str, path: Path = FLEET) -> set[str]:
-    """The functions of the module at path, engine/fleet.py unless told, that read attribute of anything."""
-    return {
-        name
-        for name, function in _functions(path).items()
-        if any(isinstance(node, ast.Attribute) and node.attr == attribute for node in ast.walk(function))
-    }
+def _reading(attribute: str, path: Path = FLEET, caught: bool = True) -> set[str]:
+    """The functions of the module at path, engine/fleet.py unless told, that read attribute of anything; without
+    caught, of anything but the name an except clause of that function binds."""
+    found = set()
+    for name, function in _functions(path).items():
+        bound = set() if caught else {h.name for h in ast.walk(function) if isinstance(h, ast.ExceptHandler) and h.name}
+        if any(
+            isinstance(node, ast.Attribute)
+            and node.attr == attribute
+            and not (isinstance(node.value, ast.Name) and node.value.id in bound)
+            for node in ast.walk(function)
+        ):
+            found.add(name)
+    return found
 
 
 def test_requested_returns_a_target_for_a_change_through_owned_and_the_one_rule_alone_decides() -> None:
@@ -1005,6 +1016,6 @@ def test_nothing_here_reads_a_label_or_the_listing_s_status_for_a_decision() -> 
         node.lineno for node in ast.walk(tree) if isinstance(node, ast.Constant) and node.value in ("vm_label", "tags")
     ]
     assert labels == [] and named == []
-    # A VM's state is read from its own endpoint, in _running; another host's, which no run here changes, its listing's;
-    # and _pool reads a refusal's HTTP status, 401 or 403, never a VM's (card B39).
-    assert _reading("status") == {"_running", "elsewhere", "_pool"}
+    # A VM's state is read from its own endpoint, in _running; another host's, which no run here changes, its listing's.
+    # A refusal's HTTP status, read on the name an except clause binds (_pool's 401 or 403), is no VM's (review 462, 4).
+    assert _reading("status", caught=False) == {"_running", "elsewhere"}
