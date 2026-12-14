@@ -742,16 +742,19 @@ def test_each_tool_takes_its_schema_s_properties_and_refuses_any_other_argument(
     _never_reached(world)
 
 
-def test_a_release_s_tools_aw_is_run_by_the_registered_python_each_path_read_once_through_its_links(world, tmp_path):
+def test_a_release_s_tools_aw_is_run_by_the_registered_python_each_path_read_once_through_its_links(
+    world, tmp_path, monkeypatch
+):
     """I11: a release's program is its tools/aw, which a run starts on --python, isolated, as ~/.local/bin/aw runs it;
-    the launcher is run by itself. The checkout, --python and --program are read once at the start, each folder's links
-    resolved and a virtualenv's python kept by its name, so that current switched later changes no run's words."""
-    tree = world["checkout"]
-    (tree / "tools").mkdir()
-    (tree / "tools" / "aw").write_text("")
-    (tree / "tools" / "aw").chmod(0o755)
-    (tree / ".venv" / "bin").mkdir(parents=True)
-    (tree / ".venv" / "bin" / "python").symlink_to(sys.executable)
+    the launcher is run by itself. The checkout is read once at the start, --python and --program re-based on it and a
+    virtualenv's python kept by its name, so that current switched then or later changes no run's words."""
+    tree, other = world["checkout"], tmp_path / "v3.0.1"
+    for each in (tree, other):
+        (each / "tools").mkdir(parents=True)
+        (each / "tools" / "aw").write_text("")
+        (each / "tools" / "aw").chmod(0o755)
+        (each / ".venv" / "bin").mkdir(parents=True)
+        (each / ".venv" / "bin" / "python").symlink_to(sys.executable)
     current = tmp_path / "current"
     current.symlink_to(tree)
     named = {**world, "checkout": current, "program": current.joinpath(*mcp_serve.RELEASE_PROGRAM)}
@@ -768,6 +771,20 @@ def test_a_release_s_tools_aw_is_run_by_the_registered_python_each_path_read_onc
     for given in ("python3", str(tmp_path / "no-python")):
         _, config, refusal = mcp_serve.configured([*words, f"--python={given}"])
         assert config is None and f"--python={given} is no program this account can run" in refusal, refusal
+    # current switched to another release as soon as the server has read it once: --program and --python stay on the
+    # release read, so a run is never another release's program, nor started without its Python and -I.
+    real = os.path.realpath
+
+    def switching(path, **kwargs):
+        found = real(path, **kwargs)
+        (tmp_path / "staged").symlink_to(other)
+        os.replace(tmp_path / "staged", current)
+        return found
+
+    monkeypatch.setattr(os.path, "realpath", switching)
+    registered, config, refusal = mcp_serve.configured([*words, f"--python={current / '.venv' / 'bin' / 'python'}"])
+    assert registered is not None and config is not None, refusal
+    assert registered.starts() == [f"{config.checkout}/.venv/bin/python", "-I", f"{config.checkout}/tools/aw"]
 
 
 def test_the_server_reads_its_own_modules_by_their_real_paths_before_it_builds(monkeypatch, tmp_path) -> None:
@@ -779,7 +796,7 @@ def test_the_server_reads_its_own_modules_by_their_real_paths_before_it_builds(m
     monkeypatch.setattr(sys, "path", [str(tmp_path / "current" / "site-packages")])
     seen = []
 
-    def build(argv: list[str], environ: dict[str, str]) -> None:
+    def build(argv: list[str], environ: dict[str, str], found: tuple) -> None:
         seen.append(list(sys.path))
         raise SystemExit(0)
 

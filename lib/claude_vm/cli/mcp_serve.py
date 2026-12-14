@@ -103,7 +103,8 @@ FIRST_COLUMN, LOG_COLUMN = "JOB", "LOG"
 class Registered:
     """The arguments this registration adds to mcp/config.py's: the program, the fleet's home, the state folder, the
     vault's key file, the terminal's config and state folders, each of the last three "" where none was given, and the
-    Python that runs the program, "" where it is an executable of its own (the launcher)."""
+    Python that runs the program, "" where it is an executable of its own (the launcher); and the checkout as
+    registered, before its links are read."""
 
     program: str
     fleet_home: str
@@ -112,6 +113,7 @@ class Registered:
     config_home: str = ""
     state_home: str = ""
     python: str = ""
+    named: str = ""
 
     def starts(self) -> list[str]:
         """The words a run of the program starts with: the program, or the Python that runs it, isolated, and it."""
@@ -125,6 +127,15 @@ def resolved(path: str) -> str:
         return path
     folder, name = os.path.split(path)
     return os.path.join(os.path.realpath(folder), name)
+
+
+def rebased(path: str, named: str, real: str) -> str | None:
+    """path, where it lies under named, the registered checkout, on real, that checkout's one reading; else None, so
+    that a switch of current at the start never gives one path another release (§16.3)."""
+    if not (os.path.isabs(path) and os.path.isabs(named)):
+        return None
+    inner = os.path.relpath(path, named)
+    return None if inner.split(os.sep)[0] == os.pardir else os.path.normpath(os.path.join(real, inner))
 
 
 def _registers() -> str:
@@ -162,10 +173,11 @@ def configured(argv: list[str]) -> tuple[Registered | None, Config | None, str]:
     relative = [f"--{name}" for name, value in own.items() if value and not os.path.isabs(value)]
     if relative:
         return None, None, _refused(f"{', '.join(relative)} is no absolute path")
-    if not (os.path.isfile(own["program"]) and os.access(own["program"], os.X_OK)):
+    named = str(config.checkout)
+    checkout = os.path.realpath(named)
+    program, python = (rebased(path, named, checkout) or resolved(path) for path in (own["program"], config.python))
+    if not (os.path.isfile(program) and os.access(program, os.X_OK)):
         return None, None, _refused(f"--program={own['program']} is no program this account can run")
-    checkout = os.path.realpath(config.checkout)
-    program, python = resolved(own["program"]), resolved(config.python)
     interpreted = program == os.path.join(checkout, *RELEASE_PROGRAM)
     if interpreted and not (os.path.isabs(python) and os.path.isfile(python) and os.access(python, os.X_OK)):
         return None, None, _refused(f"--python={config.python} is no program this account can run")
@@ -184,6 +196,7 @@ def configured(argv: list[str]) -> tuple[Registered | None, Config | None, str]:
         own.get("config-home", ""),
         own.get("state-home", ""),
         python if interpreted else "",
+        named,
     )
     return registered, config, ""
 
@@ -336,16 +349,18 @@ def tools(server: Any) -> "list[Tool]":
     ] + mcp_runs.tools(server)
 
 
-def build(argv: list[str], environ: dict[str, str]) -> Any:
-    """The MCP server for the command line argv, with environ the server's own environment, read for what
-    mcp/environment.py's allow list passes on alone."""
+def build(
+    argv: list[str], environ: dict[str, str], found: tuple[Registered | None, Config | None, str] | None = None
+) -> Any:
+    """The MCP server for the command line argv, configured as found where main read it, with environ the server's own
+    environment, read for what mcp/environment.py's allow list passes on alone."""
     from mcp.server.mcpserver import MCPServer
     from mcp.server.mcpserver.exceptions import ToolError
     from mcp.server.mcpserver.tools.base import Tool
 
     from claude_vm.mcp import server as shared
 
-    registered, config, refusal = configured(argv)
+    registered, config, refusal = found or configured(argv)
     server = shared.Server(config, refusal, environ, backend=Program(registered))
     try:
         built = tools(server)
@@ -374,9 +389,11 @@ def build(argv: list[str], environ: dict[str, str]) -> Any:
 
 
 def main(argv: list[str]) -> None:
-    sys.path[:] = [os.path.realpath(entry) for entry in sys.path]  # §16.3
-    mcp = build(argv, dict(os.environ))
-    _, config, _ = configured(argv)
+    found = configured(argv)
+    registered, config, _ = found
+    named, real = (registered.named, str(config.checkout)) if registered and config else ("", "")
+    sys.path[:] = [rebased(entry, named, real) or os.path.realpath(entry) for entry in sys.path]  # §16.3
+    mcp = build(argv, dict(os.environ), found)
     if config is not None:
         # Nothing of the folder Claude Code started the server in is read: the checkout is the working directory.
         with contextlib.suppress(OSError):

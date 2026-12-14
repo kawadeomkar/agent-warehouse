@@ -812,7 +812,8 @@ def test_the_launcher_in_a_release_runs_its_own_environment_and_never_makes_a_ch
     venv = release / install.ENVIRONMENT
     (venv / "bin").mkdir(parents=True)
     (venv / "bin" / "python").write_text(
-        f'#!/bin/sh\nprintf "%s\\n" "$@" > "{tmp_path}/ran"\necho "the release\'s own python"\n'
+        '#!/bin/sh\nprintf "%s\\n" "${AGENT_WAREHOUSE_JOB-unset} ${AGENT_WAREHOUSE_ENV_MADE-unset}" "$@"'
+        f' > "{tmp_path}/ran"\necho "the release\'s own python"\n'
     )
     (venv / "bin" / "python").chmod(0o755)
     env = {"PYTHON": "", **_uv(tmp_path), **NO_GIT_CONFIG}
@@ -825,11 +826,13 @@ def test_the_launcher_in_a_release_runs_its_own_environment_and_never_makes_a_ch
     assert not (tmp_path / "ran").exists()
     (venv / install.STAMP).write_text("")
     # status holds the release told before pick; --install-env and install --lock, each a branch the launcher takes
-    # before pick, hold it before them too: a check placed after either would sync and write the hook there.
+    # before pick, hold it before them too: a check placed after either would sync and write the hook there. An
+    # inherited job's marker, and an environment said made, reach none of them (§16.8).
+    marked = {**env, "AGENT_WAREHOUSE_JOB": "0123456789abcdef", "AGENT_WAREHOUSE_ENV_MADE": "1"}
     for words in (("status", "--json"), ("--install-env",), ("install", "--lock")):
-        result = run_launcher(*words, home=home, launcher=release / "aw", env=env, first_on_path=no_virtualenv)
+        result = run_launcher(*words, home=home, launcher=release / "aw", env=marked, first_on_path=no_virtualenv)
         assert (result.returncode, result.stdout) == (0, "the release's own python\n"), result.stderr
-        assert harness._lines(tmp_path / "ran") == ["-I", str(release / "tools" / "aw"), *words]
+        assert harness._lines(tmp_path / "ran") == ["unset unset", "-I", str(release / "tools" / "aw"), *words]
     assert _uv_runs(tmp_path) == [] and not hook.exists() and not (data / paths.CHECKOUTS).exists()
 
 

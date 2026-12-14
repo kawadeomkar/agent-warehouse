@@ -32,8 +32,8 @@
 # run say it the same way, quoted as the program's printer quotes a word. Every line it says, a path or the program in
 # it, goes through printf '%s\n', never echo, whose backslashes dash and macOS's sh read as escapes: a folder named with
 # \n, \t or \c in it would be said as another path, or cut. It is never handed a job's marker it inherited:
-# AGENT_WAREHOUSE_JOB is unset before anything but --install-env, which reads it, so the program's own environment, as
-# the system shows it, carries none, and nor does anything it starts.
+# AGENT_WAREHOUSE_JOB is unset before anything but a checkout's --install-env, which reads it, so the program's own
+# environment, as the system shows it, carries none, and nor does anything it starts.
 set -eu
 
 # The Python version the checkout's own environment runs on, which CI's runs on too (.github/actions/setup):
@@ -60,10 +60,12 @@ if ! [ -f "$checkout/tools/env-run" ] || ! [ -f "$checkout/tools/aw" ]; then
 fi
 # A release aw install made, told as fleet/paths.py's kind tells one (its release.json, its real path
 # <data>/releases/<tag>, <data> named agent-warehouse), runs as ~/.local/bin/aw runs it: its own .venv, whole where its
-# stamp is, on its tools/aw. It never makes a checkout's environment or writes git's hook there (§16.3).
+# stamp is, on its tools/aw, with no job's marker it inherited. It never makes a checkout's environment or writes git's
+# hook there (§16.3).
 releases=${checkout%/*}
 data=${releases%/*}
 if [ -f "$checkout/release.json" ] && [ "${releases##*/}" = releases ] && [ "${data##*/}" = agent-warehouse ]; then
+  unset AGENT_WAREHOUSE_JOB AGENT_WAREHOUSE_ENV_MADE
   if [ -f "$checkout/.venv/aw-synced" ] && [ -x "$checkout/.venv/bin/python" ]; then
     exec "$checkout/.venv/bin/python" -I "$checkout/tools/aw" "$@"
   fi
