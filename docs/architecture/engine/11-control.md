@@ -334,7 +334,7 @@ The machine slot, `lib/claude_vm/control/keys/slots.py`, lets the key holder ope
 person: a slot whose secret, 32 random bytes, systemd hands the key holder's unit as a credential. Root makes it while
 the store is unsealed: `systemd-creds encrypt` seals the secret to the host's key file and, wherever the kernel's TPM
 device (`/dev/tpmrm0`) is there and `has-tpm2` says `+driver` and `+libraries`, to the TPM too
-(`--with-key=host+tpm2 --tpm2-pcrs=`, no PCR bound, which 255 binds PCR 7 without). It is never `auto` and never judged
+(`--with-key=host+tpm2 --tpm2-pcrs=`: no PCR bound, where systemd 255 would bind PCR 7 by default). It is never `auto` and never judged
 by `has-tpm2`'s exit status: on a VM without UEFI firmware, as the control VM is, `has-tpm2` says `partial` and exits 1
 with a working TPM, and `auto` then seals to the host's key alone without a word (experiment X33). A TPM whose libraries
 are missing is refused, never sealed past; with no TPM the slot rests on the host's key file alone. The key is read

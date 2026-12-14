@@ -351,6 +351,9 @@ async def test_under_ask_the_identity_is_kept_in_the_descriptor_store_and_droppe
                     os.close(handle)
             await _ok(holder, ROOT, "slot.add", slot=store.MACHINE, secret=PASSPHRASE)
             assert manager.recv(1024) == b"FDSTOREREMOVE=1\nFDNAME=identity"
+            manager.setblocking(False)
+            with pytest.raises(BlockingIOError):
+                manager.recv(1024)
     other = os.memfd_create("identity")
     os.write(other, str(sealed.age().x25519.Identity.generate()).encode())
     with pytest.raises(store.Unreadable):

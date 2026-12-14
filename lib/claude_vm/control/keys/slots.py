@@ -279,8 +279,8 @@ def _ask(ask: Ask, secret: str | None) -> None:
     except Refused as refused:
         if not (secret is None and refused.code == "slot.unknown"):
             raise Unmade(f"The key holder refused {method} of the machine slot: {refused.code}.") from None
-    except OSError as error:
-        raise Unmade(f"The key holder could not be asked {method}: {error.strerror or error}.") from None
+    except (OSError, ValueError) as error:
+        raise Unmade(f"The key holder could not be asked {method}: {error}.") from None
 
 
 def _run(what: str, words: Sequence[str], *, given: str | None = None, checked: bool = True) -> str:
