@@ -287,7 +287,7 @@ def _run(what: str, words: Sequence[str], *, given: str | None = None, checked: 
     import subprocess
 
     try:
-        done = subprocess.run(words, input=given, capture_output=True, text=True, timeout=WAIT, check=False)
+        done = subprocess.run(words, input=given or "", capture_output=True, text=True, timeout=WAIT, check=False)
     except (OSError, subprocess.TimeoutExpired) as error:
         raise Unmade(f"{what} did not run: {error}.") from None
     if checked and done.returncode != 0:

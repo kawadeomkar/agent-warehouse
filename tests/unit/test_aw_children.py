@@ -1603,6 +1603,10 @@ STARTERS = {
     " and which imports nothing of the engine: git, ssh-keygen through git, uv, a release's Python, systemctl and nft,"
     " in _call alone, each an argument list on /dev/null with an environment of its own and a time limit, waited for"
     " (tests/unit/test_control_updater.py)",
+    "lib/claude_vm/control/keys/slots.py": "the machine slot's children, root's on a control VM, which no run starts:"
+    " systemd-creds has-tpm2 and encrypt and systemctl daemon-reload, in _run alone, each an argument list whose"
+    " standard input is empty but encrypt's, the slot's secret, with a time limit, waited for"
+    " (tests/unit/test_control_slots.py)",
 }
 # What starts a child process, by the name it is imported under: each of subprocess's and asyncio's ways, the os
 # module's and posix's under it, pty's spawn, the fork and exec under subprocess, a browser's opener, a pool of
