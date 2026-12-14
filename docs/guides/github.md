@@ -34,7 +34,9 @@ of two ways:
 - **Without one**, `aw deploy` signs the VM in itself, with no question first (`github_login_auto_start`;
   `aw login alpha --only github` does the same for a VM that exists). It runs GitHub's device flow for you, as far
   as GitHub allows: gh runs on the VM, held by the run, the page github.com/login/device opens in your browser, the
-  one-time code is on your clipboard and shown at your terminal, and the run waits up to fifteen minutes while you
+  one-time code is on your clipboard and shown at your terminal (above the run's live view, whole with the page and
+  the count, and on the view's line for the wait: `enter WXYZ-2345 at github.com/login/device`), and the run waits
+  up to fifteen minutes while you
   paste the code and authorise GitHub CLI; then it makes gh git's credential helper, lists with the token gh has
   stored and clones the private repositories, all in that one run. Nothing is ever in the vault. The paste and the
   click are the floor: GitHub's device flow never pre-fills the code, and gh has no other browser flow for

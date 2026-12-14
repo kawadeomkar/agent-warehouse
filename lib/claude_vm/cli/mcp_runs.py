@@ -317,7 +317,10 @@ def session_folder(tool: str, environ: Mapping[str, str]) -> str:
 
 def install_refusal(path: str, checkout: Path, python: str) -> str:
     """Why install is refused: python3 on path, found from checkout as the launcher finds it, is a virtualenv's other
-    than python's, the one this server runs on, and may be another project's (§16.3); "" otherwise."""
+    than python's, the one this server runs on, and may be another project's (§16.3); "" otherwise, and for a release,
+    whose install syncs its own .venv alone."""
+    if released(checkout):
+        return ""
     for entry in path.split(os.pathsep):
         found = Path(checkout, entry, "python3")
         if found.is_file() and os.access(found, os.X_OK):
@@ -662,7 +665,7 @@ def tools(server: Any) -> "list[Tool]":
         named = ",".join(name.replace("_", "-") for name in names)
         values = {"json": True, "for_": named} | ({"host": host} if host else {})
         words = printer.argv("host", values, refused=False, host_flag="")
-        rc, out, err = await asked(server, [server.backend.registered.program, *words[1:]])
+        rc, out, err = await asked(server, [*server.backend.registered.starts(), *words[1:]])
         try:
             listed = json.loads(out) if rc == 0 else None
         except ValueError:
@@ -675,7 +678,7 @@ def tools(server: Any) -> "list[Tool]":
     async def read(verb: str, values: dict[str, Any], host_flag: str | None, exits: tuple[int, ...]) -> Any:
         """aw <verb> --json's document, run as a read of the server's; its error the call's, where it said none."""
         words = printer.argv(verb, values, refused=False, host_flag=host_flag)
-        rc, out, err = await asked(server, [server.backend.registered.program, *words[1:]])
+        rc, out, err = await asked(server, [*server.backend.registered.starts(), *words[1:]])
         with contextlib.suppress(ValueError):
             if rc in exits:
                 return json.loads(out)

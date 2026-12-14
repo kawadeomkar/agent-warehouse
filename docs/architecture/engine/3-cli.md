@@ -186,10 +186,17 @@ own is not made yet, every verb, `aw install` with them, is refused there, since
 folder, but `aw install --lock`, which starts nothing there. A shell may say a word of its own on running in a folder that is gone (dash's `getcwd() failed`, bash's `shell-init`) before any line of the launcher runs, which the launcher cannot stop: its tests allow one such line ahead of `aw`'s own (`tests/unit/test_aw_cli_parse.py::test_one_word_of_the_shell_s_on_a_folder_that_is_gone_is_allowed_ahead_of_aw_s_and_no_other`). The checkout's own environment named by a relative path (a relative
 `XDG_DATA_HOME`) is the checkout's too, never the working folder's. A Python that cannot be run is the launcher's own
 sentence, never the shell's words for a failed `exec`, and so is a copy of the launcher outside its checkout, which
-finds none of its tools: link to it, never copy it. `install`'s one home is its function `install_env`: what `just
+finds none of its tools: link to it, never copy it. A release's tree (`install.py`'s, below), told as `fleet/paths.py`'s
+`kind` tells one, holds the launcher too, and whatever starts it there is run as `~/.local/bin/aw` runs the release: its
+own `.venv/bin/python` on its `tools/aw` with `-I`, where the stamp of a finished sync, `.venv/aw-synced`, is there, and
+otherwise refused in a sentence that names `~/.local/bin/aw`, before `pick`, `--install-env` or `install --lock`, so
+that nothing started in a release makes a checkout's environment under `checkouts/` or writes git's hook into the
+release's `.git` (`tests/unit/test_aw_install_checkout.py`). `install`'s one home is its function `install_env`: what `just
 install` does to the environment, a sync of a virtualenv of the person's own with `--inexact` and no download after
 `tools/stale_scripts.py`'s reinstall, or of the checkout's own exactly the lock's on the Python version `managed_python`
-names, which the `justfile`'s holds equal, a uv that made no Python there refused at once; in each sync uv
+names, which the `justfile`'s holds equal, a uv that made no Python there refused at once; each sync with
+`UV_INTERNAL__PARENT_INTERPRETER` and `CONDA_PREFIX` out of uv's environment, as the installed program's is (below),
+whose Python a sync runs; in each sync uv
 writes the bytecode of every package in the environment, the person's own packages too, and removes nothing for it
 (`UV_COMPILE_BYTECODE`); then git's pre-commit hook, as `just install` puts it, but nowhere where `core.hooksPath` is set;
 and last the checkout's `lib/claude_vm` compiled by the environment's Python (`tools/bytecode.py`, which `just install`
@@ -210,10 +217,13 @@ sentence, below), else, where that is the checkout's own and not made yet, one o
 later, naming `uv python install 3.14`, which works with a lock a pin edited no longer matches and from any start
 (`aw install`'s `uv sync --locked` does neither), and otherwise in the find's own first line; a Python of the person's
 own that cannot be run in the sentence above. It hands `uv lock` its environment too, `UV_PROJECT_ENVIRONMENT`, the
-one that Python is or the checkout's own, and takes `UV_PYTHON` and `UV_INTERNAL__PARENT_INTERPRETER` out of uv's
-environment: uv reads the project's environment (that variable, else a `.venv` at the checkout's top) and starts it,
+one that Python is or the checkout's own, and takes `UV_PYTHON`, `UV_INTERNAL__PARENT_INTERPRETER` and `CONDA_PREFIX`
+out of uv's environment: uv reads the project's environment (that variable, else a `.venv` at the checkout's top) and
+starts it,
 and uses it where it is the Python handed; `UV_PYTHON` names a Python that wins over `--managed-python`, and the other
-a Python uv starts first beside it; so an exported one, another project's, would be started or taken; and for its one word of its own, `--install-env`, which `aw install`'s run passes it as a
+a Python uv starts first beside it, and conda's base, which uv takes `CONDA_PREFIX` for where `CONDA_DEFAULT_ENV`
+is `base`, `root` or any name but that folder's own, or `_CONDA_ROOT` names it, has its Python started to read it;
+so an exported one, another project's, would be started or taken; and for its one word of its own, `--install-env`, which `aw install`'s run passes it as a
 child carrying the job's marker, `AGENT_WAREHOUSE_JOB`, and which is refused, naming `aw install`, without it. Where
 the launcher made the checkout's own environment first, for an `aw install`, it exports `AGENT_WAREHOUSE_ENV_MADE`,
 that environment's Python, and the step syncs it no second time; every other start takes the variable out, so an
@@ -269,7 +279,8 @@ data folder, `releases/<tag>/` of `${XDG_DATA_HOME:-~/.local/share}/agent-wareho
 `installed()` gives a release that data folder, so a release run under another `XDG_DATA_HOME` keeps its key and its
 releases; a checkout that gains a stray `release.json` stays a checkout and drives its own fleet, and the agents' server
 lifts its branch guard by the same rule (`cli/mcp_runs.py`'s `released`, which copies it without importing `fleet/`).
-Beside the releases stands the link `current`, which names the release `~/.local/bin/aw` starts: three lines, `current`
+Beside the releases stands the link `current`, which names the release `~/.local/bin/aw` starts, and the one the agents'
+server `aw mcp` registers from a release runs (16.4): three lines, `current`
 resolved once to its release's real path (`cd -P`), then that release's interpreter (`.venv/bin/python`) on its
 `tools/aw` with `-I`, so that a living run, and every child it starts by `sys.executable` (`ansible-playbook` beside it,
 a detached run), keeps its release when `current` is switched under it. `aw install` there (but `--newer`, below) is a
@@ -310,7 +321,11 @@ The environment: `uv sync --locked --managed-python --python 3.14 --no-default-g
 path>` (no `--group` with `--without mcp`; never `dev` or `docs`; `--project`, so that a `UV_PROJECT` of the person's
 names no other project), in the release's tree by its real path, into its own `.venv` by its real path
 (`UV_PROJECT_ENVIRONMENT`), so that nothing in it names `current`, with the bytecode of every package
-in it (`UV_COMPILE_BYTECODE`), and then the release's `lib/claude_vm` compiled by the release's Python, to which
+in it (`UV_COMPILE_BYTECODE`), and with `VIRTUAL_ENV`, `CONDA_PREFIX` and `UV_INTERNAL__PARENT_INTERPRETER` out of
+uv's environment (`release.py`'s `for_uv`): a sync runs, `.pth` files and all, the Python the parent interpreter
+names and conda's base's (`CONDA_PREFIX`, where uv takes it for the base, as above), and runs no virtualenv
+`VIRTUAL_ENV` names, only warning that it is passed over (H53's probes of uv 0.13.5); and
+then the release's `lib/claude_vm` compiled by the release's Python, to which
 the running program gives the text of its own `tools/bytecode.py` (`-c`), so that it runs no script of the release it
 fetched; a module that does not compile fails the install as a failed sync does; its stamp written once both have
 finished. Then
@@ -355,7 +370,7 @@ life (16.8), and every checkout and the installed program of the account stand o
 covers; the person removes an old patch with `uv python uninstall 3.14.<n>` when nothing runs. **`--newer`** changes
 nothing and takes no other option of the installed program's, nor `--detach`: a read has nothing to detach, and the
 pair is refused as the others are. It is answered before any run (`cli/newer.py`): no lock, no job and no log, so it
-answers while a run holds the fleet; its three children (`git ls-remote`, `uv python find` and `uv python list`) are
+answers while a run holds the fleet; its four children (`git ls-remote`, `uv python find` twice and `uv python list`) are
 started by `children.start_read` (16.8), unmarked, each in a session of its own on `/dev/null` with the signals at their
 defaults, so that a question one asks at the terminal fails at once in its own words; each is waited for within
 `release.py`'s 60 s, and its tree ended where it does not end in time, at a Ctrl-C, which exits 130, and at a SIGTERM, a
@@ -363,12 +378,26 @@ SIGHUP or a SIGQUIT, taken as a Ctrl-C is, after which `aw` dies of the signal, 
 is taken, so that the second hangup a closed window sends does not stop the end the first began
 (`tests/unit/test_aw_install.py`). It says one line of the newest release among the repository's
 tags (`git ls-remote --tags`, as above) above the running one, its signature checked only when it is installed, or that
-there is none; and one of the interpreter, from `uv python find 3.14` and `uv python list 3.14 --output-format json`,
-which need no network: the installed version is the listed CPython 3.14 entry whose `path` (read from the working
-folder, as uv prints it) is the interpreter `find` resolves to, its age the build tag in the first line of `BUILD` in
-its install folder, and the newest known the highest patch listed, its age the tag in its download's URL, an entry
-with a `url` and no `path` being known and not installed; the line says what this uv knows, not what exists ("the
-newest this uv knows; a newer uv may know a newer patch"). A read that fails is said, and `--newer` exits 1.
+there is none; and one of the interpreter, from three reads of uv that need no network unless
+`python-downloads-json-url` names a remote file: `uv python find
+--managed-python --system 3.14`, the path of uv's own 3.14, and the same with `--show-version`, its version; and
+`uv python list 3.14 --only-downloads --output-format json`, the downloads of 3.14 this uv knows. uv runs each Python
+it looks at to read it, its `.pth` files with it, and would look at another project's: the virtualenv `VIRTUAL_ENV`
+names, the conda environment `CONDA_PREFIX` names or a `.venv` above the folder, which `find` takes without
+`--system`; conda's base (`CONDA_PREFIX`, where uv takes it for the base, as above) and the Python
+`UV_INTERNAL__PARENT_INTERPRETER` names, which `find` runs with `--system` too; each `python3` on `PATH`, so an activated
+virtualenv's or conda's own, which `list` runs with `--managed-python` too, but not with `--only-downloads`, which looks at no Python; and, where uv has no
+3.14 of its own, the first `python3` on `PATH`, which `find` takes without `--managed-python`. So the reads run with
+`VIRTUAL_ENV`, `CONDA_PREFIX` and `UV_INTERNAL__PARENT_INTERPRETER` taken out of their environment (`for_uv`) and
+`PATH` whole, which a `uv` that is a script, a version manager's shim, needs to start, and none runs a Python but
+uv's own 3.14, which a find runs to read it (H53's probes of uv 0.13.5; reviews 447 and 451). The line names uv's own 3.14, the one `aw install` syncs a release on,
+or says, in uv's words, that there is none: its version as `--show-version` says it, its age the build tag in the
+first line of `BUILD` in the install folder of the interpreter `find` names (read from the working folder); and the
+newest known the highest patch of the default CPython 3.14 among the downloads, its age the tag in its URL, so that
+a Python of another's beside uv, which `uv python upgrade` never goes to, is never taken for it; the downloads are
+listed with `UV_PYTHON_DOWNLOADS=never` or `python-downloads = "never"` too, so the line is the same there; the
+line says what this uv knows, not what exists ("the newest this uv knows; a newer uv may know a newer patch"). A read
+that fails is said, and `--newer` exits 1.
 **`--rollback`** takes no other option either: it goes back to the newest whole release kept in `releases/` that is
 older than the one `current` names (than the release that runs, where `current` names none whole), as semver orders
 them, not to the release installed before, so a second `--rollback` goes further back; the switch names the release
@@ -605,7 +634,16 @@ read's command line, its environment, its name in a sentence, the vault's refusa
 flip (K14) `tools/mcp` builds it with `Program`, this module's, its one backend, and a 2.x registration is refused per
 call naming `aw mcp` (`tests/unit/test_aw_mcp_server.py` holds it); nothing of `mcp/` imports the new side (16.1). Its configuration is the
 registered command's arguments alone: 2.x's, read by `mcp/config.py`'s `parse` unchanged, and six of its own, each
-`--name=value`: `--program`, the executable `aw` every read runs; `--fleet-home`, given to each run as
+`--name=value`: `--program`, the executable `aw` every read runs, a checkout's launcher, or a release's `tools/aw`,
+which a run starts as `<--python> -I <program>` (`Registered.starts`), the release's own environment as
+`~/.local/bin/aw` runs it and never the launcher, whose `tools/env-run` would find no checkout's environment there; the
+checkout is read once, at the server's start, its links resolved by one `realpath`, and `--python`, `--program` and the
+server's own `sys.path` are re-based on that one reading where they lie under the registered checkout (`rebased`), any
+other with its folder's links resolved (`resolved`); a release's program is told by its place, `<checkout>/tools/aw`,
+and `main` keeps the one configuration it read for `build` and its `chdir`, so a switch during the start never mixes
+two releases nor drops `-I` and `--python`, and a release's `current` switched under a living server changes neither a
+run it starts nor a module it imports later: that session keeps its release, and the next one Claude Code starts runs
+the release `current` names then; `--fleet-home`, given to each run as
 `AGENT_WAREHOUSE_HOME`; `--state`, the state folder, for the server's own reads of the jobs; `--vault-key-file`,
 given as `AGENT_WAREHOUSE_VAULT_KEY_FILE` (16.9), a path the server never opens; and `--config-home` and
 `--state-home`, the terminal's `XDG_CONFIG_HOME` and `XDG_STATE_HOME` where they are not the defaults, given as those
@@ -678,13 +716,15 @@ holds `{{`, `{%` or `{#` is carried as any other, since nothing renders it. Its 
 from that folder as one started there at a terminal does (16.3's `started.py`, which holds the folder again); the
 repository sync's origin match then holds the carry to that repository. Every other tool's child, and one whose folder
 is gone, relative or holds a control character, carries none. **The runs' environment.** The server's children are
-given the `PATH` `aw mcp` recorded and no `PYTHON`, and every one, `deploy` and `code` among them, runs from the
-checkout, so the launcher takes `python3` on that `PATH` where it is a virtualenv (`told`), the one the server runs on
+given the `PATH` `aw mcp` recorded and no `PYTHON` (the allow list's: a project's settings set the session's), and
+every one, `deploy` and `code` among them, runs from the checkout; a release's runs start no launcher (`--program`,
+above), and in a checkout the launcher takes `python3` on that `PATH` where it is a virtualenv (`told`), the one the server runs on
 where `aw mcp` ran with it active, and never the checkout's own for a session in another repository;
-`aw mcp` run with another project's virtualenv active would record one that `aw install` then syncs. So `install` is
-refused before its child starts where `python3` on the recorded `PATH`, looked for from the checkout as the launcher
+`aw mcp` run with another project's virtualenv active would record one that `aw install` then syncs. So, from a
+checkout, `install` is refused before its child starts where `python3` on the recorded `PATH`, looked for from the checkout as the launcher
 looks, is a virtualenv's (a `pyvenv.cfg` above its folder) other than the one the server runs on (`--python`'s), naming
-the folder and the line to run at a terminal (`install_refusal`). **The cap on what agents create** (`cap_refusal`): before a `deploy` that may create a VM (names
+the folder and the line to run at a terminal (`install_refusal`); from a release it is never refused so, since a
+release's `aw install` syncs its own `.venv` alone. **The cap on what agents create** (`cap_refusal`): before a `deploy` that may create a VM (names
 given, no `check`, `only` none or `provision`) the server reads `agents_vm_cap` (`aw settings agents_vm_cap --json`;
 default 5, and 0 is no cap, which reads nothing more) and the named host's VMs (`aw status --json --only vms`, with the
 call's `--host`, or the host `aw host --json --for` places the names on, else the current one), and counts, one by one,

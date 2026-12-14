@@ -278,7 +278,8 @@ whatever environment it is handed; `unmarked(env)` takes it away, for the two ki
 which no end of the run reaches: a shared SSH master, which other runs may ride after this one ends, and a child meant
 to outlive its run. Only the process that made a job marks a child with it, and a run carries no marker of its own: one
 it inherited (a run started from an agent's job, or from a terminal of an editor a run opened) is unset by the launcher
-and taken out of the program's environment at its start (16.3), so the children a run starts outside `start` - the
+(`aw`, in a checkout or a release; the installed one, `~/.local/bin/aw`, leaves it to the program) and taken out of
+the program's environment at its start (16.3), so the children a run starts outside `start` - the
 `ssh` that `route.py` runs for the hop and `ssh -G`, the `ps` that `proc.py` runs for the tree - carry none.
 `start(job, argv, own, env, stdin, stdout, stderr, kind, *, pass_fds=(), cwd=None)` is the one way the engine starts a
 child that ends with its run, the SSH runner's `ssh` children among them, a coroutine over asyncio's own, in the folder
@@ -631,14 +632,22 @@ the terminal has not written at one. A Ctrl-Z is no end of the ladder's: the ter
 is everything under the run's process, ended by `proc.end_under(pid, remembered, signum, marked=…)`, which signals
 every process under a process, what was remembered of it, by each one's start, and each process that carries the
 job's mark (`children.MARKER`), which finds a worker whose parent exited before the end, each with what is under it and
-their groups, and never the process, its group or the caller's: 2.x's `end` signalled the root too, which here is the
-run. The environments are read once an end, at its first read: from `/proc` beside the table on Linux, and on macOS in
+their groups, and never the process, its group or the caller's, nor the group of a process above the caller as the
+table lists it, so that the end never stops or kills itself or what started it: 2.x's `end` signalled the root too,
+which here is the run. The environments are read once an end, at its first read: from `/proc` beside the table on
+Linux, and on macOS in
 the table's own `ps` (`-E`), so an end costs no `ps` more for the mark. An end with SIGKILL remembers nothing, since
 nothing it signals lives on for a later end to find: it stops what it found (SIGSTOP), reads the table again for what
 was forked or left meanwhile, until a read finds nothing new or one cannot be made, then kills, so a task worker
-forked between a read and the kill goes too; after `proc.ROUNDS` reads, what the last found is killed unstopped. The
-stop, the reads and the kill run on a thread of their own, started before anything is stopped, which runs no handler,
-so no handler's raise in the caller leaves a process stopped. Whichever of the two claims the end first ends it, once:
+forked between a read and the kill goes too; the stop goes to each process a read named, never to a group, since a
+group's stop also reaches a member no read named, which can leave the group as the stop goes out (a `setsid`) and stay
+stopped for good where no later read names it for the kill. So each read also names every member of a group the kill
+signals, by the group `ps` lists beside each process, with what is under it, each then stopped and killed by its own
+pid even where it leaves the group after the read (a root's children once it has exited above all, under it no more,
+which would otherwise run through the rounds and could `setsid` out of the kill); after `proc.ROUNDS` reads, what the
+last found is killed unstopped. The stop, the reads and the kill run on a thread of their own, started before
+anything is stopped, which runs no handler, so no handler's raise in the caller leaves a process stopped. Whichever
+of the two claims the end first ends it, once:
 where that thread cannot start (a task limit a fork storm reaches), or a raise in the caller comes before the thread
 has claimed it, nothing is stopped and the kill goes out from the caller; what the thread raises is raised in the
 caller after the kill. SIGQUIT is held off meanwhile, since its default would end the caller between the stop and the
@@ -1084,8 +1093,12 @@ row its mark, its label and its time at the right edge and, where the run has tw
 machine's, each machine's mark (`alpha ✓ · beta ⠴ · gamma ○`, or their count where they do not fit; a machine that has
 ended is to come, `○`, in a stage begun after its end); under the running
 stage its steps, and under the stage or step under way each machine's latest line of work (`latest`, where `tui/run.py`'s
-window of tasks stood) and each wait for another run's section, with the time since; a wait for you on the stage's row,
-with what the run waits for, whose and since when; folded to the height as `tui/run.py`'s (the steps to come, then the stages to
+window of tasks stood) and each wait for another run's section, with the time since; a wait for you on the stage's row
+(a run drawn as its steps, on its step's, the step's label first), with what to do in a few words, whose and since
+when, so that it fits 80 columns with one machine: the words the terminal's seam handed for that machine's next wait
+for you (`hand`), their first two (`enter <code>`) whole wherever the label and the clock leave room for them (the
+stage's label padded less where they need it, down to one space), else what the run waits for, its machine's name it
+leads with left out, cut; a long name is cut before those first two, and the clock never; folded to the height as `tui/run.py`'s (the steps to come, then the stages to
 come, on a line each); a run of one stage drawn as its steps; and a footer (the run's clock, the stage or step it is at,
 waiting for you, stopping once a person stopped it, the log). `title_text(now)` says where the run is, waiting for you, or
 how it ended (done, failed, stopped, declined), with no percentage, since nothing counts tasks. `ended_lines(now)` gives a line as
@@ -1093,9 +1106,14 @@ each step and stage ends, and as each wait begins, for output that is no termina
 happened: a stage of each machine's work is said once every machine of the run is through it or ended (or the run is
 over), so a fleet whose machines reach a stage one after another says it once; a wait is said once, with its stage and
 step, whose and what it waits for, a wait for you said so (`⏸ sign in / Claude ... waiting for you · alpha: Approve the
-sign-in in your browser`), a short section's in its own words. `above(cols, color)` gives what is said above the region
-since its last call, in the order said: each report whole, under its machine, wrapped and never cut, and each failure
-with where, whose, why and the log, the run's own among them. `summary(now, cols, color, next_steps)` gives how the run
+sign-in in your browser`), a short section's in its own words. `above(cols, color, waits=)` gives what is said above
+the region since its last call, in the order said: each report whole, under its machine, wrapped and never cut, each
+failure with where, whose, why and the log, the run's own among them, and with `waits` (where a region is drawn) each
+wait for you once, as it opens, whole, under its machine as a report is, its page on a line of its own where its
+event carried one; its end says nothing there, its outcome being the step's. The wait a question opens is not said
+(`asking`, which `Live.aside` sets): the question is on the screen. `hand(machine, line, doing, cols, color)` is the
+terminal's seam: the line said above now as a report is, and `doing` the words of that machine's next wait for you,
+which no event, record or log holds. `summary(now, cols, color, next_steps)` gives how the run
 ended (done; done with the machines that failed; failed, and where, with the run's own why in place of the clock where
 it failed of its own error; stopped, and where; or `declined · <time>`, a run the person declined, its head alone, as
 with no ✗ and no failed count), each stage's mark and time with each machine's mark and its steps' times and your time in
@@ -1137,7 +1155,13 @@ mode made again and the region drawn below the shell's lines. A `Ctrl-\` while i
 where its default is in place instead, the hold does the same as at a Ctrl-Z before the quit. A Ctrl-Z or a `Ctrl-\`
 held off while the settings go back is raised at its default once they are back, what was typed unseen thrown away
 first (`uninterrupted`), as the region's `NOFLSH` kept it from the terminal's own key. What is
-said above (`View.above`: each report whole, each failure) printed above the region after each event; and while it
+said above (`View.above`: each report whole, each failure, each wait for you as it opens) printed above the region
+after each event; what a flow hands the terminal's seam (`live.hand(job, machine, line, doing)`: the line said above
+the region whole, kept while a question is up, and the region's words for that machine's next wait, the run's
+region alone, never an event; `False` where no region is drawn, and the caller says the line as it did, so lines and
+`-v` are as they were) - GitHub's device flow hands the line with its code, the page and the count, and `enter
+<code> at github.com/login/device` for the region's line (`guest/signin/github.py`'s `DOING`), which a frame, never
+the text log, shows; and while it
 draws, standard error said above the region too, a whole line at a time, so that the ladder's `stopping` line at a
 Ctrl-C, or a warning, never lands inside the region (`live.py`'s `_Above`, whose encoding is the real stream's, read
 when asked: a property where typeshed's `TextIOBase` declares an attribute, so the type gate's finding on it is

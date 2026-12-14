@@ -251,7 +251,7 @@ async def ask(
         if context.cancelled.is_set():
             raise asyncio.CancelledError("the run is stopping: no question is asked")
         view = live.Live.of(context.job)
-        with view.aside() if view is not None else contextlib.nullcontext():
+        with view.aside(built.asked) if view is not None else contextlib.nullcontext():
             context.emit("waiting", machine, built.asked)
             try:
                 answer = await _answered(context, built, fd, sys.stdout)

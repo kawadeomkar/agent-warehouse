@@ -57,8 +57,8 @@ of its user, is refused with the line that deletes it. Nothing else on the host 
 
 At a terminal, once the host's address and the token's ID are known and the API's certificate is settled, `aw init`
 reaches the host over root SSH and asks the access script, rendered for the host's values and the fleet, what is
-there: it reads the node's name, lists the storages and bridges where none is set (and asks which, where the default
-is not on the node), and runs the script's dry run. Where something is missing it shows each object of the list,
+there: it reads the node's name, lists the storages and bridges where none is given or set (taking the only one the
+node lists, and saying so, or asking which of several, the default first), and runs the script's dry run. Where something is missing it shows each object of the list,
 with its privileges and whether it is there, then the commands the script would run, and asks:
 
 ```text
@@ -82,6 +82,11 @@ aw init --print-commands | ssh root@<proxmox-host> sh -s -- --dry-run          #
 (umask 077; aw init --print-commands | ssh root@<proxmox-host> sh -s > ~/.config/aw-token)   # run it
 ```
 
+Where neither the command line nor the host's settings name the storage for VM disks or the bridge, the script never
+takes a default: on the host it takes the only one the node lists, and says so, and otherwise stops, saying what the
+node lists, for `--storage` or `--bridge` to give the one to use (to `aw init --print-commands`, or to the script itself
+after `sh -s --`).
+
 The script prints the token's secret last, the one line on its standard output, and everything it says to you on
 standard error; the second line keeps the secret in a file only you can read. Give the file to `aw init`
 (`aw init --token-secret-file ~/.config/aw-token`, [Your first deploy](first-deploy.md#without-a-terminal-or-scripted)),
@@ -95,8 +100,8 @@ values you would give `aw init`, and give them to both:
 
 | Option | For |
 |---|---|
-| `--storage <id>` | The storage for VM disks, when it is not `local-lvm`: `local-zfs` on an install on ZFS |
-| `--bridge <name>` | The bridge the VMs are on, when it is not `vmbr0` |
+| `--storage <id>` | The storage for VM disks, where none is set and the node lists several (with one, the script takes it); to `aw init` too where that one is not `local-lvm`, as `local-zfs` on an install on ZFS |
+| `--bridge <name>` | The bridge the VMs are on, where none is set and the node lists several (with one, the script takes it); to `aw init` too where that one is not `vmbr0` |
 | `--pool <name>` | Another pool than `aw-fleet`: made where missing, or one of yours ([A pool of the project's own](#a-pool-of-the-projects-own)) |
 | `--token-user <user@realm>`, `--token-id <name>` | Another user or token name than `agent-warehouse@pve` and `aw`, never `root@pam` |
 | `--set proxmox_node=<node>` | The node, when the host is not named `pve` (`hostname -s` on the host): the script grants on that node and lists its storages and bridges |
@@ -174,13 +179,16 @@ of the host, one line a check, `ok`, `!!`, `--` or `note`, with the fix after a 
 - the pool is there and its mark names this fleet;
 - the node, the one online, or the one root SSH reaches;
 - the base template, against what its settings would build;
-- the token's privileges on the pool, the storage, each bridge and the node, each missing one named with its path;
-  under `proxmox_audit_scope: node`, `VM.Audit` on `/vms` (a `--` line where it is not held), and a `!!` line where
-  the token holds more there, which would let it change every VM of the node;
+- the storage and, before the template is built, the bridge, as the node lists them, the default taken where none
+  is set only when it is the one listed; where the fleet sets `proxmox_template_bridge`, the bridge is that one, and
+  nothing is written for it;
+- the token's privileges on the pool, the storage, each bridge and the node, each missing one named with its path,
+  but never on a default the line above did not take; under `proxmox_audit_scope: node`, `VM.Audit` on `/vms` (a `--`
+  line where it is not held), and a `!!` line where the token holds more there, which would let it change every VM of
+  the node;
 - a template of yours, against its clone grant;
 - root SSH, while the template is missing or is to be built again;
 - the route to the VMs, and the host's login where it goes through the host;
-- the storage and, before the template is built, the bridge, as the node lists them;
 - that the VMs get an SSH key.
 
 `aw init` exits 1 when it said a `!!` line: fix what it names and run it again. `aw init --check` runs the same

@@ -44,7 +44,10 @@ agent-warehouse  deploy alpha beta gamma · started 09:30
   a step of a sign-in - with the time since it began. A VM that waits for another run (the template being built, the
   next free VM ID) says so there, with what it waits for.
 - **Above it, for good**: what the run reports, whole, under the VM it is about - each VM's address, a page to
-  approve, a warning, a failure with where it happened, why, and where the log has the rest.
+  approve, a warning, a failure with where it happened, why, and where the log has the rest - and each time it starts
+  to wait for you, what it waits for, whole, with the page on a line of its own (GitHub's sign-in says its code there
+  too). The region's line for the wait says what to do in a few words, GitHub's code among them, the VM and the
+  clock.
 - **The footer**: the run's clock, the stage it is at, `waiting for you` while it waits for you, `stopping` once you
   stopped it, and the run's log.
 - **The tab's title** says where the run is (`deploy alpha · waiting for you`, and at the end done, failed, stopped or
@@ -107,7 +110,7 @@ waits for it the stage's row says what it waits for and since when, the footer s
 rings:
 
 ```
- ⏸ sign in      Claude: Approve the sign-in in your browser · alpha · 0:28
+ ⏸ sign in      Approve the sign-in in your browser · alpha · 0:28
      ⏸ Claude                                                                                  0:30
 ```
 

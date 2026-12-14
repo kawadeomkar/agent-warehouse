@@ -16,6 +16,11 @@ from claude_vm.cli import install, release
 from claude_vm.schema.words import EXITS
 
 HELD = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT)
+READS = (
+    ("find", "--managed-python", "--system", install.MANAGED_PYTHON),
+    ("find", "--managed-python", "--system", "--show-version", install.MANAGED_PYTHON),
+    ("list", install.MANAGED_PYTHON, "--only-downloads", "--output-format", "json"),
+)
 
 
 class Signalled(BaseException):
@@ -70,17 +75,21 @@ def _answered(source: str, running: str, root: Path, cwd: Path, environ: Mapping
 
 
 def interpreter(environ: Mapping[str, str], cwd: Path) -> tuple[bool, str]:
-    """--newer's line of the interpreter, from uv python find 3.14 and uv python list 3.14 --output-format json, run
-    in cwd, which need no network; with whether uv answered so, its refusal where it did not."""
+    """--newer's line of the interpreter, from READS (uv's own 3.14, by its path and by its version, and the downloads
+    of 3.14 this uv knows), run in cwd with release.for_uv's environment, none of which searches PATH or needs the
+    network unless python-downloads-json-url names a remote file; with whether uv answered so, its refusal where it
+    did not."""
+    # §16.3
     answers = []
-    for asked in (("find", install.MANAGED_PYTHON), ("list", install.MANAGED_PYTHON, "--output-format", "json")):
+    kept = release.for_uv(environ)
+    for asked in READS:
         argv = ["uv", "python", *asked]
-        read, answer = _read(argv, cwd, environ, " ".join(argv))
+        read, answer = _read(argv, cwd, kept, " ".join(argv))
         if not read:
             return False, f"error: {answer}"
         answers.append(answer)
     try:
-        return True, install.interpreter_line(answers[0].strip(), answers[1], cwd)
+        return True, install.interpreter_line(answers[0].strip(), answers[1].strip(), answers[2], cwd)
     except ValueError as error:
         return False, f"error: {error}."
 

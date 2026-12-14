@@ -58,7 +58,7 @@ from __future__ import annotations
 
 import re
 import shlex
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, fields, replace
 from types import MappingProxyType
 from typing import ClassVar
@@ -836,6 +836,7 @@ def _sentence_function(host: Host, entries: Sequence[_Entry], *, host_flag: str)
     return "\n".join([*lines, ""])
 
 
+_FROM_NODE = "none given: the node's only one, else give it"
 # The access script's first lines: what it is, how it is run, and its options with their values for this host. Said
 # through the printer, which writes init's two lines, the one that rendered it and the one that prints it, as Lines;
 # every other value is one the host's checks held to its plain form.
@@ -874,7 +875,7 @@ _HEAD = """#!/bin/sh
 """
 
 
-def as_script(host: Host, custom: str = "", *, host_flag: str) -> str:
+def as_script(host: Host, custom: str = "", *, host_flag: str, from_node: Collection[str] = ()) -> str:
     """The script that makes host's list on the host, run there as root as `sh -s`: rendered for host, whose values are
     its options' defaults, its one bridge the base template's (`--bridge`); custom is the name of a person's own
     template, which proxmox_template_custom names, looked up on the host with the bridges of its network cards, or ""
@@ -882,7 +883,8 @@ def as_script(host: Host, custom: str = "", *, host_flag: str) -> str:
     init's as the printer writes them, with host_flag as the printer takes it: a further host's name, "" with one host,
     never left out, which the token's sentence names too. Refused where custom is not a name Proxmox gives a guest; a
     host given a template's ID, or the bridges of one, is the caller's mistake: the script looks them up. ValueError
-    where the printer refuses host_flag."""
+    where the printer refuses host_flag. from_node names "storage" and "bridge" where none is given or set (card E21):
+    the script then takes the node's only one, said, else refuses naming its option; host's own is never rendered."""
     if not isinstance(host, Host):
         raise TypeError(f"the script is rendered for a Host, not a {type(host).__name__}")
     if host.custom_template is not None or len(host.bridges) != 1:
@@ -895,6 +897,8 @@ def as_script(host: Host, custom: str = "", *, host_flag: str) -> str:
             "proxmox_template_custom is not a name Proxmox gives a guest: letters, digits, . and -, from and to a"
             " letter or a digit, at most 63 characters"
         )
+    if not set(from_node) <= {"storage", "bridge"}:
+        raise ValueError("what the script takes from the node is the storage, the bridge or both")
     custom_id = next(each for each in range(999_999_001, 999_999_999) if str(each) not in host.fleet + host.node)
     entries = _shape(host, custom_id)
     if not {entry.obj.name for entry in entries if isinstance(entry.obj, Role)} <= set(ROLES):
@@ -907,8 +911,8 @@ def as_script(host: Host, custom: str = "", *, host_flag: str) -> str:
             "print_commands": Line("init", {"print_commands": True}, host_flag=host_flag),
             "node": host.node,
             "fleet": host.fleet,
-            "storage": host.storage,
-            "bridge": host.bridges[0],
+            "storage": _FROM_NODE if "storage" in from_node else host.storage,
+            "bridge": _FROM_NODE if "bridge" in from_node else host.bridges[0],
             "user": host.user,
             "token": host.token,
             "pool": host.pool,
@@ -920,8 +924,10 @@ def as_script(host: Host, custom: str = "", *, host_flag: str) -> str:
     values = [
         ("node", host.node),
         ("fleet", host.fleet),
-        ("storage", host.storage),
-        ("bridge", host.bridges[0]),
+        ("storage", "" if "storage" in from_node else host.storage),
+        ("bridge", "" if "bridge" in from_node else host.bridges[0]),
+        ("storage_from_node", str(int("storage" in from_node))),
+        ("bridge_from_node", str(int("bridge" in from_node))),
         ("pool", host.pool),
         ("user", host.user),
         ("token", host.token),

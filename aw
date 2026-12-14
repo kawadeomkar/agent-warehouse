@@ -32,8 +32,8 @@
 # run say it the same way, quoted as the program's printer quotes a word. Every line it says, a path or the program in
 # it, goes through printf '%s\n', never echo, whose backslashes dash and macOS's sh read as escapes: a folder named with
 # \n, \t or \c in it would be said as another path, or cut. It is never handed a job's marker it inherited:
-# AGENT_WAREHOUSE_JOB is unset before anything but --install-env, which reads it, so the program's own environment, as
-# the system shows it, carries none, and nor does anything it starts.
+# AGENT_WAREHOUSE_JOB is unset before anything but a checkout's --install-env, which reads it, so the program's own
+# environment, as the system shows it, carries none, and nor does anything it starts.
 set -eu
 
 # The Python version the checkout's own environment runs on, which CI's runs on too (.github/actions/setup):
@@ -56,6 +56,20 @@ uv=${UV:-uv}
 # words for a command not found.
 if ! [ -f "$checkout/tools/env-run" ] || ! [ -f "$checkout/tools/aw" ]; then
   printf '%s\n' "error: $launcher is a copy of aw outside its checkout, so it finds none of the checkout's tools: link to the aw at the top of your checkout with ln -s, never copy it" >&2
+  exit 1
+fi
+# A release aw install made, told as fleet/paths.py's kind tells one (its release.json, its real path
+# <data>/releases/<tag>, <data> named agent-warehouse), runs as ~/.local/bin/aw runs it: its own .venv, whole where its
+# stamp is, on its tools/aw, with no job's marker it inherited. It never makes a checkout's environment or writes git's
+# hook there (§16.3).
+releases=${checkout%/*}
+data=${releases%/*}
+if [ -f "$checkout/release.json" ] && [ "${releases##*/}" = releases ] && [ "${data##*/}" = agent-warehouse ]; then
+  unset AGENT_WAREHOUSE_JOB AGENT_WAREHOUSE_ENV_MADE
+  if [ -f "$checkout/.venv/aw-synced" ] && [ -x "$checkout/.venv/bin/python" ]; then
+    exec "$checkout/.venv/bin/python" -I "$checkout/tools/aw" "$@"
+  fi
+  printf '%s\n' "error: $checkout is a release aw install made, and its environment, $checkout/.venv, is not whole, so it is not run: run the installed program, ~/.local/bin/aw, whose aw install syncs the release it runs again" >&2
   exit 1
 fi
 
@@ -208,11 +222,12 @@ install_env() {
   # uv lock is handed its Python, the one pick chose or one of uv's own, and its environment, the one that Python is
   # or the checkout's own, since a uv lock left to find one starts each python3 on PATH it meets, another project's
   # virtualenv among them, wherever uv has none of its own, and one of uv's own words for a Python or an environment
-  # (UV_PYTHON, UV_INTERNAL__PARENT_INTERPRETER, UV_PROJECT_ENVIRONMENT, a .venv here) chooses or starts another
-  # (§16.3).
+  # (UV_PYTHON, UV_INTERNAL__PARENT_INTERPRETER, UV_PROJECT_ENVIRONMENT, a .venv here) chooses or starts another, as
+  # conda's base CONDA_PREFIX names is started (§16.3); the syncs below take UV_INTERNAL__PARENT_INTERPRETER and
+  # CONDA_PREFIX out too.
   if [ "${1:-}" = --lock ]; then
     pick
-    unset UV_PYTHON UV_INTERNAL__PARENT_INTERPRETER
+    unset UV_PYTHON UV_INTERNAL__PARENT_INTERPRETER CONDA_PREFIX
     if [ -n "$python" ] && [ -f "$python" ] && [ -x "$python" ]; then
       if [ "$kind" = own ]; then
         floor
@@ -243,6 +258,7 @@ install_env() {
     return
   fi
   pick
+  unset UV_INTERNAL__PARENT_INTERPRETER CONDA_PREFIX
   case $kind in
   own)
     floor

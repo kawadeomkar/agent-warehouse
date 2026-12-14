@@ -342,13 +342,18 @@ pytest over `tests/unit/`, file by file:
   match goes to `aw status`'s probe as its fields alone, through `editor_servers`, which `cli/status_inputs.py` calls.
 - **Processes** (`test_processes.py`): `lib/claude_vm/proc.py` listing a grandchild in a session of its own
   and ending it with its parent, where a kill of the group left it reparented; a child of pytest's own group
-  ended alone, never the group; a pid remembered by its start signalled only while the process of that start is
+  ended alone, never the group, and a root in the group of the ender's parent ended alone, nothing above the ender
+  stopped; a process moved into a run's group spared by `end_under`'s reads; a pid remembered by its start signalled
+  only while the process of that start is
   at it, never once another has it; what a root long gone left ended by each process's start, never by the root's
   pid; a root exited, a zombie or reaped, its group still ended - its children moved
   on the moment it exited, and a zombie no longer answers for its group; a table that cannot be read said, the
   group still ended; a kill that stops the tree first, so a worker forked in a session of its own while the tree is
-  ended goes with it, and none of it left stopped, nor killed twice, where a read of the rounds fails or raises, the
-  kill's thread cannot start, a raise comes before it has, as it starts or while the caller waits on it, or a `Ctrl-\`
+  ended goes with it, its stop sent to what a read named alone, so a member leaving the root's group mid-end is never
+  left stopped, and each member of the root's group named by a read with what is under it, so one that calls
+  `setsid` after, or a root's exited child forking workers that do, is killed by its pid; none of it left stopped,
+  nor killed twice, where a read of the rounds fails or raises, the kill's thread cannot start, a raise comes
+  before it has, as it starts or while the caller waits on it, or a `Ctrl-\`
   comes between the stop and the kill; under a run, a worker its parent left found by the mark it carries, with what is
   under it, the mark's value the run's own; a SIGTERM end that stops nothing and reads the table once; an end's one read
   of the table and the environments (macOS's `ps -E`) split as the table alone; `harness._end` on a real playbook with a
