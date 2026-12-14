@@ -519,12 +519,13 @@ def test_links_from_the_root_files_resolve(name):
 
 
 # The README's pictures, drawn from a real fleet with every name in them replaced: what they may show of an address,
-# an e-mail, a tailnet or a home folder is one of these placeholders. The addresses RFC 5737 keeps for documentation
-# and Tailscale's range (RFC 6598's shared space); the domains RFC 2606 reserves, and any name under them; the
-# pictures' tailnet, and any machine's name in it; the two home folders they show, a Mac's and a VM's.
+# an e-mail, a tailnet or a home folder is one of these placeholders. The addresses RFC 5737 keeps for documentation,
+# and the pictures' two made-up tailnet addresses alone, never Tailscale's range (100.64.0.0/10), where every real
+# tailnet address is; the domains RFC 2606 reserves, and any name under them; the pictures' tailnet, and any machine's
+# name in it; the two home folders they show, a Mac's and a VM's.
 PICTURES = ".github/assets"
 PICTURE_PLACEHOLDERS = {
-    "address": ("192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24", "100.64.0.0/10"),
+    "address": ("192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24", "100.64.0.100/32", "100.64.10.100/32"),
     "e-mail": ("example.com", "example.net", "example.org"),
     "tailnet": ("tailnet-x.ts.net",),
     "home": ("/Users/alice/", "/home/dev/"),
@@ -581,6 +582,8 @@ def test_the_readme_s_pictures_show_placeholders_only():
         ("192.0.3.10", "192.0.3.10"),
         ("192.0.3&#46;10", "192.0.3.10"),
         ("010.1.2.3", "010.1.2.3"),
+        ("100.101.102.103", "100.101.102.103"),
+        ("100.64.0.101", "100.64.0.101"),
         ("someone@example-mail.com", "someone@example-mail.com"),
         ("alpha.tailnet-y.ts.net", "alpha.tailnet-y.ts.net"),
         ("/home/alice/projects", "/home/alice"),
