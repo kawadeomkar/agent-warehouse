@@ -172,6 +172,8 @@ WIDER_THAN_A_TEST: dict[str, str] = {
     " it starts nothing and reaches nothing",
     "test_aw_pve_writes.py::pki": "a certificate authority made in process with cryptography, for the fake Proxmox: it"
     " starts nothing and reaches nothing",
+    "test_aw_pve_storage.py::pki": "a certificate authority made in process with cryptography, for the fake Proxmox:"
+    " it starts nothing and reaches nothing",
     "test_aw_record.py::pki": "a certificate authority made in process with cryptography, for the fake Proxmox: it"
     " starts nothing and reaches nothing",
     "test_aw_engine_template.py::pki": "a certificate authority made in process with cryptography, for the fake"

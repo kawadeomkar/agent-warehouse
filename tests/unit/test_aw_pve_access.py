@@ -397,7 +397,7 @@ def test_the_administrator_s_rows_are_its_calls_and_none_is_granted_to_the_engin
     asked = {privilege for call in privileges.ACCESS_CALLS for privilege in call.privileges}
     granted = frozenset().union(*(privileges.needed(kind) for kind in privileges.KINDS))
     assert asked and asked.isdisjoint(granted), asked & granted
-    assert privileges.ROWS == (*privileges.CALLS, *privileges.ACCESS_CALLS)
+    assert privileges.ROWS == (*privileges.CALLS, *privileges.ACCESS_CALLS, *privileges.STORAGE_CALLS)
     rows = privileges.ROWS
     placed = privileges.for_request("PUT", f"/access/users/{USER}/token/{CHANGE}", rows)
     assert [(call.name, at) for call, at in placed] == [("token_regenerate", (f"/access/users/{USER}",))]

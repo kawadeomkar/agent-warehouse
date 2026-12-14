@@ -69,7 +69,7 @@ import threading
 import time
 import urllib.parse
 from collections.abc import Callable, Collection, Mapping
-from typing import Any
+from typing import Any, BinaryIO
 
 from ..checks import proxmox_name
 from ..schema.patterns import full
@@ -172,6 +172,8 @@ NOT_YET_VALID, EXPIRED = 9, 10
 
 # §16.5
 UNSENT_CHARS = "%?#"
+# test: tests/unit/test_aw_pve_storage.py::test_each_value_is_held_to_its_form_before_anything_is_sent
+LAST = re.compile(r"[a-z][a-z0-9._-]*:[a-z]+/[A-Za-z0-9][A-Za-z0-9._-]*")
 # test: tests/unit/test_aw_pve_writes.py::test_the_engine_s_tag_is_lowercase_and_a_person_s_is_sent_back_as_it_was
 TAG = re.compile(r"[a-z0-9_][a-z0-9_+.-]{0,99}")
 # test: tests/unit/test_aw_pve_writes.py::test_the_engine_s_tag_is_lowercase_and_a_person_s_is_sent_back_as_it_was
@@ -215,6 +217,10 @@ DEADLINES = {
     "stop": 600.0,
     "template": 300.0,
     "delete": 600.0,
+    "create": 600.0,
+    "download": 1800.0,
+    "upload": 600.0,
+    "remove": 120.0,
 }
 # The pauses between follow()'s polls, growing to the last, which it keeps.
 POLLS = (0.1, 0.2, 0.5, 1.0)
@@ -315,7 +321,7 @@ class TaskFailed(ProxmoxError):
         self.task = task
         self.error = error
         self.lines = lines
-        said = f"Proxmox's {task.kind} task for VM {task.vmid} failed: {error or 'no error given'}"
+        said = f"Proxmox's {task.kind} task for {task.said} failed: {error or 'no error given'}"
         super().__init__(said + (f" (its log ends: {' | '.join(lines)})" if lines else ""))
 
 
@@ -331,7 +337,7 @@ class TaskTimedOut(ProxmoxError):
         self.task = task
         self.seconds = seconds
         super().__init__(
-            f"Proxmox's {task.kind} task for VM {task.vmid} still ran after {seconds:g} s, and was not waited for"
+            f"Proxmox's {task.kind} task for {task.said} still ran after {seconds:g} s, and was not waited for"
             " longer: it may yet end, so read the VM to know"
         )
 
@@ -344,7 +350,7 @@ class Stopped(ProxmoxError):
     def __init__(self, task: Task) -> None:
         self.task = task
         super().__init__(
-            f"Proxmox's {task.kind} task for VM {task.vmid} was left before its end: the run stopped following it, and"
+            f"Proxmox's {task.kind} task for {task.said} was left before its end: the run stopped following it, and"
             " the task may still run on Proxmox, so read the VM to know where it was left"
         )
 
@@ -724,24 +730,31 @@ class Proxmox:
         form: Mapping[str, Any] | None = None,
         deadline: float | None = None,
         agent: bool = False,
+        body: tuple[Mapping[str, str], BinaryIO] | None = None,
+        last: str | None = None,
     ) -> Answer:
-        """method path, carrying the token, with query and form, on the guest agent's transport where agent says so:
-        Proxmox's answer, whatever its status. Refused before anything is sent: a path that holds a %, a ? or a #, and a
-        PUT or a POST to a configuration's path (_config_path) with no digest in its form. A certificate that is not
-        what the host keeps is Unverified, told by OpenSSL's verify code. No refusal carries a cause."""
+        """method path, carrying the token, with query and form or body (its headers and a stream), on the guest agent's
+        transport where agent says so: Proxmox's answer, whatever its status. Refused before anything is sent: a path
+        that holds a %, a ? or a #, and a PUT or a POST to a configuration's path (_config_path) with no digest in its
+        form; last, a volume ID (LAST), is the path's one segment sent percent-encoded. Unverified for a certificate
+        that is not what the host keeps, told by OpenSSL's verify code. No refusal carries a cause."""
         held = [char for char in UNSENT_CHARS if char in path]
         if held:
             raise ValueError(
                 "a path sent to Proxmox holds no '%', '?' or '#', which Proxmox reads otherwise than it is written:"
                 f" this one held {' and '.join(repr(char) for char in held)}, and nothing was sent"
             )
+        if last is not None:
+            if not isinstance(last, str) or not LAST.fullmatch(last):
+                raise ValueError("a path's last segment sent encoded is a storage's volume ID: nothing was sent")
+            path = f"{path.rstrip('/')}/{urllib.parse.quote(last, safe='')}"
         if method in ("PUT", "POST") and _config_path(path) and not _digest_in(form):
             raise ValueError(
                 "a write of a VM's configuration sends the digest of the read it was made from, and this one had none:"
                 " nothing was sent"
             )
         try:
-            answer = self._deliver(method, path, query, form, deadline, agent)
+            answer = self._deliver(method, path, query, form, deadline, agent, body)
         except Untrusted as error:
             failure = Unverified(error.reason, error.code, self._anchored, self._address)
         except PeerRefused:
@@ -758,17 +771,21 @@ class Proxmox:
         form: Mapping[str, Any] | None,
         deadline: float | None,
         agent: bool,
+        body: tuple[Mapping[str, str], BinaryIO] | None = None,
     ) -> Answer:
-        """method path with query and form, carrying the token, on the guest agent's transport where agent says so,
-        else the API's: the transport's answer. Only _request calls it, past every refusal of its own."""
+        """method path with query and form, or body, its headers and a stream, carrying the token, on the guest agent's
+        transport where agent says so, else the API's: the transport's answer. Only _request calls it, past every
+        refusal of its own."""
         # test: tests/unit/test_aw_pve_schema.py::test_the_recorder_holds_the_client_past_its_refusals
         held = self._token
         if isinstance(held, Session):
             headers = {"Cookie": ("PVEAuthCookie=", held.ticket)} | ({} if method == "GET" else {CSRF: held.csrf})
         else:
             headers = {"Authorization": (f"PVEAPIToken={held.id}=", held.secret)} if held else {}
+        sent = {**body[0], **headers} if body is not None else headers
+        stream = body[1] if body is not None else None
         return (self._agent if agent else self._transport).request(
-            method, path, headers=headers, query=query, form=form, deadline=deadline
+            method, path, headers=sent, query=query, form=form, stream=stream, deadline=deadline
         )
 
     def _words(self, text: str, most: int | None) -> str:
@@ -1255,7 +1272,8 @@ class Proxmox:
         said = self._words(error if isinstance(error, str) else "", 400)
         asked = f"its {task.kind} task"
         held = task.source if task.source is not None else task.vmid
-        if failure := _refusal(said, held, asked, task.vmid if task.kind == "clone" else None):
+        made = task.vmid if task.kind in ("clone", "create") else None
+        if task.volume is None and (failure := _refusal(said, held, asked, made)):
             raise failure
         if denied := IN_TASK_DENIED.fullmatch(said.strip()):
             raise Denied(403, asked, denied.group(1) or "", denied.group(2) or "")

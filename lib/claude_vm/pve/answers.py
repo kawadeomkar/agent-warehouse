@@ -403,32 +403,58 @@ def node_status(value: Any, node: str) -> NodeStatus:
 
 
 # The writes that answer a task, by the client's name for each.
-TASK_KINDS = frozenset({"clone", "resize", "start", "shutdown", "reboot", "stop", "template", "delete"})
+TASK_KINDS = frozenset(
+    {
+        "clone",
+        "resize",
+        "start",
+        "shutdown",
+        "reboot",
+        "stop",
+        "template",
+        "delete",
+        "create",
+        "download",
+        "upload",
+        "remove",
+    }
+)
+# §16.5
+FILE_KINDS = frozenset({"download", "upload", "remove"})
 
 
 @dataclasses.dataclass(frozen=True)
 class Task:
     """A task a write started: the node it runs on, its UPID, the kind of write (TASK_KINDS) and the VM it is for - a
     clone's, the new VM's VMID - and a clone's source, the VM or template it copies, whose lock its task may meet (None
-    for any other). The client's follow() polls it to its end."""
+    for any other); or, for a file's (FILE_KINDS), the volume, its vmid 0. The client's follow() polls it to its end."""
 
     node: str
     upid: str
     kind: str
     vmid: int
     source: int | None = None
+    volume: str | None = None
+
+    @property
+    def said(self) -> str:
+        """What the task is for, as a sentence names it: its volume, or its VM."""
+        return self.volume or f"VM {self.vmid}"
 
 
-def task(value: Any, node: str, kind: str, vmid: int, source: int | None = None) -> Task:
-    """A write's answer, a UPID, as the Task of kind for VM vmid on node, a clone's with its source; Malformed for
-    anything else."""
+def task(value: Any, node: str, kind: str, vmid: int, source: int | None = None, volume: str | None = None) -> Task:
+    """A write's answer, a UPID, as the Task of kind for VM vmid on node, a clone's with its source, or a file's for
+    volume, its vmid 0; Malformed for anything else."""
     if kind not in TASK_KINDS:
         raise ValueError(f"a task's kind is one of {', '.join(sorted(TASK_KINDS))}")
     if source is not None and kind != "clone":
         raise ValueError("a clone's task alone names a source")
+    if (kind in FILE_KINDS) != (volume is not None) or (volume is not None and vmid != 0):
+        raise ValueError("a file's task alone names a volume, and no VM")
+    made = Task(node, "", kind, vmid, source, volume)
     if not isinstance(value, str) or not UPID.fullmatch(value):
-        raise Malformed(f"Proxmox answered the {kind} of VM {vmid} with no task's ID")
-    return Task(node, value, kind, vmid, source)
+        raise Malformed(f"Proxmox answered the {kind} of {made.said} with no task's ID")
+    return dataclasses.replace(made, upid=value)
 
 
 # How a task Proxmox counts a success ended with warnings: its worker logged them (WARN: ...), and its exit status says

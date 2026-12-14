@@ -171,7 +171,9 @@ so that a host, or a proxy the computer's certificates trust, that echoes what i
   `%`, a `?` or a `#`, whatever its method, naming the character and no value, with nothing sent: Proxmox ends a path
   at its first `?` or `#`, decodes the rest whole and drops one last newline, so `.../config%0A`, `.../config?x=1` and
   `.../config#x` would each reach a configuration's write, and no path the client builds needs one. A path is sent as
-  written, never escaped. Both lines read a path by one function, `_config_path`, as Proxmox reads it (ended at its
+  written, never escaped, but for one last segment a caller names apart (`last`): a storage's volume ID
+  (`storage:content/name`, held to `LAST`), which a file's removal sends percent-encoded as one segment (`storage.py`,
+  below). Both lines read a path by one function, `_config_path`, as Proxmox reads it (ended at its
   first `?` or `#`, decoded whole, one last newline dropped, then its trailing `/`s), which the fleet's end and the
   syntax-tree scan call too.
 - **Proxmox's refusals of a write, typed.** Proxmox answers each with a 500, at the call or in the write's task, so its
@@ -621,13 +623,52 @@ sends only what is missing, so that a second run sends no write.
   `Realm.AllocateUser` for a user, `User.Modify` on the user for a token, `Permissions.Modify` on the path for an
   entry, `Pool.Allocate` for a pool. They are apart from `CALLS`, so `needed` never reads them and no role `init`
   grants holds one. Under enforcement the fake holds a session, and an administrator's token without privilege
-  separation, to `ROWS`, these rows with the rest; a token with privilege separation, as the engine's are, to `CALLS`
-  alone, so that an administrator's call one sends, a write or a read of the access lists, is a call no row names,
+  separation, to `ROWS`, these rows with the rest; a token with privilege separation, as the engine's are, to
+  `ENGINE_ROWS`, `CALLS` and the storage calls' rows (below), so that an administrator's call one sends, a write or a read of the access lists, is a call no row names,
   refused and recorded as unmatched, which fails its test unless the test expects it
   (`tests/unit/test_aw_pve_access.py`).
 - **What X6a found that the calls carry.** A token with privilege separation holds only what its user also holds, so
   each role granted the token is granted its user too, on the same paths. An administrator's token without privilege
   separation makes other users' tokens; a token regenerating itself is refused.
+
+**The storage calls: `storage.py`** (the add-on's, card B15; experiment X8, Proxmox VE 9.2.27, 2026-12-14). The seed
+route's calls, by which a base template is built through the API where no root SSH is there: an image put on the host's
+file storage, held to its SHA-256 there, and a VM created with its disk imported from it. Nothing of 3.0 imports it.
+`Files` is the client (`client.py`'s `Proxmox`) with these calls; each is sent once and answers the `Task` `follow()`
+follows, a file's task naming its volume (`storage:content/name`, `Task.volume`) and no VM.
+
+- **The files.** `download_url(node, storage, url, file_name, digest)` has the host fetch an image (`POST
+  .../download-url`, content `import` unless told); `upload(node, storage, content, path, digest)` streams the file at
+  `path` through the transport's `stream` as `multipart/form-data`, its `Content-Length` given, its fields in
+  pveproxy's order - `content`, `checksum-algorithm`, `checksum`, then the file's part, named `filename` - since any
+  other order is a 400 with an empty body. Each sends the SHA-256 it was given, 64 lowercase hex digits; the host
+  checks it once the whole file is there and fails the task with `checksum mismatch: got '<hex>' != expect '<hex>'`,
+  keeping no file: `follow()` raises `Mismatch` (a `TaskFailed`). A name is held to its content's endings before
+  anything is sent: an import's `.qcow2`, `.raw`, `.vmdk`, `.ova` or `.ovf`, an ISO's `.iso` or `.img`; an image the
+  vendor names `.img` is put as an import named `.qcow2`, Proxmox refusing the other (`400 invalid filename or wrong
+  extension`). A name already on the storage is replaced without a word, an upload being staged in `/var/tmp` first,
+  so the caller looks before it sends.
+- **A cut upload.** Where the token lacks `Datastore.AllocateTemplate` on the storage, the host refuses a small upload
+  with a 403 once it has read it, and closes a large one's connection in the middle of its body, saying nothing. The
+  client counts what of the body it handed the transport: a failure before the whole body was read is `Cut`, a refusal,
+  nothing kept; one after it is the transport's `Unknown`, which is never sent again, the file read on the host to
+  know.
+- **The create.** `create_from_import(node, vmid, pool, name, storage, image, cdrom=, description=, config=)` is one
+  `POST /nodes/<node>/qemu`, its disk `scsi0=<storage>:0,import-from=<image>`, its CD-ROM `ide2=<iso>,media=cdrom`,
+  `config` held to `CREATE_KEYS`; a taken VMID is `Exists`. It sends no `tags`: Proxmox checks them in the create's
+  task on `/vms/<vmid>`, which the pool does not reach yet, and fails it with `403 (/vms/<id>, VM.Config.Options)`, so
+  the VM is tagged by a write of its own once made. The create is not checked for `VM.Config.CDROM`.
+- **The removal.** `remove(node, storage, volume)` is `DELETE .../content/<volume>`, the volume ID sent encoded as one
+  segment. It asks `Datastore.Allocate` on the storage, which reaches every file there: the seed route's grant does not
+  hold it, and nothing on that route calls it.
+- **Its rows.** `privileges.py`'s `STORAGE_CALLS`, apart from `CALLS`, so `needed` reads none of them: `download_url`
+  asks `Datastore.AllocateTemplate` on the storage and `Sys.AccessNetwork` on the node, its refusal the bare `403
+  Permission check failed`; `upload` asks `Datastore.AllocateTemplate` alone; the create asks `VM.Allocate` on the pool
+  or the new VM, `Datastore.AllocateSpace` on the storage its disk is made on, `SDN.Use` on each bridge, and
+  `Datastore.AllocateSpace` or `Datastore.Audit` on the storage it imports from or names an ISO on, its own kind,
+  `source` (`STORAGE_KINDS`). The person grants them on one storage, in a line of `init`'s plan of its own (E17). Under
+  enforcement the fake holds the engine's token to `ENGINE_ROWS`, these with `CALLS`, and keeps what it was sent
+  (`tests/unit/test_aw_pve_storage.py`).
 
 **The access script's fixed text: `script.py`.** The script `init` runs on a host as root (16.4, `engine/access.py`'s
 `as_script`) is the list's calls, rendered there, inside the fixed text here, after its first lines, which `access.py`

@@ -293,6 +293,26 @@ warning: a success, as Proxmox counts it, its change made, its exit status "WARN
 from start, at most limit, every one for limit=0, with their total. A UPID the fake never made is answered as stopped
 and OK, with an empty log, as before.
 
+The seed route's files are answered as Proxmox VE 9.2.27 answered them in experiment 8 (X8, 2026-12-14; card B15).
+A node's storages that take files (FILE_STORAGES: on pve, local, a directory taking iso and import) are apart from
+those its listing gives, a VM's disks' alone. POST /nodes/<node>/storage/<storage>/upload reads a multipart/form-data
+body whose fields come in pveproxy's order, content, checksum-algorithm, checksum and then the file (filename), and
+any other order is a 400 with an empty body; POST .../download-url (content, filename, url, checksum,
+checksum-algorithm) fetches what PUT /api2/json/fake/served?url=&path= serves at that URL, the file at path. Each
+answers a task, an upload's imgcopy and a download's its file's name, which holds the file to the digest it was given
+once the whole file is there, and fails, keeping nothing, where it differs (CHECKSUM_MISMATCH); else it keeps the file,
+a name already there replaced without a word, under <state_dir>/files/<storage>/<content>/<name>, and lists each in
+<state_dir>/files.json by its volume ID. A file's name is held to its content's endings (FILE_SUFFIXES). Under
+enforcement, an upload refused for a privilege whose body is past UPLOAD_CUT has its connection closed before its body
+is read, with no status, and one at or under it is read whole and refused; a download-url refused is the bare 403. POST
+/nodes/<node>/qemu creates a VM, its disk on a storage of the node's listing imported from a file
+(scsi0=<storage>:0,import-from=<volume>), a CD-ROM's ISO a file too (ide2=<volume>,media=cdrom), in its task, which
+fails where a file is not there; tags in it are checked in its task on /vms/<vmid>, which the VM's pool does not reach
+yet, a made token's create failing there with the 403's words and making nothing. DELETE
+/nodes/<node>/storage/<storage>/content/<volume>, the volume ID sent encoded as one segment, removes a file in its
+task. PUT /api2/json/fake/drop?suffix=&methods= has the next request of methods (POST by default) to a path ending with
+suffix done, and its answer dropped, the connection closed with nothing said.
+
 PUT /api2/json/fake/hold?suffix=&methods=&param= has the next request of methods (PUT by default) to a path ending with
 suffix, and carrying param where one is given, done as any other is and its answer held back: the fake writes
 <state_dir>/held, the request's method and path, once the request is done, and answers it when a test makes
@@ -485,6 +505,25 @@ RRD_MISSING = (
 TASK_WARNINGS_STATUS = "WARNINGS: {count}"
 TASK_WARNINGS = "TASK WARNINGS: {count}"
 TASK_WARN = "WARN: {warning}"
+# The seed route's files (card B15), as Proxmox VE 9.2.27 answered them in experiment 8 (X8, 2026-12-14). An upload's
+# fields, in the order pveproxy's multipart reader takes them: any other order is a 400 with an empty body (case 3).
+UPLOAD_FIELDS = ("content", "checksum-algorithm", "checksum", "filename")
+UPLOAD_ORDER_STATUS = 400
+# A file's name its content does not take: an import named .img (case 2); an ISO's endings read in pve-storage's source.
+FILE_NAME_REFUSED = "invalid filename or wrong extension"
+FILE_SUFFIXES = {"iso": (".iso", ".img"), "import": (".qcow2", ".raw", ".vmdk", ".ova", ".ovf")}
+# A wrong digest, found once the whole file is there: the task fails, leaving no file (cases 2 and 3).
+CHECKSUM_MISMATCH = "checksum mismatch: got '{got}' != expect '{want}'"
+# An upload refused for a privilege: the host closed an 846 MB image's connection in the middle of its body, no status
+# said, and read a small ISO whole before its 403 (case 3). Where between the two it closes was not found: the fake's.
+UPLOAD_CUT = 1024 * 1024
+# A storage that takes no such content (pve-storage's upload, read in its source).
+CONTENT_REFUSED = "storage '{storage}' does not support '{content}' content"
+# A file a create or a removal names that is not there, and a URL no fixture serves: the fake's own words.
+NO_VOLUME = "volume '{volume}' does not exist"
+NOT_SERVED = "download failed: nothing at {url}"
+# A volume ID of another storage than the path's (pve-manager's Content.pm, read in its source).
+VOLUME_MISMATCH = "storage ID mismatch ({given} != {storage})"
 
 PORT = int(sys.argv[1])
 CERT, KEY = sys.argv[2], sys.argv[3]
@@ -673,6 +712,13 @@ TOKENS = {}
 LOGINS = {}
 SESSIONS = {}
 CSRF_VALUES = {}
+# The storages that take files, by node, each with the content it takes: local, a directory, as X8 found it. Each file
+# they hold, by its volume ID, with its node, size and SHA-256; what a fixture serves at a URL (fake/served), by the
+# file's path; and the requests whose answer is dropped (fake/drop), each its path's ending and methods.
+FILE_STORAGES = {NODE: {"local": ("iso", "import", "vztmpl", "backup")}}
+FILES = {}
+SERVED = {}
+DROP_NEXT = []
 
 
 def stand_in():
@@ -1124,6 +1170,55 @@ def save_state():
     STATE_DIR.joinpath("state.json").write_text(json.dumps(VMS, indent=2, sort_keys=True))
 
 
+def save_files():
+    STATE_DIR.joinpath("files.json").write_text(json.dumps(FILES, indent=2, sort_keys=True))
+
+
+def keep_file(node, volume, data):
+    """volume, storage:content/name, kept: its bytes under <state_dir>/files, in place of any of that name."""
+    storage, _, rest = volume.partition(":")
+    kept = STATE_DIR / "files" / storage / rest
+    kept.parent.mkdir(parents=True, exist_ok=True)
+    kept.write_bytes(data)
+    FILES[volume] = {"node": node, "size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+    save_files()
+
+
+def multipart(body, content_type):
+    """A multipart/form-data body's parts, in order, each its name, its file's name ("" for none) and its bytes; None
+    where it is not one."""
+    found = re.search(r"boundary=([^;\s]+)", content_type)
+    if not found:
+        return None
+    pieces = body.split(b"--" + found.group(1).encode())
+    if len(pieces) < 3 or pieces[0] or pieces[-1] not in (b"--", b"--\r\n"):
+        return None
+    parts = []
+    for piece in pieces[1:-1]:
+        head, sep, value = piece.removeprefix(b"\r\n").partition(b"\r\n\r\n")
+        named = re.search(rb'name="([^"]*)"(?:; filename="([^"]*)")?', head)
+        if not sep or not named or not value.endswith(b"\r\n"):
+            return None
+        parts.append((named.group(1).decode(), (named.group(2) or b"").decode(), value[:-2]))
+    return parts
+
+
+def create_volumes(params):
+    """A create's volumes: the storages its disks are made on, and the files it reads - each disk's import-from and
+    each CD-ROM's ISO - by volume ID."""
+    made, read = set(), set()
+    for key, value in params.items():
+        if not re.fullmatch(VOLUME_KEY, key) or ":" not in str(value):
+            continue
+        first, *options = str(value).split(",")
+        if "media=cdrom" in options:
+            read.add(first)
+            continue
+        made.add(first.split(":", 1)[0])
+        read |= {option.removeprefix("import-from=") for option in options if option.startswith("import-from=")}
+    return sorted(made), sorted(read)
+
+
 def save_tasks():
     STATE_DIR.joinpath("tasks.json").write_text(json.dumps(TASK_RECORDS, indent=2, sort_keys=True))
 
@@ -1323,7 +1418,9 @@ def on_storage(volume, storage):
 class Handler(BaseHTTPRequestHandler):
     def _params(self):
         length = int(self.headers.get("Content-Length") or 0)
-        body = decode_urlencoded(self.rfile.read(length).decode() if length else "")
+        # A multipart body is read by its route, or before its answer (_answered), never as a form.
+        self.pending = length if self.headers.get("Content-Type", "").startswith("multipart/form-data") else 0
+        body = decode_urlencoded(self.rfile.read(length).decode() if length and not self.pending else "")
         query = decode_urlencoded(self.path.partition("#")[0].partition("?")[2])
         params = {k: v for k, v in body.items() if v}
         params.update({k: v for k, v in query.items() if v})
@@ -1346,8 +1443,21 @@ class Handler(BaseHTTPRequestHandler):
         held.unlink(missing_ok=True)
         release.unlink(missing_ok=True)
 
-    def _reply_empty(self, status, reason):
+    def _answered(self):
+        """Whether this request is answered: a body still unread read first; its answer held where a hold says so; and
+        none, the connection closed with nothing said, where a drop says so (DROP_NEXT)."""
+        if self.pending:
+            self.rfile.read(self.pending)
+            self.pending = 0
+        if self.dropping:
+            self.close_connection = True
+            return False
         self._held()
+        return True
+
+    def _reply_empty(self, status, reason):
+        if not self._answered():
+            return
         self.send_response(status, reason)
         self.send_header("Content-Length", "0")
         self.end_headers()
@@ -1362,7 +1472,8 @@ class Handler(BaseHTTPRequestHandler):
         said = {"message": reason + ("" if status == 501 else "\n")} if status >= 400 and reason else {}
         counted = {"total": total} if total is not None else {}
         payload = json.dumps({"data": data, **({"errors": errors} if errors else {}), **said, **counted}).encode()
-        self._held()
+        if not self._answered():
+            return
         self.send_response(status, reason)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(payload)))
@@ -1405,7 +1516,7 @@ class Handler(BaseHTTPRequestHandler):
         key, or a row nothing places, is refused, and recorded in unmatched.log for harness.fake_fleet(enforce=True) to
         fail on. Each row the request is decided by - held on a path, read by a listing (_sees), or needing nothing -
         is recorded in decided.log (_decided)."""
-        path = "/" + "/".join(parts)
+        path = "/" + "/".join(part.replace("/", "%2F") for part in parts)
         rows = table().for_request(method, path, self._rows())
         if not rows:
             self._unmatched({"method": method, "path": path})
@@ -1489,11 +1600,11 @@ class Handler(BaseHTTPRequestHandler):
     def _named(kind, parts, params):
         """The ACL paths a call names in its parameters, or its VM's configuration does, for a row of kind that its
         path does not name: a pool by pool, any /pools call's by poolid, the pool read's and an administrator's pool
-        writes alike (experiment 6a; before the pool is looked for, so one that is not there is the 403 too), a
-        clone's new VM by newid, a storage by storage - a full clone's alone - and a clone's with none, or a linked
-        clone's, every storage its source's disks are on (qemu-server's
-        check_storage_access_clone; outside/two-storages), a clone's bridges, every one its source's network cards are
-        on, none for a source with none (least/d-SDN.Use), a resize's the storage of the disk it grows (resize_vm).
+        writes alike (experiment 6a; before the pool is looked for, so one that is not there is the 403 too), a clone's
+        new VM by newid, a storage by storage - a full clone's alone - and a clone's with none, or a linked clone's,
+        every storage its source's disks are on (qemu-server's check_storage_access_clone; outside/two-storages), a
+        clone's bridges, every one its source's network cards are on, none for a source with none (least/d-SDN.Use), a
+        resize's the storage of the disk it grows (resize_vm), and a create's by its parameters (X8).
         None for a listing, and for a pool a clone does not name: the new VM's path is then the clone's one way through
         the or of its declared check."""
         vmid = int(parts[3]) if len(parts) > 3 and parts[2] == "qemu" and parts[3].isdigit() else None
@@ -1518,6 +1629,18 @@ class Handler(BaseHTTPRequestHandler):
             return ["/storage/" + str(VMS[vmid]["config"].get(params.get("disk", ""), "")).split(":", 1)[0]]
         if kind == "bridge" and clone and vmid in VMS:
             return [f"/sdn/zones/localnetwork/{bridge}" for bridge in net_bridges(VMS[vmid]["config"])]
+        if parts[2:] == ["qemu"] and len(parts) == 3:
+            # A create's (qemu-server's create_vm and check_storage_access; X8 cases 4 and 5): its new VM by vmid, the
+            # storage of each disk it makes, the storage of each file it reads, and its network cards' bridges.
+            made, read = create_volumes(params)
+            if kind == "new" and params.get("vmid"):
+                return [f"/vms/{params['vmid']}"]
+            if kind == "storage":
+                return [f"/storage/{storage}" for storage in made]
+            if kind == "source":
+                return sorted({f"/storage/{volume.split(':', 1)[0]}" for volume in read})
+            if kind == "bridge":
+                return [f"/sdn/zones/localnetwork/{bridge}" for bridge in net_bridges(params)]
         return None
 
     def _sees(self, kind, path, plain):
@@ -1731,7 +1854,7 @@ class Handler(BaseHTTPRequestHandler):
         """The rows this request's made token is held to: the engine's table (CALLS) for a token with privilege
         separation, as the engine's are, so that an administrator's call it sends is a call no row names; the
         administrator's too (ROWS) for a session or a token without it (card B14)."""
-        return table().ROWS if self.administers else table().CALLS
+        return table().ROWS if self.administers else table().ENGINE_ROWS
 
     def _manages_tokens(self, method):
         """Whether this request's made token, or session, holds on the user's path what each row of its call on a
@@ -1835,9 +1958,138 @@ class Handler(BaseHTTPRequestHandler):
             return self._reply_empty(401, LOGIN_REFUSED)
         return self._reply(200, signed_in(user, not login["code"]))
 
+    def _file_refusal(self, node, storage, content, name):
+        """Why a file of content named name may not go on storage, as a refusal answered; None where it may."""
+        if content not in FILE_STORAGES.get(node, {}).get(storage, ()):
+            return self._refused(f"upload to {storage}", CONTENT_REFUSED.format(storage=storage, content=content))
+        if not re.fullmatch(r"[^/]+", name) or not name.endswith(FILE_SUFFIXES.get(content, ("",))):
+            return self._parameters_refused({"filename": FILE_NAME_REFUSED})
+        return None
+
+    def _file_task(self, kind, name, node, volume, data, want, algorithm, missing=""):
+        """A task of kind that keeps data as volume once it ends, where data() gives bytes whose digest is want; it
+        fails with missing where data() gives None."""
+        held = {}
+
+        def check():
+            found = data()
+            if found is None:
+                return missing
+            got = hashlib.new(algorithm, found).hexdigest()
+            if want and got != want:
+                return CHECKSUM_MISMATCH.format(got=got, want=want)
+            held["data"] = found
+            return ""
+
+        def kept(ok):
+            if ok:
+                keep_file(node, volume, held["data"])
+
+        return new_task(kind, name if kind == "download" else "", self.owner, kept, check=check)
+
+    def _upload(self, node, storage):
+        """POST .../upload: its multipart body read whole, its fields in UPLOAD_FIELDS' order, and an imgcopy task."""
+        body = self.rfile.read(self.pending)
+        self.pending = 0
+        fields = multipart(body, self.headers.get("Content-Type", ""))
+        if fields is None or [name for name, _, _ in fields] != list(UPLOAD_FIELDS):
+            return self._reply_empty(UPLOAD_ORDER_STATUS, "Bad Request")
+        given = {name: value for name, _, value in fields}
+        content, name = given["content"].decode(), fields[-1][1]
+        refused = self._file_refusal(node, storage, content, name)
+        if refused is not None:
+            return refused
+        algorithm, want = given["checksum-algorithm"].decode(), given["checksum"].decode()
+        volume = f"{storage}:{content}/{name}"
+        data = given["filename"]
+        return self._reply(200, self._file_task("imgcopy", name, node, volume, lambda: data, want, algorithm))
+
+    def _download(self, node, storage, params):
+        """POST .../download-url: what SERVED gives at its url fetched in a task named after its file."""
+        content, name, url = params.get("content", ""), params.get("filename", ""), params.get("url", "")
+        refused = self._file_refusal(node, storage, content, name)
+        if refused is not None:
+            return refused
+        volume = f"{storage}:{content}/{name}"
+
+        def fetched():
+            return Path(SERVED[url]).read_bytes() if url in SERVED else None
+
+        algorithm, want = params.get("checksum-algorithm", "sha256"), params.get("checksum", "")
+        missing = NOT_SERVED.format(url=url)
+        return self._reply(200, self._file_task("download", name, node, volume, fetched, want, algorithm, missing))
+
+    def _remove(self, node, storage, given):
+        """DELETE .../content/<volume>: the file removed in an imgdel task, which fails where it is not there."""
+        volume = given if ":" in given else f"{storage}:{given}"
+        if volume.split(":", 1)[0] != storage:
+            why = VOLUME_MISMATCH.format(given=volume.split(":", 1)[0], storage=storage)
+            return self._parameters_refused({"volume": why})
+
+        def check():
+            return "" if FILES.get(volume, {}).get("node") == node else NO_VOLUME.format(volume=volume)
+
+        def removed(ok):
+            if ok:
+                del FILES[volume]
+                (STATE_DIR / "files" / storage / volume.split(":", 1)[1]).unlink(missing_ok=True)
+                save_files()
+
+        return self._reply(200, new_task("imgdel", storage, self.owner, removed, check=check))
+
+    def _create(self, node, params):
+        """POST /nodes/<node>/qemu: a VM made in a qmcreate task, its disks imported from files, a CD-ROM's ISO a file,
+        a member of pool once it ends; its tags checked in the task on /vms/<vmid> alone (X8 case 4)."""
+        if self.made and params.get("pool") and params["pool"] not in pool_names():
+            return self._reply(PERMISSION_REFUSED_STATUS, None, PERMISSION_REFUSED_ANY)
+        vmid = int(params["vmid"])
+        if vmid in VMS:
+            return self._reply(500, None, CLONE_EXISTS.format(newid=vmid))
+        made, read = create_volumes(params)
+        listed = {entry["storage"] for entry in STORAGES.get(node, [])}
+        for storage in made:
+            if storage not in listed:
+                return self._reply(500, None, NO_SUCH_STORAGE.format(storage=storage))
+        if self.enforced and "tags" in params:
+            options = next(call.privileges for call in table().CALLS if "tags" in call.keys)
+            at = f"/vms/{vmid}"
+            if not set(options) & set(acl_privileges(self.owner, at)):
+                refused = PERMISSION_REFUSED.format(path=at, privilege=PRIVILEGES_JOINED.join(options))
+                self.in_task = IN_TASK.format(status=PERMISSION_REFUSED_STATUS, why=refused)
+
+        def check():
+            missing = [volume for volume in read if FILES.get(volume, {}).get("node") != node]
+            return NO_VOLUME.format(volume=missing[0]) if missing else ""
+
+        def created():
+            sizes = {volume: FILES[volume]["size"] for volume in read}
+            config = {key: value for key, value in params.items() if key not in ("vmid", "pool")}
+            for key, value in params.items():
+                first, *options = str(value).split(",")
+                imported = [option.removeprefix("import-from=") for option in options if "import-from=" in option]
+                if re.fullmatch(VOLUME_KEY, key) and imported:
+                    size = sizes[imported[0]]
+                    disk = re.sub(r"\D", "", key)
+                    config[key] = f"{first.split(':', 1)[0]}:vm-{vmid}-disk-{disk},size={size // 1024 or 1}K"
+            config["smbios1"] = f"uuid={CLONE_UUIDS.pop(0) if CLONE_UUIDS else uuid.uuid4()}"
+            VMS[vmid] = {
+                "vmid": vmid,
+                "name": params.get("name", f"VM {vmid}"),
+                "node": node,
+                "status": "stopped",
+                "template": 0,
+                "config": config,
+                "disk_ctime": int(time.time()),
+                **({"pool": params["pool"]} if params.get("pool") else {}),
+            }
+            save_state()
+
+        return self._reply(200, self._task("qmcreate", vmid, created, check=check))
+
     def _handle(self, method):
-        # A handler answers every request of its connection: a hold is one request's (HOLD_NEXT).
+        # A handler answers every request of its connection: a hold is one request's (HOLD_NEXT), and so is a drop.
         self.holding = False
+        self.dropping = False
         path = self.path.partition("#")[0].partition("?")[0]
         params = self._params()
         token = TOKEN_RE.match(self.headers.get("Authorization", ""))
@@ -1906,6 +2158,9 @@ class Handler(BaseHTTPRequestHandler):
         # at its end let through, as Perl's $ lets it (card B28's spellings).
         decoded = re.sub(r"\n\Z", "", unquote(path)).removeprefix("/api2/json")
         parts = [part for part in decoded.split("/") if part] or [""]
+        if parts[:1] == ["nodes"] and parts[2:3] == ["storage"] and parts[4:5] == ["content"] and len(parts) > 6:
+            # A volume ID is one segment, its / sent encoded, which the decoding above split (X8's removal).
+            parts = [*parts[:5], "/".join(parts[5:])]
         self.routed = "/" + "/".join(parts)
         if token.group(2) == NOAGENT_TOKEN_ID and "agent" in parts:
             vmid = parts[parts.index("agent") - 1]
@@ -1937,6 +2192,11 @@ class Handler(BaseHTTPRequestHandler):
         # which then answers 595 (review 12, A28.md 1): the source's reading, as experiment 6's host had one node.
         if self.enforced and parts[:1] != ["fake"]:
             refused = self._refusal(method, parts, params)
+            if refused and self.pending > UPLOAD_CUT:
+                self.close_connection = True
+                return None
+            if refused and parts[4:] == ["download-url"]:
+                refused = PERMISSION_REFUSED_ANY
             if refused:
                 return self._reply(PERMISSION_REFUSED_STATUS, None, refused)
         if parts[:2] == ["fake", "version"] and method == "PUT":
@@ -1989,6 +2249,18 @@ class Handler(BaseHTTPRequestHandler):
             methods = params.get("methods", "PUT,POST,DELETE").split(",")
             REFUSE_NEXT.append((params["suffix"], methods, params.get("param", "")))
             return self._reply(200, len(REFUSE_NEXT))
+        if parts[:2] == ["fake", "served"] and method == "PUT":
+            # Not a PVE endpoint: what a URL serves, for download-url to fetch.
+            SERVED[params["url"]] = params["path"]
+            return self._reply(200, len(SERVED))
+        if parts[:2] == ["fake", "drop"] and method == "PUT":
+            # Not a PVE endpoint: a fixture's one request whose answer never comes.
+            DROP_NEXT.append((params["suffix"], params.get("methods", "POST").split(",")))
+            return self._reply(200, len(DROP_NEXT))
+        if DROP_NEXT and parts[:1] != ["fake"] and method in DROP_NEXT[0][1]:
+            if "/".join(parts).endswith(DROP_NEXT[0][0]):
+                DROP_NEXT.pop(0)
+                self.dropping = True
         if parts[:2] == ["fake", "hold"] and method == "PUT":
             # Not a PVE endpoint: a fixture's one request whose answer is held back.
             methods = params.get("methods", "PUT").split(",")
@@ -2248,6 +2520,12 @@ class Handler(BaseHTTPRequestHandler):
         if parts[:1] != ["nodes"] or len(parts) < 2 or parts[1] not in (NODE, DOWN_NODE):
             return self._reply(404, None)
         node, rest = parts[1], parts[2:]
+        if rest[:1] == ["storage"] and len(rest) == 3 and method == "POST" and rest[2] in ("upload", "download-url"):
+            return self._upload(node, rest[1]) if rest[2] == "upload" else self._download(node, rest[1], params)
+        if rest[:1] == ["storage"] and len(rest) == 4 and rest[2] == "content" and method == "DELETE":
+            return self._remove(node, rest[1], rest[3])
+        if rest == ["qemu"] and method == "POST":
+            return self._create(node, params)
         if rest == ["status"] and method == "GET":
             if not self.enforced and "Sys.Audit" not in privileges(token.group(2), f"/nodes/{node}"):
                 return self._reply(403, None, f"Permission check failed (/nodes/{node}, Sys.Audit)")

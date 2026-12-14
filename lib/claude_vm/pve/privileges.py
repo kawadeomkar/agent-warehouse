@@ -29,6 +29,12 @@ Datastore.AllocateSpace, a node's bridges SDN.Use or SDN.Audit, a clone's VM.All
 VM's). The first of them is the one init grants and the permission check asks for: needed() takes it alone, so a
 second way Proxmox lets a token through widens no role.
 
+The storage calls of the seed route (STORAGE_CALLS, card B15) are rows of their own too, apart from CALLS, so that
+needed() reads none of them: the person grants them on one storage, in a line of init's plan of their own (E17), and
+experiment 8 read them on Proxmox VE 9.2.27, 2026-12-14. Their one kind of their own (STORAGE_KINDS) is source, the
+storage a create imports a disk from or names a CD-ROM's ISO on, which Proxmox checks apart from the storage its disk
+is made on. Under enforcement the fake holds the engine's token to ENGINE_ROWS, CALLS and these.
+
 A configuration's write is checked first for any of CONFIG_ANY on its VM, by a row of no keys, then key by key, each
 key with the privilege of its group (qemu-server's check_vm_modify_config_perm): its other rows each carry the keys
 they cover, and a row with keys is checked only for a request that sends one of them, or deletes one; a key no row of
@@ -61,8 +67,11 @@ __all__ = [
     "ACCESS_KINDS",
     "CALLS",
     "CONFIG_ANY",
+    "ENGINE_ROWS",
     "KINDS",
     "ROWS",
+    "STORAGE_CALLS",
+    "STORAGE_KINDS",
     "Call",
     "for_request",
     "keys",
@@ -220,7 +229,25 @@ ACCESS_CALLS = (
     Call("token_regenerate", "PUT", TOKEN, "User.Modify", "user"),
     Call("token_delete", "DELETE", TOKEN, "User.Modify", "user"),
 )
-ROWS = (*CALLS, *ACCESS_CALLS)
+
+# §16.5
+STORAGE_KINDS = {"source": ("source", "/storage/{source}")}
+FILE = "/nodes/{node}/storage/{storage}"
+CREATE = "/nodes/{node}/qemu"
+
+# §16.5
+STORAGE_CALLS = (
+    Call("download_url", "POST", f"{FILE}/download-url", "Datastore.AllocateTemplate", "storage"),
+    Call("download_url", "POST", f"{FILE}/download-url", "Sys.AccessNetwork", "node"),
+    Call("upload", "POST", f"{FILE}/upload", "Datastore.AllocateTemplate", "storage"),
+    Call("create_from_import", "POST", CREATE, "VM.Allocate", ("pool", "new")),
+    Call("create_from_import", "POST", CREATE, "Datastore.AllocateSpace", "storage"),
+    Call("create_from_import", "POST", CREATE, ("Datastore.AllocateSpace", "Datastore.Audit"), "source"),
+    Call("create_from_import", "POST", CREATE, "SDN.Use", "bridge"),
+    Call("remove", "DELETE", f"{FILE}/content/{{volume}}", "Datastore.Allocate", "storage"),
+)
+ENGINE_ROWS = (*CALLS, *STORAGE_CALLS)
+ROWS = (*CALLS, *ACCESS_CALLS, *STORAGE_CALLS)
 
 
 def _parts(route: str) -> list[str]:
@@ -253,7 +280,8 @@ def for_request(
 ) -> tuple[tuple[Call, tuple[str | None, ...]], ...]:
     """The rows of the call a request is, each with, for each kind of ACL path it may be checked on (its kinds, in
     order), the concrete path the request's own path names, else None (the call names it in its parameters, or lists
-    such objects); () where no row names the call. path is below /api2/json, with no query; rows ROWS for the fake."""
+    such objects); () where no row names the call. path is below /api2/json, with no query; rows ROWS, or ENGINE_ROWS,
+    for the fake."""
     found = []
     for call in rows:
         if call.method != method:
@@ -263,7 +291,7 @@ def for_request(
             continue
         paths = []
         for kind in call.kinds:
-            key, template = KINDS[kind] if kind in KINDS else ACCESS_KINDS[kind]
+            key, template = {**KINDS, **ACCESS_KINDS, **STORAGE_KINDS}[kind]
             paths.append(template if key is None else template.format(**{key: named[key]}) if key in named else None)
         found.append((call, tuple(paths)))
     return tuple(found)
