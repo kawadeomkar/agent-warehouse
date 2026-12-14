@@ -317,7 +317,10 @@ def session_folder(tool: str, environ: Mapping[str, str]) -> str:
 
 def install_refusal(path: str, checkout: Path, python: str) -> str:
     """Why install is refused: python3 on path, found from checkout as the launcher finds it, is a virtualenv's other
-    than python's, the one this server runs on, and may be another project's (§16.3); "" otherwise."""
+    than python's, the one this server runs on, and may be another project's (§16.3); "" otherwise, and for a release,
+    whose install syncs its own .venv alone."""
+    if released(checkout):
+        return ""
     for entry in path.split(os.pathsep):
         found = Path(checkout, entry, "python3")
         if found.is_file() and os.access(found, os.X_OK):

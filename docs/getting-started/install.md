@@ -124,7 +124,7 @@ It ends, with your home's path where these lines show `~`:
 ```text
 Wrote ~/.local/bin/aw, which runs the installed program: have ~/.local/bin on your PATH.
 aw is now v3.0.0-rc.3, in ~/.local/share/agent-warehouse/releases/v3.0.0-rc.3.
-Nothing removes a release's folder yet: remove one you no longer need from ~/.local/share/agent-warehouse/releases yourself, never the one ~/.local/share/agent-warehouse/current names.
+Nothing removes a release's folder yet: remove one you no longer need from ~/.local/share/agent-warehouse/releases yourself, never the one ~/.local/share/agent-warehouse/current names, nor one a Claude Code session started before still runs until that session is restarted.
 Python 3.14 is on the newest patch this uv knows.
 ```
 

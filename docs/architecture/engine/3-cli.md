@@ -637,8 +637,11 @@ registered command's arguments alone: 2.x's, read by `mcp/config.py`'s `parse` u
 `--name=value`: `--program`, the executable `aw` every read runs, a checkout's launcher, or a release's `tools/aw`,
 which a run starts as `<--python> -I <program>` (`Registered.starts`), the release's own environment as
 `~/.local/bin/aw` runs it and never the launcher, whose `tools/env-run` would find no checkout's environment there; the
-checkout, `--python` and `--program` are read once, at the server's start, each folder's links resolved (`resolved`),
-and so is the server's own `sys.path`, so that a release's `current` switched under a living server changes neither a
+checkout is read once, at the server's start, its links resolved by one `realpath`, and `--python`, `--program` and the
+server's own `sys.path` are re-based on that one reading where they lie under the registered checkout (`rebased`), any
+other with its folder's links resolved (`resolved`); a release's program is told by its place, `<checkout>/tools/aw`,
+and `main` keeps the one configuration it read for `build` and its `chdir`, so a switch during the start never mixes
+two releases nor drops `-I` and `--python`, and a release's `current` switched under a living server changes neither a
 run it starts nor a module it imports later: that session keeps its release, and the next one Claude Code starts runs
 the release `current` names then; `--fleet-home`, given to each run as
 `AGENT_WAREHOUSE_HOME`; `--state`, the state folder, for the server's own reads of the jobs; `--vault-key-file`,
@@ -717,10 +720,11 @@ given the `PATH` `aw mcp` recorded and no `PYTHON` (the allow list's: a project'
 every one, `deploy` and `code` among them, runs from the checkout; a release's runs start no launcher (`--program`,
 above), and in a checkout the launcher takes `python3` on that `PATH` where it is a virtualenv (`told`), the one the server runs on
 where `aw mcp` ran with it active, and never the checkout's own for a session in another repository;
-`aw mcp` run with another project's virtualenv active would record one that `aw install` then syncs. So `install` is
-refused before its child starts where `python3` on the recorded `PATH`, looked for from the checkout as the launcher
+`aw mcp` run with another project's virtualenv active would record one that `aw install` then syncs. So, from a
+checkout, `install` is refused before its child starts where `python3` on the recorded `PATH`, looked for from the checkout as the launcher
 looks, is a virtualenv's (a `pyvenv.cfg` above its folder) other than the one the server runs on (`--python`'s), naming
-the folder and the line to run at a terminal (`install_refusal`). **The cap on what agents create** (`cap_refusal`): before a `deploy` that may create a VM (names
+the folder and the line to run at a terminal (`install_refusal`); from a release it is never refused so, since a
+release's `aw install` syncs its own `.venv` alone. **The cap on what agents create** (`cap_refusal`): before a `deploy` that may create a VM (names
 given, no `check`, `only` none or `provision`) the server reads `agents_vm_cap` (`aw settings agents_vm_cap --json`;
 default 5, and 0 is no cap, which reads nothing more) and the named host's VMs (`aw status --json --only vms`, with the
 call's `--host`, or the host `aw host --json --for` places the names on, else the current one), and counts, one by one,

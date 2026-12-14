@@ -498,12 +498,16 @@ def test_a_release_registers_current_on_its_own_python_and_the_server_runs_the_r
             await client.call_tool("hosts", {})
             _current(first)
             await client.call_tool("hosts", {})
+            # A deploy naming a VM reads its host (hosts_for), then the cap (read), each a read of mcp_runs.py's own;
+            # the stand-in's report is no settings', so the cap is refused before any job.
+            deployed = await client.call_tool("deploy", {"names": ["alpha"]})
+            assert deployed.is_error and "could not be read as a whole number" in _text(deployed), _text(deployed)
 
     asyncio.run(asyncio.wait_for(twice(), 120))
     ran = [json.loads(line) for line in (home.parent / "ran").read_text().splitlines()]
-    assert [(each["aw"], each["isolated"], "host" in each["words"]) for each in ran] == [
-        (str(second / "tools" / "aw"), 1, True)
-    ] * 2, ran
+    assert [(each["aw"], each["isolated"]) for each in ran] == [(str(second / "tools" / "aw"), 1)] * 4, ran
+    verbs = [next(word for word in ("host", "settings") if word in each["words"]) for each in ran]
+    assert verbs == ["host", "host", "host", "settings"] and "alpha" in ran[2]["words"], ran
     hooks = [release / ".git" / "hooks" / "pre-commit" for release in (first, second)]
     assert not any(hook.exists() for hook in hooks) and not (first.parent.parent / paths.CHECKOUTS).exists()
 
