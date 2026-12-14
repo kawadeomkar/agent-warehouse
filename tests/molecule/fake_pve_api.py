@@ -221,7 +221,9 @@ no statistics, as a token without Sys.Audit sees them - but a node a fixture
 grants Sys.Audit on (PUT /api2/json/fake/privileges?token=&path=/nodes/<node>
 &privs=Sys.Audit), listed with NODE_STATS. A running VM is listed
 with its CPU, memory and uptime, and /nodes/<node>/qemu/<id>/status/current,
-rrddata (a day of points), pending, and the agent's get-osinfo and get-fsinfo
+rrddata (a day of points), pending, cloudinit (each cloud-init value as the
+drive the last start of Proxmox's made holds it, the config's own as pending
+where they differ), and the agent's get-osinfo and get-fsinfo
 answer as Proxmox VE does; PUT /api2/json/fake/rrd-missing?vmid= has a VM's
 rrddata answer RRD_MISSING, as a new VM's does until pvestatd has seen it.
 memhost and the pressure figures are VE 9's: the fake
@@ -1096,6 +1098,26 @@ def pool_members(pool, kind=None):
         held.sort(key=lambda found: found[0] != NODE)
         members += [storage_resource(*held[0])] if held else []
     return members
+
+
+CLOUDINIT_KEY = re.compile(r"ciuser|cipassword|citype|ciupgrade|sshkeys|nameserver|searchdomain|ipconfig\d+")
+
+
+def cloudinit_values(vm):
+    """GET .../cloudinit as Proxmox VE's cloudinit_pending answers it: each cloud-init value of the config, with the
+    drive's own as value and the config's as pending where they differ, then each the drive holds and the config no
+    longer does, as a delete; the password masked."""
+    drive, config, found = vm.get("cloudinit") or {}, vm["config"], []
+    for key in sorted(k for k, v in config.items() if CLOUDINIT_KEY.fullmatch(k) and v):
+        item = {"key": key, "value": config[key]} if drive.get(key) == config[key] else {"key": key}
+        if drive.get(key) != config[key]:
+            item.update({"pending": config[key], **({"value": drive[key]} if key in drive else {})})
+        found.append(item)
+    found += [{"key": key, "delete": 1} for key in sorted(drive) if not config.get(key)]
+    for item in found:
+        if item["key"] == "cipassword":
+            item.update({name: "**********" for name in ("value", "pending") if name in item})
+    return found
 
 
 def save_state():
@@ -2305,6 +2327,8 @@ class Handler(BaseHTTPRequestHandler):
 
             save_state()
             return self._reply(200, new_task("qmdestroy", vmid, self.owner, deleted))
+        if sub == ["cloudinit"] and method == "GET":
+            return self._reply(200, cloudinit_values(vm))
         if sub == ["config"] and method == "GET":
             # As Proxmox: the config's digest, which changes with any change to it.
             return self._reply(200, {**vm["config"], "digest": config_digest(vm["config"])})
@@ -2585,6 +2609,9 @@ class Handler(BaseHTTPRequestHandler):
                 if LISTING_LAG["listings"] > 0 and vmid not in STALE:
                     STALE[vmid] = [vm["status"], LISTING_LAG["listings"]]
                 vm["status"] = "running" if action in ("start", "reboot", "reset", "resume") else "stopped"
+                if action in ("start", "reboot"):
+                    # As Proxmox: a start it makes writes the cloud-init drive from the config.
+                    vm["cloudinit"] = {k: v for k, v in vm["config"].items() if CLOUDINIT_KEY.fullmatch(k)}
                 save_state()
 
             def found():

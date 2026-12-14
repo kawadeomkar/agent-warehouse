@@ -592,17 +592,25 @@ takes it (`REKEY_REFUSED`). A name `machines.yml` lists refuses the run by name 
 (`fleet.listed_refusal`): Proxmox never starts such a machine, so its key is the person's to put there by their own
 means. With no key at that path, or none at a terminal, nothing is read.
 Then, as `init`'s run, under the fleet's lock held exclusively (C7's `fleet`), each VM is read as a change reads it
-(`fleet.requested`, which owns it) with its configuration's keys, decoded from Proxmox's percent-encoding: a VM that
-holds the key's base64 already is said and neither written nor restarted, so no key is written twice. The plan, under a
-`CONFIRM KEY` block, names the key by its fingerprint and says for each VM whether it runs and is restarted, which ends
-whatever runs there, Claude Code's work among it, or is stopped; that each start that takes the key is a new cloud-init
-instance, which runs cloud-init's user, password and package steps again; and that the SSH host keys are kept by the
-drop-in layer 1 writes ([§16.10](10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)). The VMs'
-names are then typed, held by `confirm.names`; anything else, or nothing, changes nothing and ends the run declined.
+(`fleet.requested`, which owns it) with its configuration's keys, decoded from Proxmox's percent-encoding and each line
+read as sshd reads one (`guest/keys.py`'s `parsed`), so no key is written twice. A VM whose keys hold this one already
+is neither written nor restarted, but for one that runs whose cloud-init drive does not hold it yet (Proxmox's
+`GET .../cloudinit`, each value beside its pending one, under `VM.Audit`): after a restart that failed or was stopped,
+or a write whose answer never came, it is restarted with no write, so a run again finishes. That read is the fake's,
+in the shape Proxmox documents; no real host has answered it yet. The plan, under a `CONFIRM KEY` block, names the key
+by its fingerprint and says for each VM whether it runs and is restarted, which ends whatever runs there, Claude Code's
+work among it, or is stopped; each other key the VM's list holds, by fingerprint, which each start puts back too, with
+the lost-computer guide's section 6 that takes one out; that each start that takes the key is a new cloud-init
+instance, which runs cloud-init's user, password and package steps again; that a VM whose first deploy finished keeps
+its SSH host keys, by the drop-in layer 1 writes
+([§16.10](10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)), and one that never finished it may
+come back with new ones; and that the password is put back to Proxmox's own. The VMs' names are then typed, held by `confirm.names`; anything else, or nothing, changes nothing and ends the run declined.
 Each VM in turn: its keys written with the digest of the read it was owned on (`write_config`, sent once), a digest
 Proxmox finds stale (its 500 `checksum mismatch`, `DigestMismatch`) refusing that VM alone, said with the line that
-reads it anew, and the run going on to the next; then a VM that runs restarted (`reboot`, followed with the run's stop),
-since only a start by Proxmox makes the cloud-init drive that carries the key, never a reboot from inside. Experiment
+reads it anew, and the run going on to the next, a write whose answer never came said as unknown; then a VM that runs
+restarted (`reboot`, given the run's stop as `start` is, and followed with it), since only a start by Proxmox makes the
+cloud-init drive that carries the key, never a reboot from inside. Where the host's `vm_automation_user` is set, the
+key reaches that account alone, and the run's last line gives `aw deploy <names> --only configure`. Experiment
 43 measured the road on a real host: the key logged in 17 s after a restart and 13 s after a start, the host keys kept.
 The guest agent's road with no restart is not built: it needs `VM.GuestAgent.FileRead` and `FileWrite`, which are root
 on every VM, so the change token is given neither. It exits 0 where every VM took the key, 2 where one did not, 1 for a

@@ -89,7 +89,9 @@ so that a host, or a proxy the computer's certificates trust, that echoes what i
   members), `config(node, vmid, nic, deadline)` (with its `digest`, its identity, the SMBIOS UUID, through
   `proxmox.smbios_uuid`, the MAC of `nic` through `proxmox.net_mac`, and `agent`, whether its `agent` key turns a guest
   agent on, read from either form: `1`, `enabled=1,fstrim_cloned_disks=1`), `current(node, vmid)` (the VM's own state
-  now), `next_id()`, `node_status(node)` (its CPU threads and memory, for a VM's size: `Sys.Audit` on the node),
+  now), `cloudinit(node, vmid)` (each cloud-init value as the VM's cloud-init drive holds it, beside the pending one
+  Proxmox's next start writes, `VM.Audit`: init --rekey's, read in the shape Proxmox documents and unconfirmed on a
+  real host), `next_id()`, `node_status(node)` (its CPU threads and memory, for a VM's size: `Sys.Audit` on the node),
   `task_status(node, upid)` and `task_log(node, upid)`, `clones_running(node, source)` (this token's own running
   clones of source, which need no privilege), `storages(node)` and `bridges(node)` (as `init` asks them
   them), `permissions(path)` (the token's privileges at an ACL path), and `read(path, query, deadline)` for `status`,
@@ -135,7 +137,7 @@ so that a host, or a proxy the computer's certificates trust, that echoes what i
   its SMBIOS UUID to the `Owned`'s; and `delete`, since Proxmox's `DELETE` takes no digest and cannot be undone, holds
   its SMBIOS UUID and its digest: another VM at the VMID now, or before a deletion a configuration changed since the
   read the VM was owned on, a stop that applied pending changes among them, is `Changed`, with nothing sent, and the
-  workflow owns it again from a read made after. `edit_config`, `resize` and `start` take the run's `stop` too
+  workflow owns it again from a read made after. `edit_config`, `resize`, `start` and `reboot` take the run's `stop` too
   (`Context.stopping`, as `follow` does), asked once that read is made and before the write is sent: where it is set,
   a Ctrl-C during the read among them, the call is `Unsent`, with nothing sent but the read (card G31). A conversion to
   a template is made on a `Building` alone, a build VM

@@ -139,6 +139,7 @@ CALLS = (
     Call("pool", "GET", "/pools", "Pool.Audit", "pool"),
     Call("config", "GET", CONFIG, "VM.Audit", "vm"),
     Call("current", "GET", "/nodes/{node}/qemu/{vmid}/status/current", "VM.Audit", "vm"),
+    Call("cloudinit", "GET", "/nodes/{node}/qemu/{vmid}/cloudinit", "VM.Audit", "vm"),
     Call("next_id", "GET", "/cluster/nextid", None, None),
     Call("node_status", "GET", "/nodes/{node}/status", "Sys.Audit", "node"),
     Call("task_status", "GET", "/nodes/{node}/tasks/{upid}/status", "Sys.Audit", "node"),

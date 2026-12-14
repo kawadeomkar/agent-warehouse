@@ -881,6 +881,12 @@ class Proxmox:
         node, vmid = _node(node), _vmid(vmid)
         return answers.current(self._get(f"nodes/{node}/qemu/{vmid}/status/current"), node, vmid)
 
+    def cloudinit(self, node: str, vmid: int) -> dict[str, answers.Pending]:
+        """GET a VM's cloud-init values by name, each as its cloud-init drive holds it and as Proxmox's next start would
+        write it (answers.Pending)."""
+        node, vmid = _node(node), _vmid(vmid)
+        return answers.cloudinit(self._get(f"nodes/{node}/qemu/{vmid}/cloudinit"), vmid)
+
     def next_id(self) -> int:
         """GET /cluster/nextid: the lowest free VMID when asked, which another run may take first: a clone onto it
         that finds it taken asks again (card B4)."""
@@ -1134,12 +1140,13 @@ class Proxmox:
         upid = self._send("POST", f"nodes/{node}/qemu/{vmid}/status/shutdown", vmid, form=form or None)
         return answers.task(upid, node, "shutdown", vmid)
 
-    def reboot(self, vm: Owned) -> Task:
+    def reboot(self, vm: Owned, stop: threading.Event | None = None) -> Task:
         """POST vm, an Owned that runs, restarted by Proxmox, its guest shut down and the VM started again: the Task. A
         start by Proxmox makes the VM's cloud-init drive again, so a changed sshkeys reaches it, where a reboot from
-        inside does not (experiments 42 and 43). Held to vm's SMBIOS UUID first, as start is."""
+        inside does not (experiments 42 and 43). Held to vm's SMBIOS UUID, and stop asked, first, as start does."""
         node, vmid = _owned(vm)
         self._held(vm, node, vmid)
+        _unstopped(stop, "restart", vmid)
         return answers.task(self._send("POST", f"nodes/{node}/qemu/{vmid}/status/reboot", vmid), node, "reboot", vmid)
 
     def stop(self, vm: Owned) -> Task:

@@ -1,16 +1,18 @@
 """init --rekey: this computer's public key put on VMs through Proxmox's cloud-init keys (lib/claude_vm/engine/rekey.py;
-docs/architecture/engine/4-engine.md §16.4; card D16, built on base-next, experiment 43).
+docs/architecture/engine/4-engine.md §16.4; card D16, built on base-next, experiment 43, review 464).
 
-In-process: a key's line read as ssh reads one; the keys Proxmox keeps decoded from its percent-encoding, the key
-added as a line, and a key whose base64 is there already, under any comment, never added twice; the plan's words.
+In-process: a key's line read as sshd reads one; the keys Proxmox keeps decoded from its percent-encoding, the key
+added as a line, a key there already, under any comment, never added twice, and a commented-out one not counted; the
+plan's words, the other keys it names among them.
 
 On a whole fleet folder against the fake Proxmox (tests/molecule/fake_pve_api.py), the engine's token held to its
-table, alpha running and gamma stopped: at a terminal, the names typed, alpha's keys written with the digest and alpha
-restarted by Proxmox, gamma's written and gamma left stopped; with no terminal, nothing read or changed; names typed
-that are not the VMs' change nothing; a configuration changed between the read and the write (Proxmox's 500 checksum
-mismatch) refuses that VM alone and the run goes on to the next; a VM that holds the key already is neither written
-nor restarted; a machine machines.yml lists refuses the run by name, the VMs named with it untouched and nothing asked
-of Proxmox.
+table, alpha and beta running and gamma stopped: at a terminal, the names typed, alpha's keys written with the digest
+and alpha restarted by Proxmox, gamma's written and gamma left stopped; with no terminal, nothing read or changed; names
+typed that are not the VMs' change nothing; a configuration changed between the read and the write (Proxmox's 500
+checksum mismatch) refuses that VM alone and the run goes on; a VM whose keys hold the key is restarted alone while its
+cloud-init drive does not hold it (Proxmox's cloudinit read), and left once it does; a restart Proxmox fails, a write
+with no answer, a Ctrl-C during a write and a VM whose state was unread are each said and fail the run; the automation
+account's next step said; a machine machines.yml lists refuses the run by name, --host kept in the line it gives.
 """
 
 from __future__ import annotations
@@ -35,17 +37,21 @@ from pki import proxmox_pki
 from claude_vm import proxmox
 from claude_vm.engine import fleet, rekey
 from claude_vm.engine.record import Record
-from claude_vm.fleet import hosts, paths
+from claude_vm.fleet import hosts, overrides, paths
+from claude_vm.guest.keys import fingerprint_of
 from claude_vm.hosts.model import Request
 from claude_vm.pve import pin
 from claude_vm.pve import record as block
+from claude_vm.pve.client import Proxmox
 from claude_vm.runs import ask
 from claude_vm.schema.words import EXITS, Line
+from claude_vm.vendors.transport import Unknown
 
 ALPHA, BETA, GAMMA = 9010, 9011, 9012
 BLOB = struct.pack(">I", 11) + b"ssh-ed25519" + struct.pack(">I", 32) + bytes(range(32))
 KEY = f"ssh-ed25519 {base64.b64encode(BLOB).decode()} me@new-laptop"
-OTHER = "ssh-ed25519 " + base64.b64encode(struct.pack(">I", 11) + b"ssh-ed25519" + bytes(36)).decode() + " old"
+OTHER_BLOB = struct.pack(">I", 11) + b"ssh-ed25519" + bytes(36)
+OTHER = f"ssh-ed25519 {base64.b64encode(OTHER_BLOB).decode()} old"
 AGAIN = Line("init", {"rekey": "alpha,gamma"})
 WINDOW = (160, 50)
 
@@ -53,41 +59,51 @@ WINDOW = (160, 50)
 # ---------------------------------------------------------------- the keys ----
 
 
-def test_a_key_s_line_is_read_as_ssh_reads_one() -> None:
-    assert rekey.key_of(KEY) == ("ssh-ed25519", BLOB, "me@new-laptop")
-    assert rekey.key_of(KEY.rsplit(" ", 1)[0])[2] == ""
-    for text in ("", "ssh-ed25519", "ssh-ed25519 not*base64", "ssh-ed25519 ===="):
+def test_a_key_s_line_is_read_as_sshd_reads_one() -> None:
+    assert rekey.shown(KEY) == f"ssh-ed25519 {fingerprint_of(BLOB)} (me@new-laptop)"
+    assert rekey.shown(KEY.rsplit(" ", 1)[0]) == f"ssh-ed25519 {fingerprint_of(BLOB)}"
+    # A blob that names another type than its line's is no key, nor is a line commented out.
+    for text in ("", "ssh-ed25519", "ssh-ed25519 not*base64", f"ssh-rsa {KEY.split()[1]}", f"# {KEY}"):
         with pytest.raises(ValueError):
-            rekey.key_of(text)
-    assert rekey.shown(KEY).startswith("ssh-ed25519 SHA256:") and rekey.shown(KEY).endswith(" (me@new-laptop)")
+            rekey.keys_with("", text)
 
 
 def test_the_key_is_added_as_a_line_to_the_keys_proxmox_keeps_and_never_twice() -> None:
     kept = urllib.parse.quote(OTHER + "\n\n", safe="")
     assert rekey.keys_with(kept, KEY) == f"{OTHER}\n{KEY}"
     assert rekey.keys_with("", KEY) == KEY
-    # Proxmox may hold a key without its comment (experiment 42): its base64 is what names it.
+    # Proxmox may hold a key without its comment (experiment 42): its type and base64 are what name it.
     there = urllib.parse.quote(f"{OTHER}\n{KEY.rsplit(' ', 1)[0]}", safe="")
     assert rekey.keys_with(there, KEY) == ""
+    commented = urllib.parse.quote(f"# {KEY}", safe="")
+    assert rekey.keys_with(commented, KEY) == f"# {KEY}\n{KEY}"
+    assert rekey.others(urllib.parse.quote(f"{OTHER}\n{KEY}\n{OTHER} again", safe=""), KEY) == (
+        fingerprint_of(OTHER_BLOB),
+    )
 
 
-def test_the_plan_says_the_restart_the_new_instance_and_the_host_keys() -> None:
+def test_the_plan_says_the_restart_the_other_keys_the_new_instance_and_the_host_keys() -> None:
     def named(name: str) -> fleet.Target:
         return fleet.Target("vm", name, "", "pve", "pve", ALPHA, "dev")
 
     planned = [
-        rekey.Planned(named("alpha"), "k", True),
+        rekey.Planned(named("alpha"), "k", True, others=("SHA256:lost",)),
         rekey.Planned(named("gamma"), "k", False),
-        rekey.Planned(named("beta"), "", True),
+        rekey.Planned(named("beta"), "", True, restart=True),
         rekey.Planned(named("delta"), "k", False, "its state could not be read"),
+        rekey.Planned(named("epsilon"), "", True),
     ]
     said = " ".join(rekey.question(planned, KEY, "nuc").split())
-    assert "## CONFIRM KEY" in said and "to the cloud-init keys Proxmox gives alpha, gamma, delta on nuc:" in said
+    assert "## CONFIRM KEY" in said and "on alpha, gamma, beta, delta on nuc, through the cloud-init keys" in said
     assert "alpha runs: Proxmox restarts it, which ends whatever runs there now, Claude Code's work among it." in said
-    assert "gamma is stopped: it takes the key at its next start." in said and "beta" not in said
+    assert "gamma is stopped: it takes the key at its next start." in said and "epsilon" not in said
+    assert "beta runs, and its cloud-init keys hold this key already, which its cloud-init has not taken" in said
     assert "delta: whether it runs could not be read (its state could not be read)" in said
-    assert "a new cloud-init instance, which runs cloud-init's user, password and package steps again" in said
-    assert "the SSH host keys are kept by the drop-in layer 1 writes at configure" in said
+    assert "alpha's cloud-init keys hold one other key besides, which each start puts back too: SHA256:lost." in said
+    assert "the lost-computer guide's section 6, The lost key out of Proxmox's copy" in said
+    assert "a new cloud-init instance, which adds the keys Proxmox lists to the account, removing none" in said
+    assert "A VM whose first deploy finished keeps its SSH host keys; one that never finished it may come back" in said
+    assert "The password is put back to Proxmox's own, where Proxmox holds one." in said
     assert said.endswith("Type their names to continue:")
 
 
@@ -163,8 +179,10 @@ def _context(events: list) -> SimpleNamespace:
     )
 
 
-def _put(monkeypatch, names: list[str], typed: str, *, then=None) -> tuple[int, list]:
-    """rekey.put in this process for names, with typed as the answer to its question (then() run as it is asked)."""
+def _put(monkeypatch, names: list[str], typed: str, *, then=None, change=None, ctx=None) -> tuple[int, list]:
+    """rekey.put in this process for names, with typed as the answer to its question (then() run as it is asked; the
+    plan given to change(), where given, first; ctx the run's context, where given): the exit status and what was said,
+    each line made one."""
     asked: list[str] = []
 
     async def answer(ctx: object, question: str, default: str, *_: object, **__: object) -> str:
@@ -175,11 +193,15 @@ def _put(monkeypatch, names: list[str], typed: str, *, then=None) -> tuple[int, 
 
     monkeypatch.setattr(ask, "ask", answer)
     events: list = []
+    context = ctx if ctx is not None else _context(events)
+    if ctx is not None:
+        ctx.emit = lambda *args, **data: events.append((args, data))
     where = paths.home(REPO)
     with fleet.connect(where, hosts.reach(hosts.Layout(where), Request())) as host:
         planned = rekey.planned(host, names, KEY)
-        status = asyncio.run(rekey.put(_context(events), host, planned, KEY, AGAIN))
-    return status, [*asked, *(" ".join(str(part) for part in args) for args, _ in events)]
+        planned = change(planned) if change is not None else planned
+        status = asyncio.run(rekey.put(context, host, planned, KEY, AGAIN))
+    return status, [_flat(each) for each in (*asked, *(" ".join(str(part) for part in args) for args, _ in events))]
 
 
 def test_at_a_terminal_the_names_typed_put_the_key_on_a_running_and_a_stopped_vm(fake) -> None:
@@ -194,7 +216,7 @@ def test_at_a_terminal_the_names_typed_put_the_key_on_a_running_and_a_stopped_vm
     said = _flat(output.decode(errors="replace"))
     assert rc == EXITS["done"], said
     assert "alpha runs: Proxmox restarts it" in said and "gamma is stopped: it takes the key at its next start." in said
-    assert "alpha: the key is written and Proxmox restarted it" in said, said
+    assert "alpha: the key is written, and Proxmox restarted it: it holds the key once it has booted." in said, said
     assert "gamma: the key is written: it takes it at its next start." in said, said
     # Each VM's keys written once, with the digest of its read, and only the running one restarted, after its write.
     assert fake.writes() == [
@@ -241,23 +263,115 @@ def test_a_configuration_changed_since_its_read_refuses_that_vm_and_the_run_goes
     ]
 
 
-def test_a_vm_that_holds_the_key_already_is_neither_written_nor_restarted(fake, monkeypatch) -> None:
+def _ended(base: str, answer: dict) -> None:
+    """The fake's task answer polled until it ends, as Proxmox's worker would end it."""
+    upid = urllib.parse.quote(answer["data"], safe="")
+    for _ in range(50):
+        if _pve(base, "GET", f"nodes/pve/tasks/{upid}/status")["data"]["status"] == "stopped":
+            return
+    raise AssertionError(f"the fake's task {upid} did not end")
+
+
+def test_a_vm_whose_keys_hold_the_key_is_restarted_alone_until_its_cloud_init_has_taken_it(fake, monkeypatch) -> None:
     there = urllib.parse.quote(f"{OTHER}\n{KEY.rsplit(' ', 1)[0]} another-comment", safe="")
-    _pve(fake.base, "PUT", f"nodes/pve/qemu/{ALPHA}/config", sshkeys=there)
+    for vmid in (ALPHA, BETA, GAMMA):
+        _pve(fake.base, "PUT", f"nodes/pve/qemu/{vmid}/config", sshkeys=there)
+    _ended(fake.base, _pve(fake.base, "POST", f"nodes/pve/qemu/{BETA}/status/reboot"))
+    # Proxmox's documented answer: the drive's value, and the config's as pending where they differ.
+    drive = {item["key"]: item for item in _pve(fake.base, "GET", f"nodes/pve/qemu/{ALPHA}/cloudinit")["data"]}
+    assert drive["sshkeys"]["pending"] == there and "value" not in drive["sshkeys"], drive
+    drive = {item["key"]: item for item in _pve(fake.base, "GET", f"nodes/pve/qemu/{BETA}/cloudinit")["data"]}
+    assert drive["sshkeys"] == {"key": "sshkeys", "value": there}, drive
     held = fake.keys(ALPHA)
-    status, said = _put(monkeypatch, ["alpha"], "alpha")
+    status, said = _put(monkeypatch, ["alpha", "beta", "gamma"], "alpha")
     assert status == EXITS["done"], said
-    assert said == [f"step None {rekey.THERE.format(name='alpha')}"], said
-    assert fake.writes() == [] and fake.keys(ALPHA) == held
+    assert f"step None {rekey.THERE.format(name='beta')}" in said, said
+    assert f"step None {rekey.THERE.format(name='gamma')}" in said and "alpha has this key" not in " ".join(said)
+    assert any("alpha runs, and its cloud-init keys hold this key already" in line for line in said), said
+    restarted = "alpha: its cloud-init keys held the key already, and Proxmox restarted it: it holds the key once"
+    assert f"step None {restarted} it has booted." in said, said
+    assert fake.writes() == [("POST", f"/api2/json/nodes/pve/qemu/{ALPHA}/status/reboot")]
+    assert fake.keys(ALPHA) == held
+    # Run again, alpha's drive holds the key now: nothing is asked, written or restarted.
+    status, said = _put(monkeypatch, ["alpha"], "alpha")
+    assert (status, said) == (EXITS["done"], [f"step None {rekey.THERE.format(name='alpha')}"]), said
+    assert len(fake.writes()) == 1
+
+
+def test_a_restart_proxmox_fails_is_followed_to_its_end_and_said(fake, monkeypatch) -> None:
+    _pve(fake.base, "PUT", "fake/task-fail", error="VM quit/powerdown failed", type="qmreboot")
+    status, said = _put(monkeypatch, ["alpha"], "alpha")
+    assert status == EXITS["failed"], said
+    failed = "step None alpha: the key is written, but Proxmox's restart of it failed ("
+    assert any(line.startswith(failed) for line in said), said
+    assert not any("Proxmox restarted it" in line for line in said), said
+
+
+def test_a_write_with_no_answer_is_said_as_unknown_and_nothing_is_restarted(fake, monkeypatch) -> None:
+    def unanswered(self: Proxmox, *args: object, **named: object) -> None:
+        raise Unknown("the write was sent and no answer came")
+
+    monkeypatch.setattr(Proxmox, "write_config", unanswered)
+    status, said = _put(monkeypatch, ["alpha"], "alpha")
+    assert status == EXITS["failed"], said
+    unknown = (
+        "step None alpha: whether the key was written is unknown - the write was sent and no answer came: run aw init"
+        " --rekey alpha,gamma again, which reads its keys anew and restarts it where it holds the key and runs."
+    )
+    assert unknown in said, said
+    assert not any("not written" in line for line in said) and fake.writes() == []
+
+
+def test_a_ctrl_c_during_a_write_sends_no_restart_and_reaches_no_other_vm(fake, monkeypatch) -> None:
+    ctx = _context([])
+    written = Proxmox.write_config
+
+    def write(self: Proxmox, *args: object, **named: object) -> object:
+        answer = written(self, *args, **named)  # type: ignore[arg-type]
+        ctx.cancelled.set()
+        ctx.stopping.set()
+        return answer
+
+    monkeypatch.setattr(Proxmox, "write_config", write)
+    status, said = _put(monkeypatch, ["alpha", "gamma"], "alpha,gamma", ctx=ctx)
+    assert status == EXITS["cancelled"], said
+    unsent = (
+        "step None alpha: the key is written, but it was not restarted, since the run was stopped: run aw init --rekey"
+        " alpha,gamma again to restart it."
+    )
+    assert unsent in said, said
+    assert fake.writes() == [("PUT", f"/api2/json/nodes/pve/qemu/{ALPHA}/config")] and KEY not in fake.keys(GAMMA)
+
+
+def test_a_vm_whose_state_was_unread_is_written_and_fails_the_run(fake, monkeypatch) -> None:
+    def unread(planned: list) -> list:
+        return [dataclasses.replace(each, unread="its state could not be read") for each in planned]
+
+    status, said = _put(monkeypatch, ["gamma"], "gamma", change=unread)
+    assert status == EXITS["failed"], said
+    assert "step None gamma: the key is written: it takes it at its next start." in said and KEY in fake.keys(GAMMA)
+
+
+def test_with_an_automation_account_the_run_says_the_configure_that_gives_vm_user_the_key(fake, monkeypatch) -> None:
+    where = paths.home(REPO)
+    overrides.set(where, "vm_automation_user", "aw", None, overrides.read(where, None).fleet.digest)
+    status, said = _put(monkeypatch, ["gamma"], "gamma")
+    assert status == EXITS["done"], said
+    automation = (
+        "step None vm_automation_user is set, so the key reaches the account aw alone: aw deploy gamma --only configure"
+        " puts the keys vm_ssh_public_keys lists in vm_user's"
+    )
+    assert said[-1].startswith(automation), said
 
 
 def test_a_machine_machines_yml_lists_refuses_the_run_by_name_before_anything_else(fake, capsys) -> None:
     (paths.fleet_dir(paths.home(REPO)) / "machines.yml").write_text("pi:\n  address: 192.0.2.10\n  user: dev\n")
     before = len(fake.calls())
-    assert rekey.rekey(SimpleNamespace(set=(), verbosity=0), rekey="pi,alpha") == EXITS["refused"]
+    assert rekey.rekey(SimpleNamespace(set=(), verbosity=0), rekey="pi,alpha", host="pve") == EXITS["refused"]
     out, err = capsys.readouterr()
     assert _flat(err) == (
         "error: pi is a machine machines.yml lists, which Proxmox does not start: put this computer's key in its"
-        " account's ~/.ssh/authorized_keys by your own means, then run aw init --rekey alpha. Nothing was done."
+        " account's ~/.ssh/authorized_keys by your own means, then run aw init --host pve --rekey alpha. Nothing was"
+        " done."
     ), err
     assert out == "" and len(fake.calls()) == before and KEY not in fake.keys(ALPHA)

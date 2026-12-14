@@ -1472,6 +1472,7 @@ def _sent_by_each_method(fleet: Fleet) -> dict[str, list[dict]]:
             ("pool", lambda: client.pool(ENGINE_POOL)),
             ("config", lambda: client.config("pve", 9010)),
             ("current", lambda: client.current("pve", 9010)),
+            ("cloudinit", lambda: client.cloudinit("pve", 9010)),
             ("next_id", lambda: client.next_id()),
             ("node_status", lambda: client.node_status("pve")),
             ("storages", lambda: client.storages("pve")),

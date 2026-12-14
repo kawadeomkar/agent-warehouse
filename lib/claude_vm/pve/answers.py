@@ -332,6 +332,28 @@ def current(value: Any, node: str, vmid: int) -> Current:
     )
 
 
+@dataclasses.dataclass(frozen=True)
+class Pending:
+    """GET .../cloudinit, one value: what the VM's cloud-init drive holds (value, "" for none) and what Proxmox's next
+    start puts there in its place (pending, None where they are the same); delete where the next start drops it."""
+
+    value: str
+    pending: str | None
+    delete: bool
+
+
+def cloudinit(value: Any, vmid: int) -> dict[str, Pending]:
+    found: dict[str, Pending] = {}
+    for entry in _list(value, "a VM's cloud-init values"):
+        item = _mapping(entry, "a VM's cloud-init value")
+        key = _text(item.get("key"))
+        if not key:
+            raise Malformed(f"Proxmox answered a cloud-init value of VM {vmid} with no key")
+        pending = _text(item["pending"]) if "pending" in item else None
+        found[key] = Pending(_text(item.get("value")), pending, bool(item.get("delete")))
+    return found
+
+
 # --------------------------------------------------------------------------------------- /cluster/nextid ----
 
 # The VMIDs Proxmox gives: 100 to 999999999.
