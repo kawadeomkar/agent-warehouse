@@ -127,6 +127,7 @@ def host(tmp_path: Path) -> Iterator[Host]:
         cache=tmp_path / "cache" / "uv",
         reboot=tmp_path / "reboot-required",
         systemctl=systemctl,
+        nft=updater.REFUSING,
         service=os.geteuid(),
     )
     try:
@@ -175,6 +176,15 @@ class Forge:
         """tag installed as a controller's first release is, by the updater's own fetch and switch."""
         updater._fetched(self.host.place, tag, str(self.bare), self.host.place.releases / tag)
         updater.switch(self.host.place, tag)
+
+    def downloads(self, tag: str, body: bytes, key: Path | None = None) -> None:
+        """A patch's downloads file committed, tagged tag, signed by key (the forge's own by default) and pushed."""
+        (self.work / updater.DOWNLOADS).write_bytes(body)
+        _run(["git", "add", "-A"], self.work)
+        _run(["git", "commit", "-q", "--allow-empty", "-m", tag], self.work)
+        signing = ["-c", "gpg.format=ssh", "-c", f"user.signingkey={key or self.key}"]
+        _run(["git", *signing, "tag", "-s", "-m", f"python {tag}", tag], self.work)
+        _run(["git", "push", "-q", str(self.bare), f"refs/tags/{tag}"], self.work)
 
 
 @pytest.fixture
@@ -686,7 +696,7 @@ sys.modules["updater"] = updater
 spec.loader.exec_module(updater)
 updater.peer(0, pwd.getpwuid(os.getuid()).pw_name)
 releases, current = updater.Path(sys.argv[2]), updater.Path(sys.argv[3])
-place = updater.Place(releases=releases, current=current, systemctl=lambda *_: (0, ""))
+place = updater.Place(releases=releases, current=current, systemctl=lambda *_: (0, ""), nft="/usr/bin/false")
 print(json.dumps(updater.answer(sys.stdin.buffer.readline(), place)))
 """
 
@@ -712,6 +722,8 @@ def test_the_updater_answers_a_request_on_the_distribution_s_python(host: Host) 
         "jobs": 0,
         "reboot": updater.Path(updater.REBOOT_REQUIRED).exists(),
         "pending": False,
+        "firewall": False,
+        "restart": [],
     }
 
 
@@ -790,3 +802,168 @@ def test_a_release_is_named_and_ordered_as_the_base_s_install_names_and_orders_o
         for newer in ORDERED:
             assert updater._newer(newer, older) == install._newer(newer, older), (newer, older)
     assert all(updater._newer(b, a) for a, b in zip(ORDERED, ORDERED[1:], strict=False))
+
+
+# The weekly patch (card L16; X20): the release's own uv, a stand-in that says how it was run and moves the minor link
+# as `uv python upgrade` does.
+PATCHING = """#!/bin/sh
+set -eu
+d="$UV_PYTHON_INSTALL_DIR"
+printf '%s\\n' "$*" > "$d/../patched"
+env | grep '^UV_' | sort > "$d/../patched-env"
+if [ "$#" -ge 5 ]; then cp "$5" "$d/../listed"; fi
+mkdir -p "$d/cpython-3.14.11-linux-x86_64-gnu/bin"
+ln -sfn cpython-3.14.11-linux-x86_64-gnu "$d/cpython-3.14-linux-x86_64-gnu"
+"""
+BUILD = {
+    "name": "cpython",
+    "major": 3,
+    "minor": 14,
+    "patch": 11,
+    "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261211/cpython-3.14.11.tar.gz",
+    "sha256": "a" * 64,
+}
+LISTED = json.dumps({"cpython-3.14.11-linux-x86_64-gnu": BUILD}).encode()
+
+
+def _patching(forge: Forge) -> Path:
+    """The forge's first release installed, its uv the stand-in; where the stand-in says how it ran."""
+    forge.release("v1.0.0", 1)
+    forge.install("v1.0.0")
+    uv = forge.host.place.releases / "v1.0.0" / updater.UV
+    uv.write_text(PATCHING)
+    uv.chmod(0o755)
+    return forge.host.place.pythons.parent
+
+
+def test_the_weekly_patch_takes_the_newest_signed_downloads_file_and_writes_no_link_outside_its_folder(
+    forge: Forge,
+) -> None:
+    """With no patch tag published, uv's own list; then the newest python- tag of the release's repository, checked as
+    a release is, its downloads file handed to the release's uv and nothing of the clone left; each run with uv's
+    Pythons and cache under root's folders, and UV_PYTHON_INSTALL_BIN=0 (X20's F)."""
+    host, said = forge.host, _patching(forge)
+    host.calls.clear()
+    assert updater.patch(host.place) == (
+        "Python 3.14 runs from cpython-3.14.11-linux-x86_64-gnu; a unit runs the patch it started with until it is "
+        "restarted."
+    )
+    assert (said / "patched").read_text() == "python upgrade 3.14\n"
+    assert (said / "patched-env").read_text().splitlines() == [
+        f"UV_CACHE_DIR={host.place.cache}",
+        "UV_NO_CONFIG=1",
+        "UV_PYTHON_DOWNLOADS=automatic",
+        "UV_PYTHON_INSTALL_BIN=0",
+        f"UV_PYTHON_INSTALL_DIR={host.place.pythons}",
+    ]
+    assert host.calls == [LISTING, LISTING]
+
+    forge.downloads("python-20261201", json.dumps({"old": dict(BUILD, patch=10)}).encode())
+    forge.downloads("python-20261211", LISTED)
+    assert updater.patch(host.place) == "Python 3.14 runs from cpython-3.14.11-linux-x86_64-gnu: no newer patch."
+    words = (said / "patched").read_text().split()
+    assert words[:4] == ["python", "upgrade", "3.14", "--python-downloads-json-url"]
+    assert Path(words[4]).parent.name.startswith(".python-20261211.")
+    assert (said / "listed").read_bytes() == LISTED
+    assert [each.name for each in host.place.releases.iterdir()] == ["v1.0.0"]
+
+
+def test_a_downloads_file_its_tag_does_not_vouch_for_or_a_job_that_runs_patches_nothing(
+    forge: Forge, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A build with no SHA-256 (uv installs one unchecked), a tag signed by a key the signers file does not allow, and a
+    job that still runs after the wait: each refused before uv runs, nothing of a clone left."""
+    host, said = forge.host, _patching(forge)
+    unchecked = {key: value for key, value in BUILD.items() if key != "sha256"}
+    forge.downloads("python-20261211", json.dumps({"cpython-3.14.11": unchecked}).encode())
+    with pytest.raises(updater.Refused, match="has no SHA-256 of 64 hex digits: uv would install it unchecked"):
+        updater.patch(host.place)
+    forge.downloads("python-20261212", LISTED, _key(host.root, "stranger"))
+    with pytest.raises(updater.Refused, match="The tag python-20261212 is no release signed by"):
+        updater.patch(host.place)
+    monkeypatch.setattr(updater, "WAIT", 0.05)
+    monkeypatch.setattr(updater, "POLL", 0.01)
+    host.listed[:] = [[(JOB, "active")]]
+    host.calls.clear()
+    with pytest.raises(updater.Refused, match=STILL):
+        updater.patch(host.place)
+    assert {call[0] for call in host.calls} == {"list-units"}
+    assert not (said / "patched").exists()
+    assert [each.name for each in host.place.releases.iterdir()] == ["v1.0.0"]
+
+
+@pytest.mark.parametrize(
+    ("body", "said"),
+    [
+        (b"[]", "python-downloads.json names no build of Python."),
+        (b"{}", "python-downloads.json names no build of Python."),
+        (b'{"a": {}, "a": {}}', "python-downloads.json is no JSON object with no member twice."),
+        (b"\xff", "python-downloads.json is no JSON object with no member twice."),
+        (b'{"a": 1}', "A build python-downloads.json names is not fetched over https."),
+        (json.dumps({"a": dict(BUILD, url="http://example.org/x")}).encode(), "is not fetched over https."),
+        (json.dumps({"a": dict(BUILD, sha256="A" * 64)}).encode(), "has no SHA-256 of 64 hex digits"),
+        (json.dumps({"a": dict(BUILD, sha256="a" * 63)}).encode(), "has no SHA-256 of 64 hex digits"),
+        (json.dumps({"a": BUILD, "b": dict(BUILD, sha256=None)}).encode(), "has no SHA-256 of 64 hex digits"),
+    ],
+)
+def test_a_downloads_file_is_held_whole_to_builds_each_with_its_sha_256(body: bytes, said: str) -> None:
+    with pytest.raises(updater.Refused) as refused:
+        updater.downloads(body)
+    assert said in str(refused.value)
+    assert updater.downloads(LISTED) == {"cpython-3.14.11-linux-x86_64-gnu": BUILD}
+
+
+def test_the_report_names_the_units_a_patch_left_to_restart_and_whether_the_firewall_s_table_is_loaded(
+    host: Host,
+) -> None:
+    """A unit of the product whose main process runs a patch the minor link no longer points to keeps it until it is
+    restarted, read from /proc/<pid>/exe (needrestart sees no patch: X20's C); a unit on the current patch, one not the
+    product's, one stopped and a process outside the Pythons' folder are not named. The table is nft's word."""
+    pythons = host.place.pythons
+    for patch in ("3.14.10", "3.14.11"):
+        (pythons / f"cpython-{patch}-linux-x86_64-gnu" / "bin").mkdir(parents=True)
+    (pythons / "cpython-3.14-linux-x86_64-gnu").symlink_to("cpython-3.14.11-linux-x86_64-gnu")
+    older = pythons.resolve() / "cpython-3.14.10-linux-x86_64-gnu" / "bin" / "python3.14"
+    newer = pythons.resolve() / "cpython-3.14.11-linux-x86_64-gnu" / "bin" / "python3.14"
+    running = {
+        names.SERVICE_UNIT: ("active", "101", older),
+        names.KEYS_UNIT: ("active", "102", newer),
+        names.SSH_AGENT_UNIT: ("active", "103", Path("/usr/bin/ssh-agent")),
+        JOB: ("active", "104", older),
+        "other.service": ("active", "105", older),
+        names.KICK_UNIT: ("inactive", "0", older),
+    }
+    for _, pid, exe in running.values():
+        (host.root / "proc" / pid).mkdir(parents=True, exist_ok=True)
+        (host.root / "proc" / pid / "exe").unlink(missing_ok=True)
+        (host.root / "proc" / pid / "exe").symlink_to(exe)
+
+    def systemctl(*words: str) -> tuple[int, str]:
+        if words == LISTING:
+            return 0, "".join(f"{unit} loaded {state} running a unit\n" for unit, (state, _, _) in running.items())
+        assert words[:3] == ("show", "--property=MainPID", "--value")
+        return 0, running[words[3]][1] + "\n"
+
+    answering = host.root / "nft"
+    answering.write_text("#!/bin/sh\nexit 0\n")
+    answering.chmod(0o755)
+    place = dataclasses.replace(host.place, systemctl=systemctl, proc=host.root / "proc", nft=str(answering))
+    said = updater.report(place)
+    assert (said["restart"], said["firewall"], said["jobs"]) == ([names.SERVICE_UNIT, JOB], True, 1)
+    assert updater.report(dataclasses.replace(place, nft=updater.REFUSING))["firewall"] is False
+    assert updater.report(dataclasses.replace(place, nft=str(host.root / "no-nft")))["firewall"] is None
+
+
+def test_the_patch_unit_runs_the_updater_with_patch_and_a_refusal_ends_it_with_exit_1(tmp_path: Path) -> None:
+    """As the patch's unit runs it: no release installed here, so it says why on its standard error and ends with 1."""
+    python = shutil.which("python3", path="/usr/bin") or sys.executable
+    done = subprocess.run(
+        [python, "-I", "-S", str(UPDATER), updater.PATCH],
+        capture_output=True,
+        cwd=tmp_path,
+        env={"PATH": "/usr/bin:/bin"},
+        timeout=60,
+        check=False,
+    )
+    said = f"{names.CURRENT} names no release the updater installed: nothing is patched.\n"
+    assert (done.returncode, done.stdout, done.stderr.decode()) == (1, b"", said)

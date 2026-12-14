@@ -1,12 +1,13 @@
 """The health record, one call that says what would otherwise be found too late: the release, the schema's and the
 store's versions, SQLite's, uptime, the jobs by state and the oldest open one, the scheduler's held flag and last tick,
-the last backup, the newest status read, the seal, free disk, the addresses sshd listens on, and a restart pending
-(docs/architecture/engine/11-control.md §16.11)."""
+the last backup, the newest status read, the seal, free disk, the addresses sshd listens on, a restart pending, and
+from the updater's report whether the firewall's table is loaded and the units a patch left to restart (§16.11)."""
 
 from __future__ import annotations
 
 import functools
 import ipaddress
+import json
 import os
 import sqlite3
 import sys
@@ -29,9 +30,13 @@ TABLES: Final = ("/proc/net/tcp", "/proc/net/tcp6")
 LISTEN: Final = "0A"
 REBOOT_REQUIRED: Final = "/run/reboot-required"
 TABLE_MOST: Final = 1 << 20
+REPORT: Final = b'{"request": "report"}\n'
+REPORT_MOST: Final = 1 << 16
+ASKED: Final = 30.0
 _IN_OPEN: Final = f"({', '.join('?' * len(jobs.OPEN))})"
 
 Backup = Callable[[], Awaitable[Mapping[str, object] | None]]
+Report = Callable[[], Awaitable[Mapping[str, object] | None]]
 
 
 def listening(tables: Sequence[str | Path] = TABLES, port: int = SSH_PORT) -> list[str] | None:
@@ -67,6 +72,21 @@ def _listens(line: bytes, port: int) -> str | None:
     return str(ipaddress.ip_address(packed))
 
 
+async def reported(path: str | Path = names.UPDATER_SOCKET, seconds: float = ASKED) -> Mapping[str, object] | None:
+    """The updater's report, asked on its socket at path within seconds; None where it answers no."""
+    import asyncio
+
+    reader, writer = await asyncio.wait_for(asyncio.open_unix_connection(str(path), limit=REPORT_MOST), seconds)
+    try:
+        writer.write(REPORT)
+        await writer.drain()
+        line = await asyncio.wait_for(reader.readline(), seconds)
+    finally:
+        writer.close()
+    said = json.loads(line)
+    return said if isinstance(said, dict) and said.get("ok") is True else None
+
+
 def _free(folder: str | Path) -> int | None:
     try:
         said = os.statvfs(folder)
@@ -78,7 +98,7 @@ def _free(folder: str | Path) -> int | None:
 class Health:
     """The record of the service whose store, scheduler and release are given; sealed is the seal's state, backup the
     last backup's record ({"at", "check"}, or None); the free disk is folder's, the addresses sshd's port's in tables,
-    and a restart pending is reboot's existence; uptime is a monotonic clock read once at the start."""
+    a restart pending is reboot's existence, and report the updater's; uptime is a monotonic clock read once."""
 
     def __init__(
         self,
@@ -91,6 +111,7 @@ class Health:
         folder: str | Path = names.SERVICE_STATE,
         tables: Sequence[str | Path] = TABLES,
         reboot: str | Path = REBOOT_REQUIRED,
+        report: Report = reported,
         uptime: Callable[[], float] = time.monotonic,
     ) -> None:
         self.store = store
@@ -101,6 +122,7 @@ class Health:
         self.folder = folder
         self.tables = tuple(tables)
         self.reboot = Path(reboot)
+        self.report = report
         self.uptime = uptime
         self.started = uptime()
 
@@ -116,6 +138,8 @@ class Health:
         stored = await _part(functools.partial(self.store.read, _stored))
         version, states, oldest, newest = stored or (None, None, None, None)
         sealed = await _part(self.sealed)
+        report = await _part(self.report) or {}
+        restart, firewall = report.get("restart"), report.get("firewall")
         return {
             "release": self.release,
             "schema": api.SCHEMA,
@@ -131,6 +155,8 @@ class Health:
             "disk_free": await _part(functools.partial(asyncio.to_thread, _free, self.folder)),
             "listening": await _part(functools.partial(asyncio.to_thread, listening, self.tables)),
             "restart_pending": await _part(functools.partial(asyncio.to_thread, self.reboot.exists)),
+            "firewall": firewall if isinstance(firewall, bool) else None,
+            "restart": restart if isinstance(restart, list) and all(isinstance(at, str) for at in restart) else None,
         }
 
     async def _asked(self, arguments: Mapping[str, object], caller: api.Caller) -> object:

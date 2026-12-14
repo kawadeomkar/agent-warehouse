@@ -1,8 +1,8 @@
 """Every name the add-on gives a controller, spelled here once: its accounts and groups, its units, its sockets, its
-directories and files, the roles a peer can have, and the job kinds the base's checks run as (§16.11). A directory a
-unit makes is also in the form its RuntimeDirectory=, StateDirectory= or CacheDirectory= takes, a socket and a file by
-its own name too, and in_unit says a path as a unit's line writes it. The standard library alone, so that the bridge's
-programs and the updater read it with no package of the release installed."""
+directories and files, its firewall's table, needrestart's one line, the roles a peer can have, and the job kinds the
+base's checks run as (§16.11). A directory a unit makes is also in the form its RuntimeDirectory=, StateDirectory= or
+CacheDirectory= takes, a socket and a file by its own name too; in_unit says a path as a unit's line writes it. The
+standard library alone, so that the bridge's programs and the updater read it with no release's package installed."""
 
 from __future__ import annotations
 
@@ -63,6 +63,7 @@ UPDATER_SOCKET_UNIT: Final = "aw-updater.socket"
 UPDATER_UNIT: Final = "aw-updater@.service"
 PATCH_TIMER: Final = "aw-python-patch.timer"
 PATCH_UNIT: Final = "aw-python-patch.service"
+FIREWALL_UNIT: Final = "aw-firewall.service"
 UNITS: Final = (
     API_SOCKET_UNIT,
     PAGE_SOCKET_UNIT,
@@ -80,6 +81,7 @@ UNITS: Final = (
     UPDATER_UNIT,
     PATCH_TIMER,
     PATCH_UNIT,
+    FIREWALL_UNIT,
 )
 
 DIRECTORY: Final = "agent-warehouse"
@@ -160,6 +162,8 @@ SIGNERS_NAME: Final = "release_signers"
 AUTHORIZED_KEYS_NAME: Final = "authorized_keys"
 JUMP_AUTHORIZED_KEYS_NAME: Final = "jump_authorized_keys"
 DROP_IN_NAME: Final = f"50-{DIRECTORY}.conf"
+FIREWALL_NAME: Final = "firewall.nft"
+UNATTENDED_NAME: Final = f"52{DIRECTORY}"
 CURRENT: Final = f"{INSTALL}/{CURRENT_NAME}"
 BRIDGE_COMMAND: Final = f"{PROGRAMS}/{BRIDGE_COMMAND_NAME}"
 SIGNERS: Final = f"{CONFIG}/{SIGNERS_NAME}"
@@ -167,7 +171,22 @@ AUTHORIZED_KEYS: Final = f"{CONFIG}/{AUTHORIZED_KEYS_NAME}"
 JUMP_AUTHORIZED_KEYS: Final = f"{CONFIG}/{JUMP_AUTHORIZED_KEYS_NAME}"
 SSHD_DROP_IN: Final = f"/etc/ssh/sshd_config.d/{DROP_IN_NAME}"
 NEEDRESTART: Final = f"/etc/needrestart/conf.d/{DROP_IN_NAME}"
-FILES: Final = (CURRENT, BRIDGE_COMMAND, SIGNERS, AUTHORIZED_KEYS, JUMP_AUTHORIZED_KEYS, SSHD_DROP_IN, NEEDRESTART)
+FIREWALL: Final = f"{CONFIG}/{FIREWALL_NAME}"
+UNATTENDED: Final = f"/etc/apt/apt.conf.d/{UNATTENDED_NAME}"
+FILES: Final = (
+    CURRENT,
+    BRIDGE_COMMAND,
+    SIGNERS,
+    AUTHORIZED_KEYS,
+    JUMP_AUTHORIZED_KEYS,
+    SSHD_DROP_IN,
+    NEEDRESTART,
+    FIREWALL,
+    UNATTENDED,
+)
+
+TABLE: Final = "agent_warehouse"
+NEEDRESTART_OVERRIDE: Final = f"$nrconf{{override_rc}}{{qr(^{PREFIX})}} = 0;"
 
 SPECIFIERS: Final = MappingProxyType({"/run/": "%t/", "/var/lib/": "%S/", "/var/cache/": "%C/"})
 

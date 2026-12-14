@@ -312,7 +312,9 @@ lib/claude_vm/control/            the add-on's, with a control VM only: nothing 
                                   a peer's roles), spelled there once; service/api.py, the service's API, one JSON-RPC
                                   request a line, its one dispatch, which the page calls too, and its table of errors;
                                   updater/updater.py, root's one program the service may ask, on the distribution's
-                                  python3 with the standard library alone: a signed release installed beside the last;
+                                  python3 with the standard library alone: a signed release installed beside the last,
+                                  and the weekly patch of its Python; upkeep.py, the firewall's table and the upkeep's
+                                  units and files;
                                   keys/, the key holder: its verbs by peer, a job's grant, the input shelf, the release
                                   log, and its store of secrets each sealed alone
 lib/claude_vm/secret.py           the engine's Secret: a value shown as a mark wherever it is shown, never pickled

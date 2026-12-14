@@ -1,7 +1,7 @@
-"""The updater (card L15, docs/architecture/engine/11-control.md §16.11): one JSON line on the connection systemd hands
-it from names.UPDATER_SOCKET asks root for one of four things, update to a release, reboot, restart the service, or
-report, and one JSON line answers. Run as `python3 -I -S` by the distribution's interpreter, it imports the standard
-library alone and reads names.py by its path."""
+"""The updater (cards L15, L16; docs/architecture/engine/11-control.md §16.11): one JSON line on the connection systemd
+hands it from names.UPDATER_SOCKET asks root for one of four things, update to a release, reboot, restart the service,
+or report, and one JSON line answers; run with PATCH, it patches the release's Python. Run as `python3 -I -S` by the
+distribution's interpreter, it imports the standard library alone and reads names.py by its path."""
 
 from __future__ import annotations
 
@@ -59,7 +59,18 @@ LISTING = ("list-units", "--all", "--type=service", "--plain", "--no-legend")
 SETTLED = ("inactive", "failed")
 REBOOT_REQUIRED = "/run/reboot-required"
 PATH = "/usr/sbin:/usr/bin:/sbin:/bin"
-ENV = {"PATH": PATH, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", "LC_ALL": "C.UTF-8"}
+ENV = {
+    "PATH": PATH,
+    "GIT_CONFIG_GLOBAL": os.devnull,
+    "GIT_CONFIG_NOSYSTEM": "1",
+    "LC_ALL": "C.UTF-8",
+    "UV_PYTHON_INSTALL_BIN": "0",
+}
+PATCH = "patch"
+PATCH_TAG = re.compile(r"python-[0-9]{8}\Z")
+DOWNLOADS = "python-downloads.json"
+DOWNLOADS_MOST = 1 << 20
+SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 REFUSING = "/usr/bin/false"
 SSH_ARMOUR = b"-----BEGIN SSH SIGNATURE-----"
 ARMOUR = b"-----BEGIN "
@@ -113,8 +124,9 @@ def _systemctl(*words: str) -> tuple[int, str]:
 
 @dataclasses.dataclass(frozen=True)
 class Place:
-    """Where the updater acts, names.py's paths on a controller; systemctl, its words to its status and output; and
-    owner, the account a folder or file it uses must be alone: root, as it runs."""
+    """Where the updater acts, names.py's paths on a controller; systemctl, its words to its status and output; nft and
+    proc, the program and the folder the report reads; and owner, the account a folder or file it uses must be alone:
+    root, as it runs."""
 
     releases: Path = Path(names.RELEASES)
     current: Path = Path(names.CURRENT)
@@ -123,6 +135,8 @@ class Place:
     cache: Path = Path(names.UV_CACHE)
     reboot: Path = Path(REBOOT_REQUIRED)
     systemctl: Callable[..., tuple[int, str]] = _systemctl
+    nft: str = "nft"
+    proc: Path = Path("/proc")
     owner: int = dataclasses.field(default_factory=os.geteuid)
     service: int = dataclasses.field(default_factory=lambda: _uid(names.SERVICE))
 
@@ -135,7 +149,15 @@ def _uid(account: str) -> int:
         return -1
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    if (sys.argv[1:] if argv is None else argv) == [PATCH]:
+        try:
+            said = patch(Place())
+        except (Refused, OSError) as failed:
+            sys.stderr.write(f"{_plain(str(failed))}\n")
+            return 1
+        sys.stdout.write(f"{said}\n")
+        return 0
     try:
         peer(sys.stdin.fileno(), names.SERVICE)
     except Refused as refused:
@@ -229,8 +251,9 @@ def serve(request: dict[str, Any], place: Place) -> dict[str, Any]:
 
 
 def report(place: Place) -> dict[str, Any]:
-    """The release that runs, the releases kept, how many jobs run, whether the system asks for a reboot, and whether an
-    update a crash cut short is pending (PENDING), which the next update finishes."""
+    """The release that runs, the releases kept, how many jobs run, whether the system asks for a reboot, whether an
+    update a crash cut short is pending (PENDING), which the next update finishes, whether the firewall's table is
+    loaded (None where nft did not answer), and the units whose restart a patch left pending."""
     running = _record(place.current)
     kept = sorted(each.name for each in _listed(place.releases) if _record(each) is not None)
     return {
@@ -240,6 +263,149 @@ def report(place: Place) -> dict[str, Any]:
         "jobs": len(_jobs(place)),
         "reboot": place.reboot.exists(),
         "pending": _pending(place) is not None,
+        "firewall": _firewall(place),
+        "restart": _restarts(place),
+    }
+
+
+def _firewall(place: Place) -> bool | None:
+    try:
+        status, _, _ = _call([place.nft, "list", "table", "inet", names.TABLE], "/")
+    except Refused:
+        return None
+    return status == 0
+
+
+def _restarts(place: Place) -> list[str]:
+    """The product's active units whose main process runs a patch of PYTHON under place.pythons that its minor link no
+    longer points to: each keeps that patch until it is restarted."""
+    target = _minor(place)
+    if target is None:
+        return []
+    status, said = place.systemctl(*LISTING)
+    if status != 0:
+        raise Refused(f"systemctl list-units ended with exit {status}, so what a patch left to restart is unknown.")
+    found = []
+    for line in said.splitlines():
+        words = line.split()
+        if words and words[0] == "\u25cf":
+            words = words[1:]
+        if len(words) < 3 or _template(words[0]) not in names.UNITS or words[2] != "active":
+            continue
+        status, pid = place.systemctl("show", "--property=MainPID", "--value", words[0])
+        if status != 0 or not pid.strip().isdigit() or pid.strip() == "0":
+            continue
+        try:
+            running = Path(os.readlink(place.proc / pid.strip() / "exe"))
+        except OSError:
+            continue
+        if running.is_relative_to(place.pythons.resolve()) and not running.is_relative_to(target):
+            found.append(words[0])
+    return found
+
+
+def _minor(place: Place) -> Path | None:
+    """The folder PYTHON's minor link under place.pythons points to, which a patch moves; None where there is none."""
+    for each in sorted(place.pythons.glob(f"cpython-{PYTHON}-*")):
+        if each.is_symlink():
+            return each.resolve()
+    return None
+
+
+def patch(place: Place) -> str:
+    """The newest patch of PYTHON the running release's uv installs under place.pythons, once no job runs: from the
+    downloads file of the newest PATCH_TAG of the release's repository, its tag checked as a release's is, where one is
+    published, else from the builds that uv knows. Refused where a check fails, before uv runs."""
+    running = _record(place.current)
+    if running is None:
+        raise Refused(f"{place.current} names no release the updater installed: nothing is patched.")
+    folder = place.current.resolve()
+    _alone(place, place.releases)
+    _alone(place, folder)
+    uv = folder / UV
+    try:
+        found = os.lstat(uv)
+    except OSError as error:
+        raise Refused(f"{uv} cannot be read ({error.strerror}).") from None
+    if not stat.S_ISREG(found.st_mode) or found.st_uid != place.owner or found.st_mode & 0o022:
+        raise Refused(f"{uv} is not a program root's alone, writable by no other: nothing is patched.")
+    _idle(place, True)
+    with _held(place):
+        _idle(place, False)
+        _made(place, place.pythons)
+        _made(place, place.cache)
+        before = _minor(place)
+        with _manifest(place, running["repository"]) as listed:
+            argv = [str(uv), "python", "upgrade", PYTHON]
+            if listed is not None:
+                argv += ["--python-downloads-json-url", str(listed)]
+            _out(argv, place.pythons, "uv python upgrade", _uv(place), SYNC)
+        after = _minor(place)
+    now = after.name if after else "nothing"
+    if before == after:
+        return f"Python {PYTHON} runs from {now}: no newer patch."
+    return f"Python {PYTHON} runs from {now}; a unit runs the patch it started with until it is restarted."
+
+
+@contextlib.contextmanager
+def _manifest(place: Place, repository: str) -> Generator[Path | None]:
+    """The downloads file of repository's newest PATCH_TAG, from a fresh clone of that tag checked as a release is and
+    held to `downloads`, written in the clone for uv; None where no such tag is published. Nothing of it is left."""
+    said = _out(_git(place.signers, "ls-remote", "--tags", "--refs", repository), place.releases, "git ls-remote")
+    tags = sorted(
+        tag for line in said.splitlines() if PATCH_TAG.match(tag := line.rpartition("\t")[2].removeprefix("refs/tags/"))
+    )
+    if not tags:
+        yield None
+        return
+    tag = tags[-1]
+    staging = place.releases / f".{tag}.{os.getpid()}"
+    _removed(staging)
+    try:
+        clone = ["clone", "--no-local", "--no-checkout", "--depth", "1", "--branch", tag, "--", repository]
+        _out(_git(place.signers, *clone, str(staging)), place.releases, f"git clone of {tag}")
+        head = _checked(place, staging, tag)
+        status, body, _ = _call(_git(place.signers, "cat-file", "blob", f"{head}:{DOWNLOADS}"), staging)
+        if status != 0:
+            raise Refused(f"The tag {tag} holds no {DOWNLOADS}.")
+        if len(body) > DOWNLOADS_MOST:
+            raise Refused(f"The tag {tag}'s {DOWNLOADS} is over {DOWNLOADS_MOST} bytes.")
+        downloads(body)
+        listed = staging / DOWNLOADS
+        listed.write_bytes(body)
+        yield listed
+    finally:
+        _removed(staging)
+
+
+def downloads(body: bytes) -> dict[str, Any]:
+    """body held to uv's downloads file: one JSON object of builds, each fetched over SCHEMES and held to a SHA-256 of
+    64 hex digits, since uv installs a build with none unchecked; Refused otherwise, whole."""
+    try:
+        found = json.loads(body, object_pairs_hook=_once)
+    except (ValueError, UnicodeDecodeError):
+        raise Refused(f"{DOWNLOADS} is no JSON object with no member twice.") from None
+    if not isinstance(found, dict) or not found:
+        raise Refused(f"{DOWNLOADS} names no build of Python.")
+    for build in found.values():
+        url = build.get("url") if isinstance(build, dict) else None
+        if not isinstance(url, str) or urlsplit(url).scheme not in SCHEMES:
+            raise Refused(f"A build {DOWNLOADS} names is not fetched over {' or '.join(SCHEMES)}.")
+        digest = build.get("sha256")
+        if not isinstance(digest, str) or not SHA256.match(digest):
+            raise Refused(f"A build {DOWNLOADS} names has no SHA-256 of 64 hex digits: uv would install it unchecked.")
+    return found
+
+
+def _uv(place: Place) -> dict[str, str]:
+    """uv's environment as root runs it: its Pythons under place.pythons, its cache place.cache, no link outside them
+    (ENV's UV_PYTHON_INSTALL_BIN) and no configuration file read."""
+    return {
+        **ENV,
+        "UV_PYTHON_INSTALL_DIR": str(place.pythons),
+        "UV_CACHE_DIR": str(place.cache),
+        "UV_PYTHON_DOWNLOADS": "automatic",
+        "UV_NO_CONFIG": "1",
     }
 
 
@@ -496,14 +662,7 @@ def _synced(place: Place, folder: Path, tag: str, repository: str) -> None:
     _made(place, place.pythons)
     _made(place, place.cache)
     uv = fetched_uv(folder)
-    env = {
-        **ENV,
-        "UV_PROJECT_ENVIRONMENT": str(folder / ENVIRONMENT),
-        "UV_PYTHON_INSTALL_DIR": str(place.pythons),
-        "UV_CACHE_DIR": str(place.cache),
-        "UV_PYTHON_DOWNLOADS": "automatic",
-        "UV_NO_CONFIG": "1",
-    }
+    env = {**_uv(place), "UV_PROJECT_ENVIRONMENT": str(folder / ENVIRONMENT)}
     argv = [str(uv), "sync", "--locked", "--no-default-groups", "--group", GROUP, "--compile-bytecode"]
     _out([*argv, "--managed-python", "--python", PYTHON, "--project", str(folder)], folder, "uv sync", env, SYNC)
     python = folder / ENVIRONMENT / "bin" / "python"

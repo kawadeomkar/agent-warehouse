@@ -1600,8 +1600,8 @@ STARTERS = {
     " with no GIT_ variable, every descriptor but its standard streams closed (the fleet's lock among them), and"
     " waited for (tests/unit/test_aw_fleet_export.py)",
     "lib/claude_vm/control/updater/updater.py": "the updater's children, root's on a control VM, which no run starts"
-    " and which imports nothing of the engine: git, ssh-keygen through git, uv, a release's Python and systemctl, in"
-    " _call alone, each an argument list on /dev/null with an environment of its own and a time limit, waited for"
+    " and which imports nothing of the engine: git, ssh-keygen through git, uv, a release's Python, systemctl and nft,"
+    " in _call alone, each an argument list on /dev/null with an environment of its own and a time limit, waited for"
     " (tests/unit/test_control_updater.py)",
 }
 # What starts a child process, by the name it is imported under: each of subprocess's and asyncio's ways, the os

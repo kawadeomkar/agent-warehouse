@@ -15,6 +15,7 @@ import contextlib
 import functools
 import json
 import sqlite3
+import tempfile
 from collections.abc import AsyncIterator, Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -579,8 +580,9 @@ TCP6 = (
 async def test_the_health_record_says_each_of_its_parts(tmp_path: Path) -> None:
     """Each part read from the store, the scheduler, the seal, the backup's record, the disk, the kernel's tables of
     TCP sockets (only those listening at sshd's port, each address once; a table that cannot be read passed over, none
-    read null) and the restart's mark; a seal or a backup's record that cannot be read is null; and an agent's device
-    is not told the oldest open job."""
+    read null), the restart's mark, and from the updater's report the firewall's table and the units a patch left to
+    restart; a seal, a backup's record or a report that cannot be read, or a part of it out of its form, is null; and an
+    agent's device is not told the oldest open job."""
     async with _service(tmp_path) as service:
         tcp, tcp6, reboot = tmp_path / "tcp", tmp_path / "tcp6", tmp_path / "reboot-required"
         tcp.write_text(TCP)
@@ -595,13 +597,23 @@ async def test_the_health_record_says_each_of_its_parts(tmp_path: Path) -> None:
             )
         )
         await service.scheduler.tick(service.api)
-        times = iter([10.0, 75.5, 80.0, 90.0, 95.0])
+        times = iter([10.0, 75.5, 80.0, 85.0, 90.0, 95.0])
         said_backups: list[Mapping[str, object] | None] = [{"at": 800, "check": "ok"}]
 
         async def backup() -> Mapping[str, object] | None:
             if not said_backups:
                 raise OSError("the backup's record cannot be read")
             return said_backups.pop()
+
+        reports: list[Mapping[str, object]] = [
+            {"ok": True, "firewall": "yes", "restart": [names.SERVICE_UNIT, 1]},
+            {"ok": True, "firewall": True, "restart": [names.SERVICE_UNIT]},
+        ]
+
+        async def report() -> Mapping[str, object] | None:
+            if not reports:
+                raise OSError("the updater does not answer")
+            return reports.pop()
 
         record = health.Health(
             service.store,
@@ -612,6 +624,7 @@ async def test_the_health_record_says_each_of_its_parts(tmp_path: Path) -> None:
             folder=tmp_path,
             tables=(tcp, tcp6, tmp_path / "absent"),
             reboot=reboot,
+            report=report,
             uptime=lambda: next(times),
         )
         said = await record.record()
@@ -619,6 +632,8 @@ async def test_the_health_record_says_each_of_its_parts(tmp_path: Path) -> None:
         service.seal.failing = True
         later = await record.record()
         assert (later["restart_pending"], later["sealed"], later["uptime"], later["backup"]) == (True, None, 70, None)
+        assert (later["firewall"], later["restart"]) == (None, None)
+        assert ((await record.record())["firewall"], reports) == (None, [])
         await service.store.write(
             lambda connection: connection.executemany(
                 "INSERT INTO devices (name, kind, public_key, fingerprint, added_at) VALUES (?, ?, ?, ?, 0)",
@@ -644,7 +659,32 @@ async def test_the_health_record_says_each_of_its_parts(tmp_path: Path) -> None:
         "sealed": False,
         "listening": ["0.0.0.0", "::1", "::ffff:127.0.0.1"],
         "restart_pending": False,
+        "firewall": True,
+        "restart": [names.SERVICE_UNIT],
     }
     assert health.REBOOT_REQUIRED == updater.REBOOT_REQUIRED
     assert health.listening((tcp,), 80) == ["127.0.0.1"]
     assert (health.listening((tmp_path / "absent",)), health.listening((tmp_path / "absent", tcp), 99)) == (None, [])
+
+
+@pytest.mark.anyio
+async def test_the_health_record_asks_the_updater_for_its_report_on_its_socket() -> None:
+    """One line asked, one answered and read; an answer that is not ok is no report."""
+    answers = [b'{"ok": false, "said": "no"}\n', b'{"ok": true, "firewall": true, "restart": []}\n']
+    asked: list[bytes] = []
+
+    async def answering(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        asked.append(await reader.readline())
+        writer.write(answers.pop())
+        await writer.drain()
+        writer.close()
+
+    with tempfile.TemporaryDirectory(prefix="upd-", dir="/tmp") as folder:
+        path = Path(folder) / "s"
+        server = await asyncio.start_unix_server(answering, str(path))
+        async with server:
+            assert await health.reported(path) == {"ok": True, "firewall": True, "restart": []}
+            assert await health.reported(path) is None
+    assert asked == [b'{"request": "report"}\n'] * 2
+    assert json.loads(health.REPORT) == {"request": "report"}
+    assert updater.decode(health.REPORT) == {"request": "report"}

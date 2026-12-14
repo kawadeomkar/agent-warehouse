@@ -247,6 +247,33 @@ of the release a crash left running or of the one it was going to, finishes the 
 sweeps a copy a crash left either way. The units, the updater, `names.py` and the signers file are not the updater's to write: L17's
 role installs them, run by the updater after the switch once L17 wires that call (`tests/unit/test_control_updater.py`).
 
+The controller's upkeep is `lib/claude_vm/control/upkeep.py`, the text of each file the controller's role writes for it,
+and the updater's `patch`. **The interpreter** is patched by a weekly timer (`names.PATCH_TIMER`, randomised by six
+hours, caught up after a boot) whose one-shot unit runs the updater with `patch`: once no job runs it takes the
+releases' lock and runs the running release's own `uv python upgrade 3.14`, so the environment, made against `3.14`'s
+minor link, follows the patch with no rebuild. A patch newer than that `uv` knows comes in uv's own downloads file,
+published as `python-downloads.json` at a tag `python-<date>` of the release's repository, signed and checked as a
+release is (a fresh clone, `git verify-tag` against `names.SIGNERS`, the tag's own name); the newest such tag is taken,
+each of its builds must name a SHA-256 of 64 hex digits and an HTTPS address, since uv installs a build with none
+unchecked, and the file is handed to that `uv` with `--python-downloads-json-url`, which then knows those builds alone.
+With no such tag, uv's own list. uv runs with `UV_PYTHON_INSTALL_BIN=0`, in the updater's environment too, so no link is
+written in root's home. A running service keeps its patch until it is restarted (the children it starts already run the
+new one), and needrestart does not see a patch: `report` names the product's active units whose main process, read from
+`/proc/<pid>/exe`, runs a patch under `names.PYTHONS` the minor link no longer points to. **The system** patches itself
+by unattended-upgrades as Ubuntu ships it, from the security origins, with the periodic runs on and no automatic reboot
+(`names.UNATTENDED`); needrestart's one line (`names.NEEDRESTART_OVERRIDE`, in `names.NEEDRESTART`) leaves every unit of
+the product to the product, a job's instance among them, since its restart would end the job or seal the store. **The
+firewall** is one nftables table of the product's own (`names.TABLE`), in one file (`names.FIREWALL`) that declares,
+deletes and defines it in one transaction, so a second load replaces it; its unit (`names.FIREWALL_UNIT`), before the
+network, checks the file with `nft -c` before each load and on stop deletes that table alone. Nothing loads it through
+`nftables.service`, whose start and stop flush every table, Tailscale's chains too, which `tailscaled` does not put
+back. Input is dropped but for loopback, established traffic, SSH and ICMP echo on `tailscale0` and on the one interface
+the owner may name, the other ICMP types everywhere (IPv6's neighbours and path MTU need them), and WireGuard's port on
+every interface but the agents' bridge: nothing answers there. Tailscale's own chains never touch the table, nor its
+restart, and Serve needs no rule, its traffic taken in `tailscaled`'s netstack before any kernel hook. `report` says
+whether the table is loaded, by nft's word, and the health record carries that and the units to restart from the
+updater's report, asked on its socket (`tests/unit/test_control_upkeep.py`, `test_control_updater.py`).
+
 The key holder is `lib/claude_vm/control/keys/service.py`, one process behind the key holder's socket, framed as the API
 is (one JSON-RPC 2.0 request a line, at most 262,144 bytes), with an error table of its own that never says the input
 back. A verb is admitted by the peer's account, read when the connection is accepted: the service may unlock, put a

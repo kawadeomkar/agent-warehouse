@@ -699,7 +699,7 @@ def test_every_name_is_in_the_collection_a_reader_walks() -> None:
     listed = {*names.SOCKETS, *names.UNITS, *names.ACCOUNTS, *names.GROUPS, *names.DIRECTORIES, *names.FILES, *relative}
     listed |= set(names.JOB_KINDS)
     left = {key for key, value in constants.items() if value not in listed and not key.endswith("_NAME")}
-    assert left == {"PREFIX", "DIRECTORY", "ROOT"}
+    assert left == {"PREFIX", "DIRECTORY", "ROOT", "TABLE", "NEEDRESTART_OVERRIDE"}
 
 
 def test_no_two_names_are_one() -> None:
@@ -724,6 +724,13 @@ def test_every_account_group_and_unit_is_the_product_s_by_its_prefix() -> None:
     every = (*names.ACCOUNTS, *names.GROUPS, *names.UNITS)
     assert [name for name in every if not NEEDRESTART_OVERRIDE.match(name)] == []
     assert NEEDRESTART_OVERRIDE.pattern == rf"\A{names.PREFIX}"
+    written = re.fullmatch(r"\$nrconf\{override_rc\}\{qr\(\^(?P<prefix>[^)]*)\)\} = 0;", names.NEEDRESTART_OVERRIDE)
+    assert written is not None and written["prefix"] == names.PREFIX
+
+
+def test_the_firewall_s_table_is_one_nftables_name() -> None:
+    """nft takes a table's name as an identifier: a letter, then letters, digits and underscores."""
+    assert re.fullmatch(r"[a-z][a-z0-9_]*", names.TABLE)
 
 
 def test_each_group_s_members_and_each_role_s_account_are_the_add_on_s() -> None:
