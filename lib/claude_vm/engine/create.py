@@ -535,9 +535,11 @@ class Making:
                 if self.ctx.cancelled.is_set():
                     # A stop the clone's shield held off: the VM, owned and recorded, is left for the next run.
                     raise Failed(f"{self.name}: stopped once its clone was recorded")
-            elif self.target.record is not None and self.target.record.stage == "cloning":
-                self._fits(SIZED_NONE, await self._room(self.target.record))
-                await self._adopt()
+            else:
+                self.step("clone", "skipped")
+                if self.target.record is not None and self.target.record.stage == "cloning":
+                    self._fits(SIZED_NONE, await self._room(self.target.record))
+                    await self._adopt()
             await self._converge()
         except routes.Refused as refused:
             raise Failed(f"{self.name}: {refused.sentence}") from None
@@ -818,6 +820,9 @@ class Making:
         found = target.record
         force = self.values["proxmox_vm_force_update"] is True
         needs = need_configuration(found, config, force)
+        if not needs:
+            self.step("settings", "skipped")
+            self.step("resize", "skipped")
         size = self.plan.size
         # A provisioned VM's disk is never grown, on a repair either: a --disk larger than its disk is refused there as
         # any other size is where nothing needs configuring, or its record would hold a disk the VM does not have.
@@ -863,6 +868,8 @@ class Making:
         if not running:
             await self._claim()
             await self._start(owned)
+        else:
+            self.step("start", "skipped")
         address = await self._address()
         if needs:
             # Once its address is read (step 7): a start whose VM never answered is resumed by the next run.
@@ -892,6 +899,8 @@ class Making:
             task = await self.call(client.resize, owned, DISK, disk, self.ctx.stopping)
             self._warned(await self.call(client.follow, task, None, self.ctx.stopping))
             self.step("resize", "done")
+        else:
+            self.step("resize", "skipped")
 
     async def _start(self, owned: fleet.Owned) -> None:
         """Step 7's start: sent and followed to its end."""

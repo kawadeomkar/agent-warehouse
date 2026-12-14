@@ -357,14 +357,17 @@ class View:
 
     def ended_lines(self, now: float) -> list[str]:
         """A line for each step and stage that has ended, and for each wait that has begun, since the last call, for
-        output that is no terminal, in the order they happened: a stage of one step said once, by its step's name; a
-        run of one stage, by its steps alone; a wait once, as it began, with where, whose and what it waits for."""
+        output that is no terminal, in the order they happened, but a step passed over (model.Progress.passed), which
+        did nothing: a stage of one step said once, by its step's name; a run of one stage, by its steps alone; a wait
+        once, as it began, with where, whose and what it waits for."""
         said: list[tuple[float, int, int, str]] = []
         flat = self._flat()
         for stage in self._shown():
             only = len(stage.steps) == 1 and not flat
             for step in stage.steps:
                 if only or (stage.key, step.key) in self._said or not self._over(stage, step.key):
+                    continue
+                if self.run.progress(stage.key, step.key).passed:
                     continue
                 self._said.add((stage.key, step.key))
                 line = self._ended(f"{stage.label} / {step.label}", stage, step.key, now)
@@ -553,10 +556,10 @@ class View:
 
     def summary(self, now: float, cols: int, color: bool = True, next_steps: Iterable[str] | None = None) -> list[str]:
         """The summary at the run's end: how it ended; each stage's mark and time, with each machine's mark where there
-        are several, and its steps' times with your time in them; what it never reached, where it failed or stopped;
-        the last word of each report on each machine, but what NEXT STEPS will say whole (next_steps, by default the
-        run's); and the totals. A run the person declined is its head alone: its answer was said above.
-        Each line cut to cols - 1, the head losing its clock first."""
+        are several, and its steps' times with your time in them, but a step passed over (_said_in_summary); what it
+        never reached, where it failed or stopped; the last word of each report on each machine, but what NEXT STEPS
+        will say whole (next_steps, by default the run's); and the totals. A run the person declined is its head alone:
+        its answer was said above. Each line cut to cols - 1, the head losing its clock first."""
         run = self.run
         limit = cols - 1
         if run.outcome == "declined":
@@ -567,7 +570,7 @@ class View:
         several = len(run.machines) >= 2
         if flat:
             stage = self._shown()[0]
-            begun = [step for step in stage.steps if run.state(stage.key, step.key) != "to come"]
+            begun = [step for step in stage.steps if self._said_in_summary(stage, step.key)]
             rows = [(step.label, stage, step.key) for step in begun]
         else:
             rows = [(stage.label, stage, None) for stage in self._shown() if run.state(stage.key) != "to come"]
@@ -587,7 +590,7 @@ class View:
                     marks = (f"{self._name(machine)} {_mark(state, '…')[0]}" for machine, state in states.items())
                     parts.append(" · ".join(marks))
             for each in stage.steps if not flat else ():
-                if run.state(stage.key, each.key) == "to come":
+                if not self._said_in_summary(stage, each.key):
                     continue
                 piece = f"{each.label} {screen.duration(run.seconds(now, stage.key, each.key))}"
                 waited = run.waited(now, stage.key, each.key)
@@ -620,6 +623,11 @@ class View:
             screen.render(screen.cut_head(line, limit) if index == 0 else screen.cut(line, limit), color)
             for index, line in enumerate(lines)
         ]
+
+    def _said_in_summary(self, stage: Stage, step: str) -> bool:
+        """Whether the summary says a step among its stage's: begun, and not passed over (model.Progress.passed), which
+        did nothing and took no time, as a step a run declares but its machines never need (card C60)."""
+        return self.run.state(stage.key, step) != "to come" and not self.run.progress(stage.key, step).passed
 
     def _reports_said(self, limit: int, left_to_do: set[str]) -> list[Segments]:
         """Each machine's reports, a line each, under its name (the run's own under THIS MACHINE): a report of several
