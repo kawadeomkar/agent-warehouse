@@ -15,7 +15,8 @@ release and the interpreter as the stand-in uv knows it, with no run, so while a
 --rollback goes back to the newest release kept older, checked as kept, refused across a format the older release
 does not read, as --version back is, and a run cancelled while the older release answers switches nothing; step 6
 asks uv for the newest patch, its refusal no failed install; uv is never asked to uninstall; aw --version says the
-release or the checkout, and the interpreter. After every case nothing is
+release or the checkout, and the interpreter; no start of the installed program writes a file, handed a
+job's marker or not. After every case nothing is
 written outside the test's homes, and the data folder's vault-key, beside releases/, is byte for byte what it was
 (review/trim-rulings.md, V2-2).
 """
@@ -771,6 +772,38 @@ def test_a_file_at_the_launcher_s_place_is_left_as_it_is_and_said(world, there) 
     assert (
         f"error: {world.data / 'current'} names v1.1.0, and {clone} is at v1.0.0, which is not newer: nothing installed"
     ) in older.stderr.splitlines(), older.stderr
+
+
+def test_no_start_of_the_installed_program_writes_a_file_handed_a_marker_or_not(world) -> None:
+    """Review 460, finding 1: the installed program, started through v3.0.0's ~/.local/bin/aw, which unsets no marker,
+    writes nothing at its start, a read, a refusal and --version among them, whether it was handed a job's marker and
+    the launcher's word or not: the program drops them itself (main.py), and the launcher stays v3.0.0's text."""
+    _installed_first(world)
+    place = world.home / ".local" / "bin" / "aw"
+    named = shlex.quote(str(world.data / "current"))
+    v3_0_0 = (
+        f"#!/bin/sh\nrelease=$(cd -P -- {named} && pwd -P) || exit 1\n"
+        'exec "$release/.venv/bin/python" -I "$release/tools/aw" "$@"\n'
+    )
+    place.write_text(v3_0_0)
+
+    def home() -> dict[str, tuple[int, int, int]]:
+        found = {}
+        for root, dirs, files in os.walk(world.home):
+            dirs[:] = [each for each in dirs if each != "__pycache__"]
+            for each in (*dirs, *files):
+                seen = os.lstat(Path(root, each))
+                found[str(Path(root, each))] = (seen.st_mode, seen.st_size, 0 if each in dirs else seen.st_mtime_ns)
+        return found
+
+    before = home()
+    marked = {"AGENT_WAREHOUSE_JOB": "0123456789abcdef", "AGENT_WAREHOUSE_ENV_MADE": "/x"}
+    for env in (marked, None):
+        for words in (("--version",), ("status",), ("no-such-verb",)):
+            result = _installed(world, *words, env=env)
+            assert "Rewrote" not in result.stderr and "Traceback" not in result.stderr, (words, result.stderr)
+            assert home() == before, words
+    assert place.read_text() == v3_0_0 == install.launcher_text(world.data)
 
 
 def test_a_clone_whose_head_is_not_the_tag_s_commit_is_refused_and_removed(world) -> None:
