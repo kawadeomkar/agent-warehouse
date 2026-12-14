@@ -23,7 +23,7 @@ constraints = [{ name = "cryptography", specifier = "==50.0.2" }]
 name = "agent-warehouse"
 version = "0"
 source = { virtual = "." }
-default-groups = ["dev", "docs", "mcp"]
+default-groups = ["dev", "docs", "mcp", "seed"]
 dependencies = [
     { name = "ansible-core" },
     { name = "certifi" },
@@ -59,6 +59,9 @@ docs = [
 ]
 mcp = [
     { name = "mcp" },
+]
+seed = [
+    { name = "pycdlib" },
 ]
 
 [package.metadata]
@@ -96,6 +99,7 @@ docs = [
     { name = "zensical", specifier = "==0.1.5" },
 ]
 mcp = [{ name = "mcp", specifier = "==2.3.0" }]
+seed = [{ name = "pycdlib", specifier = "==1.22.0" }]
 
 [[package]]
 name = "annotated-types"
@@ -998,6 +1002,15 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/3a/c3/6965c2690ddce885ec75121572d065a5b94c5a5d8d3e657927ecda9fd715/pre_commit-4.7.0.tar.gz", hash = "sha256:1f3deee12b914c8fa184bd2b5953391c2e4f36763e403d4a23dc9983fa7c6e86", size = 198120, upload-time = "2026-10-12T20:45:40.32Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/eb/83/ce0a196e4f7b20b11ce3aa1fc72fb973f64b7628d51c1b8aebad37fb7f81/pre_commit-4.7.0-py2.py3-none-any.whl", hash = "sha256:2e229038ad3656081b70c27913157e4b636ef306f643f024a8a8e3f0f7b2f877", size = 226261, upload-time = "2026-10-12T20:45:38.858Z" },
+]
+
+[[package]]
+name = "pycdlib"
+version = "1.22.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/c3/4a/894c8cb0fbc8a7f3846a3ff1d24cd05d6acca962b9610d61a65c74398aea/pycdlib-1.22.0.tar.gz", hash = "sha256:00456c146e2834eac96ddf738b6b2cbe81564d9efe2022ae6a155fc6649870c6", size = 362477, upload-time = "2026-10-09T13:56:15.768Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/7c/64/5a5912a3f3ba47dba3eb7f707e51f91926b26be4bde25fe2da483f3c4a9b/pycdlib-1.22.0-py3-none-any.whl", hash = "sha256:bfa0b3631345a14b2741fe088398b6b8dc2838442ea607fd07d027dcc67b9e94", size = 238118, upload-time = "2026-10-09T13:56:14.117Z" },
 ]
 
 [[package]]
