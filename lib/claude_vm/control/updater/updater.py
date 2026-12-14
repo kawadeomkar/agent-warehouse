@@ -383,7 +383,7 @@ def downloads(body: bytes) -> dict[str, Any]:
     64 hex digits, since uv installs a build with none unchecked; Refused otherwise, whole."""
     try:
         found = json.loads(body, object_pairs_hook=_once)
-    except (ValueError, UnicodeDecodeError):
+    except ValueError:
         raise Refused(f"{DOWNLOADS} is no JSON object with no member twice.") from None
     if not isinstance(found, dict) or not found:
         raise Refused(f"{DOWNLOADS} names no build of Python.")
