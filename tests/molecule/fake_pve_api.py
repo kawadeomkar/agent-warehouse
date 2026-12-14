@@ -1466,8 +1466,8 @@ class Handler(BaseHTTPRequestHandler):
     @staticmethod
     def _named(kind, parts, params):
         """The ACL paths a call names in its parameters, or its VM's configuration does, for a row of kind that its
-        path does not name: a pool by pool, a pool read's by poolid (experiment 6a; before the pool is looked for, so
-        one that is not there is the 403 too), a clone's new VM by newid, a storage by storage - a full clone's
+        path does not name: a pool by pool, any /pools call's by poolid, the pool read's and an administrator's pool
+        writes alike (experiment 6a; before the pool is looked for, so one that is not there is the 403 too), a clone's new VM by newid, a storage by storage - a full clone's
         alone - and a clone's with none, or a linked clone's, every storage its source's disks are on (qemu-server's
         check_storage_access_clone; outside/two-storages), a clone's bridges, every one its source's network cards are
         on, none for a source with none (least/d-SDN.Use), a resize's the storage of the disk it grows (resize_vm).
@@ -1476,12 +1476,10 @@ class Handler(BaseHTTPRequestHandler):
         vmid = int(parts[3]) if len(parts) > 3 and parts[2] == "qemu" and parts[3].isdigit() else None
         clone = vmid is not None and parts[4:] == ["clone"]
         resize = vmid is not None and parts[4:] == ["resize"]
-        if kind == "pool" and parts == ["pools"]:
+        if parts == ["pools"] and kind in ("pool", "poolid"):
             return [f"/pool/{params['poolid']}"] if params.get("poolid") else None
         if kind == "pool" and params.get("pool"):
             return [f"/pool/{params['pool']}"]
-        if kind == "poolid" and params.get("poolid"):
-            return [f"/pool/{params['poolid']}"]
         if kind == "realm" and "@" in params.get("userid", ""):
             return [f"/access/realm/{params['userid'].rpartition('@')[2]}"]
         if kind == "acl" and params.get("path"):
