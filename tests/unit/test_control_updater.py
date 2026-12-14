@@ -25,6 +25,7 @@ import json
 import os
 import platform
 import pwd
+import re
 import shlex
 import shutil
 import socket
@@ -128,6 +129,8 @@ def host(tmp_path: Path) -> Iterator[Host]:
         reboot=tmp_path / "reboot-required",
         systemctl=systemctl,
         nft=updater.REFUSING,
+        needrestart=updater.REFUSING,
+        firewall=tmp_path / "etc" / "firewall.nft",
         service=os.geteuid(),
     )
     try:
@@ -696,7 +699,8 @@ sys.modules["updater"] = updater
 spec.loader.exec_module(updater)
 updater.peer(0, pwd.getpwuid(os.getuid()).pw_name)
 releases, current = updater.Path(sys.argv[2]), updater.Path(sys.argv[3])
-place = updater.Place(releases=releases, current=current, systemctl=lambda *_: (0, ""), nft="/usr/bin/false")
+place = updater.Place(releases=releases, current=current, systemctl=lambda *_: (0, ""), nft="/usr/bin/false",
+                      needrestart="/usr/bin/false", firewall=updater.Path(sys.argv[1]))
 print(json.dumps(updater.answer(sys.stdin.buffer.readline(), place)))
 """
 
@@ -805,15 +809,17 @@ def test_a_release_is_named_and_ordered_as_the_base_s_install_names_and_orders_o
 
 
 # The weekly patch (card L16; X20): the release's own uv, a stand-in that says how it was run and moves the minor link
-# as `uv python upgrade` does.
+# up, never down, as `uv python upgrade` does: to the patch in `knows` by its own list, to 3.14.11 by a downloads file.
 PATCHING = """#!/bin/sh
 set -eu
 d="$UV_PYTHON_INSTALL_DIR"
-printf '%s\\n' "$*" > "$d/../patched"
+printf '%s\\n' "$*" >> "$d/../patched"
 env | grep '^UV_' | sort > "$d/../patched-env"
-if [ "$#" -ge 5 ]; then cp "$5" "$d/../listed"; fi
-mkdir -p "$d/cpython-3.14.11-linux-x86_64-gnu/bin"
-ln -sfn cpython-3.14.11-linux-x86_64-gnu "$d/cpython-3.14-linux-x86_64-gnu"
+if [ "$#" -ge 5 ]; then cp "$5" "$d/../listed"; patch=11; else patch=$(cat "$d/../knows"); fi
+now=$(readlink "$d/cpython-3.14-linux-x86_64-gnu" | sed 's/^cpython-3[.]14[.]\\([0-9]*\\)-.*/\\1/') || now=0
+if [ "${now:-0}" -ge "$patch" ]; then exit 0; fi
+mkdir -p "$d/cpython-3.14.$patch-linux-x86_64-gnu/bin"
+ln -sfn "cpython-3.14.$patch-linux-x86_64-gnu" "$d/cpython-3.14-linux-x86_64-gnu"
 """
 BUILD = {
     "name": "cpython",
@@ -826,22 +832,23 @@ BUILD = {
 LISTED = json.dumps({"cpython-3.14.11-linux-x86_64-gnu": BUILD}).encode()
 
 
-def _patching(forge: Forge) -> Path:
-    """The forge's first release installed, its uv the stand-in; where the stand-in says how it ran."""
+def _patching(forge: Forge, knows: int = 11) -> Path:
+    """The forge's first release installed, its uv the stand-in that knows 3.14.<knows>; where it says how it ran."""
     forge.release("v1.0.0", 1)
     forge.install("v1.0.0")
     uv = forge.host.place.releases / "v1.0.0" / updater.UV
     uv.write_text(PATCHING)
     uv.chmod(0o755)
+    (forge.host.place.pythons.parent / "knows").write_text(f"{knows}\n")
     return forge.host.place.pythons.parent
 
 
 def test_the_weekly_patch_takes_the_newest_signed_downloads_file_and_writes_no_link_outside_its_folder(
     forge: Forge,
 ) -> None:
-    """With no patch tag published, uv's own list; then the newest python- tag of the release's repository, checked as
-    a release is, its downloads file handed to the release's uv and nothing of the clone left; each run with uv's
-    Pythons and cache under root's folders, and UV_PYTHON_INSTALL_BIN=0 (X20's F)."""
+    """With no patch tag published, uv's own list; then that list first and the newest python- tag of the release's
+    repository after it, checked as a release is, its downloads file handed to the release's uv and nothing of the
+    clone left; each run with uv's Pythons and cache under root's folders, and UV_PYTHON_INSTALL_BIN=0 (X20's F)."""
     host, said = forge.host, _patching(forge)
     host.calls.clear()
     assert updater.patch(host.place) == (
@@ -860,26 +867,46 @@ def test_the_weekly_patch_takes_the_newest_signed_downloads_file_and_writes_no_l
 
     forge.downloads("python-20261201", json.dumps({"old": dict(BUILD, patch=10)}).encode())
     forge.downloads("python-20261211", LISTED)
+    (said / "patched").unlink()
     assert updater.patch(host.place) == "Python 3.14 runs from cpython-3.14.11-linux-x86_64-gnu: no newer patch."
-    words = (said / "patched").read_text().split()
-    assert words[:4] == ["python", "upgrade", "3.14", "--python-downloads-json-url"]
+    plain, *listed = (said / "patched").read_text().splitlines()
+    words = listed[0].split() if len(listed) == 1 else []
+    assert (plain, words[:4]) == ("python upgrade 3.14", ["python", "upgrade", "3.14", "--python-downloads-json-url"])
     assert Path(words[4]).parent.name.startswith(".python-20261211.")
     assert (said / "listed").read_bytes() == LISTED
     assert [each.name for each in host.place.releases.iterdir()] == ["v1.0.0"]
 
 
+def test_a_stale_patch_tag_stops_no_patch_the_release_s_uv_knows(forge: Forge) -> None:
+    """A tag whose file lists 3.14.11 and a release's uv that knows 3.14.13: the plain upgrade takes 3.14.13 first, and
+    the tag's, run after it, moves nothing down."""
+    host, said = forge.host, _patching(forge, 13)
+    forge.downloads("python-20261211", LISTED)
+    assert updater.patch(host.place) == (
+        "Python 3.14 runs from cpython-3.14.13-linux-x86_64-gnu; a unit runs the patch it started with until it is "
+        "restarted."
+    )
+    assert (said / "listed").read_bytes() == LISTED
+    assert len((said / "patched").read_text().splitlines()) == 2
+
+
 def test_a_downloads_file_its_tag_does_not_vouch_for_or_a_job_that_runs_patches_nothing(
     forge: Forge, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A build with no SHA-256 (uv installs one unchecked), a tag signed by a key the signers file does not allow, and a
-    job that still runs after the wait: each refused before uv runs, nothing of a clone left."""
+    """A build with no SHA-256 (uv installs one unchecked), a file over DOWNLOADS_MOST, a tag signed by a key the
+    signers file does not allow, and a job that still runs after the wait: each refused before uv is given a file,
+    the job's before uv runs at all, nothing of a clone left."""
     host, said = forge.host, _patching(forge)
     unchecked = {key: value for key, value in BUILD.items() if key != "sha256"}
     forge.downloads("python-20261211", json.dumps({"cpython-3.14.11": unchecked}).encode())
     with pytest.raises(updater.Refused, match="has no SHA-256 of 64 hex digits: uv would install it unchecked"):
         updater.patch(host.place)
-    forge.downloads("python-20261212", LISTED, _key(host.root, "stranger"))
-    with pytest.raises(updater.Refused, match="The tag python-20261212 is no release signed by"):
+    forge.downloads("python-20261212", b" " * updater.DOWNLOADS_MOST + LISTED)
+    over = f"The tag python-20261212's {updater.DOWNLOADS} is over {updater.DOWNLOADS_MOST} bytes."
+    with pytest.raises(updater.Refused, match=re.escape(over)):
+        updater.patch(host.place)
+    forge.downloads("python-20261213", LISTED, _key(host.root, "stranger"))
+    with pytest.raises(updater.Refused, match="The tag python-20261213 is no release signed by"):
         updater.patch(host.place)
     monkeypatch.setattr(updater, "WAIT", 0.05)
     monkeypatch.setattr(updater, "POLL", 0.01)
@@ -888,7 +915,8 @@ def test_a_downloads_file_its_tag_does_not_vouch_for_or_a_job_that_runs_patches_
     with pytest.raises(updater.Refused, match=STILL):
         updater.patch(host.place)
     assert {call[0] for call in host.calls} == {"list-units"}
-    assert not (said / "patched").exists()
+    assert (said / "patched").read_text().splitlines() == ["python upgrade 3.14"] * 3
+    assert not (said / "listed").exists()
     assert [each.name for each in host.place.releases.iterdir()] == ["v1.0.0"]
 
 
@@ -913,12 +941,13 @@ def test_a_downloads_file_is_held_whole_to_builds_each_with_its_sha_256(body: by
     assert updater.downloads(LISTED) == {"cpython-3.14.11-linux-x86_64-gnu": BUILD}
 
 
-def test_the_report_names_the_units_a_patch_left_to_restart_and_whether_the_firewall_s_table_is_loaded(
+def test_the_report_names_the_units_an_update_left_to_restart_and_whether_the_firewall_s_table_is_loaded(
     host: Host,
 ) -> None:
-    """A unit of the product whose main process runs a patch the minor link no longer points to keeps it until it is
-    restarted, read from /proc/<pid>/exe (needrestart sees no patch: X20's C); a unit on the current patch, one not the
-    product's, one stopped and a process outside the Pythons' folder are not named. The table is nft's word."""
+    """A unit of the product whose main process runs a patch the minor link no longer points to, read from
+    /proc/<pid>/exe (needrestart sees no patch: X20's C), and one needrestart's batch mode says runs a replaced library
+    (X20's H); never a job's, which runs its patch until it ends, nor a unit on the current patch, one not the
+    product's or one stopped. The table is nft's word, NO_FIREWALL where no firewall is installed."""
     pythons = host.place.pythons
     for patch in ("3.14.10", "3.14.11"):
         (pythons / f"cpython-{patch}-linux-x86_64-gnu" / "bin").mkdir(parents=True)
@@ -947,11 +976,23 @@ def test_the_report_names_the_units_a_patch_left_to_restart_and_whether_the_fire
     answering = host.root / "nft"
     answering.write_text("#!/bin/sh\nexit 0\n")
     answering.chmod(0o755)
-    place = dataclasses.replace(host.place, systemctl=systemctl, proc=host.root / "proc", nft=str(answering))
+    held = [names.SSH_AGENT_UNIT, JOB, "cron.service", names.SERVICE_UNIT]
+    needrestart = host.root / "needrestart"
+    lines = "".join(f"{updater.HELD_BACK} {unit}\\n" for unit in held)
+    needrestart.write_text(f'#!/bin/sh\n[ "$*" = "-b -r l" ] || exit 2\nprintf "NEEDRESTART-VER: 3.6\\n{lines}"\n')
+    needrestart.chmod(0o755)
+    host.place.firewall.parent.mkdir(parents=True, exist_ok=True)
+    host.place.firewall.write_text("")
+    place = dataclasses.replace(
+        host.place, systemctl=systemctl, proc=host.root / "proc", nft=str(answering), needrestart=str(needrestart)
+    )
     said = updater.report(place)
-    assert (said["restart"], said["firewall"], said["jobs"]) == ([names.SERVICE_UNIT, JOB], True, 1)
-    assert updater.report(dataclasses.replace(place, nft=updater.REFUSING))["firewall"] is False
+    assert (said["restart"], said["firewall"], said["jobs"]) == ([names.SERVICE_UNIT, names.SSH_AGENT_UNIT], True, 1)
+    refused = updater.report(dataclasses.replace(place, nft=updater.REFUSING, needrestart=updater.REFUSING))
+    assert (refused["firewall"], refused["restart"]) == (False, [names.SERVICE_UNIT])
     assert updater.report(dataclasses.replace(place, nft=str(host.root / "no-nft")))["firewall"] is None
+    host.place.firewall.unlink()
+    assert updater.report(place)["firewall"] == updater.NO_FIREWALL
 
 
 def test_the_patch_unit_runs_the_updater_with_patch_and_a_refusal_ends_it_with_exit_1(tmp_path: Path) -> None:

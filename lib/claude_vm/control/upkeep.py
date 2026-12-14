@@ -15,6 +15,8 @@ LOOPBACK: Final = "lo"
 TAILNET: Final = "tailscale0"
 WIREGUARD: Final = 41641
 SSH: Final = 22
+NEIGHBOURS: Final = ("nd-neighbor-solicit", "nd-neighbor-advert")
+ROUTERS: Final = ("nd-router-advert", "mld-listener-query")
 NFT: Final = "/usr/sbin/nft"
 PYTHON: Final = "/usr/bin/python3"
 INTERFACE: Final = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,14}\Z")
@@ -31,9 +33,9 @@ class Refused(ValueError):
 
 def table(bridge: str, owner: str | None = None) -> str:
     """The firewall's one file: names.TABLE declared, deleted and defined in one transaction, so that a second load
-    replaces it whole. Input is dropped but for loopback, established traffic, SSH and ICMP echo on the tailnet and
-    owner (the interface the owner names, if any), every other ICMP type, and WireGuard's port on all but bridge, the
-    agents' bridge; Refused where bridge or owner is no interface's name, or one of the others."""
+    replaces it whole. Input is dropped but for loopback, established and related traffic (ICMP's errors), SSH and echo
+    on the tailnet and owner (the interface the owner names, if any), NEIGHBOURS everywhere, and ROUTERS and WireGuard's
+    port on all but bridge, the agents' bridge; Refused where bridge or owner is not an interface's name, or taken."""
     answering = [TAILNET, *([] if owner is None else [owner])]
     for interface in (bridge, *answering[1:]):
         if not INTERFACE.match(interface):
@@ -46,7 +48,8 @@ def table(bridge: str, owner: str | None = None) -> str:
     for interface in answering:
         rules += [f'iifname "{interface}" tcp dport {SSH} accept']
         rules += [f'iifname "{interface}" {kind} type echo-request accept' for kind in ("icmp", "icmpv6")]
-    rules += [f"{kind} type != echo-request accept" for kind in ("icmp", "icmpv6")]
+    rules += [f"icmpv6 type {{ {', '.join(NEIGHBOURS)} }} accept"]
+    rules += [f'iifname != "{bridge}" icmpv6 type {{ {", ".join(ROUTERS)} }} accept']
     rules += [f'iifname != "{bridge}" udp dport {WIREGUARD} accept']
     body = "".join(f"    {rule}\n" for rule in rules)
     return (

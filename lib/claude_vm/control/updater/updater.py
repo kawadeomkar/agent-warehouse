@@ -71,6 +71,8 @@ PATCH_TAG = re.compile(r"python-[0-9]{8}\Z")
 DOWNLOADS = "python-downloads.json"
 DOWNLOADS_MOST = 1 << 20
 SHA256 = re.compile(r"[0-9a-f]{64}\Z")
+NO_FIREWALL = "none"
+HELD_BACK = "NEEDRESTART-SVC:"
 REFUSING = "/usr/bin/false"
 SSH_ARMOUR = b"-----BEGIN SSH SIGNATURE-----"
 ARMOUR = b"-----BEGIN "
@@ -124,9 +126,9 @@ def _systemctl(*words: str) -> tuple[int, str]:
 
 @dataclasses.dataclass(frozen=True)
 class Place:
-    """Where the updater acts, names.py's paths on a controller; systemctl, its words to its status and output; nft and
-    proc, the program and the folder the report reads; and owner, the account a folder or file it uses must be alone:
-    root, as it runs."""
+    """Where the updater acts, names.py's paths on a controller; systemctl, its words to its status and output; nft,
+    needrestart, proc and firewall, the programs, folder and file the report reads; and owner, the account a folder or
+    file it uses must be alone: root, as it runs."""
 
     releases: Path = Path(names.RELEASES)
     current: Path = Path(names.CURRENT)
@@ -136,7 +138,9 @@ class Place:
     reboot: Path = Path(REBOOT_REQUIRED)
     systemctl: Callable[..., tuple[int, str]] = _systemctl
     nft: str = "nft"
+    needrestart: str = "needrestart"
     proc: Path = Path("/proc")
+    firewall: Path = Path(names.FIREWALL)
     owner: int = dataclasses.field(default_factory=os.geteuid)
     service: int = dataclasses.field(default_factory=lambda: _uid(names.SERVICE))
 
@@ -253,7 +257,7 @@ def serve(request: dict[str, Any], place: Place) -> dict[str, Any]:
 def report(place: Place) -> dict[str, Any]:
     """The release that runs, the releases kept, how many jobs run, whether the system asks for a reboot, whether an
     update a crash cut short is pending (PENDING), which the next update finishes, whether the firewall's table is
-    loaded (None where nft did not answer), and the units whose restart a patch left pending."""
+    loaded (NO_FIREWALL where no firewall is installed, None where nft did not answer), and the units to restart."""
     running = _record(place.current)
     kept = sorted(each.name for each in _listed(place.releases) if _record(each) is not None)
     return {
@@ -268,7 +272,9 @@ def report(place: Place) -> dict[str, Any]:
     }
 
 
-def _firewall(place: Place) -> bool | None:
+def _firewall(place: Place) -> bool | str | None:
+    if not os.path.lexists(place.firewall):
+        return NO_FIREWALL
     try:
         status, _, _ = _call([place.nft, "list", "table", "inet", names.TABLE], "/")
     except Refused:
@@ -277,8 +283,30 @@ def _firewall(place: Place) -> bool | None:
 
 
 def _restarts(place: Place) -> list[str]:
-    """The product's active units whose main process runs a patch of PYTHON under place.pythons that its minor link no
-    longer points to: each keeps that patch until it is restarted."""
+    """The product's units but a job's that run what an update replaced: a main process on a patch of PYTHON under
+    place.pythons that its minor link no longer points to, or a library needrestart's batch mode names. A job runs its
+    patch until it ends."""
+    found = [*_patched(place), *_held_back(place)]
+    return list(dict.fromkeys(found))
+
+
+def _restartable(unit: str) -> bool:
+    return _template(unit) in names.UNITS and _template(unit) != names.JOB_UNIT
+
+
+def _held_back(place: Place) -> list[str]:
+    """The product's units needrestart's batch mode, listing alone, says run a replaced library (HELD_BACK); none
+    where it does not run."""
+    try:
+        status, out, _ = _call([place.needrestart, "-b", "-r", "l"], "/")
+    except Refused:
+        return []
+    lines = out.decode(errors="replace").splitlines() if status == 0 else []
+    held = [line.removeprefix(HELD_BACK).strip() for line in lines if line.startswith(HELD_BACK)]
+    return [unit for unit in held if _restartable(unit)]
+
+
+def _patched(place: Place) -> list[str]:
     target = _minor(place)
     if target is None:
         return []
@@ -290,7 +318,7 @@ def _restarts(place: Place) -> list[str]:
         words = line.split()
         if words and words[0] == "\u25cf":
             words = words[1:]
-        if len(words) < 3 or _template(words[0]) not in names.UNITS or words[2] != "active":
+        if len(words) < 3 or not _restartable(words[0]) or words[2] != "active":
             continue
         status, pid = place.systemctl("show", "--property=MainPID", "--value", words[0])
         if status != 0 or not pid.strip().isdigit() or pid.strip() == "0":
@@ -313,9 +341,9 @@ def _minor(place: Place) -> Path | None:
 
 
 def patch(place: Place) -> str:
-    """The newest patch of PYTHON the running release's uv installs under place.pythons, once no job runs: from the
-    downloads file of the newest PATCH_TAG of the release's repository, its tag checked as a release's is, where one is
-    published, else from the builds that uv knows. Refused where a check fails, before uv runs."""
+    """The newest patch of PYTHON the running release's uv installs under place.pythons, once no job runs: first of the
+    builds that uv knows, then of the downloads file of the newest PATCH_TAG of the release's repository, its tag
+    checked as a release's is, where one is published. uv never moves down. Refused where a check fails."""
     running = _record(place.current)
     if running is None:
         raise Refused(f"{place.current} names no release the updater installed: nothing is patched.")
@@ -335,11 +363,12 @@ def patch(place: Place) -> str:
         _made(place, place.pythons)
         _made(place, place.cache)
         before = _minor(place)
+        argv = [str(uv), "python", "upgrade", PYTHON]
+        _out(argv, place.pythons, "uv python upgrade", _uv(place), SYNC)
         with _manifest(place, running["repository"]) as listed:
-            argv = [str(uv), "python", "upgrade", PYTHON]
             if listed is not None:
                 argv += ["--python-downloads-json-url", str(listed)]
-            _out(argv, place.pythons, "uv python upgrade", _uv(place), SYNC)
+                _out(argv, place.pythons, "uv python upgrade", _uv(place), SYNC)
         after = _minor(place)
     now = after.name if after else "nothing"
     if before == after:

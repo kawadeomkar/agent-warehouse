@@ -1,15 +1,15 @@
 """A controller's upkeep (lib/claude_vm/control/upkeep.py; docs/architecture/engine/11-control.md §16.11).
 
 The firewall is one table of the product's own in one file that declares, deletes and defines it, so a second load
-replaces it where the table alone would add every rule again (X35's E1, E2), loaded by a unit of its own that checks
-the file first and on stop deletes that table alone, never through nftables.service, whose start and stop flush every
-table, Tailscale's too (E3). Input is dropped but for loopback, established traffic, SSH and ICMP echo on the tailnet
-and the interface the owner names, the other ICMP types everywhere (IPv6's neighbours and path MTU need them), and
-WireGuard's port on all but the agents' bridge: nothing answers there (the coordinator's ruling on X35's B4). The
-weekly patch is a timer and a one-shot unit that runs the updater's patch with uv writing no link outside its folder
-(X20's F); needrestart's one line leaves every unit of the product alone (X20's H); unattended-upgrades never reboots.
-The lane cannot run `nft -c` (it needs CAP_NET_ADMIN), so the table is held by its text here and checked by nft in
-L17's scenario and in its unit's own ExecStartPre=.
+replaces it where the table alone would add every rule again (X35's E1, E2), loaded by a unit of its own that checks the
+file first and on stop deletes that table alone, never through nftables.service, whose start and stop flush every table,
+Tailscale's too (E3). Input is dropped but for loopback, established and related traffic (ICMP's errors), SSH and echo
+on the tailnet and the interface the owner names, IPv6's neighbour messages everywhere, and router advertisements,
+listener queries and WireGuard's port on all but the agents' bridge: nothing answers there, no timestamp nor listener
+report either (the coordinator's ruling on X35's B4; review 465's H1). The weekly patch is a timer and a one-shot unit
+that runs the updater's patch with uv writing no link outside its folder (X20's F); needrestart's one line leaves every
+unit of the product alone (X20's H); unattended-upgrades never reboots. The lane runs no `nft` unprivileged (it needs
+CAP_NET_ADMIN), so the table is held by its text here, and by nft in L17's scenario and its unit's own ExecStartPre=.
 """
 
 from __future__ import annotations
@@ -39,8 +39,8 @@ table inet agent_warehouse {
     iifname "eth0" tcp dport 22 accept
     iifname "eth0" icmp type echo-request accept
     iifname "eth0" icmpv6 type echo-request accept
-    icmp type != echo-request accept
-    icmpv6 type != echo-request accept
+    icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert } accept
+    iifname != "agents0" icmpv6 type { nd-router-advert, mld-listener-query } accept
     iifname != "agents0" udp dport 41641 accept
   }
 }
@@ -48,14 +48,19 @@ table inet agent_warehouse {
 
 
 def test_the_table_answers_on_the_tailnet_and_the_owner_s_interface_alone_and_replaces_itself() -> None:
-    """X35's draft with the owner's line, as one transaction that replaces the table, and the ruling's two narrowings:
-    ICMP echo only where SSH is answered, WireGuard's port on every interface but the agents' bridge."""
+    """X35's draft with the owner's line, as one transaction that replaces the table, and the ruling's narrowings: echo
+    only where SSH is answered; of ICMP's other types, IPv6's neighbours alone everywhere, router advertisements and
+    listener queries and WireGuard's port on every interface but the agents' bridge (review 465's H1)."""
     assert upkeep.table("agents0", "eth0") == WITH_OWNER
     without = upkeep.table("agents0")
     assert without == "".join(line for line in WITH_OWNER.splitlines(keepends=True) if '"eth0"' not in line)
     head = without.splitlines()[:3]
     assert head == [f"table inet {names.TABLE}", f"delete table inet {names.TABLE}", f"table inet {names.TABLE} {{"]
     assert "flush" not in without
+    assert [line for line in without.splitlines() if "icmp" in line and "echo-request" not in line] == [
+        f"    icmpv6 type {{ {', '.join(upkeep.NEIGHBOURS)} }} accept",
+        f'    iifname != "agents0" icmpv6 type {{ {", ".join(upkeep.ROUTERS)} }} accept',
+    ]
 
 
 @pytest.mark.parametrize(

@@ -597,7 +597,7 @@ async def test_the_health_record_says_each_of_its_parts(tmp_path: Path) -> None:
             )
         )
         await service.scheduler.tick(service.api)
-        times = iter([10.0, 75.5, 80.0, 85.0, 90.0, 95.0])
+        times = iter([10.0, 75.5, 80.0, 85.0, 90.0, 95.0, 100.0])
         said_backups: list[Mapping[str, object] | None] = [{"at": 800, "check": "ok"}]
 
         async def backup() -> Mapping[str, object] | None:
@@ -606,6 +606,7 @@ async def test_the_health_record_says_each_of_its_parts(tmp_path: Path) -> None:
             return said_backups.pop()
 
         reports: list[Mapping[str, object]] = [
+            {"ok": True, "firewall": health.NO_FIREWALL, "restart": []},
             {"ok": True, "firewall": "yes", "restart": [names.SERVICE_UNIT, 1]},
             {"ok": True, "firewall": True, "restart": [names.SERVICE_UNIT]},
         ]
@@ -633,6 +634,7 @@ async def test_the_health_record_says_each_of_its_parts(tmp_path: Path) -> None:
         later = await record.record()
         assert (later["restart_pending"], later["sealed"], later["uptime"], later["backup"]) == (True, None, 70, None)
         assert (later["firewall"], later["restart"]) == (None, None)
+        assert ((await record.record())["firewall"], health.NO_FIREWALL) == (updater.NO_FIREWALL, updater.NO_FIREWALL)
         assert ((await record.record())["firewall"], reports) == (None, [])
         await service.store.write(
             lambda connection: connection.executemany(

@@ -29,6 +29,7 @@ SSH_PORT: Final = 22
 TABLES: Final = ("/proc/net/tcp", "/proc/net/tcp6")
 LISTEN: Final = "0A"
 REBOOT_REQUIRED: Final = "/run/reboot-required"
+NO_FIREWALL: Final = "none"
 TABLE_MOST: Final = 1 << 20
 REPORT: Final = b'{"request": "report"}\n'
 REPORT_MOST: Final = 1 << 16
@@ -155,7 +156,7 @@ class Health:
             "disk_free": await _part(functools.partial(asyncio.to_thread, _free, self.folder)),
             "listening": await _part(functools.partial(asyncio.to_thread, listening, self.tables)),
             "restart_pending": await _part(functools.partial(asyncio.to_thread, self.reboot.exists)),
-            "firewall": firewall if isinstance(firewall, bool) else None,
+            "firewall": firewall if isinstance(firewall, bool) or firewall == NO_FIREWALL else None,
             "restart": restart if isinstance(restart, list) and all(isinstance(at, str) for at in restart) else None,
         }
 
