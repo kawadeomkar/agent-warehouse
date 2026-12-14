@@ -75,11 +75,13 @@ already trusted, else a fingerprint shown and kept only on the person's yes or w
 none of the host's own is refused. Every later connection's token goes only on a connection whose certificate verified
 against that anchor, and follows no redirect ([§16.5](engine/5-pve.md#165-pve--the-typed-proxmox-client-and-the-one-table-of-privileges)).
 
-**What the token reaches beyond the fleet** (experiment 6, on Proxmox VE 9.2.21):
+**What the token reaches beyond the fleet** (experiment 6, on Proxmox VE 9.2.21; experiment 6a, on 9.2.27):
 
-- **A pool is no secret.** Any token on the host, another fleet's included, reads every pool's comment and member list
-  by the pool's name (`GET /pools?poolid=` asks no privilege). So the fleet's mark, which holds the fleet's ID alone,
-  is no secret, and `proxmox_audit_scope: pool` keeps the token from reading other VMs, not from knowing a pool's
+- **A pool is no secret.** On 9.2.21 any token on the host, another fleet's included, reads every pool's comment and
+  member list by the pool's name (`GET /pools?poolid=` asks no privilege there). On 9.2.27 that read asks `Pool.Audit`
+  on the pool, which the engine's role holds on its own pool alone, so a token reads only the pools it holds that on;
+  the versions between were not tried. So the fleet's mark, which holds the fleet's ID alone, is held to be no secret,
+  and `proxmox_audit_scope: pool` keeps the token from reading other VMs, not, on 9.2.21, from knowing a pool's
   members.
 - **The token can grant on its own VMs.** It holds `VM.Allocate` on the pool's members, which lets it grant there, to
   any user or token, a role no wider than its own and without propagation, never wider. Nothing of the product's sends

@@ -1251,6 +1251,35 @@ def test_a_configure_takes_the_key_off_before_its_system_layer(made_fleet, fleet
     assert [text for text in steps if text.startswith("delta: layer 1 did not")], steps
 
 
+def test_a_stopped_vm_with_remove_key_runs_its_start_and_its_key_both_drawn_as_run(
+    made_fleet, fleet_job, fleet_heard, swapped
+) -> None:
+    # Card C60: a plan that starts a stopped VM and takes a key off it declares both steps, and runs both as before:
+    # neither passed over, every event taken by the model of what the run declares.
+    from harness import _pve
+    from test_aw_configure import _configured, _provisioned
+
+    from claude_vm.runs import model
+
+    [(vmid, delta)] = _provisioned(made_fleet, "delta").values()
+    swapped.machines[delta.identity] = delta
+    swapped.found = desired.Found({"common": {"paths": {}}}, ())
+    path = _keys_file(delta, False)
+    _pve(made_fleet.base, "POST", f"nodes/pve/qemu/{vmid}/status/stop")
+    plan = configure.Plan.read(None, True, _fingerprint(A))
+    [done] = _configured(("delta",), plan, fleet_job)
+    assert done.outcome == "succeeded" and made_fleet.status(vmid) == "running", done
+    assert path.read_text() == "\n".join(KEPT) + "\n"
+    run = model.Run(configure.declared(plan), 0.0)
+    for event in fleet_heard:
+        run.feed(event, 1.0)
+    for key in ("start", "key"):
+        assert run.state(configure.STAGE, key) == "done" and not run.progress(configure.STAGE, key).passed, key
+    staged = [event for event in fleet_heard if event.kind == "step" and event.data.get("stage")]
+    begun = [event.text for event in staged if "outcome" not in event.data]
+    assert begun[:3] == ["start", "reach", "key"], begun
+
+
 @pytest.fixture
 def made_fleet(home, tmp_path):
     from pki import proxmox_pki

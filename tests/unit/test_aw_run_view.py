@@ -384,6 +384,76 @@ def test_a_run_of_one_stage_is_drawn_as_its_steps_as_todays() -> None:
     assert view.ended_lines(2.0) == [f"✓ {'configure / common':<28} {'':<36} 2.0 s"]
 
 
+# A run of one stage that passes over a step it declared (card C60), as configure does a running VM's start.
+PASSING = Declared(
+    "deploy",
+    (
+        Stage(
+            "configure",
+            "configure",
+            steps=(
+                Step("start", "start"),
+                Step("reach", "reach"),
+                Step("system", "system layer"),
+                Step("home", "home"),
+            ),
+        ),
+    ),
+)
+PASSES_THE_START = [
+    (0.0, _event("stage", "alpha", "configure")),
+    (0.0, _event("step", "alpha", "start", stage="configure", outcome="skipped")),
+    (0.5, _event("step", "alpha", "reach", stage="configure")),
+]
+
+
+def test_a_step_passed_over_is_drawn_passed_never_to_come_and_said_neither_off_a_terminal_nor_in_the_summary() -> None:
+    # Card C60: a step a run declared and ended skipped with no begin is passed over. Drawn so from then on, never to
+    # come, it did nothing: off a terminal and in the summary it is said nowhere, where a step begun and then skipped
+    # (the system layer, left out) is said as before.
+    said: list[str] = []
+    view = _fed(PASSES_THE_START, declared=PASSING, said=said)
+    run = view.run
+    assert run.state("configure", "start") == "skipped" and run.progress("configure", "start").passed
+    for rows in (30, 4):
+        frame = _plain(view.frame(0.5, 100, rows, "⠋", color=False))
+        assert not any(re.search(r"○ (then .*)?\bstart\b", line) for line in frame), frame
+    assert any(line.startswith(" – start ") for line in _plain(view.frame(0.5, 100, 30, "⠋", color=False)))
+    for now, event in [
+        (1.0, _event("step", "alpha", "reach", stage="configure", outcome="done")),
+        (1.0, _event("step", "alpha", "system", stage="configure")),
+        (1.0, _event("step", "alpha", "system", stage="configure", outcome="skipped")),
+        (1.5, _event("step", "alpha", "home", stage="configure")),
+        (2.0, _event("step", "alpha", "home", stage="configure", outcome="done")),
+        (2.0, _event("stage", "alpha", "configure", outcome="done")),
+        (2.0, _event("end", None, "", outcome="succeeded", exit=0)),
+    ]:
+        run.feed(jobs.Event(now, *event), now)
+        said += view.ended_lines(now)
+    assert not run.progress("configure", "system").passed
+    assert [line.split()[:3] for line in said] == [
+        ["✓", "configure", "/"],
+        ["–", "configure", "/"],
+        ["✓", "configure", "/"],
+    ], said
+    assert not any("start" in line for line in said), said
+    summary = _plain(view.summary(2.0, 100, color=False))
+    rows = [line.split()[1] for line in summary[3:] if line.startswith(" ") and line[1] in "✓–"]
+    assert rows == ["reach", "system", "home"], summary
+    # A step one machine passes over and another runs is no step passed over: it is said, with its time.
+    fleet = _fed(
+        [
+            *PASSES_THE_START[:2],
+            (0.0, _event("stage", "beta", "configure")),
+            (0.0, _event("step", "beta", "start", stage="configure")),
+            (0.5, _event("step", "beta", "start", stage="configure", outcome="done")),
+        ],
+        machines=("alpha", "beta"),
+        declared=PASSING,
+    )
+    assert fleet.run.state("configure", "start") == "done" and not fleet.run.progress("configure", "start").passed
+
+
 # Moments of every canned run, each drawn at a time of its own.
 MOMENTS = [
     (ONE_TO_CONFIGURE, ("alpha",), 119.5),

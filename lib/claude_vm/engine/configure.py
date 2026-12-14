@@ -15,7 +15,8 @@ members, lib/claude_vm/vpn/, made from what `vpn-join` saw), in one write; there
 Tailscale did not fail, the digest the VM converged to and what the helper's present read after its last layer-1
 child (guest/desired.py; step 5); where layer 1 was left out, that read cleared if the VM reads otherwise at the end.
 
-**The steps of one VM**, each an event of the run:
+**The steps of one VM**, each an event of the run (those its options rule out undeclared, `declared`, and a declared
+one it passes over by what the run reads ended skipped before it is reached, `Configuring._passed`):
 
 1. Read by a changing read (fleet.requested): a VM the fleet may not change refuses the run where it is named, and is
    left out and said where none is; each target carries its Owned. A VM whose record is not provisioned fails, naming
@@ -122,6 +123,11 @@ STEPS = (
 DECLARED = Declared("deploy", (Stage(STAGE, "configure", steps=STEPS),))
 TAILSCALE = "tailscale"
 LAYER_2 = ("claude_code", "github_projects", TAILSCALE)
+PART_STEPS = {
+    "claude_code": ("claude-install", "claude-settings", "remote-control"),
+    "github_projects": ("github-auth", "clones"),
+    TAILSCALE: ("vpn-join",),
+}
 FOLLOWS = ("claude_code_sign_in_follows", "github_projects_sign_in_follows", "tailscale_sign_in_follows")
 SYSTEM_PARTS = tuple(part for part in system.PARTS if part not in LAYER_2)
 SUDO = remote.SUDO
@@ -283,6 +289,26 @@ class Plan:
     def system_parts(self) -> tuple[str, ...]:
         """The parts asked that the system play runs, in its order."""
         return tuple(part for part in SYSTEM_PARTS if part in self.parts)
+
+
+def declared(plan: Plan, *, check: bool = False) -> Declared:
+    """What a configure of plan declares, as the live view draws it: the steps it may run (card C60). Its options rule
+    a step out: start without --start, the key without --remove-key, a part --tags leaves out (the system layer where
+    it leaves out all three of layer 1's); a dry run (check, dry_run.Checking) reads the VM over reach, the system
+    layer (Tailscale's package among it) and layer 2's steps alone. A step the run passes over by what it reads of a
+    VM or its host ends skipped there instead (Configuring._passed)."""
+    parts = plan.parts
+    if check:
+        kept = {"reach", *(("system",) if plan.system_parts or TAILSCALE in parts else ())}
+    else:
+        kept = {"reach", "home", "alias", *(("system",) if plan.system_parts else ())}
+        kept |= {"start"} if plan.start else set()
+        kept |= {"key"} if plan.remove_key else set()
+        kept |= {TAILSCALE} if TAILSCALE in parts else set()
+    kept.update(key for part in LAYER_2 if part in parts for key in PART_STEPS[part])
+    return Declared(
+        DECLARED.title, (Stage(STAGE, "configure", steps=tuple(each for each in STEPS if each.key in kept)),)
+    )
 
 
 def layer_2(part: str) -> tuple[steps.AnyStep, ...]:
@@ -697,7 +723,21 @@ class Configuring:
                 await later
                 await self._give_back()
 
+    def _passed(self) -> None:
+        """The declared steps this VM passes over by what the run read of it and its host, ended skipped before anything
+        runs, so that none is drawn to come (declared): the chain's start where the VM runs, Tailscale's package where
+        vpn is not tailscale, the alias where the run writes none."""
+        passed = (
+            ("start", self.plan.start and self.target.running),
+            (TAILSCALE, TAILSCALE in self.plan.parts and self.values.get("vpn") != TAILSCALE),
+            ("alias", self.rules is None),
+        )
+        for key, passes in passed:
+            if passes:
+                self.step(key, "skipped")
+
     async def _change(self, found: record.Record) -> None:
+        self._passed()
         target = self.target
         automation = self._automation(found)
         if not target.running:

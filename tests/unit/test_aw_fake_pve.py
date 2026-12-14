@@ -611,16 +611,6 @@ def test_sdn_is_listed_empty_to_every_token(fleet: str) -> None:
     assert _ok(fleet, "GET", "cluster/resources", _token(fleet, "engine@pve", "aw"), type="sdn") == []
 
 
-def test_a_pool_is_read_by_its_poolid_to_any_token_with_every_member(fleet: str) -> None:
-    """Experiment 6 (least/d-Pool.Audit): GET /pools?poolid= is answered to a token that holds nothing on the pool, its
-    comment and every member listed."""
-    _ok(fleet, "POST", "pools", poolid="fleet", comment="kept")
-    _ok(fleet, "PUT", "pools", poolid="fleet", vms="9010,9011")
-    _user(fleet, "engine@pve", "VM.Audit", path="/vms/9012")
-    (pool,) = _ok(fleet, "GET", "pools", _token(fleet, "engine@pve", "aw"), poolid="fleet")
-    assert (pool["comment"], [member["vmid"] for member in pool["members"]]) == ("kept", [9010, 9011])
-
-
 def test_today_s_tokens_are_answered_by_the_fixture_table_and_the_whole_role_as_before(fleet: str) -> None:
     # Whatever the ACL entries hold, which answer only the tokens made through the API.
     _user(fleet, "ansible@pve", "VM.Audit")
@@ -1572,7 +1562,6 @@ def test_a_listing_shows_the_engine_s_token_only_what_its_rows_name_on_each_entr
     assert [s["storage"] for s in _ok(base, "GET", "nodes/pve/storage", token)] == ["local-lvm"]
     assert [s["storage"] for s in _ok(base, "GET", "cluster/resources", token, type="storage")] == ["local-lvm"]
     assert [p["poolid"] for p in _ok(base, "GET", "pools", token)] == [ENGINE_POOL]
-    assert [p["poolid"] for p in _ok(base, "GET", "pools", token, poolid="other")] == ["other"]
     assert _ok(base, "GET", "nodes/pve/network", token) == []
     assert not any("maxcpu" in node for node in _ok(base, "GET", "cluster/resources", token, type="node"))
     engine_grant(base, "/sdn/zones/localnetwork/vmbr0", "SDN.Use")
@@ -1601,7 +1590,8 @@ def test_decided_log_names_every_row_a_request_was_decided_by_and_no_other(enfor
     its pool's, and not the storage's or the node's it filed; a read logs its row on its path; a write of one key its
     first check, any VM.Config.*, and the row that covers it and no other row of the write; a clone each of its four
     rows on its path, and of a source with no network card three, its bridges' placed on no path; its task, read by
-    the token that made it, nothing; and a call that needs nothing its row, by nothing."""
+    the token that made it, nothing; a call that needs nothing its row, by nothing; and the pool read its row on the
+    pool its poolid names, or with none by the listing."""
     base, token = enforced
     log = tmp_path / "pve" / "decided.log"
 
@@ -1633,6 +1623,11 @@ def test_decided_log_names_every_row_a_request_was_decided_by_and_no_other(enfor
     assert logged == sorted((row, "path", "POST", f"/{CLONE}") for row in clone[:3])
     _, logged = decided("GET", "version")
     assert logged == [(_row("version"), "nothing", "GET", "/version")]
+    # The pool read: its row on the pool its poolid names, and with no poolid, as a listing of the pools.
+    _, logged = decided("GET", "pools", poolid=ENGINE_POOL)
+    assert logged == [(_row("pool"), "path", "GET", "/pools")]
+    _, logged = decided("GET", "pools")
+    assert logged == [(_row("pool"), "listing", "GET", "/pools")]
 
 
 def test_a_listing_of_a_type_proxmox_s_schema_refuses_is_a_400_to_a_made_token_and_today_s_keep_their_answer(
@@ -1798,6 +1793,28 @@ def test_a_clone_that_names_no_storage_is_held_on_every_storage_its_source_s_dis
         engine_grant(base, "/storage/tank", "Datastore.AllocateSpace")
         upid = _ok(base, "POST", CLONE, token, newid=9021, name="two", pool=ENGINE_POOL)
         assert _task(base, upid)["exitstatus"] == "OK"
+
+
+def test_a_pool_is_read_by_its_poolid_only_with_pool_audit_on_it_and_then_with_every_member(enforced) -> None:
+    """Experiment 6a (Proxmox VE 9.2.27; card B39): GET /pools?poolid= asks Pool.Audit on the pool, a token without it
+    refused in Proxmox's words for a pool that is there and one that is not, which is Proxmox's 500 only to a token
+    that holds it; one that holds it is answered the comment and every member, one it may not read among them
+    (experiment 6, (h))."""
+    base, token = enforced
+    _ok(base, "POST", "pools", poolid="other", comment="kept")
+    _ok(base, "PUT", "pools", poolid="other", vms="9011")
+    for pool in ("other", "absent"):
+        assert _call(base, "GET", "pools", token, poolid=pool) == _refused(f"/pool/{pool}", "Pool.Audit")
+    # Placed by its poolid alone, never by a pool parameter Proxmox's schema does not have there (review 462, 5).
+    refused = _refused("/pool/other", "Pool.Audit")
+    assert _call(base, "GET", "pools", token, poolid="other", pool=ENGINE_POOL) == refused
+    _ok(base, "PUT", "access/acl", path="/vms/9010", roles="NoAccess", tokens=token[0])
+    (pool,) = _ok(base, "GET", "pools", token, poolid=ENGINE_POOL)
+    assert [member["vmid"] for member in pool["members"]] == [9000, 9010]
+    engine_grant(base, "/pool", "Pool.Audit")
+    (pool,) = _ok(base, "GET", "pools", token, poolid="other")
+    assert (pool["comment"], [member["vmid"] for member in pool["members"]]) == ("kept", [9011])
+    assert _call(base, "GET", "pools", token, poolid="absent") == (500, "pool 'absent' does not exist")
 
 
 def test_a_node_the_cluster_does_not_have_is_the_403_on_its_path(enforced) -> None:

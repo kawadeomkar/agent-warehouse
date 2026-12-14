@@ -66,7 +66,7 @@ PRIVILEGE = re.compile(rf"\b(?:{GROUPS})\.[A-Z][A-Za-z]*(?:\.[A-Z][A-Za-z]*)*")
 # noagent token, the listings' filters, a storage's disks - with GET /pools' Pool.Audit (card A4) and a node's status's
 # Sys.Audit with its 403 (card B2). What a call needs of a made token is the table's, never a name added here, but
 # for the checks Proxmox makes on a call the engine never sends, which the fake answers as the host did
-# (DECLARED_AUDIT: card A21; POOLS_LISTED: card E14).
+# (DECLARED_AUDIT: card A21).
 TODAYS = Counter(
     {
         "Datastore.AllocateSpace": 1,
@@ -137,7 +137,7 @@ def test_the_fake_and_the_harness_hold_no_privilege_name_of_their_own() -> None:
     """The fake reads the table and keeps none: outside today's whole role and Proxmox's declared checks, its code
     names only what it named for today's tokens; and the harness names none, the engine's role being made from the
     table."""
-    assert _names(FAKES / "fake_pve_api.py", ("ROLE", "DECLARED_AUDIT", "POOLS_LISTED")) == TODAYS
+    assert _names(FAKES / "fake_pve_api.py", ("ROLE", "DECLARED_AUDIT")) == TODAYS
     assert _names(REPO / "tests" / "unit" / "harness.py") == Counter()
     assert "from claude_vm.pve import privileges" in (FAKES / "fake_pve_api.py").read_text()
 
@@ -233,8 +233,11 @@ def test_a_request_is_its_call_s_rows_each_with_the_acl_path_its_own_path_names(
         (("Datastore.Audit",), ("storage",), ("/storage/local-lvm",)),
         (("VM.Config.Disk",), ("vm",), (None,)),
     ]
-    # The pool read by its poolid needs nothing (experiment 6, least/d-Pool.Audit).
-    assert [(call.privilege, at) for call, at in for_request("GET", "/pools")] == [(None, ())]
+    # The pool read by its poolid asks Pool.Audit on that pool from Proxmox VE 9.2.27 (experiment 6a; card B39): the
+    # path names no pool, so the fake places the row on the pool its poolid names.
+    assert [(call.privileges, call.kinds, at) for call, at in for_request("GET", "/pools")] == [
+        (("Pool.Audit",), ("pool",), (None,))
+    ]
     # A listing's rows name no path: each entry is held to them, any of a row's privileges letting it through.
     listed = for_request("GET", "/cluster/resources")
     assert {call.on for call, _ in listed} == {"vm", "storage", "pool", "node"} and {at for _, at in listed} == {

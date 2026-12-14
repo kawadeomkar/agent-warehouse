@@ -761,6 +761,10 @@ def test_a_token_proxmox_does_not_take_for_the_pool_writes_nothing(fake, secret_
     if which != "pool":
         assert f"was not taken for the pool {ENGINE_POOL}, so nothing shows the fleet" in ran.stderr, ran
         assert "its secret, its expiry and its user's" in ran.stderr and "grant" not in ran.stderr
+    else:
+        # A pool the token holds no Pool.Audit on, or that is not there: the 403, taken (card B39; review 462, 1).
+        assert "(403)" in ran.stderr and "was taken, but reading the pool elsewhere needs Pool.Audit" in ran.stderr, ran
+        assert "Check the pool's name" in ran.stderr and "its secret, its expiry" not in ran.stderr
     assert _files() == files
     _sealed(fake.secret)
 

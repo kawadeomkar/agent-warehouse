@@ -152,6 +152,21 @@ def _steps(heard, machine) -> list[tuple[str, str]]:
     ]
 
 
+def test_a_login_declares_only_the_sign_ins_it_asks() -> None:
+    # Card C60: login --only <provider> declares that sign-in alone, so the two it never asks are never drawn to come.
+    assert login.declared(None) is login.DECLARED
+    signing_in, finish = login.DECLARED.stages
+    for only in login.ORDER:
+        asked, then = login.declared(only).stages
+        assert [each.key for each in asked.steps] == [only] and then == finish
+        assert (asked.key, asked.label, asked.each_machine) == (
+            signing_in.key,
+            signing_in.label,
+            signing_in.each_machine,
+        )
+    assert [each.key for each in signing_in.steps] == list(login.ORDER)
+
+
 def test_each_machine_in_turn_each_sign_in_in_order_then_the_work_after_once_the_last_prompt_is_answered(job) -> None:
     calls: list[tuple] = []
     _queued(job, [Stood("claude", calls), Stood("github", calls)])

@@ -63,7 +63,7 @@ from aw_machine import (
 )
 from fleet_fixture import ROUTE, Template
 from harness import REPO, _pve
-from live_kit import ESCAPES
+from live_kit import ESCAPES, SYNC_ON
 from pki import proxmox_pki
 from test_aw_claims import _theirs
 from test_aw_create import FIRST, SECOND, Made, _making, _ok, _open
@@ -390,10 +390,17 @@ def swapped(monkeypatch, tmp_path, made, engine_guard) -> Swapped:
 
 
 def _configured(
-    names: tuple[str, ...], plan: configure.Plan, job: jobs.Job, short: Path | None = None, kept: list | None = None
+    names: tuple[str, ...],
+    plan: configure.Plan,
+    job: jobs.Job,
+    short: Path | None = None,
+    kept: list | None = None,
+    *,
+    aliased: bool = True,
 ) -> tuple[configure.Configured, ...]:
     """The frame run in this process, against the fleet's host as a run opens it: its environment's HOME short where
-    given, short enough for a shared connection's socket in its .ansible/cp; its context put in kept, where given."""
+    given, short enough for a shared connection's socket in its .ansible/cp; its context put in kept, where given; its
+    aliases off where aliased is false, as claude_ssh_config: false has them."""
     where = paths.home(REPO)
 
     async def body() -> tuple[configure.Configured, ...]:
@@ -404,7 +411,7 @@ def _configured(
             kept.append(ctx)
         with fleet.connect(where, hosts.reach(hosts.Layout(where), Request())) as opened:
             environ = opened.environ if short is None else {**opened.environ, "HOME": str(short)}
-            host = dataclasses.replace(opened, environ=environ)
+            host = dataclasses.replace(opened, environ=environ, aliases=opened.aliases and aliased)
             return await configure.configure(ctx, host, names, plan)
 
     return asyncio.run(body())
@@ -998,6 +1005,113 @@ def test_a_stopped_vm_is_started_first_where_the_plan_says(made, job, heard, swa
     written = [entry["path"].rsplit("/", 2)[-2:] for entry in made.writes(sent)]
     # The start, after the run's line on it, and the record written, then cleared (card G22).
     assert written == [[str(vmid), "config"], ["status", "start"], [str(vmid), "config"], [str(vmid), "config"]]
+
+
+@pytest.mark.parametrize("aliased", [True, False], ids=["an alias written", "no alias written"])
+def test_a_running_vm_s_start_is_passed_over_before_it_is_reached_and_no_declared_step_is_left_to_come(
+    made, job, heard, swapped, aliased
+) -> None:
+    # Card C60: the chain's --start on a VM that runs: its start, declared, ends skipped with no begin before the VM
+    # is reached, and stays so; every event the run emits is one the model takes of what it declares. Tailscale's
+    # package, declared, is passed over where vpn is not tailscale, and the alias where the run writes none (review
+    # 460, finding 2). Layer 2 runs nothing here (Swapped), so its steps alone are left to come.
+    [(vmid, machine)] = _provisioned(made, "delta").values()
+    swapped.machines[machine.identity] = machine
+    plan = configure.Plan.read(None, True)
+    [done] = _configured(("delta",), plan, job, aliased=aliased)
+    assert done.outcome == "succeeded" and made.status(vmid) == "running"
+    run = model.Run(configure.declared(plan), 0.0)
+    declared = [step.key for step in run.declared.stages[0].steps]
+    assert "start" in declared and "key" not in declared
+    reached = 0
+    for event in heard:
+        if event.kind == "step" and event.text == "reach" and "outcome" not in event.data:
+            reached += 1
+            assert run.state(configure.STAGE, "start") == "skipped", event
+            assert run.progress(configure.STAGE, "start").passed
+        run.feed(event, 1.0)
+    assert reached == 1 and run.state(configure.STAGE, "start") == "skipped"
+    assert [key for key in ("reach", "system", "home") if run.state(configure.STAGE, key) != "done"] == []
+    layer_2 = {key for keys in configure.PART_STEPS.values() for key in keys}
+    assert {"tailscale", "alias"} <= set(declared)
+    assert [key for key in declared if key not in layer_2 and run.state(configure.STAGE, key) == "to come"] == []
+    assert run.progress(configure.STAGE, "tailscale").passed
+    assert run.progress(configure.STAGE, "alias").passed is not aliased
+
+
+# A terminal the live view draws its region at (live_region.can_draw): not dumb, and UTF-8 for its glyphs.
+DRAWN = {"TERM": "xterm-256color", "PYTHONUTF8": "1"}
+
+
+def _frames_after(said: str, step: str) -> str:
+    """What a run at a terminal drew from the first frame on which step was under way or over, its region's escapes
+    gone (each redraw one synchronized write, SYNC_ON): a frame draws a step to come ○, and under way or over with any
+    other mark."""
+    begun = re.search(rf"[^\s○] {step}\b", said)
+    assert begun is not None, f"no frame drew {step} begun:\n{said}"
+    return said[begun.start() :]
+
+
+def test_a_configure_of_a_running_vm_draws_no_frame_after_its_reach_with_its_start_or_key_to_come(
+    made, tmp_path
+) -> None:
+    # Card C60: deploy --only configure of a running VM, without --remove-key, at a terminal: the run declares neither
+    # its start (no --start) nor the key (no --remove-key), so no frame from its reach on draws either to come, on its
+    # own row or among those folded (○ then ...). Review 459 saw both drawn so to the stage's end.
+    [(_, machine)] = _provisioned(made, "delta").values()
+    play = tmp_path / "play" / "system.yml"
+    play.parent.mkdir()
+    task = {
+        "name": "Converge common",
+        "ansible.builtin.file": {"path": "/dev/null", "state": "file"},
+        "tags": ["common"],
+    }
+    play.write_text(json.dumps([{"hosts": "all", "gather_facts": False, "tasks": [task]}]))
+    for size in ((160, 50), (100, 12)):
+        rc, output = aw_at_a_terminal(
+            "deploy",
+            "delta",
+            "--only",
+            "configure",
+            "--tags",
+            "common",
+            home=made.home,
+            env=DRAWN,
+            first_on_path=(made.root / SSH_FOLDER,),
+            layer1=Layer1(play, {machine.identity: layer1_host(machine)}),
+            size=size,
+            timeout=180,
+        )
+        said = ESCAPES.sub("", output.decode(errors="replace")).replace("\r", "")
+        assert rc == EXITS["done"] and SYNC_ON in output, said
+        after = _frames_after(said, "reach")
+        assert not re.search(r"○ (then [^\n]*)?\b(start|key taken off)\b", after), after
+        # Nor a part --tags leaves out, which the run declares no step of either.
+        assert not re.search(r"○ (then [^\n]*)?\b(Claude Code|GitHub's sign-in|checkouts|Tailscale)\b", after), after
+
+
+def test_a_provision_of_a_vm_there_and_running_draws_no_frame_after_its_address_with_a_step_it_passed_to_come(
+    made,
+) -> None:
+    # Card C60: deploy --only provision of a VM there already and running: its clone, its settings, its resize and its
+    # start are passed over where the run decides it, so no frame from its address on draws one to come.
+    _provisioned(made, "delta")
+    rc, output = aw_at_a_terminal(
+        "deploy",
+        "delta",
+        "--only",
+        "provision",
+        home=made.home,
+        env=DRAWN,
+        first_on_path=(made.root / SSH_FOLDER,),
+        size=(160, 50),
+        timeout=180,
+    )
+    said = ESCAPES.sub("", output.decode(errors="replace")).replace("\r", "")
+    assert rc == EXITS["done"] and SYNC_ON in output, said
+    after = _frames_after(said, "address")
+    assert not re.search(r"○ (then [^\n]*)?\b(clone|settings|resize|start)\b", after), after
+    assert re.search(r"– clone\b", after) and re.search(r"– start\b", after), after
 
 
 def test_a_stop_during_the_agent_s_wait_of_a_vm_it_starts_ends_that_vm_stopped(made, job, heard, swapped) -> None:

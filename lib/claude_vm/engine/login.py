@@ -126,6 +126,16 @@ class Provider(Protocol):
     async def after(self, targets: Sequence[Target]) -> dict[str, str]: ...
 
 
+def declared(only: str | None) -> Declared:
+    """What a run declares, as the live view draws it: --only's one sign-in, or every one, so that no provider it never
+    asks is drawn to come (card C60)."""
+    if only is None:
+        return DECLARED
+    signing, finish = DECLARED.stages
+    asked = dataclasses.replace(signing, steps=tuple(each for each in signing.steps if each.key == only))
+    return Declared(DECLARED.title, (asked, finish))
+
+
 def providers(only: str | None, *, host: fleet.Host | None, route: routes.Route | None) -> tuple[Provider, ...]:
     """The providers a run signs in to, in deploy's order: --only's one, or every one built, each given the run's host
     and route (None in a test that reaches no fleet)."""
@@ -695,7 +705,7 @@ def run(given: Any, **values: object) -> int:
 
         view = live.Live(
             ctx.job,
-            DECLARED,
+            declared(only),
             verbosity=verbosity if isinstance(verbosity, int) else 0,
             cancelled=ctx.cancelled,
             title=title,

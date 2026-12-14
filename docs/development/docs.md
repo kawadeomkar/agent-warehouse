@@ -126,7 +126,14 @@ Pages) for the deploy to run.
 - a link in `docs/` leaves `docs/` by a relative path, which works on GitHub and breaks on the site
   (name a source file in backticks instead, or link to it on GitHub);
 - a relative link in `README.md`, `CONTRIBUTING.md`, `SECURITY.md`, `CLAUDE.md` or a rules file of
-  `.claude/rules/` points at a file or heading that does not exist;
+  `.claude/rules/` points at a file or heading that does not exist, or a picture one of them shows
+  (`![alt](path)`) at a file that does not exist;
+- a picture of `.github/assets/`, read whole, shows an IPv4 address outside the blocks kept for
+  documentation (RFC 5737) other than the pictures' two made-up tailnet addresses, 100.64.0.100 and
+  100.64.10.100 (never Tailscale's whole range, 100.64.0.0/10, where every real tailnet address is),
+  an e-mail at a domain RFC 2606 does not reserve, a `*.ts.net` name outside the pictures'
+  placeholder tailnet, or a `/Users/` or `/home/` folder but the placeholders' (`/Users/alice/`,
+  `/home/dev/`): the placeholders it allows are one list in the test;
 - a file in the repository names a `docs/` page that does not exist, as the comments that point a
   reader to the wiki do, or cites an architecture section (`docs/architecture/roles.md §5.5`) that is
   not on that page;
