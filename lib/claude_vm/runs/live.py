@@ -130,7 +130,7 @@ def _to_null(stream: IO[str]) -> None:
     note on SIGPIPE). The descriptor keeps the flag it had: a child that inherits the run's standard output inherits
     /dev/null, and one that does not is never handed it (tests/unit/test_aw_children.py's scan holds that). A stream
     with no descriptor of its own is left as it is."""
-    with contextlib.suppress(OSError, ValueError, AttributeError, io.UnsupportedOperation):
+    with contextlib.suppress(OSError, ValueError, AttributeError):
         fd = stream.fileno()
         null = os.open(os.devnull, os.O_WRONLY)
         try:

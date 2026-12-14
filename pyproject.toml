@@ -81,7 +81,8 @@ package = false
 default-groups = ["dev", "docs", "mcp"]
 # cryptography, which ansible-core brings, held at 50.0.2: 51 warns as ansible-core 2.22's _ssh_agent imports DSA, on
 # every start of ansible-playbook and in ansible-lint, which records every warning whatever a filter says
-# (tests/unit/test_justfile.py holds it). A constraint, not a dependency: nothing of the engine imports it.
+# (tests/unit/test_justfile.py holds it). A constraint, not a dependency: no verb of the base needs it, and the add-on's
+# control/keys/service.py, which imports it, has it through fido2.
 constraint-dependencies = ["cryptography==50.0.2"]
 
 [tool.pytest.ini_options]
@@ -160,6 +161,7 @@ project-excludes = []
 deprecated = "error"
 implicit-import = "error"
 redundant-cast = "error"
+redundant-condition = "error"
 unreachable-except-clause = "error"
 # A str(), int() or bool() of a value already typed so is how a value read from outside (the environment, a document,
 # a setting, a module's arguments) is held to the type its annotation only promises: the check cannot tell one from a
@@ -167,9 +169,6 @@ unreachable-except-clause = "error"
 unnecessary-type-conversion = false
 # PyYAML ships no types, and its stubs are a package of their own: what it gives is checked where it is read.
 untyped-import = false
-# It reads a flag as constant after a narrowing that a write it cannot see ends, another task's across an await or a
-# closure's nonlocal: every finding of it here was one.
-redundant-condition = false
 
 [tool.ruff]
 line-length = 120

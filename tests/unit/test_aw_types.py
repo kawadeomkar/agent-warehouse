@@ -129,17 +129,17 @@ def test_the_gate_is_the_strict_preset_over_the_new_code_at_the_floor_s_python()
 
 
 def test_the_kinds_pyrefly_1_5_added_are_errors_or_off_by_name():
-    """Each kind fixed everywhere is an error, so a finding of it fails the gate rather than warn unseen; the three off
+    """Each kind fixed everywhere is an error, so a finding of it fails the gate rather than warn unseen; the two off
     are off for the reasons pyproject.toml gives beside them (A59). A kind of the preset's own turned off, or another
     made a warning, loosens the gate: it is named here first."""
     assert _config()["errors"] == {
         "deprecated": "error",
         "implicit-import": "error",
         "redundant-cast": "error",
+        "redundant-condition": "error",
         "unreachable-except-clause": "error",
         "unnecessary-type-conversion": False,
         "untyped-import": False,
-        "redundant-condition": False,
     }
 
 

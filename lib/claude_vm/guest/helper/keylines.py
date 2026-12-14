@@ -297,24 +297,23 @@ def rewritten(
 def removed(word: str, home: str, account: str, remove: frozenset[str], keep: frozenset[str]) -> dict[str, object]:
     """The lines whose key's fingerprint is one of remove, and none of keep, taken out of the file a word names (as
     rewritten): its answer, with how many lines were taken out, or, where it was read and not replaced, are left."""
-    taken = 0
+    taken = [0]
 
     def edit(lines: list[bytes]) -> list[bytes] | None:
-        nonlocal taken
         kept = []
         for line in lines:
             key = parsed(line.decode("utf-8", "surrogateescape"))
             printed = fingerprint(key[0]) if key is not None else None
             if printed in remove and printed not in keep:
-                taken += 1
+                taken[0] += 1
             else:
                 kept.append(line)
-        return kept if taken else None
+        return kept if taken[0] else None
 
     answer = rewritten(word, home, account, edit)
     if answer.get("state") == "written":
-        return {"file": word, "state": "removed", "removed": taken}
-    return {**answer, "left": taken} if taken else answer
+        return {"file": word, "state": "removed", "removed": taken[0]}
+    return {**answer, "left": taken[0]} if taken[0] else answer
 
 
 def address(given: object) -> str | None:
