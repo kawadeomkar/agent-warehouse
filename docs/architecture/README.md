@@ -238,7 +238,8 @@ secrets) and what its own runs did.
 (`lib/claude_vm/fleet/mark.py`). A run that changes something reads it first: a pool with no mark, a mark of another
 fleet, or one that names a control VM refuses the run. It names the fleet, never a computer, so a second computer
 that holds a copy of the fleet's folder is not refused. The mark is no secret: it holds the fleet's ID alone, and is
-read by whoever may read the pool, which a token may only with `Pool.Audit` on it.
+read by whoever may read the pool, which a token may only with `Pool.Audit` on it from Proxmox VE 9.2.27 (any token
+on 9.2.21: [One account, one token](security-model.md#one-account-one-token)).
 
 **One token on the pool.** Each host has one token, `agent-warehouse@pve!aw`, holding the engine's role on the pool, the
 storage for VM disks, the bridges a clone uses and the node; under `proxmox_audit_scope: node` (the default), `VM.Audit`
