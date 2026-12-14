@@ -238,9 +238,14 @@ as the printer's `quoted` writes it (`word`: bare where every POSIX shell and zs
 characters, which POSIX `sh` cannot read. It says every line through `printf '%s\n'`, never `echo`, whose backslashes
 `dash` and macOS's `sh` read as escapes: a checkout in a folder whose name holds `\n`, `\t` or `\c` is said as it is,
 never as another path or cut short. It hands the program no job's marker it inherited: past `--install-env`, which reads
-it, `AGENT_WAREHOUSE_JOB` is unset, so the program's own environment, as the system shows it, carries none; and
-`main.py` takes one out of its environment at its start too, for `tools/aw` run directly, so that a child a run starts
-outside `children.start` (16.8) carries no other job's ID. `install_env` ends, where `aw` on `PATH` is not this
+it, `AGENT_WAREHOUSE_JOB` is unset, so the program's own environment, as the system shows it, carries none. The
+program itself drops one it was handed however it was started (`~/.local/bin/aw`, which unsets none, `tools/aw` run
+directly, a launcher of a script's): first thing in `main.py` (`_unmarked`), where `AGENT_WAREHOUSE_JOB` is in its
+environment, or `AGENT_WAREHOUSE_ENV_MADE` outside a checkout, whose launcher alone sets it for its install, it runs
+itself again once by `os.execve` with `sys.orig_argv` and its environment without both. The pid, the words, `-I` and a
+signal it was started ignoring are kept, nothing is written, and an ordinary start, handed neither, pays nothing; where
+the exec fails it goes on as it was. Then it takes the marker out of `os.environ` too, as for a call in a caller's own
+process, so that a child a run starts outside `children.start` (16.8) carries no other job's ID. `install_env` ends, where `aw` on `PATH` is not this
 launcher, with one sentence of how to put it there, that folder being one `PATH` must name
 (`mkdir -p ~/.local/bin && ln -s <checkout>/aw ~/.local/bin/aw`, the checkout's path quoted as a shell reads it back),
 and writes nothing outside the checkout for it.
@@ -283,7 +288,8 @@ Beside the releases stands the link `current`, which names the release `~/.local
 server `aw mcp` registers from a release runs (16.4): three lines, `current`
 resolved once to its release's real path (`cd -P`), then that release's interpreter (`.venv/bin/python`) on its
 `tools/aw` with `-I`, so that a living run, and every child it starts by `sys.executable` (`ansible-playbook` beside it,
-a detached run), keeps its release when `current` is switched under it. `aw install` there (but `--newer`, below) is a
+a detached run), keeps its release when `current` is switched under it; it unsets no marker, which the program drops
+at its start (above). `aw install` there (but `--newer`, below) is a
 run under the fleet's lock like the checkout's, so it is refused while any run that changes something lives, and its
 steps are the run's
 children, in order; the releases and `current` are the computer's, not one fleet's, so past the choice of release it

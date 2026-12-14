@@ -278,8 +278,10 @@ whatever environment it is handed; `unmarked(env)` takes it away, for the two ki
 which no end of the run reaches: a shared SSH master, which other runs may ride after this one ends, and a child meant
 to outlive its run. Only the process that made a job marks a child with it, and a run carries no marker of its own: one
 it inherited (a run started from an agent's job, or from a terminal of an editor a run opened) is unset by the launcher
-(`aw`, in a checkout or a release; the installed one, `~/.local/bin/aw`, leaves it to the program) and taken out of
-the program's environment at its start (16.3), so the children a run starts outside `start` - the
+(`aw`, in a checkout or a release), and dropped by the program at its start however it was started (16.3): it runs
+itself again once without it, its pid kept, so that its own environment, as the system shows it and an end by marker
+reads it, holds none (the installed launcher, `~/.local/bin/aw`, unsets none), then takes it out of `os.environ`, so
+the children a run starts outside `start` - the
 `ssh` that `route.py` runs for the hop and `ssh -G`, the `ps` that `proc.py` runs for the tree - carry none.
 `start(job, argv, own, env, stdin, stdout, stderr, kind, *, pass_fds=(), cwd=None)` is the one way the engine starts a
 child that ends with its run, the SSH runner's `ssh` children among them, a coroutine over asyncio's own, in the folder
