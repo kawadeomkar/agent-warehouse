@@ -259,12 +259,17 @@ rows say that the source alone did not:
 - **A clone's bridges.** A clone is refused without `SDN.Use` on each bridge its source's network cards are on, at the
   call (`/sdn/zones/localnetwork/<bridge>`, the bridge's path on VE 9.2); a start is not. The fake places that row on
   the source's cards' bridges, as it places a resize's storage on its VM's disk.
-- **The pool, read by its name.** `GET /pools` with `poolid`, the client's one form (`pool`), needs no privilege: any
-  token is answered the pool's comment, the mark included, and every member, none left out for `VM.Audit` or
-  `NoAccess`; a pool that does not exist is `500 pool '<pool>' does not exist` to a token that holds nothing on it or on
-  `/pool`. The listing with no `poolid`, which the client never sends, lists only the pools held with `Pool.Audit`,
-  which the fake answers by its own `POOLS_LISTED`. `Pool.Audit` stays in the role through the cluster's listing, whose
-  `pool` field it gives.
+- **The pool, read by its name.** `GET /pools` with `poolid`, the client's one form (`pool`), asked no privilege on
+  9.2.21: any token was answered the pool's comment, the mark included, and every member. On 9.2.27 it asks
+  `Pool.Audit` on the pool (experiment 6a, 2026-12-14): a token that holds nothing there is `403 Permission check failed
+  (/pool/<pool>, Pool.Audit)`, and so is the deprecated `GET /pools/<pool>`; the versions between were not tried. So
+  the row asks `Pool.Audit`, placed on the pool `poolid` names, and the role holds it on the pool, where the cluster's
+  listing needs it too for its `pool` field: the engine reads only its own pool with its own token, answered on either
+  release. A token that holds it is answered every member, none left out for `VM.Audit` or `NoAccess`. A pool that does
+  not exist is the same 403 to a token without `Pool.Audit` there in the fake, as the deprecated form's declared check
+  answers it, and `500 pool '<pool>' does not exist` only past that: experiment 6a asked no missing pool of such a
+  token. The listing with no `poolid`, which the client never sends, lists only the pools held with `Pool.Audit`, which
+  the fake answers by the same row, as a listing.
 - **A storage's disks.** The content listing is answered to either `Datastore.Audit` or `Datastore.AllocateSpace` on
   the storage, but lists a VM's disk only where the token holds `Datastore.Audit` there and `VM.Config.Disk` on that
   VM: so the row is `Datastore.Audit` alone, with a row `VM.Config.Disk` on `vm` by which each disk is listed (the fake
