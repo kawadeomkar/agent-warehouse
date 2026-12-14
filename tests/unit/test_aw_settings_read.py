@@ -47,6 +47,7 @@ OTHER = {
         "the carry's part of a plan, as engine/carry.py hands it to the module on the VM",
     ),
     ("engine/golden.py", "config.values"): ({"scsi0"}, "a VM's configuration, as Proxmox gives it"),
+    ("engine/rekey.py", "config.values"): ({"sshkeys"}, "a VM's configuration, as Proxmox gives it"),
     ("engine/golden.py", "base_config.values"): ({"scsi0"}, "the base template's configuration, as Proxmox gives it"),
     ("cli/status_pool.py", "run.settings"): (
         {"tag"},

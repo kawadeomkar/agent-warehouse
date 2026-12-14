@@ -135,6 +135,18 @@ REFUSALS: dict[str, tuple[list[str], int, str]] = {
         "error: aw init --machines sets up a fleet of the machines machines.yml lists, with no Proxmox host: it takes"
         " no --token-id, --print-commands, which each set up a Proxmox host",
     ),
+    "init.8-1": (
+        ["init", "--rekey", "alpha,beta", "--address", "pve.lan", "--no-prompt"],
+        1,
+        "error: aw init --rekey <names> puts this computer's key on the VMs named, of the current host or --host's, and"
+        " nothing else: it takes no --address, --no-prompt",
+    ),
+    "init.8-2": (
+        ["init", "--rekey", "alpha", "--host", "lab2", "--pool", "dev-vms", "--detach"],
+        1,
+        "error: aw init --rekey <names> puts this computer's key on the VMs named, of the current host or --host's, and"
+        " nothing else: it takes no --pool, --detach",
+    ),
     "deploy.1-1": (
         ["deploy", "configure"],
         1,

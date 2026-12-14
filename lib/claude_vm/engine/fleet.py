@@ -1140,6 +1140,19 @@ def listed_refusal(
     if not mine:
         return None
     them = _them_listed(mine)
+    if verb == "init":
+        vms = [name for name in given if name.lower() not in named]
+        return said(
+            "error: {them}, which Proxmox does not start: put this computer's key in {its} ~/.ssh/authorized_keys by"
+            " your own means{then}. Nothing was done.",
+            {
+                "them": them,
+                "its": "its account's" if len(mine) == 1 else "their accounts'",
+                "then": said(", then run {line}", {"line": Line("init", {"rekey": ",".join(vms)}, host_flag="")})
+                if vms
+                else "",
+            },
+        )
     if verb == "destroy":
         return (
             f"error: {them}, which the product never owns: destroy deletes the fleet's VMs alone, and a listed"

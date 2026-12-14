@@ -6,7 +6,8 @@ reaches removes a line of `authorized_keys` or writes the file whole, each task 
 four kinds that cannot (a read, `~/.ssh` made a folder, a `lineinfile` that adds its line, a `replace` whose pattern
 matches within one line and whose replacement is never empty), read through the ratchet's own walk; and a key that is
 not in the list is kept through a configure, which the system scenario holds on its container (molecule/system/
-side_effect.yml). No module of the new engine sends Proxmox's `sshkeys` but the create's settings call.
+side_effect.yml). No module of the new engine sends Proxmox's `sshkeys` but the create's settings call and init
+--rekey's write of one VM's keys (card D16).
 
 Taking one off: a line's key read as sshd reads it (options in front, a quoted one whole, a line commented out no
 key's), its fingerprint ssh-keygen's; the pattern finds that key's lines and no other's (a longer base64 that starts
@@ -1146,11 +1147,14 @@ def test_the_role_reads_a_key_s_options_as_keys_py_does() -> None:
     assert values["common_ssh_key_options"] == keys._OPTIONS
 
 
-# Each module of the new engine that names Proxmox's sshkeys, with why: the create's settings call alone sends it.
+# Each module of the new engine that names Proxmox's sshkeys, with why: the create's settings call and init --rekey's
+# write of one VM's keys alone send it.
 SSHKEYS = {
     "lib/claude_vm/engine/create.py": "settings_call: the create's settings call, before the VM's first start",
     "lib/claude_vm/pve/client.py": "how the client encodes the value a write is given, percent-encoded whole",
     "lib/claude_vm/pve/privileges.py": "the privilege a settings call needs, in the one table",
+    "lib/claude_vm/engine/rekey.py": "_one and planned: init --rekey's write of one VM's keys, with its digest, after"
+    " reading them (card D16)",
     "lib/claude_vm/cli/status_inputs.py": "status's own read of what a VM should hold, compared and never written",
     "lib/claude_vm/engine/golden.py": "the build VM's settings call, and the keys a golden is stripped of before it is"
     " a template (card E18): never a VM of the fleet's",
@@ -1194,6 +1198,8 @@ def test_no_workflow_sends_sshkeys_but_the_create_s_settings_call() -> None:
     # In the create, inside its settings call alone; and that call made once, by the create's own provision.
     create = found["lib/claude_vm/engine/create.py"]
     assert create and {function for _, function in create if function} == {"settings_call"}, create
+    rekey = found["lib/claude_vm/engine/rekey.py"]
+    assert {function for _, function in rekey} == {"planned", "_one"}, rekey
     calls = [
         str(path.relative_to(REPO))
         for package in NEW_ENGINE

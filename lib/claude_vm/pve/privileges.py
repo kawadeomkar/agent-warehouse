@@ -185,6 +185,7 @@ CALLS = (
     Call("resize", "PUT", "/nodes/{node}/qemu/{vmid}/resize", "Datastore.AllocateSpace", "storage"),
     Call("start", "POST", "/nodes/{node}/qemu/{vmid}/status/start", "VM.PowerMgmt", "vm"),
     Call("shutdown", "POST", "/nodes/{node}/qemu/{vmid}/status/shutdown", "VM.PowerMgmt", "vm"),
+    Call("reboot", "POST", "/nodes/{node}/qemu/{vmid}/status/reboot", "VM.PowerMgmt", "vm"),
     Call("stop", "POST", "/nodes/{node}/qemu/{vmid}/status/stop", "VM.PowerMgmt", "vm"),
     Call("to_template", "POST", "/nodes/{node}/qemu/{vmid}/template", "VM.Allocate", "vm"),
     Call("delete", "DELETE", "/nodes/{node}/qemu/{vmid}", "VM.Allocate", "vm"),

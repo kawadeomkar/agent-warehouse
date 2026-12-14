@@ -120,7 +120,7 @@ so that a host, or a proxy the computer's certificates trust, that echoes what i
   its `Unknown`, passed as it is: a workflow settles it by reading the VM again, never by sending the write again.
   `clone(node, source, newid, name, pool, full, storage, description)` clones into the pool, a full clone by default,
   with the notes given; `resize(vm, disk, size)` grows a disk, never shrinking one; `start`, `shutdown` (with its
-  `timeout` and `force_stop`), `stop`, `to_template(vm)` and `delete(vm, purge=False)`, which sends
+  `timeout` and `force_stop`), `reboot`, `stop`, `to_template(vm)` and `delete(vm, purge=False)`, which sends
   `destroy-unreferenced-disks` alone: it takes the disks its configuration no longer lists but that carry its VMID
   too, as 2.x's role did, and nothing outside the VM, so Proxmox leaves the host's backup jobs, replication and HA as
   they are and refuses to delete a VM a person put under HA or replication, as it refuses any deletion of one. `purge`,
@@ -131,7 +131,7 @@ so that a host, or a proxy the computer's certificates trust, that echoes what i
   anything is sent; a clone, which makes a VM from a template at a VMID none holds, does not. Each holds the VM at the
   `Owned`'s VMID to the `Owned`, since between the read ownership was decided on and the write that VMID can be another
   VM's (a VM deleted and another cloned there): `write_config` sends the `Owned`'s own digest (below); `edit_config`,
-  `resize` (which sends that read's digest too), `start`, `shutdown` and `stop` first read the configuration and hold
+  `resize` (which sends that read's digest too), `start`, `shutdown`, `reboot` and `stop` first read the configuration and hold
   its SMBIOS UUID to the `Owned`'s; and `delete`, since Proxmox's `DELETE` takes no digest and cannot be undone, holds
   its SMBIOS UUID and its digest: another VM at the VMID now, or before a deletion a configuration changed since the
   read the VM was owned on, a stop that applied pending changes among them, is `Changed`, with nothing sent, and the
@@ -298,7 +298,7 @@ held (pve-storage's `PVE/API2/Storage/Status.pm`, `check_any`), its bridges wher
 `clone_vm` and `check_storage_access_clone`); a write's `tags` are checked by a rule of their own
 (`assert_tag_permissions`), which under the datacenter's default, free tags, asks `VM.Config.Options`; a resize (`N-14`
 row 10) needs `VM.Config.Disk` on the VM and, in its task, `Datastore.AllocateSpace` on the storage its disk is on
-(`resize_vm`); a start, a shutdown and a stop `VM.PowerMgmt`; a template made and a deletion `VM.Allocate`; and what
+(`resize_vm`); a start, a shutdown, a reboot and a stop `VM.PowerMgmt`; a template made and a deletion `VM.Allocate`; and what
 the guest agent reports, a VM's network cards for its address (`agent_interfaces`) and a running VM's system and file
 systems, which `status` reads of each (`get-osinfo` and `get-fsinfo`, rows of `read`), `VM.GuestAgent.Audit` on the
 VM, or its alternative `VM.GuestAgent.Unrestricted`, which `needed` leaves out, so the engine is never granted it

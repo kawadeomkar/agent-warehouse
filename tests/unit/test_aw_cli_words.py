@@ -110,6 +110,7 @@ NOT_SECRETS = {
     "token_user": "the API token's user, a name",
     "token_id": "the API token's ID, a name",
     "remove_key": "a public key's fingerprint",
+    "rekey": "VMs' names, whose keys it changes",
 }
 # The options whose value is free text, in which a person may type a secret, each by its verb and the name the handler
 # receives it by, and the rule that holds it: the run layer types the value and refuses a secret's name or value there,
@@ -194,7 +195,7 @@ def test_the_table_has_no_word_for_a_migration_and_init_s_host_is_a_host_s_name(
     assert KINDS == ("value", "flag", "repeatable", "counted")
     assert "migrate" not in init and "finish" not in init and not hasattr(words, "MIGRATE_REFUSED")
     assert init["host"].pattern == "host_name"
-    assert VERBS["init"].rules == ("init.1", "init.2", "init.3", "init.5", "init.6", "init.7")
+    assert VERBS["init"].rules == ("init.1", "init.2", "init.3", "init.5", "init.6", "init.7", "init.8")
 
 
 # The words the trims took out of the base, by the verb ("" for every verb and before any, but the verb ADD_ON_HOME
@@ -213,7 +214,7 @@ TAKEN_OUT = {
 }
 # The verbs the owner's word 3 made the add-on's: no verb of the base's table has their names.
 ADD_ON_VERBS = ("export", "import", "rekey")
-ADD_ON_HOME = {"--export": "init", "--recipient": "init", "--import": "init"}
+ADD_ON_HOME = {"--export": "init", "--recipient": "init", "--import": "init", "--rekey": "init"}
 
 
 @pytest.mark.parametrize(("verb", "word"), list(TAKEN_OUT), ids=[" ".join(key).strip() for key in TAKEN_OUT])
@@ -255,6 +256,7 @@ PATTERN_OF: dict[str, dict[str, str]] = {
         "--export": "secret_file",
         "--recipient": "age_recipient",
         "--import": "secret_file",
+        "--rekey": "vm_names",
         "--confirm": "fleet_id",
     },
     "install": {"--version": "release", "--without": "dependency_group", "--from": "release_tree"},
@@ -320,6 +322,7 @@ EXAMPLE_OF: dict[str, dict[str, str | None]] = {
         "--export": "~/fleet.age",
         "--recipient": "age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p",
         "--import": "~/fleet.age",
+        "--rekey": "alpha,beta",
         "--confirm": None,
     },
     "install": {"--version": "v3.0.0", "--without": None, "--from": "."},
@@ -584,6 +587,7 @@ def test_every_fate_is_a_property_but_those_ruled() -> None:
         "import": words.IMPORT_REFUSED,
         "confirm": words.IMPORT_REFUSED,
         "list": words.IMPORT_REFUSED,
+        "rekey": words.REKEY_REFUSED,
         "version": words.INSTALLED_REFUSED,
         "newer": words.INSTALLED_REFUSED,
         "rollback": words.INSTALLED_REFUSED,

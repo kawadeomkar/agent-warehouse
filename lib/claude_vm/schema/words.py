@@ -272,6 +272,9 @@ IMPORT_REFUSED = (
     "an import writes this computer's folder of a fleet from an export, once its hosts are shown and a person says yes:"
     " a person's own act"
 )
+REKEY_REFUSED = (
+    "it puts a key on VMs and restarts each that runs, once their names are typed at a terminal: a person's own act"
+)
 FOLLOW_REFUSED = "it waits until the job ends: an agent follows a job with job, which returns when it waits or ends"
 INSTALLED_REFUSED = "the installed program's, after 3.0: a checkout refuses it, and takes a newer version by git pull"
 FROM_REFUSED = "a first install's, typed by a person in the clone of a release whose tag they checked themselves"
@@ -474,10 +477,18 @@ _VERBS: tuple[Verb, ...] = (
                 "Print what --import's file holds, its fleet's ID with its hosts and machines, and write nothing",
                 refused(IMPORT_REFUSED),
             ),
+            _value(
+                "rekey",
+                "vm_names",
+                "names",
+                "Put this computer's public key on these VMs (comma-separated) through Proxmox's cloud-init keys, once "
+                "what it does is shown and their names are typed: each that runs is restarted",
+                refused(REKEY_REFUSED),
+            ),
             SET,
             VERBOSE,
         ),
-        rules=("init.1", "init.2", "init.3", "init.5", "init.6", "init.7"),
+        rules=("init.1", "init.2", "init.3", "init.5", "init.6", "init.7", "init.8"),
         handler="engine.init:init",
         card="E4",
         locks="fleet",

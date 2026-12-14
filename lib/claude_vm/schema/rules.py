@@ -363,6 +363,19 @@ def _init_import(values: Values) -> Filled | None:
     return {"given": ", ".join(given)} if given else None
 
 
+def _init_rekey(values: Values) -> Filled | None:
+    if not _given(values, "rekey"):
+        return None
+    longs = {option.field: option.long for option in VERBS["init"].options if option.long}
+    alone = ("rekey", "host")
+    given = [
+        f"--{longs.get(field, field)}"
+        for field in (*longs, "detach")
+        if field not in alone and (_given(values, field) or _words(values, field))
+    ]
+    return {"given": ", ".join(given)} if given else None
+
+
 # The commands the rules' sentences name whatever the values.
 _DEPLOY = Line("deploy", host_flag="")
 _PROVISION = Line("deploy", {"only": "provision"}, host_flag="")
@@ -425,6 +438,14 @@ _ALL: tuple[Rule, ...] = (
         " {given}, which each set up a Proxmox host",
         _init_machines,
         {"machines": Line("init", {"machines": True})},
+    ),
+    Rule(
+        "init.8",
+        ("init",),
+        "error: {rekey} puts this computer's key on the VMs named, of the current host or --host's, and nothing else:"
+        " it takes no {given}",
+        _init_rekey,
+        {"rekey": Line("init", {"rekey": PLACEHOLDER})},
     ),
     Rule(
         "deploy.4",

@@ -211,6 +211,7 @@ DEADLINES = {
     "resize": 120.0,
     "start": 600.0,
     "shutdown": 600.0,
+    "reboot": 600.0,
     "stop": 600.0,
     "template": 300.0,
     "delete": 600.0,
@@ -1132,6 +1133,14 @@ class Proxmox:
         self._held(vm, node, vmid)
         upid = self._send("POST", f"nodes/{node}/qemu/{vmid}/status/shutdown", vmid, form=form or None)
         return answers.task(upid, node, "shutdown", vmid)
+
+    def reboot(self, vm: Owned) -> Task:
+        """POST vm, an Owned that runs, restarted by Proxmox, its guest shut down and the VM started again: the Task. A
+        start by Proxmox makes the VM's cloud-init drive again, so a changed sshkeys reaches it, where a reboot from
+        inside does not (experiments 42 and 43). Held to vm's SMBIOS UUID first, as start is."""
+        node, vmid = _owned(vm)
+        self._held(vm, node, vmid)
+        return answers.task(self._send("POST", f"nodes/{node}/qemu/{vmid}/status/reboot", vmid), node, "reboot", vmid)
 
     def stop(self, vm: Owned) -> Task:
         """POST vm, an Owned, stopped at once, as pulling its power would: the Task. Held to vm's SMBIOS UUID first, as

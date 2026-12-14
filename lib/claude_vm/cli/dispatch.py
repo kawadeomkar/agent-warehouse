@@ -2,9 +2,9 @@
 
 `dispatch` calls the handler the verb's row names (`module:function` under claude_vm, imported only when that verb
 runs, so a refusal or another verb never loads it), or where an option `BY_OPTION` names was given at all, that option's
-(init --export's, fleet/export.py; init --import's, engine/init_import.py), refused where it was given empty, with
-the run's own words first and then the verb's values as keyword arguments, and returns the exit status it returns.
-Before that, in this order:
+(init --export's, fleet/export.py; init --import's, engine/init_import.py; init --rekey's, engine/rekey.py), refused
+where it was given empty, with the run's own words first and then the verb's values as keyword arguments, and returns
+the exit status it returns. Before that, in this order:
 
 - A Python that is no virtualenv's is refused, naming PYTHON, for every verb: the project runs only from a virtualenv,
   never a system-wide install, as tools/env-run says, and the launcher runs whatever PYTHON names. Told by sys.prefix,
@@ -73,7 +73,11 @@ WITHOUT_PACKAGES = {
     "help": "it prints the table, which is the standard library's",
 }
 # §16.3
-BY_OPTION = {("init", "export"): "fleet.export:export", ("init", "import_"): "engine.init_import:init_import"}
+BY_OPTION = {
+    ("init", "export"): "fleet.export:export",
+    ("init", "import_"): "engine.init_import:init_import",
+    ("init", "rekey"): "engine.rekey:rekey",
+}
 EMPTY = "error: {line} takes a value, and an empty one names nothing: nothing is run"
 # §16.9
 NO_FLEET = {"help": "it reads the table alone"}

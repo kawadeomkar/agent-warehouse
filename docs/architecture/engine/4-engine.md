@@ -583,6 +583,31 @@ and a recording `ssh` holds that the child's environment has neither the variabl
 that no file under the fleet's home holds the secret in clear and the vault on disk is sealed. `tests/unit/fleet_fixture.py`
 gives any other test a whole fleet folder in one call, made by this run.
 
+**A computer's key put on VMs: `init --rekey`, `rekey.py`** (card D16, the add-on's, on base-next). On a computer that
+holds the fleet's folder but no key its VMs take, a replacement computer above all, `aw init --rekey <names>` adds this
+computer's public key (`~/.ssh/id_ed25519.pub`, `vm_ssh_public_keys`' default) to each named VM's cloud-init keys in
+Proxmox, `sshkeys`, and has Proxmox restart each that runs; one that is stopped takes it at its next start. It is
+`dispatch.py`'s `BY_OPTION` handler of `--rekey`, which init.8 lets stand beside `--host` alone; an agent's tool never
+takes it (`REKEY_REFUSED`). A name `machines.yml` lists refuses the run by name before anything else, as a destroy's does
+(`fleet.listed_refusal`): Proxmox never starts such a machine, so its key is the person's to put there by their own
+means. With no key at that path, or none at a terminal, nothing is read.
+Then, as `init`'s run, under the fleet's lock held exclusively (C7's `fleet`), each VM is read as a change reads it
+(`fleet.requested`, which owns it) with its configuration's keys, decoded from Proxmox's percent-encoding: a VM that
+holds the key's base64 already is said and neither written nor restarted, so no key is written twice. The plan, under a
+`CONFIRM KEY` block, names the key by its fingerprint and says for each VM whether it runs and is restarted, which ends
+whatever runs there, Claude Code's work among it, or is stopped; that each start that takes the key is a new cloud-init
+instance, which runs cloud-init's user, password and package steps again; and that the SSH host keys are kept by the
+drop-in layer 1 writes ([§16.10](10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)). The VMs'
+names are then typed, held by `confirm.names`; anything else, or nothing, changes nothing and ends the run declined.
+Each VM in turn: its keys written with the digest of the read it was owned on (`write_config`, sent once), a digest
+Proxmox finds stale (its 500 `checksum mismatch`, `DigestMismatch`) refusing that VM alone, said with the line that
+reads it anew, and the run going on to the next; then a VM that runs restarted (`reboot`, followed with the run's stop),
+since only a start by Proxmox makes the cloud-init drive that carries the key, never a reboot from inside. Experiment
+43 measured the road on a real host: the key logged in 17 s after a restart and 13 s after a start, the host keys kept.
+The guest agent's road with no restart is not built: it needs `VM.GuestAgent.FileRead` and `FileWrite`, which are root
+on every VM, so the change token is given neither. It exits 0 where every VM took the key, 2 where one did not, 1 for a
+refusal or a decline. `tests/unit/test_aw_rekey.py` holds it against the fake Proxmox.
+
 **The fleet as the engine reads it: `fleet.py`.** A host is opened by `fleet/opened.py`'s `connect(home, reached)`
 (16.9), which `status` opens one by too; `fleet.py` gives it, its `Host` and its `Refused` as its own. A `Target` is a
 machine a run reads: its kind (`vm`), name, identity (`agent-warehouse-<its SMBIOS UUID>`), host, node, VMID, the

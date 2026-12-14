@@ -381,7 +381,7 @@ def node_status(value: Any, node: str) -> NodeStatus:
 
 
 # The writes that answer a task, by the client's name for each.
-TASK_KINDS = frozenset({"clone", "resize", "start", "shutdown", "stop", "template", "delete"})
+TASK_KINDS = frozenset({"clone", "resize", "start", "shutdown", "reboot", "stop", "template", "delete"})
 
 
 @dataclasses.dataclass(frozen=True)

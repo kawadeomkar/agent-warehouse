@@ -1114,6 +1114,7 @@ def test_each_write_answers_a_task_of_its_kind_that_changes_the_vm_when_it_ends(
         steps = [
             (lambda: client.resize(fleet.owned(9020), "scsi0", "40G"), "resize"),
             (lambda: client.start(fleet.owned(9020)), "start"),
+            (lambda: client.reboot(fleet.owned(9020)), "reboot"),
             (lambda: client.shutdown(fleet.owned(9020), timeout=30, force_stop=True), "shutdown"),
             (lambda: client.start(fleet.owned(9020)), "start"),
             (lambda: client.stop(fleet.owned(9020)), "stop"),
@@ -1127,8 +1128,8 @@ def test_each_write_answers_a_task_of_its_kind_that_changes_the_vm_when_it_ends(
             client.follow(task)
             if kind == "resize":
                 assert "size=40G" in client.config("pve", 9020).values["scsi0"]
-            if kind in ("start", "shutdown", "stop"):
-                assert client.current("pve", 9020).status == ("running" if kind == "start" else "stopped")
+            if kind in ("start", "reboot", "shutdown", "stop"):
+                assert client.current("pve", 9020).status == ("running" if kind in ("start", "reboot") else "stopped")
         assert client.config("pve", 9020).template
         deletion = client.delete(fleet.owned(9020))
         assert (deletion.kind, deletion.vmid) == ("delete", 9020) and client.follow(deletion).ok
@@ -1139,6 +1140,7 @@ def test_each_write_answers_a_task_of_its_kind_that_changes_the_vm_when_it_ends(
     assert fleet.sent("PUT", "nodes/pve/qemu/9020/resize") == [{"disk": "scsi0", "size": "40G", "digest": digest}]
     assert fleet.sent("POST", "nodes/pve/qemu/9020/status/shutdown") == [{"timeout": "30", "forceStop": "1"}]
     assert fleet.sent("POST", "nodes/pve/qemu/9020/status/start") == [{}, {}]
+    assert fleet.sent("POST", "nodes/pve/qemu/9020/status/reboot") == [{}]
     assert fleet.sent("DELETE", "nodes/pve/qemu/9020") == [{"destroy-unreferenced-disks": "1"}]
     assert {fleet.tasks()[task.upid]["owner"] for task in made} == {fleet.token.id}
 
@@ -1189,7 +1191,9 @@ def test_a_deletion_is_held_to_the_read_its_vm_was_owned_on_and_sends_nothing_wh
     assert fleet.sent("PUT", "nodes/pve/qemu/9020/config") == []
 
 
-@pytest.mark.parametrize("write", ["write_config", "edit_config", "resize", "start", "shutdown", "stop", "delete"])
+@pytest.mark.parametrize(
+    "write", ["write_config", "edit_config", "resize", "start", "shutdown", "reboot", "stop", "delete"]
+)
 def test_no_write_of_an_owned_vm_reaches_another_vm_at_its_vmid(fleet, write) -> None:
     """Between the read alpha was owned on and a write, its VMID can be another VM's (card G28, review 51's P2): as root
     writes them here, another SMBIOS UUID and a person's notes. A write that reads the configuration first is Changed,
@@ -1204,6 +1208,7 @@ def test_no_write_of_an_owned_vm_reaches_another_vm_at_its_vmid(fleet, write) ->
         "resize": lambda client: client.resize(owned, "scsi0", "+1G"),
         "start": lambda client: client.start(owned),
         "shutdown": lambda client: client.shutdown(owned, timeout=30, force_stop=True),
+        "reboot": lambda client: client.reboot(owned),
         "stop": lambda client: client.stop(owned),
         "delete": lambda client: client.delete(owned),
     }[write]
@@ -1331,7 +1336,7 @@ def test_a_golden_is_made_in_e18_s_order_and_neither_it_nor_a_clone_of_it_is_mad
 
 
 @pytest.mark.parametrize(
-    "write", ["write_config", "edit_config", "resize", "start", "shutdown", "stop", "delete", "to_template"]
+    "write", ["write_config", "edit_config", "resize", "start", "shutdown", "reboot", "stop", "delete", "to_template"]
 )
 def test_a_vm_is_written_to_only_as_an_owned_and_anything_else_sends_nothing(fleet, write) -> None:
     rest = {
@@ -1413,7 +1418,7 @@ def test_a_deadline_is_a_number_of_seconds_above_0(fleet) -> None:
     with pytest.raises(answers.Malformed):
         answers.task(None, "pve", "start", 9010)
     with pytest.raises(ValueError):
-        answers.task("UPID:pve:00000001:00000000:00000000:qmstart:1:root@pam:", "pve", "reboot", 9010)
+        answers.task("UPID:pve:00000001:00000000:00000000:qmstart:1:root@pam:", "pve", "reset", 9010)
     with pytest.raises(ValueError):
         answers.task("UPID:pve:00000001:00000000:00000000:qmstart:1:root@pam:", "pve", "start", 9010, source=9000)
 
@@ -1447,7 +1452,7 @@ APART = {"follow", "edit_config", "close"}
 # The writes that read the VM's configuration first, by config's rows, and hold the VM at its VMID to what it was
 # judged on (card G28): every one but write_config, which sends its Owned's digest, and a clone, which makes a VM where
 # none is.
-LOOK_FIRST = {"resize", "start", "shutdown", "stop", "to_template", "delete"}
+LOOK_FIRST = {"resize", "start", "shutdown", "reboot", "stop", "to_template", "delete"}
 
 
 def _sent_by_each_method(fleet: Fleet) -> dict[str, list[dict]]:
@@ -1497,6 +1502,7 @@ def _sent_by_each_method(fleet: Fleet) -> dict[str, list[dict]]:
             ],
             ("resize", lambda: client.resize(fleet.owned(9020), "scsi0", "+1G")),
             ("start", lambda: client.start(fleet.owned(9020))),
+            ("reboot", lambda: client.reboot(fleet.owned(9020))),
             ("shutdown", lambda: client.shutdown(fleet.owned(9020), timeout=30, force_stop=True)),
             ("start", lambda: client.start(fleet.owned(9020))),
             ("stop", lambda: client.stop(fleet.owned(9020))),
