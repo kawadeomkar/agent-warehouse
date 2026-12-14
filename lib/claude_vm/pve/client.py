@@ -19,32 +19,32 @@ answer is its Unknown, which a workflow settles by reading the VM again. Every w
 that sends the digest of the read it was made from, so that Proxmox writes it only while the configuration is still
 that, in the call itself, under the VM's lock: a stale digest is DigestMismatch, and edit_config reads and applies
 again, EDITS times at most. A PUT or a POST to a configuration's path that carries no digest is refused before it is
-sent, in the one function every request passes, which refuses any path with a %, a ? or a # too. A clone, a
-resize, a start, a shutdown, a stop, a conversion to a template and a deletion each answer a Task, which follow() polls
+sent, in the one function every request passes, which refuses any path with a %, a ? or a # too. A clone, a resize, a
+start, a shutdown, a reboot, a stop, a conversion to a template and a deletion each answer a Task, which follow() polls
 to its end within a deadline of its kind, or until the run that follows it stops (Stopped, a task left before its end,
 which Proxmox may go on with); a task that ended OK, or with warnings, which Proxmox counts a success, is a success, its
 warnings' lines kept for the workflow to say; one that ended otherwise is TaskFailed with the last lines of its log,
-whatever stopped the run then, one whose VMID another took is Exists, one that found the VM locked is Locked, one
-whose digest was stale by its end DigestMismatch. Proxmox answers every refusal of a write with a 500, at the call or
-in its task, so its words tell them apart: a lock (Locked, which a workflow may try again), a configuration's file lock
-among them, a stale digest, a clone's VMID taken. A deletion takes the VM and its
-disks alone: never purge, unless a caller asks for it, which would take the VM out of the host's backup jobs,
-replication and HA as well. The VMID a workflow asks for is its own to choose, the record's text is its own to write,
-and a sequence of calls is its own to make: none of them is this module's.
+whatever stopped the run then, one whose VMID another took is Exists, one that found the VM locked is Locked, one whose
+digest was stale by its end DigestMismatch. Proxmox answers every refusal of a write with a 500, at the call or in its
+task, so its words tell them apart: a lock (Locked, which a workflow may try again), a configuration's file lock among
+them, a stale digest, a clone's VMID taken. A deletion takes the VM and its disks alone: never purge, unless a caller
+asks for it, which would take the VM out of the host's backup jobs, replication and HA as well. The VMID a workflow asks
+for is its own to choose, the record's text is its own to write, and a sequence of calls is its own to make: none of
+them is this module's.
 
-A write of a VM the fleet has - its configuration's, a resize, a start, a shutdown, a stop, a deletion - is made on an
-Owned (pve/ownership.py), which the one check alone makes (and, for a golden image's, built and aged: an aged one is
-deleted, a build VM's stopped first, and never written), and on nothing else: a target a read gave, a configuration or
-a VMID is a TypeError, before anything is sent. Each holds the VM at the Owned's VMID to the Owned, since between the
-read ownership was decided on and the write that VMID can be another VM's (a VM deleted and another cloned there):
-write_config sends the Owned's own digest, so that Proxmox writes nothing, in the call itself, where the configuration
-is no longer the one the decision was made on, another VM's above all; every other first reads the configuration and
-holds its SMBIOS UUID to the Owned's - edit_config each read it applies its edit to, a resize, which sends that read's
-digest too, a start, a shutdown and a stop, which Proxmox takes with no digest - and a deletion, which Proxmox takes
-with no digest either, its digest to the Owned's too: a VMID that another VM holds now, or before a deletion a
-configuration changed since, is Changed, with nothing sent. A conversion to a template is made on a Building
-(pve/ownership.py's building, a build VM of the asking run's own) alone, and holds its UUID and digest as a deletion
-does: it cannot be undone. A clone, which makes a VM at a VMID no VM holds from a template, is no such write.
+A write of a VM the fleet has - its configuration's, a resize, a start, a shutdown, a reboot, a stop, a deletion - is
+made on an Owned (pve/ownership.py), which the one check alone makes (and, for a golden image's, built and aged: an aged
+one is deleted, a build VM's stopped first, and never written), and on nothing else: a target a read gave, a
+configuration or a VMID is a TypeError, before anything is sent. Each holds the VM at the Owned's VMID to the Owned,
+since between the read ownership was decided on and the write that VMID can be another VM's (a VM deleted and another
+cloned there): write_config sends the Owned's own digest, so that Proxmox writes nothing, in the call itself, where the
+configuration is no longer the one the decision was made on, another VM's above all; every other first reads the
+configuration and holds its SMBIOS UUID to the Owned's - edit_config each read it applies its edit to, a resize, which
+sends that read's digest too, a start, a shutdown, a reboot and a stop, which Proxmox takes with no digest - and a
+deletion, which Proxmox takes with no digest either, its digest to the Owned's too: a VMID that another VM holds now, or
+before a deletion a configuration changed since, is Changed, with nothing sent. A conversion to a template is made on a
+Building (pve/ownership.py's building, a build VM of the asking run's own) alone, and holds its UUID and digest as a
+deletion does: it cannot be undone. A clone, which makes a VM at a VMID no VM holds from a template, is no such write.
 
 The guest agent's one call, agent_interfaces, asks what a started VM's agent reports of its network cards, on a
 transport of its own whose read limit is AGENT_READ, shorter than every other read's, since Proxmox waits on the VM for
