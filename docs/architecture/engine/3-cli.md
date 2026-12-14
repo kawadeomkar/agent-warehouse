@@ -193,7 +193,12 @@ own is not made yet, every verb, `aw install` and a first install (`install --fr
 folder (a first install told to run the same command from a folder it can read, never to set `PYTHON` or run a bare `aw install`, the roads it keeps off), but `aw install --lock`, which starts nothing there. A shell may say a word of its own on running in a folder that is gone (dash's `getcwd() failed`, bash's `shell-init`) before any line of the launcher runs, which the launcher cannot stop: its tests allow one such line ahead of `aw`'s own (`tests/unit/test_aw_cli_parse.py::test_one_word_of_the_shell_s_on_a_folder_that_is_gone_is_allowed_ahead_of_aw_s_and_no_other`). The checkout's own environment named by a relative path (a relative
 `XDG_DATA_HOME`) is the checkout's too, never the working folder's. A Python that cannot be run is the launcher's own
 sentence, never the shell's words for a failed `exec`, and so is a copy of the launcher outside its checkout, which
-finds none of its tools: link to it, never copy it. `install`'s one home is its function `install_env`: what `just
+finds none of its tools: link to it, never copy it. A release's tree (`install.py`'s, below), told as `fleet/paths.py`'s
+`kind` tells one, holds the launcher too, and whatever starts it there is run as `~/.local/bin/aw` runs the release: its
+own `.venv/bin/python` on its `tools/aw` with `-I`, where the stamp of a finished sync, `.venv/aw-synced`, is there, and
+otherwise refused in a sentence that names `~/.local/bin/aw`, before `pick`, `--install-env` or `install --lock`, so
+that nothing started in a release makes a checkout's environment under `checkouts/` or writes git's hook into the
+release's `.git` (`tests/unit/test_aw_install_checkout.py`). `install`'s one home is its function `install_env`: what `just
 install` does to the environment, a sync of a virtualenv of the person's own with `--inexact` and no download after
 `tools/stale_scripts.py`'s reinstall, or of the checkout's own exactly the lock's on the Python version `managed_python`
 names, which the `justfile`'s holds equal, a uv that made no Python there refused at once; each sync with
@@ -281,7 +286,8 @@ data folder, `releases/<tag>/` of `${XDG_DATA_HOME:-~/.local/share}/agent-wareho
 `installed()` gives a release that data folder, so a release run under another `XDG_DATA_HOME` keeps its key and its
 releases; a checkout that gains a stray `release.json` stays a checkout and drives its own fleet, and the agents' server
 lifts its branch guard by the same rule (`cli/mcp_runs.py`'s `released`, which copies it without importing `fleet/`).
-Beside the releases stands the link `current`, which names the release `~/.local/bin/aw` starts: three lines, `current`
+Beside the releases stands the link `current`, which names the release `~/.local/bin/aw` starts, and the one the agents'
+server `aw mcp` registers from a release runs (16.4): three lines, `current`
 resolved once to its release's real path (`cd -P`), then that release's interpreter (`.venv/bin/python`) on its
 `tools/aw` with `-I`, so that a living run, and every child it starts by `sys.executable` (`ansible-playbook` beside it,
 a detached run), keeps its release when `current` is switched under it. `aw install` there (but `--newer`, below) is a
@@ -690,7 +696,16 @@ read's command line, its environment, its name in a sentence, the vault's refusa
 flip (K14) `tools/mcp` builds it with `Program`, this module's, its one backend, and a 2.x registration is refused per
 call naming `aw mcp` (`tests/unit/test_aw_mcp_server.py` holds it); nothing of `mcp/` imports the new side (16.1). Its configuration is the
 registered command's arguments alone: 2.x's, read by `mcp/config.py`'s `parse` unchanged, and six of its own, each
-`--name=value`: `--program`, the executable `aw` every read runs; `--fleet-home`, given to each run as
+`--name=value`: `--program`, the executable `aw` every read runs, a checkout's launcher, or a release's `tools/aw`,
+which a run starts as `<--python> -I <program>` (`Registered.starts`), the release's own environment as
+`~/.local/bin/aw` runs it and never the launcher, whose `tools/env-run` would find no checkout's environment there; the
+checkout is read once, at the server's start, its links resolved by one `realpath`, and `--python`, `--program` and the
+server's own `sys.path` are re-based on that one reading where they lie under the registered checkout (`rebased`), any
+other with its folder's links resolved (`resolved`); a release's program is told by its place, `<checkout>/tools/aw`,
+and `main` keeps the one configuration it read for `build` and its `chdir`, so a switch during the start never mixes
+two releases nor drops `-I` and `--python`, and a release's `current` switched under a living server changes neither a
+run it starts nor a module it imports later: that session keeps its release, and the next one Claude Code starts runs
+the release `current` names then; `--fleet-home`, given to each run as
 `AGENT_WAREHOUSE_HOME`; `--state`, the state folder, for the server's own reads of the jobs; `--vault-key-file`,
 given as `AGENT_WAREHOUSE_VAULT_KEY_FILE` (16.9), a path the server never opens; and `--config-home` and
 `--state-home`, the terminal's `XDG_CONFIG_HOME` and `XDG_STATE_HOME` where they are not the defaults, given as those
@@ -763,13 +778,15 @@ holds `{{`, `{%` or `{#` is carried as any other, since nothing renders it. Its 
 from that folder as one started there at a terminal does (16.3's `started.py`, which holds the folder again); the
 repository sync's origin match then holds the carry to that repository. Every other tool's child, and one whose folder
 is gone, relative or holds a control character, carries none. **The runs' environment.** The server's children are
-given the `PATH` `aw mcp` recorded and no `PYTHON`, and every one, `deploy` and `code` among them, runs from the
-checkout, so the launcher takes `python3` on that `PATH` where it is a virtualenv (`told`), the one the server runs on
+given the `PATH` `aw mcp` recorded and no `PYTHON` (the allow list's: a project's settings set the session's), and
+every one, `deploy` and `code` among them, runs from the checkout; a release's runs start no launcher (`--program`,
+above), and in a checkout the launcher takes `python3` on that `PATH` where it is a virtualenv (`told`), the one the server runs on
 where `aw mcp` ran with it active, and never the checkout's own for a session in another repository;
-`aw mcp` run with another project's virtualenv active would record one that `aw install` then syncs. So `install` is
-refused before its child starts where `python3` on the recorded `PATH`, looked for from the checkout as the launcher
+`aw mcp` run with another project's virtualenv active would record one that `aw install` then syncs. So, from a
+checkout, `install` is refused before its child starts where `python3` on the recorded `PATH`, looked for from the checkout as the launcher
 looks, is a virtualenv's (a `pyvenv.cfg` above its folder) other than the one the server runs on (`--python`'s), naming
-the folder and the line to run at a terminal (`install_refusal`). **The cap on what agents create** (`cap_refusal`): before a `deploy` that may create a VM (names
+the folder and the line to run at a terminal (`install_refusal`); from a release it is never refused so, since a
+release's `aw install` syncs its own `.venv` alone. **The cap on what agents create** (`cap_refusal`): before a `deploy` that may create a VM (names
 given, no `check`, `only` none or `provision`) the server reads `agents_vm_cap` (`aw settings agents_vm_cap --json`;
 default 5, and 0 is no cap, which reads nothing more) and the named host's VMs (`aw status --json --only vms`, with the
 call's `--host`, or the host `aw host --json --for` places the names on, else the current one), and counts, one by one,

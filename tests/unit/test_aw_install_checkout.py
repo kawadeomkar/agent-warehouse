@@ -794,6 +794,48 @@ def test_a_copy_of_the_launcher_outside_its_checkout_says_so_in_one_sentence(hom
         assert result.stderr == COPIED.format(launcher=folder.resolve() / "aw") + "\n"
 
 
+RELEASE_NOT_WHOLE = (
+    "error: {release} is a release aw install made, and its environment, {release}/.venv, is not whole, so it is not"
+    " run: run the installed program, ~/.local/bin/aw, whose aw install syncs the release it runs again"
+)
+
+
+def test_the_launcher_in_a_release_runs_its_own_environment_and_never_makes_a_checkout_s_or_a_hook(home, tmp_path):
+    """I11, from K23a: the agents' server ran a release's launcher, which made a checkout's environment under the data
+    folder's checkouts/ and wrote git's hook into the release. Started in a release, the launcher runs the release's own
+    .venv on its tools/aw, isolated, as ~/.local/bin/aw does, where install.py's stamp says it is whole, and refuses
+    otherwise, naming ~/.local/bin/aw; neither starts uv nor writes a hook."""
+    data = Path(environment(home)["XDG_DATA_HOME"]) / paths.NAME
+    release = _checkout(data / paths.RELEASES, "v3.0.0", program="stand-in")
+    (release / install.RELEASE_FILE).write_text("{}\n")
+    assert paths.kind(release) == "installed"
+    venv = release / install.ENVIRONMENT
+    (venv / "bin").mkdir(parents=True)
+    (venv / "bin" / "python").write_text(
+        '#!/bin/sh\nprintf "%s\\n" "${AGENT_WAREHOUSE_JOB-unset} ${AGENT_WAREHOUSE_ENV_MADE-unset}" "$@"'
+        f' > "{tmp_path}/ran"\necho "the release\'s own python"\n'
+    )
+    (venv / "bin" / "python").chmod(0o755)
+    env = {"PYTHON": "", **_uv(tmp_path), **NO_GIT_CONFIG}
+    no_virtualenv = (_no_virtualenv(tmp_path),)
+    hook = release / ".git" / "hooks" / "pre-commit"
+    # Not whole: no stamp, so a sync that ended early is never run.
+    result = run_launcher("status", home=home, launcher=release / "aw", env=env, first_on_path=no_virtualenv)
+    assert (result.returncode, result.stdout) == (1, ""), result.stderr
+    assert result.stderr == RELEASE_NOT_WHOLE.format(release=release) + "\n"
+    assert not (tmp_path / "ran").exists()
+    (venv / install.STAMP).write_text("")
+    # status holds the release told before pick; --install-env and install --lock, each a branch the launcher takes
+    # before pick, hold it before them too: a check placed after either would sync and write the hook there. An
+    # inherited job's marker, and an environment said made, reach none of them (§16.8).
+    marked = {**env, "AGENT_WAREHOUSE_JOB": "0123456789abcdef", "AGENT_WAREHOUSE_ENV_MADE": "1"}
+    for words in (("status", "--json"), ("--install-env",), ("install", "--lock")):
+        result = run_launcher(*words, home=home, launcher=release / "aw", env=marked, first_on_path=no_virtualenv)
+        assert (result.returncode, result.stdout) == (0, "the release's own python\n"), result.stderr
+        assert harness._lines(tmp_path / "ran") == ["unset unset", "-I", str(release / "tools" / "aw"), *words]
+    assert _uv_runs(tmp_path) == [] and not hook.exists() and not (data / paths.CHECKOUTS).exists()
+
+
 # ---------------------------------------------------------------- the bytecode ----
 
 

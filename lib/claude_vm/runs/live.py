@@ -7,8 +7,11 @@ runs/view.py draws it, in one of three ways, decided once at its start:
 - At a terminal that can take the region (tui/live_region.py's can_draw): the frame, drawn on the stream through the
   one live region every live output shares (tui/live_region.py's LiveRegion), redrawn after each event and ten times a
   second for the spinner, the terminal's title saying where the run is; what is said above the region after each event
-  (each report whole, each failure); and while it draws, standard error said above the region too, line by line, so
-  that a line the run says there (runs/attached.py's `stopping` at a Ctrl-C, a warning) never lands inside it.
+  (each report whole, each failure, each wait for you as it opens, its page on a line of its own); what a flow hands
+  the terminal's seam (hand: a line said above whole, and the few words the region's line says of its machine's next
+  wait for you, GitHub's code among them, which no event, record or log holds); and while it draws, standard error said
+  above the region too, line by line, so that a line the run says there (runs/attached.py's `stopping` at a Ctrl-C, a
+  warning) never lands inside it.
 - Where the stream is no terminal: what is said above, and a line as each step and stage ends (View.ended_lines);
   where it is the run's own text log, a detached run's, what is said above is not, nor under -v each event: each
   event is there as its line already.
@@ -48,13 +51,14 @@ so that Python's flush at the process's exit writes what it still holds there an
 never Python's 120.
 
 A question at the run's terminal (runs/ask.py) finds the run's view by the job its Context carries,
-`Live.of(context.job)` (None for a run with no view), and asks inside `with view.aside():`, which steps the region aside
-as it does for a prompt (erased and paused, the echo on; after, the echo off and the region back half a second later,
-so questions one after another show no frame between them). What the view would say meanwhile - its lines above the
-region, standard error's lines it says above the region, and the line of an event it refused - is kept, each with its
-stream, and said once the question ends, however it ends, in the order it came, so that nothing lands inside the
-question; while it is up the terminal's title says the run waits for you, and the wait it opens rings the bell only
-where the person has had nothing to answer for QUIET_SECONDS, as a prompt does.
+`Live.of(context.job)` (None for a run with no view), and asks inside `with view.aside(question):`, which steps the
+region aside as it does for a prompt (erased and paused, the echo on; after, the echo off and the region back half a
+second later, so questions one after another show no frame between them). What the view would say meanwhile - its lines
+above the region, standard error's lines it says above the region, and the line of an event it refused - is kept, each
+with its stream, and said once the question ends, however it ends, in the order it came, so that nothing lands inside
+the question; while it is up the terminal's title says the run waits for you, and the wait it opens rings the bell only
+where the person has had nothing to answer for QUIET_SECONDS, as a prompt does, and is not said above again: the
+question is on the screen.
 """
 
 from __future__ import annotations
@@ -232,6 +236,17 @@ class _Above(io.TextIOBase):
         with self._display._lock:
             rest, self._partial = self._partial, ""
         return rest
+
+
+def hand(job: jobs.Job, machine: str | None, line: str, doing: str) -> bool:
+    """The terminal's seam: where job's view draws a region, line said above it whole, as a report of machine's, and
+    doing the words its line says of machine's next wait for you, and True; else nothing, and False (the caller says
+    line as it would with no region). Neither is an event: no record, log or agent hears them."""
+    view = Live.of(job)
+    if view is None or view.mode != LIVE or view.ended:
+        return False
+    view.hand(machine, line, doing)
+    return True
 
 
 def _color_on() -> bool:
@@ -420,7 +435,7 @@ class Live:
                 refused = REFUSED.format(event=one_line(said, None), error=one_line(str(error), None))
                 self._print([(refused, refused)], stderr=True)
             if self.mode != STREAM and not self.into_log:
-                self._print(self.view.above(self._width(), self.color))
+                self._print(self.view.above(self._width(), self.color, waits=self.mode == LIVE))
             ending = event.kind == "end" and event.machine is None
             if self.mode == LINES:
                 self._print([(line, line) for line in self.view.ended_lines(now)])
@@ -435,6 +450,12 @@ class Live:
             if ending:
                 self._end(now)
 
+    def hand(self, machine: str | None, line: str, doing: str) -> None:
+        """hand's line said above the region, kept while a question is up, and doing given the view for the region."""
+        with live_region.uninterrupted(), self.display._lock:
+            self._print(self.view.hand(machine, line, doing, self._width(), self.color))
+            self.region.redraw()
+
     def _looked_away(self, now: float) -> bool:
         """Whether the person has had nothing to answer for QUIET_SECONDS: since the view began, the last bell or the
         last answer."""
@@ -442,26 +463,28 @@ class Live:
 
     # --- a question -------------------------------------------------------------------------------------------
     @contextlib.contextmanager
-    def aside(self) -> Generator[None]:
+    def aside(self, question: str | None = None) -> Generator[None]:
         """The region out of the way of a question asked inside, as the region steps aside for a prompt
         (tui/live_region.py's LiveRegion.aside): erased and paused, the echo on; after, the echo off again and the
         region drawn once the run has worked half a second more. What this view would say meanwhile, standard error's
         lines and a refused event's among it, is kept, so that nothing lands inside the question, and said once it ends,
         however it ends, each line to its stream in the order it came; the answer is the person's time
         (QUIET_SECONDS). Where the run is not drawn, the region does not move, and lines are kept all the same. Nothing
-        once the run has ended, and nothing more for a question asked inside another. A question finds the view by its
-        Context's job: Live.of(context.job)."""
+        once the run has ended, and nothing more for a question asked inside another. The wait question opens is not
+        said above. A question finds the view by its Context's job: Live.of(context.job)."""
         if self.ended or self._asking:
             yield
             return
         with self.display._lock:
             self._asking = True
+            self.view.asking(question)
         try:
             with self.region.aside():
                 yield
         finally:
             with live_region.uninterrupted(), self.display._lock:
                 self._asking = False
+                self.view.asking(None)
                 self._attended = self._clock()
                 self._said_held()
 

@@ -24,7 +24,7 @@ writes is under your home. Apple's Command Line Tools and `apt` need an administ
 ## 1. Choose the release
 
 ```bash
-tag=v3.0.0-rc.3
+tag=v3.0.0
 dir="$HOME/aw-$tag"
 ```
 
@@ -49,9 +49,9 @@ against the file it carries proves only that it agrees with itself.
 git clone --branch "$tag" https://github.com/kawadeomkar/agent-warehouse.git "$dir"
 ```
 
-git prints `Cloning into '…/aw-v3.0.0-rc.3'...`, then `Note: switching to '<commit>'.` and a paragraph on the
+git prints `Cloning into '…/aw-v3.0.0'...`, then `Note: switching to '<commit>'.` and a paragraph on the
 detached `HEAD`: the clone is the release's commit, on no branch, as it should be. A newer git also prints
-`warning: refs/tags/v3.0.0-rc.3 <object> is not a commit!`, which says only that the tag is an annotated tag, as every
+`warning: refs/tags/v3.0.0 <object> is not a commit!`, which says only that the tag is an annotated tag, as every
 release is. Where `$dir` exists already, from an earlier try, git refuses (`fatal: destination path '…' already exists
 and is not an empty directory.`): remove the folder that try made, `rm -rf "$dir"`, and clone again.
 
@@ -80,7 +80,7 @@ these two lines, with your home's path where the second shows `~`, and the comma
 
 ```text
 Good "git" signature for releases@agent-warehouse with ED25519 key SHA256:kUMLVZoF…stg0s
-checked: ~/aw-v3.0.0-rc.3 holds the release v3.0.0-rc.3, signed by its key
+checked: ~/aw-v3.0.0 holds the release v3.0.0, signed by its key
 ```
 
 The fingerprint is shortened here; git prints it whole, and it must be the one step 2 gives,
@@ -91,9 +91,9 @@ that fingerprint. Anything else is a refusal, which ends with status 1 and print
 |---|---|
 | Signed by a key the signers line does not name | `Good "git" signature with ED25519 key SHA256:…` with another fingerprint and no principal, then `No principal matched.`: the signature is good, but the key is not the project's |
 | Annotated, with no signature (every tag up to `v2.7.0`) | `error: no signature found` |
-| Lightweight, a name for a commit and nothing more | `error: refs/tags/v3.0.0-rc.3: cannot verify a non-tag object of type commit.` |
-| Signed by the release key as another release | git's good line, then `refused: the tag v3.0.0-rc.3 was signed as another release: …` |
-| Good, but the clone took a branch of the same name | git's good line, then `refused: … holds another commit than the tag v3.0.0-rc.3: …` |
+| Lightweight, a name for a commit and nothing more | `error: refs/tags/v3.0.0: cannot verify a non-tag object of type commit.` |
+| Signed by the release key as another release | git's good line, then `refused: the tag v3.0.0 was signed as another release: …` |
+| Good, but the clone took a branch of the same name | git's good line, then `refused: … holds another commit than the tag v3.0.0: …` |
 | Any tag, with an empty or relative entry in your `PATH` | `refused: your PATH has an empty or relative entry, …`, before git runs |
 
 After a refusal, run nothing of the clone: remove it, `rm -rf "$dir"`, the folder step 3 made, and where the tag
@@ -111,7 +111,7 @@ With `PYTHON` unset, the clone's launcher runs the install on uv's own Python 3.
 has none (it says `Installed Python 3.14.…`), never on a virtualenv of yours, even an activated one, and makes no
 environment for the clone and no git hook in it: the release's environment is the one the install makes.
 
-The install works in its own folder, `~/.local/share/agent-warehouse/releases/v3.0.0-rc.3/`: it clones the
+The install works in its own folder, `~/.local/share/agent-warehouse/releases/v3.0.0/`: it clones the
 tag the clone is at from the clone, checks its signature again against the clone's `release_signers` (the file step 4
 showed you can trust), makes the release's own environment with the packages the program runs on (about 40), writes
 the launcher `~/.local/bin/aw`, and records the clone's `origin`, this repository, as where later installs fetch from.
@@ -119,8 +119,8 @@ It ends, with your home's path where these lines show `~`:
 
 ```text
 Wrote ~/.local/bin/aw, which runs the installed program: have ~/.local/bin on your PATH.
-aw is now v3.0.0-rc.3, in ~/.local/share/agent-warehouse/releases/v3.0.0-rc.3.
-Nothing removes a release's folder yet: remove one you no longer need from ~/.local/share/agent-warehouse/releases yourself, never the one ~/.local/share/agent-warehouse/current names.
+aw is now v3.0.0, in ~/.local/share/agent-warehouse/releases/v3.0.0.
+Nothing removes a release's folder yet: remove one you no longer need from ~/.local/share/agent-warehouse/releases yourself, never the one ~/.local/share/agent-warehouse/current names, nor one a Claude Code session started before still runs until that session is restarted.
 Python 3.14 is on the newest patch this uv knows.
 ```
 
@@ -130,7 +130,7 @@ zsh, your login shell, run echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zpr
 
 The installed program needs nothing of the clone after this: keep it to read the release's files, or remove it. Where a newer release is installed already,
 `--from` refuses; where `~/.local/bin/aw` is the installed program's launcher, it names it and its `aw install
---version v3.0.0-rc.3`, which goes back to this one. An installed `aw` is updated with `aw install`
+--version v3.0.0`, which goes back to this one. An installed `aw` is updated with `aw install`
 ([Later installs](#later-installs)).
 
 ## 6. Put ~/.local/bin on your PATH
@@ -165,7 +165,7 @@ It prints the release, where it is installed and the Python it runs on, with you
 `~`:
 
 ```text
-aw v3.0.0-rc.3, installed in ~/.local/share/agent-warehouse/releases/v3.0.0-rc.3, on Python 3.14.10
+aw v3.0.0, installed in ~/.local/share/agent-warehouse/releases/v3.0.0, on Python 3.14.10
 ```
 
 ## 7. Set up the fleet
@@ -182,10 +182,12 @@ where they write `./aw`.
 - `aw install` installs the newest: it fetches the tag from the repository the clone's `origin` named, checks it
   against the `release_signers` of the release that runs (so a new key reaches you only in a release the key before
   it signed), installs it beside the one that runs and switches to it. A release candidate is never offered as the
-  newest; `aw install --version v3.0.0-rc.3` installs one by its tag. Where the project changed its key, which takes
-  two releases, a program older than both refuses the second: install the first by its tag, which the second's release
+  newest; `aw install --version <tag>` installs one by its tag. Where the project changed its key, which takes two
+  releases, a program older than both refuses the second: install the first by its tag, which the second's release
   notes name, with `aw install --version`, then `aw install`.
 - `aw install --rollback` goes back to the release before, which is kept.
+- The agents' server, where you registered it with `aw mcp`, follows: Claude Code sessions started after the switch run
+  the release it switched to, and one already running keeps its own ([Agents](../guides/agents.md#register-it)).
 
 An update needs the repository for its tag. Its packages come from uv's cache where it holds them: a release whose
 `uv.lock` pins nothing new installs with no download from PyPI, and one that pins a new version needs PyPI for it.

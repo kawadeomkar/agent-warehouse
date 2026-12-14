@@ -24,9 +24,9 @@ from pathlib import Path
 import pytest
 from aw_kit import LAUNCHER, environment, on_path, run_launcher
 from harness import GIT_ENV, REPO
-from test_aw_mcp_server import _session, _text
+from test_aw_mcp_server import HOSTS, _session, _text
 
-from claude_vm.cli import mcp_serve
+from claude_vm.cli import install, mcp_serve
 from claude_vm.engine import mcp
 from claude_vm.fleet import overrides, paths, record, sealed, vaultkey
 
@@ -432,6 +432,84 @@ def test_a_registered_release_runs_a_changing_tool_past_the_branch_guard_and_a_c
     assert paths.kind(checkout, environ) == "checkout"
     said = _deploy_said(_registered(_adds(home)[-1]), home)
     assert said.startswith(f"The checkout {checkout} is on topic at "), said
+
+
+# A release's tools/aw that writes which tree it is and whether it runs isolated, then the hosts read's report.
+STAND_IN_AW = """import json, sys
+with open({mark!r}, "a") as out:
+    out.write(json.dumps({{"aw": __file__, "isolated": sys.flags.isolated, "words": sys.argv[1:]}}) + "\\n")
+print(json.dumps({hosts!r}))
+"""
+
+
+def _released(home: Path, checkout: Path, tag: str) -> Path:
+    """A release of checkout's tag as install.py makes one, by its real path: a clone of the tag in the data folder's
+    releases/, its release.json, its .venv a link to this suite's environment, and its tools/aw STAND_IN_AW."""
+    _git(checkout, "tag", tag)
+    release = home / ".local/share/agent-warehouse/releases" / tag
+    release.parent.mkdir(parents=True, exist_ok=True)
+    _git(home.parent, "clone", "-q", "--depth", "1", "--branch", tag, f"file://{checkout}", str(release))
+    release = release.resolve()
+    (release / install.RELEASE_FILE).write_text("{}\n")
+    (release / install.ENVIRONMENT).symlink_to(Path(sys.executable).parent.parent)
+    (release / "tools" / "aw").write_text(STAND_IN_AW.format(mark=str(home.parent / "ran"), hosts=HOSTS))
+    return release
+
+
+def _current(release: Path) -> Path:
+    """The link current switched to name release, as install.py's _switched does."""
+    current = release.parent.parent / install.CURRENT
+    staged = current.with_name(".current.staged")
+    staged.symlink_to(Path(paths.RELEASES, release.name))
+    os.replace(staged, current)
+    return current
+
+
+def test_a_release_registers_current_on_its_own_python_and_the_server_runs_the_release_current_names(
+    home, checkout, fleet
+):
+    """I11, from K23a: a release registered its own folder and its launcher, which made a checkout's environment and
+    wrote git's hook into the release, and kept the server on that release after an aw install. From the release current
+    names, the registration names current, its .venv's Python and its tools/aw; a session started after current moves
+    runs the release it names then, read once: a switch under the living server changes no run of its."""
+    first, second = _released(home, checkout, "v3.0.0"), _released(home, checkout, "v3.0.1")
+    current = _current(first)
+    python = first / install.ENVIRONMENT / "bin" / Path(sys.executable).name
+    environ = {"PATH": f"{_claude(home)}{os.pathsep}/usr/bin{os.pathsep}/bin", "HOME": str(home)}
+    environ[paths.VARIABLE] = str(home)
+    out, err = io.StringIO(), io.StringIO()
+    assert mcp.register(mcp.Asked(), root=first, python=str(python), environ=environ, out=out, err=err) == 0
+    named = current / install.ENVIRONMENT / "bin" / python.name
+    [add] = _adds(home)
+    command = _registered(add)
+    assert command[:4] == [str(named), "-I", str(current / "tools" / "mcp"), f"--checkout={current}"], command
+    assert {f"--python={named}", f"--program={current / 'tools' / 'aw'}"} <= set(command), command
+    assert not [word for word in command if str(first.parent) in word], command
+    assert f"The {NAME} MCP server runs the release {current} names, now {first}, for every project." in out.getvalue()
+    _current(second)
+
+    async def twice() -> None:
+        from mcp import Client, StdioServerParameters
+        from mcp_types import Implementation
+
+        env = {"HOME": str(home), "LANG": "C.UTF-8", "PATH": f"/usr/bin{os.pathsep}/bin"}
+        params = StdioServerParameters(command=command[0], args=command[1:], env=env)
+        async with Client(params, client_info=Implementation(name="claude-code", version="2.1.319")) as client:
+            await client.call_tool("hosts", {})
+            _current(first)
+            await client.call_tool("hosts", {})
+            # A deploy naming a VM reads its host (hosts_for), then the cap (read), each a read of mcp_runs.py's own;
+            # the stand-in's report is no settings', so the cap is refused before any job.
+            deployed = await client.call_tool("deploy", {"names": ["alpha"]})
+            assert deployed.is_error and "could not be read as a whole number" in _text(deployed), _text(deployed)
+
+    asyncio.run(asyncio.wait_for(twice(), 120))
+    ran = [json.loads(line) for line in (home.parent / "ran").read_text().splitlines()]
+    assert [(each["aw"], each["isolated"]) for each in ran] == [(str(second / "tools" / "aw"), 1)] * 4, ran
+    verbs = [next(word for word in ("host", "settings") if word in each["words"]) for each in ran]
+    assert verbs == ["host", "host", "host", "settings"] and "alpha" in ran[2]["words"], ran
+    hooks = [release / ".git" / "hooks" / "pre-commit" for release in (first, second)]
+    assert not any(hook.exists() for hook in hooks) and not (first.parent.parent / paths.CHECKOUTS).exists()
 
 
 # ---------------------------------------------------------------- in process: what no run of the kit can give ----

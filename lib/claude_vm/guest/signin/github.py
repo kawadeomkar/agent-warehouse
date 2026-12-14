@@ -1,8 +1,8 @@
-"""GitHub's device flow on one machine, 2.x's github_projects role's device_flow.yml in plain code (docs/architecture/
-§16.10): the fleet's device-flow logins counted against GitHub's ten, an eleventh asked about first, gh auth
-login --web held as an ssh child under X26's wrapper, its one-time code read from either stream and shown only at an
-attached run's terminal, GitHub's own page opened and the code copied here under login_desktop, the wait for gh to
-end, gh's state read again, and the login recorded as this product's by its own marker."""
+"""GitHub's device flow on one machine (§16.10): the fleet's device-flow logins counted against GitHub's ten, an
+eleventh asked about first, gh auth login --web held as an ssh child under X26's wrapper, its one-time code read from
+either stream and shown only at an attached run's terminal (above its live region and on the region's line of the
+wait), GitHub's own page opened and the code copied here under login_desktop, the wait for gh to end, gh's state read
+again, and the login recorded as this product's by its own marker."""
 
 from __future__ import annotations
 
@@ -36,6 +36,7 @@ if TYPE_CHECKING:
 ROWS = ("github_projects_clone_protocol", "login_desktop", "vm_projects_dir", "editor_files_dir")
 PROTOCOLS = registry.row("github_projects_clone_protocol").choices
 PAGE = "https://github.com/login/device"
+DOING = "enter {code} at github.com/login/device"
 CODE = re.compile(r"(?<![A-Za-z0-9-])[A-Z0-9]{4}-[A-Z0-9]{4}(?![A-Za-z0-9-])")
 PAGES = re.compile(r"https?://[^ \t\n]+")
 WITHHELD = "<a page that is not GitHub's own>"
@@ -412,6 +413,15 @@ def _on_stderr(line: str) -> None:
     print(line, file=sys.stderr, flush=True)
 
 
+def _at_terminal(ctx: Context, line: str, code: Secret) -> None:
+    """The line with the code at the run's terminal: above its live region whole, and the code on the region's line
+    of the wait, by the terminal's seam (runs/live.py's hand); on standard error where no region is drawn."""
+    from claude_vm.runs import live
+
+    if not live.hand(ctx.job, ctx.machine, line, DOING.format(code=code.reveal())):
+        _on_stderr(line)
+
+
 async def _pump(lines: AsyncIterator[str], queue: asyncio.Queue[str | None]) -> None:
     try:
         async for line in lines:
@@ -614,7 +624,11 @@ async def _marked(
         where = "shown" if show is not None else "terminal" if at_terminal(ctx.job) else ""
         foreign = _foreign(flow)
         if where:
-            (show or _on_stderr)(shown(want, code.reveal(), logins, opens=opens, foreign=foreign))
+            line = shown(want, code.reveal(), logins, opens=opens, foreign=foreign)
+            if show is not None:
+                show(line)
+            else:
+                _at_terminal(ctx, line, code)
         if opens:
             open_page(ctx.job, PAGE, ctx.env)
             if await _copy(ctx, code) and not where:

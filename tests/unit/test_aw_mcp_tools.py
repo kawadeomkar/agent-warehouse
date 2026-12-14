@@ -563,3 +563,8 @@ def test_install_is_refused_where_python3_on_the_recorded_path_is_a_virtualenv_t
     assert said.startswith(f"error: python3 on the PATH {printer.said('{l}', {'l': words.Line('mcp')})} recorded is "
                            f"{other.parent}'s, a virtualenv other than the one this server runs on"), said  # fmt: skip
     assert f"run {line} at a terminal in {checkout}" in said, said
+    # I11: a release's install syncs its own .venv alone, so the same PATH refuses nothing from a release.
+    release = tmp_path / "agent-warehouse" / "releases" / "v3.0.0"
+    release.mkdir(parents=True)
+    (release / mcp_runs.RELEASE).write_text("{}\n")
+    assert mcp_runs.install_refusal(str(other), release, python) == ""

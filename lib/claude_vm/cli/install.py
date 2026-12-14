@@ -343,7 +343,8 @@ def installed(run: Any, found: str, **values: object) -> int:
                     step.say(said(sentence, {**shown, "line": named}))
             step.say(
                 f"Nothing removes a release's folder yet: remove one you no longer need from {releases}"
-                f" yourself, never the one {current} names."
+                f" yourself, never the one {current} names, nor one a Claude Code session started before still runs"
+                " until that session is restarted."
             )
         return EXITS["done"]
 
