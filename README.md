@@ -26,10 +26,14 @@ and to each VM over SSH with your own keys. Every stage converges, so running it
 and everything specific to your setup - the Proxmox address, the settings, the secrets - lives in `.aw/`, which git
 ignores, the secrets in one file encrypted whole.
 
+![aw deploy alpha: each stage drawn live as it runs, the sign-in pages above it, then a summary of the run](.github/assets/aw-deploy.svg)
+
 Then `aw status` shows the whole fleet on one screen: each VM's size and use, the storage, each VM's addresses on the
 LAN and the tailnet, its sign-ins and Remote Control, its system and updates, and the work in its checkouts that is not
 pushed yet. What needs you comes last, ranked, each with the command that deals with it. It only reads, and changes
 nothing.
+
+![aw status: the whole fleet on one screen, each section filling in as it is read](.github/assets/aw-status.svg)
 
 And `aw settings claude_code` lists every setting of a role, here `claude_code`, with its value and where it was set.
 `aw settings <name> --value <value>` sets one in the file that is its home, held to its type; a secret is only said
