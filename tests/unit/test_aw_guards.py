@@ -13,7 +13,9 @@ first on PATH, and fail their test when one was reached; a test's env= never lif
 `Secret`, never said, and only the modules REVEALS names read its value. No module of the engine imports a package the
 cutover removes, or pydantic but control/, and the packages a verb needs are the product's own dependencies but those
 two. No module outside control/ and the add-on's own tests imports control or a package of the add-on's dependency group
-`control`, and every other new subpackage imports without fido2 and segno, which only that group brings. And every
+`control`, and every other new subpackage imports without fido2 and segno, which only that group brings. Every install
+that runs the engine has the seed's writer, pycdlib, whatever groups it syncs, and a seed is built in what the
+release's sync installs (card E16). And every
 pytest a test of the suite starts, the engine's or today's, starts through harness.pytest_command, with a new temporary
 folder of its own (--basetemp) and no cache, so that no other pytest's clean-up changes what it says and none deletes
 another's. An HTTP server a unit test makes is servers.py's, bound with no lookup of its address's name, wherever its
@@ -2082,6 +2084,66 @@ def test_every_other_new_subpackage_imports_in_an_environment_synced_without_the
     result = subprocess.run([sys.executable, "-I", "-c", script], capture_output=True, text=True, timeout=120)
     assert result.returncode == 0, result.stderr[-2000:]
     assert json.loads(result.stdout.splitlines()[-1]) == {}
+
+
+# ---------------------------------------------------------------- the seed's writer ----
+
+# The seed ISO's writer (lib/claude_vm/engine/seed.py, card E15), which every install that runs the engine carries.
+SEED_WRITER = "pycdlib"
+SEEDED = """
+import sys
+sys.path.insert(0, {lib!r})
+for name in {blocked!r}:
+    sys.modules[name] = None
+from claude_vm.engine import seed
+user = seed.user_data()
+print(seed.build(user, seed.meta_data(user)).digest)
+"""
+
+
+def _lock() -> tuple[dict[str, dict], dict]:
+    """uv.lock's packages by name, and the project's own entry."""
+    entries = tomllib.loads((REPO / "uv.lock").read_text())["package"]
+    return {package["name"]: package for package in entries}, next(
+        package for package in entries if package["name"] == "agent-warehouse"
+    )
+
+
+def test_every_install_that_runs_the_engine_has_the_seed_s_writer_whatever_its_groups() -> None:
+    """Card E16 (review 469): a release's aw install syncs no default group, mcp where asked (cli/install.py), and the
+    updater syncs a control VM with the group control alone (control/updater/updater.py, read as text: no test outside
+    the add-on's imports it); each reaches pycdlib, by tools/stale_scripts.py's reading of uv.lock, since it is one of
+    the project's own dependencies and no group's, never chosen by a route."""
+    from claude_vm.cli import install
+
+    stale_scripts = harness.load_module(REPO / "tools" / "stale_scripts.py", register=False)
+    packages, root = _lock()
+    updater = (REPO / "lib" / "claude_vm" / "control" / "updater" / "updater.py").read_text()
+    found = re.search(r'^GROUP = "([a-z]+)"$', updater, re.MULTILINE)
+    assert found and "--no-default-groups" in updater
+    assert '"--no-default-groups"' in (REPO / "lib" / "claude_vm" / "cli" / "install.py").read_text()
+    syncs = {"the release's": [], "the release's with mcp": [install.OPTIONAL], "the updater's": [found.group(1)]}
+    for sync, groups in syncs.items():
+        roots = [*root["dependencies"], *(entry for group in groups for entry in root["dev-dependencies"][group])]
+        assert SEED_WRITER in stale_scripts.reached(packages, roots), sync
+    project = _pyproject()
+    assert any(pin.startswith(f"{SEED_WRITER}==") for pin in project["project"]["dependencies"])
+    assert not [group for group, pins in project["dependency-groups"].items() if any(SEED_WRITER in p for p in pins)]
+
+
+def test_a_seed_is_built_where_only_what_the_release_s_sync_installs_is_there() -> None:
+    """Every package the checkout's environment has that a release's sync, the project's own dependencies alone, does
+    not install is made unimportable in a child, which builds a seed: the build an install made the release's way
+    runs."""
+    stale_scripts = harness.load_module(REPO / "tools" / "stale_scripts.py", register=False)
+    packages, root = _lock()
+    release = stale_scripts.reached(packages, list(root["dependencies"]))
+    only = sorted(_module(name) for name in stale_scripts.locked(REPO / "uv.lock") - release)
+    assert {"pytest", "ruff"} <= set(only) and SEED_WRITER not in only, only
+    script = SEEDED.format(lib=str(REPO / "lib"), blocked=only)
+    result = subprocess.run([sys.executable, "-I", "-c", script], capture_output=True, text=True, timeout=120)
+    assert result.returncode == 0, result.stderr[-2000:]
+    assert re.fullmatch(r"[0-9a-f]{64}", result.stdout.strip()), result.stdout
 
 
 def test_the_add_on_s_group_is_no_default_group_and_dependabot_moves_it_on_its_own() -> None:

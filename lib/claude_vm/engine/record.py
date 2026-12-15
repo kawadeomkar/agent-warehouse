@@ -51,7 +51,7 @@ from collections.abc import Callable, Mapping
 from ..pve import record as block
 from ..pve.answers import VmConfig
 from ..pve.client import TAG, Proxmox
-from ..pve.ownership import BUILD, GOLDEN, KIND, Owned
+from ..pve.ownership import BUILD, GOLDEN, KIND, TEMPLATE, Owned
 from ..pve.record import BUILD_FORM, Copy, TooLong, Unreadable
 from ..schema.patterns import full
 
@@ -302,16 +302,17 @@ def write(
 
 
 IMAGES = (BUILD, GOLDEN)
+WRITTEN = (*IMAGES, TEMPLATE)
 
 
 def image(client: Proxmox, vm: Owned, made: Record, *, name: str | None = None) -> None:
-    """Write made, a build's or a golden's record naming vm's own UUID, as the whole of vm's notes, and name where
-    given, under the digest of the read: nothing sent where both are so already. ValueError, nothing sent, where made is
-    of another kind, or names another UUID, or the notes hold a record of a kind but IMAGES'; Unreadable and Copy as
-    read raises them; TypeError where vm is no Owned."""
+    """Write made, a build's, a golden's or the base template's record naming vm's own UUID, as the whole of vm's notes,
+    and name where given, under the digest of the read: nothing sent where both are so already. ValueError, nothing
+    sent, where made is of another kind, or names another UUID, or the notes hold a record of a kind but IMAGES';
+    Unreadable and Copy as read raises them; TypeError where vm is no Owned."""
     _owned(vm, "built")
-    if not isinstance(made, Record) or made.kind not in IMAGES:
-        raise ValueError(f"an image's record is of kind {' or '.join(IMAGES)}")
+    if not isinstance(made, Record) or made.kind not in WRITTEN:
+        raise ValueError(f"an image's record is of kind {' or '.join(WRITTEN)}")
 
     def edit(config: VmConfig) -> dict[str, str] | None:
         current = read(config)

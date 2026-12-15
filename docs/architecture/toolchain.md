@@ -55,8 +55,8 @@ names none, so each checkout commits through its own environment; where git's `c
 none there and says how to. The program's own pins are `[project]`'s dependencies, the linters' and tests' the `dev`
 group, and the wiki's the `docs` group; `aw install` installs all three. The add-on's own, the group `control`, is none
 of `default-groups`, so `aw install` leaves it out, and no code installs it yet; one lock holds it beside the rest. The
-add-on's seed ISO's, the group `seed`, is one of `default-groups`, so a checkout's `aw install` and CI install it for its
-tests, while a release's install syncs no default group and leaves it out. The
+add-on's seed ISO's writer, pycdlib, is one of `[project]`'s dependencies, never a group's, so every install that runs
+the engine has it, a release's and the updater's among them (`tests/unit/test_aw_guards.py`). The
 versions are the ones
 `pyproject.toml` pins - this page names what each tool is for, so that a bump cannot leave it stale:
 
@@ -76,7 +76,7 @@ versions are the ones
 | Markdown, pymdown-extensions | the site's rendering and its heading anchors, kept the ones GitHub makes |
 | markdown-it-py | the pages rendered as GitHub does, for the test that compares the two |
 | fido2, segno, Starlette, uvicorn | the add-on's group `control` ([§16.11](engine/11-control.md)): approvals and the page's login, the QR code, and the page's service. fido2 and segno come with that group alone; Starlette and uvicorn, pinned at the versions the MCP SDK brings, come with every install that has the `mcp` group too. No module outside `lib/claude_vm/control/` and the add-on's own tests imports one of the four or `control/` itself, and every other subpackage of the new engine imports without fido2 and segno (`tests/unit/test_aw_guards.py`). Dependabot moves the four in a group of their own. In the one lock the group's pins hold the base's: fido2 2.2.1 requires cryptography below 52, so the base's cryptography (ansible-core's) stays below 52 until fido2 moves; it is held lower still, at 50.0.2 by `[tool.uv]`'s `constraint-dependencies` and Dependabot's `ignore`, since 51 warns that DSA is deprecated on every start of ansible-playbook and in ansible-lint (ansible-core 2.22's `_ssh_agent` imports it), until a release of either takes the warning away (`tests/unit/test_justfile.py` holds it); and an MCP SDK that raises its floor of Starlette or uvicorn past the pins waits for the `control` group's pull request to move first |
-| pycdlib | the group `seed`: the seed ISO of a base template built through the API, written to the same bytes for the same inputs (`lib/claude_vm/engine/seed.py`); a pure-Python wheel with no dependencies, licensed LGPL-2.1-only and taken for that route alone, which only `build` imports |
+| pycdlib | a `[project]` dependency: the seed ISO of a base template built through the API, written to the same bytes for the same inputs (`lib/claude_vm/engine/seed.py`); a pure-Python wheel with no dependencies, licensed LGPL-2.1-only and taken for that route alone, which only `build` imports |
 | uv | installing into your environment (`aw install`, which `just install` runs) and the lock (`aw install --lock`); one of the two tools on `PATH` by design, and pinned in the `dev` group for CI |
 
 **just**, the other tool on `PATH`, runs the repository's own tasks (`justfile`): install, lint, test, docs, vagrant

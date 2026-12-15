@@ -596,9 +596,34 @@ pycdlib stamps every date from the clock and the local zone, so while a build wr
 pycdlib's that read the time are given one whose clock is `CLOCK` and whose local time is UTC, put back however the
 build ends; the process's own clock and `TZ` are never touched, since the engine's other threads read deadlines
 meanwhile. A file on a storage is named by its digest (`seed_name`, `image_name`), so the next build finds the same
-file, where an upload of a name already there replaces it without a word. pycdlib is the dependency group `seed`'s,
-imported by `build` alone. `tests/unit/test_aw_engine_seed.py` holds it, a fixed input's digest among it, so that a
-pycdlib that changes any byte is taken on purpose.
+file, where an upload of a name already there replaces it without a word. pycdlib is a `[project]` dependency, so every
+install that runs the engine has it (card E16), imported by `build` alone. `tests/unit/test_aw_engine_seed.py` holds
+it, a fixed input's digest among it, so that a pycdlib that changes any byte is taken on purpose.
+
+**The base template through the API: `template.build_by_api`** (card E16, the add-on's, on base-next; no run calls it
+until the route is the default). It builds what `build` builds, with no root on the host, through the client
+`pve/storage.py`'s `Files`, as experiment 8 did on Proxmox VE 9.2.27. Under the host's template section, `compare`
+judges first, and only a missing or unseen template is built: one that differs is refused with its sentence, since
+removing it through the API needs a road of ownership no card has made yet. The image's SHA-256 is worked out on this
+computer as `build`'s is. The image and the seed go on one storage that takes both `iso` and `import`, the one named or
+the one there is: the fleet's storage takes VM disks alone; where the one that takes ISO images takes no imports, the
+run prints the administrator's one change, `pvesm set <storage> --content <its content>,import`, and never makes it.
+Each file is named by its digest and looked for in the storage's content first, since an upload replaces a name without
+a word; the image is fetched there by the host (`download_url`, held to its digest) or uploaded, the seed, `seed.py`'s
+with the settings' packages, uploaded; each one put is recorded in `host.yml`'s `made` as a `volume`, by its volume ID.
+The build VM is created at the template's ID in the pool (`create_from_import`): the image its disk on the fleet's
+storage, the seed its CD-ROM, the template's settings as `build` gives them, no tags, and as its notes
+`ownership.build_notes`' line, so that `ownership.built` takes it by the run's job and the create's own task, as a
+golden's build VM by its clone's. It is given a build's record, started, and its own `status/current` polled every
+`POLL` seconds, never the cluster's listing, until it powers itself off, its guest agent asked meanwhile until it
+answers once. Then at once, with the configuration's digest, its CD-ROM is made a cloud-init drive on the fleet's
+storage and its first card's address set to DHCP (`Files.cloud_init_drive`, which asks `VM.Config.CDROM`), the
+template's record written over the build's (`ownership.build_refusal` takes a template's record where it takes a
+golden's, on the same terms), and the VM converted. A build VM still running at `DEADLINE`, or stopped with no answer
+from its agent, is never converted: it is removed (stopped first, as a golden's), and the run says what to look at, the
+guest's cloud-init and its reach to the package mirror. `compare` then judges the template the same as its settings
+would build it, which is equal to `build`'s in every judged field; the cloud-init drive and the boot order are not
+judged. `tests/unit/test_aw_engine_template.py` holds it against the fake.
 
 **A computer's key put on VMs: `init --rekey`, `rekey.py`** (card D16, the add-on's, on base-next). On a computer that
 holds the fleet's folder but no key its VMs take, a replacement computer above all, `aw init --rekey <names>` adds this

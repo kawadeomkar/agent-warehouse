@@ -99,6 +99,8 @@ KIND = "vm"
 # carries the first, then the run writes the second on it, reads it back as a clone would, and converts (card E18).
 BUILD = "build"
 GOLDEN = "golden"
+# §16.4
+TEMPLATE = "template"
 # A VM's identity, its SSH host key's name: this prefix and its SMBIOS UUID (proxmox.ssh_host_key_alias).
 IDENTITY = "agent-warehouse-"
 # What an Owned made by anything but owned() is told.
@@ -286,10 +288,12 @@ class Building:
 
 
 def _cloned(member: Member, clone: Task | None) -> bool:
-    """Whether clone is the task of a clone that made member: a clone's Task, as the asking run's own clone call gave
-    it (pve/client.py's clone) or its own job record keeps it, for member's node and VMID. Never read from the member
-    or its record, which anyone may write."""
-    return isinstance(clone, Task) and clone.kind == "clone" and clone.vmid == member.vmid and clone.node == member.node
+    """Whether clone is the task of a clone, or a create, that made member: its Task, as the asking run's own call gave
+    it (pve/client.py's clone, pve/storage.py's create_from_import) or its own job record keeps it, for member's node
+    and VMID. Never read from the member or its record, which anyone may write."""
+    if not isinstance(clone, Task) or clone.kind not in ("clone", "create"):
+        return False
+    return clone.vmid == member.vmid and clone.node == member.node
 
 
 def _twins(member: Member) -> str:
@@ -399,11 +403,11 @@ def owned(member: Member, *, job: str = "", clone: Task | None = None, unrecorde
 
 def build_refusal(member: Member, job: str = "", clone: Task | None = None) -> str:
     """Why member is not a build VM of the asking run's own, which it may make a template, "" where it is: a VM that is
-    no template, whose record is of kind build, or golden once the run has written the golden's record on it (card
-    E18's order: the golden's record written, read back as a clone would read it, the Building made from that read,
-    then the conversion, which holds that read's digest), and names its own UUID and the asking run's job, at the VMID
-    the asking run's own clone made (job and clone, as refusal() takes them), carrying its UUID alone. A clone of a
-    golden carries the golden's record, which names the golden's UUID, not its own: a copy, refused."""
+    no template, whose record is of kind build, or golden or template once the run has written that record on it (card
+    E18's order: the record written, read back as a clone would read it, the Building made from that read, then the
+    conversion, which holds that read's digest), and names its own UUID and the asking run's job, at the VMID the
+    asking run's own clone or create made (job and clone, as refusal() takes them), carrying its UUID alone. A clone of
+    a golden carries the golden's record, which names the golden's UUID, not its own: a copy, refused."""
     said = member.said
     if member.kind != KIND:
         return f"{said} is no Proxmox VM, which is all this host's runs change"
@@ -418,7 +422,7 @@ def build_refusal(member: Member, job: str = "", clone: Task | None = None) -> s
         )
     if member.recorded == KIND:
         return f"{said} holds a VM's record, a VM of the fleet, which is never made a template"
-    if member.recorded not in (BUILD, GOLDEN):
+    if member.recorded not in (BUILD, GOLDEN, TEMPLATE):
         return (
             f"{said} holds a {member.recorded}'s record and is no template, so it is a copy of another's notes: it is"
             " never made a template"
@@ -467,8 +471,9 @@ def build_notes(job: str) -> str:
 
 def built_refusal(member: Member, job: str = "", clone: Task | None = None) -> str:
     """Why member is not the asking run's own build VM to write, stop or delete, "" where it is: no template, at the
-    VMID its own clone made (job and clone, as refusal() takes them), with no record yet, or a build's or a golden's
-    naming its own UUID and that run's job, carrying its UUID alone (the module's docstring)."""
+    VMID its own clone or create made (job and clone, as refusal() takes them), with no record yet, or a build's, a
+    golden's or a template's naming its own UUID and that run's job, carrying its UUID alone (the module's
+    docstring)."""
     said = member.said
     if member.kind != KIND:
         return f"{said} is no Proxmox VM, which is all this host's runs change"
@@ -486,7 +491,7 @@ def built_refusal(member: Member, job: str = "", clone: Task | None = None) -> s
             " this run's, and no build writes or deletes it"
         )
     if member.recorded:
-        if member.recorded not in (BUILD, GOLDEN):
+        if member.recorded not in (BUILD, GOLDEN, TEMPLATE):
             return f"{said} holds a {member.recorded}'s record, which is no build's: no build writes it"
         if not member.record_uuid or block.copied({"uuid": member.record_uuid}, member.uuid):
             return f"{said}'s {member.recorded} record does not name its own UUID, so it is a copy of another's notes"

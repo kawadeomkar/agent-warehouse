@@ -1,9 +1,10 @@
 """The Proxmox client's storage calls, the seed route's (card B15): an image fetched by URL or a file uploaded, each
-held to its SHA-256 on the host, a VM created with its disk imported from such a file, and a file's removal, each a
-task followed to its end (docs/architecture/engine/5-pve.md §16.5). Nothing of 3.0 imports it."""
+held to its SHA-256 on the host, a VM created with its disk imported from such a file, its seed swapped for a cloud-init
+drive, and a file's removal (docs/architecture/engine/5-pve.md §16.5). Nothing of 3.0 imports it."""
 
 from __future__ import annotations
 
+import io
 import os
 import re
 import secrets
@@ -15,7 +16,8 @@ from ..checks import proxmox_name
 from ..vendors.transport import Unknown
 from . import answers, privileges
 from .answers import ProxmoxError, Task, TaskStatus
-from .client import VM_NAME, Denied, Proxmox, Refused, TaskFailed
+from .client import VM_NAME, Denied, Proxmox, Refused, TaskFailed, _owned
+from .ownership import Owned
 
 __all__ = ["CREATE_KEYS", "Cut", "Files", "Mismatch"]
 
@@ -187,20 +189,22 @@ class Files(Proxmox):
         node: str,
         storage: str,
         content: str,
-        path: str | os.PathLike[str],
+        path: str | os.PathLike[str] | bytes,
         digest: str,
         file_name: str | None = None,
         deadline: float = UPLOAD_DEADLINE,
     ) -> Task:
-        """POST upload: the file at path streamed into storage as content, named file_name (its own name unless told),
-        with its SHA-256 digest, which the host holds it to once it is whole; the Task. Its name ends as UPLOADS says.
-        Cut where it ended before the body was whole; the transport's Unknown, never sent again, where it ended after,
-        or where the run's own close ended it."""
+        """POST upload: the file at path, or the bytes path is, streamed into storage as content, named file_name (the
+        file's own name unless told), with its SHA-256 digest, which the host holds it to once it is whole; the Task.
+        Its name ends as UPLOADS says. Cut where it ended before the body was whole; the transport's Unknown, never
+        sent again, where it ended after, or where the run's own close ended it."""
         node, storage, digest = _name(node, "node"), _name(storage, "storage"), _digest(digest)
-        name = _file(content, os.path.basename(path) if file_name is None else file_name, UPLOADS)
+        given = os.path.basename(path) if file_name is None and not isinstance(path, bytes) else file_name or ""
+        name = _file(content, given, UPLOADS)
         route = f"nodes/{node}/storage/{storage}/upload"
-        with open(path, "rb") as file:
-            body = _Body(content, digest, name, file, os.fstat(file.fileno()).st_size)
+        with io.BytesIO(path) if isinstance(path, bytes) else open(path, "rb") as file:
+            size = len(path) if isinstance(path, bytes) else os.fstat(file.fileno()).st_size
+            body = _Body(content, digest, name, file, size)
             headers = {"Content-Type": f"multipart/form-data; boundary={body.boundary}"}
             headers["Content-Length"] = str(body.length)
             upid, cut = None, False
@@ -251,6 +255,14 @@ class Files(Proxmox):
             form[key] = value
         upid = self._send("POST", f"nodes/{node}/qemu", vmid, form=form, newid=vmid)
         return answers.task(upid, node, "create", vmid)
+
+    def cloud_init_drive(self, vm: Owned, storage: str) -> None:
+        """PUT vm's CD-ROM (ide2), an Owned's, made a cloud-init drive on storage, its first card's address by DHCP,
+        with the digest vm was owned on: the seed's place taken once the build VM stopped (§16.4). Asks VM.Config.CDROM
+        on the VM (X8), and VM.Config.Cloudinit."""
+        node, vmid = _owned(vm)
+        form = {"ide2": f"{_name(storage, 'storage')}:cloudinit", "ipconfig0": "ip=dhcp", "digest": vm.digest}
+        self._send("PUT", f"nodes/{node}/qemu/{vmid}/config", vmid, form=form)
 
     def remove(self, node: str, storage: str, volume: str) -> Task:
         """DELETE a file, volume (storage:content/name, of storage), from storage; the Task. Asks Datastore.Allocate on

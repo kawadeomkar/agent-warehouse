@@ -316,6 +316,14 @@ yet, a made token's create failing there with the 403's words and making nothing
 task. PUT /api2/json/fake/drop?suffix=&methods= has the next request of methods (POST by default) to a path ending with
 suffix done, and its answer dropped, the connection closed with nothing said.
 
+The base template's build through the API (card E16), from X8's run: a node's storage listing with a content query of
+neither images nor rootdir gives the FILE_STORAGES that take that content, local for iso and import; a configuration's
+write of a drive <storage>:cloudinit keeps <storage>:vm-<vmid>-cloudinit,media=cdrom, as Proxmox rewrote it (X8 case
+8). The seed's seal is the fake's own model of it: PUT /api2/json/fake/seal?after=N has a running VM whose ide2 is an
+iso volume power itself off on its own status/current read after N such reads, whatever its agent did, as the seal
+powers off once cloud-init ends (engine/seed.py); with no seal set, or after=-1, it never does, as a seed whose
+cloud-init never ends (X8 cases 12 and 13). Whether its agent answers is AGENT_READY's, as for any VM.
+
 PUT /api2/json/fake/hold?suffix=&methods=&param= has the next request of methods (PUT by default) to a path ending with
 suffix, and carrying param where one is given, done as any other is and its answer held back: the fake writes
 <state_dir>/held, the request's method and path, once the request is done, and answers it when a test makes
@@ -673,6 +681,9 @@ AGENT_CALLS = {}
 AGENT_READY_AFTER = 2
 # How many it fails now: AGENT_READY_AFTER until a fixture sets another.
 AGENT_READY = {"after": AGENT_READY_AFTER}
+# The seed's seal (PUT /api2/json/fake/seal?after=N): -1 never; the status/current reads each VM had while sealed.
+SEAL = {"after": -1}
+SEAL_READS = {}
 # What a VM's agent reports of its network cards in place of agent_interfaces(), by VMID: the agent runs inside the VM,
 # so its root chooses what it says. PUT /api2/json/fake/agent-answer?vmid=&result=<JSON>, and with no result, as before.
 AGENT_ANSWER = {}
@@ -2304,6 +2315,10 @@ class Handler(BaseHTTPRequestHandler):
                 VMS[int(params["vmid"])]["config"].pop("name", None)
                 save_state()
             return self._reply(200, sorted(UNNAMED))
+        if parts[:2] == ["fake", "seal"] and method == "PUT":
+            # Not a PVE endpoint: after how many status/current reads a running VM booted from a seed powers off.
+            SEAL["after"] = int(params.get("after", "-1"))
+            return self._reply(200, dict(SEAL))
         if parts[:2] == ["fake", "agent-ready-after"] and method == "PUT":
             # Not a PVE endpoint: how many polls of a started VM's agent fail, for a fixture not about the wait.
             AGENT_READY["after"] = int(params.get("polls", str(AGENT_READY_AFTER)))
@@ -2471,9 +2486,17 @@ class Handler(BaseHTTPRequestHandler):
         if parts[:1] == ["nodes"] and parts[2:] == ["storage"]:
             # Only the storages the token may see, as Proxmox lists them.
             sees = {"Datastore.Audit", "Datastore.AllocateSpace"}
+            listed = [{**entry, "content": "images,rootdir"} for entry in STORAGES.get(parts[1], [])]
+            if params.get("content", "images") not in ("images", "rootdir"):
+                # The storages that take files, those that take the content asked for (card E16).
+                listed = [
+                    {"storage": name, "type": "dir", "content": ",".join(takes), "avail": 64 * 1024**3}
+                    for name, takes in FILE_STORAGES.get(parts[1], {}).items()
+                    if params["content"] in takes
+                ]
             seen = [
-                {"active": 1, **entry, "content": "images,rootdir", "enabled": 1, "shared": entry.get("shared", 0)}
-                for entry in STORAGES.get(parts[1], [])
+                {"active": 1, **entry, "enabled": 1, "shared": entry.get("shared", 0)}
+                for entry in listed
                 if self._sees(
                     "storage",
                     "/storage/" + entry["storage"],
@@ -2670,6 +2693,10 @@ class Handler(BaseHTTPRequestHandler):
                 # as given - comma-joined, the way proxmox_kvm sends them and some
                 # Proxmox versions echo them back - rather than normalised.
                 verbatim = params.pop("fake-verbatim-tags", None)
+                for key, value in list(params.items()):
+                    # As Proxmox wrote a new cloud-init drive (X8 case 8): its volume, named for the VM, a CD-ROM.
+                    if re.fullmatch(VOLUME_KEY, key) and re.fullmatch(r"[a-z][a-z0-9._-]*:cloudinit", str(value)):
+                        params[key] = f"{value.split(':', 1)[0]}:vm-{vmid}-cloudinit,media=cdrom"
                 vm["config"].update(params)
                 if "tags" in params and not verbatim:
                     vm["config"]["tags"] = normalise_tags(params["tags"])
@@ -2821,6 +2848,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self._reply(AGENT_REFUSED_STATUS, None, AGENT_NOT_RUNNING)
             return self._reply(200, {"result": AGENT_ANSWER[vmid] if vmid in AGENT_ANSWER else agent_interfaces(vm)})
         if sub == ["status", "current"]:
+            if SEAL["after"] >= 0 and vm["status"] == "running" and ":iso/" in str(vm["config"].get("ide2", "")):
+                SEAL_READS[vmid] = SEAL_READS.get(vmid, 0) + 1
+                if SEAL_READS[vmid] > SEAL["after"]:
+                    vm["status"] = "stopped"
+                    save_state()
             maxmem = int(vm["config"].get("memory", 512)) * 1024**2
             current = {
                 "status": vm["status"],

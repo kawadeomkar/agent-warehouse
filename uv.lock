@@ -23,10 +23,11 @@ constraints = [{ name = "cryptography", specifier = "==50.0.2" }]
 name = "agent-warehouse"
 version = "0"
 source = { virtual = "." }
-default-groups = ["dev", "docs", "mcp", "seed"]
+default-groups = ["dev", "docs", "mcp"]
 dependencies = [
     { name = "ansible-core" },
     { name = "certifi" },
+    { name = "pycdlib" },
     { name = "pyrage" },
 ]
 
@@ -60,14 +61,12 @@ docs = [
 mcp = [
     { name = "mcp" },
 ]
-seed = [
-    { name = "pycdlib" },
-]
 
 [package.metadata]
 requires-dist = [
     { name = "ansible-core", specifier = "==2.22.1" },
     { name = "certifi", specifier = "==2026.11.20" },
+    { name = "pycdlib", specifier = "==1.22.0" },
     { name = "pyrage", specifier = "==1.4.0" },
 ]
 
@@ -99,7 +98,6 @@ docs = [
     { name = "zensical", specifier = "==0.1.5" },
 ]
 mcp = [{ name = "mcp", specifier = "==2.3.0" }]
-seed = [{ name = "pycdlib", specifier = "==1.22.0" }]
 
 [[package]]
 name = "annotated-types"

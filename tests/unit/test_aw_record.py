@@ -821,6 +821,9 @@ NAMES_A_DESCRIPTION = {
     " it (card E12, tests/unit/test_aw_engine_template.py)",
     "lib/claude_vm/pve/storage.py": "the add-on's create of the seed route's VM, which sends a description as its"
     " caller gives it, as the client's clone does, the record rendered by pve/record.py (card B15)",
+    "lib/claude_vm/engine/template.py": "the API route's create of the base template's build VM, which carries"
+    " pve/ownership.py's one line naming the run's job and no record, as golden.py's clone does: its first write is"
+    " engine/record.py's image (card E16)",
 }
 
 

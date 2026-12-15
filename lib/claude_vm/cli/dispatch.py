@@ -66,7 +66,7 @@ NO_VIRTUALENV = (
     " PYTHON to a virtualenv's python, or leave it unset and aw makes this checkout's own"
 )
 # The top-level modules of the packages the engine needs, which an environment lacks before aw install has run there.
-NEEDS = ("ansible", "pyrage", "certifi")
+NEEDS = ("ansible", "pyrage", "certifi", "pycdlib")
 # The verbs that run in an environment that lacks them, each with why.
 WITHOUT_PACKAGES = {
     "install": "it puts them there",

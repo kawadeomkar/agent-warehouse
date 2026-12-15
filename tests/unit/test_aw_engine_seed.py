@@ -223,9 +223,20 @@ def test_a_file_on_a_storage_is_named_by_its_digest_alone() -> None:
                 named(digest)
 
 
-def test_the_module_imports_where_the_group_seed_is_not_installed(monkeypatch) -> None:
-    """A release's environment syncs no default group, so pycdlib is not there: the module imports all the same, and
-    only a build asks for it."""
+def test_the_seed_installs_the_settings_packages_the_guest_agent_always_among_them() -> None:
+    """Card E16: the API route's seed installs proxmox_template_customize_packages, as E12's build puts them into the
+    image, the default the agent alone; a list without the agent, or a name that is no Debian package's, is refused."""
+    assert yaml.safe_load(seed.user_data(("qemu-guest-agent", "htop")))["packages"] == ["qemu-guest-agent", "htop"]
+    assert seed.user_data(("qemu-guest-agent",)) == seed.user_data()
+    wrong: list[tuple[str, ...]] = [(), ("htop",), ("qemu-guest-agent", "-x"), ("qemu-guest-agent", "a b")]
+    for packages in wrong:
+        with pytest.raises(ValueError, match="a seed installs qemu-guest-agent"):
+            seed.user_data(packages)
+
+
+def test_the_module_imports_without_pycdlib_which_a_build_alone_asks_for(monkeypatch) -> None:
+    """pycdlib is a dependency of every install's (tests/unit/test_aw_guards.py), and imported by build alone: the
+    module imports without it all the same, so that nothing but a build loads it."""
     monkeypatch.setitem(sys.modules, "pycdlib", None)
     spec = importlib.util.spec_from_file_location("seed_without_pycdlib", seed.__file__)
     assert spec and spec.loader

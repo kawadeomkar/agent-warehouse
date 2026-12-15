@@ -1,8 +1,8 @@
 """The seed ISO of a base template built through the API (§16.4, "The seed ISO"): `user_data()` and `meta_data()`
 give the build's cloud-init inputs, `build(user, meta)` the ISO 9660 volume labelled `cidata` with Joliet and Rock
 Ridge names, the same bytes for the same inputs, as a `Seed` with its SHA-256; `seed_name` and `image_name` name a
-file on a storage by its digest, ValueError for one not 64 lower-case hex digits. pycdlib, the dependency group
-`seed`'s, is imported by `build` alone."""
+file on a storage by its digest, ValueError for one not 64 lower-case hex digits. pycdlib, a dependency of every
+install's, is imported by `build` alone."""
 
 from __future__ import annotations
 
@@ -19,12 +19,14 @@ LABEL = "cidata"
 CLOCK = 1765670400.0
 SEAL = "/usr/local/sbin/aw-seal"
 DIGEST = re.compile(r"[0-9a-f]{64}")
+PACKAGE = re.compile(r"[a-z0-9][a-z0-9+.-]{1,99}")
+AGENT = "qemu-guest-agent"
 _WRITING = threading.Lock()
 
 USER_DATA = f"""#cloud-config
 users: []
 package_update: true
-packages: [qemu-guest-agent]
+packages: [{{packages}}]
 write_files:
   - path: {SEAL}
     permissions: '0700'
@@ -52,11 +54,14 @@ class Seed:
         return seed_name(self.digest)
 
 
-def user_data() -> bytes:
-    """The build's cloud-config: the guest agent installed and enabled, then the seal, run once cloud-init has ended,
-    which removes the host keys, cleans cloud-init's state and the machine ID, removes itself and powers off; where the
-    clean fails it stops there, and the VM runs on."""
-    return USER_DATA.encode()
+def user_data(packages: tuple[str, ...] = (AGENT,)) -> bytes:
+    """The build's cloud-config: packages installed, the guest agent among them, and enabled, then the seal, run once
+    cloud-init has ended, which removes the host keys, cleans cloud-init's state and the machine ID, removes itself and
+    powers off; where the clean fails it stops there, and the VM runs on. ValueError for packages without the agent, or
+    a name that is no Debian package's."""
+    if AGENT not in packages or not all(isinstance(each, str) and PACKAGE.fullmatch(each) for each in packages):
+        raise ValueError(f"a seed installs {AGENT}, and each package by its Debian name")
+    return USER_DATA.format(packages=", ".join(packages)).encode()
 
 
 def meta_data(user: bytes) -> bytes:

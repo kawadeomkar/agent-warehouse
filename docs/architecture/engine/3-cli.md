@@ -101,9 +101,9 @@ the option is given at all: `init --export`'s, `fleet/export.py`'s, `init --impo
 any of them; given empty, it is refused in one sentence (`EMPTY`), and no handler runs. Before it, in this order: a Python that is no virtualenv's (`sys.prefix` is its base's) is refused
 for every verb but a first install (`install --from`, `dispatch.py`'s `first_install`), which runs on the standard
 library alone, in a sentence that names `PYTHON`, since the project runs only from a virtualenv and the launcher runs
-whatever `PYTHON` names; an environment that lacks the packages the engine needs (`NEEDS`: `ansible`, `pyrage` and
-`certifi`, each found by its spec, never imported) is refused, naming `aw install`, for every verb but `install` and
-`help`; a verb no card has built yet is refused naming the card that builds it; and a verb whose run
+whatever `PYTHON` names; an environment that lacks the packages the engine needs (`NEEDS`: `ansible`, `pyrage`,
+`certifi` and `pycdlib`, each found by its spec, never imported) is refused, naming `aw install`, for every verb but
+`install` and `help`; a verb no card has built yet is refused naming the card that builds it; and a verb whose run
 is a job, but `init` and `install`, which come before any fleet, is refused where the fleet's files do not exist, naming
 `aw init`, and says on standard error which fleet it drives where `AGENT_WAREHOUSE_HOME` or a `fleet_home` line chose
 it. So does, once and before its handler, a run of a verb that is no job but writes the fleet's files or a job's, as

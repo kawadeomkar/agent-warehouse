@@ -186,6 +186,7 @@ def test_each_value_is_held_to_its_form_before_anything_is_sent(tmp_path) -> Non
         lambda: client.upload(NODE, FILES, "import", image, digest),
         lambda: client.upload(NODE, FILES, "import", image, digest.upper(), file_name="seed.qcow2"),
         lambda: client.upload(NODE, FILES, "import", image, digest, file_name="seed.ovf"),
+        lambda: client.upload(NODE, FILES, "iso", b"a seed held in memory", digest),
         lambda: client.upload(NODE, "local/../x", "import", image, digest, file_name="seed.qcow2"),
         lambda: client.download_url(NODE, FILES, "file:///etc/passwd", "seed.qcow2", digest),
         lambda: client.download_url(NODE, FILES, "https://x/seed.qcow2", "../seed.qcow2", digest),
@@ -238,6 +239,9 @@ def test_the_storage_rows_are_the_calls_and_none_the_seed_route_asks_is_granted_
     assert privileges.for_request("POST", f"/nodes/{NODE}/qemu") == ()
     assert {"net0", "scsihw", "memory", "boot"} <= storage.CREATE_KEYS
     assert storage.CREATE_KEYS.isdisjoint({"vmid", "pool", "tags", "name", "description", "scsi0", "ide2"})
+    # The seed's place taken by a cloud-init drive (card E16): a configuration's write of its own keys.
+    assert privileges.keys("cloud_init_drive", privileges.STORAGE_CALLS) == {"ide2", "ipconfig0"}
+    assert "ide2" not in privileges.keys("write_config")
 
 
 def test_a_file_s_task_left_unfinished_says_to_read_the_storage() -> None:

@@ -30,7 +30,18 @@ from harness import REPO
 from claude_vm.engine import record as engine_record
 from claude_vm.pve import answers, ownership
 from claude_vm.pve import record as block
-from claude_vm.pve.ownership import Building, Member, NotOwned, Owned, build_refusal, building, owned, refusal
+from claude_vm.pve.ownership import (
+    Building,
+    Member,
+    NotOwned,
+    Owned,
+    build_refusal,
+    building,
+    built,
+    built_refusal,
+    owned,
+    refusal,
+)
 
 UUID = "5b0c1d2e-3f40-4a5b-8c6d-7e8f90a1b2c3"
 OTHER = "0f0e0d0c-0b0a-4908-8706-050403020100"
@@ -258,7 +269,6 @@ def test_a_building_is_made_of_a_build_vm_of_the_asking_run_s_own_alone() -> Non
         (_read(build, template=True), JOB, CLONE, "is a template already"),
         (_read(_notes(job=JOB)), JOB, CLONE, "holds a VM's record, a VM of the fleet, which is never made a template"),
         (_read(_notes(uuid=None, stage="cloning", job=JOB)), JOB, CLONE, "a VM of the fleet"),
-        (_read(_notes(kind="template", stage=None, job=JOB)), JOB, CLONE, "holds a template's record and is no"),
         (_read("mine"), JOB, CLONE, "no record of this engine's"),
         (_read(_notes(kind="build", stage=None, uuid=OTHER, job=JOB)), JOB, CLONE, "does not name its own UUID"),
         (_read(build, uuid=""), JOB, CLONE, "has no SMBIOS UUID"),
@@ -317,6 +327,32 @@ def test_a_build_vm_the_run_wrote_a_golden_s_record_on_is_a_building_and_a_copy_
             building(member, job=job, clone=clone)
     with pytest.raises(NotOwned, match="holds a golden's record and is no template"):
         owned(_read(golden), job=JOB, clone=CLONE)
+
+
+def test_the_base_template_the_api_route_created_and_recorded_is_its_run_s_and_a_copy_of_its_record_is_not() -> None:
+    """Card E16: the run creates the base template's build VM (its create's Task as the clone's is taken), writes a
+    build's record on it, then the template's, reads it back and converts. A record of kind template is taken where one
+    of kind build is, on the same terms and no others: never on a template, another run's VM, one at another create's
+    VMID or by a task that made nothing, nor a clone of the base template, whose record names the template's UUID."""
+    made_by = answers.task(UPID, "pve", "create", 9010)
+    template = _notes(kind="template", stage=None, job=JOB, build="1")
+    assert building(_read(template), job=JOB, clone=made_by).vmid == 9010
+    for notes in (template, _notes(kind="build", stage=None, job=JOB), ownership.build_notes(JOB)):
+        assert built(_read(notes), job=JOB, clone=made_by).road == "built"
+    for member, job, clone, says in (
+        (_read(template, template=True), JOB, made_by, "is a template"),
+        (_read(template), ANOTHER_JOB, made_by, "the build VM of another run's job"),
+        (_read(_notes(kind="template", stage=None, build="1")), JOB, made_by, "the build VM of another run's job"),
+        (_read(template, uuid=OTHER), JOB, made_by, "template record does not name its own UUID"),
+        (_read(template), JOB, answers.task(UPID, "pve", "create", 9011), "not the VM the asking run's own clone"),
+        (_read(template), JOB, answers.task(UPID, "pve", "start", 9010), "not the VM the asking run's own clone"),
+    ):
+        assert says in build_refusal(member, job, clone), (says, build_refusal(member, job, clone))
+        assert says in built_refusal(member, job, clone), (says, built_refusal(member, job, clone))
+        with pytest.raises(NotOwned):
+            building(member, job=job, clone=clone)
+    with pytest.raises(NotOwned, match="holds a template's record and is no template"):
+        owned(_read(template), job=JOB, clone=made_by)
 
 
 # ------------------------------------------------------------------------------------- the rules by scans ----
