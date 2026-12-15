@@ -422,8 +422,10 @@ the check; the check computes nothing from the page but the string it relays and
 Claude's sign-in is a resource of the service's, `lib/claude_vm/control/service/signins.py`, finished from any device.
 `signin.start` names a machine; in one transaction of the store, once the caller is checked, it refuses a name no
 machine has (`signin.no_machine`) and a machine whose attempt is still starting, waiting or completing (`signin.taken`,
-naming that attempt), each refusal audited, admits a job that holds the machine exclusively (`jobs.machine`, the one
-name of the lock every job that acts on a machine takes), and writes the attempt `starting`, all of it or none. The
+naming that attempt), each refusal audited, admits a job that holds the machine exclusively (`jobs.machine`, the lock
+a sign-in's jobs take, which a job of another kind takes too where it must not run beside a sign-in), and writes the
+attempt `starting`, all of it or none. While a job holds the machine, the complete's own while it ends among them, the
+start waits, `Signins.wait` seconds at most and then `lock.held`, as a code does. The
 job's work, `lib/claude_vm/control/job/signin.py`, leaves claude waiting on the machine through the keeper
 ([§16.10](10-guest.md)), in its transient unit as root or on 2.x's pipe, and says each state the keeper enters as a
 `signin` event, never the code; the service follows that job's events alone, each held to its form (the page and the
@@ -447,10 +449,14 @@ claude refuses ends claude at once, and the attempt `failed` in claude's words w
 code posted to an attempt that is not waiting is refused `signin.not_waiting` with its state, unsent, and no job waits
 on a person. A computer and the page start and complete an attempt; an agent starts one and never completes it.
 `Signins.then` wraps only a job-starting operation whose verb names machines (else `ValueError`): the operation takes
-`then: signin`, refused at once where the request names no machine, and once its job has succeeded starts an attempt
-for each machine it names, with nothing held between the two, a repeated request's chain watched once. Which machine a
-job reaches and how (its address, the fleet key, the sudo password) is the work's `reach`, which the cards that give the
-controller its fleet fill (`tests/unit/test_control_signins.py`).
+`then: signin`, refused at once (`<method>.then:value`, an argument's error) where the request names no machine or an
+empty list, and once its job has succeeded starts an attempt for each machine it names, with nothing held between the
+two, a repeated request's chain watched once. `then` is what follows a job and never its argument (`jobs.owned`): the
+job's row, its inputs and a repeat's comparison hold the arguments without it, while a request that waits for an
+approval keeps it in the operation the person approves, under its digest, and the job `approval.approve` starts is
+followed as the request's own would have been, an attempt started for its machines as the device that asked. Which
+machine a job reaches and how (its address, the fleet key, the sudo password) is the work's `reach`, which the cards
+that give the controller its fleet fill (`tests/unit/test_control_signins.py`).
 
 The service's entry is `lib/claude_vm/control/service/main.py`, one process started as `--name <the control VM's full
 name> --release <its release>`. It makes no socket of its own: it takes the API's and the page's from systemd by their

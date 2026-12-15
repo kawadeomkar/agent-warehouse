@@ -33,6 +33,7 @@ from aw_signins import CLAUDE_RELEASE
 from harness import REPO
 from test_aw_signin_claude import REFUSED, SHORT, _calls, _credentials, _settings, _state
 from test_aw_signin_keeper import _claude, _file, _pid
+from test_control_approvals import RP, Soft
 from test_control_job import _handed, _serving
 from test_control_jobs import DEPLOY, REBUILD, _audit, _put
 from test_processes import _until
@@ -54,6 +55,7 @@ WAITS = 20.0
 CANARY = "l27-canary-code"
 METHODS = frozenset({signins.START, signins.COMPLETE, "deploy", jobs.FOLLOW})
 LAPTOP = api.Caller(METHODS, 1000, Role.BRIDGE, "laptop1")
+PAGE = api.Caller(frozenset({approvals.GET, approvals.APPROVE}), None, Role.SERVICE, "laptop1")
 UNIT = "aw-signin-" + "a" * 32 + ".service"
 HELD = {
     "id": "b" * 32,
@@ -180,6 +182,7 @@ class Service:
     folder: Path
     now: list[int]
     faults: list[str] = field(default_factory=list[str])
+    approving: approvals.Approvals | None = None
 
     async def ask(self, method: str, **params: object) -> dict[str, object]:
         return await self.api.dispatch(api.Request(method, params), LAPTOP)
@@ -230,10 +233,15 @@ def _reach(made: Machine, runs: list[base.Job]) -> work.Reach:
 
 @contextlib.asynccontextmanager
 async def _service(
-    tmp_path: Path, short: Path, made: Machine | None, kinds: Mapping[str, main.Work] | None = None
+    tmp_path: Path,
+    short: Path,
+    made: Machine | None,
+    kinds: Mapping[str, main.Work] | None = None,
+    approving: bool = False,
 ) -> AsyncIterator[Service]:
     """The service's sign-ins over a store of their own, their jobs run by the units stand-in: on made, the stand-in
-    machine, through the two kinds' own work, else kinds alone, alpha's identity HELD's."""
+    machine, through the two kinds' own work, else kinds alone, alpha's identity HELD's; with approving, a listed
+    request waits for an approval at RP."""
     folder = tmp_path / "jobs"
     folder.mkdir()
     keys, runs, now, faults = Keyholder(), list[base.Job](), [NOW], list[str]()
@@ -246,13 +254,16 @@ async def _service(
     try:
         async with _serving(short / "keys.sock", keys.connected), await store.Store.open(tmp_path / "s.sqlite") as kept:
             await kept.write(_put)
-            made_jobs = jobs.Jobs(kept, units, _audit, folder, STEP, fault=fault)
             machines = _machines(made.identity if made is not None else str(HELD["identity"]))
+            gate = approvals.Approvals(kept, _audit, machines, RP, lambda: now[0]) if approving else None
+            waits = None if gate is None else gate.gate
+            made_jobs = jobs.Jobs(kept, units, _audit, folder, STEP, fault=fault, gate=waits)
             held = signins.Signins(kept, made_jobs, _audit, machines, keys.put, lambda: now[0], fault, WAITS)
             operations = (*held.operations(), held.then(made_jobs.operation("deploy", "deploy", DEPLOY)))
-            served = api.Api("3.1.0", (*operations, made_jobs.follower()))
+            asked = gate.operations(made_jobs) if gate is not None else ()
+            served = api.Api("3.1.0", (*operations, made_jobs.follower(), *asked))
             try:
-                yield Service(kept, made_jobs, held, served, keys, folder, now, faults)
+                yield Service(kept, made_jobs, held, served, keys, folder, now, faults, gate)
             finally:
                 await units.aclose()
                 await held.aclose()
@@ -281,13 +292,15 @@ async def _polled(seen: Callable[[], Awaitable[bool]]) -> bool:
 
 class Gated:
     """The two kinds' work stood in, reaching no machine: start says its attempt waits, complete takes its code once
-    and says it signed in, each once its gate before is open, and each ends once its gate after is open."""
+    and says the attempt ends, signed in or failed, each once its gate before is open, and each ends once its gate
+    after is open."""
 
     def __init__(self) -> None:
         self.gates = {name: asyncio.Event() for name in ("start-before", "start-after", "complete-after")}
         for gate in self.gates.values():
             gate.set()
         self.codes: list[str] = []
+        self.ends = "signed_in"
 
     def works(self) -> dict[str, main.Work]:
         return {signins.START: self.start, signins.COMPLETE: self.complete}
@@ -304,7 +317,7 @@ class Gated:
 
     async def complete(self, ctx: main.Context) -> str:
         self.codes.append((await ctx.take(signins.CODE)).reveal())
-        held = {**HELD, "state": "signed_in"}
+        held = {**HELD, "state": self.ends}
         ctx.emit(signins.EVENT, "alpha", "", attempt=ctx.arguments[signins.ATTEMPT], lasts=0, held=held)
         await self.gates["complete-after"].wait()
         return "succeeded"
@@ -451,6 +464,39 @@ async def test_a_code_the_key_holder_cannot_take_starts_no_job_and_its_attempt_s
 
 
 @pytest.mark.anyio
+async def test_a_start_offered_once_a_code_was_refused_waits_while_the_code_s_job_ends_within_a_bound(
+    tmp_path: Path, short: Path
+) -> None:
+    """Review 496's P1: the page offers signin.start as the attempt turns failed, while the complete's job still holds
+    the machine; the start waits for it as a code does, and is refused lock.held only past Signins.wait."""
+    gated = Gated()
+    gated.ends = "failed"
+    gated.gates["complete-after"].clear()
+    async with _service(tmp_path, short, None, gated.works()) as service:
+        try:
+            attempt, _ = await service.started()
+            await service.until(attempt, "waiting")
+            reply = await service.ask(signins.COMPLETE, attempt=attempt, code="refused#code", request_id="complete-1")
+            completing = reply["result"]
+            assert isinstance(completing, dict), reply
+            assert (await service.until(attempt, "failed"))["offered"] == signins.START
+            service.signins.wait = 0.2
+            held = await service.ask(signins.START, machine="alpha", request_id="start-2")
+            assert _code(held) == {"code": "lock.held", "holder": completing[signins.JOB]}
+            service.signins.wait = WAITS
+            again = asyncio.create_task(service.started("start-3"))
+            for _ in range(10):
+                await asyncio.sleep(STEP)
+                assert not again.done()
+            gated.gates["complete-after"].set()
+            fresh, _ = await again
+            assert fresh != attempt and (await service.until(fresh, "waiting"))["state"] == "waiting"
+            assert service.faults == []
+        finally:
+            gated.opened()
+
+
+@pytest.mark.anyio
 async def test_a_service_started_again_hears_the_job_of_an_attempt_its_last_run_left_starting(
     tmp_path: Path, short: Path
 ) -> None:
@@ -497,11 +543,16 @@ async def test_a_create_with_then_signin_starts_an_attempt_once_its_job_succeede
     gated = Gated()
     async with _service(tmp_path, short, None, {"deploy": deploy, **gated.works()}) as service:
         try:
-            unnamed = await service.ask("deploy", then="signin", request_id="create-0")
-            assert _code(unnamed) == {"code": f"deploy.{signins.UNNAMED}"}
+            for named in ({}, {"names": []}):
+                unnamed = await service.ask("deploy", then="signin", request_id="create-0", **named)
+                assert _code(unnamed) == {"code": f"deploy.{signins.THEN}:value"}
+                assert unnamed["error"]["code"] == api.ARGUMENTS
             first = (await service.ask("deploy", names=["alpha"], then="signin", request_id="create-1"))["result"]
             again = (await service.ask("deploy", names=["alpha"], then="signin", request_id="create-1"))["result"]
             assert isinstance(first, dict) and isinstance(again, dict) and again["id"] == first["id"]
+            inputs = json.loads((service.folder / str(first["id"]) / jobs.INPUTS).read_text())
+            stored = await service.rows(f"SELECT arguments FROM jobs WHERE id = '{first['id']}'")
+            assert inputs["arguments"] == json.loads(str(stored[0][0])) == {"names": ["alpha"]}
             await service.signins.aclose()
             held.set()
             await ended(service, str(first["id"]), "succeeded")
@@ -532,6 +583,43 @@ async def test_a_create_with_then_signin_starts_an_attempt_once_its_job_succeede
             gated.opened()
 
 
+@pytest.mark.anyio
+async def test_a_create_that_waits_for_an_approval_keeps_then_signin_in_what_is_approved_and_follows_its_job(
+    tmp_path: Path, short: Path
+) -> None:
+    async def deploy(ctx: main.Context) -> str:
+        return "succeeded"
+
+    gated, soft = Gated(), Soft()
+    async with _service(tmp_path, short, None, {"deploy": deploy, **gated.works()}, approving=True) as service:
+        assert service.approving is not None
+        registration, options = await service.approving.enrol("laptop1")
+        await service.approving.enrolled(registration, soft.registered(options))
+        asked = {"names": ["alpha"], "start": True, "then": signins.SIGNIN, "request_id": "create-1"}
+        waits = _code(await service.ask("deploy", **asked))
+        assert isinstance(waits, dict) and waits["code"] == approvals.REQUIRED, waits
+        assert await service.rows("SELECT id FROM signins") == []
+        read = await service.api.dispatch(api.Request(approvals.GET, {"approval": waits["approval"]}), PAGE)
+        shown = read["result"]
+        assert isinstance(shown, dict), read
+        assert shown["operation"]["arguments"] == {"names": ["alpha"], "start": True, "then": signins.SIGNIN}
+        given = {"approval": waits["approval"], "response": soft.asserted(shown["publicKey"]["challenge"], 0)}
+        approved = (await service.api.dispatch(api.Request(approvals.APPROVE, given), PAGE))["result"]
+        assert isinstance(approved, dict), approved
+
+        async def waiting() -> bool:
+            return await service.rows("SELECT state FROM signins") == [("waiting",)]
+
+        assert await _polled(waiting)
+        chained = "SELECT s.machine, j.request_id FROM signins s JOIN jobs j ON j.id = s.job"
+        assert await service.rows(chained) == [("alpha", f"{signins.SIGNIN}:{approved['id']}:0")]
+        stored = await service.rows(f"SELECT arguments FROM jobs WHERE id = '{approved['id']}'")
+        assert json.loads(str(stored[0][0])) == {"names": ["alpha"], "start": True}
+        again = (await service.ask("deploy", **asked))["result"]
+        assert isinstance(again, dict) and again["id"] == approved["id"], again
+        assert service.faults == []
+
+
 def test_then_signin_wraps_only_an_operation_that_starts_a_job_over_the_machines_it_names() -> None:
     made = jobs.Jobs(None, None, _audit)
     held = signins.Signins(None, made, _audit, _machines("i"))
@@ -540,7 +628,8 @@ def test_then_signin_wraps_only_an_operation_that_starts_a_job_over_the_machines
         return {}
 
     assert signins.THEN in held.then(made.operation("deploy", "deploy", DEPLOY)).own
-    for operation in (made.operation("rebuild", None, REBUILD), api.Operation("create", "deploy", handler)):
+    nameless = made.operation("cancel", "cancel", REBUILD)
+    for operation in (made.operation("rebuild", None, REBUILD), nameless, api.Operation("create", "deploy", handler)):
         with pytest.raises(ValueError, match="no then: signin"):
             held.then(operation)
 
@@ -650,10 +739,10 @@ def test_a_code_for_an_attempt_not_waiting_and_a_start_for_no_machine_are_refuse
         )
         assert connection.execute("SELECT id FROM jobs").fetchall() == [("j",)]
     given = {signins.ATTEMPT: "d" * 32, signins.MACHINE: "beta", signins.IDENTITY: None}
-    nowhere = held._begun("d" * 32, "e" * 32, given, "start-1", LAPTOP, NOW, connection)
+    nowhere = held._begun("d" * 32, "e" * 32, given, "start-1", LAPTOP, NOW, True, connection)
     assert nowhere is not None and nowhere.code == signins.NO_MACHINE
     connection.execute("UPDATE devices SET revoked_at = 1 WHERE name = 'laptop1'")
-    revoked = held._begun("d" * 32, "e" * 32, given, "start-2", LAPTOP, NOW, connection)
+    revoked = held._begun("d" * 32, "e" * 32, given, "start-2", LAPTOP, NOW, True, connection)
     assert revoked is not None and revoked.code == "method.not_admitted"
     outcomes = "SELECT operation, outcome FROM audit WHERE operation = ? ORDER BY rowid"
     audited = connection.execute(outcomes, (signins.START,)).fetchall()

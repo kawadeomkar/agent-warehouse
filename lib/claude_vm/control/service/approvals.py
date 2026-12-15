@@ -182,7 +182,8 @@ def _device(name: str | None, connection: sqlite3.Connection) -> tuple[int, str,
 
 
 def _said(arguments: object) -> str:
-    return json.dumps(arguments, sort_keys=True, separators=(",", ":"))
+    own = jobs.owned(arguments) if isinstance(arguments, Mapping) else arguments
+    return json.dumps(own, sort_keys=True, separators=(",", ":"))
 
 
 @dataclass(frozen=True)
@@ -201,6 +202,8 @@ class _Admitted:
     method: str
     given: Mapping[str, object]
     approved: Mapping[str, object]
+    asked: Mapping[str, object]
+    caller: api.Caller
 
 
 class Approvals:
@@ -339,7 +342,8 @@ class Approvals:
         answer = await self.store.write(check)
         if isinstance(answer, api.Refused):
             raise answer
-        return {APPROVAL: approval, **await made.launch(job, answer.method, answer.given, answer.approved)}
+        launched = await made.launch(job, answer.method, answer.given, answer.approved)
+        return {APPROVAL: approval, **made.followed(launched, answer.asked, answer.caller)}
 
     def _requested(
         self, asked: _Asked, approval: str, nonce: bytes, now: int, connection: sqlite3.Connection
@@ -459,7 +463,8 @@ class Approvals:
             "UPDATE passkeys SET counter = ?, backed_up = ? WHERE id = ?", (new, int(flags.is_backed_up()), passkey)
         )
         asking = api.Caller(frozenset(), None, Role(asker), name)
-        refusal = made.admitted(job, kept["method"], kept["arguments"], request, asking, approval, connection)
+        own = jobs.owned(kept["arguments"])
+        refusal = made.admitted(job, kept["method"], own, request, asking, approval, connection)
         if refusal is not None:
             return refusal
         connection.execute(
@@ -468,10 +473,11 @@ class Approvals:
         )
         detail = f"counter {last} to {new}"
         self.audit(connection, jobs.Act(device, role, APPROVE, job, APPROVED, approval, subject(passkey), detail))
-        given_job = dict(kept["arguments"])
+        given_job = dict(own)
         if kept["verb"] in TYPED:
             given_job[CONFIRM] = ",".join(one["name"] for one in kept["machines"])
-        return _Admitted(kept["method"], given_job, {APPROVAL: approval, "machines": kept["machines"]})
+        approved = {APPROVAL: approval, "machines": kept["machines"]}
+        return _Admitted(kept["method"], given_job, approved, kept["arguments"], asking)
 
 
 def _typed(kept: Mapping[str, Any], typed: str | None) -> str | None:

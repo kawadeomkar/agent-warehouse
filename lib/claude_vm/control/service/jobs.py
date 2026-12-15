@@ -40,6 +40,7 @@ FOLLOWED: Final = "job.followed"
 FOLLOWS: Final = "job.follows_most"
 REQUEST_ID: Final = "request_id"
 VALIDATE_ONLY: Final = "validate_only"
+THEN: Final = "then"
 EVENTS: Final = "events.jsonl"
 INPUTS: Final = "inputs.json"
 FOLDER_MODE: Final = 0o770
@@ -68,7 +69,8 @@ Locks = Mapping[str, Mode]
 
 
 def machine(identity: str) -> str:
-    """The resource every job that acts on a machine locks, by the machine's identity."""
+    """The resource a sign-in's jobs lock, by the machine's identity: a job of another kind that must not run beside
+    a sign-in locks it too."""
     return f"machine:{identity}"
 
 
@@ -100,6 +102,7 @@ class Act:
 
 Audit = Callable[[sqlite3.Connection, Act], None]
 Gate = Callable[[str, str | None, Mapping[str, object], str, api.Caller], Awaitable[Mapping[str, object] | None]]
+Follows = Callable[[str, Mapping[str, object], api.Caller], None]
 
 
 class Starter(Protocol):
@@ -165,6 +168,7 @@ class Jobs:
         self.fault = fault
         self.gate = gate
         self.plans: dict[str, Plan] = {}
+        self.follows: dict[str, Follows] = {}
         self._watching: dict[str, asyncio.Task[None]] = {}
 
     def operation(
@@ -307,25 +311,35 @@ class Jobs:
         self, method: str, verb: str | None, plan: Plan, arguments: Mapping[str, object], caller: api.Caller
     ) -> object:
         given = {name: value for name, value in arguments.items() if name not in (REQUEST_ID, VALIDATE_ONLY)}
-        locks = dict(plan.locks(given))
+        own = owned(given)
+        locks = dict(plan.locks(own))
         if arguments.get(VALIDATE_ONLY) is True:
-            return await self._validated(caller, locks, list(plan.stages(given)))
+            return await self._validated(caller, locks, list(plan.stages(own)))
         request = arguments.get(REQUEST_ID)
         if not isinstance(request, str):
             raise api.Refused(f"{method}.{REQUEST_ID}:type")
         if self.gate is not None:
             answered = await self.gate(method, verb, given, request, caller)
             if answered is not None:
-                return answered
+                return self.followed(answered, given, caller)
         job = secrets.token_hex(runs.ID_HEX // 2)
-        said = json.dumps(given, sort_keys=True, separators=(",", ":"))
+        said = json.dumps(own, sort_keys=True, separators=(",", ":"))
         admit = functools.partial(_admit, self.audit, job, method, said, request, locks, caller, self.clock())
         taken = await self.store.write(admit)
         if isinstance(taken, _Refusal):
             raise api.Refused(taken.code, **taken.facts)
         if not taken.made:
-            return {"id": taken.job, "state": taken.state}
-        return await self.launch(job, method, given)
+            return self.followed({"id": taken.job, "state": taken.state}, given, caller)
+        return self.followed(await self.launch(job, method, own), given, caller)
+
+    def followed(
+        self, answer: Mapping[str, object], given: Mapping[str, object], caller: api.Caller
+    ) -> Mapping[str, object]:
+        """answer, a job's, once what given's `then` names (follows) is set to follow that job, as caller's."""
+        follows, job = self.follows.get(str(given.get(THEN))), answer.get("id")
+        if follows is not None and isinstance(job, str):
+            follows(job, given, caller)
+        return answer
 
     async def _validated(self, caller: api.Caller, locks: Locks, stages: list[str]) -> object:
         checked = await self.store.read(functools.partial(_checked, caller, locks))
@@ -492,6 +506,11 @@ def _open(connection: sqlite3.Connection) -> list[tuple[str, str]]:
 
 def _running(job: str, connection: sqlite3.Connection) -> None:
     connection.execute("UPDATE jobs SET state = 'running' WHERE id = ? AND state = 'admitted'", (job,))
+
+
+def owned(given: Mapping[str, object]) -> dict[str, object]:
+    """given less its `then`: what follows a job is never the job's own argument."""
+    return {name: value for name, value in given.items() if name != THEN}
 
 
 def _asker(caller: api.Caller, connection: sqlite3.Connection) -> tuple[int | None, bool]:

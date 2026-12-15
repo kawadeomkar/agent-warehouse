@@ -17,7 +17,7 @@ import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, cast
 
 from claude_vm.control import names
 from claude_vm.control.service import api, approvals, jobs
@@ -43,7 +43,7 @@ JOB: Final = "job_id"
 MACHINE: Final = "machine"
 IDENTITY: Final = "identity"
 HELD: Final = "held"
-THEN: Final = "then"
+THEN: Final = jobs.THEN
 SIGNIN: Final = "signin"
 OPEN: Final = ("starting", "waiting", "completing")
 ENDED: Final = ("signed_in", "failed", "expired", "cancelled")
@@ -53,7 +53,6 @@ NO_MACHINE: Final = "signin.no_machine"
 UNKNOWN: Final = "signin.unknown"
 NOT_WAITING: Final = "signin.not_waiting"
 UNSENT: Final = "signin.unsent"
-UNNAMED: Final = "then:unnamed"
 STARTS: Final[Mapping[str, api.Error]] = {
     TAKEN: api.Error(api.LIVE, "an attempt to sign this machine in is under way", (ATTEMPT,)),
     NO_MACHINE: api.Error(api.LIVE, "no machine of that name"),
@@ -80,6 +79,7 @@ _FROM: Final[Mapping[str, tuple[str, ...]]] = {
 _IN_OPEN: Final = f"state IN ({', '.join('?' * len(OPEN))})"
 
 Put = Callable[[str, str, Secret], Awaitable[None]]
+Written = Callable[[bool], Callable[[sqlite3.Connection], object]]
 
 
 async def put(job: str, name: str, value: Secret, path: str | Path = names.KEYS_SOCKET) -> None:
@@ -234,6 +234,7 @@ class Signins:
         self.fault = fault
         self.wait = wait
         made.plans[START] = made.plans[COMPLETE] = PLAN
+        made.follows[SIGNIN] = self._follows
         self._watching: dict[tuple[str, str], asyncio.Task[None]] = {}
 
     def operations(self) -> tuple[api.Operation, api.Operation]:
@@ -247,26 +248,26 @@ class Signins:
 
     def then(self, operation: api.Operation) -> api.Operation:
         """operation, a create's job-starting one over the machines it names, taking `then: signin` beside its own: once
-        its job has succeeded, an attempt is started for each machine it names, as its caller; nothing waits between
-        the two. A request that names no machine is refused; ValueError for an operation that starts no job or names
-        no machine."""
+        its job has succeeded, an attempt is started for each machine it names, as its caller, its approval's where it
+        waits for one; nothing waits between the two. A request that names no machine is refused `<method>.then:value`;
+        ValueError for an operation that starts no job or names no machine."""
         verb = VERBS.get(operation.verb) if operation.verb is not None else None
         if operation.method not in self.jobs.plans or verb is None or "names" not in api._fields(verb):
             raise ValueError(f"{operation.method} starts no job over the machines it names: no then: signin for it")
-        unnamed = f"{operation.method}.{UNNAMED}"
-        refusals = {**operation.refusals, unnamed: api.Error(api.LIVE, "then: signin is taken with the machines named")}
         own = {**operation.own, THEN: api.Own("value", SIGNIN.__eq__)}
-        handler = functools.partial(self._then, operation.handler, unnamed)
-        return dataclasses.replace(operation, handler=handler, refusals=refusals, own=own)
+        handler = functools.partial(_then, operation.handler, f"{operation.method}.{THEN}:value")
+        return dataclasses.replace(operation, handler=handler, own=own)
 
     async def start(self, name: str, identity: str | None, request: str, caller: api.Caller) -> dict[str, object]:
         """An attempt for the machine name is, by its identity, written `starting` with its job admitted, all or none,
-        and the job started; with no identity, signin.no_machine once the caller is checked."""
+        once no job holds its machine (wait seconds at most), and the job started; with no identity, signin.no_machine
+        once the caller is checked."""
         attempt, job = secrets.token_hex(16), secrets.token_hex(runs.ID_HEX // 2)
         given = {ATTEMPT: attempt, MACHINE: name, IDENTITY: identity}
-        begun = functools.partial(self._begun, attempt, job, given, request, caller, self.clock())
-        refused = await self.store.write(begun)
-        if refused is not None:
+        refused = await self._waited(
+            lambda waits: functools.partial(self._begun, attempt, job, given, request, caller, self.clock(), waits)
+        )
+        if isinstance(refused, api.Refused):
             raise refused
         await self._launched(attempt, job, START, given)
         return {ATTEMPT: attempt, JOB: job, "state": "starting"}
@@ -276,19 +277,13 @@ class Signins:
         and the attempt `completing`, all or none, then code put at the key holder as that job's input and the job
         started; code is never written. An attempt not waiting is refused, and a put that fails starts no job and
         leaves the attempt waiting, code unsent."""
-        import asyncio
-
-        job, until = secrets.token_hex(runs.ID_HEX // 2), time.monotonic() + self.wait
-        while True:
-            waits = time.monotonic() < until
-            completing = functools.partial(self._completing, attempt, job, request, caller, self.clock(), waits)
-            answer = await self.store.write(completing)
-            if answer is not None:
-                break
-            await asyncio.sleep(self.jobs.step)
+        job = secrets.token_hex(runs.ID_HEX // 2)
+        answer = await self._waited(
+            lambda waits: functools.partial(self._completing, attempt, job, request, caller, self.clock(), waits)
+        )
         if isinstance(answer, api.Refused):
             raise answer
-        given, before = answer
+        given, before = cast("tuple[Mapping[str, object], str]", answer)
         try:
             await self.put(job, CODE, code)
         except Exception as error:
@@ -326,22 +321,24 @@ class Signins:
         code = Secret(str(arguments[CODE]))
         return await self.complete(str(arguments[ATTEMPT]), code, str(arguments[jobs.REQUEST_ID]), caller)
 
-    async def _then(
-        self, handler: api.Handler, unnamed: str, arguments: Mapping[str, object], caller: api.Caller
-    ) -> object:
-        named = arguments.get("names")
-        chained = arguments.get(THEN) == SIGNIN
-        if chained and not isinstance(named, list):
-            raise api.Refused(unnamed)
-        answer = await handler({name: value for name, value in arguments.items() if name != THEN}, caller)
-        job = answer.get("id") if isinstance(answer, Mapping) else None
-        if chained and isinstance(job, str) and isinstance(named, list) and (job, THEN) not in self._watching:
-            import asyncio
+    async def _waited(self, written: Written) -> object:
+        import asyncio
 
+        until = time.monotonic() + self.wait
+        while True:
+            answer = await self.store.write(written(time.monotonic() < until))
+            if answer is not None:
+                return answer
+            await asyncio.sleep(self.jobs.step)
+
+    def _follows(self, job: str, given: Mapping[str, object], caller: api.Caller) -> None:
+        import asyncio
+
+        named = given.get("names")
+        if isinstance(named, list) and named and (job, THEN) not in self._watching:
             task = asyncio.create_task(self._chained(job, [str(name) for name in named], caller))
             self._watching[job, THEN] = task
             task.add_done_callback(lambda _: self._watching.pop((job, THEN), None))
-        return answer
 
     async def _chained(self, job: str, named: Sequence[str], caller: api.Caller) -> None:
         try:
@@ -365,8 +362,9 @@ class Signins:
         request: str,
         caller: api.Caller,
         now: int,
+        waits: bool,
         connection: sqlite3.Connection,
-    ) -> api.Refused | None:
+    ) -> api.Refused | bool | None:
         _expire(now, connection)
         device, admitted = jobs._asker(caller, connection)
         if admitted and given[IDENTITY] is None:
@@ -375,6 +373,8 @@ class Signins:
         held = connection.execute(query, (given[IDENTITY], *OPEN)).fetchone()
         if admitted and held is not None:
             return self._refused(connection, device, caller, START, TAKEN, {ATTEMPT: held[0]})
+        if admitted and waits and jobs._holders(_locks(given), connection):
+            return None
         refused = self.jobs.admitted(job, START, given, request, caller, None, connection)
         if refused is not None:
             return refused
@@ -383,7 +383,7 @@ class Signins:
             "VALUES (?, ?, ?, 'starting', ?, '{}', '', ?)",
             (attempt, given[MACHINE], given[IDENTITY], job, now),
         )
-        return None
+        return True
 
     def _completing(
         self,
@@ -469,6 +469,13 @@ class Signins:
         if self.fault is not None:
             with contextlib.suppress(Exception):
                 self.fault(attempt, error)
+
+
+async def _then(handler: api.Handler, unnamed: str, arguments: Mapping[str, object], caller: api.Caller) -> object:
+    named = arguments.get("names")
+    if arguments.get(THEN) == SIGNIN and not (isinstance(named, list) and named):
+        raise api.Refused(unnamed)
+    return await handler(arguments, caller)
 
 
 def _expire(now: int, connection: sqlite3.Connection) -> None:
