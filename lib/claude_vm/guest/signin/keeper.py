@@ -209,11 +209,14 @@ LEFT = "a login of Claude Code's made before this sign-in started is there, left
 @dataclasses.dataclass(frozen=True)
 class Held(claude.Signin):
     """A sign-in kept on its machine: unit, the transient unit it waits in, invocation, that unit's invocation ID, each
-    "" where it waits on 2.x's pipe, and began, when the unit was started by the machine's clock (0 where unknown)."""
+    "" where it waits on 2.x's pipe; began, when the unit was started by the machine's clock (0 where unknown), and
+    login, the account's login file as it was just before (the helper's identity of it, () where there was none; None
+    where unknown), against which an attempt read after its end is judged."""
 
     unit: str = ""
     invocation: str = ""
     began: float = 0.0
+    login: tuple[int, ...] | None = None
 
 
 def _told(told: Callable[[claude.Signin], object] | None, signin: claude.Signin) -> claude.Signin:
@@ -278,7 +281,7 @@ async def _verb(
     if isinstance(answer, remote.NotAnswered):
         return None, {}, answer.why
     if isinstance(answer, remote.NotRun) and as_root and answer.sudo:
-        return NO_ROOT, {}, not_run(answer, ctx.target.account, password)
+        return NO_ROOT, {}, _not_root(answer, ctx.target.account, password)
     if isinstance(answer, remote.NotRun):
         return None, {}, answer.said
     document = answer.lines[-1] if answer.lines else None
@@ -293,15 +296,45 @@ async def _verb(
     return None, {}, said or f"the helper's {verb} exited {answer.status}"
 
 
+def _not_root(found: remote.NotRun, account: str, password: remote.Password | None) -> str:
+    """Why sudo did not run a verb as root: sudo's own words where a password is held and sudo refused for a reason of
+    its own, else step.not_run's sentence."""
+    if password is not None and not password.refused and password.secret() is not None:
+        return f"sudo on the machine did not run it: {found.said}"
+    return not_run(found, account, password)
+
+
 async def _end(
-    ctx: Context, ident: str, python: str, invocation: str | None = None
+    ctx: Context, ident: str, python: str, invocation: str | None = None, login: tuple[int, ...] | None = None
 ) -> tuple[int | None, dict[str, object], str]:
-    """The attempt ident ended by signin-end: in its unit, as root, where invocation names the unit's; else on 2.x's
-    pipe."""
+    """The attempt ident ended by signin-end: in its unit, as root, where invocation names the unit's, the account's
+    login file read against login where the unit had ended by itself; else on 2.x's pipe."""
     if invocation is None:
         return await _verb(ctx, "end", {"id": ident, "files": FILES}, END_SECONDS, python)
-    asked = {"id": ident, "unit": UNIT, "invocation": invocation}
+    asked = {"id": ident, "unit": UNIT, "invocation": invocation, "account": ctx.target.account}
+    asked |= {"login": None if login is None else list(login)}
     return await _verb(ctx, "end", asked, END_SECONDS, python, as_root=True)
+
+
+def _identity(found: object) -> tuple[int, ...] | None:
+    """The helper's identity of a login file, as its answer gives it; None where it is not one."""
+    if not isinstance(found, list):
+        return None
+    numbers = tuple(number for number in found if isinstance(number, int) and not isinstance(number, bool))
+    return numbers if len(numbers) == len(found) and len(found) in (0, 4) else None
+
+
+def _known(signin: claude.Signin) -> tuple[int, ...] | None:
+    return signin.login if isinstance(signin, Held) else None
+
+
+def _gone(told: Callable[[claude.Signin], object] | None, signin: claude.Signin, login: object) -> claude.Signin:
+    """An attempt whose unit ended by itself before it was read, judged by the helper's reading of the account's login
+    file: `signed_in` where it changed since the start, else `failed`, an unchanged one left as it is and said."""
+    if login == "new":
+        return _to(told, signin, "signed_in")
+    left = f"; {LEFT}" if login == "old" else ""
+    return _to(told, signin, "failed", said=f"{signin.machine}: {claude.GONE}{left}")
 
 
 def _invocation(signin: claude.Signin) -> str | None:
@@ -378,9 +411,10 @@ async def start(
         return _to(told, signin, "failed", said=NOT_KEPT.format(machine=ctx.machine, why=why))
     if root:
         unit, invocation = document.get("unit"), document.get("invocation")
-        began = document.get("began")
+        began, login = document.get("began"), _identity(document.get("login"))
         since = float(began) if isinstance(began, (int, float)) else 0.0
-        signin = dataclasses.replace(held, unit=str(unit or ""), invocation=str(invocation or ""), began=since)
+        named = {"unit": str(unit or ""), "invocation": str(invocation or "")}
+        signin = dataclasses.replace(held, **named, began=since, login=login)
     lines = _lines(document)
     pages = claude.pages(lines)
     if document.get("ended") is True or (not root and document.get("ended") is not None):
@@ -500,15 +534,21 @@ async def end(
     python: str = bundle.PYTHON,
 ) -> claude.Signin:
     """The attempt ended on its machine, its unit stopped or its recorded pid ended, only while that is still its
-    claude, and its files removed: `cancelled`; where claude had ended on the pipe by itself, what its end says.
-    Another attempt's is never touched; an attempt already over is returned as it is."""
+    claude, and its files removed: `cancelled`; where claude had ended by itself, on the pipe what its end says, in a
+    unit its account's login file read as `watch` reads it after the end. Another attempt's is never touched; an
+    attempt already over is returned as it is."""
     if signin.state not in ("starting", "waiting"):
         return signin
-    answered, document, why = await _end(ctx, signin.id, python, _invocation(signin))
+    invocation = _invocation(signin)
+    answered, document, why = await _end(ctx, signin.id, python, invocation, _known(signin))
     if why:
         return _to(told, signin, "failed", said=NOT_KEPT.format(machine=signin.machine, why=why))
     status = document.get("status")
-    if answered == IN_THE_WAY or document.get("ended") is True or status is None:
+    if answered == IN_THE_WAY or document.get("ended") is True:
+        return _to(told, signin, "cancelled")
+    if invocation is not None:
+        return _gone(told, signin, document.get("login"))
+    if status is None:
         return _to(told, signin, "cancelled")
     return await _settled(ctx, signin, status, _said(_lines(document)), told, python)
 
@@ -593,9 +633,9 @@ async def watch(
         lasts = _lasts(claude.bounds(ctx.settings))
     except Failed as failed:
         return _to(told, signin, "failed", said=f"{signin.machine}: {failed}")
-    since = signin.began if isinstance(signin, Held) else 0.0
+    login = _known(signin)
     asked = {"id": signin.id, "unit": UNIT, "invocation": invocation, "seconds": lasts}
-    asked |= {"account": ctx.target.account, "since": since}
+    asked |= {"account": ctx.target.account, "login": None if login is None else list(login)}
     answered, document, why = await _verb(ctx, "watch", asked, lasts + STEP_SECONDS, python, as_root=True)
     if answered == IN_THE_WAY:
         why = OTHER_NOW
@@ -603,11 +643,7 @@ async def watch(
         await _end(ctx, signin.id, python, invocation)
         return _to(told, signin, "failed", said=NOT_WATCHED.format(machine=signin.machine, why=why))
     if document.get("watched") is not True:
-        login = document.get("login")
-        if login == "new":
-            return _to(told, signin, "signed_in")
-        left = f"; {LEFT}" if login == "old" else ""
-        return _to(told, signin, "failed", said=f"{signin.machine}: {claude.GONE}{left}")
+        return _gone(told, signin, document.get("login"))
     if document.get("ended") is not True:
         return signin
     return await _judged(ctx, signin, _lines(document), told, python)
@@ -622,8 +658,6 @@ def callback(signin: claude.Signin, address: Secret) -> Secret | None:
         return None
     try:
         url = urllib.parse.urlsplit(value)
-        if url.port != signin.port:
-            return None
     except ValueError:
         return None
     if (url.scheme, url.netloc, url.path, url.fragment) != ("http", f"localhost:{signin.port}", "/callback", ""):

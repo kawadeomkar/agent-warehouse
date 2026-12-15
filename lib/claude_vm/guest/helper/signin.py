@@ -463,13 +463,13 @@ def _unit_locked(
     _made(f"{folder}/in", user.pw_gid, 0o660, None)
     _made(f"{folder}/page", user.pw_gid, 0o660, "")
     _made(f"{folder}/browser", user.pw_gid, 0o750, BROWSER.format(page=shlex.quote(f"{folder}/page")))
-    began = time.time()
+    began, login = time.time(), _identity(account)
     status, _, said = _run(argv(ident, user, group, claude, words, lasts))
     if status != 0:
         shutil.rmtree(folder, ignore_errors=True)
         return _answered(FAILED, not_started(name, status, said))
     kept = {"run": record, "account": account, "started": began, "deadline": began + lasts}
-    return _unit_shown(ident, page, full, kept)
+    return _unit_shown(ident, page, full, kept, login)
 
 
 def not_started(name: str, status: int, said: str) -> dict[str, object]:
@@ -480,8 +480,9 @@ def not_started(name: str, status: int, said: str) -> dict[str, object]:
     return {"error": f"systemd did not start {name}: systemd-run exited {status}: {why}", "taken": False}
 
 
-def _unit_shown(ident: str, page: float, full: float, kept: Mapping[str, object]) -> int:
-    """The attempt ident just started: its pages read through claude's output held open, its record written."""
+def _unit_shown(ident: str, page: float, full: float, kept: Mapping[str, object], login: list[int]) -> int:
+    """The attempt ident just started: its pages read through claude's output held open, its record written; login,
+    the account's login file as it was before the start (_identity's), answered beside them."""
     name, folder = _unit(ident), _folder(ident)
     held: list[int] = []
 
@@ -509,6 +510,7 @@ def _unit_shown(ident: str, page: float, full: float, kept: Mapping[str, object]
     pages = [line.strip() for line in _lines(f"{folder}/page")]
     pid = _number(seen.get("MainPID"))
     shown = {"unit": name, "invocation": invocation, "started": pid, "began": kept["started"], "lines": lines}
+    shown["login"] = login
     if over or not ID.match(invocation):
         return _answered(DONE, {**shown, "ended": True})
     record = {**kept, "id": ident, "invocation": invocation, "port": port(pages[0]) if pages else None}
@@ -535,7 +537,9 @@ def _unit_end(asked: Mapping[str, object], ident: str) -> int:
     _until(lambda: not os.path.lexists(folder), SETTLE)
     if os.path.lexists(folder) and _show(name).get("LoadState") != "loaded":
         shutil.rmtree(folder, ignore_errors=True)
-    return _answered(DONE, {"ended": ended})
+    if ended:
+        return _answered(DONE, {"ended": True})
+    return _answered(DONE, {"ended": False, "login": _login(asked.get("account"), asked.get("login"))})
 
 
 def _unit_watch(asked: Mapping[str, object], ident: str) -> int:
@@ -547,7 +551,7 @@ def _unit_watch(asked: Mapping[str, object], ident: str) -> int:
     try:
         handle = os.open(f"{_folder(ident)}/out", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     except OSError:
-        login = _login(asked.get("account"), asked.get("since"))
+        login = _login(asked.get("account"), asked.get("login"))
         return _answered(DONE, {"ended": True, "watched": False, "lines": [], "login": login})
     try:
         kept = _record(ident)
@@ -561,18 +565,25 @@ def _unit_watch(asked: Mapping[str, object], ident: str) -> int:
     return _answered(DONE, {"ended": ended, "watched": True, "lines": lines})
 
 
-def _login(account: object, since: object) -> str:
-    """account's login file of Claude Code's: "new" where made at since or later, "old" where before, else "none";
-    "unknown" where either is not given."""
-    if not (isinstance(account, str) and ACCOUNT.match(account) and isinstance(since, (int, float)) and since > 0):
-        return "unknown"
+def _identity(account: str) -> list[int]:
+    """account's login file of Claude Code's as it is: its device, inode, size and mtime in nanoseconds; [] where there
+    is none, or it is not a plain file."""
     try:
         found = os.lstat(os.path.join(pwd.getpwnam(account).pw_dir, ".claude", ".credentials.json"))
     except (KeyError, OSError):
-        return "none"
-    if not stat.S_ISREG(found.st_mode):
-        return "none"
-    return "new" if found.st_mtime >= since else "old"
+        return []
+    return [found.st_dev, found.st_ino, found.st_size, found.st_mtime_ns] if stat.S_ISREG(found.st_mode) else []
+
+
+def _login(account: object, before: object) -> str:
+    """account's login file of Claude Code's against before, its _identity at the attempt's start: "new" where it is
+    there and differs, whoever wrote it since, "old" where it is as it was, "none" where there is none; "unknown" where
+    either is not given. No clock decides it."""
+    known = isinstance(before, list) and len(before) in (0, 4) and all(type(number) is int for number in before)
+    if not (isinstance(account, str) and ACCOUNT.match(account) and known):
+        return "unknown"
+    now = _identity(account)
+    return "none" if not now else "old" if now == before else "new"
 
 
 def main(step: str, asked: Mapping[str, object]) -> int:

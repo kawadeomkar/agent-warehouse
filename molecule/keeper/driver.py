@@ -285,20 +285,25 @@ def cases(container: str) -> dict[str, object]:
     held("nothing left after a stop", after, after == NOTHING)
 
     expires, before = uuid.uuid4().hex, len(log(container))
+    dated = f"touch -d 2000-01-01 {CREDENTIALS}"
+    sh(container, f"mkdir -p {HOME}/.claude && echo kept > {CREDENTIALS} && {dated}", user=ACCOUNT)
     status, document = start(container, expires, EXPIRES)
     after = until(lambda: left(container, expires), EXPIRES + 15)
     late = write(container, expires, str(document.get("invocation")), CODE)[0]
     ended = after == NOTHING and "TERM" in log(container)[before:] and late == keeper.ENDED
     held("the runtime limit ends the attempt, nothing left, a late code refused", (after, late), ended)
-    sh(container, f"mkdir -p {HOME}/.claude && touch -d 2000-01-01 {CREDENTIALS}", user=ACCOUNT)
-    since = document.get("began")
     gone = {"id": expires, "unit": helper.UNIT, "invocation": str(document.get("invocation")), "seconds": 1}
-    status, watched = answer(verb(container, "signin-watch", {**gone, "account": ACCOUNT, "since": since}))
+    gone |= {"account": ACCOUNT, "login": document.get("login")}
+    status, as_was = answer(verb(container, "signin-watch", gone))
+    status_end, end_said = answer(verb(container, "signin-end", gone))
+    sh(container, f"echo written since > {CREDENTIALS} && {dated}", user=ACCOUNT)
+    status_new, written = answer(verb(container, "signin-watch", gone))
     sh(container, f"rm -f {CREDENTIALS}")
-    status_none, unwatched = answer(verb(container, "signin-watch", {**gone, "account": ACCOUNT, "since": since}))
-    logins = (watched.get("watched"), watched.get("login"), unwatched.get("login"))
-    seen = (status, status_none, since, watched, unwatched)
-    held("a watch after the end tells a login older than the attempt", seen, logins == (False, "old", "none"))
+    status_none, unwatched = answer(verb(container, "signin-watch", gone))
+    logins = (as_was.get("watched"), as_was.get("login"), end_said, written.get("login"), unwatched.get("login"))
+    seen = (status, status_end, status_new, status_none, document.get("login"), as_was, end_said, written, unwatched)
+    told = logins == (False, "old", {"ended": False, "login": "old"}, "new", "none")
+    held("after the end, the login file as it was at the start told from one written since, same date", seen, told)
 
     watched = uuid.uuid4().hex
     status, document = start(container, watched)

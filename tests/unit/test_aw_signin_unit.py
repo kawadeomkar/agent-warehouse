@@ -13,6 +13,7 @@ import fcntl
 import os
 import pwd
 import re
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -32,6 +33,7 @@ SHORT = SHORT_PAGE.format(challenge="x" * 43)
 CODE = "the-pasted-code#its-state"
 BOUND = claude.Bounds(words=(), answer=7, approval=60)
 BEGAN = 1_765_000_000.0
+LOGIN = (66306, 1234567, 471, 1_765_000_000_123_456_789)
 
 
 def test_systemd_run_keeps_claude_on_the_pipe_its_shell_opens_unsandboxed_and_cleaned_after() -> None:
@@ -110,7 +112,16 @@ def _ctx(
 
 WAITING = remote.Answer(
     helper.DONE,
-    ({"unit": helper._unit(IDENT), "invocation": INVOCATION, "began": BEGAN, "lines": [SHORT, FULL], "ended": False},),
+    (
+        {
+            "unit": helper._unit(IDENT),
+            "invocation": INVOCATION,
+            "began": BEGAN,
+            "login": list(LOGIN),
+            "lines": [SHORT, FULL],
+            "ended": False,
+        },
+    ),
     "",
 )
 PIPED = remote.Answer(helper.DONE, ({"lines": [SHORT, FULL], "ended": None},), "")
@@ -150,14 +161,38 @@ def test_the_unit_is_tried_first_as_root_and_the_pipe_kept_where_sudo_or_systemd
     assert ran[0][2]["unit"] == helper.UNIT and ran[0][2]["account"] == "dev"
     if piped:
         assert "unit" not in ran[1][2] and "account" not in ran[1][2] and ran[1][2]["files"] == keeper.FILES
-    assert isinstance(signin, keeper.Held) and (signin.unit, signin.invocation, signin.began) == (
-        ("", "", 0.0) if piped else (helper._unit(IDENT), INVOCATION, BEGAN)
+    assert isinstance(signin, keeper.Held) and (signin.unit, signin.invocation, signin.began, signin.login) == (
+        ("", "", 0.0, None) if piped else (helper._unit(IDENT), INVOCATION, BEGAN, LOGIN)
     )
+
+
+@pytest.mark.parametrize(
+    ("second", "said"),
+    [(SUDO, "sudo on the machine asks dev for a password"), (remote.Answer(helper.NO_UNIT, ({},), ""), "no unit")],
+    ids=["sudo", "no-unit"],
+)
+def test_a_second_start_as_root_after_an_earlier_attempt_was_ended_fails_where_sudo_or_systemd_did_not_run_it(
+    second: object, said: str, monkeypatch
+) -> None:
+    ran: list[tuple[str, bool, dict[str, object]]] = []
+    other = {"id": "e" * 32, "invocation": "f" * 32, "pid": 7, "run": '{"host": "gone"}', "port": PORT}
+    stopped = remote.Answer(helper.DONE, ({"ended": True},), "")
+    answers = [remote.Answer(helper.IN_THE_WAY, ({"other": other},), ""), stopped, second, stopped, PIPED]
+    ctx = _ctx(ran, answers, monkeypatch)
+    monkeypatch.setattr(keeper.desktop, "controller_run_state", lambda run: {"state": "gone"})
+    signin = asyncio.run(keeper.start(ctx, record={"host": "here"}))
+    assert signin.state == "failed" and "could not be kept on the machine" in signin.said and said in signin.said
+    ident = signin.id
+    assert [(verb, as_root, asked.get("id")) for verb, as_root, asked in ran] == [
+        ("signin-start", True, ident),
+        ("signin-end", True, "e" * 32),
+        ("signin-start", True, ident),
+    ]
 
 
 def _held(again: bool = False) -> keeper.Held:
     pages = {"page": SHORT, "full_page": FULL, "port": PORT}
-    unit = {"unit": "u", "invocation": INVOCATION, "began": BEGAN}
+    unit = {"unit": "u", "invocation": INVOCATION, "began": BEGAN, "login": LOGIN}
     return keeper.Held(IDENT, "alpha", "alpha", "waiting", **pages, again=again, **unit)
 
 
@@ -237,26 +272,61 @@ def test_the_browser_s_return_is_judged_by_claude_s_words_or_a_login_this_attemp
     signin = asyncio.run(keeper.watch(ctx, _held()))
     assert (signin.state, said in signin.said) == (state, True), signin
     assert ran[0][:2] == ("signin-watch", True)
-    assert {name: ran[0][2][name] for name in ("invocation", "account", "since")} == {
+    assert {name: ran[0][2][name] for name in ("invocation", "account", "login")} == {
         "invocation": INVOCATION,
         "account": "dev",
-        "since": BEGAN,
+        "login": list(LOGIN),
     }
     assert [verb for verb, _, _ in ran[1:]] == ended * ["signin-end"]
 
 
+def _ended(**document: object) -> remote.Answer:
+    return remote.Answer(helper.DONE, (document,), "")
+
+
 @pytest.mark.parametrize(
-    ("answer", "state"),
-    [(remote.Answer(helper.DONE, ({"ended": True},), ""), "cancelled"), (SUDO, "failed")],
-    ids=["ended", "sudo"],
+    ("answer", "state", "said"),
+    [
+        (_ended(ended=True), "cancelled", ""),
+        (remote.Answer(helper.IN_THE_WAY, ({"other": True},), ""), "cancelled", ""),
+        (_ended(ended=False, login="new"), "signed_in", ""),
+        (_ended(ended=False, login="old"), "failed", keeper.LEFT),
+        (_ended(ended=False, login="none"), "failed", claude.GONE),
+        (_ended(ended=False, login="unknown"), "failed", claude.GONE),
+        (SUDO, "failed", "sudo on the machine asks dev for a password"),
+    ],
+    ids=["stopped", "another", "new-login", "old-login", "no-login", "unknown", "sudo"],
 )
-def test_end_is_cancelled_only_where_its_unit_was_stopped(answer: object, state: str, monkeypatch) -> None:
+def test_end_cancels_a_unit_it_stopped_and_judges_one_ended_by_itself_as_watch_does(
+    answer: object, state: str, said: str, monkeypatch
+) -> None:
     ran: list[tuple[str, bool, dict[str, object]]] = []
     signin = asyncio.run(keeper.end(_ctx(ran, [answer], monkeypatch), _held()))
-    assert signin.state == state, signin
+    assert (signin.state, said in signin.said) == (state, True), signin
     assert [(verb, as_root, asked.get("invocation")) for verb, as_root, asked in ran] == [
         ("signin-end", True, INVOCATION)
     ]
+    assert (ran[0][2]["account"], ran[0][2]["login"]) == ("dev", list(LOGIN))
+
+
+@pytest.mark.parametrize(
+    ("password", "said"),
+    [
+        (lambda: Secret("the-vm-password"), "sudo on the machine did not run it: sudo: account validation failure"),
+        (lambda: None, "the fleet's vault holds no vm_password"),
+    ],
+    ids=["held", "none"],
+)
+def test_sudo_s_own_refusal_is_said_in_its_words_where_a_password_is_held(
+    password: object, said: str, monkeypatch
+) -> None:
+    ran: list[tuple[str, bool, dict[str, object]]] = []
+    locked = remote.NotRun("sudo: account validation failure, is your account locked?", sudo=True)
+    ctx = _ctx(ran, [locked, _ended(ended=True)], monkeypatch)
+    ctx.password = remote.Password(password)
+    signin = asyncio.run(keeper.watch(ctx, _held()))
+    assert signin.state == "failed" and said in signin.said, signin
+    assert "the-vm-password" not in signin.said
 
 
 CALLBACK = f"http://localhost:{PORT}/callback?code=abc&state={STATE}"
@@ -362,21 +432,43 @@ def test_a_start_stops_only_a_unit_named_for_an_attempt(tmp_path: Path, monkeypa
 
 
 @pytest.mark.parametrize(
-    ("made", "since", "login"),
-    [(None, BEGAN, "none"), (BEGAN - 60, BEGAN, "old"), (BEGAN + 1, BEGAN, "new"), (BEGAN + 1, 0, "unknown")],
+    ("change", "login"),
+    [
+        ("none", "none"),
+        ("made", "new"),
+        ("kept", "old"),
+        ("rewritten", "new"),
+        ("replaced", "new"),
+        ("removed", "none"),
+        ("unknown", "unknown"),
+    ],
 )
-def test_a_login_counts_as_this_attempt_s_only_where_made_since_it_started(
-    made: float | None, since: float, login: str, tmp_path: Path, monkeypatch
+def test_a_login_counts_as_this_attempt_s_only_where_the_file_changed_since_it_started_whatever_its_date(
+    change: str, login: str, tmp_path: Path, monkeypatch
 ) -> None:
     home = tmp_path / "home"
     (home / ".claude").mkdir(parents=True)
     monkeypatch.setattr(helper.pwd, "getpwnam", lambda name: SimpleNamespace(pw_dir=str(home)))
-    if made is not None:
-        credentials = home / ".claude" / ".credentials.json"
+    credentials, ahead = home / ".claude" / ".credentials.json", (time.time_ns() + 3600 * 10**9,) * 2
+    if change not in ("none", "made"):
         credentials.write_text("{}")
-        os.utime(credentials, (made, made))
-    assert helper._login("dev", since) == login
-    if made is not None:
+        os.utime(credentials, ns=ahead)
+    before = helper._identity("dev")
+    assert before == ([] if change in ("none", "made") else [*before[:3], ahead[0]])
+    if change == "made":
+        credentials.write_text("{}")
+    elif change == "rewritten":
+        credentials.write_text('{"a": 1}')
+        os.utime(credentials, ns=ahead)
+    elif change == "replaced":
+        replacing = home / ".claude" / "next"
+        replacing.write_text("{}")
+        os.utime(replacing, ns=ahead)
+        replacing.replace(credentials)
+    elif change == "removed":
+        credentials.unlink()
+    assert helper._login("dev", None if change == "unknown" else before) == login
+    if credentials.exists():
         credentials.unlink()
         credentials.symlink_to(tmp_path)
-        assert helper._login("dev", since) in ("none", "unknown")
+        assert helper._login("dev", before) == "none"

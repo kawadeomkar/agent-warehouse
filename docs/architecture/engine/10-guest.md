@@ -1222,8 +1222,9 @@ each state it enters. What is L27's: who holds the `Signin` between runs, and th
 **The keeper's unit** (card F26, the add-on's). Where the helper has root and systemd runs the machine, the keeper is
 a transient unit of systemd's, tried first; sudo refused (`NO_ROOT`) or no booted systemd or `systemd-run` (`NO_UNIT`,
 7) falls back to the pipe above, as the account, and any other failure of the root start is the start's. Each of the
-two carries its reason (`step.not_run`'s words for sudo's), which every later verb as root (`watch`, `end`, a second
-start) fails on; where sudo refused the vault's password, the attempt says so as it waits on the pipe. `start` asks
+two carries its reason (sudo's own words where a password is held and sudo refused for a reason of its own, else
+`step.not_run`'s), which every later verb as root (`watch`, `end`, a second start) fails on; where sudo refused the
+vault's password, the attempt says so as it waits on the pipe. `start` asks
 `signin-start` with `unit` `system` and the account. One start at a time holds `/run/aw-signin.lock` (`flock`), from
 its first look to its record written; a second is refused at once, "another sign-in is being started there". Each
 loaded unit named for an attempt (`aw-signin-<32 hex>.service`, no other name touched) is read (`systemctl show`): one
@@ -1256,15 +1257,20 @@ there, never systemd's after the end: `signed_in` where it said so (then the pro
 `failed` at once with nothing asked again, the whole code asked again only while claude still runs.
 `watch(ctx, signin)` is the reader of the browser's return: `signin-watch`, as root, opens `out` and, while the record
 names the invocation, waits until the cleanup unlinks it or the attempt's time passes, and answers what claude said,
-judged as `complete`'s. Where `out` is already gone, it is asked for the account and the attempt's start (`began`,
-the machine's clock, from the start's answer, kept in `Held`) and reads the account's login file: `signed_in` only
-where that file was made since the start, which only this attempt can have done, as claude's own words are; an older
-one is left as it is and said, the attempt `failed`.
+judged as `complete`'s. Where `out` is already gone, it is asked for the account and the login file's identity at the
+start: the start reads the account's `~/.claude/.credentials.json` just before `systemd-run` (its device, inode, size
+and mtime, or none) and answers it beside `began` (its time, by the machine's clock), and `Held` keeps both. The watch
+is `signed_in` only where the file is there and its identity has changed, so no clock, nor a step of it, decides; any
+writer of the file after the start counts, the person's own `claude` login there or an attempt on 2.x's pipe as much
+as this one. A file as it was is left as it is and said, the attempt `failed`; none, or an identity not known, is
+`failed` too.
 `callback(signin, address)` takes the address the browser came back to as a `Secret`, since it carries the
 authorization code as the paste does, and returns it, still a `Secret`, only where it is the attempt's own
 (`http://localhost:<port>/callback`, `code` and `state` alone, the state the full page's), since any request to
-`/callback` ends claude's attempt; anything else, an address `urlsplit` cannot read among them, is `None`. `end` with the invocation stops the unit only while it is
-still that invocation's and waits for its folder to go. The two keepers do not see each other's attempts: the pipe is
+`/callback` ends claude's attempt; anything else, an address `urlsplit` cannot read among them, is `None`. `end` with
+the invocation stops the unit only while it is still that invocation's, `cancelled`, and waits for its folder to go;
+where the unit had ended by itself, the login file is read and judged as the late watch's. The two keepers do not see
+each other's attempts: the pipe is
 kept only where the unit cannot be, so a machine has attempts of both only where one run had the unit and another did
 not: its sudo or its systemd changed between them, a run held no vault `vm_password` where sudo asks one while another
 held it, or a sudo session failed once.

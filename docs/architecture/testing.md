@@ -696,11 +696,12 @@ after the cleanup removed it; a refused code ending the attempt at once, nothing
 only while claude still runs; then, on that attempt, a code given with another invocation refused (3), `in` swapped
 for another pipe held open by a reader of the scenario's refused as not claude's input (5), and a `signin-end` with
 another invocation refused, each with nothing written, claude asked nothing and the unit as it was; then `signin-end`
-stopping it; the runtime limit ending an attempt and a late code refused; a `signin-watch` after that end telling a
-login file older than the attempt from none; the browser's return to the callback, held to the attempt's port and state
-by `keeper.callback`, read by `signin-watch`; a name already taken told by the unit loaded after `systemd-run`, and
-another failure of it by its own words; and after each, no unit loaded, no folder and no process of the account. It runs
-on the one image; `MOLECULE_IMAGE` runs it on Ubuntu 22.04's (systemd 249) or 26.04's (259).
+stopping it; the runtime limit ending an attempt and a late code refused; a `signin-watch` and a `signin-end` after that
+end telling the login file as it was at the start (dated 2000) from one written since with the same date, and from none;
+the browser's return to the callback, held to the attempt's port and state by `keeper.callback`, read by `signin-watch`;
+a name already taken told by the unit loaded after `systemd-run`, and another failure of it by its own words; and after
+each, no unit loaded, no folder and no process of the account. It runs on the one image; `MOLECULE_IMAGE` runs it on
+Ubuntu 22.04's (systemd 249) or 26.04's (259).
 
 ## 11.4 The fakes — `tests/molecule/`
 
