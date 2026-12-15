@@ -55,6 +55,8 @@ NOT_HERE: dict[str, str] = {
     " control VM alone (L12)",
     "lib/claude_vm/control/job/main.py": "a job's events, its exit record, the file for its unit's result, its home and"
     " its control directory, in its unit on the control VM alone (L13)",
+    "lib/claude_vm/control/job/github.py": "gh's hosts.yml and its state in the job's private HOME, removed as the"
+    " work ends, in its unit on the control VM alone (L28)",
     "lib/claude_vm/control/job/exit.py": "systemd's result into the file its job made for it, after its unit's stop on"
     " the control VM alone (L13)",
     "lib/claude_vm/control/service/starter.py": "which unit runs a job, and its exit record and last event once that"

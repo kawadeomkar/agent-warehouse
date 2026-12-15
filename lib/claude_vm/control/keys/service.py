@@ -183,6 +183,18 @@ GRANTS: Final[Mapping[str, Allowed]] = MappingProxyType(
     {
         names.READ_STATUS: Allowed(frozenset({store.AUDIT_TOKEN, store.PROBE_KEY}), every_host=True),
         names.COMPLETE_SIGNIN: Allowed(frozenset()),
+        names.RENEW_GITHUB: Allowed(
+            frozenset({store.GITHUB_LOGIN, store.GITHUB_ACCESS, store.GITHUB_REFUSED, store.GITHUB_DELIVERED}),
+            put=frozenset(
+                {
+                    store.GITHUB_LOGIN,
+                    store.GITHUB_ACCESS,
+                    store.GITHUB_EXPIRES,
+                    store.GITHUB_REFUSED,
+                    store.GITHUB_DELIVERED,
+                }
+            ),
+        ),
     }
 )
 

@@ -123,6 +123,14 @@ GRANTS = {
         "every_host": False,
         "agent": False,
     },
+    "credentials.renew": {
+        "get": ["github_access", "github_delivered", "github_login", "github_refused"],
+        "put": ["github_access", "github_delivered", "github_expires", "github_login", "github_refused"],
+        "sign": [],
+        "export": False,
+        "every_host": False,
+        "agent": False,
+    },
 }
 LOG_MEMBERS = {"time", "grant", "job_id", "kind", "name", "version", "verb"}
 

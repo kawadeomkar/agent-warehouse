@@ -195,8 +195,8 @@ kind's work ask for a secret, each struck from its events. Each child its work s
 none is `ssh`, whose children are the SSH runner's. Its events are numbered on from the last whole line of their file,
 each line written whole and read at once, a torn last line ended first. A stop, the service's cancel on the connection
 or systemd's SIGTERM, runs one ladder over the children its work started and those of each base run its work registered
-(`runs/children.py`): SIGINT to each Ansible child's group, the grace ended as soon as none lives or at 30 seconds,
-SIGTERM to the rest, the job's own masters closed with `-O exit`, then the exit record, the base's `job.json`, all well
+(`runs/children.py`): SIGINT to each Ansible child's group, the grace ended as soon as none lives and no window the work
+holds open (`Context.shielded`) is, or at 30 seconds, SIGTERM to the rest, the job's own masters closed with `-O exit`, then the exit record, the base's `job.json`, all well
 within the unit's stop bound. A line on the connection it cannot read ends the job as failed. The program the stop runs,
 `lib/claude_vm/control/job/exit.py`, holds no descriptor of the folder: it writes systemd's result into the file the job
 handed the service, and once the unit is gone the service writes it into that record as the unit's word, whatever the
@@ -207,6 +207,46 @@ holds no such file and writes nothing, so a job killed across a service restart 
 The program removes no run file, since the private `/tmp` goes with the unit and the control group's end takes what the
 job left (`tests/unit/test_control_job.py`, and `molecule/job/`, where two jobs run in their units under a systemd of a
 container's).
+
+The job's first kind of work is `credentials.renew`, `lib/claude_vm/control/job/github.py`: GitHub brokered as the owner
+(decision 2 of the nine; X34). The login is gh's `hosts.yml` alone, kept in the key holder's store with the access token
+and the expiry gh recorded beside it; the kind's grant gets the login, the token, a refused login's digest and the record
+of deliveries, and puts those and the expiry. Under an exclusive lock on the login, a renewal writes it into the job's
+own home, every child's `HOME`, in its unit's private `/tmp` (never the runtime directory, which every job's one account
+may read), and runs the real `gh auth token` there, started through the job so that the ladder reaches it, with nothing
+of the job's environment: `GH_CONFIG_DIR` in that home and no `XDG_` variable, so that gh's state directory,
+`.local/state/gh` there, is the job's and writable for gh's `refresh.lock` (gh skips a refresh without it), and
+`GH_TELEMETRY=false` (else gh leaves a telemetry sender in the unit). gh's two folders are made there where they are
+not, and they alone are removed as the work ends, with their parents where nothing else is in them. gh refreshes only
+within ten minutes of its recorded expiry and rewrites `hosts.yml` in place, and GitHub has rotated the chain by then,
+so the login, the token and the expiry are put back, each by the store's rename, only where gh exits 0, and before the
+token is delivered; both refresh tokens are struck from the job's words as soon as they are read. That window, from
+gh's start to the last put, is shielded: a stop asked in it waits, within the ladder's grace (gh's own wait, 20
+seconds, is shorter), until the login is kept, and the job then ends cancelled, delivering nothing; a death in it
+leaves the store with a refresh token GitHub has spent, and the next renewal asks for a sign-in. A refresh ends the
+token every machine holds at once, so the same job then offers the new one to gh on each running machine by layer 2's
+`github-auth` step ([§16.10](10-guest.md)), as `github_token` under the method `auto` whatever the machine's own, so
+that a login of the machine's own is kept and the brokered one is never signed out; a machine whose `github_auth` is
+off is given nothing. Each machine's base run is registered with the job first, so that a stop's ladder reaches the
+step's children, and each machine's event says what it did: took the token, kept a login of its own, off, or failed,
+with its next step. The store keeps a record of the machines whose delivery of the current token ended (its SHA-256,
+then their keys), and every renewal offers the token to each running machine not in it, refreshed or not, so a machine
+missed by a refresh's delivery has it at the next run. A refusal of the spent refresh token, after which gh deletes the
+credential from its copy, puts nothing of that copy back: the refused login's digest is kept, and every later renewal
+ends saying to sign in to GitHub again without presenting it; a gh that fails otherwise, its copy as it was, fails the
+job and keeps nothing as refused. A run with nothing to refresh and no machine to offer it to writes nothing and
+delivers nothing, unless asked to deliver. A machine's gh records no expiry for a delivered token, and its status JSON
+exits 0 on a dead one, so a machine's dead token is read from gh's `state`, and its line and attention item name a
+renewal that delivers, never gh's own refresh, which starts a sign-in outside the controller. The first sign-in is gh's
+device flow on the controller, a renewal with `signin`, its code and GitHub's page events of an observed sign-in whose
+machine is the controller; it asks `read:public_key` on top of gh's own scopes, as X34's logins did, so that the
+brokered chain is another login than any the owner makes with gh by hand, and the fleet's `github_login_scopes`. What a
+delivered token reaches is that login's scopes over every repository the owner reaches, for at most eight hours. What
+calls this is the add-on's wiring (L14), not built yet: the scheduler's row, every five minutes (`PERIOD`, half gh's
+ten, so that a tick's lateness never lets the window pass; never hourly, which left every machine without GitHub for up
+to fifty minutes in eight hours), the starter's grant, the running machines and the fleet's scopes handed to the work,
+and status's lines and the attention list's items for a dead token; until then the kind refuses before anything is
+read (`tests/unit/test_control_github.py`).
 
 The audit trail is `lib/claude_vm/control/service/audit.py`. Every act the service admits or refuses, from the API or
 from the page, is one row of the store's `audit` table, written in the act's own transaction: a job admitted, refused or

@@ -34,16 +34,34 @@ MEMBERS: Final = frozenset({"format", "recipient", "slots", "secrets"})
 AUDIT_TOKEN: Final = "audit_token"
 PROBE_KEY: Final = "probe_key"
 FLEET_KEY: Final = "fleet_ssh_key"
+GITHUB_LOGIN: Final = "github_login"
+GITHUB_ACCESS: Final = "github_access"
+GITHUB_EXPIRES: Final = "github_expires"
+GITHUB_REFUSED: Final = "github_refused"
+GITHUB_DELIVERED: Final = "github_delivered"
 ARMOR: Final = "OPENSSH " + "PRIVATE KEY-----"
 OPENSSH_KEY: Final = ValueRule(
     rf"-----BEGIN {ARMOR}\n[A-Za-z0-9+/=\n]{{1,16384}}-----END {ARMOR}\n?",
     "an OpenSSH private key as ssh-keygen writes one",
+)
+GH_HOSTS: Final = ValueRule(r"[\t\n -~]{1,16384}", "gh's hosts.yml as gh writes it, plain text of at most 16 KiB")
+GH_EXPIRES: Final = ValueRule(
+    r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,9})?Z", "an expiry as gh records it, in UTC"
+)
+DIGEST: Final = ValueRule(r"[0-9a-f]{64}", "a SHA-256 in hexadecimal")
+DELIVERED: Final = ValueRule(
+    r"[0-9a-f]{64}(?:\n[!-~]{1,255}){0,1024}", "a token's SHA-256, then each machine's key that took it, a line each"
 )
 ADDED: Final[Mapping[str, tuple[str, ValueRule]]] = MappingProxyType(
     {
         AUDIT_TOKEN: ("host", secrets.KINDS["uuid"]),
         PROBE_KEY: ("global", OPENSSH_KEY),
         FLEET_KEY: ("global", OPENSSH_KEY),
+        GITHUB_LOGIN: ("global", GH_HOSTS),
+        GITHUB_ACCESS: ("global", secrets.KINDS["word"]),
+        GITHUB_EXPIRES: ("global", GH_EXPIRES),
+        GITHUB_REFUSED: ("global", DIGEST),
+        GITHUB_DELIVERED: ("global", DELIVERED),
     }
 )
 

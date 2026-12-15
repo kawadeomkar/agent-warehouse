@@ -14,14 +14,14 @@ import socket
 import stat
 import sys
 import time
-from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Generator, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Final
 
 from claude_vm.control import names
-from claude_vm.control.job import units
+from claude_vm.control.job import github, units
 from claude_vm.control.service.jobs import EVENTS, INPUTS, RECORD_MOST
 from claude_vm.runs import children
 from claude_vm.runs import job as runs
@@ -51,7 +51,7 @@ TAIL_MOST: Final = 1 << 20
 NOT_HANDED: Final = ("NOTIFY_SOCKET", "LISTEN_FDS", "LISTEN_PID", "LISTEN_FDNAMES", "WATCHDOG_USEC", "WATCHDOG_PID")
 
 Work = Callable[["Context"], Awaitable[str]]
-WORK: Final[Mapping[str, Work]] = MappingProxyType({})
+WORK: Final[Mapping[str, Work]] = MappingProxyType({names.RENEW_GITHUB: github.renew})
 
 
 class Refused(Exception):
@@ -109,8 +109,8 @@ class Child:
 
 class Context:
     """What a kind's work is handed: its job's ID, method and arguments, a stop asked (stopping, which it reads between
-    steps), its events, the secrets and inputs its grant allows, its children, the base runs it works under, and its
-    shared connections."""
+    steps), its events, the secrets its grant allows to get and put, its inputs, its children, the base runs it works
+    under, and its shared connections."""
 
     def __init__(self, job: Job) -> None:
         self._job = job
@@ -139,10 +139,22 @@ class Context:
     def emit(self, kind: str, machine: str | None = None, text: str = "", **data: object) -> int:
         return self._job.events.add(kind, machine, text, **data)
 
+    def hold(self, value: str) -> Secret:
+        """value as a Secret, struck from every event from here on."""
+        return self._job.held(value)
+
     async def secret(self, name: str) -> Secret:
         """A secret the grant's kind allows, struck from every event from here on."""
         said = await self._job.granted().ask("secret.get", {"name": name})
         return self._job.held(said.get("value"))
+
+    async def put(self, name: str, value: Secret) -> int:
+        """value kept as name in the key holder's store, where the grant's kind allows; the version it is kept as."""
+        said = await self._job.granted().ask("secret.put", {"name": name, "value": value.reveal()})
+        version = said.get("version")
+        if not isinstance(version, int):
+            raise Refused("The key holder answered no version.")
+        return version
 
     async def take(self, name: str) -> Secret:
         """An input put for this job, taken once."""
@@ -150,11 +162,16 @@ class Context:
         return self._job.held(said.get("value"))
 
     async def start(
-        self, argv: Sequence[str], *, ansible: bool = False, env: Mapping[str, str] | None = None
+        self,
+        argv: Sequence[str],
+        *,
+        ansible: bool = False,
+        env: Mapping[str, str] | None = None,
+        output: bool = False,
     ) -> asyncio.subprocess.Process:
-        """argv started in a session of its own, its standard input /dev/null and its HOME the job's home; Refused
-        once a stop is asked, and for ssh, whose children are the SSH runner's. An Ansible child is the one the ladder
-        interrupts first."""
+        """argv started in a session of its own, its standard input /dev/null, its output piped where output and its
+        HOME the job's home; Refused once a stop is asked, and for ssh, whose children are the SSH runner's. An Ansible
+        child is the one the ladder interrupts first."""
         import asyncio
 
         if self._job.stopping.is_set():
@@ -163,11 +180,21 @@ class Context:
             raise Refused("An ssh child is the SSH runner's: a job starts none of its own.")
         given = {key: value for key, value in (os.environ if env is None else env).items() if key not in NOT_HANDED}
         given["HOME"] = self._job.home
+        piped = asyncio.subprocess.PIPE if output else None
         process = await asyncio.create_subprocess_exec(
-            *argv, stdin=asyncio.subprocess.DEVNULL, env=given, start_new_session=True
+            *argv, stdin=asyncio.subprocess.DEVNULL, stdout=piped, stderr=piped, env=given, start_new_session=True
         )
         self._job.children.append(Child(process, ansible))
         return process
+
+    @contextlib.contextmanager
+    def shielded(self) -> Generator[None]:
+        """A window a stop's ladder waits for, up to its grace, before it ends the work's children and the work."""
+        self._job.shielded += 1
+        try:
+            yield
+        finally:
+            self._job.shielded -= 1
 
     def register(self, run: runs.Job) -> None:
         """run, a base run the work's workflow runs under: its children (runs/children.py) end on the job's ladder as
@@ -234,6 +261,7 @@ class Job:
         self.record: dict[str, object] = {}
         self.children: list[Child] = []
         self.runs: list[runs.Job] = []
+        self.shielded = 0
         self.fault: str | None = None
         self.keys: Keys | None = None
 
@@ -382,7 +410,7 @@ class Job:
         _signalled(interrupted, signal.SIGINT)
         self.events.add("job.stop", None, "", by=by, interrupted=len(interrupted))
         deadline = asyncio.get_running_loop().time() + self.grace
-        while not task.done() and set(interrupted) & set(self._running(ansible=True)):
+        while not task.done() and (self.shielded or set(interrupted) & set(self._running(ansible=True))):
             if asyncio.get_running_loop().time() >= deadline:
                 break
             await asyncio.wait({task}, timeout=POLL)

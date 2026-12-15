@@ -323,8 +323,9 @@ lib/claude_vm/control/            the add-on's, with a control VM only: nothing 
                                   keys/, the key holder: its verbs by peer, a job's grant, the input shelf, the release
                                   log, its store of secrets each sealed alone, the relay in front of OpenSSH's agent,
                                   which holds the fleet key, and the machine slot that opens it at its start; job/, a
-                                  job's unit: its two unit files, the one process that redeems its grant, and the
-                                  program after its stop that writes its exit record
+                                  job's unit: its two unit files, the one process that redeems its grant, the program
+                                  after its stop that writes its exit record, and the kinds of work, github.py the
+                                  renewal of the owner's GitHub login and its delivery
 lib/claude_vm/secret.py           the engine's Secret: a value shown as a mark wherever it is shown, never pickled
                                   or turned into JSON, read only by reveal() in the modules a test names (§16.1)
 
