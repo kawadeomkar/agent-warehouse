@@ -69,7 +69,10 @@ async def shown(unit: str, systemctl: Sequence[str] = SYSTEMCTL, wait: float = W
         raise RuntimeError(f"systemctl show {unit} did not answer within {wait:g} s") from None
     if process.returncode != 0:
         raise RuntimeError(f"systemctl show {unit} ended with exit {process.returncode}")
-    found = dict(line.partition("=")[::2] for line in said.decode(errors="replace").splitlines())
+    found: dict[str, str] = {}
+    for line in said.decode(errors="replace").splitlines():
+        key, _, value = line.partition("=")
+        found[key] = value
     return found.get("ActiveState", ""), found.get("InvocationID", "")
 
 
@@ -168,7 +171,8 @@ class Units:
                 opened = await keys.ask(OPEN, {"job_id": job, "kind": asked[0], "target": asked[1], "unit": held.unit})
             finally:
                 await keys.aclose()
-            grant = opened.get("grant") if isinstance(opened.get("grant"), str) else None
+            named = opened.get("grant")
+            grant = named if isinstance(named, str) else None
             if grant is None:
                 raise NotStarted("The key holder opened no grant.")
         try:
