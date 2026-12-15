@@ -51,11 +51,11 @@ sentence under NEXT STEPS' `github_identity`. A repository that could not be clo
 pull, fails the step, naming each with git's last line; the rest are cloned.
 
 **With no account named** (github_username empty, as init leaves it at an Enter) nothing of the account is read or
-done: no listing, no clone, no identity derived. A value of git_user_name or git_user_email is still written, as
-above, where the run manages gh, the identity read first and nothing else. The step says one line under NEXT STEPS'
-`github_identity`, status/lines.py's checkouts_unnamed, which aw status says too, and ends done where it wrote a key,
-else skipped. A github_projects list, or the machine's own list, has no account to compare its names with, and is
-refused by name, never cloned unchecked.
+done: no listing, no clone, no identity derived. The projects folder is still made where it is not there, as above,
+and a value of git_user_name or git_user_email still written where the run manages gh, the identity read first. The
+step says one line under NEXT STEPS' `github_identity`, status/lines.py's checkouts_unnamed, which aw status says too,
+and ends done where it made the folder or wrote a key, else skipped. A github_projects list, or the machine's own list,
+has no account to compare its names with, and is refused by name, never cloned unchecked.
 
 The token is on the run's redaction list before anything is read (github.wanted), and no message, event, argument or
 difference carries it. Standard library; asyncio is imported inside the coroutine that reads GitHub's keys.
@@ -672,10 +672,14 @@ class State:
 
 @dataclasses.dataclass(frozen=True)
 class Unnamed:
-    """The probe's state where github_username names no GitHub account: the settings, the keys of the identity set
-    here that are to be written, and the line the step says."""
+    """The probe's state where github_username names no GitHub account: the settings; the projects folder, whether it
+    is under the home and whether it is there; the keys of the identity set here that are to be written; and the line
+    the step says."""
 
     want: Wanted
+    folder: str
+    under_home: bool
+    there: bool
     writes: Mapping[str, str]
     line: str
 
@@ -697,20 +701,12 @@ class Clones:
 
     async def probe(self, ctx: Context) -> State | Unnamed:
         """The settings held, gh's state, the identity, the listing, its selection and the checkouts as they are:
-        nothing changed; with no account named, only the identity, and that only where one is set here."""
+        nothing changed; with no account named, only the projects folder and an identity set here."""
         want = wanted(ctx)
         if not want.username:
-            line = f"{want.gh.name}: {checkouts_unnamed(want.gh.configure_command)}"
-            if not (want.gh.auth and (want.name or want.email)):
-                return Unnamed(want, {}, line)
-            identity = await self._identity(ctx)
-            set_here = identity_wanted(frozenset(identity), want.name, want.email, {})
-            return Unnamed(want, _writes(identity, set_here), line)
+            return await self._unnamed(ctx, want)
         found = await github.read(ctx)
-        home = want.home or await self._home(ctx)
-        folder = sessions.projects_dir(want.folder, home)
-        if not folder.startswith("/") or folder.splitlines() != [folder]:
-            raise Failed(f"the projects folder is an absolute path on the machine, one line: not {folder!r}")
+        folder, under = await self._where(ctx, want)
         identity = await self._identity(ctx) if want.gh.auth else {}
         needed = identity_needed(want.gh.auth, frozenset(identity), want.name, want.email)
         listed = await listing(ctx, want, self.python, needed)
@@ -730,12 +726,14 @@ class Clones:
         )
         keys = await self._keys(ctx, want) if want.protocol != HTTPS else ()
         plan = await self._verb(ctx, want, folder, selection, keys, check=True)
-        under = folder == home.rstrip("/") or folder.startswith(home.rstrip("/") + "/")
         return State(want, found, folder, under, identity, writes, listed, selection, keys, plan)
 
     async def apply(self, ctx: Context, state: State | Unnamed) -> bool:
         changed = await self._write(ctx, state.want, state.writes)
         if isinstance(state, Unnamed):
+            if not state.there:
+                await self._folder(ctx, state)
+                changed = True
             return self._passed(ctx, state, changed)
         want = state.want
         if not state.plan["folder"]:
@@ -765,13 +763,11 @@ class Clones:
     def difference(self, state: State | Unnamed) -> Difference | None:
         """What the run would do to the checkouts and the identity: never a token."""
         if isinstance(state, Unnamed):
-            if not state.writes:
+            made = [f"git's {' and '.join(state.writes)} set"] if state.writes else []
+            made += [] if state.there else [f"{state.folder} made"]
+            if not made:
                 return None
-            return Difference(
-                "the account's git identity",
-                "not as git_user_name and git_user_email set it",
-                f"git's {' and '.join(state.writes)} set",
-            )
+            return Difference("the projects folder and the git identity", "no repository to clone", "; ".join(made))
         plan = state.plan
         said: list[str] = []
         if state.writes:
@@ -797,6 +793,27 @@ class Clones:
         )
 
     # ------------------------------------------------------------ the reads and the writes ----
+
+    async def _unnamed(self, ctx: Context, want: Wanted) -> Unnamed:
+        """With no account named: the projects folder, whether it is there, and the keys of an identity set here."""
+        folder, under = await self._where(ctx, want)
+        there = await ctx.run(["test", "-d", folder], limits=QUICK)
+        if not (isinstance(there, runner.Done) and there.status in (0, 1)):
+            raise Failed(f"{folder} could not be read on the machine: {_failure(there)}")
+        writes: dict[str, str] = {}
+        if want.gh.auth and (want.name or want.email):
+            identity = await self._identity(ctx)
+            writes = _writes(identity, identity_wanted(frozenset(identity), want.name, want.email, {}))
+        line = f"{want.gh.name}: {checkouts_unnamed(want.gh.configure_command)}"
+        return Unnamed(want, folder, under, there.status == 0, writes, line)
+
+    async def _where(self, ctx: Context, want: Wanted) -> tuple[str, bool]:
+        """The projects folder, and whether it is under the account's home."""
+        home = want.home or await self._home(ctx)
+        folder = sessions.projects_dir(want.folder, home)
+        if not folder.startswith("/") or folder.splitlines() != [folder]:
+            raise Failed(f"the projects folder is an absolute path on the machine, one line: not {folder!r}")
+        return folder, folder == home.rstrip("/") or folder.startswith(home.rstrip("/") + "/")
 
     @staticmethod
     async def _home(ctx: Context) -> str:
@@ -911,7 +928,7 @@ class Clones:
                 raise Failed(f"git's {key} could not be set on {want.gh.name}: {_said(want, _failure(result))}")
         return bool(writes)
 
-    async def _folder(self, ctx: Context, state: State) -> None:
+    async def _folder(self, ctx: Context, state: State | Unnamed) -> None:
         """The projects folder made, 0755: as the account under its home, else as root and given to the account."""
         if state.under_home:
             result = await ctx.run(["sh", "-c", MAKE_FOLDER, "sh", state.folder], limits=QUICK)
@@ -930,7 +947,7 @@ class Clones:
 
     @staticmethod
     def _passed(ctx: Context, state: Unnamed, changed: bool) -> bool:
-        """The line said; the step done where an identity was written, else passed."""
+        """The line said; the step done where the folder was made or an identity written, else passed."""
         from claude_vm.engine import report
 
         report.say(ctx.job, ctx.machine, "github_identity", state.line, state.line)
