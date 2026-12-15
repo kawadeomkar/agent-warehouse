@@ -314,12 +314,16 @@ def _held(said: Mapping[str, object], handed: Sequence[int]) -> Held:
             raise NotStarted("The job's unit answered with no name of an instance of its template.")
         if not (isinstance(invocation, str) and INVOCATION.fullmatch(invocation)):
             raise NotStarted("The job's unit answered with no invocation.")
-        if len(handed) != job_main.HANDED or not all(stat.S_ISREG(os.fstat(handle).st_mode) for handle in handed):
+        if len(handed) != job_main.HANDED or not _regular(handed):
             raise NotStarted("The job's unit handed no files for its result and its events.")
     except BaseException:
         job_main.close_all(handed)
         raise
     return Held(unit, invocation, result=handed[0], events=handed[1])
+
+
+def _regular(handles: Sequence[int]) -> bool:
+    return all(stat.S_ISREG(os.fstat(handle).st_mode) for handle in handles)
 
 
 def _recorded(folder: Path, held: Held) -> None:
