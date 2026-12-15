@@ -128,12 +128,14 @@ class Answer:
 
 @dataclasses.dataclass(frozen=True)
 class NotRun:
-    """The verb never started: sudo refused it (sudo true: under -n, or with the one password sent); or (sudo false)
+    """The verb never started: sudo refused it, or the interpreter it ran ended before its bootstrap's line (sudo true:
+    under -n, or with the one password sent), asked true where sudo refused for want of a password; or (sudo false)
     the machine's interpreter could not be run, or the shell sudo ran was not given its word. What was said, one plain
     line."""
 
     said: str
     sudo: bool
+    asked: bool = False
 
 
 @dataclasses.dataclass(frozen=True)
@@ -569,7 +571,10 @@ async def helper(
     until = time.monotonic() + limits.seconds
     first = await runner.run(job, target, command(python, become), [script, stdin], limits, env, started)
     outcome = _outcome(first, limits, as_root, until, () if password is None else password.forms())
-    if not (as_root and password is not None and _wants_a_password(first)):
+    wants = as_root and _wants_a_password(first)
+    if wants and isinstance(outcome, NotRun):
+        outcome = dataclasses.replace(outcome, asked=True)
+    if not (wants and password is not None):
         return outcome
     if password.secret() is None:
         return outcome
@@ -638,7 +643,7 @@ async def run_as_root(
     )
     if not wants:
         return _struck(first, forms, limits.said)
-    refusal = NotRun(_one_line(first.said, forms), sudo=True)
+    refusal = NotRun(_one_line(first.said, forms), sudo=True, asked=True)
     if password is None or password.secret() is None:
         return refusal
     try:
