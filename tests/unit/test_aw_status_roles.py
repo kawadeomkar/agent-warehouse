@@ -145,7 +145,7 @@ def test_aw_status_says_of_each_state_what_the_roles_say_and_the_key_only_where_
     cases = _cases()
     machines = _machines(made, home, tmp_path, cases)
     first = ssh_stand_in(tmp_path / "ssh", machines)
-    words = ("--json", "--only", "sign-ins", "--set", "vpn=tailscale")
+    words = ("--json", "--only", "sign-ins", "--set", "vpn=tailscale", "--set", "github_username=octocat")
     report = _report(_aw(made, home, tmp_path, *[name for name in cases if name != KEYED], *words, first=first))
     # The key in the vault, fleet-wide: the keyed state is read on its own, as every other would then be told the key.
     sealed.put(paths.home(REPO), _key(paths.home(REPO)), "tailscale_auth_key", Secret(cases[KEYED]["key"]))

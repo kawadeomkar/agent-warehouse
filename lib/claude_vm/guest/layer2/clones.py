@@ -50,6 +50,11 @@ of, that private repositories are not listed while no token lists, and each chec
 sentence under NEXT STEPS' `github_identity`. A repository that could not be cloned, or a checkout git failed to
 pull, fails the step, naming each with git's last line; the rest are cloned.
 
+**With no account named** (github_username empty, as init leaves it at an Enter) the step reads nothing and passes,
+skipped, with one line under NEXT STEPS' `github_identity`, status/lines.py's checkouts_unnamed, which aw status says
+too; a github_projects list, or the machine's own list, has no account to compare its names with, and is refused by
+name, never cloned unchecked.
+
 The token is on the run's redaction list before anything is read (github.wanted), and no message, event, argument or
 difference carries it. Standard library; asyncio is imported inside the coroutine that reads GitHub's keys.
 """
@@ -61,14 +66,15 @@ import json
 import re
 import urllib.parse
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from typing import TypedDict, TypeIs
+from typing import NoReturn, TypedDict, TypeIs
 
 from claude_vm import sessions, text
 from claude_vm.fleet import registry
 from claude_vm.guest import bundle, remote
 from claude_vm.guest.layer2 import github
-from claude_vm.guest.layer2.step import Context, Difference, Failed
+from claude_vm.guest.layer2.step import Context, Difference, Failed, Passed
 from claude_vm.ssh import runner
+from claude_vm.status.lines import checkouts_unnamed
 from claude_vm.vendors import proxy, transport, trust
 
 # The settings this step reads, by name: the rows; the rows 2.x's role options became, each with its row's default
@@ -121,6 +127,10 @@ WITH_GH = 'gh auth token --hostname github.com 2>/dev/null | "$1" -I -c "$2" "$3
 DOTTED = re.compile(r"[.]")
 ORGANIZATION = "Organization"
 UNLISTED = " Private repositories are not listed until gh is signed in."
+UNCOMPARED = (
+    "{listed} names repositories to clone, but github_username names no GitHub account to compare them with, so none"
+    " is cloned: set github_username to the account that owns them"
+)
 
 # The listing, a program for the machine's own python3 (3.10 and later, the standard library alone): github_repos.py's
 # requests in plain Python, run with the token on its standard input (an empty line: none) and what it is asked as JSON
@@ -388,11 +398,6 @@ def wanted(ctx: Context) -> Wanted:
     step's own."""
     gh = github.wanted(ctx)
     username = _line(ctx, "github_username")
-    if not username:
-        raise Failed(
-            "github_username names no GitHub account, so no repository can be listed: set it to the account whose"
-            " repositories the machines clone"
-        )
     protocol = _setting(ctx, "github_projects_clone_protocol")
     if protocol not in PROTOCOLS:
         raise Failed(f"github_projects_clone_protocol is one of {', '.join(PROTOCOLS)}")
@@ -409,10 +414,15 @@ def wanted(ctx: Context) -> Wanted:
         isinstance(own, str) or not isinstance(own, Sequence) or not all(isinstance(one, str) for one in own)
     ):
         raise Failed("the machine's own list of repositories is a list of names")
+    include = _names(ctx, "github_projects")
+    if not username and include:
+        raise Failed(UNCOMPARED.format(listed="github_projects"))
+    if not username and own:
+        raise Failed(UNCOMPARED.format(listed=f"{gh.name}'s own list of repositories, from its --repos,"))
     return Wanted(
         gh,
         username,
-        _names(ctx, "github_projects"),
+        include,
         _names(ctx, "github_projects_exclude"),
         _switch(ctx, "github_projects_include_forks"),
         _switch(ctx, "github_projects_include_archived"),
@@ -658,6 +668,15 @@ class State:
         return needed and self.listing.user.get("type") == ORGANIZATION
 
 
+@dataclasses.dataclass(frozen=True)
+class Unnamed:
+    """The probe's state where github_username names no GitHub account: the settings, and the line the step passes
+    with."""
+
+    want: Wanted
+    line: str
+
+
 class Clones:
     """The step: see the module's docstring. python: the machine's interpreter the listing and the helper run on;
     meta: where GitHub's published SSH host keys are read, by default the API's own /meta."""
@@ -673,10 +692,12 @@ class Clones:
         self.python = python
         self.meta = meta
 
-    async def probe(self, ctx: Context) -> State:
+    async def probe(self, ctx: Context) -> State | Unnamed:
         """The settings held, gh's state, the identity, the listing, its selection and the checkouts as they are:
-        nothing changed."""
+        nothing changed; with no account named, nothing read."""
         want = wanted(ctx)
+        if not want.username:
+            return Unnamed(want, f"{want.gh.name}: {checkouts_unnamed(want.gh.configure_command)}")
         found = await github.read(ctx)
         home = want.home or await self._home(ctx)
         folder = sessions.projects_dir(want.folder, home)
@@ -708,7 +729,9 @@ class Clones:
         under = folder == home.rstrip("/") or folder.startswith(home.rstrip("/") + "/")
         return State(want, found, folder, under, identity, writes, listed, selection, keys, plan)
 
-    async def apply(self, ctx: Context, state: State) -> bool:
+    async def apply(self, ctx: Context, state: State | Unnamed) -> bool:
+        if isinstance(state, Unnamed):
+            self._passed(ctx, state)
         want, changed = state.want, False
         for key, value in state.writes.items():
             result = await ctx.run(["git", "config", "--global", key, value], limits=QUICK)
@@ -739,8 +762,10 @@ class Clones:
             )
         return changed
 
-    def difference(self, state: State) -> Difference | None:
+    def difference(self, state: State | Unnamed) -> Difference | None:
         """What the run would do to the checkouts and the identity: never a token."""
+        if isinstance(state, Unnamed):
+            return None
         plan = state.plan
         said: list[str] = []
         if state.writes:
@@ -887,6 +912,13 @@ class Clones:
         from claude_vm.engine import report
 
         report.say(ctx.job, ctx.machine, "github_identity", *reported(state, done))
+
+    @staticmethod
+    def _passed(ctx: Context, state: Unnamed) -> NoReturn:
+        from claude_vm.engine import report
+
+        report.say(ctx.job, ctx.machine, "github_identity", state.line, state.line)
+        raise Passed(state.line)
 
 
 def _answered(document: object) -> TypeIs[_Done]:

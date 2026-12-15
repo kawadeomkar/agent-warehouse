@@ -626,7 +626,8 @@ and the password in no word or variable of any child, file of the run, event, te
 strikes, nor in what the command says back; no password, a wrong one, a sudo that asks none, one that asks at `-n` and
 not at `-S`, and one whose `RAN` comes late, where nothing runs. `run_steps(ctx, steps)` runs a
 machine's steps in order, each between two `step` events, its part and the run's stage on each, the end `done` with
-whether it changed anything or `failed` with why; the first that fails stops the machine, and a run that is stopping
+whether it changed anything, `skipped` where its apply raised `Passed` (its settings leave it nothing to do, said),
+or `failed` with why; the first that fails stops the machine, and a run that is stopping
 starts no next step. It returns the machine's outcome, each step's change and why it failed.
 
 **Claude Code's install.** `lib/claude_vm/guest/layer2/claude_install.py`'s step `claude-install` is every way Claude
@@ -743,7 +744,9 @@ Nothing removes a checkout.
 Over ssh, GitHub's published SSH host keys (the API's `/meta`, which takes no token) are read on this computer by the
 one transport, and the verb puts them in the account's `known_hosts`, replacing a stale line of github.com's. A
 repository not cloned or a checkout git failed to pull fails the step, each named with git's last line, the rest
-cloned. The
+cloned. With `github_username` empty, as `init` leaves it at an Enter, the step reads nothing and passes, its line
+(`status/lines.py`'s `checkouts_unnamed`, which `aw status` says too) recorded under NEXT STEPS' `github_identity`; a
+`github_projects` list or the VM's own list has no account to compare its names with, and is refused by name. The
 token joins the run's redaction list before anything is read (`github.wanted`). `tests/unit/test_aw_clones.py`
 holds the copy against `tests/molecule/fake_github_api.py`, local bare repositories and stand-in machines, holds that the copy chooses what
 2.x's module chose, and that a redirect is never followed with the token.

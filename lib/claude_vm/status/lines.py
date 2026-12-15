@@ -92,6 +92,15 @@ def github_login_report(facts: Facts) -> dict[str, object]:
     return {"line": line, "left": bool(left)}
 
 
+def checkouts_unnamed(configure_command: str) -> str:
+    """The line of a machine whose checkouts are passed over, github_username naming no GitHub account: the setting,
+    how it is set, and configure_command, which then clones them. A command that ends the line has no full stop."""
+    return (
+        "no repository is cloned, as github_username names no GitHub account: name the account whose repositories are"
+        f" cloned with aw settings github_username --value followed by its name, then run {configure_command}"
+    )
+
+
 # gh's check of a login refused by GitHub, as gh's state error says it, a 401 alone; any other error, a 403 among
 # them, is a login gh could not check with GitHub: layer 2's sign-in and aw status read it alike.
 REFUSED = re.compile(r"HTTP 401")

@@ -8,7 +8,8 @@ which brings the machine from that state to what the settings name and returns w
 where the state is what they name already, so that a second run applies nothing; and `difference(state)`, what `apply`
 would change, as a `Difference` (what, as it is now, as it would be), or None where it would change nothing: F21's
 `--check --diff` says it, and runs no `apply`. A step that cannot go on raises `Failed`, its sentence in this engine's
-words; anything else it raises is a fault of the engine's and goes up as it is.
+words; one its settings leave nothing to do raises `Passed` from its apply, once it has said why; anything else it
+raises is a fault of the engine's and goes up as it is.
 
 The context (`Context`) is one machine's in one run: the run's job, the machine's `Target` (the route's), the key its
 events name it by (its identity), the settings (each name's value, the run's resolved ones), the environment every
@@ -22,10 +23,10 @@ the call's word; where none is held, sudo did not take it, or the shell ran noth
 
 `run_steps(ctx, steps)` runs a machine's steps in their order: for each, unless the run is stopping, a `step` event
 begins it, its probe reads the state and its apply brings the machine to its settings, and a `step` event ends it,
-`done` (with `changed`, whether its apply changed anything) or `failed` with why. The first that fails stops the
-machine: no later step is probed. Each event carries the step's part, and the run's stage where the context names one.
-It returns a `Ran`: the machine's outcome (`succeeded`, `failed` or `cancelled`), each step's that ran, and why it
-failed.
+`done` (with `changed`, whether its apply changed anything), `skipped` where it passed, or `failed` with why. The first
+that fails stops the machine: no later step is probed. Each event carries the step's part, and the run's stage where
+the context names one. It returns a `Ran`: the machine's outcome (`succeeded`, `failed` or `cancelled`), each step's
+that ran, and why it failed.
 
 `check_steps(ctx, steps)` is layer 2's part of F21's deep diff, `deploy --check`'s: layer 2 has no check mode, so each
 step answers from its probe and its difference, and no apply runs and no event is emitted. It returns one `Checked` a
@@ -64,6 +65,11 @@ OUTCOMES = ("succeeded", "failed", "cancelled")
 
 class Failed(Exception):
     """A step could not bring the machine to its settings: why, one sentence in this engine's words."""
+
+
+class Passed(Exception):
+    """A step its settings leave nothing to do, raised by its apply once it has said why: the step ends skipped, and
+    the machine goes on."""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -268,6 +274,10 @@ async def run_steps(ctx: Context, steps: Sequence[AnyStep]) -> Ran:
             why = str(failed)
             _event(ctx, step, outcome="failed", why=why)
             return Ran("failed", tuple(changed), why)
+        except Passed:
+            changed.append((step.name, False))
+            _event(ctx, step, outcome="skipped")
+            continue
         if not isinstance(did, bool):
             raise TypeError(f"step {step.name}'s apply says whether it changed anything, a bool")
         changed.append((step.name, did))

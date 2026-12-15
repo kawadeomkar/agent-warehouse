@@ -25,6 +25,10 @@ tests (card K28).
   the rest cloned, a partial folder and a link at its place, an existing folder kept, depth, a clone out of time, a
   name that is no folder name, ssh's URL, check mode, no folder, and jobs; the pull by a fast-forward alone, local
   changes and a diverged branch named and left; known_hosts written 0600, idempotent, a stale key replaced.
+- No account named (github_username empty, as init leaves it at an Enter; card F53): the step reads nothing, no
+  request reaching GitHub and no call made on the machine, ends skipped and says one line under NEXT STEPS, its
+  configure line with the host's flag where one is due; a github_projects list or the machine's own list is refused
+  naming the setting, and an own list with no name passes.
 - The rest: the check says what would change and changes nothing; no token reaches an event, an argument or the run's
   folder, and it joins the redaction list before anything is read; each carried file is Python 3.10; the verb starts a
   program in git_run alone; the settings read are the rows, each default the step holds its row's, and what the run
@@ -62,6 +66,7 @@ from claude_vm.guest.layer2.clones import Clones
 from claude_vm.guest.layer2.github import GitHubAuth
 from claude_vm.runs import job as jobs
 from claude_vm.secret import Secret
+from claude_vm.status.lines import checkouts_unnamed
 
 SOURCE = REPO / "lib" / "claude_vm" / "guest" / "layer2" / "clones.py"
 VERB = REPO / "lib" / "claude_vm" / "guest" / "helper" / "clones.py"
@@ -484,6 +489,84 @@ def test_a_listing_that_fails_says_why_and_clones_nothing(job, reach, api):
     assert ran.why.startswith(f"The repositories of {USERNAME} could not be listed on alpha: GitHub API request to")
     assert "HTTP 401 Bad credentials" in ran.why
     assert _there(made) == [] and _leaks(job, heard, made) == []
+
+
+# ------------------------------------------------------------------ no account named ----
+
+
+@pytest.fixture
+def heard_at():
+    """A GitHub of the test's own on loopback that answers nothing and keeps the path of every request it took."""
+    seen: list[str] = []
+
+    class Seen(BaseHTTPRequestHandler):
+        def do_GET(self):  # http.server's name
+            seen.append(self.path)
+            self.send_response(500)
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    server = ThreadingServer(("127.0.0.1", 0), Seen)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{server.server_address[1]}", seen
+    server.shutdown()
+    server.server_close()
+
+
+def test_with_no_github_user_the_step_reads_nothing_ends_skipped_and_says_one_line(job, reach, heard_at):
+    made, heard = reach(), _heard(job)
+    url, seen = heard_at
+    ctx = _ctx(job, made, _settings(url, github_username=""))
+    calls = len(made.calls())
+    ran = asyncio.run(step.run_steps(ctx, [Clones(python="python3", meta=f"{url}/meta")]))
+    assert ran == step.Ran("succeeded", (("clones", False),)), ran
+    ends = [event.data.get("outcome") for event in heard if event.kind == "step"]
+    assert ends == [None, "skipped"], ends
+    line = f"alpha: {checkouts_unnamed(github.wanted(ctx).configure_command)}"
+    assert line.endswith("then run aw deploy alpha --tags github_projects"), line
+    assert "github_username --value" in line
+    assert [event.text for event in heard if event.kind == "report"] == [line]
+    assert _next(heard) == line
+    assert len(made.calls()) == calls and seen == [] and _there(made) == []
+    (checked,) = asyncio.run(step.check_steps(ctx, [Clones(python="python3")]))
+    assert checked.verdict == "would not change", checked
+
+
+def test_with_no_github_user_the_line_names_the_host_where_one_is_due(job, reach):
+    ctx = _ctx(job, reach(), _settings("http://127.0.0.1:1", github_username="", host_flag="nuc"))
+    state = asyncio.run(Clones(python="python3").probe(ctx))
+    assert isinstance(state, clones.Unnamed), state
+    assert state.line.endswith("then run aw deploy alpha --tags github_projects --host nuc"), state.line
+    assert "github_username --value followed" in state.line
+
+
+@pytest.mark.parametrize(
+    ("over", "said"),
+    [
+        ({"github_projects": ["pub-one"]}, "github_projects names repositories to clone"),
+        ({"vm_repos": ("pub-one",)}, "alpha's own list of repositories, from its --repos, names repositories to clone"),
+    ],
+)
+def test_a_list_with_no_github_user_is_refused_naming_the_setting_and_nothing_is_read(job, reach, over, said):
+    made, heard = reach(), _heard(job)
+    calls = len(made.calls())
+    ctx = _ctx(job, made, _settings("http://127.0.0.1:1", github_username="", **over))
+    ran = asyncio.run(step.run_steps(ctx, [Clones(python="python3")]))
+    assert ran.outcome == "failed", ran
+    assert ran.why == (
+        f"{said}, but github_username names no GitHub account to compare them with, so none is cloned: set"
+        " github_username to the account that owns them"
+    ), ran.why
+    assert len(made.calls()) == calls
+    assert _there(made) == [] and not [event for event in heard if event.data.get("matter") == "github_identity"]
+
+
+def test_an_own_list_with_no_name_and_no_github_user_passes_as_none(job, reach):
+    ctx = _ctx(job, reach(), _settings("http://127.0.0.1:1", github_username="", vm_repos=()))
+    assert clones.wanted(ctx).own == ()
+    assert isinstance(asyncio.run(Clones(python="python3").probe(ctx)), clones.Unnamed)
 
 
 # ------------------------------------------------------------------ the check, the token, the settings ----
