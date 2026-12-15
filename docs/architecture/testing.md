@@ -638,7 +638,7 @@ that no build started.
 |---|---|
 | `system` | the engine's system play, `playbooks/system.yml`, against a container standing in for a machine, converged by its layer-1 child as the engine starts one, never by Molecule's own Ansible: `just test system` ([§16.10](engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)) |
 | `marker` | the engine's adoption marker as root: the helper's `marker-read`, `marker-write` and `marker-remove` run on a container standing in for a machine through the helper's script, as the engine sends it: `just test marker` ([§16.10](engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2), "An adopted machine's marker") |
-| `keeper` | the add-on's keeper of Claude's sign-in in a transient unit, as root: the helper's `signin-start`, `signin-end` and `signin-watch` and `keeper.py`'s writer run on a container that boots systemd, against the engine's stand-in `claude`: `just test keeper` ([§16.10](engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2), "Claude's sign-in kept on the machine") |
+| `keeper` | the add-on's keeper of Claude's sign-in in a transient unit, as root: the helper's `signin-start`, `signin-end` and `signin-watch` and `keeper.py`'s writer run on a container that boots systemd, against the engine's stand-in `claude`: `just test keeper` ([§16.10](engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2), "The keeper's unit") |
 
 K24 deleted the `configure`, `image` and `provision` scenarios with the 2.x plays they ran; the engine's own tests
 carry what they held.
@@ -693,10 +693,13 @@ short page claude printed and the full one with its port, read back from the rec
 not sandboxed, claude the account's with the pipe as its input, and its port reached from the machine; a second start
 refused while the first waits, naming it; a code accepted, judged by claude's words read through the output held open
 after the cleanup removed it; a refused code ending the attempt at once, nothing asked again; the whole code asked again
-only while claude still runs, then `signin-end` stopping it; the runtime limit ending an attempt and a late code
-refused; the browser's return to the callback, held to the attempt's port and state by `keeper.callback`, read by
-`signin-watch`; a name already taken refused by `systemd-run`'s exit status; and after each, no unit loaded, no folder
-and no process of the account. It runs on the one image; `MOLECULE_IMAGE` runs it on Ubuntu 22.04's (systemd 249) or
+only while claude still runs; then, on that attempt, a code given with another invocation refused (3), `in` swapped
+for another pipe held open by a reader of the scenario's refused as not claude's input (5), and a `signin-end` with
+another invocation refused, each with nothing written, claude asked nothing and the unit as it was; then `signin-end`
+stopping it; the runtime limit ending an attempt and a late code refused; the browser's return to the callback, held
+to the attempt's port and state by `keeper.callback`, read by `signin-watch`; a name already taken told by the unit
+loaded after `systemd-run`, and another failure of it by its own words; and after each, no unit loaded, no folder and
+no process of the account. It runs on the one image; `MOLECULE_IMAGE` runs it on Ubuntu 22.04's (systemd 249) or
 26.04's (259).
 
 ## 11.4 The fakes — `tests/molecule/`

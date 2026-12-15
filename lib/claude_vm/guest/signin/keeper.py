@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING
 from claude_vm import desktop, text
 from claude_vm.fleet import paths
 from claude_vm.guest import bundle, remote
-from claude_vm.guest.layer2.step import Failed
+from claude_vm.guest.layer2.step import Failed, not_run
 from claude_vm.guest.signin import claude
 from claude_vm.secret import Secret, struck_all
 from claude_vm.ssh import runner
@@ -202,6 +202,7 @@ NOT_KEPT = "{machine}: the sign-in could not be kept on the machine: {why}"
 OTHER_NOW = "the sign-in waiting there is not this one"
 NO_ANSWER = "claude ended the sign-in with no answer: its time ran out, or it was ended"
 NOT_WATCHED = "{machine}: the sign-in's outcome could not be read: {why}"
+PIPED = "{machine}: the sign-in waits on the pipe, not in a unit, as {why}"
 
 
 @dataclasses.dataclass(frozen=True)
@@ -255,7 +256,8 @@ async def _verb(
     ctx: Context, step: str, asked: Mapping[str, object], seconds: float, python: str, *, as_root: bool = False
 ) -> tuple[int | None, dict[str, object], str]:
     """The helper's signin-<step> run as the machine's account, or as root: DONE or IN_THE_WAY and its one document;
-    NO_UNIT where no unit can be kept there, NO_ROOT where sudo did not run it; or why there is none."""
+    NO_UNIT where no unit can be kept there, NO_ROOT where sudo did not run it (with why where it refused the vault's
+    password); or why there is none."""
     limits = runner.Limits(seconds=seconds)
     verb = f"signin-{step}"
     password = ctx.password if as_root else None
@@ -274,8 +276,11 @@ async def _verb(
     )
     if isinstance(answer, remote.NotAnswered):
         return None, {}, answer.why
+    if isinstance(answer, remote.NotRun) and as_root and answer.sudo:
+        refused = password is not None and password.refused
+        return NO_ROOT, {}, not_run(answer, ctx.target.account, password) if refused else ""
     if isinstance(answer, remote.NotRun):
-        return (NO_ROOT if as_root and answer.sudo else None), {}, answer.said
+        return None, {}, answer.said
     document = answer.lines[-1] if answer.lines else None
     if not isinstance(document, dict):
         return None, {}, f"the helper's {verb} answered with no document" + (f": {answer.said}" if answer.said else "")
@@ -284,7 +289,8 @@ async def _verb(
     if answer.status in (DONE, IN_THE_WAY) and not isinstance(document.get("error"), str):
         return answer.status, document, ""
     error = document.get("error")
-    return None, {}, str(error) if isinstance(error, str) else f"the helper's {verb} exited {answer.status}"
+    said = text.one_line(text.plain_text(error), 400) if isinstance(error, str) else ""
+    return None, {}, said or f"the helper's {verb} exited {answer.status}"
 
 
 async def _end(
@@ -352,7 +358,7 @@ async def start(
     }
     seconds = claude.PAGE_SECONDS + claude.FULL_SECONDS + STEP_SECONDS
     status, document, why = await _verb(ctx, "start", asked, seconds, python, as_root=True)
-    root = status not in (NO_ROOT, NO_UNIT)
+    root, unkept = status not in (NO_ROOT, NO_UNIT), why if status == NO_ROOT else ""
     if not root:
         asked = {name: value for name, value in asked.items() if name not in ("unit", "account")} | {"files": FILES}
         status, document, why = await _verb(ctx, "start", asked, seconds, python)
@@ -382,7 +388,9 @@ async def start(
         await _end(ctx, signin.id, python, _invocation(signin))
         within = f"claude gave no sign-in page within {claude.PAGE_SECONDS:g} seconds"
         return _to(told, signin, "failed", said=f"{ctx.machine}: {within}")
-    said = f"{ctx.machine}: {claude.NOT_OFFERED}" if pages.refused else ""
+    offered = f"{ctx.machine}: {claude.NOT_OFFERED}" if pages.refused else ""
+    piped = PIPED.format(machine=ctx.machine, why=unkept) if unkept else ""
+    said = "; ".join(part for part in (offered, piped) if part)
     return _to(told, signin, "waiting", said=said, pages=pages)
 
 
@@ -590,23 +598,26 @@ async def watch(
         await _end(ctx, signin.id, python, invocation)
         return _to(told, signin, "failed", said=NOT_WATCHED.format(machine=signin.machine, why=why))
     if document.get("watched") is not True:
+        if await claude.stored(ctx, python=python):
+            return _to(told, signin, "signed_in")
         return _to(told, signin, "failed", said=f"{signin.machine}: {claude.GONE}")
     if document.get("ended") is not True:
         return signin
     return await _judged(ctx, signin, _lines(document), told, python)
 
 
-def callback(signin: claude.Signin, address: str) -> str:
+def callback(signin: claude.Signin, address: Secret) -> Secret | None:
     """address, where the browser came back to, where it is the attempt signin's own callback: localhost at its port,
-    /callback, a code and its full page's state, nothing else; "" where not, so that nothing is sent to that port, any
-    request to which ends the attempt (§16.10)."""
-    if signin.state != "waiting" or signin.port is None or not ADDRESS.match(address):
-        return ""
-    url = urllib.parse.urlsplit(address)
+    /callback, a code and its full page's state, nothing else; None where not, so that nothing is sent to that port,
+    any request to which ends the attempt (§16.10). The address holds the code, so it is a Secret both ways."""
+    value = address.reveal() if isinstance(address, Secret) else ""
+    if signin.state != "waiting" or signin.port is None or not ADDRESS.match(value):
+        return None
+    url = urllib.parse.urlsplit(value)
     if (url.scheme, url.netloc, url.path, url.fragment) != ("http", f"localhost:{signin.port}", "/callback", ""):
-        return ""
+        return None
     query = urllib.parse.parse_qs(url.query, keep_blank_values=True)
     state = urllib.parse.parse_qs(urllib.parse.urlsplit(signin.full_page).query).get("state", [])
     code = query.get("code", [])
     whole = sorted(query) == ["code", "state"] and len(code) == 1 and bool(code[0])
-    return address if whole and len(state) == 1 and query.get("state") == state else ""
+    return address if whole and len(state) == 1 and query.get("state") == state else None

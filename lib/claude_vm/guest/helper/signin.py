@@ -6,6 +6,7 @@ exit status: DONE, IN_THE_WAY, FAILED, BAD or NO_UNIT. Python 3.10's standard li
 
 from __future__ import annotations
 
+import fcntl
 import grp
 import json
 import os
@@ -40,14 +41,13 @@ PREFIX = "aw-signin-"
 SYSTEMCTL = "/usr/bin/systemctl"
 SYSTEMD_RUN = "/usr/bin/systemd-run"
 BOOTED = "/run/systemd/system"
-TAKEN = 1
 SHOWN = ("LoadState", "ActiveState", "InvocationID", "MainPID")
 WAITS = ("active", "activating", "reloading")
 ACCOUNT = re.compile(r"[a-z_][a-z0-9_.-]{0,31}\Z")
 PLAIN = re.compile(r"[^\s%$\\\"';]+\Z")
-INVOCATION = re.compile(r"[0-9a-f]{32}\Z")
 CALLBACK = re.compile(r"http://localhost:([1-9][0-9]{0,4})/callback\Z")
-RECORDER = "#!/bin/sh\nprintf '%s\\n' \"$1\" > {page}\n"
+LOCK = "/run/aw-signin.lock"
+PAGE_PATTERN = r"^https://(claude[.]com/cai|claude[.]ai)/oauth/authorize[?]"
 SHELL = 'exec 0<>"$1" && shift && exec "$@"'
 STOPPING = 30
 REAPER = """import json, os, stat, subprocess, sys
@@ -348,6 +348,8 @@ def _waiting(seen: Mapping[str, str], kept: Mapping[str, object] | None) -> bool
 
 def port(page: str) -> int | None:
     """The port of the callback in page's redirect_uri, as guest/signin/claude.py reads it; None where there is none."""
+    if not re.match(PAGE_PATTERN, page):
+        return None
     given = urllib.parse.parse_qs(urllib.parse.urlsplit(page).query).get("redirect_uri", [])
     found = CALLBACK.match(given[0]) if len(given) == 1 else None
     return int(found.group(1)) if found and int(found.group(1)) <= 65535 else None
@@ -406,6 +408,28 @@ def _unit_start(asked: Mapping[str, object], ident: str) -> int:
         return _answered(BAD, {"error": "start is asked for its seconds"})
     if not _here():
         return _answered(NO_UNIT, {"error": "no unit of systemd's is started here as root"})
+    lock = os.open(LOCK, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        os.close(lock)
+        return _answered(FAILED, {"error": "another sign-in is being started there"})
+    try:
+        return _unit_locked(ident, account, claude, words, record, lasts, float(page), float(full))
+    finally:
+        os.close(lock)
+
+
+def _unit_locked(
+    ident: str,
+    account: str,
+    claude: str,
+    words: list[str],
+    record: dict[str, object],
+    lasts: int,
+    page: float,
+    full: float,
+) -> int:
     try:
         user = pwd.getpwnam(account)
         group = grp.getgrgid(user.pw_gid).gr_name
@@ -415,8 +439,10 @@ def _unit_start(asked: Mapping[str, object], ident: str) -> int:
         return _answered(FAILED, {"error": f"{account}'s home is not one plain word"})
     for name in _units():
         other = name[len(PREFIX) : -len(".service")]
+        if not ID.match(other):
+            continue
         seen = _show(name)
-        kept = _record(other) if ID.match(other) else None
+        kept = _record(other)
         if kept is not None and _waiting(seen, kept):
             run, at, invocation = json.dumps(kept.get("run")), _number(seen.get("MainPID")), kept.get("invocation")
             waiting = {"id": other, "invocation": invocation, "pid": at, "run": run, "port": kept.get("port")}
@@ -436,15 +462,22 @@ def _unit_start(asked: Mapping[str, object], ident: str) -> int:
     os.chmod(folder, 0o750)
     _made(f"{folder}/in", user.pw_gid, 0o660, None)
     _made(f"{folder}/page", user.pw_gid, 0o660, "")
-    _made(f"{folder}/browser", user.pw_gid, 0o750, RECORDER.format(page=shlex.quote(f"{folder}/page")))
+    _made(f"{folder}/browser", user.pw_gid, 0o750, BROWSER.format(page=shlex.quote(f"{folder}/page")))
     began = time.time()
     status, _, said = _run(argv(ident, user, group, claude, words, lasts))
     if status != 0:
         shutil.rmtree(folder, ignore_errors=True)
-        why = "its name is taken" if status == TAKEN else said.strip()[-300:] or f"systemd-run exited {status}"
-        return _answered(FAILED, {"error": f"systemd did not start {name}: {why}", "taken": status == TAKEN})
+        return _answered(FAILED, not_started(name, status, said))
     kept = {"run": record, "account": account, "started": began, "deadline": began + lasts}
-    return _unit_shown(ident, float(page), float(full), kept)
+    return _unit_shown(ident, page, full, kept)
+
+
+def not_started(name: str, status: int, said: str) -> dict[str, object]:
+    """Why systemd-run did not start name, exiting status, said: taken only where systemd has name loaded after it."""
+    if _show(name).get("LoadState") == "loaded":
+        return {"error": f"systemd did not start {name}: its name is taken", "taken": True}
+    why = said.strip()[-300:] or "it said nothing"
+    return {"error": f"systemd did not start {name}: systemd-run exited {status}: {why}", "taken": False}
 
 
 def _unit_shown(ident: str, page: float, full: float, kept: Mapping[str, object]) -> int:
@@ -475,7 +508,7 @@ def _unit_shown(ident: str, page: float, full: float, kept: Mapping[str, object]
     invocation = seen.get("InvocationID", "")
     pages = [line.strip() for line in _lines(f"{folder}/page")]
     shown = {"unit": name, "invocation": invocation, "started": _number(seen.get("MainPID")), "lines": lines}
-    if over or not INVOCATION.match(invocation):
+    if over or not ID.match(invocation):
         return _answered(DONE, {**shown, "ended": True})
     record = {**kept, "id": ident, "invocation": invocation, "port": port(pages[0]) if pages else None}
     _made(f"{folder}/record", os.stat(folder).st_gid, 0o640, json.dumps(record) + "\n")
@@ -484,7 +517,7 @@ def _unit_shown(ident: str, page: float, full: float, kept: Mapping[str, object]
 
 def _unit_end(asked: Mapping[str, object], ident: str) -> int:
     invocation = asked.get("invocation")
-    if not (isinstance(invocation, str) and INVOCATION.match(invocation)):
+    if not (isinstance(invocation, str) and ID.match(invocation)):
         return _answered(BAD, {"error": "end is asked for the unit's invocation"})
     if not _here():
         return _answered(NO_UNIT, {"error": "no unit of systemd's is ended here as root"})
@@ -506,7 +539,7 @@ def _unit_end(asked: Mapping[str, object], ident: str) -> int:
 
 def _unit_watch(asked: Mapping[str, object], ident: str) -> int:
     invocation, seconds = asked.get("invocation"), asked.get("seconds")
-    if not (isinstance(invocation, str) and INVOCATION.match(invocation) and isinstance(seconds, (int, float))):
+    if not (isinstance(invocation, str) and ID.match(invocation) and isinstance(seconds, (int, float))):
         return _answered(BAD, {"error": "watch is asked for the unit's invocation and its seconds"})
     if not _here():
         return _answered(NO_UNIT, {"error": "no unit of systemd's is watched here as root"})

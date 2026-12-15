@@ -2,17 +2,22 @@
 signin-start, signin-end and signin-watch in lib/claude_vm/guest/helper/signin.py (card F26, the add-on's;
 docs/architecture/engine/10-guest.md §16.10), in process: systemd-run's words, the port read as claude.py reads it, the
 keepers' order, complete's and watch's verdicts from claude's words, the callback held to the attempt's port and state,
-and a unit's code never asked of the helper. molecule/keeper/ runs the unit itself on systemd 249, 255 and 259.
+a unit's code never asked of the helper, the writer's ours() table, systemd-run's failures told apart and two starts
+held apart by one lock. molecule/keeper/ runs the unit itself on systemd 249, 255 and 259.
 """
 
 from __future__ import annotations
 
 import asyncio
+import fcntl
+import os
 import pwd
+import re
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from aw_signins import CLAUDE_RELEASE, CLIENT, FULL_PAGE, NOT_WHOLE, REFUSED, SCOPE, SHORT_PAGE
+from aw_signins import CLAUDE_RELEASE, CLIENT, FOREIGN_PAGE, FULL_PAGE, NOT_WHOLE, REFUSED, SCOPE, SHORT_PAGE
 
 from claude_vm.guest import remote
 from claude_vm.guest.helper import signin as helper
@@ -45,7 +50,6 @@ def test_systemd_run_keeps_claude_on_the_pipe_its_shell_opens_unsandboxed_and_cl
     assert "RuntimeMaxSec=120" in properties and f"ExecStopPost=+/bin/rm -rf {folder}" in properties
     for never in ("StandardInput=", "PrivateNetwork=", "IPAddressDeny=", "Type=simple"):
         assert not any(never in word for word in words), never
-    assert helper.TAKEN == 1
 
 
 @pytest.mark.parametrize(
@@ -56,11 +60,13 @@ def test_systemd_run_keeps_claude_on_the_pipe_its_shell_opens_unsandboxed_and_cl
         FULL.replace(str(PORT), "65536"),
         FULL.replace("localhost", "evil.example"),
         FULL + "&redirect_uri=http%3A%2F%2Flocalhost%3A1%2Fcallback",
+        FOREIGN_PAGE.format(port=PORT, state=STATE),
         SHORT,
     ],
 )
 def test_the_record_s_port_is_the_one_claude_py_reads_of_the_same_page(page: str) -> None:
-    assert helper.port(page) == claude._port(page)
+    assert helper.PAGE_PATTERN == claude.PAGE_PATTERN
+    assert helper.port(page) == (claude._port(page) if re.match(claude.PAGE_PATTERN, page) else None)
 
 
 def test_the_keeper_and_the_helper_name_the_unit_and_its_statuses_alike() -> None:
@@ -77,9 +83,11 @@ def test_a_unit_s_code_is_never_asked_of_the_helper(capsys) -> None:
     assert "never through the helper" in capsys.readouterr().out
 
 
-def _ctx(ran: list[tuple[str, bool, dict[str, object]]], answers: list[object], monkeypatch) -> SimpleNamespace:
+def _ctx(
+    ran: list[tuple[str, bool, dict[str, object]]], answers: list[object], monkeypatch, *, kept: bool = True
+) -> SimpleNamespace:
     """A context whose remote.helper answers answers in turn, each call recorded in ran; claude found and its login
-    stored."""
+    stored where kept."""
 
     async def helped(job, target, verb, words, *, asked, as_root, **rest) -> object:
         ran.append((verb, as_root, dict(asked)))
@@ -89,7 +97,7 @@ def _ctx(ran: list[tuple[str, bool, dict[str, object]]], answers: list[object], 
         return "/home/dev/.local/bin/claude", ""
 
     async def stored(ctx, python: str = "") -> bool:
-        return True
+        return kept
 
     monkeypatch.setattr(remote, "helper", helped)
     monkeypatch.setattr(claude, "find", found)
@@ -107,23 +115,36 @@ WAITING = remote.Answer(
 PIPED = remote.Answer(helper.DONE, ({"lines": [SHORT, FULL], "ended": None},), "")
 
 
+SUDO = remote.NotRun("sudo: a password is required", sudo=True)
+
+
 @pytest.mark.parametrize(
-    ("first", "piped"),
+    ("first", "refused", "piped", "said"),
     [
-        (WAITING, False),
-        (remote.NotRun("sudo: a password is required", sudo=True), True),
-        (remote.Answer(helper.NO_UNIT, ({"error": "no unit of systemd's is kept here"},), ""), True),
+        (WAITING, False, False, ""),
+        (SUDO, False, True, ""),
+        (SUDO, True, True, "did not take dev's password"),
+        (remote.Answer(helper.NO_UNIT, ({"error": "no unit of systemd's is kept here"},), ""), False, True, ""),
+        (remote.Answer(helper.FAILED, ({"error": "systemd-run \x1b[31mexited 1"},), ""), False, None, "exited 1"),
+        (remote.NotRun("python3: not found", sudo=False), False, None, "python3: not found"),
     ],
-    ids=["unit", "no-root", "no-systemd"],
+    ids=["unit", "no-root", "refused-password", "no-systemd", "failed", "no-python"],
 )
 def test_the_unit_is_tried_first_as_root_and_the_pipe_kept_where_sudo_or_systemd_is_not(
-    first: object, piped: bool, monkeypatch
+    first: object, refused: bool, piped: bool | None, said: str, monkeypatch
 ) -> None:
     ran: list[tuple[str, bool, dict[str, object]]] = []
     ctx = _ctx(ran, [first, PIPED], monkeypatch)
+    ctx.password = SimpleNamespace(refused=True) if refused else None
     signin = asyncio.run(keeper.start(ctx, record={"host": "here"}))
+    assert said in signin.said and "\x1b" not in signin.said, signin
+    assert [(verb, as_root) for verb, as_root, _ in ran] == [("signin-start", True)] + bool(piped) * [
+        ("signin-start", False)
+    ]
+    if piped is None:
+        assert signin.state == "failed", signin
+        return
     assert signin.state == "waiting" and signin.port == PORT, signin
-    assert [(verb, as_root) for verb, as_root, _ in ran] == [("signin-start", True)] + piped * [("signin-start", False)]
     assert ran[0][2]["unit"] == helper.UNIT and ran[0][2]["account"] == "dev"
     if piped:
         assert "unit" not in ran[1][2] and "account" not in ran[1][2] and ran[1][2]["files"] == keeper.FILES
@@ -191,20 +212,21 @@ def _watched(ended: bool, watched: bool, *lines: str) -> remote.Answer:
 
 
 @pytest.mark.parametrize(
-    ("answer", "state", "ended"),
+    ("answer", "kept", "state", "ended"),
     [
-        (_watched(True, True, "Login successful."), "signed_in", False),
-        (_watched(True, True), "failed", False),
-        (_watched(False, True), "waiting", False),
-        (_watched(True, False), "failed", False),
-        (remote.Answer(helper.IN_THE_WAY, ({"other": True},), ""), "failed", True),
+        (_watched(True, True, "Login successful."), True, "signed_in", False),
+        (_watched(True, True), True, "failed", False),
+        (_watched(False, True), True, "waiting", False),
+        (_watched(True, False), True, "signed_in", False),
+        (_watched(True, False), False, "failed", False),
+        (remote.Answer(helper.IN_THE_WAY, ({"other": True},), ""), True, "failed", True),
     ],
 )
 def test_the_browser_s_return_is_judged_by_claude_s_words_read_through_its_output(
-    answer: remote.Answer, state: str, ended: bool, monkeypatch
+    answer: remote.Answer, kept: bool, state: str, ended: bool, monkeypatch
 ) -> None:
     ran: list[tuple[str, bool, dict[str, object]]] = []
-    ctx = _ctx(ran, [answer, remote.Answer(helper.DONE, ({"ended": True},), "")], monkeypatch)
+    ctx = _ctx(ran, [answer, remote.Answer(helper.DONE, ({"ended": True},), "")], monkeypatch, kept=kept)
     signin = asyncio.run(keeper.watch(ctx, _held()))
     assert signin.state == state, signin
     assert ran[0][:2] == ("signin-watch", True) and ran[0][2]["invocation"] == INVOCATION
@@ -229,5 +251,83 @@ CALLBACK = f"http://localhost:{PORT}/callback?code=abc&state={STATE}"
         (CALLBACK + " ", False),
     ],
 )
-def test_only_the_attempt_s_own_callback_is_sent_to_its_port(address: str, kept: bool) -> None:
-    assert keeper.callback(_held(), address) == (address if kept else "")
+def test_only_the_attempt_s_own_callback_is_sent_to_its_port_and_its_code_never_said(address: str, kept: bool) -> None:
+    given = Secret(address)
+    returned = keeper.callback(_held(), given)
+    assert returned is (given if kept else None)
+    assert "code=abc" not in repr(returned) and "code=abc" not in repr(_held())
+    assert keeper.callback(_held(), address) is None
+
+
+def _writer(shown: dict[str, str], kept: object) -> dict[str, object]:
+    """UNIT_WRITER's functions, its systemctl and its record read replaced by shown and kept."""
+    found: dict[str, object] = {"__name__": "aw_signin_unit_writer"}
+    exec(keeper.UNIT_WRITER, found)
+    found["show"], found["record"] = (lambda name: shown), (lambda path: kept)
+    return found
+
+
+OTHER = "e" * 32
+RECORD = {"id": IDENT, "invocation": INVOCATION}
+
+
+@pytest.mark.parametrize(
+    ("shown", "kept", "status"),
+    [
+        ({"ActiveState": "active", "InvocationID": INVOCATION}, RECORD, 0),
+        ({"ActiveState": "active", "InvocationID": INVOCATION}, None, 4),
+        ({"ActiveState": "active", "InvocationID": INVOCATION}, {**RECORD, "id": OTHER}, 4),
+        ({"ActiveState": "active", "InvocationID": INVOCATION}, {**RECORD, "invocation": OTHER}, 3),
+        ({"ActiveState": "active", "InvocationID": OTHER}, RECORD, 3),
+        ({"ActiveState": "inactive", "InvocationID": ""}, RECORD, 4),
+        ({"ActiveState": "deactivating", "InvocationID": INVOCATION}, RECORD, 4),
+    ],
+)
+def test_the_writer_writes_only_to_the_attempt_s_own_unit_still_active(
+    shown: dict[str, str], kept: object, status: int
+) -> None:
+    ours = _writer(shown, kept)["ours"]
+    assert callable(ours)
+    assert ours(helper._folder(IDENT), helper._unit(IDENT), IDENT, INVOCATION) == (status, shown)
+
+
+@pytest.mark.parametrize(("load", "taken"), [("loaded", True), ("not-found", False)])
+def test_a_name_is_taken_only_where_systemd_has_it_loaded_after_and_else_its_words_are_said(
+    load: str, taken: bool, monkeypatch
+) -> None:
+    monkeypatch.setattr(helper, "_show", lambda name: {"LoadState": load})
+    told = helper.not_started(helper._unit(IDENT), 1, "Unknown assignment: NoSuchProperty=1\n")
+    assert told["taken"] is taken
+    assert ("its name is taken" in str(told["error"])) is taken
+    assert ("systemd-run exited 1: Unknown assignment: NoSuchProperty=1" in str(told["error"])) is not taken
+
+
+def test_a_start_while_another_is_being_started_is_refused(tmp_path: Path, monkeypatch, capsys) -> None:
+    lock = tmp_path / "aw-signin.lock"
+    monkeypatch.setattr(helper, "LOCK", str(lock))
+    monkeypatch.setattr(helper, "_here", lambda: True)
+    monkeypatch.setattr(helper, "_units", lambda: pytest.fail("a start went past the lock"))
+    asked = {"id": IDENT, "unit": helper.UNIT, "account": "dev", "claude": "/bin/claude", "words": [], "record": {}}
+    held = os.open(lock, os.O_RDWR | os.O_CREAT)
+    try:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        status = helper.main("start", {**asked, "lasts": 30, "page": 1.0, "full": 1.0})
+    finally:
+        os.close(held)
+    assert status == helper.FAILED and "another sign-in is being started" in capsys.readouterr().out
+
+
+def test_a_start_stops_only_a_unit_named_for_an_attempt(tmp_path: Path, monkeypatch, capsys) -> None:
+    ran: list[list[str]] = []
+    stale, foreign = helper._unit(OTHER), f"{helper.PREFIX}someone-else.service"
+    monkeypatch.setattr(helper, "LOCK", str(tmp_path / "aw-signin.lock"))
+    monkeypatch.setattr(helper, "UNITS", str(tmp_path / "units"))
+    monkeypatch.setattr(helper, "_here", lambda: True)
+    monkeypatch.setattr(helper, "_units", lambda: [stale, foreign])
+    monkeypatch.setattr(helper, "_show", lambda name: {"LoadState": "loaded", "ActiveState": "active"})
+    monkeypatch.setattr(helper, "_run", lambda argv, seconds=0: ran.append(argv) or (0, "", ""))
+    account = pwd.getpwuid(os.getuid()).pw_name
+    asked = {"id": IDENT, "unit": helper.UNIT, "account": account, "claude": "/bin/claude", "words": [], "record": {}}
+    status = helper.main("start", {**asked, "lasts": 30, "page": 1.0, "full": 1.0})
+    assert status == helper.FAILED and "already has a unit" in capsys.readouterr().out
+    assert ran == [[helper.SYSTEMCTL, "stop", stale], [helper.SYSTEMCTL, "reset-failed", stale]]

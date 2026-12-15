@@ -29,6 +29,7 @@ import aw_signins
 from claude_vm.guest import bundle
 from claude_vm.guest.helper import signin as helper
 from claude_vm.guest.signin import claude, keeper
+from claude_vm.secret import Secret
 
 ACCOUNT = "aw-keeper"
 HOME = f"/home/{ACCOUNT}"
@@ -47,7 +48,7 @@ ANSWER = 10
 NOTHING = {"unit": "not-found", "folder": "gone", "processes": []}
 GET = (
     "import http.client, sys, urllib.parse\n"
-    "url = urllib.parse.urlsplit(sys.argv[1])\n"
+    "url = urllib.parse.urlsplit(sys.stdin.readline().strip())\n"
     "talk = http.client.HTTPConnection(url.hostname, url.port, timeout=10)\n"
     "talk.request('GET', url.path + ('?' + url.query if url.query else ''))\n"
     "print(talk.getresponse().status)\n"
@@ -56,10 +57,13 @@ TAKEN = (
     "import grp, json, pwd, sys\n"
     f"sys.path.insert(0, {COPIED!r})\n"
     "import signin\n"
-    "user = pwd.getpwnam(sys.argv[1])\n"
+    "user, name, other = pwd.getpwnam(sys.argv[1]), signin._unit(sys.argv[2]), signin._unit(sys.argv[4])\n"
     "words = signin.argv(sys.argv[2], user, grp.getgrgid(user.pw_gid).gr_name, sys.argv[3], [], 30)\n"
     "status, _, said = signin._run(words)\n"
-    "print(json.dumps([status, said.strip()]))\n"
+    "unknown = [signin.SYSTEMD_RUN, '--unit=' + other, '--quiet', '-p', 'NoSuchProperty=1', '/bin/true']\n"
+    "refused, _, words_of = signin._run(unknown)\n"
+    "told = [signin.not_started(name, status, said), signin.not_started(other, refused, words_of)]\n"
+    "print(json.dumps([status, told[0], refused, told[1]]))\n"
 )
 
 
@@ -141,7 +145,10 @@ def log(container: str) -> list[str]:
 
 
 def get(container: str, address: str) -> str:
-    return sh(container, f"{PYTHON} -I -c {shlex.quote(GET)} {shlex.quote(address)}", user=ACCOUNT)
+    """A GET of address, given on standard input alone, from the account on container: the status it answered."""
+    argv = ["docker", "exec", "-i", "-u", ACCOUNT, container, PYTHON, "-I", "-c", GET]
+    done = subprocess.run(argv, input=address + "\n", capture_output=True, text=True, timeout=60, check=True)
+    return done.stdout.strip()
 
 
 def setup(container: str) -> bool:
@@ -182,7 +189,7 @@ def cases(container: str) -> dict[str, object]:
     invocation, folder = str(document.get("invocation")), helper._folder(first)
     pages = claude.pages(keeper._lines(document))
     record = json.loads(sh(container, f"cat {folder}/record"))
-    began = status == helper.DONE and document.get("ended") is False and helper.INVOCATION.match(invocation)
+    began = status == helper.DONE and document.get("ended") is False and helper.ID.match(invocation)
     held("started in its unit", document, began and record.get("invocation") == invocation)
     short = pages.page.startswith("https://claude.ai/oauth/authorize?") and "redirect_uri" not in pages.page
     full = pages.full_page.startswith("https://claude.com/cai/oauth/authorize?") and pages.port is not None
@@ -244,6 +251,30 @@ def cases(container: str) -> dict[str, object]:
     waits = status == keeper.WRITTEN and last.get("ended") is False
     waits = waits and any(aw_signins.NOT_WHOLE[release] in line for line in said)
     held("the whole code asked again only while claude still runs", (status, said, last), waits)
+    folder, logged = helper._folder(again), len(log(container))
+
+    def same() -> bool:
+        shown = sh(container, f"systemctl show -p ActiveState,InvocationID --value {helper._unit(again)}").split()
+        return shown == ["active", invocation] and len(log(container)) == logged
+
+    status = write(container, again, uuid.uuid4().hex, CODE)[0]
+    seen = (status, log(container)[logged:])
+    held("a code for another invocation refused, nothing written", seen, status == keeper.NOT_THIS and same())
+    swap = f"cd {folder} && mv in kept && mkfifo -m 0660 in && chown root:{ACCOUNT} in"
+    sh(container, swap)
+    reader = f"exec 3<>{folder}/in; timeout 4 cat <&3 > /root/aw-keeper-got"
+    subprocess.run(["docker", "exec", "-d", container, "sh", "-c", reader], capture_output=True, timeout=60, check=True)
+    time.sleep(0.5)
+    status = write(container, again, invocation, CODE)[0]
+    time.sleep(0.5)
+    got = sh(container, "cat /root/aw-keeper-got; rm -f /root/aw-keeper-got")
+    sh(container, f"cd {folder} && mv -f kept in")
+    swapped = status == keeper.NOT_A_PIPE and got == "" and same()
+    held("a pipe that is not claude's input refused, nothing written", (status, got), swapped)
+    other = {"id": again, "unit": helper.UNIT, "invocation": uuid.uuid4().hex}
+    status, document = answer(verb(container, "signin-end", other))
+    left_alone = status == helper.IN_THE_WAY and same()
+    held("an end of another invocation refused, the unit left", (status, document), left_alone)
     ending = {"id": again, "unit": helper.UNIT, "invocation": invocation}
     status, document = answer(verb(container, "signin-end", ending))
     stopped = status == helper.DONE and document.get("ended") is True and "TERM" in log(container)[before:]
@@ -270,7 +301,8 @@ def cases(container: str) -> dict[str, object]:
     signin = keeper.Held(watched, "keeper", "keeper", "waiting", **shown_pages, unit=unit, invocation=invocation)
     state = urllib.parse.parse_qs(urllib.parse.urlsplit(pages.full_page).query)["state"][0]
     address = f"http://localhost:{pages.port}/callback?code=fakecode&state={urllib.parse.quote(state)}"
-    returned = get(container, keeper.callback(signin, address)) if keeper.callback(signin, address) else ""
+    kept = keeper.callback(signin, Secret(address))
+    returned = get(container, kept.reveal()) if kept is not None else ""
     status, document = answer(watching)
     lines = keeper._lines(document)
     read = document.get("watched") is True and document.get("ended") is True and keeper.SIGNED in "\n".join(lines)
@@ -280,16 +312,20 @@ def cases(container: str) -> dict[str, object]:
     held("nothing left after the return", after, after == NOTHING)
     sh(container, f"rm -f {CREDENTIALS}")
 
-    taken = uuid.uuid4().hex
+    taken, unknown = uuid.uuid4().hex, uuid.uuid4().hex
     sh(container, f"systemd-run --unit={helper._unit(taken)} --quiet sleep 60")
     sh(container, f"rm -rf {COPIED} && mkdir {COPIED}")
     source = REPO / "lib" / "claude_vm" / "guest" / "helper" / "signin.py"
     copy = ["docker", "cp", str(source), f"{container}:{COPIED}/"]
     subprocess.run(copy, capture_output=True, timeout=60, check=True)
     quoted = shlex.quote(TAKEN)
-    status, said = json.loads(sh(container, f"{PYTHON} -I -c {quoted} {ACCOUNT} {taken} {CLAUDE}"))
-    held("a taken name refused by systemd-run's exit status", (status, said), status == helper.TAKEN)
-    sh(container, f"systemctl stop {helper._unit(taken)}; rm -rf {COPIED}")
+    found_taken = json.loads(sh(container, f"{PYTHON} -I -c {quoted} {ACCOUNT} {taken} {CLAUDE} {unknown}"))
+    status, said, refused, other = found_taken
+    named = status == 1 and said["taken"] is True and refused != 0 and other["taken"] is False
+    named = named and "NoSuchProperty" in other["error"]
+    held("a taken name told by the unit loaded, another failure in systemd-run's words", found_taken, named)
+    sh(container, f"systemctl stop {helper._unit(taken)}; systemctl reset-failed {helper._unit(unknown)}; true")
+    sh(container, f"rm -rf {COPIED}")
 
     units = sh(container, "systemctl list-units --all --plain --no-legend 'aw-signin-*'")
     folders = sh(container, f"ls -A {helper.UNITS}")

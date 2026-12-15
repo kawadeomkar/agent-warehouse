@@ -89,7 +89,8 @@ def alpha(tmp_path: Path, engine_guard, monkeypatch):
 
 
 def _ctx(job: jobs.Job, made: Machine) -> step.Context:
-    # The stand-in's own sudo, where F26's unit is asked first as root: no systemd there, so the pipe is kept.
+    # The stand-in's own sudo, where F26's unit is asked first as root: it runs the helper as the test's own user, never
+    # root, so the helper answers NO_UNIT and the pipe is kept; these tests are hermetic only while pytest is not root.
     events = threading.Event()
     return step.Context(job, target(made), made.identity, _settings(), dict(os.environ), events, become_exe="sudo")
 
