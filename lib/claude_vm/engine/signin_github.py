@@ -197,14 +197,17 @@ class GitHub:
 
     async def after(self, targets: Sequence[login.Target]) -> dict[str, str]:
         """gh's step and the clones on each of targets at once (steps()), listing with the token gh stored at its
-        login; each failure said with the line that does it again, by key."""
+        login, the clones left out where github_username names no account (configure said their line); each failure
+        said with the line that does it again, by key."""
         import asyncio
 
         failed: dict[str, str] = {}
 
         async def one(target: login.Target) -> None:
             try:
-                ran = await step.run_steps(target.ctx, steps())
+                held = steps()
+                named = target.ctx.settings.get("github_username") != ""
+                ran = await step.run_steps(target.ctx, held if named else held[:1])
             except Exception as error:
                 ran = step.Ran("failed", (), one_line(str(error), None) or type(error).__name__)
             if ran.outcome != "failed":
