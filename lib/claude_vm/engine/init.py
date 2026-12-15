@@ -379,6 +379,7 @@ class Given:
     auth_key: Secret | None = None
     # §16.4
     kind: str = PROXMOX
+    api_login: bool = False
 
 
 @dataclasses.dataclass(frozen=True)
@@ -571,6 +572,7 @@ def given(
         secret_from=secret_from,
         notes=notes,
         kind=MACHINES if machines_alone else PROXMOX,
+        api_login=values.get("api_login") is True,
     )
 
 
@@ -2456,6 +2458,9 @@ async def _the_host(
         host = certificate.Host.of(name, dataclasses.replace(fields, address=address), state.anchor, tls_ca_file)
     else:
         host = certificate.Host(name=name, address=address, tls_ca_file=tls_ca_file)
+    if typed.api_login and asking is None:
+        sentence = "{init} asks the administrator's login at a terminal, and this run has none: nothing was written"
+        raise Refused(said(sentence, {"init": _init(api_login=True)}))
     reader = root_ssh
     if reader is None and job is not None:
         reader = _root_ssh(job, address, fields, found.values, environ)
@@ -2467,23 +2472,42 @@ async def _the_host(
     offered = None
     if asking is not None:
         asking.step("certificate", "done")
-        if job is None:
+        if job is None and not typed.api_login:
             asking.passed("access", "skipped")
         else:
-            shell = _shell(job, address, fields, found.values, environ, offer_target)
-            typed, offered = await _offer(
-                asking,
-                found,
-                typed,
-                held,
-                home=home,
-                environ=environ,
-                shell=shell,
-                token_user=token_user,
-                token_id=token_id,
-                pool=pool,
-                fleet_id=fleet_id,
-            )
+            if typed.api_login:
+                from . import init_api
+
+                typed, offered = await init_api.offer(
+                    asking,
+                    found,
+                    typed,
+                    held,
+                    home=home,
+                    environ=environ,
+                    url=f"https://{host.endpoint}",
+                    pinned=kept.pinned,
+                    token_user=token_user,
+                    token_id=token_id,
+                    pool=pool,
+                    fleet_id=fleet_id,
+                )
+            else:
+                assert job is not None
+                shell = _shell(job, address, fields, found.values, environ, offer_target)
+                typed, offered = await _offer(
+                    asking,
+                    found,
+                    typed,
+                    held,
+                    home=home,
+                    environ=environ,
+                    shell=shell,
+                    token_user=token_user,
+                    token_id=token_id,
+                    pool=pool,
+                    fleet_id=fleet_id,
+                )
             # Card E8: another pool named, with its token, or the fleet taken over, its ID the pool's mark's.
             token_user, token_id = typed.token_user or token_user, typed.token_id or token_id
             pool = typed.pool or pool

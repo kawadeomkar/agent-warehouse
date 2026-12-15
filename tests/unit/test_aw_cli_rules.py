@@ -147,6 +147,18 @@ REFUSALS: dict[str, tuple[list[str], int, str]] = {
         "error: aw init --rekey <names> puts this computer's key on the VMs named, of the current host or --host's, and"
         " nothing else: it takes no --pool, --detach",
     ),
+    "init.9-1": (
+        ["init", "--api-login", "--no-prompt"],
+        1,
+        "error: aw init --api-login makes what init needs on the Proxmox host as an administrator whose login it asks"
+        " at a terminal: it takes no --no-prompt",
+    ),
+    "init.9-2": (
+        ["init", "--api-login", "--print-commands", "--check", "--machines"],
+        1,
+        "error: aw init --api-login makes what init needs on the Proxmox host as an administrator whose login it asks"
+        " at a terminal: it takes no --print-commands, --check, --machines",
+    ),
     "deploy.1-1": (
         ["deploy", "configure"],
         1,

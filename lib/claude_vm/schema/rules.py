@@ -376,6 +376,16 @@ def _init_rekey(values: Values) -> Filled | None:
     return {"given": ", ".join(given)} if given else None
 
 
+def _init_api_login(values: Values) -> Filled | None:
+    if not _on(values, "api_login"):
+        return None
+    longs = {option.field: option.long for option in VERBS["init"].options if option.long}
+    given = [
+        f"--{longs[field]}" for field in ("no_prompt", "print_commands", "check", "machines") if _on(values, field)
+    ]
+    return {"given": ", ".join(given)} if given else None
+
+
 # The commands the rules' sentences name whatever the values.
 _DEPLOY = Line("deploy", host_flag="")
 _PROVISION = Line("deploy", {"only": "provision"}, host_flag="")
@@ -446,6 +456,14 @@ _ALL: tuple[Rule, ...] = (
         " it takes no {given}",
         _init_rekey,
         {"rekey": Line("init", {"rekey": PLACEHOLDER})},
+    ),
+    Rule(
+        "init.9",
+        ("init",),
+        "error: {api_login} makes what init needs on the Proxmox host as an administrator whose login it asks at a"
+        " terminal: it takes no {given}",
+        _init_api_login,
+        {"api_login": Line("init", {"api_login": True})},
     ),
     Rule(
         "deploy.4",

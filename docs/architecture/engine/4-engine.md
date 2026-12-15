@@ -666,6 +666,29 @@ The guest agent's road with no restart is not built: it needs `VM.GuestAgent.Fil
 on every VM, so the change token is given neither. It exits 0 where every VM took the key, 2 where one did not, 1 for a
 refusal or a decline. `tests/unit/test_aw_rekey.py` holds it against the fake Proxmox.
 
+**An administrator's API login: `init --api-login`, `init_api.py`** (card E9, the add-on's, on base-next). At a
+terminal, `aw init --api-login` makes E1's list through Proxmox's API in place of the offer's script over root SSH: in
+`_the_host`, where the offer would run, `init_api.offer` asks the administrator, `user@realm` (`root@pam`, or a user of
+another realm) or an administrator's token `user@realm!name` (privilege separation off, so that it may make another
+user's token), then its password, and the one-time code where the realm asks one (`tfa-challenge` with
+`password=totp:<code>` and `new-format=1`, B14's `pve/access.py`), or the token's secret, each hidden and held as a
+`Secret` for the run alone. The login goes over the certificate the run pinned; the client, with its ticket and CSRF
+value, is closed at the offer's end and never written, logged or put in an event. It reads what is there (the pool by
+its name, absent only where Proxmox says `pool '<name>' does not exist`, never for another refusal; every role, user,
+token and ACL entry of a user or a token) into an `access.Found`, and asks `Set it up now?` over `access.plan`'s
+steps, each shown as the call it sends; on `y` alone it sends them in the plan's order, each object checked before it
+is made. The token is recorded in `host.yml`'s `made` before it is asked for, and its secret sealed in the vault the
+moment it is answered (`_keep`); where the vault cannot take it, the token is deleted again and taken out of `made`,
+and a token a run ended before its secret was sealed is found there by the next run, recorded and held nowhere, and
+deleted and made again. A ticket lasts two hours: one older than `RENEW_AFTER` at the `y` is renewed, the ticket sent
+as the password, and one Proxmox no longer takes stops the run with nothing made. A refused login is one sentence, and
+nothing is made or written. With nobody there `--api-login` is refused, and init.9 refuses it beside `--no-prompt`,
+`--print-commands`, `--check` and `--machines`; an agent's tool never takes it (`API_LOGIN_REFUSED`).
+`proxmox_template_custom`'s lookup stays the script's: the API road makes nothing then, and says so; and a pool or a
+token that is not this fleet's is refused with nothing made, card E8's take-over staying the script's.
+`tests/unit/test_aw_engine_init_api.py` holds it against the fake Proxmox, whose ticket lasts two hours and is set
+shorter by `PUT /api2/json/fake/ticket-lifetime`.
+
 **The fleet as the engine reads it: `fleet.py`.** A host is opened by `fleet/opened.py`'s `connect(home, reached)`
 (16.9), which `status` opens one by too; `fleet.py` gives it, its `Host` and its `Refused` as its own. A `Target` is a
 machine a run reads: its kind (`vm`), name, identity (`agent-warehouse-<its SMBIOS UUID>`), host, node, VMID, the

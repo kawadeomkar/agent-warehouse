@@ -110,7 +110,10 @@ username and cap; with a code asked, a half ticket and NeedTFA: 1, which every
 other call refuses, and the second step sends tfa-challenge=<the half ticket>
 with password=totp:<code>. A whole ticket sent as the password renews it, the
 old one still taken. A wrong user, password or code is a 401 with LOGIN_REFUSED
-alone. A request with no token whose cookie names a whole ticket
+alone. A ticket lasts two hours, PVE/AccessControl.pm's $ticket_lifetime, which
+PUT /api2/json/fake/ticket-lifetime?seconds= sets: one older is a 401 with
+AUTH_FAILED and renews nothing, the fake's own answer, since X6a waited none
+out (it saw the 401 for a ticket whose time was moved). A request with no token whose cookie names a whole ticket
 (PVEAuthCookie=<ticket>) is its user's session: answered as that user's token
 without privilege separation would be, under its user's ID, held to the
 engine's table under enforcement as a made token is; a write without one of
@@ -499,6 +502,8 @@ CSRF_HEADER = "CSRFPreventionToken"
 CSRF_REFUSED = "Permission denied - invalid csrf token"
 LOGIN_REFUSED = "authentication failure"
 SESSION = "ticket"
+# How long a ticket POST /access/ticket gives is taken, in seconds (PUT /api2/json/fake/ticket-lifetime).
+TICKET = {"lifetime": 7200.0}
 # What calls.log writes in place of a login's secrets, and the administrator fixture's, by the route they are sent to:
 # a mark, as it writes a token's name and never its secret (card B14).
 STRUCK_PARAMS = {"access/ticket": ("password", "tfa-challenge"), "fake/administrator": ("password", "code")}
@@ -981,10 +986,15 @@ def signed_in(user, whole):
     stamp = f"{int(time.time()):08X}"
     ticket = f"PVE:{user}:{stamp}::{uuid.uuid4().hex}" if whole else f"PVE:!tfa!{user}:{stamp}::{uuid.uuid4().hex}"
     csrf = f"{stamp}:{uuid.uuid4().hex}"
-    SESSIONS[ticket] = {"user": user, "whole": whole}
+    SESSIONS[ticket] = {"user": user, "whole": whole, "at": time.time()}
     CSRF_VALUES.setdefault(user, set()).add(csrf)
     answer = {"ticket": ticket, "CSRFPreventionToken": csrf, "username": user}
     return answer | ({"cap": {}} if whole else {"NeedTFA": 1})
+
+
+def outlived(session):
+    """Whether a ticket POST /access/ticket gave is older than TICKET's lifetime, and taken no more."""
+    return time.time() - session["at"] >= TICKET["lifetime"]
 
 
 def user_entry(userid, full):
@@ -1973,6 +1983,8 @@ class Handler(BaseHTTPRequestHandler):
         totp:<code>; where the realm asks a one-time code, the password alone gives the half ticket and NeedTFA."""
         user, password = params.get("username", ""), params.get("password", "")
         login, held = LOGINS.get(user), SESSIONS.get(params.get("tfa-challenge", "")) or SESSIONS.get(password)
+        if held and outlived(held):
+            return self._reply_empty(401, LOGIN_REFUSED)
         if "tfa-challenge" in params:
             taken = held and not held["whole"] and held["user"] == user and login and login["code"]
             if not (taken and password == f"totp:{login['code']}"):
@@ -2152,7 +2164,7 @@ class Handler(BaseHTTPRequestHandler):
             return None
         if method == "HEAD":
             return self._reply_empty(501, "method 'HEAD' not available")
-        if cookie and not (signed and signed["whole"]):
+        if cookie and not (signed and signed["whole"] and not outlived(signed)):
             return self._reply_empty(401, AUTH_FAILED)
         if signed and method != "GET" and self.headers.get(CSRF_HEADER) not in CSRF_VALUES[signed["user"]]:
             return self._reply_empty(401, CSRF_REFUSED)
@@ -2239,6 +2251,10 @@ class Handler(BaseHTTPRequestHandler):
         if parts == ["version"]:
             release = ".".join(VERSION["version"].split(".")[:2])
             return self._reply(200, {"version": VERSION["version"], "release": release, "repoid": "fake"})
+        if parts[:2] == ["fake", "ticket-lifetime"] and method == "PUT":
+            # Not a PVE endpoint: how long a ticket is taken, its own given and those to come.
+            TICKET["lifetime"] = float(params["seconds"])
+            return self._reply(200, dict(TICKET))
         if parts[:2] == ["fake", "administrator"] and method == "PUT":
             # Not a PVE endpoint: a user with a password, Administrator on /, and the one-time code its realm asks where
             # one is given, as an administrator is made on the host.

@@ -275,6 +275,10 @@ IMPORT_REFUSED = (
 REKEY_REFUSED = (
     "it puts a key on VMs and restarts each that runs, once their names are typed at a terminal: a person's own act"
 )
+API_LOGIN_REFUSED = (
+    "it logs in to Proxmox as an administrator whose password, one-time code or token is typed hidden at a terminal: a"
+    " person's own act"
+)
 FOLLOW_REFUSED = "it waits until the job ends: an agent follows a job with job, which returns when it waits or ends"
 INSTALLED_REFUSED = "the installed program's, after 3.0: a checkout refuses it, and takes a newer version by git pull"
 FROM_REFUSED = "a first install's, typed by a person in the clone of a release whose tag they checked themselves"
@@ -428,6 +432,13 @@ _VERBS: tuple[Verb, ...] = (
                 "running them over root SSH",
                 refused(PRINT_COMMANDS_REFUSED),
             ),
+            _flag(
+                "api-login",
+                "Make what init needs on the Proxmox host through its API rather than over root SSH, logged in as an "
+                "administrator whose password and one-time code, or token, are asked hidden and held for this run "
+                "alone",
+                refused(API_LOGIN_REFUSED),
+            ),
             _value(
                 "pool",
                 "proxmox_id",
@@ -488,7 +499,7 @@ _VERBS: tuple[Verb, ...] = (
             SET,
             VERBOSE,
         ),
-        rules=("init.1", "init.2", "init.3", "init.5", "init.6", "init.7", "init.8"),
+        rules=("init.1", "init.2", "init.3", "init.5", "init.6", "init.7", "init.8", "init.9"),
         handler="engine.init:init",
         card="E4",
         locks="fleet",

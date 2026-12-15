@@ -195,7 +195,7 @@ def test_the_table_has_no_word_for_a_migration_and_init_s_host_is_a_host_s_name(
     assert KINDS == ("value", "flag", "repeatable", "counted")
     assert "migrate" not in init and "finish" not in init and not hasattr(words, "MIGRATE_REFUSED")
     assert init["host"].pattern == "host_name"
-    assert VERBS["init"].rules == ("init.1", "init.2", "init.3", "init.5", "init.6", "init.7", "init.8")
+    assert VERBS["init"].rules == ("init.1", "init.2", "init.3", "init.5", "init.6", "init.7", "init.8", "init.9")
 
 
 # The words the trims took out of the base, by the verb ("" for every verb and before any, but the verb ADD_ON_HOME
@@ -588,6 +588,7 @@ def test_every_fate_is_a_property_but_those_ruled() -> None:
         "confirm": words.IMPORT_REFUSED,
         "list": words.IMPORT_REFUSED,
         "rekey": words.REKEY_REFUSED,
+        "api-login": words.API_LOGIN_REFUSED,
         "version": words.INSTALLED_REFUSED,
         "newer": words.INSTALLED_REFUSED,
         "rollback": words.INSTALLED_REFUSED,

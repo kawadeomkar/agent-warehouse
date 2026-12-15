@@ -72,6 +72,7 @@ launcher.
 | &emsp;`--no-prompt` | Ask nothing, even at a terminal |
 | &emsp;`--check` | Run init's checks again and print their ok and !! lines, as the end of a first init does |
 | &emsp;`--print-commands` | Print the commands that make what init needs on the Proxmox host, for its root to run, rather than running them over root SSH |
+| &emsp;`--api-login` | Make what init needs on the Proxmox host through its API rather than over root SSH, logged in as an administrator whose password and one-time code, or token, are asked hidden and held for this run alone |
 | &emsp;`--pool <pool>` | The Proxmox pool that holds the fleet's VMs, when it is not aw-fleet [a name as Proxmox gives one: letters, digits, dots, underscores and hyphens, e.g. dev-vms], held to `[A-Za-z0-9._-]*` |
 | &emsp;`--machines` | Answer init's first question with machines: a fleet of the machines machines.yml lists, with no Proxmox host |
 | &emsp;`--export <file>` | Write the fleet's files and its secrets into one new file, sealed with a passphrase asked twice at the terminal, or to --recipient's key: the fleet's backup [a file's path, with no control character, e.g. ~/fleet.age], held to `[^\x00-\x1f\x7f]*` |
