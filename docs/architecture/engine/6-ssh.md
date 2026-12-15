@@ -322,7 +322,8 @@ makes sure of the master (`Route.ready`) before a VM's first connection, which m
 configure before it reaches a VM and before each layer-1 child, so that a killed master's socket file, which a
 `ProxyCommand` leaves there and says "Connection refused" of, heads no VM's failure. No run ever ends a master, the hop's or a machine's, but a golden's build VM's, below: it ends by itself, `ControlPersist`
 after its last client (`60s` for a machine), and two runs never ride one machine's master at once, since each
-holds that machine's lock. And `-O exit` is never sent, which would cut another run's sessions; `-O stop` only through
+holds that machine's lock. And `-O exit` is never sent, which would cut another run's sessions, but by a job of the
+control VM's to its own masters in its unit's private `/tmp`, which no other run reaches ([§16.11](11-control.md#1611-control--what-exists-only-with-a-control-vm)); `-O stop` only through
 `route.hop_stop`, for the hop, and `Connections.let_go`, for a golden's build VM ([§16.4](4-engine.md#164-engine--the-workflows-one-module-a-verb)), which
 no other run reaches and no later one rides: its master ends once its last session has, its socket gone at once, and until then it outlives any idle step of the
 bake (`ControlPersist` of `BAKING`, the bake's own limit).
@@ -441,6 +442,7 @@ loop lets it go, an `ssh -G` ended by a signal or out of its time settling nothi
 pins first, the route through the host refused from a long home while `direct` settles there, a master's open, a
 machine's and the hop's, left out of what a run remembers, and the forward, `route.hop_forward`'s, in a group of its
 own and only for a machine that takes the hop; and three rules by scans: no control
-command but `-O check` in the new subpackages, and `let_go`'s `-O stop`, which `bake` alone calls, never `-O exit`; nothing in `ssh/` tries a connection again; and only
+command but `-O check` in the new subpackages, and `let_go`'s `-O stop`, which `bake` alone calls, never `-O exit` but a
+job's one to its own masters; nothing in `ssh/` tries a connection again; and only
 `ensure` opens a master, with the kind that carries no marker, an f-string's `ControlMaster` and ssh's flags run
 together (`-NM`) read too.

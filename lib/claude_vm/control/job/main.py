@@ -5,6 +5,7 @@ events, ends on the one cancel ladder, closes its own masters and writes its exi
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import signal
@@ -22,6 +23,7 @@ from claude_vm import store
 from claude_vm.control import names
 from claude_vm.control.job import units
 from claude_vm.control.service.jobs import EVENTS, INPUTS, RECORD_MOST
+from claude_vm.runs import children
 from claude_vm.runs import job as runs
 from claude_vm.schema import patterns
 from claude_vm.secret import Secret, struck_all
@@ -39,8 +41,9 @@ MODE: Final = 0o644
 MARKER_MODE: Final = 0o600
 CONTROL_MODE: Final = 0o700
 POLL: Final = 0.05
-SETTLE: Final = 5
-MASTER_WAIT: Final = 5
+SETTLE: Final = 2
+MASTER_WAIT: Final = 3
+BY_MOST: Final = 64
 SSH: Final = "ssh"
 HOST: Final = "master"
 TAIL_MOST: Final = 1 << 20
@@ -60,7 +63,10 @@ class Events:
 
     def __init__(self, folder: Path) -> None:
         flags = os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC
-        self.handle = os.open(folder / EVENTS, flags, MODE)
+        self.handle = os.open(folder / EVENTS, flags | os.O_NONBLOCK, MODE)
+        if not stat.S_ISREG(os.fstat(self.handle).st_mode):
+            os.close(self.handle)
+            raise Refused(f"{folder / EVENTS} is no file of events.")
         os.fchmod(self.handle, MODE)
         self.seq, self.torn = _numbered(self.handle)
         self.secrets: list[Secret] = []
@@ -95,7 +101,8 @@ class Child:
 
 class Context:
     """What a kind's work is handed: its job's ID, method and arguments, a stop asked (stopping, which it reads between
-    steps), its events, the secrets and inputs its grant allows, and its children and shared connections."""
+    steps), its events, the secrets and inputs its grant allows, its children, the base runs it works under, and its
+    shared connections."""
 
     def __init__(self, job: Job) -> None:
         self._job = job
@@ -145,6 +152,11 @@ class Context:
         self._job.children.append(Child(process, ansible))
         return process
 
+    def register(self, run: runs.Job) -> None:
+        """run, a base run the work's workflow runs under: its children (runs/children.py) end on the job's ladder as
+        the job's own, its Ansible children's groups interrupted first."""
+        self._job.runs.append(run)
+
     def control(self, account: str, port: int = units.SSH_PORT) -> str:
         """The path of the job's shared connection to a machine reached as account at port, its folder made the job's
         alone; Refused off Linux and where the path does not fit (units.fits)."""
@@ -153,16 +165,14 @@ class Context:
         control = self._job.control
         if not units.fits(account, port, control):
             raise Refused(f"A connection reached as {account} has no socket short enough in {control}.")
-        os.makedirs(control, CONTROL_MODE, exist_ok=True)
-        found = os.lstat(control)
-        if not stat.S_ISDIR(found.st_mode) or found.st_uid != os.getuid() or found.st_mode & 0o077:
-            raise Refused(f"{control} is not a folder of the job's alone.")
+        _private(control)
         return units.control_path(account, port, control)
 
 
 class Job:
     """One job on connection, the service's, as the instance unit with invocation; state the jobs' folder, runtime the
-    unit's runtime directory, service the uid the connection must come from, keys the key holder's socket."""
+    unit's runtime directory, home the job's own folder (HOME), service the uid the connection and the job's inputs
+    must come from, keys the key holder's socket."""
 
     stopped: asyncio.Future[str]
     events: Events
@@ -181,6 +191,7 @@ class Job:
         work: Mapping[str, Work] = WORK,
         grace: float = units.GRACE,
         control: str = units.CONTROL,
+        home: str = units.HOME,
         ssh: str = SSH,
         environ: Mapping[str, str] = os.environ,
         undumpable: Callable[[], None] | None = None,
@@ -198,6 +209,7 @@ class Job:
         self.work = work
         self.grace = grace
         self.control = control
+        self.home = home
         self.ssh = ssh
         self.environ = environ
         self.undumpable = undumpable
@@ -208,6 +220,8 @@ class Job:
         self.arguments: Mapping[str, object] = {}
         self.record: dict[str, object] = {}
         self.children: list[Child] = []
+        self.runs: list[runs.Job] = []
+        self.fault: str | None = None
         self.keys: Keys | None = None
 
     async def run(self) -> int:
@@ -217,7 +231,8 @@ class Job:
 
         from claude_vm.control.service import admission
 
-        self.stopped = asyncio.get_running_loop().create_future()
+        loop = asyncio.get_running_loop()
+        self.stopped = loop.create_future()
         reader, writer = await asyncio.open_unix_connection(sock=self.connection, limit=LINE_MOST)
         try:
             if admission.peer_uid(self.connection) != self.service:
@@ -237,13 +252,15 @@ class Job:
             watchdog = asyncio.create_task(self._watchdog())
             self.events.add("job.started", None, "", unit=self.unit, invocation=self.invocation)
             if self.signals:
-                asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, self.stop, "SIGTERM")
+                loop.add_signal_handler(signal.SIGTERM, self.stop, "SIGTERM")
             outcome, why = await self._granted_run(reader, writer)
         except Exception as error:
             outcome, why = "failed", one_line(f"{type(error).__name__}: {error}", None)
         try:
             await self._end(outcome, why)
         finally:
+            if self.signals:
+                loop.remove_signal_handler(signal.SIGTERM)
             if watchdog is not None:
                 watchdog.cancel()
             writer.close()
@@ -282,7 +299,7 @@ class Job:
             os.write(handle, f"{job}\n".encode())
         finally:
             os.close(handle)
-        inputs = document(folder / INPUTS)
+        inputs = document(folder / INPUTS, self.service)
         method, arguments = inputs.get("method"), inputs.get("arguments")
         if not isinstance(method, str) or not isinstance(arguments, dict):
             raise Refused(f"Job {job}'s inputs name no method and its arguments.")
@@ -329,11 +346,14 @@ class Job:
             return "failed", f"No work is done for {self.method}."
         if self.stopping.is_set():
             return "cancelled", f"Stopped by {self.stopped.result()} before it began."
+        _private(self.home)
         task = asyncio.create_task(_outcome(work(Context(self))))
         await asyncio.wait({task, self.stopped}, return_when=asyncio.FIRST_COMPLETED)
         if task.done():
             return task.result()
         await self._ladder(task)
+        if self.fault is not None:
+            return "failed", self.fault
         return "cancelled", f"Stopped by {self.stopped.result()}."
 
     async def _ladder(self, task: asyncio.Task[tuple[str, str]]) -> None:
@@ -342,16 +362,15 @@ class Job:
         by = self.stopped.result()
         self.record["stop"] = {"by": by, "at": time.time()}
         self._write()
-        interrupted = [child for child in self.children if child.ansible and child.process.returncode is None]
-        for child in interrupted:
-            _signalled(child, signal.SIGINT)
+        interrupted = self._running(ansible=True)
+        _signalled(interrupted, signal.SIGINT)
         self.events.add("job.stop", None, "", by=by, interrupted=len(interrupted))
         deadline = asyncio.get_running_loop().time() + self.grace
-        while not task.done() and any(child.process.returncode is None for child in interrupted):
+        while not task.done() and set(interrupted) & set(self._running(ansible=True)):
             if asyncio.get_running_loop().time() >= deadline:
                 break
             await asyncio.wait({task}, timeout=POLL)
-        self._terminate()
+        _signalled(self._running(), signal.SIGTERM)
         task.cancel()
         await asyncio.wait({task}, timeout=SETTLE)
 
@@ -369,13 +388,15 @@ class Job:
         while True:
             try:
                 said = await _line(reader)
-            except Refused:
-                continue
+            except Refused as refused:
+                self.fault = str(refused)
+                self.stop("the service's connection")
+                return
             if said is None:
                 return
             by = said.get("cancel")
             if isinstance(by, str):
-                self.stop(one_line(by, 64))
+                self.stop(one_line(by, BY_MOST))
 
     async def _watchdog(self) -> None:
         import asyncio
@@ -387,10 +408,21 @@ class Job:
             notify("WATCHDOG=1", self.environ)
             await asyncio.sleep(int(every) / 2e6)
 
-    def _terminate(self) -> None:
-        for child in self.children:
-            if child.process.returncode is None:
-                _signalled(child, signal.SIGTERM)
+    def _running(self, ansible: bool = False) -> list[int]:
+        own = [
+            child.process.pid
+            for child in self.children
+            if child.process.returncode is None and (child.ansible or not ansible)
+        ]
+        kind = children.ANSIBLE if ansible else None
+        return own + [child.pid for run in self.runs for child in children.live(run, kind)]
+
+    async def _settled(self) -> None:
+        import asyncio
+
+        deadline = asyncio.get_running_loop().time() + SETTLE
+        while self._running() and asyncio.get_running_loop().time() < deadline:
+            await asyncio.sleep(POLL)
 
     async def _masters(self) -> None:
         import asyncio
@@ -417,16 +449,10 @@ class Job:
             await process.wait()
 
     async def _end(self, outcome: str, why: str) -> None:
-        import asyncio
-
-        self._terminate()
-        waits = [asyncio.ensure_future(child.process.wait()) for child in self.children]
-        if waits:
-            await asyncio.wait(waits, timeout=SETTLE)
-        for child in self.children:
-            if child.process.returncode is None:
-                _signalled(child, signal.SIGKILL)
-        await asyncio.gather(*waits, return_exceptions=True)
+        _signalled(self._running(), signal.SIGTERM)
+        await self._settled()
+        _signalled(self._running(), signal.SIGKILL)
+        await self._settled()
         await self._masters()
         if self.keys is not None:
             await self.keys.aclose()
@@ -520,14 +546,21 @@ def framed(said: Mapping[str, object]) -> bytes:
     return json.dumps(dict(said), separators=(",", ":")).encode() + b"\n"
 
 
-def document(path: Path) -> dict[str, object]:
-    """The JSON object at path, read through no link and at most RECORD_MOST bytes; {} where there is none."""
+def document(path: Path, owner: int) -> dict[str, object]:
+    """The JSON object in the regular file at path that owner owns, read through no link, never waiting on a FIFO, and
+    at most RECORD_MOST bytes of it; {} where there is none."""
     try:
-        handle = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+        handle = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_CLOEXEC)
     except OSError:
         return {}
     with os.fdopen(handle, "rb") as stream:
-        said = stream.read(RECORD_MOST + 1)
+        seen = os.fstat(handle)
+        if not stat.S_ISREG(seen.st_mode) or seen.st_uid != owner:
+            return {}
+        try:
+            said = stream.read(RECORD_MOST + 1)
+        except OSError:
+            return {}
     try:
         found = json.loads(said) if len(said) <= RECORD_MOST else None
     except (ValueError, RecursionError):
@@ -563,11 +596,17 @@ def _said(value: object, secrets: Sequence[Secret]) -> object:
     return _said(str(value), secrets)
 
 
-def _signalled(child: Child, signum: int) -> None:
-    try:
-        os.killpg(child.process.pid, signum)
-    except ProcessLookupError:
-        return
+def _signalled(groups: Sequence[int], signum: int) -> None:
+    for group in groups:
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(group, signum)
+
+
+def _private(path: str) -> None:
+    os.makedirs(path, CONTROL_MODE, exist_ok=True)
+    found = os.lstat(path)
+    if not stat.S_ISDIR(found.st_mode) or found.st_uid != os.getuid() or found.st_mode & 0o077:
+        raise Refused(f"{path} is not a folder of the job's alone.")
 
 
 if __name__ == "__main__":

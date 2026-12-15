@@ -1919,13 +1919,24 @@ def _rel(path: Path) -> str:
     return str(path.relative_to(REPO))
 
 
+# How many starts each of these rows of STARTERS holds, each a call its reason names: one more is a child the row would
+# let through unseen (review 470 L2).
+STARTS_COUNTED = {"lib/claude_vm/control/job/main.py": 2, "lib/claude_vm/control/service/starter.py": 1}
+
+
 def test_a_child_process_is_started_only_through_children_py() -> None:
     code = _code()
     assert REPO / "lib" / "claude_vm" / "runs" / "children.py" in code, code
     assert REPO / "lib" / "claude_vm" / "secret.py" in code, code
-    found = {_rel(path): where for path in code if _rel(path) not in STARTERS and (where := _starts(path.read_text()))}
+    found = {
+        rel: where
+        for path in code
+        if ((rel := _rel(path)) not in STARTERS or rel in STARTS_COUNTED)
+        and (where := _starts(path.read_text()))
+        and len(where) != STARTS_COUNTED.get(rel)
+    }
     assert found == {}, "a child of a run is started by runs/children.py's start, the SSH runner's too"
-    assert all(reason.strip() for reason in STARTERS.values())
+    assert all(reason.strip() for reason in STARTERS.values()) and set(STARTS_COUNTED) <= set(STARTERS)
 
 
 def test_close_fds_is_never_turned_off() -> None:

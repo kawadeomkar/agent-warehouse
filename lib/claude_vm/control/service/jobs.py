@@ -93,9 +93,10 @@ Audit = Callable[[sqlite3.Connection, Act], None]
 
 
 class Starter(Protocol):
-    """Starts a job admitted, its inputs in its folder, and says whether its unit still lives."""
+    """Starts a job admitted, its inputs in its folder and its method and arguments the row's, and says whether its unit
+    still lives."""
 
-    async def start(self, job: str, folder: Path) -> None: ...
+    async def start(self, job: str, folder: Path, method: str, arguments: Mapping[str, object]) -> None: ...
 
     async def alive(self, job: str) -> bool:
         """True until the job's unit is inactive, the program its stop runs included: its exit record is whole once
@@ -261,7 +262,7 @@ class Jobs:
             folder = self.folder / job
             inputs = json.dumps({"method": method, "arguments": given}, sort_keys=True, indent=2)
             await asyncio.to_thread(_made, folder, f"{inputs}\n".encode())
-            await self.starter.start(job, folder)
+            await self.starter.start(job, folder, method, given)
         except Exception:
             self._watch(job)
             raise
@@ -340,7 +341,7 @@ def _made(folder: Path, inputs: bytes) -> None:
     os.mkdir(folder, FOLDER_MODE)
     handle = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
     try:
-        os.fchmod(handle, FOLDER_MODE | os.fstat(handle).st_mode & stat.S_ISGID)
+        os.fchmod(handle, FOLDER_MODE | stat.S_ISVTX | os.fstat(handle).st_mode & stat.S_ISGID)
         _new(handle, INPUTS, inputs, INPUTS_MODE)
     finally:
         os.close(handle)

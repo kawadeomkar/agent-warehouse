@@ -6,7 +6,7 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 from claude_vm.control import names
 from claude_vm.control.service.api import JSONRPC, LINE_MOST, Refused
@@ -14,33 +14,39 @@ from claude_vm.control.service.api import JSONRPC, LINE_MOST, Refused
 if TYPE_CHECKING:
     import asyncio
 
+WAIT: Final = 10
+
 
 class Keys:
-    """A connection to the key holder: ask sends a request and gives its result, Refused with the code it answers."""
+    """A connection to the key holder: ask sends a request and gives its result, Refused with the code it answers;
+    each call answered within wait seconds."""
 
-    def __init__(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+    def __init__(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter, wait: float = WAIT) -> None:
         self.reader = reader
         self.writer = writer
+        self.wait = wait
         self.asked = 0
 
     @classmethod
-    async def connect(cls, path: str | Path = names.KEYS_SOCKET) -> Keys:
+    async def connect(cls, path: str | Path = names.KEYS_SOCKET, wait: float = WAIT) -> Keys:
         import asyncio
 
-        reader, writer = await asyncio.open_unix_connection(str(path), limit=LINE_MOST)
-        return cls(reader, writer)
+        try:
+            reader, writer = await asyncio.wait_for(asyncio.open_unix_connection(str(path), limit=LINE_MOST), wait)
+        except TimeoutError:
+            raise Refused("internal") from None
+        return cls(reader, writer, wait)
 
     async def ask(self, method: str, params: Mapping[str, object]) -> Mapping[str, object]:
         """The result of method with params; Refused with the code of the error answered, or "internal" where the
-        connection ends first or the answer is not one."""
+        connection ends first, the answer is not one, or none comes within wait seconds."""
         import asyncio
 
         self.asked += 1
         request = {"jsonrpc": JSONRPC, "id": self.asked, "method": method, "params": dict(params)}
         self.writer.write(json.dumps(request).encode() + b"\n")
         try:
-            await self.writer.drain()
-            answer = json.loads(await self.reader.readuntil(b"\n"))
+            answer = json.loads(await asyncio.wait_for(self._answer(), self.wait))
         except (OSError, ValueError, asyncio.IncompleteReadError, asyncio.LimitOverrunError):
             raise Refused("internal") from None
         if not isinstance(answer, dict) or answer.get("id") != self.asked:
@@ -51,6 +57,10 @@ class Keys:
         data = error.get("data") if isinstance(error, dict) else None
         code = data.get("code") if isinstance(data, dict) else None
         raise Refused(code if isinstance(code, str) else "internal")
+
+    async def _answer(self) -> bytes:
+        await self.writer.drain()
+        return await self.reader.readuntil(b"\n")
 
     async def aclose(self) -> None:
         self.writer.close()

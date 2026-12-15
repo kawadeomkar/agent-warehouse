@@ -60,7 +60,7 @@ class StandIn:
         self.sent: dict[str, asyncio.Queue[tuple[str, bytes]]] = {}
         self.failing: set[str] = set()
 
-    async def start(self, job: str, folder: Path) -> None:
+    async def start(self, job: str, folder: Path, method: str, arguments: Mapping[str, object]) -> None:
         self.started.append(job)
         self.sent[job] = asyncio.Queue()
         self.units[job] = asyncio.create_task(self._unit(folder, self.sent[job]))
@@ -399,7 +399,7 @@ async def test_a_job_s_outcome_is_never_taken_from_its_row_alone(tmp_path: Path)
             if outcome is not None:
                 (service.folder / job / runs.RECORD).write_text(json.dumps({"verb": "deploy", "outcome": outcome}))
             if alive:
-                await unit.start(job, service.folder / job)
+                await unit.start(job, service.folder / job, "deploy", {})
         states = await service.jobs.recover()
         rows = dict(await service.rows("SELECT id, state FROM jobs"))
         for job in unit.units:
@@ -611,7 +611,8 @@ async def test_a_job_s_folder_is_its_group_s_whatever_the_umask_and_nothing_in_i
             jobs._new(handle, jobs.INPUTS, b"{}\n", jobs.INPUTS_MODE)
     finally:
         os.close(handle)
-    assert stat.S_IMODE(folder.stat().st_mode) == jobs.FOLDER_MODE | inherited
+    # the sticky bit: a job, every one the same account, replaces no file of the service's here (review 470 H2)
+    assert stat.S_IMODE(folder.stat().st_mode) == jobs.FOLDER_MODE | stat.S_ISVTX | inherited
     assert stat.S_IMODE((folder / jobs.INPUTS).stat().st_mode) == jobs.INPUTS_MODE
     elsewhere, swapped, shut, padded = (tmp_path / name for name in ("elsewhere", "swapped", "shut", "padded"))
     for made in (elsewhere, shut, padded):

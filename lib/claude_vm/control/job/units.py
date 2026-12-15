@@ -19,6 +19,7 @@ WATCHDOG: Final = 60
 RUNTIME: Final = "2h"
 CONTROL: Final = "/tmp/cp"
 REMOTE_TMP: Final = "/tmp/ansible-remote"
+HOME: Final = "/tmp/home"
 MARKER: Final = "marker"
 SSH_PORT: Final = 22
 SANDBOX: Final = (
@@ -61,7 +62,6 @@ def fits(account: str, port: int = SSH_PORT, control: str = CONTROL) -> bool:
 def units(python: str) -> Mapping[str, str]:
     """The job's socket, one instance of the template a connection, which the service alone may open; and the template,
     run by python (the release's interpreter) as names.JOB, its stop running the program that writes the exit record."""
-    home = f"{names.in_unit(names.JOBS_RUN)}/%i"
     service = (
         "[Unit]\n"
         "Description=agent-warehouse job %i\n"
@@ -79,7 +79,7 @@ def units(python: str) -> Mapping[str, str]:
         f"RuntimeDirectory={names.JOBS_RUNTIME}/%i\n"
         "RuntimeDirectoryMode=0700\n"
         f"ReadWritePaths={names.in_unit(names.JOBS_STATE)}\n"
-        f"Environment=HOME={home}\n"
+        f"Environment=HOME={HOME}\n"
         f"Environment=ANSIBLE_REMOTE_TMP={REMOTE_TMP}\n"
         f"TimeoutStartSec={START}\n"
         f"RuntimeMaxSec={RUNTIME}\n"

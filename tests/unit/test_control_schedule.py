@@ -73,7 +73,7 @@ class Units:
         self.gate: asyncio.Event | None = None
         self.raising = False
 
-    async def start(self, job: str, folder: Path) -> None:
+    async def start(self, job: str, folder: Path, method: str, arguments: Mapping[str, object]) -> None:
         self.living.add(job)
         self.folders[job] = folder
         self.entered.set()

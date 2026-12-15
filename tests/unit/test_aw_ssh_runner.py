@@ -2127,6 +2127,9 @@ OWN_MASTERS = {
     "lib/claude_vm/control/job/main.py": "a job's unit on the control VM closes its own masters with ssh -O exit at its"
     " end, with no run of the engine's: no other job rides them (card L13, X4)",
 }
+# How many bare words each module of OWN_MASTERS holds, the program its reason names: a second is an ssh child the row
+# would let through unseen (review 470 L2).
+OWN_MASTERS_BARE = {"lib/claude_vm/control/job/main.py": 1}
 
 
 def test_a_child_named_ssh_is_started_only_in_ssh() -> None:
@@ -2138,11 +2141,13 @@ def test_a_child_named_ssh_is_started_only_in_ssh() -> None:
     found = {}
     for path in code:
         rel = str(path.relative_to(REPO))
-        if path.is_relative_to(RUNNER.parent) or rel in OWN_MASTERS:
+        if path.is_relative_to(RUNNER.parent):
             continue
         where = _names_ssh(path.read_text(), kind_named=path.name == "children.py")
         if rel in SSH_AS_A_VALUE:
             where = [each for each in where if not each.endswith(BARE)]
+        if rel in OWN_MASTERS and len(where) == OWN_MASTERS_BARE[rel] and all(each.endswith(BARE) for each in where):
+            where = []
         if where:
             found[rel] = where
     assert found == {}, "an ssh child is the SSH runner's: start it through lib/claude_vm/ssh/"

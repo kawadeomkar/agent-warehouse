@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import os
+import stat
 import sys
 import time
 from collections.abc import Mapping
@@ -48,7 +49,7 @@ def main(environ: Mapping[str, str] = os.environ, state: Path = Path(names.JOBS_
     if found is None:
         return 0
     folder = state / found
-    record = job.document(folder / runs.RECORD)
+    record = job.document(folder / runs.RECORD, os.getuid())
     said = (plain_text(environ.get(name, "")) for name in ("SERVICE_RESULT", "EXIT_CODE", "EXIT_STATUS"))
     result, code, status = said
     decided = ended(record, result, code, status)
@@ -63,7 +64,7 @@ def main(environ: Mapping[str, str] = os.environ, state: Path = Path(names.JOBS_
             events.add("end", None, why, outcome=outcome)
             events.close()
         store.replace(folder / runs.RECORD, json.dumps(record, indent=2) + "\n", mode_if_new=job.MODE)
-    except OSError as error:
+    except (OSError, job.Refused) as error:
         print(f"{names.JOB}: job {found}'s record was not written: {plain_text(error)}", file=sys.stderr)
         return 1
     return 0
@@ -73,10 +74,12 @@ def _marker(runtime: str) -> str | None:
     if not os.path.isabs(runtime):
         return None
     try:
-        handle = os.open(Path(runtime) / units.MARKER, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+        handle = os.open(Path(runtime) / units.MARKER, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_CLOEXEC)
     except OSError:
         return None
     with os.fdopen(handle, "rb") as stream:
+        if not stat.S_ISREG(os.fstat(handle).st_mode):
+            return None
         said = stream.read(MARKER_MOST).decode(errors="replace").strip()
     return said if patterns.full("job_id", said) else None
 

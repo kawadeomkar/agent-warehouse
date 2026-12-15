@@ -1,9 +1,11 @@
 """The service's Starter (jobs.Starter): a job started by a connection to the job socket, the instance of the job's
-template unit answering with its unit and invocation, its grant opened for that unit and handed over, and the job alive
-while that unit runs that invocation (docs/architecture/engine/11-control.md §16.11)."""
+template unit answering with its unit and invocation, its grant opened for that unit and handed over, the job alive
+while that unit runs that invocation, and a cancel sent on its connection or, with none, a stop of its unit
+(docs/architecture/engine/11-control.md §16.11)."""
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -18,7 +20,7 @@ from claude_vm.control.job import main as job_main
 from claude_vm.control.job import units
 from claude_vm.control.keys.service import CLOSE, OPEN, instance
 from claude_vm.control.service.api import Refused
-from claude_vm.control.service.jobs import INPUTS
+from claude_vm.text import one_line
 
 if TYPE_CHECKING:
     import asyncio
@@ -28,12 +30,14 @@ UNIT_MODE: Final = 0o640
 WAIT: Final = 10
 PENDING: Final = units.START + units.STOP
 SYSTEMCTL: Final = ("systemctl",)
-SHOWN: Final = "--property=ActiveState,InvocationID"
+SHOWN: Final = ("show", "--property=ActiveState,InvocationID")
+STOP: Final = ("stop", "--no-block")
 ENDED: Final = ("inactive", "failed")
 INVOCATION: Final = re.compile(r"[0-9a-f]{32}")
 
 Grants = Callable[[str, Mapping[str, object]], tuple[str, str] | None]
 Show = Callable[[str], Awaitable[tuple[str, str]]]
+Stop = Callable[[str], Awaitable[bool]]
 
 
 class NotStarted(Exception):
@@ -55,20 +59,7 @@ def ungranted(method: str, arguments: Mapping[str, object]) -> tuple[str, str] |
 async def shown(unit: str, systemctl: Sequence[str] = SYSTEMCTL, wait: float = WAIT) -> tuple[str, str]:
     """unit's ActiveState and InvocationID as systemctl shows them, which needs no privilege; RuntimeError where it
     does not answer."""
-    import asyncio
-
-    process = await asyncio.create_subprocess_exec(
-        *systemctl, "show", SHOWN, "--", unit,
-        stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
-    )  # fmt: skip
-    try:
-        said, _ = await asyncio.wait_for(process.communicate(), wait)
-    except TimeoutError:
-        process.kill()
-        await process.wait()
-        raise RuntimeError(f"systemctl show {unit} did not answer within {wait:g} s") from None
-    if process.returncode != 0:
-        raise RuntimeError(f"systemctl show {unit} ended with exit {process.returncode}")
+    said = await _systemctl(systemctl, SHOWN, unit, wait)
     found: dict[str, str] = {}
     for line in said.decode(errors="replace").splitlines():
         key, _, value = line.partition("=")
@@ -76,10 +67,39 @@ async def shown(unit: str, systemctl: Sequence[str] = SYSTEMCTL, wait: float = W
     return found.get("ActiveState", ""), found.get("InvocationID", "")
 
 
+async def stopped(unit: str, systemctl: Sequence[str] = SYSTEMCTL, wait: float = WAIT) -> bool:
+    """unit's stop queued with systemd, which runs the job's ladder as a SIGTERM (KillMode=mixed): whether systemctl
+    took it."""
+    try:
+        await _systemctl(systemctl, STOP, unit, wait)
+    except (RuntimeError, OSError):
+        return False
+    return True
+
+
+async def _systemctl(systemctl: Sequence[str], verb: Sequence[str], unit: str, wait: float) -> bytes:
+    import asyncio
+
+    process = await asyncio.create_subprocess_exec(
+        *systemctl, *verb, "--", unit,
+        stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
+    )  # fmt: skip
+    try:
+        said, _ = await asyncio.wait_for(process.communicate(), wait)
+    except TimeoutError:
+        process.kill()
+        await process.wait()
+        raise RuntimeError(f"systemctl {verb[0]} {unit} did not answer within {wait:g} s") from None
+    if process.returncode != 0:
+        raise RuntimeError(f"systemctl {verb[0]} {unit} ended with exit {process.returncode}")
+    return said
+
+
 class Units:
     """Jobs started through the job socket at path, each with its folder under folder; grants names a job's grant from
     its method and arguments (its kind and target, or None), keys is the key holder's socket, show reads a unit's state
-    and invocation, and a job whose start failed before its unit answered is alive until pending seconds have passed."""
+    and invocation, stop queues a unit's stop, and a job whose start failed before its unit answered is alive until
+    pending seconds have passed."""
 
     def __init__(
         self,
@@ -88,6 +108,7 @@ class Units:
         keys: str | Path = names.KEYS_SOCKET,
         grants: Grants = ungranted,
         show: Show = shown,
+        stop: Stop = stopped,
         wait: float = WAIT,
         pending: float = PENDING,
         clock: Callable[[], float] = time.monotonic,
@@ -97,19 +118,22 @@ class Units:
         self.keys = keys
         self.grants = grants
         self.show = show
+        self.stop = stop
         self.wait = wait
         self.pending = pending
         self.clock = clock
         self.held: dict[str, Held] = {}
         self.until: dict[str, float] = {}
 
-    async def start(self, job: str, folder: Path) -> None:
-        """The job's unit started and handed its grant; NotStarted, the connection closed, where its unit does not
-        answer, answers with no unit's name, or does not redeem the grant opened for it, which is closed then."""
+    async def start(self, job: str, folder: Path, method: str, arguments: Mapping[str, object]) -> None:
+        """The job's unit started and handed the grant its admitted method and arguments ask; NotStarted, the
+        connection closed, where its unit does not answer, answers with no unit's name, or does not redeem the grant
+        opened for it; a unit that answered is stopped, and a grant opened closed."""
         import asyncio
 
         self.until[job] = self.clock() + self.pending
         reader, writer = await asyncio.open_unix_connection(str(self.path), limit=job_main.LINE_MOST)
+        grant: str | None = None
         try:
             writer.write(job_main.framed({"id": job}))
             await writer.drain()
@@ -120,18 +144,30 @@ class Units:
             if not (isinstance(invocation, str) and INVOCATION.fullmatch(invocation)):
                 raise NotStarted("The job's unit answered with no invocation.")
             self.held[job] = Held(unit, invocation, writer)
-            _kept(Path(folder), self.held[job])
-            await self._granted(job, Path(folder), self.held[job], reader)
+            await asyncio.to_thread(_kept, Path(folder), self.held[job])
+            grant = await self._opened(job, unit, method, arguments)
+            writer.write(job_main.framed({"grant": grant}))
+            await writer.drain()
+            redeemed = (await self._answer(reader)).get("redeemed") is True
+            if grant is not None and not redeemed:
+                raise NotStarted("The job did not redeem its grant.")
         except BaseException:
             writer.close()
-            if job in self.held:
-                self.held[job].writer = None
+            held = self.held.get(job)
+            if held is not None:
+                held.writer = None
+                with contextlib.suppress(Exception):
+                    await self.stop(held.unit)
+            if grant is not None:
+                await self._close(grant)
             raise
 
     async def alive(self, job: str) -> bool:
         """True while the job's unit runs the invocation it answered with, the program its stop runs included; for a
         job whose unit never answered, until pending seconds after its start."""
-        held = self.held.get(job) or _found(self.folder / job)
+        import asyncio
+
+        held = self.held.get(job) or await asyncio.to_thread(_found, self.folder / job)
         if held is None:
             if self.clock() < self.until.get(job, 0):
                 return True
@@ -145,47 +181,40 @@ class Units:
         return False
 
     async def cancel(self, job: str, by: str) -> bool:
-        """A stop asked of the job on its connection, by by: whether it was sent, which it is not where the service
-        holds no connection of the job's."""
+        """A stop asked of the job by by: on its connection, or, where the service holds none (it started again since),
+        its unit stopped; whether it was sent."""
+        import asyncio
+
         held = self.held.get(job)
-        if held is None or held.writer is None or held.writer.is_closing():
-            return False
-        held.writer.write(job_main.framed({"cancel": by}))
+        if held is None:
+            held = await asyncio.to_thread(_found, self.folder / job)
+            if held is None:
+                return False
+            self.held[job] = held
+        if held.writer is None or held.writer.is_closing():
+            return await self.stop(held.unit)
+        held.writer.write(job_main.framed({"cancel": one_line(by, job_main.BY_MOST)}))
         try:
             await held.writer.drain()
         except OSError:
             return False
         return True
 
-    async def _granted(self, job: str, folder: Path, held: Held, reader: asyncio.StreamReader) -> None:
+    async def _opened(self, job: str, unit: str, method: str, arguments: Mapping[str, object]) -> str | None:
         from claude_vm.control.keys.client import Keys
 
-        assert held.writer is not None
-        inputs = job_main.document(folder / INPUTS)
-        method, arguments = inputs.get("method"), inputs.get("arguments")
-        asked = self.grants(method, arguments) if isinstance(method, str) and isinstance(arguments, dict) else None
-        grant: str | None = None
-        if asked is not None:
-            keys = await Keys.connect(self.keys)
-            try:
-                opened = await keys.ask(OPEN, {"job_id": job, "kind": asked[0], "target": asked[1], "unit": held.unit})
-            finally:
-                await keys.aclose()
-            named = opened.get("grant")
-            grant = named if isinstance(named, str) else None
-            if grant is None:
-                raise NotStarted("The key holder opened no grant.")
+        asked = self.grants(method, arguments)
+        if asked is None:
+            return None
+        keys = await Keys.connect(self.keys)
         try:
-            held.writer.write(job_main.framed({"grant": grant}))
-            await held.writer.drain()
-            redeemed = (await self._answer(reader)).get("redeemed") is True
-        except BaseException:
-            if grant is not None:
-                await self._close(grant)
-            raise
-        if grant is not None and not redeemed:
-            await self._close(grant)
-            raise NotStarted("The job did not redeem its grant.")
+            opened = await keys.ask(OPEN, {"job_id": job, "kind": asked[0], "target": asked[1], "unit": unit})
+        finally:
+            await keys.aclose()
+        grant = opened.get("grant")
+        if not isinstance(grant, str):
+            raise NotStarted("The key holder opened no grant.")
+        return grant
 
     async def _answer(self, reader: asyncio.StreamReader) -> dict[str, object]:
         import asyncio
@@ -238,7 +267,7 @@ def _kept(folder: Path, held: Held) -> None:
 
 
 def _found(folder: Path) -> Held | None:
-    said = job_main.document(folder / UNIT)
+    said = job_main.document(folder / UNIT, os.getuid())
     unit, invocation = said.get("unit"), said.get("invocation")
     if isinstance(unit, str) and instance(unit) and isinstance(invocation, str) and INVOCATION.fullmatch(invocation):
         return Held(unit, invocation)

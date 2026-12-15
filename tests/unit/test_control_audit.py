@@ -55,7 +55,7 @@ class Unit:
     def __init__(self) -> None:
         self.living: set[str] = set()
 
-    async def start(self, job: str, folder: Path) -> None:
+    async def start(self, job: str, folder: Path, method: str, arguments: Mapping[str, object]) -> None:
         self.living.add(job)
 
     async def alive(self, job: str) -> bool:
