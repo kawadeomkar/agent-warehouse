@@ -55,7 +55,8 @@ done: no listing, no clone, no identity derived. The projects folder is still ma
 and a value of git_user_name or git_user_email still written where the run manages gh, the identity read first. The
 step says one line under NEXT STEPS' `github_identity`, status/lines.py's checkouts_unnamed, which aw status says too,
 and ends done where it made the folder or wrote a key, else skipped. A github_projects list, or the machine's own list,
-has no account to compare its names with, and is refused by name, never cloned unchecked.
+has no account to compare its names with, and is refused by name, never cloned unchecked; the deploy refuses a list
+it is given at its start, before anything is made, and this refusal stays for a VM's own list and aw login's run.
 
 The token is on the run's redaction list before anything is read (github.wanted), and no message, event, argument or
 difference carries it. Standard library; asyncio is imported inside the coroutine that reads GitHub's keys.
@@ -76,7 +77,7 @@ from claude_vm.guest import bundle, remote
 from claude_vm.guest.layer2 import github
 from claude_vm.guest.layer2.step import Context, Difference, Failed, Passed
 from claude_vm.ssh import runner
-from claude_vm.status.lines import checkouts_unnamed
+from claude_vm.status.lines import checkouts_unnamed, listed_unnamed
 from claude_vm.vendors import proxy, transport, trust
 
 # The settings this step reads, by name: the rows; the rows 2.x's role options became, each with its row's default
@@ -129,10 +130,6 @@ WITH_GH = 'gh auth token --hostname github.com 2>/dev/null | "$1" -I -c "$2" "$3
 DOTTED = re.compile(r"[.]")
 ORGANIZATION = "Organization"
 UNLISTED = " Private repositories are not listed until gh is signed in."
-UNCOMPARED = (
-    "{listed} names repositories to clone, but github_username names no GitHub account to compare them with, so none"
-    " is cloned: set github_username to the account that owns them"
-)
 
 # The listing, a program for the machine's own python3 (3.10 and later, the standard library alone): github_repos.py's
 # requests in plain Python, run with the token on its standard input (an empty line: none) and what it is asked as JSON
@@ -418,9 +415,9 @@ def wanted(ctx: Context) -> Wanted:
         raise Failed("the machine's own list of repositories is a list of names")
     include = _names(ctx, "github_projects")
     if not username and include:
-        raise Failed(UNCOMPARED.format(listed="github_projects"))
+        raise Failed(listed_unnamed("github_projects"))
     if not username and own:
-        raise Failed(UNCOMPARED.format(listed=f"{gh.name}'s own list of repositories, from its --repos,"))
+        raise Failed(listed_unnamed(f"{gh.name}'s own list of repositories, from its --repos,"))
     return Wanted(
         gh,
         username,

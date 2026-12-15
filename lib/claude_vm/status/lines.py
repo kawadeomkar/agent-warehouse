@@ -103,6 +103,15 @@ def checkouts_unnamed(configure_command: str) -> str:
     )
 
 
+def listed_unnamed(listed: str) -> str:
+    """The refusal of listed, a list of repositories to clone, where github_username names no GitHub account to compare
+    its names with: the deploy's at its start and the clones step's."""
+    return (
+        f"{listed} names repositories to clone, but github_username names no GitHub account to compare them with, so"
+        " none is cloned: set github_username to the account that owns them"
+    )
+
+
 # gh's check of a login refused by GitHub, as gh's state error says it, a 401 alone; any other error, a 403 among
 # them, is a login gh could not check with GitHub: layer 2's sign-in and aw status read it alike.
 REFUSED = re.compile(r"HTTP 401")
