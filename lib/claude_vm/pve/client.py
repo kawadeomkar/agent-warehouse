@@ -532,9 +532,13 @@ def _vmid(vmid: int) -> int:
     return vmid
 
 
+# §16.5
+_DELETED = {"aged": "an image its age may delete", "replaced": "the base template a rebuild replaces"}
+
+
 def _owned(vm: Owned, *, deleting: bool = False, stopping: bool = False) -> tuple[str, int]:
-    """The node and VMID of vm, where it is an Owned, which pve/ownership.py's owned, built and aged alone make, an
-    aged() one for a deletion alone (deleting), or a stop (stopping) where it is no template, a build VM a run left:
+    """The node and VMID of vm, where it is an Owned, which pve/ownership.py's owned, built, aged and replaced alone
+    make, an aged() or replaced() one for a deletion alone (deleting), or a stop (stopping) where it is no template:
     TypeError for anything else, a target a read gave, a configuration or a VMID among them, before anything is sent."""
     if not isinstance(vm, Owned):
         raise TypeError(
@@ -543,7 +547,7 @@ def _owned(vm: Owned, *, deleting: bool = False, stopping: bool = False) -> tupl
         )
     if vm.road in DELETED_ONLY and not (deleting or (stopping and not vm.template)):
         raise TypeError(
-            f"{vm.said} was judged an image its age may delete (pve/ownership.py's aged): it is deleted, never written,"
+            f"{vm.said} was judged {_DELETED[vm.road]} (pve/ownership.py's {vm.road}): it is deleted, never written,"
             " and stopped first only where it is a build VM, no template"
         )
     return _node(vm.node), _vmid(vm.vmid)

@@ -454,7 +454,7 @@ a build VM a run left, which may run and which Proxmox refuses to delete running
 VM of the fleet's, no old golden is changed or stopped, and the one other VM an `aged` `Owned` is made of, a build VM,
 is stopped only on its way to its deletion (`engine/golden.py`'s `_delete`, the one stop golden's code sends). The age is judged by the
 caller, from the same read, whose digest the deletion holds, and the stop too. `Member.read` reads a template's record too, which these alone
-read: `refusal` and `build_refusal` refuse a template first. A fourth road, `replaced(member, template_id)`, is the
+read: `refusal` and `build_refusal` refuse a template first. A third road beside `owned`, `replaced(member, template_id)`, is the
 seed route's rebuild's alone (card E17): this engine's base template at its ID, a template whose record is a
 template's naming its own UUID and carrying it alone; the client takes it as an `aged` one (`DELETED_ONLY`), for its
 deletion alone, and `replaced_refusal` says why not.

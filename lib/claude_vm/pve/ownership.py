@@ -26,10 +26,10 @@ a sentence. The mark says a configuration was read, not that the pool was, so in
 Member.read, engine/fleet.py's (and status's, card G16): a workflow owns a VM again through that reader, never through
 Member.read of one configuration (tests/unit/test_aw_ownership.py's scan).
 
-`owned(member)` returns an `Owned`, which nothing else makes but the two roads below (cards E18 and E16), each marking
-its own (`Owned.road`): the VM a change may be made on, by its node and VMID, with its name, its SMBIOS UUID and the
-digest of the configuration the decision was made from. Made by hand it is a TypeError, and so is a copy made by
-`dataclasses.replace`; `NotOwned`, saying why, where `refusal` refuses the member.
+`owned(member)` returns an `Owned`, which nothing else makes but the three roads below beside it (cards E18, E16 and
+E17), each marking its own (`Owned.road`): the VM a change may be made on, by its node and VMID, with its name, its
+SMBIOS UUID and the digest of the configuration the decision was made from. Made by hand it is a TypeError, and so is a
+copy made by `dataclasses.replace`; `NotOwned`, saying why, where `refusal` refuses the member.
 The client's writes of a VM (pve/client.py) and engine/record.py's writer take an Owned and refuse anything else, a
 read's target above all, and hold the VM at its VMID to the Owned's: each write that reads the VM's configuration first
 holds its identity to the Owned's, a deletion its digest too, and a configuration's write sends the Owned's digest, so
@@ -59,10 +59,10 @@ naming its own UUID and carrying it alone. Its age is its caller's to judge, by 
 `build_leftovers`, from the same read, and the deletion holds the digest of that read; an aged Owned of a VM that is no
 template, a build VM a run left, which may run, is stopped too on the way to its deletion, the stop holding that digest
 as the deletion does, and a golden's never (`Owned.template`). `built_refusal` and `aged_refusal` say why not. A
-template's record is read as any member's is, which only these two read: `refusal` and `build_refusal` refuse a template
-first. A third road, `replaced(member, template_id)`, for the seed route's rebuild alone (card E17): this engine's base
-template at its ID, a template whose record is a template's naming its own UUID and carrying it alone, deleted as an
-aged one is and never stopped; `replaced_refusal` says why not.
+template's record is read as any member's is, which only these two and `replaced_refusal` read: `refusal` and
+`build_refusal` refuse a template first. A third road beside `owned`, `replaced(member, template_id)`, for the seed
+route's rebuild alone (card E17): this engine's base template at its ID, a template whose record is a template's naming
+its own UUID and carrying it alone, deleted as an aged one is and never stopped; `replaced_refusal` says why not.
 
 Plain code: the standard library, and of the package pve/record.py's rules and pve/answers.py's records of what was read
 alone; nothing of engine/, and not the client, which imports it (tests/unit/test_aw_ownership.py).
