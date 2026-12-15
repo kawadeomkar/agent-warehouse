@@ -860,10 +860,11 @@ def test_a_list_to_clone_with_no_github_user_is_refused_before_the_run_and_kept_
     assert deploy.deploy(run, names=["alpha"], repos="pub-one") == EXITS["refused"]
     held["github_projects"] = ["pub-one"]
     assert deploy.deploy(run, names=["alpha"]) == EXITS["refused"]
+    assert deploy.deploy(run, names=["alpha"], only="configure") == EXITS["refused"]
     assert capsys.readouterr().err.splitlines() == [
         f"error: {listed} names repositories to clone, but github_username names no GitHub account to compare them"
         " with, so none is cloned: set github_username to the account that owns them."
-        for listed in ("--repos", "github_projects")
+        for listed in ("--repos", "github_projects", "github_projects")
     ]
     for given in ({"tags": "claude_code"}, {"only": "provision"}):
         with pytest.raises(LookupError, match="kept"):
