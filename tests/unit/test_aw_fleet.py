@@ -488,7 +488,7 @@ def test_an_owned_is_made_by_owned_alone_and_never_by_hand_or_a_copy_s_change(fa
         lambda: dataclasses.replace(alpha.owned, vmid=BETA),
         lambda: copy.replace(alpha.owned, vmid=BETA),
     ):
-        with pytest.raises(TypeError, match="made by ownership.owned, built or aged alone"):
+        with pytest.raises(TypeError, match="made by ownership.owned, built, aged or replaced alone"):
             made()
     with pytest.raises(dataclasses.FrozenInstanceError):
         alpha.owned.vmid = BETA
@@ -994,17 +994,20 @@ def test_requested_returns_a_target_for_a_change_through_owned_and_the_one_rule_
     assert "owned" in called
     # The one check is pve/ownership.py's refusal, which owned raises: nothing here holds a record to the VM it is in,
     # and there no function but refusal reads the UUID a record names (and build_refusal, built_refusal and
-    # aged_refusal, which judge a build VM and an image by the same rule), nor makes an Owned but owned, built and
-    # aged (card E18), nor a Building but building, each through its own type's constructor alone.
+    # aged_refusal, which judge a build VM and an image by the same rule, and replaced_refusal, card E17's), nor makes
+    # an Owned but owned, built, aged (card E18) and replaced, nor a Building but building, each through its own type's
+    # constructor alone.
     assert _reading("uuid") == set() and _reading("record_uuid", OWNERSHIP) == {
         "refusal",
         "build_refusal",
         "built_refusal",
         "aged_refusal",
+        "replaced_refusal",
     }
     tree = ast.parse(OWNERSHIP.read_text())
     scopes = [("", tree.body), *((node.name, node.body) for node in tree.body if isinstance(node, ast.ClassDef))]
-    for key, makers, made in (("_MINT", ("owned", "built", "aged"), "Owned"), ("_BUILDING", ("building",), "Building")):
+    minted = ("owned", "built", "aged", "replaced")
+    for key, makers, made in (("_MINT", minted, "Owned"), ("_BUILDING", ("building",), "Building")):
         making = {
             (scope, function.name)
             for scope, body in scopes

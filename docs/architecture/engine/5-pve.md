@@ -454,7 +454,10 @@ a build VM a run left, which may run and which Proxmox refuses to delete running
 VM of the fleet's, no old golden is changed or stopped, and the one other VM an `aged` `Owned` is made of, a build VM,
 is stopped only on its way to its deletion (`engine/golden.py`'s `_delete`, the one stop golden's code sends). The age is judged by the
 caller, from the same read, whose digest the deletion holds, and the stop too. `Member.read` reads a template's record too, which these alone
-read: `refusal` and `build_refusal` refuse a template first.
+read: `refusal` and `build_refusal` refuse a template first. A fourth road, `replaced(member, template_id)`, is the
+seed route's rebuild's alone (card E17): this engine's base template at its ID, a template whose record is a
+template's naming its own UUID and carrying it alone; the client takes it as an `aged` one (`DELETED_ONLY`), for its
+deletion alone, and `replaced_refusal` says why not.
 `tests/unit/test_aw_ownership.py` holds each refusal, a record judged alike whichever reader read it, the records the
 typed reader refuses among them, the first form owned by its run's job and clone's task alone, an `Owned` made by
 `owned` alone and a `Building` by `building` alone of the asking run's own build VM, its record the build's or the
@@ -685,7 +688,7 @@ follows, a file's task naming its volume (`storage:content/name`, `Task.volume`)
   `VM.Config.HWType`, which the seed route's grant names; `vmid`, `pool` and `tags` are a row's of no privilege.
   `download_url`'s second way through, `Sys.Audit` and `Sys.Modify` together on `/`, has no row, on purpose: nothing
   of the project's is granted on `/`. The person grants them on one storage, in a line of `init`'s plan of its own
-  (E17). Under enforcement the fake holds the engine's token to `ENGINE_ROWS`, these with `CALLS`, and keeps what it
+  (E17): `SEED_ROUTE`, by the kind of path, the one table `access.py` makes the seed route's roles from. Under enforcement the fake holds the engine's token to `ENGINE_ROWS`, these with `CALLS`, and keeps what it
   was sent (`tests/unit/test_aw_pve_storage.py`).
 
 **The access script's fixed text: `script.py`.** The script `init` runs on a host as root (16.4, `engine/access.py`'s

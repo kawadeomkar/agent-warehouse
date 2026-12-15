@@ -60,7 +60,9 @@ naming its own UUID and carrying it alone. Its age is its caller's to judge, by 
 template, a build VM a run left, which may run, is stopped too on the way to its deletion, the stop holding that digest
 as the deletion does, and a golden's never (`Owned.template`). `built_refusal` and `aged_refusal` say why not. A
 template's record is read as any member's is, which only these two read: `refusal` and `build_refusal` refuse a template
-first.
+first. A third road, `replaced(member, template_id)`, for the seed route's rebuild alone (card E17): this engine's base
+template at its ID, a template whose record is a template's naming its own UUID and carrying it alone, deleted as an
+aged one is and never stopped; `replaced_refusal` says why not.
 
 Plain code: the standard library, and of the package pve/record.py's rules and pve/answers.py's records of what was read
 alone; nothing of engine/, and not the client, which imports it (tests/unit/test_aw_ownership.py).
@@ -76,6 +78,7 @@ from .answers import Task, VmConfig
 
 __all__ = [
     "BUILD_NOTES",
+    "DELETED_ONLY",
     "IDENTITY",
     "KIND",
     "ROADS",
@@ -93,6 +96,8 @@ __all__ = [
     "image_vm",
     "owned",
     "refusal",
+    "replaced",
+    "replaced_refusal",
 ]
 
 # The kind of guest the fleet's members are: a Proxmox VM (card J3 adds the machine that is none).
@@ -107,10 +112,12 @@ TEMPLATE = "template"
 IDENTITY = "agent-warehouse-"
 # What an Owned made by anything but owned() is told.
 MADE_BY_OWNED = (
-    "an Owned is made by ownership.owned, built or aged alone, from a member its check passed: never by hand, nor by"
-    " dataclasses.replace of one"
+    "an Owned is made by ownership.owned, built, aged or replaced alone, from a member its check passed: never by"
+    " hand, nor by dataclasses.replace of one"
 )
-ROADS = ("owned", "built", "aged")
+ROADS = ("owned", "built", "aged", "replaced")
+# §16.5
+DELETED_ONLY = ("aged", "replaced")
 BUILD_NOTES = "A golden image's build VM of the job {job}, which no fleet command reaches."
 # What a Building made by anything but building() is told.
 MADE_BY_BUILDING = (
@@ -551,3 +558,37 @@ def aged(member: Member) -> Owned:
     if not member._read:
         raise TypeError(NOT_READ)
     return Owned(member, _MINT, "aged")
+
+
+def replaced_refusal(member: Member, template_id: int) -> str:
+    """Why member is not this engine's base template at template_id, which the seed route's rebuild deletes first,
+    "" where it is (the module's docstring)."""
+    said = member.said
+    if member.kind != KIND:
+        return f"{said} is no Proxmox VM, which is all this host's runs change"
+    if member.vmid != template_id:
+        return f"{said} is not at the base template's ID, {template_id}: no rebuild of it deletes it"
+    if member.unread:
+        return member.unread
+    if not member.template or member.recorded != TEMPLATE:
+        return (
+            f"{said} is no template with a record of this engine's base template in its notes, so this fleet did not"
+            " make it as one: no rebuild deletes it"
+        )
+    if not member.uuid or not member.record_uuid or block.copied({"uuid": member.record_uuid}, member.uuid):
+        return f"{said}'s {member.recorded} record does not name its own UUID, so it is a copy: it is never deleted"
+    return _twins(member)
+
+
+def replaced(member: Member, template_id: int) -> Owned:
+    """The Owned this engine's base template at template_id is deleted through before the seed route builds it
+    again: NotOwned, saying why, where replaced_refusal() says it is not one; TypeError for a member no reader made
+    (Member.read)."""
+    if not isinstance(member, Member):
+        raise TypeError("replaced() judges a Member, what a reader read of a member of the pool")
+    why = replaced_refusal(member, template_id)
+    if why:
+        raise NotOwned(why)
+    if not member._read:
+        raise TypeError(NOT_READ)
+    return Owned(member, _MINT, "replaced")

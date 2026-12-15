@@ -355,6 +355,24 @@ def test_the_base_template_the_api_route_created_and_recorded_is_its_run_s_and_a
         owned(_read(template), job=JOB, clone=made_by)
 
 
+def test_the_seed_route_s_rebuild_deletes_this_engine_s_base_template_at_its_id_alone() -> None:
+    """Card E17: replaced takes a template whose record is the base template's, naming its own UUID, at the ID the
+    rebuild names, for its deletion alone; never another ID, a VM that is no template, a golden, or a copy."""
+    base = _notes(kind="template", stage=None, job=JOB, build="1")
+    taken = ownership.replaced(_read(base, template=True), 9010)
+    assert (taken.road, taken.vmid, taken.uuid) == ("replaced", 9010, UUID) and "replaced" in ownership.DELETED_ONLY
+    for member, says in (
+        (_read(base, template=True), "is not at the base template's ID, 9011"),
+        (_read(base), "is no template with a record of this engine's base template"),
+        (_read(_notes(kind="golden", stage=None, job=JOB, build="1"), template=True), "is no template with a record"),
+        (_read(base, template=True, uuid=OTHER), "template record does not name its own UUID"),
+    ):
+        template_id = 9011 if "9011" in says else 9010
+        assert says in ownership.replaced_refusal(member, template_id), ownership.replaced_refusal(member, template_id)
+        with pytest.raises(NotOwned):
+            ownership.replaced(member, template_id)
+
+
 # ------------------------------------------------------------------------------------- the rules by scans ----
 
 

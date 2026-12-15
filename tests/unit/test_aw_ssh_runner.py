@@ -2114,14 +2114,15 @@ def _names_ssh(source: str, kind_named: bool = False) -> list[str]:
 # The modules that name ssh as a value of their own, never the program, each with why. There the bare word alone
 # passes: a path to ssh, a command line that starts with it, and a start of the ssh kind are found as anywhere else.
 SSH_AS_A_VALUE = {
-    "lib/claude_vm/fleet/registry.py": "the settings table: ssh is github_projects_clone_protocol's choice",
+    "lib/claude_vm/fleet/registry.py": "the settings table: ssh is github_projects_clone_protocol's choice, and"
+    " proxmox_template_route's default and choice (card E17)",
     "lib/claude_vm/cli/status_inputs.py": "aw status's settings: ssh is the key of Tailscale's SSH setting; the program"
     " is the runner's SSH_PROGRAM",
 }
 BARE = ": 'ssh'"
 # How many bare words each module of SSH_AS_A_VALUE holds, each a value its reason names: one more is a finding the
 # exemption would let through unseen (review/code/D3.md 7).
-SSH_BARE = {"lib/claude_vm/fleet/registry.py": 1, "lib/claude_vm/cli/status_inputs.py": 1}
+SSH_BARE = {"lib/claude_vm/fleet/registry.py": 3, "lib/claude_vm/cli/status_inputs.py": 1}
 
 
 def test_a_child_named_ssh_is_started_only_in_ssh() -> None:

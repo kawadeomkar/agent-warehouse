@@ -600,11 +600,11 @@ file, where an upload of a name already there replaces it without a word. pycdli
 install that runs the engine has it (card E16), imported by `build` alone. `tests/unit/test_aw_engine_seed.py` holds
 it, a fixed input's digest among it, so that a pycdlib that changes any byte is taken on purpose.
 
-**The base template through the API: `template.build_by_api`** (card E16, the add-on's, on base-next; no run calls it
-until the route is the default). It builds what `build` builds, with no root on the host, through the client
+**The base template through the API: `template.build_by_api`** (card E16, the add-on's, on base-next; a run calls it
+only under `proxmox_template_route: api`, card E17). It builds what `build` builds, with no root on the host, through the client
 `pve/storage.py`'s `Files`, as experiment 8 did on Proxmox VE 9.2.27. Under the host's template section, `compare`
-judges first, and only a missing or unseen template is built: one that differs is refused with its sentence, since
-removing it through the API needs a road of ownership no card has made yet. The image's SHA-256 is worked out on this
+judges first, and only a missing or unseen template is built: one that differs is refused with its sentence. The
+seed route (below) removes a template that differs before it calls it. The image's SHA-256 is worked out on this
 computer as `build`'s is. The image and the seed go on one storage that takes both `iso` and `import`, the one named or
 the one there is: the fleet's storage takes VM disks alone; where the one that takes ISO images takes no imports, the
 run prints the administrator's one change, `pvesm set <storage> --content <its content>,import`, and never makes it.
@@ -632,6 +632,26 @@ follow its `stopping`, so a first Ctrl-C acts at once, says the VM is being remo
 that the VM was removed. `compare` then judges the template the same as its settings would build it, which is equal to
 `build`'s in every judged field; the cloud-init drive and the boot order are not judged.
 `tests/unit/test_aw_engine_template.py` holds it against the fake.
+
+**The seed route: `proxmox_template_route: api`** (card E17, the add-on's, on base-next; `ssh` stays the default). The
+setting is each host's, and `proxmox_template_file_storage` names the storage the files go on. `init`'s plan offers the
+route's grant as a line of its own with its own yes or no, asked before the rest (`SEED_GRANT`), naming the storage,
+the privileges (`privileges.py`'s `SEED_ROUTE`: `Datastore.AllocateTemplate` and `Datastore.Audit` on the storage,
+`Sys.AccessNetwork` on the node, `VM.Config.CDROM`, `.HWType` and `.Network` on the pool), that a rebuild's files stay,
+and the image's size beside the host's `/var/tmp`, which holds an upload whole while it arrives. Each set is an exact
+role of the engine's own granted on its one path, to the user and the token (`AgentWarehouseFiles`,
+`AgentWarehouseFetch`, `AgentWarehouseSeed`); the access script takes it as `--files <storage>`, and `--files ''`, the
+line declined, makes the rest of the list without it. `ensure` on the route asks the token's own permissions on the
+three paths (`GET /access/permissions`, which asks none): with the grant, a `deploy` with nobody there builds by
+`build_by_api`; without it, a run with no terminal refuses with `Compared.unbuilt`'s sentence naming what is lacking on
+which path, and one at a terminal names `aw init`'s line, nothing created either way. An administrator's login at the
+terminal (card E9) is the way the route has not yet taken. A template that differs under `proxmox_template_rebuild:
+true` is removed first, through 16.5's `replaced` road, held to the UUID `compare` judged, and built again at the same
+ID: removed before the files are put, so a put that fails leaves none, and the next run builds it. A rebuild leaves the
+earlier image and seed on the storage, since the token may not delete a file there (`Datastore.Allocate` reaches every
+file of the storage): after the build the run says each `aw-image-` or `aw-seed-` volume the storage held before that
+the new template was not built from, for an administrator's `pvesm free`. A build VM a cut run left at the ID is
+`build_by_api`'s own to remove (card E16).
 
 **A computer's key put on VMs: `init --rekey`, `rekey.py`** (card D16, the add-on's, on base-next). On a computer that
 holds the fleet's folder but no key its VMs take, a replacement computer above all, `aw init --rekey <names>` adds this

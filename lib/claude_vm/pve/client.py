@@ -109,7 +109,7 @@ from .answers import (
     Version,
     VmConfig,
 )
-from .ownership import Building, Owned
+from .ownership import DELETED_ONLY, Building, Owned
 
 __all__ = [
     "TASK_ENDED",
@@ -541,7 +541,7 @@ def _owned(vm: Owned, *, deleting: bool = False, stopping: bool = False) -> tupl
             "a VM is written to only as an Owned, which the one check alone makes (pve/ownership.py's owned): never a"
             " target a read gave, a configuration or a VMID"
         )
-    if vm.road == "aged" and not (deleting or (stopping and not vm.template)):
+    if vm.road in DELETED_ONLY and not (deleting or (stopping and not vm.template)):
         raise TypeError(
             f"{vm.said} was judged an image its age may delete (pve/ownership.py's aged): it is deleted, never written,"
             " and stopped first only where it is a build VM, no template"
@@ -1175,7 +1175,7 @@ class Proxmox:
         start is; an aged() one, a build VM a run left on its way to its deletion, to the digest its age was judged on
         too, as a deletion is: Changed, nothing sent, where its configuration changed since."""
         node, vmid = _owned(vm, stopping=True)
-        self._held(vm, node, vmid, undone="stop" if vm.road == "aged" else "")
+        self._held(vm, node, vmid, undone="stop" if vm.road in DELETED_ONLY else "")
         return answers.task(self._send("POST", f"nodes/{node}/qemu/{vmid}/status/stop", vmid), node, "stop", vmid)
 
     def to_template(self, vm: Building) -> Task:

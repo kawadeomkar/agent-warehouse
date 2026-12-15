@@ -107,7 +107,7 @@ from claude_vm import proxmox
 from claude_vm.engine import template
 from claude_vm.engine.record import Record
 from claude_vm.fleet import hosts, overrides, paths, registry
-from claude_vm.pve import commands, ownership, pin
+from claude_vm.pve import commands, ownership, pin, privileges
 from claude_vm.pve import record as block
 from claude_vm.pve import template as judging
 from claude_vm.pve.client import Proxmox, Token
@@ -1816,13 +1816,10 @@ def test_at_a_terminal_with_no_root_ssh_it_says_what_would_give_one_and_builds_n
 
 # ------------------------------------------------------------------------------------- the API's build ----
 
-# The seed route's grants beside init's (tests/unit/test_aw_pve_storage.py's, and the cloud-init drive's VM.Config.CDROM
-# on the pool): the image and the seed on local, which takes iso and import, the disk on the fleet's storage.
-API_GRANTS = (
-    ("/storage/local", "Datastore.AllocateTemplate,Datastore.Audit"),
-    ("/nodes/pve", "Sys.AccessNetwork"),
-    (f"/pool/{ENGINE_POOL}", "VM.Config.Network,VM.Config.HWType,VM.Config.CDROM"),
-)
+# The seed route's grants beside init's, as init's plan grants them (pve/privileges.py's SEED_ROUTE, card E17): the
+# image and the seed on local, which takes iso and import, the disk on the fleet's storage.
+SEED_PATHS = {"storage": "/storage/local", "node": "/nodes/pve", "pool": f"/pool/{ENGINE_POOL}"}
+API_GRANTS = tuple((SEED_PATHS[kind], ",".join(held)) for kind, held in privileges.SEED_ROUTE)
 API_IMAGE = b"the stock cloud image, as its vendor serves it\n" * 64
 API_URL = "https://images.example/noble-server-cloudimg-amd64.img"
 BUILD_JOB = "e16a0b1c2d3e4f50"
@@ -1909,13 +1906,13 @@ class Api:
 
 
 @pytest.fixture
-def api(tmp_path, pki, home, monkeypatch):
+def api(tmp_path, pki, home, monkeypatch, request):
     """The fake as Api gives it, the seal powering a VM booted from its seed off on its second read of its status, its
     agent answering from the first; the host lab's host.yml, which made is recorded in; the build's deadline and its
-    polls short, and the host's template section a section of no lock (the lock is build's, held by E12's tests)."""
+    polls short, and the host's template section a section of no lock (the lock is build's, held by E12's tests).
+    Indirectly given False, the seed route's grant is left out."""
     import contextlib
 
-    from claude_vm.pve import privileges
     from claude_vm.pve.storage import Files
 
     @contextlib.asynccontextmanager
@@ -1932,7 +1929,7 @@ def api(tmp_path, pki, home, monkeypatch):
         engine_grant(base, "/vms", "VM.Audit")
         engine_grant(base, f"/storage/{STORAGE}", ",".join(sorted(privileges.needed("storage"))))
         engine_grant(base, "/sdn/zones/localnetwork/vmbr0", ",".join(sorted(privileges.needed("bridge"))))
-        for path, held in API_GRANTS:
+        for path, held in API_GRANTS if getattr(request, "param", True) else ():
             engine_grant(base, path, held)
         _pve(base, "PUT", "fake/agent-ready-after", polls=0)
         _pve(base, "PUT", "fake/seal", after=1)
@@ -2123,3 +2120,46 @@ def test_through_the_api_a_run_stopped_while_its_build_vm_runs_removes_it_at_onc
     lines = [str(line) for line in api.said]
     assert any(template.CUT.format(vmid=FREE) in line for line in lines), lines
     assert any(f"The build VM (VMID {FREE}) was removed." in line for line in lines), lines
+
+
+# ------------------------------------------------------------------------------------------ the seed route ----
+
+
+def _seed_route(api: Api, *, terminal: bool, **changes: object) -> template.Compared:
+    """ensure on the seed route (card E17), its files on local, as deploy's template stage runs it."""
+    settings = api.settings(proxmox_template_route="api", proxmox_template_file_storage="local", **changes)
+    ensured = template.ensure(_ApiRun(api.said), api.host, settings, terminal=terminal)  # type: ignore[arg-type]
+    return asyncio.run(ensured)
+
+
+def test_on_the_seed_route_a_run_with_no_terminal_and_the_grant_builds_it_and_rebuilds_a_difference(api) -> None:
+    """With nobody there and the grant, a missing template is built; a difference is then rebuilt at the same ID, the
+    old template removed by ownership.replaced first, and the seed the new one was not built from left on the storage
+    and said by its volume ID."""
+    built = _seed_route(api, terminal=False)
+    assert (built.outcome, built.template_id) == (template.SAME, FREE)
+    (first_seed,) = (name for name in api.kept() if name.startswith("local:iso/"))
+    again = _seed_route(api, terminal=False, proxmox_template_customize_packages=("qemu-guest-agent", "jq"))
+    assert again.outcome == template.SAME and again.identity != built.identity
+    assert ("DELETE", f"nodes/pve/qemu/{FREE}") in api.writes()
+    assert api.fleet.config(FREE)["template"] == 1 and len(api.kept()) == 3
+    said = " ".join(str(line) for line in api.said)
+    assert f"stay where they are, since the token may not delete what it put there: {first_seed}." in said, said
+    assert "It was removed, to be built again at the same ID." in said, said
+
+
+@pytest.mark.parametrize(
+    ("api", "terminal"), [(False, False), (False, True)], ids=["nobody", "terminal"], indirect=["api"]
+)
+def test_on_the_seed_route_without_the_grant_nothing_is_created_and_the_sentence_names_the_storage(
+    api, terminal
+) -> None:
+    with pytest.raises(template.Refused) as refused:
+        _seed_route(api, terminal=terminal)
+    said = str(refused.value)
+    assert "Datastore.AllocateTemplate on /storage/local" in said and "Sys.AccessNetwork on /nodes/pve" in said, said
+    if terminal:
+        assert "aw init offers it as a line of its plan" in said, said
+    else:
+        assert "the engine's token lacks the seed route's grant with nobody asked" in said, said
+    assert api.writes() == [] and api.kept() == [] and FREE not in api.guests()

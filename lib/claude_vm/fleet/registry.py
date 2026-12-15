@@ -1275,6 +1275,25 @@ ADDED: tuple[Row, ...] = (
         "says each, with the line that removes it.",
         choices=("node", "pool"),
     ),
+    _host(
+        "proxmox_template_route",
+        "str",
+        "ssh",
+        "proxmox_template",
+        "How the base template is built: ssh, over root SSH to the host, with the image tool there; api, through the "
+        "API with a small seed ISO and nothing of root's, its files on proxmox_template_file_storage, so that a deploy "
+        "with nobody there rebuilds it where init's plan granted the token that storage (the add-on's route).",
+        ("ssh", "api"),
+    ),
+    _host(
+        "proxmox_template_file_storage",
+        "str",
+        "",
+        "proxmox_template",
+        "With proxmox_template_route: api, the storage the image and the seed go on, one that takes iso and import, "
+        "never the one for VM disks; init offers the token Datastore.AllocateTemplate and Datastore.Audit on it, as a "
+        "line of its plan of its own. Empty: the one storage the token may see that takes both, and nothing granted.",
+    ),
     _fleet(
         "vm_label",
         "str",

@@ -1228,6 +1228,13 @@ READ_SECONDS = runner.SECONDS
 RUN_SECONDS = 600.0
 # The question.
 SET_UP = "Set it up now?"
+# §16.4
+SEED_GRANT = "Grant the seed route's privileges too?"
+SEED_WHY = {
+    "storage": "to put the base template's image and seed there, each named by its digest, and read them",
+    "node": "for the host to fetch the image from its URL",
+    "pool": "for the build VM's network card, its hardware and the CD-ROM its seed is on",
+}
 # A dry run's own lines that say what the question says itself, left out of it: the script says them to a person who
 # runs it by hand.
 DRY_RUN_HEADS = ("The commands this would run", "the token's line prints JSON")
@@ -1483,6 +1490,62 @@ def _plan(listed: Sequence[access.Object], commands: Sequence[Sequence[str]], sc
     lines = [f"  {_described(obj)}: {changes.pop((obj.what, obj.id), 'there')}" for obj in listed]
     lines += [f"  the {what} {name}: {state}" for (what, name), state in changes.items()]
     return [*lines, f"  {SCOPE_SAID[scope]}"]
+
+
+def _seeded(words: Sequence[str]) -> bool:
+    """Whether one of the script's commands makes or changes a role of the seed route's grant, or grants one."""
+    named = _object_of(words)
+    if named is None or named[0] not in ("role", "grant"):
+        return False
+    return (named[1] if named[0] == "role" else named[1].split(" ")[1]) in access.SEED_ROLES.values()
+
+
+def _seed_lines(host: access.Host) -> list[str]:
+    """The seed route's grant as its own line of the plan (card E17): what it lets the token do, what it cannot."""
+    on = {"storage": f"/storage/{host.files}", "node": f"/nodes/{host.node}", "pool": f"/pool/{host.pool}"}
+    return [
+        "proxmox_template_route is api: the base template is built through the API, with nothing of root's, so that a"
+        " deploy with nobody there builds it again. For that the token is granted, beside the rest of the plan:",
+        *(f"  {', '.join(held)} on {on[kind]}, {SEED_WHY[kind]}" for kind, held in privileges.SEED_ROUTE),
+        f"It cannot delete what it puts on {host.files}, which asks Datastore.Allocate, never granted: each rebuild"
+        " leaves the old image and seed there, named by their digests and said by the run, for an administrator to"
+        " remove. The image lies there whole (Ubuntu 24.04's server image was 580 MiB and 26.04's 807 MiB in"
+        " experiment 8), and an upload is held whole in the host's /var/tmp while it arrives.",
+        "n, or Enter, makes the rest of the plan without it: a deploy with nobody there then refuses to build the base"
+        " template, saying what the token lacks, and init asks again.",
+    ]
+
+
+def _words(lines: Sequence[str]) -> list[list[str]]:
+    """Each of a dry run's lines as shlex splits it: ValueError for one it cannot."""
+    return [shlex.split(each) for each in lines]
+
+
+async def _seed_line(
+    asking: _Asking,
+    host: access.Host,
+    planned: tuple[list[list[str]], list[str]],
+    dry_run: Callable[[list[str]], Awaitable[runner.Result]],
+    unanswered: Callable[[runner.Result], str],
+) -> tuple[list[str], access.Host, list[list[str]], list[str]]:
+    """The seed route's line asked apart where the dry run grants it (card E17): with a y, the plan as it is; else the
+    options that decline it, the host without it, and the dry run's commands and sayings again. _NotOffered where
+    that dry run does not answer."""
+    commands, sayings = planned
+    if not any(_seeded(each) for each in commands):
+        return [], host, commands, sayings
+    if await asking.ask(_question(_seed_lines(host), SEED_GRANT, colon=False), NO, _yes_no()) == YES:
+        return [], host, commands, sayings
+    declined = ["--files", ""]
+    dry = await dry_run(declined)
+    if not (isinstance(dry, runner.Done) and dry.status == 0):
+        raise _NotOffered(unanswered(dry))
+    try:
+        commands = _words(dry.lines)
+    except ValueError:
+        raise _NotOffered(unanswered(dry)) from None
+    sayings = [each for each in _said_lines(dry) if not each.startswith(DRY_RUN_HEADS)]
+    return declined, dataclasses.replace(host, files=""), commands, sayings
 
 
 def _token_line(words: Sequence[str], full_id: str) -> bool:
@@ -2030,6 +2093,14 @@ async def _offer(
                     ]
                 )
             )
+        files = host.files
+        declined, host, commands, sayings = await _seed_line(
+            asking,
+            host,
+            (commands, sayings),
+            lambda words: shell([*SH, "--dry-run", *extra, *again, *no_token, *words], script, READ_SECONDS),
+            lambda dry: _unanswered(address, dry, _way_on(found, typed, again, carried)),
+        )
         if not commands:
             said_now = [each for each in sayings if not each.startswith(NOTHING_TO_DO)]
             if said_now:
@@ -2043,6 +2114,8 @@ async def _offer(
 
     by_hand = said(NOT_TAKEN, {"init": _with_pool(typed)}) if again else _by_hand(address, host_flag, carried)
     appended = any((named := _object_of(each)) is not None and named[0] == "role" and not named[2] for each in commands)
+    unseeded = [f"  the seed route's grant on {files}: declined, so a deploy with nobody there builds no template"]
+    unseeded = unseeded if declined else []
     lines = [
         said(
             "{init} can set up the API access the engine uses on {address}, as root over SSH.",
@@ -2051,6 +2124,7 @@ async def _offer(
         *shown,
         "What it uses there, each object with its privileges, and what is there already:",
         *_plan(access.objects(host), commands, host.audit_scope),
+        *unseeded,
         "It would run there, adding only what is missing:",
         *(f"  {each}" for each in dry.lines),
         *(["The script says:", *(f"  {each}" for each in sayings)] if sayings else []),
@@ -2099,7 +2173,7 @@ async def _offer(
             {"address": address, "token": full_id, "init": _init()},
         )
     async with asking.running.shield(f"setting up the API access on {address}"), _said_if_ended(asking, ended, secured):
-        result = await shell([*SH, *extra, *again, *no_token], script, RUN_SECONDS)
+        result = await shell([*SH, *extra, *again, *no_token, *declined], script, RUN_SECONDS)
         # test: tests/unit/test_aw_back_edges.py::test_no_back_edge_out_of_the_exception_table_skips_a_cleanup
         ran, finished, made_now, token_said, token_made, remade = _ran_of(result, full_id)
         if isinstance(result, runner.Done) and not token_made:

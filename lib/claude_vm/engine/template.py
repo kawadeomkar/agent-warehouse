@@ -71,7 +71,9 @@ cannot build it, and the `deploy --only template` line to run at a terminal. Eve
 the stage's failure, and a report after it records `aw deploy --only template` as the run's NEXT STEPS line (matter
 `template`, engine/report.py's say), and no run clones from a template that is to be built and was not: ensure
 returns only a usable template, or raises. Refused before anything is built; Failed where the build began and did not
-end well.
+end well. On the seed route (`proxmox_template_route: api`, card E17) the standing way is the token's grant on
+`proxmox_template_file_storage`, the node and the pool, asked of Proxmox itself, and `build_by_api` builds, a template
+that differs removed first through `ownership.replaced`.
 """
 
 from __future__ import annotations
@@ -89,7 +91,7 @@ from typing import TYPE_CHECKING, TypeGuard, cast
 from .. import proxmox
 from ..fleet import hosts, paths
 from ..fleet.opened import sentence
-from ..pve import answers, commands, ownership
+from ..pve import answers, commands, ownership, privileges
 from ..pve import record as block
 from ..pve import template as judging
 from ..pve.answers import Resource, Task, VmConfig
@@ -113,6 +115,7 @@ from ..pve.template import (
 from ..runs import lock_sets, locks
 from ..runs.stages import DEPLOY, Declared
 from ..schema import printer
+from ..schema.words import Line
 from ..ssh import runner
 from ..text import one_line
 from ..vendors import downloads, proxy, trust
@@ -122,7 +125,7 @@ from . import record, report, routes
 if TYPE_CHECKING:
     from ..pve.storage import Files
     from ..runs.attached import Context
-    from .fleet import Host
+    from .fleet import Host, Target
 
 __all__ = [
     "BUILD",
@@ -1077,6 +1080,92 @@ async def build_by_api(
 
 # ------------------------------------------------------------------------------------------- ensure ----
 
+# §16.4
+OURS = re.compile(r"[a-z][a-z0-9._-]*:(?:import/aw-image-[0-9a-f]{64}[.]qcow2|iso/aw-seed-[0-9a-f]{64}[.]iso)")
+LEFT = (
+    "The files of earlier builds stay where they are, since the token may not delete what it put there: {files}. "
+    "An administrator removes each that no build still needs, as root on the host: pvesm free <volume>."
+)
+
+
+async def _by_api(ctx: Context, host: Host, settings: Mapping[str, object], found: Compared, storage: str) -> Compared:
+    """build_by_api on the seed route (card E17), through the run's own connection: a template that differs removed
+    first (ownership.replaced), and after the build each earlier image or seed left on storage said by its volume."""
+    import asyncio
+
+    from ..pve.storage import Files
+
+    files = Files.over(host.client)
+    on = host if files is host.client else dataclasses.replace(host, client=files)
+    base = judging.Base.of(settings, pool=host.pool, host_flag=host.host_flag)
+    held = await asyncio.to_thread(_volumes, files, base.node, storage)
+    if found.outcome == DIFFERENT:
+        await asyncio.to_thread(_replace, on, base, found)
+        report.say(ctx, None, STAGE, f"{found.said()} It was removed, to be built again at the same ID.", "")
+    built = await build_by_api(ctx, on, settings, storage=storage)
+    used = await asyncio.to_thread(_used, on, base, settings, storage)
+    left = sorted(each for each in held - used if OURS.fullmatch(each))
+    if left:
+        report.say(ctx, None, STAGE, LEFT.format(files=", ".join(left)), "")
+    return built
+
+
+def _volumes(client: Files, node: str, storage: str) -> set[str]:
+    """Every volume storage holds now; none where it cannot be read, which build_by_api then says."""
+    try:
+        listed = client.read(f"nodes/{node}/storage/{storage}/content").data
+    except (ProxmoxError, TransportError):
+        return set()
+    return {str(entry.get("volid")) for entry in listed if isinstance(entry, Mapping)}
+
+
+def _used(host: Host, base: judging.Base, settings: Mapping[str, object], storage: str) -> set[str]:
+    """The image and the seed the template now at the ID was built from, by the image its record names."""
+    from . import seed
+
+    try:
+        made = record.read(host.client.config(base.node, base.template_id, host.nic))
+        named = made.image if made is not None else ""
+    except (record.Unreadable, ProxmoxError, TransportError):
+        named = ""
+    image = _Image.of(settings, base.template_id)
+    user = seed.user_data(image.packages)
+    seeded = seed.build(user, seed.meta_data(user)).name
+    return {f"{storage}:import/{seed.image_name(named)}", f"{storage}:iso/{seeded}"} if named else set()
+
+
+def _at_the_id(host: Host, base: judging.Base) -> Target | None:
+    from . import fleet
+
+    at = [each for each in fleet.members(host) if each.vmid == base.template_id and each.node == base.node]
+    return at[0] if at else None
+
+
+def _replace(host: Host, base: judging.Base, found: Compared) -> None:
+    """The template at the base template's ID deleted through ownership.replaced, held to the UUID found judged:
+    Refused, nothing deleted, where it changed since or Proxmox refused."""
+    from . import fleet
+    from .golden import Failed as Unread
+    from .golden import _delete
+
+    def now() -> fleet.Owned:
+        target = _at_the_id(host, base)
+        if target is None:
+            raise fleet.NotOwned(f"no member of the pool {base.pool} is at ID {base.template_id} any more")
+        return fleet.replaced(target, base.template_id)
+
+    try:
+        owned = now()
+        if owned.uuid != found.identity:
+            raise fleet.NotOwned(f"the guest at ID {base.template_id} is another than the one judged")
+        _delete(host, owned)
+    except (Unread, fleet.NotOwned, fleet.Refused, ProxmoxError, TransportError) as error:
+        raise Refused(
+            f"The base template ({base.template_id}) was not removed to build it again: "
+            f"{one_line(sentence(error), SAID_MOST).rstrip('.')}. Nothing was built."
+        ) from None
+
+
 # The template's stage of deploy, as runs/stages.py's DEPLOY declares it: the host's work, no machine's.
 STAGE = "template"
 # What a refused template stage reports after its failure, which says why: the line to run is NEXT STEPS'.
@@ -1084,6 +1173,8 @@ NOT_MADE = "The base template on {host} was not made, for the reason said above.
 DECLARED = Declared("deploy", tuple(stage for stage in DEPLOY.stages if stage.key == STAGE))
 # Root SSH asked whether it answers in batch mode: one connection that runs nothing but `true`, which says nothing.
 STANDING = runner.Limits(seconds=30.0, silent=None)
+# §16.4
+API = "api"
 
 
 def _no_way(found: Compared, host: Host, why: str) -> str:
@@ -1095,6 +1186,42 @@ def _no_way(found: Compared, host: Host, why: str) -> str:
         f"({why}), and the build runs over it. Give that account this computer's public key on the host "
         "(ssh-copy-id), load the key into ssh-agent where it has a passphrase, or name it in ssh_identity_file; then "
         f"run {line} again."
+    )
+
+
+@dataclasses.dataclass(frozen=True)
+class ByApi:
+    """foreseen's way to build on the seed route: through the API, the files on storage (card E17)."""
+
+    storage: str
+
+
+def _seed_grant(host: Host, settings: Mapping[str, object], base: judging.Base) -> tuple[str, str]:
+    """The seed route's storage, named or the one the token sees, and "" where the token holds the grant there, on the
+    node and on the pool (privileges.SEED_ROUTE); else what it lacks, each privilege with its path."""
+    from ..pve.storage import Files
+
+    client = Files.over(host.client)
+    named = str(settings["proxmox_template_file_storage"] or "")
+    try:
+        files = named or _file_storage(client, base.node, None)
+    except Refused:
+        return "", "proxmox_template_file_storage names no storage, and the token sees none that takes iso and import"
+    on = {"storage": f"/storage/{files}", "node": f"/nodes/{base.node}", "pool": f"/pool/{base.pool}"}
+    lacking: list[str] = []
+    for kind, wanted_there in privileges.SEED_ROUTE:
+        held = client.permissions(on[kind]).privileges
+        lacking += [f"{name} on {on[kind]}" for name in wanted_there if name not in held]
+    return files, ", ".join(lacking)
+
+
+def _ungranted(found: Compared, host: Host, why: str) -> str:
+    """What a run at a terminal says where the token lacks the seed route's grant (why): init offers it."""
+    line = printer.said("{line}", {"line": found.line})
+    init = printer.said("{line}", {"line": Line("init", host_flag=host.host_flag)})
+    return (
+        f"{found.said()} It is not built: the engine's token lacks the seed route's grant ({why}), which "
+        f"proxmox_template_route: api builds it with. {init} offers it as a line of its plan; then run {line} again."
     )
 
 
@@ -1122,9 +1249,9 @@ async def foreseen(
     *,
     terminal: bool,
     target: runner.Target | None = None,
-) -> tuple[Compared, runner.Target | None]:
+) -> tuple[Compared, runner.Target | ByApi | None]:
     """The base template on host as ensure finds it, nothing built: usable, with None; or to be built, with the host's
-    root SSH it is built over. Refused where ensure would refuse it before its build."""
+    root SSH it is built over, or on the seed route ByApi. Refused where ensure would refuse it before its build."""
     import asyncio
 
     try:
@@ -1138,6 +1265,18 @@ async def foreseen(
         return found, None
     if found.refused or found.custom:
         raise Refused(found.said())
+    if settings.get("proxmox_template_route") == API:
+        base = judging.Base.of(settings, pool=host.pool, host_flag=host.host_flag)
+        try:
+            files, why = await asyncio.to_thread(_seed_grant, host, settings, base)
+        except (ProxmoxError, TransportError) as error:
+            held = f"What the token holds on {host.name} could not be read"
+            raise Refused(f"{held}: {one_line(str(error), None)}") from None
+        if why and not terminal:
+            raise Refused(found.unbuilt(host.name, why, seed=True))
+        if why:
+            raise Refused(_ungranted(found, host, why))
+        return found, ByApi(files)
     at, why = await _standing(ctx, host, target)
     if why and not terminal:
         raise Refused(found.unbuilt(host.name, why))
@@ -1154,6 +1293,8 @@ async def _ensured(
         report.say(ctx, None, STAGE, found.said(), "")
         return found
     try:
+        if isinstance(at, ByApi):
+            return await _by_api(ctx, host, settings, found, at.storage)
         return await build(ctx, host, settings, target=at)
     except Refused as error:
         raise Failed(str(error)) from None

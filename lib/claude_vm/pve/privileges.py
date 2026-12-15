@@ -30,7 +30,8 @@ VM's). The first of them is the one init grants and the permission check asks fo
 second way Proxmox lets a token through widens no role.
 
 The storage calls of the seed route (STORAGE_CALLS, card B15) are rows of their own too, apart from CALLS, so that
-needed() reads none of them: the person grants them on one storage, in a line of init's plan of their own (E17), and
+needed() reads none of them: the person grants them on one storage, in a line of init's plan of their own (E17):
+SEED_ROUTE, by the kind of path, the storage the files go on, the node and the pool, never Datastore.Allocate; and
 experiment 8 read them on Proxmox VE 9.2.27, 2026-12-14. Their one kind of their own (STORAGE_KINDS) is source, the
 storage a create imports a disk from or names a CD-ROM's ISO on, which Proxmox checks apart from the storage its disk
 is made on. A create's keys are checked as a configuration's write's are, below, on the pool or the new VM
@@ -75,6 +76,7 @@ __all__ = [
     "ENGINE_ROWS",
     "KINDS",
     "ROWS",
+    "SEED_ROUTE",
     "STORAGE_CALLS",
     "STORAGE_KINDS",
     "Call",
@@ -267,6 +269,12 @@ STORAGE_CALLS = (
     Call("cloud_init_drive", "PUT", CONFIG, "VM.Config.CDROM", "vm", ("ide2",)),
     Call("cloud_init_drive", "PUT", CONFIG, "VM.Config.Cloudinit", "vm", ("ide2", "ipconfig0")),
     Call("remove", "DELETE", f"{FILE}/content/{{volume}}", "Datastore.Allocate", "storage"),
+)
+# §16.5
+SEED_ROUTE = (
+    ("storage", ("Datastore.AllocateTemplate", "Datastore.Audit")),
+    ("node", ("Sys.AccessNetwork",)),
+    ("pool", ("VM.Config.CDROM", "VM.Config.HWType", "VM.Config.Network")),
 )
 ENGINE_ROWS = (*CALLS, *STORAGE_CALLS)
 ROWS = (*CALLS, *ACCESS_CALLS, *STORAGE_CALLS)

@@ -359,7 +359,7 @@ def test_a_refused_host_s_setting_or_secret_names_at_a_terminal_the_host_the_cal
 
 def test_every_refused_name_s_line_for_a_terminal_names_the_host_where_the_name_is_a_host_s(home) -> None:
     """Review 288, medium 1: each row an agent may not change and each secret of the vault's, its line read by aw's own
-    parser. A host's own (13 rows, and its token) names the host asked about, with more than one; any other names
+    parser. A host's own (15 rows, and its token) names the host asked about, with more than one; any other names
     none."""
     paths.fleet_dir(paths.home(REPO)).mkdir(parents=True)
     for many in (True, False):
@@ -372,7 +372,7 @@ def test_every_refused_name_s_line_for_a_terminal_names_the_host_where_the_name_
             said[each.name] = _host_named(found["why"])
             held[each.name] = "attic" if many and "host" in (each.scope, getattr(each, "home", "")) else None
         assert said == held
-        assert len([name for name, host in said.items() if host]) == (14 if many else 0), said
+        assert len([name for name, host in said.items() if host]) == (16 if many else 0), said
 
 
 def test_claude_code_s_version_is_a_version_and_never_another_package(world) -> None:

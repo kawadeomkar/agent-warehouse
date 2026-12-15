@@ -152,6 +152,18 @@ class Files(Proxmox):
     file's naming its volume (storage:content/name). A name already on the storage is replaced without a word, so the
     caller looks before it sends (§16.5)."""
 
+    @classmethod
+    def over(cls, client: Proxmox) -> Files:
+        """client itself where it is a Files, else a Files on client's own connections, its token and its pin: closing
+        either closes both."""
+        if isinstance(client, Files):
+            return client
+        if type(client) is not Proxmox:
+            raise TypeError("the storage calls are sent over the API's own client, pve/client.py's Proxmox")
+        files = cls.__new__(cls)
+        files.__dict__.update(vars(client))
+        return files
+
     def _file_call(
         self,
         method: str,

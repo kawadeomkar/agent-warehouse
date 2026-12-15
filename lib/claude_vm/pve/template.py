@@ -287,18 +287,19 @@ class Compared:
             )
         return " ".join(self.why)
 
-    def unbuilt(self, host: str, why: str) -> str:
+    def unbuilt(self, host: str, why: str, *, seed: bool = False) -> str:
         """What a run with no terminal says where this base template is to be built (missing, unseen, or differing
         under proxmox_template_rebuild: true) and root SSH to host gives the run no standing way to build it (why, in
-        plain words): what it has and what is wanted, as said; that this run cannot build it, and why; and the deploy
-        --only template line to run at a terminal. NEXT STEPS and status say it as it is (card E13)."""
+        plain words), or on the seed route (seed) the token lacks its grant (card E17): what it has and what is wanted,
+        as said; that this run cannot build it, and why; and the deploy --only template line to run at a terminal.
+        NEXT STEPS and status say it as it is (card E13)."""
         if self.custom or self.outcome not in BUILT_FOR or (self.outcome == DIFFERENT and not self.rebuild):
             raise ValueError("only a base template that is missing, unseen or to be rebuilt is built")
         line = said("{line}", {"line": self.line})
+        way = "the engine's token lacks the seed route's grant" if seed else "root SSH to the host does not answer"
         return (
-            f"{self.said()} This run cannot build it on {_plain(host)}: root SSH to the host does not answer with "
-            f"nobody asked ({_plain(why, LINE_MOST)}), and there is no terminal here to ask at. Run {line} at a "
-            "terminal."
+            f"{self.said()} This run cannot build it on {_plain(host)}: {way} with nobody asked "
+            f"({_plain(why, LINE_MOST)}), and there is no terminal here to ask at. Run {line} at a terminal."
         )
 
     def without_drive(self, storage: str) -> str:

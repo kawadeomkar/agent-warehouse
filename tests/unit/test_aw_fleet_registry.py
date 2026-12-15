@@ -314,6 +314,8 @@ PLACED = {
     "machine_claims": ("str", "global", "fleet", "inform", ("inform", "refuse")),
     "agents_vm_cap": ("int", "global", "fleet", 5, ()),
     "proxmox_audit_scope": ("str", "host", "host", "node", ("node", "pool")),
+    "proxmox_template_route": ("str", "host", "host", "ssh", ("ssh", "api")),
+    "proxmox_template_file_storage": ("str", "host", "host", "", ()),
     "vm_label": ("str", "global", "fleet", "agent-warehouse", ()),
     "vm_first_boot_upgrade": ("bool", "global", "fleet", True, ()),
     "destroy_confirm": ("str", "global", "fleet", "yes", ("yes", "names")),

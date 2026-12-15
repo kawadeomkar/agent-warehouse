@@ -141,6 +141,7 @@ __all__ = [
     "open_machines",
     "owned",
     "refusal",
+    "replaced",
     "requested",
 ]
 
@@ -420,6 +421,15 @@ def aged(target: Target) -> Owned:
     read read; NotOwned, saying why; TypeError for a target no read made."""
     try:
         return ownership.aged(_read(target))
+    except ownership.NotOwned as refused:
+        raise NotOwned(refused.sentence) from None
+
+
+def replaced(target: Target, template_id: int) -> Owned:
+    """The Owned this engine's base template at template_id is deleted through before the seed route builds it
+    again: pve/ownership.py's replaced, of what target's read read; NotOwned, saying why."""
+    try:
+        return ownership.replaced(_read(target), template_id)
     except ownership.NotOwned as refused:
         raise NotOwned(refused.sentence) from None
 
