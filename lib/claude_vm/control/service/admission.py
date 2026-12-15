@@ -98,7 +98,7 @@ KINDS: Final = MappingProxyType(
         Kind.EDITOR: Methods(frozenset({HELLO})),
     }
 )
-PAGE: Final = Methods(frozenset({HELLO, HEALTH, GET, APPROVE, START, COMPLETE}), persons=True)
+PAGE: Final = Methods(frozenset({HELLO, HEALTH, GET, APPROVE, START, COMPLETE, FOLLOW}), persons=True)
 
 Seat = tuple[Role, Kind | None]
 
@@ -265,11 +265,17 @@ class Admission:
         await self.api.not_admitted(Caller(frozenset(), uid, Role.BRIDGE), ATTACH)
         return None
 
-    async def page(self, session: bytes) -> Caller | None:
-        """The caller of a request of the page whose session's digest is session: its device's, admitted to the page's
-        set; None where no such session is current or its device is revoked."""
-        row = await self.store.read(functools.partial(_session, session, self.clock()))
+    async def page(self, session: bytes, node: str) -> Caller | None:
+        """The caller of a request of the page from the tailnet node node whose session's digest is session: its
+        device's, admitted to the page's set; None where no such session is current, it was made from another node,
+        or its device is revoked or is not that node's."""
+        row = await self.store.read(functools.partial(_session, session, node, self.clock()))
         return None if row is None else Caller(self.table[Role.SERVICE, None], None, Role.SERVICE, row[0])
+
+    async def node(self, node: str) -> str | None:
+        """The name of the device not revoked whose tailnet node's stable ID is node; None where there is none."""
+        row = await self.store.read(functools.partial(_node, node))
+        return None if row is None else row[0]
 
     async def revoke(self, device: str) -> bool:
         """Marks device revoked, closes its open connections, gives revoked the device, then rewrite the devices left,
@@ -291,11 +297,16 @@ def _device(name: str, connection: sqlite3.Connection) -> tuple[str, str, int | 
     return connection.execute("SELECT kind, fingerprint, revoked_at FROM devices WHERE name = ?", (name,)).fetchone()
 
 
-def _session(digest: bytes, now: int, connection: sqlite3.Connection) -> tuple[str] | None:
+def _node(node: str, connection: sqlite3.Connection) -> tuple[str] | None:
+    return connection.execute("SELECT name FROM devices WHERE node = ? AND revoked_at IS NULL", (node,)).fetchone()
+
+
+def _session(digest: bytes, node: str, now: int, connection: sqlite3.Connection) -> tuple[str] | None:
     return connection.execute(
         "SELECT devices.name FROM sessions JOIN devices ON devices.id = sessions.device "
-        "WHERE sessions.digest = ? AND sessions.expires_at > ? AND devices.revoked_at IS NULL",
-        (digest, now),
+        "WHERE sessions.digest = ? AND sessions.node = ? AND devices.node = sessions.node "
+        "AND sessions.expires_at > ? AND devices.revoked_at IS NULL",
+        (digest, node, now),
     ).fetchone()
 
 
@@ -304,6 +315,7 @@ def _revoke(name: str, now: int, connection: sqlite3.Connection) -> tuple[bool, 
         "UPDATE devices SET revoked_at = ? WHERE name = ? AND revoked_at IS NULL", (now, name)
     ).rowcount
     kept = connection.execute(
-        "SELECT name, kind, public_key, fingerprint FROM devices WHERE revoked_at IS NULL ORDER BY name"
+        "SELECT name, kind, public_key, fingerprint FROM devices "
+        "WHERE revoked_at IS NULL AND public_key IS NOT NULL ORDER BY name"
     ).fetchall()
     return marked == 1, tuple(Device(*row) for row in kept)

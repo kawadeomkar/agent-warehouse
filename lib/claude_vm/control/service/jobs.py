@@ -188,6 +188,13 @@ class Jobs:
         row = await self.store.read(functools.partial(_state, job))
         return None if row is None else row[0]
 
+    async def followable(self, job: str, caller: api.Caller) -> str | None:
+        """None where caller may follow job, as job.follow admits it; else the code that refuses it, job.unknown for a
+        job there is not or an ID not of a job's form."""
+        if not patterns.full("job_id", job):
+            return UNKNOWN
+        return await self.store.read(functools.partial(_followable, job, caller))
+
     async def recover(self) -> dict[str, str]:
         """Each job the service's last run left open settled, each on its own, and watched while its unit lives or its
         settling failed (given to fault): the state of each, by its ID."""

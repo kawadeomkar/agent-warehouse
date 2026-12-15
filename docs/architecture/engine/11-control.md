@@ -62,11 +62,13 @@ connection's first line, `bridge.attach` with no ID and exactly the device, the 
 and the channel; the device must exist, not be revoked and own that fingerprint, and its kind (`computer`, `agent`,
 `editor`) narrows the bridge's set again. Any later line that names `bridge.attach`, and one from any other account,
 cuts its connection off with one refusal, and no operation may take that name, so a client cannot state a device. The
-page, in the service's own process, is admitted by its session's device to the page's set: every operation of a verb
+page, in the service's own process, is admitted by its session's device, from the tailnet node the session was made
+from, to the page's set: every operation of a verb
 but the four kinds of thing the page may not call (what needs the administrator's credential, the first device's
 enrolment and an export's import, what carries a secret or a code, the computer's own features), written as data beside
 the table and refused by the one dispatch, so that a bug in the page's handling runs in the process that refuses it.
-The page holds no method of no verb but `hello`, `health`, `approval.get` and `approval.approve`, and the bridge's
+The page holds no method of no verb but `hello`, `health`, `approval.get`, `approval.approve` and `job.follow` (its
+stream's, below), and the bridge's
 computers and agents `hello`, `health` and `job.follow`, so that no device of the bridge's, an agent least of all, ever
 gives an approval: one
 that a person sends is put into their sets by the card that adds it, and a job's, root's and an enrolment's never are.
@@ -344,6 +346,42 @@ on a person. A computer and the page start and complete an attempt; an agent sta
 for each machine it names, with nothing held between the two, a repeated request's chain watched once. Which machine a
 job reaches and how (its address, the fleet key, the sudo password) is the work's `reach`, which the cards that give the
 controller its fleet fill (`tests/unit/test_control_signins.py`).
+
+The service's entry is `lib/claude_vm/control/service/main.py`, one process started as `--name <the control VM's full
+name> --release <its release>`. It makes no socket of its own: it takes the API's and the page's from systemd by their
+socket units' names (`LISTEN_PID`, `LISTEN_FDS`, `LISTEN_FDNAMES`), each a listening stream socket of the file system
+and nothing else handed, since `uvicorn --uds` would make the page's socket and then set it to 0666. On one event loop
+it serves the API's JSON-RPC on the first and the page's application on the second through uvicorn, with h11 alone, no
+WebSocket, no lifespan, no proxy headers taken and its own signal handling left to the service, sends `READY=1` once
+both listen, and at SIGTERM closes both without removing either path. One function composes the service's parts (the
+store, the audit trail, the key holder's side, the jobs and their units, the scheduler, the health record, the API and
+admission), which the cards that wire more into it extend. The key holder keeps the device table in memory only, so the
+service gives it the whole table (`devices.set`) on every connection it makes to it, holds one connection open from its
+start and makes another after the key holder ends one, so a key holder started again is given the table at once; a
+revoke the key holder was not told within its bound is followed by the table on a connection of its own
+(`lib/claude_vm/control/service/holder.py`). A device may have no SSH key, a phone that only uses the page, and is then
+left out of the key files; a device that uses the page has its tailnet node's stable ID (`tests/unit/test_control_service.py`).
+
+The page's shell is `lib/claude_vm/control/service/page/`. The guard is plain ASGI middleware around the whole
+application: a request is admitted only where it holds one `X-Forwarded-For`, an address, and one `X-Forwarded-Host`,
+the control VM's name, as Serve sends them, and `tailscale whois --json` for that address, run as a child within a
+bound and its answer kept 60 seconds, names a node of a person's (a tagged node, `tagged-devices`, or one with no login
+is refused) whose stable ID is a device's not revoked, looked up at every request, so a revoke holds at once; every
+answer, a refusal too, carries the policy headers (a content security policy of the page's own origin with Trusted
+Types required, `nosniff`, no referrer, the opener and resource policies of the same origin, passkeys to the page
+alone, `no-store`). A session is a random token in a `__Host-` cookie (`Secure`, `HttpOnly`, `SameSite=Strict`,
+`Path=/`, twelve hours), stored by its SHA-256 with its device and the node it was made from, and a request is its
+session's only from that node, its device being that node's. A POST is taken only with the exact `Origin`, `https://`
+and the name, and `Sec-Fetch-Site: same-origin`, and its own content type; nothing changes on a GET; a body is at most
+64 KiB. Every method the page asks is served by `Api.dispatch` under the session's caller, so admission's refusals and
+their audit rows hold for the page as for the socket. A value posted for the key holder, a secret or a job's input, is
+handed to its `secret.put` or `input.put` and kept in no row, log line or audit row: the act's row names the secret, its
+value never. A job's events stream as server-sent events written by hand from the follower in the same process,
+admitted as `job.follow` is: a retry, numbered frames, a heartbeat every 15 seconds as a real event, and the job's end
+with its state, resumed from the browser's `Last-Event-ID`, or else the query's `after`. One Jinja2 environment serves
+every template, autoescape on whatever a template's name and an undefined value an error, and no template marks a value
+safe or puts one in a script, a style, an event or style attribute or a URL (`tests/unit/test_control_page.py`). The
+page has no screen of its own yet: those are the cards after it.
 
 The updater is `lib/claude_vm/control/updater/updater.py`, root's one program the service may ask: systemd hands it each
 connection to the updater's socket (`names.UPDATER_SOCKET`), and it answers only a peer the kernel says runs as the

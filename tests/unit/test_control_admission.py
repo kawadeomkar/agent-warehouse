@@ -46,7 +46,7 @@ TABLE = {
     ("bridge", "agent"): sorted([*FOLLOWS, "signin.start"]),
     ("bridge", "editor"): ["hello"],
     ("service", None): sorted(
-        [*PERSONS, "approval.approve", "approval.get", "health", "signin.complete", "signin.start"]
+        [*PERSONS, "approval.approve", "approval.get", "health", "job.follow", "signin.complete", "signin.start"]
     ),
 }
 BARRED = {
@@ -82,15 +82,16 @@ def _api(audits: list[tuple[api.Caller, str, str]]) -> api.Api:
 def _put(connection: sqlite3.Connection) -> None:
     for name, (kind, fingerprint, revoked) in DEVICES.items():
         connection.execute(
-            "INSERT INTO devices (name, kind, public_key, fingerprint, added_at, revoked_at) VALUES (?, ?, ?, ?, 0, ?)",
-            (name, kind, f"ssh-ed25519 {name}", fingerprint, revoked),
+            "INSERT INTO devices (name, kind, public_key, fingerprint, node, added_at, revoked_at) "
+            "VALUES (?, ?, ?, ?, ?, 0, ?)",
+            (name, kind, f"ssh-ed25519 {name}", fingerprint, f"n{name}", revoked),
         )
     sessions = {b"current": ("laptop1", NOW + 60), b"expired": ("laptop1", NOW), b"of-gone": ("gone1", NOW + 60)}
     for digest, (device, expires) in sessions.items():
         connection.execute(
-            "INSERT INTO sessions (digest, device, created_at, expires_at) "
-            "VALUES (?, (SELECT id FROM devices WHERE name = ?), 0, ?)",
-            (digest, device, expires),
+            "INSERT INTO sessions (digest, device, node, created_at, expires_at) "
+            "VALUES (?, (SELECT id FROM devices WHERE name = ?), ?, 0, ?)",
+            (digest, device, f"n{device}", expires),
         )
 
 
@@ -315,7 +316,7 @@ async def test_the_page_is_admitted_by_its_session_s_device_and_refused_the_four
     tmp_path: Path,
 ) -> None:
     async with _service(tmp_path, {}) as service:
-        callers = [await service.admission.page(digest) for digest, _ in SESSIONS]
+        callers = [await service.admission.page(digest, f"n{device or 'gone1'}") for digest, device in SESSIONS]
         page = callers[0]
         assert page is not None
         replies = {name: await service.api.dispatch(api.Request(name, {}), page) for name in service.api.operations}

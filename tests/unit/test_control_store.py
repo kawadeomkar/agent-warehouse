@@ -132,7 +132,7 @@ def test_a_new_store_has_every_table_strict_its_pragmas_and_its_marks(tmp_path) 
                     lambda c: c.execute("INSERT INTO settings (name, value, changed_at) VALUES ('a', '1', 'now')")
                 )
             with pytest.raises(sqlite3.IntegrityError, match="FOREIGN KEY"):
-                await opened.write(lambda c: c.execute("INSERT INTO sessions VALUES (x'00', 7, 0, 0)"))
+                await opened.write(lambda c: c.execute("INSERT INTO sessions VALUES (x'00', 7, 'n1', 0, 0)"))
             return listed, pragmas
 
     listed, pragmas = asyncio.run(look())

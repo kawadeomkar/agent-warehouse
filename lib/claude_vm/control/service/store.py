@@ -29,14 +29,18 @@ CREATE TABLE devices (
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL UNIQUE,
     kind TEXT NOT NULL CHECK (kind IN ('computer', 'agent', 'editor')),
-    public_key TEXT NOT NULL,
-    fingerprint TEXT NOT NULL UNIQUE,
+    public_key TEXT,
+    fingerprint TEXT UNIQUE,
+    node TEXT UNIQUE,
     added_at INTEGER NOT NULL,
-    revoked_at INTEGER
+    revoked_at INTEGER,
+    CHECK ((public_key IS NULL) = (fingerprint IS NULL)),
+    CHECK (public_key IS NOT NULL OR node IS NOT NULL)
 ) STRICT;
 CREATE TABLE sessions (
     digest BLOB PRIMARY KEY,
     device INTEGER NOT NULL REFERENCES devices (id),
+    node TEXT NOT NULL,
     created_at INTEGER NOT NULL,
     expires_at INTEGER NOT NULL
 ) STRICT;

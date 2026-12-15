@@ -173,10 +173,12 @@ def _account(role: str | None, uid: int | None) -> str:
     return names.SERVICE if uid is None else str(uid)
 
 
-def _refusal(caller: Caller, method: str, code: str, at: int, connection: sqlite3.Connection) -> None:
+def _act(
+    caller: Caller, method: str, outcome: str, subject: str | None, at: int, connection: sqlite3.Connection
+) -> None:
     found = connection.execute("SELECT id FROM devices WHERE name = ?", (caller.device,)).fetchone()
     device = None if found is None else int(found[0])
-    append(Entry(device, _account(caller.role, caller.uid), method, code), at, connection)
+    append(Entry(device, _account(caller.role, caller.uid), method, outcome, subject), at, connection)
 
 
 def _sent(after: int, connection: sqlite3.Connection) -> list[Sent]:
@@ -244,7 +246,12 @@ class Trail:
 
     async def refused(self, caller: Caller, method: str, code: str) -> None:
         """The API's Audit: a refusal of admission's, its row in a transaction of its own, then its copy sent."""
-        await self.store.write(functools.partial(_refusal, caller, method, code, self.clock()))
+        await self.act(caller, method, code)
+
+    async def act(self, caller: Caller, method: str, outcome: str, subject: str | None = None) -> None:
+        """An act of the page's own, served in process and not by the dispatch (a value handed to the key holder): its
+        row, its outcome admitted or a refusal's code, in a transaction of its own, then its copy sent."""
+        await self.store.write(functools.partial(_act, caller, method, outcome, subject, self.clock()))
         await self.flush()
 
     async def flush(self) -> None:

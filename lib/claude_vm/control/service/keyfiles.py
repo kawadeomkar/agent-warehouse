@@ -207,8 +207,10 @@ def text(lines: Sequence[str]) -> str:
 
 
 def kept(connection: sqlite3.Connection) -> tuple[Key, ...]:
-    """The device table's devices not revoked."""
-    rows = connection.execute("SELECT name, kind, public_key FROM devices WHERE revoked_at IS NULL ORDER BY name")
+    """The device table's devices not revoked that hold an SSH key."""
+    rows = connection.execute(
+        "SELECT name, kind, public_key FROM devices WHERE revoked_at IS NULL AND public_key IS NOT NULL ORDER BY name"
+    )
     return tuple(Key(*row) for row in rows)
 
 
