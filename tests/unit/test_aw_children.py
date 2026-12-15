@@ -25,6 +25,7 @@ import ast
 import asyncio
 import contextlib
 import errno
+import importlib.util
 import itertools
 import json
 import os
@@ -766,10 +767,11 @@ def test_a_run_started_with_another_job_s_marker_carries_none_and_nor_do_childre
 
 
 # A stand-in for tools/aw's start, main.main on this file's own path and the words, after it says, as a line of JSON in
-# the file named, each time it starts: its pid, the interpreter's words, whether it is isolated and ignores SIGINT, and
-# the names of the variables of ours its environment holds, as Python reads it and as Linux shows it.
+# the file named, each time it starts: its pid, the interpreter's words, whether it is isolated and ignores SIGINT, the
+# names of the variables of ours its environment holds, as Python reads it and as Linux shows it, its sys.executable and
+# sys.prefix, and where it finds PyYAML (yaml), which only the test's virtualenv holds.
 STARTED = r"""
-import json, os, signal, sys
+import importlib.util, json, os, signal, sys
 sys.path.insert(0, {lib!r})
 shown = None
 if os.path.isfile("/proc/self/environ"):
@@ -780,6 +782,7 @@ start = {{
     "pid": os.getpid(), "argv": sys.orig_argv, "isolated": sys.flags.isolated,
     "ignored": signal.getsignal(signal.SIGINT) == signal.SIG_IGN, "seen": ours(os.environ),
     "shown": None if shown is None else ours(shown),
+    "venv": [sys.executable, sys.prefix, getattr(importlib.util.find_spec("yaml"), "origin", None)],
 }}
 with open({said!r}, "a") as said:
     said.write(json.dumps(start) + "\n")
@@ -828,9 +831,12 @@ def test_a_start_handed_a_marker_runs_again_once_without_it_its_pid_words_and_ig
     program.write_text(STARTED.format(lib=str(REPO / "lib"), said=str(said)))
     assert paths.kind(root) == ("installed" if where == "release" else where)
     env = {"PATH": os.defpath, "HOME": str(top / "home"), **dict.fromkeys(given, OTHER_JOB)}
+    # The interpreter by another spelling of its path, so that the run again's argv[0], sys.executable, differs from it.
+    interpreter = Path(sys.executable)
+    spelled = str(interpreter.parent / ".." / interpreter.parent.name / interpreter.name)
     # A start that ignores SIGINT, as one under nohup or with & does, and a word with a space in it.
     started = subprocess.Popen(
-        ["/bin/sh", "-c", 'trap "" INT; exec "$@"', "sh", sys.executable, "-I", str(program), "help", "two words"],
+        ["/bin/sh", "-c", 'trap "" INT; exec "$@"', "sh", spelled, "-I", str(program), "help", "two words"],
         env=env,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -844,12 +850,50 @@ def test_a_start_handed_a_marker_runs_again_once_without_it_its_pid_words_and_ig
     assert first["seen"] == sorted(given) and (not linux or first["shown"] == sorted(given)), first
     assert len(starts) == (2 if again else 1), starts
     assert {each["pid"] for each in starts} == {started.pid}
-    assert last["argv"] == first["argv"] == [sys.executable, "-I", str(program), "help", "two words"]
+    assert last["argv"][1:] == first["argv"][1:] == ["-I", str(program), "help", "two words"]
+    # argv[0] as the platform's start makes it: on Linux the one handed, spelled at the first start and
+    # sys.executable at the run again; macOS's framework stub hands its Python.app's own path to both (H55, PR #394).
+    if again:
+        assert last["argv"][0] == (sys.executable if first["argv"][0] == spelled else first["argv"][0]), starts
+    # Each start the test's virtualenv's, by its interpreter, its prefix and a package only it holds.
+    venv = [sys.executable, sys.prefix, importlib.util.find_spec("yaml").origin]
+    assert all(each["venv"] == venv for each in starts), (venv, starts)
     assert last["isolated"] == 1 and last["ignored"] and first["ignored"], starts
     kept = [] if again else sorted(given)
     assert last["seen"] == kept and (not linux or last["shown"] == kept), last
     # Nothing written at either start: neither the home nor any file beside the program's own.
     assert sorted(each.name for each in top.iterdir()) == sorted([root.relative_to(top).parts[0], "starts"])
+
+
+def test_a_marked_start_with_pythonexecutable_set_runs_the_verb_and_never_the_program_it_names(tmp_path) -> None:
+    # Review 484, finding 3: CPython makes sys.executable the program PYTHONEXECUTABLE names, under -I too, so a run
+    # again would exec that program with the start's words. A stand-in for it, in a virtualenv of the test's own
+    # pyvenv.cfg, which the start then takes as its own, says it ran in a file beside it.
+    top = tmp_path / "started"
+    root = top / paths.NAME / paths.RELEASES / "v9.9.9"
+    root.mkdir(parents=True)
+    (root / "release.json").write_text("{}\n")
+    program = root / "stand-in" / "aw"
+    program.parent.mkdir()
+    said = top / "starts"
+    program.write_text(STARTED.format(lib=str(REPO / "lib"), said=str(said)))
+    elsewhere = tmp_path / "elsewhere" / "bin" / "python"
+    elsewhere.parent.mkdir(parents=True)
+    shutil.copy(Path(sys.prefix, "pyvenv.cfg"), tmp_path / "elsewhere")
+    elsewhere.write_text('#!/bin/sh\nprintf "%s\\n" "$*" > "$0.ran"\nexit 9\n')
+    elsewhere.chmod(0o755)
+    marked = dict.fromkeys((children.MARKER, MADE), OTHER_JOB)
+    env = {"PATH": os.defpath, "HOME": str(top / "home"), "PYTHONEXECUTABLE": str(elsewhere), **marked}
+    started = subprocess.run(
+        [sys.executable, "-I", str(program), "help"], env=env, capture_output=True, text=True, timeout=60
+    )
+    assert not Path(f"{elsewhere}.ran").exists(), Path(f"{elsewhere}.ran").read_text()
+    assert started.returncode == 0 and "Traceback" not in started.stderr, started.stderr
+    assert "aw help" in started.stdout, started.stdout
+    starts = [json.loads(line) for line in said.read_text().splitlines()]
+    # One start, whose sys.executable is the program named: the case is met, and nothing ran again.
+    assert len(starts) == 1 and starts[0]["venv"][0] == str(elsewhere), starts
+    assert starts[0]["seen"] == sorted(marked), starts
 
 
 # ---------------------------------------------------------------- a child the terminal stopped ----
