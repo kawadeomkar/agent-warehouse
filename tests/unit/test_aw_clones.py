@@ -528,7 +528,7 @@ def test_with_no_github_user_the_step_lists_nothing_makes_the_projects_folder_an
     assert ends == [None, "done"], ends
     line = f"alpha: {checkouts_unnamed(github.wanted(ctx).configure_command)}"
     assert line.endswith("then run aw deploy alpha --tags github_projects"), line
-    assert "github_username --value" in line
+    assert "github_username --value" in line and "no git identity is derived" in line
     assert [event.text for event in heard if event.kind == "report"] == [line]
     assert _next(heard) == line
     assert (made.home / "projects").is_dir() and _there(made) == [] and seen == []
