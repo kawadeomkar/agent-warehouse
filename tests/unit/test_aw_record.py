@@ -819,6 +819,8 @@ NAMES_A_DESCRIPTION = {
     "lib/claude_vm/pve/commands.py": "qm create of the base template over root SSH, the record its build made as its"
     " first notes, rendered by pve/record.py: the template's first write, before it exists, so that no client can send"
     " it (card E12, tests/unit/test_aw_engine_template.py)",
+    "lib/claude_vm/pve/storage.py": "the add-on's create of the seed route's VM, which sends a description as its"
+    " caller gives it, as the client's clone does, the record rendered by pve/record.py (card B15)",
 }
 
 
