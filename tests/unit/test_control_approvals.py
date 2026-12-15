@@ -68,7 +68,7 @@ class Unit:
     def __init__(self) -> None:
         self.started: list[str] = []
 
-    async def start(self, job: str, folder: Path) -> None:
+    async def start(self, job: str, folder: Path, method: str, arguments: Mapping[str, object]) -> None:
         self.started.append(job)
 
     async def alive(self, job: str) -> bool:
