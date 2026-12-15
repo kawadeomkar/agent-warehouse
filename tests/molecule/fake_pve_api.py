@@ -111,9 +111,11 @@ other call refuses, and the second step sends tfa-challenge=<the half ticket>
 with password=totp:<code>. A whole ticket sent as the password renews it, the
 old one still taken. A wrong user, password or code is a 401 with LOGIN_REFUSED
 alone. A ticket lasts two hours, PVE/AccessControl.pm's $ticket_lifetime, which
-PUT /api2/json/fake/ticket-lifetime?seconds= sets: one older is a 401 with
-AUTH_FAILED and renews nothing, the fake's own answer, since X6a waited none
-out (it saw the 401 for a ticket whose time was moved). A request with no token whose cookie names a whole ticket
+PUT /api2/json/fake/ticket-lifetime?seconds= sets: a request whose cookie names
+one older is a 401 with AUTH_FAILED, and its renewal (the ticket sent as the
+password) a 401 with LOGIN_REFUSED, renewing nothing; the fake's own answer,
+since X6a waited none out (it saw the 401 for a ticket whose time was moved).
+A request with no token whose cookie names a whole ticket
 (PVEAuthCookie=<ticket>) is its user's session: answered as that user's token
 without privilege separation would be, under its user's ID, held to the
 engine's table under enforcement as a made token is; a write without one of
