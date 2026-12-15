@@ -32,6 +32,7 @@ import re
 import shlex
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import time
@@ -317,7 +318,7 @@ def _outside(world: World) -> dict[str, tuple[int, int, int]]:
                 seen = os.lstat(Path(root, each))
             except FileNotFoundError:
                 continue
-            kept = (0, 0) if each in dirs else (seen.st_size, seen.st_mtime_ns)
+            kept = (0, 0) if stat.S_ISDIR(seen.st_mode) else (seen.st_size, seen.st_mtime_ns)
             found[str(Path(root, each))] = (seen.st_mode, *kept)
     return found
 
@@ -793,7 +794,8 @@ def test_no_start_of_the_installed_program_writes_a_file_handed_a_marker_or_not(
             dirs[:] = [each for each in dirs if each != "__pycache__"]
             for each in (*dirs, *files):
                 seen = os.lstat(Path(root, each))
-                found[str(Path(root, each))] = (seen.st_mode, seen.st_size, 0 if each in dirs else seen.st_mtime_ns)
+                kept = (0, 0) if stat.S_ISDIR(seen.st_mode) else (seen.st_size, seen.st_mtime_ns)
+                found[str(Path(root, each))] = (seen.st_mode, *kept)
         return found
 
     before = home()
@@ -802,7 +804,8 @@ def test_no_start_of_the_installed_program_writes_a_file_handed_a_marker_or_not(
         for words in (("--version",), ("status",), ("no-such-verb",)):
             result = _installed(world, *words, env=env)
             assert "Rewrote" not in result.stderr and "Traceback" not in result.stderr, (words, result.stderr)
-            assert home() == before, words
+            after = home()
+            assert after == before, (words, sorted(set(after.items()) ^ set(before.items())))
     assert place.read_text() == v3_0_0 == install.launcher_text(world.data)
 
 
@@ -1273,7 +1276,7 @@ def _homes(world: World) -> dict[str, tuple[int, int, int]]:
             dirs[:] = [each for each in dirs if each != "__pycache__"]
             for each in (*dirs, *files):
                 seen = os.lstat(Path(root, each))
-                kept = (0, 0) if each in dirs else (seen.st_size, seen.st_mtime_ns)
+                kept = (0, 0) if stat.S_ISDIR(seen.st_mode) else (seen.st_size, seen.st_mtime_ns)
                 found[str(Path(root, each))] = (seen.st_mode, *kept)
     return found
 

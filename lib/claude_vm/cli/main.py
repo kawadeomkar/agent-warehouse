@@ -68,9 +68,12 @@ def version(root: Path) -> str:
 def _unmarked(program: str) -> None:
     """This process, the program's own start (sys.argv[0] is program, never a caller's in its own process), run again
     once in place without MARKERS where it was handed MARKER, or MADE outside a checkout, whose launcher alone sets it
-    for its install: os.execve keeps the pid, and sys.orig_argv the interpreter's options and the words. Where the exec
-    fails, it goes on as it was."""
+    for its install: os.execve of sys.executable, its first word too, keeps the pid, the virtualenv (§16.3), and past
+    sys.orig_argv's first the interpreter's options and the words. Where the exec fails, sys.executable is empty, or
+    PYTHONEXECUTABLE, which CPython makes sys.executable under -I too, is set, it goes on as it was."""
     if not any(name in os.environ for name in MARKERS) or not sys.executable or not sys.argv:
+        return
+    if "PYTHONEXECUTABLE" in os.environ:
         return
     if Path(sys.argv[0]).resolve() != Path(program).resolve():
         return
@@ -81,7 +84,7 @@ def _unmarked(program: str) -> None:
             return
     environ = {name: value for name, value in os.environ.items() if name not in MARKERS}
     try:
-        os.execve(sys.executable, sys.orig_argv, environ)
+        os.execve(sys.executable, [sys.executable, *sys.orig_argv[1:]], environ)
     except OSError:
         return
 
