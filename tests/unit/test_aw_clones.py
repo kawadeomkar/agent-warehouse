@@ -515,23 +515,28 @@ def heard_at():
     server.server_close()
 
 
-def test_with_no_github_user_the_step_reads_nothing_ends_skipped_and_says_one_line(job, reach, heard_at):
+def test_with_no_github_user_the_step_lists_nothing_makes_the_projects_folder_and_says_one_line(job, reach, heard_at):
     made, heard = reach(), _heard(job)
     url, seen = heard_at
     ctx = _ctx(job, made, _settings(url, github_username=""))
-    calls = len(made.calls())
+    (checked,) = asyncio.run(step.check_steps(ctx, [Clones(python="python3")]))
+    assert checked.verdict == "would change" and checked.difference.wanted == f"{made.home / 'projects'} made"
+    assert not (made.home / "projects").exists()
     ran = asyncio.run(step.run_steps(ctx, [Clones(python="python3", meta=f"{url}/meta")]))
-    assert ran == step.Ran("succeeded", (("clones", False),)), ran
+    assert ran == step.Ran("succeeded", (("clones", True),)), ran
     ends = [event.data.get("outcome") for event in heard if event.kind == "step"]
-    assert ends == [None, "skipped"], ends
+    assert ends == [None, "done"], ends
     line = f"alpha: {checkouts_unnamed(github.wanted(ctx).configure_command)}"
     assert line.endswith("then run aw deploy alpha --tags github_projects"), line
     assert "github_username --value" in line
     assert [event.text for event in heard if event.kind == "report"] == [line]
     assert _next(heard) == line
-    assert len(made.calls()) == calls and seen == [] and _there(made) == []
+    assert (made.home / "projects").is_dir() and _there(made) == [] and seen == []
+    again = asyncio.run(step.run_steps(ctx, [Clones(python="python3", meta=f"{url}/meta")]))
+    assert again == step.Ran("succeeded", (("clones", False),)) and _next(heard) == line, again
+    assert [event.data.get("outcome") for event in heard if event.kind == "step"][2:] == [None, "skipped"]
     (checked,) = asyncio.run(step.check_steps(ctx, [Clones(python="python3")]))
-    assert checked.verdict == "would not change", checked
+    assert checked.verdict == "would not change" and seen == [], checked
 
 
 def test_with_no_github_user_an_identity_set_here_is_written_the_step_ends_done_and_a_second_run_skips(
@@ -542,13 +547,14 @@ def test_with_no_github_user_an_identity_set_here_is_written_the_step_ends_done_
     settings = _settings(url, github_username="", git_user_name="Dev Eloper", git_user_email="dev@example.com")
     ctx = _ctx(job, made, settings)
     (checked,) = asyncio.run(step.check_steps(ctx, [Clones(python="python3")]))
-    assert checked.verdict == "would change" and checked.difference.wanted == "git's user.name and user.email set"
+    wanted = f"git's user.name and user.email set; {made.home / 'projects'} made"
+    assert checked.verdict == "would change" and checked.difference.wanted == wanted, checked
     ran = asyncio.run(step.run_steps(ctx, [Clones(python="python3", meta=f"{url}/meta")]))
     assert ran == step.Ran("succeeded", (("clones", True),)), ran
     assert [event.data.get("outcome") for event in heard if event.kind == "step"] == [None, "done"]
     assert _next(heard) == f"alpha: {checkouts_unnamed(github.wanted(ctx).configure_command)}"
     assert (_git(made, "user.name"), _git(made, "user.email")) == (["Dev Eloper"], ["dev@example.com"])
-    assert seen == [] and _there(made) == []
+    assert seen == [] and _there(made) == [] and (made.home / "projects").is_dir()
     again = asyncio.run(step.run_steps(_ctx(job, made, settings), [Clones(python="python3")]))
     assert again == step.Ran("succeeded", (("clones", False),)), again
 

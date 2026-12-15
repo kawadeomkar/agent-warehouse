@@ -395,7 +395,7 @@ def test_with_vpn_none_neither_tailscale_s_package_nor_its_join_runs_and_nothing
     assert any("is left as it is" in line for line in _reports(heard)), _reports(heard)
 
 
-def test_a_whole_configure_with_no_github_user_passes_the_checkouts_over_and_finishes(
+def test_a_whole_configure_with_no_github_user_passes_the_checkouts_over_makes_the_projects_folder_and_finishes(
     made, job, heard, parts, monkeypatch
 ) -> None:
     [(vmid, machine)] = _provisioned(made, "delta").values()
@@ -407,7 +407,8 @@ def test_a_whole_configure_with_no_github_user_passes_the_checkouts_over_and_fin
     done, _ = _configured(job, machine, configure.Plan.read(), vpn="none")
     assert (done.outcome, done.stage) == ("succeeded", "finished"), _reports(heard)
     ends = {event.text: event.data["outcome"] for event in _steps(heard) if "outcome" in event.data}
-    assert (ends["github-auth"], ends["clones"]) == ("done", "skipped"), ends
+    assert (ends["github-auth"], ends["clones"]) == ("done", "done"), ends
+    assert (machine.home / "projects").is_dir()
     line = f"delta: {checkouts_unnamed('aw deploy delta --tags github_projects')}"
     said = [event.text for event in heard if event.kind == "next" and event.data["matter"] == "github_identity"]
     assert said == [line] and made.record(vmid).stage == "finished"
