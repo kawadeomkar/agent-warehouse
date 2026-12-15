@@ -1641,6 +1641,9 @@ STARTERS = {
     "lib/claude_vm/control/service/starter.py": "systemctl show, by the service on the control VM, which no run starts:"
     " an argument list on /dev/null, with no job or lock held, waited for within WAIT"
     " (tests/unit/test_control_job.py)",
+    "lib/claude_vm/control/service/page/guard.py": "tailscale whois --json, by the service on the control VM for the"
+    " page's guard, which no run starts: an argument list on /dev/null, with no job or lock held, killed past its"
+    " output's bound or its wait and waited for (tests/unit/test_control_page.py)",
     "lib/claude_vm/fleet/vaultkey.py": "the person's vault_key_command, in _ran alone, for every opener of the vault,"
     " verbs that are no run among them: an argument list, with no terminal in a session of its own on /dev/null, at"
     " the run's terminal in a group of its own made its foreground, the signals at their defaults, every descriptor"
@@ -1925,7 +1928,11 @@ def _rel(path: Path) -> str:
 
 # How many starts each of these rows of STARTERS holds, each a call its reason names: one more is a child the row would
 # let through unseen (review 470 L2).
-STARTS_COUNTED = {"lib/claude_vm/control/job/main.py": 2, "lib/claude_vm/control/service/starter.py": 1}
+STARTS_COUNTED = {
+    "lib/claude_vm/control/job/main.py": 2,
+    "lib/claude_vm/control/service/starter.py": 1,
+    "lib/claude_vm/control/service/page/guard.py": 1,
+}
 
 
 def test_a_child_process_is_started_only_through_children_py() -> None:
