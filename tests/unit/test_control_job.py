@@ -1,21 +1,25 @@
 """A job's unit, lib/claude_vm/control/job/ and the service's starter, lib/claude_vm/control/service/starter.py
 (docs/architecture/engine/11-control.md §16.11).
 
-The job is one process under the job's account: it takes the service's connection as descriptor 3, answers with its
-unit and invocation, and only then is handed its grant, which it redeems at the key holder itself before it reads any
-secret. Its events are numbered on from the last whole line of their file, each read as soon as it is written, a torn
-last line ended first. A stop, the service's cancel or systemd's SIGTERM, runs one ladder: SIGINT to the Ansible
-children's groups, the grace ended as soon as none lives (X4: the literal 30 s held a step and the masters for nothing),
-SIGTERM to the rest, then the job's own masters closed with -O exit before the exit record. The program after the stop
-writes systemd's result into the record whatever the job wrote, and the outcome where the unit ended the job or the job
-wrote none (X2). A job's sockets live in /tmp/cp of its unit's private /tmp, short enough for a 32-character VM user,
-never in the run's directory (X56). The service keeps which instance runs which job, opens the grant naming it after the
-handshake, closes one never redeemed, and calls a job alive while its unit runs the invocation it answered with.
+The job is one process under the job's account: it takes the service's connection as descriptor 3 and its own folder as
+a descriptor handed on it, every write it makes going through that descriptor and its record never through a link,
+answers with its unit and invocation, and only then is handed its grant, which it redeems at the key holder itself
+before it reads any secret. Its events are numbered on from the last whole line of their file, each read as soon as it
+is written, a torn last line ended first. A stop, the service's cancel or systemd's SIGTERM, runs one ladder: SIGINT to
+the Ansible children's groups, the grace ended as soon as none lives (X4: the literal 30 s held a step and the masters
+for nothing), SIGTERM to the rest, then the job's own masters closed with -O exit before the exit record. The program
+after the stop leaves systemd's result in the file the job handed the service, which writes it into the record once the
+unit is gone, whatever the job wrote, and the outcome where the unit ended the job or the job wrote none (X2). A job's
+sockets live in /tmp/cp of its unit's private /tmp, short enough for a 32-character VM user, never in the run's
+directory (X56). The service keeps which instance runs which job, opens the grant naming it after the handshake, closes
+one never redeemed, and calls a job alive while its unit runs the invocation it answered with.
 
 Every job runs as one account (review 470): so the service takes the grant's method and arguments from what it admitted,
 never from a file a job could replace; reads its own files only as regular files it owns, never waiting on a FIFO a job
 put there; a job's home is in its private /tmp, which no other job sees; a cancel after the service started again stops
-the job's unit; and a line the job cannot read ends it, failed, rather than spinning its loop.
+the job's unit; and a line the job cannot read ends it, failed, rather than spinning its loop. No job reaches another's
+folder (review 474): the jobs' folder is out of the unit's reach, each job handed its own; a cancel with no connection
+stops only the unit that still runs the job, and none goes on the connection before the grant is redeemed.
 """
 
 from __future__ import annotations
@@ -33,7 +37,7 @@ import sys
 import tempfile
 import threading
 import time
-from collections.abc import AsyncIterator, Iterator, Mapping
+from collections.abc import AsyncIterator, Callable, Generator, Iterator, Mapping
 from pathlib import Path
 
 import pytest
@@ -121,6 +125,21 @@ def _handed() -> tuple[socket.socket, socket.socket]:
     return service, main.take({"LISTEN_FDS": "1", "LISTEN_PID": str(os.getpid())}, os.getpid(), handed[0])
 
 
+async def _asked(
+    service: socket.socket, folder: int
+) -> tuple[asyncio.StreamReader, asyncio.StreamWriter, dict[str, object] | None, list[int]]:
+    """The service's side of the handshake: the job named and its folder handed on the connection, then the job's
+    answer read with the descriptors it hands back."""
+    socket.send_fds(service, [main.framed({"id": JOB})], [folder])
+    said, handed = await asyncio.to_thread(main.received, service, main.HANDED)
+    reader, writer = await asyncio.open_unix_connection(sock=service)
+    return reader, writer, said, handed
+
+
+def _opened(folder: Path) -> int:
+    return os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
+
+
 async def _said(reader: asyncio.StreamReader) -> dict[str, object]:
     return json.loads(await asyncio.wait_for(reader.readline(), 10))
 
@@ -135,34 +154,58 @@ async def test_the_job_answers_then_redeems_its_grant_then_reads_a_secret_and_re
 ) -> None:
     order: list[str] = []
     state, runtime = _state(tmp_path)
+    aside = tmp_path / "aside"
+    aside.write_text("another job's file\n")
+    (state / JOB / runs.RECORD).symlink_to(aside)
+    ended: list[int] = []
+    refused: list[str] = []
 
     async def work(context: main.Context) -> str:
         secret = await context.secret("probe_key")
         assert secret.reveal() == VALUE
         context.emit("report", None, f"read {VALUE}", key=VALUE)
+        # each child's HOME the job's home, whatever it is given; an ssh child the SSH runner's alone (review 474 E, H)
+        home = [sys.executable, "-c", "import os, sys; sys.exit(os.environ['HOME'] != sys.argv[1])", context.home]
+        ended.append(await (await context.start(home, env={"HOME": "/elsewhere"})).wait())
+        try:
+            await context.start(["/usr/bin/ssh", "-G", "x"])
+        except main.Refused as refusal:
+            refused.append(str(refusal))
         return "succeeded"
 
     service, connection = _handed()
     job = main.Job(
-        connection, UNIT, invocation=INVOCATION, runtime=runtime, service=os.getuid(), state=state,
+        connection, UNIT, invocation=INVOCATION, runtime=runtime, service=os.getuid(),
         keys=short / "keys.sock", work={KIND: work}, control=str(short / "cp"), home=str(short / "home"),
         undumpable=lambda: order.append("undumpable"), environ={},
     )  # fmt: skip
-    async with _serving(short / "keys.sock", Keyholder(order).connected):
-        running = asyncio.create_task(job.run())
-        reader, writer = await asyncio.open_unix_connection(sock=service)
-        writer.write(main.framed({"id": JOB}))
-        answer = await _said(reader)
-        order.append("answered")
-        writer.write(main.framed({"grant": GRANT}))
-        redeemed = await _said(reader)
-        assert await asyncio.wait_for(running, 10) == 0
-        writer.close()
+    where = _opened(state / JOB)
+    # the jobs' folder out of the job's reach but through the descriptor handed it, as in its unit (review 474 A)
+    state.chmod(0)
+    try:
+        async with _serving(short / "keys.sock", Keyholder(order).connected):
+            running = asyncio.create_task(job.run())
+            reader, writer, answer, handed = await _asked(service, where)
+            order.append("answered")
+            writer.write(main.framed({"grant": GRANT}))
+            redeemed = await _said(reader)
+            assert await asyncio.wait_for(running, 10) == 0
+            writer.close()
+    finally:
+        state.chmod(0o700)
+        os.close(where)
+    kept = [os.fstat(handle) for handle in handed]
+    main.close_all(handed)
     assert answer == {"unit": UNIT, "invocation": INVOCATION}
     assert redeemed == {"redeemed": True}
     assert order == ["answered", "undumpable", "grant.redeem", "secret.get"]
-    assert (runtime / units.MARKER).read_text() == f"{JOB}\n"
-    assert stat.S_IMODE(os.lstat(short / "home").st_mode) == 0o700
+    result, events = (os.stat(path) for path in (runtime / units.RESULT, state / JOB / jobs.EVENTS))
+    assert [(each.st_ino, each.st_size) for each in kept] == [(result.st_ino, 0), (events.st_ino, events.st_size)]
+    assert stat.S_IMODE(result.st_mode) == main.RESULT_MODE
+    assert stat.S_IMODE(os.lstat(short / "home").st_mode) == 0o700 and ended == [0]
+    assert len(refused) == 1 and "the SSH runner's" in refused[0]
+    # a link at the record replaced, its target never written (review 474 B)
+    assert aside.read_text() == "another job's file\n" and not (state / JOB / runs.RECORD).is_symlink()
     record = json.loads((state / JOB / runs.RECORD).read_text())
     assert set(record) <= set(runs.FIELDS)
     assert (record["id"], record["verb"], record["outcome"], record["stop"]) == (JOB, KIND, "succeeded", None)
@@ -179,15 +222,23 @@ async def test_a_job_refuses_a_handshake_that_is_not_the_service_s(tmp_path: Pat
     for environ in ({"LISTEN_FDS": "2", "LISTEN_PID": str(os.getpid())}, {"LISTEN_FDS": "1", "LISTEN_PID": "1"}):
         with pytest.raises(main.Refused, match="no one connection"):
             main.take(environ, os.getpid())
-    for uid, line, said in (
-        (os.getuid() + 1, {"id": JOB}, "not the service's"),
-        (os.getuid(), {"id": "../" + JOB}, "named no job"),
-        (os.getuid(), {"id": "fedcba9876543210"}, "has no folder"),
+    plain = tmp_path / "plain"
+    plain.write_text("")
+    for uid, line, handed, said in (
+        (os.getuid() + 1, {"id": JOB}, state / JOB, "not the service's"),
+        (os.getuid(), {"id": "../" + JOB}, state / JOB, "named no job"),
+        (os.getuid(), {"id": JOB}, None, "no folder of its own"),
+        (os.getuid(), {"id": JOB}, plain, "no folder of its own"),
     ):
         service, connection = socket.socketpair()
-        job = main.Job(connection, UNIT, invocation=INVOCATION, runtime=runtime, service=uid, state=state, environ={})
+        job = main.Job(connection, UNIT, invocation=INVOCATION, runtime=runtime, service=uid, environ={})
         with service:
-            service.sendall(main.framed(line))
+            if handed is None:
+                service.sendall(main.framed(line))
+            else:
+                given = os.open(handed, os.O_RDONLY)
+                socket.send_fds(service, [main.framed(line)], [given])
+                os.close(given)
             with pytest.raises(main.Refused, match=said):
                 await job.run()
     assert not (state / JOB / runs.RECORD).exists()
@@ -195,13 +246,14 @@ async def test_a_job_refuses_a_handshake_that_is_not_the_service_s(tmp_path: Pat
 
 
 def test_events_are_numbered_on_read_at_once_and_a_torn_last_line_is_ended_first(tmp_path: Path) -> None:
-    events = main.Events(tmp_path)
+    where = _opened(tmp_path)
+    events = main.Events.opened(where)
     assert (events.add("stage", "m1", "clone"), events.add("step", "m1", "cloned")) == (1, 2)
     first = (tmp_path / jobs.EVENTS).read_bytes()
     assert first.count(b"\n") == 2 and first.endswith(b"\n")
     with open(tmp_path / jobs.EVENTS, "ab") as torn:
         torn.write(b'{"seq":3,"time":1,"ki')
-    again = main.Events(tmp_path)
+    again = main.Events.opened(where)
     assert again.add("end", None, "done", outcome="succeeded") == 3
     lines = (tmp_path / jobs.EVENTS).read_bytes().split(b"\n")
     assert lines[2] == b'{"seq":3,"time":1,"ki' and lines[-1] == b""
@@ -209,6 +261,7 @@ def test_events_are_numbered_on_read_at_once_and_a_torn_last_line_is_ended_first
     assert [notice.seq for notice in notices if notice is not None] == [1, 2, 3]
     events.close()
     again.close()
+    os.close(where)
 
 
 UP = "open(sys.argv[1], 'w'); time.sleep(30)"
@@ -261,16 +314,16 @@ async def test_a_stop_runs_the_ladder_over_its_own_and_a_base_run_s_children_the
 
     service, connection = _handed()
     job = main.Job(
-        connection, UNIT, invocation=INVOCATION, runtime=runtime, service=os.getuid(), state=state,
+        connection, UNIT, invocation=INVOCATION, runtime=runtime, service=os.getuid(),
         work={KIND: work}, grace=grace, control=str(control), home=str(short / "home"), ssh=str(ssh), environ={},
         signals=by == "SIGTERM",
     )  # fmt: skip
     kept = signal.signal(signal.SIGTERM, lambda *_: None)
+    where = _opened(state / JOB)
     try:
         running = asyncio.create_task(job.run())
-        reader, writer = await asyncio.open_unix_connection(sock=service)
-        writer.write(main.framed({"id": JOB}))
-        await _said(reader)
+        reader, writer, _, handed = await _asked(service, where)
+        main.close_all(handed)
         writer.write(main.framed({"grant": None}))
         assert await _said(reader) == {"redeemed": False}
         for _ in range(200):
@@ -287,6 +340,7 @@ async def test_a_stop_runs_the_ladder_over_its_own_and_a_base_run_s_children_the
     finally:
         signal.signal(signal.SIGTERM, kept)
         runs.drop(base)
+        os.close(where)
     took = time.monotonic() - asked
     master.close()
     writer.close()
@@ -317,13 +371,14 @@ async def test_a_line_the_job_cannot_read_ends_it_failed_and_never_spins_its_loo
 
     service, connection = _handed()
     job = main.Job(
-        connection, UNIT, invocation=INVOCATION, runtime=runtime, service=os.getuid(), state=state,
+        connection, UNIT, invocation=INVOCATION, runtime=runtime, service=os.getuid(),
         work={KIND: work}, control=str(short / "cp"), home=str(short / "home"), environ={},
     )  # fmt: skip
+    where = _opened(state / JOB)
     running = asyncio.create_task(job.run())
-    reader, writer = await asyncio.open_unix_connection(sock=service)
-    writer.write(main.framed({"id": JOB}))
-    await _said(reader)
+    reader, writer, _, handed = await _asked(service, where)
+    main.close_all(handed)
+    os.close(where)
     writer.write(main.framed({"grant": None}))
     await _said(reader)
     kept = signal.signal(signal.SIGALRM, _spun)
@@ -356,31 +411,58 @@ async def test_a_line_the_job_cannot_read_ends_it_failed_and_never_spins_its_loo
         ("declined", "exit-code", "exited", "1", None, None),
     ],
 )
-def test_the_program_after_the_stop_reads_each_of_systemd_s_results(
+def test_the_exit_record_reads_each_of_systemd_s_results(
     written: str | None, result: str, code: str, status: str, outcome: str | None, why: str | None
 ) -> None:
-    decided = after.ended({} if written is None else {"outcome": written}, result, code, status)
+    decided = starter.ended({} if written is None else {"outcome": written}, result, code, status)
     if outcome is None:
         assert decided is None
     else:
         assert decided is not None and decided[0] == outcome and why in decided[1]
 
 
-def test_the_program_after_the_stop_writes_systemd_s_result_and_an_end_after_a_torn_line(tmp_path: Path) -> None:
+def _gone(state: Path, runtime: Path) -> starter.Units:
+    """The service holding the job's files for its result and its events, as its start took them, its unit gone."""
+
+    async def show(unit: str) -> tuple[str, str]:
+        return "inactive", ""
+
+    gone = starter.Units(folder=state, show=show)
+    result = os.open(runtime / units.RESULT, os.O_RDONLY)
+    events = os.open(state / JOB / jobs.EVENTS, os.O_RDWR | os.O_APPEND)
+    gone.held[JOB] = starter.Held(UNIT, INVOCATION, result=result, events=events)
+    return gone
+
+
+@pytest.mark.anyio
+async def test_the_program_after_the_stop_leaves_systemd_s_result_and_the_service_writes_it_and_an_end(
+    tmp_path: Path,
+) -> None:
     state, runtime = _state(tmp_path)
     folder = state / JOB
     (folder / runs.RECORD).write_text(json.dumps({"id": JOB, "outcome": "cancelled", "why": "Stopped by SIGTERM."}))
     (folder / jobs.EVENTS).write_text('{"seq":1,"kind":"job.started"}\n{"seq":2,"kind":"job.stop"}\n{"se')
     environ = {"SERVICE_RESULT": "timeout", "EXIT_CODE": "exited", "EXIT_STATUS": "0"}
-    assert after.main({**environ, "RUNTIME_DIRECTORY": str(runtime)}, state) == 0
-    assert json.loads((folder / runs.RECORD).read_text())["outcome"] == "cancelled"
-    (runtime / units.MARKER).write_text(f"{JOB}\n")
-    assert after.main({**environ, "RUNTIME_DIRECTORY": str(runtime)}, state) == 0
+    environ["RUNTIME_DIRECTORY"] = str(runtime)
+    # a job that made no file for its result, as one refused before its answer: nothing to write
+    assert after.main(environ) == 0 and not (runtime / units.RESULT).exists()
+    (runtime / units.RESULT).write_bytes(b"")
+    assert after.main(environ) == 0
+    assert json.loads((runtime / units.RESULT).read_text()) == {"result": "timeout", "code": "exited", "status": "0"}
+    assert not await _gone(state, runtime).alive(JOB)
     record = json.loads((folder / runs.RECORD).read_text())
     assert record["systemd"] == {"result": "timeout", "code": "exited", "status": "0"}
     assert (record["outcome"], record["exit"]) == ("failed", 0) and "time limit" in record["why"]
     lines = (folder / jobs.EVENTS).read_text().split("\n")
     assert lines[2] == '{"se' and json.loads(lines[3])["seq"] == 3 and json.loads(lines[3])["kind"] == "end"
+    # a link at the record is replaced, its target never written (review 474 B)
+    aside = tmp_path / "aside"
+    aside.write_text("the job's own file\n")
+    (folder / runs.RECORD).unlink()
+    (folder / runs.RECORD).symlink_to(aside)
+    assert not await _gone(state, runtime).alive(JOB)
+    assert aside.read_text() == "the job's own file\n" and not (folder / runs.RECORD).is_symlink()
+    assert json.loads((folder / runs.RECORD).read_text())["systemd"]["result"] == "timeout"
 
 
 def test_a_job_s_sockets_fit_under_tmp_cp_and_never_inside_the_run_s_directory() -> None:
@@ -429,7 +511,7 @@ def test_the_units_run_the_job_under_its_account_with_the_mixed_kill_and_a_stop_
         "Type=notify",
         "PrivateTmp=yes",
         f"Slice={names.JOBS_SLICE}",
-        f"ReadWritePaths={names.in_unit(names.JOBS_STATE)}",
+        f"InaccessiblePaths={names.in_unit(names.JOBS_STATE)}",
         f"Environment=HOME={units.HOME}",
         f"Environment=ANSIBLE_REMOTE_TMP={units.REMOTE_TMP}",
         f"RuntimeDirectory={names.JOBS_RUNTIME}/%i",
@@ -444,6 +526,8 @@ def test_the_units_run_the_job_under_its_account_with_the_mixed_kill_and_a_stop_
     assert all(path.startswith("/tmp/") for path in (units.REMOTE_TMP, units.CONTROL, units.HOME))
     assert names.JOB in names.GROUPS[names.API_CLIENTS] and names.JOB in names.GROUPS[names.KEY_CLIENTS]
     assert names.JOB != names.SERVICE and not any(line.startswith("StateDirectory=") for line in service)
+    # no job writes the jobs' folder but through the descriptor of its own the service hands it (review 474 A)
+    assert not any(line.startswith(("ReadWritePaths=", "BindPaths=")) for line in service)
 
 
 @pytest.mark.skipif(sys.platform != "linux" or not shutil.which("systemd-analyze"), reason="systemd reads the units")
@@ -459,25 +543,60 @@ def test_systemd_reads_both_units(tmp_path: Path) -> None:
 
 
 class JobUnit:
-    """The job's unit, stood in on the job socket: it answers as said (None: it ends the connection unanswered) and
-    keeps each line the service sent."""
+    """The job's unit, stood in on the job socket: it answers as said (None: it ends the connection unanswered), handing
+    files for its result and its events, and keeps each line the service sent and each folder it was handed."""
 
-    def __init__(self, answer: Mapping[str, object] | None, redeemed: bool = True) -> None:
+    def __init__(self, answer: Mapping[str, object] | None, files: list[Path], redeemed: bool = True) -> None:
         self.answer = answer
+        self.files = files
         self.redeemed = redeemed
-        self.got: list[dict[str, object]] = []
+        self.got: list[dict[str, object] | None] = []
+        self.folders: list[int] = []
 
-    async def connected(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
-        self.got.append(json.loads(await reader.readline()))
-        if self.answer is None:
-            writer.close()
-            return
-        writer.write(main.framed(self.answer))
-        self.got.append(json.loads(await reader.readline()))
-        writer.write(main.framed({"redeemed": self.redeemed}))
-        while line := await reader.readline():
-            self.got.append(json.loads(line))
-        writer.close()
+    def connected(self, connection: socket.socket) -> None:
+        with connection, contextlib.suppress(OSError):
+            said, handed = main.received(connection, 1)
+            self.got.append(said)
+            self.folders += [os.fstat(handle).st_ino for handle in handed]
+            main.close_all(handed)
+            if self.answer is None:
+                return
+            files = [os.open(path, os.O_RDWR | os.O_CREAT, 0o600) for path in self.files]
+            try:
+                socket.send_fds(connection, [main.framed(self.answer)], files)
+            finally:
+                main.close_all(files)
+            stream = connection.makefile("rb")
+            self.got.append(json.loads(stream.readline()))
+            connection.sendall(main.framed({"redeemed": self.redeemed}))
+            while line := stream.readline():
+                self.got.append(json.loads(line))
+
+
+@contextlib.contextmanager
+def _threaded(path: Path, connected: Callable[[socket.socket], None]) -> Generator[Path]:
+    """connected served on a socket at path, a thread each connection, as a unit of systemd's takes it."""
+    listening = socket.socket(socket.AF_UNIX)
+    listening.bind(str(path))
+    listening.listen()
+    listening.settimeout(0.05)
+    done = threading.Event()
+
+    def served() -> None:
+        while not done.is_set():
+            with contextlib.suppress(TimeoutError):
+                connection, _ = listening.accept()
+                connection.settimeout(10)
+                threading.Thread(target=connected, args=(connection,), daemon=True).start()
+
+    serving = threading.Thread(target=served, daemon=True)
+    serving.start()
+    try:
+        yield path
+    finally:
+        done.set()
+        serving.join(5)
+        listening.close()
 
 
 @pytest.mark.anyio
@@ -499,6 +618,7 @@ async def test_the_service_opens_the_grant_for_the_unit_that_answered_and_tells_
     clock = [0.0]
     granted: list[tuple[str, Mapping[str, object]]] = []
     stopped: list[str] = []
+    early: list[asyncio.Future[bool]] = []
 
     async def show(unit: str) -> tuple[str, str]:
         return shown.get(unit, ("inactive", ""))
@@ -509,41 +629,39 @@ async def test_the_service_opens_the_grant_for_the_unit_that_answered_and_tells_
 
     def grants(method: str, arguments: Mapping[str, object]) -> tuple[str, str]:
         granted.append((method, arguments))
+        if redeemed:
+            # a cancel while the start is under way: a stop of the unit, never a line the job reads as its grant (474 F)
+            early.append(asyncio.ensure_future(units_.cancel(JOB, "a person")))
         return names.READ_STATUS, "lab"
 
-    stand_in, keys = JobUnit(answer, redeemed), Keyholder(order)
+    stand_in, keys = JobUnit(answer, [tmp_path / "result", tmp_path / "events"], redeemed), Keyholder(order)
     made = {
         "folder": state, "path": short / "job.sock", "keys": short / "keys.sock",
         "grants": grants, "show": show, "stop": stop, "clock": lambda: clock[0],
     }  # fmt: skip
     by = "a person " * 1000
-    async with _serving(short / "job.sock", stand_in.connected), _serving(short / "keys.sock", keys.connected):
-        units_ = starter.Units(**made)  # type: ignore[arg-type]
-        if refused is not None:
-            with pytest.raises(starter.NotStarted, match=refused):
-                await units_.start(JOB, state / JOB, KIND, {"target": "lab"})
-        else:
-            await units_.start(JOB, state / JOB, KIND, {"target": "lab"})
-            assert await units_.cancel(JOB, by)
-            for _ in range(200):
-                if len(stand_in.got) > 2:
-                    break
-                await asyncio.sleep(0.01)
-        assert await units_.alive(JOB)
-        clock[0] = starter.PENDING + 1
-        shown[UNIT] = ("inactive", "")
-        assert not await units_.alive(JOB)
+    with _threaded(short / "job.sock", stand_in.connected):
+        async with _serving(short / "keys.sock", keys.connected):
+            units_ = starter.Units(**made)  # type: ignore[arg-type]
+            await _started(units_, refused, by, stand_in)
+            assert await units_.alive(JOB)
+            clock[0] = starter.PENDING + 1
+            shown[UNIT] = ("inactive", "")
+            assert not await units_.alive(JOB)
     opened = [params for method, params in keys.asked if method == "grant.open"]
+    # the service hands the job its own folder before anything else (review 474 A)
+    assert stand_in.folders == [(state / JOB).stat().st_ino]
     if answer is None:
         assert (opened, stand_in.got, stopped) == ([], [{"id": JOB}], [])
         return
+    assert [await each for each in early] == ([True] if redeemed else [])
     # the grant from what the service admitted, never from the inputs a job could have put in their place (470 H2)
     assert granted == [(KIND, {"target": "lab"})]
     assert opened == [{"job_id": JOB, "kind": names.READ_STATUS, "target": "lab", "unit": UNIT}]
     assert stand_in.got[:2] == [{"id": JOB}, {"grant": GRANT}]
     assert ("grant.close" in order) == (not redeemed)
     # a unit that answered and then failed its start is stopped: nothing runs that the service said did not (470 L6)
-    assert stopped == ([] if redeemed else [UNIT])
+    assert stopped == [UNIT]
     assert json.loads((state / JOB / starter.UNIT).read_text()) == {"unit": UNIT, "invocation": INVOCATION}
     if redeemed:
         assert stand_in.got[2:] == [{"cancel": one_line(by, main.BY_MOST)}]
@@ -551,9 +669,24 @@ async def test_the_service_opens_the_grant_for_the_unit_that_answered_and_tells_
         shown[UNIT] = ("deactivating", INVOCATION)
         assert await again.alive(JOB)
         # a service started again holds no connection of the job's: its cancel stops the job's unit (470 M4)
-        assert await again.cancel(JOB, "a person") and stopped == [UNIT]
+        assert await again.cancel(JOB, "a person") and stopped == [UNIT, UNIT]
+        # but never a unit of that name that runs another invocation (474 D)
         shown[UNIT] = ("active", "1f" * 16)
+        assert not await again.cancel(JOB, "a person") and stopped == [UNIT, UNIT]
         assert not await again.alive(JOB)
+
+
+async def _started(units_: starter.Units, refused: str | None, by: str, stand_in: JobUnit) -> None:
+    if refused is not None:
+        with pytest.raises(starter.NotStarted, match=refused):
+            await units_.start(JOB, units_.folder / JOB, KIND, {"target": "lab"})
+        return
+    await units_.start(JOB, units_.folder / JOB, KIND, {"target": "lab"})
+    assert await units_.cancel(JOB, by)
+    for _ in range(200):
+        if len(stand_in.got) > 2:
+            break
+        await asyncio.sleep(0.01)
 
 
 @pytest.mark.anyio
@@ -576,10 +709,13 @@ async def test_the_unit_s_state_and_invocation_are_read_from_systemctl_show(tmp_
 
 
 def _released(*fifos: Path) -> None:
-    """A reader held in open on each of fifos let go: a writer opened and closed at once."""
+    """A reader or a writer held in open on each of fifos let go: the other end opened and closed at once."""
     for fifo in fifos:
         with contextlib.suppress(OSError):
-            os.close(os.open(fifo, os.O_WRONLY | os.O_NONBLOCK))
+            reading = os.open(fifo, os.O_RDONLY | os.O_NONBLOCK)
+            with contextlib.suppress(OSError):
+                os.close(os.open(fifo, os.O_WRONLY | os.O_NONBLOCK))
+            os.close(reading)
 
 
 @pytest.mark.anyio
@@ -596,10 +732,10 @@ async def test_the_service_and_the_job_read_only_regular_files_of_their_owner_an
     monkeypatch.setattr(starter, "_found", watched)
     folder = tmp_path / JOB
     folder.mkdir()
-    fifo, marker = folder / starter.UNIT, folder / units.MARKER
+    fifo, result = folder / starter.UNIT, folder / units.RESULT
     os.mkfifo(fifo)
-    os.mkfifo(marker)
-    release = threading.Timer(3, _released, [fifo, marker])
+    os.mkfifo(result)
+    release = threading.Timer(3, _released, [fifo, result])
     release.start()
     try:
         units_ = starter.Units(folder=tmp_path, path=short / "job.sock", keys=short / "keys.sock")
@@ -608,13 +744,13 @@ async def test_the_service_and_the_job_read_only_regular_files_of_their_owner_an
         assert await asyncio.wait_for(units_.alive(JOB), 2) is False
         assert time.monotonic() - begun < 1 and read_in and threading.main_thread() not in read_in
         assert main.document(fifo, os.getuid()) == {}
-        # the program after the stop, its marker a FIFO: no job named, and no wait until its unit's stop bound
+        # the program after the stop, the file for its result a FIFO: refused, and no wait until its unit's stop bound
         begun = time.monotonic()
-        assert after.main({"RUNTIME_DIRECTORY": str(folder)}, tmp_path) == 0
+        assert after.main({"RUNTIME_DIRECTORY": str(folder)}) == 1
         assert time.monotonic() - begun < 1
     finally:
         release.cancel()
-        _released(fifo, marker)
+        _released(fifo, result)
     regular, linked, large = folder / "regular.json", folder / "linked.json", folder / "large.json"
     regular.write_text(json.dumps({"method": KIND}))
     linked.symlink_to(regular)
@@ -624,8 +760,12 @@ async def test_the_service_and_the_job_read_only_regular_files_of_their_owner_an
     assert main.document(regular, os.getuid() + 1) == {}
     assert main.document(linked, os.getuid()) == main.document(large, os.getuid()) == {}
     os.mkfifo(folder / jobs.EVENTS)
-    with pytest.raises(main.Refused, match="no file of events"):
-        main.Events(folder)
+    where = _opened(folder)
+    try:
+        with pytest.raises(main.Refused, match="no file of events"):
+            main.Events.opened(where)
+    finally:
+        os.close(where)
 
 
 @pytest.mark.anyio
@@ -640,6 +780,10 @@ async def test_a_key_holder_that_does_not_answer_is_refused_within_the_bound(sho
         try:
             with pytest.raises(Refused, match="internal"):
                 await asyncio.wait_for(keys.ask("grant.redeem", {"grant": GRANT}), 5)
+            # its late answer never taken for a later call's: the connection closed, each later call refused (474 C)
+            assert keys.writer.is_closing()
+            with pytest.raises(Refused, match="internal"):
+                await asyncio.wait_for(keys.ask("secret.get", {"name": "probe_key"}), 0.1)
         finally:
             await keys.aclose()
         assert time.monotonic() - begun < 2

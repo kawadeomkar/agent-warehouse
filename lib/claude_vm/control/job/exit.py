@@ -1,6 +1,6 @@
-"""The program a job's unit runs after its stop: systemd's result written into the job's exit record whether or not the
-job wrote one, the outcome the job's own but where its unit ended it or it wrote none, and then an end event too. It
-finds the job by the marker the job left, and never takes the control group for empty (§16.11)."""
+"""The program a job's unit runs after its stop: systemd's result, code and status written into the file the job made in
+its unit's runtime directory and handed the service, which writes them into the job's exit record once the unit is gone
+(service/starter.py). The jobs' folder is out of the unit's reach (§16.11)."""
 
 from __future__ import annotations
 
@@ -8,80 +8,41 @@ import json
 import os
 import stat
 import sys
-import time
 from collections.abc import Mapping
 from pathlib import Path
-from types import MappingProxyType
 from typing import Final
 
-from claude_vm import store
 from claude_vm.control import names
-from claude_vm.control.job import main as job
 from claude_vm.control.job import units
-from claude_vm.runs import job as runs
-from claude_vm.schema import patterns
 from claude_vm.text import plain_text
 
-MARKER_MOST: Final = 64
-BY_UNIT: Final[Mapping[str, str]] = MappingProxyType(
-    {
-        "timeout": "it ran past a time limit of its unit",
-        "watchdog": "it stopped answering its unit's watchdog",
-        "oom-kill": "the kernel ended it for want of memory",
-    }
-)
+SAID: Final = (("result", "SERVICE_RESULT"), ("code", "EXIT_CODE"), ("status", "EXIT_STATUS"))
 
 
-def ended(record: Mapping[str, object], result: str, code: str, status: str) -> tuple[str, str] | None:
-    """The outcome and why the exit record takes from systemd's result, code and status; None where it keeps the
-    job's own."""
-    own = record.get("outcome")
-    if result in BY_UNIT and own != "succeeded":
-        return "failed", f"systemd ended the job: {BY_UNIT[result]}."
-    if own in runs.OUTCOMES:
-        return None
-    return "failed", f"The job ended without saying how: systemd says {result} ({code}, {status})."
-
-
-def main(environ: Mapping[str, str] = os.environ, state: Path = Path(names.JOBS_STATE)) -> int:
-    """The record of the job the unit's marker names written: 0 where it is, or where there is no marker to read."""
-    found = _marker(environ.get("RUNTIME_DIRECTORY", ""))
-    if found is None:
-        return 0
-    folder = state / found
-    record = job.document(folder / runs.RECORD, os.getuid())
-    said = (plain_text(environ.get(name, "")) for name in ("SERVICE_RESULT", "EXIT_CODE", "EXIT_STATUS"))
-    result, code, status = said
-    decided = ended(record, result, code, status)
-    record["systemd"] = {"result": result, "code": code, "status": status}
-    record.setdefault("id", found)
-    try:
-        if decided is not None:
-            outcome, why = decided
-            exited = int(status) if code == "exited" and status.isdigit() else None
-            record.update(outcome=outcome, why=why, exit=exited, ended=time.time())
-            events = job.Events(folder)
-            events.add("end", None, why, outcome=outcome)
-            events.close()
-        store.replace(folder / runs.RECORD, json.dumps(record, indent=2) + "\n", mode_if_new=job.MODE)
-    except (OSError, job.Refused) as error:
-        print(f"{names.JOB}: job {found}'s record was not written: {plain_text(error)}", file=sys.stderr)
-        return 1
-    return 0
-
-
-def _marker(runtime: str) -> str | None:
+def main(environ: Mapping[str, str] = os.environ) -> int:
+    """systemd's result written: 0 where it is, or where the job made no file for it; 1, said, where its file is none
+    of the job's."""
+    runtime = environ.get("RUNTIME_DIRECTORY", "")
     if not os.path.isabs(runtime):
-        return None
+        return 0
+    said = json.dumps({key: plain_text(environ.get(name, "")) for key, name in SAID}).encode()
     try:
-        handle = os.open(Path(runtime) / units.MARKER, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_CLOEXEC)
-    except OSError:
-        return None
-    with os.fdopen(handle, "rb") as stream:
-        if not stat.S_ISREG(os.fstat(handle).st_mode):
-            return None
-        said = stream.read(MARKER_MOST).decode(errors="replace").strip()
-    return said if patterns.full("job_id", said) else None
+        handle = os.open(Path(runtime) / units.RESULT, os.O_WRONLY | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_CLOEXEC)
+    except FileNotFoundError:
+        return 0
+    except OSError as error:
+        print(f"{names.JOB}: systemd's result was not written: {plain_text(error)}", file=sys.stderr)
+        return 1
+    try:
+        seen = os.fstat(handle)
+        if not stat.S_ISREG(seen.st_mode) or seen.st_uid != os.getuid():
+            print(f"{names.JOB}: the job's {units.RESULT} is no file of its own.", file=sys.stderr)
+            return 1
+        os.ftruncate(handle, 0)
+        os.pwrite(handle, said, 0)
+    finally:
+        os.close(handle)
+    return 0
 
 
 if __name__ == "__main__":

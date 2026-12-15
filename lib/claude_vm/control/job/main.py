@@ -1,6 +1,7 @@
-"""A job: the one process of an instance of names.JOB_UNIT. It takes the service's connection as descriptor 3, answers
-with its unit and invocation, redeems its grant at the key holder itself, runs its kind's work, numbers and appends its
-events, ends on the one cancel ladder, closes its own masters and writes its exit record, the base's job.json
+"""A job: the one process of an instance of names.JOB_UNIT. It takes the service's connection as descriptor 3 and its
+own folder as a descriptor handed on it, answers with its unit and invocation, redeems its grant at the key holder
+itself, runs its kind's work, numbers and appends its events, ends on the one cancel ladder, closes its own masters and
+writes its exit record, the base's job.json, every write through that descriptor
 (docs/architecture/engine/11-control.md §16.11)."""
 
 from __future__ import annotations
@@ -13,13 +14,12 @@ import socket
 import stat
 import sys
 import time
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Final
 
-from claude_vm import store
 from claude_vm.control import names
 from claude_vm.control.job import units
 from claude_vm.control.service.jobs import EVENTS, INPUTS, RECORD_MOST
@@ -38,7 +38,8 @@ FIRST: Final = 3
 LINE_MOST: Final = 4096
 INVOCATION_HEX: Final = 32
 MODE: Final = 0o644
-MARKER_MODE: Final = 0o600
+RESULT_MODE: Final = 0o600
+HANDED: Final = 2
 CONTROL_MODE: Final = 0o700
 POLL: Final = 0.05
 SETTLE: Final = 2
@@ -58,18 +59,25 @@ class Refused(Exception):
 
 
 class Events:
-    """The job's numbered event file in folder: each event one line, numbered on from the last whole line there, read
-    by a follower as soon as add returns; a torn last line is ended first, so what follows is a line of its own."""
+    """A job's numbered event file, open as handle, which it takes: each event one line, numbered on from the last
+    whole line there, read by a follower as soon as add returns; a torn last line is ended first, so what follows is a
+    line of its own."""
 
-    def __init__(self, folder: Path) -> None:
-        flags = os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC
-        self.handle = os.open(folder / EVENTS, flags | os.O_NONBLOCK, MODE)
-        if not stat.S_ISREG(os.fstat(self.handle).st_mode):
-            os.close(self.handle)
-            raise Refused(f"{folder / EVENTS} is no file of events.")
-        os.fchmod(self.handle, MODE)
-        self.seq, self.torn = _numbered(self.handle)
+    def __init__(self, handle: int) -> None:
+        if not stat.S_ISREG(os.fstat(handle).st_mode):
+            os.close(handle)
+            raise Refused(f"The job's {EVENTS} is no file of events.")
+        self.handle = handle
+        self.seq, self.torn = _numbered(handle)
         self.secrets: list[Secret] = []
+
+    @classmethod
+    def opened(cls, folder: int) -> Events:
+        """The event file in the folder open as folder, made where there is none, never through a link."""
+        flags = os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK
+        events = cls(os.open(EVENTS, flags, MODE, dir_fd=folder))
+        os.fchmod(events.handle, MODE)
+        return events
 
     def add(self, kind: str, machine: str | None = None, text: str = "", **data: object) -> int:
         """One event written, its number given back: every string made plain and struck of the job's secrets."""
@@ -120,6 +128,11 @@ class Context:
         return self._job.arguments
 
     @property
+    def home(self) -> str:
+        """The job's own folder, made its alone before the work: every child's HOME."""
+        return self._job.home
+
+    @property
     def stopping(self) -> asyncio.Event:
         return self._job.stopping
 
@@ -139,13 +152,17 @@ class Context:
     async def start(
         self, argv: Sequence[str], *, ansible: bool = False, env: Mapping[str, str] | None = None
     ) -> asyncio.subprocess.Process:
-        """argv started in a session of its own, its standard input /dev/null; Refused once a stop is asked. An
-        Ansible child is the one the ladder interrupts first."""
+        """argv started in a session of its own, its standard input /dev/null and its HOME the job's home; Refused
+        once a stop is asked, and for ssh, whose children are the SSH runner's. An Ansible child is the one the ladder
+        interrupts first."""
         import asyncio
 
         if self._job.stopping.is_set():
             raise Refused("A stop is asked: the job starts nothing more.")
+        if not argv or os.path.basename(argv[0]) == SSH:
+            raise Refused("An ssh child is the SSH runner's: a job starts none of its own.")
         given = {key: value for key, value in (os.environ if env is None else env).items() if key not in NOT_HANDED}
+        given["HOME"] = self._job.home
         process = await asyncio.create_subprocess_exec(
             *argv, stdin=asyncio.subprocess.DEVNULL, env=given, start_new_session=True
         )
@@ -170,13 +187,12 @@ class Context:
 
 
 class Job:
-    """One job on connection, the service's, as the instance unit with invocation; state the jobs' folder, runtime the
-    unit's runtime directory, home the job's own folder (HOME), service the uid the connection and the job's inputs
-    must come from, keys the key holder's socket."""
+    """One job on connection, the service's, as the instance unit with invocation; its folder the descriptor handed
+    on the connection, runtime the unit's runtime directory, home the job's own folder (HOME), service the uid the
+    connection, the folder and the job's inputs must come from, keys the key holder's socket."""
 
     stopped: asyncio.Future[str]
     events: Events
-    folder: Path
 
     def __init__(
         self,
@@ -186,7 +202,6 @@ class Job:
         invocation: str,
         runtime: Path,
         service: int,
-        state: Path = Path(names.JOBS_STATE),
         keys: str | Path = names.KEYS_SOCKET,
         work: Mapping[str, Work] = WORK,
         grace: float = units.GRACE,
@@ -204,7 +219,7 @@ class Job:
         self.invocation = invocation
         self.runtime = Path(runtime)
         self.service = service
-        self.state = Path(state)
+        self.folder = -1
         self.keys_path = keys
         self.work = work
         self.grace = grace
@@ -233,21 +248,27 @@ class Job:
 
         loop = asyncio.get_running_loop()
         self.stopped = loop.create_future()
-        reader, writer = await asyncio.open_unix_connection(sock=self.connection, limit=LINE_MOST)
         try:
             if admission.peer_uid(self.connection) != self.service:
                 raise Refused("The job's connection is not the service's.")
-            self.folder = self._named(await _line(reader))
-            self.events = Events(self.folder)
+            self._named(*await asyncio.to_thread(received, self.connection, 1))
+            self.events = Events.opened(self.folder)
+            result = self._result()
         except Refused:
-            writer.close()
+            self.connection.close()
+            if self.folder >= 0:
+                os.close(self.folder)
             raise
         self.record = {"id": self.id, "verb": self.method, "pid": os.getpid(), "started": time.time(), "stop": None}
         self._write()
-        watchdog = None
+        watchdog = writer = None
         try:
-            writer.write(framed({"unit": self.unit, "invocation": self.invocation}))
-            await writer.drain()
+            try:
+                answer = framed({"unit": self.unit, "invocation": self.invocation})
+                socket.send_fds(self.connection, [answer], [result, self.events.handle])
+            finally:
+                os.close(result)
+            reader, writer = await asyncio.open_unix_connection(sock=self.connection, limit=LINE_MOST)
             notify("READY=1", self.environ)
             watchdog = asyncio.create_task(self._watchdog())
             self.events.add("job.started", None, "", unit=self.unit, invocation=self.invocation)
@@ -263,7 +284,11 @@ class Job:
                 loop.remove_signal_handler(signal.SIGTERM)
             if watchdog is not None:
                 watchdog.cancel()
-            writer.close()
+            if writer is None:
+                self.connection.close()
+            else:
+                writer.close()
+            os.close(self.folder)
         return 0
 
     def stop(self, by: str) -> None:
@@ -284,27 +309,26 @@ class Job:
         self.events.secrets.append(secret)
         return secret
 
-    def _named(self, asked: Mapping[str, object] | None) -> Path:
+    def _named(self, asked: Mapping[str, object] | None, handed: Sequence[int]) -> None:
+        if len(handed) == 1:
+            self.folder = handed[0]
+        else:
+            close_all(handed)
         job = None if asked is None else asked.get("id")
         if not isinstance(job, str) or not patterns.full("job_id", job):
             raise Refused("The service named no job.")
-        folder = self.state / job
-        try:
-            os.close(os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC))
-        except OSError:
-            raise Refused(f"Job {job} has no folder in {self.state}.") from None
-        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
-        handle = os.open(self.runtime / units.MARKER, flags, MARKER_MODE)
-        try:
-            os.write(handle, f"{job}\n".encode())
-        finally:
-            os.close(handle)
-        inputs = document(folder / INPUTS, self.service)
+        seen = os.fstat(self.folder) if self.folder >= 0 else None
+        if seen is None or not stat.S_ISDIR(seen.st_mode) or seen.st_uid != self.service:
+            raise Refused(f"The service handed job {job} no folder of its own.")
+        inputs = document(INPUTS, self.service, self.folder)
         method, arguments = inputs.get("method"), inputs.get("arguments")
         if not isinstance(method, str) or not isinstance(arguments, dict):
             raise Refused(f"Job {job}'s inputs name no method and its arguments.")
         self.id, self.method, self.arguments = job, method, arguments
-        return folder
+
+    def _result(self) -> int:
+        flags = os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
+        return os.open(self.runtime / units.RESULT, flags, RESULT_MODE)
 
     async def _granted_run(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> tuple[str, str]:
         import asyncio
@@ -464,7 +488,7 @@ class Job:
 
     def _write(self) -> None:
         said = _said(self.record, self.events.secrets)
-        store.replace(self.folder / runs.RECORD, json.dumps(said, indent=2) + "\n", mode_if_new=MODE)
+        replace(self.folder, runs.RECORD, json.dumps(said, indent=2) + "\n")
 
 
 def take(environ: Mapping[str, str], pid: int, first: int = FIRST) -> socket.socket:
@@ -527,6 +551,66 @@ async def _outcome(running: Awaitable[str]) -> tuple[str, str]:
     return "failed", "The work ended with no outcome."
 
 
+def received(connection: socket.socket, most: int) -> tuple[dict[str, object] | None, list[int]]:
+    """One line read from connection, a blocking socket, with the descriptors handed with it, at most most of them and
+    none inheritable: None where the connection ends first; Refused, each descriptor closed, where it is no line."""
+    said, handed = b"", list[int]()
+    try:
+        while not said.endswith(b"\n") and len(said) <= LINE_MOST:
+            try:
+                chunk, fds, _, _ = socket.recv_fds(connection, LINE_MOST + 1 - len(said), most)
+            except ConnectionResetError:
+                chunk, fds = b"", list[int]()
+            handed += fds
+            for handle in fds:
+                os.set_inheritable(handle, False)
+            if not chunk:
+                break
+            said += chunk
+        if not said:
+            close_all(handed)
+            return None, []
+        found = json.loads(said) if said.endswith(b"\n") and len(handed) <= most else None
+    except (ValueError, RecursionError):
+        found = None
+    except BaseException:
+        close_all(handed)
+        raise
+    if not isinstance(found, dict):
+        close_all(handed)
+        raise Refused("The other end sent a line that is not one.")
+    return found, handed
+
+
+def replace(folder: int, name: str, text: str, mode: int = MODE) -> None:
+    """text as the file name in the folder open as folder, written whole into a scratch file there and renamed over
+    it: a link at name is replaced, never followed."""
+    scratch = f".{name}.{os.urandom(8).hex()}"
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
+    handle = os.open(scratch, flags, mode, dir_fd=folder)
+    try:
+        try:
+            os.fchmod(handle, mode)
+            left = memoryview(text.encode())
+            while left:
+                left = left[os.write(handle, left) :]
+            os.fsync(handle)
+        finally:
+            os.close(handle)
+        os.replace(scratch, name, src_dir_fd=folder, dst_dir_fd=folder)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(scratch, dir_fd=folder)
+        raise
+    os.fsync(folder)
+
+
+def close_all(handles: Iterable[int]) -> None:
+    """Each of handles closed."""
+    for handle in handles:
+        os.close(handle)
+
+
 async def _line(reader: asyncio.StreamReader) -> dict[str, object] | None:
     import asyncio
 
@@ -546,11 +630,11 @@ def framed(said: Mapping[str, object]) -> bytes:
     return json.dumps(dict(said), separators=(",", ":")).encode() + b"\n"
 
 
-def document(path: Path, owner: int) -> dict[str, object]:
-    """The JSON object in the regular file at path that owner owns, read through no link, never waiting on a FIFO, and
-    at most RECORD_MOST bytes of it; {} where there is none."""
+def document(path: Path | str, owner: int, folder: int | None = None) -> dict[str, object]:
+    """The JSON object in the regular file at path (in the folder open as folder, where given) that owner owns, read
+    through no link, never waiting on a FIFO, and at most RECORD_MOST bytes of it; {} where there is none."""
     try:
-        handle = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_CLOEXEC)
+        handle = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=folder)
     except OSError:
         return {}
     with os.fdopen(handle, "rb") as stream:

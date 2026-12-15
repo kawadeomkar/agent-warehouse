@@ -39,17 +39,22 @@ class Keys:
 
     async def ask(self, method: str, params: Mapping[str, object]) -> Mapping[str, object]:
         """The result of method with params; Refused with the code of the error answered, or "internal" where the
-        connection ends first, the answer is not one, or none comes within wait seconds."""
+        connection ends first, the answer is not one, or none comes within wait seconds: the connection then closed,
+        so that a late answer is never taken for a later call's, and each later call refused at once."""
         import asyncio
 
+        if self.writer.is_closing():
+            raise Refused("internal")
         self.asked += 1
         request = {"jsonrpc": JSONRPC, "id": self.asked, "method": method, "params": dict(params)}
         self.writer.write(json.dumps(request).encode() + b"\n")
         try:
             answer = json.loads(await asyncio.wait_for(self._answer(), self.wait))
         except (OSError, ValueError, asyncio.IncompleteReadError, asyncio.LimitOverrunError):
+            self.writer.close()
             raise Refused("internal") from None
         if not isinstance(answer, dict) or answer.get("id") != self.asked:
+            self.writer.close()
             raise Refused("internal")
         result, error = answer.get("result"), answer.get("error")
         if isinstance(result, dict):
