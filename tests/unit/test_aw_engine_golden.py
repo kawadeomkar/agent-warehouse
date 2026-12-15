@@ -1263,7 +1263,7 @@ def test_the_chain_alone_builds_and_collects_and_golden_images_are_on_in_these_t
     links = {("deploy.py", "_golden", called) for called in ("build", "collect", "leftovers")}
     assert calling == {*links, ("deploy.py", "chain", "_golden")}
     on = {path.name for path in (REPO / "tests").rglob("*.py") if "golden.SETTING" in path.read_text()}
-    assert on == {"test_aw_engine_golden.py", "test_aw_deploy.py", "test_aw_fleet_deploy.py"}
+    assert on == {"test_aw_engine_golden.py", "test_aw_deploy.py", "test_aw_fleet_deploy.py", "test_control_images.py"}
 
 
 def test_an_aged_owned_is_stopped_only_on_the_way_to_its_deletion() -> None:

@@ -1,6 +1,7 @@
 """The attention list: what waits for a person, derived each time it is asked from the newest succeeded status read
-job's documents and the store, and never kept as text; a person's dismissal is a mark by the item's kind and machine,
-which is forgotten once its item is gone (docs/architecture/engine/11-control.md §16.11)."""
+job's documents, the newest image build job's events and the store, and never kept as text; a person's dismissal is a
+mark by the item's kind and machine, which is forgotten once its item is gone (docs/architecture/engine/11-control.md
+§16.11)."""
 
 from __future__ import annotations
 
@@ -10,11 +11,12 @@ import json
 import re
 import sqlite3
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Final, Protocol
 
 from claude_vm.control import names
+from claude_vm.control.job import images
 from claude_vm.control.names import Role
 from claude_vm.control.service import approvals, schedule
 from claude_vm.schema import patterns, printer
@@ -51,11 +53,18 @@ _ENDED: Final = (
     f"SELECT id, kind, state, device, request_id FROM jobs WHERE state IN ({', '.join('?' * (1 + len(FAILED)))}) "
     "ORDER BY coalesce(ended_at, created_at), created_at, id"
 )
+_BUILT: Final = (
+    "SELECT id FROM jobs WHERE kind = ? AND state IN (?, ?) ORDER BY coalesce(ended_at, created_at) DESC, "
+    "created_at DESC, id DESC LIMIT 1"
+)
 _COPIED: Final = (
     "SELECT DISTINCT audit.subject, devices.name FROM audit "
     "JOIN passkeys ON audit.subject = ? || lower(hex(passkeys.id)) JOIN devices ON devices.id = passkeys.device "
     "WHERE audit.outcome = ? AND passkeys.revoked_at IS NULL ORDER BY audit.subject"
 )
+
+
+Said = Callable[[str], Awaitable[Sequence[Mapping[str, object]]]]
 
 
 class Documents(Protocol):
@@ -124,6 +133,21 @@ def stored(
     return items
 
 
+def repairs(events: Sequence[Mapping[str, object]]) -> list[Item]:
+    """The items of an image build job's events: each host whose base template waits for a computer's repair
+    (images.REPAIR), with its sentence and the command that repairs it, each string one line at status's limits."""
+    items: list[Item] = []
+    for event in events:
+        data, host, text = event.get("data"), event.get("machine"), event.get("text")
+        command = data.get("command") if isinstance(data, Mapping) else None
+        if event.get("kind") != images.REPAIR or not isinstance(host, str) or not host:
+            continue
+        kept = _kept(line("todo", text, command)) if isinstance(text, str) and isinstance(command, str) else None
+        if kept is not None:
+            items.append(Item(images.REPAIR, host, kept))
+    return items
+
+
 def failures(ended: Sequence[tuple[str, str, str, int | None, str]]) -> list[tuple[str, str, str]]:
     """Of the jobs that ended succeeded, failed or lost, in the order they ended, the newest of each row that started
     one, or of each kind where none did, where that job failed or was lost: its ID, kind and state."""
@@ -142,23 +166,31 @@ def _logs(job: str) -> str:
 
 
 class Attention:
-    """The list over store, the documents of its newest status read job (documents), and whether the store is sealed
-    (sealed); clock is the time a dismissal is marked at."""
+    """The list over store, the documents of its newest status read job (documents), whether the store is sealed
+    (sealed), and the events of its newest image build job that ended (said, where given); clock is the time a
+    dismissal is marked at."""
 
     def __init__(
-        self, store: Store, documents: Documents, sealed: schedule.Sealed, clock: Callable[[], int] = _now
+        self,
+        store: Store,
+        documents: Documents,
+        sealed: schedule.Sealed,
+        clock: Callable[[], int] = _now,
+        said: Said | None = None,
     ) -> None:
         self.store = store
         self.documents = documents
         self.sealed = sealed
         self.clock = clock
+        self.said = said
 
     async def items(self) -> list[Item]:
         """Every item now, ranked by level as status ranks them, each with its dismissal where it has one."""
-        newest, ended, copied, marks = await self.store.read(_known)
+        newest, ended, copied, marks, built = await self.store.read(_known)
         sealed = await self._sealed()
         said = await self.documents.read(newest[0]) if newest is not None else {}
-        listed = [*stored(sealed, ended, copied), *documented(said)]
+        repaired = repairs(await self.said(built)) if self.said is not None and built is not None else []
+        listed = [*stored(sealed, ended, copied), *documented(said), *repaired]
         items = sorted(listed, key=lambda item: LEVELS.index(item.line["level"]))
         return [replace(item, dismissed_at=marks.get((item.kind, item.machine))) for item in items]
 
@@ -203,11 +235,19 @@ def _kind(host: str, kept: Mapping[str, str | None]) -> str:
 
 def _known(
     connection: sqlite3.Connection,
-) -> tuple[tuple[str, int] | None, list[tuple[str, str, str]], list[tuple[str, str]], dict[tuple[str, str], int]]:
+) -> tuple[
+    tuple[str, int] | None,
+    list[tuple[str, str, str]],
+    list[tuple[str, str]],
+    dict[tuple[str, str], int],
+    str | None,
+]:
     ended = failures(connection.execute(_ENDED, (schedule.SUCCEEDED, *FAILED)).fetchall())
     copied = connection.execute(_COPIED, (approvals.PASSKEY, approvals.COUNTER)).fetchall()
     marks = connection.execute("SELECT kind, machine, dismissed_at FROM attention_marks").fetchall()
-    return newest_read(connection), ended, copied, {(kind, machine): at for kind, machine, at in marks}
+    built = connection.execute(_BUILT, (names.BUILD_IMAGES, schedule.SUCCEEDED, "failed")).fetchone()
+    found = {(kind, machine): at for kind, machine, at in marks}
+    return newest_read(connection), ended, copied, found, None if built is None else built[0]
 
 
 def _dismissed(kind: str, machine: str, now: int, connection: sqlite3.Connection) -> None:

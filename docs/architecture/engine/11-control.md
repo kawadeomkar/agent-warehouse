@@ -328,22 +328,39 @@ the rows are held, and a row due meanwhile runs once when it is released. A row 
 `scheduler.kick`, root's alone, which the hourly kick timer (`names.KICK_TIMER`) sends, wakes the loop at once
 (`tests/unit/test_control_schedule.py`).
 
+With a controller the golden image rides on no deploy: `lib/claude_vm/control/job/images.py` puts two rows, each put
+only where it is missing or changed, so that a restart never moves its due time: `names.BUILD_IMAGES` each day and
+`names.COLLECT_IMAGES` each hour, each a job of its own over every host, granted each host's change token and nothing
+else, so the controller never holds root on the hypervisor. A build holds each host's base template exclusively and
+compares it first: on the seed route through `engine/template.py`'s `ensure` with nobody there, which rebuilds a
+template that is missing or differs through the token's storage grant alone; on the root SSH route by `compare`'s GETs
+alone, never asking whether root SSH answers. A template it may not build is its repair, an event of kind
+`template.repair` with its sentence and its command (`aw deploy --only template`, or `aw init` where the grant is what
+is missing), left to a computer, never a failure; one refused, a read or a rebuild that failed, fails the job. Then the
+golden of the key is built as the last link of a deploy builds it ([§16.4](4-engine.md)), its lines the job's events. A
+collection deletes the goldens past their age and the build VMs runs left, by `engine/golden.py`'s `leftovers` and
+`collect`, and holds no lock: the images' ages and records keep it apart from a build and a clone, as they keep two
+computers' runs apart ([§4.14](../lifecycle.md#414-the-golden-template-new-vms-clone)). Until the controller's fleet is
+opened from a job, each kind ends with a sentence that says so (`tests/unit/test_control_images.py`).
+
 The attention list is `lib/claude_vm/control/service/attention.py`, a view and never text kept: it is derived each time
 it is asked from the newest succeeded status read job's documents (a read that failed or still runs is not read), each
 host's report as `status --json` prints it, and from the store, which says the controller sealed, or its seal unread,
 and the newest job that ended of each row that started jobs, and else of each kind, where it failed or was lost, with
-the command that shows its log: the service's own items, which name no VM. An item of a document is status's own item,
-each string made one line at status's limits, so its line is what `status` prints for the same state; an item not of
-that shape is passed over. An item is known by its kind and its machine, a document's kind a digest of its host, its
-source, its level and its sentence with its numbers taken out, so that a dismissal, a row of `attention_marks`, holds
-through a change of a figure; a mark is forgotten once its item is gone, and a cause that comes back comes back
-undismissed. The health record is `lib/claude_vm/control/service/health.py`, the one method `health`, the page's, a
-computer's and an agent's: the release, the API's schema and the store's version, the interpreter's SQLite, uptime, the
-jobs by state and the oldest open one, the scheduler's held flag and last tick, the last backup's time and check, when
-the newest status read ended, sealed or not, free disk in the service's state directory, the addresses a socket listens
-on at `sshd`'s port by the kernel's tables, whether a restart is pending, and the key the machine slot rests on; a part
-that raises or cannot be read is
-null, and an agent's device is not told the oldest open job, which may be another device's.
+the command that shows its log: the service's own items, which name no VM; and from the events of the newest image build
+that succeeded or failed, each host whose base template's repair waits for a computer, with the repair's command, which
+`deploy` at a computer offers first (`images.offered`), and at an agent or an editor never. An item of a document is
+status's own item, each string made one line at status's limits, so its line is what `status` prints for the same state;
+an item not of that shape is passed over. An item is known by its kind and its machine, a document's kind a digest of
+its host, its source, its level and its sentence with its numbers taken out, so that a dismissal, a row of
+`attention_marks`, holds through a change of a figure; a mark is forgotten once its item is gone, and a cause that comes
+back comes back undismissed. The health record is `lib/claude_vm/control/service/health.py`, the one method `health`,
+the page's, a computer's and an agent's: the release, the API's schema and the store's version, the interpreter's
+SQLite, uptime, the jobs by state and the oldest open one, the scheduler's held flag and last tick, the last backup's
+time and check, when the newest status read ended, sealed or not, free disk in the service's state directory, the
+addresses a socket listens on at `sshd`'s port by the kernel's tables, whether a restart is pending, and the key the
+machine slot rests on; a part that raises or cannot be read is null, and an agent's device is not told the oldest open
+job, which may be another device's.
 
 Approvals are `lib/claude_vm/control/service/approvals.py`. A request on the list waits for a person's approval, whoever
 asked: an agent asks exactly where the page or a terminal does, and can never give one. The list keys on the verb and

@@ -131,6 +131,22 @@ GRANTS = {
         "every_host": False,
         "agent": False,
     },
+    "image.build": {
+        "get": ["token"],
+        "put": [],
+        "sign": [],
+        "export": False,
+        "every_host": True,
+        "agent": False,
+    },
+    "image.collect": {
+        "get": ["token"],
+        "put": [],
+        "sign": [],
+        "export": False,
+        "every_host": True,
+        "agent": False,
+    },
 }
 LOG_MEMBERS = {"time", "grant", "job_id", "kind", "name", "version", "verb"}
 

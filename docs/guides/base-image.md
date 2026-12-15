@@ -112,9 +112,19 @@ The next `aw deploy` rebuilds the template from it.
 With `proxmox_template_golden` on, a golden template is built on top of your base. Changing your base makes a new one
 on the next deploy of a new VM.
 
+With a control VM, the golden template rides on no deploy: the controller builds it in the background each day, and
+removes the goldens past their age, and the build VMs a run left, each hour. It never holds root on the Proxmox host.
+Before a build it compares your base template by reading it: where the template is missing or differs, and the fleet's
+token was given the seed route's storage grant (`proxmox_template_route: api`), it rebuilds the template itself through
+the API; otherwise the repair waits on the controller's attention list for a computer, and `aw deploy` at a computer
+offers it first: `aw deploy --only template`, which builds it over this computer's root SSH, or `aw init`, where the
+token lacks the grant. A template of your own that differs is never rebuilt, by the controller or anyone.
+
 ## See also
 
 - Settings: [the template](../reference/settings.md#proxmox_template)
 - How it works: the template's build and comparison in
   [§16.4](../architecture/engine/4-engine.md#164-engine--the-workflows-one-module-a-verb), the token's grants in
-  [§16.5](../architecture/engine/5-pve.md#165-pve--the-typed-proxmox-client-and-the-one-table-of-privileges)
+  [§16.5](../architecture/engine/5-pve.md#165-pve--the-typed-proxmox-client-and-the-one-table-of-privileges), and
+  the controller's builds in
+  [§16.11](../architecture/engine/11-control.md#1611-control--what-exists-only-with-a-control-vm)

@@ -39,6 +39,7 @@ GITHUB_ACCESS: Final = "github_access"
 GITHUB_EXPIRES: Final = "github_expires"
 GITHUB_REFUSED: Final = "github_refused"
 GITHUB_DELIVERED: Final = "github_delivered"
+CHANGE_TOKEN: Final = "token"
 ARMOR: Final = "OPENSSH " + "PRIVATE KEY-----"
 OPENSSH_KEY: Final = ValueRule(
     rf"-----BEGIN {ARMOR}\n[A-Za-z0-9+/=\n]{{1,16384}}-----END {ARMOR}\n?",

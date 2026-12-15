@@ -334,7 +334,8 @@ lib/claude_vm/control/            the add-on's, with a control VM only: nothing 
                                   job's unit: its two unit files, the one process that redeems its grant, the program
                                   after its stop that writes its exit record, and the kinds of work, github.py the
                                   renewal of the owner's GitHub login and its delivery; status_read.py, the status read
-                                  job: its work, row, lock, grant and documents (L14)
+                                  job: its work, row, lock, grant and documents (L14); and images.py, the golden image
+                                  built and collected by jobs of their own on the scheduler's rows
 lib/claude_vm/secret.py           the engine's Secret: a value shown as a mark wherever it is shown, never pickled
                                   or turned into JSON, read only by reveal() in the modules a test names (§16.1)
 
