@@ -1658,6 +1658,10 @@ STARTERS = {
     " systemd-creds has-tpm2 and encrypt and systemctl daemon-reload, in _run alone, each an argument list whose"
     " standard input is empty but encrypt's, the slot's secret, with a time limit, waited for"
     " (tests/unit/test_control_slots.py)",
+    "lib/claude_vm/control/keys/relay.py": "ssh-add, the key holder's on a control VM, which no run starts: in"
+    " Agent._add alone, an argument list with an environment of its own, in a session of its own with no terminal, the"
+    " fleet key on its standard input and nothing on it else, with a time limit, waited for"
+    " (tests/unit/test_control_relay.py)",
 }
 # What starts a child process, by the name it is imported under: each of subprocess's and asyncio's ways, the os
 # module's and posix's under it, pty's spawn, the fork and exec under subprocess, a browser's opener, a pool of

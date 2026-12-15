@@ -6,14 +6,15 @@ the bridge may unlock, put a secret and put an input, and never get a value back
 device the service gave the key holder, known and not revoked, whose kind narrows those three, and a revoke closes it.
 The service alone may ask the state, lock, give the devices, revoke one, and open a grant for one job, of a kind and a
 target, held to the job's unit, or end one. A job, under the job's own account and from that unit (its control group,
-read whole from its pid as the connection is accepted, under the jobs slice), redeems its grant once on a connection of
-its own, and on it gets only the names its kind and target allow and takes an input once; the grant ends with that
-connection, and what was left on the shelf for its job is dropped. Root adds and removes slots and re-keys. A put seals
-the value to the store's recipient, kept in clear, so it works while sealed; an unlock that finds the recipient changed
-says so, never counting it. Every release, and every refusal on a grant, is a line of the release log, naming the grant
-by a digest and never holding a value. Wrong unlocks are counted per slot in a file, each doubling the wait from one
-second to a ceiling, one tried at a time, so a restart keeps the wait. The peers are given in this process (Peer), and
-through a real socket the test is its own peer, its control group given by a stand-in.
+found by its pid in the cgroup.procs of a unit under the jobs slice as the connection is accepted, never by /proc, which
+the key holder's ProtectProc= hides), redeems its grant once on a connection of its own, and on it gets only the names
+its kind and target allow and takes an input once; the grant ends with that connection, and what was left on the shelf
+for its job is dropped. Root adds and removes slots and re-keys. A put seals the value to the store's recipient, kept in
+clear, so it works while sealed; an unlock that finds the recipient changed says so, never counting it. Every release,
+and every refusal on a grant, is a line of the release log, naming the grant by a digest and never holding a value.
+Wrong unlocks are counted per slot in a file, each doubling the wait from one second to a ceiling, one tried at a time,
+so a restart keeps the wait. The peers are given in this process (Peer), and through a real socket the test is its own
+peer, its control group given by a stand-in.
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ import asyncio
 import base64
 import contextlib
 import dataclasses
+import functools
 import hashlib
 import json
 import os
@@ -87,6 +89,7 @@ DEVICES = {
 }
 TABLE = {
     "service": [
+        "agent.load",
         "device.revoke",
         "devices.set",
         "grant.close",
@@ -104,7 +107,14 @@ TABLE = {
 }
 DEVICE_TABLE = {"computer": ["input.put", "secret.put", "unlock"], "agent": ["input.put"], "editor": []}
 GRANTS = {
-    "status.read": {"get": ["audit_token", "probe_key"], "put": [], "sign": [], "export": False, "every_host": True}
+    "status.read": {
+        "get": ["audit_token", "probe_key"],
+        "put": [],
+        "sign": [],
+        "export": False,
+        "every_host": True,
+        "agent": False,
+    }
 }
 LOG_MEMBERS = {"time", "grant", "job_id", "kind", "name", "version", "verb"}
 
@@ -466,6 +476,7 @@ async def test_no_verb_of_the_service_or_the_bridge_returns_a_value(tmp_path: Pa
         "grant.close": {"grant": closing},
         "devices.set": {"devices": [{"device": "laptop", "kind": "computer", "revoked": False}]},
         "device.revoke": {"device": "pad"},
+        "agent.load": {},
         "lock": {},
     }
     answered = []
@@ -650,21 +661,55 @@ def test_peer_pid_is_the_process_at_the_other_end_of_the_socket() -> None:
         assert service.peer_pid(one) == os.getpid()
 
 
-@pytest.mark.parametrize(
-    ("cgroup", "group"),
-    [
-        (f"0::{GROUP_A}\n", GROUP_A),
-        ("12:pids:/elsewhere\n0::/x.slice/y\n", "/x.slice/y"),
-        ("0::/\n", "/"),
-        ("1:name=systemd:/x.service\n", None),
-        (None, None),
-    ],
-)
-def test_a_peer_s_control_group_is_its_unified_path_whole(tmp_path: Path, cgroup: str | None, group) -> None:
-    if cgroup is not None:
-        (tmp_path / "77").mkdir()
-        (tmp_path / "77" / "cgroup").write_text(cgroup)
-    assert service.group_of(77, tmp_path) == group
+def _jobs(root: Path, procs: Mapping[str, str | None]) -> Path:
+    """A unified hierarchy at root with a folder for each unit of procs under the jobs slice, its cgroup.procs holding
+    procs' text (None: no such file)."""
+    for unit, text in procs.items():
+        folder = root.joinpath(*service.slice_group(names.JOBS_SLICE).split("/")[1:], unit)
+        folder.mkdir(parents=True)
+        if text is not None:
+            (folder / service.PROCS).write_text(text)
+    return root
+
+
+def _gone() -> int:
+    pid = 4_194_000
+    while Path(f"/proc/{pid}").exists():
+        pid -= 1
+    return pid
+
+
+def test_a_peer_s_control_group_is_the_jobs_slice_s_unit_whose_cgroup_procs_holds_its_pid(tmp_path: Path) -> None:
+    """X13: under the key holder's ProtectProc=invisible, /proc/<pid> of another unit's process is hidden, so a job's
+    unit is found from the other side, each unit's cgroup.procs under the jobs slice; a pid /proc does not show too."""
+    gone = _gone()
+    root = _jobs(tmp_path, {UNIT_A: f"77\n{gone}\n", _unit("job-2"): "177\n", _unit("job-3"): None})
+    found = {pid: service.group_of(pid, root) for pid in (77, gone, 177, 7, 1777)}
+    assert found == {77: GROUP_A, gone: GROUP_A, 177: _group("job-2"), 7: None, 1777: None}
+    assert service.group_of(77, tmp_path / "nothing") is None
+    assert service.slice_group(names.JOBS_SLICE) + f"/{UNIT_A}" == GROUP_A
+    assert service.in_jobs_slice(service.slice_group(names.JOBS_SLICE) + f"/{UNIT_A}", UNIT_A)
+    assert service.slice_group("a-b-c.slice") == "/a.slice/a-b.slice/a-b-c.slice"
+    assert service.CGROUP == Path("/sys/fs/cgroup")
+
+
+@pytest.mark.anyio
+async def test_a_job_redeems_through_a_real_socket_where_proc_hides_it(tmp_path: Path) -> None:
+    """The redeem's group is read by group_of over a hierarchy whose unit lists this process: a read of
+    /proc/<pid>/cgroup would find this process's own group, no job's, and refuse grant.unit."""
+    folder = tmp_path / "keys"
+    root = _jobs(tmp_path / "cgroup", {UNIT_A: f"{os.getpid()}\n"})
+    holder = Holder({ME: Role.JOB}, folder, group=functools.partial(service.group_of, root=root))
+    holder.store = store.Store.create(folder, {})
+    grant = await _opened(holder)
+    async with _listening(holder) as path:
+        reader, writer = await asyncio.open_unix_connection(path)
+        assert await _line(reader, writer, "grant.redeem", grant=grant) == {
+            "job_id": "job-1",
+            "kind": names.READ_STATUS,
+            "target": "lab",
+        }
+        writer.close()
 
 
 def test_a_job_s_unit_is_an_instance_of_the_job_s_template_as_a_socket_names_one() -> None:

@@ -1,7 +1,8 @@
 """The key holder: the sealed store behind its socket, one JSON-RPC 2.0 request a line as the service's API frames it,
 each verb admitted by the peer's account, a bridge's by the kind of the device it attaches; a grant redeemed on the
 job's own connection from the unit the service named, an input taken once, and every release, and every refusal on a
-grant, a line of a log the key holder's account alone writes (docs/architecture/engine/11-control.md §16.11)."""
+grant, a line of a log the key holder's account alone writes; a job's unit found by its pid in the jobs slice's
+cgroup.procs, never /proc (docs/architecture/engine/11-control.md §16.11)."""
 
 from __future__ import annotations
 
@@ -39,6 +40,8 @@ from claude_vm.secret import Secret
 if TYPE_CHECKING:
     import asyncio
 
+    from claude_vm.control.keys.relay import Agent
+
 UNLOCK: Final = "unlock"
 PUT: Final = "secret.put"
 INPUT_PUT: Final = "input.put"
@@ -56,11 +59,15 @@ EXPORT: Final = "store.export"
 SLOT_ADD: Final = "slot.add"
 SLOT_REMOVE: Final = "slot.remove"
 REKEY: Final = "rekey"
+AGENT_LOAD: Final = "agent.load"
+START: Final = "start"
 
 KEY_ROLES: Final = (Role.SERVICE, Role.JOB, Role.BRIDGE, Role.ROOT)
 METHODS: Final[Mapping[Role, frozenset[str]]] = MappingProxyType(
     {
-        Role.SERVICE: frozenset({UNLOCK, PUT, INPUT_PUT, STATUS, LOCK, OPEN, CLOSE, DEVICES_SET, DEVICE_REVOKE}),
+        Role.SERVICE: frozenset(
+            {UNLOCK, PUT, INPUT_PUT, STATUS, LOCK, OPEN, CLOSE, DEVICES_SET, DEVICE_REVOKE, AGENT_LOAD}
+        ),
         Role.BRIDGE: frozenset({UNLOCK, PUT, INPUT_PUT}),
         Role.JOB: frozenset({REDEEM}),
         Role.ROOT: frozenset({SLOT_ADD, SLOT_REMOVE, REKEY}),
@@ -93,6 +100,7 @@ PARAMS: Final[Mapping[str, frozenset[str]]] = MappingProxyType(
         SLOT_ADD: frozenset({"slot", "secret"}),
         SLOT_REMOVE: frozenset({"slot"}),
         REKEY: frozenset({"secret"}),
+        AGENT_LOAD: frozenset(),
     }
 )
 DEVICE_MEMBERS: Final = frozenset({"device", "kind", "revoked"})
@@ -111,6 +119,8 @@ ATTEMPTS: Final = "attempts.json"
 INPUT: Final = re.compile(r"[a-z][a-z0-9_.]{0,63}")
 ISSUER: Final = re.compile(r"[A-Za-z0-9.]{1,64}")
 SLICE: Final = ".slice"
+CGROUP: Final = Path("/sys/fs/cgroup")
+PROCS: Final = "cgroup.procs"
 INSTANCE: Final = re.compile(r"[A-Za-z0-9:_.\\-]{1,200}\Z")
 DARWIN_LOCAL_PEERPID: Final = 2
 DARWIN_PID: Final = struct.Struct("=i")
@@ -140,6 +150,8 @@ ERRORS: Final[Mapping[str, Error]] = MappingProxyType(
         "grant.unit": Error(LIVE, "the peer is not in the unit the grant names"),
         "grant.refused": Error(LIVE, "the grant's kind and target do not allow that"),
         "input.none": Error(LIVE, "no input of that name waits for this job"),
+        "agent.unloaded": Error(LIVE, "OpenSSH's agent did not take the fleet key"),
+        "agent.kept": Error(LIVE, "the store is sealed, but OpenSSH's agent may still hold the fleet key"),
     }
 )
 
@@ -147,13 +159,15 @@ ERRORS: Final[Mapping[str, Error]] = MappingProxyType(
 @dataclass(frozen=True)
 class Allowed:
     """What a grant of a kind may have: the names it may get, put and sign with, a host's own name only for the
-    grant's target unless every_host, and whether it may take the store's ciphertext."""
+    grant's target unless every_host, whether it may take the store's ciphertext, and whether its job's ssh may sign
+    with the fleet key through the relay."""
 
     get: frozenset[str]
     put: frozenset[str] = frozenset()
     sign: frozenset[str] = frozenset()
     export: bool = False
     every_host: bool = False
+    agent: bool = False
 
 
 GRANTS: Final[Mapping[str, Allowed]] = MappingProxyType(
@@ -216,15 +230,28 @@ def peer_pid(sock: admission.Peer) -> int:
     return admission.LINUX_UCRED.unpack(ucred)[0]
 
 
-def group_of(pid: int, proc: Path = Path("/proc")) -> str | None:
-    """pid's control group, its path in the unified hierarchy whole; None where it has none."""
+def slice_group(name: str) -> str:
+    """The control group of the slice name as the system manager makes it: under one slice for each dash of its name,
+    from the root."""
+    stems = name.removesuffix(SLICE).split("-")
+    return "".join(f"/{'-'.join(stems[: depth + 1])}{SLICE}" for depth in range(len(stems)))
+
+
+def group_of(pid: int, root: Path = CGROUP) -> str | None:
+    """pid's control group where it is a unit's under the jobs slice, found in that unit's cgroup.procs under root, the
+    unified hierarchy; None elsewhere. Never /proc/<pid>, which the key holder's ProtectProc= hides."""
+    jobs = slice_group(names.JOBS_SLICE)
     try:
-        text = (proc / str(pid) / "cgroup").read_text()
+        units = sorted(root.joinpath(*jobs.split("/")[1:]).iterdir())
     except OSError:
         return None
-    for line in text.splitlines():
-        if line.startswith("0::/"):
-            return line[3:]
+    for unit in units:
+        try:
+            procs = (unit / PROCS).read_text().split()
+        except OSError:
+            continue
+        if str(pid) in procs:
+            return f"{jobs}/{unit.name}"
     return None
 
 
@@ -256,9 +283,9 @@ def in_jobs_slice(group: str | None, unit: str) -> bool:
 
 class Holder:
     """The key holder over the store in folder: accounts gives each peer's role by uid, group a job's control group by
-    pid, and kinds what each kind of job may be granted; fault is given each failure answered internal, and keep the
-    identity to carry across a restart, or None to drop it (kept). The service gives it the devices the bridge may
-    attach."""
+    pid, and kinds what each kind of job may be granted; fault is given each failure answered internal, keep the
+    identity to carry across a restart, or None to drop it (kept), and agent the fleet key while unsealed. The service
+    gives it the devices the bridge may attach."""
 
     def __init__(
         self,
@@ -270,6 +297,7 @@ class Holder:
         clock: Callable[[], float] = time.time,
         fault: Callable[[str, BaseException], None] | None = None,
         keep: Callable[[store.Identity | None], None] | None = None,
+        agent: Agent | None = None,
     ) -> None:
         self.accounts = accounts
         self.folder = folder
@@ -278,6 +306,7 @@ class Holder:
         self.clock = clock
         self.fault = fault
         self.keep = keep
+        self.agent = agent
         self.store = Store.load(folder)
         self.devices: dict[str, Device] = {}
         self.attached: dict[str, set[Peer]] = {}
@@ -302,6 +331,7 @@ class Holder:
             SLOT_ADD: self._slot_add,
             SLOT_REMOVE: self._slot_remove,
             REKEY: self._rekey,
+            AGENT_LOAD: self._agent_load,
         }
 
     def peer(self, sock: socket.socket) -> Peer:
@@ -369,7 +399,7 @@ class Holder:
         if grant is not None:
             try:
                 verb, name = (request.method, _named(request.method, request.params)) if handler else (None, None)
-                self._log(grant, verb, name, refused=code)
+                self.log(grant, verb, name, refused=code)
             except Exception as error:
                 self._failed(request.method, error)
         return {"error": self.error(code, facts)}
@@ -448,6 +478,29 @@ class Holder:
             return False
         return True
 
+    async def started(self) -> bool:
+        """At the key holder's start: the fleet key given to the agent where the store opened, the agent emptied where
+        it did not, so no key a key holder that failed left is held while sealed; whether it was."""
+        return await self._loaded(START)
+
+    async def _loaded(self, method: str) -> bool:
+        """The agent given the fleet key where the store is unsealed and keeps one, else emptied; whether it was, a
+        failure given to fault as method's."""
+        import asyncio
+
+        if self.agent is None:
+            return True
+        held = self.store
+        try:
+            key = None
+            if held is not None and not held.sealed and store.FLEET_KEY in held.kept:
+                key = held.get(store.FLEET_KEY)[0]
+            await asyncio.to_thread(self.agent.load, key)
+        except (OSError, ValueError) as error:
+            self._failed(method, error)
+            return False
+        return True
+
     def _failed(self, method: str, error: BaseException) -> None:
         if self.fault is not None:
             self.fault(method, error)
@@ -481,7 +534,7 @@ class Holder:
             peer.grant = None
             if peer.connection is not None:
                 peer.connection.close()
-        self._log(grant, CLOSE)
+        self.log(grant, CLOSE)
 
     def _close_unadmitted(self) -> None:
         for device, peers in list(self.attached.items()):
@@ -524,22 +577,26 @@ class Holder:
             attempts[slot] = counted
         self._counted(attempts)
 
-    def _log(
+    def log(
         self,
-        grant: Grant,
+        grant: Grant | None,
         verb: str | None,
         name: str | None = None,
         version: int | None = None,
         refused: str | None = None,
+        **more: object,
     ) -> None:
+        """One line of the release log: grant's (None where the line is no grant's), the verb, the name and version
+        where one was released, the refusal and more; store.Unreadable where the log is no file of LOG_MODE."""
         line: dict[str, object] = {
             "time": datetime.fromtimestamp(self.clock(), UTC).isoformat(timespec="milliseconds"),
-            "grant": grant.digest,
-            "job_id": grant.job_id,
-            "kind": grant.kind,
+            "grant": None if grant is None else grant.digest,
+            "job_id": None if grant is None else grant.job_id,
+            "kind": None if grant is None else grant.kind,
             "name": name,
             "version": version,
             "verb": verb,
+            **more,
         }
         if refused is not None:
             line["refused"] = refused
@@ -581,6 +638,7 @@ class Holder:
                 self._still(UNLOCK, peer)
                 held.hold(identity)
                 self.kept(UNLOCK)
+                await self._loaded(UNLOCK)
                 if failures:
                     self._count(slot, now, None)
                 return {"sealed": False}
@@ -596,7 +654,7 @@ class Holder:
             self._still(PUT, peer)
             version = self._made().put(entry, Secret(given["value"]))
         if peer.grant is not None:
-            self._log(peer.grant, PUT, entry, version)
+            self.log(peer.grant, PUT, entry, version)
         return {"version": version}
 
     async def _input_put(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
@@ -621,8 +679,12 @@ class Holder:
         async with self._serial():
             if self.store is not None:
                 self.store.lock()
-            if not self.kept(LOCK):
-                raise Refused("store.kept")
+            kept = self.kept(LOCK)
+            emptied = await self._loaded(LOCK)
+        if not kept:
+            raise Refused("store.kept")
+        if not emptied:
+            raise Refused("agent.kept")
         return {"sealed": True}
 
     async def _open(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
@@ -636,7 +698,7 @@ class Holder:
             raise Refused("grant.kind")
         grant = Grant(token_urlsafe(24), job_id, kind, target, unit, allowed)
         self.grants[grant.ident] = grant
-        self._log(grant, OPEN)
+        self.log(grant, OPEN)
         return {"grant": grant.ident}
 
     async def _close(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
@@ -664,20 +726,20 @@ class Holder:
         grant = self.grants.get(given["grant"])
         if grant is None or grant.peer is not None:
             if grant is not None:
-                self._log(grant, REDEEM, refused="grant.unknown")
+                self.log(grant, REDEEM, refused="grant.unknown")
             raise Refused("grant.unknown")
         if not in_jobs_slice(peer.group, grant.unit):
-            self._log(grant, REDEEM, refused="grant.unit")
+            self.log(grant, REDEEM, refused="grant.unit")
             raise Refused("grant.unit")
         grant.peer, peer.grant = peer, grant
-        self._log(grant, REDEEM)
+        self.log(grant, REDEEM)
         return {"job_id": grant.job_id, "kind": grant.kind, "target": grant.target}
 
     async def _get(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
         grant, entry = self._grant(peer), given["name"]
         self._granted(grant, entry, grant.allowed.get)
         value, version = self._made().get(entry)
-        self._log(grant, GET, entry, version)
+        self.log(grant, GET, entry, version)
         return {"value": value.reveal(), "version": version}
 
     async def _input_take(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
@@ -686,7 +748,7 @@ class Holder:
         held = self.shelf.pop((grant.job_id, name), None)
         if held is None:
             raise Refused("input.none")
-        self._log(grant, INPUT_TAKE, name)
+        self.log(grant, INPUT_TAKE, name)
         return {"value": held[0].reveal()}
 
     async def _sign(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
@@ -696,7 +758,7 @@ class Holder:
         self._granted(grant, entry, grant.allowed.sign)
         key, version = self._made().get(entry)
         signed = _jwt(key, issuer, int(self.clock()))
-        self._log(grant, SIGN, entry, version)
+        self.log(grant, SIGN, entry, version)
         return {"jwt": signed}
 
     async def _export(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
@@ -704,7 +766,7 @@ class Holder:
         if not grant.allowed.export:
             raise Refused("grant.refused")
         document = self._made().exported()
-        self._log(grant, EXPORT)
+        self.log(grant, EXPORT)
         return {"store": document}
 
     async def _slot_add(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
@@ -728,6 +790,14 @@ class Holder:
         async with self._serial():
             self._made().remove_slot(given["slot"])
             self.kept(SLOT_REMOVE)
+        return {}
+
+    async def _agent_load(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
+        async with self._serial():
+            if self._made().sealed:
+                raise Refused("store.sealed")
+            if not await self._loaded(AGENT_LOAD):
+                raise Refused("agent.unloaded")
         return {}
 
     async def _rekey(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:

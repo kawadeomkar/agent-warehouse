@@ -540,6 +540,7 @@ def test_the_units_run_the_job_under_its_account_with_the_mixed_kill_and_a_stop_
         "TemporaryFileSystem=/dev/shm:mode=1777,nosuid,nodev,noexec",
         f"Environment=HOME={units.HOME}",
         f"Environment=ANSIBLE_REMOTE_TMP={units.REMOTE_TMP}",
+        f"Environment=SSH_AUTH_SOCK={names.in_unit(names.AGENT_SOCKET)}",
         f"RuntimeDirectory={names.JOBS_RUNTIME}/%i",
         f"ExecStart=/opt/agent-warehouse/current/.venv/bin/python -I -m {units.MAIN} --unit %n",
         f"ExecStopPost=/opt/agent-warehouse/current/.venv/bin/python -I -m {units.EXIT}",

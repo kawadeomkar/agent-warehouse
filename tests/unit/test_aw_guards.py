@@ -155,6 +155,9 @@ REVEALS: dict[str, str] = {
     "lib/claude_vm/control/keys/service.py": "a secret or an input released to the job a grant names, read in _get and"
     " _input_take alone into the answer on that job's own connection, and an App's key, read in _jwt alone to sign"
     " (card L9): never in the release log or said",
+    "lib/claude_vm/control/keys/relay.py": "the store's fleet_ssh_key, read in Agent._add alone onto ssh-add's"
+    " standard input, which hands it to OpenSSH's agent (card L11): never in a command's words, a file, the release log"
+    " or said",
 }
 
 # The fixtures of the engine's test files whose scope is wider than one test, each with why it may be: pytest makes

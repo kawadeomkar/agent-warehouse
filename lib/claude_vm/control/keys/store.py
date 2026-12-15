@@ -33,13 +33,18 @@ SLOT: Final = re.compile(r"[a-z][a-z0-9-]{0,31}")
 MEMBERS: Final = frozenset({"format", "recipient", "slots", "secrets"})
 AUDIT_TOKEN: Final = "audit_token"
 PROBE_KEY: Final = "probe_key"
+FLEET_KEY: Final = "fleet_ssh_key"
 ARMOR: Final = "OPENSSH " + "PRIVATE KEY-----"
 OPENSSH_KEY: Final = ValueRule(
     rf"-----BEGIN {ARMOR}\n[A-Za-z0-9+/=\n]{{1,16384}}-----END {ARMOR}\n?",
     "an OpenSSH private key as ssh-keygen writes one",
 )
 ADDED: Final[Mapping[str, tuple[str, ValueRule]]] = MappingProxyType(
-    {AUDIT_TOKEN: ("host", secrets.KINDS["uuid"]), PROBE_KEY: ("global", OPENSSH_KEY)}
+    {
+        AUDIT_TOKEN: ("host", secrets.KINDS["uuid"]),
+        PROBE_KEY: ("global", OPENSSH_KEY),
+        FLEET_KEY: ("global", OPENSSH_KEY),
+    }
 )
 
 

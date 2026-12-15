@@ -405,8 +405,10 @@ nothing lands after a revoke. What a person types on a device, the bridge relays
 service; a value posted to the service's own page reaches it through the service's `secret.put` and `input.put`. A job's
 account may only redeem a grant, and only from the unit `grant.open` named, an instance of the job's template as the
 system manager names a socket's per-connection instance (which instance runs which job is the service's to say): the
-peer's control group, read from its pid as the connection is accepted, is compared whole with that unit's path under the
-jobs slice as the system manager makes it, so another job's unit, or a user manager's unit of the same name, is refused.
+peer's control group, found by its pid as the connection is accepted in the `cgroup.procs` of each unit under the jobs
+slice, never in `/proc/<pid>/cgroup`, which the key holder's `ProtectProc=invisible` hides from it (experiment X13), is
+compared whole with that unit's path under the jobs slice as the system manager makes it, so another job's unit, or a
+user manager's unit of the same name, is refused.
 A grant is redeemed once, on the job's own connection, never a socket the service opens and passes on, since a socket's
 peer is the account that connected; the service ends one never redeemed. On that connection the job gets the names its
 kind and target allow (the status read job's kind: the audit token of any host and the probe key, a table of data in the
@@ -460,3 +462,20 @@ socket, and takes it out at a lock or once a machine slot exists, so a restart o
 that failed, whose store systemd empties, does. A lock that cannot take it out is answered with an error (`store.kept`),
 the store sealed but its identity still systemd's for the next start. Under the machine slot a lock lasts until the key
 holder's next start, which opens the store again by the slot (`tests/unit/test_control_slots.py`).
+
+The fleet key lives in OpenSSH's own agent, run under the key holder's account behind a socket no other account reaches,
+and a job reaches it only as signatures, through the relay, `lib/claude_vm/control/keys/relay.py`: the key holder's
+second listener, on the agent socket the job's unit names as its `SSH_AUTH_SOCK`. The relay holds no key and does no
+cryptography. It reads a length, capped at 256 KiB, and a type; forwards request identities, sign request and extension
+(the session bind `ssh` sends) to the agent, on a connection of its own for each caller; and answers anything else, an
+add, a remove or a lock above all, with failure. It forwards nothing but to a peer of the job's account from its own
+unit under the jobs slice, found as a redeem finds it, while that unit holds a redeemed grant of a kind that may sign
+(`Allowed.agent`; the status read job's may not, its probe key being its own agent's). Each signature, extension and
+refusal is a line of the release log with the unit, the grant and the key's fingerprint, written before the agent's
+answer is sent on. The key, the store's `fleet_ssh_key`, goes to the agent on `ssh-add -q -`'s standard input, in a
+session of its own with no terminal: at an unlock, at a start that opens the store, and at the service's `agent.load`,
+which the service asks once it has filed a host key or put the key. It is held to one `-h` for each host the
+known-hosts file the key holder is given files (a wildcard loads nothing, and a second add replaces the first's hosts),
+and is not loaded while no host is filed. A lock empties the agent with `ssh-add -D` (SIGUSR1 kills OpenSSH 9.6's
+agent), and so does every start that comes up sealed, since the agent outlives a key holder that failed; a lock that
+cannot empty it still seals the store and answers `agent.kept` (`tests/unit/test_control_relay.py`).

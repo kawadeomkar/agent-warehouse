@@ -88,6 +88,7 @@ def units(python: str) -> Mapping[str, str]:
         f"TemporaryFileSystem={SHM}\n"
         f"Environment=HOME={HOME}\n"
         f"Environment=ANSIBLE_REMOTE_TMP={REMOTE_TMP}\n"
+        f"Environment=SSH_AUTH_SOCK={names.in_unit(names.AGENT_SOCKET)}\n"
         f"TimeoutStartSec={START}\n"
         f"RuntimeMaxSec={RUNTIME}\n"
         f"WatchdogSec={WATCHDOG}\n"
