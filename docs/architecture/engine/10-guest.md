@@ -100,11 +100,14 @@ in another escape (`printf %q`'s `$'...'` of a control character, a URL's); noth
 what a shell printed at login before it is dropped, as the bootstrap drops what comes before its mark) and ended by
 itself: its exit status, each line after the bootstrap's parsed as JSON, NaN, Infinity, a number past a float and a
 nesting past 64 levels refused, every string in it, keys too, made one plain line (`text.one_line`), and what it said on
-its standard error as one plain line - a `NotRun` - it never started, no line of the bootstrap's: sudo refused it, or
-the machine's interpreter could not be run - or a `NotAnswered`: not reached (ssh's 255, or nothing said within its
+its standard error as one plain line - a `NotRun` - it never started, no line of the bootstrap's: sudo refused it, marked
+where it asked for a password, or the machine's interpreter could not be run or ended before that line - or a `NotAnswered`: not reached (ssh's 255, or nothing said within its
 time), or out of its time, its answer's parse too, ended with what the run started for it, the lines it sent before kept
 where every one parses within a second; or more than it may send, in bytes or in lines, or a line that is no JSON,
-refused whole. `lib/claude_vm/guest/states.py`'s `read(job, target, parts, settings=...)` runs `probe` for the parts
+refused whole. A helper verb's `NotRun` as root where sudo asked for no password is said by `step.not_run` as not run
+as root, in the machine's own words, a password held or not, since sudo's own refusal and an interpreter that ended
+before its first line read alike; it names the vault only where sudo asked for one and none is held; a root step's
+command (`run_as_root`) meets sudo's own refusal as its own exit status. `lib/claude_vm/guest/states.py`'s `read(job, target, parts, settings=...)` runs `probe` for the parts
 asked (`system`, `claude`, `github`, `work`, `tailscale`) and returns `lib/claude_vm/status/found.py`'s records
 of its answer (`ssh_found`), the parts not asked left out, so that a layer-2 step and status say each state by one
 definition, which `tests/unit/test_aw_status_roles.py` holds to `tests/unit/status_roles.json`, the 2.x roles' answers
