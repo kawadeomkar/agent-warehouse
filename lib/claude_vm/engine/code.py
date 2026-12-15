@@ -941,6 +941,7 @@ class Opening:
             "probe": dict(probe),
             "remote_control": self.settings.get("claude_code_remote_control") is not False,
             "github_signed_in": self.github_web(),
+            "github_user": self.settings.get("github_username") != "",
             "github_held": self.github_held,
             "clone_protocol": str(self.settings.get("github_projects_clone_protocol") or "https"),
             "login_scopes": ",".join(str(each) for each in scopes),
