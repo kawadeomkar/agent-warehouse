@@ -664,7 +664,8 @@ def test_every_path_is_absolute_and_normal() -> None:
 
 def test_a_directory_a_unit_makes_has_the_form_its_line_takes_and_a_socket_or_file_its_own_name() -> None:
     """RuntimeDirectory=, StateDirectory= and CacheDirectory= take a path relative to /run, /var/lib and /var/cache;
-    what an install makes (INSTALLED_DIRECTORIES) is no unit's."""
+    what an install makes (INSTALLED_DIRECTORIES) is no unit's, and systemd's own (SYSTEMD_DIRECTORIES, its tmpfiles.d
+    makes each at every boot) neither a unit's nor an install's."""
     relative = {
         "/run/": names.RUNTIME_DIRECTORIES,
         "/var/lib/": names.STATE_DIRECTORIES,
@@ -672,8 +673,9 @@ def test_a_directory_a_unit_makes_has_the_form_its_line_takes_and_a_socket_or_fi
     }
     made = {base + directory for base, directories in relative.items() for directory in directories}
     assert made == set(names.UNIT_DIRECTORIES) - {names.RUN, names.STATE, names.CACHE}
-    assert set(names.DIRECTORIES) == {*names.UNIT_DIRECTORIES, *names.INSTALLED_DIRECTORIES}
+    assert set(names.DIRECTORIES) == {*names.UNIT_DIRECTORIES, *names.INSTALLED_DIRECTORIES, *names.SYSTEMD_DIRECTORIES}
     assert not set(names.UNIT_DIRECTORIES) & set(names.INSTALLED_DIRECTORIES)
+    assert not {*names.UNIT_DIRECTORIES, *names.INSTALLED_DIRECTORIES} & set(names.SYSTEMD_DIRECTORIES)
     own = {value for key, value in vars(names).items() if key.endswith("_NAME") and isinstance(value, str)}
     assert own == {path.rsplit("/", 1)[1] for path in (*names.SOCKETS, *names.FILES) if path != names.JOURNAL_SOCKET}
     assert names.in_unit(names.API_SOCKET) == "%t/" + names.API_SOCKET.removeprefix("/run/")

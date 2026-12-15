@@ -128,6 +128,8 @@ ERRORS: Final[Mapping[str, Error]] = MappingProxyType(
         "store.full": Error(LIVE, f"the store would be over {store.MOST} bytes"),
         "slot.unknown": Error(LIVE, "the store has no slot of that name"),
         "slot.kept": Error(LIVE, "the passphrase's slot is never taken out"),
+        "slot.machine": Error(LIVE, "the machine slot is taken out before a re-key"),
+        "store.kept": Error(LIVE, "the store is sealed, but systemd still keeps its identity for the next start"),
         "unlock.refused": Error(LIVE, "that slot does not open with what was given"),
         "unlock.wait": Error(LIVE, "that slot opens again after a wait", ("seconds",)),
         "secret.unknown": Error(LIVE, "no secret the store keeps has that name"),
@@ -433,16 +435,18 @@ class Holder:
             connected, sock=sock, limit=api.LINE_MOST, backlog=socket.SOMAXCONN, cleanup_socket=False
         )
 
-    def kept(self, method: str = UNLOCK) -> None:
+    def kept(self, method: str = UNLOCK) -> bool:
         """The identity given to keep while the store is unsealed and has no machine slot (unlock: ask), keep told to
-        drop it otherwise; a keep that fails is given to fault as method's."""
+        drop it otherwise; whether keep did, a keep that fails given to fault as method's."""
         if self.keep is None:
-            return
+            return True
         held = self.store
         try:
             self.keep(None if held is None or store.MACHINE in held.slots else held.identity)
         except OSError as error:
             self._failed(method, error)
+            return False
+        return True
 
     def _failed(self, method: str, error: BaseException) -> None:
         if self.fault is not None:
@@ -617,7 +621,8 @@ class Holder:
         async with self._serial():
             if self.store is not None:
                 self.store.lock()
-            self.kept(LOCK)
+            if not self.kept(LOCK):
+                raise Refused("store.kept")
         return {"sealed": True}
 
     async def _open(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
@@ -731,6 +736,8 @@ class Holder:
         if not KINDS["password"].allows(given["secret"]):
             raise Refused("arguments")
         async with self._serial():
+            if store.MACHINE in self._made().slots:
+                raise Refused("slot.machine")
             await asyncio.to_thread(self._made().rekey, Secret(given["secret"]))
             self.kept(REKEY)
         return {}

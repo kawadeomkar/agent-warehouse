@@ -206,7 +206,8 @@ undismissed. The health record is `lib/claude_vm/control/service/health.py`, the
 computer's and an agent's: the release, the API's schema and the store's version, the interpreter's SQLite, uptime, the
 jobs by state and the oldest open one, the scheduler's held flag and last tick, the last backup's time and check, when
 the newest status read ended, sealed or not, free disk in the service's state directory, the addresses a socket listens
-on at `sshd`'s port by the kernel's tables, and whether a restart is pending; a part that raises or cannot be read is
+on at `sshd`'s port by the kernel's tables, whether a restart is pending, and the key the machine slot rests on; a part
+that raises or cannot be read is
 null, and an agent's device is not told the oldest open job, which may be another device's.
 
 The updater is `lib/claude_vm/control/updater/updater.py`, root's one program the service may ask: systemd hands it each
@@ -326,26 +327,34 @@ rollback is a replace), or change the recipient so that the puts after are seale
 put before, and the next unlock finds a changed recipient and says so as the store tampered with, never as a wrong
 passphrase, and counts nothing. A put that would take the document past 1 MiB is refused. A ciphertext moved to another
 name or version is never released; the identity is wrapped by each slot's secret in the same document, so a re-key,
-which seals every secret again and keeps the passphrase's slot alone, is one atomic write. Its names are the vault's
+which seals every secret again and keeps the passphrase's slot alone, is one atomic write (refused while the machine
+slot exists, below). Its names are the vault's
 closed list and the add-on's own, the audit token and the probe key; age, the names' checks and the atomic write are the
 base's ([§16.9](9-fleet.md)) (`tests/unit/test_control_keys.py`).
 
-The machine slot, `lib/claude_vm/control/keys/slots.py`, lets the key holder open the store at its start with no
-person: a slot whose secret, 32 random bytes, systemd hands the key holder's unit as a credential. Root makes it while
-the store is unsealed: `systemd-creds encrypt` seals the secret to the host's key file and, wherever the kernel's TPM
-device (`/dev/tpmrm0`) is there and `has-tpm2` says `+driver` and `+libraries`, to the TPM too
-(`--with-key=host+tpm2 --tpm2-pcrs=`: no PCR bound, where systemd 255 would bind PCR 7 by default). It is never `auto` and never judged
-by `has-tpm2`'s exit status: on a VM without UEFI firmware, as the control VM is, `has-tpm2` says `partial` and exits 1
+The machine slot, `lib/claude_vm/control/keys/slots.py`, lets the key holder open the store at its start with no person:
+a slot whose secret, 32 random bytes, systemd hands the key holder's unit as a credential. Root makes it while the store
+is unsealed: `systemd-creds encrypt` seals the secret to the host's key file and, wherever the kernel's TPM device
+(`/dev/tpmrm0`) is there and `has-tpm2` says `+driver` and `+libraries`, to the TPM too (`--with-key=host+tpm2
+--tpm2-pcrs=`: no PCR bound, where systemd 255 would bind PCR 7 by default). It is never `auto` and never judged by
+`has-tpm2`'s exit status: on a VM without UEFI firmware, as the control VM is, `has-tpm2` says `partial` and exits 1
 with a working TPM, and `auto` then seals to the host's key alone without a word (experiment X33). A TPM whose libraries
-are missing is refused, never sealed past; with no TPM the slot rests on the host's key file alone. The key is read
-back from the credential's header (its first 16 bytes name the key's type), a credential on another key than the one
-named is refused, and the key is recorded in a root's file the health record reads, `none` where no slot is made. Then
-the slot goes into the store and, last, a drop-in of the key holder's unit names the credential in
-`LoadCredentialEncrypted=`, so the drop-in exists only while the slot and the credential do (a unit whose credential is
-missing does not start); a removal takes the drop-in out first and the credential last. A make that fails takes out what
-it wrote; one where a slot is there is refused. At its start the key holder opens the store by the machine slot where
-the credential is in its credentials folder, and otherwise by the identity systemd hands back from the unit's descriptor
-store: under "ask me after every restart" (no machine slot) the key holder, once unsealed, keeps its identity there, a
-sealed memory file sent on the unit's notify socket, and takes it out at a lock or once a machine slot exists, so a
-restart of its own needs no person, and a unit that failed, whose store systemd empties, does
-(`tests/unit/test_control_slots.py`).
+are missing is refused, never sealed past; with no TPM the slot rests on the host's key file alone. The key is read back
+from the credential's header (its first 16 bytes name the key's type), and a credential on another key than the one
+named is refused. Then the slot goes into the store, the key is recorded in a root's file the health record reads
+(`none` where no slot is made) and, last, a drop-in of the key holder's unit names the credential in
+`ImportCredential=`, which finds it by name in systemd's credential store, so the drop-in exists only while the slot and
+the credential do; a removal takes the drop-in out first and the credential last. A make that fails takes out what it
+wrote, the slot included, and tells systemd again once the drop-in is out; one where a slot is there is refused. A
+credential that no longer decrypts (the VM's TPM state or the host's key lost) is passed over by `ImportCredential=` and
+the key holder starts sealed, for the passphrase, where `LoadCredentialEncrypted=` would fail the unit's start (status
+243): so it was in a user's manager on systemd 259; 255's user manager searches no credential store of the user's, and
+the system manager's case is the add-on's scenario. The key holder refuses a re-key while the machine slot exists
+(`slot.machine`), since a re-key keeps the passphrase's slot alone: root takes the slot out, re-keys and makes it again.
+At its start the key holder opens the store by the machine slot where the credential is in its credentials folder, and
+otherwise by the identity systemd hands back from the unit's descriptor store: under "ask me after every restart" (no
+machine slot) the key holder, once unsealed, keeps its identity there, a sealed memory file sent on the unit's notify
+socket, and takes it out at a lock or once a machine slot exists, so a restart of its own needs no person, and a unit
+that failed, whose store systemd empties, does. A lock that cannot take it out is answered with an error (`store.kept`),
+the store sealed but its identity still systemd's for the next start. Under the machine slot a lock lasts until the key
+holder's next start, which opens the store again by the slot (`tests/unit/test_control_slots.py`).

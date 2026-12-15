@@ -74,7 +74,9 @@ with (here / "calls.jsonl").open("a") as calls:
     calls.write(json.dumps(sys.argv[1:]) + "\\n")
 program, verb, *rest = sys.argv[1:]
 if program == "systemctl":
-    sys.exit(0)
+    with (here / "reloads.jsonl").open("a") as reloads:
+        reloads.write(json.dumps({{part: Path(case[part]).exists() for part in ("credential", "unit")}}) + "\\n")
+    sys.exit(case["reload"])
 if verb == "has-tpm2":
     print(case["said"])
     sys.exit(case["status"])
@@ -121,12 +123,12 @@ class Machine:
     """A machine for make and remove, in a folder of the test's: the stand-in told what has-tpm2 says and whether a TPM
     is there, the device there where it is, and the paths make writes."""
 
-    def __init__(self, folder: Path, said: tuple[str, int], *, tpm: bool, rests_on: str | None = None) -> None:
+    def __init__(
+        self, folder: Path, said: tuple[str, int], *, tpm: bool, rests_on: str | None = None, reload: int = 0
+    ) -> None:
         self.folder = folder
         self.stand_in = folder / "stand_in.py"
         self.stand_in.write_text(STAND_IN)
-        case = {"said": said[0], "status": said[1], "tpm": tpm, "rests_on": rests_on}
-        (folder / "case.json").write_text(json.dumps(case))
         self.device = folder / "tpmrm0"
         if tpm:
             self.device.write_text("")
@@ -135,6 +137,9 @@ class Machine:
         self.unit = folder / "drop-ins" / "slot.conf"
         for each in (self.credential, self.unit):
             each.parent.mkdir()
+        case = {"said": said[0], "status": said[1], "tpm": tpm, "rests_on": rests_on, "reload": reload}
+        case |= {"credential": str(self.credential), "unit": str(self.unit)}
+        (folder / "case.json").write_text(json.dumps(case))
 
     def program(self, name: str) -> tuple[str, ...]:
         return (sys.executable, "-I", str(self.stand_in), name)
@@ -145,6 +150,12 @@ class Machine:
     def calls(self) -> list[list[str]]:
         with contextlib.suppress(FileNotFoundError):
             return [json.loads(line) for line in (self.folder / "calls.jsonl").read_text().splitlines()]
+        return []
+
+    def reloads(self) -> list[dict[str, bool]]:
+        """Whether the credential and the drop-in were there at each daemon-reload."""
+        with contextlib.suppress(FileNotFoundError):
+            return [json.loads(line) for line in (self.folder / "reloads.jsonl").read_text().splitlines()]
         return []
 
     def made(self, ask: slots.Ask) -> str:
@@ -254,7 +265,8 @@ async def test_the_slot_is_made_used_at_the_key_holder_s_start_and_removed(
 ) -> None:
     """With a TPM on a VM without UEFI (has-tpm2 exits 1) the slot is sealed to the host's key and the TPM, no PCR
     bound; with none, to the host's key alone, and the record says so. At the key holder's next start it opens the store
-    with no person; removed, the drop-in and the record go first and the credential last."""
+    with no person, and a re-key is refused until the slot is taken out; removed, the drop-in and the record go first
+    and the credential last."""
     machine, folder = Machine(tmp_path, said, tpm=tpm), tmp_path / "keys"
     holder, held = _made(folder)
     async with _listening(holder) as path:
@@ -262,9 +274,7 @@ async def test_the_slot_is_made_used_at_the_key_holder_s_start_and_removed(
         assert await asyncio.to_thread(machine.made, ask) == key
         credential = machine.credential.read_bytes()
         assert slots.key_of(credential) == key and slots.recorded(machine.record) == key
-        assert machine.unit.read_text() == (
-            f"[Service]\nLoadCredentialEncrypted={names.SLOT_CREDENTIAL_NAME}:{machine.credential}\n"
-        )
+        assert machine.unit.read_text() == f"[Service]\nImportCredential={names.SLOT_CREDENTIAL_NAME}\n"
         assert [oct(each.stat().st_mode & 0o777) for each in (machine.record, machine.unit)] == ["0o644", "0o644"]
         assert sorted(held.slots) == [store.MACHINE, store.PASSPHRASE]
         encrypt = ["encrypt", f"--name={names.SLOT_CREDENTIAL_NAME}", *words, str(machine.credential)]
@@ -275,29 +285,36 @@ async def test_the_slot_is_made_used_at_the_key_holder_s_start_and_removed(
         restarted = Holder({}, folder)
         assert slots.opened(restarted, tmp_path / "credentials") == store.MACHINE
         assert restarted.store is not None and restarted.store.get(store.PROBE_KEY)[0].reveal() == PROBE
+        with pytest.raises(api.Refused) as refused:
+            await asyncio.to_thread(ask, "rekey", {"secret": PASSPHRASE})
+        assert refused.value.code == "slot.machine"
         await asyncio.to_thread(machine.removed, ask)
+        assert await asyncio.to_thread(ask, "rekey", {"secret": PASSPHRASE}) == {}
     assert not any(each.exists() for each in machine.paths().values())
     assert slots.recorded(machine.record) == slots.NONE and sorted(held.slots) == [store.PASSPHRASE]
     assert machine.calls()[-1] == ["systemctl", "daemon-reload"]
+    assert machine.reloads() == [{"credential": True, "unit": True}, {"credential": True, "unit": False}]
     assert slots.opened(Holder({}, folder), tmp_path / "credentials") is None
 
 
 @pytest.mark.anyio
 @pytest.mark.usefixtures("quick")
 @pytest.mark.parametrize(
-    ("rests_on", "locked", "said"),
+    ("rests_on", "locked", "reload", "said"),
     [
-        (None, True, "refused slot.add of the machine slot: store.sealed"),
-        (slots.HOST, False, "sealed the machine slot to the key host, where host\\+tpm2 was named"),
+        (None, True, 0, "refused slot.add of the machine slot: store.sealed"),
+        (slots.HOST, False, 0, "sealed the machine slot to the key host, where host\\+tpm2 was named"),
+        (None, False, 1, "systemctl daemon-reload ended with exit 1"),
     ],
 )
 async def test_a_slot_not_made_leaves_nothing_of_it(
-    tmp_path: Path, rests_on: str | None, locked: bool, said: str
+    tmp_path: Path, rests_on: str | None, locked: bool, reload: int, said: str
 ) -> None:
-    """A store still sealed, or a credential whose header names another key than the one asked for (what auto does on
-    a VM without UEFI), is refused with nothing left: no credential, record, drop-in or slot. A slot already there is
-    taken out first."""
-    machine = Machine(tmp_path, SEABIOS_259, tpm=True, rests_on=rests_on)
+    """A store still sealed, a credential whose header names another key than the one asked for (what auto does on a
+    VM without UEFI), or a reload that fails is refused with nothing left: no credential, record, drop-in or slot,
+    systemd told again once the drop-in is out and before the credential goes. A slot already there is taken out
+    first."""
+    machine = Machine(tmp_path, SEABIOS_259, tpm=True, rests_on=rests_on, reload=reload)
     holder, held = _made(tmp_path / "keys")
     if locked:
         held.lock()
@@ -306,6 +323,8 @@ async def test_a_slot_not_made_leaves_nothing_of_it(
             await asyncio.to_thread(machine.made, functools.partial(slots.asked, path=path))
     assert not any(each.exists() for each in machine.paths().values())
     assert sorted(held.slots) == [store.PASSPHRASE]
+    told = [{"credential": True, "unit": True}, {"credential": True, "unit": False}]
+    assert machine.reloads() == (told if reload else [])
     machine.unit.write_text("")
     with pytest.raises(slots.Unmade, match="take it out first"):
         machine.made(functools.partial(slots.asked, path=tmp_path / "none"))
@@ -318,8 +337,8 @@ async def test_under_ask_the_identity_is_kept_in_the_descriptor_store_and_droppe
     tmp_path: Path,
 ) -> None:
     """An unlock sends the identity as a sealed memory file named identity, the one before taken out first; a key
-    holder started with it is unsealed; a lock, or a machine slot added, takes it out; one not this store's is refused
-    as the file changed."""
+    holder started with it is unsealed; a lock, or a machine slot added, takes it out, and a lock that cannot is
+    answered with an error; one not this store's is refused as the file changed."""
     with tempfile.TemporaryDirectory(prefix="notify-", dir="/tmp") as short:
         notify = str(Path(short) / "n")
         with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as manager:
@@ -345,6 +364,11 @@ async def test_under_ask_the_identity_is_kept_in_the_descriptor_store_and_droppe
                 os.fstat(handles[0])
             await _ok(holder, SERVICE, "lock")
             assert manager.recv(1024) == b"FDSTOREREMOVE=1\nFDNAME=identity"
+            holder.keep = slots.Keeper(f"{notify}-gone")
+            await _ok(holder, SERVICE, "unlock", slot=store.PASSPHRASE, secret=PASSPHRASE)
+            locked = await holder.dispatch(api.Request("lock", {}), SERVICE)
+            assert (locked.get("error", {}).get("data", {}).get("code"), held.sealed) == ("store.kept", True)
+            holder.keep = slots.Keeper(notify)
             await _ok(holder, SERVICE, "unlock", slot=store.PASSPHRASE, secret=PASSPHRASE)
             for _ in range(2):
                 for handle in socket.recv_fds(manager, 1024, 1)[1]:

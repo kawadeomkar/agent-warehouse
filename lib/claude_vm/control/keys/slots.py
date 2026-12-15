@@ -104,9 +104,10 @@ def recorded(path: str | Path = names.SLOT_KEY) -> str:
     return said
 
 
-def drop_in(credential: str, path: str) -> str:
-    """The key holder's unit's drop-in that has systemd decrypt the file at path as the credential so named."""
-    return f"[Service]\nLoadCredentialEncrypted={credential}:{path}\n"
+def drop_in(credential: str) -> str:
+    """The key holder's unit's drop-in that has systemd hand it the credential so named from its credential store,
+    passed over where it does not decrypt (LoadCredentialEncrypted= would fail the unit's start)."""
+    return f"[Service]\nImportCredential={credential}\n"
 
 
 def asked(method: str, params: Mapping[str, str], path: str | Path = names.KEYS_SOCKET) -> object:
@@ -135,8 +136,8 @@ def make(
     unit: str | Path = names.SLOT_DROP_IN,
 ) -> str:
     """The machine slot made by root where none is: a new secret sealed by systemd-creds to judged's key, the key read
-    back from the credential's header and recorded, the slot added to the store (unsealed), then the key holder's
-    drop-in and systemd told. Returns the key; Unmade, with what it wrote taken out, where a step fails."""
+    back from the credential's header, the slot added to the store (unsealed), then the key recorded, the key holder's
+    drop-in written and systemd told. Returns the key; Unmade, with what it wrote taken out, where a step fails."""
     if Path(credential).exists() or Path(unit).exists():
         raise Unmade("A machine slot is there already: take it out first.")
     there = Path(device).exists()
@@ -144,7 +145,7 @@ def make(
     secret = base64.b64encode(os.urandom(SECRET_BYTES)).decode()
     words = [*creds, "encrypt", f"--name={names.SLOT_CREDENTIAL_NAME}", f"--with-key={key}"]
     words += ["--tpm2-pcrs=", "-", str(credential)] if key != HOST else ["-", str(credential)]
-    added = False
+    added = written = False
     try:
         _run("systemd-creds encrypt", words, given=secret)
         try:
@@ -156,14 +157,19 @@ def make(
         _ask(ask, secret)
         added = True
         atomic.replace(record, f"{key}\n", FILE_MODE)
-        atomic.replace(unit, drop_in(names.SLOT_CREDENTIAL_NAME, str(credential)), FILE_MODE)
+        written = True
+        atomic.replace(unit, drop_in(names.SLOT_CREDENTIAL_NAME), FILE_MODE)
         _run("systemctl daemon-reload", [*systemctl, "daemon-reload"])
     except BaseException:
-        for path in (unit, record, credential):
+        for path in (unit, record):
             Path(path).unlink(missing_ok=True)
+        if written:
+            with contextlib.suppress(Unmade):
+                _run("systemctl daemon-reload", [*systemctl, "daemon-reload"])
         if added:
             with contextlib.suppress(Unmade):
                 _ask(ask, None)
+        Path(credential).unlink(missing_ok=True)
         raise
     return key
 
