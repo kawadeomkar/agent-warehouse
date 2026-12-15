@@ -580,9 +580,9 @@ TCP6 = (
 async def test_the_health_record_says_each_of_its_parts(tmp_path: Path) -> None:
     """Each part read from the store, the scheduler, the seal, the backup's record, the disk, the kernel's tables of
     TCP sockets (only those listening at sshd's port, each address once; a table that cannot be read passed over, none
-    read null), the restart's mark, and from the updater's report the firewall's table and the units a patch left to
-    restart; a seal, a backup's record or a report that cannot be read, or a part of it out of its form, is null; and an
-    agent's device is not told the oldest open job."""
+    read null), the restart's mark, and from the updater's report the firewall's table (or "none" by design) and the
+    product's units left to restart, by a patch or a library update; a seal, a backup's record or a report that cannot
+    be read, or a part of it out of its form, is null; and an agent's device is not told the oldest open job."""
     async with _service(tmp_path) as service:
         tcp, tcp6, reboot = tmp_path / "tcp", tmp_path / "tcp6", tmp_path / "reboot-required"
         tcp.write_text(TCP)
