@@ -2390,6 +2390,8 @@ def test_the_seed_route_s_grant_is_a_line_of_the_plan_with_its_own_yes_or_no(fak
     for name, value in (("proxmox_template_route", "api"), ("proxmox_template_file_storage", "local")):
         layers = overrides.read(_home(), "pve")
         overrides.set(_home(), name, value, "pve", layers.host.digest if layers.host else overrides.MISSING)
+    local = {"storage": "local", "type": "dir", "content": "iso,vztmpl,backup,import"}
+    _state_of(pve_host, storages=[{"storage": "local-lvm", "type": "lvmthin", "content": "images,rootdir"}, local])
     person = _Person({engine_init.SEED_GRANT: answer, SET_UP: engine_init.YES})
     _offered(fake, person, job, pve_host)
     [line] = person.question(engine_init.SEED_GRANT)

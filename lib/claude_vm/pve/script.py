@@ -370,6 +370,18 @@ if ! listed "$bridge" "$bridges_here"; then
   [ -n "$bridges_here" ] || die "node $node has no bridge"
   die "bridge $bridge is not on node $node: give one of $(listing $bridges_here) with --bridge"
 fi
+# The seed route's storage takes ISO images and imports both, and is not the one for VM disks (card E17).
+if [ -n "$files" ]; then
+  [ "$files" != "$storage" ] || die "storage $files is the one for VM disks: --files names the one for the base" \
+    "template's image and seed, which takes iso and import"
+  for content in iso import; do
+    json=$(pvesh get "/nodes/$node/storage" --content "$content" --enabled 1 --output-format json </dev/null) \
+      || die "Proxmox would not list the storages on node $node"
+    taking=$(printf '%s' "$json" | answer names storage "$re_storage") || die "Proxmox's storages could not be read"
+    listed "$files" "$taking" || die "storage $files does not take $content on node $node: an administrator adds it," \
+      "pvesm set $files --content <what it takes now>,$content, or --files names another"
+  done
+fi
 
 # A person's own template: the one guest of its name, a template on this node. Each bridge its network cards are on
 # is granted as the base template's is; outside the pool, it is cloned through a role of its own on it alone.

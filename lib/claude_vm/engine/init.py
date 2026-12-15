@@ -1507,10 +1507,11 @@ def _seed_lines(host: access.Host) -> list[str]:
         "proxmox_template_route is api: the base template is built through the API, with nothing of root's, so that a"
         " deploy with nobody there builds it again. For that the token is granted, beside the rest of the plan:",
         *(f"  {', '.join(held)} on {on[kind]}, {SEED_WHY[kind]}" for kind, held in privileges.SEED_ROUTE),
-        f"It cannot delete what it puts on {host.files}, which asks Datastore.Allocate, never granted: each rebuild"
-        " leaves the old image and seed there, named by their digests and said by the run, for an administrator to"
-        " remove. The image lies there whole (Ubuntu 24.04's server image was 580 MiB and 26.04's 807 MiB in"
-        " experiment 8), and an upload is held whole in the host's /var/tmp while it arrives.",
+        f"The node fetches the image from its URL straight into {host.files}, where it lies whole (Ubuntu 24.04's"
+        " server image was 580 MiB and 26.04's 807 MiB in experiment 8); the seed, a small ISO, is uploaded, held whole"
+        f" in the host's /var/tmp while it arrives. The token cannot delete what it puts on {host.files}, which asks"
+        " Datastore.Allocate, never granted: each rebuild leaves the old image and seed there, named by their digests"
+        " and said by the run, for an administrator to remove.",
         "n, or Enter, makes the rest of the plan without it: a deploy with nobody there then refuses to build the base"
         " template, saying what the token lacks, and init asks again.",
     ]
