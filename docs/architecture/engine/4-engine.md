@@ -647,14 +647,18 @@ against the node as `--storage` is (it lists the storage for `iso` and for `impo
 three paths (`GET /access/permissions`, which asks none): with the grant, a `deploy` with nobody there builds by
 `build_by_api`; without it, a run refuses naming each privilege lacking with its path, nothing created, and its NEXT
 STEPS line is `aw init`, run at a terminal, whose plan offers the grant: never `deploy --only template`, which builds
-nothing more while an administrator's login at the terminal (card E9) is not there. Where no storage is named and the
-token sees none that takes both, the run says so with `_file_storage`'s reason, and names the setting to set, then
-`aw init`. A template that differs under `proxmox_template_rebuild:
+nothing more while an administrator's login at the terminal (card E9) is not there. Where no storage is named, the run
+builds only on the one the token sees that takes both, never `proxmox_storage`, and only where the token holds the
+grant there: else it says why (`_file_storage`'s reason, the disks' storage, or the grant lacking, which init offers
+on a named storage alone), and names the setting to set, then `aw init`. Where init's script refuses the named storage
+(not on the node, or without `iso` or `import`), init names the setting and offers the rest of its plan without the
+line. A template that differs under `proxmox_template_rebuild:
 true` is removed first, through 16.5's `replaced` road, and built again at the same ID. What refuses the build with no
 put refuses first, the old template kept: the guest agent left out of the packages, a storage that takes no `iso` or
-no `import`, an image's digest unread. Then, inside the host's template section held exclusively, `compare` judges
-again, and the template is removed held to the UUID judged there; the section is let go before `build_by_api` takes
-it. A put or a build that fails after the removal leaves no template, and the next run builds it. A rebuild leaves the
+no `import`, an image's digest unread; these are checked before every build on the route. Then, inside the host's
+template section held exclusively, `compare` judges again, and the template is removed held to the UUID judged there;
+the section is let go before `build_by_api` takes it. Every refusal of `build_by_api`'s after that is `Failed`, as
+`build`'s are: a put or a build that fails after the removal leaves no template, and the next run builds it. A rebuild leaves the
 earlier image and seed on the storage, since the token may not delete a file there (`Datastore.Allocate` reaches every
 file of the storage): after the build the run says each `aw-image-` or `aw-seed-` volume the storage held before that
 the new template was not built from, for an administrator's `pvesm free`. A build VM a cut run left at the ID is

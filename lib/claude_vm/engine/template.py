@@ -69,11 +69,13 @@ runs, at a terminal or with nobody there; where it does not, nothing is created:
 would give one; with no terminal, `Compared.unbuilt`'s, with what the template has and what is wanted, why this run
 cannot build it, and the `deploy --only template` line to run at a terminal. Every refusal of ensure's own is said as
 the stage's failure, and a report after it records `aw deploy --only template` as the run's NEXT STEPS line (matter
-`template`, engine/report.py's say), and no run clones from a template that is to be built and was not: ensure
+`template`, engine/report.py's say), or `aw init` where init's line answers it (the seed route's grant, or its storage
+unnamed), and no run clones from a template that is to be built and was not: ensure
 returns only a usable template, or raises. Refused before anything is built; Failed where the build began and did not
 end well. On the seed route (`proxmox_template_route: api`, card E17) the standing way is the token's grant on
 `proxmox_template_file_storage`, the node and the pool, asked of Proxmox itself, and `build_by_api` builds, a template
-that differs removed first through `ownership.replaced`.
+that differs removed first through `ownership.replaced` once what refuses with no put has passed: Failed from that
+removal on.
 """
 
 from __future__ import annotations
@@ -1089,9 +1091,10 @@ LEFT = (
 
 
 async def _by_api(ctx: Context, host: Host, settings: Mapping[str, object], found: Compared, storage: str) -> Compared:
-    """build_by_api on the seed route (card E17), through the run's own connection: a template that differs removed
-    first, once what refuses with no put has passed, judged again inside the host's template section held exclusively
-    and let go before the build takes it; then each earlier image or seed left on storage said by its volume."""
+    """build_by_api on the seed route (card E17), through the run's own connection, once what refuses with no put has
+    passed: a template that differs removed first, judged again inside the host's template section held exclusively
+    and let go before the build takes it; then each earlier image or seed left on storage said by its volume. Refused
+    before anything changed; Failed for build_by_api's every refusal, since the removal or its own work came first."""
     import asyncio
 
     from ..pve.storage import Files
@@ -1101,12 +1104,12 @@ async def _by_api(ctx: Context, host: Host, settings: Mapping[str, object], foun
     on = host if files is host.client else dataclasses.replace(host, client=files)
     base = judging.Base.of(settings, pool=host.pool, host_flag=host.host_flag)
     held = await asyncio.to_thread(_volumes, files, base.node, storage)
+    image = _Image.of(settings, base.template_id)
+    if AGENT not in image.packages:
+        raise Refused(NO_AGENT)
+    await asyncio.to_thread(_file_storage, files, base.node, storage)
+    await _digest(settings, image, host.environ)
     if found.outcome == DIFFERENT:
-        image = _Image.of(settings, base.template_id)
-        if AGENT not in image.packages:
-            raise Refused(NO_AGENT)
-        await asyncio.to_thread(_file_storage, files, base.node, storage)
-        await _digest(settings, image, host.environ)
         async with locks.section(ctx, lock_sets.section_name("template", host.name)):
             try:
                 now = await asyncio.to_thread(compare, files, settings, pool=host.pool, host_flag=host.host_flag)
@@ -1117,7 +1120,12 @@ async def _by_api(ctx: Context, host: Host, settings: Mapping[str, object], foun
             if now.outcome == DIFFERENT and now.rebuild:
                 await asyncio.to_thread(_replace, on, base, now)
                 report.say(ctx, None, STAGE, f"{now.said()} It was removed, to be built again at the same ID.", "")
-    built = await build_by_api(ctx, on, settings, storage=storage)
+    try:
+        built = await build_by_api(ctx, on, settings, storage=storage)
+    except Failed:
+        raise
+    except Refused as error:
+        raise Failed(str(error)) from None
     used = await asyncio.to_thread(_used, on, base, settings, storage)
     left = sorted(each for each in held - used if OURS.fullmatch(each))
     if left:
@@ -1218,9 +1226,9 @@ class _Ungranted(Refused):
 
 
 def _seed_grant(host: Host, settings: Mapping[str, object], base: judging.Base) -> tuple[str, str, str]:
-    """The seed route's storage, named or the one the token sees ("" for none); what the token lacks of the grant there,
-    on the node and on the pool (privileges.SEED_ROUTE), each privilege with its path; and why _file_storage refuses
-    the storage, "" where it takes it."""
+    """The seed route's storage, named or the one the token sees ("" for none, or proxmox_storage unnamed); what the
+    token lacks of the grant there, on the node and on the pool (privileges.SEED_ROUTE), each privilege with its path;
+    and why _file_storage refuses the storage, or why there is none, "" where it takes it."""
     from ..pve.storage import Files
 
     client = Files.over(host.client)
@@ -1229,6 +1237,9 @@ def _seed_grant(host: Host, settings: Mapping[str, object], base: judging.Base) 
         files, unusable = _file_storage(client, base.node, named or None), ""
     except Refused as refused:
         files, unusable = named, str(refused)
+    if files and not named and files == settings["proxmox_storage"]:
+        disks = f"The one storage the token sees that takes iso and import is {files}, the one for VM disks"
+        return "", "", f"{disks} (proxmox_storage), which the seed route never puts its files on."
     if not files:
         return "", "", unusable
     on = {"storage": f"/storage/{files}", "node": f"/nodes/{base.node}", "pool": f"/pool/{base.pool}"}
@@ -1320,6 +1331,9 @@ async def foreseen(
             raise Refused(f"{held}: {one_line(str(error), None)}") from None
         if not files:
             raise _no_files(found, host, unusable)
+        if lacking and not settings["proxmox_template_file_storage"]:
+            ungranted = f"The token would put them on {files}, where it lacks the seed route's grant ({lacking})"
+            raise _no_files(found, host, f"{ungranted}, which init offers only on the storage the setting names.")
         if lacking:
             raise _ungranted(found, host, lacking, terminal)
         if unusable:
@@ -1356,8 +1370,8 @@ async def ensure(
     is there to read what would give a standing way to build (runs/ask.py's terminal, decided before the run draws);
     target the host's root SSH, routes.py's unless given. Returns the template as it is now: usable. Refused, with the
     sentence, before anything is built, said as the stage's failure, and after it a report that points to it with the
-    run's NEXT STEPS line, the printer's `aw deploy --only template` with the host's flag; Failed where the build
-    began."""
+    run's NEXT STEPS line, the printer's `aw deploy --only template` with the host's flag, or `aw init` where init's
+    line answers it (the seed route's grant or storage); Failed where the build, or the seed route's removal, began."""
     ctx.emit("stage", None, STAGE)
     try:
         found = await _ensured(ctx, host, settings, terminal, target)

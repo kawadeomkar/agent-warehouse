@@ -1292,7 +1292,8 @@ ADDED: tuple[Row, ...] = (
         "proxmox_template",
         "With proxmox_template_route: api, the storage the image and the seed go on, one that takes iso and import, "
         "never the one for VM disks; init offers the token Datastore.AllocateTemplate and Datastore.Audit on it, as a "
-        "line of its plan of its own. Empty: the one storage the token may see that takes both, and nothing granted.",
+        "line of its plan of its own. Empty: the one storage the token may see that takes both, never the one for VM "
+        "disks, and nothing granted; a deploy refuses where the token lacks the grant there, saying to set this.",
     ),
     _fleet(
         "vm_label",
