@@ -1678,12 +1678,12 @@ async def _another(
     return name, token or made
 
 
-async def _node(shell: Shell, address: str, way_on: str) -> str:
+async def _node(shell: Shell, address: str, way_on: str, api: str = "") -> str:
     """The node the host names itself, over root SSH: _NotOffered where root SSH did not answer, or not with a name
     Proxmox gives a node."""
     result = await shell(list(NODE_COMMAND), "", READ_SECONDS)
     if not (isinstance(result, runner.Done) and result.status == 0):
-        raise _NotOffered(_unanswered(address, result, way_on))
+        raise _NotOffered(_unanswered(address, result, way_on, api))
     name = result.lines[0].strip() if len(result.lines) == 1 else ""
     if not proxmox_name(name, "node"):
         raise _NotOffered(
@@ -1693,10 +1693,18 @@ async def _node(shell: Shell, address: str, way_on: str) -> str:
     return name
 
 
-def _unanswered(address: str, result: runner.Result, way_on: str) -> str:
-    api = said("{init} makes it through Proxmox's API as an administrator", {"init": _init(api_login=True)})
+def _api_way(found: _Set, typed: Given, refused: bool) -> str:
+    """The API road where root SSH does not answer (card E9), "" where it refuses: refused (a take-over under way, a
+    pool read as another fleet's or as nobody's), or a template of the person's own."""
+    if refused or found.values["proxmox_template_custom"].value:
+        return ""
+    sentence = "; or, where the host holds no other fleet's pool, {init} sets it up through Proxmox's API"
+    return said(sentence, {"init": _with_pool(typed, api_login=True)})
+
+
+def _unanswered(address: str, result: runner.Result, way_on: str, api: str = "") -> str:
     unanswered = f"root SSH to {address} did not answer as asked ({_why(result)})"
-    return f"{unanswered}, so init makes nothing there: {way_on}; or {api}"
+    return f"{unanswered}, so init makes nothing there: {way_on}{api}"
 
 
 async def _picked(asking: _Asking, what: str, names: Sequence[str], node: str, default: str) -> str:
@@ -1882,7 +1890,10 @@ async def _offer(
     carried = {"storage": typed.storage, "bridge": typed.bridge}
     templated = False
     try:
-        node = str(own.get("proxmox_node") or "") or await _node(shell, address, _way_on(found, typed, (), carried))
+        api = _api_way(found, typed, False)
+        node = str(own.get("proxmox_node") or "") or await _node(
+            shell, address, _way_on(found, typed, (), carried), api
+        )
         chosen = {what: getattr(typed, what) or _named(found.values[LISTED[what][0]]) for what in ("storage", "bridge")}
         if not chosen["bridge"] and (template_bridge := _named(found.values["proxmox_template_bridge"])):
             chosen["bridge"] = carried["bridge"] = template_bridge
@@ -1906,7 +1917,7 @@ async def _offer(
             listed = render(**{what: chosen[what] or in_effect[what] for what in chosen})[1]
             listing = await shell([*SH, "--list"], listed, READ_SECONDS)
             if not (isinstance(listing, runner.Done) and listing.status == 0):
-                raise _NotOffered(_unanswered(address, listing, _way_on(found, typed, (), carried)))
+                raise _NotOffered(_unanswered(address, listing, _way_on(found, typed, (), carried), api))
             there: dict[str, list[str]] = {"storage": [], "bridge": []}
             for each in listing.lines:
                 what, _, name = each.partition(" ")
@@ -1994,12 +2005,13 @@ async def _offer(
                         forgetting = _forgetting(home, found, typed, found_mark)
                         raise Refused(f"{why}; nothing was written{forgetting and f'. {forgetting}'}")
                 raise _NotOffered(why)
+            api = _api_way(found, typed, bool(again) or (pooled is not None and not own_mark))
             if not isinstance(dry, runner.Done):
-                raise _NotOffered(_unanswered(address, dry, _way_on(found, typed, again, carried)))
+                raise _NotOffered(_unanswered(address, dry, _way_on(found, typed, again, carried), api))
             try:
                 commands = [shlex.split(each) for each in dry.lines]
             except ValueError:
-                raise _NotOffered(_unanswered(address, dry, _way_on(found, typed, again, carried))) from None
+                raise _NotOffered(_unanswered(address, dry, _way_on(found, typed, again, carried), api)) from None
             sayings = [each for each in _said_lines(dry) if not each.startswith(DRY_RUN_HEADS)]
             if no_token or any(_token_line(each, full_id) for each in commands):
                 break

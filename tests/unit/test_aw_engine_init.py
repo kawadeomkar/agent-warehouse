@@ -3282,7 +3282,8 @@ def test_a_first_run_root_ssh_did_not_answer_leaves_the_take_over_to_the_next(fa
     assert "did not answer as asked" in person.said() and len(person.question(SECRET_LABEL)) == 1
     # Its way on is followed below: a command that writes a new fleet's ID is never named (review 299).
     assert re.search(r"run \S*aw init again once root SSH to it works", person.said()), person.said()
-    assert re.search(r"; or \S*aw init --api-login makes it through Proxmox's API", person.said()), person.said()
+    api = r"; or, where the host holds no other fleet's pool, \S*aw init --api-login sets it up through Proxmox's API"
+    assert re.search(api, person.said()), person.said()
     assert "--print-commands" not in person.said()
     # A key kept would need the vault, and so an ID: it is left for the next run too.
     assert len(person.question(engine_init.VPN.label)) == 1 and not person.question(KEY_LABEL)
