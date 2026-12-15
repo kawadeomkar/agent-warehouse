@@ -292,10 +292,19 @@ def test_the_group_is_kept_where_the_file_s_is_another_of_the_account_s(tmp_path
     assert (path.stat().st_gid, stat.S_IMODE(path.stat().st_mode), path.read_text()) == (others[0], 0o640, f"{P}\n")
 
 
-def test_authorized_keys_file_none_names_no_file(tmp_path) -> None:
-    sshd = _executable(tmp_path / "sshd", "#!/bin/sh\nprintf 'port 22\\nauthorizedkeysfile none\\n'\n")
-    assert verb.files(ACCOUNT, str(sshd)) == {"files": []}
-    assert keylines.files_outcome(_answer({"files": []})) == ((), keylines.SSHD)
+def test_authorized_keys_file_none_names_no_file_and_a_command_sshd_names_is_said(tmp_path) -> None:
+    """AuthorizedKeysFile none names no file; an AuthorizedKeysCommand other than none is said as command, whose
+    program may still give a key the run took out (review 497, L6)."""
+    for said, found in (
+        ("authorizedkeysfile none\\nauthorizedkeyscommand none", {"files": []}),
+        (
+            "authorizedkeyscommand /usr/bin/keys-of %u\\nauthorizedkeysfile .ssh/k",
+            {"files": [".ssh/k"], "command": True},
+        ),
+    ):
+        sshd = _executable(tmp_path / "sshd", f"#!/bin/sh\nprintf 'port 22\\n{said}\\n'\n")
+        assert verb.files(ACCOUNT, str(sshd)) == found, said
+    assert keylines.files_outcome(_answer({"files": []})) == ((), keylines.SSHD, False)
 
 
 def test_a_copy_in_authorized_keys2_and_in_a_file_sshd_names_elsewhere_are_each_removed(tmp_path) -> None:
@@ -597,6 +606,9 @@ def test_each_answer_is_held_to_its_shape_and_nothing_raw_reaches_a_person() -> 
     assert dataclasses.replace(removed, source=keylines.SSHD).said("alpha")[0] != defaulted
     assert keylines.Listed((), (), keylines.DEFAULTED, ()).said("alpha") == (defaulted,)
     assert keylines.Listed((), (), keylines.SSHD, ()).said("alpha") == ()
+    command = keylines.COMMAND.format(name="alpha")
+    assert keylines.Listed((), (), keylines.SSHD, (), True).said("alpha") == (command,)
+    assert dataclasses.replace(removed, command=True).said("alpha")[:2] == (defaulted, command)
     for line in (
         {"files": [{**gone, "removed": 0}, held]},
         {"files": [{"file": WORD, "state": "failed", "error": "no space"}, held]},
@@ -607,13 +619,24 @@ def test_each_answer_is_held_to_its_shape_and_nothing_raw_reaches_a_person() -> 
 
 
 def test_the_files_are_sshd_s_or_the_default_where_sudo_refuses_or_sshd_says_nothing() -> None:
-    assert keylines.files_outcome(_answer({"files": [".ssh/keys.d/%u"]})) == ((".ssh/keys.d/%u",), keylines.SSHD)
-    assert keylines.files_outcome(_answer({"files": []})) == ((), keylines.SSHD)
-    defaulted = ((WORD, ".ssh/authorized_keys2"), keylines.DEFAULTED)
+    sshd = ((".ssh/keys.d/%u",), keylines.SSHD)
+    assert keylines.files_outcome(_answer({"files": [".ssh/keys.d/%u"]})) == (*sshd, False)
+    assert keylines.files_outcome(_answer({"files": [".ssh/keys.d/%u"], "command": True})) == (*sshd, True)
+    assert keylines.files_outcome(_answer({"files": []})) == ((), keylines.SSHD, False)
+    defaulted = ((WORD, ".ssh/authorized_keys2"), keylines.DEFAULTED, False)
     assert keylines.files_outcome(remote.NotRun("sudo: a password is required", True)) == defaulted
     assert keylines.files_outcome(_answer({"error": "sshd"})) == defaulted
     bad = keylines.NotReached(keylines.BAD_ANSWER)
-    for line in ({"files": ["a b"]}, {"files": ["x"] * 17}, {"files": ["\x1b[2J"]}, {"files": "x"}, {"error": "x"}):
+    for line in (
+        {"files": ["a b"]},
+        {"files": ["x"] * 17},
+        {"files": ["\x1b[2J"]},
+        {"files": "x"},
+        {"error": "x"},
+        {"files": [], "command": False},
+        {"files": [], "command": 1},
+        {"command": True},
+    ):
         assert keylines.files_outcome(_answer(line)) == bad, line
     assert keylines.files_outcome(remote.NotRun("python3: not found", False)) == keylines.NotReached(
         "python3: not found"
@@ -662,6 +685,72 @@ def test_the_engine_asks_the_verb_to_keep_this_computer_s_keys(monkeypatch, job)
         keylines.REMOVE,
         {"account": ACCOUNT, "files": [WORD], "remove": [_fp(CTL)], "keep": sorted({_fp(PERSON), _fp(OTHER)})},
     )
+    # Review 497, H1: given the listing holding read, the removal works from its files and asks sshd -T nothing.
+    sent.clear()
+    files = (keylines.File(WORD, "read", account=True), keylines.File(".ssh/third", "absent"))
+    listed = keylines.Listed(files, (), keylines.DEFAULTED, (), True)
+    answers = {"files": [{"file": WORD, "state": "removed", "removed": 1}, {"file": ".ssh/third", "state": "absent"}]}
+    monkeypatch.setattr(remote, "helper", lambda *given, asked=None, **named: _sent(sent, given[2], asked, answers))
+    removed = asyncio.run(
+        keylines.remove(job, alpha, given=keylines.Given((_fp(CTL),)), listed=listed, name="a", env={})
+    )
+    assert removed == keylines.Removed(
+        (keylines.File(WORD, "removed", count=1), keylines.File(".ssh/third", "absent")), keylines.DEFAULTED, True
+    )
+    assert [verb for verb, _ in sent] == [keylines.REMOVE] and sent[0][1]["files"] == [WORD, ".ssh/third"], sent
+
+
+async def _sent(sent: list, verb: str, asked: object, answer: object) -> remote.Outcome:
+    sent.append((verb, asked))
+    return _answer(answer)
+
+
+def test_holding_fails_where_ssh_g_or_the_machine_gives_no_answer_or_a_file_could_not_be_read(monkeypatch, job):
+    """Review 497, M2: holding, past 3.0's refusals, fails with nothing changed where this computer's ssh -G does not
+    answer, where the machine's listing gave no answer, and where a file of it could not be read."""
+    alpha = runner.machine("agent-warehouse-machine-alpha", "192.0.2.1", ACCOUNT, Path("/nonexistent"))
+    env = {"HOME": str(Path(os.environ["HOME"]))}
+    shown: list[runner.Result] = [runner.Done(255, (), "ssh: bad   option")]
+
+    async def ssh_g(*given) -> runner.Result:
+        return shown[0]
+
+    found: list[object] = [keylines.NotReached(keylines.TIMEOUT)]
+
+    async def listing(*given, **named) -> object:
+        return found[0]
+
+    monkeypatch.setattr(runner, "shown", ssh_g)
+    monkeypatch.setattr(keylines, "list", listing)
+
+    def holding() -> keylines.Holding:
+        return asyncio.run(keylines.holding(job, alpha, _fp(CTL), name="alpha", env=env))
+
+    with pytest.raises(keylines.Failed, match=r"could not say which keys it offers alpha \(ssh -G\): ssh: bad option"):
+        holding()
+    shown[0] = runner.Done(0, (), "")
+    with pytest.raises(keylines.Failed, match="the key lines of dev on alpha could not be read: timeout"):
+        holding()
+    refused = keylines.File(".ssh/authorized_keys2", "refused", "fifo")
+    found[0] = keylines.Listed((keylines.File(WORD, "read", account=True), refused), (), keylines.SSHD, ())
+    with pytest.raises(
+        keylines.Failed, match=r"authorized_keys2 \(fifo\) on alpha could not be read, so .* nothing was"
+    ):
+        holding()
+    found[0] = dataclasses.replace(found[0], files=(keylines.File(WORD, "read", account=True),))
+    assert holding().listed == found[0]
+
+
+def test_only_configure_gives_a_fingerprint_as_given_and_only_the_command_line_s() -> None:
+    """Review 497, L7: Given passes a fingerprint without a typed name, so only engine/configure.py makes one, from
+    Plan.remove_key, the fingerprint the person typed on deploy's command line."""
+    made = []
+    for path in sorted((REPO / "lib" / "claude_vm").rglob("*.py")):
+        text = path.read_text()
+        for node in ast.walk(ast.parse(text)) if "keylines" in text else ():
+            if isinstance(node, ast.Call) and ast.unparse(node.func).split(".")[-1] == "Given":
+                made.append((path.relative_to(REPO).as_posix(), ast.unparse(node)))
+    assert made == [("lib/claude_vm/engine/configure.py", "keylines.Given((self.plan.remove_key,))")], made
 
 
 def test_a_removal_is_refused_before_anything_changes(monkeypatch, job) -> None:

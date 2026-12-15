@@ -103,14 +103,16 @@ def checkouts_unnamed(configure_command: str) -> str:
     )
 
 
-def unlisted_keys(found: list[Mapping[str, str]], remove_command: str) -> str:
+def unlisted_keys(found: list[Mapping[str, str]], remove_command: str, more: int = 0) -> str:
     """The one line of a machine whose account's files hold key lines that vm_ssh_public_keys does not list, found,
-    each by its fingerprint and file: that each is the person's to read, which to list, and remove_command, the form
-    of the line that takes one off. A command that ends the line has no full stop."""
+    each by its fingerprint and file, and more not named: that each is the person's to read, which to list, and
+    remove_command, the form of the line that takes one off. A command that ends the line has no full stop."""
+    count = len(found) + more
     named = ", ".join(f"{each['fingerprint']} in {each['file']}" for each in found)
-    lines = "a key line" if len(found) == 1 else f"{len(found)} key lines"
+    named += f", and {more} more" if more else ""
+    lines, verb = ("a key line", "logs") if count == 1 else (f"{count} key lines", "log")
     return (
-        f"{lines} of its account that no list names log in ({named}): add each of yours to vm_ssh_public_keys, and"
+        f"{lines} of its account that no list names {verb} in ({named}): add each of yours to vm_ssh_public_keys, and"
         f" take any other off with {remove_command}"
     )
 

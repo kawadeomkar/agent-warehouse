@@ -302,12 +302,16 @@ def _unlisted(given: object) -> list[dict[str, str]]:
 def keys_found(part: model.Part) -> model.Record:
     """The probe's keys read (aw status's): the fingerprints of the listed keys the
     VM user's authorized_keys does not hold, and, where any, each key line of the files sshd reads by default that no
-    list names, by its file and fingerprint."""
+    list names, by its file and fingerprint, with how many more past UNLISTED_MOST (unlisted_more)."""
     missing = part["missing"]
     if not isinstance(missing, list) or not all(isinstance(one, str) and FINGERPRINT.match(one) for one in missing):
         raise ValueError("its keys are not a list of fingerprints")
     unlisted = _unlisted(part.get("unlisted", []))
-    return {"missing": list(missing), **({"unlisted": unlisted} if unlisted else {})}
+    more = part.get("unlisted_more", 0)
+    if type(more) is not int or more < 0 or (more and len(unlisted) < UNLISTED_MOST):
+        raise ValueError("its count of key lines past those named is not one")
+    shown = {"unlisted": unlisted, **({"unlisted_more": more} if more else {})} if unlisted else {}
+    return {"missing": list(missing), **shown}
 
 
 def ssh_found(

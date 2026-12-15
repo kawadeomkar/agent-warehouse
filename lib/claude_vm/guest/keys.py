@@ -382,13 +382,13 @@ def refusal(
     named = {key.fingerprint for line in listed if isinstance(line, str) and (key := parsed(line)) is not None}
     if fingerprint in named:
         return (
-            f"the key {fingerprint} is in vm_ssh_public_keys, which every configure puts on each VM again: take it out"
-            " of that setting first, then take it off"
+            f"the key {fingerprint} is in vm_ssh_public_keys, which every configure puts on each machine again: take it"
+            " out of that setting first, then take it off"
         )
     found = offered_by(env, shown, identity_file)
     if fingerprint in found.fingerprints:
         return (
-            f"the key {fingerprint} is one this computer's ssh offers each VM (its agent holds it, or it is an"
+            f"the key {fingerprint} is one this computer's ssh offers each machine (its agent holds it, or it is an"
             " identity file's), so this run may be the one using it, and taking it off could leave this computer no"
             " way in: take it off from another computer"
         )
@@ -396,7 +396,7 @@ def refusal(
         ways = [*found.ways, "take the key off from another computer"]
         out = f"{', '.join(ways[:-1])}, or {ways[-1]}" if len(ways) > 1 else ways[0]
         return (
-            f"this computer's ssh offers each VM {'; '.join(found.unread)}, so this run cannot tell that the key"
+            f"this computer's ssh offers each machine {'; '.join(found.unread)}, so this run cannot tell that the key"
             f" {fingerprint} is not the one it is using: {out}"
         )
     return None

@@ -1055,10 +1055,11 @@ class Configuring:
     async def _remove_key(
         self, reached: runner.Target, *holds: keylines.Holding, person: runner.Target | None = None
     ) -> None:
-        """--remove-key's key taken out of every file sshd reads for each of the VM's accounts (keylines.remove), before
-        its system layer: holds are each account's lines, as _holding read them, the person's first where person is
-        another account than reached (card F23). An account none of whose files holds the key is passed over, and a VM
-        none of whose accounts holds it goes on, said (K14c); keylines.Failed where a file's lines stay."""
+        """--remove-key's key taken out of the files _holding read for each of the VM's accounts (keylines.remove with
+        that listing, never a second sshd -T), before its system layer: holds are each account's lines, the person's
+        first where person is another account than reached (card F23). An account none of whose files holds the key is
+        passed over, and a VM none of whose accounts holds it goes on, said (K14c); keylines.Failed where a file's
+        lines stay."""
         if not holds:
             return
         accounts = [reached] if person is None or person is reached else [person, reached]
@@ -1073,7 +1074,8 @@ class Configuring:
             removed = await keylines.remove(
                 self.ctx.job,
                 account,
-                given=keylines.Given((fingerprint,)),
+                given=keylines.Given((self.plan.remove_key,)),
+                listed=held.listed,
                 name=self.name,
                 env=dict(self.host.environ),
                 password=self.password(),
@@ -1082,13 +1084,15 @@ class Configuring:
             if isinstance(removed, keylines.NotReached):
                 left.append(f"the key lines of {account.account} were not changed as asked ({removed.why})")
                 continue
+            stayed: list[str] = []
             for each in removed.files:
                 if each.state == "removed":
                     where = _keys_file(each.file, account.account, many)
                     taken.append(f"{each.count} {'line' if each.count == 1 else 'lines'} of {where}")
                 elif each.state in ("refused", "failed"):
-                    left.append(each.said(self.name))
-            said += [line for line in removed.said(self.name) if line == keylines.STILL_OPEN]
+                    stayed.append(each.said(self.name))
+            left += stayed
+            said += [line for line in removed.said(self.name) if line not in stayed]
         filled = {"name": self.name, "fingerprint": fingerprint}
         if taken:
             text = KEY_TAKEN_OFF.format(**filled, s="s" if many else "", taken=", ".join(taken))

@@ -601,7 +601,16 @@ def test_a_listed_key_missing_from_the_vm_user_s_account_is_said_with_its_config
 def test_the_keys_read_is_said_as_the_account_s_keys_or_as_not_read_and_today_s_reads_none() -> None:
     fingerprint = guest_keys.parsed(_made_up_key()).fingerprint
     settings = {"vpn": ""}
+    most = [{"file": ".ssh/authorized_keys2", "fingerprint": fingerprint}] * found.UNLISTED_MOST
+    not_one = {"unread": "its answer could not be read: its count of key lines past those named is not one"}
     for user, keys in (
+        (
+            {"keys": {"missing": [], "unlisted": most, "unlisted_more": 3}},
+            {"missing": [], "unlisted": most, "unlisted_more": 3},
+        ),
+        ({"keys": {"missing": [], "unlisted": most[:1], "unlisted_more": 3}}, not_one),
+        ({"keys": {"missing": [], "unlisted": most, "unlisted_more": True}}, not_one),
+        ({"keys": {"missing": [], "unlisted": most, "unlisted_more": -1}}, not_one),
         ({"keys": {"missing": [fingerprint]}}, {"missing": [fingerprint]}),
         ({"keys": {"missing": []}}, {"missing": []}),
         ({"keys": {"missing": [], "unlisted": []}}, {"missing": []}),
@@ -626,6 +635,13 @@ def test_the_keys_read_is_said_as_the_account_s_keys_or_as_not_read_and_today_s_
     two = {"ssh": {"reached": True, "keys": {"missing": [fingerprint, guest_keys.parsed(_made_up_key()).fingerprint]}}}
     [said] = [one for one in _said(road, two) if "vm_ssh_public_keys" in one]
     assert said.startswith("2 keys of vm_ssh_public_keys are not on its account") and "--only configure" in said
+    # Review 497, L4: one line logs in; past UNLISTED_MOST the line says how many more.
+    one = {"ssh": {"reached": True, "keys": {"missing": [], "unlisted": most[:1]}}}
+    [said] = [each for each in _said(road, one) if "no list names" in each]
+    assert said.startswith(f"a key line of its account that no list names logs in ({fingerprint} in .ssh/"), said
+    many = {"ssh": {"reached": True, "keys": {"missing": [], "unlisted": most, "unlisted_more": 3}}}
+    [said] = [each for each in _said(road, many) if "no list names" in each]
+    assert said.startswith("67 key lines of its account that no list names log in (") and ", and 3 more):" in said
     unread = {"ssh": {"reached": True, "keys": {"unread": "it took longer than 25 s"}}}
     assert "its account's authorized keys were not read: it took longer than 25 s " in _said(road, unread)
     for nothing in ({"ssh": {"reached": True, "keys": {"missing": []}}}, {"ssh": {"reached": True}}):

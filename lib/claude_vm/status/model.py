@@ -867,16 +867,16 @@ def status_refusal(said: object) -> str:
 
 
 # What a machine machines.yml lists (aw status's kind "machine") is said with, where a VM's line would be false: it is
-# reached at its own account and port, is no Proxmox guest, and no configure reaches it (card J4). Each is said by
-# _for_machine. The rest of a machine's own wording is _login's account and port, put into the lines a VM shares, and
-# the branches of _ssh_refusal and _ssh_items on _is_machine that drop a VM's way on (a configure, the direct route).
+# reached at its own account and port and is no Proxmox guest (card J4). Each is said by _for_machine. The rest of a
+# machine's own wording is _login's account and port, put into the lines a VM shares, and the branches of _ssh_refusal
+# and _ssh_items on _is_machine that drop a VM's way on (Proxmox's console, a new VM's host key, the direct route). Its
+# keys lines name its configure as a VM's do, since a listed machine's configure is a VM's (cards J7, J19).
 MACHINE_LINES: dict[str, str] = {
     "check": "check that {name} is on, and that its sshd runs",
     "denied": "check the authorized_keys of {user} on {name} against the key this machine offers",
     "changed": "not read: the SSH host key at {address} is not the one this machine holds for {name}. {name}'s system"
     " was installed again or its host keys made anew, or another machine answers at that address",
     "changed_way": "find out which first. If {name}'s host keys are new: {forget}",
-    "keys": "{listed} not on its account ({keys})",
     "restart": "restart it",
     "restart_busy": "restart it once they are done",
 }
@@ -1056,15 +1056,13 @@ def _ssh_items(vm: Part, settings: Part, live: bool, now: float) -> list[Record]
         listed = (
             f"{len(missing)} keys of vm_ssh_public_keys are" if len(missing) > 1 else "a key of vm_ssh_public_keys is"
         )
-        if machine:
-            add("todo", _for_machine("keys", listed=listed, keys=", ".join(missing)))
-        else:
-            text = f"{listed} not on its account ({', '.join(missing)}): its configure puts them there"
-            add("todo", text, printed_line(settings, "configure", "", name))
+        text = f"{listed} not on its account ({', '.join(missing)}): its configure puts them there"
+        add("todo", text, printed_line(settings, "configure", "", name))
     unlisted = keys.get("unlisted") if isinstance(keys, dict) else None
-    if unlisted:
+    if isinstance(keys, dict) and unlisted:
         form = f"aw deploy {name} --only configure --remove-key <fingerprint>{on}"
-        add("todo", unlisted_keys(list(unlisted), printed_line(settings, "remove_key", form, name)))
+        line = printed_line(settings, "remove_key", form, name)
+        add("todo", unlisted_keys(list(unlisted), line, int(keys.get("unlisted_more") or 0)))
     unread = ssh.get("unread") or {}
     for part, said in (
         ("system", "its system"),

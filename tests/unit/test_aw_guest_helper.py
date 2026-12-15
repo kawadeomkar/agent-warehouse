@@ -954,6 +954,20 @@ def test_the_keys_read_names_each_listed_key_the_account_lacks_by_type_and_base6
     assert found["missing"] == [_fingerprint(one) for one in missing]
 
 
+def test_the_keys_read_names_each_unlisted_key_line_once_and_counts_those_past_its_most(tmp_path) -> None:
+    """Card J19, review 497's L4: each key line of the two default files whose key no list names, once a file and
+    fingerprint, the first UNLISTED_MOST by name and how many more; a listed key's lines none of them."""
+    probe = _carried_probe()
+    lines = [_ed25519(fill) for fill in range(probe.UNLISTED_MOST + 3)]
+    (tmp_path / ".ssh").mkdir()
+    (tmp_path / ".ssh" / "authorized_keys").write_text("".join(f"{line}\n{line} again\n" for line in lines))
+    (tmp_path / ".ssh" / "authorized_keys2").write_text(f"{lines[0]}\n")
+    found = probe.authorized({"listed": [lines[1]]}, str(tmp_path))
+    named = [{"file": ".ssh/authorized_keys", "fingerprint": _fingerprint(line)} for line in lines if line != lines[1]]
+    named.append({"file": ".ssh/authorized_keys2", "fingerprint": _fingerprint(lines[0])})
+    assert found == {"missing": [], "unlisted": named[: probe.UNLISTED_MOST], "unlisted_more": 3}, found
+
+
 def test_the_cloud_init_read_runs_its_one_allowed_read_once_and_hands_back_what_it_said(tmp_path) -> None:
     """Card G49: the new engine's configure asks cloud-init's own word on a converged VM, never waiting on it."""
     python, home = _vm(tmp_path, "ready")

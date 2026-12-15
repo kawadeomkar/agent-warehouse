@@ -132,14 +132,19 @@ key, and holds no other. Then take the key off:
 aw settings vm_ssh_public_keys
 aw settings vm_ssh_public_keys --value "<every other line, comma-separated>"
 aw deploy --only configure --remove-key <fingerprint>
+aw deploy pi --only configure --remove-key <fingerprint>
 ```
 
-The configure takes each line of that key out of every file sshd reads for the account on every running VM and every
-adopted machine, `~/.ssh/authorized_keys2` and a file `sshd_config` names elsewhere among them, before anything else,
-and says how many lines it took out of each file; every other line stays, byte for byte. Where sshd cannot be asked
-which files it reads (sudo asks a password the run does not have), it reads `~/.ssh/authorized_keys` and
-`~/.ssh/authorized_keys2`, and says so: a file named elsewhere may still hold the key. A file it cannot read or change
-fails that VM, named. It refuses, before it starts, a key
+The first configure, which names no machine, reaches every running VM; an adopted machine is configured only when it
+is named, so run the second line once for each adopted machine, `pi` here, or name them all in one line. Each takes
+every line of that key out of every file sshd reads for the account, `~/.ssh/authorized_keys2` and a file
+`sshd_config` names elsewhere among them, before anything else, and says how many lines it took out of each file;
+every other line stays, byte for byte. It asks sshd, as root, which files it reads, and reads and changes each of
+them as the account, never as root. Where sshd cannot be asked (sudo asks a password the run does not have), it reads
+`~/.ssh/authorized_keys` and `~/.ssh/authorized_keys2`, and says so: a file named elsewhere may still hold the key.
+Where sshd also takes keys from a program (`AuthorizedKeysCommand`), the run says so: that program may still give the
+key, and is yours to change. A file it cannot read or change, one root owns among them, fails that VM or machine,
+named, and its line to run again keeps `--remove-key`. It refuses, before it starts, a key
 the list still holds, and one this computer's own ssh offers the VMs (run it from a computer that never held the lost
 key). A VM that never had the key is passed over, the run saying that no line there holds it, with nothing changed there
 and nothing else run for it. A session that logged in with the key before keeps working until it ends. A stopped
@@ -148,7 +153,7 @@ VM keeps the key, and the run names it with its line: start it in Proxmox, then 
 
 A key `aw status` names that is none of yours was added from the lost computer, or by someone with it: take it off the
 same way, one fingerprint a run; one that is yours, add to `vm_ssh_public_keys`. Status reads the two files sshd reads
-by default; a file `sshd_config` names elsewhere, the configure reads, as root, when it takes a key off. The lost
+by default; a file `sshd_config` names elsewhere, the configure reads, as the account, when it takes a key off. The lost
 computer was root on the VM, so other accounts' files and more could
 have been changed: where you cannot tell, build the VM again ([Tearing down](destroy.md)).
 

@@ -294,15 +294,21 @@ configure --remove-key <fingerprint>` reads and removes through these verbs on a
 `holding(target, fingerprint, ...)` refuses as 3.0 did before it reads anything (`keys.held`, then `keys.refusal`: a
 key `vm_ssh_public_keys` lists, one this computer's ssh offers, by the run's environment and then `ssh -G`), lists the
 account's files, and fails the machine where a file could not be read, since a line there could still hold the key;
-then `remove(target, given=Given((fingerprint,)))` takes the key's lines out of each file that holds one. `Given` is
-the fingerprint the person typed on the command line for every machine the run names, which a VM, with no listed name
-to type, takes as an adopted machine does; never a fingerprint the product read on another machine. The run says, for
-each account, how many lines it took out of which file (`~/.ssh/authorized_keys2` or a file sshd names elsewhere), the
-default files' sentence where sshd -T could not be asked, and `STILL_OPEN`; a file left holding a line (another
-account's, one that could not be written) fails the machine, said, after what was taken. aw status's probe lists, as
+then `remove(target, given=Given((fingerprint,)), listed=...)` takes the key's lines out of the very files `holding`
+read, its listing handed over, never a second `sshd -T`, whose answer could differ a few seconds later (sudo refusing
+then, sshd slow, `sshd_config` edited) and leave a file `holding` read untouched. `Given` is the fingerprint the
+person typed on the command line for every machine the run names, which a VM, with no listed name to type, takes as
+an adopted machine does; never a fingerprint the product read on another machine: `engine/configure.py` alone makes
+one, from `Plan.remove_key` (a scan in `test_aw_keylines.py`). The run says, for each account, how many lines it took
+out of which file (`~/.ssh/authorized_keys2` or a file sshd names elsewhere), the default files' sentence where sshd -T
+could not be asked, `COMMAND` where sshd -T names an `AuthorizedKeysCommand`, whose program may still give the key
+and which no verb reads, and `STILL_OPEN`; a file of the listing left holding a line (another account's, one that
+could not be written) fails the machine, said, after what was taken, its line to run again keeping `--remove-key`.
+aw status's probe lists, as
 the VM user in its child, the key lines of the two default files alone (`KEY_FILES`), never `sshd -T`, which is not one
 of its programs (`ALLOWED`) and needs root, and names each line whose key `vm_ssh_public_keys` does not list by its
-file and fingerprint (`unlisted`, 64 at most); `status/lines.py`'s `unlisted_keys` says them in one line with
+file and fingerprint (`unlisted`, 64 at most, and `unlisted_more`, how many more, counted in one pass);
+`status/lines.py`'s `unlisted_keys` says them in one line with
 `--remove-key`'s form, on a VM and a listed machine alike. J13a's `controllers` record, which would name a
 controller's own key line as listed, is not built yet: until it is, a controller's line is named like any other.
 

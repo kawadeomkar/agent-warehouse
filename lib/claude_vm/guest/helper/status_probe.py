@@ -493,11 +493,11 @@ def _key_of(line: str) -> tuple[str, str] | None:
     return rest[0], rest[1]
 
 
-def authorized(asked: dict[str, Any], home: str) -> dict[str, list[Any]]:
+def authorized(asked: dict[str, Any], home: str) -> dict[str, Any]:
     """The keys of asked's list, "<type> <base64>" each, that no line of the user's authorized_keys lets in as sshd
     reads it (_key_of), by their SHA256 fingerprints, compared by type and base64 alone: a file that is not there holds
     none; and each key line of KEY_FILES (keylines_read's listed) whose key the list does not hold, by its file and
-    fingerprint, UNLISTED_MOST at most. Only aw status asks it."""
+    fingerprint, UNLISTED_MOST at most, with how many more (unlisted_more) where there are. Only aw status asks it."""
     try:
         with open(os.path.join(home, ".ssh", "authorized_keys"), "rb") as handle:
             text = handle.read(1 << 20).decode("utf-8", "replace")
@@ -520,14 +520,15 @@ def authorized(asked: dict[str, Any], home: str) -> dict[str, list[Any]]:
         if (words[0], words[1]) not in held:
             missing.append(f"SHA256:{digest}")
     account = pwd.getpwuid(os.getuid()).pw_name
-    unlisted: list[dict[str, str]] = []
+    unlisted: dict[tuple[str, str], None] = {}
     for word in KEY_FILES:
         found = key_lines(word, home, account)
         for line in found.get("lines", []) if found.get("state") == "read" else []:
-            entry = {"file": word, "fingerprint": line["fingerprint"]}
-            if line["fingerprint"] not in named and entry not in unlisted:
-                unlisted.append(entry)
-    return {"missing": missing, "unlisted": unlisted[:UNLISTED_MOST]}
+            if line["fingerprint"] not in named:
+                unlisted[(word, line["fingerprint"])] = None
+    entries = [{"file": word, "fingerprint": printed} for word, printed in unlisted]
+    more = len(entries) - UNLISTED_MOST
+    return {"missing": missing, "unlisted": entries[:UNLISTED_MOST], **({"unlisted_more": more} if more > 0 else {})}
 
 
 def user_reads(

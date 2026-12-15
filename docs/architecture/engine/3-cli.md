@@ -598,8 +598,8 @@ differed): the probe reads the VM user's `authorized_keys` instead (its `keys` r
 `Run.asked`), and each key of `vm_ssh_public_keys` the account lacks, compared by its
 type and base64 alone, is a line naming its fingerprint, with the configure line that puts it there; no repair line is
 given for keys. Each key line of the account's `.ssh/authorized_keys` and `.ssh/authorized_keys2` whose key the list
-does not name (card J19) is named by its fingerprint and file in one line of its own, with `deploy --only configure
---remove-key <fingerprint>`'s form, a VM's or a listed machine's alike; nothing is changed
+does not name (card J19) is named by its fingerprint and file in one line of its own, 64 at most and how many more,
+with `deploy --only configure --remove-key <fingerprint>`'s form, a VM's or a listed machine's alike; nothing is changed
 ([§16.10](10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2), "A machine's key lines"). A line lets a key in as `sshd` reads it: lines end at a newline alone, its options are read quote by
 quote, and a key behind `cert-authority`, `principals`, an option `sshd` does not know or a past `expiry-time` (ASCII
 digits alone), or in another key's comment, is not held. A repair's note says no more that a new cloud-init instance
@@ -659,8 +659,9 @@ and its row after the VMs': kind `machine`, every key a VM's row has and Proxmox
 VMID drawn `-`; and every VM's row has kind `vm`. Its lines are its own where a VM's would be false (`status/model.py`:
 the lines of its own in `MACHINE_LINES`, said by `_for_machine`; its account and `-p <port>`, where the port is not 22,
 put by `_login` into the lines it shares with a VM; and the branches of `_ssh_refusal` and `_ssh_items` on `_is_machine`
-that drop a VM's way on): no Proxmox console, no configure and no rename, but for the form of `--remove-key`, which a
-listed machine's configure takes as a VM's does (card J19). Where one host is read, a machine whose name
+that drop a VM's way on): no Proxmox console, no new VM's host key and no rename. Its keys lines, a listed key missing
+and a key line no list names, name its configure as a VM's do, since a listed machine's configure is a VM's (cards J7,
+J19). Where one host is read, a machine whose name
 its pool lists is `machines.yml`'s refusal, `fleet/machines.py`'s `load` asked with the members' names as every verb
 asks it, said as one unread line for `machines` in place of them all; with several hosts the machines' own read holds
 them to no host's pool. One whose key this computer has not filed is never dialled, and says so with its `deploy

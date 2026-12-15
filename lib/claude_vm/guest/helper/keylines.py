@@ -183,7 +183,8 @@ def spec_for(account: str, given: Mapping[str, str] | None) -> str:
 
 def files(account: str, sshd: str = SSHD, given: Mapping[str, str] | None = None) -> dict[str, object]:
     """AuthorizedKeysFile's words as sshd -T says them for the account's sessions over the connection given, run as
-    root: an empty list for none; an error where sshd did not say them."""
+    root: an empty list for none, and command true where it names an AuthorizedKeysCommand; an error where sshd did
+    not say them."""
     import subprocess
 
     spec = spec_for(account, given)
@@ -200,12 +201,15 @@ def files(account: str, sshd: str = SSHD, given: Mapping[str, str] | None = None
         return {"error": "sshd"}
     if ran.returncode != 0:
         return {"error": "sshd"}
+    said: dict[str, list[str]] = {}
     for line in ran.stdout.decode("utf-8", "replace").splitlines():
         name, _, value = line.partition(" ")
-        if name.lower() == "authorizedkeysfile":
-            words = value.split()
-            return {"files": [] if words == ["none"] else words}
-    return {"error": "sshd"}
+        said.setdefault(name.lower(), value.split())
+    words = said.get("authorizedkeysfile")
+    if words is None:
+        return {"error": "sshd"}
+    command = said.get("authorizedkeyscommand", ["none"]) not in (["none"], [])
+    return {"files": [] if words == ["none"] else words, **({"command": True} if command else {})}
 
 
 def _held(given: object, pattern: re.Pattern[str], most: int) -> list[str] | None:

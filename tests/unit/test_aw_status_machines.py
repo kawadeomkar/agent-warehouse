@@ -410,11 +410,6 @@ LINES = {
     ),
     "no route": ({"unreachable": "ssh: connect to host 192.0.2.60 port 2222: No route to host"}, "", ""),
     "unknown": ({"unreachable": "Host key verification failed.", "refusal": "unknown"}, "holds no SSH host key", ""),
-    "keys": (
-        {"reached": True, "keys": {"missing": ["SHA256:abc"]}},
-        "a key of vm_ssh_public_keys is not on its account (SHA256:abc)",
-        "",
-    ),
     "reboot": ({"reached": True, "system": {"reboot_required": True}}, "waits for a reboot", "restart it"),
     "reboot, busy": (
         {"reached": True, "system": {"reboot_required": True, "claude": 1}},
@@ -437,6 +432,20 @@ def test_a_machine_s_lines_name_its_own_account_and_port_never_proxmox_or_a_conf
     [said] = [item for item in report["attention"] if item["vm"] == "pi"]
     assert words in said["text"] and said["command"] == command, said
     assert not {"Proxmox", "configure", "dev@", "VM"} & set(f"{said['text']} {said['command']}".split()), said
+
+
+def test_a_machine_s_keys_lines_name_its_configure_as_a_vm_s_do() -> None:
+    """Review 497, L2: a listed machine's configure is a VM's (card J7), so a key vm_ssh_public_keys lists that its
+    account lacks, and a key line no list names, each name its configure, as a VM's lines do."""
+    settings = {**AW_SETTINGS, "lines": {"configure": f"aw deploy {model.LINE_NAME} --only configure"}}
+    unlisted = [{"file": ".ssh/authorized_keys2", "fingerprint": "SHA256:abc"}]
+    ssh = {"reached": True, "keys": {"missing": ["SHA256:abc"], "unlisted": unlisted}}
+    fleet = {"settings": settings, "vms": [_row(port=2222)]}
+    report = model.status_report({"localhost": {"fleet": fleet}, "pi": {"ssh": ssh}}, commands=model.LINE_LIMIT)
+    missing, named = [item for item in report["attention"] if item["vm"] == "pi"]
+    assert "a key of vm_ssh_public_keys is not on its account (SHA256:abc): its configure puts them" in missing["text"]
+    assert missing["command"] == "aw deploy pi --only configure", missing
+    assert "--only configure --remove-key <fingerprint>" in named["text"], named
 
 
 def test_a_machine_s_changed_key_and_remote_control_lines_are_its_own() -> None:

@@ -1500,9 +1500,11 @@ reached, so that the live view draws no step to come that the run will never run
   an adopted machine's, before its system layer ([§16.10](10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2), "A person's keys" and "A machine's key lines";
   card J19): a key `vm_ssh_public_keys` lists, or one this computer's ssh offers, is refused by `deploy` before the
   run, and again for each machine; the lines that hold it are read first (`keylines.holding`), before layer 1 is
-  decided on, and a file that cannot be read fails the machine with nothing changed; the lines it took out of each
-  file are said, the default files' sentence where sshd -T could not be asked, and a file left holding one fails the
-  machine; a machine no line of which holds it is said to hold none and goes on, nothing changed and layer 1 decided
+  decided on, and a file that cannot be read fails the machine with nothing changed; the removal takes it out of the
+  files that read listed, never asking sshd -T again; the lines it took out of each file are said, the default files'
+  sentence where sshd -T could not be asked, the program an `AuthorizedKeysCommand` names where it names one, and a
+  file left holding one fails the machine, its line to run again keeping `--remove-key`; a machine no line of which
+  holds it is said to hold none and goes on, nothing changed and layer 1 decided
   as without the flag, since a machine may never have held the key of a computer that is lost.
 - **Layer 1 left out.** Once the VM is reached, `desired.decide`
   ([§16.10](10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2), "What a machine should be") says
