@@ -2123,6 +2123,10 @@ BARE = ": 'ssh'"
 # How many bare words each module of SSH_AS_A_VALUE holds, each a value its reason names: one more is a finding the
 # exemption would let through unseen (review/code/D3.md 7).
 SSH_BARE = {"lib/claude_vm/fleet/registry.py": 3, "lib/claude_vm/cli/status_inputs.py": 1}
+OWN_MASTERS = {
+    "lib/claude_vm/control/job/main.py": "a job's unit on the control VM closes its own masters with ssh -O exit at its"
+    " end, with no run of the engine's: no other job rides them (card L13, X4)",
+}
 
 
 def test_a_child_named_ssh_is_started_only_in_ssh() -> None:
@@ -2133,9 +2137,9 @@ def test_a_child_named_ssh_is_started_only_in_ssh() -> None:
     assert RUNNER in code and REPO / "lib" / "claude_vm" / "runs" / "children.py" in code, code
     found = {}
     for path in code:
-        if path.is_relative_to(RUNNER.parent):
-            continue
         rel = str(path.relative_to(REPO))
+        if path.is_relative_to(RUNNER.parent) or rel in OWN_MASTERS:
+            continue
         where = _names_ssh(path.read_text(), kind_named=path.name == "children.py")
         if rel in SSH_AS_A_VALUE:
             where = [each for each in where if not each.endswith(BARE)]

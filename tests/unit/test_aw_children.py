@@ -1634,6 +1634,13 @@ STARTERS = {
     "lib/claude_vm/cli/mcp_runs.py": "the agents' server's children, which no run starts: aw <verb> --detach, whose"
     " run makes its own job and marks its own children, and aw host --json and aw cancel, each in a session of its"
     " own on /dev/null with the signals at their defaults (tests/unit/test_aw_mcp_jobs.py)",
+    "lib/claude_vm/control/job/main.py": "a job's children in its own unit on the control VM, which no run of the"
+    " engine's starts: its work's, each in a session of its own on /dev/null without the unit's descriptors, which the"
+    " job's ladder ends, and ssh -O exit on its own masters at its end, waited for within MASTER_WAIT"
+    " (tests/unit/test_control_job.py)",
+    "lib/claude_vm/control/service/starter.py": "systemctl show, by the service on the control VM, which no run starts:"
+    " an argument list on /dev/null, with no job or lock held, waited for within WAIT"
+    " (tests/unit/test_control_job.py)",
     "lib/claude_vm/fleet/vaultkey.py": "the person's vault_key_command, in _ran alone, for every opener of the vault,"
     " verbs that are no run among them: an argument list, with no terminal in a session of its own on /dev/null, at"
     " the run's terminal in a group of its own made its foreground, the signals at their defaults, every descriptor"
