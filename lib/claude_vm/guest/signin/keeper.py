@@ -358,8 +358,8 @@ async def start(
     }
     seconds = claude.PAGE_SECONDS + claude.FULL_SECONDS + STEP_SECONDS
     status, document, why = await _verb(ctx, "start", asked, seconds, python, as_root=True)
-    refused = ctx.password is not None and ctx.password.refused
-    root, unkept = status not in (NO_ROOT, NO_UNIT), why if status == NO_ROOT and refused else ""
+    declined = ctx.password is not None and ctx.password.refused
+    root, unkept = status not in (NO_ROOT, NO_UNIT), why if status == NO_ROOT and declined else ""
     if not root:
         asked = {name: value for name, value in asked.items() if name not in ("unit", "account")} | {"files": FILES}
         status, document, why = await _verb(ctx, "start", asked, seconds, python)
