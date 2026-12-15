@@ -37,14 +37,17 @@ ME = os.getuid()
 PERSONS = ["cancel", "deploy", "destroy", "hello", "login", "logs", "settings", "status"]
 FOLLOWS = sorted([*PERSONS, "health", "job.follow"])
 # The whole table, by role and device kind, over a registry of an operation for every verb of the table of verbs (each
-# its method named for its verb), scheduler.kick and health. (service, None) is the page.
+# its method named for its verb), scheduler.kick and health. (service, None) is the page. A Claude sign-in is started
+# by a computer, an agent or the page, and completed by a computer or the page alone (card L27).
 TABLE = {
     ("root", None): ["hello", "scheduler.kick"],
     ("job", None): ["hello"],
-    ("bridge", "computer"): FOLLOWS,
-    ("bridge", "agent"): FOLLOWS,
+    ("bridge", "computer"): sorted([*FOLLOWS, "signin.complete", "signin.start"]),
+    ("bridge", "agent"): sorted([*FOLLOWS, "signin.start"]),
     ("bridge", "editor"): ["hello"],
-    ("service", None): sorted([*PERSONS, "approval.approve", "approval.get", "health"]),
+    ("service", None): sorted(
+        [*PERSONS, "approval.approve", "approval.get", "health", "signin.complete", "signin.start"]
+    ),
 }
 BARRED = {
     "administrator": ["init"],

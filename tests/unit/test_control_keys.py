@@ -114,7 +114,15 @@ GRANTS = {
         "export": False,
         "every_host": True,
         "agent": False,
-    }
+    },
+    "signin.complete": {
+        "get": [],
+        "put": [],
+        "sign": [],
+        "export": False,
+        "every_host": False,
+        "agent": False,
+    },
 }
 LOG_MEMBERS = {"time", "grant", "job_id", "kind", "name", "version", "verb"}
 

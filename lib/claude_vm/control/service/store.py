@@ -121,6 +121,21 @@ CREATE TABLE schedules (
     ended_at INTEGER,
     outcome TEXT
 ) STRICT;
+CREATE TABLE signins (
+    id TEXT PRIMARY KEY,
+    machine TEXT NOT NULL,
+    identity TEXT NOT NULL,
+    state TEXT NOT NULL CHECK (
+        state IN ('starting', 'waiting', 'completing', 'signed_in', 'failed', 'expired', 'cancelled')
+    ),
+    job TEXT NOT NULL REFERENCES jobs (id),
+    held TEXT NOT NULL,
+    said TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER,
+    ended_at INTEGER
+) STRICT;
+CREATE UNIQUE INDEX signins_open ON signins (identity) WHERE state IN ('starting', 'waiting', 'completing');
 CREATE TABLE attention_marks (
     kind TEXT NOT NULL,
     machine TEXT NOT NULL,

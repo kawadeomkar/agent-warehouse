@@ -257,7 +257,7 @@ class Jobs:
         given: Mapping[str, object],
         request: str,
         caller: api.Caller,
-        approval: str,
+        approval: str | None,
         connection: sqlite3.Connection,
     ) -> api.Refused | None:
         """job admitted as method of given, the request of caller, by approval, in the transaction connection is in:

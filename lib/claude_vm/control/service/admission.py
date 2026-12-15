@@ -27,6 +27,7 @@ from claude_vm.control.service.approvals import APPROVE, GET
 from claude_vm.control.service.health import HEALTH
 from claude_vm.control.service.jobs import FOLLOW
 from claude_vm.control.service.schedule import KICK
+from claude_vm.control.service.signins import COMPLETE, START
 from claude_vm.schema.words import VERBS
 
 if TYPE_CHECKING:
@@ -87,17 +88,17 @@ ROLES: Final = MappingProxyType(
     {
         Role.ROOT: Methods(frozenset({HELLO, KICK})),
         Role.JOB: Methods(frozenset({HELLO})),
-        Role.BRIDGE: Methods(frozenset({HELLO, FOLLOW, HEALTH}), persons=True),
+        Role.BRIDGE: Methods(frozenset({HELLO, FOLLOW, HEALTH, START, COMPLETE}), persons=True),
     }
 )
 KINDS: Final = MappingProxyType(
     {
-        Kind.COMPUTER: Methods(frozenset({HELLO, FOLLOW, HEALTH}), persons=True),
-        Kind.AGENT: Methods(frozenset({HELLO, FOLLOW, HEALTH}), persons=True),
+        Kind.COMPUTER: Methods(frozenset({HELLO, FOLLOW, HEALTH, START, COMPLETE}), persons=True),
+        Kind.AGENT: Methods(frozenset({HELLO, FOLLOW, HEALTH, START}), persons=True),
         Kind.EDITOR: Methods(frozenset({HELLO})),
     }
 )
-PAGE: Final = Methods(frozenset({HELLO, HEALTH, GET, APPROVE}), persons=True)
+PAGE: Final = Methods(frozenset({HELLO, HEALTH, GET, APPROVE, START, COMPLETE}), persons=True)
 
 Seat = tuple[Role, Kind | None]
 

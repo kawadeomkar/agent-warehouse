@@ -215,4 +215,5 @@ def in_unit(path: str) -> str:
 
 RENEW_GITHUB: Final = "credentials.renew"
 READ_STATUS: Final = "status.read"
-JOB_KINDS: Final = (RENEW_GITHUB, READ_STATUS)
+COMPLETE_SIGNIN: Final = "signin.complete"
+JOB_KINDS: Final = (RENEW_GITHUB, READ_STATUS, COMPLETE_SIGNIN)
