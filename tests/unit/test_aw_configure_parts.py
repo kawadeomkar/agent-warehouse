@@ -12,7 +12,9 @@ nothing and writes nothing but the run's line on the VM and its clearing (card G
 or its join's, leaves the VM finished and aliased, said with the line that retries it once the alias is written, and
 still said and kept where the alias then fails; a node logged out by hand whose record says it joined is never sent the
 key again, since "joined before" is the record's; the vault's fleet secrets struck from a run of layer 2's parts alone;
-with vpn none, neither Tailscale's package nor its join runs, and nothing is recorded joined.
+with vpn none, neither Tailscale's package nor its join runs, and nothing is recorded joined; with github_username empty
+and github_projects' own steps, gh's sign-in runs, the checkouts end skipped with their one line, and the VM is finished
+(card F53).
 """
 
 from __future__ import annotations
@@ -44,6 +46,7 @@ from claude_vm.runs import rundir
 from claude_vm.schema.rules import CONFIGURE_ROLES
 from claude_vm.schema.words import EXITS
 from claude_vm.secret import Secret
+from claude_vm.status.lines import checkouts_unnamed
 
 ORDER = [
     "system",
@@ -57,6 +60,8 @@ ORDER = [
     "home",
     "alias",
 ]
+# Layer 2's own steps, before a fixture stands them in.
+LAYER_2 = configure.layer_2
 STOOD_IN = {
     "claude_code": ("claude-install", "claude-settings", "remote-control"),
     "github_projects": ("github-auth", "clones"),
@@ -388,6 +393,24 @@ def test_with_vpn_none_neither_tailscale_s_package_nor_its_join_runs_and_nothing
     assert "tailscale" not in _started(heard) and "vpn-join" in _started(heard)
     assert made.record(vmid).joined == () and parts.joins[-1].seen == {}
     assert any("is left as it is" in line for line in _reports(heard)), _reports(heard)
+
+
+def test_a_whole_configure_with_no_github_user_passes_the_checkouts_over_and_finishes(
+    made, job, heard, parts, monkeypatch
+) -> None:
+    [(vmid, machine)] = _provisioned(made, "delta").values()
+    parts.machines[machine.identity] = machine
+    stood_in = configure.layer_2
+    monkeypatch.setattr(
+        configure, "layer_2", lambda part: LAYER_2(part) if part == "github_projects" else stood_in(part)
+    )
+    done, _ = _configured(job, machine, configure.Plan.read(), vpn="none")
+    assert (done.outcome, done.stage) == ("succeeded", "finished"), _reports(heard)
+    ends = {event.text: event.data["outcome"] for event in _steps(heard) if "outcome" in event.data}
+    assert (ends["github-auth"], ends["clones"]) == ("done", "skipped"), ends
+    line = f"delta: {checkouts_unnamed('aw deploy delta --tags github_projects')}"
+    said = [event.text for event in heard if event.kind == "next" and event.data["matter"] == "github_identity"]
+    assert said == [line] and made.record(vmid).stage == "finished"
 
 
 def test_tags_naming_layer_2_s_parts_run_them_alone_and_leave_the_stage(made, job, heard, parts) -> None:

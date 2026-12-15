@@ -1086,6 +1086,8 @@ def _ssh_items(vm: Part, settings: Part, live: bool, now: float) -> list[Record]
             add("unread", f"gh could not check its login with GitHub: {github.get('error')}")
         elif github.get("left") and github.get("line"):
             add("todo", github["line"], source="github_projects")
+        if github.get("unnamed"):
+            add("todo", github["unnamed"], source="github_projects")
     tailscale = ssh.get("tailscale")
     if tailscale and tailscale.get("enabled"):
         case = tailscale.get("case")
