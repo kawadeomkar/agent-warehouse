@@ -638,6 +638,7 @@ that no build started.
 |---|---|
 | `system` | the engine's system play, `playbooks/system.yml`, against a container standing in for a machine, converged by its layer-1 child as the engine starts one, never by Molecule's own Ansible: `just test system` ([§16.10](engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)) |
 | `marker` | the engine's adoption marker as root: the helper's `marker-read`, `marker-write` and `marker-remove` run on a container standing in for a machine through the helper's script, as the engine sends it: `just test marker` ([§16.10](engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2), "An adopted machine's marker") |
+| `keeper` | the add-on's keeper of Claude's sign-in in a transient unit, as root: the helper's `signin-start`, `signin-end` and `signin-watch` and `keeper.py`'s writer run on a container that boots systemd, against the engine's stand-in `claude`: `just test keeper` ([§16.10](engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2), "Claude's sign-in kept on the machine") |
 
 K24 deleted the `configure`, `image` and `provision` scenarios with the 2.x plays they ran; the engine's own tests
 carry what they held.
@@ -681,6 +682,22 @@ block device and root's 0600 marker unreadable to the account; and `molecule/mar
 `marker.py` copied in, two writers replacing the marker as fast as they can while the account reads it, no read
 seeing anything but one marker whole or the name replaced between its look and its open, and no temporary file left.
 It runs on the one image of every scenario; `MOLECULE_IMAGE` runs it on Ubuntu 22.04's or Debian 12's.
+
+The `keeper` scenario runs no play on its container either: `molecule/keeper/driver.py`, run here with Molecule's
+Python, makes the account and gives it the engine's stand-in `claude` (`tests/unit/aw_signins.py`, beside
+`tests/unit/servers.py` and `tests/molecule/fake_claude.sh`, copied in), the converge changed exactly when the account
+was made. Its `verify.yml` runs the keeper's cases in a transient unit, the helper's script run as root through
+`docker exec` and `keeper.py`'s `UNIT_WRITER` as root with the code on its standard input, each answer read as
+`keeper.py` reads it: the start, the attempt's folder and files root's and the account's group's at their modes, the
+short page claude printed and the full one with its port, read back from the record; the unit `Type=exec`, its network
+not sandboxed, claude the account's with the pipe as its input, and its port reached from the machine; a second start
+refused while the first waits, naming it; a code accepted, judged by claude's words read through the output held open
+after the cleanup removed it; a refused code ending the attempt at once, nothing asked again; the whole code asked again
+only while claude still runs, then `signin-end` stopping it; the runtime limit ending an attempt and a late code
+refused; the browser's return to the callback, held to the attempt's port and state by `keeper.callback`, read by
+`signin-watch`; a name already taken refused by `systemd-run`'s exit status; and after each, no unit loaded, no folder
+and no process of the account. It runs on the one image; `MOLECULE_IMAGE` runs it on Ubuntu 22.04's (systemd 249) or
+26.04's (259).
 
 ## 11.4 The fakes — `tests/molecule/`
 

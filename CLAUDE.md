@@ -74,6 +74,7 @@ just test --role common              # one role scenario (role: every role; mole
 just test molecule --jobs 4          # the scenarios four at a time, the longest first, each in .logs/<stamp>-test-<scenario>.log
 just test system                     # layer 1's system play in a container, through its layer-1 child
 just test marker                     # the adoption marker, its helper's verbs run as root in a container
+just test keeper                     # the add-on's keeper of Claude's sign-in in a transient unit, as root in a container
 just docs                            # regenerate the wiki's reference pages; serve previews the site, build builds it strictly
 just vagrant                         # the system play end to end on a VirtualBox VM (destroy: the VM)
 just clean                           # the fleet's ended jobs and status cache, the logs, the caches, the site: never a key file, client.yml or the fleet's folder, and refused while a run holds the fleet's lock (logs, env: one of them)

@@ -17,8 +17,9 @@ it is imported by, so a verb's module is taken from sys.modules, never from the 
 - keylines-connection, keylines-files, keylines-list, keylines-remove: the account's connection, as the account; the
   files sshd reads its keys from for it, asked of sshd -T as root; each key line of them by its fingerprint; and some
   keys' lines taken out, as the account (keylines.py): one JSON line.
-- signin-start, signin-complete, signin-end: Claude Code's sign-in kept waiting on the machine, as its account
-  (signin.py), the add-on's: one JSON document, and the verb's own exit status.
+- signin-start, signin-complete, signin-end, signin-watch: Claude Code's sign-in kept waiting on the machine, in a
+  transient unit as root or on a pipe as its account (signin.py), the add-on's: one JSON document, and the verb's own
+  exit status.
 - claude_sessions_info, claude_sessions_copy, git_checkouts_info, claude_config_info, claude_config_carry,
   git_sync_info, git_sync_apply: the helper's module by that name, its own main given what it is
   asked as its parameters (basic.py): one JSON document, as Ansible would have returned.
@@ -58,6 +59,7 @@ STEPS = {
     "signin-start": ("signin", "start"),
     "signin-complete": ("signin", "complete"),
     "signin-end": ("signin", "end"),
+    "signin-watch": ("signin", "watch"),
 }
 VERBS.update({verb: module for verb, (module, _) in STEPS.items()})
 BASIC = "ansible.module_utils.basic"

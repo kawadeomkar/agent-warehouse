@@ -279,7 +279,8 @@ lib/claude_vm/guest/              inside a machine: the helper, the system layer
                                   signin/claude.py, Claude Code's, claude auth login held as the run's ssh child,
                                   and the person's part at this computer; signin/forward.py, its callback forwarded
                                   from this computer; signin/keeper.py, the add-on's: Claude's sign-in kept waiting
-                                  on the machine past the run, by the helper's signin-* (helper/signin.py);
+                                  on the machine past the run, in a transient unit of systemd's or on a pipe, by the
+                                  helper's signin-* (helper/signin.py);
                                   marker.py, a machine's adoption marker: its three lines, and its read, write and
                                   remove by the helper's verbs in helper/marker.py; keylines.py, an account's key
                                   lines on a machine, listed by fingerprint and removed by key, by the helper's
@@ -350,6 +351,9 @@ molecule/
                                   last, an image's system layer and the generalise play by image_build.py
   marker/                         the new engine's adoption marker as root in a container: driver.py, the helper's
                                   marker verbs run there through docker exec, and race.py, readers racing two writers
+  keeper/                         the add-on's keeper of Claude's sign-in in a transient unit, as root in a container
+                                  that boots systemd: driver.py, the helper's signin verbs and keeper.py's writer run
+                                  there through docker exec against the engine's stand-in claude
 .config/molecule/config.yml       driver, shared provisioner settings, the dependency step off
 .github/                          CI, releases and the sections of their notes (release.yml), the labels
                                   pull requests get from their titles, the docs site, the composite setup

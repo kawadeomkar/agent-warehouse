@@ -20,7 +20,7 @@ signed tag, so it holds the same files. A verb's sources keep the names a module
 `ansible.module_utils.<name>` for what the modules share, so each runs on a machine as it did. A script packs its own
 verb's sources alone: the probe's three for `probe`, and for a verb of the helper's own files (`OWN`: `clones`, the
 checkouts' writer, `export`, a save's list, `present`, layer 1's states, the adoption marker's three, an account's key
-lines' four, and the three of Claude's sign-in kept on the machine, the add-on's), that file, so that the probe's
+lines' four, and the four of Claude's sign-in kept on the machine, the add-on's), that file, so that the probe's
 script, held to reads, carries no writer. The script defines `ansible` and `ansible.module_utils` as empty modules, each
 source put in `sys.modules` before the one that imports it, so the probe's own imports resolve on a machine with no
 Ansible.
@@ -100,6 +100,7 @@ OWN = {
     "signin-start": ("signin.py", "signin"),
     "signin-complete": ("signin.py", "signin"),
     "signin-end": ("signin.py", "signin"),
+    "signin-watch": ("signin.py", "signin"),
 }
 # §16.10
 WITH_PROBE = frozenset({"present"})

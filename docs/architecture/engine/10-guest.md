@@ -35,8 +35,8 @@ numbers, each under 1000, below the floor. Its verbs are `probe`, status's probe
 `clones` (`lib/claude_vm/guest/helper/clones.py`), the checkouts' writer of layer 2's clones, and `export`
 (`lib/claude_vm/guest/helper/export.py`), a save's list of the account's Claude Code sessions, both below, and
 `present` (`lib/claude_vm/guest/helper/present.py`), layer 1's states read for configure's decision, below, and the
-add-on's `signin-start`, `signin-complete` and `signin-end` (`lib/claude_vm/guest/helper/signin.py`), Claude's sign-in
-kept waiting on the machine, below, three verbs with their own exit status as the marker's are; and
+add-on's `signin-start`, `signin-complete`, `signin-end` and `signin-watch` (`lib/claude_vm/guest/helper/signin.py`),
+Claude's sign-in kept waiting on the machine, below, four verbs with their own exit status as the marker's are; and
 `claude_sessions_info`, `claude_sessions_copy`, `git_checkouts_info`, `claude_config_info`, `claude_config_carry`,
 `git_sync_info` and `git_sync_apply`, the modules of `guest/helper/` by those names, each run by its own `main` against `lib/claude_vm/guest/helper/basic.py`, a stand-in of
 Ansible's `AnsibleModule` packed as `ansible.module_utils.basic` (its parameters from what the verb was asked, at the
@@ -1216,8 +1216,44 @@ decides one (the whole code asked once more, the probe's read of the login). `en
 recorded pid only while that is still the attempt's claude with no end recorded, a TERM and a KILL a second later, asked
 again before each, then removes the attempt's files; an attempt whose record names another ID is never touched. Each
 returns the attempt's `Signin` (ID, the machine's identity, state, pages, port, why; never the code) and hands `told`
-each state it enters. What is L27's: who holds the `Signin` between runs, the page and the phone that complete it, and
-F26's unit behind the same three verbs. `tests/unit/test_aw_signin_keeper.py` holds it on stand-in machines.
+each state it enters. What is L27's: who holds the `Signin` between runs, and the page and the phone that complete it.
+`tests/unit/test_aw_signin_keeper.py` holds it on stand-in machines.
+
+**The keeper's unit** (card F26, the add-on's). Where the helper has root and systemd runs the machine, the keeper is
+a transient unit of systemd's, tried first; sudo refused (`NO_ROOT`) or no booted systemd or `systemd-run` (`NO_UNIT`,
+7) falls back to the pipe above, as the account. `start` asks `signin-start` with `unit` `system` and the account:
+before anything, each loaded `aw-signin-*` unit is read (`systemctl show`); one active whose record, in
+`/run/aw-signin/<id>/record`, names the unit's `InvocationID` is still waiting and the start is refused, `IN_THE_WAY`,
+naming its ID, invocation, pid, run and port, for the keeper to judge as above and end through `signin-end` with that
+invocation; any other is stopped and `reset-failed`, and a folder of `/run/aw-signin` with no loaded unit is removed.
+A name not `not-found` after that is refused. The folder is made `root:<group>` 0750, the account's primary group's,
+its pipe `in` 0660 (`mkfifo`), the page file 0660 and the browser, a recorder that writes the URL it is handed to
+the page file, 0750; then `systemd-run --unit=aw-signin-<id>.service --uid --gid --service-type=exec --no-block
+--collect` with `RuntimeMaxSec=` the attempt's deadline, `KillMode=control-group`, `NoNewPrivileges=yes`, its output
+`file:<folder>/out`, `--setenv=BROWSER=<recorder>` and `ExecStopPost=+/bin/rm -rf <folder>` (as root, so the folder
+goes with the unit whatever ended it). claude's input is the pipe opened by the account's own shell (`exec 0<>"$1"`),
+never `StandardInput=file:`, whose open would hang on a pipe with no writer; `Type=exec`, never `simple`, so a start
+that cannot exec is the start's failure. Its network is never sandboxed (`PrivateNetwork=`, `IPAddressDeny=`): the
+browser's return reaches claude's callback on its port. A taken name is told by `systemd-run`'s exit status, 1 on
+systemd 249, 255 and 259 alike, never its words. The verb holds `out` open, reads the page and the page file's full page,
+and writes the record, `root:<group>` 0640: the run, the account, claude's pid and start, the deadline, the attempt's ID,
+the unit's invocation and the port read from the full page's `redirect_uri`, as `claude.pages` reads it. The keeper's
+`Signin` is a `Held`, with the unit and the invocation. `complete` hands the code to `UNIT_WRITER`, run as root with the
+code on its standard input (never through the helper): it opens `out` first, then `in` without following a link and
+never creating a file, refuses anything there but a pipe, a record of another ID (4) or invocation (3), a unit not
+active, and a pipe that is not claude's input (`/proc/<MainPID>/fd/0`), seeks `out` to its end, writes the line, and
+reads claude's answer through that descriptor until the cleanup unlinks it (`st_nlink` 0) or claude falls silent; the
+verdict is claude's words read there, never systemd's after the end: `signed_in` where it said so (then the probe, as
+`claude.py`), a refused code `failed` at once with nothing asked again, the whole code asked again only while claude
+still runs. `watch(ctx, signin)` is the reader of the browser's return: `signin-watch`, as root, opens `out` and,
+while the record names the invocation, waits until the cleanup unlinks it or the attempt's time passes, and answers
+what claude said, judged as `complete`'s. `callback(signin, address)` holds a return to the attempt's own port and
+state (`http://localhost:<port>/callback`, `code` and `state` alone, the state the full page's), since any request to
+`/callback` ends claude's attempt; anything else is "". `end` with the invocation stops the unit only while it is still
+that invocation's and waits for its folder to go. The user's own unit (`systemd-run --user` where the account lingers)
+is not built. `molecule/keeper/` holds it on systemd 249, 255 and 259
+([§11.3](../testing.md#113-the-playbook-scenario--just-test-system)) and
+`tests/unit/test_aw_signin_unit.py` its tables.
 
 **Claude's sign-in at this computer.** `claude.py`'s `attend(attempt, run, attended=)` is the person's part of a waiting
 attempt, 2.x's `browser_login.yml` (gone with K28) from the page read to the wait, with the run's own Context (`run`) for its one

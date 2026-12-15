@@ -1,23 +1,27 @@
-"""The helper's verbs signin-start, signin-complete and signin-end, run as a machine's account (card F16a, the
-add-on's; §16.10): start leaves `claude auth login` waiting on a pipe, its pid and run recorded; complete reads what
-claude answered keeper.WRITER's line; end ends it only while it is still that process and removes its files. Each
-prints one JSON document and is its exit status: DONE, IN_THE_WAY, FAILED or BAD. Python 3.10's standard library alone.
-"""
+"""The helper's verbs signin-start, signin-complete, signin-end and signin-watch (cards F16a and F26, the add-on's;
+§16.10): as root, asked for UNIT, claude waits in a transient unit of systemd's named for the attempt; as the account,
+on a pipe with its pid and run recorded (complete reads what claude answered keeper.WRITER's line). end ends it only
+while it is still that attempt's; watch reads claude's words to the unit's end. Each prints one JSON document and is its
+exit status: DONE, IN_THE_WAY, FAILED, BAD or NO_UNIT. Python 3.10's standard library alone."""
 
 from __future__ import annotations
 
+import grp
 import json
 import os
+import pwd
 import re
 import shlex
+import shutil
 import signal
 import stat
 import sys
 import time
+import urllib.parse
 from collections.abc import Callable, Mapping
 
-STEPS = ("start", "complete", "end")
-DONE, IN_THE_WAY, FAILED, BAD = 0, 4, 5, 6
+STEPS = ("start", "complete", "end", "watch")
+DONE, IN_THE_WAY, FAILED, BAD, NO_UNIT = 0, 4, 5, 6, 7
 NAMES = ("out", "pipe", "pid", "run", "status", "browser", "page")
 ID = re.compile(r"[0-9a-f]{32}\Z")
 PID = re.compile(rb"[1-9][0-9]{0,9}\Z")
@@ -30,6 +34,22 @@ GRACE = 1.0
 SETTLE = 2.0
 PS_SECONDS = 10
 STARTING = 10.0
+UNIT = "system"
+UNITS = "/run/aw-signin"
+PREFIX = "aw-signin-"
+SYSTEMCTL = "/usr/bin/systemctl"
+SYSTEMD_RUN = "/usr/bin/systemd-run"
+BOOTED = "/run/systemd/system"
+TAKEN = 1
+SHOWN = ("LoadState", "ActiveState", "InvocationID", "MainPID")
+WAITS = ("active", "activating", "reloading")
+ACCOUNT = re.compile(r"[a-z_][a-z0-9_.-]{0,31}\Z")
+PLAIN = re.compile(r"[^\s%$\\\"';]+\Z")
+INVOCATION = re.compile(r"[0-9a-f]{32}\Z")
+CALLBACK = re.compile(r"http://localhost:([1-9][0-9]{0,4})/callback\Z")
+RECORDER = "#!/bin/sh\nprintf '%s\\n' \"$1\" > {page}\n"
+SHELL = 'exec 0<>"$1" && shift && exec "$@"'
+STOPPING = 30
 REAPER = """import json, os, stat, subprocess, sys
 given = json.loads(sys.argv[1])
 files, ident = given["files"], given["id"]
@@ -268,9 +288,254 @@ def end(asked: Mapping[str, object], files: dict[str, str], ident: str) -> int:
     return _answered(DONE, {"ended": ended, "status": status, "lines": lines})
 
 
+def _run(argv: list[str], seconds: float = PS_SECONDS) -> tuple[int, str, str]:
+    """argv run to its end: its exit status, what it printed and what it said; 255 and why where it did not run."""
+    import subprocess
+
+    try:
+        done = subprocess.run(argv, capture_output=True, text=True, errors="replace", timeout=seconds, check=False)
+    except (OSError, subprocess.SubprocessError) as error:
+        return 255, "", str(error)
+    return done.returncode, done.stdout, done.stderr
+
+
+def _unit(ident: str) -> str:
+    return f"{PREFIX}{ident}.service"
+
+
+def _folder(ident: str) -> str:
+    return f"{UNITS}/{ident}"
+
+
+def _show(name: str) -> dict[str, str]:
+    """The unit name's SHOWN properties as systemctl show says them; {} where it did not answer."""
+    status, said, _ = _run([SYSTEMCTL, "show", name, "--property=" + ",".join(SHOWN)])
+    found: dict[str, str] = {}
+    for line in said.splitlines() if status == 0 else []:
+        key, _, value = line.partition("=")
+        found[key] = value
+    return found
+
+
+def _units() -> list[str]:
+    """Every attempt's unit systemd has loaded, by its name."""
+    argv = [SYSTEMCTL, "list-units", "--all", "--plain", "--no-legend", "--type=service", PREFIX + "*"]
+    found = []
+    for line in _run(argv)[1].splitlines():
+        words = [word for word in line.split() if word.startswith(PREFIX) and word.endswith(".service")]
+        found.extend(words[:1])
+    return found
+
+
+def _record(ident: str) -> dict[str, object] | None:
+    """The record in the attempt ident's folder, where it is one and names ident; None where not."""
+    try:
+        found = json.loads(_read(f"{_folder(ident)}/record", RECORD_MOST) or b"null")
+    except ValueError:
+        return None
+    return found if isinstance(found, dict) and found.get("id") == ident else None
+
+
+def _number(text: object) -> int:
+    return int(text) if isinstance(text, str) and text.isdigit() else 0
+
+
+def _waiting(seen: Mapping[str, str], kept: Mapping[str, object] | None) -> bool:
+    """Whether the unit seen still waits as the attempt its record kept started it."""
+    invocation = seen.get("InvocationID")
+    return seen.get("ActiveState") in WAITS and kept is not None and kept.get("invocation") == invocation
+
+
+def port(page: str) -> int | None:
+    """The port of the callback in page's redirect_uri, as guest/signin/claude.py reads it; None where there is none."""
+    given = urllib.parse.parse_qs(urllib.parse.urlsplit(page).query).get("redirect_uri", [])
+    found = CALLBACK.match(given[0]) if len(given) == 1 else None
+    return int(found.group(1)) if found and int(found.group(1)) <= 65535 else None
+
+
+def argv(ident: str, user: pwd.struct_passwd, group: str, claude: str, words: list[str], lasts: int) -> list[str]:
+    """systemd-run's words for the attempt ident: claude, as user, on the pipe its shell opens (§16.10)."""
+    folder = _folder(ident)
+    return [
+        SYSTEMD_RUN,
+        f"--unit={_unit(ident)}",
+        f"--uid={user.pw_name}",
+        f"--gid={group}",
+        "--service-type=exec",
+        "--no-block",
+        "--quiet",
+        "--collect",
+        *("-p", f"RuntimeMaxSec={lasts}", "-p", "KillMode=control-group", "-p", "TimeoutStopSec=5"),
+        *("-p", "NoNewPrivileges=yes", "-p", f"WorkingDirectory={user.pw_dir}"),
+        *("-p", f"StandardOutput=file:{folder}/out", "-p", "StandardError=inherit"),
+        *("-p", f"ExecStopPost=+/bin/rm -rf {folder}"),
+        f"--setenv=HOME={user.pw_dir}",
+        f"--setenv=BROWSER={folder}/browser",
+        *("--", "/bin/sh", "-c", SHELL, "sh", f"{folder}/in", claude, *CLAIMED.split(), *words),
+    ]
+
+
+def _made(path: str, gid: int, mode: int, text: str | None) -> None:
+    """A new file at path, root's and gid's at mode: a pipe where text is None, else text."""
+    if text is None:
+        os.mkfifo(path, 0o600)
+    else:
+        handle = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        try:
+            os.write(handle, text.encode())
+        finally:
+            os.close(handle)
+    os.chown(path, 0, gid)
+    os.chmod(path, mode)
+
+
+def _here() -> bool:
+    return os.geteuid() == 0 and os.path.isdir(BOOTED) and os.access(SYSTEMD_RUN, os.X_OK)
+
+
+def _unit_start(asked: Mapping[str, object], ident: str) -> int:
+    account, claude, words, record = asked.get("account"), asked.get("claude"), asked.get("words"), asked.get("record")
+    lasts, page, full = asked.get("lasts"), asked.get("page"), asked.get("full")
+    if not (isinstance(account, str) and ACCOUNT.match(account) and isinstance(record, dict)):
+        return _answered(BAD, {"error": "start is asked for the account and the run's record"})
+    if not (isinstance(claude, str) and os.path.isabs(claude) and PLAIN.match(claude)):
+        return _answered(BAD, {"error": "start is asked for claude's path, one plain word"})
+    if not (isinstance(words, list) and all(isinstance(word, str) and PLAIN.match(word) for word in words)):
+        return _answered(BAD, {"error": "start is asked for claude's words as a list of plain words"})
+    if not (isinstance(lasts, int) and lasts > 0 and isinstance(page, (int, float)) and isinstance(full, (int, float))):
+        return _answered(BAD, {"error": "start is asked for its seconds"})
+    if not _here():
+        return _answered(NO_UNIT, {"error": "no unit of systemd's is started here as root"})
+    try:
+        user = pwd.getpwnam(account)
+        group = grp.getgrgid(user.pw_gid).gr_name
+    except KeyError:
+        return _answered(FAILED, {"error": f"there is no account {account} here"})
+    if not (os.path.isabs(user.pw_dir) and PLAIN.match(user.pw_dir)):
+        return _answered(FAILED, {"error": f"{account}'s home is not one plain word"})
+    for name in _units():
+        other = name[len(PREFIX) : -len(".service")]
+        seen = _show(name)
+        kept = _record(other) if ID.match(other) else None
+        if kept is not None and _waiting(seen, kept):
+            run, at, invocation = json.dumps(kept.get("run")), _number(seen.get("MainPID")), kept.get("invocation")
+            waiting = {"id": other, "invocation": invocation, "pid": at, "run": run, "port": kept.get("port")}
+            return _answered(IN_THE_WAY, {"other": waiting})
+        _run([SYSTEMCTL, "stop", name], STOPPING)
+        _run([SYSTEMCTL, "reset-failed", name])
+    os.makedirs(UNITS, mode=0o755, exist_ok=True)
+    os.chmod(UNITS, 0o755)
+    for entry in os.listdir(UNITS):
+        if not (ID.match(entry) and _show(_unit(entry)).get("LoadState") == "loaded"):
+            shutil.rmtree(os.path.join(UNITS, entry), ignore_errors=True)
+    name, folder = _unit(ident), _folder(ident)
+    if _show(name).get("LoadState") != "not-found":
+        return _answered(FAILED, {"error": f"systemd already has a unit {name}", "taken": True})
+    os.mkdir(folder, 0o700)
+    os.chown(folder, 0, user.pw_gid)
+    os.chmod(folder, 0o750)
+    _made(f"{folder}/in", user.pw_gid, 0o660, None)
+    _made(f"{folder}/page", user.pw_gid, 0o660, "")
+    _made(f"{folder}/browser", user.pw_gid, 0o750, RECORDER.format(page=shlex.quote(f"{folder}/page")))
+    began = time.time()
+    status, _, said = _run(argv(ident, user, group, claude, words, lasts))
+    if status != 0:
+        shutil.rmtree(folder, ignore_errors=True)
+        why = "its name is taken" if status == TAKEN else said.strip()[-300:] or f"systemd-run exited {status}"
+        return _answered(FAILED, {"error": f"systemd did not start {name}: {why}", "taken": status == TAKEN})
+    kept = {"run": record, "account": account, "started": began, "deadline": began + lasts}
+    return _unit_shown(ident, float(page), float(full), kept)
+
+
+def _unit_shown(ident: str, page: float, full: float, kept: Mapping[str, object]) -> int:
+    """The attempt ident just started: its pages read through claude's output held open, its record written."""
+    name, folder = _unit(ident), _folder(ident)
+    held: list[int] = []
+
+    def said() -> bytes:
+        if not held:
+            try:
+                held.append(os.open(f"{folder}/out", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK))
+            except OSError:
+                return b""
+        return os.pread(held[0], KEPT, 0)
+
+    def ended() -> bool:
+        return bool(held) and os.fstat(held[0]).st_nlink == 0 or _show(name).get("ActiveState") not in WAITS
+
+    try:
+        _until(lambda: said() or ended(), STARTING)
+        if _until(lambda: b"https://" in said() or ended(), page) and not ended():
+            _until(lambda: _read(f"{folder}/page") or ended(), full)
+        seen, lines = _show(name), said().decode("utf-8", "replace").splitlines() + _lines(f"{folder}/page")
+        over = ended()
+    finally:
+        for handle in held:
+            os.close(handle)
+    invocation = seen.get("InvocationID", "")
+    pages = [line.strip() for line in _lines(f"{folder}/page")]
+    shown = {"unit": name, "invocation": invocation, "started": _number(seen.get("MainPID")), "lines": lines}
+    if over or not INVOCATION.match(invocation):
+        return _answered(DONE, {**shown, "ended": True})
+    record = {**kept, "id": ident, "invocation": invocation, "port": port(pages[0]) if pages else None}
+    _made(f"{folder}/record", os.stat(folder).st_gid, 0o640, json.dumps(record) + "\n")
+    return _answered(DONE, {**shown, "ended": False, "deadline": kept["deadline"]})
+
+
+def _unit_end(asked: Mapping[str, object], ident: str) -> int:
+    invocation = asked.get("invocation")
+    if not (isinstance(invocation, str) and INVOCATION.match(invocation)):
+        return _answered(BAD, {"error": "end is asked for the unit's invocation"})
+    if not _here():
+        return _answered(NO_UNIT, {"error": "no unit of systemd's is ended here as root"})
+    name, folder = _unit(ident), _folder(ident)
+    seen, kept = _show(name), _record(ident)
+    now = seen.get("InvocationID", "")
+    if (kept is not None and kept.get("invocation") != invocation) or (now and now != invocation):
+        return _answered(IN_THE_WAY, {"other": True})
+    ended = now == invocation and seen.get("ActiveState") in WAITS
+    if ended:
+        _run([SYSTEMCTL, "stop", name], STOPPING)
+    if now == invocation:
+        _run([SYSTEMCTL, "reset-failed", name])
+    _until(lambda: not os.path.lexists(folder), SETTLE)
+    if os.path.lexists(folder) and _show(name).get("LoadState") != "loaded":
+        shutil.rmtree(folder, ignore_errors=True)
+    return _answered(DONE, {"ended": ended})
+
+
+def _unit_watch(asked: Mapping[str, object], ident: str) -> int:
+    invocation, seconds = asked.get("invocation"), asked.get("seconds")
+    if not (isinstance(invocation, str) and INVOCATION.match(invocation) and isinstance(seconds, (int, float))):
+        return _answered(BAD, {"error": "watch is asked for the unit's invocation and its seconds"})
+    if not _here():
+        return _answered(NO_UNIT, {"error": "no unit of systemd's is watched here as root"})
+    try:
+        handle = os.open(f"{_folder(ident)}/out", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        return _answered(DONE, {"ended": True, "watched": False, "lines": []})
+    try:
+        kept = _record(ident)
+        if os.fstat(handle).st_nlink and (kept is None or kept.get("invocation") != invocation):
+            return _answered(IN_THE_WAY, {"other": True})
+        _until(lambda: os.fstat(handle).st_nlink == 0, float(seconds))
+        said, ended = os.pread(handle, KEPT, 0), os.fstat(handle).st_nlink == 0
+    finally:
+        os.close(handle)
+    lines = said.decode("utf-8", "replace").splitlines()
+    return _answered(DONE, {"ended": ended, "watched": True, "lines": lines})
+
+
 def main(step: str, asked: Mapping[str, object]) -> int:
-    """step, one of STEPS, of the attempt asked's id, in asked's files: its exit status, after its one document."""
-    files, ident = _files(asked), asked.get("id")
-    if step not in STEPS or files is None or not (isinstance(ident, str) and ID.match(ident)):
+    """step, one of STEPS, of the attempt asked's id: in UNIT's transient unit where asked names it, else in asked's
+    files; its exit status, after its one document."""
+    ident = asked.get("id")
+    if step in STEPS and asked.get("unit") == UNIT and isinstance(ident, str) and ID.match(ident):
+        units = {"start": _unit_start, "end": _unit_end, "watch": _unit_watch}
+        if step not in units:
+            return _answered(BAD, {"error": "a unit's code is written by its writer, never through the helper"})
+        return units[step](asked, ident)
+    files = _files(asked)
+    if step not in STEPS[:3] or files is None or not (isinstance(ident, str) and ID.match(ident)):
         return _answered(BAD, {"error": "signin is asked for its attempt's id and files"})
     return {"start": start, "complete": complete, "end": end}[step](asked, files, ident)

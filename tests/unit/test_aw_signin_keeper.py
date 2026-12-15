@@ -89,7 +89,9 @@ def alpha(tmp_path: Path, engine_guard, monkeypatch):
 
 
 def _ctx(job: jobs.Job, made: Machine) -> step.Context:
-    return step.Context(job, target(made), made.identity, _settings(), dict(os.environ), threading.Event())
+    # The stand-in's own sudo, where F26's unit is asked first as root: no systemd there, so the pipe is kept.
+    events = threading.Event()
+    return step.Context(job, target(made), made.identity, _settings(), dict(os.environ), events, become_exe="sudo")
 
 
 def _file(made: Machine, name: str) -> Path:

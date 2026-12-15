@@ -1,0 +1,25 @@
+---
+# The keeper's cases in a transient unit, each run by driver.py on the container, which exits 0 only where every one
+# held: the start, its files' modes, the page file and its port, the unit's form and its port reached; a second start
+# refused while the first waits; a code accepted and the verdict read after the cleanup; a refused code ending the
+# attempt at once; the whole code asked again while claude still runs, then a stop; the runtime limit; the return over
+# the callback read by signin-watch; a taken name refused by systemd-run's exit status; and nothing left after each.
+- name: Verify the keeper's unit as root
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Run the keeper's cases on the container
+      ansible.builtin.command:
+        argv:
+          - "{{ ansible_playbook_python }}"
+          - -I
+          - "{{ playbook_dir }}/driver.py"
+          - verify
+          - "{{ groups['claude_vms'] | first }}"
+      register: keeper_verified
+      changed_when: true
+
+    - name: Assert every case held
+      ansible.builtin.assert:
+        that: (keeper_verified.stdout_lines | last | from_json).failed == []
+        quiet: true

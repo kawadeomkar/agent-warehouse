@@ -1,13 +1,16 @@
-"""Claude Code's sign-in kept waiting on a machine by 2.x's keeper (card F16a, the add-on's: L27's sign-in from any
-device; docs/architecture/engine/10-guest.md §16.10): the helper's signin-* verbs run as the machine's account, the code
-handed to the attempt's pipe by WRITER, a plain command that takes it on its standard input alone. `start`, `complete`
-and `end` each return the attempt's `claude.Signin`, never its code, and hand `told` each state it enters. No workflow
+"""Claude Code's sign-in kept waiting on a machine (cards F16a and F26, the add-on's: L27's sign-in from any device;
+§16.10): in a transient unit of systemd's where the helper runs as root, else on 2.x's pipe as the account, the code
+handed over by UNIT_WRITER or WRITER, a plain command that takes it on its standard input alone. `start`, `complete`,
+`watch` and `end` each return the attempt's `Held`, never its code, and hand `told` each state it enters. No workflow
 of 3.0 calls this module."""
 
 from __future__ import annotations
 
 import dataclasses
+import json
 import math
+import re
+import urllib.parse
 import uuid
 from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING
@@ -81,8 +84,99 @@ if __name__ == "__main__":
     paths = (os.path.expanduser(path) for path in sys.argv[1:5])
     sys.exit(write(*paths, sys.argv[5], sys.stdin.buffer))
 """
+# §16.10
+UNIT_WRITER = """import errno, json, os, re, stat, subprocess, sys, time
+def show(name):
+    argv = ["/usr/bin/systemctl", "show", name, "--property=ActiveState,InvocationID,MainPID"]
+    try:
+        done = subprocess.run(argv, capture_output=True, text=True, timeout=10, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    return dict(line.partition("=")[::2] for line in done.stdout.splitlines())
+def record(path):
+    try:
+        handle = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        return None
+    try:
+        return json.loads(os.read(handle, 4096) or b"null") if stat.S_ISREG(os.fstat(handle).st_mode) else None
+    except ValueError:
+        return None
+    finally:
+        os.close(handle)
+def ours(folder, name, ident, invocation):
+    seen, kept = show(name), record(folder + "/record")
+    if not isinstance(kept, dict) or kept.get("id") != ident:
+        return 4, seen
+    if kept.get("invocation") != invocation or seen.get("InvocationID") not in ("", invocation):
+        return 3, seen
+    return (0 if seen.get("ActiveState") == "active" and seen.get("InvocationID") == invocation else 4), seen
+def follow(said, answer, again):
+    began, last, after = time.monotonic(), None, b""
+    while True:
+        chunk = os.read(said, 65536)
+        if chunk:
+            after, last = (after + chunk)[-65536:], time.monotonic()
+            continue
+        if os.fstat(said).st_nlink == 0:
+            chunk = os.read(said, 65536)
+            while chunk:
+                after, chunk = (after + chunk)[-65536:], os.read(said, 65536)
+            return after, True
+        if time.monotonic() - (began if last is None else last) >= (answer if last is None else again):
+            return after, False
+        time.sleep(0.05)
+def write(ident, invocation, answer, again, given, told):
+    if not (re.fullmatch("[0-9a-f]{32}", ident) and re.fullmatch("[0-9a-f]{32}", invocation)):
+        return 3
+    folder, name = "/run/aw-signin/" + ident, "aw-signin-" + ident + ".service"
+    try:
+        said = os.open(folder + "/out", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        return 4
+    try:
+        try:
+            pipe = os.open(folder + "/in", os.O_WRONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        except FileNotFoundError:
+            return 4
+        except OSError as error:
+            return 4 if error.errno == errno.ENXIO else 5
+        try:
+            held = os.fstat(pipe)
+            if not stat.S_ISFIFO(held.st_mode):
+                return 5
+            status, seen = ours(folder, name, ident, invocation)
+            if status:
+                return status
+            try:
+                reader = os.stat("/proc/%d/fd/0" % int(seen.get("MainPID") or 0))
+            except (OSError, ValueError):
+                return 5
+            if (reader.st_dev, reader.st_ino) != (held.st_dev, held.st_ino):
+                return 5
+            line = given.read(65536).split(b"\\n")[0].rstrip(b"\\r")
+            if not line.strip():
+                return 6
+            os.lseek(said, 0, os.SEEK_END)
+            os.write(pipe, line + b"\\n")
+        finally:
+            os.close(pipe)
+        after, ended = follow(said, answer, again)
+    finally:
+        os.close(said)
+    for line in after.decode("utf-8", "replace").splitlines():
+        told.write(line + "\\n")
+    told.write(json.dumps({"ended": ended}) + "\\n")
+    return 0
+if __name__ == "__main__":
+    ident, invocation, answer, again = sys.argv[1:5]
+    sys.exit(write(ident, invocation, float(answer), float(again), sys.stdin.buffer, sys.stdout))
+"""
 WRITTEN, NOT_THIS, ENDED, NOT_A_PIPE, NO_LINE = 0, 3, 4, 5, 6
-DONE, IN_THE_WAY = 0, 4
+DONE, IN_THE_WAY, NO_UNIT, NO_ROOT = 0, 4, 7, -1
+UNIT = "system"
+SIGNED = "Login successful."
+ADDRESS = re.compile(r"[!-~]+\Z")
 STEP_SECONDS = 30.0
 END_SECONDS = 20.0
 WAITING = (
@@ -106,6 +200,17 @@ NOT_GIVEN = "{machine}: the code could not be given to claude: {why}"
 NO_CODE = "{machine}: no code was given, so the sign-in was ended"
 NOT_KEPT = "{machine}: the sign-in could not be kept on the machine: {why}"
 OTHER_NOW = "the sign-in waiting there is not this one"
+NO_ANSWER = "claude ended the sign-in with no answer: its time ran out, or it was ended"
+NOT_WATCHED = "{machine}: the sign-in's outcome could not be read: {why}"
+
+
+@dataclasses.dataclass(frozen=True)
+class Held(claude.Signin):
+    """A sign-in kept on its machine: unit, the transient unit it waits in, and invocation, that unit's invocation ID,
+    each "" where it waits on 2.x's pipe."""
+
+    unit: str = ""
+    invocation: str = ""
 
 
 def _told(told: Callable[[claude.Signin], object] | None, signin: claude.Signin) -> claude.Signin:
@@ -147,26 +252,55 @@ def refused(machine: str, pid: int, run: str, lasts: int) -> str:
 
 
 async def _verb(
-    ctx: Context, step: str, asked: Mapping[str, object], seconds: float, python: str
+    ctx: Context, step: str, asked: Mapping[str, object], seconds: float, python: str, *, as_root: bool = False
 ) -> tuple[int | None, dict[str, object], str]:
-    """The helper's signin-<step> run as the machine's account: DONE or IN_THE_WAY and its one document, or why
-    there is none."""
+    """The helper's signin-<step> run as the machine's account, or as root: DONE or IN_THE_WAY and its one document;
+    NO_UNIT where no unit can be kept there, NO_ROOT where sudo did not run it; or why there is none."""
     limits = runner.Limits(seconds=seconds)
     verb = f"signin-{step}"
+    password = ctx.password if as_root else None
     answer = await remote.helper(
-        ctx.job, ctx.target, verb, [], asked=dict(asked), as_root=False, limits=limits, env=ctx.env, python=python
+        ctx.job,
+        ctx.target,
+        verb,
+        [],
+        asked=dict(asked),
+        as_root=as_root,
+        password=password,
+        become_exe=ctx.become_exe,
+        limits=limits,
+        env=ctx.env,
+        python=python,
     )
     if isinstance(answer, remote.NotAnswered):
         return None, {}, answer.why
     if isinstance(answer, remote.NotRun):
-        return None, {}, answer.said
+        return (NO_ROOT if as_root and answer.sudo else None), {}, answer.said
     document = answer.lines[-1] if answer.lines else None
     if not isinstance(document, dict):
         return None, {}, f"the helper's {verb} answered with no document" + (f": {answer.said}" if answer.said else "")
+    if answer.status == NO_UNIT and as_root:
+        return NO_UNIT, document, ""
     if answer.status in (DONE, IN_THE_WAY) and not isinstance(document.get("error"), str):
         return answer.status, document, ""
     error = document.get("error")
     return None, {}, str(error) if isinstance(error, str) else f"the helper's {verb} exited {answer.status}"
+
+
+async def _end(
+    ctx: Context, ident: str, python: str, invocation: str | None = None
+) -> tuple[int | None, dict[str, object], str]:
+    """The attempt ident ended by signin-end: in its unit, as root, where invocation names the unit's; else on 2.x's
+    pipe."""
+    if invocation is None:
+        return await _verb(ctx, "end", {"id": ident, "files": FILES}, END_SECONDS, python)
+    asked = {"id": ident, "unit": UNIT, "invocation": invocation}
+    return await _verb(ctx, "end", asked, END_SECONDS, python, as_root=True)
+
+
+def _invocation(signin: claude.Signin) -> str | None:
+    """signin's unit's invocation ID where it waits in a unit; None where on 2.x's pipe."""
+    return signin.invocation if isinstance(signin, Held) and signin.unit else None
 
 
 def _lines(document: Mapping[str, object], codes: tuple[Secret, ...] = ()) -> list[str]:
@@ -193,9 +327,10 @@ async def start(
     record: Mapping[str, object] | None = None,
 ) -> claude.Signin:
     """`claude auth login` left waiting on ctx's machine past this run, recorded with record (this run's,
-    desktop.controller_run, by default): `waiting` with its pages, or `failed` with why, an earlier attempt still
-    waiting refused unless its run is gone (refused), when it is ended first."""
-    signin = _told(told, claude.Signin(uuid.uuid4().hex, str(ctx.target.identity), ctx.machine, "starting"))
+    desktop.controller_run, by default): in a unit as root, else on the pipe; `waiting` with its pages, or `failed`
+    with why, an earlier attempt still waiting refused unless its run is gone (refused), when it is ended first."""
+    held = Held(uuid.uuid4().hex, str(ctx.target.identity), ctx.machine, "starting")
+    signin = _told(told, held)
     try:
         bound = claude.bounds(ctx.settings)
     except Failed as failed:
@@ -204,9 +339,10 @@ async def start(
     if not found:
         return _to(told, signin, "failed", said=why)
     run = dict(desktop.controller_run() if record is None else record)
-    asked = {
+    asked: dict[str, object] = {
         "id": signin.id,
-        "files": FILES,
+        "unit": UNIT,
+        "account": ctx.target.account,
         "claude": found,
         "words": list(bound.words),
         "record": run,
@@ -215,28 +351,35 @@ async def start(
         "full": claude.FULL_SECONDS,
     }
     seconds = claude.PAGE_SECONDS + claude.FULL_SECONDS + STEP_SECONDS
-    status, document, why = await _verb(ctx, "start", asked, seconds, python)
+    status, document, why = await _verb(ctx, "start", asked, seconds, python, as_root=True)
+    root = status not in (NO_ROOT, NO_UNIT)
+    if not root:
+        asked = {name: value for name, value in asked.items() if name not in ("unit", "account")} | {"files": FILES}
+        status, document, why = await _verb(ctx, "start", asked, seconds, python)
     if status == IN_THE_WAY:
         found = document.get("other")
         other = found if isinstance(found, dict) else {}
-        pid, said, ident = other.get("pid"), other.get("run"), other.get("id")
+        pid, said, ident, invocation = other.get("pid"), other.get("run"), other.get("id"), other.get("invocation")
         why = refused(ctx.machine, pid if isinstance(pid, int) else 0, str(said or ""), _lasts(bound))
         if why or not isinstance(ident, str) or not ident:
             return _to(told, signin, "failed", said=why or NOT_ENDED.format(machine=ctx.machine, pid=pid))
-        await _verb(ctx, "end", {"id": ident, "files": FILES}, END_SECONDS, python)
-        status, document, why = await _verb(ctx, "start", asked, seconds, python)
+        await _end(ctx, ident, python, str(invocation or "") if root else None)
+        status, document, why = await _verb(ctx, "start", asked, seconds, python, as_root=root)
         if status == IN_THE_WAY:
             return _to(told, signin, "failed", said=NOT_ENDED.format(machine=ctx.machine, pid=pid))
     if why:
         return _to(told, signin, "failed", said=NOT_KEPT.format(machine=ctx.machine, why=why))
+    if root:
+        unit, invocation = document.get("unit"), document.get("invocation")
+        signin = dataclasses.replace(held, unit=str(unit or ""), invocation=str(invocation or ""))
     lines = _lines(document)
     pages = claude.pages(lines)
-    if document.get("ended") is not None:
-        await _verb(ctx, "end", {"id": signin.id, "files": FILES}, END_SECONDS, python)
+    if document.get("ended") is True or (not root and document.get("ended") is not None):
+        await _end(ctx, signin.id, python, _invocation(signin))
         quoting = claude.GONE if pages.page else claude.NOT_STARTED
         return _to(told, signin, "failed", said=f"{ctx.machine}: {quoting}: {_said(lines) or 'it exited'}")
     if not (pages.page or pages.full_page):
-        await _verb(ctx, "end", {"id": signin.id, "files": FILES}, END_SECONDS, python)
+        await _end(ctx, signin.id, python, _invocation(signin))
         within = f"claude gave no sign-in page within {claude.PAGE_SECONDS:g} seconds"
         return _to(told, signin, "failed", said=f"{ctx.machine}: {within}")
     said = f"{ctx.machine}: {claude.NOT_OFFERED}" if pages.refused else ""
@@ -273,9 +416,9 @@ async def complete(
     told: Callable[[claude.Signin], object] | None = None,
     python: str = bundle.PYTHON,
 ) -> claude.Signin:
-    """code, the pasted code, on the run's redaction list, handed by WRITER as one line to the attempt's pipe where it
-    is still the one waiting and the pipe is one, and claude's answer read: `signed_in`, `waiting` with again, `failed`
-    or `cancelled`, its files then removed. An attempt not `waiting` is returned as it is, nothing sent."""
+    """code, the pasted code, on the run's redaction list, handed by UNIT_WRITER or WRITER as one line to the attempt's
+    pipe where it is still the one waiting and the pipe is one, and claude's answer read: `signed_in`, `waiting` with
+    again, `failed` or `cancelled`, the attempt then ended. One not `waiting` is returned as it is, nothing sent."""
     if not isinstance(code, Secret):
         raise runner.Refused("a sign-in's code is a Secret")
     if signin.state != "waiting":
@@ -287,6 +430,9 @@ async def complete(
         bound = claude.bounds(ctx.settings)
     except Failed as failed:
         return _to(told, signin, "failed", said=f"{machine}: {failed}")
+    invocation = _invocation(signin)
+    if invocation is not None:
+        return await _unit_complete(ctx, signin, code, bound, told, python)
     words = [FILES[name] for name in ("run", "status", "pipe", "out")]
     result = await ctx.run([python, "-I", "-c", WRITER, *words, signin.id], limits=claude.QUICK, stdin=code)
     status = result.status if isinstance(result, runner.Done) else None
@@ -342,15 +488,125 @@ async def end(
     told: Callable[[claude.Signin], object] | None = None,
     python: str = bundle.PYTHON,
 ) -> claude.Signin:
-    """The attempt ended on its machine by its recorded pid, only while that is still its claude, and its files
-    removed: `cancelled`; where claude had ended by itself, what its end says. Another attempt's is never touched; an
-    attempt already over is returned as it is."""
+    """The attempt ended on its machine, its unit stopped or its recorded pid ended, only while that is still its
+    claude, and its files removed: `cancelled`; where claude had ended on the pipe by itself, what its end says.
+    Another attempt's is never touched; an attempt already over is returned as it is."""
     if signin.state not in ("starting", "waiting"):
         return signin
-    answered, document, why = await _verb(ctx, "end", {"id": signin.id, "files": FILES}, END_SECONDS, python)
+    answered, document, why = await _end(ctx, signin.id, python, _invocation(signin))
     if why:
         return _to(told, signin, "failed", said=NOT_KEPT.format(machine=signin.machine, why=why))
     status = document.get("status")
     if answered == IN_THE_WAY or document.get("ended") is True or status is None:
         return _to(told, signin, "cancelled")
     return await _settled(ctx, signin, status, _said(_lines(document)), told, python)
+
+
+async def _judged(
+    ctx: Context,
+    signin: claude.Signin,
+    lines: list[str],
+    told: Callable[[claude.Signin], object] | None,
+    python: str,
+) -> claude.Signin:
+    """The attempt once claude has ended in its unit, judged by its words alone, lines: `signed_in` where it said it
+    signed in and the probe reads its login, else `failed` quoting it."""
+    if any(SIGNED in line for line in lines):
+        return await _settled(ctx, signin, claude.SIGNED_IN, "", told, python)
+    incomplete = f"{ctx.machine}: the Claude sign-in did not complete: {_said(lines) or NO_ANSWER}"
+    return _to(told, signin, "failed", said=incomplete)
+
+
+async def _unit_complete(
+    ctx: Context,
+    signin: claude.Signin,
+    code: Secret,
+    bound: claude.Bounds,
+    told: Callable[[claude.Signin], object] | None,
+    python: str,
+) -> claude.Signin:
+    """complete for an attempt in its unit: UNIT_WRITER, as root, checks the unit's invocation and that the pipe is
+    claude's input, opens claude's output before it writes, and reads claude's answer through it."""
+    machine, codes, invocation = signin.machine, (code,), _invocation(signin) or ""
+    words = [signin.id, invocation, str(bound.answer), str(claude.ASKED_SECONDS)]
+    limits = runner.Limits(seconds=bound.answer + claude.ASKED_SECONDS + STEP_SECONDS, silent=None)
+    try:
+        result = await ctx.run([python, "-I", "-c", UNIT_WRITER, *words], as_root=True, limits=limits, stdin=code)
+    except Failed as failed:
+        return _to(told, signin, "failed", said=NOT_GIVEN.format(machine=machine, why=struck_all(str(failed), codes)))
+    status = result.status if isinstance(result, runner.Done) else None
+    lines = list(result.lines) if isinstance(result, runner.Done) else []
+    if status == NOT_THIS:
+        return _to(told, signin, "failed", said=NOT_THIS_ONE.format(machine=machine))
+    if status == ENDED:
+        return _to(told, signin, "failed", said=f"{machine}: {claude.GONE}")
+    if status in (NOT_A_PIPE, NO_LINE):
+        await _end(ctx, signin.id, python, invocation)
+        if status == NO_LINE:
+            return _to(told, signin, "cancelled", said=NO_CODE.format(machine=machine))
+        return _to(told, signin, "failed", said=NOT_A_PIPE_SAID.format(machine=machine))
+    try:
+        last = json.loads(lines[-1]) if status == WRITTEN and lines else None
+    except ValueError:
+        last = None
+    if not isinstance(last, dict):
+        await _end(ctx, signin.id, python, invocation)
+        why = struck_all(claude.runner_why(result), codes)
+        return _to(told, signin, "failed", said=NOT_GIVEN.format(machine=machine, why=why))
+    said = [struck_all(text.plain_text(line), codes) for line in lines[:-1]]
+    if last.get("ended") is True:
+        return await _judged(ctx, signin, said, told, python)
+    if said and not signin.again:
+        return _to(told, signin, "waiting", again=True, said=text.one_line(said[-1], 300))
+    await _end(ctx, signin.id, python, invocation)
+    if said:
+        return _to(told, signin, "failed", said=f"{machine}: the code was not whole twice: {_said(said)}")
+    unanswered = f"claude did not answer the code within {bound.answer} seconds"
+    return _to(told, signin, "failed", said=f"{machine}: {unanswered}")
+
+
+async def watch(
+    ctx: Context,
+    signin: claude.Signin,
+    *,
+    told: Callable[[claude.Signin], object] | None = None,
+    python: str = bundle.PYTHON,
+) -> claude.Signin:
+    """The outcome of an attempt in its unit that no code is written to, the browser coming back over a forward:
+    signin-watch, as root, holds claude's output open from before the return to the unit's end and reads claude's words
+    through it. Asked before the page is offered; an attempt not `waiting` in a unit is returned as it is."""
+    invocation = _invocation(signin)
+    if signin.state != "waiting" or invocation is None:
+        return signin
+    try:
+        lasts = _lasts(claude.bounds(ctx.settings))
+    except Failed as failed:
+        return _to(told, signin, "failed", said=f"{signin.machine}: {failed}")
+    asked = {"id": signin.id, "unit": UNIT, "invocation": invocation, "seconds": lasts}
+    answered, document, why = await _verb(ctx, "watch", asked, lasts + STEP_SECONDS, python, as_root=True)
+    if answered == IN_THE_WAY:
+        why = OTHER_NOW
+    if why:
+        await _end(ctx, signin.id, python, invocation)
+        return _to(told, signin, "failed", said=NOT_WATCHED.format(machine=signin.machine, why=why))
+    if document.get("watched") is not True:
+        return _to(told, signin, "failed", said=f"{signin.machine}: {claude.GONE}")
+    if document.get("ended") is not True:
+        return signin
+    return await _judged(ctx, signin, _lines(document), told, python)
+
+
+def callback(signin: claude.Signin, address: str) -> str:
+    """address, where the browser came back to, where it is the attempt signin's own callback: localhost at its port,
+    /callback, a code and its full page's state, nothing else; "" where not, so that nothing is sent to that port, any
+    request to which ends the attempt (§16.10)."""
+    if signin.state != "waiting" or signin.port is None or not ADDRESS.match(address):
+        return ""
+    url = urllib.parse.urlsplit(address)
+    if (url.scheme, url.netloc, url.path, url.fragment) != ("http", f"localhost:{signin.port}", "/callback", ""):
+        return ""
+    query = urllib.parse.parse_qs(url.query, keep_blank_values=True)
+    state = urllib.parse.parse_qs(urllib.parse.urlsplit(signin.full_page).query).get("state", [])
+    code = query.get("code", [])
+    whole = sorted(query) == ["code", "state"] and len(code) == 1 and bool(code[0])
+    return address if whole and len(state) == 1 and query.get("state") == state else ""
