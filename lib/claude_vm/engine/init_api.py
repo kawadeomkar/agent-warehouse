@@ -15,6 +15,7 @@ from ..fleet import hosts, mark, record
 from ..pve import pin, privileges
 from ..schema.patterns import full
 from ..schema.printer import said
+from ..schema.words import Line
 from ..secret import Secret
 from ..text import one_line
 from . import access
@@ -378,15 +379,15 @@ def _unrecorded(home: Any, found: Any, full_id: str, environ: Mapping[str, str])
         raise engine_init.Refused(f"host.yml could not be written ({error.strerror or error})") from None
 
 
-def _left(user: str, name: str) -> str:
-    """How a token a run may leave unheld is deleted: by the next run for the engine's own name alone, the one recorded
-    in made before it is made; else as root, by the line that deletes it."""
+def _left(user: str, name: str, host_flag: str) -> str:
+    """How a token a run may leave unheld is deleted: by the next run on that host for the engine's own name alone, the
+    one recorded in made before it is made; else as root, by the line that deletes it."""
     if engine_init._own_name("token", f"{user}!{name}"):
-        return "the next init with --api-login deletes it"
+        return said("the next {init} deletes it", {"init": Line("init", {"api_login": True}, host_flag=host_flag)})
     return f"as root there, pveum user token delete {user} {name} deletes it"
 
 
-async def _deleted(admin: Any, user: str, token: str, address: str) -> tuple[str, bool]:
+async def _deleted(admin: Any, user: str, token: str, address: str, host_flag: str) -> tuple[str, bool]:
     """The token this run made deleted again, its secret held nowhere: the sentence that says it was, or how it is, and
     whether it was."""
     import asyncio
@@ -399,7 +400,7 @@ async def _deleted(admin: Any, user: str, token: str, address: str) -> tuple[str
     except (ProxmoxError, TransportError) as error:
         return (
             f"the token {user}!{token} this run made could not be deleted on {address} ({one_line(str(error), 200)}):"
-            f" {_left(user, token)}"
+            f" {_left(user, token, host_flag)}"
         ), False
     return f"the token {user}!{token} this run made was deleted on {address} again, so none is left unheld", True
 
@@ -418,6 +419,7 @@ class _Progress:
     sent: str = ""
     minting: bool = False
     left: str = ""
+    host_flag: str = ""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -441,7 +443,7 @@ async def _mint(admin: Any, token: access.Token, progress: _Progress, hands: _Ha
     if own:
         progress.wrote += hands.recorded(_own([*progress.made, hosts.Made("token", token.id, engine_init.BY_ENGINE)]))
     try:
-        progress.minting, progress.left = True, _left(token.user, token.name)
+        progress.minting, progress.left = True, _left(token.user, token.name, progress.host_flag)
         minted = await asyncio.to_thread(admin.token_make, token.user, token.name, token.comment, token.privsep)
     except (Refused, Denied, Exists):
         progress.minting, progress.secured[0] = False, True
@@ -452,7 +454,7 @@ async def _mint(admin: Any, token: access.Token, progress: _Progress, hands: _Ha
     try:
         progress.wrote += hands.keep(minted.secret)
     except engine_init.Refused as refused:
-        sentence, gone = await _deleted(admin, token.user, token.name, address)
+        sentence, gone = await _deleted(admin, token.user, token.name, address, progress.host_flag)
         if gone:
             progress.ran.append(f"DELETE /access/users/{token.user}/token/{token.name}")
         if own and gone:
@@ -616,12 +618,12 @@ async def _offered(
             said(
                 "The pool {pool} on {address} carries no fleet's mark, and init takes no such pool through the API:"
                 " {init}, over root SSH, shows it and asks whether to take it. Nothing was made.",
-                {"pool": pool, "address": address, "init": engine_init._with_pool(typed)},
+                {"pool": pool, "address": address, "init": Line("init", {"pool": pool}, host_flag=host_flag)},
             )
         )
     recorded = () if found.state.fields is None else found.state.fields.made
-    stale = not known and full_id in there.tokens and _ours(there, full_id, fleet_id)
-    stale = stale and hosts.Made("token", full_id, engine_init.BY_ENGINE) in recorded
+    noted = hosts.Made("token", full_id, engine_init.BY_ENGINE) in recorded
+    stale = not known and full_id in there.tokens and noted and _ours(there, full_id, fleet_id)
     if stale:
         there = _without(there, full_id)
     if known and full_id not in there.tokens:
@@ -630,9 +632,10 @@ async def _offered(
             " the API while it is. Run init again without that secret, or with the token's own."
         )
     if not known and full_id in there.tokens:
+        why = "made records no such token" if not noted else "it lacks privilege separation or this fleet's mark"
         raise engine_init._NotOffered(
             f"The token {full_id} is on {address} already, and its secret is held nowhere here: init makes nothing"
-            " there while it is, since nothing shows it is this fleet's. Type its secret at the next question, or"
+            f" there while it is, since {why}. Type its secret at the next question, or"
             f" delete it, and run init again: as root there, pveum user token delete {token_user} {token_id}."
         )
     listed = access.objects(host)
@@ -704,10 +707,10 @@ async def _offered(
     def recorded_made(made: Sequence[hosts.Made]) -> list[str]:
         return engine_init._record(home, found, address, token_user, token_id, made, environ)
 
-    progress = _Progress(secured=[known])
+    progress = _Progress(secured=[known], host_flag=host_flag)
     ended = (
         f"The run was ended while the access was set up on {address}: the token {full_id} may be there with its"
-        f" secret held nowhere: {_left(token_user, token_id)}."
+        f" secret held nowhere: {_left(token_user, token_id, host_flag)}."
     )
     async with (
         asking.running.shield(f"setting up the API access on {address}"),
