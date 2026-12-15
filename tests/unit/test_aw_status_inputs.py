@@ -32,8 +32,9 @@ from claude_vm import route
 from claude_vm.cli import status_inputs
 from claude_vm.fleet import hosts, overrides, paths, registry, sealed, vaultkey
 from claude_vm.secret import Secret
-from claude_vm.status import engine, found
+from claude_vm.status import engine, found, model
 from claude_vm.status import inputs as engine_inputs
+from claude_vm.status.lines import checkouts_unnamed
 
 # The secrets the "set" fleet's vault holds, each by its row, with the name 2.x's inventory gave it.
 SECRETS = {
@@ -484,6 +485,19 @@ def test_gh_s_line_names_the_token_as_aw_s_vault_keeps_it(made) -> None:
     block = status_inputs.load(paths.home(REPO), None, given, environ=os.environ)["vm"]["github"]
     said = str(found.github_found({"found": True, "status": {"rc": 0, "stdout": "{}"}}, block, "alpha")["line"])
     assert "so set github_token, then run aw deploy alpha" in said.replace(status_inputs.PLACEHOLDER, "alpha"), said
+
+
+def test_with_no_github_user_status_says_the_run_s_line_of_the_checkouts_and_with_one_none(made) -> None:
+    read = {"found": True, "status": {"rc": 0, "stdout": "{}"}}
+    unset = status_inputs.load(paths.home(REPO), None, status_inputs.Opts(), environ=os.environ)["vm"]["github"]
+    said = found.github_found(read, unset, "alpha")
+    assert said["unnamed"] == checkouts_unnamed(unset["configure_command"]), said
+    vm = {"name": "alpha", "needs_ssh": True, "ssh": {"github": said}}
+    todo = [item for item in model._ssh_items(vm, {}, True, 0.0) if item["text"] == said["unnamed"]]
+    assert [(item["level"], item["source"]) for item in todo] == [("todo", "github_projects")], todo
+    given = status_inputs.Opts(set=("github_username=octocat",))
+    named = status_inputs.load(paths.home(REPO), None, given, environ=os.environ)["vm"]["github"]
+    assert "unnamed" not in found.github_found(read, named, "alpha")
 
 
 def test_claude_code_s_method_and_unit_are_the_options_a_person_set(made) -> None:

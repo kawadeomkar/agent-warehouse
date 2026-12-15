@@ -843,6 +843,49 @@ def test_a_project_where_deploy_code_is_off_is_refused_before_the_run_and_kept_w
     assert [(each.chosen, each.project, each.source) for each in kept] == [(("alpha",), "demo", SOURCE)]
 
 
+def test_a_list_to_clone_with_no_github_user_is_refused_before_the_run_and_kept_where_one_is_named(
+    monkeypatch, capsys, tmp_path
+) -> None:
+    kept: list[deploy.Asked] = []
+
+    class Kept(deploy.Asked):
+        def __init__(self, *given: object, **named: object) -> None:
+            super().__init__(*given, **named)  # type: ignore[arg-type]
+            kept.append(self)
+            raise LookupError("kept")
+
+    # A home of the test's own whose machines.yml is not there (fleet.listed: no machine is listed), and the one host.
+    home = paths.Home(tmp_path, tmp_path / "state", tmp_path / "key", "variable")
+    monkeypatch.setattr(paths, "home", lambda root, environ: home)
+    layout = SimpleNamespace(many=lambda: False, folders=lambda: ["lab"])
+    monkeypatch.setattr(hosts, "Layout", lambda home, environ: layout)
+    reached = SimpleNamespace(host=SimpleNamespace(name="lab"), notes=())
+    monkeypatch.setattr(hosts, "reach", lambda layout, request: reached)
+    monkeypatch.setattr(deploy.overrides, "run_values", lambda words, **given: {})
+    held = {"github_username": "", "github_projects": []}
+    monkeypatch.setattr(
+        deploy.overrides, "resolve", lambda *given, **more: {k: SimpleNamespace(value=v) for k, v in held.items()}
+    )
+    monkeypatch.setattr(deploy, "Asked", Kept)
+    run = SimpleNamespace(set=(), source=SOURCE)
+    assert deploy.deploy(run, names=["alpha"], repos="pub-one") == EXITS["refused"]
+    held["github_projects"] = ["pub-one"]
+    assert deploy.deploy(run, names=["alpha"]) == EXITS["refused"]
+    assert deploy.deploy(run, names=["alpha"], only="configure") == EXITS["refused"]
+    assert capsys.readouterr().err.splitlines() == [
+        f"error: {listed} names repositories to clone, but github_username names no GitHub account to compare them"
+        " with, so none is cloned: set github_username to the account that owns them."
+        for listed in ("--repos", "github_projects", "github_projects")
+    ]
+    for given in ({"tags": "claude_code"}, {"only": "provision"}):
+        with pytest.raises(LookupError, match="kept"):
+            deploy.deploy(run, names=["alpha"], **given)
+    held["github_username"] = "octocat"
+    with pytest.raises(LookupError, match="kept"):
+        deploy.deploy(run, names=["alpha"], repos="pub-one")
+    assert len(kept) == 3
+
+
 def _calls(node: ast.AST, owner: str, attr: str) -> list[ast.Call]:
     """The calls in node of owner.attr, or of asyncio.to_thread with owner.attr, its arguments then the function's."""
     found = []

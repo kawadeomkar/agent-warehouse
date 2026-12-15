@@ -148,7 +148,7 @@ default ("worked out" where it is made from something else at run time), the fil
 
 | Setting | Type | Default | Kept in | Secret | What it is |
 |---|---|---|---|---|---|
-| `github_username` | `str` | `""` | the fleet |  | The GitHub account whose repositories are listed and cloned onto the VMs, which init writes from its --github-user. Empty: none given yet. |
+| `github_username` | `str` | `""` | the fleet |  | The GitHub account whose repositories are listed and cloned onto the VMs, which init writes from its --github-user. Empty: none given yet, and no repository is cloned until one is. |
 | `github_projects` | `list[str]` | `[]` | the fleet |  | Which of your GitHub repositories to clone. Leave it empty to clone every repository of the account github_username names; list names to clone only those. |
 | `github_projects_include_forks` | `bool` | `false` | the fleet |  | Also clone repositories that are forks. |
 | `github_projects_include_archived` | `bool` | `false` | the fleet |  | Also clone archived repositories. |

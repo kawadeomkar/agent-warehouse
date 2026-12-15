@@ -152,6 +152,7 @@ def github_found(part: model.Part, settings: model.Part, host: str) -> model.Rec
         "managed": settings["auth"],
         "line": report["line"],
         "left": report["left"] and not unchecked,
+        **({"unnamed": str(settings["unnamed"])} if settings.get("unnamed") else {}),
     }
 
 

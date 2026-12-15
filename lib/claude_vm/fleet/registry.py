@@ -439,7 +439,7 @@ ROWS: tuple[Row, ...] = (
         "",
         "github_projects",
         "The GitHub account whose repositories are listed and cloned onto the VMs, which init writes from its "
-        "--github-user. Empty: none given yet.",
+        "--github-user. Empty: none given yet, and no repository is cloned until one is.",
         form=GITHUB_USER,
     ),
     _fleet(

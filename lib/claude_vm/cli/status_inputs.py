@@ -50,6 +50,7 @@ from claude_vm.schema.printer import said
 from claude_vm.schema.words import Line
 from claude_vm.secret import Secret
 from claude_vm.ssh import runner
+from claude_vm.status.lines import checkouts_unnamed
 
 # The name what is known of one VM is worked out for, which the engine replaces with each VM's own (for_vm):
 # status/inputs.py's PLACEHOLDER.
@@ -358,6 +359,7 @@ def _vm(
             "configure_command": lines["github_configure"],
             "login_command": lines["github_login"],
             "workflow_asked": "workflow" in _listed(value["github_login_scopes"]),
+            "unnamed": "" if value["github_username"] else checkouts_unnamed(lines["github_configure"]),
         },
         "tailscale": {
             "wanted": tailscale,

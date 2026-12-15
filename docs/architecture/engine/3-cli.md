@@ -250,9 +250,16 @@ it, `AGENT_WAREHOUSE_JOB` is unset, so the program's own environment, as the sys
 program itself drops one it was handed however it was started (`~/.local/bin/aw`, which unsets none, `tools/aw` run
 directly, a launcher of a script's): first thing in `main.py` (`_unmarked`), where `AGENT_WAREHOUSE_JOB` is in its
 environment, or `AGENT_WAREHOUSE_ENV_MADE` outside a checkout, whose launcher alone sets it for its install, it runs
-itself again once by `os.execve` with `sys.orig_argv` and its environment without both. The pid, the words, `-I` and a
-signal it was started ignoring are kept, nothing is written, and an ordinary start, handed neither, pays nothing; where
-the exec fails it goes on as it was. Then it takes the marker out of `os.environ` too, as for a call in a caller's own
+itself again once by `os.execve` of `sys.executable`, handed as its first word too, with `sys.orig_argv` past its first
+and its environment without both. The exec's path keeps the virtualenv: on macOS a virtualenv's interpreter of a
+framework build is CPython's stub (its source's pythonw.c), which finds the virtualenv from the path it was run by and
+never reads `argv[0]`; on Linux the interpreter finds itself from `argv[0]`, which `sys.orig_argv[0]` serves equally.
+The first word is `sys.executable` only so that the word and the path agree. The pid, the words, `-I` and a signal it
+was started ignoring are kept, nothing is written, and an ordinary start, handed neither, pays nothing; where the exec
+fails it goes on as it was, and so it does, running nothing again, where `sys.executable` is empty or
+`PYTHONEXECUTABLE` is in its environment: CPython makes `sys.executable` the program that names, under `-I` too, so
+the run again would start that program with the start's words. Such a start keeps an inherited marker in its
+environment as the system shows it. Then it takes the marker out of `os.environ` too, as for a call in a caller's own
 process, so that a child a run starts outside `children.start` (16.8) carries no other job's ID. `install_env` ends, where `aw` on `PATH` is not this
 launcher, with one sentence of how to put it there, that folder being one `PATH` must name
 (`mkdir -p ~/.local/bin && ln -s <checkout>/aw ~/.local/bin/aw`, the checkout's path quoted as a shell reads it back),
