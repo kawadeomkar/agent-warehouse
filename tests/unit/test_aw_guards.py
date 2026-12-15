@@ -2045,7 +2045,7 @@ def _new_modules_but_control() -> list[str]:
 
 
 def test_no_module_outside_control_imports_it_or_a_package_of_the_add_on_s_group() -> None:
-    """fido2 and segno come only with the group `control`, which no install of the base brings (Starlette and
+    """fido2 and segno come only with the group `control`, which no release's install brings (Starlette and
     uvicorn come with mcp too, so this scan alone holds them). A module that imported one, or control itself, a road
     to them when a function runs that the child's imports never take, would need what the base lacks: every Python
     file of the checkout is read but control/'s and the add-on's own tests (CONTROL_TESTS), a relative import too."""
@@ -2151,9 +2151,9 @@ def test_a_seed_is_built_where_only_what_the_release_s_sync_installs_is_there() 
 
 
 def test_the_add_on_s_group_is_no_default_group_and_dependabot_moves_it_on_its_own() -> None:
-    """just install syncs the default groups ("all" makes every group one), so a group among them would be installed
-    where no control VM is; and Dependabot puts a package in the first group whose patterns match it, so control's
-    stands before tooling's."""
+    """A sync with no group named takes the default groups ("all" makes every group one), so a group among them would be
+    installed where no control VM is (just install names control itself, a release's install never); and Dependabot
+    puts a package in the first group whose patterns match it, so control's stands before tooling's."""
     project = _pyproject()
     names = {re.match(r"[A-Za-z0-9_.-]+", pin).group(0).lower() for pin in project["dependency-groups"]["control"]}
     default = project["tool"]["uv"]["default-groups"]

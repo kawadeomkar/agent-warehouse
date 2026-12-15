@@ -25,8 +25,8 @@ from claude_vm.runs import job as runs
 from claude_vm.schema import patterns, rules
 
 if TYPE_CHECKING:
-    from fido2.server import Fido2Server  # pyrefly: ignore[missing-import, unused-ignore]
-    from fido2.webauthn import AttestedCredentialData  # pyrefly: ignore[missing-import, unused-ignore]
+    from fido2.server import Fido2Server
+    from fido2.webauthn import AttestedCredentialData
 
     from claude_vm.control.service.store import Store
 
@@ -36,6 +36,7 @@ APPROVAL: Final = "approval"
 RESPONSE: Final = "response"
 CONFIRM: Final = "confirm"
 REQUIRED: Final = "approval.required"
+UNATTENDED: Final = "approval.unattended"
 APPROVED: Final = "approved"
 COUNTER: Final = "counter.not_rising"
 PENDING: Final = "pending"
@@ -56,12 +57,14 @@ REFUSALS: Final = MappingProxyType(
         "assertion.invalid": api.Error(api.LIVE, "the passkey's assertion was not verified"),
         COUNTER: api.Error(
             api.LIVE,
-            "the passkey's signature counter did not rise: it may have been copied, so revoke it and enrol a new one",
+            "the passkey's signature counter did not rise: two approvals sent out of order or a restored key do"
+            " that, and so does a copy: where neither of the first is so, revoke it and enrol a new one",
         ),
         "confirm.agent": api.Error(api.LIVE, "an agent's request carries no typed names: a person types them"),
         "confirm.needed": api.Error(api.LIVE, "the machines' names, as a person typed them, are needed"),
         "confirm.differs": api.Error(api.LIVE, "the names typed are not the machines the operation reaches"),
         "confirm.unasked": api.Error(api.LIVE, "the approval takes no typed names"),
+        UNATTENDED: api.Error(api.LIVE, "a request no person's device made waits for no approval: it is not run"),
     }
 )
 _ID: Final = re.compile(r"[0-9a-f]{32}")
@@ -195,6 +198,7 @@ class _Asked:
 class _Admitted:
     method: str
     given: Mapping[str, object]
+    approved: Mapping[str, object]
 
 
 class Approvals:
@@ -223,8 +227,8 @@ class Approvals:
     @functools.cached_property
     def server(self) -> Fido2Server:
         """fido2's server for the relying party, made at its first use, so that the list's gate needs no fido2."""
-        from fido2.server import Fido2Server  # pyrefly: ignore[missing-import, unused-ignore]
-        from fido2.webauthn import PublicKeyCredentialRpEntity  # pyrefly: ignore[missing-import, unused-ignore]
+        from fido2.server import Fido2Server
+        from fido2.webauthn import PublicKeyCredentialRpEntity
 
         return Fido2Server(PublicKeyCredentialRpEntity(id=self.rp_id, name=RP_NAME), verify_origin=self._exact)
 
@@ -259,7 +263,7 @@ class Approvals:
     async def enrol(self, device: str) -> tuple[str, Mapping[str, object]]:
         """A registration of a passkey for device, a computer's not revoked: its ID and the options the browser makes
         the passkey by, resident and with user verification required; ValueError where device may hold none."""
-        from fido2.webauthn import (  # pyrefly: ignore[missing-import, unused-ignore]
+        from fido2.webauthn import (
             PublicKeyCredentialUserEntity,
             ResidentKeyRequirement,
             UserVerificationRequirement,
@@ -284,8 +288,8 @@ class Approvals:
     async def enrolled(self, registration: str, response: str) -> bytes:
         """The passkey of a registration's response, as it arrived, stored with its device, counter and backup flags:
         its credential ID; ValueError where the registration is unknown or expired, the response is not verified or
-        says crossOrigin, or the device may no longer hold one."""
-        from fido2.webauthn import RegistrationResponse  # pyrefly: ignore[missing-import, unused-ignore]
+        says crossOrigin, the passkey is enrolled already, or the device may no longer hold one."""
+        from fido2.webauthn import RegistrationResponse
 
         device, state, expires = self._registrations.pop(registration, ("", {}, 0))
         if expires <= self.clock():
@@ -299,15 +303,18 @@ class Approvals:
             raise ValueError("no credential in the registration")
         row = (bytes(credential.credential_id), bytes(credential), data.counter)
         flags = (int(data.is_backup_eligible()), int(data.is_backed_up()))
-        if not await self.store.write(functools.partial(_stored, device, row, flags, self.clock())):
-            raise ValueError("no computer of that name to hold a passkey")
+        refused = await self.store.write(functools.partial(_stored, device, row, flags, self.clock()))
+        if refused is not None:
+            raise ValueError(refused)
         return row[0]
 
     async def _get(self, arguments: Mapping[str, object], caller: api.Caller) -> object:
-        from fido2.webauthn import UserVerificationRequirement  # pyrefly: ignore[missing-import, unused-ignore]
+        from fido2.webauthn import UserVerificationRequirement
 
         approval, now = str(arguments[APPROVAL]), self.clock()
-        row, held = await self.store.read(functools.partial(_shown, approval, now))
+        asker, row, held = await self.store.read(functools.partial(_shown, approval, caller.device, now))
+        if asker is None or asker[2] is not None or asker[1] != APPROVER:
+            raise api.Refused("method.not_admitted")
         if row is None:
             raise api.Refused("approval.unknown")
         operation, stored, nonce, expires = row
@@ -325,12 +332,12 @@ class Approvals:
     async def _approve(self, made: jobs.Jobs, arguments: Mapping[str, object], caller: api.Caller) -> object:
         approval, response, given = str(arguments[APPROVAL]), str(arguments[RESPONSE]), arguments.get(CONFIRM)
         typed = given if isinstance(given, str) else None
-        job = secrets.token_hex(runs.ID_HEX // 2)
-        check = functools.partial(self._approved, made, approval, response, typed, caller, job, self.clock())
+        job, fresh = secrets.token_hex(runs.ID_HEX // 2), secrets.token_bytes(NONCE)
+        check = functools.partial(self._approved, made, approval, response, typed, caller, job, fresh, self.clock())
         answer = await self.store.write(check)
         if isinstance(answer, api.Refused):
             raise answer
-        return {APPROVAL: approval, **await made.launch(job, answer.method, answer.given)}
+        return {APPROVAL: approval, **await made.launch(job, answer.method, answer.given, answer.approved)}
 
     def _requested(
         self, asked: _Asked, approval: str, nonce: bytes, now: int, connection: sqlite3.Connection
@@ -345,7 +352,9 @@ class Approvals:
             self.audit(connection, jobs.Act(device, role, method, None, code, kept, detail=str(asked.reason)))
             return api.Refused(code, **({} if kept is None else {APPROVAL: kept}))
 
-        if row is None or row[2] is not None or role is None or caller.device is None:
+        if caller.device is None:
+            return refused(UNATTENDED)
+        if row is None or row[2] is not None or role is None:
             return refused("method.not_admitted")
         if asked.verb in TYPED:
             typed = asked.given.get(CONFIRM)
@@ -382,14 +391,12 @@ class Approvals:
         typed: str | None,
         caller: api.Caller,
         job: str,
+        fresh: bytes,
         now: int,
         connection: sqlite3.Connection,
     ) -> _Admitted | api.Refused:
-        from fido2.utils import websafe_encode  # pyrefly: ignore[missing-import, unused-ignore]
-        from fido2.webauthn import (  # pyrefly: ignore[missing-import, unused-ignore]
-            AuthenticationResponse,
-            UserVerificationRequirement,
-        )
+        from fido2.utils import websafe_encode
+        from fido2.webauthn import AuthenticationResponse, UserVerificationRequirement
 
         _sweep(now, connection)
         role = None if caller.role is None else str(caller.role)
@@ -436,6 +443,7 @@ class Approvals:
             found = self.server.authenticate_complete(fido, [_credential(one) for one, _ in held.values()], given)
         except ValueError as error:
             return refused("assertion.invalid", str(error))
+        connection.execute("UPDATE approvals SET nonce = ? WHERE id = ?", (fresh, approval))
         flags = given.response.authenticator_data
         if not (flags.is_user_present() and flags.is_user_verified()):
             return refused("assertion.invalid", "user presence and verification are both required")
@@ -456,7 +464,10 @@ class Approvals:
         )
         detail = f"counter {last} to {new}"
         self.audit(connection, jobs.Act(device, role, APPROVE, job, APPROVED, approval, subject(passkey), detail))
-        return _Admitted(kept["method"], kept["arguments"])
+        given_job = dict(kept["arguments"])
+        if kept["verb"] in TYPED:
+            given_job[CONFIRM] = ",".join(one["name"] for one in kept["machines"])
+        return _Admitted(kept["method"], given_job, {APPROVAL: approval, "machines": kept["machines"]})
 
 
 def _typed(kept: Mapping[str, Any], typed: str | None) -> str | None:
@@ -472,31 +483,35 @@ def _typed(kept: Mapping[str, Any], typed: str | None) -> str | None:
 
 
 def _credential(data: bytes) -> AttestedCredentialData:
-    from fido2.webauthn import AttestedCredentialData  # pyrefly: ignore[missing-import, unused-ignore]
+    from fido2.webauthn import AttestedCredentialData
 
     return AttestedCredentialData(data)
 
 
 def _shown(
-    approval: str, now: int, connection: sqlite3.Connection
-) -> tuple[tuple[str, bytes, bytes, int] | None, list[tuple[bytes, bytes, int, int]]]:
+    approval: str, device: str | None, now: int, connection: sqlite3.Connection
+) -> tuple[
+    tuple[int, str, int | None] | None, tuple[str, bytes, bytes, int] | None, list[tuple[bytes, bytes, int, int]]
+]:
     row = connection.execute(
         "SELECT operation, digest, nonce, expires_at FROM approvals WHERE id = ? AND state = ? AND expires_at > ?",
         (approval, PENDING, now),
     ).fetchone()
     kept = None if row is None else (row[0], bytes(row[1]), bytes(row[2]), row[3])
-    return kept, _usable(connection)
+    return _device(device, connection), kept, _usable(connection)
 
 
 def _stored(
     device: str, row: tuple[bytes, bytes, int], flags: tuple[int, int], now: int, connection: sqlite3.Connection
-) -> bool:
+) -> str | None:
     found = _device(device, connection)
     if found is None or found[2] is not None or found[1] != APPROVER:
-        return False
+        return "no computer of that name to hold a passkey"
+    if connection.execute("SELECT 1 FROM passkeys WHERE id = ?", (row[0],)).fetchone() is not None:
+        return "a passkey enrolled already"
     connection.execute(
         "INSERT INTO passkeys (id, device, credential, counter, backup_eligible, backed_up, added_at) "
         "VALUES (?, ?, ?, ?, ?, ?, ?)",
         (row[0], found[0], row[1], row[2], *flags, now),
     )
-    return True
+    return None

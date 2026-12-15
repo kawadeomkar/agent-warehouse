@@ -258,10 +258,10 @@ floor() {
 }
 
 # install's one home, from the checkout's top: with --lock uv.lock written again after a pin is edited, installing
-# nothing; else the locked packages into the environment tools/env-run finds - one of yours --inexact, with no
-# download, after tools/stale_scripts.py names the packages whose commands start another Python; the checkout's own
-# exactly the lock's, on a Python uv downloads - each with its bytecode; then git's pre-commit hook, and
-# last lib/claude_vm compiled.
+# nothing; else the locked packages, the add-on's group control too, into the environment tools/env-run finds - one
+# of yours --inexact, with no download, after tools/stale_scripts.py names the packages whose commands start another
+# Python; the checkout's own exactly the lock's, on a Python uv downloads - each with its bytecode; then git's
+# pre-commit hook, and last lib/claude_vm compiled. A release's install (lib/claude_vm/cli/install.py) never syncs it.
 install_env() {
   # Where aw was started, asked before it goes to the checkout's top, which would answer this.
   elsewhere || :
@@ -319,7 +319,7 @@ install_env() {
     reinstall=$("$python" -I tools/stale_scripts.py)
     # $reinstall is words: --reinstall-package <name>, for each.
     # shellcheck disable=SC2086
-    UV_COMPILE_BYTECODE=1 UV_PYTHON_DOWNLOADS=never UV_PROJECT_ENVIRONMENT="$prefix" "$uv" sync --locked --inexact --python "$python" $reinstall
+    UV_COMPILE_BYTECODE=1 UV_PYTHON_DOWNLOADS=never UV_PROJECT_ENVIRONMENT="$prefix" "$uv" sync --locked --inexact --python "$python" --group control $reinstall
     [ -z "$reinstall" ] || "$python" -I tools/stale_scripts.py --check
     ;;
   *)
@@ -332,7 +332,7 @@ install_env() {
       printf '%s\n' "Installing into this checkout's own environment, $venv: PYTHON is unset and python3 is no virtualenv."
     fi
     if [ "${made:-}" != "$python" ]; then
-      UV_COMPILE_BYTECODE=1 UV_PYTHON_DOWNLOADS=automatic UV_PROJECT_ENVIRONMENT="$venv" "$uv" sync --locked --managed-python --python "$managed_python"
+      UV_COMPILE_BYTECODE=1 UV_PYTHON_DOWNLOADS=automatic UV_PROJECT_ENVIRONMENT="$venv" "$uv" sync --locked --managed-python --python "$managed_python" --group control
     fi
     if ! [ -x "$python" ]; then
       printf '%s\n' "error: uv made no Python at $python: run $(program) install again, and read what it says" >&2

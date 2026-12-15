@@ -261,10 +261,10 @@ def test_install_runs_the_launcher_s_step_once_as_a_job_that_succeeds(home, tmp_
     [ran] = _uv_runs(tmp_path)
     [made] = _jobs(home)
     if kind == "your virtualenv":
-        assert ran[:5] == ["sync", "--locked", "--inexact", "--python", sys.executable]
+        assert ran[:7] == ["sync", "--locked", "--inexact", "--python", sys.executable, "--group", "control"]
         given = [f"UV_PROJECT_ENVIRONMENT={sys.prefix}", "UV_PYTHON_DOWNLOADS=never"]
     else:
-        assert ran == ["sync", "--locked", "--managed-python", "--python", MANAGED]
+        assert ran == ["sync", "--locked", "--managed-python", "--python", MANAGED, "--group", "control"]
         given = [f"UV_PROJECT_ENVIRONMENT={venv}", "UV_PYTHON_DOWNLOADS=automatic"]
     # The child carries the job's marker (runs/children.py), as the launcher's --install-env asks; uv writes the
     # environment's bytecode, and the checkout's own code is compiled by the environment's Python.

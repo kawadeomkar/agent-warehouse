@@ -4,7 +4,8 @@ A listed request makes an approval: its ID, the canonical operation's digest (ev
 asking device in it), a nonce and an expiry, its challenge SHA-256(nonce || digest). The service verifies a passkey's
 assertion with fido2 against its own store's passkeys, at one exact origin with user verification and presence, compares
 the counter itself, and consumes the approval, writes its audit row and admits the job in one transaction. A software
-authenticator with a fixed key and credential stands in for a passkey; the fido2 cases need the group `control`.
+authenticator with a fixed key and credential stands in for a passkey; fido2 comes with the group `control`, which just
+install syncs, so a missing group fails here rather than skips.
 """
 
 from __future__ import annotations
@@ -21,6 +22,8 @@ from pathlib import Path
 import pytest
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
+from fido2.cose import ES256
+from fido2.webauthn import AttestationObject, AttestedCredentialData, AuthenticatorData
 
 from claude_vm.control.names import Role
 from claude_vm.control.service import admission, api, approvals, attention, audit, jobs, store
@@ -135,6 +138,19 @@ def _code(reply: Mapping[str, object]) -> object:
     return error["data"]["code"] if isinstance(error, dict) else None
 
 
+class _Read:
+    async def read(self, job: str) -> Mapping[str, object]:
+        return {}
+
+
+async def _unsealed() -> bool:
+    return False
+
+
+def _attention(service: Service) -> attention.Attention:
+    return attention.Attention(service.store, _Read(), _unsealed)
+
+
 def _approval(reply: Mapping[str, object]) -> str:
     error = reply["error"]
     assert isinstance(error, dict) and error["data"]["code"] == approvals.REQUIRED, reply
@@ -153,9 +169,6 @@ class Soft:
         return ec.derive_private_key(self.scalar, ec.SECP256R1())
 
     def registered(self, options: Mapping[str, object], **said: object) -> str:
-        from fido2.cose import ES256
-        from fido2.webauthn import AttestationObject, AttestedCredentialData, AuthenticatorData
-
         flags = said.get("flags", AuthenticatorData.FLAG.UP | AuthenticatorData.FLAG.UV)
         flags |= AuthenticatorData.FLAG.AT
         client = self._client("webauthn.create", str(options["challenge"]), **said)
@@ -167,8 +180,6 @@ class Soft:
         return json.dumps({**self._ids(), "response": body, "clientExtensionResults": {}})
 
     def asserted(self, challenge: str, counter: int, **said: object) -> str:
-        from fido2.webauthn import AuthenticatorData
-
         flags = said.get("flags", AuthenticatorData.FLAG.UP | AuthenticatorData.FLAG.UV)
         client = self._client(str(said.pop("kind", "webauthn.get")), challenge, **said)
         rp = hashlib.sha256(str(said.get("rp", RP)).encode()).digest()
@@ -183,11 +194,6 @@ class Soft:
     def _client(self, kind: str, challenge: str, **said: object) -> bytes:
         origin, cross = said.get("origin", ORIGIN), said.get("cross", False)
         return json.dumps({"type": kind, "challenge": challenge, "origin": origin, "crossOrigin": cross}).encode()
-
-
-@pytest.fixture
-def fido2() -> object:
-    return pytest.importorskip("fido2")
 
 
 async def _enrolled(service: Service, soft: Soft, device: str = "laptop1", **said: object) -> bytes:
@@ -303,9 +309,7 @@ async def test_a_listed_request_makes_one_approval_a_repeat_names_and_an_unliste
 
 
 @pytest.mark.anyio
-async def test_get_gives_the_challenge_of_the_digest_recomputed_with_user_verification_required(
-    tmp_path: Path, fido2: object
-) -> None:
+async def test_get_gives_the_challenge_of_the_digest_recomputed_with_user_verification_required(tmp_path: Path) -> None:
     async with _service(tmp_path) as service:
         passkey = await _enrolled(service, Soft())
         approval = await _destroy(service, "r1")
@@ -322,9 +326,7 @@ async def test_get_gives_the_challenge_of_the_digest_recomputed_with_user_verifi
 
 
 @pytest.mark.anyio
-async def test_a_signature_for_one_operation_is_refused_for_another_and_good_for_its_own(
-    tmp_path: Path, fido2: object
-) -> None:
+async def test_a_signature_for_one_operation_is_refused_for_another_and_good_for_its_own(tmp_path: Path) -> None:
     async with _service(tmp_path) as service:
         soft = Soft()
         await _enrolled(service, soft)
@@ -354,7 +356,7 @@ async def test_a_signature_for_one_operation_is_refused_for_another_and_good_for
 
 @pytest.mark.anyio
 async def test_a_replay_is_refused_by_the_consumed_approval_and_by_the_nonce_where_the_counter_stays_0(
-    tmp_path: Path, fido2: object
+    tmp_path: Path,
 ) -> None:
     """A synced passkey keeps 0, so 0 then 0 is accepted and the counter says nothing: the approval consumed refuses the
     same assertion again, and a fresh nonce refuses it for a new approval of the identical operation."""
@@ -372,35 +374,30 @@ async def test_a_replay_is_refused_by_the_consumed_approval_and_by_the_nonce_whe
 
 @pytest.mark.anyio
 async def test_a_counter_that_does_not_rise_is_refused_audited_and_an_attention_item_until_the_passkey_is_revoked(
-    tmp_path: Path, fido2: object
+    tmp_path: Path,
 ) -> None:
     """A clone at a lower count is refused, so is a fall to 0 and an equal count; a rise is accepted. The refusal
-    leaves the approval pending and the stored count as it was, and names the passkey: revoke it and enrol again."""
+    leaves the approval pending and the stored count as it was, spends the assertion (the same bytes again are refused
+    for the challenge, with no second row), and names the passkey: revoke it and enrol again."""
     async with _service(tmp_path) as service:
         soft = Soft()
         passkey = await _enrolled(service, soft)
         said = []
         for request, counter in (("r1", 5), ("r2", 0), ("r3", 5), ("r4", 6)):
             approval = await _destroy(service, request, name=f"vm-{request}")
+            signed = soft.asserted(await _challenge(service, approval), counter)
             said.append(
-                _code(await _approve(service, approval, soft.asserted(await _challenge(service, approval), counter)))
+                (_code(await _approve(service, approval, signed)), _code(await _approve(service, approval, signed)))
             )
         [(counter,)] = await service.rows("SELECT counter FROM passkeys")
         pending = await service.rows("SELECT request_id FROM approvals WHERE state = 'pending' ORDER BY request_id")
         refused = await service.rows("SELECT subject, detail FROM audit WHERE outcome = ?", approvals.COUNTER)
-
-        async def seal() -> bool:
-            return False
-
-        class Read:
-            async def read(self, job: str) -> Mapping[str, object]:
-                return {}
-
-        listed = attention.Attention(service.store, Read(), seal)
+        listed = _attention(service)
         items = await listed.items()
         await service.write("UPDATE passkeys SET revoked_at = ? WHERE id = ?", NOW, passkey)
         after = await listed.items()
-    assert said == [None, approvals.COUNTER, approvals.COUNTER, None] and counter == 6
+    spent = [(approvals.COUNTER, "assertion.invalid")] * 2
+    assert said == [(None, "approval.used"), *spent, (None, "approval.used")] and counter == 6
     assert pending == [("r2",), ("r3",)]
     assert refused == [
         (approvals.subject(passkey), "stored 5, assertion 0"),
@@ -408,7 +405,8 @@ async def test_a_counter_that_does_not_rise_is_refused_audited_and_an_attention_
     ]
     [item] = items
     assert (item.kind, item.machine) == (attention.COPIED, approvals.subject(passkey))
-    assert "laptop1" in str(item.line["text"]) and "revoke it" in str(item.line["text"])
+    text = str(item.line["text"])
+    assert all(word in text for word in ("laptop1", "out of order", "restored key", "revoke it")), text
     assert after == []
 
 
@@ -429,9 +427,7 @@ ORIGINS = [
 
 
 @pytest.mark.anyio
-async def test_one_exact_origin_compared_whole_and_no_assertion_from_another_site_s_frame(
-    tmp_path: Path, fido2: object
-) -> None:
+async def test_one_exact_origin_compared_whole_and_no_assertion_from_another_site_s_frame(tmp_path: Path) -> None:
     """fido2's own verify_origin takes another port, a subdomain, :443, a trailing / and upper case, and never reads
     crossOrigin (X12): the service compares the origin whole and refuses crossOrigin but false."""
     async with _service(tmp_path) as service:
@@ -447,11 +443,7 @@ async def test_one_exact_origin_compared_whole_and_no_assertion_from_another_sit
 
 
 @pytest.mark.anyio
-async def test_user_verification_and_presence_are_both_required_at_registration_and_approval(
-    tmp_path: Path, fido2: object
-) -> None:
-    from fido2.webauthn import AuthenticatorData
-
+async def test_user_verification_and_presence_are_both_required_at_registration_and_approval(tmp_path: Path) -> None:
     flag = AuthenticatorData.FLAG
     async with _service(tmp_path) as service:
         soft = Soft()
@@ -481,7 +473,7 @@ async def test_user_verification_and_presence_are_both_required_at_registration_
 
 
 @pytest.mark.anyio
-async def test_a_row_rewritten_after_its_challenge_was_given_admits_nothing(tmp_path: Path, fido2: object) -> None:
+async def test_a_row_rewritten_after_its_challenge_was_given_admits_nothing(tmp_path: Path) -> None:
     """The challenge is made from the digest recomputed from the stored operation (X12): a row whose operation was
     rewritten with its digest kept is refused by the recompute, and one rewritten whole by the challenge."""
     async with _service(tmp_path) as service:
@@ -503,7 +495,7 @@ async def test_a_row_rewritten_after_its_challenge_was_given_admits_nothing(tmp_
 
 
 @pytest.mark.anyio
-async def test_an_approval_that_expires_unsigned_leaves_nothing(tmp_path: Path, fido2: object) -> None:
+async def test_an_approval_that_expires_unsigned_leaves_nothing(tmp_path: Path) -> None:
     async with _service(tmp_path) as service:
         soft = Soft()
         await _enrolled(service, soft)
@@ -520,7 +512,7 @@ async def test_an_approval_that_expires_unsigned_leaves_nothing(tmp_path: Path, 
 
 @pytest.mark.anyio
 async def test_an_agent_s_typed_names_are_not_accepted_and_the_person_types_them_at_the_approval(
-    tmp_path: Path, fido2: object
+    tmp_path: Path,
 ) -> None:
     """vm.destroy carries the names as a person typed them: from a person's device with the request, from an agent's
     never, the approval asking the person for them; an agent asks exactly where any client does and gives none."""
@@ -550,7 +542,7 @@ async def test_an_agent_s_typed_names_are_not_accepted_and_the_person_types_them
 
 
 @pytest.mark.anyio
-async def test_only_a_computer_s_passkey_not_revoked_approves(tmp_path: Path, fido2: object) -> None:
+async def test_only_a_computer_s_passkey_not_revoked_approves(tmp_path: Path) -> None:
     async with _service(tmp_path) as service:
         soft, copy = Soft(), Soft(OTHER_SCALAR, COPY)
         with pytest.raises(ValueError):
@@ -561,23 +553,99 @@ async def test_only_a_computer_s_passkey_not_revoked_approves(tmp_path: Path, fi
         await _enrolled(service, soft)
         await service.write("UPDATE devices SET revoked_at = ? WHERE name = 'phone1'", NOW)
         approval = await _destroy(service, "r1")
+        shown = [
+            _code(await service.ask(approvals.GET, _caller(device), approval=approval))
+            for device in ("agent1", "editor1", "phone1", "gone1")
+        ]
         challenge = await _challenge(service, approval)
         revoked = await _approve(service, approval, copy.asserted(challenge, 0))
         approved = await _approve(service, approval, soft.asserted(challenge, 0))
+    assert shown == ["method.not_admitted"] * 4
     assert _code(revoked) == "assertion.invalid" and _code(approved) is None
 
 
 @pytest.mark.anyio
-async def test_an_approval_whose_job_cannot_be_admitted_stays_pending(tmp_path: Path, fido2: object) -> None:
+async def test_a_verified_assertion_whose_job_is_not_admitted_is_spent_its_count_kept_and_the_approval_pending(
+    tmp_path: Path,
+) -> None:
+    """A verified assertion is spent whatever follows: where its job is refused lock.held the approval stays pending
+    under a new nonce with the count stored, so the same bytes sent again are refused for the challenge, never as
+    counter.not_rising and with no attention item, for a synced passkey (0) and a counting key alike; the person's
+    next touch, over the new challenge, admits it."""
+    said = {}
+    for name, first, second in (("synced", 0, 0), ("counting", 3, 4)):
+        async with _service(tmp_path / name) as service:
+            soft = Soft()
+            await _enrolled(service, soft)
+            approval = await _destroy(service, "r1")
+            held = await service.ask("deploy", LAPTOP, request_id="d1", names=["alpha"])
+            signed = soft.asserted(await _challenge(service, approval), first)
+            locked = await _approve(service, approval, signed)
+            [(counter, state)] = await service.rows("SELECT counter, state FROM passkeys, approvals")
+            await service.write("DELETE FROM job_locks")
+            again = await _approve(service, approval, signed)
+            fresh = await _approve(service, approval, soft.asserted(await _challenge(service, approval), second))
+            copied = await service.rows("SELECT outcome FROM audit WHERE outcome = ?", approvals.COUNTER)
+            items = await _attention(service).items()
+        said[name] = ("result" in held, _code(locked), counter, state, _code(again), _code(fresh), copied, items)
+    assert said == {
+        "synced": (True, "lock.held", 0, "pending", "assertion.invalid", None, [], []),
+        "counting": (True, "lock.held", 3, "pending", "assertion.invalid", None, [], []),
+    }
+
+
+@pytest.mark.anyio
+async def test_the_job_is_given_what_the_person_approved(tmp_path: Path) -> None:
+    """inputs.json holds the approval's ID and the machines approved, by name, identity and VMID, beside the arguments
+    stored, and an approved destroy runs confirmed, the approved names its confirm: an agent's too, which carried none;
+    the job's own row keeps the arguments as asked, which a repeat of the request is held to."""
     async with _service(tmp_path) as service:
         soft = Soft()
         await _enrolled(service, soft)
-        approval = await _destroy(service, "r1")
-        held = await service.ask("deploy", LAPTOP, request_id="d1", names=["alpha"])
+        approval = _approval(await service.ask("vm.destroy", AGENT, request_id="a1", names=["beta", "alpha"]))
         signed = soft.asserted(await _challenge(service, approval), 0)
-        locked = await _approve(service, approval, signed)
-        [(state,)] = await service.rows("SELECT state FROM approvals")
-    assert "result" in held and _code(locked) == "lock.held" and state == "pending"
+        reply = await _approve(service, approval, signed, confirm="alpha,beta")
+        result = reply["result"]
+        assert isinstance(result, dict), reply
+        inputs = json.loads((tmp_path / "state" / "jobs" / str(result["id"]) / jobs.INPUTS).read_text())
+        [(stored,)] = await service.rows("SELECT arguments FROM jobs")
+    machines = [
+        {"name": name, "identity": FLEET[name].identity, "vmid": FLEET[name].vmid} for name in ("beta", "alpha")
+    ]
+    assert inputs == {
+        "method": "vm.destroy",
+        "arguments": {"names": ["beta", "alpha"], "confirm": "beta,alpha"},
+        "approval": approval,
+        "machines": machines,
+    }
+    assert json.loads(str(stored)) == {"names": ["beta", "alpha"]}
+
+
+@pytest.mark.anyio
+async def test_a_registration_asks_a_resident_key_is_good_once_within_its_time_and_a_passkey_is_enrolled_once(
+    tmp_path: Path,
+) -> None:
+    async with _service(tmp_path) as service:
+        soft = Soft()
+        registration, options = await service.approvals.enrol("laptop1")
+        service.clock[0] += approvals.TTL
+        refused = []
+        for given in (registration, "0" * 32):
+            with pytest.raises(ValueError) as raised:
+                await service.approvals.enrolled(given, soft.registered(options))
+            refused.append(str(raised.value))
+        await _enrolled(service, soft)
+        with pytest.raises(ValueError) as twice:
+            await _enrolled(service, soft)
+        [(count,)] = await service.rows("SELECT count(*) FROM passkeys")
+    chosen = options["authenticatorSelection"]
+    assert (chosen["residentKey"], chosen["requireResidentKey"], chosen["userVerification"]) == (
+        "required",
+        True,
+        "required",
+    )
+    assert refused == ["no registration of that ID"] * 2 and str(twice.value) == "a passkey enrolled already"
+    assert count == 1
 
 
 def test_an_act_s_approval_subject_and_detail_reach_its_audit_row(tmp_path: Path) -> None:
@@ -601,5 +669,11 @@ async def test_a_request_of_a_revoked_or_unknown_device_makes_no_approval(tmp_pa
         await service.write("UPDATE devices SET revoked_at = ? WHERE name = 'laptop1'", NOW)
         revoked = await service.ask("vm.destroy", LAPTOP, request_id="r1", names=["alpha"], confirm="alpha")
         unknown = await service.ask("vm.destroy", _caller("gone1", Role.BRIDGE), request_id="r1", names=["alpha"])
+        scheduled = api.Caller(frozenset({"deploy"}), role=Role.SERVICE)
+        unattended = await service.ask("deploy", scheduled, request_id="s1", only="configure")
         left = await service.rows("SELECT id FROM approvals")
+        acts = await service.rows(
+            "SELECT device, operation, outcome FROM audit WHERE outcome = ?", approvals.UNATTENDED
+        )
     assert _code(revoked) == _code(unknown) == "method.not_admitted" and left == []
+    assert _code(unattended) == approvals.UNATTENDED and acts == [(None, "deploy", approvals.UNATTENDED)]

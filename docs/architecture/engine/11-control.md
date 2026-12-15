@@ -3,11 +3,11 @@
 `lib/claude_vm/control/` is where the add-on goes: everything that exists only with a control VM, its services and its
 page.
 The base, the command line alone, writes nothing here. It may import the rest of the new engine, and it is the one
-subpackage that may import pydantic. Nothing outside it imports it. Its packages are the dependency group `control`
-of `pyproject.toml` (fido2, segno, Starlette and uvicorn; [§13](../toolchain.md)). No install of the base brings fido2
-and segno, and every other subpackage imports without them; Starlette and uvicorn come with the `mcp` group too. No
-module outside `control/` and the add-on's own tests imports one of the four, or `control/` itself
-(`tests/unit/test_aw_guards.py`).
+subpackage that may import pydantic. Nothing outside it imports it. Its packages are the dependency group `control` of
+`pyproject.toml` (fido2, segno, Starlette and uvicorn; [§13](../toolchain.md)). No release's install brings fido2 and
+segno (a checkout's `just install` does), and every other subpackage imports without them; Starlette and uvicorn come
+with the `mcp` group too. No module outside `control/` and the add-on's own tests imports one of the four, or `control/`
+itself (`tests/unit/test_aw_guards.py`).
 
 Every name the add-on gives a controller is spelled once, in `lib/claude_vm/control/names.py`: the accounts of its five
 programs (the service, which holds the page, the API, the scheduler, the approvals and the notifications; the job; the
@@ -267,40 +267,49 @@ on at `sshd`'s port by the kernel's tables, whether a restart is pending, and th
 that raises or cannot be read is
 null, and an agent's device is not told the oldest open job, which may be another device's.
 
-Approvals are `lib/claude_vm/control/service/approvals.py`. A request on the list waits for a person's approval,
-whoever asked: an agent asks exactly where the page or a terminal does, and can never give one. The list keys on the
-verb and its arguments: a destroy, a change to the whole fleet with no names (`deploy --only configure` or `--tags`
-with no name), and the start of a stopped VM (`--start`); each later operation on the list (releasing a machine, a
-credential, a device, a listed setting, the controller's upgrade or reboot, and under the GitHub App opt-in a later
-repository list) adds its row with the card that adds the operation. Jobs ask the list through their gate before they
-admit: the first ask writes the approval, an ID, the canonical operation (its method, verb and arguments, every
-machine's name, identity and VMID, and the device that asked, as canonical JSON), its SHA-256 digest, a 32-byte nonce
-and an expiry five minutes on, and is answered `approval.required` with the ID; a repeat of the request's
-`request_id` is answered with the same approval while it waits, and with its job once it is approved. The challenge,
-SHA-256 of the nonce and the digest, is never stored: `approval.get` gives the page the operation and fido2's options,
-the challenge made from the digest recomputed from the stored operation. `approval.approve` takes the assertion as it
-arrived, a string the page relays unread, and in one transaction of the store the check, given only that string and
-the approval's row, sweeps the approvals that expired unsigned (an approval that expires leaves nothing), refuses an
-approval consumed or unknown, recomputes the digest from the stored operation and refuses a row whose digest differs
-(else a row rewritten with its digest kept would admit the other operation), makes the challenge from that recomputed
-digest, and verifies the assertion with fido2 2.2.1's `Fido2Server` against the passkeys of the store's own
-computers not revoked, with user verification required and one exact origin, `https://` and the relying party's ID,
-compared whole (fido2's default `verify_origin` takes another port, a subdomain, `:443`, a trailing `/` and upper
-case); it refuses client data whose `crossOrigin` is not false, which fido2 never reads, and an assertion without
-both user presence and verification. fido2 does not compare the signature counter, so the check does: it accepts
-a count that rises, or 0 where 0 is stored (a synced passkey keeps 0, and then the consumed approval and the nonce
-refuse a replay), and refuses any other as `counter.not_rising`, leaving the approval pending and the stored count as
-it was, with an audit row naming the passkey; the attention list shows that passkey, while it is not revoked, as
-perhaps copied, to be revoked and enrolled again, since a clone that ran ahead shuts the original out. Then the
-counter is stored, the job admitted through jobs' own admission under the asking device, the approval consumed and
-its audit row written, all of it in the one transaction; a refusal is audited and leaves the approval pending.
-`vm.destroy` carries `confirm`, the machines' names as a person typed them: with the request from a person's device,
-never from an agent's, whose approval asks the person for them; `differs` names the first that differs. A passkey is
-registered for a computer alone, resident and with user verification required, at the same exact origin. The weaker
-point of item 8, approvals, in the design's review: the process that verifies is the one that serves the page, so a
-bug in the page's request handling could reach the check; the check computes nothing from the page but the string it
-relays (`tests/unit/test_control_approvals.py`). fido2 comes with the group `control` alone, which the suite's
-default environment lacks, so the cases that verify skip there.
+Approvals are `lib/claude_vm/control/service/approvals.py`. A request on the list waits for a person's approval, whoever
+asked: an agent asks exactly where the page or a terminal does, and can never give one. The list keys on the verb and
+its arguments: a destroy, a change to the whole fleet with no names (`deploy --only configure` or `--tags` with no
+name), and the start of a stopped VM (`--start`); each later operation on the list (releasing a machine, a credential, a
+device, a listed setting, the controller's upgrade or reboot, and under the GitHub App opt-in a later repository list)
+adds its row with the card that adds the operation. Jobs ask the list through their gate before they admit: the first
+ask writes the approval, an ID, the canonical operation (its method, verb and arguments, every machine's name, identity
+and VMID, and the device that asked, as canonical JSON), its SHA-256 digest, a 32-byte nonce and an expiry five minutes
+on, and is answered `approval.required` with the ID; a repeat of the request's `request_id` is answered with the same
+approval while it waits, and with its job once it is approved. A request no person's device made, a schedule's, is
+refused `approval.unattended`, never run. The challenge, SHA-256 of the nonce and the digest, is never stored:
+`approval.get` gives the page the operation and fido2's options, the challenge made from the digest recomputed from the
+stored operation. `approval.approve` takes the assertion as it arrived, a string the page relays unread, and in one
+transaction of the store the check, given only that string and the approval's row, sweeps the approvals that expired
+unsigned (an approval that expires leaves nothing), refuses an approval consumed or unknown, recomputes the digest from
+the stored operation and refuses a row whose digest differs (else a row rewritten with its digest kept would admit the
+other operation), makes the challenge from that recomputed digest, and verifies the assertion with fido2 2.2.1's
+`Fido2Server` against the passkeys of the store's own computers not revoked, with user verification required and one
+exact origin, `https://` and the relying party's ID, compared whole (fido2's default `verify_origin` takes another port,
+a subdomain, `:443`, a trailing `/` and upper case); it refuses client data whose `crossOrigin` is not false, which
+fido2 never reads, and an assertion without both user presence and verification. A verified assertion is spent whatever
+follows: from there on the approval's nonce is replaced in the same transaction, so that where the approval stays
+pending the same bytes are refused for the challenge (the page asks `approval.get` again and the person touches again),
+never as `counter.not_rising`. fido2 does not compare the signature counter, so the check does, after the signature: it
+accepts a count that rises, or 0 where 0 is stored (a synced passkey keeps 0, and then the consumed approval and the
+nonce refuse a replay), and refuses any other as `counter.not_rising`, leaving the approval pending and the stored count
+as it was, with an audit row naming the passkey; the attention list shows that passkey, while it is not revoked, as one
+whose count did not rise (two approvals sent out of order or a restored key do that, and so does a copy that ran ahead,
+which shuts the original out): where neither of the first is so, revoke it and enrol it again. Then the counter is
+stored, the job admitted through jobs' own admission under the asking device, the approval consumed and its audit row
+written, all of it in the one transaction; a job that is not admitted (`lock.held`, say) is audited, its count stays
+stored and the approval stays pending under its new nonce. The job is given what the person approved: its `inputs.json`
+holds the approval's ID and the machines approved, by name, identity and VMID, beside the stored arguments, and an
+approved `vm.destroy` runs confirmed, the approved names its `confirm`; the job's code (L13) refuses a machine that
+resolves to another identity or VMID than approved. `vm.destroy` carries `confirm`, the machines' names as a person
+typed them: with the request from a person's device, never from an agent's, whose approval asks the person for them; a
+name that differs is refused `confirm.differs`, which names none, since a name typed is the caller's word.
+`approval.get` and `approval.approve` answer a computer's page alone. A passkey is registered for a computer alone,
+resident and with user verification required, at the same exact origin, and once. The weaker point of item 8, approvals,
+in the design's review: the process that verifies is the one that serves the page, so a bug in the page's request
+handling could reach the check; the check computes nothing from the page but the string it relays and the names a person
+typed (`tests/unit/test_control_approvals.py`). fido2 comes with the group `control`, which `just install` syncs
+([§13](../toolchain.md)), so the cases that verify run wherever the add-on lands.
 
 The updater is `lib/claude_vm/control/updater/updater.py`, root's one program the service may ask: systemd hands it each
 connection to the updater's socket (`names.UPDATER_SOCKET`), and it answers only a peer the kernel says runs as the

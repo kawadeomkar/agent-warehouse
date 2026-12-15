@@ -42,8 +42,8 @@ SEALED_SAID: Final = (
 )
 UNREAD_SAID: Final = "the controller cannot tell whether its store is sealed: the key holder did not answer"
 COPIED_SAID: Final = (
-    "passkey {passkey} of {device} signed with a counter that did not rise: it may have been copied, so revoke it and "
-    "enrol a new one"
+    "passkey {passkey} of {device} signed with a counter that did not rise: two approvals sent out of order or a "
+    "restored key do that, and so does a copy: where neither of the first is so, revoke it and enrol a new one"
 )
 _DIGITS: Final = re.compile(r"[0-9]+")
 _LOGS: Final = VERBS["logs"]

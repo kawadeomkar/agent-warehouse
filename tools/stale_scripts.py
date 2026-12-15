@@ -9,12 +9,11 @@ finds every package current rewrites none of them. just install runs this with
 the environment's own Python before its sync, and reinstalls what it prints,
 so those commands name the environment itself again.
 
-Only the packages just install's sync installs are looked at, since only
-those can it reinstall: the ones uv.lock reaches from the project's
-dependencies and its default groups. A command of anything else in the
-environment - pip, which made it, or a package of a group no sync here
-installs, such as the add-on's `control` - stays as it is, or it would be
-reinstalled on every run and never change. A command is read only when its first line starts a Python by its
+Only the packages uv.lock reaches from the project's dependencies and its
+default groups are looked at. A command of anything else in the
+environment - pip, which made it, or a package only the add-on's group
+`control` brings, which just install names apart from the default
+groups - stays as it is. A command is read only when its first line starts a Python by its
 path, so `#!/usr/bin/env python3`, and uv's relocatable form, which names the
 Python relative to the command, never count.
 

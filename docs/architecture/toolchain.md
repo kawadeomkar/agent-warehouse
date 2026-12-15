@@ -17,7 +17,8 @@ it was started in, unless the command line names another), read as one word by `
 Python downloads off, so the versions the lock pins go in and nothing else of the environment is removed; into the
 checkout's own, which the first run makes, `--managed-python --python 3.14` (`managed_python`, set in the launcher
 `aw` and named by CI's setup action too, held to one by `tests/unit/test_justfile.py`'s
-`test_the_managed_python_is_one_version`), on a Python uv downloads, exactly the lock's. Either sync has uv write the
+`test_the_managed_python_is_one_version`), on a Python uv downloads, exactly the lock's. Either sync takes the add-on's
+group `control` too, which a release's `aw install` never does. Either sync has uv write the
 bytecode of every package in the environment, the person's own packages too, and removes nothing for it
 (`UV_COMPILE_BYTECODE`), and `tools/bytecode.py`, run by the environment's Python, compiles the checkout's
 `lib/claude_vm`, which the environment's packages do not hold, failing the install on a module that does not compile,
@@ -54,7 +55,9 @@ writes, which names the Python that installed it in the hooks folder every workt
 names none, so each checkout commits through its own environment; where git's `core.hooksPath` is set, `aw install` puts
 none there and says how to. The program's own pins are `[project]`'s dependencies, the linters' and tests' the `dev`
 group, and the wiki's the `docs` group; `aw install` installs all three. The add-on's own, the group `control`, is none
-of `default-groups`, so `aw install` leaves it out, and no code installs it yet; one lock holds it beside the rest. The
+of `default-groups`: a checkout's `aw install`, and with it `just install`, CI's setup and the lanes, names it, so the
+add-on's tests that verify an approval run in every environment that lands one, and a release's `aw install`, which
+syncs no default group, never does; one lock holds it beside the rest. The
 add-on's seed ISO's writer, pycdlib, is one of `[project]`'s dependencies, never a group's, so every install that runs
 the engine has it, a release's and the updater's among them (`tests/unit/test_aw_guards.py`). The
 versions are the ones

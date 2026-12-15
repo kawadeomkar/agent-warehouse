@@ -65,9 +65,9 @@ docs = [
 mcp = [
     "mcp==2.3.0",
 ]
-# The add-on's own (lib/claude_vm/control/), which no code installs yet: fido2 for approvals and the page's login,
-# segno for the QR code, and Starlette and uvicorn for its service, at the versions the MCP SDK, which brings them to
-# every install with mcp, has. Not one of default-groups, so just install leaves it out; no module outside control/
+# The add-on's own (lib/claude_vm/control/): fido2 for approvals and the page's login, segno for the QR code, and
+# Starlette and uvicorn for its service, at the versions the MCP SDK, which brings them to every install with mcp, has.
+# Not one of default-groups: just install names it, a release's aw install never; no module outside control/
 # imports one of them, and every other subpackage imports without fido2 and segno (tests/unit/test_aw_guards.py).
 # fido2 2.2.1 holds the lock's cryptography below 52. Dependabot groups the four.
 control = [

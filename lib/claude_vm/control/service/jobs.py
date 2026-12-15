@@ -269,13 +269,16 @@ class Jobs:
             return api.Refused(taken.code, **taken.facts)
         return None if taken.made else api.Refused("request.reused")
 
-    async def launch(self, job: str, method: str, given: Mapping[str, object]) -> dict[str, object]:
-        """The job admitted started through the starter, its inputs in its folder, and watched: its ID and state."""
+    async def launch(
+        self, job: str, method: str, given: Mapping[str, object], approved: Mapping[str, object] | None = None
+    ) -> dict[str, object]:
+        """The job admitted started through the starter, its inputs in its folder (with approved, the approval's ID and
+        the machines approved, by name, identity and VMID, where one admitted it), and watched: its ID and state."""
         import asyncio
 
         try:
             folder = self.folder / job
-            inputs = json.dumps({"method": method, "arguments": given}, sort_keys=True, indent=2)
+            inputs = json.dumps({"method": method, "arguments": given, **(approved or {})}, sort_keys=True, indent=2)
             await asyncio.to_thread(_made, folder, f"{inputs}\n".encode())
             await self.starter.start(job, folder, method, given)
         except Exception:

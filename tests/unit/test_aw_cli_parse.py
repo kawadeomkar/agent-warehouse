@@ -1209,7 +1209,7 @@ def test_started_in_another_repository_with_no_environment_the_launcher_makes_no
         "install", home=home, launcher=checkout / "aw", cwd=project, env=env, first_on_path=(theirs.parent,)
     )
     assert (made.returncode, _ran(made)["argv"][1:]) == (0, ["install"]), made.stderr
-    assert _uv_runs(tmp_path) == [["sync", "--locked", "--managed-python", "--python", "3.14"]]
+    assert _uv_runs(tmp_path) == [["sync", "--locked", "--managed-python", "--python", "3.14", "--group", "control"]]
 
 
 # How a dirname first on PATH, which the launcher runs before it asks where it was started, takes that folder, its
@@ -1381,7 +1381,7 @@ def test_with_no_environment_the_launcher_makes_the_checkout_s_own_then_the_hook
     result = run_launcher("status", "--json", home=home, launcher=checkout / "aw", cwd=tmp_path, **managed)
     assert result.returncode == 0, result.stderr
     # Today's just install's words for the checkout's own environment, from the checkout's top, once.
-    assert _uv_runs(tmp_path) == [["sync", "--locked", "--managed-python", "--python", "3.14"]]
+    assert _uv_runs(tmp_path) == [["sync", "--locked", "--managed-python", "--python", "3.14", "--group", "control"]]
     assert _uv_env(tmp_path) == [f"UV_PROJECT_ENVIRONMENT={venv}", "UV_PYTHON_DOWNLOADS=automatic"]
     assert _lines(tmp_path / "uv.env")[2] == f"PWD={checkout.resolve()}"
     hook = checkout / ".git" / "hooks" / "pre-commit"
@@ -1421,7 +1421,7 @@ def test_aw_init_in_a_fresh_clone_installs_the_environment_and_the_hook_before_i
     assert result.returncode == 0, result.stderr
     seen = _ran(result)
     assert (seen["argv"][1:], seen["synced"], seen["hook"]) == (["init"], True, True), seen
-    assert _uv_runs(tmp_path) == [["sync", "--locked", "--managed-python", "--python", "3.14"]]
+    assert _uv_runs(tmp_path) == [["sync", "--locked", "--managed-python", "--python", "3.14", "--group", "control"]]
     assert hook.read_bytes() == (REPO / "tools" / "git-hook").read_bytes()
 
 
