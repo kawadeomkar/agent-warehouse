@@ -111,7 +111,7 @@ class Units:
         self.until[job] = self.clock() + self.pending
         reader, writer = await asyncio.open_unix_connection(str(self.path), limit=job_main.LINE_MOST)
         try:
-            writer.write(job_main.framed({"job": job}))
+            writer.write(job_main.framed({"id": job}))
             await writer.drain()
             said = await self._answer(reader)
             unit, invocation = said.get("unit"), said.get("invocation")

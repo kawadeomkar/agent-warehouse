@@ -141,7 +141,7 @@ async def test_the_job_answers_then_redeems_its_grant_then_reads_a_secret_and_re
     async with _serving(short / "keys.sock", Keyholder(order).connected):
         running = asyncio.create_task(job.run())
         reader, writer = await asyncio.open_unix_connection(sock=service)
-        writer.write(main.framed({"job": JOB}))
+        writer.write(main.framed({"id": JOB}))
         answer = await _said(reader)
         order.append("answered")
         writer.write(main.framed({"grant": GRANT}))
@@ -169,9 +169,9 @@ async def test_a_job_refuses_a_handshake_that_is_not_the_service_s(tmp_path: Pat
         with pytest.raises(main.Refused, match="no one connection"):
             main.take(environ, os.getpid())
     for uid, line, said in (
-        (os.getuid() + 1, {"job": JOB}, "not the service's"),
-        (os.getuid(), {"job": "../" + JOB}, "named no job"),
-        (os.getuid(), {"job": "fedcba9876543210"}, "has no folder"),
+        (os.getuid() + 1, {"id": JOB}, "not the service's"),
+        (os.getuid(), {"id": "../" + JOB}, "named no job"),
+        (os.getuid(), {"id": "fedcba9876543210"}, "has no folder"),
     ):
         service, connection = socket.socketpair()
         job = main.Job(connection, UNIT, invocation=INVOCATION, runtime=runtime, service=uid, state=state, environ={})
@@ -247,7 +247,7 @@ async def test_a_cancel_runs_the_ladder_and_closes_the_job_s_masters_before_its_
     )  # fmt: skip
     running = asyncio.create_task(job.run())
     reader, writer = await asyncio.open_unix_connection(sock=service)
-    writer.write(main.framed({"job": JOB}))
+    writer.write(main.framed({"id": JOB}))
     await _said(reader)
     writer.write(main.framed({"grant": None}))
     assert await _said(reader) == {"redeemed": False}
@@ -269,7 +269,7 @@ async def test_a_cancel_runs_the_ladder_and_closes_the_job_s_masters_before_its_
     stop = next(event for event in _events(state / JOB) if event["kind"] == "job.stop")
     assert stop["data"] == {"by": "a person", "interrupted": 0 if ansible is None else 1}
     closed = log.read_text().split()
-    assert closed[1:] == ["-F", "none", "-o", f"ControlPath={control / 'm'}", "-O", "exit", "--", names.DIRECTORY]
+    assert closed[1:] == ["-F", "none", "-o", f"ControlPath={control / 'm'}", "-O", "exit", "--", main.HOST]
     assert float(closed[0]) <= record["ended"]
 
 
@@ -432,10 +432,10 @@ async def test_the_service_opens_the_grant_for_the_unit_that_answered_and_tells_
         assert not await units_.alive(JOB)
     opened = [params for method, params in keys.asked if method == "grant.open"]
     if answer is None:
-        assert (opened, stand_in.got) == ([], [{"job": JOB}])
+        assert (opened, stand_in.got) == ([], [{"id": JOB}])
         return
     assert opened == [{"job_id": JOB, "kind": names.READ_STATUS, "target": "lab", "unit": UNIT}]
-    assert stand_in.got[:2] == [{"job": JOB}, {"grant": GRANT}]
+    assert stand_in.got[:2] == [{"id": JOB}, {"grant": GRANT}]
     assert ("grant.close" in order) == (not redeemed)
     assert json.loads((state / JOB / starter.UNIT).read_text()) == {"unit": UNIT, "invocation": INVOCATION}
     if redeemed:

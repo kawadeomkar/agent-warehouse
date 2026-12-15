@@ -42,6 +42,7 @@ POLL: Final = 0.05
 SETTLE: Final = 5
 MASTER_WAIT: Final = 5
 SSH: Final = "ssh"
+HOST: Final = "master"
 TAIL_MOST: Final = 1 << 20
 NOT_HANDED: Final = ("NOTIFY_SOCKET", "LISTEN_FDS", "LISTEN_PID", "LISTEN_FDNAMES", "WATCHDOG_USEC", "WATCHDOG_PID")
 
@@ -267,7 +268,7 @@ class Job:
         return secret
 
     def _named(self, asked: Mapping[str, object] | None) -> Path:
-        job = None if asked is None else asked.get("job")
+        job = None if asked is None else asked.get("id")
         if not isinstance(job, str) or not patterns.full("job_id", job):
             raise Refused("The service named no job.")
         folder = self.state / job
@@ -405,7 +406,7 @@ class Job:
         import asyncio
 
         process = await asyncio.create_subprocess_exec(
-            self.ssh, "-F", "none", "-o", f"ControlPath={path}", "-O", "exit", "--", names.DIRECTORY,
+            self.ssh, "-F", "none", "-o", f"ControlPath={path}", "-O", "exit", "--", HOST,
             stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL,
             start_new_session=True,
         )  # fmt: skip
