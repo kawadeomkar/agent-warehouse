@@ -52,7 +52,7 @@ def _reached(arguments: Mapping[str, object]) -> list[approvals.Machine]:
 
 
 def _locks(arguments: Mapping[str, object]) -> jobs.Locks:
-    return {f"machine:{machine.identity}": jobs.Mode.EXCLUSIVE for machine in _reached(arguments)}
+    return {jobs.machine(machine.identity): jobs.Mode.EXCLUSIVE for machine in _reached(arguments)}
 
 
 PLAN = jobs.Plan(_locks, lambda arguments: ["save", "delete"])

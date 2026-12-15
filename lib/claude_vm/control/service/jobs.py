@@ -67,6 +67,11 @@ class Mode(enum.StrEnum):
 Locks = Mapping[str, Mode]
 
 
+def machine(identity: str) -> str:
+    """The resource every job that acts on a machine locks, by the machine's identity."""
+    return f"machine:{identity}"
+
+
 @dataclass(frozen=True)
 class Plan:
     """What a job-starting operation's arguments ask for: its lock set, named whole, each resource with its mode, and

@@ -22,9 +22,10 @@ from typing import TYPE_CHECKING, Final
 from claude_vm.control import names
 from claude_vm.control.service import api, approvals, jobs
 from claude_vm.fleet.secrets import KINDS
-from claude_vm.guest.signin.claude import PAGE_PATTERN
+from claude_vm.guest.signin.claude import PAGE_PATTERN, URL
 from claude_vm.runs import job as runs
 from claude_vm.schema import patterns
+from claude_vm.schema.words import VERBS
 from claude_vm.secret import Secret
 from claude_vm.text import one_line
 
@@ -51,17 +52,21 @@ TAKEN: Final = "signin.taken"
 NO_MACHINE: Final = "signin.no_machine"
 UNKNOWN: Final = "signin.unknown"
 NOT_WAITING: Final = "signin.not_waiting"
+UNSENT: Final = "signin.unsent"
+UNNAMED: Final = "then:unnamed"
 STARTS: Final[Mapping[str, api.Error]] = {
     TAKEN: api.Error(api.LIVE, "an attempt to sign this machine in is under way", (ATTEMPT,)),
     NO_MACHINE: api.Error(api.LIVE, "no machine of that name"),
 }
 COMPLETES: Final[Mapping[str, api.Error]] = {
     UNKNOWN: api.Error(api.LIVE, "no sign-in attempt of that ID"),
-    NOT_WAITING: api.Error(api.LIVE, "the attempt waits for no code: start a new one", ("state",)),
+    NOT_WAITING: api.Error(api.LIVE, "the attempt waits for no code", ("state",)),
+    UNSENT: api.Error(api.LIVE, "the key holder could not take the code, so nothing was sent: the attempt still waits"),
 }
 GONE: Final = "its job ended {state} before claude answered"
 SAID_MOST: Final = 1000
 LASTS_MOST: Final = 86_400
+WAIT: Final = 10.0
 _ATTEMPT: Final = re.compile(r"[0-9a-f]{32}")
 _INVOCATION: Final = re.compile(r"(?:[0-9a-f]{32})?")
 _UNIT: Final = re.compile(r"[A-Za-z0-9@_.:-]{0,255}")
@@ -94,7 +99,7 @@ def _now() -> int:
 
 
 def _locks(given: Mapping[str, object]) -> jobs.Locks:
-    return {f"machine:{given.get(IDENTITY)}": jobs.Mode.EXCLUSIVE}
+    return {jobs.machine(str(given.get(IDENTITY))): jobs.Mode.EXCLUSIVE}
 
 
 PLAN: Final = jobs.Plan(_locks, lambda given: [SIGNIN])
@@ -131,7 +136,11 @@ def _counted(value: object, most: int) -> bool:
 
 
 def _page(value: object) -> bool:
-    return value == "" or isinstance(value, str) and len(value) <= 4096 and _PAGE.match(value) is not None
+    if value == "":
+        return True
+    if not isinstance(value, str) or len(value) > 4096:
+        return False
+    return _PAGE.match(value) is not None and URL.fullmatch(value) is not None
 
 
 def _text(pattern: re.Pattern[str]) -> Callable[[object], bool]:
@@ -202,7 +211,8 @@ class Attempt:
 class Signins:
     """The sign-in attempts of store, each started and completed by a job of made's; audit writes a refusal's row in its
     own transaction; machines gives the machine a name is; put hands a code to the key holder; clock is the service's,
-    which keeps an attempt's deadline; fault is given each exception a watch of an attempt's job goes on past."""
+    which keeps an attempt's deadline; fault is given each exception a watch of an attempt's job, or a put, goes on
+    past; a code waits up to wait seconds for its machine's lock."""
 
     def __init__(
         self,
@@ -213,6 +223,7 @@ class Signins:
         put: Put = put,
         clock: Callable[[], int] = _now,
         fault: Callable[[str, BaseException], None] | None = None,
+        wait: float = WAIT,
     ) -> None:
         self.store = store
         self.jobs = made
@@ -221,6 +232,7 @@ class Signins:
         self.put = put
         self.clock = clock
         self.fault = fault
+        self.wait = wait
         made.plans[START] = made.plans[COMPLETE] = PLAN
         self._watching: dict[tuple[str, str], asyncio.Task[None]] = {}
 
@@ -234,15 +246,24 @@ class Signins:
         return start, api.Operation(COMPLETE, None, self._complete, COMPLETES, own)
 
     def then(self, operation: api.Operation) -> api.Operation:
-        """operation, a create's job-starting one, taking `then: signin` beside its own: once its job has succeeded,
-        an attempt is started for each machine it names, as its caller; nothing waits between the two."""
+        """operation, a create's job-starting one over the machines it names, taking `then: signin` beside its own: once
+        its job has succeeded, an attempt is started for each machine it names, as its caller; nothing waits between
+        the two. A request that names no machine is refused; ValueError for an operation that starts no job or names
+        no machine."""
+        verb = VERBS.get(operation.verb) if operation.verb is not None else None
+        if operation.method not in self.jobs.plans or verb is None or "names" not in api._fields(verb):
+            raise ValueError(f"{operation.method} starts no job over the machines it names: no then: signin for it")
+        unnamed = f"{operation.method}.{UNNAMED}"
+        refusals = {**operation.refusals, unnamed: api.Error(api.LIVE, "then: signin is taken with the machines named")}
         own = {**operation.own, THEN: api.Own("value", SIGNIN.__eq__)}
-        return dataclasses.replace(operation, handler=functools.partial(self._then, operation.handler), own=own)
+        handler = functools.partial(self._then, operation.handler, unnamed)
+        return dataclasses.replace(operation, handler=handler, refusals=refusals, own=own)
 
-    async def start(self, machine: approvals.Machine, request: str, caller: api.Caller) -> dict[str, object]:
-        """An attempt for machine written `starting` with its job admitted, all or none, and the job started."""
+    async def start(self, name: str, identity: str | None, request: str, caller: api.Caller) -> dict[str, object]:
+        """An attempt for the machine name is, by its identity, written `starting` with its job admitted, all or none,
+        and the job started; with no identity, signin.no_machine once the caller is checked."""
         attempt, job = secrets.token_hex(16), secrets.token_hex(runs.ID_HEX // 2)
-        given = {ATTEMPT: attempt, MACHINE: machine.name, IDENTITY: machine.identity}
+        given = {ATTEMPT: attempt, MACHINE: name, IDENTITY: identity}
         begun = functools.partial(self._begun, attempt, job, given, request, caller, self.clock())
         refused = await self.store.write(begun)
         if refused is not None:
@@ -251,19 +272,30 @@ class Signins:
         return {ATTEMPT: attempt, JOB: job, "state": "starting"}
 
     async def complete(self, attempt: str, code: Secret, request: str, caller: api.Caller) -> dict[str, object]:
-        """code handed on for a waiting attempt: its job admitted and the attempt `completing`, all or none, then code
-        put at the key holder as that job's input and the job started; code is never written. An attempt not waiting is
-        refused, code unsent."""
-        job = secrets.token_hex(runs.ID_HEX // 2)
-        answer = await self.store.write(
-            functools.partial(self._completing, attempt, job, request, caller, self.clock())
-        )
+        """code handed on for a waiting attempt, once no job holds its machine (wait seconds at most): its job admitted
+        and the attempt `completing`, all or none, then code put at the key holder as that job's input and the job
+        started; code is never written. An attempt not waiting is refused, and a put that fails starts no job and
+        leaves the attempt waiting, code unsent."""
+        import asyncio
+
+        job, until = secrets.token_hex(runs.ID_HEX // 2), time.monotonic() + self.wait
+        while True:
+            waits = time.monotonic() < until
+            completing = functools.partial(self._completing, attempt, job, request, caller, self.clock(), waits)
+            answer = await self.store.write(completing)
+            if answer is not None:
+                break
+            await asyncio.sleep(self.jobs.step)
         if isinstance(answer, api.Refused):
             raise answer
+        given, before = answer
         try:
             await self.put(job, CODE, code)
-        finally:
-            await self._launched(attempt, job, COMPLETE, answer)
+        except Exception as error:
+            self._said(attempt, error)
+            unsent = functools.partial(self._unsent, attempt, job, before, caller, self.clock())
+            raise await self.store.write(unsent) from None
+        await self._launched(attempt, job, COMPLETE, given)
         return {ATTEMPT: attempt, JOB: job, "state": "completing"}
 
     async def read(self, attempt: str) -> dict[str, object] | None:
@@ -288,19 +320,22 @@ class Signins:
     async def _start(self, arguments: Mapping[str, object], caller: api.Caller) -> object:
         name, request = str(arguments[MACHINE]), str(arguments[jobs.REQUEST_ID])
         found = [one for one in await self.machines("login", {"names": [name]}) if one.name == name]
-        if len(found) != 1:
-            raise api.Refused(NO_MACHINE)
-        return await self.start(found[0], request, caller)
+        return await self.start(name, found[0].identity if len(found) == 1 else None, request, caller)
 
     async def _complete(self, arguments: Mapping[str, object], caller: api.Caller) -> object:
         code = Secret(str(arguments[CODE]))
         return await self.complete(str(arguments[ATTEMPT]), code, str(arguments[jobs.REQUEST_ID]), caller)
 
-    async def _then(self, handler: api.Handler, arguments: Mapping[str, object], caller: api.Caller) -> object:
+    async def _then(
+        self, handler: api.Handler, unnamed: str, arguments: Mapping[str, object], caller: api.Caller
+    ) -> object:
+        named = arguments.get("names")
+        chained = arguments.get(THEN) == SIGNIN
+        if chained and not isinstance(named, list):
+            raise api.Refused(unnamed)
         answer = await handler({name: value for name, value in arguments.items() if name != THEN}, caller)
         job = answer.get("id") if isinstance(answer, Mapping) else None
-        named = arguments.get("names")
-        if arguments.get(THEN) == SIGNIN and isinstance(job, str) and isinstance(named, list):
+        if chained and isinstance(job, str) and isinstance(named, list) and (job, THEN) not in self._watching:
             import asyncio
 
             task = asyncio.create_task(self._chained(job, [str(name) for name in named], caller))
@@ -318,7 +353,7 @@ class Signins:
             found = await self.machines("login", {"names": list(named)})
             for index, machine in enumerate(found):
                 with contextlib.suppress(api.Refused):
-                    await self.start(machine, f"{SIGNIN}:{job}:{index}", caller)
+                    await self.start(machine.name, machine.identity, f"{SIGNIN}:{job}:{index}", caller)
         except Exception as error:
             self._said(job, error)
 
@@ -334,6 +369,8 @@ class Signins:
     ) -> api.Refused | None:
         _expire(now, connection)
         device, admitted = jobs._asker(caller, connection)
+        if admitted and given[IDENTITY] is None:
+            return self._refused(connection, device, caller, START, NO_MACHINE, {})
         query = f"SELECT id FROM signins WHERE identity = ? AND {_IN_OPEN}"
         held = connection.execute(query, (given[IDENTITY], *OPEN)).fetchone()
         if admitted and held is not None:
@@ -349,8 +386,15 @@ class Signins:
         return None
 
     def _completing(
-        self, attempt: str, job: str, request: str, caller: api.Caller, now: int, connection: sqlite3.Connection
-    ) -> Mapping[str, object] | api.Refused:
+        self,
+        attempt: str,
+        job: str,
+        request: str,
+        caller: api.Caller,
+        now: int,
+        waits: bool,
+        connection: sqlite3.Connection,
+    ) -> tuple[Mapping[str, object], str] | api.Refused | None:
         _expire(now, connection)
         device, admitted = jobs._asker(caller, connection)
         found = _attempt(attempt, connection)
@@ -361,11 +405,21 @@ class Signins:
         given: dict[str, object] = {ATTEMPT: attempt}
         if found is not None:
             given |= {MACHINE: found.machine, IDENTITY: found.identity, HELD: dict(found.held)}
+        if admitted and waits and jobs._holders(_locks(given), connection):
+            return None
         refused = self.jobs.admitted(job, COMPLETE, given, request, caller, None, connection)
         if refused is not None:
             return refused
         connection.execute("UPDATE signins SET state = 'completing', job = ? WHERE id = ?", (job, attempt))
-        return given
+        return given, found.job if found is not None else ""
+
+    def _unsent(
+        self, attempt: str, job: str, before: str, caller: api.Caller, now: int, connection: sqlite3.Connection
+    ) -> api.Refused:
+        jobs._close(self.audit, job, "failed", now, connection)
+        update = "UPDATE signins SET state = 'waiting', job = ? WHERE id = ? AND job = ? AND state = 'completing'"
+        connection.execute(update, (before, attempt, job))
+        return self._refused(connection, jobs._asker(caller, connection)[0], caller, COMPLETE, UNSENT, {})
 
     def _refused(
         self,
@@ -443,7 +497,7 @@ def _unsettled(connection: sqlite3.Connection) -> list[tuple[str, str]]:
 
 def _heard(attempt: str, job: str, heard: Said, now: int, connection: sqlite3.Connection) -> None:
     row = connection.execute(
-        "SELECT state, expires_at FROM signins WHERE id = ? AND job = ?", (attempt, job)
+        "SELECT state, expires_at, created_at FROM signins WHERE id = ? AND job = ?", (attempt, job)
     ).fetchone()
     if row is None or row[0] not in _FROM[heard.state]:
         return
@@ -454,7 +508,7 @@ def _heard(attempt: str, job: str, heard: Said, now: int, connection: sqlite3.Co
         return
     if row[0] == "starting" and heard.lasts < 1:
         return
-    expires = now + heard.lasts if row[0] == "starting" else row[1]
+    expires = row[2] + heard.lasts if row[0] == "starting" else row[1]
     update = "UPDATE signins SET state = 'waiting', held = ?, said = ?, expires_at = ? WHERE id = ?"
     connection.execute(update, (held, heard.said, expires, attempt))
 

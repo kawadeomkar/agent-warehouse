@@ -34,7 +34,7 @@ async def _start(reach: Reach, ctx: main.Context) -> str:
     on = await reach(ctx, machine)
     ctx.register(on.job)
     try:
-        lasts = math.ceil(claude.bounds(on.settings).deadline)
+        lasts = math.floor(claude.bounds(on.settings).deadline)
     except Failed:
         lasts = 0
     signin = await keeper.start(on, told=functools.partial(_told, ctx, attempt, lasts))

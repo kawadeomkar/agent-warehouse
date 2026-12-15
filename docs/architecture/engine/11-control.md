@@ -313,27 +313,35 @@ the check; the check computes nothing from the page but the string it relays and
 ([§13](../toolchain.md)), so the cases that verify run wherever the add-on lands.
 
 Claude's sign-in is a resource of the service's, `lib/claude_vm/control/service/signins.py`, finished from any device.
-`signin.start` names a machine; in one transaction of the store it refuses a machine whose attempt is still starting,
-waiting or completing (`signin.taken`, naming that attempt), admits a job that holds the machine's identity exclusively,
-and writes the attempt `starting`, all of it or none. The job's work, `lib/claude_vm/control/job/signin.py`, leaves
-claude waiting on the machine through the keeper ([§16.10](10-guest.md)), in its transient unit as root or on 2.x's
-pipe, and says each state the keeper enters as a `signin` event, never the code; the service follows that job's events
-alone, each held to its form (the page and the full page to claude's `PAGE_PATTERN`, the unit, its invocation, the
-start's time and the login file's identity that a later end is judged by, under `held`), and moves the attempt only from
-the states that job acts in. The link every device shows, the phone's among them, is the page claude printed, which
-needs no port; the forward's port is the full page's, for a computer's forward alone. The attempt's state is the
-service's record and never systemd's, since a collected unit leaves only its journal: `waiting` with its expiry, set by
-the service's own clock from the keeper's limit when the start said it waits, and `expired` once that clock passes it,
-read from nothing on the machine; `failed` with claude's words, or with its job's end where the job said nothing more;
-`signed_in` on claude's word or the probe's login. `signin.complete` names a waiting attempt and carries its code: one
-transaction admits the completing job and moves the attempt to `completing`, then the service puts the code at the key
+`signin.start` names a machine; in one transaction of the store, once the caller is checked, it refuses a name no
+machine has (`signin.no_machine`) and a machine whose attempt is still starting, waiting or completing (`signin.taken`,
+naming that attempt), each refusal audited, admits a job that holds the machine exclusively (`jobs.machine`, the one
+name of the lock every job that acts on a machine takes), and writes the attempt `starting`, all of it or none. The
+job's work, `lib/claude_vm/control/job/signin.py`, leaves claude waiting on the machine through the keeper
+([§16.10](10-guest.md)), in its transient unit as root or on 2.x's pipe, and says each state the keeper enters as a
+`signin` event, never the code; the service follows that job's events alone, each held to its form (the page and the
+full page held whole to claude's `PAGE_PATTERN` and its `URL`, the unit, its invocation, the start's time and the login
+file's identity that a later end is judged by, under `held`), and moves the attempt only from the states that job acts
+in, so a late event of the start's job never moves an attempt its complete's job holds. The link every device shows,
+the phone's among them, is the page claude printed, which needs no port; the forward's port is the full page's, for a
+computer's forward alone. The attempt's state is the service's record and never systemd's, since a collected unit
+leaves only its journal: `waiting` with its expiry, the attempt's start by the service's own clock plus the keeper's
+limit on claude's whole life, rounded down, so never later than claude's own end, and `expired` once that clock passes
+it, read from nothing on the machine; `failed` with claude's words, or with its job's end where the job said nothing
+more; `signed_in` where the keeper said so: claude said it signed in (its exit 0 on the pipe, its words in the unit)
+and the probe found its login, or the unit ended unread and the login file changed since the start. `signin.complete` names a waiting attempt and carries its code. It waits, `Signins.wait` seconds at
+most and then `lock.held`, while a job holds the machine, the start's own while it ends among them; then one
+transaction admits the completing job and moves the attempt to `completing`, the service puts the code at the key
 holder as that job's input (`input.put`, on a connection of its own) and starts the job, which takes it once and hands
-it to the keeper's writer on standard input alone; the code is in no row, audit row, job argument, event or log of the
-service's, and the API's errors never say it back. A code claude refuses ends claude at once, and the attempt `failed`
-in claude's words with `signin.start` offered again; a code posted to an attempt that is not waiting is refused
-`signin.not_waiting`, unsent, and no job waits on a person. A computer and the page start and complete an attempt; an
-agent starts one and never completes it. A create's operation wrapped by `Signins.then` takes `then: signin`, and once
-its job has succeeded starts an attempt for each machine it names, with nothing held between the two. Which machine a
+it to the keeper's writer on standard input alone. A put that fails starts no job: the job is closed unstarted, the
+attempt waits again under its start's job, and the refusal, `signin.unsent`, says the code was not sent. The code is
+in no row, audit row, job argument, event or log of the service's, and the API's errors never say it back. A code
+claude refuses ends claude at once, and the attempt `failed` in claude's words with `signin.start` offered again; a
+code posted to an attempt that is not waiting is refused `signin.not_waiting` with its state, unsent, and no job waits
+on a person. A computer and the page start and complete an attempt; an agent starts one and never completes it.
+`Signins.then` wraps only a job-starting operation whose verb names machines (else `ValueError`): the operation takes
+`then: signin`, refused at once where the request names no machine, and once its job has succeeded starts an attempt
+for each machine it names, with nothing held between the two, a repeated request's chain watched once. Which machine a
 job reaches and how (its address, the fleet key, the sudo password) is the work's `reach`, which the cards that give the
 controller its fleet fill (`tests/unit/test_control_signins.py`).
 
