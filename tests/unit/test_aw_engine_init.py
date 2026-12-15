@@ -2380,35 +2380,49 @@ def test_the_plan_says_what_the_audit_scope_lets_the_token_read(fake, pve_host, 
     assert ("VM.Audit on /vms" in question) == (scope == access.NODE_SCOPE)
 
 
-@pytest.mark.parametrize("answer", [engine_init.YES, engine_init.NO], ids=["y", "n"])
-def test_the_seed_route_s_grant_is_a_line_of_the_plan_with_its_own_yes_or_no(fake, pve_host, job, answer) -> None:
+@pytest.mark.parametrize(
+    ("answer", "content"),
+    [(engine_init.YES, "iso,import"), (engine_init.NO, "iso,import"), (engine_init.YES, "iso")],
+    ids=["y", "n", "a storage the host refuses"],
+)
+def test_the_seed_route_s_grant_is_a_line_of_the_plan_with_its_own_yes_or_no(
+    fake, pve_host, job, answer, content
+) -> None:
     # Card E17: under proxmox_template_route: api, the grant on the storage the setting names is asked apart, before the
-    # plan, with what it holds and what it never does; declined, everything else is made and the line says so.
+    # plan, with what it holds and what it never does; declined, everything else is made and the line says so. A
+    # storage the host refuses leaves the line out, the rest of the plan asked, the setting named (review 485, 6).
     from claude_vm.pve import privileges
 
     with_port(fake.port)
     for name, value in (("proxmox_template_route", "api"), ("proxmox_template_file_storage", "local")):
         layers = overrides.read(_home(), "pve")
         overrides.set(_home(), name, value, "pve", layers.host.digest if layers.host else overrides.MISSING)
-    local = {"storage": "local", "type": "dir", "content": "iso,vztmpl,backup,import"}
+    local = {"storage": "local", "type": "dir", "content": f"vztmpl,backup,{content}"}
     _state_of(pve_host, storages=[{"storage": "local-lvm", "type": "lvmthin", "content": "images,rootdir"}, local])
     person = _Person({engine_init.SEED_GRANT: answer, SET_UP: engine_init.YES})
     _offered(fake, person, job, pve_host)
-    [line] = person.question(engine_init.SEED_GRANT)
-    for kind, held in privileges.SEED_ROUTE:
-        assert f"  {', '.join(held)} on " in line and engine_init.SEED_WHY[kind] in line, line
-    assert "/storage/local," in line and "/var/tmp" in line and "never granted" in line, line
+    refused = "import" not in content
+    [question] = person.question(SET_UP)
+    if refused:
+        assert person.question(engine_init.SEED_GRANT) == [], question
+        why = "proxmox_template_file_storage names (storage local does not take import on node pve"
+        assert f"the seed route's grant on local: left out, since the host refuses the storage {why}" in question
+        assert "aw init offers it" in question and "(--files)" not in question, question
+    else:
+        [line] = person.question(engine_init.SEED_GRANT)
+        for kind, held in privileges.SEED_ROUTE:
+            assert f"  {', '.join(held)} on " in line and engine_init.SEED_WHY[kind] in line, line
+        assert "/storage/local," in line and "/var/tmp" in line and "never granted" in line, line
     fleet = record.read(_home()).fleet
     seeded, rest = _engine_s(fleet, files="local"), _engine_s(fleet)
     state = _state_of(pve_host)
     assert access.plan(access.objects(rest), _found(state), host_flag="").steps == ()
     made = access.plan(access.objects(seeded), _found(state), host_flag="").steps == ()
-    assert made == (answer == engine_init.YES)
+    assert made == (answer == engine_init.YES and not refused)
     assert ("/storage/local" in {acl["path"] for acl in state["acls"]}) == made, state["acls"]
     privs = {word for call in _pve_cli_calls(pve_host.bin) for each in call for word in each.split(",")}
     assert "Datastore.Allocate" not in privs and ("Datastore.AllocateTemplate" in privs) == made
-    [question] = person.question(SET_UP)
-    assert ("the seed route's grant on local: declined" in question) != made, question
+    assert ("the seed route's grant on local: declined" in question) == (answer == engine_init.NO), question
 
 
 # Card E21: what the stand-in node lists of a storage or a bridge - the default in effect, one of the person's own,

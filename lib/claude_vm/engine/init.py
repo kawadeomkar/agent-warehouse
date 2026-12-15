@@ -132,6 +132,7 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import errno
+import functools
 import json
 import os
 import shlex
@@ -1230,6 +1231,9 @@ RUN_SECONDS = 600.0
 SET_UP = "Set it up now?"
 # §16.4
 SEED_GRANT = "Grant the seed route's privileges too?"
+# §16.4
+FILES_REFUSED = "(--files)"
+UNFILED = ("--files", "")
 SEED_WHY = {
     "storage": "to put the base template's image and seed there, each named by its digest, and read them",
     "node": "for the host to fetch the image from its URL",
@@ -1537,7 +1541,7 @@ async def _seed_line(
         return [], host, commands, sayings
     if await asking.ask(_question(_seed_lines(host), SEED_GRANT, colon=False), NO, _yes_no()) == YES:
         return [], host, commands, sayings
-    declined = ["--files", ""]
+    declined = list(UNFILED)
     dry = await dry_run(declined)
     if not (isinstance(dry, runner.Done) and dry.status == 0):
         raise _NotOffered(unanswered(dry))
@@ -1547,6 +1551,23 @@ async def _seed_line(
         raise _NotOffered(unanswered(dry)) from None
     sayings = [each for each in _said_lines(dry) if not each.startswith(DRY_RUN_HEADS)]
     return declined, dataclasses.replace(host, files=""), commands, sayings
+
+
+async def _unfiled(
+    host: access.Host, dry: runner.Result, without: Callable[[], Awaitable[runner.Result]]
+) -> tuple[runner.Result, access.Host, str]:
+    """Where the dry run refused the storage host.files names alone (card E17), the dry run again without the seed
+    route's grant, the host without it, and the plan's line that says so, naming the setting; else as they were."""
+    refused = [each for each in _said_lines(dry) if FILES_REFUSED in each]
+    if not (host.files and isinstance(dry, runner.Done) and dry.status != 0 and refused):
+        return dry, host, ""
+    why = refused[0].removeprefix("error: ").replace(f" {FILES_REFUSED}", "")
+    left_out = said(
+        "the seed route's grant on {files}: left out, since the host refuses the storage"
+        " proxmox_template_file_storage names ({why}); with it set to one that takes iso and import, {init} offers it",
+        {"files": host.files, "why": why, "init": _init()},
+    )
+    return await without(), dataclasses.replace(host, files=""), left_out
 
 
 def _token_line(words: Sequence[str], full_id: str) -> bool:
@@ -2057,6 +2078,8 @@ async def _offer(
                 fleet_id, again = found_mark.fleet, ["--regenerate"]
             host, script = render(chosen["storage"], chosen["bridge"])
             dry = await shell([*SH, "--dry-run", *extra, *again, *no_token], script, READ_SECONDS)
+            unfiled_run = functools.partial(shell, [*SH, "--dry-run", *extra, *again, *no_token, *UNFILED], script)
+            dry, host, unfiled = await _unfiled(host, dry, functools.partial(unfiled_run, READ_SECONDS))
             if isinstance(dry, runner.Done) and dry.status != 0:
                 # The script refused, in its own words: a pool of another fleet's, a token made without privilege
                 # separation or another fleet's, a storage the node does not have, the token not there under
@@ -2102,8 +2125,9 @@ async def _offer(
             lambda words: shell([*SH, "--dry-run", *extra, *again, *no_token, *words], script, READ_SECONDS),
             lambda dry: _unanswered(address, dry, _way_on(found, typed, again, carried)),
         )
+        declined = declined or (list(UNFILED) if unfiled else [])
         if not commands:
-            said_now = [each for each in sayings if not each.startswith(NOTHING_TO_DO)]
+            said_now = [each for each in sayings if not each.startswith(NOTHING_TO_DO)] + ([unfiled] if unfiled else [])
             if said_now:
                 asking.say("\n".join([f"The API access is set up on {address} already:", *said_now]))
             asking.step("access", "done")
@@ -2116,7 +2140,7 @@ async def _offer(
     by_hand = said(NOT_TAKEN, {"init": _with_pool(typed)}) if again else _by_hand(address, host_flag, carried)
     appended = any((named := _object_of(each)) is not None and named[0] == "role" and not named[2] for each in commands)
     unseeded = [f"  the seed route's grant on {files}: declined, so a deploy with nobody there builds no template"]
-    unseeded = unseeded if declined else []
+    unseeded = [f"  {unfiled}"] if unfiled else unseeded if declined else []
     lines = [
         said(
             "{init} can set up the API access the engine uses on {address}, as root over SSH.",

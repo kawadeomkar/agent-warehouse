@@ -372,14 +372,28 @@ if ! listed "$bridge" "$bridges_here"; then
 fi
 # The seed route's storage takes ISO images and imports both, and is not the one for VM disks (card E17).
 if [ -n "$files" ]; then
-  [ "$files" != "$storage" ] || die "storage $files is the one for VM disks: --files names the one for the base" \
-    "template's image and seed, which takes iso and import"
+  [ "$files" != "$storage" ] || die "storage $files is the one for VM disks, and the base template's image and seed" \
+    "go on one that takes iso and import (--files)"
+  json=$(pvesh get "/nodes/$node/storage" --content iso --enabled 1 --output-format json </dev/null) \
+    || die "Proxmox would not list the storages on node $node"
+  isos=$(printf '%s' "$json" | answer names storage "$re_storage") || die "Proxmox's storages could not be read"
+  json=$(pvesh get "/nodes/$node/storage" --content import --enabled 1 --output-format json </dev/null) \
+    || die "Proxmox would not list the storages on node $node"
+  imports=$(printf '%s' "$json" | answer names storage "$re_storage") || die "Proxmox's storages could not be read"
+  if ! listed "$files" "$isos" && ! listed "$files" "$imports"; then
+    both=
+    for name in $isos; do ! listed "$name" "$imports" || both="$both $name"; done
+    [ -n "$both" ] || die "storage $files is not on node $node, or takes neither iso nor import there, and no" \
+      "storage there takes both: an administrator adds them to one, pvesm set <storage> --content" \
+      "<what it takes now>,iso,import (--files)"
+    die "storage $files is not on node $node, or takes neither iso nor import there: name one that takes both," \
+      "$(listing $both) (--files)"
+  fi
   for content in iso import; do
-    json=$(pvesh get "/nodes/$node/storage" --content "$content" --enabled 1 --output-format json </dev/null) \
-      || die "Proxmox would not list the storages on node $node"
-    taking=$(printf '%s' "$json" | answer names storage "$re_storage") || die "Proxmox's storages could not be read"
-    listed "$files" "$taking" || die "storage $files does not take $content on node $node: an administrator adds it," \
-      "pvesm set $files --content <what it takes now>,$content, or --files names another"
+    taking=$isos
+    [ "$content" = iso ] || taking=$imports
+    listed "$files" "$taking" || die "storage $files does not take $content on node $node: an administrator adds" \
+      "it, pvesm set $files --content <what it takes now>,$content (--files)"
   done
 fi
 
