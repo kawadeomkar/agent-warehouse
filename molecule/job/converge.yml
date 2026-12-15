@@ -1,7 +1,7 @@
 ---
 # The service's and the jobs' accounts, the jobs' folder at its mode, this checkout's interpreter and its lib/, and the
-# card's units made on the container by driver.py, the task changed exactly when the accounts were made, so that the
-# idempotence stage holds the second converge to none.
+# card's units made on the container by driver.py, the task changed exactly when any of them differed from what was
+# there, so that the idempotence stage holds the second converge to none.
 - name: Make the job unit's machine on the container
   hosts: localhost
   gather_facts: false

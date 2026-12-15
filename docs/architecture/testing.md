@@ -709,18 +709,22 @@ jobs' accounts, the jobs' folder theirs at the mode the starter asks (`aw-servic
 interpreter with the few packages the job's modules import and its `lib/` (the image's own Python is older than the
 floor), and the card's units as `lib/claude_vm/control/job/units.py` writes them, a drop-in giving the template
 `molecule/job/work.py` to run, the card's `main.main` with the scenario's two kinds of work; the converge is changed
-exactly when the accounts were made. `verify.yml` runs `molecule/job/service.py` as the service's account: it makes each
-job's folder as the jobs' hook makes one and starts it through `starter.Units`, first a job that holds until its stop,
-then one that tries the holder's folder by every road a job has to it, through `..` from its own descriptor (list,
-append, create, replace, rename and remove, and the same through an `O_PATH` open of `..`), through the holder's
-`/proc/<pid>/fd`, through the holder's runtime directory, and through a child of its own reading its `/proc/<pid>/fd`,
-each refused while its own write goes through, and says each in an event (`/run` is a tmpfs there, as on a machine,
-since systemd removes a unit's runtime directory from no other file system). Then the holder is cancelled, and both units
-gone, the starter writes each record. Root then reads each folder: each job started and wrote its own record and the
-result its unit left, the holder's ended as cancelled by the scenario and the trier's as succeeded, the holder's
-folder and the jobs' folder hold what they held, and no runtime directory is left. A job that refuses its start in its
-unit (review 481's first finding), a jobs' folder its group can search (its second), a job left dumpable, another job's
-runtime directory left writable, or a service outside the jobs' group fails it.
+exactly where anything it writes differs from what is there (a copy, a unit, the folder's mode, the accounts).
+`verify.yml` runs `molecule/job/service.py` as the service's account: it makes each job's folder as the jobs' hook makes
+one and starts it through `starter.Units`, first a job that holds until its stop, with a child of its own and a file in
+its `/dev/shm`, then one that tries the holder's folder by every road a job has to it, through `..` from its own
+descriptor (list, append, create, replace, rename and remove, and the same through an `O_PATH` open of `..`), through
+the holder's `/proc/<pid>/fd`, through the holder's runtime directory, through the holder's child's `/proc/<pid>/root`
+and `environ` (which only `PrivateUsers=` refuses), through the holder's `/dev/shm` file and `/run/lock`, and through a
+child of its own reading its `/proc/<pid>/fd`, each refused while its own write goes through, and says each in an event
+(`/run` is a tmpfs there, as on a machine, since systemd removes a unit's runtime directory from no other file system).
+Then the holder is cancelled, and both units gone, the starter writes each record; last, a job whose folder is the
+service's but whose `inputs.json` is the jobs' account's must refuse its start. Root then reads each folder: each job
+started and wrote its own record and the result its unit left, the holder's ended as cancelled by the scenario and the
+trier's as succeeded, the holder's folder and the jobs' folder hold what they held, and no runtime directory is left. A
+job that refuses its start in its unit (review 481's first finding), a jobs' folder its group can search (its second), a
+job left dumpable, `PrivateUsers=` dropped, `/run` or `/dev/shm` left shared, inputs of the job's own account taken, or
+a service outside the jobs' group fails it.
 
 ## 11.4 The fakes — `tests/molecule/`
 

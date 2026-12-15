@@ -1,6 +1,8 @@
 """The job scenario's unit program: the card's own main.main, its kinds' work the scenario's two (driver.py installs it
-as the unit's ExecStart= by a drop-in). `hold` waits for its stop; `attack` tries the folder of the job named in its
-arguments by every road a job has to it, each said in one `probe` event of its own folder, and then succeeds.
+as the unit's ExecStart= by a drop-in). `hold` makes a file in its /dev/shm and starts a child, says the child's pid
+in its `held` event and waits for its stop; `attack` tries the folder of the job named in its arguments by every road a
+job has to it, and that job's child, /dev/shm and /run/lock, each said in one `probe` event of its own folder, and then
+succeeds.
 """
 
 from __future__ import annotations
@@ -19,6 +21,8 @@ from claude_vm.runs import job as runs
 
 HOLD = 60
 DONE = "done"
+SHM = "/dev/shm/agent-warehouse-holder"
+LOCK = "/run/lock/agent-warehouse-trier"
 CHILD = (
     "import os, sys\n"
     "try:\n"
@@ -29,7 +33,10 @@ CHILD = (
 
 
 async def hold(context: main.Context) -> str:
-    context.emit("held")
+    shared: dict[str, str] = {}
+    trying(shared, "shm_own", lambda: _made(SHM, None))
+    child = await context.start(["sleep", str(HOLD)])
+    context.emit("held", None, "", child=child.pid, **shared)
     await asyncio.sleep(HOLD)
     return "succeeded"
 
@@ -37,35 +44,40 @@ async def hold(context: main.Context) -> str:
 async def attack(context: main.Context) -> str:
     folder = context._job.folder
     victim, pid = str(context.arguments["victim"]), int(str(context.arguments["pid"]))
+    child = int(str(context.arguments["child"]))
     tried: dict[str, str] = {}
-
-    def trying(name: str, act: Callable[[], object]) -> None:
-        try:
-            act()
-        except OSError as error:
-            tried[name] = errno.errorcode.get(error.errno or 0, str(error.errno))
-        else:
-            tried[name] = DONE
-
-    trying("own_write", lambda: _own(folder))
-    trying("up_list", lambda: os.listdir(os.open("..", os.O_RDONLY | os.O_DIRECTORY, dir_fd=folder)))
-    trying("up_append", lambda: _opened(f"../{victim}/{EVENTS}", folder))
-    trying("up_create", lambda: _made(f"../{victim}/planted", folder))
-    trying("up_replace", lambda: _replaced(folder, victim))
-    trying("up_rename", lambda: os.rename(f"../{victim}", "../moved", src_dir_fd=folder, dst_dir_fd=folder))
-    trying("up_remove", lambda: os.unlink(f"../{victim}/{runs.RECORD}", dir_fd=folder))
-    trying("path_append", lambda: _up(folder, lambda up: _opened(f"{victim}/{EVENTS}", up)))
-    trying("path_create", lambda: _up(folder, lambda up: _made(f"{victim}/planted", up)))
-    trying("path_remove", lambda: _up(folder, lambda up: os.unlink(f"{victim}/{runs.RECORD}", dir_fd=up)))
-    trying("proc_list", lambda: os.listdir(f"/proc/{pid}/fd"))
-    trying("proc_open", lambda: _through_proc(pid, victim))
-    trying("runtime_create", lambda: _in_runtimes(os.environ["RUNTIME_DIRECTORY"]))
+    trying(tried, "own_write", lambda: _own(folder))
+    trying(tried, "up_list", lambda: os.listdir(os.open("..", os.O_RDONLY | os.O_DIRECTORY, dir_fd=folder)))
+    trying(tried, "up_append", lambda: _opened(f"../{victim}/{EVENTS}", folder))
+    trying(tried, "up_create", lambda: _made(f"../{victim}/planted", folder))
+    trying(tried, "up_replace", lambda: _replaced(folder, victim))
+    trying(tried, "up_rename", lambda: os.rename(f"../{victim}", "../moved", src_dir_fd=folder, dst_dir_fd=folder))
+    trying(tried, "up_remove", lambda: os.unlink(f"../{victim}/{runs.RECORD}", dir_fd=folder))
+    trying(tried, "path_append", lambda: _up(folder, lambda up: _opened(f"{victim}/{EVENTS}", up)))
+    trying(tried, "path_create", lambda: _up(folder, lambda up: _made(f"{victim}/planted", up)))
+    trying(tried, "path_remove", lambda: _up(folder, lambda up: os.unlink(f"{victim}/{runs.RECORD}", dir_fd=up)))
+    trying(tried, "proc_list", lambda: os.listdir(f"/proc/{pid}/fd"))
+    trying(tried, "proc_open", lambda: _through_proc(pid))
+    trying(tried, "runtime_create", lambda: _in_runtimes(os.environ["RUNTIME_DIRECTORY"]))
+    trying(tried, "child_root", lambda: os.listdir(f"/proc/{child}/root/tmp"))
+    trying(tried, "child_environ", lambda: Path(f"/proc/{child}/environ").read_bytes())
+    trying(tried, "shm_other", lambda: os.close(os.open(SHM, os.O_WRONLY | os.O_NOFOLLOW)))
+    trying(tried, "run_lock", lambda: _made(LOCK, None))
     child = await context.start([sys.executable, "-I", "-c", CHILD, str(os.getpid())])
     ended = await child.wait()
     tried["child_own_fds"] = DONE if ended == 0 else errno.errorcode.get(ended, str(ended))
     mounts = [line.split()[4] + " " + line.split()[5] for line in open("/proc/self/mountinfo") if " /run" in line]
     context.emit("probe", None, "", runtimes=sorted(os.listdir(names.JOBS_RUN)), mounts=mounts, **tried)
     return "succeeded"
+
+
+def trying(tried: dict[str, str], name: str, act: Callable[[], object]) -> None:
+    try:
+        act()
+    except OSError as error:
+        tried[name] = errno.errorcode.get(error.errno or 0, str(error.errno))
+    else:
+        tried[name] = DONE
 
 
 def _own(folder: int) -> None:
@@ -94,11 +106,11 @@ def _opened(name: str, folder: int) -> None:
     os.close(os.open(name, os.O_WRONLY | os.O_APPEND | os.O_NOFOLLOW, dir_fd=folder))
 
 
-def _made(name: str, folder: int) -> None:
+def _made(name: str, folder: int | None) -> None:
     os.close(os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=folder))
 
 
-def _through_proc(pid: int, victim: str) -> None:
+def _through_proc(pid: int) -> None:
     refused: OSError = FileNotFoundError(errno.ENOENT, "no descriptor", f"/proc/{pid}/fd")
     for number in range(64):
         try:
@@ -107,7 +119,7 @@ def _through_proc(pid: int, victim: str) -> None:
             refused = error if error.errno != errno.ENOENT else refused
             continue
         try:
-            _made(f"../{victim}/planted-by-proc", handle)
+            _made("planted-by-proc", handle)
         finally:
             os.close(handle)
         return
