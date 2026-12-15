@@ -39,7 +39,7 @@ from test_aw_engine_init import DOWN, ENTER, _files, _home, _init, fake, pki, sh
 
 from claude_vm.engine import adoption, configure, init_checks, init_machines
 from claude_vm.engine import init as engine_init
-from claude_vm.fleet import overrides, paths
+from claude_vm.fleet import overrides, paths, sealed
 from claude_vm.fleet import record as fleet_record
 from claude_vm.fleet.opened import NoHost
 from claude_vm.guest import marker
@@ -196,7 +196,7 @@ def _listed(where: paths.Home, home: Path, stood: dict[str, Machine], keyed: tup
 
 def test_the_four_sudo_lines_against_stand_in_machines(alone, job, home, tmp_path, engine_guard, monkeypatch) -> None:
     root = tmp_path / "machines"
-    stood = {"easy": machine(root, "easy"), "gone": machine(root, "gone"), "unkeyed": machine(root, "unkeyed")}
+    stood = {name: machine(root, name) for name in ("easy", "gone", "unkeyed", "vaulted")}
     stood |= {name: machine(root, name, sudo_password=PASSWORD) for name in ("held", "unheld", "wrong")}
     _listed(alone, home, stood, ("easy", "held", "unheld", "wrong", "gone"))
     engine_guard.first_on_path(ssh_stand_in(root, [one for name, one in stood.items() if name != "gone"]))
@@ -213,6 +213,9 @@ def test_the_four_sudo_lines_against_stand_in_machines(alone, job, home, tmp_pat
     # A wrong password's session waits till REFUSAL_GRACE before the call's end: a call of six seconds, not twenty.
     monkeypatch.setattr(init_machines, "LIMITS", runner.Limits(seconds=6, silent=None))
     monkeypatch.setattr(init_machines, "password_of", lambda host, name: held.get(name))
+    # Review 493's F6: the fleet's vault holds vaulted's key, which this computer files none of.
+    vaulted = {runner.listed_identity("vaulted"): (stood["vaulted"].key,)}
+    monkeypatch.setattr(sealed, "host_keys", lambda where, key: vaulted)
     checked = asyncio.run(init_machines.check(alone, init_checks._Said(job), environ=dict(os.environ), key=None))
     lines = [check.line for check in checked.checks]
     sudo = [line for line in lines if ": sudo " in line]
@@ -228,6 +231,10 @@ def test_the_four_sudo_lines_against_stand_in_machines(alone, job, home, tmp_pat
     assert [line for line in lines if "unkeyed" in line] == [
         "  !!   unkeyed: no host key of it is filed here, so it is not reached: aw deploy unkeyed at a terminal shows"
         " its key's fingerprint and files the key on your y"
+    ]
+    assert [line for line in lines if "vaulted" in line] == [
+        "  note vaulted: no host key of it is filed here, and the fleet's vault holds one, so it is not reached: aw"
+        " deploy vaulted files that key here and asks nothing"
     ]
     absent = f"  note easy: it carries no marker, so it is not adopted into this fleet, {_fleet_id(alone)}: to adopt"
     assert absent + " it, run aw deploy easy at a terminal and answer y" in lines, lines

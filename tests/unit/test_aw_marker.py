@@ -554,10 +554,10 @@ def test_base_read_reads_os_release_s_family_and_its_answers_and_refusals_are_he
     arch = "it is {}, and Claude Code runs on x86_64 and aarch64 alone"
     bits = "its userland is 32-bit, and Claude Code runs on a 64-bit one alone"
     rows = [
-        # Raspberry Pi OS 64-bit is ID=debian (X23); macOS's word for aarch64 is a stand-in machine's on this computer.
+        # Raspberry Pi OS 64-bit is ID=debian (X23); arm64, macOS's word and no Linux's, is refused as layer 1 does.
         (marker.Base(("debian",), "aarch64", 64), ""),
         (marker.Base(("ubuntu", "debian"), "x86_64", 64), ""),
-        (marker.Base(("raspbian", "debian"), "arm64", 64), ""),
+        (marker.Base(("raspbian", "debian"), "arm64", 64), "pi cannot be configured: " + arch.format("arm64")),
         (marker.Base(("fedora",), "x86_64", 64), no_family + " (fedora)"),
         (marker.Base((), "x86_64", 64), no_family),
         (marker.Base(("debian",), "", 64), "pi cannot be configured: " + arch.format("a machine uname does not name")),

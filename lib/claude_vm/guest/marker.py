@@ -59,7 +59,7 @@ BAD_ANSWER = "it answered as the marker's verb never does"
 PRINTABLE = frozenset(b"\n" + bytes(range(0x20, 0x7F)))
 BASE = "base-read"
 FAMILIES = frozenset({"debian", "ubuntu"})
-MACHINES = frozenset({"x86_64", "aarch64", "arm64"})
+MACHINES = frozenset({"x86_64", "aarch64"})
 _WORD = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 
 

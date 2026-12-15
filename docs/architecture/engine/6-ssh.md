@@ -85,28 +85,38 @@ the file's short lock (`runs/locks.py`'s `short`, 16.8), a lock file of its own 
 beside the file, reading the file only once it holds it, so that two writers at once lose neither line: only where no key of the key's type is filed for the identity
 (the three ECDSA curves count as one), and where another is, it raises `Changed`, which names both fingerprints and the
 line the new key goes on in place of the old, the file left byte for byte. It never replaces or removes a line, so a
-deleted machine's key stays under an identity no machine made later has. For a first use, `fresh` makes an empty
+deleted VM's key stays under an identity no VM made later has. A listed machine keeps its name, and so its identity,
+when it is installed again: `replace`, for a listed machine's identity alone, puts the key it answers with in place of
+the old, under the same lock and by a rename, only where the file still files under it the keys a person was shown
+beside the new one and said yes to (16.4's `_rekeyed`), and refuses a line that files them under more names. For a
+first use, `fresh` makes an empty
 scratch file, 0600, in the run's own directory, named for the identity, which is the file a first use's `Target`
 names; `taken` reads back the one line `ssh` wrote there - three words, under the identity by name or hashed - and
 refuses a file with no line, two, or one under another name, an address among them, with nothing filed. The caller
 shows the key where it asks a person (an adopted machine's question) and files it with `file`, by name, never by the
-hash `ssh` wrote. Neither ever reads or writes the person's own `known_hosts`.
+hash `ssh` wrote. Neither ever opens the person's own `known_hosts`: `keys_in` finds the keys a text its caller read
+files under a name, lowercased as `ssh` looks a host up, the one function here that takes what may be an address, for
+the comparison a listed machine's question shows beside its fingerprint (16.4's `_own`).
 
 **A key kept with the fleet: `engine/fleet_keys.py`.** The fleet's vault holds each machine's key under its identity
 too (16.9), so that a second computer of the fleet's, one its folder and its vault's key were copied to, reaches a VM
-the first one made and checks it strictly from its first connection. A provision (`create.py`'s `_key`) puts the one key
+the first one made, or a listed machine one filed on a person's `y`, and checks it strictly from its first connection,
+asked nothing. A provision (`create.py`'s `_key`), and a deploy's `y` to a listed machine's fingerprint (`deploy.py`'s
+`_filed`, from the vault's format 3), puts the one key
 this computer files for the machine in the vault, where it holds none under that identity (`keep`), once a connection
 took or checked it: the run's own first use, its master, or, where the machine takes no shared connection, one login. A
 key the vault does not take, or another one there, is said and fails nothing. The product's aliases take no key
 (`StrictHostKeyChecking yes`, 16.4), so that none a person's own `ssh` met at first use is there to be kept. A run that
 reaches machines (`fleet.requested`, where it asks their addresses, `deploy --check` among them) first files here the
 vault's key of each machine this computer has none for (`taken`); a vault or a known-hosts file that cannot be read is
-said and ends no run, since no first use takes the key of a machine whose record is `keyed`. Neither replaces a key, in
-the file or in the vault, and neither takes an address; a deleted
-VM's key stays in both. A machine that answers with another key is refused by `ssh`, as any changed key is. No verb
-replaces the vault's copy: where a VM's key was changed knowingly, the new one takes the old one's place by hand, on
-that
-identity's line of each computer's known-hosts file, since a line only taken out would be filed again from the vault.
+said and ends no run, since no first use takes the key of a machine whose record is `keyed`. Neither takes an address,
+and neither replaces a VM's key, in the file or in the vault; a deleted VM's key stays in both. A machine that answers
+with another key is refused by `ssh`, as any changed key is. No verb replaces a VM's copy in the vault: where a VM's key
+was changed knowingly, the new one takes the old one's place by hand, on that identity's line of each computer's
+known-hosts file, since a line only taken out would be filed again from the vault. A listed machine's is replaced in
+both on a person's `y` at a terminal to the question that shows the old key and the new (`replace`, through
+`sealed.replace_host_keys`, only where the vault holds the old key or none), so a second computer then takes the new
+one, asked nothing; a line taken out by hand is filed again from the vault, so no text offers that way.
 `tests/unit/test_aw_fleet_keys.py` holds it, with two fleet folders against one fake.
 
 **The command line.** `argv(target, command)` is `ssh`, then the product's options, then the hop's, then the person's,

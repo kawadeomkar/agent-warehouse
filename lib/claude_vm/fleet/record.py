@@ -58,7 +58,7 @@ FORMAT = 1
 # (the state folder's jobs/, whose job.json carries no number of its own).
 STORES = ("vault", "settings", "hosts", "jobs")
 # A release that changes a store raises its number; the vault's needs sealed._contents to read the older shape too.
-KNOWN: Mapping[str, int] = MappingProxyType({"vault": 2, "settings": 1, "hosts": 1, "jobs": 1})
+KNOWN: Mapping[str, int] = MappingProxyType({"vault": 3, "settings": 1, "hosts": 1, "jobs": 1})
 # §16.9
 CONTROLLED = 2
 NONE = "none"

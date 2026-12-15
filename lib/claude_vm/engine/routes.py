@@ -356,15 +356,15 @@ class Route:
 
     # ------------------------------------------------------------ a machine's first use ----
 
-    async def first_use(self, target: runner.Target) -> runner.Target:
+    async def first_use(self, target: runner.Target, *, again: bool = False) -> runner.Target:
         """target, one targets made, as this run's first use of its machine where the product's known-hosts file holds
-        no key under its identity (connections.first_use: a fresh scratch file in the run's directory, taken under the
-        identity, never by address); target as it is where one is filed. Called once a machine a run, after its boot,
-        which the hop's master may not have outlived: made sure of first (ready). The Target is reused for every attempt
-        while its sshd comes up; the caller files the key taken (hostkeys.taken, hostkeys.file), then calls ensure."""
+        no key under its identity, or again (connections.first_use's); target as it is where one is filed. Called once
+        a machine a run, after its boot, which the hop's master may not have outlived: made sure of first (ready). The
+        Target is reused for every attempt while its sshd comes up; the caller files the key taken (hostkeys.taken,
+        hostkeys.file), then calls ensure."""
         if target.hop is not None:
             await self.ready()
-        return connections.first_use(self.run.job, target)
+        return connections.first_use(self.run.job, target, again=again)
 
     async def take(self, target: runner.Target, alone: bool = False) -> connections.Master:
         """The one login of a first use, of a machine ensure answered None for, or of any, alone (Connections.take)."""

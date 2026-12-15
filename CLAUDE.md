@@ -232,8 +232,8 @@ globs that name the files it rests on as well as they can, and its test holds it
 - **The product writes on this computer, outside the checkout, only what one list names.** Read
   [On the controller](docs/architecture/security-model.md#on-the-controller) first. The list is
   `lib/claude_vm/engine/controller_writes.py`, and a change that writes a new place adds its row in the same commit:
-  `~/.ssh/known_hosts`, the Proxmox host's key alone; `~/.ssh/agent-warehouse.known_hosts`, each machine's key under
-  its identity, kept after the VM is gone; `~/.ssh/agent-warehouse.conf` and one `Include` at the top of `~/.ssh/config`;
+  `~/.ssh/known_hosts`, the Proxmox host's key alone; `~/.ssh/agent-warehouse.known_hosts`, each VM's and listed
+  machine's key under its identity; `~/.ssh/agent-warehouse.conf` and one `Include` at the top of `~/.ssh/config`;
   `${XDG_DATA_HOME:-~/.local/share}/agent-warehouse/checkouts/<folder>-<cksum of its path>`; `destroy_sessions_dir`;
   `code --install-extension ms-vscode-remote.remote-ssh`, the editor's own records of the windows it opens and
   `~/.claude.json` (by `claude mcp add`); the fleet's home and state. `tests/unit/test_aw_controller_writes.py` holds it.
@@ -374,9 +374,9 @@ globs that name the files it rests on as well as they can, and its test holds it
   builds every line from a `Target`, each value held first, its options ahead of the person's `vm_ssh_options`, which
   give `StrictHostKeyChecking` only as `yes` and none of `REFUSED_OPTIONS` or `UNDOING_OPTIONS`. `accept-new` only for a
   first use, into a scratch file, and for the Proxmox host, into the person's own `known_hosts`; a key is filed only by
-  `lib/claude_vm/ssh/hostkeys.py`, and kept in the fleet's vault (`engine/fleet_keys.py`), by no address, replacing
-  nothing. A secret reaches a child on standard input alone, and after a 255 (`Unreachable`) a command that changes
-  something reads the machine again first (`test_aw_ssh_runner.py`, `test_aw_hostkeys.py`).
+  `lib/claude_vm/ssh/hostkeys.py`, and kept in the fleet's vault (`engine/fleet_keys.py`), by no address, replacing a
+  listed machine's alone, on a `y`. A secret reaches a child on standard input alone, and after a 255 (`Unreachable`) a
+  command that changes something reads the machine again first (`test_aw_ssh_runner.py`, `test_aw_hostkeys.py`).
 
 ## Architecture, and why it looks like this
 

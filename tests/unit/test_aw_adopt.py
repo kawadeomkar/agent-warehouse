@@ -27,8 +27,11 @@ nothing and writes no marker; and a marker write that fails and a machine not re
 configured, each locked as a listed machine. In this process at a terminal (J8): a machine with no key filed is
 reached by a first use whose key's fingerprint each question shows beside the person's own known_hosts, and a y alone
 files it (and the vault keeps it, which a second computer's run takes); a no and a failed read file nothing; this
-fleet's marker asks for the key alone; layer 1's base refuses before any question; a changed key is one line. With no
-terminal, an unkeyed machine is never dialled. Through `aw deploy pi`, the fingerprint is shown and filed on the y.
+fleet's marker, and --adopt, ask for the key alone; layer 1's base refuses before any question. A changed key is asked
+at a terminal with both keys shown, a y alone putting the new one in place of the old in the file and the vault; every
+other road keeps the old and says one line. With no terminal, an unkeyed machine is never dialled. Through `aw deploy
+pi`, the fingerprint is shown and filed on the y; the key-only question and a changed key's, stopped and killed, end
+143, and the changed key's y replaces it and configures pi.
 """
 
 from __future__ import annotations
@@ -48,16 +51,17 @@ from types import SimpleNamespace
 import harness
 import pytest
 from aw_kit import Layer1, environment, nested_aw, run_aw, stand_ins
-from aw_machine import SSH_FOLDER, Machine, also_takes, layer1_host, machine, ssh_stand_in
+from aw_machine import SSH_FOLDER, Machine, _made_up_key, also_takes, layer1_host, machine, ssh_stand_in
 from fleet_fixture import Template
 from harness import REPO
 from pki import proxmox_pki
 from test_aw_configure import TOUCHED, _tasks
 from test_aw_create import _making, _open
+from test_aw_hostkeys import RSA
 from vt import VT
 
 from claude_vm.engine import adoption, configure, create, deploy, fleet, template
-from claude_vm.fleet import hosts, overrides, paths
+from claude_vm.fleet import hosts, overrides, paths, sealed
 from claude_vm.fleet import record as fleet_record
 from claude_vm.guest import marker, system
 from claude_vm.hosts.model import Request
@@ -234,7 +238,11 @@ def _stood(monkeypatch, machines: dict[str, Machine]) -> None:
             more.update(stand_in=roots[target.identity], python="python3")
             if _changes:
                 more["become_exe"] = "sudo"
-            return await _real(job, target, *args, **more)
+            found = await _real(job, target, *args, **more)
+            # A stand-in machine on a Mac says arm64, which no Linux machine does (review 493's F9).
+            if isinstance(found, marker.Base) and found.machine == "arm64":
+                return dataclasses.replace(found, machine="aarch64")
+            return found
 
         monkeypatch.setattr(marker, verb, stood)
 
@@ -267,6 +275,16 @@ def _adopting(job: jobs.Job, fleet_id: str, *names: str, **asked: bool) -> deplo
 
 def _reports(heard: list[jobs.Event]) -> list[str]:
     return [event.text for event in heard if event.kind == "report"]
+
+
+def _vault(**keep: hostkeys.Key) -> dict[str, tuple[str, ...]]:
+    """The host keys the fleet's vault holds, by identity, once each of keep is kept under its listed identity."""
+    where = paths.home(REPO)
+    with fleet.connect(where, hosts.reach(hosts.Layout(where), Request())) as opened:
+        assert opened.vault_key is not None
+        for name, key in keep.items():
+            sealed.keep_host_keys(where, opened.vault_key, runner.listed_identity(name), [key.text])
+        return dict(sealed.host_keys(where, opened.vault_key))
 
 
 HELD_BY = f"controller={CONTROLLER}\n".encode()
@@ -492,23 +510,24 @@ def test_no_unattended_run_and_no_agent_gets_past_what_the_typed_name_takes_and_
 def test_at_a_terminal_a_first_use_shows_the_key_s_fingerprint_and_a_y_alone_files_it(
     made, job, engine_guard, monkeypatch
 ) -> None:
-    # Card J8 (X23 cases 5, 6 and 8), in this process at a terminal, every machine but moved with no key filed here: the
+    # Card J8 (X23 cases 5, 6 and 8), in this process at a terminal, every machine with no key filed here: the
     # question shows the fingerprint of the key the first use took, beside what your own known_hosts holds for the
-    # address (the same key, another, or none); a y files it under the identity and keeps it in the vault, Enter files
-    # nothing; a machine whose marker says this fleet (a second computer's) is asked for the key alone, and its no
-    # files nothing; a marker read that fails and a base layer 1 refuses ask nothing and file nothing; a changed key is
-    # one line, hostkeys.met's, never ssh's banner. Then with no terminal, an unkeyed machine is never dialled.
-    named = ("pi", "nas", "box", "old", "seen", "diff", "floor", "arm", "moved")
-    machines = _listed(made, *named, unkeyed=named)
+    # address (the same key, another of its type, one of another type alone, or none); a y files it under the identity
+    # and keeps it in the vault, Enter files nothing; a machine whose marker says this fleet (a second computer's) is
+    # asked for the key alone, and its no files nothing; a marker read that fails and a base layer 1 refuses ask
+    # nothing and file nothing. Then --adopt at a terminal asks for the key alone too (review 493's F1); with no
+    # terminal, an unkeyed machine is never dialled; and a second computer takes the vault's keys, asked nothing.
+    named = ("pi", "nas", "box", "old", "seen", "diff", "rsa", "floor", "arm")
+    machines = _listed(made, *named, "lone", "solo", unkeyed=(*named, "lone", "solo"))
     engine_guard.first_on_path(made.root / SSH_FOLDER)
     _stood(monkeypatch, machines)
     mine = _fleet_id()
     _planted(machines, box=_three("box", mine), old=_three("old", mine))
     product, pi = made.home / KNOWN, machines["pi"]
-    with product.open("a") as handle:
-        handle.write(f"{runner.listed_identity('moved')} {pi.key}\n")
+    # Review 493's F8: a key of another type alone in your own file is said.
     (made.home / ".ssh" / "known_hosts").write_text(
         f"{machines['seen'].address} {machines['seen'].key}\n{machines['diff'].address} {pi.key}\n"
+        f"{machines['rsa'].address} {RSA.text}\n"
     )
     names = {runner.listed_identity(name): name for name in machines}
     reading, basing = marker.read, marker.base
@@ -524,7 +543,7 @@ def test_at_a_terminal_a_first_use_shows_the_key_s_fingerprint_and_a_y_alone_fil
 
     monkeypatch.setattr(marker, "read", floored)
     monkeypatch.setattr(marker, "base", armed)
-    answers = {"pi": "y", "nas": "", "box": "y", "old": "n", "seen": "y", "diff": ""}
+    answers = {"pi": "y", "nas": "", "box": "y", "old": "n", "seen": "y", "diff": "", "rsa": ""}
     questions: dict[str, str] = {}
 
     async def answered(ctx, question, default, *_, machine=None, **__):
@@ -546,24 +565,32 @@ def test_at_a_terminal_a_first_use_shows_the_key_s_fingerprint_and_a_y_alone_fil
     assert f"the key your own ~/.ssh/known_hosts holds for {machines['seen'].address}." in questions["seen"]
     other = f"holds another key of that type for {machines['diff'].address}, {fingerprints['pi']}: compare both"
     assert other in questions["diff"], questions["diff"]
+    alone = f"holds for {machines['rsa'].address} a key of another type alone, ssh-rsa, which this run was not offered"
+    assert alone in questions["rsa"], questions["rsa"]
     filed = {name: hostkeys.kept(product, runner.listed_identity(name)) for name in named}
-    assert {name for name, keys in filed.items() if keys} == {"pi", "box", "seen", "moved"}, filed
+    assert {name for name, keys in filed.items() if keys} == {"pi", "box", "seen"}, filed
     assert all(filed[name] == (hostkeys.parse(machines[name].key),) for name in ("pi", "box", "seen"))
     assert [name for name in named if _marker(machines[name]).exists()] == ["pi", "box", "old", "seen"]
     assert _marker(pi).read_bytes() == _three("pi", mine) and _marker(machines["seen"]).read_bytes() == _three(
         "seen", mine
     )
-    assert sorted(started.decided.reads) == ["box", "diff", "nas", "pi", "seen"] and started.failed == 4
+    assert sorted(started.decided.reads) == ["box", "diff", "nas", "pi", "rsa", "seen"] and started.failed == 3
     assert "old: its SSH host key was not filed, so nothing was changed on it." in said, said
     assert (
         "floor: not reached, so nothing was changed on it: its Python is 3.9.2, older than the helper's floor" in said
     )
     refused = "arm cannot be configured: it is armv7l, and Claude Code runs on x86_64 and aarch64 alone; its userland"
     assert any(text.startswith(refused) for text in said), said
-    [changed] = [text for text in said if text.startswith("moved:")]
-    assert "@" not in changed and "\n" not in changed and "hides the change" in changed, changed
-    assert f"is SHA256:{fingerprints['moved'].removeprefix('SHA256:')}, where" in changed, changed
-    assert fingerprints["pi"] in changed and f"line that begins {runner.listed_identity('moved')} in" in changed
+    # Review 493's F1: --adopt at a terminal, of a machine with no key filed and no marker, asks for the key alone,
+    # its fingerprint shown: a no files nothing and writes no marker, a y files the key and writes the marker.
+    answers.update(lone="n", solo="y")
+    adopted = _adopting(job, mine, "lone", "solo", adopt=True, terminal=True)
+    for name in ("lone", "solo"):
+        assert questions[name].endswith(f"File this key for {name} and go on? [y/N]"), questions[name]
+        assert f"is ssh-ed25519 {fingerprints[name]}" in questions[name], questions[name]
+    assert adopted.failed == 1 and not hostkeys.kept(product, runner.listed_identity("lone"))
+    assert hostkeys.kept(product, runner.listed_identity("solo")) == (hostkeys.parse(machines["solo"].key),)
+    assert not _marker(machines["lone"]).exists() and _marker(machines["solo"]).read_bytes() == _three("solo", mine)
     # With no terminal: nas, whose key is still filed nowhere, is not dialled, and its line says the way.
     before, heard[:] = len(machines["nas"].calls()), []
     alone = _adopting(job, mine, "nas", adopt=True)
@@ -577,6 +604,75 @@ def test_at_a_terminal_a_first_use_shows_the_key_s_fingerprint_and_a_y_alone_fil
     again = _adopting(job, mine, "pi", "box", "seen")
     assert again.failed == 0 and {decision.state for decision in again.decisions} == {adoption.State.THIS}, said
     assert all(filed[name] == hostkeys.kept(product, runner.listed_identity(name)) for name in ("pi", "box", "seen"))
+
+
+def test_at_a_terminal_a_changed_key_is_replaced_on_a_y_to_both_keys_and_kept_on_every_other_road(
+    made, job, engine_guard, monkeypatch
+) -> None:
+    # Card J8 (review 493's F2, the coordinator's ruling of 2026-12-15): a listed machine that answers with another key
+    # than the one kept, here and in the fleet's vault, is asked at a terminal, both fingerprints shown; a y puts the
+    # new key in place of the old in the file and the vault, and the run goes on strict; a no and Enter keep the old in
+    # both. With no terminal, --adopt with no terminal and an agent's run, it is refused in one line, hostkeys.met's and
+    # never ssh's banner, naming the deploy that asks, the old key kept in both. A second computer then takes the new
+    # key from the vault, asked nothing.
+    named = ("moved", "kept", "quiet")
+    machines = _listed(made, *named, unkeyed=named)
+    engine_guard.first_on_path(made.root / SSH_FOLDER)
+    _stood(monkeypatch, machines)
+    mine = _fleet_id()
+    _planted(machines, **{name: _three(name, mine) for name in named})
+    product, old = made.home / KNOWN, hostkeys.parse(_made_up_key())
+    with product.open("a") as handle:
+        handle.writelines(f"{runner.listed_identity(name)} {old.text}\n" for name in named)
+    _vault(**dict.fromkeys(named, old))
+    new = {name: hostkeys.parse(one.key) for name, one in machines.items()}
+    names = {runner.listed_identity(name): name for name in machines}
+    answers = {"moved": "y", "kept": "n", "quiet": ""}
+    questions: dict[str, str] = {}
+
+    async def answered(ctx, question, default, *_, machine=None, **__):
+        questions[names[machine]] = question
+        return answers[names[machine]]
+
+    monkeypatch.setattr(ask, "ask", answered)
+    heard: list[jobs.Event] = []
+    job.listen(heard.append)
+    started = _adopting(job, mine, *named, terminal=True)
+    said = _reports(heard)
+    assert sorted(questions) == sorted(named), said
+    for name, question in questions.items():
+        assert f"holds ssh-ed25519 {old.fingerprint} under {runner.listed_identity(name)}" in question, question
+        assert f"answered this run with is ssh-ed25519 {new[name].fingerprint}" in question, question
+        assert "installed again, or when something else answers at its address" in question, question
+        assert question.endswith(f"Replace the SSH host key of {name} and go on? [y/N]"), question
+    assert [decision.state for decision in started.decisions] == [adoption.State.THIS] and started.failed == 2, said
+    left = "{}: its SSH host key was not replaced, so nothing was changed on it, and the key kept for it stays."
+    assert left.format("kept") in said and left.format("quiet") in said, said
+
+    def held(name: str) -> tuple[tuple[hostkeys.Key, ...], tuple[str, ...]]:
+        return hostkeys.kept(product, runner.listed_identity(name)), _vault()[runner.listed_identity(name)]
+
+    assert held("moved") == ((new["moved"],), (new["moved"].text,))
+    assert held("kept") == held("quiet") == ((old,), (old.text,))
+
+    async def never(*_, **__):
+        raise AssertionError("nobody is asked with no terminal, or in an agent's run")
+
+    monkeypatch.setattr(ask, "ask", never)
+    for asked in ({}, {"adopt": True}, {"agent": True, "terminal": True}):
+        heard[:] = []
+        refused = _adopting(job, mine, "kept", **asked)
+        [line] = [text for text in _reports(heard) if text.startswith("kept:")]
+        assert refused.failed == 1 and "@" not in line and "\n" not in line and "ssh-keygen" not in line, line
+        assert f"is {new['kept'].fingerprint}, where" in line and old.fingerprint in line, line
+        assert "if you know why it changed, run aw deploy kept at a terminal, which shows both keys" in line, line
+        assert "hides the change" in line, line
+        assert held("kept") == ((old,), (old.text,))
+    # A second computer: no key filed here, and the vault's is the new one.
+    product.write_text("")
+    again = _adopting(job, mine, "moved")
+    assert again.failed == 0 and [decision.state for decision in again.decisions] == [adoption.State.THIS]
+    assert held("moved") == ((new["moved"],), (new["moved"].text,))
 
 
 # ---------------------------------------------------------------- the program's own runs ----
@@ -664,6 +760,51 @@ def test_at_a_terminal_a_stopped_question_ends_143_enter_refuses_and_y_adopts_an
     assert "".join(said.split()).count(f"isssh-ed25519{fingerprint}") == 3, said
     assert hostkeys.kept(made.home / KNOWN, runner.listed_identity("pi")) == (hostkeys.parse(pi.key),)
     assert (made.home / KNOWN).read_text().count(pi.key) == 1
+
+
+KEY_PI = b"File this key for pi and go on?"
+REKEY_PI = b"Replace the SSH host key of pi and go on?"
+OLD_FILED = b'printf \'%s\\n\' "$OLD" > "$KNOWN"\n'
+
+
+def test_at_a_terminal_the_key_s_questions_stopped_end_143_and_a_y_puts_the_new_key_in_place_of_the_old(
+    made, tmp_path
+) -> None:
+    # Card J8 (review 493's F11 and F2), from an interactive shell as the test above, pi carrying this fleet's marker:
+    # with no key filed, the key-only question stopped (Ctrl-Z) and killed (kill %1) is gone at once, 143, its lock
+    # free, nothing filed; with another key filed, the question that shows both, stopped and killed the same, keeps
+    # the old; its y puts the new key in place of the old, here and in the vault, and pi is configured in that run.
+    # The fault each run catches: the key-only question, then the changed key's, not ending at a SIGTERM while it is
+    # stopped (or its lock kept, which the next run would meet); the y, a replaced key the run does not go on with.
+    pi = _listed(made, "pi", unkeyed=("pi",))["pi"]
+    _planted({"pi": pi}, pi=_three("pi", _fleet_id()))
+    old, known = hostkeys.parse(_made_up_key()), made.home / KNOWN
+    given = _given({"pi": pi}, _play(tmp_path))
+    shell = tmp_path / "shell"
+    shell.mkdir()
+    py, _, _, script, handed, program, *_ = nested_aw("deploy", "pi", home=made.home, layer1=given)
+    more = {"PY": py, "SWAPPED": script, "GIVEN": handed, "AW_PROGRAM": program, "KNOWN": str(known)}
+    more["OLD"] = f"{runner.listed_identity('pi')} {old.text}"
+    env = environment(made.home, {"TERM": "xterm-256color", **more}, (made.root / SSH_FOLDER,))
+    prompt = harness.SHELL_PROMPT
+    stopped = [(b"Stopped", []), (prompt, KILLED)]
+    steps = [(prompt, b"ulimit -c 0\n"), (prompt, RUN), (KEY_PI, b"\x1a"), *stopped, (prompt, OLD_FILED)]
+    steps += [(prompt, RUN), (REKEY_PI, b"\x1a"), *stopped, (prompt, RUN), (REKEY_PI, b"y\n")]
+    steps += [(prompt, b'echo "ended=$?"\n'), (prompt, b"exit\n")]
+    output, _ = harness._in_a_shell(shell, env, steps, timeout=400)
+    harness._fail_if_the_desktop_was_reached(stand_ins(made.home))
+    screen = VT(100, 30)
+    screen.feed(output)
+    said = " ".join("\n".join(screen.transcript()).split())
+    assert b"stuck=1" not in output and output.count(b"gone=1") == 2, said[-3000:]
+    assert [int(each) for each in ENDED.findall(output)] == [EXITS["done"]], said[-3000:]
+    records = [each.read() for each in jobs.listed(paths.jobs_dir(paths.home(REPO)))]
+    ended = [(record["outcome"], record["exit"]) for record in records]
+    assert ended.count(("cancelled", 128 + signal.SIGTERM)) == 2, ended
+    filed = hostkeys.parse(pi.key)
+    assert hostkeys.kept(known, runner.listed_identity("pi")) == (filed,), known.read_text()
+    assert _vault()[runner.listed_identity("pi")] == (filed.text,)
+    assert [part for part in system.PARTS if _touched(pi, part)] == list(configure.SYSTEM_PARTS), said
 
 
 PIPED = b'echo pi | "$PY" -I -c "$SWAPPED" "$GIVEN" "$AW_PROGRAM" deploy pi\n'

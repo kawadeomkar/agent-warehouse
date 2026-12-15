@@ -109,7 +109,23 @@ OWN_OTHER = (
     ", and your own {path} holds another key of that type for {address}, {fingerprints}: compare both with what the"
     " machine itself says of its key before you answer"
 )
+OWN_ELSE = (
+    ", and your own {path} holds for {address} a key of another type alone, {kinds}, which this run was not offered"
+)
 KEY_ONLY = "{name}: no SSH host key of it is filed here.\n{key}File this key for {name} and go on? [y/N]"
+REKEY = (
+    "{name}: its SSH host key is not the one kept for it: {path} holds {old} under {identity}, and the key it answered"
+    " this run with is {kind} {fingerprint}{own}. A machine's key changes when it is installed again, or when something"
+    " else answers at its address: compare the new key with what the machine itself says of it before you answer. A yes"
+    " puts it in place of the old in {path} and in the fleet's vault, and every later connection to it is checked"
+    " against it.\nReplace the SSH host key of {name} and go on? [y/N]"
+)
+REKEY_LEFT = "{name}: its SSH host key was not replaced, so nothing was changed on it, and the key kept for it stays."
+NOT_REPLACED = "{name}: its SSH host key was not replaced, so nothing was changed on it: {why}"
+REKEY_WAY = (
+    "run {deploy} at a terminal, which shows both keys and, on your y, puts the new one in place of the old there and"
+    " in the fleet's vault"
+)
 KEY_LEFT = "{name}: its SSH host key was not filed, so nothing was changed on it."
 NOT_FILED = "{name}: its SSH host key was not filed, so nothing was changed on it: {why}"
 UNKEYED = (
@@ -468,10 +484,10 @@ def _asked(asked: Asked) -> adoption.Asked:
 
 async def adopting(ctx: Context, host: fleet.Host, asked: Asked) -> Adopting | None:
     """Each listed machine the run names read for its marker and decided (adoption.decide) before anything changes on
-    any, one with no key filed by a first use at a terminal alone (_first), whose key each question shows and a yes
-    files; layer 1's base read before a question or a write; at a terminal the question with no as Enter's answer,
-    the typed name's (_typed), or the key's alone; a y, --adopt or the name says its line and writes its marker; one
-    not reached is named and skipped. None where the run names no listed machine (§16.4)."""
+    any, one with no key filed, or a key ssh refused (_rekeyed), by a first use at a terminal alone (_first), whose key
+    a question shows and a yes files; layer 1's base read before a question or a write; at a terminal no as Enter's
+    answer, or the typed name's (_typed); a y, --adopt or the name says its line and writes its marker; one not reached
+    is named and skipped. None where the run names no listed machine (§16.4)."""
     import asyncio
     import datetime
 
@@ -501,6 +517,12 @@ async def adopting(ctx: Context, host: fleet.Host, asked: Asked) -> Adopting | N
             continue
         first, fresh = reaching
         read = await marker.read(ctx.job, first, env=env)
+        if isinstance(read, marker.NotReached) and not fresh and runner.key_changed(read.why):
+            if stop := await _rekeyed(ctx, host, route, (target, at), asked, read.why):
+                _stopped(ctx, target.identity, stop)
+                failed += 1
+                continue
+            read = await marker.read(ctx.job, at, env=env)
         if isinstance(read, marker.NotReached):
             _stopped(ctx, target.identity, _unreached(target.name, first, read.why, strict=not fresh))
             failed += 1
@@ -580,25 +602,81 @@ async def adopting(ctx: Context, host: fleet.Host, asked: Asked) -> Adopting | N
     return Adopting(adoption.Decided(fleet_id, reads, how), tuple(decisions), failed, route)
 
 
-async def _first(route: routes.Route, at: runner.Target, asked: Asked) -> tuple[runner.Target, bool] | None:
-    """at as the run first reaches it, and whether that is a first use: itself where a key is filed under its identity;
-    else, at a terminal a person holds, a first use of its own (route.first_use), whose key a question shows before
-    anything files it; else None, since nobody would see the key's fingerprint (§16.4)."""
+async def _first(
+    route: routes.Route, at: runner.Target, asked: Asked, *, again: bool = False
+) -> tuple[runner.Target, bool] | None:
+    """at as the run first reaches it, and whether that is a first use: itself where a key is filed under its identity
+    and not again; else, at a terminal a person holds, a first use of its own (route.first_use), whose key a question
+    shows before anything files it; else None, since nobody would see the key's fingerprint (§16.4)."""
     import asyncio
 
     assert at.known_hosts is not None
-    if await asyncio.to_thread(hostkeys.kept, at.known_hosts, str(at.identity)):
+    if not again and await asyncio.to_thread(hostkeys.kept, at.known_hosts, str(at.identity)):
         return at, False
     if not asked.terminal or asked.agent:
         return None
-    return await route.first_use(at), True
+    return await route.first_use(at, again=again), True
+
+
+async def _rekeyed(
+    ctx: Context,
+    host: fleet.Host,
+    route: routes.Route,
+    machine: tuple[fleet.Target, runner.Target],
+    asked: Asked,
+    why: str,
+) -> str:
+    """The line that ends machine, its old key kept (CHANGED's where nobody is asked); else "": a person at the
+    terminal, shown the key it answers a first use with beside the one kept (REKEY), said y, and that key was put in
+    place of the old here and in the fleet's vault (hostkeys.replace, fleet_keys.replace): the run goes on strict
+    (§16.4)."""
+    import asyncio
+
+    from ..runs import ask
+
+    target, at = machine
+    reaching = await _first(route, at, asked, again=True)
+    if reaching is None:
+        return _unreached(target.name, at, why, strict=True)
+    first = reaching[0]
+    read = await marker.read(ctx.job, first, env=dict(host.environ))
+    if isinstance(read, marker.NotReached):
+        return _unreached(target.name, first, read.why, strict=False)
+    assert first.known_hosts is not None and at.known_hosts is not None
+    try:
+        key = hostkeys.taken(first.known_hosts, target.identity)
+        old = await asyncio.to_thread(hostkeys.kept, at.known_hosts, target.identity)
+    except hostkeys.Refused as refused:
+        return NOT_REPLACED.format(name=target.name, why=one_line(str(refused), None))
+    if key in old:
+        return ""
+    olds = ", ".join(f"{each.type} {each.fingerprint}" for each in old)
+    text = REKEY.format(
+        name=target.name,
+        path=at.known_hosts,
+        old=olds,
+        identity=target.identity,
+        kind=key.type,
+        fingerprint=key.fingerprint,
+        own=_mine(at, key),
+    )
+    if str(await ask.ask(ctx, text, NO, machine=target.identity)).strip().casefold() not in YES:
+        return REKEY_LEFT.format(name=target.name)
+    try:
+        await asyncio.to_thread(hostkeys.replace, at.known_hosts, target.identity, old, key, paths.state(host.home))
+    except hostkeys.Refused as refused:
+        return NOT_REPLACED.format(name=target.name, why=one_line(str(refused), None))
+    if kept := await asyncio.to_thread(fleet_keys.replace, host, target.identity, old, key):
+        report.say(ctx, target.identity, "vm", create.KEPT_HERE.format(name=target.name, why=kept), "")
+    return ""
 
 
 def _unreached(name: str, at: runner.Target, why: str, *, strict: bool) -> str:
     """NOT_REACHED's line for name, reached as at; CHANGED's, hostkeys.met's sentence, where ssh refused over a
     strict connection another key than the one filed (runner.key_changed)."""
     if runner.key_changed(why) and at.known_hosts is not None and strict:
-        return CHANGED.format(name=name, said=hostkeys.met(at.known_hosts, str(at.identity), why))
+        way = said(REKEY_WAY, {"deploy": Line("deploy", {"names": [name]}, host_flag="")})
+        return CHANGED.format(name=name, said=hostkeys.met(at.known_hosts, str(at.identity), why, way))
     return NOT_REACHED.format(name=name, why=one_line(why, None))
 
 
@@ -622,28 +700,35 @@ def _own(at: runner.Target) -> tuple[hostkeys.Key, ...]:
             text = path.expanduser().read_bytes().decode("utf-8", errors="replace")
         except OSError:
             continue
-        found += [key for key in hostkeys._keys_in(text, name) if key not in found]
+        found += [key for key in hostkeys.keys_in(text, name) if key not in found]
     return tuple(found)
 
 
-def _shown(target: fleet.Target, at: runner.Target, key: hostkeys.Key | None) -> str:
-    """KEY for target's key, taken at a first use over at, compared with what the person's own known-hosts files hold
-    for its address (_own); "" where a key was filed already."""
-    if key is None:
-        return ""
+def _mine(at: runner.Target, key: hostkeys.Key) -> str:
+    """key, taken at a first use over at, compared with what the person's own known-hosts files hold for its address
+    (_own): the same key, another of its type, or of another type alone; "" where they hold none."""
     own = _own(at)
     same = [other for other in own if other.type == key.type]
     persons = runner.PERSONS_KNOWN_HOSTS[0]
-    assert at.known_hosts is not None
     if key in own:
-        mine = OWN_SAME.format(path=persons, address=at.address)
-    elif same:
+        return OWN_SAME.format(path=persons, address=at.address)
+    if same:
         fingerprints = ", ".join(other.fingerprint for other in same)
-        mine = OWN_OTHER.format(path=persons, address=at.address, fingerprints=fingerprints)
-    else:
-        mine = ""
+        return OWN_OTHER.format(path=persons, address=at.address, fingerprints=fingerprints)
+    if own:
+        kinds = ", ".join(sorted({other.type for other in own}))
+        return OWN_ELSE.format(path=persons, address=at.address, kinds=kinds)
+    return ""
+
+
+def _shown(target: fleet.Target, at: runner.Target, key: hostkeys.Key | None) -> str:
+    """KEY for target's key, taken at a first use over at, beside the person's own files' (_mine); "" where a key was
+    filed already."""
+    if key is None:
+        return ""
+    assert at.known_hosts is not None
     return KEY.format(
-        kind=key.type, fingerprint=key.fingerprint, own=mine, identity=target.identity, path=at.known_hosts
+        kind=key.type, fingerprint=key.fingerprint, own=_mine(at, key), identity=target.identity, path=at.known_hosts
     )
 
 

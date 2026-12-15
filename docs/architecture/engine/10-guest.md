@@ -208,8 +208,8 @@ code of the product passes. A fourth verb of the same file, `base-read` (card J8
 base check reads of a VM (`playbooks/system.yml`): the `ID` and `ID_LIKE` words of the first of `/etc/os-release` and
 `/usr/lib/os-release` that is there, `uname`'s machine and the bits of its Python's userland, one line; `marker.base`
 holds each word to its pattern and `base_refusal` says, worded for a machine, why configure can never run there: no
-Ubuntu or Debian family (Raspberry Pi OS 64-bit is `ID=debian`), a machine but `x86_64` and `aarch64` (`arm64` is
-macOS's name for it, a stand-in machine's on a Mac), or a userland that is not 64-bit. The walk from `/` a folder at a time, the compare-and-write with its token and its lock are
+Ubuntu or Debian family (Raspberry Pi OS 64-bit is `ID=debian`), a machine but `x86_64` and `aarch64`, layer 1's two
+(a stand-in machine on a Mac says `arm64`, which the tests' kit gives as `aarch64`), or a userland that is not 64-bit. The walk from `/` a folder at a time, the compare-and-write with its token and its lock are
 the add-on's (card L20); the decision made from the outcomes is card J6's. `tests/unit/test_aw_marker.py` holds it on
 F30's stand-in machines and in its own process; the `marker` scenario holds root's half
 ([§11.3](../testing.md#113-the-playbook-scenario--just-test-system)).

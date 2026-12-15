@@ -692,7 +692,15 @@ if given["markers"]:
         return verb
 
     marker.read, marker.write = stood(marker.read, False), stood(marker.write, True)
-    marker.base = stood(marker.base, False)
+    based = stood(marker.base, False)
+
+    async def base(job, target, *args, **more):
+        found = await based(job, target, *args, **more)
+        if isinstance(found, marker.Base) and found.machine == "arm64":
+            return marker.Base(found.family, "aarch64", found.bits)
+        return found
+
+    marker.base = base
 sys.argv = sys.argv[2:]
 runpy.run_path(program, run_name="__main__")
 """

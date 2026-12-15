@@ -70,7 +70,7 @@ def _marker_line(fleet_id: str, name: str, read: marker.Absent | marker.Fields |
     return Check(state, held.rstrip("."), fix)
 
 
-async def _machine(run: Any, host: fleet.Host, target: fleet.Target, at: runner.Target) -> list[Check]:
+async def _machine(run: Any, host: fleet.Host, target: fleet.Target, at: runner.Target, vaulted: bool) -> list[Check]:
     name, env = target.name, dict(host.environ)
     try:
         filed = bool(hostkeys.kept(runner.KNOWN_HOSTS, target.identity))
@@ -78,6 +78,9 @@ async def _machine(run: Any, host: fleet.Host, target: fleet.Target, at: runner.
         return [Check(UNCHECKED, f"{name}: {one_line(str(refused), None)}, so it is not reached")]
     if not filed:
         deploy = Line("deploy", {"names": [name]}, host_flag="")
+        if vaulted:
+            text = f"{name}: no host key of it is filed here, and the fleet's vault holds one, so it is not reached"
+            return [Check(NOTE, text, said("{deploy} files that key here and asks nothing", {"deploy": deploy}))]
         text = f"{name}: no host key of it is filed here, so it is not reached"
         way = "{deploy} at a terminal shows its key's fingerprint and files the key on your y"
         return [Check(PROBLEM, text, said(way, {"deploy": deploy}))]
@@ -95,6 +98,16 @@ async def _machine(run: Any, host: fleet.Host, target: fleet.Target, at: runner.
 
 def _unchecked(error: BaseException) -> Checked:
     return Checked((Check(UNCHECKED, f"nothing is checked on the machines: {one_line(str(error), None)}"),))
+
+
+def _vaulted(host: fleet.Host) -> frozenset[str]:
+    """The identities the fleet's vault holds a host key under: none with no vault's key, or where it cannot be read."""
+    if host.vault_key is None:
+        return frozenset()
+    try:
+        return frozenset(sealed.host_keys(host.home, host.vault_key))
+    except (sealed.Refused, OSError):
+        return frozenset()
 
 
 async def check(home: paths.Home, run: Any, *, environ: Mapping[str, str], key: Secret | None) -> Checked:
@@ -119,5 +132,9 @@ async def check(home: paths.Home, run: Any, *, environ: Mapping[str, str], key: 
             reached = await route.targets(found.targets)
         except (fleet.Refused, routes.Refused) as error:
             return _unchecked(error)
-        each = [_machine(run, host, target, at) for target, at in zip(found.targets, reached, strict=True)]
+        vaulted = await asyncio.to_thread(_vaulted, host)
+        each = [
+            _machine(run, host, target, at, target.identity in vaulted)
+            for target, at in zip(found.targets, reached, strict=True)
+        ]
         return Checked(tuple(check for checks in await asyncio.gather(*each) for check in checks))

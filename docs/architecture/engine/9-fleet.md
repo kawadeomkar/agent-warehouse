@@ -489,7 +489,11 @@ reads or writes a vault above its record, as a copied or restored file can be. F
 machine's SSH
 host keys under its identity (16.6), which are no secret: a vault in format 1 is read as holding none, `read` and the
 caller's map of secrets never hold them, and every write of the secrets, a rotation's among them, carries them on.
-`keep_host_keys` adds a machine's where the vault holds none under that identity, and replaces and removes nothing.
+Format 3 added a listed machine's, under `agent-warehouse-machine-<name>` (card J8): a vault below it holding one is no
+vault, `keep_host_keys` refuses one into it, and a program that reads format 2 at most refuses a fleet whose record
+numbers the vault 3 by name, never as a damaged vault. `keep_host_keys` adds a machine's where the vault holds none
+under that identity; `replace_host_keys` puts a listed machine's new key in place of the one held, on a person's yes to
+both (16.4), only where the vault holds the old key or none, and never a VM's; nothing removes one.
 `create` writes an empty vault beside the fleet's record, once; `write` replaces the
 map, only while the vault still holds `expect`, the map its caller read, compared under the lock, so a caller that read
 before another's put is refused (`Changed`) and the put kept, as the overrides' writer is; `put` and `remove` change one

@@ -560,7 +560,8 @@ current host. It says the fleet's ID, that nothing was sent to any Proxmox host,
 read inside the checks' refusals: `fleet/hosts` unreadable is one `--` line; with no host and no machine, the host's
 `--` line), are `init_machines.py`'s: for each machine `machines.yml` lists, reached as every run reaches one (`fleet.requested` with `change=False`, on the fleet opened by
 `fleet.open_machines`), whether its host key is filed (one not filed is not dialled: its line names the deploy at a
-terminal that shows the key's fingerprint and files it on a `y`, card J8); whether it answers, by J5's marker read (`not reached` and why where it does not); how `sudo`
+terminal that shows the key's fingerprint and files it on a `y`, card J8, or, where the fleet's vault holds its key, a note
+that the next run files that key and asks nothing); whether it answers, by J5's marker read (`not reached` and why where it does not); how `sudo`
 answers, `sudo -n true` first, then, only where it asks a password and one is held (`password_of`, the vault's
 `vm_password`, D7's seam), the same with it: "sudo asks nothing", "sudo asks a password, and takes the one the vault
 holds", a `!!` where none is held, since `sudo -n` says the same words for a password rule and for no right at all, and
@@ -942,12 +943,21 @@ another of that type with its fingerprints. J7's `y` and
 J9's typed name file it (`hostkeys.file`, under the identity in the product's file, then `fleet_keys.keep`) before the
 marker is read again over the strict connection; a machine whose marker already says this fleet (a second computer's),
 or one `--adopt` takes, is asked for the key alone (`KEY_ONLY`), and a no there files nothing and leaves it, failed.
-Enter files nothing, and the scratch file goes with the run's directory. A key ssh refuses as another than the one filed
-is one line, `hostkeys.met`'s sentence with the line to change, never ssh's banner, saying that a shared connection made
-before the key changed hides the change until it ends. `tests/unit/test_aw_adopt.py` holds it in its process at a
-terminal (each question's fingerprint, the person's own file's two comparisons, the key-only question's yes and no, a
-failed read and a refused base filing nothing, a changed key's line) and with no terminal, and through a shell, each
-question showing the fingerprint and the `y` alone filing the key.
+Enter files nothing, and the scratch file goes with the run's directory. **A listed machine that answers with another
+key than the one kept** (`_rekeyed`), here or in the vault, is installed again more often than not, and keeps its name,
+so its identity: at a terminal a person holds, `--adopt` there too, a first use of its own (`_first`, again) takes the
+key it answers with, and a question shows the key kept and the new one, beside the person's own file, saying that an
+installing again or something else answering at its address does this; a `y` puts the new key in place of the old in the
+product's file (`hostkeys.replace`) and in the vault (`fleet_keys.replace`), and the run goes on strict. A no, Enter, no
+terminal, `--adopt` with no terminal and an agent's run keep the old key in both and end the machine with one line,
+`hostkeys.met`'s sentence, never ssh's banner, naming the deploy at a terminal that asks, saying that a shared
+connection made before the key changed hides the change until it ends. It is `init`'s rule for a certificate
+([§4.13](../lifecycle.md#413-aw-init---check-and-the-apis-certificate)): replaced only on a yes that shows both. A
+second computer then takes the new key from the vault, asked nothing. `tests/unit/test_aw_adopt.py` holds it in its
+process at a terminal (each question's fingerprint, the person's own file's three comparisons, the key-only question's
+yes and no, `--adopt`'s among them, a failed read and a refused base filing nothing, a changed key's yes and each
+refusal) and with no terminal, and through a shell, each question showing the fingerprint and the `y` alone filing the
+key, and the key-only question and a changed key's stopped and killed.
 
 **The route to the machines: `routes.py`.** A run settles how it reaches its host's machines once, and every
 connection it makes holds to that: `settle(run, host)` is `route.py`'s rule, called through

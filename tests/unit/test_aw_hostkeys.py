@@ -5,8 +5,10 @@ ssh-keygen makes without a device; and real keys of the types ssh-keygen makes, 
 its path, which reads and writes only the test's own directory and dials nothing: to check a fingerprint, a name as ssh
 reads one (ssh-keygen -F) and a name as ssh hashes one (ssh-keygen -H). Every known-hosts file is in the test's own
 directory, and HOME is the test's own (engine_guard), so the person's own files the module refuses are the test's. The
-rules with a test of their own: no function takes an address, by its signatures; the person's own known-hosts files are
-neither read nor written; nothing here removes or replaces a line, a deleted machine's above all. A machine
+rules with a test of their own: no function takes an address, by its signatures, but keys_in, which reads a text it is
+handed for a name as ssh looks a host up; the person's own known-hosts files are never opened; nothing here removes a
+line, a deleted machine's above all, and replace puts a listed machine's new key in place of the old alone, only where
+the file still holds the keys shown, never a VM's (card J8, review 493's F2 and F7). A machine
 machines.yml lists has an identity of its own shape (card J3), runner.py's one constant, filed and found as a VM's is,
 and a shape with a dot, a capital, a comma or a pattern character is refused by both modules.
 """
@@ -420,6 +422,33 @@ def test_a_deleted_machine_s_line_is_still_there_after_every_call(tmp_path) -> N
     assert hostkeys.file(product, IDENTITY, hostkeys.taken(scratch, IDENTITY), _state()) is True
     still_there()
     assert product.read_text() == f"{kept}\n{IDENTITY} {TWO.text}\n"
+    with pytest.raises(hostkeys.Refused, match="a VM's identity, whose key is never replaced"):
+        hostkeys.replace(product, DELETED, (ONE, RSA), TWO, _state())
+    still_there()
+
+
+def test_a_listed_machine_s_key_is_replaced_only_where_the_file_holds_the_keys_shown(tmp_path) -> None:
+    # Card J8 (review 493's F2): a listed machine keeps its name when it is installed again, so the key it answers with
+    # is put in place of the old on a person's yes to both: its own lines, by name or hashed, go and the new one is
+    # added; every other line stays; the file is written whole, 0600. Where the file holds other keys under it than
+    # the ones shown, or files one of them under more names (a pattern), nothing is written.
+    product, nas, box = _product(tmp_path), runner.listed_identity("nas"), runner.listed_identity("box")
+    product.parent.mkdir()
+    others = f"# kept\n{DELETED} {ONE.text}\n"
+    product.write_text(f"{others}{LISTED} {ONE.text}\n{_hashed(nas)} {ONE.text}\n{box},{nas}x {RSA.text}")
+    product.chmod(0o644)
+    assert hostkeys.replace(product, LISTED, (ONE,), TWO, _state()) is True
+    assert hostkeys.replace(product, LISTED, (ONE,), TWO, _state()) is False
+    assert hostkeys.replace(product, nas, (ONE,), RSA, _state()) is True
+    assert hostkeys.kept(product, LISTED) == (TWO,) and hostkeys.kept(product, nas) == (RSA,)
+    assert product.read_text() == f"{others}{box},{nas}x {RSA.text}\n{LISTED} {TWO.text}\n{nas} {RSA.text}\n"
+    assert stat.S_IMODE(product.stat().st_mode) == 0o600 and sorted(os.listdir(product.parent)) == [product.name]
+    before = product.read_bytes()
+    with pytest.raises(hostkeys.Refused, match=f"files other keys under {LISTED} than the ones shown"):
+        hostkeys.replace(product, LISTED, (ONE,), RSA, _state())
+    with pytest.raises(hostkeys.Refused, match=f"files {box}'s key under more names: change it by hand"):
+        hostkeys.replace(product, box, (RSA,), TWO, _state())
+    assert product.read_bytes() == before
 
 
 # ---------------------------------------------------------------- a first use ----
@@ -543,6 +572,8 @@ def test_the_person_s_own_known_hosts_files_are_never_read_or_written(tmp_path, 
                 hostkeys.kept(path, IDENTITY)
             with pytest.raises(hostkeys.Refused, match="your own known-hosts file"):
                 hostkeys.file(path, OTHER, RSA, _state())
+            with pytest.raises(hostkeys.Refused, match="never writes, and reads only to show what it holds beside"):
+                hostkeys.replace(path, LISTED, (), RSA, _state())
         assert own.read_bytes() == before
     # Nor through a link to one.
     (tmp_path / "linked").symlink_to(ssh / "known_hosts")
@@ -551,7 +582,7 @@ def test_the_person_s_own_known_hosts_files_are_never_read_or_written(tmp_path, 
     assert (ssh / "known_hosts").read_text() == f"{IDENTITY} {ONE.text}\n"
 
 
-# What the functions here take: none is an address, a host or a name that could be one.
+# What the functions here take: none is an address, a host or a name that could be one, but keys_in's name.
 PARAMETERS = {"text", "identity", "key", "path", "directory"}
 
 
@@ -561,13 +592,16 @@ def test_no_function_here_takes_an_address_by_its_signatures(tmp_path) -> None:
         for name, value in vars(hostkeys).items()
         if inspect.isfunction(value) and value.__module__ == hostkeys.__name__ and not name.startswith("_")
     }
-    assert set(public) == {"parse", "line", "kept", "file", "fresh", "taken", "changed", "met"}
-    signatures = {name: inspect.signature(function) for name, function in public.items()}
+    assert set(public) == {"parse", "line", "kept", "file", "replace", "fresh", "taken", "changed", "met", "keys_in"}
+    # keys_in alone takes a name that may be an address: it reads the text a caller read of the person's own file, for
+    # the comparison beside a first use's fingerprint (deploy.py's _own), and files nothing (review 493's F7).
+    assert list(inspect.signature(hostkeys.keys_in).parameters) == ["text", "name"]
+    signatures = {name: inspect.signature(function) for name, function in public.items() if name != "keys_in"}
     signatures["Key"] = inspect.signature(hostkeys.Key)
     signatures["Changed"] = inspect.signature(hostkeys.Changed)
     for name, signature in signatures.items():
         for parameter in signature.parameters.values():
-            known = PARAMETERS | {"type", "body", "filed", "offered", "state", "kind", "said"}
+            known = PARAMETERS | {"type", "body", "filed", "offered", "state", "kind", "said", "old", "new", "way"}
             assert parameter.name in known, (name, parameter.name)
             assert not re.search(r"(?i)address|ipv4|host", str(parameter.annotation)), (name, parameter)
     # And an address where an identity goes is refused by each that takes one, before anything is read or written.
@@ -578,6 +612,7 @@ def test_no_function_here_takes_an_address_by_its_signatures(tmp_path) -> None:
         lambda: hostkeys.line(ADDRESS, ONE),
         lambda: hostkeys.kept(product, ADDRESS),
         lambda: hostkeys.file(product, ADDRESS, ONE, _state()),
+        lambda: hostkeys.replace(product, ADDRESS, (), ONE, _state()),
         lambda: hostkeys.fresh(where, ADDRESS),
         lambda: hostkeys.taken(where / "scratch", ADDRESS),
         lambda: hostkeys.changed(product, ADDRESS, ()),
@@ -638,10 +673,24 @@ def test_a_key_ssh_refused_as_changed_is_said_in_changed_s_sentence_with_both_fi
     # Without the file and identity, or for other words, ended_at_once says nothing of a host key.
     assert runner.ended_at_once("delta", ADDRESS, _warned(TWO)) == ""
     assert runner.ended_at_once("delta", ADDRESS, "Connection refused", held) == ""
+    # A listed machine's, given the way that replaces its key on a person's yes (card J8): that way, never the line.
+    hostkeys.file(product, LISTED, ONE, _state())
+    sentence = hostkeys.met(product, LISTED, _warned(TWO), "run aw deploy pi at a terminal")
+    assert ONE.fingerprint in sentence and TWO.fingerprint in sentence and "installed again" in sentence, sentence
+    assert sentence.endswith("if you know why it changed, run aw deploy pi at a terminal") and "line" not in sentence
     # Changed's own sentence is the same function's.
     with pytest.raises(hostkeys.Changed) as raised:
         hostkeys.file(product, IDENTITY, TWO, _state())
     assert str(raised.value) == hostkeys.changed(product, IDENTITY, (ONE.fingerprint,), TWO.fingerprint, "ssh-ed25519")
+
+
+def test_keys_in_reads_a_name_as_ssh_looks_a_host_up_lowercased_and_files_nothing() -> None:
+    # Review 493's F8: ssh lowercases a host's name before it looks it up or hashes it, so an address listed with
+    # capitals is found in the person's own file as ssh finds it.
+    text = f"pi.local {ONE.text}\n{_hashed('pi.local')} {RSA.text}\n[pi.local]:2222 {TWO.text}\n"
+    text += f"@revoked pi.local {P256.text}\n"
+    assert hostkeys.keys_in(text, "Pi.Local") == (ONE, RSA)
+    assert hostkeys.keys_in(text, "[PI.local]:2222") == (TWO,) and hostkeys.keys_in(text, "nas.local") == ()
 
 
 def test_a_fingerprint_is_sha256_of_the_key_s_blob_as_ssh_shows_one() -> None:
