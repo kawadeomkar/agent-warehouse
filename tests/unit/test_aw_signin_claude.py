@@ -326,7 +326,8 @@ def test_a_code_given_after_the_attempt_ended_is_said_to_be_too_late(job, alpha)
 
 def test_a_machine_without_claude_code_is_told_so_and_nothing_is_held(job, alpha) -> None:
     # The account's login shell finds no claude: its PATH, set by its profile, holds none.
-    (alpha.home / ".profile").write_text("PATH=/usr/bin:/bin\n")
+    (alpha.home / "tools").mkdir()
+    (alpha.home / ".profile").write_text('PATH="$HOME/tools"\n')
     attempt = _sign_in(job, alpha, "never#sent")
     assert _states(attempt) == ["starting", "failed"]
     assert attempt.signin.said == f"{alpha.identity}: Claude Code is not on dev's PATH, so there is nothing to sign in"
