@@ -148,6 +148,30 @@ the service's process, with no bounded wait over a socket, and a bridge's connec
 misses nothing and sees nothing twice. A connection follows a job once and a bounded number at once; a computer follows
 any job, an agent only the jobs its own device admitted (`tests/unit/test_control_jobs.py`).
 
+A job runs in a unit of its own: `lib/claude_vm/control/job/units.py` holds the job socket, which the service's account
+alone may open and which makes one instance of the job's template a connection, and the template, run as the job's
+account with no state directory of its own, its write reaching the jobs' state folder alone (`ReadWritePaths=`), its
+home in its runtime directory, Ansible's remote temporary folder and its shared connections (`/tmp/cp`, short enough
+for a 32-character VM user, never in the run's directory) in its private `/tmp`, a watchdog that kills with SIGKILL so
+that no core holds a secret, and `KillMode=mixed`, so that a stop and the runtime limit reach the job alone and run its
+own ladder, with a stop's bound past the ladder's grace. The service's side is `lib/claude_vm/control/service/starter.py`,
+the jobs' `Starter`: it connects, names the job, and takes the answer, the instance's name and its invocation, as the
+unit that runs the job, kept in the job's folder and never parsed; a reset or an end before any answer is a start that
+did not happen. Only then does it open the job's grant at the key holder naming that unit, hand the grant's ID over,
+and close it where the job does not say it redeemed it. A job is alive while its unit is active with the invocation it
+answered with, read by `systemctl show`, never by the unit's `Result=`, which a collected unit always reads `success`.
+The job, `lib/claude_vm/control/job/main.py`, is one process: it answers, writes the marker its stop's program reads,
+is told its grant, makes itself undumpable and redeems the grant on a connection of its own, so that the key holder sees
+its unit, and only then may its kind's work ask for a secret, each struck from its events. Its events are numbered on
+from the last whole line of their file, each line written whole and read at once, a torn last line ended first. A stop,
+the service's cancel on the connection or systemd's SIGTERM, runs one ladder: SIGINT to each Ansible child's group, the
+grace ended as soon as none lives or at 30 seconds, SIGTERM to the rest, the job's own masters closed with `-O exit`,
+then the exit record, the base's `job.json`. The program the stop runs, `lib/claude_vm/control/job/exit.py`, writes
+systemd's result into that record whatever the job wrote, and the outcome where the unit ended the job (its runtime
+limit, its watchdog, memory) or the job wrote none: only it can tell the runtime limit from a stop. It removes no run
+file, since the private `/tmp` goes with the unit and the control group's end takes what the job left
+(`tests/unit/test_control_job.py`).
+
 The audit trail is `lib/claude_vm/control/service/audit.py`. Every act the service admits or refuses, from the API or
 from the page, is one row of the store's `audit` table, written in the act's own transaction: a job admitted, refused or
 ended through the jobs' hook, a refusal of admission's in a transaction of its own through the API's. A row holds its

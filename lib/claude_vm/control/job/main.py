@@ -1,0 +1,573 @@
+"""A job: the one process of an instance of names.JOB_UNIT. It takes the service's connection as descriptor 3, answers
+with its unit and invocation, redeems its grant at the key holder itself, runs its kind's work, numbers and appends its
+events, ends on the one cancel ladder, closes its own masters and writes its exit record, the base's job.json
+(docs/architecture/engine/11-control.md §16.11)."""
+
+from __future__ import annotations
+
+import json
+import os
+import signal
+import socket
+import stat
+import sys
+import time
+from collections.abc import Awaitable, Callable, Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from types import MappingProxyType
+from typing import TYPE_CHECKING, Final
+
+from claude_vm import store
+from claude_vm.control import names
+from claude_vm.control.job import units
+from claude_vm.control.service.jobs import EVENTS, INPUTS, RECORD_MOST
+from claude_vm.runs import job as runs
+from claude_vm.schema import patterns
+from claude_vm.secret import Secret, struck_all
+from claude_vm.text import one_line, plain_text
+
+if TYPE_CHECKING:
+    import asyncio
+
+    from claude_vm.control.keys.client import Keys
+
+FIRST: Final = 3
+LINE_MOST: Final = 4096
+INVOCATION_HEX: Final = 32
+MODE: Final = 0o644
+MARKER_MODE: Final = 0o600
+CONTROL_MODE: Final = 0o700
+POLL: Final = 0.05
+SETTLE: Final = 5
+MASTER_WAIT: Final = 5
+SSH: Final = "ssh"
+TAIL_MOST: Final = 1 << 20
+NOT_HANDED: Final = ("NOTIFY_SOCKET", "LISTEN_FDS", "LISTEN_PID", "LISTEN_FDNAMES", "WATCHDOG_USEC", "WATCHDOG_PID")
+
+Work = Callable[["Context"], Awaitable[str]]
+WORK: Final[Mapping[str, Work]] = MappingProxyType({})
+
+
+class Refused(Exception):
+    """What the job does not take, said in one sentence."""
+
+
+class Events:
+    """The job's numbered event file in folder: each event one line, numbered on from the last whole line there, read
+    by a follower as soon as add returns; a torn last line is ended first, so what follows is a line of its own."""
+
+    def __init__(self, folder: Path) -> None:
+        flags = os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC
+        self.handle = os.open(folder / EVENTS, flags, MODE)
+        os.fchmod(self.handle, MODE)
+        self.seq, self.torn = _numbered(self.handle)
+        self.secrets: list[Secret] = []
+
+    def add(self, kind: str, machine: str | None = None, text: str = "", **data: object) -> int:
+        """One event written, its number given back: every string made plain and struck of the job's secrets."""
+        said = _said({"kind": kind, "machine": machine, "text": text, "data": data}, self.secrets)
+        assert isinstance(said, dict)
+        line = json.dumps({"seq": self.seq + 1, "time": time.time(), **said}, separators=(",", ":")) + "\n"
+        left = memoryview((("\n" if self.torn else "") + line).encode())
+        self.torn = True
+        while left:
+            left = left[os.write(self.handle, left) :]
+        self.torn = False
+        self.seq += 1
+        return self.seq
+
+    def heard(self, event: runs.Event) -> None:
+        """A base run's event (runs.job.Listener), added as it was emitted."""
+        self.add(event.kind, event.machine, event.text, **event.data)
+
+    def close(self) -> None:
+        os.fsync(self.handle)
+        os.close(self.handle)
+
+
+@dataclass
+class Child:
+    process: asyncio.subprocess.Process
+    ansible: bool
+
+
+class Context:
+    """What a kind's work is handed: its job's ID, method and arguments, a stop asked (stopping, which it reads between
+    steps), its events, the secrets and inputs its grant allows, and its children and shared connections."""
+
+    def __init__(self, job: Job) -> None:
+        self._job = job
+
+    @property
+    def id(self) -> str:
+        return self._job.id
+
+    @property
+    def method(self) -> str:
+        return self._job.method
+
+    @property
+    def arguments(self) -> Mapping[str, object]:
+        return self._job.arguments
+
+    @property
+    def stopping(self) -> asyncio.Event:
+        return self._job.stopping
+
+    def emit(self, kind: str, machine: str | None = None, text: str = "", **data: object) -> int:
+        return self._job.events.add(kind, machine, text, **data)
+
+    async def secret(self, name: str) -> Secret:
+        """A secret the grant's kind allows, struck from every event from here on."""
+        said = await self._job.granted().ask("secret.get", {"name": name})
+        return self._job.held(said.get("value"))
+
+    async def take(self, name: str) -> Secret:
+        """An input put for this job, taken once."""
+        said = await self._job.granted().ask("input.take", {"name": name})
+        return self._job.held(said.get("value"))
+
+    async def start(
+        self, argv: Sequence[str], *, ansible: bool = False, env: Mapping[str, str] | None = None
+    ) -> asyncio.subprocess.Process:
+        """argv started in a session of its own, its standard input /dev/null; Refused once a stop is asked. An
+        Ansible child is the one the ladder interrupts first."""
+        import asyncio
+
+        if self._job.stopping.is_set():
+            raise Refused("A stop is asked: the job starts nothing more.")
+        given = {key: value for key, value in (os.environ if env is None else env).items() if key not in NOT_HANDED}
+        process = await asyncio.create_subprocess_exec(
+            *argv, stdin=asyncio.subprocess.DEVNULL, env=given, start_new_session=True
+        )
+        self._job.children.append(Child(process, ansible))
+        return process
+
+    def control(self, account: str, port: int = units.SSH_PORT) -> str:
+        """The path of the job's shared connection to a machine reached as account at port, its folder made the job's
+        alone; Refused off Linux and where the path does not fit (units.fits)."""
+        if sys.platform != "linux":
+            raise Refused("A job's control directory is a Linux unit's.")
+        control = self._job.control
+        if not units.fits(account, port, control):
+            raise Refused(f"A connection reached as {account} has no socket short enough in {control}.")
+        os.makedirs(control, CONTROL_MODE, exist_ok=True)
+        found = os.lstat(control)
+        if not stat.S_ISDIR(found.st_mode) or found.st_uid != os.getuid() or found.st_mode & 0o077:
+            raise Refused(f"{control} is not a folder of the job's alone.")
+        return units.control_path(account, port, control)
+
+
+class Job:
+    """One job on connection, the service's, as the instance unit with invocation; state the jobs' folder, runtime the
+    unit's runtime directory, service the uid the connection must come from, keys the key holder's socket."""
+
+    stopped: asyncio.Future[str]
+    events: Events
+    folder: Path
+
+    def __init__(
+        self,
+        connection: socket.socket,
+        unit: str,
+        *,
+        invocation: str,
+        runtime: Path,
+        service: int,
+        state: Path = Path(names.JOBS_STATE),
+        keys: str | Path = names.KEYS_SOCKET,
+        work: Mapping[str, Work] = WORK,
+        grace: float = units.GRACE,
+        control: str = units.CONTROL,
+        ssh: str = SSH,
+        environ: Mapping[str, str] = os.environ,
+        undumpable: Callable[[], None] | None = None,
+        signals: bool = False,
+    ) -> None:
+        import asyncio
+
+        self.connection = connection
+        self.unit = unit
+        self.invocation = invocation
+        self.runtime = Path(runtime)
+        self.service = service
+        self.state = Path(state)
+        self.keys_path = keys
+        self.work = work
+        self.grace = grace
+        self.control = control
+        self.ssh = ssh
+        self.environ = environ
+        self.undumpable = undumpable
+        self.signals = signals
+        self.stopping = asyncio.Event()
+        self.id = ""
+        self.method = ""
+        self.arguments: Mapping[str, object] = {}
+        self.record: dict[str, object] = {}
+        self.children: list[Child] = []
+        self.keys: Keys | None = None
+
+    async def run(self) -> int:
+        """The job, from its handshake to its exit record: 0 once the record says how it ended; Refused, with nothing
+        recorded, where the handshake is not the service's."""
+        import asyncio
+
+        from claude_vm.control.service import admission
+
+        self.stopped = asyncio.get_running_loop().create_future()
+        reader, writer = await asyncio.open_unix_connection(sock=self.connection, limit=LINE_MOST)
+        try:
+            if admission.peer_uid(self.connection) != self.service:
+                raise Refused("The job's connection is not the service's.")
+            self.folder = self._named(await _line(reader))
+            self.events = Events(self.folder)
+        except Refused:
+            writer.close()
+            raise
+        self.record = {"id": self.id, "verb": self.method, "pid": os.getpid(), "started": time.time(), "stop": None}
+        self._write()
+        watchdog = None
+        try:
+            writer.write(framed({"unit": self.unit, "invocation": self.invocation}))
+            await writer.drain()
+            notify("READY=1", self.environ)
+            watchdog = asyncio.create_task(self._watchdog())
+            self.events.add("job.started", None, "", unit=self.unit, invocation=self.invocation)
+            if self.signals:
+                asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, self.stop, "SIGTERM")
+            outcome, why = await self._granted_run(reader, writer)
+        except Exception as error:
+            outcome, why = "failed", one_line(f"{type(error).__name__}: {error}", None)
+        try:
+            await self._end(outcome, why)
+        finally:
+            if watchdog is not None:
+                watchdog.cancel()
+            writer.close()
+        return 0
+
+    def stop(self, by: str) -> None:
+        """A stop asked by by: the ladder starts, once."""
+        if not self.stopped.done():
+            self.stopped.set_result(by)
+            self.stopping.set()
+
+    def granted(self) -> Keys:
+        if self.keys is None:
+            raise Refused("The job holds no grant: it is handed no secret.")
+        return self.keys
+
+    def held(self, value: object) -> Secret:
+        if not isinstance(value, str):
+            raise Refused("The key holder answered no value.")
+        secret = Secret(value)
+        self.events.secrets.append(secret)
+        return secret
+
+    def _named(self, asked: Mapping[str, object] | None) -> Path:
+        job = None if asked is None else asked.get("job")
+        if not isinstance(job, str) or not patterns.full("job_id", job):
+            raise Refused("The service named no job.")
+        folder = self.state / job
+        try:
+            os.close(os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC))
+        except OSError:
+            raise Refused(f"Job {job} has no folder in {self.state}.") from None
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
+        handle = os.open(self.runtime / units.MARKER, flags, MARKER_MODE)
+        try:
+            os.write(handle, f"{job}\n".encode())
+        finally:
+            os.close(handle)
+        inputs = document(folder / INPUTS)
+        method, arguments = inputs.get("method"), inputs.get("arguments")
+        if not isinstance(method, str) or not isinstance(arguments, dict):
+            raise Refused(f"Job {job}'s inputs name no method and its arguments.")
+        self.id, self.method, self.arguments = job, method, arguments
+        return folder
+
+    async def _granted_run(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> tuple[str, str]:
+        import asyncio
+
+        from claude_vm.control.keys.client import Keys
+        from claude_vm.control.service.api import Refused as Answered
+
+        handed = await self._unless_stopped(_line(reader))
+        if self.stopped.done():
+            return "cancelled", f"Stopped by {self.stopped.result()} before it began."
+        if handed is None:
+            return "failed", "The service closed the job's connection before it handed the grant."
+        grant = handed.get("grant") if isinstance(handed, dict) else None
+        redeemed = False
+        if isinstance(grant, str):
+            if self.undumpable is not None:
+                self.undumpable()
+            try:
+                self.keys = await Keys.connect(self.keys_path)
+                said = await self.keys.ask("grant.redeem", {"grant": grant})
+                redeemed = said.get("job_id") == self.id
+            except (OSError, Answered) as error:
+                self.events.add("job.redeem", None, "", refused=getattr(error, "code", type(error).__name__))
+        writer.write(framed({"redeemed": redeemed}))
+        await writer.drain()
+        if isinstance(grant, str) and not redeemed:
+            return "failed", "The key holder did not redeem the job's grant."
+        watching = asyncio.create_task(self._cancels(reader))
+        try:
+            return await self._worked()
+        finally:
+            watching.cancel()
+
+    async def _worked(self) -> tuple[str, str]:
+        import asyncio
+
+        work = self.work.get(self.method)
+        if work is None:
+            return "failed", f"No work is done for {self.method}."
+        if self.stopping.is_set():
+            return "cancelled", f"Stopped by {self.stopped.result()} before it began."
+        task = asyncio.create_task(_outcome(work(Context(self))))
+        await asyncio.wait({task, self.stopped}, return_when=asyncio.FIRST_COMPLETED)
+        if task.done():
+            return task.result()
+        await self._ladder(task)
+        return "cancelled", f"Stopped by {self.stopped.result()}."
+
+    async def _ladder(self, task: asyncio.Task[tuple[str, str]]) -> None:
+        import asyncio
+
+        by = self.stopped.result()
+        self.record["stop"] = {"by": by, "at": time.time()}
+        self._write()
+        interrupted = [child for child in self.children if child.ansible and child.process.returncode is None]
+        for child in interrupted:
+            _signalled(child, signal.SIGINT)
+        self.events.add("job.stop", None, "", by=by, interrupted=len(interrupted))
+        deadline = asyncio.get_running_loop().time() + self.grace
+        while not task.done() and any(child.process.returncode is None for child in interrupted):
+            if asyncio.get_running_loop().time() >= deadline:
+                break
+            await asyncio.wait({task}, timeout=POLL)
+        self._terminate()
+        task.cancel()
+        await asyncio.wait({task}, timeout=SETTLE)
+
+    async def _unless_stopped[T](self, asked: Awaitable[T]) -> T | None:
+        import asyncio
+
+        task = asyncio.ensure_future(asked)
+        await asyncio.wait({task, self.stopped}, return_when=asyncio.FIRST_COMPLETED)
+        if not task.done():
+            task.cancel()
+            return None
+        return task.result()
+
+    async def _cancels(self, reader: asyncio.StreamReader) -> None:
+        while True:
+            try:
+                said = await _line(reader)
+            except Refused:
+                continue
+            if said is None:
+                return
+            by = said.get("cancel")
+            if isinstance(by, str):
+                self.stop(one_line(by, 64))
+
+    async def _watchdog(self) -> None:
+        import asyncio
+
+        every, pid = self.environ.get("WATCHDOG_USEC", ""), self.environ.get("WATCHDOG_PID", "")
+        if not every.isdigit() or int(every) == 0 or pid not in ("", str(os.getpid())):
+            return
+        while True:
+            notify("WATCHDOG=1", self.environ)
+            await asyncio.sleep(int(every) / 2e6)
+
+    def _terminate(self) -> None:
+        for child in self.children:
+            if child.process.returncode is None:
+                _signalled(child, signal.SIGTERM)
+
+    async def _masters(self) -> None:
+        import asyncio
+
+        try:
+            found = [entry.path for entry in os.scandir(self.control)]
+        except OSError:
+            return
+        sockets = [path for path in found if stat.S_ISSOCK(os.lstat(path).st_mode)]
+        await asyncio.gather(*(self._exited(path) for path in sockets), return_exceptions=True)
+
+    async def _exited(self, path: str) -> None:
+        import asyncio
+
+        process = await asyncio.create_subprocess_exec(
+            self.ssh, "-F", "none", "-o", f"ControlPath={path}", "-O", "exit", "--", names.DIRECTORY,
+            stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL,
+            start_new_session=True,
+        )  # fmt: skip
+        try:
+            await asyncio.wait_for(process.wait(), MASTER_WAIT)
+        except TimeoutError:
+            process.kill()
+            await process.wait()
+
+    async def _end(self, outcome: str, why: str) -> None:
+        import asyncio
+
+        self._terminate()
+        waits = [asyncio.ensure_future(child.process.wait()) for child in self.children]
+        if waits:
+            await asyncio.wait(waits, timeout=SETTLE)
+        for child in self.children:
+            if child.process.returncode is None:
+                _signalled(child, signal.SIGKILL)
+        await asyncio.gather(*waits, return_exceptions=True)
+        await self._masters()
+        if self.keys is not None:
+            await self.keys.aclose()
+        self.record.update(outcome=outcome, exit=0, ended=time.time(), why=why)
+        self.events.add("end", None, why, outcome=outcome)
+        self.events.close()
+        self._write()
+        notify("STOPPING=1", self.environ)
+
+    def _write(self) -> None:
+        said = _said(self.record, self.events.secrets)
+        store.replace(self.folder / runs.RECORD, json.dumps(said, indent=2) + "\n", mode_if_new=MODE)
+
+
+def take(environ: Mapping[str, str], pid: int, first: int = FIRST) -> socket.socket:
+    """The one connection systemd handed this process (LISTEN_FDS, LISTEN_PID), as descriptor first."""
+    if environ.get("LISTEN_FDS") != "1" or environ.get("LISTEN_PID") != str(pid):
+        raise Refused("systemd handed the job no one connection.")
+    connection = socket.socket(fileno=first)
+    if connection.family != socket.AF_UNIX or connection.type != socket.SOCK_STREAM:
+        connection.detach()
+        raise Refused("The job's descriptor is no stream connection of the job socket.")
+    return connection
+
+
+def notify(message: str, environ: Mapping[str, str]) -> None:
+    """message sent to systemd's notify socket, where environ names one."""
+    path = environ.get("NOTIFY_SOCKET", "")
+    if not path:
+        return
+    with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM | socket.SOCK_CLOEXEC) as sent:
+        sent.connect("\0" + path[1:] if path.startswith("@") else path)
+        sent.send(message.encode())
+
+
+def main(argv: Sequence[str] | None = None, environ: Mapping[str, str] = os.environ) -> int:
+    """The unit's main process: `--unit <its name>`; 1, said on standard error, where it is no job's."""
+    import asyncio
+    import pwd
+
+    from claude_vm.fleet import vaultkey
+
+    words = list(sys.argv[1:] if argv is None else argv)
+    invocation, runtime = environ.get("INVOCATION_ID", ""), environ.get("RUNTIME_DIRECTORY", "")
+    try:
+        if len(words) != 2 or words[0] != "--unit":
+            raise Refused("A job is started as `--unit <its unit>`.")
+        if len(invocation) != INVOCATION_HEX or not os.path.isabs(runtime):
+            raise Refused("A job runs in a unit of systemd's, with its invocation and runtime directory.")
+        job = Job(
+            take(environ, os.getpid()),
+            words[1],
+            invocation=invocation,
+            runtime=Path(runtime),
+            service=pwd.getpwnam(names.SERVICE).pw_uid,
+            undumpable=vaultkey.undumpable,
+            signals=True,
+        )
+        return asyncio.run(job.run())
+    except (Refused, KeyError) as refused:
+        print(f"{names.JOB}: {plain_text(refused)}", file=sys.stderr)
+        return 1
+
+
+async def _outcome(running: Awaitable[str]) -> tuple[str, str]:
+    try:
+        said = await running
+    except Exception as error:
+        return "failed", one_line(f"{type(error).__name__}: {error}", None)
+    if said in runs.OUTCOMES:
+        return said, f"Its work ended: {said}."
+    return "failed", "The work ended with no outcome."
+
+
+async def _line(reader: asyncio.StreamReader) -> dict[str, object] | None:
+    import asyncio
+
+    try:
+        said = json.loads(await reader.readuntil(b"\n"))
+    except (asyncio.IncompleteReadError, ConnectionError):
+        return None
+    except (ValueError, asyncio.LimitOverrunError):
+        raise Refused("The service sent a line that is not one.") from None
+    if not isinstance(said, dict):
+        raise Refused("The service sent a line that is not one.")
+    return said
+
+
+def framed(said: Mapping[str, object]) -> bytes:
+    """said as one line of the job's connection."""
+    return json.dumps(dict(said), separators=(",", ":")).encode() + b"\n"
+
+
+def document(path: Path) -> dict[str, object]:
+    """The JSON object at path, read through no link and at most RECORD_MOST bytes; {} where there is none."""
+    try:
+        handle = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    except OSError:
+        return {}
+    with os.fdopen(handle, "rb") as stream:
+        said = stream.read(RECORD_MOST + 1)
+    try:
+        found = json.loads(said) if len(said) <= RECORD_MOST else None
+    except (ValueError, RecursionError):
+        return {}
+    return found if isinstance(found, dict) else {}
+
+
+def _numbered(handle: int) -> tuple[int, bool]:
+    size = os.fstat(handle).st_size
+    start = max(0, size - TAIL_MOST)
+    tail = os.pread(handle, size - start, start) if size else b""
+    for line in reversed(tail.split(b"\n")[:-1]):
+        try:
+            seq = json.loads(line).get("seq")
+        except (ValueError, AttributeError, RecursionError):
+            continue
+        if isinstance(seq, int) and not isinstance(seq, bool) and seq > 0:
+            return seq, not tail.endswith(b"\n")
+    return 0, bool(tail) and not tail.endswith(b"\n")
+
+
+def _said(value: object, secrets: Sequence[Secret]) -> object:
+    if isinstance(value, Secret):
+        raise TypeError("a Secret is never written into a job's record or its events")
+    if isinstance(value, str):
+        return struck_all(plain_text(value), secrets)
+    if isinstance(value, Mapping):
+        return {_said(str(key), secrets): _said(item, secrets) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_said(item, secrets) for item in value]
+    if value is None or isinstance(value, (bool, int, float)):
+        return value
+    return _said(str(value), secrets)
+
+
+def _signalled(child: Child, signum: int) -> None:
+    try:
+        os.killpg(child.process.pid, signum)
+    except ProcessLookupError:
+        return
+
+
+if __name__ == "__main__":
+    sys.exit(main())

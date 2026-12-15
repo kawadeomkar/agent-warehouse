@@ -404,8 +404,10 @@ directory (`tempfile.gettempdir()`: the first of `TMPDIR`, `TEMP` and `TMP` that
 else `/tmp`, `/var/tmp` or `/usr/tmp`, and at last the folder the run started in), at mode 0700 whatever the umask,
 named `aw-run-`, the job's ID, a dash and mkdtemp's letters, and writes its path into the job's record as `directory`;
 where the record cannot take it, the job dropped, the directory is removed again. It is never made inside
-`XDG_RUNTIME_DIR`, compared by the real paths of both: systemd removes that directory at the person's last logout
-while a detached run may still live, so where the temporary directory lies inside it, the run's goes in `/tmp`. The ID
+`XDG_RUNTIME_DIR`, compared by the real paths of both: systemd removes that directory at the person's last logout,
+which a detached run outlives where no session of the person holds it (a run started in a session keeps that session
+closing, and the directory with it), so where the temporary directory lies inside it, the run's goes in `/tmp`; macOS
+has no such directory. The ID
 in the name tells which job left a directory, and is in the command line of every child that reads a file there.
 `made(job)` gives it back to the process that made it, and `path_for(job, name)` the path of one plain file name there,
 each writing nothing: the module makes and removes

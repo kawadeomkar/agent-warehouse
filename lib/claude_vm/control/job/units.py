@@ -1,0 +1,110 @@
+"""A job's two units, the text the controller's role writes for names.JOB_SOCKET_UNIT and names.JOB_UNIT, and the
+bounds the job, the program after its stop and the service's starter share (§16.11)."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import Final
+
+from claude_vm import checks, route
+from claude_vm.control import names
+
+MAIN: Final = "claude_vm.control.job.main"
+EXIT: Final = "claude_vm.control.job.exit"
+CONNECTIONS: Final = 32
+START: Final = 20
+GRACE: Final = 30
+STOP: Final = 45
+WATCHDOG: Final = 60
+RUNTIME: Final = "2h"
+CONTROL: Final = "/tmp/cp"
+REMOTE_TMP: Final = "/tmp/ansible-remote"
+MARKER: Final = "job"
+SSH_PORT: Final = 22
+SANDBOX: Final = (
+    "NoNewPrivileges=yes",
+    "ProtectSystem=strict",
+    "ProtectHome=yes",
+    "PrivateTmp=yes",
+    "PrivateDevices=yes",
+    "PrivateUsers=yes",
+    "ProtectKernelTunables=yes",
+    "ProtectKernelModules=yes",
+    "ProtectKernelLogs=yes",
+    "ProtectControlGroups=yes",
+    "ProtectClock=yes",
+    "ProtectHostname=yes",
+    "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK",
+    "RestrictNamespaces=yes",
+    "RestrictSUIDSGID=yes",
+    "RestrictRealtime=yes",
+    "LockPersonality=yes",
+    "MemoryDenyWriteExecute=yes",
+    "SystemCallArchitectures=native",
+    "SystemCallFilter=@system-service",
+    "CapabilityBoundingSet=",
+    "UMask=0077",
+)
+
+
+def control_path(account: str, port: int = SSH_PORT, control: str = CONTROL) -> str:
+    """The path of a job's shared connection to a machine reached as account at port, in control: as long as any such
+    socket the SSH runner names there, whatever the machine."""
+    return f"{control}/{checks.vm_control_name('', '')}-{account}-{port}"
+
+
+def fits(account: str, port: int = SSH_PORT, control: str = CONTROL) -> bool:
+    """Whether a job's shared connection to a machine reached as account at port can be bound (route.socket_fits)."""
+    return route.socket_fits(control_path(account, port, control))
+
+
+def units(python: str) -> Mapping[str, str]:
+    """The job's socket, one instance of the template a connection, which the service alone may open; and the template,
+    run by python (the release's interpreter) as names.JOB, its stop running the program that writes the exit record."""
+    home = f"{names.in_unit(names.JOBS_RUN)}/%i"
+    service = (
+        "[Unit]\n"
+        "Description=agent-warehouse job %i\n"
+        "CollectMode=inactive-or-failed\n\n"
+        "[Service]\n"
+        "Type=notify\n"
+        "NotifyAccess=main\n"
+        f"User={names.JOB}\n"
+        f"Group={names.JOB}\n"
+        f"ExecStart={python} -I -m {MAIN} --unit %n\n"
+        f"ExecStopPost={python} -I -m {EXIT}\n"
+        "StandardInput=null\n"
+        "StandardOutput=journal\n"
+        "StandardError=journal\n"
+        f"RuntimeDirectory={names.JOBS_RUNTIME}/%i\n"
+        "RuntimeDirectoryMode=0700\n"
+        f"ReadWritePaths={names.in_unit(names.JOBS_STATE)}\n"
+        f"Environment=HOME={home}\n"
+        f"Environment=ANSIBLE_REMOTE_TMP={REMOTE_TMP}\n"
+        f"TimeoutStartSec={START}\n"
+        f"RuntimeMaxSec={RUNTIME}\n"
+        f"WatchdogSec={WATCHDOG}\n"
+        "WatchdogSignal=SIGKILL\n"
+        "KillMode=mixed\n"
+        f"TimeoutStopSec={STOP}\n"
+        "Restart=no\n"
+        f"Slice={names.JOBS_SLICE}\n" + "".join(f"{line}\n" for line in SANDBOX)
+    )
+    return {
+        names.JOB_SOCKET_UNIT: (
+            "[Unit]\n"
+            "Description=agent-warehouse: the job socket, one job a connection\n\n"
+            "[Socket]\n"
+            f"ListenStream={names.in_unit(names.JOB_SOCKET)}\n"
+            "Accept=yes\n"
+            f"SocketUser={names.SERVICE}\n"
+            f"SocketGroup={names.SERVICE}\n"
+            "SocketMode=0600\n"
+            "DirectoryMode=0755\n"
+            f"MaxConnections={CONNECTIONS}\n"
+            "RemoveOnStop=yes\n\n"
+            "[Install]\n"
+            "WantedBy=sockets.target\n"
+        ),
+        names.JOB_UNIT: service,
+    }
