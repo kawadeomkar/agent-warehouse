@@ -308,7 +308,8 @@ held to its content's endings (FILE_SUFFIXES). Under
 enforcement, an upload refused for a privilege whose body is past UPLOAD_CUT has its connection closed before its body
 is read, with no status, and one at or under it is read whole and refused; a download-url refused is the bare 403. POST
 /nodes/<node>/qemu creates a VM, its disk on a storage of the node's listing imported from a file
-(scsi0=<storage>:0,import-from=<volume>), a CD-ROM's ISO a file too (ide2=<volume>,media=cdrom), in its task, which
+(scsi0=<storage>:0,import-from=<volume>, its other options kept on the disk), a CD-ROM's ISO a file too
+(ide2=<volume>,media=cdrom), in its task, which
 fails where a file is not there; its keys are checked at the call as a configuration's write's are, by the table's rows;
 tags in it are checked in its task on /vms/<vmid>, which the VM's pool does not reach
 yet, a made token's create failing there with the 403's words and making nothing. DELETE
@@ -318,11 +319,15 @@ suffix done, and its answer dropped, the connection closed with nothing said.
 
 The base template's build through the API (card E16), from X8's run: a node's storage listing with a content query of
 neither images nor rootdir gives the FILE_STORAGES that take that content, local for iso and import; a configuration's
-write of a drive <storage>:cloudinit keeps <storage>:vm-<vmid>-cloudinit,media=cdrom, as Proxmox rewrote it (X8 case
-8). The seed's seal is the fake's own model of it: PUT /api2/json/fake/seal?after=N has a running VM whose ide2 is an
-iso volume power itself off on its own status/current read after N such reads, whatever its agent did, as the seal
-powers off once cloud-init ends (engine/seed.py); with no seal set, or after=-1, it never does, as a seed whose
-cloud-init never ends (X8 cases 12 and 13). Whether its agent answers is AGENT_READY's, as for any VM.
+write of a drive <storage>:cloudinit keeps <storage>:vm-<vmid>-cloudinit,media=cdrom, the fake's own form, a block
+storage's (X8 case 8 saw a file storage's, <storage>:<vmid>/vm-<vmid>-cloudinit.qcow2,media=cdrom). The seed's seal is
+the fake's own model of it: PUT /api2/json/fake/seal?after=N has a running VM whose ide2 is an iso volume power itself
+off on its own status/current read after N such reads, whatever its agent did, as the seal powers off once cloud-init
+ends (engine/seed.py); with no seal set, or after=-1, it never does, as a seed whose cloud-init never ends (X8 cases 12
+and 13). Whether its agent answers is AGENT_READY's, as for any VM, but where the seal is given seconds as well,
+&ready=R&until=U&off=O, each counted from that VM's first status/current read while sealed: its agent answers from R
+seconds to U alone, and it powers off on its first read at O or later, as X8's agent answered for a few seconds and
+stopped answering before the seal's power-off.
 
 PUT /api2/json/fake/hold?suffix=&methods=&param= has the next request of methods (PUT by default) to a path ending with
 suffix, and carrying param where one is given, done as any other is and its answer held back: the fake writes
@@ -681,9 +686,11 @@ AGENT_CALLS = {}
 AGENT_READY_AFTER = 2
 # How many it fails now: AGENT_READY_AFTER until a fixture sets another.
 AGENT_READY = {"after": AGENT_READY_AFTER}
-# The seed's seal (PUT /api2/json/fake/seal?after=N): -1 never; the status/current reads each VM had while sealed.
-SEAL = {"after": -1}
+# The seed's seal (PUT /api2/json/fake/seal?after=N): -1 never; the status/current reads each VM had while sealed;
+# with seconds given, the agent's window and the power-off by time, and when each VM's first read was.
+SEAL = {"after": -1, "seconds": None}
 SEAL_READS = {}
+SEAL_SINCE = {}
 # What a VM's agent reports of its network cards in place of agent_interfaces(), by VMID: the agent runs inside the VM,
 # so its root chooses what it says. PUT /api2/json/fake/agent-answer?vmid=&result=<JSON>, and with no result, as before.
 AGENT_ANSWER = {}
@@ -2093,8 +2100,11 @@ class Handler(BaseHTTPRequestHandler):
                 if re.fullmatch(VOLUME_KEY, key) and imported:
                     size = sizes[imported[0]]
                     disk = re.sub(r"\D", "", key)
-                    config[key] = f"{first.split(':', 1)[0]}:vm-{vmid}-disk-{disk},size={size // 1024 or 1}K"
+                    kept = "".join(f",{option}" for option in options if "import-from=" not in option)
+                    config[key] = f"{first.split(':', 1)[0]}:vm-{vmid}-disk-{disk}{kept},size={size // 1024 or 1}K"
             config["smbios1"] = f"uuid={CLONE_UUIDS.pop(0) if CLONE_UUIDS else uuid.uuid4()}"
+            for counted in (AGENT_CALLS, SEAL_READS, SEAL_SINCE):
+                counted.pop(vmid, None)
             VMS[vmid] = {
                 "vmid": vmid,
                 "name": params.get("name", f"VM {vmid}"),
@@ -2318,6 +2328,8 @@ class Handler(BaseHTTPRequestHandler):
         if parts[:2] == ["fake", "seal"] and method == "PUT":
             # Not a PVE endpoint: after how many status/current reads a running VM booted from a seed powers off.
             SEAL["after"] = int(params.get("after", "-1"))
+            timed = [params[key] for key in ("ready", "until", "off") if key in params]
+            SEAL["seconds"] = tuple(float(each) for each in timed) if len(timed) == 3 else None
             return self._reply(200, dict(SEAL))
         if parts[:2] == ["fake", "agent-ready-after"] and method == "PUT":
             # Not a PVE endpoint: how many polls of a started VM's agent fail, for a fixture not about the wait.
@@ -2844,11 +2856,21 @@ class Handler(BaseHTTPRequestHandler):
             if refused := agent_refusal(vm):
                 return self._reply(AGENT_REFUSED_STATUS, None, refused)
             AGENT_CALLS[vmid] = AGENT_CALLS.get(vmid, 0) + 1
-            if AGENT_CALLS[vmid] <= AGENT_READY["after"]:
+            if vmid in SEAL_SINCE and SEAL["seconds"] is not None:
+                ready, until, _ = SEAL["seconds"]
+                if not ready <= time.monotonic() - SEAL_SINCE[vmid] < until:
+                    return self._reply(AGENT_REFUSED_STATUS, None, AGENT_NOT_RUNNING)
+            elif AGENT_CALLS[vmid] <= AGENT_READY["after"]:
                 return self._reply(AGENT_REFUSED_STATUS, None, AGENT_NOT_RUNNING)
             return self._reply(200, {"result": AGENT_ANSWER[vmid] if vmid in AGENT_ANSWER else agent_interfaces(vm)})
         if sub == ["status", "current"]:
-            if SEAL["after"] >= 0 and vm["status"] == "running" and ":iso/" in str(vm["config"].get("ide2", "")):
+            sealed = vm["status"] == "running" and ":iso/" in str(vm["config"].get("ide2", ""))
+            if sealed and SEAL["seconds"] is not None:
+                since = SEAL_SINCE.setdefault(vmid, time.monotonic())
+                if time.monotonic() - since >= SEAL["seconds"][2]:
+                    vm["status"] = "stopped"
+                    save_state()
+            elif sealed and SEAL["after"] >= 0:
                 SEAL_READS[vmid] = SEAL_READS.get(vmid, 0) + 1
                 if SEAL_READS[vmid] > SEAL["after"]:
                     vm["status"] = "stopped"

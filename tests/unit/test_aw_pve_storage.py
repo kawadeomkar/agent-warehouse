@@ -241,6 +241,8 @@ def test_the_storage_rows_are_the_calls_and_none_the_seed_route_asks_is_granted_
     assert storage.CREATE_KEYS.isdisjoint({"vmid", "pool", "tags", "name", "description", "scsi0", "ide2"})
     # The seed's place taken by a cloud-init drive (card E16): a configuration's write of its own keys.
     assert privileges.keys("cloud_init_drive", privileges.STORAGE_CALLS) == {"ide2", "ipconfig0"}
+    asked = [(row.privilege, row.keys) for row in privileges.STORAGE_CALLS if row.name == "cloud_init_drive"]
+    assert {privilege for privilege, keys in asked if "ide2" in keys} == {"VM.Config.CDROM", "VM.Config.Cloudinit"}
     assert "ide2" not in privileges.keys("write_config")
 
 

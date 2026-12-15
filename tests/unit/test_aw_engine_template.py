@@ -59,12 +59,15 @@ fake held to the engine's table with init's grants and the seed route's: the cal
 first, and the template compare finds the same as its settings would build it, so equal to E12's in every judged field,
 status's judgement agreeing; a second build sends nothing, and a difference is not rebuilt; an image held to another
 digest, fetched or uploaded, makes nothing; a build VM that never powers itself off before the deadline, or whose agent
-never answered, is removed and said, never converted.
+never answered, is removed and said, never converted; and review 472's exits: a cut removes the build VM at once, a
+create or a conversion whose end was not seen says what is at the ID, an agent that answers briefly is caught and a
+dropped read is not yet.
 """
 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import dataclasses
 import hashlib
 import inspect
@@ -73,6 +76,8 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
+import time
 import urllib.parse
 from pathlib import Path
 from types import SimpleNamespace
@@ -111,6 +116,8 @@ from claude_vm.runs import locks
 from claude_vm.schema.words import EXITS, Line
 from claude_vm.secret import Secret
 from claude_vm.ssh import runner
+from claude_vm.vendors import transport
+from claude_vm.vendors.transport import Unreachable
 
 REPO = Path(__file__).resolve().parents[2]
 # The module's certificate authority, which signs the fake's certificate, the image vendor's key of the build's tests,
@@ -1821,6 +1828,23 @@ API_URL = "https://images.example/noble-server-cloudimg-amd64.img"
 BUILD_JOB = "e16a0b1c2d3e4f50"
 
 
+class _ApiRun:
+    """What the API's build reads of its run: its job, what it says, its stop and its shield."""
+
+    def __init__(self, said: list[tuple]) -> None:
+        self.job = SimpleNamespace(id=BUILD_JOB)
+        self.said = said
+        self.cancelled = asyncio.Event()
+        self.stopping = threading.Event()
+
+    def emit(self, *line: object, **more: object) -> None:
+        self.said.append(line)
+
+    @contextlib.asynccontextmanager
+    async def shield(self, reason: str):
+        yield
+
+
 @dataclasses.dataclass
 class Api:
     """The fake, the engine's token granted init's and the seed route's privileges, served the image at API_URL; the
@@ -1840,9 +1864,31 @@ class Api:
         return _settings(**{**given, **changes})
 
     def build(self, settings: dict[str, object] | None = None, **named: object) -> template.Compared:
-        ctx = SimpleNamespace(job=SimpleNamespace(id=BUILD_JOB), emit=lambda *line, **more: self.said.append(line))
         given = self.settings() if settings is None else settings
-        return asyncio.run(template.build_by_api(ctx, self.host, given, **named))  # type: ignore[arg-type]
+        run = _ApiRun(self.said)
+        return asyncio.run(template.build_by_api(run, self.host, given, **named))  # type: ignore[arg-type]
+
+    def cut(self) -> tuple[BaseException | None, float]:
+        """A build whose run is stopped as a first Ctrl-C stops it, once its build VM was started: what the build
+        raised, and how long it went on after the stop."""
+        run = _ApiRun(self.said)
+
+        async def cut() -> tuple[BaseException | None, float]:
+            building = template.build_by_api(run, self.host, self.settings())  # type: ignore[arg-type]
+            task = asyncio.ensure_future(building)
+            while not task.done() and not any(each["path"].endswith("/status/start") for each in self.fleet.sent()):
+                await asyncio.sleep(0.05)
+            await asyncio.sleep(0.1)
+            run.stopping.set()
+            run.cancelled.set()
+            stopped = time.monotonic()
+            try:
+                await task
+            except BaseException as error:
+                return error, time.monotonic() - stopped
+            return None, time.monotonic() - stopped
+
+        return asyncio.run(cut())
 
     def writes(self) -> list[tuple[str, str]]:
         """Every request but a GET the engine's client sent, its method and its path below /api2/json."""
@@ -1879,6 +1925,7 @@ def api(tmp_path, pki, home, monkeypatch):
     monkeypatch.setattr(locks, "section", section)
     monkeypatch.setattr(template, "DEADLINE", 0.4)
     monkeypatch.setattr(template, "POLL", 0.05)
+    monkeypatch.setattr(template, "ASK", 0.05)
     with_port(9, "lab")
     certificate = (pki["cert"], pki["key"])
     for base in fake_fleet(tmp_path, engine=True, certificate=certificate, enforce=True):
@@ -1913,8 +1960,8 @@ def test_the_api_s_build_makes_the_template_compare_finds_as_its_settings_would_
     the image fetched there and the seed uploaded, the VM created from them in the pool with the run's line, given the
     build's record, started, waited on until it powered itself off, its seed swapped for a cloud-init drive, given the
     template's record and converted; then compare finds it the same as its settings would build it, every field E12's
-    build is judged by among them, and status's judgement too. A second build sends nothing; a difference is not rebuilt
-    through the API."""
+    build is judged by among them, and status's judgement too. A second build sends nothing; one after the template
+    alone was removed puts no file again; a difference is not rebuilt through the API."""
     settings = api.settings()
     built = api.build(settings)
     digest = hashlib.sha256(API_IMAGE).hexdigest()
@@ -1936,7 +1983,8 @@ def test_the_api_s_build_makes_the_template_compare_finds_as_its_settings_would_
     looked = next(i for i, each in enumerate(sent) if each["path"].endswith("/storage/local/content"))
     assert looked < next(i for i, each in enumerate(sent) if each["method"] == "POST")
     create = next(each["params"] for each in sent if each["path"].endswith("/nodes/pve/qemu"))
-    assert create["ide2"] == f"{seed_volume},media=cdrom" and create["scsi0"] == f"{STORAGE}:0,import-from={image}"
+    assert create["ide2"] == f"{seed_volume},media=cdrom"
+    assert create["scsi0"] == f"{STORAGE}:0,import-from={image},discard=on"
     assert "tags" not in create and create["description"] == ownership.build_notes(BUILD_JOB)
     swap = [each["params"] for each in sent if each["method"] == "PUT" and "ide2" in each["params"]]
     assert [(each["ide2"], each["ipconfig0"], bool(each["digest"])) for each in swap] == [
@@ -1946,6 +1994,7 @@ def test_the_api_s_build_makes_the_template_compare_finds_as_its_settings_would_
     assert api.compare(settings).outcome == template.SAME and api.fleet.judged(settings).outcome == template.SAME
     config = api.fleet.config(FREE)
     assert config["ide2"] == f"{STORAGE}:vm-{FREE}-cloudinit,media=cdrom" and config["template"] == 1
+    assert ",discard=on," in config["scsi0"]
     assert block.parse(config["description"]) == {
         "kind": "template",
         "uuid": api.fleet.identity(FREE),
@@ -1960,6 +2009,11 @@ def test_the_api_s_build_makes_the_template_compare_finds_as_its_settings_would_
     assert any("was built" in str(line) for line in api.said)
     before = len(api.writes())
     assert api.build(settings).outcome == template.SAME and len(api.writes()) == before
+    _pve(api.fleet.base, "DELETE", f"nodes/pve/qemu/{FREE}")
+    assert FREE not in api.guests() and api.build(settings).outcome == template.SAME
+    again = [path for _, path in api.writes()[before:]]
+    assert again and not [path for path in again if path.endswith(("/download-url", "/upload"))], again
+    before = len(api.writes())
     api.fleet.plant(FREE, cpu="kvm64")
     with pytest.raises(template.Refused, match="Through the API it is not removed to be built again"):
         api.build(settings)
@@ -2002,3 +2056,70 @@ def test_through_the_api_a_build_vm_that_never_stops_or_whose_agent_never_answer
     assert says in said and f"the build VM (VMID {FREE}) was removed." in said, said
     assert FREE not in api.guests() and len(api.kept()) == 2
     assert ("POST", f"nodes/pve/qemu/{FREE}/template") not in api.writes()
+
+
+def test_through_the_api_an_agent_that_answers_briefly_before_the_stop_is_caught_and_a_dropped_read_is_not_yet(
+    api, monkeypatch
+) -> None:
+    """Review 472, 3 and 7: until it answers, the agent is asked again without waiting POLL, so an agent that answers
+    for a moment between two of POLL's turns, as X8's did before the seal's stop, is caught; and a status read or an
+    agent call whose connection was dropped on each of the transport's tries is not yet, never the build's end."""
+    monkeypatch.setattr(template, "DEADLINE", 10.0)
+    monkeypatch.setattr(template, "POLL", 0.9)
+    monkeypatch.setattr(transport, "PAUSES", (0.01,))
+    _pve(api.fleet.base, "PUT", "fake/seal", after=0, ready=0.3, until=0.8, off=1.0)
+    from claude_vm.pve.storage import Files
+
+    start = Files.start
+
+    def started(self, vm, stop=None):
+        task = start(self, vm, stop)
+        for suffix in ("status/current", "network-get-interfaces"):
+            for _ in range(transport.ATTEMPTS):
+                _pve(api.fleet.base, "PUT", "fake/drop", suffix=suffix, methods="GET")
+        return task
+
+    monkeypatch.setattr(Files, "start", started)
+    assert api.build().outcome == template.SAME
+    assert ("POST", f"nodes/pve/qemu/{FREE}/template") in api.writes()
+
+
+@pytest.mark.parametrize("kind", ["create", "template"])
+def test_through_the_api_a_create_or_a_conversion_whose_end_was_not_seen_says_what_is_at_its_id(
+    api, monkeypatch, kind
+) -> None:
+    """Review 472, 2 and 6: a create's task answered is in made at once, and where its follow fails, its VM is removed,
+    never "Nothing was built"; a conversion whose follow fails leaves the template, said, never "removed"."""
+    from claude_vm.pve.storage import Files
+
+    real = Files.follow
+
+    def follow(self, task, deadline=None, stop=None):
+        status = real(self, task, deadline, stop)
+        if task.kind == kind:
+            raise Unreachable("the connection was dropped while its task was followed")
+        return status
+
+    monkeypatch.setattr(Files, "follow", follow)
+    with pytest.raises(template.Failed) as failed:
+        api.build()
+    said = str(failed.value)
+    made = [(one.what, one.id) for one in hosts.Layout(paths.home(REPO)).fields("lab").made]
+    assert "Nothing was built" not in said and ("template", str(FREE)) in made, said
+    if kind == "create":
+        assert f"the build VM (VMID {FREE}) was removed." in said and FREE not in api.guests(), said
+    else:
+        assert f"VMID {FREE} holds a template now: " in said and "removed" not in said and FREE in api.guests(), said
+
+
+def test_through_the_api_a_run_stopped_while_its_build_vm_runs_removes_it_at_once(api, monkeypatch) -> None:
+    """Review 472, 1: a first Ctrl-C during the wait acts at once, not at the deadline: the build VM is said to be
+    removed, removed, and the cut raised again; the files stay."""
+    monkeypatch.setattr(template, "DEADLINE", 5.0)
+    _pve(api.fleet.base, "PUT", "fake/seal", after=-1)
+    error, after = api.cut()
+    assert isinstance(error, asyncio.CancelledError), error
+    assert after < 4.0 and FREE not in api.guests() and len(api.kept()) == 2
+    lines = [str(line) for line in api.said]
+    assert any(template.CUT.format(vmid=FREE) in line for line in lines), lines
+    assert any(f"The build VM (VMID {FREE}) was removed." in line for line in lines), lines

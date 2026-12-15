@@ -18,9 +18,15 @@ which the judgement refuses: never rebuilt or cloned. Where `proxmox_template_cu
 own, the listing, the configuration of the one template of that name on the node, and where none of that name is
 listed, what the token may read of every guest.
 
-The token is the client's alone, and nothing here sends any request but a GET (tests/unit/test_aw_engine_template.py).
+The token is the client's alone, and `compare` sends no request but a GET (tests/unit/test_aw_engine_template.py).
 Proxmox's API paths are the client's: the one path written here is an ACL path, the template's ID under `/vms`, which
 GET /access/permissions takes as its query.
+
+`build_by_api(ctx, host, settings, storage=, image_file=)` builds the same template through the API alone, with no root
+on the host (card E16, §16.4), its writes pve/storage.py's `Files`': the image and the seed put on a file storage
+(download-url, upload), the build VM created from them, given the build's record, started, waited on until its seed's
+seal powers it off, its seed swapped for a cloud-init drive, given the template's record and converted. The build VM is
+removed where a step fails or the run is cut, and what is at its ID said where it cannot be.
 
 `build(ctx, host, settings)` builds the base template on host over root SSH with the template's steps (card E12),
 holding the host's template section exclusively (runs/locks.py), so that it waits for clones in flight and they for it.
@@ -110,7 +116,7 @@ from ..schema import printer
 from ..ssh import runner
 from ..text import one_line
 from ..vendors import downloads, proxy, trust
-from ..vendors.transport import TransportError
+from ..vendors.transport import TimedOut, TransportError, Unknown, Unreachable, Untrusted
 from . import record, report, routes
 
 if TYPE_CHECKING:
@@ -722,6 +728,11 @@ async def build(
 # §16.4
 DEADLINE = 1200.0
 POLL = 5.0
+ASK = 1.0
+CUT = (
+    "The base template's build was stopped: its build VM (VMID {vmid}) is being removed, and may be left where this "
+    "run ends before that is said."
+)
 NO_AGENT = (
     "The base template is built through the API from a seed that installs the guest agent, and made a template only "
     "once the agent answered: set proxmox_template_install_guest_agent to true and keep qemu-guest-agent in "
@@ -812,12 +823,114 @@ def _put(
 
 
 def _answered(client: Files, node: str, vmid: int) -> bool:
-    """Whether the VM's guest agent answers now."""
+    """Whether the VM's guest agent answers now: not yet where Proxmox says it does not, or the read was dropped or ran
+    out of time."""
     try:
         client.agent_interfaces(node, vmid)
-    except (Answered, NotRunning):
+    except Untrusted:
+        raise
+    except (Answered, NotRunning, TimedOut, Unreachable):
         return False
     return True
+
+
+def _stopped(client: Files, node: str, vmid: int) -> bool:
+    """Whether the VM is stopped, by its own status now: not yet where the read was dropped or ran out of time."""
+    try:
+        return client.current(node, vmid).status == "stopped"
+    except Untrusted:
+        raise
+    except (TimedOut, Unreachable):
+        return False
+
+
+async def _waited(ctx: Context, client: Files, node: str, vmid: int) -> None:
+    """vmid waited on until it powers itself off, its agent asked until it answers once: each turn lasts ASK seconds
+    until then, a failed ask's own time counted in it (X8: on a host a failed ask takes about 3 s, and the agent may
+    answer for only a few before the seal's stop), and POLL after. _Unsealed past DEADLINE, or stopped with no answer;
+    asyncio.CancelledError as soon as the run is stopping."""
+    import asyncio
+    import contextlib
+
+    run, answered, ends = asyncio.to_thread, False, time.monotonic() + DEADLINE
+    while True:
+        if ctx.cancelled.is_set():
+            raise asyncio.CancelledError(f"the run is stopping: the build VM {vmid} is no longer waited for")
+        began = time.monotonic()
+        if await run(_stopped, client, node, vmid):
+            break
+        answered = answered or await run(_answered, client, node, vmid)
+        if time.monotonic() >= ends:
+            raise _Unsealed(
+                f"it did not power itself off within {DEADLINE / 60:g} minutes, as its seed does once cloud-init "
+                "has ended: look at its console in Proxmox on the next build, for cloud-init's errors and whether "
+                "the guest reached the package mirror through the bridge's network"
+            )
+        pause = POLL if answered else ASK - (time.monotonic() - began)
+        if pause > 0:
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(ctx.cancelled.wait(), pause)
+    if not answered:
+        raise _Unsealed(
+            "it powered itself off, but its guest agent never answered: qemu-guest-agent did not install, which "
+            "needs the guest to reach the package mirror through the bridge's network (DHCP and DNS there)"
+        )
+
+
+def _cleared(host: Host, create: Task, job: str, settings: Mapping[str, object]) -> str:
+    """The build VM create made removed where it is still this run's own and no template, stopped first where it runs:
+    what is said of what is at its ID."""
+    from . import fleet
+    from .golden import Failed as Unread
+    from .golden import _delete, _member
+
+    vmid = create.vmid
+
+    def own() -> fleet.Owned:
+        return fleet.built(_member(host, create), job=job, clone=create)
+
+    try:
+        target = _member(host, create)
+        if not target.template:
+            _delete(host, fleet.built(target, job=job, clone=create), target.running, own)
+            return f"the build VM (VMID {vmid}) was removed"
+    except (Unread, fleet.NotOwned, fleet.Refused, ProxmoxError, TransportError) as left:
+        return (
+            f"the build VM (VMID {vmid}) may be left ({one_line(sentence(left), SAID_MOST).rstrip('.')}): look in "
+            "Proxmox, and remove it where it is this run's, once its create has ended"
+        )
+    try:
+        found = compare(host.client, settings, pool=host.pool, host_flag=host.host_flag)
+    except (ProxmoxError, TransportError) as unread:
+        return f"VMID {vmid} holds a template now, which could not be read ({one_line(sentence(unread), SAID_MOST)})"
+    return f"VMID {vmid} holds a template now: {one_line(found.said(), SAID_MOST).rstrip('.')}"
+
+
+async def _undone(
+    ctx: Context, host: Host, base: judging.Base, create: Task, settings: Mapping[str, object], error: BaseException
+) -> Failed:
+    """The Failed of a build that error ended once create's POST was answered, the build VM removed first where it is
+    still this run's own (_cleared); a cut is said, and raised again once that is done."""
+    import asyncio
+
+    vmid = base.template_id
+    cut = not isinstance(error, Exception) or ctx.stopping.is_set()
+    if cut:
+        report.say(ctx, None, "template", CUT.format(vmid=vmid), "")
+    try:
+        left = await asyncio.to_thread(_cleared, host, create, ctx.job.id, settings)
+    except asyncio.CancelledError:
+        report.say(ctx, None, "template", f"The build VM (VMID {vmid}) may be left.", "")
+        raise
+    if cut:
+        report.say(ctx, None, "template", f"{left[:1].upper()}{left[1:]}.", "")
+        if not isinstance(error, Exception):
+            raise error
+    why = "the run was stopped" if cut else str(error) if isinstance(error, _Unsealed) else sentence(error)
+    return Failed(
+        f'The base template "{base.name}" ({vmid}) was not made through the API: '
+        f"{one_line(why, 2 * SAID_MOST).rstrip('.')}; {left}."
+    )
 
 
 async def _sealed(
@@ -828,17 +941,18 @@ async def _sealed(
     create: Task,
     storage: str,
     made: Callable[[str, str], record.Record],
+    settings: Mapping[str, object],
 ) -> str:
     """The build VM create made, its notes the run's line, given the build's record, started, and waited on until it
     powers itself off, its agent having answered, its seed then swapped for a cloud-init drive, given the record made
-    makes of its UUID and the job, and converted: its UUID. The VM removed where any step fails, then Failed (§16.4)."""
+    makes of its UUID and the job, and converted: its UUID. The run's stop is asked at each step. Where any step fails,
+    or the run is cut, the VM is removed (_undone), then Failed, or the cut raised again (§16.4)."""
     import asyncio
 
     from . import fleet
-    from .golden import Failed as Unread
-    from .golden import _delete, _member
+    from .golden import _member
 
-    run, job, vmid = asyncio.to_thread, ctx.job.id, base.template_id
+    run, job, stop = asyncio.to_thread, ctx.job.id, ctx.stopping
 
     def own() -> fleet.Owned:
         return fleet.built(_member(host, create), job=job, clone=create)
@@ -846,41 +960,16 @@ async def _sealed(
     try:
         owned = await run(own)
         await run(record.image, client, owned, record.Record(kind=ownership.BUILD, uuid=owned.uuid, job=job))
-        await run(client.follow, await run(client.start, await run(own)))
-        answered, ends = False, time.monotonic() + DEADLINE
-        while (await run(client.current, base.node, vmid)).status != "stopped":
-            answered = answered or await run(_answered, client, base.node, vmid)
-            if time.monotonic() >= ends:
-                raise _Unsealed(
-                    f"it did not power itself off within {DEADLINE / 60:g} minutes, as its seed does once cloud-init "
-                    "has ended: look at its console in Proxmox on the next build, for cloud-init's errors and whether "
-                    "the guest reached the package mirror through the bridge's network"
-                )
-            await asyncio.sleep(POLL)
-        if not answered:
-            raise _Unsealed(
-                "it powered itself off, but its guest agent never answered: qemu-guest-agent did not install, which "
-                "needs the guest to reach the package mirror through the bridge's network (DHCP and DNS there)"
-            )
+        await run(client.follow, await run(client.start, await run(own), stop), None, stop)
+        await _waited(ctx, client, base.node, base.template_id)
         await run(client.cloud_init_drive, await run(own), storage)
         owned = await run(own)
         await run(record.image, client, owned, made(owned.uuid, job))
         building = fleet.building(await run(_member, host, create), job=job, clone=create)
-        await run(client.follow, await run(client.to_template, building))
+        await run(client.follow, await run(client.to_template, building), None, stop)
         return owned.uuid
-    except Exception as error:
-        why = str(error) if isinstance(error, _Unsealed) else sentence(error)
-        try:
-            target = await run(_member, host, create)
-            if not target.template:
-                await run(_delete, host, fleet.built(target, job=job, clone=create), target.running, own)
-            removed = f"the build VM (VMID {vmid}) was removed"
-        except (Unread, fleet.NotOwned, fleet.Refused, ProxmoxError, TransportError) as left:
-            removed = f"the build VM (VMID {vmid}) was not removed ({one_line(sentence(left), SAID_MOST)}): remove it"
-        raise Failed(
-            f'The base template "{base.name}" ({vmid}) was not made through the API: '
-            f"{one_line(why, 2 * SAID_MOST).rstrip('.')}; {removed}."
-        ) from None
+    except BaseException as error:
+        raise await _undone(ctx, host, base, create, settings, error) from None
 
 
 async def build_by_api(
@@ -929,27 +1018,40 @@ async def build_by_api(
         config["cores"] = cast("int", option(settings, "proxmox_template_cores"))
         config["memory"] = cast("int", option(settings, "proxmox_template_memory_mb"))
         config.update(net0=f"virtio,bridge={want['bridge']}", boot="order=scsi0")
-        notes = ownership.build_notes(ctx.job.id)
-        try:
-            create = await run(
-                client.create_from_import,
-                base.node,
-                base.template_id,
-                host.pool,
-                base.name,
-                want["storage"],
-                volumes[0],
-                cdrom=volumes[1],
-                description=notes,
-                config=config,
-            )
-            await run(client.follow, create)
-        except (ProxmoxError, TransportError, ValueError) as error:
-            raise Refused(
-                f'The base template "{base.name}" ({base.template_id}) could not be created: '
-                f"{one_line(sentence(error), SAID_MOST)}. Nothing was built."
-            ) from None
-        made.add("template", str(base.template_id))
+        notes, failed = ownership.build_notes(ctx.job.id), None
+        async with ctx.shield(f"the create of the base template's build VM ({base.template_id})"):
+            try:
+                create = await run(
+                    client.create_from_import,
+                    base.node,
+                    base.template_id,
+                    host.pool,
+                    base.name,
+                    want["storage"],
+                    volumes[0],
+                    cdrom=volumes[1],
+                    description=notes,
+                    config=config,
+                )
+            except Unknown as lost:
+                made.add("template", str(base.template_id))
+                raise Failed(
+                    f'The base template "{base.name}" ({base.template_id}) may have been created, its answer lost '
+                    f"({one_line(sentence(lost), SAID_MOST).rstrip('.')}): look in Proxmox at VMID "
+                    f"{base.template_id}, and remove the VM there where it is this run's, once its create has ended."
+                ) from None
+            except (ProxmoxError, TransportError, ValueError) as error:
+                raise Refused(
+                    f'The base template "{base.name}" ({base.template_id}) could not be created: '
+                    f"{one_line(sentence(error), SAID_MOST)}. Nothing was built."
+                ) from None
+            made.add("template", str(base.template_id))
+            try:
+                await run(client.follow, create)
+            except (ProxmoxError, TransportError) as error:
+                failed = error
+        if failed is not None:
+            raise await _undone(ctx, host, base, create, settings, failed) from None
 
         def record_of(made_uuid: str, job: str) -> record.Record:
             return record.Record(
@@ -962,7 +1064,7 @@ async def build_by_api(
                 packages=image.packages,
             )
 
-        made_uuid = await _sealed(ctx, host, client, base, create, want["storage"], record_of)
+        made_uuid = await _sealed(ctx, host, client, base, create, want["storage"], record_of, settings)
         built = await run(compare, client, settings, pool=host.pool, host_flag=host.host_flag)
         if built.outcome != SAME or built.identity != made_uuid:
             raise Refused(

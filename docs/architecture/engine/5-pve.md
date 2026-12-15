@@ -429,19 +429,22 @@ owned on. Made by hand, or by `dataclasses.replace` or `copy.replace` of one, it
 of a VM above and `engine/record.py`'s writer take an `Owned` and nothing else, and the writer keeps the record a
 VM's, the kind an `Owned` is made of, so no write makes one a build VM or a golden: those records are written by a
 road of their own beside `owned` (card E18). `building(member, job=, clone=)`
-returns a `Building`, which nothing else makes either: the VM a golden image is built in (card E18), the one thing
-`to_template` takes, made from a fresh read of a VM that is no template, whose record is of kind `build`, or `golden`
-once the run has written the golden's record on it, and names its own UUID and the asking run's job, at the VMID the
-asking run's own clone made; `build_refusal` says why not, as `refusal` does for `owned`: a template, a VM of the fleet
-(a record of kind `vm`), another run's build VM, one at another clone's VMID, a copy are each refused, a clone of a
-golden among the copies, since its record names the golden's UUID. E18's order: the golden's record
-written on the build VM, read back as a clone would read it, the `Building` made from that read, then the conversion,
-which holds the digest of the configuration that holds the golden's record. An `Owned` is never a `Building`, nor the
-other way. Two roads beside `owned` make an `Owned` of an image, never by loosening it: `built(member, job=, clone=)`,
-the asking run's own build VM, at the VMID its own clone made, with no record yet but the one line of notes its clone
-carries, naming the run's job (`build_notes`), so that its base's record never reaches it and a VM with no record that
-another put at that VMID, a person's or another run's, is never its own, or a build's or a golden's naming its own UUID and the run's job, for its
-writes, its stop and its deletion where the build fails; and `aged(member)`, an image of this engine's that its age
+returns a `Building`, which nothing else makes either: the VM a golden image is built in (card E18), or the base
+template through the API (card E16), the one thing `to_template` takes, made from a fresh read of a VM that is no
+template, whose record is of kind `build`, or `golden` or `template` once the run has written the golden's or the
+template's record on it, and names its own UUID and the asking run's job, at the VMID the asking run's own clone made,
+or its own create (a `create` task, card E16); `build_refusal` says why not, as `refusal` does for `owned`: a template,
+a VM of the fleet (a record of kind `vm`), another run's build VM, one at another clone's VMID, a copy are each refused,
+a clone of a golden among the copies, since its record names the golden's UUID. E18's order: the golden's record written
+on the build VM, read back as a clone would read it, the `Building` made from that read, then the conversion, which
+holds the digest of the configuration that holds the golden's record. An `Owned` is never a `Building`, nor the other
+way. Two roads beside `owned` make an `Owned` of an image, never by loosening it: `built(member, job=, clone=)`, the
+asking run's own build VM, at the VMID its own clone made, or its own create (card E16's base template through the API,
+`clone` then the create's task), with no record yet but the one line of notes its clone or create carries, naming the
+run's job (`build_notes`), so that its base's record never reaches it and a VM with no record that another put at that
+VMID, a person's or another run's, is never its own, or a build's, a golden's or a template's naming its own UUID and
+the run's job, for its writes, its stop and its deletion where the build fails; and `aged(member)`, an image of this
+engine's that its age
 alone may delete, a template whose record is a golden's or a VM whose record is a build's or a golden's, each naming
 its own UUID and carrying it alone; `built_refusal` and `aged_refusal` say why not. `image_vm(member)` is the one rule of which members are build
 VMs, a build's record naming its own UUID on a VM that is no template: `engine/fleet.py` never gives one as a target, refusing it by name, and `status` leaves it out. Each `Owned` carries the road that
@@ -639,7 +642,8 @@ follows, a file's task naming its volume (`storage:content/name`, `Task.volume`)
 
 - **The files.** `download_url(node, storage, url, file_name, digest)` has the host fetch an image (`POST
   .../download-url`, content `import` unless told); `upload(node, storage, content, path, digest)` streams the file at
-  `path` through the transport's `stream` as `multipart/form-data`, its `Content-Length` given, its fields in
+  `path`, or bytes given in its place, named by `file_name` (the seed, built in memory, so nothing is written on this
+  computer), through the transport's `stream` as `multipart/form-data`, its `Content-Length` given, its fields in
   pveproxy's order - `content`, `checksum-algorithm`, `checksum`, then the file's part, named `filename` - since any
   other order is a 400 with an empty body. Each sends the SHA-256 it was given, 64 lowercase hex digits; the host
   checks it once the whole file is there and fails the task with `checksum mismatch: got '<hex>' != expect '<hex>'`,
@@ -657,10 +661,16 @@ follows, a file's task naming its volume (`storage:content/name`, `Task.volume`)
   neither; one after it, or one the run's own close made, is the transport's `Unknown`, which is never sent again, the
   file read on the host to know.
 - **The create.** `create_from_import(node, vmid, pool, name, storage, image, cdrom=, description=, config=)` is one
-  `POST /nodes/<node>/qemu`, its disk `scsi0=<storage>:0,import-from=<image>`, its CD-ROM `ide2=<iso>,media=cdrom`,
+  `POST /nodes/<node>/qemu`, its disk `scsi0=<storage>:0,import-from=<image>,discard=on`, as E12's import has it,
+  its CD-ROM `ide2=<iso>,media=cdrom`,
   `config` held to `CREATE_KEYS`, read from its rows; a taken VMID is `Exists`. It sends no `tags`: Proxmox checks them in the create's
   task on `/vms/<vmid>`, which the pool does not reach yet, and fails it with `403 (/vms/<id>, VM.Config.Options)`, so
   the VM is tagged by a write of its own once made. The create is not checked for `VM.Config.CDROM`.
+- **The cloud-init drive.** `cloud_init_drive(vm, storage)` is one `PUT .../config` of an `Owned`, with its digest:
+  `ide2=<storage>:cloudinit` and `ipconfig0=ip=dhcp`, the seed's CD-ROM made a cloud-init drive once the build VM has
+  powered itself off (card E16). qemu-server asks `VM.Config.CDROM` and `VM.Config.Cloudinit` for that `ide2` (X8's
+  reading of its source), and `VM.Config.Cloudinit` for `ipconfig0`; whether it asks `Datastore.AllocateSpace` on the
+  storage for the new volume is owed to a host.
 - **The removal.** `remove(node, storage, volume)` is `DELETE .../content/<volume>`, the volume ID sent encoded as one
   segment. It asks `Datastore.Allocate` on the storage, which reaches every file there: the seed route's grant does not
   hold it, and nothing on that route calls it.

@@ -265,7 +265,7 @@ STORAGE_CALLS = (
     Call("create_from_import", "POST", CREATE, "VM.Config.HWType", MADE, ("scsihw", "vga", "serial0")),
     Call("create_from_import", "POST", CREATE, "VM.Config.Disk", MADE, ("boot",)),
     Call("cloud_init_drive", "PUT", CONFIG, "VM.Config.CDROM", "vm", ("ide2",)),
-    Call("cloud_init_drive", "PUT", CONFIG, "VM.Config.Cloudinit", "vm", ("ipconfig0",)),
+    Call("cloud_init_drive", "PUT", CONFIG, "VM.Config.Cloudinit", "vm", ("ide2", "ipconfig0")),
     Call("remove", "DELETE", f"{FILE}/content/{{volume}}", "Datastore.Allocate", "storage"),
 )
 ENGINE_ROWS = (*CALLS, *STORAGE_CALLS)

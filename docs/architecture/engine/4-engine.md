@@ -611,19 +611,27 @@ run prints the administrator's one change, `pvesm set <storage> --content <its c
 Each file is named by its digest and looked for in the storage's content first, since an upload replaces a name without
 a word; the image is fetched there by the host (`download_url`, held to its digest) or uploaded, the seed, `seed.py`'s
 with the settings' packages, uploaded; each one put is recorded in `host.yml`'s `made` as a `volume`, by its volume ID.
-The build VM is created at the template's ID in the pool (`create_from_import`): the image its disk on the fleet's
-storage, the seed its CD-ROM, the template's settings as `build` gives them, no tags, and as its notes
+The build VM is created at the template's ID in the pool (`create_from_import`), under the run's shield, and recorded in
+`made` as soon as the create's task is answered: the image its disk on the fleet's storage, with `discard=on` as
+`build`'s import has it, the seed its CD-ROM, the template's settings as `build` gives them, no tags, and as its notes
 `ownership.build_notes`' line, so that `ownership.built` takes it by the run's job and the create's own task, as a
-golden's build VM by its clone's. It is given a build's record, started, and its own `status/current` polled every
-`POLL` seconds, never the cluster's listing, until it powers itself off, its guest agent asked meanwhile until it
-answers once. Then at once, with the configuration's digest, its CD-ROM is made a cloud-init drive on the fleet's
-storage and its first card's address set to DHCP (`Files.cloud_init_drive`, which asks `VM.Config.CDROM`), the
-template's record written over the build's (`ownership.build_refusal` takes a template's record where it takes a
-golden's, on the same terms), and the VM converted. A build VM still running at `DEADLINE`, or stopped with no answer
-from its agent, is never converted: it is removed (stopped first, as a golden's), and the run says what to look at, the
-guest's cloud-init and its reach to the package mirror. `compare` then judges the template the same as its settings
-would build it, which is equal to `build`'s in every judged field; the cloud-init drive and the boot order are not
-judged. `tests/unit/test_aw_engine_template.py` holds it against the fake.
+golden's build VM by its clone's; a create whose task cannot be followed to its end has its VM removed as below, or said
+to be maybe there, never "nothing was built". It is given a build's record, started, and its own `status/current`
+polled, never the cluster's listing, until it powers itself off, its guest agent asked meanwhile until it answers once:
+each turn lasts `ASK` seconds until then, a failed ask's own time (about 3 s on a host) counted in it, since experiment
+8's agent answered for only a few seconds before the seal's power-off, and `POLL` seconds after; a read dropped or out
+of time is "not yet" within `DEADLINE`. Then at once, with the configuration's digest, its CD-ROM is made a cloud-init
+drive on the fleet's storage and its first card's address set to DHCP (`Files.cloud_init_drive`, which asks
+`VM.Config.CDROM` and `VM.Config.Cloudinit`), the template's record written over the build's (`ownership.build_refusal`
+takes a template's record where it takes a golden's, on the same terms), and the VM converted. A build VM still running
+at `DEADLINE`, or stopped with no answer from its agent, is never converted: it is removed (stopped first, as a
+golden's), and the run says what to look at, the guest's cloud-init and its reach to the package mirror. Any other
+failure after the create removes it too, and so does a cut: the wait reads the run's `cancelled`, the start and each
+follow its `stopping`, so a first Ctrl-C acts at once, says the VM is being removed, removes it and stops the run, as
+`golden.py` does; a conversion whose follow fails leaves the template and says what `compare` finds at the ID, never
+that the VM was removed. `compare` then judges the template the same as its settings would build it, which is equal to
+`build`'s in every judged field; the cloud-init drive and the boot order are not judged.
+`tests/unit/test_aw_engine_template.py` holds it against the fake.
 
 **A computer's key put on VMs: `init --rekey`, `rekey.py`** (card D16, the add-on's, on base-next). On a computer that
 holds the fleet's folder but no key its VMs take, a replacement computer above all, `aw init --rekey <names>` adds this

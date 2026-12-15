@@ -26,10 +26,10 @@ a sentence. The mark says a configuration was read, not that the pool was, so in
 Member.read, engine/fleet.py's (and status's, card G16): a workflow owns a VM again through that reader, never through
 Member.read of one configuration (tests/unit/test_aw_ownership.py's scan).
 
-`owned(member)` returns an `Owned`, which nothing else makes but card E18's two roads below, each marking its own
-(`Owned.road`): the VM a change may be made on, by its node and VMID, with
-its name, its SMBIOS UUID and the digest of the configuration the decision was made from. Made by hand it is a
-TypeError, and so is a copy made by `dataclasses.replace`; `NotOwned`, saying why, where `refusal` refuses the member.
+`owned(member)` returns an `Owned`, which nothing else makes but the two roads below (cards E18 and E16), each marking
+its own (`Owned.road`): the VM a change may be made on, by its node and VMID, with its name, its SMBIOS UUID and the
+digest of the configuration the decision was made from. Made by hand it is a TypeError, and so is a copy made by
+`dataclasses.replace`; `NotOwned`, saying why, where `refusal` refuses the member.
 The client's writes of a VM (pve/client.py) and engine/record.py's writer take an Owned and refuse anything else, a
 read's target above all, and hold the VM at its VMID to the Owned's: each write that reads the VM's configuration first
 holds its identity to the Owned's, a deletion its digest too, and a configuration's write sends the Owned's digest, so
@@ -37,9 +37,10 @@ that Proxmox refuses it where the configuration is no longer the one the decisio
 VMID above all (docs/architecture/failure-modes.md, "VMID allocation is racy").
 
 `building(member, job=, clone=)` returns a `Building`, which nothing else makes either: the VM a golden image is built
-in (card E18), the one thing a conversion to a template is made on (pve/client.py's `to_template`), from a fresh read of
-a VM whose record is of kind build, or golden once the run has written the golden's record on it, and names its own
-UUID, whose job is the asking run's own and whose VMID its own clone's task made; never a template, never a VM of the
+in (card E18), or the base template through the API (card E16), the one thing a conversion to a template is made on
+(pve/client.py's `to_template`), from a fresh read of a VM whose record is of kind build, or golden or template once the
+run has written the golden's or the template's record on it, and names its own UUID, whose job is the asking run's own
+and whose VMID its own clone's task made, or its own create's (E16); never a template, never a VM of the
 fleet (a record of kind vm), never another run's build VM, never a clone of a golden (whose record names the golden's
 UUID). E18's order: the golden's record written on the build VM, read back as a clone would read it, the
 Building made from that read, and converted, so that the conversion holds the digest of the configuration that holds
@@ -47,10 +48,11 @@ the golden's record.
 `build_refusal` says why not, as `refusal` does for `owned`. The two never make one another: an Owned is never
 converted, and a Building is never written as a VM of the fleet is.
 
-Two roads beside `owned` make an Owned of what is no VM of the fleet's, each for card E18 alone and never by loosening
-`owned`: `built(member, job=, clone=)`, the asking run's own build VM, at the VMID its own clone made, with no record
-yet but the one line its clone was sent with, naming the run's job (`build_notes`), so its first write is the build's
-record, or a build's or a golden's record naming its own UUID and the run's job, for the build's writes, its stop and
+Two roads beside `owned` make an Owned of what is no VM of the fleet's, each for an image's build alone (cards E18 and
+E16) and never by loosening `owned`: `built(member, job=, clone=)`, the asking run's own build VM, at the VMID its own
+clone made, or its own create (a `create` Task, E16's), with no record yet but the one line its clone or create was sent
+with, naming the run's job (`build_notes`), so its first write is the build's record, or a build's, a golden's or a
+template's record naming its own UUID and the run's job, for the build's writes, its stop and
 its deletion where the build fails; and `aged(member)`, an image of this engine's whose age alone may delete it: a
 golden, a template whose record is a golden's, or a build VM a run left, whose record is a build's or a golden's, each
 naming its own UUID and carrying it alone. Its age is its caller's to judge, by proxmox.py's `golden_collectable` and

@@ -232,13 +232,13 @@ class Files(Proxmox):
         config: Mapping[str, str | int] | None = None,
     ) -> Task:
         """POST a VM at vmid on node, in pool, named name, its disk (scsi0) imported onto storage from image, an import
-        volume, cdrom, an iso volume, as its CD-ROM (ide2), with description and config (CREATE_KEYS); the Task. Never
-        tags (TAGS_AFTER). Exists where vmid is taken."""
+        volume, with discard on as E12's import has it, cdrom, an iso volume, as its CD-ROM (ide2), with description and
+        config (CREATE_KEYS); the Task. Never tags (TAGS_AFTER). Exists where vmid is taken."""
         node, vmid, pool, storage = _name(node, "node"), _vmid(vmid), _name(pool, "pool"), _name(storage, "storage")
         if not isinstance(name, str) or not VM_NAME.fullmatch(name):
             raise ValueError("a VM's name is one Proxmox takes: letters, digits, dots and dashes")
         form: dict[str, str | int] = {"vmid": vmid, "name": name, "pool": pool}
-        form["scsi0"] = f"{storage}:0,import-from={_volume(image, 'import', DISKS)}"
+        form["scsi0"] = f"{storage}:0,import-from={_volume(image, 'import', DISKS)},discard=on"
         if cdrom is not None:
             form["ide2"] = f"{_volume(cdrom, 'iso')},media=cdrom"
         if description is not None:
@@ -258,8 +258,9 @@ class Files(Proxmox):
 
     def cloud_init_drive(self, vm: Owned, storage: str) -> None:
         """PUT vm's CD-ROM (ide2), an Owned's, made a cloud-init drive on storage, its first card's address by DHCP,
-        with the digest vm was owned on: the seed's place taken once the build VM stopped (§16.4). Asks VM.Config.CDROM
-        on the VM (X8), and VM.Config.Cloudinit."""
+        with the digest vm was owned on: the seed's place taken once the build VM stopped (§16.4). Asks
+        VM.Config.CDROM and VM.Config.Cloudinit on the VM for ide2 (qemu-server, as X8 read it), and VM.Config.Cloudinit
+        for ipconfig0."""
         node, vmid = _owned(vm)
         form = {"ide2": f"{_name(storage, 'storage')}:cloudinit", "ipconfig0": "ip=dhcp", "digest": vm.digest}
         self._send("PUT", f"nodes/{node}/qemu/{vmid}/config", vmid, form=form)
