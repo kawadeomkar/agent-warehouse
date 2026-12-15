@@ -53,6 +53,7 @@ from test_aw_guest_helper import FLOOR, FLOOR_CHECK, _floor_python, _ran
 from claude_vm.fleet import paths
 from claude_vm.guest import bundle, keylines, keys, remote
 from claude_vm.guest.helper import keylines as verb
+from claude_vm.guest.helper import keylines_read as reader
 from claude_vm.runs import job as jobs
 from claude_vm.schema import patterns
 from claude_vm.ssh import runner
@@ -61,6 +62,7 @@ FLEET = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b"
 CONTROLLER = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
 PRODUCT = f"agent-warehouse:fleet={FLEET}:controller={CONTROLLER}"
 VERB_FILE = REPO / "lib" / "claude_vm" / "guest" / "helper" / "keylines.py"
+READER_FILE = REPO / "lib" / "claude_vm" / "guest" / "helper" / "keylines_read.py"
 ENGINE_FILE = REPO / "lib" / "claude_vm" / "guest" / "keylines.py"
 ACCOUNT = "dev"
 WORD = ".ssh/authorized_keys"
@@ -161,16 +163,16 @@ def test_a_line_s_key_is_read_as_keys_py_reads_it_and_the_helper_s_patterns_are_
             assert verb.fingerprint(ours[0]) == theirs.fingerprint, line
     assert verb.parsed(C) == (_blob(CTL), False, PRODUCT)
     assert verb.parsed(_key(CTL, PRODUCT, "restrict")) == (_blob(CTL), True, PRODUCT)
-    assert (verb._TYPE, verb._DATA, verb._OPTIONS, verb.RSA_SHA2) == (
+    assert (reader._TYPE, reader._DATA, reader._OPTIONS, reader.RSA_SHA2) == (
         keys._TYPE,
         keys._DATA,
         keys._OPTIONS,
         keys.RSA_SHA2,
     )
     assert verb.FINGERPRINT.pattern == keys.FINGERPRINT.pattern
-    assert verb.UUID == patterns.PATTERNS["fleet_id"].text
+    assert reader.UUID == patterns.PATTERNS["fleet_id"].text
     assert verb.ACCOUNT.pattern == patterns.PATTERNS["account"].text
-    assert verb.COMMENT.fullmatch(PRODUCT) and not verb.COMMENT.fullmatch(PRODUCT.upper())
+    assert reader.COMMENT.fullmatch(PRODUCT) and not reader.COMMENT.fullmatch(PRODUCT.upper())
     assert verb.lines_of(b"a\n\nb") == [b"a\n", b"\n", b"b"] and verb.lines_of(b"a\r\n") == [b"a\r\n"]
 
 
@@ -185,7 +187,7 @@ def test_a_file_s_name_is_expanded_as_sshd_expands_it() -> None:
         ("%h/%k", None),
         ("keys%", None),
     ):
-        assert verb.expanded(word, home, ACCOUNT, 1000) == path, word
+        assert reader.expanded(word, home, ACCOUNT, 1000) == path, word
 
 
 # ---------------------------------------------------------------- M-5's case 4, in this process ----
@@ -270,7 +272,7 @@ def test_what_is_not_a_regular_file_of_the_account_s_own_is_refused_and_a_missin
     os.link(path, tmp_path / "second-name")
     assert _removed(home, CTL) == {"file": WORD, "state": "refused", "why": "hard-links", "left": 1}
     (tmp_path / "second-name").unlink()
-    path.write_bytes(C.encode() + b"\n" + b"#" * verb.MOST)
+    path.write_bytes(C.encode() + b"\n" + b"#" * reader.MOST)
     assert _removed(home, CTL) == {"file": WORD, "state": "refused", "why": "too-big"}
     path.write_text(f"{C}\n{P}\n")
     monkeypatch.setattr(os, "getuid", lambda: os.geteuid() + 1)
@@ -341,7 +343,7 @@ def test_two_removals_at_once_lose_no_line(tmp_path, monkeypatch) -> None:
     """The first removal, its file read, holds until the second has read it too or a half second has passed: with the
     lock on the folder the second waits for the first's rename and reads what it wrote, so both lines go."""
     home, path = _home(tmp_path, f"{C}\n{P}\n{_key(OTHER)}\n".encode())
-    real, second_read, answers = verb._read, threading.Event(), {}
+    real, second_read, answers = verb.read, threading.Event(), {}
     first = threading.current_thread()
 
     def second() -> None:
@@ -360,7 +362,7 @@ def test_two_removals_at_once_lose_no_line(tmp_path, monkeypatch) -> None:
             second_read.set()
         return found
 
-    monkeypatch.setattr(verb, "_read", read)
+    monkeypatch.setattr(verb, "read", read)
     answers["first"] = _removed(home, CTL)
     other.join(timeout=10)
     assert answers == {
@@ -471,9 +473,13 @@ def test_the_verb_s_own_time_ending_a_removal_leaves_no_temporary_file(tmp_path)
     asked = json.dumps({"account": ACCOUNT, "files": [WORD], "remove": [_fp(CTL)], "keep": []})
     program = f"""
 import importlib.util, json, os, sys, time
-spec = importlib.util.spec_from_file_location("keylines", {str(VERB_FILE)!r})
-verb = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(verb)
+for name in ("ansible", "ansible.module_utils"):
+    sys.modules[name] = type(sys)(name)
+for name, path in (("ansible.module_utils.keylines_read", {str(READER_FILE)!r}), ("keylines", {str(VERB_FILE)!r})):
+    spec = importlib.util.spec_from_file_location(name, path)
+    sys.modules[name] = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(sys.modules[name])
+verb = sys.modules["keylines"]
 verb.DEADLINE = 0.3
 os.fsync = lambda *given: time.sleep(10)
 sys.exit(verb.main("remove", json.loads({asked!r}), {str(home)!r}))
@@ -487,7 +493,9 @@ sys.exit(verb.main("remove", json.loads({asked!r}), {str(home)!r}))
 def test_the_verbs_run_on_python_3_10(tmp_path) -> None:
     floor, env = _floor_python(tmp_path / "empty")
     packed = bundle.sources(keylines.LIST)
-    assert list(packed) == ["keylines", bundle.DISPATCHER] and packed["keylines"] == VERB_FILE.read_text()
+    read_as = "ansible.module_utils.keylines_read"
+    assert list(packed) == [read_as, "keylines", bundle.DISPATCHER] and packed["keylines"] == VERB_FILE.read_text()
+    assert packed[read_as] == READER_FILE.read_text()
     assert all(bundle.sources(each) == packed for each in (keylines.CONNECTION, keylines.FILES, keylines.REMOVE))
     checked = _ran([*floor, "-I", "-B", "-c", FLOOR_CHECK], json.dumps(packed), env)
     assert (checked.returncode, checked.stderr) == (0, b""), checked.stderr.decode()[-3000:]
@@ -495,8 +503,13 @@ def test_the_verbs_run_on_python_3_10(tmp_path) -> None:
     content = f"{C}\n{P}\n"
     program = f"""
 import json, os, sys, tempfile
-verb = type(sys)("keylines")
-exec(compile(sys.stdin.read(), "keylines.py", "exec"), verb.__dict__)
+packed = json.loads(sys.stdin.read())
+for name in ("ansible", "ansible.module_utils"):
+    sys.modules[name] = type(sys)(name)
+for name in ("ansible.module_utils.keylines_read", "keylines"):
+    sys.modules[name] = type(sys)(name)
+    exec(compile(packed[name], name, "exec"), sys.modules[name].__dict__)
+verb = sys.modules["keylines"]
 home = tempfile.mkdtemp()
 os.makedirs(os.path.join(home, ".ssh"))
 with open(os.path.join(home, ".ssh", "authorized_keys"), "w") as made:
@@ -506,7 +519,7 @@ found += [verb.listed(".ssh/authorized_keys", home, "dev"), verb.files("dev", "/
 found += [verb.connection("192.0.2.7 50000 2001:db8::3 2222")]
 print(json.dumps(found))
 """
-    ran = _ran([*floor, "-I", "-B", "-c", program], VERB_FILE.read_text(), env)
+    ran = _ran([*floor, "-I", "-B", "-c", program], json.dumps(packed), env)
     assert (ran.returncode, ran.stderr) == (0, b""), ran.stderr.decode()[-3000:]
     removed, listed, files, connection = json.loads(ran.stdout)
     assert removed == {"file": WORD, "state": "removed", "removed": 1}

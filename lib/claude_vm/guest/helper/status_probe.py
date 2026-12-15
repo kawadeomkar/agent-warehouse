@@ -29,8 +29,12 @@ from ansible.module_utils.agent_warehouse import (  # pyrefly: ignore[missing-im
     version_key,
 )
 from ansible.module_utils.git_checkouts import read as read_checkout  # pyrefly: ignore[missing-import]
+from ansible.module_utils.keylines_read import listed as key_lines  # pyrefly: ignore[missing-import]
 
 APT_GET = "/usr/bin/apt-get"
+# §16.10
+KEY_FILES = (".ssh/authorized_keys", ".ssh/authorized_keys2")
+UNLISTED_MOST = 64
 INST = re.compile(r"^Inst (\S+) .*\(([^)]*)\)")
 # §7.7
 SECURE_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/snap/bin"
@@ -489,10 +493,11 @@ def _key_of(line: str) -> tuple[str, str] | None:
     return rest[0], rest[1]
 
 
-def authorized(asked: dict[str, Any], home: str) -> dict[str, list[str]]:
+def authorized(asked: dict[str, Any], home: str) -> dict[str, list[Any]]:
     """The keys of asked's list, "<type> <base64>" each, that no line of the user's authorized_keys lets in as sshd
     reads it (_key_of), by their SHA256 fingerprints, compared by type and base64 alone: a file that is not there holds
-    none. Only aw status asks it."""
+    none; and each key line of KEY_FILES (keylines_read's listed) whose key the list does not hold, by its file and
+    fingerprint, UNLISTED_MOST at most. Only aw status asks it."""
     try:
         with open(os.path.join(home, ".ssh", "authorized_keys"), "rb") as handle:
             text = handle.read(1 << 20).decode("utf-8", "replace")
@@ -501,17 +506,28 @@ def authorized(asked: dict[str, Any], home: str) -> dict[str, list[str]]:
     # §7.7
     held = {key for key in (_key_of(line) for line in text.split("\n")) if key is not None}
     missing: list[str] = []
+    named: set[str] = set()
     for key in asked.get("listed") or ():
         words = str(key).split()
-        if len(words) < 2 or (words[0], words[1]) in held:
+        if len(words) < 2:
             continue
         try:
             blob = base64.b64decode(words[1], validate=True)
         except (binascii.Error, ValueError):
             continue
         digest = base64.b64encode(hashlib.sha256(blob).digest()).decode().rstrip("=")
-        missing.append(f"SHA256:{digest}")
-    return {"missing": missing}
+        named.add(f"SHA256:{digest}")
+        if (words[0], words[1]) not in held:
+            missing.append(f"SHA256:{digest}")
+    account = pwd.getpwuid(os.getuid()).pw_name
+    unlisted: list[dict[str, str]] = []
+    for word in KEY_FILES:
+        found = key_lines(word, home, account)
+        for line in found.get("lines", []) if found.get("state") == "read" else []:
+            entry = {"file": word, "fingerprint": line["fingerprint"]}
+            if line["fingerprint"] not in named and entry not in unlisted:
+                unlisted.append(entry)
+    return {"missing": missing, "unlisted": unlisted[:UNLISTED_MOST]}
 
 
 def user_reads(

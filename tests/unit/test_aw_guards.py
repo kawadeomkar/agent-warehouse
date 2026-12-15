@@ -2037,14 +2037,15 @@ def test_a_package_of_the_group_is_scanned_and_blocked_by_its_import_name(monkey
 
 def _packed_by_their_ansible_name() -> tuple[set[str], tuple[str, ...]]:
     """The helper's files that import one another by the names a module of Ansible's imported them by
-    (ansible.module_utils.<name>), with the verbs whose scripts define them so (bundle.MODULES' and the probe's): K28a
-    moved them into guest/helper/, where no import by their own dotted name finds what they import."""
-    verbs = (*bundle.MODULES, "probe")
+    (ansible.module_utils.<name>), with the verbs whose scripts define them so (bundle.MODULES', the probe's and those
+    of a file with NEEDS): K28a moved them into guest/helper/, where no import by their own dotted name finds them."""
+    needing = tuple(verb for verb, (_, name) in bundle.OWN.items() if name in bundle.NEEDS)
+    verbs = (*bundle.MODULES, "probe", *needing)
     files = {
         path
         for verb in verbs
         for name, path in bundle._files(verb).items()
-        if name.startswith("ansible.") or name in bundle.MODULES
+        if name.startswith("ansible.") or name in bundle.MODULES or name in bundle.NEEDS
     }
     modules = {".".join(path.relative_to(REPO / "lib").with_suffix("").parts) for path in files}
     return modules, verbs

@@ -275,8 +275,8 @@ lib/claude_vm/guest/              inside a machine: the helper, the system layer
                                   wiring.py, the play's variables for one machine, a pure function of the settings;
                                   desired.py, what a machine should be as a digest, the table of what the helper's
                                   present (helper/present.py) reads of it, and whether layer 1 runs;
-                                  keys.py, one key taken off a machine's account by its fingerprint, through a
-                                  one-task play of its own, plays/remove_key.yml; export.py, a save of what of a
+                                  keys.py, a person's keys read as sshd reads them, and what bars one from being
+                                  taken off (deploy --remove-key, through keylines.py); export.py, a save of what of a
                                   machine's Claude Code sessions exists only there, its tar received under bounds;
                                   image.py, what a golden image carries: its build's steps, the generalise play and its
                                   key; signin/tailscale.py, Tailscale's web login, one up an attempt, its page read once;
@@ -291,7 +291,7 @@ lib/claude_vm/guest/              inside a machine: the helper, the system layer
                                   marker.py, a machine's adoption marker: its three lines, and its read, write and
                                   remove by the helper's verbs in helper/marker.py; keylines.py, an account's key
                                   lines on a machine, listed by fingerprint and removed by key, by the helper's
-                                  verbs in helper/keylines.py;
+                                  verbs in helper/keylines.py and helper/keylines_read.py, its reading half;
                                   bundle.py, the helper of helper/ (below) as one script for a machine's standard
                                   input;
                                   ansible/filter_plugins/aw_filters.py, the system play's
@@ -301,7 +301,8 @@ lib/claude_vm/guest/              inside a machine: the helper, the system layer
 lib/claude_vm/guest/helper/       the helper's files, programs for a machine that the engine never imports (§16.10):
                                   main.py, its dispatcher, and its verbs present.py, held.py (the probe as the
                                   reader's key runs it, its input held), clones.py, export.py,
-                                  signin.py, marker.py and keylines.py;
+                                  signin.py, marker.py and keylines.py; keylines_read.py, the key lines' reading
+                                  half, which the keylines verbs and status's probe carry;
                                   basic.py, its stand-in of Ansible's AnsibleModule, by which aw code's modules
                                   beside it run by their own main (§7.6): claude_sessions_info, git_checkouts_info
                                   (reads, here and on the VM), claude_sessions_copy (the VM's copies, their four
@@ -361,8 +362,8 @@ tests/
 molecule/
   system/                         the system play in a container, converged by its layer-1 child from
                                   converge.py, the scenario's driver, over the child's test-only connection; its
-                                  side effect whether a configure leaves layer 1 out, by skip.py, then a key kept
-                                  and one taken off by remove_key.py, through guest/keys.py;
+                                  side effect whether a configure leaves layer 1 out, by skip.py, then the keys the
+                                  list does not name kept by a converge;
                                   last, an image's system layer and the generalise play by image_build.py
   marker/                         the new engine's adoption marker as root in a container: driver.py, the helper's
                                   marker verbs run there through docker exec, and race.py, readers racing two writers

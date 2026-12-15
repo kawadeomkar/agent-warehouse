@@ -413,12 +413,16 @@ def test_once_a_configure_took_its_key_off_its_line_to_run_again_names_no_remove
     assert "its key not taken off" in report and report.endswith("give them again (vm_cores)."), report
     assert run.next_steps() == [printer.line(before.verb, before.values, refused=False, host_flag="")]
 
-    async def remove(*_, **__):
-        return SimpleNamespace(lines=1, fingerprint=FINGERPRINT)
+    word = ".ssh/authorized_keys"
 
-    monkeypatch.setattr(configure.keys, "remove", remove)
-    holds = configure.keys.Holding(FINGERPRINT, ("a key's line",), frozenset({0}))
-    asyncio.run(configuring._remove_key(None, holds))  # type: ignore[arg-type]
+    async def remove(*_, **__):
+        return configure.keylines.Removed((configure.keylines.File(word, "removed", count=1),), "sshd")
+
+    monkeypatch.setattr(configure.keylines, "remove", remove)
+    line = configure.keylines.KeyLine(word, 1, FINGERPRINT, False, None, None, False)
+    listed = configure.keylines.Listed((configure.keylines.File(word, "read"),), (line,), "sshd", ())
+    holds = configure.keylines.Holding(FINGERPRINT, listed)
+    asyncio.run(configuring._remove_key(SimpleNamespace(account="dev"), holds))  # type: ignore[arg-type]
     counts = SimpleNamespace(unreachable=0, failed=0, recap=0)
     ended = SimpleNamespace(counts=counts, status=0, said="", quiet=False)
     said = configuring._failed(ended)  # type: ignore[arg-type]

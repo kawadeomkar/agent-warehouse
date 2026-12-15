@@ -176,6 +176,7 @@ LINES: Final[dict[str, tuple[str, Mapping[str, object]]]] = {
     "repair": ("deploy", {"names": [PLACEHOLDER], "only": "provision", "set": ["proxmox_vm_force_update=true"]}),
     "ssh_config": ("deploy", {"only": "ssh-config"}),
     "configure": ("deploy", {"names": [PLACEHOLDER], "only": "configure"}),
+    "remove_key": ("deploy", {"names": [PLACEHOLDER], "only": "configure", "remove_key": printer.PLACEHOLDER}),
     "claude_code": ("deploy", {"names": [PLACEHOLDER], "tags": "claude_code"}),
     "tailscale": ("deploy", {"names": [PLACEHOLDER], "tags": "tailscale"}),
     "template": ("deploy", {"only": "template"}),

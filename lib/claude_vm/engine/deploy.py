@@ -188,7 +188,7 @@ def refusal(values: Mapping[str, object]) -> str | None:
     only = stage_of(values)
     if values.get("remove_key") not in (None, "") and only != configure.STAGE:
         return said(
-            "error: --remove-key takes a key off each VM's account in a configure alone: {configure}",
+            "error: --remove-key takes a key off each machine's account in a configure alone: {configure}",
             {"configure": Line("deploy", {"only": configure.STAGE}, host_flag="")},
         )
     return None

@@ -285,6 +285,27 @@ missing file made 0600 and `~/.ssh` 0700, a newline given to a last line first) 
 `rewritten` holds the lock and the replace for. `tests/unit/test_aw_keylines.py` holds it in its own process, on a
 Python 3.10, on F30's stand-in machines, and with a real `sshd` on a lane for the `Match` blocks.
 
+The reading half (card J19) is a file of its own, `lib/claude_vm/guest/helper/keylines_read.py`: a line read as sshd
+reads it, its key's fingerprint, a word expanded, a file opened read-only (its folder `O_DIRECTORY`, the file
+`O_RDONLY | O_NOFOLLOW | O_NONBLOCK`), and a file's key lines listed (`listed`). The four verbs carry it before their
+own file (`bundle.NEEDS`), and aw status's probe carries it with its own three files, so that the probe's script, held
+to reads, carries no writer: `keylines.py`, with `rewritten`, its lock and its replace, is never in it. `deploy --only
+configure --remove-key <fingerprint>` reads and removes through these verbs on a VM and on an adopted machine alike:
+`holding(target, fingerprint, ...)` refuses as 3.0 did before it reads anything (`keys.held`, then `keys.refusal`: a
+key `vm_ssh_public_keys` lists, one this computer's ssh offers, by the run's environment and then `ssh -G`), lists the
+account's files, and fails the machine where a file could not be read, since a line there could still hold the key;
+then `remove(target, given=Given((fingerprint,)))` takes the key's lines out of each file that holds one. `Given` is
+the fingerprint the person typed on the command line for every machine the run names, which a VM, with no listed name
+to type, takes as an adopted machine does; never a fingerprint the product read on another machine. The run says, for
+each account, how many lines it took out of which file (`~/.ssh/authorized_keys2` or a file sshd names elsewhere), the
+default files' sentence where sshd -T could not be asked, and `STILL_OPEN`; a file left holding a line (another
+account's, one that could not be written) fails the machine, said, after what was taken. aw status's probe lists, as
+the VM user in its child, the key lines of the two default files alone (`KEY_FILES`), never `sshd -T`, which is not one
+of its programs (`ALLOWED`) and needs root, and names each line whose key `vm_ssh_public_keys` does not list by its
+file and fingerprint (`unlisted`, 64 at most); `status/lines.py`'s `unlisted_keys` says them in one line with
+`--remove-key`'s form, on a VM and a listed machine alike. J13a's `controllers` record, which would name a
+controller's own key line as listed, is not built yet: until it is, a controller's line is named like any other.
+
 **A save of a machine's sessions.** `lib/claude_vm/guest/export.py`'s `save(job, target, folder, vm=, manifest=, ...)`
 saves what of a machine's Claude Code sessions exists only there, as 2.x's destroy play's save did
 (gone with K24); when and around what it runs is the destroy's (`engine/destroy.py`'s save, [§16.4](4-engine.md#164-engine--the-workflows-one-module-a-verb)). It is run as the machine's account, never
@@ -1361,17 +1382,13 @@ listed line and finds no line `sshd` reads as another key's (`tests/unit/test_aw
 And nothing of the engine sends Proxmox's `sshkeys` but the create's settings call (`create.settings_call`), since a
 changed `sshkeys` makes a living VM's next start a new cloud-init instance; the same test holds it by a scan. Taking a
 key off is an act of its own, never the side effect of two lists that differ: `aw deploy --only configure --remove-key
-<fingerprint>`, whose `lib/claude_vm/guest/keys.py` `remove(job, target, fingerprint, ...)` reads the account's
-`~/.ssh/authorized_keys` through the runner, finds each line whose key has that SHA256 fingerprint (read as `sshd` reads
-it: options in front skipped, a quoted one whole, a backslash escaping a quote alone, an RSA key under `rsa-sha2-256` or
-`rsa-sha2-512` its key, a line commented out no key's), and takes those lines off with `ansible.builtin.lineinfile`,
-`state: absent`, in a one-task play of its own, `lib/claude_vm/guest/plays/remove_key.yml`, which layer 1's child runs
-as the account, never as root (`layer1.PLAY_NAMES` holds its one variable, the key's pattern, given in the play's
-variables file, which no template reads). The pattern is the key's type and base64 at the place `sshd` reads a key,
-within one line, so a line of another key whose option or comment names this one is kept; `lineinfile` writes through a
-linked `~/.ssh` and keeps the file's mode. The file is read again after, and must be what it was less those lines.
-A fingerprint on no line is no key to take off: nothing is run or changed, and the VM is said to hold none and goes
-on, since a VM may never have held the key of a computer that is lost. Refused with nothing changed: a key the list
+<fingerprint>` takes each line whose key has that SHA256 fingerprint out of every file sshd reads for the account,
+through the key lines' verbs above (`keylines.holding`, then `keylines.remove` with `Given`; card J19), as the account,
+never as root, every other byte of each file kept. A line's key is read as `sshd` reads it: options in front skipped, a
+quoted one whole, a backslash escaping a quote alone, an RSA key under `rsa-sha2-256` or `rsa-sha2-512` its key, a line
+commented out no key's; a line of another key whose option or comment names this one is kept. A fingerprint on no line
+is no key to take off: nothing is run or changed, and the VM is said to hold none in the files it read and goes on,
+since a VM may never have held the key of a computer that is lost. Refused with nothing changed: a key the list
 names, which the next configure would put back; and a key this computer's ssh offers the machine, which the run may be
 using. What ssh offers is asked of ssh for each
 machine (`runner.shown`, `ssh -G` with the machine's whole line: the product's options, `vm_ssh_options`, the person's

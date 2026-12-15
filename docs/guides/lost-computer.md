@@ -111,12 +111,15 @@ For another host, give `--host <name>` to both `aw` commands. `aw init` at a ter
 holds no secret of the token (`aw vault token --remove`, then `aw init`): it asks whether to make the token's secret
 again or use another pool, and on the first runs the script over root SSH and puts the secret into the vault.
 
-### 5. The lost key off every VM
+### 5. The lost key off every VM and machine
 
-First its fingerprint. Every VM the lost computer reached holds its key, so a VM this computer reaches lists it,
-each key's fingerprint and then its comment, which is most often the account and the computer that made it:
+First its fingerprint. Every VM and adopted machine the lost computer reached holds its key, so `aw status` names it:
+each key line of the account that `vm_ssh_public_keys` does not list, by its fingerprint and the file it is in, one
+line for each VM and machine. A VM this computer reaches lists them too, each key's fingerprint and then its comment,
+which is most often the account and the computer that made it:
 
 ```bash
+aw status                                          # ... no list names log in (SHA256:... in .ssh/authorized_keys)
 ssh alpha ssh-keygen -lf .ssh/authorized_keys      # 256 SHA256:... comment (ED25519): the SHA256: word
 ssh-keygen -lf lost.pub                            # the same, from the line you copied, where you copied one
 ```
@@ -131,19 +134,22 @@ aw settings vm_ssh_public_keys --value "<every other line, comma-separated>"
 aw deploy --only configure --remove-key <fingerprint>
 ```
 
-The configure takes each line of that key off the account's `~/.ssh/authorized_keys` on every running VM, before
-anything else, and says how many lines it took off each; every other line stays. It refuses, before it starts, a key
+The configure takes each line of that key out of every file sshd reads for the account on every running VM and every
+adopted machine, `~/.ssh/authorized_keys2` and a file `sshd_config` names elsewhere among them, before anything else,
+and says how many lines it took out of each file; every other line stays, byte for byte. Where sshd cannot be asked
+which files it reads (sudo asks a password the run does not have), it reads `~/.ssh/authorized_keys` and
+`~/.ssh/authorized_keys2`, and says so: a file named elsewhere may still hold the key. A file it cannot read or change
+fails that VM, named. It refuses, before it starts, a key
 the list still holds, and one this computer's own ssh offers the VMs (run it from a computer that never held the lost
 key). A VM that never had the key is passed over, the run saying that no line there holds it, with nothing changed there
-and nothing else run for it. A stopped
+and nothing else run for it. A session that logged in with the key before keeps working until it ends. A stopped
 VM keeps the key, and the run names it with its line: start it in Proxmox, then run that line,
 `aw deploy beta --only configure --remove-key <fingerprint>` for a VM named beta.
 
-The fingerprints the first command lists are every key of the file where this product puts the account's keys. A
-key there that is none of yours was added from the lost computer, or by someone with it: take it off the same way,
-one fingerprint a run. sshd also reads `~/.ssh/authorized_keys2` by default, which nothing of the product writes, so
-look there too (`ssh alpha ssh-keygen -lf .ssh/authorized_keys2`, which says the file is not there where none is),
-and take a line off there by hand. The lost computer was root on the VM, so other accounts' files and more could
+A key `aw status` names that is none of yours was added from the lost computer, or by someone with it: take it off the
+same way, one fingerprint a run; one that is yours, add to `vm_ssh_public_keys`. Status reads the two files sshd reads
+by default; a file `sshd_config` names elsewhere, the configure reads, as root, when it takes a key off. The lost
+computer was root on the VM, so other accounts' files and more could
 have been changed: where you cannot tell, build the VM again ([Tearing down](destroy.md)).
 
 ### 6. The lost key out of Proxmox's copy

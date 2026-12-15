@@ -312,11 +312,14 @@ def test_an_unapplied_change_is_said_where_the_record_s_digest_is_not_the_one_th
 
 def test_every_line_names_aw_and_parses_back_through_the_one_check(made, home, tmp_path) -> None:
     # Each line the model and the drawing name, printed whole for one host and for a host of several, read back by the
-    # one check as the words it was printed from (the code form's placeholders aside, which name no value).
+    # one check as the words it was printed from (the code form's placeholders aside, which name no value; the key
+    # form's given a fingerprint).
     for host in ("", "nuc"):
         for key, line in status_inputs.lines(host).items():
             words = shlex.split(line)
             assert words[0] == "aw" and (not host or "--host" in words or words[1] == "help"), line
+            if key == "remove_key":
+                words = ["SHA256:" + "A" * 43 if word == "<fingerprint>" else word for word in words]
             if key != "code_form":
                 assert parse.read(words[1:]).verb == words[1], line
     # A report of a fleet with every kind of line this reader adds: none names just, and each command that names the
@@ -560,9 +563,11 @@ def test_a_vm_s_cloud_init_keys_are_no_drift_on_aw_s_road(made, home, tmp_path, 
 
 def test_a_listed_key_missing_from_the_vm_user_s_account_is_said_with_its_configure_line(made, home, tmp_path) -> None:
     """Card G50: the probe reads the account's authorized_keys and compares each listed key by its type and base64;
-    one there behind options and under another comment is there, one added by hand is no matter, one missing is said
-    by its fingerprint, with the configure that puts it there."""
-    held, gone, own = _made_up_key(), _made_up_key(), _made_up_key()
+    one there behind options and under another comment is there, one missing is said by its fingerprint, with the
+    configure that puts it there. Card J19: a key line of the files sshd reads by default that no list names, one
+    added by hand and one in authorized_keys2, each named by its fingerprint and file in one line, with deploy
+    --remove-key's form; every file as it was."""
+    held, gone, own, second = _made_up_key(), _made_up_key(), _made_up_key(), _made_up_key()
     alpha = machine(tmp_path / "machines", "alpha")
     planted(made.base, 9010, alpha)
     recorded(made.base, (9010,))
@@ -571,14 +576,26 @@ def test_a_listed_key_missing_from_the_vm_user_s_account_is_said_with_its_config
     (alpha.home / ".ssh" / "authorized_keys").write_text(
         f'no-pty,from="10.0.0.1" {held} other@comment\n{own} by-hand\n'
     )
+    (alpha.home / ".ssh" / "authorized_keys2").write_text(f"{held} listed\n\n{second} in-the-second\r\n")
+    before = {path.name: (path.read_bytes(), path.stat().st_mtime_ns) for path in (alpha.home / ".ssh").iterdir()}
     listed = [f"{held} dev@mac", f"{gone} dev@laptop"]
     words = ("alpha", "--json", "--only", "access", "--set", f"vm_ssh_public_keys={json.dumps(listed)}")
     report = _report(_aw(made, home, tmp_path, *words, first=ssh_stand_in(tmp_path / "ssh", [alpha])))
-    missing = guest_keys.parsed(gone).fingerprint
-    assert report["vms"][0]["ssh"]["keys"] == {"missing": [missing]}, report["vms"][0]["ssh"]
-    [item] = [item for item in report["attention"] if "vm_ssh_public_keys" in item["text"]]
+    missing, by_hand, unlisted = (guest_keys.parsed(one).fingerprint for one in (gone, own, second))
+    named = [
+        {"file": ".ssh/authorized_keys", "fingerprint": by_hand},
+        {"file": ".ssh/authorized_keys2", "fingerprint": unlisted},
+    ]
+    assert report["vms"][0]["ssh"]["keys"] == {"missing": [missing], "unlisted": named}, report["vms"][0]["ssh"]
+    [item] = [item for item in report["attention"] if "a key of vm_ssh_public_keys" in item["text"]]
     assert item["level"] == "todo" and f"a key of vm_ssh_public_keys is not on its account ({missing})" in item["text"]
     assert item["command"].endswith("aw deploy alpha --only configure"), item
+    [item] = [item for item in report["attention"] if "no list names" in item["text"]]
+    both = f"({by_hand} in .ssh/authorized_keys, {unlisted} in .ssh/authorized_keys2)"
+    assert item["level"] == "todo" and f"2 key lines of its account that no list names log in {both}" in item["text"]
+    assert "aw deploy alpha --only configure --remove-key <" in item["text"], item
+    after = {path.name: (path.read_bytes(), path.stat().st_mtime_ns) for path in (alpha.home / ".ssh").iterdir()}
+    assert after == before
 
 
 def test_the_keys_read_is_said_as_the_account_s_keys_or_as_not_read_and_today_s_reads_none() -> None:
@@ -587,6 +604,15 @@ def test_the_keys_read_is_said_as_the_account_s_keys_or_as_not_read_and_today_s_
     for user, keys in (
         ({"keys": {"missing": [fingerprint]}}, {"missing": [fingerprint]}),
         ({"keys": {"missing": []}}, {"missing": []}),
+        ({"keys": {"missing": [], "unlisted": []}}, {"missing": []}),
+        (
+            {"keys": {"missing": [], "unlisted": [{"file": ".ssh/authorized_keys2", "fingerprint": fingerprint}]}},
+            {"missing": [], "unlisted": [{"file": ".ssh/authorized_keys2", "fingerprint": fingerprint}]},
+        ),
+        (
+            {"keys": {"missing": [], "unlisted": [{"file": "/etc/shadow", "fingerprint": fingerprint}]}},
+            {"unread": "its answer could not be read: its key lines are not a list of files and fingerprints"},
+        ),
         (
             {"keys": {"missing": ["SHA256:short"]}},
             {"unread": "its answer could not be read: its keys are not a list of fingerprints"},

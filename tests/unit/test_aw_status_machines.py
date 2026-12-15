@@ -13,9 +13,11 @@ is 0, or 2 where a machine is unread, and nothing is written but the status cach
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import shutil
+import struct
 import time
 from pathlib import Path
 
@@ -31,6 +33,7 @@ from test_status import PROMISED_KEYS
 
 from claude_vm.cli import status, status_inputs, status_pool
 from claude_vm.fleet import hosts, paths, sealed, vaultkey
+from claude_vm.guest import keys as guest_keys
 from claude_vm.runs import children
 from claude_vm.secret import Secret
 from claude_vm.ssh import runner
@@ -166,15 +169,21 @@ def test_a_machine_is_read_by_the_probe_under_its_identity_and_one_not_keyed_is_
     """pi, keyed here, is read at its own address and port (2222, its row's too) as its own account, status's strict
     options first, its key checked under its identity in the product's file; the vault holds the VMs' password and
     pi's sudo asks one, yet it is asked with -n alone and given none. nas, not keyed, is never dialled and says how its
-    key is filed. The run's exit is the report's: nas unread."""
+    key is filed. The run's exit is the report's: nas unread. Card J19: a key line of pi's authorized_keys2 that no list
+    names is said by its fingerprint and file, in one line with deploy --remove-key's form, every file as it was."""
     pi = machine(tmp_path / "machines", "pi", account="me", sudo_password=PASSWORD)
     nas = machine(tmp_path / "machines", "nas")
     _listed(pi, nas, ports={"pi": 2222})
     _keyed(home, pi)
+    blob = struct.pack(">I", 11) + b"ssh-ed25519" + struct.pack(">I", 32) + bytes(32)
+    stray = f"ssh-ed25519 {base64.b64encode(blob).decode()}"
+    (pi.home / ".ssh").mkdir(mode=0o700, exist_ok=True)
+    (pi.home / ".ssh" / "authorized_keys2").write_text(f"# the owner's\n{stray} left behind\n")
+    before = {path.name: (path.read_bytes(), path.stat().st_mtime_ns) for path in (pi.home / ".ssh").iterdir()}
     where = paths.home(REPO)
     sealed.put(where, vaultkey.open(where, key_file="", key_command=()), "vm_password", Secret(PASSWORD))
     first = ssh_stand_in(tmp_path / "ssh", [pi, nas])
-    ran = _aw(made, home, tmp_path, "--json", "--only", "sign-ins,system,work", first=first)
+    ran = _aw(made, home, tmp_path, "--json", "--only", "access,sign-ins,system,work", first=first)
     report = _report(ran)
     assert ran.returncode == report["exit"] == 2, ran.stderr[-2000:]
     rows = {vm["name"]: vm for vm in report["vms"] if vm["kind"] == "machine"}
@@ -201,6 +210,15 @@ def test_a_machine_is_read_by_the_probe_under_its_identity_and_one_not_keyed_is_
     [said] = [item for item in report["attention"] if item["vm"] == "nas"]
     assert said["level"] == "unread" and "no host key of nas is filed here" in said["text"], said
     assert said["command"].endswith("deploy nas"), said
+    fingerprint = guest_keys.parsed(stray).fingerprint
+    assert {"file": ".ssh/authorized_keys2", "fingerprint": fingerprint} in read["ssh"]["keys"]["unlisted"], read["ssh"]
+    [named] = [item for item in report["attention"] if item["vm"] == "pi" and "no list names" in item["text"]]
+    assert (
+        f"{fingerprint} in .ssh/authorized_keys2" in named["text"]
+        and "deploy pi --only configure --remove-key <" in (named["text"])
+    ), named
+    after = {path.name: (path.read_bytes(), path.stat().st_mtime_ns) for path in (pi.home / ".ssh").iterdir()}
+    assert after == before
 
 
 def test_a_machine_is_read_where_proxmox_refuses_and_is_not_where_the_pool_lists_its_name(

@@ -27,7 +27,7 @@ if TYPE_CHECKING:
 
 REPO = Path(__file__).resolve().parents[3]
 UTILS = REPO / "lib" / "claude_vm" / "guest" / "helper"
-SOURCES = ("agent_warehouse", "git_checkouts", "status_probe")
+SOURCES = ("agent_warehouse", "git_checkouts", "keylines_read", "status_probe")
 # What the probe's connection may take: a VM whose root sends more is cut off, and said as not read.
 LINE_BYTES = 16 * 1024 * 1024
 SECONDS = 45

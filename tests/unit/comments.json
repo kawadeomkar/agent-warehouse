@@ -51,7 +51,7 @@
   "lib/claude_vm/guest/events.py": 20,
   "lib/claude_vm/guest/helper/clones.py": 8,
   "lib/claude_vm/guest/helper/main.py": 3,
-  "lib/claude_vm/guest/keys.py": 22,
+  "lib/claude_vm/guest/keys.py": 16,
   "lib/claude_vm/guest/layer1.py": 47,
   "lib/claude_vm/guest/layer2/__init__.py": 1,
   "lib/claude_vm/guest/layer2/claude_install.py": 25,

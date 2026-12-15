@@ -661,14 +661,13 @@ installed helper's path is replaced by the next converge, a change, and `verify.
 driver's record names, root's with its folder, mode 0755 (card F9). Then it holds the person's keys
 ([§16.10](engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2), "A person's keys"): two keys the list does
 not name put on the account, one commented out too and two lines of the second whose comment or forced command names the
-listed key, are kept by a third converge that changes nothing; then `molecule/system/remove_key.py` takes the first off
-through `guest/keys.py`'s `remove` whole, its two roads to the machine that need an SSH server swapped for the
-container's (the keys file read by `docker exec` as the account, and layer 1's child given its test-only connection as
-the account), and every other line, the file's mode and the listed key stay. Last, `verify.yml` builds an image's system
+listed key, are kept by a third converge that changes nothing; taking a key off is the key lines' verbs' (card J19),
+held by `tests/unit/test_aw_keylines.py` and `tests/unit/test_aw_keys.py` on real files, F30's stand-in machines and,
+on a lane, a real `sshd`. Last, `verify.yml` builds an image's system
 layer on the container ([§16.10](engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2), "An image"): a
 login of each kind the scrub deletes (a gh login it refuses, as the image scenario held until K24) and a host key put there,
 `molecule/system/image_build.py` runs the system play under the tag `image` and then `image.generalize` whole, told the
-machine is a container and its run given the test-only docker connection as `remove_key.py` gives `keys.remove`'s, and
+machine is a container and its run given the test-only docker connection as `converge.py` gives the system play's, and
 no host key, no login and no identity is left.
 
 The `marker` scenario runs no play on its container either: `molecule/marker/driver.py`, run here with Molecule's

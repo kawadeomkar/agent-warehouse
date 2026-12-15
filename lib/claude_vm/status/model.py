@@ -32,6 +32,7 @@ from ..proxmox import (
 from ..proxmox import proxmox_read_grant as grant
 from ..refs import NAME
 from ..text import and_list, one_line, plural
+from .lines import unlisted_keys
 
 # What status reads and makes has JSON's shape, not a record's: Proxmox's answers and a VM's (whose root chooses every
 # byte), the settings, what each host found (a host's child sends it back as JSON) and the report --json prints. A value
@@ -1060,6 +1061,10 @@ def _ssh_items(vm: Part, settings: Part, live: bool, now: float) -> list[Record]
         else:
             text = f"{listed} not on its account ({', '.join(missing)}): its configure puts them there"
             add("todo", text, printed_line(settings, "configure", "", name))
+    unlisted = keys.get("unlisted") if isinstance(keys, dict) else None
+    if unlisted:
+        form = f"aw deploy {name} --only configure --remove-key <fingerprint>{on}"
+        add("todo", unlisted_keys(list(unlisted), printed_line(settings, "remove_key", form, name)))
     unread = ssh.get("unread") or {}
     for part, said in (
         ("system", "its system"),

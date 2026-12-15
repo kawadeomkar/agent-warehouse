@@ -29,11 +29,12 @@ one it passes over by what the run reads ended skipped before it is reached, `Co
    it. Its Target is the route's (Route.targets, one VM a call, so that one refused fails that VM alone), its master
    made sure of (Route.ensure) and `true` run through the runner until it answers, for SSHD seconds at most; an sshd
    that answered and let no login in fails the VM at once (runner.ended_at_once), saying what to do.
-4. Where `--remove-key` names a key (`Plan.remove_key`), the lines that hold it read first (guest/keys.py's `holding`),
-   on each of the VM's accounts, the person's first where layer 1 logs in as the automation account (card F23): a key
-   `vm_ssh_public_keys` lists or one this computer's ssh offers fails the VM with why, nothing changed. Then, after
-   layer 1's decision, it is taken off each account that holds it by `remove`, a one-task play of layer 1's, before
-   anything else runs; said, with the lines it took, or that no line held it, the VM going on.
+4. Where `--remove-key` names a key (`Plan.remove_key`), the lines that hold it read first in every file sshd reads
+   for each of the VM's accounts (guest/keylines.py's `holding`), the person's first where layer 1 logs in as the
+   automation account (card F23): a key `vm_ssh_public_keys` lists or one this computer's ssh offers fails the VM with
+   why, nothing changed. Then, after layer 1's decision, they are taken out of each file that holds one
+   (keylines.remove) before anything else runs; said, with the lines taken out of each file, or that no line held it,
+   the VM going on; a file whose lines stay fails it, said.
 5. Layer 1, left out where `desired.decide` finds nothing for it to do: no --tags, no line holding a --remove-key's key
    (a VM that never held it is configured as without the flag), the record's digest the settings' and code's now, and
    every state the helper's present reads as the last converge left it, with nothing due (apt's upgrades, its lists'
@@ -77,7 +78,7 @@ from typing import TYPE_CHECKING
 
 from .. import sessions
 from ..fleet import overrides, registry
-from ..guest import keys, layer1, remote, system, wiring
+from ..guest import keylines, keys, layer1, remote, system, wiring
 from ..guest.layer2 import tailscale as vpn_join
 from ..pve.client import DigestMismatch, ProxmoxError
 from ..runs.stages import Declared, Stage, Step
@@ -193,8 +194,9 @@ NO_RECAP = (
     " again."
 )
 NO_HOME = "{name}: the home of its user {user} could not be read: {why}"
-KEY_TAKEN_OFF = "{name}: the key {fingerprint} was taken off its account ({lines} {noun} of ~/.ssh/authorized_keys)."
-KEY_NOT_HELD = "{name}: no line of ~/.ssh/authorized_keys holds the key {fingerprint}: there was nothing to take off."
+KEY_TAKEN_OFF = "{name}: the key {fingerprint} was taken off its account{s} ({taken})."
+KEY_NOT_HELD = "{name}: no line of {files} holds the key {fingerprint}: there was nothing to take off."
+KEY_LEFT = "the key {fingerprint} was not taken out of every file sshd reads: {left}"
 LEFT_AS_IT_IS = (
     "{name}: layer 1 did not run: its settings and code are those it last converged to, and every state it keeps reads"
     " as that converge left it; {again} runs it"
@@ -252,16 +254,24 @@ class Failed(Exception):
         self.own = own
 
 
+def _keys_file(word: str, account: str, many: bool) -> str:
+    """A file sshd reads keys from, by its word of AuthorizedKeysFile, as a sentence names it: from the account's home
+    where it is relative, ~/ before it, or ~<account>/ where many accounts are named."""
+    if word.startswith("/") or "%" in word:
+        return word
+    return f"~{account}/{word}" if many else f"~/{word}"
+
+
 # ---------------------------------------------------------------- what a run asks ----
 
 
 @dataclasses.dataclass(frozen=True)
 class Plan:
     """What a configure asks: its parts, in CONFIGURE_ROLES' order (every one where --tags named none), whether a
-    stopped VM is started first (the whole chain's --start; deploy --only configure never gives it), the
-    fingerprint of the key --remove-key takes off each VM's account, "" for none, --take-over (claims.take), and the
-    run's options as asked, which its take-over line repeats (claims.again); follows, the chain's sign-ins come next;
-    named, --tags named the parts, which runs layer 1 whatever its digest (§16.4)."""
+    stopped VM is started first (the whole chain's --start; deploy --only configure never gives it), the fingerprint of
+    the key --remove-key takes off each machine's account, "" for none, --take-over (claims.take), and the run's options
+    as asked, which its take-over line repeats (claims.again); follows, the chain's sign-ins come next; named, --tags
+    named the parts, which runs layer 1 whatever its digest (§16.4)."""
 
     parts: tuple[str, ...] = CONFIGURE_ROLES
     start: bool = False
@@ -672,9 +682,9 @@ class Configuring:
             await self._configure()
         except routes.Refused as refused:
             raise Failed(f"{self.name}: {refused.sentence}") from None
-        except (layer1.Refused, keys.Refused) as refused:
+        except (layer1.Refused, keys.Refused, keylines.Refused) as refused:
             raise Failed(f"{self.name}: {one_line(str(refused), None)}") from None
-        except keys.Failed as failed:
+        except keylines.Failed as failed:
             raise Failed(f"{self.name}: {one_line(str(failed), None)}", own=True) from None
         except DigestMismatch as error:
             filled = {"name": self.name, "why": fleet.sentence(error), "line": self.line()}
@@ -751,7 +761,7 @@ class Configuring:
         if self.plan.remove_key and person is None:
             person = await self._reach()
         holds = await self._holding(reached, person)
-        left = await self._left(reached, found, any(held.found for held in holds))
+        left = await self._left(reached, found, any(held.lines for held in holds))
         await self._remove_key(reached, *holds, person=person)
         ran = [*await self._system(reached, self.plan.system_parts, left=left)]
         whole = not left and stage_after(self.plan.parts) == FINISHED
@@ -1017,10 +1027,10 @@ class Configuring:
 
     # ------------------------------------------------------------ step 4: a key taken off ----
 
-    async def _holding(self, reached: runner.Target, person: runner.Target | None = None) -> list[keys.Holding]:
-        """--remove-key's key's lines on each of the VM's accounts, read before layer 1 is decided on (keys.holding):
-        the person's first where layer 1's account, reached, is another (person, card F23), then reached's; none
-        without the flag."""
+    async def _holding(self, reached: runner.Target, person: runner.Target | None = None) -> list[keylines.Holding]:
+        """--remove-key's key's lines on each of the VM's accounts, read before layer 1 is decided on
+        (keylines.holding): the person's first where layer 1's account, reached, is another (person, card F23), then
+        reached's; none without the flag."""
         if not self.plan.remove_key:
             return []
         self.step("key")
@@ -1029,40 +1039,73 @@ class Configuring:
         env = dict(self.host.environ)
         accounts = [reached] if person is None or person is reached else [person, reached]
         return [
-            await keys.holding(self.ctx.job, account, self.plan.remove_key, name=self.name, env=env, listed=listed)
+            await keylines.holding(
+                self.ctx.job,
+                account,
+                self.plan.remove_key,
+                name=self.name,
+                env=env,
+                listed=listed,
+                password=self.password(),
+                become_exe=SUDO,
+            )
             for account in accounts
         ]
 
     async def _remove_key(
-        self, reached: runner.Target, *holds: keys.Holding, person: runner.Target | None = None
+        self, reached: runner.Target, *holds: keylines.Holding, person: runner.Target | None = None
     ) -> None:
-        """--remove-key's key taken off each of the VM's accounts (guest/keys.py), before its system layer: a key of a
-        computer that is lost is the first thing a configure takes away. holds are each account's lines, as _holding
-        read them: the person's first where person is another account than reached (card F23), then reached's. An
-        account no line of which holds the key is passed over, and a VM none of whose accounts holds it goes on, said
-        (K14c)."""
+        """--remove-key's key taken out of every file sshd reads for each of the VM's accounts (keylines.remove), before
+        its system layer: holds are each account's lines, as _holding read them, the person's first where person is
+        another account than reached (card F23). An account none of whose files holds the key is passed over, and a VM
+        none of whose accounts holds it goes on, said (K14c); keylines.Failed where a file's lines stay."""
         if not holds:
             return
         accounts = [reached] if person is None or person is reached else [person, reached]
-        each = [
-            await keys.remove(
+        fingerprint, many = holds[0].fingerprint, len(accounts) > 1
+        taken: list[str] = []
+        said: list[str] = []
+        left: list[str] = []
+        for account, held in zip(accounts, holds, strict=True):
+            said += held.listed.said(self.name)
+            if not held.lines:
+                continue
+            removed = await keylines.remove(
                 self.ctx.job,
                 account,
-                read.fingerprint,
+                given=keylines.Given((fingerprint,)),
                 name=self.name,
-                host_flag=self.host_flag,
                 env=dict(self.host.environ),
-                redacted=self.secrets,
-                read=read,
+                password=self.password(),
+                become_exe=SUDO,
             )
-            for account, read in zip(accounts, holds, strict=True)
-        ]
-        removed = keys.Removed(each[0].fingerprint, sum(one.lines for one in each))
-        noun = "line" if removed.lines == 1 else "lines"
-        filled = {"name": self.name, "fingerprint": removed.fingerprint, "lines": removed.lines, "noun": noun}
+            if isinstance(removed, keylines.NotReached):
+                left.append(f"the key lines of {account.account} were not changed as asked ({removed.why})")
+                continue
+            for each in removed.files:
+                if each.state == "removed":
+                    where = _keys_file(each.file, account.account, many)
+                    taken.append(f"{each.count} {'line' if each.count == 1 else 'lines'} of {where}")
+                elif each.state in ("refused", "failed"):
+                    left.append(each.said(self.name))
+            said += [line for line in removed.said(self.name) if line == keylines.STILL_OPEN]
+        filled = {"name": self.name, "fingerprint": fingerprint}
+        if taken:
+            text = KEY_TAKEN_OFF.format(**filled, s="s" if many else "", taken=", ".join(taken))
+            report.say(self.ctx, self.key, "configure", text, "")
+        elif not any(held.lines for held in holds):
+            places = [
+                _keys_file(each.file, account.account, many)
+                for account, held in zip(accounts, holds, strict=True)
+                for each in held.listed.files
+            ]
+            text = KEY_NOT_HELD.format(**filled, files=" or ".join(dict.fromkeys(places)))
+            report.say(self.ctx, self.key, "configure", text, "")
+        for line in dict.fromkeys(said):
+            report.say(self.ctx, self.key, "configure", f"{self.name}: {line}.", "")
+        if left:
+            raise keylines.Failed(KEY_LEFT.format(**filled, left="; ".join(left)))
         self.key_removed = True
-        said = KEY_TAKEN_OFF if removed.lines else KEY_NOT_HELD
-        report.say(self.ctx, self.key, "configure", said.format(**filled), "")
         self.step("key", "done")
 
     # ------------------------------------------------------------ step 5: layer 1 ----

@@ -103,6 +103,18 @@ def checkouts_unnamed(configure_command: str) -> str:
     )
 
 
+def unlisted_keys(found: list[Mapping[str, str]], remove_command: str) -> str:
+    """The one line of a machine whose account's files hold key lines that vm_ssh_public_keys does not list, found,
+    each by its fingerprint and file: that each is the person's to read, which to list, and remove_command, the form
+    of the line that takes one off. A command that ends the line has no full stop."""
+    named = ", ".join(f"{each['fingerprint']} in {each['file']}" for each in found)
+    lines = "a key line" if len(found) == 1 else f"{len(found)} key lines"
+    return (
+        f"{lines} of its account that no list names log in ({named}): add each of yours to vm_ssh_public_keys, and"
+        f" take any other off with {remove_command}"
+    )
+
+
 def listed_unnamed(listed: str) -> str:
     """The refusal of listed, a list of repositories to clone, where github_username names no GitHub account to compare
     its names with: the deploy's at its start and the clones step's."""

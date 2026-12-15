@@ -260,7 +260,7 @@ SET_REFUSED = (
     "setting through settings_set alone"
 )
 VERBOSE_REFUSED = "how much the system layer says is the person's, at a terminal: an agent follows a run by its job"
-REMOVE_KEY_REFUSED = "it takes a key off each VM's account: the person's, at a terminal"
+REMOVE_KEY_REFUSED = "it takes a key off each machine's account: the person's, at a terminal"
 ADOPT_REFUSED = "an agent never adopts a machine: the person's, at a terminal or by --adopt in a script of their own"
 TAKE_OVER_REFUSED = "it clears another computer's run recorded on a machine: the person's, at a terminal"
 TAKE_OVER_PAST_REFUSED = "it goes on past another computer's run recorded on a machine: the person's, at a terminal"
@@ -670,8 +670,8 @@ _VERBS: tuple[Verb, ...] = (
                 "remove-key",
                 "ssh_fingerprint",
                 "fingerprint",
-                "With --only configure: take the key of this SHA256 fingerprint, as ssh-keygen -l prints it, off each "
-                "VM's account",
+                "With --only configure: take the key of this SHA256 fingerprint, as ssh-keygen -l prints it, out of "
+                "every file sshd reads for each machine's account",
                 refused(REMOVE_KEY_REFUSED),
             ),
             _flag(

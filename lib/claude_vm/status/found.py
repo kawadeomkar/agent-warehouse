@@ -280,15 +280,34 @@ def _part(
 
 
 FINGERPRINT = re.compile(r"SHA256:[A-Za-z0-9+/]{43}\Z")
+# The files the probe lists key lines of (guest/helper/status_probe.py's KEY_FILES), and the most it names.
+KEY_FILES = (".ssh/authorized_keys", ".ssh/authorized_keys2")
+UNLISTED_MOST = 64
+
+
+def _unlisted(given: object) -> list[dict[str, str]]:
+    shape = isinstance(given, list) and len(given) <= UNLISTED_MOST
+    if not shape or not all(
+        isinstance(one, dict)
+        and set(one) == {"file", "fingerprint"}
+        and one["file"] in KEY_FILES
+        and isinstance(one["fingerprint"], str)
+        and FINGERPRINT.match(one["fingerprint"])
+        for one in given
+    ):
+        raise ValueError("its key lines are not a list of files and fingerprints")
+    return [{"file": one["file"], "fingerprint": one["fingerprint"]} for one in given]
 
 
 def keys_found(part: model.Part) -> model.Record:
     """The probe's keys read (aw status's): the fingerprints of the listed keys the
-    VM user's authorized_keys does not hold."""
+    VM user's authorized_keys does not hold, and, where any, each key line of the files sshd reads by default that no
+    list names, by its file and fingerprint."""
     missing = part["missing"]
     if not isinstance(missing, list) or not all(isinstance(one, str) and FINGERPRINT.match(one) for one in missing):
         raise ValueError("its keys are not a list of fingerprints")
-    return {"missing": list(missing)}
+    unlisted = _unlisted(part.get("unlisted", []))
+    return {"missing": list(missing), **({"unlisted": unlisted} if unlisted else {})}
 
 
 def ssh_found(

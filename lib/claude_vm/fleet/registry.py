@@ -360,7 +360,9 @@ ROWS: tuple[Row, ...] = (
         "list[str]",
         this_computers_key,  # computed: this computer's ~/.ssh/id_ed25519.pub, as the lookup reads it
         "proxmox_vm",
-        "Public keys cloud-init installs for the login user. Default: this machine's ~/.ssh/id_ed25519.pub; list your "
+        "Public keys that may log in to the account SSH reaches, on a VM and on an adopted machine alike: cloud-init "
+        "puts them on a VM it creates, and every configure adds any that is missing and takes none off: a key comes "
+        "off by its fingerprint alone, given to --remove-key. Default: this machine's ~/.ssh/id_ed25519.pub; list your "
         "own here if yours is another key.",
     ),
     _fleet(

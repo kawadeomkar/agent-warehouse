@@ -75,7 +75,7 @@ from claude_vm.cli import parse
 from claude_vm.engine import claims, configure, deploy, fleet, routes
 from claude_vm.engine.record import Record
 from claude_vm.fleet import hosts, overrides, paths, sealed, secrets, vaultkey
-from claude_vm.guest import desired, keys, layer1, remote, system
+from claude_vm.guest import desired, keylines, layer1, remote, system
 from claude_vm.hosts.model import Request
 from claude_vm.pve import record as block
 from claude_vm.runs import job as jobs
@@ -526,15 +526,18 @@ def test_an_automation_account_is_cloud_init_s_and_layer_1_s_login_and_the_perso
 
     async def holding(job, target, fingerprint, **given):
         taken.append(target.account)
-        return keys.Holding(fingerprint, ("a key's line",), frozenset({0} if target.account in holders else ()))
+        word = ".ssh/authorized_keys"
+        line = keylines.KeyLine(word, 1, fingerprint, False, None, None, False)
+        lines = (line,) if target.account in holders else ()
+        return keylines.Holding(fingerprint, keylines.Listed((keylines.File(word, "read"),), lines, keylines.SSHD, ()))
 
-    async def remove(job, target, fingerprint, *, read, **given):
-        return keys.Removed(fingerprint, len(read.found))
+    async def remove(job, target, *, given, **more):
+        return keylines.Removed((keylines.File(".ssh/authorized_keys", "removed", count=1),), keylines.SSHD)
 
     monkeypatch.setattr(configure.Configuring, "_steps", steps)
     monkeypatch.setattr(configure.Configuring, "_alias", alias)
-    monkeypatch.setattr(keys, "holding", holding)
-    monkeypatch.setattr(keys, "remove", remove)
+    monkeypatch.setattr(keylines, "holding", holding)
+    monkeypatch.setattr(keylines, "remove", remove)
     plan = _plan_of(["deploy", "delta", "--only", "configure", "--remove-key", REMOVED])
     # The setting unset after the VM was made with aw: the create and configure refuse it, reaching nothing.
     digest = overrides.unset(where, "vm_automation_user", None, digest)

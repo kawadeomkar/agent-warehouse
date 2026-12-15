@@ -67,6 +67,10 @@ class Refused(ValueError):
     """A removal not started, nothing changed: the sentence."""
 
 
+class Failed(Exception):
+    """A machine's key lines not read or not taken out as asked: the sentence."""
+
+
 @dataclasses.dataclass(frozen=True)
 class KeyLine:
     """One key line: its file (as AuthorizedKeysFile names it) and number, its key's fingerprint, whether it is in the
@@ -94,6 +98,16 @@ class File:
     account: bool | None = None
     count: int = 0
 
+    def said(self, name: str) -> str:
+        """What a person is told of this file on the machine called name, where it was left as it was (refused or
+        failed): that a line of the key there may still log in."""
+        if self.why == NOT_THE_ACCOUNTS:
+            return (
+                f"{self.file} on {name} is not the account's own, so it was not changed: its {self.count} line(s) of"
+                " the key still log in"
+            )
+        return f"{self.file} on {name} was not changed ({self.why}): any line of the key there still logs in"
+
 
 @dataclasses.dataclass(frozen=True)
 class Listed:
@@ -120,7 +134,7 @@ class Removed:
     def said(self, name: str) -> tuple[str, ...]:
         """What a person is told of the removal on the machine called name: DEFAULTS_ONLY where the files were, each
         file left as it was where a line of a key asked may still stand, and STILL_OPEN where any line was taken out."""
-        told = [_left(name, each) for each in self.files if each.state in ("refused", "failed")]
+        told = [each.said(name) for each in self.files if each.state in ("refused", "failed")]
         still = [STILL_OPEN] if any(each.state == "removed" for each in self.files) else []
         return (*_defaulted(name, self.source), *told, *still)
 
@@ -140,17 +154,28 @@ class Typed:
     fingerprints: tuple[str, ...]
 
 
+@dataclasses.dataclass(frozen=True)
+class Given:
+    """Fingerprints a person gave a run's command line (deploy --remove-key), for every machine the run names."""
+
+    fingerprints: tuple[str, ...]
+
+
+@dataclasses.dataclass(frozen=True)
+class Holding:
+    """A key's lines on an account, read before anything changes (holding): its fingerprint, and the listing."""
+
+    fingerprint: str
+    listed: Listed
+
+    @property
+    def lines(self) -> tuple[KeyLine, ...]:
+        """The listing's lines that hold the key."""
+        return tuple(line for line in self.listed.lines if line.fingerprint == self.fingerprint)
+
+
 def _defaulted(name: str, source: str) -> tuple[str, ...]:
     return (DEFAULTS_ONLY.format(files=" and ".join(DEFAULT), name=name),) if source == DEFAULTED else ()
-
-
-def _left(name: str, each: File) -> str:
-    if each.why == NOT_THE_ACCOUNTS:
-        return (
-            f"{each.file} on {name} is not the account's own, so it was not changed: its {each.count} line(s) of the"
-            " key still log in"
-        )
-    return f"{each.file} on {name} was not changed ({each.why}): any line of the key there still logs in"
 
 
 def _answered_line(outcome: remote.Outcome) -> dict[str, object] | NotReached:
@@ -323,6 +348,17 @@ def _names(target: runner.Target, typed: object) -> bool:
         return False
 
 
+async def _shown(job: Job, target: runner.Target, env: Mapping[str, str], name: str) -> dict[str, builtins.list[str]]:
+    """ssh -G's options for target (runner.shown), or Failed with ssh's words."""
+    result = await runner.shown(job, target, dict(env))
+    if isinstance(result, runner.Done) and result.status == 0:
+        return ssh_keys.shown_options(result.lines)
+    why = getattr(result, "said", "") or "no answer"
+    raise Failed(
+        f"this computer's ssh could not say which keys it offers {name} (ssh -G): {' '.join(why.split())[:300]}"
+    )
+
+
 async def _offered(job: Job, target: runner.Target, env: Mapping[str, str]) -> ssh_keys.Offered:
     """What this computer's ssh offers target: the run's own environment's keys and those ssh -G names for it."""
     alone = ssh_keys.offered_by(env, None, target.identity_file)
@@ -403,6 +439,7 @@ async def remove(
     *,
     name: str,
     typed: Typed | None = None,
+    given: Given | None = None,
     env: Mapping[str, str],
     password: remote.Password | None = None,
     python: str = bundle.PYTHON,
@@ -411,13 +448,20 @@ async def remove(
     started: Callable[[Process], None] | None = None,
     stand_in: str | None = None,
 ) -> Removed | NotReached:
-    """Each line whose key is one of keys, or whose fingerprint typed gives with target's name typed, taken out of
-    every file sshd reads for target's account (as list finds them) by keylines-remove as the account; name, target's
-    in sentences. Refused before anything changes where the name typed is not target's (a listed machine's identity),
-    or a key is one this computer's ssh offers or may offer."""
+    """Each line whose key is one of keys, or whose fingerprint typed gives with target's name typed, or given gives,
+    taken out of every file sshd reads for target's account (as list finds them) by keylines-remove as the account;
+    name, target's in sentences. Refused before anything changes where the name typed is not target's (a listed
+    machine's identity), or a key is one this computer's ssh offers or may offer."""
     asked = [key.fingerprint if isinstance(key, ssh_keys.Key) else None for key in keys]
     if None in asked:
         raise Refused("a key is removed by its type and base64, a Key")
+    if given is not None:
+        if not isinstance(given, Given):
+            raise Refused("a fingerprint a person gave the run is removed as Given")
+        try:
+            asked += [ssh_keys.held(each) for each in given.fingerprints]
+        except ssh_keys.Refused as refused:
+            raise Refused(str(refused)) from None
     if typed is not None:
         if not isinstance(typed, Typed) or not _names(target, typed.name):
             raise Refused(f"a key is removed by its fingerprint alone with {name}'s name typed beside it")
@@ -453,3 +497,47 @@ async def remove(
         job, target, REMOVE, asked=request, as_root=False, limits=limits, env=env, python=python, started=started
     )
     return removed_outcome(outcome, words, source)
+
+
+async def holding(
+    job: Job,
+    target: runner.Target,
+    fingerprint: str,
+    *,
+    name: str,
+    env: Mapping[str, str],
+    listed: Sequence[object] = (),
+    password: remote.Password | None = None,
+    python: str = bundle.PYTHON,
+    become_exe: str = remote.SUDO,
+    limits: runner.Limits = LIMITS,
+    started: Callable[[Process], None] | None = None,
+) -> Holding:
+    """The lines of the key of fingerprint in every file sshd reads for target's account (list), nothing changed:
+    ssh_keys.Refused first where listed (vm_ssh_public_keys) names it or this computer's ssh offers it
+    (ssh_keys.refusal); Failed where the machine gave no answer, or a file could not be read."""
+    fingerprint = ssh_keys.held(fingerprint)
+    why = ssh_keys.refusal(fingerprint, listed, env, target.identity_file)
+    if why is None:
+        why = ssh_keys.refusal(fingerprint, (), env, None, await _shown(job, target, env, name))
+    if why is not None:
+        raise ssh_keys.Refused(why)
+    found = await list(
+        job,
+        target,
+        env=env,
+        password=password,
+        python=python,
+        become_exe=become_exe,
+        limits=limits,
+        started=started,
+    )
+    if isinstance(found, NotReached):
+        raise Failed(f"the key lines of {target.account} on {name} could not be read: {found.why}")
+    unread = [f"{each.file} ({each.why})" for each in found.files if each.state == "refused"]
+    if unread:
+        raise Failed(
+            f"{', '.join(unread)} on {name} could not be read, so this run cannot tell that no line there holds the key"
+            f" {fingerprint}: nothing was taken off"
+        )
+    return Holding(fingerprint, found)

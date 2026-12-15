@@ -90,7 +90,7 @@ from types import MappingProxyType
 from typing import IO, TYPE_CHECKING, Protocol
 
 from claude_vm import route
-from claude_vm.guest import events, image, keys, system
+from claude_vm.guest import events, image, system
 from claude_vm.guest import variables as play_variables
 from claude_vm.runs import children, rundir
 from claude_vm.schema import patterns, printer
@@ -117,11 +117,11 @@ PREFIX = "agent-warehouse-"
 # The host variable that carries the name a person chose for the machine, which is never the inventory's name.
 NAME_VARIABLE = "aw_name"
 # The names each play's variables may hold, by the play: a variables file is given only beside a play listed here, and
-# holds its names alone. The system play, the one task that takes a key off (guest/keys.py) and the generalise play
+# holds its names alone. The system play and the generalise play
 # (guest/image.py). Each list is its play's module's, never a caller's, since a name the play does not take would
 # outrank its own variables, its checks' and its roles' for every task.
 PLAY_NAMES: Mapping[Path, frozenset[str]] = MappingProxyType(
-    {system.PLAY: system.NAMES, keys.PLAY: keys.NAMES, image.GENERALIZE: image.GENERALIZE_NAMES}
+    {system.PLAY: system.NAMES, image.GENERALIZE: image.GENERALIZE_NAMES}
 )
 # The machine's own interpreter and sudo, by their paths: a python3 or a sudo on the account's PATH (~/.local/bin is
 # first there) would run as root.

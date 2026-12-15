@@ -2,7 +2,7 @@
 docs/architecture/engine/10-guest.md §16.10).
 
 - Its sources: each parses as Python 3.10 and imports nothing but the standard library and the script's own modules;
-  `sources()` reads the probe's three files from guest/helper/, whatever the working directory, and no function of
+  `sources()` reads the probe's four files from guest/helper/, whatever the working directory, and no function of
   lib/claude_vm/ names a module_utils folder (a scan, with its samples).
 - The script: one text under 200 KB, itself Python 3.10, behind its mark's line with its length. Run by `python3 -I -B
   -c <bootstrap>` against today's stand-in VMs (tests/unit/test_status_vms.py's), it prints the bootstrap's first line,
@@ -56,6 +56,7 @@ from test_status_vms import CASES, EDITORS, _calls, _files, _vms
 
 from claude_vm.fleet import paths
 from claude_vm.guest import bundle, reader
+from claude_vm.guest.helper import keylines_read
 from claude_vm.runs import job as jobs
 from claude_vm.ssh import runner
 from claude_vm.status import reach
@@ -388,7 +389,7 @@ def test_every_source_of_the_helper_is_python_3_10_and_imports_the_standard_libr
 def test_the_probe_s_sources_are_today_s_files_read_where_they_are_whatever_the_working_directory(
     tmp_path, monkeypatch
 ) -> None:
-    # The same three, in the same order, as today's bundler packs: reach.probe_script is held equal to this one.
+    # The same four, in the same order, as today's bundler packs: reach.probe_script is held equal to this one.
     assert bundle.PROBE == reach.SOURCES
     monkeypatch.chdir(tmp_path)
     packed = bundle.sources()
@@ -950,7 +951,7 @@ def test_the_keys_read_names_each_listed_key_the_account_lacks_by_type_and_base6
         (tmp_path / ".ssh").mkdir()
         (tmp_path / ".ssh" / "authorized_keys").write_text(held, encoding="utf-8")
     found = _carried_probe().authorized({"listed": listed}, str(tmp_path))
-    assert found == {"missing": [_fingerprint(one) for one in missing]}
+    assert found["missing"] == [_fingerprint(one) for one in missing]
 
 
 def test_the_cloud_init_read_runs_its_one_allowed_read_once_and_hands_back_what_it_said(tmp_path) -> None:
@@ -1144,10 +1145,22 @@ def test_today_s_rule_holds_the_probe_s_literal_reads_and_git_s_by_subcommand() 
     assert _starts(bundle.script(["probe"], {})) == []
 
 
+# The flags each carried file's os.open is given, by the module: the key lines' reader's, none of them a writer's.
+OS_OPENS = {"ansible.module_utils.keylines_read": ("READING", "OPENING")}
+
+
 def test_each_carried_file_opens_every_file_to_read() -> None:
+    assert not any(
+        getattr(keylines_read, name) & WRITE_FLAGS for name in OS_OPENS["ansible.module_utils.keylines_read"]
+    )
     for module, source in _carried(bundle.script(["probe"], {})).items():
         for node in _calls(source, "open"):
             if getattr(node.func, "attr", "") == "fdopen":
+                continue
+            if _dotted(node.func) == "os.open":
+                # §16.10
+                flags = node.args[1] if len(node.args) > 1 else None
+                assert isinstance(flags, ast.Name) and flags.id in OS_OPENS.get(module, ()), (module, ast.unparse(node))
                 continue
             assert _dotted(node.func) == "open", (module, ast.unparse(node))
             modes = [arg.value for arg in node.args[1:2] if isinstance(arg, ast.Constant)] + [
