@@ -410,11 +410,10 @@ async def start(
     if why:
         return _to(told, signin, "failed", said=NOT_KEPT.format(machine=ctx.machine, why=why))
     if root:
-        unit, invocation = document.get("unit"), document.get("invocation")
+        unit, invocation = str(document.get("unit") or ""), str(document.get("invocation") or "")
         began, login = document.get("began"), _identity(document.get("login"))
         since = float(began) if isinstance(began, (int, float)) else 0.0
-        named = {"unit": str(unit or ""), "invocation": str(invocation or "")}
-        signin = dataclasses.replace(held, **named, began=since, login=login)
+        signin = dataclasses.replace(held, unit=unit, invocation=invocation, began=since, login=login)
     lines = _lines(document)
     pages = claude.pages(lines)
     if document.get("ended") is True or (not root and document.get("ended") is not None):
