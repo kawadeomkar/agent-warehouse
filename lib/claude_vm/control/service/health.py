@@ -1,9 +1,8 @@
 """The health record, one call that says what would otherwise be found too late: the release, the schema's and the
 store's versions, SQLite's, uptime, the jobs by state and the oldest open one, the scheduler's held flag and last tick,
 the last backup, the newest status read, the seal and the key the machine slot rests on, free disk, the addresses sshd
-listens on, a restart pending, and from the updater's report whether the firewall's table is loaded, or "none" where
-the machine has no firewall by design, and the product's units left to restart, by a Python patch or a library
-update (docs/architecture/engine/11-control.md §16.11)."""
+listens on, a restart pending, and from the updater's report whether the firewall's table is loaded ("none" by
+design) and the product's units left to restart (§16.11)."""
 
 from __future__ import annotations
 
