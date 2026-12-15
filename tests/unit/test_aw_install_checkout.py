@@ -1070,7 +1070,7 @@ def test_install_reinstalls_a_package_whose_commands_start_another_python(home, 
     assert f"  {link}/bin/python: pytest" in result.stderr
     first_run = record.read_text().splitlines()
     assert len(first_run) == 1, first_run
-    assert first_run[0].endswith(f"--python {python} --reinstall-package pytest"), first_run
+    assert first_run[0].endswith(f"--python {python} --group control --reinstall-package pytest"), first_run
     assert command.read_text().startswith(f"#!{python.parent}/python\n")
     # Fixed, so the next install reinstalls nothing.
     again = _install_env(home, checkout, python, uv)
