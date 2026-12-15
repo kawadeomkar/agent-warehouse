@@ -7,11 +7,14 @@ cgroup.procs, never /proc (docs/architecture/engine/11-control.md §16.11)."""
 from __future__ import annotations
 
 import base64
+import contextlib
+import errno
 import hashlib
 import json
 import math
 import os
 import re
+import signal
 import socket
 import stat
 import struct
@@ -124,6 +127,11 @@ PROCS: Final = "cgroup.procs"
 INSTANCE: Final = re.compile(r"[A-Za-z0-9:_.\\-]{1,200}\Z")
 DARWIN_LOCAL_PEERPID: Final = 2
 DARWIN_PID: Final = struct.Struct("=i")
+PIDFD: Final = struct.Struct("=i")
+GENERIC: Final = ("x86_64", "aarch64")
+PEERPIDFD: Final[int | None] = getattr(
+    socket, "SO_PEERPIDFD", 77 if sys.platform == "linux" and os.uname().machine in GENERIC else None
+)
 
 ERRORS: Final[Mapping[str, Error]] = MappingProxyType(
     {
@@ -152,6 +160,7 @@ ERRORS: Final[Mapping[str, Error]] = MappingProxyType(
         "input.none": Error(LIVE, "no input of that name waits for this job"),
         "agent.unloaded": Error(LIVE, "OpenSSH's agent did not take the fleet key"),
         "agent.kept": Error(LIVE, "the store is sealed, but OpenSSH's agent may still hold the fleet key"),
+        "unlock.unloaded": Error(LIVE, "the store is unsealed, but OpenSSH's agent did not take the fleet key"),
     }
 )
 
@@ -228,6 +237,35 @@ def peer_pid(sock: admission.Peer) -> int:
         return DARWIN_PID.unpack(sock.getsockopt(admission.DARWIN_SOL_LOCAL, DARWIN_LOCAL_PEERPID, DARWIN_PID.size))[0]
     ucred = sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, admission.LINUX_UCRED.size)
     return admission.LINUX_UCRED.unpack(ucred)[0]
+
+
+def peer_group(sock: admission.Peer, group: Callable[[int], str | None]) -> str | None:
+    """group's answer for the pid at the other end of sock, None where the process that connected has ended before it
+    is read, so its pid reused names no unit (SO_PEERPIDFD, Linux 6.5); without SO_PEERPIDFD, the answer as read."""
+    handle = None
+    if PEERPIDFD is not None:
+        try:
+            handle = PIDFD.unpack(sock.getsockopt(socket.SOL_SOCKET, PEERPIDFD, PIDFD.size))[0]
+        except OSError as error:
+            if error.errno != errno.ENOPROTOOPT:
+                return None
+    try:
+        found = group(peer_pid(sock))
+        return found if handle is None or _lives(handle) else None
+    finally:
+        if handle is not None:
+            os.close(handle)
+
+
+def _lives(pidfd: int) -> bool:
+    if sys.platform != "linux":
+        return True
+    try:
+        with contextlib.suppress(PermissionError):
+            signal.pidfd_send_signal(pidfd, 0)
+    except ProcessLookupError:
+        return False
+    return True
 
 
 def slice_group(name: str) -> str:
@@ -336,10 +374,10 @@ class Holder:
 
     def peer(self, sock: socket.socket) -> Peer:
         """A connection's peer, read from the kernel as it is accepted: its control group only where its role is a
-        job's."""
+        job's, and while the process that connected lives (peer_group)."""
         uid = admission.peer_uid(sock)
         role = self.accounts.get(uid)
-        return Peer(uid, role, self.group(peer_pid(sock)) if role is Role.JOB else None)
+        return Peer(uid, role, peer_group(sock, self.group) if role is Role.JOB else None)
 
     def methods(self, peer: Peer) -> frozenset[str]:
         """What peer is admitted to: GRANTED once it redeemed a grant; a bridge's, its role's narrowed by the kind of
@@ -481,7 +519,8 @@ class Holder:
     async def started(self) -> bool:
         """At the key holder's start: the fleet key given to the agent where the store opened, the agent emptied where
         it did not, so no key a key holder that failed left is held while sealed; whether it was."""
-        return await self._loaded(START)
+        async with self._serial():
+            return await self._loaded(START)
 
     async def _loaded(self, method: str) -> bool:
         """The agent given the fleet key where the store is unsealed and keeps one, else emptied; whether it was, a
@@ -638,9 +677,11 @@ class Holder:
                 self._still(UNLOCK, peer)
                 held.hold(identity)
                 self.kept(UNLOCK)
-                await self._loaded(UNLOCK)
+                loaded = await self._loaded(UNLOCK)
                 if failures:
                     self._count(slot, now, None)
+                if not loaded:
+                    raise Refused("unlock.unloaded")
                 return {"sealed": False}
             now = self.clock()
             self._count(slot, now, (failures + 1, now + delay(failures + 1)))
@@ -652,7 +693,10 @@ class Holder:
             self._granted(peer.grant, entry, peer.grant.allowed.put)
         async with self._serial():
             self._still(PUT, peer)
-            version = self._made().put(entry, Secret(given["value"]))
+            held = self._made()
+            version = held.put(entry, Secret(given["value"]))
+            if entry == store.FLEET_KEY and not held.sealed:
+                await self._loaded(PUT)
         if peer.grant is not None:
             self.log(peer.grant, PUT, entry, version)
         return {"version": version}

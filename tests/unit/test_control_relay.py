@@ -26,6 +26,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import uuid
 from collections.abc import AsyncIterator, Iterator
@@ -87,9 +88,28 @@ def _listed(agent: Path) -> list[str]:
     return [line.split()[1] for line in done.stdout.splitlines()] if done.returncode == 0 else []
 
 
+def _wire(*strings: bytes) -> bytes:
+    return b"".join(len(each).to_bytes(4, "big") + each for each in strings)
+
+
 def _message(kind: int, *strings: bytes, tail: bytes = b"") -> bytes:
-    body = bytes([kind]) + b"".join(len(each).to_bytes(4, "big") + each for each in strings) + tail
+    body = bytes([kind]) + _wire(*strings) + tail
     return len(body).to_bytes(4, "big") + body
+
+
+async def _said(path: Path, message: bytes) -> bytes:
+    """All the relay at path answers message on a connection of its own, read to its end once the caller's own end is
+    written: by then the relay has written the connection's line."""
+    reader, writer = await asyncio.open_unix_connection(str(path))
+    try:
+        writer.write(message)
+        await writer.drain()
+        writer.write_eof()
+        return await asyncio.wait_for(reader.read(), 10)
+    except (ConnectionResetError, BrokenPipeError):
+        return b""
+    finally:
+        writer.close()
 
 
 async def _answer(reader: asyncio.StreamReader) -> bytes:
@@ -240,7 +260,8 @@ async def test_a_job_s_ssh_signs_through_the_relay_for_a_filed_host_alone_and_ea
 ) -> None:
     """K-6 and c04 of X13: the key is held to the hosts filed (one -h each); an sshd whose key is not filed gets a
     session-bind and no signature, and once it is filed and the key added again, a second ssh-add replacing the hosts,
-    the job's ssh logs in with one signature, its line naming the job's unit and grant and the key's fingerprint."""
+    the job's ssh logs in with one signature, its line naming the job's unit and grant, the key's fingerprint and the
+    host key's its hostbound request names (review 473, L11)."""
     folder = tmp_path / "ssh"
     folder.mkdir(mode=0o700)
     public, host, other = _key(folder, "fleet"), _key(folder, "host"), _key(folder, "other")
@@ -289,8 +310,10 @@ async def test_a_job_s_ssh_signs_through_the_relay_for_a_filed_host_alone_and_ea
         [KEYGEN, "-l", "-f", str(folder / "fleet.pub")], capture_output=True, text=True, timeout=30
     )
     assert relay.fingerprint(blob) == printed.stdout.split()[1]
-    assert [(line["unit"], line["grant"], line["job_id"], line["key"], line["answer"]) for line in signed] == [
-        (_unit("job-1"), grant.digest, "job-1", relay.fingerprint(blob), 14)
+    named = relay.fingerprint(base64.b64decode(host.split()[1]))
+    fields = ("unit", "grant", "job_id", "key", "host", "answer")
+    assert [tuple(line[field] for field in fields) for line in signed] == [
+        (_unit("job-1"), grant.digest, "job-1", relay.fingerprint(blob), named, 14)
     ]
     assert fleet.strip() not in (holder.folder / service.LOG).read_text()
 
@@ -300,9 +323,11 @@ async def test_a_job_s_ssh_signs_through_the_relay_for_a_filed_host_alone_and_ea
 async def test_only_three_kinds_are_forwarded_and_the_agent_keeps_its_key_unlocked(
     tmp_path: Path, short: Path, agent: Path
 ) -> None:
-    """c05 of X13: an add, a remove, a remove-all, a lock and every other type is answered with failure and a line, and
-    after them the agent still lists its key; a sign request is forwarded and its line written whatever the agent
-    answers (a key held to hosts signs on no unbound connection); a frame past the cap ends the connection."""
+    """c05 of X13: an add, a remove, a remove-all, a lock, every other type and an extension but the two ssh sends is
+    answered with failure, and after them the agent still lists its key; a sign request is forwarded and its line
+    written whatever the agent answers (a key held to hosts signs on no unbound connection); a frame past the cap ends
+    the connection, whose refusals are one line. Once a lock that could not empty the agent has sealed the store, the
+    agent still holding the key, nothing is forwarded (review 473, M1)."""
     folder = tmp_path / "ssh"
     folder.mkdir(mode=0o700)
     public, other = _key(folder, "fleet"), _key(folder, "other")
@@ -326,23 +351,32 @@ async def test_only_three_kinds_are_forwarded_and_the_agent_keeps_its_key_unlock
         assert (listed[0], int.from_bytes(listed[1:5], "big")) == (12, 1)
         writer.write(_message(relay.SIGN, blob, b"data", tail=b"\x00\x00\x00\x00"))
         writer.write(_message(relay.EXTENSION, b"query"))
+        writer.write(_message(relay.EXTENSION, b"add-smartcard@openssh.com"))
         await writer.drain()
-        assert [(await _answer(reader))[0] for _ in range(2)] == [5, 5]
+        assert [(await _answer(reader))[0] for _ in range(3)] == [5, 5, 5]
         writer.write((relay.MOST + 1).to_bytes(4, "big"))
         await writer.drain()
         assert await asyncio.wait_for(reader.read(), 10) == b""
         writer.close()
+        holder.agent = Agent(known, short / "none")
+        assert _code(await _call(holder, SERVICE, "lock")) == "agent.kept"
+        assert holder.store is not None and holder.store.sealed and _listed(agent) == held
+        assert await _said(path, _message(relay.IDENTITIES)) == relay.FAILURE
     assert len(held) == 1 and _listed(agent) == held
     lines = _log(holder)
-    refused = [line for line in lines if line.get("refused") == "type"]
-    assert sorted(line["type"] for line in refused) == others
-    assert {(line["grant"], line["unit"]) for line in refused} == {(grant.digest, _unit("job-1"))}
+    refused = [line for line in lines if line["verb"] == relay.REFUSED]
+    assert [(line["refused"], line["messages"], line["grant"], line["unit"]) for line in refused] == [
+        ("type,extension,frame", {"type": len(others), "extension": 1, "frame": 1}, grant.digest, _unit("job-1")),
+        ("sealed", {"sealed": 1}, None, _unit("job-1")),
+    ]
+    assert refused[0]["types"] == others
     assert [(line["verb"], line["answer"]) for line in lines if line["verb"] in ("agent.sign", "agent.extension")] == [
         ("agent.sign", 5),
         ("agent.extension", 5),
     ]
-    assert [line["key"] for line in lines if line["verb"] == "agent.sign"] == [relay.fingerprint(blob)]
-    assert lines[-1]["refused"] == "frame"
+    assert [(line["key"], line["host"]) for line in lines if line["verb"] == "agent.sign"] == [
+        (relay.fingerprint(blob), None)
+    ]
 
 
 @pytest.mark.anyio
@@ -350,12 +384,14 @@ async def test_the_relay_forwards_nothing_but_to_a_job_s_own_unit_holding_a_gran
     tmp_path: Path, short: Path
 ) -> None:
     """c06 of X13, with the grant: another account, a job outside any unit or in a unit that is no job's, and a job
-    whose unit holds no redeemed grant, or one of a kind that may not sign (the status read job's, whose probe key is
-    its own), is forwarded nothing. The agent's socket here is none, so a forward would end the connection; a caller
-    refused at its accept is closed with its message unread, which the kernel says as a reset."""
+    whose unit holds no grant, one not yet redeemed (review 473, L3), or one of a kind that may not sign (the status
+    read job's, whose probe key is its own), is forwarded nothing. The agent's socket here is none, so a forward would
+    end the connection; a caller refused at its accept is closed with its message unread, which the kernel says as a
+    reset. Each refused connection is one line."""
     holder = _holder(tmp_path / "keys")
     await _redeemed(holder, "job-2")
     await _redeemed(holder, "job-3", names.READ_STATUS)
+    await _ok(holder, SERVICE, "grant.open", job_id="job-4", kind=DEPLOY, target="lab", unit=_unit("job-4"))
     callers = {
         "service": (Role.SERVICE, _group("job-1"), "account"),
         "none": (None, _group("job-1"), "account"),
@@ -363,25 +399,105 @@ async def test_the_relay_forwards_nothing_but_to_a_job_s_own_unit_holding_a_gran
         "user manager": (Role.JOB, f"/user.slice/user-1.slice/user@1.service/{_unit('job-1')}", "unit"),
         "no grant": (Role.JOB, _group("job-1"), "grant"),
         "status read": (Role.JOB, _group("job-3"), "grant"),
+        "unredeemed": (Role.JOB, _group("job-4"), "grant"),
     }
     said = {}
     async with _serving(Relay(holder, short / "none"), short) as path:
         for name, (role, group, _) in callers.items():
             holder.accounts = {ME: role} if role is not None else {}
             holder.group = lambda pid, group=group: group
-            reader, writer = await asyncio.open_unix_connection(str(path))
-            writer.write(_message(relay.IDENTITIES))
-            await writer.drain()
-            try:
-                said[name] = await asyncio.wait_for(reader.read(len(relay.FAILURE)), 10)
-            except ConnectionResetError:
-                said[name] = b""
-            writer.close()
+            said[name] = await _said(path, _message(relay.IDENTITIES))
     gone, failed = b"", relay.FAILURE
     assert said == {name: gone if why != "grant" else failed for name, (_, _, why) in callers.items()}
     assert [line["refused"] for line in _log(holder) if line["verb"] == relay.REFUSED] == [
         why for _, _, why in callers.values()
     ]
+
+
+@pytest.mark.anyio
+async def test_a_signature_whose_line_cannot_be_written_is_never_sent_on_and_is_a_fault(
+    tmp_path: Path, short: Path
+) -> None:
+    """Review 473, L1 and L2: the sign's line is written before the agent's answer is sent on, so a release log that
+    cannot be written (a folder where its file is) sends the caller nothing; and that failure is the key holder's fault,
+    where only the caller's leaving is passed over. The agent here answers every message with failure."""
+    faults: list[tuple[str, str]] = []
+    holder = _holder(tmp_path / "keys")
+    holder.fault = lambda method, error: faults.append((method, type(error).__name__))
+    await _redeemed(holder)
+    (holder.folder / service.LOG).unlink(missing_ok=True)
+    (holder.folder / service.LOG).mkdir()
+
+    async def answered(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        with contextlib.suppress(asyncio.IncompleteReadError, ConnectionError):
+            while True:
+                await reader.readexactly(int.from_bytes(await reader.readexactly(4), "big"))
+                writer.write(relay.FAILURE)
+                await writer.drain()
+        writer.close()
+
+    fake = await asyncio.start_unix_server(answered, path=str(short / "fake"))
+    try:
+        async with _serving(Relay(holder, short / "fake"), short) as path:
+            said = await _said(path, _message(relay.SIGN, b"key", b"data", tail=b"\x00\x00\x00\x00"))
+    finally:
+        fake.close()
+        fake.abort_clients()
+        await fake.wait_closed()
+    assert (said, faults) == (b"", [(relay.REFUSED, "IsADirectoryError")])
+
+
+@pytest.mark.skipif(service.PEERPIDFD is None, reason="SO_PEERPIDFD, Linux's")
+def test_a_peer_whose_process_ended_before_its_unit_was_read_is_no_unit_s(short: Path) -> None:
+    """Review 473, L9: the pid SO_PEERCRED gives is the connecting process's at its connect, which another process may
+    take once that one has ended; with the peer's pidfd, a peer that ended before its pidfd was taken, or while its unit
+    was read, is no unit's, and a live one is the unit read."""
+    connect = "import socket, sys; socket.socket(socket.AF_UNIX).connect(sys.argv[1]); sys.stdin.read()"
+    found: dict[str, str | None] = {}
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+        sock.bind(str(short / "peer"))
+        sock.listen()
+        sock.settimeout(10)
+        for case in ("before", "while read"):
+            argv = [sys.executable, "-I", "-c", connect, str(short / "peer")]
+            with subprocess.Popen(argv, stdin=subprocess.PIPE) as child:
+                connection, _ = sock.accept()
+
+                def ended(pid: int, child: subprocess.Popen[bytes] = child) -> str:
+                    child.kill()
+                    child.wait(10)
+                    return _group(str(pid))
+
+                with connection:
+                    if case == "before":
+                        ended(child.pid)
+                        found[case] = service.peer_group(connection, lambda pid: _group(str(pid)))
+                    else:
+                        found[case] = service.peer_group(connection, ended)
+    mine, theirs = socket.socketpair()
+    with mine, theirs:
+        found["live"] = service.peer_group(mine, lambda pid: _group(str(pid)))
+    assert found == {"before": None, "while read": None, "live": _group(str(os.getpid()))}
+
+
+@pytest.mark.anyio
+async def test_a_start_s_load_waits_for_an_unlock_or_a_lock_under_way(tmp_path: Path) -> None:
+    """Review 473, L7: started() takes the key holder's one lock, as an unlock, a lock and agent.load do, so a sealed
+    start's -D never lands after an unlock's add."""
+    loads: list[Secret | None] = []
+
+    class Recorded(Agent):
+        def load(self, key: Secret | None) -> tuple[str, ...]:
+            loads.append(key)
+            return ()
+
+    holder = _holder(tmp_path / "keys", agent=Recorded(tmp_path / "known", tmp_path / "agent"))
+    async with holder._serial():
+        started = asyncio.create_task(holder.started())
+        for _ in range(5):
+            await asyncio.sleep(0)
+        assert not started.done() and loads == []
+    assert await started is True and loads == [None]
 
 
 def _quick(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -404,7 +520,8 @@ async def test_the_key_is_the_agent_s_while_unsealed_alone(
 ) -> None:
     """c03, c08 and c10 of X13: a sealed start empties an agent a failed key holder left holding the key; an unlock
     hands the key put while sealed to the agent on ssh-add's standard input; a host filed and agent.load replace its
-    hosts, the key held once; a lock empties the agent (ssh-add -D, which SIGUSR1 is not on 9.6)."""
+    hosts, the key held once; a new key put while unsealed is the agent's, the old one gone (review 473, L5 and L6); a
+    lock empties the agent (ssh-add -D, which SIGUSR1 is not on 9.6)."""
     _quick(monkeypatch)
     folder = tmp_path / "keys"
     store.Store.create(folder, {store.PASSPHRASE: Secret(PASSPHRASE)})
@@ -426,54 +543,84 @@ async def test_the_key_is_the_agent_s_while_unsealed_alone(
     with known.open("a") as more:
         more.write(_filed(_alias(), host))
     assert await _ok(holder, SERVICE, "agent.load") == {} and _listed(agent) == [key]
+    renewed = relay.fingerprint(base64.b64decode(_key(ssh, "renewed").split()[1]))
+    put = await _ok(holder, SERVICE, "secret.put", name=store.FLEET_KEY, value=(ssh / "renewed").read_text())
+    assert put == {"version": 2} and _listed(agent) == [renewed]
     assert await _ok(holder, SERVICE, "lock") == {"sealed": True} and _listed(agent) == []
     assert _code(await _call(holder, SERVICE, "agent.load")) == "store.sealed"
     assert await holder.started() is True and _listed(agent) == []
 
 
 @pytest.mark.anyio
-async def test_a_lock_whose_agent_is_not_emptied_says_so_and_seals_the_store(tmp_path: Path, short: Path) -> None:
-    """The store seals whatever the agent does; a lock that could not empty the agent says the key may still be held,
-    and an unlock or an agent.load whose agent did not take the key gives it to fault and says so."""
+async def test_an_unlock_or_a_lock_whose_agent_did_not_follow_says_so_and_the_store_still_does(
+    tmp_path: Path, short: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The store unseals and seals whatever the agent does; an unlock whose agent did not take the key says the store
+    is unsealed without it (review 473, L8), an agent.load says the agent did not take it, and a lock that could not
+    empty the agent says the key may still be held, each failure given to fault."""
+    _quick(monkeypatch)
+    folder = tmp_path / "keys"
+    store.Store.create(folder, {store.PASSPHRASE: Secret(PASSPHRASE)})
     faults: list[tuple[str, str]] = []
-    holder = _holder(tmp_path / "keys", agent=Agent(short / "known", short / "none"))
-    holder.fault = lambda method, error: faults.append((method, type(error).__name__))
+    holder = Holder({}, folder, fault=lambda method, error: faults.append((method, type(error).__name__)))
+    holder.agent = Agent(short / "known", short / "none")
+    unlocked = await _call(holder, SERVICE, "unlock", slot=store.PASSPHRASE, secret=PASSPHRASE)
+    assert _code(unlocked) == "unlock.unloaded" and holder.store is not None and not holder.store.sealed
     assert _code(await _call(holder, SERVICE, "agent.load")) == "agent.unloaded"
     assert _code(await _call(holder, SERVICE, "lock")) == "agent.kept"
     assert holder.store is not None and holder.store.sealed
-    assert faults == [("agent.load", "Unloaded"), ("lock", "Unloaded")]
+    assert faults == [("unlock", "Unloaded"), ("agent.load", "Unloaded"), ("lock", "Unloaded")]
 
 
 def test_the_key_goes_on_ssh_add_s_standard_input_never_in_its_words(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """K-5 of X13: ssh-add -q - takes the key on its standard input with no terminal, in a session of its own, on
-    both releases, so no file of the key is written and it is in no command's words; no key or no host filed is -D."""
+    both releases, so no file of the key is written and it is in no command's words; no key or no host filed is -D.
+    An agent that holds a key but the one given, its public half read from the key, is emptied first (review 473,
+    L5)."""
     given: list[tuple[list[str], dict[str, object]]] = []
+    blob = _wire(b"ssh-ed25519", b"k" * 32)
+    held = [""]
 
     def run(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[bytes]:
         given.append((argv, kwargs))
-        return subprocess.CompletedProcess(argv, 0, b"", b"")
+        listed = held[0].encode() if argv[1:] == ["-L"] else b""
+        return subprocess.CompletedProcess(argv, 0 if listed or argv[1:] != ["-L"] else 1, listed, b"")
 
     monkeypatch.setattr(subprocess, "run", run)
     first, second = _alias(), _alias()
     known = tmp_path / "known_hosts"
     known.write_text(f"{first},{second} ssh-ed25519 AAAA\n")
-    key = f"-----BEGIN {store.ARMOR}\nbDExY2FubmVk\n-----END {store.ARMOR}\n"
+    data = relay.MAGIC + _wire(b"none", b"none", b"") + (1).to_bytes(4, "big") + _wire(blob, b"the private half")
+    key = f"-----BEGIN {store.ARMOR}\n{base64.b64encode(data).decode()}\n-----END {store.ARMOR}\n"
     loaded = Agent(known, tmp_path / "agent.sock")
-    assert loaded.load(Secret(key)) == (first, second)
+    own = f"ssh-ed25519 {base64.b64encode(blob).decode()} l11-fleet\n"
+    adds: list[list[tuple[list[str], object]]] = []
+    for held[0] in ("", own, own + "ssh-ed25519 AAAAother l11-old\n"):
+        assert loaded.load(Secret(key)) == (first, second)
+        adds.append([(argv[1:], kwargs["input"]) for argv, kwargs in given])
+        given.clear()
     assert loaded.load(None) == ()
     known.write_text("")
     assert loaded.load(Secret(key)) == ()
+    listed, emptied = (["-L"], b""), (["-q", "-D"], b"")
+    add = (["-q", "-h", first, "-h", second, "-H", str(known), "-"], key.encode())
+    assert adds == [[listed, add], [listed, add], [listed, emptied, add]]
+    assert [argv[1:] for argv, _ in given] == [["-q", "-D"]] * 2
     argv, kwargs = given[0]
-    assert argv == ["ssh-add", "-q", "-h", first, "-h", second, "-H", str(known), "-"]
-    assert kwargs["input"] == key.encode() and kwargs["start_new_session"] is True and "stdin" not in kwargs
+    assert argv[0] == "ssh-add" and all(each[0][0] == "ssh-add" for each in given)
+    assert kwargs["start_new_session"] is True and "stdin" not in kwargs
     environ = {"SSH_AUTH_SOCK": str(tmp_path / "agent.sock"), "SSH_ASKPASS_REQUIRE": "never", "PATH": relay.PATH}
     assert kwargs["env"] == environ
-    assert [(each[0], each[1]["input"]) for each in given[1:]] == [(["ssh-add", "-q", "-D"], b"")] * 2
+    assert [each[1]["input"] for each in given] == [b""] * 2
 
 
-def test_the_hosts_filed_are_each_identity_named_in_the_known_hosts_file_once(tmp_path: Path) -> None:
+def test_the_hosts_filed_are_each_identity_named_in_the_known_hosts_file_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The key holder's own file, in its state directory, read as a regular file of its own or root's alone, without
+    blocking on a FIFO or following a link (review 473, M2)."""
     first, second, third = _alias(), _alias(), _alias()
     lines = [
         f"{first} ssh-ed25519 AAAA",
@@ -493,8 +640,27 @@ def test_the_hosts_filed_are_each_identity_named_in_the_known_hosts_file_once(tm
     known.write_text("\n".join(lines))
     assert relay.filed(known) == (first, second, third)
     assert relay.filed(tmp_path / "none") == ()
+    assert Agent().known_hosts == Path(names.KEYS_STATE) / "known_hosts"
+    (tmp_path / "link").symlink_to(known)
+    os.mkfifo(tmp_path / "fifo")
+    refused: list[str] = []
+
+    def read(path: Path) -> None:
+        with contextlib.suppress(relay.Unloaded):
+            relay.filed(path)
+            return
+        refused.append(path.name)
+
+    reading = threading.Thread(target=read, args=(tmp_path / "fifo",), daemon=True)
+    reading.start()
+    reading.join(5)
+    with contextlib.suppress(OSError):
+        os.close(os.open(tmp_path / "fifo", os.O_WRONLY | os.O_NONBLOCK))
+    for path in (tmp_path / "link", tmp_path):
+        read(path)
+    with monkeypatch.context() as patched:
+        patched.setattr(os, "geteuid", lambda: ME + 1)
+        read(known)
     known.write_bytes(b"#" * (relay.KNOWN_HOSTS_MOST + 1))
-    with pytest.raises(relay.Unloaded):
-        relay.filed(known)
-    with pytest.raises(relay.Unloaded):
-        relay.filed(tmp_path)
+    read(known)
+    assert refused == ["fifo", "link", tmp_path.name, "known_hosts", "known_hosts"]

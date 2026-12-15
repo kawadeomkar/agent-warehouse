@@ -466,16 +466,24 @@ holder's next start, which opens the store again by the slot (`tests/unit/test_c
 The fleet key lives in OpenSSH's own agent, run under the key holder's account behind a socket no other account reaches,
 and a job reaches it only as signatures, through the relay, `lib/claude_vm/control/keys/relay.py`: the key holder's
 second listener, on the agent socket the job's unit names as its `SSH_AUTH_SOCK`. The relay holds no key and does no
-cryptography. It reads a length, capped at 256 KiB, and a type; forwards request identities, sign request and extension
-(the session bind `ssh` sends) to the agent, on a connection of its own for each caller; and answers anything else, an
-add, a remove or a lock above all, with failure. It forwards nothing but to a peer of the job's account from its own
-unit under the jobs slice, found as a redeem finds it, while that unit holds a redeemed grant of a kind that may sign
-(`Allowed.agent`; the status read job's may not, its probe key being its own agent's). Each signature, extension and
-refusal is a line of the release log with the unit, the grant and the key's fingerprint, written before the agent's
-answer is sent on. The key, the store's `fleet_ssh_key`, goes to the agent on `ssh-add -q -`'s standard input, in a
-session of its own with no terminal: at an unlock, at a start that opens the store, and at the service's `agent.load`,
-which the service asks once it has filed a host key or put the key. It is held to one `-h` for each host the
-known-hosts file the key holder is given files (a wildcard loads nothing, and a second add replaces the first's hosts),
-and is not loaded while no host is filed. A lock empties the agent with `ssh-add -D` (SIGUSR1 kills OpenSSH 9.6's
-agent), and so does every start that comes up sealed, since the agent outlives a key holder that failed; a lock that
-cannot empty it still seals the store and answers `agent.kept` (`tests/unit/test_control_relay.py`).
+cryptography. It reads a length, capped at 256 KiB, and a type; forwards request identities, sign request and two
+extensions, the session bind `ssh` sends and `query`, to the agent, on a connection of its own for each caller; and
+answers anything else, an add, a remove or a lock above all, with failure. It forwards nothing while the store is
+sealed, whatever the agent still holds, and nothing but to a peer of the job's account from its own unit under the jobs
+slice, found as a redeem finds it, while that unit holds a redeemed grant of a kind that may sign (`Allowed.agent`; the
+status read job's may not, its probe key being its own agent's). Where the kernel gives the peer's pidfd
+(`SO_PEERPIDFD`, Linux 6.5), a peer whose process ended before its unit was read is no unit's, so a pid reused in
+between names none. Each signature and extension is a line of the release log with the unit, the grant, the key's
+fingerprint and, for a signature, the fingerprint of the host key its hostbound request names, written before the
+agent's answer is sent on: a log that cannot be written sends nothing on and is a fault. A refused connection is one
+line, its refused messages counted in it. The key, the store's `fleet_ssh_key`, goes to the agent on `ssh-add -q -`'s
+standard input, in a session of its own with no terminal: at an unlock, at a start that opens the store, at a put of the
+key while unsealed, and at the service's `agent.load`; an agent that holds another key is emptied first. It is held to
+one `-h` for each host filed in the key holder's own known-hosts file, `known_hosts` in its state directory, which no
+job's account can write, read without blocking or following a link and only as a regular file of the key holder's or
+root's (a wildcard loads nothing, and a second add replaces the first's hosts), and is not loaded while no host is
+filed. Nothing files a host there yet: L18's deploy files the host key its worker takes at first use through a verb of
+the key holder's, never a job's write, and asks `agent.load` before its first login to that VM. A lock empties the agent
+with `ssh-add -D` (SIGUSR1 kills OpenSSH 9.6's agent), and so does every start that comes up sealed, since the agent
+outlives a key holder that failed; a lock that cannot empty it still seals the store and answers `agent.kept`, and an
+unlock whose agent did not take the key answers `unlock.unloaded` (`tests/unit/test_control_relay.py`).
