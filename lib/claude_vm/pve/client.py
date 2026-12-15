@@ -329,29 +329,33 @@ class TaskFailed(ProxmoxError):
 TASK_ENDED = (TaskFailed, Locked, DigestMismatch, Denied, Exists)
 
 
+def _read(task: Task) -> str:
+    return "VM" if task.volume is None else "storage"
+
+
 class TaskTimedOut(ProxmoxError):
     """A task still ran when its deadline came, and was not waited for longer: it may yet end either way, so the
-    workflow reads the VM to know."""
+    workflow reads the VM to know, or the storage for a file's task."""
 
     def __init__(self, task: Task, seconds: float) -> None:
         self.task = task
         self.seconds = seconds
         super().__init__(
             f"Proxmox's {task.kind} task for {task.said} still ran after {seconds:g} s, and was not waited for"
-            " longer: it may yet end, so read the VM to know"
+            f" longer: it may yet end, so read the {_read(task)} to know"
         )
 
 
 class Stopped(ProxmoxError):
     """The run stopped while a task was followed, and follow() left the task before its end: no status it read said
-    the task had ended, and Proxmox may go on with it, so the workflow reads the VM to know where it was left. A task
-    whose end follow() read is never Stopped: it is the success, or the failure, it ended in."""
+    the task had ended, and Proxmox may go on with it, so the workflow reads the VM, or a file's storage, to know where
+    it was left. A task whose end follow() read is never Stopped: it is the success, or the failure, it ended in."""
 
     def __init__(self, task: Task) -> None:
         self.task = task
         super().__init__(
             f"Proxmox's {task.kind} task for {task.said} was left before its end: the run stopped following it, and"
-            " the task may still run on Proxmox, so read the VM to know where it was left"
+            f" the task may still run on Proxmox, so read the {_read(task)} to know where it was left"
         )
 
 

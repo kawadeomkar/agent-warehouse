@@ -1,11 +1,12 @@
 """The Proxmox client's storage calls (lib/claude_vm/pve/storage.py, card B15; §16.5), the seed route's, against the
 fake Proxmox (tests/molecule/fake_pve_api.py) through harness.fake_fleet with the engine's token held to its table
 (enforce), as experiment 8 found them on Proxmox VE 9.2.27 (X8, 2026-12-14): an upload of a file larger than one of
-the transport's chunks arrives whole, its fields in pveproxy's order, and a VM is created with its disk imported from
-it; a wrong digest fails the file's task once the file is whole, Mismatch, and keeps nothing; a token without the
-storage's privilege is Denied, an upload too large to read first Cut, its connection closed in its body, and tags in a
-create are refused in its task; a dropped upload is the transport's Unknown and is never sent again; and every value is
-held to its form before anything is sent."""
+the transport's chunks arrives whole, its fields in pveproxy's order, is listed on its storage, and a VM is created
+with its disk imported from it; a wrong digest fails the file's task once the file is whole, Mismatch, and keeps
+nothing; a token without a row's privilege is Denied at the call, each of X8's rows and a create's net0 by its own
+refusal, an upload too large to read first is Cut, and tags in a create are refused in its task; a dropped upload is
+the transport's Unknown and is never sent again, and so is one the run's own close ends in its body; and every value
+is held to its form before anything is sent (review 468)."""
 
 from __future__ import annotations
 
@@ -21,18 +22,22 @@ from harness import ENGINE_POOL, FAKES, _pve, _pve_requests, engine_grant, engin
 from pki import proxmox_pki
 
 from claude_vm.pve import answers, pin, privileges, storage
-from claude_vm.pve.client import Denied, Token
+from claude_vm.pve.client import Denied, Stopped, TaskTimedOut, Token
 from claude_vm.pve.storage import Cut, Files, Mismatch
 from claude_vm.secret import Secret
 from claude_vm.vendors.transport import CHUNK, Unknown
 
 EACH_WORKER = {"pki"}
 NODE, FILES, DISKS, BRIDGE = "pve", "local", "local-lvm", "vmbr0"
-# What the seed route grants on the file storage and the node, beside init's (E17), each as X8 read it.
+# What the seed route grants beside init's (E17): X8's grant on the file storage and the node (case 15), and on the
+# pool what its role lacks of a create's keys (review 468).
 SEED_GRANTS = (
-    (f"/storage/{FILES}", "Datastore.AllocateTemplate,Datastore.AllocateSpace,Datastore.Audit"),
+    (f"/storage/{FILES}", "Datastore.AllocateTemplate,Datastore.Audit"),
     (f"/nodes/{NODE}", "Sys.AccessNetwork"),
+    (f"/pool/{ENGINE_POOL}", "VM.Config.Network,VM.Config.HWType"),
 )
+NET = f"virtio,bridge={BRIDGE}"
+URL = "https://images.example/seed.qcow2"
 WRONG = "0" * 64
 
 
@@ -81,7 +86,10 @@ def test_an_upload_larger_than_a_chunk_arrives_whole_and_a_vm_is_created_from_it
         task = client.upload(NODE, FILES, "import", image, digest)
         assert (task.kind, task.vmid, task.volume) == ("upload", 0, f"{FILES}:import/seed.qcow2")
         assert client.follow(task).ok
-        given = {"memory": 2048, "net0": f"virtio,bridge={BRIDGE}"}
+        listed = client.read(f"nodes/{NODE}/storage/{FILES}/content", {"content": "import"}).data
+        assert [(entry["volid"], entry["format"]) for entry in listed] == [(task.volume, "qcow2")]
+        assert not client.read(f"nodes/{NODE}/storage/{FILES}/content", {"content": "iso"}).data
+        given = {"memory": 2048, "net0": NET, "scsihw": "virtio-scsi-pci", "serial0": "socket", "vga": "serial0"}
         made = client.create_from_import(NODE, 9030, ENGINE_POOL, "seed", DISKS, task.volume, config=given)
         assert client.follow(made).ok
         config = _pve(base, "GET", f"nodes/{NODE}/qemu/9030/config")["data"]
@@ -96,40 +104,51 @@ def test_a_wrong_digest_is_a_mismatch_and_keeps_nothing(tmp_path, pki) -> None:
     for base, client in _host(tmp_path, pki):
         with pytest.raises(Mismatch) as uploaded:
             client.follow(client.upload(NODE, FILES, "import", image, WRONG))
-        url = "https://images.example/seed.qcow2"
-        _pve(base, "PUT", "fake/served", url=url, path=str(image))
+        _pve(base, "PUT", "fake/served", url=URL, path=str(image))
         with pytest.raises(Mismatch) as fetched:
-            client.follow(client.download_url(NODE, FILES, url, "seed.qcow2", WRONG))
+            client.follow(client.download_url(NODE, FILES, URL, "seed.qcow2", WRONG))
         assert _kept(tmp_path) == {}
-        assert client.follow(client.download_url(NODE, FILES, url, "seed.qcow2", digest)).ok
+        assert client.follow(client.download_url(NODE, FILES, URL, "seed.qcow2", digest)).ok
     for failed in (uploaded.value, fetched.value):
         assert failed.error == f"checksum mismatch: got '{digest}' != expect '{WRONG}'", failed.error
         assert f"{FILES}:import/seed.qcow2" in str(failed)
     assert list(_kept(tmp_path)) == [f"{FILES}:import/seed.qcow2"]
 
 
-def test_a_token_without_the_storage_s_privilege_is_denied_and_a_large_upload_cut(tmp_path, pki) -> None:
+def test_a_token_without_a_row_s_privilege_is_denied_at_the_call_and_a_large_upload_cut(tmp_path, pki) -> None:
+    """Each row by its own refusal, the grants given one at a time: the file storage's Datastore.AllocateTemplate (a
+    small upload read and refused, a large one Cut), the create's source storage, a create's net0 without
+    VM.Config.Network, the node's Sys.AccessNetwork for a download; and tags, refused in the create's task."""
     small, small_digest = _file(tmp_path, "seed.iso", 4096)
     large, large_digest = _file(tmp_path, "seed.qcow2", 24 * 1024 * 1024)
-    grants = ((f"/storage/{FILES}", "Datastore.AllocateSpace,Datastore.Audit"), (f"/nodes/{NODE}", "Sys.AccessNetwork"))
-    for _, client in _host(tmp_path, pki, grants):
-        with pytest.raises(Denied) as fetched:
-            client.download_url(NODE, FILES, "https://images.example/seed.qcow2", "seed.qcow2", large_digest)
+    image = f"{FILES}:import/seed.qcow2"
+    for base, client in _host(tmp_path, pki, grants=()):
         with pytest.raises(Denied) as read_first:
             client.upload(NODE, FILES, "iso", small, small_digest)
         with pytest.raises(Cut) as cut:
             client.upload(NODE, FILES, "import", large, large_digest)
-        form = {"vmid": 9031, "pool": ENGINE_POOL, "tags": "aw"}
-        made = client._send("POST", f"nodes/{NODE}/qemu", 9031, form=form, newid=9031)
+        with pytest.raises(Denied):
+            client.create_from_import(NODE, 9031, ENGINE_POOL, "seed", DISKS, image)
+        engine_grant(base, f"/storage/{FILES}", "Datastore.Audit")
+        with pytest.raises(Denied):
+            client.create_from_import(NODE, 9031, ENGINE_POOL, "seed", DISKS, image, config={"net0": NET})
+        taken = client.create_from_import(NODE, 9032, ENGINE_POOL, "seed", DISKS, image)
+        engine_grant(base, f"/storage/{FILES}", "Datastore.AllocateTemplate")
+        with pytest.raises(Denied) as fetched:
+            client.download_url(NODE, FILES, URL, "seed.qcow2", large_digest)
+        form = {"vmid": 9033, "pool": ENGINE_POOL, "tags": "aw"}
+        made = client._send("POST", f"nodes/{NODE}/qemu", 9033, form=form, newid=9033)
         with pytest.raises(Denied) as tagged:
-            client.follow(answers.task(made, NODE, "create", 9031))
-    assert fetched.value.status == read_first.value.status == 403
-    assert f"/storage/{FILES}" in str(cut.value) and "Datastore.AllocateTemplate" in str(cut.value)
-    assert (tagged.value.path, tagged.value.privileges) == ("/vms/9031", "VM.Config.Options")
+            client.follow(answers.task(made, NODE, "create", 9033))
+    assert fetched.value.status == read_first.value.status == 403 and taken.vmid == 9032
+    assert "ended before the whole file arrived" in str(cut.value) and "Datastore.AllocateTemplate" in str(cut.value)
+    assert (tagged.value.path, tagged.value.privileges) == ("/vms/9033", "VM.Config.Options")
     assert _kept(tmp_path) == {} and len(_sent(tmp_path, "POST", "/upload")) == 2
 
 
-def test_a_dropped_upload_is_unknown_and_is_not_sent_again(tmp_path, pki) -> None:
+def test_a_dropped_upload_is_unknown_and_is_not_sent_again(tmp_path, pki, monkeypatch) -> None:
+    """A drop once the whole body was sent, and the run's own close in the middle of it, are each the transport's
+    Unknown, never Cut, and sent once."""
     image, digest = _file(tmp_path, "seed.qcow2", 2 * CHUNK)
     grants = (*SEED_GRANTS, (f"/storage/{FILES}", "Datastore.Allocate"))
     for base, client in _host(tmp_path, pki, grants):
@@ -140,7 +159,20 @@ def test_a_dropped_upload_is_unknown_and_is_not_sent_again(tmp_path, pki) -> Non
         volume = f"{FILES}:import/seed.qcow2"
         assert list(_kept(tmp_path)) == [volume]
         assert client.follow(client.remove(NODE, FILES, volume)).ok
-    assert len(_sent(tmp_path, "POST", "/upload")) == 1 and _kept(tmp_path) == {}
+        assert len(_sent(tmp_path, "POST", "/upload")) == 1 and _kept(tmp_path) == {}
+
+        def closing(body, size=-1, client=client, read=storage._Body.read):
+            if body.read_out >= CHUNK:
+                client.close()
+            return read(body, size)
+
+        monkeypatch.setattr(storage._Body, "read", closing)
+        with pytest.raises(Unknown) as closed:
+            client.upload(NODE, FILES, "import", image, digest)
+        # The fake answers one connection at a time, in the order they came: the cut one is done before this.
+        _pve(base, "GET", "version")
+        assert len(_sent(tmp_path, "POST", "/upload")) == 2 and _kept(tmp_path) == {}
+    assert closed.value.closed and not isinstance(closed.value, Cut)
     assert [entry["path"] for entry in _sent(tmp_path, "DELETE", "seed.qcow2")] == [
         f"/api2/json/nodes/{NODE}/storage/{FILES}/content/local%3Aimport%2Fseed.qcow2"
     ]
@@ -153,6 +185,7 @@ def test_each_value_is_held_to_its_form_before_anything_is_sent(tmp_path) -> Non
     refused = [
         lambda: client.upload(NODE, FILES, "import", image, digest),
         lambda: client.upload(NODE, FILES, "import", image, digest.upper(), file_name="seed.qcow2"),
+        lambda: client.upload(NODE, FILES, "import", image, digest, file_name="seed.ovf"),
         lambda: client.upload(NODE, "local/../x", "import", image, digest, file_name="seed.qcow2"),
         lambda: client.download_url(NODE, FILES, "file:///etc/passwd", "seed.qcow2", digest),
         lambda: client.download_url(NODE, FILES, "https://x/seed.qcow2", "../seed.qcow2", digest),
@@ -203,3 +236,14 @@ def test_the_storage_rows_are_the_calls_and_none_the_seed_route_asks_is_granted_
     placed = privileges.for_request("DELETE", removal, privileges.ENGINE_ROWS)
     assert [(call.name, at) for call, at in placed] == [("remove", (f"/storage/{FILES}",))]
     assert privileges.for_request("POST", f"/nodes/{NODE}/qemu") == ()
+    assert {"net0", "scsihw", "memory", "boot"} <= storage.CREATE_KEYS
+    assert storage.CREATE_KEYS.isdisjoint({"vmid", "pool", "tags", "name", "description", "scsi0", "ide2"})
+
+
+def test_a_file_s_task_left_unfinished_says_to_read_the_storage() -> None:
+    upid = "UPID:pve:00001001:00002000:6B200000:imgcopy::agent-warehouse@pve!aw:"
+    task = answers.task(upid, NODE, "upload", 0, volume=f"{FILES}:import/seed.qcow2")
+    for error in (TaskTimedOut(task, 600), Stopped(task)):
+        assert "read the storage" in str(error) and "read the VM" not in str(error), error
+    vm = answers.task(upid.replace("imgcopy::", "qmstart:9010:"), NODE, "start", 9010)
+    assert "read the VM" in str(TaskTimedOut(vm, 600)) and "read the VM" in str(Stopped(vm))

@@ -23,13 +23,19 @@ __all__ = ["CREATE_KEYS", "Cut", "Files", "Mismatch"]
 DIGEST = re.compile(r"[0-9a-f]{64}")
 FILE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,200}")
 SUFFIXES = {"iso": (".iso", ".img"), "import": (".qcow2", ".raw", ".vmdk", ".ova", ".ovf")}
+UPLOADS = {"iso": (".iso", ".img"), "import": (".qcow2",)}
 DISKS = (".qcow2", ".raw", ".vmdk")
 VOLUME = re.compile(r"([a-z][a-z0-9._-]*):(iso|import)/([A-Za-z0-9][A-Za-z0-9._-]{0,200})")
 URL = re.compile(r"https?://[!-~]{1,2000}")
 # §16.5
 UPLOAD_FIELDS = ("content", "checksum-algorithm", "checksum")
 UPLOAD_DEADLINE = 1800.0
-CREATE_KEYS = frozenset({"memory", "cores", "cpu", "ostype", "scsihw", "net0", "agent", "serial0", "vga", "boot"})
+CREATE_KEYS = frozenset(
+    key
+    for call in privileges.STORAGE_CALLS
+    if call.name == "create_from_import" and call.kinds == privileges.MADE
+    for key in call.keys
+) - {"name", "description"}
 VALUE = re.compile(r"[ -~]{1,500}")
 # test: tests/unit/test_aw_pve_storage.py::test_a_wrong_digest_is_a_mismatch_and_keeps_nothing
 MISMATCH = re.compile(r"checksum mismatch: got '[0-9a-f]+' != expect '[0-9a-f]+'")
@@ -40,16 +46,17 @@ TAGS_AFTER = (
 
 
 class Cut(ProxmoxError):
-    """The host closed an upload's connection before the whole file arrived, so nothing was kept: Proxmox's refusal of
-    an upload too large to read first, where the token lacks the storage's privilege (X8), read so; never the
-    transport's Unknown. A copy or a pickle is made again from what it was made of."""
+    """The upload ended before the whole file arrived, so nothing was kept: the host closes so a large upload whose
+    token lacks the storage's privilege (X8), and a dropped or stalled link ends one so too, so it never says which.
+    Never the run's own close, which stays the transport's Unknown. A copy or a pickle is made again from what it was
+    made of."""
 
     def __init__(self, asked: str, storage: str) -> None:
         self.asked, self.storage = asked, storage
         lacked = next(call.privileges[0] for call in privileges.STORAGE_CALLS if call.name == "upload")
         super().__init__(
-            f"Proxmox closed the connection of {asked} before the whole file arrived, and kept nothing: it ends so an"
-            f" upload whose token lacks {lacked} on /storage/{storage}"
+            f"{asked} ended before the whole file arrived, and Proxmox kept none of it: a token without {lacked} on"
+            f" /storage/{storage} ends a large upload so, and so does a dropped or stalled connection"
         )
 
     def __reduce__(self) -> tuple[type[Cut], tuple[str, str]]:
@@ -114,13 +121,13 @@ def _vmid(vmid: int) -> int:
     return vmid
 
 
-def _file(content: str, name: str) -> str:
-    if content not in SUFFIXES:
-        raise ValueError(f"a file's content is one of {', '.join(sorted(SUFFIXES))}")
-    if not isinstance(name, str) or not FILE_NAME.fullmatch(name) or not name.endswith(SUFFIXES[content]):
+def _file(content: str, name: str, endings: Mapping[str, tuple[str, ...]] = SUFFIXES) -> str:
+    if content not in endings:
+        raise ValueError(f"a file's content is one of {', '.join(sorted(endings))}")
+    if not isinstance(name, str) or not FILE_NAME.fullmatch(name) or not name.endswith(endings[content]):
         raise ValueError(
             f"a file of {content} is named with letters, digits, dots, underscores and hyphens, ending"
-            f" {' or '.join(SUFFIXES[content])}: Proxmox refuses any other (an image's .img is named .qcow2)"
+            f" {' or '.join(endings[content])}: no other is sent (an image's .img is named .qcow2)"
         )
     return name
 
@@ -186,10 +193,11 @@ class Files(Proxmox):
         deadline: float = UPLOAD_DEADLINE,
     ) -> Task:
         """POST upload: the file at path streamed into storage as content, named file_name (its own name unless told),
-        with its SHA-256 digest, which the host holds it to once it is whole; the Task. Cut where the host closed the
-        connection before the body was whole; the transport's Unknown, never sent again, where it ended after."""
+        with its SHA-256 digest, which the host holds it to once it is whole; the Task. Its name ends as UPLOADS says.
+        Cut where it ended before the body was whole; the transport's Unknown, never sent again, where it ended after,
+        or where the run's own close ended it."""
         node, storage, digest = _name(node, "node"), _name(storage, "storage"), _digest(digest)
-        name = _file(content, os.path.basename(path) if file_name is None else file_name)
+        name = _file(content, os.path.basename(path) if file_name is None else file_name, UPLOADS)
         route = f"nodes/{node}/storage/{storage}/upload"
         with open(path, "rb") as file:
             body = _Body(content, digest, name, file, os.fstat(file.fileno()).st_size)

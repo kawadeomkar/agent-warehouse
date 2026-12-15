@@ -644,18 +644,21 @@ follows, a file's task naming its volume (`storage:content/name`, `Task.volume`)
   other order is a 400 with an empty body. Each sends the SHA-256 it was given, 64 lowercase hex digits; the host
   checks it once the whole file is there and fails the task with `checksum mismatch: got '<hex>' != expect '<hex>'`,
   keeping no file: `follow()` raises `Mismatch` (a `TaskFailed`). A name is held to its content's endings before
-  anything is sent: an import's `.qcow2`, `.raw`, `.vmdk`, `.ova` or `.ovf`, an ISO's `.iso` or `.img`; an image the
-  vendor names `.img` is put as an import named `.qcow2`, Proxmox refusing the other (`400 invalid filename or wrong
-  extension`). A name already on the storage is replaced without a word, an upload being staged in `/var/tmp` first,
-  so the caller looks before it sends.
+  anything is sent: a download's import `.qcow2`, `.raw`, `.vmdk`, `.ova` or `.ovf`, an upload's `.qcow2` alone
+  (`UPLOADS`, what the seed route sends), an ISO's `.iso` or `.img`; an image the vendor names `.img` is put as an
+  import named `.qcow2`, Proxmox refusing the other (`400 invalid filename or wrong extension`). A name already on the
+  storage is replaced without a word, an upload being staged in `/var/tmp` first, so the caller looks before it sends,
+  in the storage's content listing (`read`, `content=import` or `iso`), which lists each file. A file's task that runs
+  past its deadline, or is left when the run stops, says to read the storage, never the VM.
 - **A cut upload.** Where the token lacks `Datastore.AllocateTemplate` on the storage, the host refuses a small upload
-  with a 403 once it has read it, and closes a large one's connection in the middle of its body, saying nothing. The
-  client counts what of the body it handed the transport: a failure before the whole body was read is `Cut`, a refusal,
-  nothing kept; one after it is the transport's `Unknown`, which is never sent again, the file read on the host to
-  know.
+  with a 403 once it has read it, and closes a large one's connection in the middle of its body, saying nothing; a
+  dropped or stalled link ends one there too. The client counts what of the body it handed the transport: a failure
+  before the whole body was read is `Cut`, the upload ended early with nothing kept, which says both causes and decides
+  neither; one after it, or one the run's own close made, is the transport's `Unknown`, which is never sent again, the
+  file read on the host to know.
 - **The create.** `create_from_import(node, vmid, pool, name, storage, image, cdrom=, description=, config=)` is one
   `POST /nodes/<node>/qemu`, its disk `scsi0=<storage>:0,import-from=<image>`, its CD-ROM `ide2=<iso>,media=cdrom`,
-  `config` held to `CREATE_KEYS`; a taken VMID is `Exists`. It sends no `tags`: Proxmox checks them in the create's
+  `config` held to `CREATE_KEYS`, read from its rows; a taken VMID is `Exists`. It sends no `tags`: Proxmox checks them in the create's
   task on `/vms/<vmid>`, which the pool does not reach yet, and fails it with `403 (/vms/<id>, VM.Config.Options)`, so
   the VM is tagged by a write of its own once made. The create is not checked for `VM.Config.CDROM`.
 - **The removal.** `remove(node, storage, volume)` is `DELETE .../content/<volume>`, the volume ID sent encoded as one
@@ -666,9 +669,14 @@ follows, a file's task naming its volume (`storage:content/name`, `Task.volume`)
   Permission check failed`; `upload` asks `Datastore.AllocateTemplate` alone; the create asks `VM.Allocate` on the pool
   or the new VM, `Datastore.AllocateSpace` on the storage its disk is made on, `SDN.Use` on each bridge, and
   `Datastore.AllocateSpace` or `Datastore.Audit` on the storage it imports from or names an ISO on, its own kind,
-  `source` (`STORAGE_KINDS`). The person grants them on one storage, in a line of `init`'s plan of its own (E17). Under
-  enforcement the fake holds the engine's token to `ENGINE_ROWS`, these with `CALLS`, and keeps what it was sent
-  (`tests/unit/test_aw_pve_storage.py`).
+  `source` (`STORAGE_KINDS`). Its keys are checked as a configuration's write's are, each on the pool or the new VM
+  with its group's privilege (`VM.Config.CPU`, `.Memory`, `.Network`, `.HWType`, `.Options`, `.Disk`; qemu-server's
+  `create_vm`, read from its source, not yet shown on a host): the pool's role lacks `VM.Config.Network` and
+  `VM.Config.HWType`, which the seed route's grant names; `vmid`, `pool` and `tags` are a row's of no privilege.
+  `download_url`'s second way through, `Sys.Audit` and `Sys.Modify` together on `/`, has no row, on purpose: nothing
+  of the project's is granted on `/`. The person grants them on one storage, in a line of `init`'s plan of its own
+  (E17). Under enforcement the fake holds the engine's token to `ENGINE_ROWS`, these with `CALLS`, and keeps what it
+  was sent (`tests/unit/test_aw_pve_storage.py`).
 
 **The access script's fixed text: `script.py`.** The script `init` runs on a host as root (16.4, `engine/access.py`'s
 `as_script`) is the list's calls, rendered there, inside the fixed text here, after its first lines, which `access.py`

@@ -33,7 +33,12 @@ The storage calls of the seed route (STORAGE_CALLS, card B15) are rows of their 
 needed() reads none of them: the person grants them on one storage, in a line of init's plan of their own (E17), and
 experiment 8 read them on Proxmox VE 9.2.27, 2026-12-14. Their one kind of their own (STORAGE_KINDS) is source, the
 storage a create imports a disk from or names a CD-ROM's ISO on, which Proxmox checks apart from the storage its disk
-is made on. Under enforcement the fake holds the engine's token to ENGINE_ROWS, CALLS and these.
+is made on. A create's keys are checked as a configuration's write's are, below, on the pool or the new VM
+(qemu-server's create_vm, read from its source; no host has shown it yet): its rows carry them, and its own
+parameters, vmid, pool and tags (which Proxmox checks in the create's task, X8), are a row's of no privilege. Under
+enforcement the fake holds the engine's token to ENGINE_ROWS, CALLS and these. download_url's second way through,
+Sys.Audit and Sys.Modify together on /, has no row, on purpose: Sys.Modify on / reaches the whole host, and nothing of
+the project's is granted on /.
 
 A configuration's write is checked first for any of CONFIG_ANY on its VM, by a row of no keys, then key by key, each
 key with the privilege of its group (qemu-server's check_vm_modify_config_perm): its other rows each carry the keys
@@ -234,16 +239,31 @@ ACCESS_CALLS = (
 STORAGE_KINDS = {"source": ("source", "/storage/{source}")}
 FILE = "/nodes/{node}/storage/{storage}"
 CREATE = "/nodes/{node}/qemu"
+MADE = ("pool", "new")
 
 # §16.5
 STORAGE_CALLS = (
     Call("download_url", "POST", f"{FILE}/download-url", "Datastore.AllocateTemplate", "storage"),
     Call("download_url", "POST", f"{FILE}/download-url", "Sys.AccessNetwork", "node"),
     Call("upload", "POST", f"{FILE}/upload", "Datastore.AllocateTemplate", "storage"),
-    Call("create_from_import", "POST", CREATE, "VM.Allocate", ("pool", "new")),
-    Call("create_from_import", "POST", CREATE, "Datastore.AllocateSpace", "storage"),
-    Call("create_from_import", "POST", CREATE, ("Datastore.AllocateSpace", "Datastore.Audit"), "source"),
-    Call("create_from_import", "POST", CREATE, "SDN.Use", "bridge"),
+    Call("create_from_import", "POST", CREATE, None, None, ("vmid", "pool", "tags")),
+    Call("create_from_import", "POST", CREATE, "VM.Allocate", MADE),
+    Call("create_from_import", "POST", CREATE, "Datastore.AllocateSpace", "storage", ("scsi0",)),
+    Call(
+        "create_from_import",
+        "POST",
+        CREATE,
+        ("Datastore.AllocateSpace", "Datastore.Audit"),
+        "source",
+        ("scsi0", "ide2"),
+    ),
+    Call("create_from_import", "POST", CREATE, "SDN.Use", "bridge", ("net0",)),
+    Call("create_from_import", "POST", CREATE, "VM.Config.Options", MADE, ("name", "ostype", "agent", "description")),
+    Call("create_from_import", "POST", CREATE, "VM.Config.CPU", MADE, ("cores", "cpu")),
+    Call("create_from_import", "POST", CREATE, "VM.Config.Memory", MADE, ("memory",)),
+    Call("create_from_import", "POST", CREATE, "VM.Config.Network", MADE, ("net0",)),
+    Call("create_from_import", "POST", CREATE, "VM.Config.HWType", MADE, ("scsihw", "vga", "serial0")),
+    Call("create_from_import", "POST", CREATE, "VM.Config.Disk", MADE, ("boot",)),
     Call("remove", "DELETE", f"{FILE}/content/{{volume}}", "Datastore.Allocate", "storage"),
 )
 ENGINE_ROWS = (*CALLS, *STORAGE_CALLS)
@@ -308,7 +328,7 @@ def needed(on: str) -> frozenset[str]:
     return frozenset(call.privileges[0] for call in CALLS if call.kinds and call.kinds[0] in kinds)
 
 
-def keys(name: str) -> frozenset[str]:
+def keys(name: str, rows: tuple[Call, ...] = CALLS) -> frozenset[str]:
     """The configuration keys the rows of the call name cover, which are the keys its requests may send: a key outside
     them has no row, so init would grant nothing for it, and the client refuses it before anything is sent."""
-    return frozenset(key for call in CALLS if call.name == name for key in call.keys)
+    return frozenset(key for call in rows if call.name == name for key in call.keys)

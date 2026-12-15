@@ -302,12 +302,15 @@ checksum-algorithm) fetches what PUT /api2/json/fake/served?url=&path= serves at
 answers a task, an upload's imgcopy and a download's its file's name, which holds the file to the digest it was given
 once the whole file is there, and fails, keeping nothing, where it differs (CHECKSUM_MISMATCH); else it keeps the file,
 a name already there replaced without a word, under <state_dir>/files/<storage>/<content>/<name>, and lists each in
-<state_dir>/files.json by its volume ID. A file's name is held to its content's endings (FILE_SUFFIXES). Under
+<state_dir>/files.json by its volume ID; GET .../content lists them beside the VMs' disks, by a content query too. A
+download's checksum and checksum-algorithm come together or not at all (CHECKSUM_ALONE, the 400). A file's name is
+held to its content's endings (FILE_SUFFIXES). Under
 enforcement, an upload refused for a privilege whose body is past UPLOAD_CUT has its connection closed before its body
 is read, with no status, and one at or under it is read whole and refused; a download-url refused is the bare 403. POST
 /nodes/<node>/qemu creates a VM, its disk on a storage of the node's listing imported from a file
 (scsi0=<storage>:0,import-from=<volume>), a CD-ROM's ISO a file too (ide2=<volume>,media=cdrom), in its task, which
-fails where a file is not there; tags in it are checked in its task on /vms/<vmid>, which the VM's pool does not reach
+fails where a file is not there; its keys are checked at the call as a configuration's write's are, by the table's rows;
+tags in it are checked in its task on /vms/<vmid>, which the VM's pool does not reach
 yet, a made token's create failing there with the 403's words and making nothing. DELETE
 /nodes/<node>/storage/<storage>/content/<volume>, the volume ID sent encoded as one segment, removes a file in its
 task. PUT /api2/json/fake/drop?suffix=&methods= has the next request of methods (POST by default) to a path ending with
@@ -517,6 +520,11 @@ CHECKSUM_MISMATCH = "checksum mismatch: got '{got}' != expect '{want}'"
 # An upload refused for a privilege: the host closed an 846 MB image's connection in the middle of its body, no status
 # said, and read a small ISO whole before its 403 (case 3). Where between the two it closes was not found: the fake's.
 UPLOAD_CUT = 1024 * 1024
+# A download's checksum and its algorithm, each of which the host's schema requires of the other (X8's source excerpt:
+# checksum requires checksum-algorithm): one without the other is the schema's 400, in the fake's own words.
+CHECKSUM_ALONE = "missing property - '{given}' requires this property"
+# Each file's format in a content listing, by its name's ending (pve-storage's parse_volname, read in its source).
+FILE_FORMATS = {".iso": "iso", ".img": "iso", ".qcow2": "qcow2", ".raw": "raw", ".vmdk": "vmdk", ".ova": "ova"}
 # A storage that takes no such content (pve-storage's upload, read in its source).
 CONTENT_REFUSED = "storage '{storage}' does not support '{content}' content"
 # A file a create or a removal names that is not there, and a URL no fixture serves: the fake's own words.
@@ -1851,7 +1859,7 @@ class Handler(BaseHTTPRequestHandler):
         return self._reply(404, None)
 
     def _rows(self):
-        """The rows this request's made token is held to: the engine's table (CALLS) for a token with privilege
+        """The rows this request's made token is held to: the engine's table (ENGINE_ROWS) for a token with privilege
         separation, as the engine's are, so that an administrator's call it sends is a call no row names; the
         administrator's too (ROWS) for a session or a token without it (card B14)."""
         return table().ROWS if self.administers else table().ENGINE_ROWS
@@ -2006,6 +2014,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def _download(self, node, storage, params):
         """POST .../download-url: what SERVED gives at its url fetched in a task named after its file."""
+        given = [key for key in ("checksum", "checksum-algorithm") if key in params]
+        if len(given) == 1:
+            other = ({"checksum", "checksum-algorithm"} - set(given)).pop()
+            return self._parameters_refused({other: CHECKSUM_ALONE.format(given=given[0])})
         content, name, url = params.get("content", ""), params.get("filename", ""), params.get("url", "")
         refused = self._file_refusal(node, storage, content, name)
         if refused is not None:
@@ -2485,7 +2497,8 @@ class Handler(BaseHTTPRequestHandler):
                 at = f"/vms/{vm['vmid']}"
                 if not self._sees("vm", at, not self.made or self._holds_rows(CONTENT_ROUTE, "vm", at)):
                     continue
-                if vm["node"] == parts[1] and volid.startswith(storage + ":"):
+                imaged = params.get("content", "images") == "images"
+                if vm["node"] == parts[1] and volid.startswith(storage + ":") and imaged:
                     volumes.append(
                         {
                             "volid": volid,
@@ -2496,6 +2509,15 @@ class Handler(BaseHTTPRequestHandler):
                             "ctime": vm.get("disk_ctime", 1760000000),
                         }
                     )
+            for volid, held in sorted(FILES.items()):
+                # The files it keeps on that storage (FILE_STORAGES), each its content's, by a content query too.
+                kind = volid.split(":", 1)[1].split("/", 1)[0]
+                if held["node"] != parts[1] or not volid.startswith(f"{storage}:"):
+                    continue
+                if params.get("content", kind) != kind:
+                    continue
+                form = next((FILE_FORMATS[end] for end in FILE_FORMATS if volid.endswith(end)), None)
+                volumes.append({"volid": volid, "content": kind, "size": held["size"], "format": form})
             return self._reply(200, volumes)
         if parts[:1] == ["nodes"] and parts[2:] == ["network"]:
             seen = [
