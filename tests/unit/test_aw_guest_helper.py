@@ -40,6 +40,7 @@ import json
 import os
 import pwd
 import shutil
+import signal
 import struct
 import subprocess
 import sys
@@ -581,6 +582,27 @@ def test_the_installed_program_is_python_3_10_holds_every_verb_and_reads_its_ent
     ran = _ran(bundle.command(sys.executable, str(path), "nosuch"), "a password\n" + bundle.entry([], {}))
     said = f'helper: no verb "nosuch": {VERBS_SAID}\n'
     assert (ran.returncode, ran.stdout, ran.stderr.decode()) == (2, STARTED, said), ran
+
+
+def test_the_installed_program_reads_under_a_bound_and_a_limit(tmp_path) -> None:
+    """Card L14 (X23b): given the sudoers rule's words, the installed program's probe is the held one, which refuses an
+    input it does not take with nothing read; what comes before its mark past BEFORE_MOST is no entry; and held open
+    with nothing sent it ends at its limit (1 s here, INSTALLED_SECONDS's seam)."""
+    path = tmp_path / "helper"
+    path.write_text(bundle.installed(seconds=1))
+    program = [sys.executable, "-I", "-B", str(path), "probe"]
+    held = _ran([*program, "alice", "/home/alice/projects"], bundle.entry([], {"user": "root"}))
+    assert (held.returncode, held.stdout) == (2, STARTED), held
+    assert held.stderr.decode() == "helper: probe: refused: it takes no user\n"
+    long = _ran(program, "x" * bundle.BEFORE_MOST + "\n" + bundle.entry([], {}))
+    assert (long.returncode, long.stdout) == (2, STARTED), long
+    assert long.stderr.decode() == "helper: no verb, or no whole entry on standard input\n"
+    held_open = subprocess.Popen(program, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        assert held_open.wait(10) == -signal.SIGALRM
+    finally:
+        held_open.kill()
+        held_open.communicate()
 
 
 @pytest.mark.parametrize(

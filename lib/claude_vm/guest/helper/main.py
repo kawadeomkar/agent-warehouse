@@ -6,7 +6,8 @@ claude_vm, which is not there. Before it calls main, the script defines each sou
 it is imported by, so a verb's module is taken from sys.modules, never from the machine's own path.
 
 - probe: the status probe (status_probe.py), unchanged, given what it is asked for: one JSON
-  document a line on standard output, every program it runs one of its fixed list of reads.
+  document a line on standard output, every program it runs one of its fixed list of reads. In the installed program,
+  given words, it is the held probe (held.py): its words the account and the projects folder, what it is asked held.
 - clones: the checkouts of the projects folder cloned where missing and pulled where asked, GitHub's host keys in
   known_hosts (clones.py), run as the machine's account: one JSON document.
 - export: what of the account's Claude Code sessions a save reads, its transcripts' summaries and its auto memory
@@ -66,6 +67,8 @@ STEPS = {
 }
 VERBS.update({verb: module for verb, (module, _) in STEPS.items()})
 BASIC = "ansible.module_utils.basic"
+PROBE = "probe"
+HELD = "held"
 # The exit status of a verb not run: it, its words or what it was asked are not what it takes.
 REFUSED = 2
 
@@ -77,11 +80,14 @@ def _refused(text: str) -> int:
     return REFUSED
 
 
-def main(entry: object, asked: object) -> int:
-    """The verb entry names, its words after it, run with asked: its exit status."""
+def main(entry: object, asked: object, installed: bool = False) -> int:
+    """The verb entry names, its words after it, run with asked: its exit status; in the installed program, the probe
+    given words held (held.py)."""
     if not isinstance(entry, list) or not entry or not all(isinstance(word, str) for word in entry):
         return _refused("no verb given")
     verb, words = entry[0], entry[1:]
+    if installed and verb == PROBE and words:
+        return sys.modules[HELD].main(words, asked)
     if verb not in VERBS:
         return _refused(f"no verb {json.dumps(verb)}: the verbs are {', '.join(sorted(VERBS))}")
     if words:

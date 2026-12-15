@@ -129,7 +129,8 @@ def _become(how: Record, password: bool) -> list[str]:
 
 
 def command(how: Record, as_root: bool = True, password: bool = False) -> list[str]:
-    """The program that runs the probe on this host. ``as_root`` false runs it as whoever the connection is."""
+    """The program that runs the probe on this host. ``as_root`` false runs it as whoever the connection is; a reader's
+    key (how's reader) sends no command, its line's own the one that runs."""
     argv = _become(how, password) if as_root else _python(how)
     directory = os.path.expanduser(how["control_dir"])
     os.makedirs(directory, mode=0o700, exist_ok=True)
@@ -143,6 +144,8 @@ def command(how: Record, as_root: bool = True, password: bool = False) -> list[s
         options += ["-i", how["key"]]
     if how.get("user"):
         options += ["-l", how["user"]]
+    if how.get("reader"):
+        return [how["ssh_executable"], *options, "-T", "--", how["host"]]
     return [how["ssh_executable"], *options, how["host"], shlex.join(argv)]
 
 
@@ -204,6 +207,8 @@ def _attempt(argv: list[str], stdin: str, early: Callable[[Record], object]) -> 
             continue
         if not isinstance(said, dict):
             continue
+        if said.get("helper") == "started":
+            continue
         if said.get("started") is True:
             started = True
             start_timer.cancel()
@@ -232,7 +237,10 @@ def _attempt(argv: list[str], stdin: str, early: Callable[[Record], object]) -> 
 def read(how: Record, asked: Record, early: Callable[[Record], object], password: Callable[[], object]) -> Record:
     """What this host's probe found: {"user": ..., "root": ...}, or {"unreachable": True, "msg": ssh's words}, or
     {"failed": True, "msg": why}. ``early`` is told the reads but apt's the moment only that is left; ``password`` is
-    called for the VM user's password only where sudo asks for one."""
+    called for the VM user's password only where sudo asks for one. A reader's key is sent what its line takes alone
+    (guest/reader.py), and is never asked again with a password or as the VM user."""
+    if how.get("reader"):
+        return _held(how, asked, early)
     script = probe_script(asked)
     try:
         done = _attempt(command(how), script, early)
@@ -269,6 +277,23 @@ def read(how: Record, asked: Record, early: Callable[[Record], object], password
             system["unread"] = {**(unread if isinstance(unread, dict) else {}), "upgrades": why}
         return kept
     return {"failed": True, "msg": why}
+
+
+def _held(how: Record, asked: Record, early: Callable[[Record], object]) -> Record:
+    from ..guest import reader
+
+    sent = reader.sent(reader.held(asked), gate=how["reader"] == "gate")
+    try:
+        done = _attempt(command(how), sent, early)
+    except (OSError, ValueError) as error:
+        return {"failed": True, "msg": str(error)}
+    if done["silent"]:
+        return {"unreachable": True, "msg": f"it took the connection and said nothing for {START_SECONDS} s: timed out"}
+    if done["rc"] == 255 or reader.unpinned(done["errors"]):
+        return {"unreachable": True, "msg": done["errors"]}
+    if done["final"] is not None:
+        return done["final"]
+    return {"failed": True, "msg": _why(done)}
 
 
 def _why(done: Record) -> str:

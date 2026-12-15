@@ -1,0 +1,191 @@
+"""The read job's child (card L14, X32): one host's settings, or the listed machines', and that host's audit token, read
+as one JSON document from standard input once the process is undumpable; then the status engine with --emit, each
+machine reached by the read job's key (guest/reader.py). No file of the fleet's is read here (§16.11).
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+from collections.abc import Mapping, Sequence
+from typing import Any, Final
+
+from claude_vm.cli import status_inputs
+from claude_vm.fleet import hosts, overrides, paths, sealed
+from claude_vm.hosts import model
+from claude_vm.secret import Secret
+from claude_vm.vendors import proxy
+
+MAIN: Final = "claude_vm.cli.status_given"
+TOKEN: Final = "token"
+OPTS: Final = "opts"
+CONTROL: Final = "cp"
+NO_CONFIG: Final = "-F none"
+BASE: Final = ("proxmox_template_vmid", "proxmox_template_name", "proxmox_node", "proxmox_template_rebuild")
+STDIN_MOST: Final = 1 << 22
+REFUSED: Final = 3
+
+
+class Refused(Exception):
+    """What the child does not take, in one sentence."""
+
+
+def settings(
+    fleet: paths.Home, host: str, *, environ: Mapping[str, str], key: Secret, machines: Sequence[str] = ()
+) -> dict[str, object]:
+    """host's settings as a read job's arguments carry them, LISTED's the listed machines': status_inputs.load's dict
+    (hostless's) as data, no secret and no function in it, desired worked out here for each of machines (the host's
+    own machines where none are given)."""
+    opts = status_inputs.Opts(emit=True, json=True)
+    if host == status_inputs.LISTED:
+        config = status_inputs.hostless(fleet, opts, environ=environ)
+        config.pop("password")
+        listed = config.pop("listed")
+        assert isinstance(listed, dict)
+        config["listed"] = {**listed, "home": None}
+        return config
+    config = status_inputs.load(fleet, host, opts, environ=environ, key=key)
+    config.pop("password")
+    nothing_listed: dict[str, object] = {"home": None, "known_hosts": "", "machines": [], "refused": ""}
+    config["listed"] = nothing_listed
+    pool, per_vm = config.pop("pool"), config["per_vm"]
+    assert isinstance(pool, dict) and isinstance(per_vm, dict)
+    reached = hosts.reach(hosts.Layout(fleet, environ), model.Request(host=host, names=(), read_only=True))
+    fields = reached.fields
+    value = {name: one.value for name, one in overrides.resolve(fleet, host, {}, environ=environ).items()}
+    at = f"[{fields.address}]" if ":" in fields.address else fields.address
+    url = f"https://{at}:{fields.api_port}"
+    record = pool["fleet"]
+    desired = pool["desired"]
+    pool.update(
+        client={
+            "url": url,
+            "anchor": reached.anchor,
+            "fingerprint": fields.fingerprint if reached.anchor is not None else "",
+            "ca_file": value["tls_ca_file"] or None,
+            "token_id": f"{fields.token_user}!{fields.token_id}",
+            "proxy": proxy.choose(str(value["network_proxy"]), environ, url),
+        },
+        base={name: value[name] for name in BASE},
+        fleet=None if record is None else {"format": record.format, "fleet": record.fleet, "stores": {**record.stores}},
+        vault_keys=sorted(pool["vault_keys"]),
+        desired={name: desired(name) for name in (machines or list(per_vm))},
+    )
+    config["pool"] = pool
+    return config
+
+
+def token(fleet: paths.Home, host: str, key: Secret) -> Secret:
+    """host's token's secret from the vault key opens: what the key holder keeps as the host's audit token."""
+    found = status_inputs._secrets(sealed.read(fleet, key) or {})
+    secret = found.get(("token", host))
+    if secret is None:
+        raise Refused(f"the vault holds no token for {host}")
+    return secret
+
+
+def readers(config: dict[str, Any], home: str) -> None:
+    """Every reach of config made the read job's: the VMs' as the reader's account to the installed helper's held probe,
+    the listed machines' to their account's gate, no password, no key file, the job's own control folder and no ssh
+    configuration but the job's."""
+    from claude_vm.guest import reader
+
+    control = os.path.join(home, CONTROL)
+
+    def made(how: Mapping[str, Any], gate: bool) -> dict[str, Any]:
+        own = {"reader": "gate" if gate else "installed", "key": "", "become": False, "control_dir": control}
+        return {
+            **how,
+            **own,
+            **({} if gate else {"user": reader.ACCOUNT}),
+            "ssh_args": f"{NO_CONFIG} {how['ssh_args']}",
+        }
+
+    config["reach"] = made(config["reach"], gate=False)
+    for one in config["per_vm"].values():
+        one["reach"] = made(one["reach"], gate=False)
+    for one in config["listed"]["machines"]:
+        one["reach"] = made(one["reach"], gate=True)
+
+
+def _given(text: bytes) -> tuple[dict[str, Any], Secret | None]:
+    try:
+        found = json.loads(text) if len(text) <= STDIN_MOST else None
+    except (ValueError, RecursionError):
+        found = None
+    if not isinstance(found, dict) or not isinstance(found.get(OPTS), dict):
+        raise Refused("standard input holds no one host's settings")
+    said = found.pop(TOKEN, None)
+    if said is not None and not isinstance(said, str):
+        raise Refused("the token is text")
+    return found, None if said is None else Secret(said)
+
+
+def _pool(given: dict[str, Any], secret: Secret | None) -> Any:
+    from claude_vm.cli import status_pool
+    from claude_vm.fleet.record import FleetRecord
+    from claude_vm.pve import pin, template
+    from claude_vm.pve.client import Proxmox, Token
+
+    listed = status_pool.Listed(given.pop("listed"))
+    pool = given.pop("pool", None)
+    if pool is None:
+        return status_pool.Hostless(listed)
+    if secret is None:
+        raise Refused("a host's read is handed its token")
+    api = pool["client"]
+    kept = pin.kept(api["anchor"], api["fingerprint"], api["ca_file"])
+    pool["client"] = Proxmox(api["url"], kept, Token(api["token_id"], secret), api["proxy"])
+    pool["base"] = template.Base.of(pool["base"], pool=pool["pool"], host_flag=pool["host_flag"])
+    pool["fleet"] = None if pool["fleet"] is None else FleetRecord(**pool["fleet"])
+    pool["vault_keys"] = frozenset(pool["vault_keys"])
+    digests = {str(name): str(digest) for name, digest in dict(pool["desired"]).items()}
+
+    def desired(name: str) -> str:
+        return digests.get(name, "")
+
+    pool["desired"] = desired
+    return status_pool.Pool(pool, listed)
+
+
+def main(stdin: Any = None, environ: Mapping[str, str] = os.environ) -> int:
+    """The child: undumpable first, then its one document read whole, the engine run with --emit; REFUSED, said on
+    standard error, where the document is not one."""
+    from claude_vm.fleet import vaultkey
+    from claude_vm.status.engine import run
+
+    try:
+        vaultkey.undumpable()
+        given, secret = _given((stdin or sys.stdin.buffer).read(STDIN_MOST + 1))
+        opts = _opts(given.pop(OPTS))
+        readers(given, environ.get("HOME", "/nonexistent"))
+        reader = _pool(given, secret)
+    except (Refused, vaultkey.Failed, KeyError, TypeError, ValueError) as error:
+        print(f"{MAIN}: {error}", file=sys.stderr)
+        return REFUSED
+    config = {**given, "password": lambda _machine="": ""}
+    client = getattr(reader, "client", None)
+    if client is None:
+        return run(opts, loader=lambda _opts, _say=None: config, reader=reader, program=status_inputs.PROGRAM)
+    with client:
+        return run(opts, loader=lambda _opts, _say=None: config, reader=reader, program=status_inputs.PROGRAM)
+
+
+def opts(cache: str, only: str = "", names: str = "") -> dict[str, str]:
+    """The child's options as its document carries them: the run's sections, VMs and the folder apt's answers are kept
+    in."""
+    return {"names": names, "only": only, "cache": cache}
+
+
+def _opts(given: Mapping[str, object]) -> status_inputs.Opts:
+    words = {name: given.get(name, "") for name in ("names", "only", "cache")}
+    if set(given) - set(words) or not all(isinstance(word, str) for word in words.values()):
+        raise Refused("its options are the run's names, only and cache, each text")
+    return status_inputs.Opts(
+        names=str(words["names"]), only=str(words["only"]), cache=str(words["cache"]), emit=True, json=True
+    )
+
+
+if __name__ == "__main__":
+    sys.exit(main())

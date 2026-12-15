@@ -135,7 +135,8 @@ lib/claude_vm/tui/                every live output (§7.8): live_region.py, the
 lib/claude_vm/status/             aw status's model and its run (§7.7): engine.py the run, reach.py and found.py what
                                   it reads, lines.py what a VM's sign-ins leave to do, model.py its model, hosts.py
                                   every host's run at once, a child each; inputs.py, the run's words and each VM's view
-                                  of the settings aw status works out
+                                  of the settings aw status works out; reach.py reads a machine as the read job's
+                                  key too, sending what its line takes alone (guest/reader.py)
 lib/claude_vm/run/                next_steps.py, NEXT STEPS from the reports' records, by VM and matter, as a run says
                                   them (§7.25); tools/live's run (§7.8): parts.py, a run in parts, the driver the
                                   repository's drawn tasks share, a command drawn as a part, the state between parts,
@@ -169,6 +170,9 @@ lib/claude_vm/cli/                aw, the program: the command line read against
                                   levels from the table; reference.py, the command reference's tables from it;
                                   mcp_backend.py, the agents' tools' schemas and command lines, from the table;
                                   mcp_serve.py, the agents' server over the program, which tools/mcp starts;
+                                  status_given.py, the add-on's: the status read job's child, one host's settings and
+                                  token read from its standard input, the engine run with --emit as the read job's
+                                  key (§16.11);
                                   mcp_runs.py, its tools that change something, each aw <verb> --detach followed
 lib/claude_vm/engine/             the workflows, one module a verb, in place of the playbooks; record.py, a VM's record,
                                   typed, read from its notes and written there under Proxmox's digest; certificate.py,
@@ -281,6 +285,9 @@ lib/claude_vm/guest/              inside a machine: the helper, the system layer
                                   from this computer; signin/keeper.py, the add-on's: Claude's sign-in kept waiting
                                   on the machine past the run, in a transient unit of systemd's or on a pipe, by the
                                   helper's signin-* (helper/signin.py);
+                                  reader.py, the add-on's: the read job's key on a machine, an adopted machine's gate
+                                  and a VM's held probe through sudo -n, their lines and sudoers rule, and what a read
+                                  sends to either (L14);
                                   marker.py, a machine's adoption marker: its three lines, and its read, write and
                                   remove by the helper's verbs in helper/marker.py; keylines.py, an account's key
                                   lines on a machine, listed by fingerprint and removed by key, by the helper's
@@ -292,7 +299,8 @@ lib/claude_vm/guest/              inside a machine: the helper, the system layer
                                   claude_install.py, claude_settings.py, github.py, clones.py, remote_control.py and
                                   tailscale.py (§7.27)
 lib/claude_vm/guest/helper/       the helper's files, programs for a machine that the engine never imports (§16.10):
-                                  main.py, its dispatcher, and its verbs present.py, clones.py, export.py,
+                                  main.py, its dispatcher, and its verbs present.py, held.py (the probe as the
+                                  reader's key runs it, its input held), clones.py, export.py,
                                   signin.py, marker.py and keylines.py;
                                   basic.py, its stand-in of Ansible's AnsibleModule, by which aw code's modules
                                   beside it run by their own main (§7.6): claude_sessions_info, git_checkouts_info
@@ -325,7 +333,8 @@ lib/claude_vm/control/            the add-on's, with a control VM only: nothing 
                                   which holds the fleet key, and the machine slot that opens it at its start; job/, a
                                   job's unit: its two unit files, the one process that redeems its grant, the program
                                   after its stop that writes its exit record, and the kinds of work, github.py the
-                                  renewal of the owner's GitHub login and its delivery
+                                  renewal of the owner's GitHub login and its delivery; status_read.py, the status read
+                                  job: its work, row, lock, grant and documents (L14)
 lib/claude_vm/secret.py           the engine's Secret: a value shown as a mark wherever it is shown, never pickled
                                   or turned into JSON, read only by reveal() in the modules a test names (§16.1)
 

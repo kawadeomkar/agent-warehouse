@@ -842,10 +842,16 @@ def work_said(repository: Part) -> str:
 NO_ROUTE_RE = re.compile(r"no route to host|network is unreachable|host is down", re.I)
 
 
+UNPINNED = "aw-gate: refused: not the pinned script"
+
+
 def status_refusal(said: object) -> str:
-    """What kind of refusal ssh's message is, read from the whole of it before anything is cut: "changed" (a host
-    key other than the one this machine holds), "unknown" (none held), "timeout", "refused", "denied", or ""."""
+    """What kind of refusal ssh's message is, read from the whole of it before anything is cut: "unpinned" (a reader's
+    gate that pins another release's probe), "changed" (a host key other than the one this machine holds), "unknown"
+    (none held), "timeout", "refused", "denied", or ""."""
     low = str(said or "").lower()
+    if UNPINNED in low:
+        return "unpinned"
     if "host identification has changed" in low or ("host key for" in low and "has changed" in low):
         return "changed"
     if "host key verification failed" in low or "host key is known" in low:
@@ -905,6 +911,11 @@ def _ssh_refusal(vm: Part, ssh: Part, settings: Part) -> tuple[str, str]:
     kind = ssh.get("refusal") or status_refusal(said)
     alias = vm.get("key_alias") or ""
     held = f"{alias} in {settings.get('known_hosts') or 'the project known_hosts file'}" if alias else address
+    if kind == "unpinned":
+        return (
+            f"not read: the read job's key on {name} pins another release's probe",
+            printed_line(settings, "deploy", f"aw deploy {name}{on}", name) if machine else configure,
+        )
     if kind == "hop":
         # Through the Proxmox host: the hop's own words, never the VM's (the engine's recheck).
         return (f"not read: {one_line(said, 240)}", ssh.get("hop_hint") or "")

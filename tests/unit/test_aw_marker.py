@@ -649,8 +649,9 @@ def test_no_module_but_remote_py_sends_a_program_and_the_marker_is_reached_throu
             if isinstance(node, ast.ImportFrom) and (node.module or "").endswith("bundle"):
                 if senders & {alias.name for alias in node.names}:
                     found.add(name)
-    # handoff.py's helper_here runs the helper on this computer's own Python, never a machine's.
-    assert found == {"guest/remote.py", "engine/handoff.py"}, found
+    # handoff.py's helper_here runs the helper on this computer's own Python, never a machine's; reader.py's sent is
+    # what the read job's key takes alone, which its line runs: the pinned probe or the installed program's frame (L14).
+    assert found == {"guest/remote.py", "engine/handoff.py", "guest/reader.py"}, found
     tree = ast.parse((LIB / "guest" / "marker.py").read_text())
     calls = {
         f"{node.func.value.id}.{node.func.attr}"

@@ -248,6 +248,27 @@ to fifty minutes in eight hours), the starter's grant, the running machines and 
 and status's lines and the attention list's items for a dead token; until then the kind refuses before anything is
 read (`tests/unit/test_control_github.py`).
 
+A job's work may write a file of its own into its folder, `Context.write(name, text)`, by the same atomic replace, a
+name of `main.WRITTEN`'s form and never the job's record, events, inputs or unit file; and may start a child whose
+standard input and output are pipes it holds (`start(..., piped=True)`).
+
+The status read job is `lib/claude_vm/control/job/status_read.py`, of kind `names.READ_STATUS` (card L14). Its row of
+the schedules is `ROW`, put by `put` only where it is missing or its arguments or period changed, since a put makes it
+due again; its operation (`operation(jobs)`) takes one argument of its own, `SETTINGS`, the JSON text of each host's
+settings as `lib/claude_vm/cli/status_given.py`'s `settings` gives them (no secret and no function in them) and its
+deadline; its plan holds one resource exclusive, so a second read is refused `lock.held` while one runs; and its grant
+(`grant`, starter's `grants`) is its kind whatever its arguments, which the key holder's table allows the probe key and
+each host's audit token alone. The work asks for those, adds the key to an `ssh-agent -D` that is its own child, its
+socket in the job's home, and reads each host at once through a child (`status_given`), undumpable, whose standard input
+carries that host's settings and token and whose stdout is the engine's `--emit`; each machine is reached as the read
+job's key (guest/reader.py, [§16.10](10-guest.md)), with no ssh configuration but the job's and its own control folder. A host's
+`end` line is written as `status-<host>.json`, said by a `status.landed` event; a read past the deadline is killed with
+its whole session and one that ends with no report lands nothing, each said by `status.unread`; the job succeeds only
+where every host landed, and the agent is ended and its socket removed whatever happened. `Documents` reads a job's
+documents for the attention list, each a regular file opened with no link followed, whole and of its host
+(`tests/unit/test_control_status_read.py`). The service's assembly puts the operation, the grant, the row and
+`Documents` together.
+
 The audit trail is `lib/claude_vm/control/service/audit.py`. Every act the service admits or refuses, from the API or
 from the page, is one row of the store's `audit` table, written in the act's own transaction: a job admitted, refused or
 ended through the jobs' hook, a refusal of admission's in a transaction of its own through the API's. A row holds its

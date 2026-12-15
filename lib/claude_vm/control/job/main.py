@@ -9,6 +9,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import re
 import signal
 import socket
 import stat
@@ -21,7 +22,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Final
 
 from claude_vm.control import names
-from claude_vm.control.job import github, units
+from claude_vm.control.job import github, status_read, units
 from claude_vm.control.service.jobs import EVENTS, INPUTS, RECORD_MOST
 from claude_vm.runs import children
 from claude_vm.runs import job as runs
@@ -48,10 +49,15 @@ BY_MOST: Final = 64
 SSH: Final = "ssh"
 HOST: Final = "master"
 TAIL_MOST: Final = 1 << 20
+PIPE_LINE: Final = 1 << 24
+WRITTEN: Final = re.compile(r"[a-z][a-z0-9-]{0,62}\.json")
+NOT_WRITTEN: Final = "unit.json"
 NOT_HANDED: Final = ("NOTIFY_SOCKET", "LISTEN_FDS", "LISTEN_PID", "LISTEN_FDNAMES", "WATCHDOG_USEC", "WATCHDOG_PID")
 
 Work = Callable[["Context"], Awaitable[str]]
-WORK: Final[Mapping[str, Work]] = MappingProxyType({names.RENEW_GITHUB: github.renew})
+WORK: Final[Mapping[str, Work]] = MappingProxyType(
+    {names.RENEW_GITHUB: github.renew, names.READ_STATUS: status_read.work()}
+)
 
 
 class Refused(Exception):
@@ -110,7 +116,7 @@ class Child:
 class Context:
     """What a kind's work is handed: its job's ID, method and arguments, a stop asked (stopping, which it reads between
     steps), its events, the secrets its grant allows to get and put, its inputs, its children, the base runs it works
-    under, and its shared connections."""
+    under, its shared connections, and the files it writes into its folder."""
 
     def __init__(self, job: Job) -> None:
         self._job = job
@@ -168,10 +174,12 @@ class Context:
         ansible: bool = False,
         env: Mapping[str, str] | None = None,
         output: bool = False,
+        piped: bool = False,
     ) -> asyncio.subprocess.Process:
-        """argv started in a session of its own, its standard input /dev/null, its output piped where output and its
-        HOME the job's home; Refused once a stop is asked, and for ssh, whose children are the SSH runner's. An Ansible
-        child is the one the ladder interrupts first."""
+        """argv started in a session of its own, its standard input /dev/null, its output and error piped where output
+        (with piped, its standard input and output pipes the work holds, a line PIPE_LINE at most), and its HOME the
+        job's home; Refused once a stop is asked, and for ssh, whose children are the SSH runner's. An Ansible child is
+        the one the ladder interrupts first."""
         import asyncio
 
         if self._job.stopping.is_set():
@@ -180,9 +188,15 @@ class Context:
             raise Refused("An ssh child is the SSH runner's: a job starts none of its own.")
         given = {key: value for key, value in (os.environ if env is None else env).items() if key not in NOT_HANDED}
         given["HOME"] = self._job.home
-        piped = asyncio.subprocess.PIPE if output else None
+        pipe = asyncio.subprocess.PIPE
         process = await asyncio.create_subprocess_exec(
-            *argv, stdin=asyncio.subprocess.DEVNULL, stdout=piped, stderr=piped, env=given, start_new_session=True
+            *argv,
+            stdin=pipe if piped else asyncio.subprocess.DEVNULL,
+            stdout=pipe if piped or output else None,
+            stderr=pipe if output else None,
+            env=given,
+            start_new_session=True,
+            limit=PIPE_LINE,
         )
         self._job.children.append(Child(process, ansible))
         return process
@@ -200,6 +214,13 @@ class Context:
         """run, a base run the work's workflow runs under: its children (runs/children.py) end on the job's ladder as
         the job's own, its Ansible children's groups interrupted first."""
         self._job.runs.append(run)
+
+    def write(self, name: str, text: str) -> None:
+        """text as the file name in the job's folder, replaced whole (replace), for the service to read as it lands;
+        Refused for a name off WRITTEN's pattern or one of the job's own files."""
+        if not WRITTEN.fullmatch(name) or name in (runs.RECORD, EVENTS, INPUTS, NOT_WRITTEN):
+            raise Refused(f"A job's work writes no file named {name}.")
+        replace(self._job.folder, name, text)
 
     def control(self, account: str, port: int = units.SSH_PORT) -> str:
         """The path of the job's shared connection to a machine reached as account at port, its folder made the job's

@@ -3,8 +3,8 @@ under the name it is imported by, then its dispatcher handed a verb (docs/archit
 
 The helper is one program for the machine's own `python3`, held to Python 3.10 and to the standard library, sent
 whole on standard input at each use, where `BOOTSTRAP`, the one word on the command line, reads it; `installed()` is the
-same sources as one program configure installs at `INSTALLED`, which reads `entry()`'s frame and runs the verb its
-command line names (card F9; §16.10).
+same sources as one program configure installs at `INSTALLED`, which reads `entry()`'s frame under a bound and a
+limit and runs the verb its command line names, its probe the held one (cards F9, L14; §16.10).
 The script has a marked end (`frame`): a line of its own, `MARK` and the script's length in bytes, after a newline,
 then that many bytes. The bootstrap first prints `STARTED`, a line of its own, so that its caller knows the machine's
 Python ran (and so that `sudo` let it); then it reads standard input a line at a time up to the mark's line, reads
@@ -118,14 +118,27 @@ BASIC = "ansible.module_utils.basic"
 # §16.10
 VERBS = (*MODULES, "probe", *OWN)
 INSTALLED = "/usr/local/lib/agent-warehouse/helper"
+# test: tests/unit/test_aw_guest_helper.py::test_the_installed_program_reads_under_a_bound_and_a_limit
+INSTALLED_SECONDS = 20
+BEFORE_MOST = 1 << 16
+ENTRY_MOST = 1 << 24
+HELD_ARGV = 4
+HELD = "held"
 INSTALLED_RUN = (
-    "import json, re, sys, types\n"
+    "import json, re, signal, sys, types\n"
+    f"signal.alarm({INSTALLED_SECONDS})\n"
     f"sys.stdout.write({STARTED!r} + chr(10)); sys.stdout.flush()\n"
-    "b = sys.stdin.buffer\n"
-    f"m = next(filter(None, map(re.compile({LINE!r}).fullmatch, iter(b.readline, b''))), None)\n"
-    "s = b.read(int(m.group(1))) if m else b''\n"
+    "b, m, n = sys.stdin.buffer, None, 0\n"
+    f"for line in iter(lambda: b.readline({BEFORE_MOST + 1}), b''):\n"
+    "    n += len(line)\n"
+    f"    m = None if n > {BEFORE_MOST} else re.fullmatch({LINE!r}, line)\n"
+    f"    if m or n > {BEFORE_MOST}:\n"
+    "        break\n"
+    f"s = b.read(int(m.group(1))) if m and int(m.group(1)) <= {ENTRY_MOST} else b''\n"
+    "signal.alarm(0)\n"
+    f"argv = len(sys.argv) == 2 or len(sys.argv) == {HELD_ARGV} and sys.argv[1] == 'probe'\n"
     "try:\n"
-    "    words, asked = json.loads(s.decode()) if m and len(s) == int(m.group(1)) and len(sys.argv) == 2 else 0\n"
+    "    words, asked = json.loads(s.decode()) if m and len(s) == int(m.group(1)) and argv else 0\n"
     "except (TypeError, ValueError):\n"
     "    words = None\n"
     "if not isinstance(words, list):\n"
@@ -163,6 +176,7 @@ def _every() -> dict[str, Path]:
     packed: dict[str, Path] = {}
     for verb in VERBS:
         packed.update(_files(verb))
+    packed[HELD] = HELPER / f"{HELD}.py"
     packed[DISPATCHER] = packed.pop(DISPATCHER)
     return packed
 
@@ -219,17 +233,35 @@ def _defined(packed: dict[str, str]) -> str:
     )
 
 
-def _called(entry: str, asked: str) -> str:
-    return f"sys.exit(sys.modules[{DISPATCHER!r}].main({entry}, {asked}))\n"
+def _called(entry: str, asked: str, installed: bool = False) -> str:
+    held = ", installed=True" if installed else ""
+    return f"sys.exit(sys.modules[{DISPATCHER!r}].main({entry}, {asked}{held}))\n"
 
 
-def installed() -> str:
+def installed(seconds: int = INSTALLED_SECONDS) -> str:
     """The helper as one program to install at INSTALLED, every verb's sources in it: run as `python3 -I -B <it>
-    <verb>`, it prints STARTED, reads `entry(words, asked)`'s frame as BOOTSTRAP reads a script, refuses a Python
-    older than FLOOR as script() does, and runs the verb. OSError where a source cannot be read."""
+    <verb>`, it prints STARTED, reads `entry(words, asked)`'s frame within BEFORE_MOST and ENTRY_MOST bytes and seconds,
+    refuses a Python older than FLOOR as script() does, and runs the verb; `probe <account> <folder>`, the held probe
+    (helper/held.py). OSError where a source cannot be read."""
     every = {name: path.read_text(encoding="utf-8") for name, path in _every().items()}
-    called = _called("sys.argv[1:] + words", "asked")
-    return f"#!{PYTHON} -IB\n{INSTALLED_RUN}{FLOOR_REFUSAL}{_defined(every)}{called}"
+    called = _called("sys.argv[1:] + words", "asked", installed=True)
+    run = INSTALLED_RUN.replace(f"signal.alarm({INSTALLED_SECONDS})", f"signal.alarm({int(seconds)})", 1)
+    return f"#!{PYTHON} -IB\n{run}{FLOOR_REFUSAL}{_defined(every)}{called}"
+
+
+def pinned() -> str:
+    """The held probe as the script a reader's gate pins (guest/reader.py): the probe's sources and helper/held.py,
+    its words the line's, its input after it on standard input; one text for every machine and run of a release."""
+    packed = {f"ansible.module_utils.{name}": HELPER / f"{name}.py" for name in PROBE}
+    packed[HELD] = HELPER / f"{HELD}.py"
+    sources = {name: path.read_text(encoding="utf-8") for name, path in packed.items()}
+    called = f"_held = sys.modules[{HELD!r}]\nsys.exit(_held.main(sys.argv[1:], _held.given()))\n"
+    return f"import json, sys, types\n{FLOOR_REFUSAL}{_defined(sources)}{called}"
+
+
+def pinned_digest() -> str:
+    """The SHA-256 of pinned(), as hexadecimal: the digest a reader's gate pins for this release."""
+    return hashlib.sha256(pinned().encode("utf-8")).hexdigest()
 
 
 def installed_digest() -> str:

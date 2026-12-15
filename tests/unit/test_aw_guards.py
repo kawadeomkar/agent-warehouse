@@ -155,6 +155,9 @@ REVEALS: dict[str, str] = {
     "lib/claude_vm/control/keys/service.py": "a secret or an input released to the job a grant names, read in _get and"
     " _input_take alone into the answer on that job's own connection, and an App's key, read in _jwt alone to sign"
     " (card L9): never in the release log or said",
+    "lib/claude_vm/control/job/status_read.py": "the read job's probe key, read in read alone and written to its own"
+    " ssh-agent's ssh-add, and each host's audit token, read there alone into that host's read's standard input (card"
+    " L14): never in an argument, an event or a file",
     "lib/claude_vm/control/keys/relay.py": "the store's fleet_ssh_key, read in Agent._add alone onto ssh-add's"
     " standard input, which hands it to OpenSSH's agent, and in _public for the public half it carries in the clear"
     " (card L11): never in a command's words, a file, the release log or said",
@@ -244,6 +247,7 @@ WIDER_THAN_A_TEST: dict[str, str] = {
     "test_aw_status_read.py::worker_fleet": "the same folder, for this module's tests, made the same way",
     "test_aw_status_roles.py::worker_fleet": "the same folder, for this module's tests, made the same way",
     "test_aw_status_route.py::worker_fleet": "the same folder, for this module's tests, made the same way",
+    "test_control_status_read.py::worker_fleet": "the same folder, for this module's tests, made the same way",
     "test_aw_carry.py::worker_fleet": "the same folder, for this module's tests, made the same way",
     "test_aw_claims.py::worker_fleet": "the same folder, for this module's tests, made the same way",
     "test_aw_code.py::worker_fleet": "the same folder, for this module's tests, made the same way",
