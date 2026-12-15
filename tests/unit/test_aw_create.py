@@ -1834,9 +1834,13 @@ def test_a_stopped_vm_is_left_stopped_unless_start_is_given(made) -> None:
     assert written == [[f"{FIRST}", "config"], ["status", "start"], [f"{FIRST}", "config"]], written
 
 
+# --repos is refused at the deploy's start while github_username names no account (F53): these runs name one.
+NAMED = ("--set", "github_username=octocat")
+
+
 def test_a_size_is_given_at_the_create_refused_once_the_vm_exists_and_kept_on_a_repair(made) -> None:
     made.stand_in("one", FIRST)
-    _ok(made.deploy("delta", "--cores", "4", "--memory", "8g", "--disk", "64g", "--repos", "one,two"))
+    _ok(made.deploy("delta", "--cores", "4", "--memory", "8g", "--disk", "64g", "--repos", "one,two", *NAMED))
     found, config = made.record(FIRST), made.config(FIRST)
     # Recorded in capital form, whatever was typed.
     assert (found.cores, found.memory, found.disk, found.repositories) == (4, "8G", "64G", ("one", "two"))
@@ -1851,7 +1855,7 @@ def test_a_size_is_given_at_the_create_refused_once_the_vm_exists_and_kept_on_a_
     # The size it has is no other.
     _ok(made.deploy("delta", "--cores", "4", "--memory", "8G"))
     # --repos adds to its own list.
-    _ok(made.deploy("delta", "--repos", "three,one"))
+    _ok(made.deploy("delta", "--repos", "three,one", *NAMED))
     assert made.record(FIRST).repositories == ("one", "two", "three")
     # A repair sends no part of its size it is not given, and never resizes.
     sent = len(made.sent())
@@ -1995,7 +1999,7 @@ def test_repos_are_refused_for_a_vm_that_follows_the_setting(made) -> None:
     made.stand_in("one", FIRST)
     _ok(made.deploy("delta"))
     sent = len(made.sent())
-    ran = made.deploy("delta", "--repos", "one")
+    ran = made.deploy("delta", "--repos", "one", *NAMED)
     _ok(ran, EXITS["failed"])
     assert "delta exists and follows the github_projects setting" in ran.stdout + ran.stderr
     assert made.writes(sent) == [] and made.record(FIRST).repositories is None
