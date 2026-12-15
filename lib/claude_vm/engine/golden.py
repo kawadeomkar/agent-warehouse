@@ -121,11 +121,13 @@ class Collected:
 
 @dataclasses.dataclass(frozen=True)
 class Built:
-    """A build's end, never the run's: the golden's VMID and name where one was made (None, ""), and each line said."""
+    """A build's end, never the run's: the golden's VMID and name where one was made (None, ""), each line said, and
+    whether it failed: never where another run's build, no room or a base changed since its key was read made none."""
 
     made: int | None
     name: str
     said: tuple[str, ...]
+    failed: bool = False
 
 
 def now() -> str:
@@ -430,6 +432,7 @@ class _Building:
     route: Route | None
     want: Wanted
     at: Callable[[], str]
+    keys: tuple[str, ...] = ()
     task: Task | None = None
     landed: bool = False
     owned: fleet.Owned | None = None
@@ -461,10 +464,8 @@ class _Building:
         if not found.busy:
             return ""
         key, vms = self.want.key[:SHOWN], ", ".join(self.want.vms)
-        return (
-            f"Another run is building a golden template of key {key}, or one was cut short in the last {FRESH // 60}"
-            f" minutes: {vms} cloned the base template."
-        )
+        cut = f"Another run is building a golden template of key {key}, or one was cut short in the last {FRESH // 60}"
+        return f"{cut} minutes: {vms} cloned the base template." if vms else f"{cut} minutes."
 
     async def _clone(self) -> str:
         """The build VM cloned under the host's template section, shared, which a rebuild of the base holds alone: "",
@@ -478,7 +479,8 @@ class _Building:
             base = await self.call(self.client.config, self.want.node, self.want.base, self.host.nic)
             if base.digest != self.want.digest:
                 key, vms = self.want.key[:SHOWN], ", ".join(self.want.vms)
-                return f"No golden template of key {key} is built: the base template changed after {vms} cloned it."
+                changed = f"No golden template of key {key} is built: the base template changed"
+                return f"{changed} after {vms} cloned it." if vms else f"{changed} since its key was read."
             await self._cloned()
             return ""
 
@@ -529,6 +531,7 @@ class _Building:
         listed = _value(host, "vm_ssh_public_keys") or ()
         assert isinstance(listed, (list, tuple))
         keys = [str(each) for each in listed]
+        keys += [each for each in self.keys if each not in keys]
         if keys:
             changes["sshkeys"] = "\n".join(keys)
         servers = _value(host, "vm_nameservers") or ()
@@ -663,8 +666,8 @@ class _Building:
             return STOPPED
         said = fleet.sentence(error) if isinstance(error, (ProxmoxError, TransportError)) else str(error)
         why, vms = one_line(said, 600).rstrip("."), ", ".join(self.want.vms)
-        key = self.want.key[:SHOWN]
-        return f"A golden template of key {key} could not be built: {why}. {vms} cloned the base template."
+        ended = f"A golden template of key {self.want.key[:SHOWN]} could not be built: {why}."
+        return f"{ended} {vms} cloned the base template." if vms else ended
 
     async def run(self) -> Built:
         import asyncio
@@ -692,7 +695,7 @@ class _Building:
             if cut:
                 self._say(discarded)
                 raise
-            return Built(None, "", (*self.said, line, *((discarded,) if discarded else ())))
+            return Built(None, "", (*self.said, line, *((discarded,) if discarded else ())), failed=True)
         line = f"The golden template {name} is made: the next VMs of its key clone it, the toolchain already on it."
         return Built(self.task.vmid if self.task else None, name, (*self.said, line))
 
@@ -711,11 +714,13 @@ def _notes(made: record.Record) -> str:
     return block.render("", made.fields())
 
 
-async def build(ctx: Any, host: Any, route: Route | None, want: Wanted, *, at: Callable[[], str] = now) -> Built:
-    """The golden want names built on host and made a template, the build VM deleted where it fails: a Built that says
-    how it ended, never a raise but the run's own cancellation. A build of the key another run has under way, a base
-    changed since the key was made, and a node with no room for the build VM, build none."""
-    return await _Building(ctx, host, route, want, at).run()
+async def build(
+    ctx: Any, host: Any, route: Route | None, want: Wanted, *, at: Callable[[], str] = now, keys: Sequence[str] = ()
+) -> Built:
+    """The golden want names built on host and made a template, the build VM taking keys besides vm_ssh_public_keys and
+    deleted where it fails: a Built that says how it ended, never a raise but the run's own cancellation. A build of the
+    key another run has under way, a base changed since the key was made, and a node with no room, build none."""
+    return await _Building(ctx, host, route, want, at, tuple(keys)).run()
 
 
 async def bake(ctx: Any, host: Any, route: Route | None, machine: fleet.Target, key: str) -> None:

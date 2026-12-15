@@ -169,8 +169,10 @@ digest (`digest`, `guest/image.py`'s key); `wanted` is `golden_targets`; `leftov
 `collect` is `golden_collectable`, past 14 days, twice the 7 a golden is selected for. An image is this engine's by its
 record alone, a golden's or a build's naming its own UUID (16.5's `aged`): one with none, 2.x's records among them,
 or a copy is never selected, collected or deleted, whatever its age; each deletion reads the pool again just before it, and leaves an image that
-changed or left the pool since. `build(ctx, host, route, want)` never raises but
-the run's own cancellation: it returns a `Built` whose lines say how it ended. Another run's build of the key under way
+changed or left the pool since. `build(ctx, host, route, want, keys=)` never raises but
+the run's own cancellation: it returns a `Built` whose lines say how it ended, and whether it failed, which another
+run's build, no room or a changed base never is; its build VM takes `keys` beside `vm_ssh_public_keys` (a controller's
+fleet key), and where `want` names no VMs its lines name none. Another run's build of the key under way
 (started within 30 minutes), or one cut short, which looks the same, leaves the VMs on the base and is said as either; a node without the build VM's memory free builds none; a
 stale build VM is deleted (one stamped by a clock up to those 30 minutes ahead of the run's is fresh, the
 function left as it is). **A build is bounded so that a build VM past that age is never a live one**: `FRESH` stays

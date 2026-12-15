@@ -1,7 +1,7 @@
 """The attention list: what waits for a person, derived each time it is asked from the newest succeeded status read
-job's documents, the newest image build job's events and the store, and never kept as text; a person's dismissal is a
-mark by the item's kind and machine, which is forgotten once its item is gone (docs/architecture/engine/11-control.md
-§16.11)."""
+job's documents, each host's newest image build job's events and the store, and never kept as text; a person's
+dismissal is a mark by the item's kind and machine, which is forgotten once its item is gone
+(docs/architecture/engine/11-control.md §16.11)."""
 
 from __future__ import annotations
 
@@ -54,8 +54,11 @@ _ENDED: Final = (
     "ORDER BY coalesce(ended_at, created_at), created_at, id"
 )
 _BUILT: Final = (
-    "SELECT id FROM jobs WHERE kind = ? AND state IN (?, ?) ORDER BY coalesce(ended_at, created_at) DESC, "
-    "created_at DESC, id DESC LIMIT 1"
+    "SELECT id FROM jobs AS j WHERE kind = ? AND state IN (?, ?) AND NOT EXISTS (SELECT 1 FROM jobs AS n "
+    "WHERE n.kind = j.kind AND n.arguments = j.arguments AND n.state IN (?, ?) "
+    "AND (coalesce(n.ended_at, n.created_at), n.created_at, n.id) "
+    "> (coalesce(j.ended_at, j.created_at), j.created_at, j.id)) "
+    "ORDER BY id"
 )
 _COPIED: Final = (
     "SELECT DISTINCT audit.subject, devices.name FROM audit "
@@ -167,7 +170,7 @@ def _logs(job: str) -> str:
 
 class Attention:
     """The list over store, the documents of its newest status read job (documents), whether the store is sealed
-    (sealed), and the events of its newest image build job that ended (said, where given); clock is the time a
+    (sealed), and the events of each host's newest image build job that ended (said, where given); clock is the time a
     dismissal is marked at."""
 
     def __init__(
@@ -189,7 +192,7 @@ class Attention:
         newest, ended, copied, marks, built = await self.store.read(_known)
         sealed = await self._sealed()
         said = await self.documents.read(newest[0]) if newest is not None else {}
-        repaired = repairs(await self.said(built)) if self.said is not None and built is not None else []
+        repaired = [item for job in built for item in repairs(await self.said(job))] if self.said is not None else []
         listed = [*stored(sealed, ended, copied), *documented(said), *repaired]
         items = sorted(listed, key=lambda item: LEVELS.index(item.line["level"]))
         return [replace(item, dismissed_at=marks.get((item.kind, item.machine))) for item in items]
@@ -240,14 +243,15 @@ def _known(
     list[tuple[str, str, str]],
     list[tuple[str, str]],
     dict[tuple[str, str], int],
-    str | None,
+    list[str],
 ]:
     ended = failures(connection.execute(_ENDED, (schedule.SUCCEEDED, *FAILED)).fetchall())
     copied = connection.execute(_COPIED, (approvals.PASSKEY, approvals.COUNTER)).fetchall()
     marks = connection.execute("SELECT kind, machine, dismissed_at FROM attention_marks").fetchall()
-    built = connection.execute(_BUILT, (names.BUILD_IMAGES, schedule.SUCCEEDED, "failed")).fetchone()
+    ended_as = (schedule.SUCCEEDED, "failed")
+    built = [row[0] for row in connection.execute(_BUILT, (names.BUILD_IMAGES, *ended_as, *ended_as))]
     found = {(kind, machine): at for kind, machine, at in marks}
-    return newest_read(connection), ended, copied, found, None if built is None else built[0]
+    return newest_read(connection), ended, copied, found, built
 
 
 def _dismissed(kind: str, machine: str, now: int, connection: sqlite3.Connection) -> None:

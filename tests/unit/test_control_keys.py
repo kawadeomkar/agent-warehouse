@@ -137,7 +137,7 @@ GRANTS = {
         "sign": [],
         "export": False,
         "every_host": True,
-        "agent": False,
+        "agent": True,
     },
     "image.collect": {
         "get": ["token"],

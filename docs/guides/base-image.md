@@ -112,13 +112,15 @@ The next `aw deploy` rebuilds the template from it.
 With `proxmox_template_golden` on, a golden template is built on top of your base. Changing your base makes a new one
 on the next deploy of a new VM.
 
-With a control VM, the golden template rides on no deploy: the controller builds it in the background each day, and
-removes the goldens past their age, and the build VMs a run left, each hour. It never holds root on the Proxmox host.
-Before a build it compares your base template by reading it: where the template is missing or differs, and the fleet's
-token was given the seed route's storage grant (`proxmox_template_route: api`), it rebuilds the template itself through
-the API; otherwise the repair waits on the controller's attention list for a computer, and `aw deploy` at a computer
-offers it first: `aw deploy --only template`, which builds it over this computer's root SSH, or `aw init`, where the
-token lacks the grant. A template of your own that differs is never rebuilt, by the controller or anyone.
+With a control VM, the golden template is to ride on no deploy: the controller is to build it in the background each
+day, and to remove the goldens past their age, and the build VMs a run left, each hour, never holding root on the
+Proxmox host. Both come with the control service's wiring, not yet: until then the golden template is built by a deploy
+as above. Before a build it compares your base template by reading it: where the template is missing or differs, and
+the fleet's token was given the seed route's storage grant (`proxmox_template_route: api`), it rebuilds the template
+itself through the API; otherwise the repair waits on the controller's attention list for a computer, where `aw deploy`
+is to offer it first, once the command line is the controller's client: `aw deploy --only template`, which builds it
+over this computer's root SSH, or `aw init`, where the token lacks the grant. A template of your own that differs is
+never rebuilt, by the controller or anyone.
 
 ## See also
 

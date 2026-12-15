@@ -167,9 +167,12 @@ class Jobs:
         self.plans: dict[str, Plan] = {}
         self._watching: dict[str, asyncio.Task[None]] = {}
 
-    def operation(self, method: str, verb: str | None, plan: Plan) -> api.Operation:
-        """A job-starting operation: its verb's arguments, a request_id and validate_only."""
-        own = {REQUEST_ID: api.Own("value", api._ID.fullmatch), VALIDATE_ONLY: api.Own("flag")}
+    def operation(
+        self, method: str, verb: str | None, plan: Plan, taken: Mapping[str, api.Own] | None = None
+    ) -> api.Operation:
+        """A job-starting operation: its verb's arguments, those it takes of its own (taken), a request_id and
+        validate_only."""
+        own = {**(taken or {}), REQUEST_ID: api.Own("value", api._ID.fullmatch), VALIDATE_ONLY: api.Own("flag")}
         self.plans[method] = plan
         return api.Operation(method, verb, functools.partial(self._asked, method, verb, plan), own=own)
 
