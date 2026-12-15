@@ -300,15 +300,16 @@ stored, the job admitted through jobs' own admission under the asking device, th
 written, all of it in the one transaction; a job that is not admitted (`lock.held`, say) is audited, its count stays
 stored and the approval stays pending under its new nonce. The job is given what the person approved: its `inputs.json`
 holds the approval's ID and the machines approved, by name, identity and VMID, beside the stored arguments, and an
-approved `vm.destroy` runs confirmed, the approved names its `confirm`; the job's code (L13) refuses a machine that
-resolves to another identity or VMID than approved. `vm.destroy` carries `confirm`, the machines' names as a person
-typed them: with the request from a person's device, never from an agent's, whose approval asks the person for them; a
-name that differs is refused `confirm.differs`, which names none, since a name typed is the caller's word.
-`approval.get` and `approval.approve` answer a computer's page alone. A passkey is registered for a computer alone,
-resident and with user verification required, at the same exact origin, and once. The weaker point of item 8, approvals,
-in the design's review: the process that verifies is the one that serves the page, so a bug in the page's request
-handling could reach the check; the check computes nothing from the page but the string it relays and the names a person
-typed (`tests/unit/test_control_approvals.py`). fido2 comes with the group `control`, which `just install` syncs
+approved `vm.destroy` runs confirmed, the approved names its `confirm`; the identity and VMID are written for the job to
+hold each machine to, a check no code makes yet (L30's). A `vm.destroy` that names no VM is refused `approval.unnamed`
+at the ask, before any passkey is asked. `vm.destroy` carries `confirm`, the machines' names as a person typed them:
+with the request from a person's device, never from an agent's, whose approval asks the person for them; a name that
+differs is refused `confirm.differs`, which names none, since a name typed is the caller's word. `approval.get` and
+`approval.approve` answer a computer's page alone. A passkey is registered for a computer alone, resident and with user
+verification required, at the same exact origin, and once. The weaker point of item 8, approvals, in the design's
+review: the process that verifies is the one that serves the page, so a bug in the page's request handling could reach
+the check; the check computes nothing from the page but the string it relays and the names a person typed
+(`tests/unit/test_control_approvals.py`). fido2 comes with the group `control`, which `just install` syncs
 ([§13](../toolchain.md)), so the cases that verify run wherever the add-on lands.
 
 The updater is `lib/claude_vm/control/updater/updater.py`, root's one program the service may ask: systemd hands it each

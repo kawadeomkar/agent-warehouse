@@ -677,3 +677,14 @@ async def test_a_request_of_a_revoked_or_unknown_device_makes_no_approval(tmp_pa
         )
     assert _code(revoked) == _code(unknown) == "method.not_admitted" and left == []
     assert _code(unattended) == approvals.UNATTENDED and acts == [(None, "deploy", approvals.UNATTENDED)]
+
+
+@pytest.mark.anyio
+async def test_a_destroy_that_names_no_vm_is_refused_at_the_ask(tmp_path: Path) -> None:
+    """The job would be given a confirm with no names beside it, which the base's destroy refuses: so no approval is
+    asked for one, whoever asks, and none is written."""
+    async with _service(tmp_path) as service:
+        agent = await service.ask("vm.destroy", AGENT, request_id="a1")
+        empty = await service.ask("vm.destroy", AGENT, request_id="a2", names=[])
+        left = await service.rows("SELECT id FROM approvals")
+    assert _code(agent) == _code(empty) == approvals.UNNAMED and left == []

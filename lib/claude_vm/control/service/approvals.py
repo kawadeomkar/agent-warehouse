@@ -37,6 +37,7 @@ RESPONSE: Final = "response"
 CONFIRM: Final = "confirm"
 REQUIRED: Final = "approval.required"
 UNATTENDED: Final = "approval.unattended"
+UNNAMED: Final = "approval.unnamed"
 APPROVED: Final = "approved"
 COUNTER: Final = "counter.not_rising"
 PENDING: Final = "pending"
@@ -65,6 +66,7 @@ REFUSALS: Final = MappingProxyType(
         "confirm.differs": api.Error(api.LIVE, "the names typed are not the machines the operation reaches"),
         "confirm.unasked": api.Error(api.LIVE, "the approval takes no typed names"),
         UNATTENDED: api.Error(api.LIVE, "a request no person's device made waits for no approval: it is not run"),
+        UNNAMED: api.Error(api.LIVE, "a destroy names the machines it deletes: none is approved that names none"),
     }
 )
 _ID: Final = re.compile(r"[0-9a-f]{32}")
@@ -357,6 +359,8 @@ class Approvals:
         if row is None or row[2] is not None or role is None:
             return refused("method.not_admitted")
         if asked.verb in TYPED:
+            if not asked.given.get("names"):
+                return refused(UNNAMED)
             typed = asked.given.get(CONFIRM)
             if row[1] == AGENT and typed is not None:
                 return refused("confirm.agent")

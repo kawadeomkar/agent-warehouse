@@ -2136,9 +2136,10 @@ def test_every_install_that_runs_the_engine_has_the_seed_s_writer_whatever_its_g
 
 
 def test_a_seed_is_built_where_only_what_the_release_s_sync_installs_is_there() -> None:
-    """Every package the checkout's environment has that a release's sync, the project's own dependencies alone, does
-    not install is made unimportable in a child, which builds a seed: the build an install made the release's way
-    runs."""
+    """Every package of the default groups (tools/stale_scripts.py's reading; the group control's, which the checkout's
+    environment has too, are held out by the text scan above) that a release's sync, the project's own dependencies
+    alone, does not install is made unimportable in a child, which builds a seed: the build an install made the
+    release's way runs."""
     stale_scripts = harness.load_module(REPO / "tools" / "stale_scripts.py", register=False)
     packages, root = _lock()
     release = stale_scripts.reached(packages, list(root["dependencies"]))

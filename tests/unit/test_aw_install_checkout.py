@@ -1002,9 +1002,9 @@ name = "e"
 """
 
 
-def test_stale_scripts_looks_only_at_what_the_sync_installs(tmp_path: Path) -> None:
-    # A package of a group no sync installs (the add-on's control: segno, with a command) is never reinstalled, so
-    # naming its stale command would fail aw install's --check on every run.
+def test_stale_scripts_looks_only_at_the_default_groups(tmp_path: Path) -> None:
+    # A package only the add-on's group control brings (segno, with a command), which just install names apart from
+    # the default groups, is not read: a stale command of it in a virtualenv of yours stays, and nothing runs it.
     module = _stale_scripts()
     names = module.locked(REPO / "uv.lock")
     assert {"fido2", "segno"}.isdisjoint(names)

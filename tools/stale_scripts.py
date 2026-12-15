@@ -73,9 +73,10 @@ def reached(packages: dict[str, dict], roots: list[dict]) -> set[str]:
 
 
 def locked(lock: Path) -> set[str]:
-    """The names of the packages just install's sync installs from a uv.lock: those reached from the project's own
-    dependencies and from its default groups (uv's own default, dev, where the lock names none; every group for
-    "all"). A lock with no project of its own: every package it pins."""
+    """The names of the packages a uv.lock's default groups bring: those reached from the project's own dependencies
+    and from its default groups (uv's own default, dev, where the lock names none; every group for "all"), which is
+    what just install's sync installs but the add-on's group control, named apart. A lock with no project of its own:
+    every package it pins."""
     with lock.open("rb") as handle:
         listed = tomllib.load(handle).get("package", [])
     packages = {normalized(package["name"]): package for package in listed}
