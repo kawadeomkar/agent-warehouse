@@ -349,8 +349,8 @@ controller its fleet fill (`tests/unit/test_control_signins.py`).
 
 The service's entry is `lib/claude_vm/control/service/main.py`, one process started as `--name <the control VM's full
 name> --release <its release>`. It makes no socket of its own: it takes the API's and the page's from systemd by their
-socket units' names (`LISTEN_PID`, `LISTEN_FDS`, `LISTEN_FDNAMES`), each a listening stream socket of the file system
-and nothing else handed, since `uvicorn --uds` would make the page's socket and then set it to 0666. On one event loop
+socket units' names (`LISTEN_PID`, `LISTEN_FDS`, `LISTEN_FDNAMES`), each a stream socket of the file system and
+nothing else handed, since `uvicorn --uds` would make the page's socket and then set it to 0666. On one event loop
 it serves the API's JSON-RPC on the first and the page's application on the second through uvicorn, with h11 alone, no
 WebSocket, no lifespan, no proxy headers taken and its own signal handling left to the service, sends `READY=1` once
 both listen, and at SIGTERM closes both without removing either path. One function composes the service's parts (the
