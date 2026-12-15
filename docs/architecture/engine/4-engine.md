@@ -583,6 +583,23 @@ and a recording `ssh` holds that the child's environment has neither the variabl
 that no file under the fleet's home holds the secret in clear and the vault on disk is sealed. `tests/unit/fleet_fixture.py`
 gives any other test a whole fleet folder in one call, made by this run.
 
+**The seed ISO: `seed.py`** (card E15, the add-on's, on base-next). The route that builds the base template through
+the API with no root on the host (experiment 8) boots the stock cloud image once from a small cloud-init volume, the
+seed. `user_data()` installs and enables the guest agent, then starts the seal as a transient unit ordered after
+`cloud-final.service`: it removes the host keys, runs `cloud-init clean --logs --machine-id --seed`, removes itself and
+powers off, so a build whose agent never installed ends in about a minute, and the sequence makes a template only where
+the agent answered; where the clean fails the seal stops before the power-off, and the build runs on to its deadline
+and is refused, never converted. `users: []` keeps the image's default user out. `meta_data(user)` names the build's
+instance by the user data's SHA-256. `build(user, meta)` writes the volume as Proxmox writes its own cloud-init drive
+(ISO level 3, Joliet, Rock Ridge 1.09, the label `cidata`) with pycdlib, and its bytes depend on the inputs alone:
+pycdlib stamps every date from the clock and the local zone, so while a build writes, under a lock, the six modules of
+pycdlib's that read the time are given one whose clock is `CLOCK` and whose local time is UTC, put back however the
+build ends; the process's own clock and `TZ` are never touched, since the engine's other threads read deadlines
+meanwhile. A file on a storage is named by its digest (`seed_name`, `image_name`), so the next build finds the same
+file, where an upload of a name already there replaces it without a word. pycdlib is the dependency group `seed`'s,
+imported by `build` alone. `tests/unit/test_aw_engine_seed.py` holds it, a fixed input's digest among it, so that a
+pycdlib that changes any byte is taken on purpose.
+
 **A computer's key put on VMs: `init --rekey`, `rekey.py`** (card D16, the add-on's, on base-next). On a computer that
 holds the fleet's folder but no key its VMs take, a replacement computer above all, `aw init --rekey <names>` adds this
 computer's public key (`~/.ssh/id_ed25519.pub`, `vm_ssh_public_keys`' default) to each named VM's cloud-init keys in

@@ -15,7 +15,9 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import io
+import subprocess
 import sys
+import threading
 import time
 
 import pycdlib
@@ -25,6 +27,8 @@ import yaml
 from claude_vm.engine import seed
 
 DIGEST = hashlib.sha256(b"x").hexdigest()
+# The bytes pycdlib 1.22.0 writes for the smallest seed, recorded on 2026-12-14.
+SMALL = "8c49ffd289fbf358f02e51411cf46f733b2feddadc36493d87f93ff5f5435968"
 
 
 def _read(data: bytes) -> pycdlib.PyCdlib:
@@ -107,6 +111,75 @@ def test_a_build_leaves_pycdlib_on_the_real_clock_even_when_it_fails() -> None:
     assert time.time() > seed.CLOCK + 86400 and not seed._WRITING.locked()
 
 
+def test_a_fixed_small_input_is_the_recorded_bytes() -> None:
+    """Every byte is pinned, the 28 dates among them, so a pycdlib that writes another byte (a date from datetime, a
+    field it adds) fails here and is taken on purpose: a seed of new bytes is a new name, uploaded again beside the old,
+    which the route's grant cannot delete, and X8's boot proved 1.22.0's bytes."""
+    assert seed.build(b"#cloud-config\n", b"instance-id: x\n").digest == SMALL
+
+
+def test_a_build_reads_neither_the_process_clock_nor_its_zone_fixed(monkeypatch) -> None:
+    """While pycdlib writes, the process's own time.time and localtime are the real ones, and only pycdlib's modules
+    read CLOCK: the engine's other threads read deadlines meanwhile (review 469, finding 3)."""
+    seen = []
+    real = seed._written
+
+    def recording(pycdlib, user, meta):
+        seen.append((time.time(), time.localtime is time.gmtime, sys.modules["pycdlib.dates"].time.time()))
+        return real(pycdlib, user, meta)
+
+    monkeypatch.setattr(seed, "_written", recording)
+    seed.build(b"#cloud-config\n", b"instance-id: x\n")
+    ((process, zone_fixed, pycdlib_clock),) = seen
+    assert process > seed.CLOCK + 86400 and not zone_fixed and pycdlib_clock == seed.CLOCK
+
+
+def test_a_build_waits_while_another_writes(monkeypatch) -> None:
+    """The swap is one build's at a time: a second build that swapped while the first held it would find no module on
+    the real clock, swap none, and read the real clock once the first put them back."""
+    entered = threading.Event()
+    real = seed._written
+
+    def entering(pycdlib, user, meta):
+        entered.set()
+        return real(pycdlib, user, meta)
+
+    monkeypatch.setattr(seed, "_written", entering)
+    built = []
+    with seed._WRITING:
+        thread = threading.Thread(target=lambda: built.append(seed.build(b"#cloud-config\n", b"instance-id: x\n")))
+        thread.start()
+        assert not entered.wait(0.1)
+    assert entered.wait(5)
+    thread.join(5)
+    assert len(built) == 1 and built[0].digest == SMALL
+
+
+def test_the_seal_stops_before_the_power_off_where_the_clean_fails(tmp_path) -> None:
+    """A clean that fails leaves the build's machine ID, which clones would share with their DHCP client ID: the seal
+    stops there, the VM runs on to the sequence's deadline and is refused, never converted (review 469, finding 2). Run
+    by /bin/sh with a PATH of the test's own stand-ins alone, so no program of this machine's is reached."""
+    (written,) = yaml.safe_load(seed.user_data())["write_files"]
+    script = tmp_path / "aw-seal"
+    script.write_text(written["content"])
+    stand_ins = tmp_path / "bin"
+    stand_ins.mkdir()
+    for name in ("rm", "cloud-init", "systemctl"):
+        tool = stand_ins / name
+        exit_line = 'exit "$CLEAN"' if name == "cloud-init" else "exit 0"
+        tool.write_text(f'#!/bin/sh\necho "{name} $1 $2" >> "$LOG"\n{exit_line}\n')
+        tool.chmod(0o755)
+    for clean, status, ran in (
+        ("1", 1, ["rm -f", "cloud-init clean --logs"]),
+        ("0", 0, ["rm -f", "cloud-init clean --logs", f"rm -f {seed.SEAL}", "systemctl poweroff "]),
+    ):
+        log = tmp_path / f"ran-{clean}"
+        env = {"PATH": str(stand_ins), "LOG": str(log), "CLEAN": clean}
+        done = subprocess.run(["/bin/sh", str(script)], env=env, capture_output=True, text=True, timeout=30)
+        assert done.returncode == status, done.stderr
+        assert [line[: len(want)] for line, want in zip(log.read_text().splitlines(), ran, strict=True)] == ran
+
+
 def test_the_user_data_installs_the_agent_then_seals_once_cloud_init_has_ended_and_always_powers_off() -> None:
     """X8's seal refused to seal where the agent's install had failed (no lease, no mirror: cases 12 and 13), and the
     build VM then ran on with no word the API could read until the deadline. So the seal has no condition and no
@@ -121,7 +194,7 @@ def test_the_user_data_installs_the_agent_then_seals_once_cloud_init_has_ended_a
     assert written["content"].splitlines() == [
         "#!/bin/sh",
         "rm -f /etc/ssh/ssh_host_*",
-        "cloud-init clean --logs --machine-id --seed",
+        "cloud-init clean --logs --machine-id --seed || exit 1",
         f"rm -f {seed.SEAL}",
         "systemctl poweroff",
     ]

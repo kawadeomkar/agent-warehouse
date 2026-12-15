@@ -1,8 +1,8 @@
-"""The seed ISO of a base template built through the API (§16.4): `user_data()` and `meta_data()` give the build's
-cloud-init inputs, `build(user_data, meta_data)` the ISO 9660 volume labelled `cidata` with Joliet and Rock Ridge
-names, the same bytes for the same inputs, as a `Seed` with its SHA-256; `seed_name` and `image_name` name a file on a
-storage by its digest. pycdlib, the dependency group `seed`'s, is imported by `build` alone; ValueError, a digest that
-is not 64 lower-case hex digits."""
+"""The seed ISO of a base template built through the API (§16.4, "The seed ISO"): `user_data()` and `meta_data()`
+give the build's cloud-init inputs, `build(user, meta)` the ISO 9660 volume labelled `cidata` with Joliet and Rock
+Ridge names, the same bytes for the same inputs, as a `Seed` with its SHA-256; `seed_name` and `image_name` name a
+file on a storage by its digest, ValueError for one not 64 lower-case hex digits. pycdlib, the dependency group
+`seed`'s, is imported by `build` alone."""
 
 from __future__ import annotations
 
@@ -31,7 +31,7 @@ write_files:
     content: |
       #!/bin/sh
       rm -f /etc/ssh/ssh_host_*
-      cloud-init clean --logs --machine-id --seed
+      cloud-init clean --logs --machine-id --seed || exit 1
       rm -f {SEAL}
       systemctl poweroff
 runcmd:
@@ -54,7 +54,8 @@ class Seed:
 
 def user_data() -> bytes:
     """The build's cloud-config: the guest agent installed and enabled, then the seal, run once cloud-init has ended,
-    which removes the host keys, cleans cloud-init's state and the machine ID, removes itself and powers off."""
+    which removes the host keys, cleans cloud-init's state and the machine ID, removes itself and powers off; where the
+    clean fails it stops there, and the VM runs on."""
     return USER_DATA.encode()
 
 
@@ -69,8 +70,8 @@ def build(user: bytes, meta: bytes) -> Seed:
 
     with _WRITING:
         modules = _pycdlib_modules()
-        _clocked(modules, _FIXED)
         try:
+            _clocked(modules, _FIXED)
             data = _written(pycdlib, user, meta)
         finally:
             _clocked(modules, time)
