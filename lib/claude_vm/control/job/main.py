@@ -1,7 +1,7 @@
-"""A job: the one process of an instance of names.JOB_UNIT. It takes the service's connection as descriptor 3 and its
-own folder as a descriptor handed on it, answers with its unit and invocation, redeems its grant at the key holder
-itself, runs its kind's work, numbers and appends its events, ends on the one cancel ladder, closes its own masters and
-writes its exit record, the base's job.json, every write through that descriptor
+"""A job: the one process of an instance of names.JOB_UNIT. Undumpable first, it takes the service's connection as
+descriptor 3 and its own folder as a descriptor handed on it, answers with its unit and invocation, redeems its grant
+at the key holder itself, runs its kind's work, numbers and appends its events, ends on the one cancel ladder, closes
+its own masters and writes its exit record, the base's job.json, every write through that descriptor
 (docs/architecture/engine/11-control.md §16.11)."""
 
 from __future__ import annotations
@@ -188,8 +188,8 @@ class Context:
 
 class Job:
     """One job on connection, the service's, as the instance unit with invocation; its folder the descriptor handed
-    on the connection, runtime the unit's runtime directory, home the job's own folder (HOME), service the uid the
-    connection, the folder and the job's inputs must come from, keys the key holder's socket."""
+    on the connection, runtime the unit's runtime directory, home the job's own folder (HOME), account the job's own
+    uid, which the folder and its inputs must not be of, keys the key holder's socket."""
 
     stopped: asyncio.Future[str]
     events: Events
@@ -201,7 +201,6 @@ class Job:
         *,
         invocation: str,
         runtime: Path,
-        service: int,
         keys: str | Path = names.KEYS_SOCKET,
         work: Mapping[str, Work] = WORK,
         grace: float = units.GRACE,
@@ -209,7 +208,7 @@ class Job:
         home: str = units.HOME,
         ssh: str = SSH,
         environ: Mapping[str, str] = os.environ,
-        undumpable: Callable[[], None] | None = None,
+        account: int | None = None,
         signals: bool = False,
     ) -> None:
         import asyncio
@@ -218,7 +217,7 @@ class Job:
         self.unit = unit
         self.invocation = invocation
         self.runtime = Path(runtime)
-        self.service = service
+        self.account = os.getuid() if account is None else account
         self.folder = -1
         self.keys_path = keys
         self.work = work
@@ -227,7 +226,6 @@ class Job:
         self.home = home
         self.ssh = ssh
         self.environ = environ
-        self.undumpable = undumpable
         self.signals = signals
         self.stopping = asyncio.Event()
         self.id = ""
@@ -244,13 +242,9 @@ class Job:
         recorded, where the handshake is not the service's."""
         import asyncio
 
-        from claude_vm.control.service import admission
-
         loop = asyncio.get_running_loop()
         self.stopped = loop.create_future()
         try:
-            if admission.peer_uid(self.connection) != self.service:
-                raise Refused("The job's connection is not the service's.")
             self._named(*await asyncio.to_thread(received, self.connection, 1))
             self.events = Events.opened(self.folder)
             result = self._result()
@@ -318,9 +312,9 @@ class Job:
         if not isinstance(job, str) or not patterns.full("job_id", job):
             raise Refused("The service named no job.")
         seen = os.fstat(self.folder) if self.folder >= 0 else None
-        if seen is None or not stat.S_ISDIR(seen.st_mode) or seen.st_uid != self.service:
-            raise Refused(f"The service handed job {job} no folder of its own.")
-        inputs = document(INPUTS, self.service, self.folder)
+        if seen is None or not stat.S_ISDIR(seen.st_mode) or seen.st_uid == self.account:
+            raise Refused(f"The service handed job {job} no folder made for it.")
+        inputs = document(INPUTS, self.account, self.folder, others=True)
         method, arguments = inputs.get("method"), inputs.get("arguments")
         if not isinstance(method, str) or not isinstance(arguments, dict):
             raise Refused(f"Job {job}'s inputs name no method and its arguments.")
@@ -344,8 +338,6 @@ class Job:
         grant = handed.get("grant") if isinstance(handed, dict) else None
         redeemed = False
         if isinstance(grant, str):
-            if self.undumpable is not None:
-                self.undumpable()
             try:
                 self.keys = await Keys.connect(self.keys_path)
                 said = await self.keys.ask("grant.redeem", {"grant": grant})
@@ -512,10 +504,12 @@ def notify(message: str, environ: Mapping[str, str]) -> None:
         sent.send(message.encode())
 
 
-def main(argv: Sequence[str] | None = None, environ: Mapping[str, str] = os.environ) -> int:
-    """The unit's main process: `--unit <its name>`; 1, said on standard error, where it is no job's."""
+def main(
+    argv: Sequence[str] | None = None, environ: Mapping[str, str] = os.environ, work: Mapping[str, Work] = WORK
+) -> int:
+    """The unit's main process: `--unit <its name>`, undumpable before it takes anything, its kinds' work work; 1, said
+    on standard error, where it is no job's."""
     import asyncio
-    import pwd
 
     from claude_vm.fleet import vaultkey
 
@@ -526,17 +520,11 @@ def main(argv: Sequence[str] | None = None, environ: Mapping[str, str] = os.envi
             raise Refused("A job is started as `--unit <its unit>`.")
         if len(invocation) != INVOCATION_HEX or not os.path.isabs(runtime):
             raise Refused("A job runs in a unit of systemd's, with its invocation and runtime directory.")
-        job = Job(
-            take(environ, os.getpid()),
-            words[1],
-            invocation=invocation,
-            runtime=Path(runtime),
-            service=pwd.getpwnam(names.SERVICE).pw_uid,
-            undumpable=vaultkey.undumpable,
-            signals=True,
-        )
+        vaultkey.undumpable()
+        connection = take(environ, os.getpid())
+        job = Job(connection, words[1], invocation=invocation, runtime=Path(runtime), work=work, signals=True)
         return asyncio.run(job.run())
-    except (Refused, KeyError) as refused:
+    except (Refused, vaultkey.Failed) as refused:
         print(f"{names.JOB}: {plain_text(refused)}", file=sys.stderr)
         return 1
 
@@ -630,16 +618,17 @@ def framed(said: Mapping[str, object]) -> bytes:
     return json.dumps(dict(said), separators=(",", ":")).encode() + b"\n"
 
 
-def document(path: Path | str, owner: int, folder: int | None = None) -> dict[str, object]:
-    """The JSON object in the regular file at path (in the folder open as folder, where given) that owner owns, read
-    through no link, never waiting on a FIFO, and at most RECORD_MOST bytes of it; {} where there is none."""
+def document(path: Path | str, owner: int, folder: int | None = None, *, others: bool = False) -> dict[str, object]:
+    """The JSON object in the regular file at path (in the folder open as folder, where given) that owner owns (any
+    owner but owner, where others), read through no link, never waiting on a FIFO, and at most RECORD_MOST bytes of
+    it; {} where there is none."""
     try:
         handle = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=folder)
     except OSError:
         return {}
     with os.fdopen(handle, "rb") as stream:
         seen = os.fstat(handle)
-        if not stat.S_ISREG(seen.st_mode) or seen.st_uid != owner:
+        if not stat.S_ISREG(seen.st_mode) or (seen.st_uid == owner) == others:
             return {}
         try:
             said = stream.read(RECORD_MOST + 1)
@@ -682,7 +671,7 @@ def _said(value: object, secrets: Sequence[Secret]) -> object:
 
 def _signalled(groups: Sequence[int], signum: int) -> None:
     for group in groups:
-        with contextlib.suppress(ProcessLookupError):
+        with contextlib.suppress(ProcessLookupError, PermissionError):
             os.killpg(group, signum)
 
 

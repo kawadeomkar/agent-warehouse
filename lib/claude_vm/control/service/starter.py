@@ -1,8 +1,8 @@
-"""The service's Starter (jobs.Starter): a job started by a connection to the job socket, handed its folder there, the
-instance of the job's template unit answering with its unit and invocation, its grant opened for that unit and handed
-over, the job alive while that unit runs that invocation and its exit record then written with systemd's result, and a
-cancel sent on its connection or, with none, a stop of the unit that still runs it
-(docs/architecture/engine/11-control.md §16.11)."""
+"""The service's Starter (jobs.Starter): a job started by a connection to the job socket, handed its folder there from
+a jobs' folder that gives the jobs' group nothing, the instance of the job's template unit answering with its unit and
+invocation, its grant opened for that unit and handed over, the job alive while that unit runs that invocation and its
+exit record then written with the result its unit left, and a cancel sent on its connection or, with none, a stop of
+the unit that still runs it (docs/architecture/engine/11-control.md §16.11)."""
 
 from __future__ import annotations
 
@@ -16,7 +16,6 @@ import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from types import MappingProxyType
 from typing import TYPE_CHECKING, Final
 
 from claude_vm.control import names
@@ -40,13 +39,7 @@ STOP: Final = ("stop", "--no-block")
 ENDED: Final = ("inactive", "failed")
 INVOCATION: Final = re.compile(r"[0-9a-f]{32}")
 SAID_MOST: Final = 64
-BY_UNIT: Final[Mapping[str, str]] = MappingProxyType(
-    {
-        "timeout": "it ran past a time limit of its unit",
-        "watchdog": "it stopped answering its unit's watchdog",
-        "oom-kill": "the kernel ended it for want of memory",
-    }
-)
+JOBS_MODE: Final = 0o2700
 
 Grants = Callable[[str, Mapping[str, object]], tuple[str, str] | None]
 Show = Callable[[str], Awaitable[tuple[str, str]]]
@@ -67,14 +60,11 @@ class Held:
 
 
 def ended(record: Mapping[str, object], result: str, code: str, status: str) -> tuple[str, str] | None:
-    """The outcome and why the exit record takes from systemd's result, code and status; None where it keeps the
-    job's own."""
-    own = record.get("outcome")
-    if result in BY_UNIT and own != "succeeded":
-        return "failed", f"systemd ended the job: {BY_UNIT[result]}."
-    if own in runs.OUTCOMES:
+    """The outcome and why the exit record takes where the job wrote no outcome: failed, with the result, code and
+    status its unit left, which the job could have written and so decide nothing; None where it keeps the job's own."""
+    if record.get("outcome") in runs.OUTCOMES:
         return None
-    return "failed", f"The job ended without saying how: systemd says {result} ({code}, {status})."
+    return "failed", f"The job ended without saying how; its unit left {result} ({code}, {status})."
 
 
 def ungranted(method: str, arguments: Mapping[str, object]) -> tuple[str, str] | None:
@@ -283,9 +273,10 @@ class Units:
 def _handshake(
     path: str | Path, wait: float, job: str, folder: Path
 ) -> tuple[socket.socket, dict[str, object], list[int]]:
-    where = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
-    connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM | socket.SOCK_CLOEXEC)
+    where = _folder(folder)
+    connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     try:
+        connection.set_inheritable(False)
         connection.settimeout(wait)
         connection.connect(str(path))
         try:
@@ -305,6 +296,17 @@ def _handshake(
     finally:
         os.close(where)
     return connection, said, handed
+
+
+def _folder(folder: Path) -> int:
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+    jobs = os.open(folder.parent, flags)
+    try:
+        if stat.S_IMODE(os.fstat(jobs).st_mode) != JOBS_MODE:
+            raise NotStarted(f"The jobs' folder is not {JOBS_MODE:o}: one job could reach another's.")
+        return os.open(folder.name, flags, dir_fd=jobs)
+    finally:
+        os.close(jobs)
 
 
 def _held(said: Mapping[str, object], handed: Sequence[int]) -> Held:

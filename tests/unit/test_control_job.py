@@ -18,8 +18,12 @@ Every job runs as one account (review 470): so the service takes the grant's met
 never from a file a job could replace; reads its own files only as regular files it owns, never waiting on a FIFO a job
 put there; a job's home is in its private /tmp, which no other job sees; a cancel after the service started again stops
 the job's unit; and a line the job cannot read ends it, failed, rather than spinning its loop. No job reaches another's
-folder (review 474): the jobs' folder is out of the unit's reach, each job handed its own; a cancel with no connection
-stops only the unit that still runs the job, and none goes on the connection before the grant is redeemed.
+folder (reviews 474 and 481): the jobs' folder is out of the unit's reach by path, each job is handed its own, and the
+service hands none from a jobs' folder its group can search, so `..` from a job's descriptor leads nowhere (the job
+scenario, molecule/job/, holds both in real units); the job takes only a folder and inputs its own account does not
+own, since under PrivateUsers=yes the service's uid reads as the overflow uid; the result the unit leaves decides no
+outcome; a cancel with no connection stops only the unit that still runs the job, and none goes on the connection
+before the grant is redeemed.
 """
 
 from __future__ import annotations
@@ -175,9 +179,8 @@ async def test_the_job_answers_then_redeems_its_grant_then_reads_a_secret_and_re
 
     service, connection = _handed()
     job = main.Job(
-        connection, UNIT, invocation=INVOCATION, runtime=runtime, service=os.getuid(),
-        keys=short / "keys.sock", work={KIND: work}, control=str(short / "cp"), home=str(short / "home"),
-        undumpable=lambda: order.append("undumpable"), environ={},
+        connection, UNIT, invocation=INVOCATION, runtime=runtime, account=os.getuid() + 1,
+        keys=short / "keys.sock", work={KIND: work}, control=str(short / "cp"), home=str(short / "home"), environ={},
     )  # fmt: skip
     where = _opened(state / JOB)
     # the jobs' folder out of the job's reach but through the descriptor handed it, as in its unit (review 474 A)
@@ -198,7 +201,7 @@ async def test_the_job_answers_then_redeems_its_grant_then_reads_a_secret_and_re
     main.close_all(handed)
     assert answer == {"unit": UNIT, "invocation": INVOCATION}
     assert redeemed == {"redeemed": True}
-    assert order == ["answered", "undumpable", "grant.redeem", "secret.get"]
+    assert order == ["answered", "grant.redeem", "secret.get"]
     result, events = (os.stat(path) for path in (runtime / units.RESULT, state / JOB / jobs.EVENTS))
     assert [(each.st_ino, each.st_size) for each in kept] == [(result.st_ino, 0), (events.st_ino, events.st_size)]
     assert stat.S_IMODE(result.st_mode) == main.RESULT_MODE
@@ -224,14 +227,16 @@ async def test_a_job_refuses_a_handshake_that_is_not_the_service_s(tmp_path: Pat
             main.take(environ, os.getpid())
     plain = tmp_path / "plain"
     plain.write_text("")
-    for uid, line, handed, said in (
-        (os.getuid() + 1, {"id": JOB}, state / JOB, "not the service's"),
-        (os.getuid(), {"id": "../" + JOB}, state / JOB, "named no job"),
-        (os.getuid(), {"id": JOB}, None, "no folder of its own"),
-        (os.getuid(), {"id": JOB}, plain, "no folder of its own"),
+    # a folder of the job's own account is one a job could have made: under PrivateUsers=yes the service's uid reads as
+    # the overflow uid, so the job knows the service's files only as not its own (review 481)
+    for account, line, handed, said in (
+        (os.getuid() + 1, {"id": "../" + JOB}, state / JOB, "named no job"),
+        (os.getuid() + 1, {"id": JOB}, None, "no folder made for it"),
+        (os.getuid() + 1, {"id": JOB}, plain, "no folder made for it"),
+        (os.getuid(), {"id": JOB}, state / JOB, "no folder made for it"),
     ):
         service, connection = socket.socketpair()
-        job = main.Job(connection, UNIT, invocation=INVOCATION, runtime=runtime, service=uid, environ={})
+        job = main.Job(connection, UNIT, invocation=INVOCATION, runtime=runtime, account=account, environ={})
         with service:
             if handed is None:
                 service.sendall(main.framed(line))
@@ -314,7 +319,7 @@ async def test_a_stop_runs_the_ladder_over_its_own_and_a_base_run_s_children_the
 
     service, connection = _handed()
     job = main.Job(
-        connection, UNIT, invocation=INVOCATION, runtime=runtime, service=os.getuid(),
+        connection, UNIT, invocation=INVOCATION, runtime=runtime, account=os.getuid() + 1,
         work={KIND: work}, grace=grace, control=str(control), home=str(short / "home"), ssh=str(ssh), environ={},
         signals=by == "SIGTERM",
     )  # fmt: skip
@@ -371,7 +376,7 @@ async def test_a_line_the_job_cannot_read_ends_it_failed_and_never_spins_its_loo
 
     service, connection = _handed()
     job = main.Job(
-        connection, UNIT, invocation=INVOCATION, runtime=runtime, service=os.getuid(),
+        connection, UNIT, invocation=INVOCATION, runtime=runtime, account=os.getuid() + 1,
         work={KIND: work}, control=str(short / "cp"), home=str(short / "home"), environ={},
     )  # fmt: skip
     where = _opened(state / JOB)
@@ -395,30 +400,28 @@ async def test_a_line_the_job_cannot_read_ends_it_failed_and_never_spins_its_loo
     assert record["outcome"] == "failed" and "not one" in record["why"]
 
 
-@pytest.mark.parametrize(
-    ("written", "result", "code", "status", "outcome", "why"),
-    [
-        (None, "success", "exited", "0", "failed", "ended without saying how: systemd says success (exited, 0)"),
-        (None, "exit-code", "exited", "3", "failed", "systemd says exit-code (exited, 3)"),
-        (None, "signal", "killed", "KILL", "failed", "systemd says signal (killed, KILL)"),
-        (None, "core-dump", "dumped", "ABRT", "failed", "systemd says core-dump (dumped, ABRT)"),
-        (None, "start-limit-hit", "", "", "failed", "systemd says start-limit-hit"),
-        ("cancelled", "timeout", "exited", "0", "failed", "a time limit of its unit"),
-        ("failed", "watchdog", "killed", "KILL", "failed", "its unit's watchdog"),
-        ("cancelled", "oom-kill", "killed", "KILL", "failed", "want of memory"),
-        ("cancelled", "success", "exited", "0", None, None),
-        ("succeeded", "timeout", "exited", "0", None, None),
-        ("declined", "exit-code", "exited", "1", None, None),
-    ],
-)
-def test_the_exit_record_reads_each_of_systemd_s_results(
-    written: str | None, result: str, code: str, status: str, outcome: str | None, why: str | None
-) -> None:
-    decided = starter.ended({} if written is None else {"outcome": written}, result, code, status)
-    if outcome is None:
-        assert decided is None
-    else:
-        assert decided is not None and decided[0] == outcome and why in decided[1]
+RESULTS = [
+    ("success", "exited", "0"),
+    ("exit-code", "exited", "3"),
+    ("signal", "killed", "KILL"),
+    ("timeout", "exited", "0"),
+    ("watchdog", "killed", "KILL"),
+    ("oom-kill", "killed", "KILL"),
+    ("start-limit-hit", "", ""),
+]
+
+
+# what the unit leaves the job could have written itself, so it decides no outcome: the job's own is kept, and one that
+# wrote none failed, the unit's word in its why (review 481)
+@pytest.mark.parametrize("written", [None, "succeeded", "failed", "cancelled", "declined"])
+def test_the_result_the_unit_leaves_decides_no_outcome(written: str | None) -> None:
+    for result, code, status in RESULTS:
+        decided = starter.ended({} if written is None else {"outcome": written}, result, code, status)
+        if written is not None:
+            assert decided is None
+        else:
+            assert decided is not None and decided[0] == "failed"
+            assert f"its unit left {result} ({code}, {status})" in decided[1]
 
 
 def _gone(state: Path, runtime: Path) -> starter.Units:
@@ -440,7 +443,7 @@ async def test_the_program_after_the_stop_leaves_systemd_s_result_and_the_servic
 ) -> None:
     state, runtime = _state(tmp_path)
     folder = state / JOB
-    (folder / runs.RECORD).write_text(json.dumps({"id": JOB, "outcome": "cancelled", "why": "Stopped by SIGTERM."}))
+    (folder / runs.RECORD).write_text(json.dumps({"id": JOB, "pid": 1, "stop": None}))
     (folder / jobs.EVENTS).write_text('{"seq":1,"kind":"job.started"}\n{"seq":2,"kind":"job.stop"}\n{"se')
     environ = {"SERVICE_RESULT": "timeout", "EXIT_CODE": "exited", "EXIT_STATUS": "0"}
     environ["RUNTIME_DIRECTORY"] = str(runtime)
@@ -452,7 +455,7 @@ async def test_the_program_after_the_stop_leaves_systemd_s_result_and_the_servic
     assert not await _gone(state, runtime).alive(JOB)
     record = json.loads((folder / runs.RECORD).read_text())
     assert record["systemd"] == {"result": "timeout", "code": "exited", "status": "0"}
-    assert (record["outcome"], record["exit"]) == ("failed", 0) and "time limit" in record["why"]
+    assert (record["outcome"], record["exit"]) == ("failed", 0) and "its unit left timeout" in record["why"]
     lines = (folder / jobs.EVENTS).read_text().split("\n")
     assert lines[2] == '{"se' and json.loads(lines[3])["seq"] == 3 and json.loads(lines[3])["kind"] == "end"
     # a link at the record is replaced, its target never written (review 474 B)
@@ -480,9 +483,7 @@ def test_a_job_s_own_folder_is_refused_off_linux_where_no_socket_fits_and_where_
 ) -> None:
     connection, other = socket.socketpair()
     with connection, other:
-        job = main.Job(
-            connection, UNIT, invocation=INVOCATION, runtime=tmp_path, service=os.getuid(), control=str(short / "cp")
-        )
+        job = main.Job(connection, UNIT, invocation=INVOCATION, runtime=tmp_path, control=str(short / "cp"))
         context = main.Context(job)
         monkeypatch.setattr(sys, "platform", "linux")
         assert context.control("u" * 32) == units.control_path("u" * 32, control=str(short / "cp"))
@@ -510,8 +511,13 @@ def test_the_units_run_the_job_under_its_account_with_the_mixed_kill_and_a_stop_
         "WatchdogSignal=SIGKILL",
         "Type=notify",
         "PrivateTmp=yes",
+        # each unit a user namespace of its own: one job's /proc/<pid>/fd/<n>, root and environ refused to another (481)
+        "PrivateUsers=yes",
         f"Slice={names.JOBS_SLICE}",
         f"InaccessiblePaths={names.in_unit(names.JOBS_STATE)}",
+        # every job is one account, /run not read-only under ProtectSystem=strict: another job's runtime directory,
+        # and the file for its result there, written by none (the job scenario, 481)
+        f"ReadOnlyPaths={names.in_unit(names.JOBS_RUN)}",
         f"Environment=HOME={units.HOME}",
         f"Environment=ANSIBLE_REMOTE_TMP={units.REMOTE_TMP}",
         f"RuntimeDirectory={names.JOBS_RUNTIME}/%i",
@@ -525,6 +531,9 @@ def test_the_units_run_the_job_under_its_account_with_the_mixed_kill_and_a_stop_
     # a job's own files in its private /tmp: every job is one account, and each can read another's runtime directory
     assert all(path.startswith("/tmp/") for path in (units.REMOTE_TMP, units.CONTROL, units.HOME))
     assert names.JOB in names.GROUPS[names.API_CLIENTS] and names.JOB in names.GROUPS[names.KEY_CLIENTS]
+    # the service in the jobs' group: a chmod by an owner outside a folder's group drops its setgid, and a job's folder
+    # without it makes inputs.json the service's group's, which the job cannot read (the job scenario, 481)
+    assert names.OWN_GROUPS == {names.JOB: (names.SERVICE,)} and set(names.OWN_GROUPS) <= set(names.ACCOUNTS)
     assert names.JOB != names.SERVICE and not any(line.startswith("StateDirectory=") for line in service)
     # no job writes the jobs' folder but through the descriptor of its own the service hands it (review 474 A)
     assert not any(line.startswith(("ReadWritePaths=", "BindPaths=")) for line in service)
@@ -613,6 +622,7 @@ async def test_the_service_opens_the_grant_for_the_unit_that_answered_and_tells_
     tmp_path: Path, short: Path, answer: Mapping[str, object] | None, redeemed: bool, refused: str | None
 ) -> None:
     state, _ = _state(tmp_path, "a.kind.a.job.wrote")
+    state.chmod(starter.JOBS_MODE)
     order: list[str] = []
     shown = {UNIT: ("active", INVOCATION)}
     clock = [0.0]
@@ -687,6 +697,19 @@ async def _started(units_: starter.Units, refused: str | None, by: str, stand_in
         if len(stand_in.got) > 2:
             break
         await asyncio.sleep(0.01)
+
+
+@pytest.mark.anyio
+async def test_the_service_hands_no_folder_from_a_jobs_folder_its_group_can_reach(tmp_path: Path, short: Path) -> None:
+    state, _ = _state(tmp_path)
+    # the group's search of the jobs' folder is a road from any job's descriptor to every other job's folder (481)
+    for mode in (0o2770, 0o2750, 0o2710, 0o700):
+        state.chmod(mode)
+        units_ = starter.Units(folder=state, path=short / "job.sock", keys=short / "keys.sock")
+        with pytest.raises(starter.NotStarted, match="2700"):
+            await units_.start(JOB, state / JOB, KIND, {})
+    state.chmod(starter.JOBS_MODE)
+    assert stat.S_IMODE(state.stat().st_mode) == starter.JOBS_MODE
 
 
 @pytest.mark.anyio

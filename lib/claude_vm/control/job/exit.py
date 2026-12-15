@@ -1,6 +1,7 @@
 """The program a job's unit runs after its stop: systemd's result, code and status written into the file the job made in
 its unit's runtime directory and handed the service, which writes them into the job's exit record once the unit is gone
-(service/starter.py). The jobs' folder is out of the unit's reach (§16.11)."""
+(service/starter.py) as the unit's word: the job could have written that file too, so they decide nothing. The jobs'
+folder is out of the unit's reach (§16.11)."""
 
 from __future__ import annotations
 
