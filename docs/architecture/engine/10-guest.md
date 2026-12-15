@@ -749,8 +749,9 @@ listing, no clone, no identity derived); the projects folder is still made where
 opens, and a `git_user_name` or `git_user_email` set still written where the run manages gh. The step ends done where
 it made or wrote one, else skipped, its line (`status/lines.py`'s `checkouts_unnamed`, which `aw status` says too)
 recorded under NEXT STEPS' `github_identity` either way; a `github_projects` list or the VM's own list has no
-account to compare its names with, and is refused by name. The token joins the run's redaction list before anything is
-read (`github.wanted`). `tests/unit/test_aw_clones.py`
+account to compare its names with, and is refused by name: `--repos` or `github_projects` by the deploy at its start
+(`deploy.unnamed`, before anything is made), and each again by the step. The token joins the run's redaction list
+before anything is read (`github.wanted`). `tests/unit/test_aw_clones.py`
 holds the copy against `tests/molecule/fake_github_api.py`, local bare repositories and stand-in machines, holds that the copy chooses what
 2.x's module chose, and that a redirect is never followed with the token.
 

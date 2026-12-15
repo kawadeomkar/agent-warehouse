@@ -19,6 +19,7 @@ from ..hosts import model
 from ..runs.stages import DEPLOY, Declared
 from ..schema.printer import line, said
 from ..schema.words import EXITS, Line
+from ..status.lines import listed_unnamed
 from ..text import one_line
 from . import aliases, claims, code, configure, create, dry_run, fleet, golden, login, report, routes, template
 
@@ -104,6 +105,21 @@ def refusal(values: Mapping[str, object]) -> str | None:
             "error: --remove-key takes a key off each VM's account in a configure alone: {configure}",
             {"configure": Line("deploy", {"only": configure.STAGE}, host_flag="")},
         )
+    return None
+
+
+def unnamed(stage: str | None, parts: Sequence[str], repos: Sequence[str], settings: Mapping[str, Any]) -> str | None:
+    """The sentence that refuses, before anything is made, a list of repositories to clone while github_username names
+    no GitHub account: --repos, or github_projects where the run configures its part; None where nothing is refused. The
+    clones step refuses the same again on each VM, its own list among them."""
+    user = settings.get("github_username")
+    if user is None or user.value:
+        return None
+    if repos:
+        return f"error: {listed_unnamed('--repos')}."
+    listed = settings.get("github_projects")
+    if stage in (None, configure.STAGE) and "github_projects" in parts and listed is not None and listed.value:
+        return f"error: {listed_unnamed('github_projects')}."
     return None
 
 
@@ -416,6 +432,9 @@ def deploy(run: Any, **values: object) -> int:
         flag = None if host else host_name if many else ""
         opens = Line("code", {"name": chosen[0], "project": project, **host}, host_flag=flag)
         return _refused(said(NO_WINDOW, {"code": opens}))
+    listed = unnamed(stage, configuring.parts, repos, settings)
+    if listed is not None:
+        return _refused(listed)
     away = getattr(run, "detached_run", False) is True
     starter = detached.starter() if away else {"kind": "terminal"}
     plan = create.Plan(

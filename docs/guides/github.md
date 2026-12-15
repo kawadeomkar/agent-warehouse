@@ -11,7 +11,8 @@ those. With `github_username` empty - `aw init` asked for it and you pressed Ent
 goes on: the rest of the VM is set up, its projects folder made, `gh` signed in as below, a `git_user_name` or
 `git_user_email` you set written, and the run says once, under NEXT STEPS and in `aw status`, what to set:
 `aw settings github_username --value <account>`. A `github_projects` list or a VM's
-`--repos` is refused while it is empty, since there is no account to compare its names with. Forks and archived
+`--repos` is refused while it is empty, at the deploy's start before anything is made, since there is no account to
+compare its names with. Forks and archived
 repositories are skipped unless `github_projects_include_forks` /
 `github_projects_include_archived` are true, and `github_projects_exclude` always wins. One VM can have a list of its
 own instead: [Repositories](vms.md#repositories). A repository with nothing in it yet - created, no commit pushed - is
