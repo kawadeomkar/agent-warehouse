@@ -153,52 +153,56 @@ alone may open and which makes one instance of the job's template a connection, 
 account with no state directory of its own, the jobs' state folder out of its reach by path (`InaccessiblePaths=`), its
 home (`/tmp/home`, made 0700 before any child), Ansible's remote temporary folder and its shared connections (`/tmp/cp`,
 short enough for a 32-character VM user, never in the run's directory) in its private `/tmp`, which no other job sees.
-Every job runs as the one account, and `ProtectSystem=strict` leaves `/run` writable, so the jobs' runtime folder is
-read-only in each unit (`ReadOnlyPaths=`) but for its own runtime directory, which every other job can read but none can
-write and which holds the file for systemd's result alone; and `PrivateUsers=yes` gives each unit a user namespace of
-its own, across which the kernel refuses one job's descriptors (`/proc/<pid>/fd/<n>`), `root` and `environ` to another,
-its private `/tmp` and its masters there included. Inside it every account but root and the job's own reads as the
-overflow uid, the service's too, so the job compares nothing with the service's uid: the socket admits the service
-alone. A watchdog that kills with SIGKILL so that no core holds a secret, and `KillMode=mixed`, so that a stop and the
-runtime limit reach the job alone and run its own ladder, with a stop's bound past the ladder's grace. The service's
-side is `lib/claude_vm/control/service/starter.py`, the jobs' `Starter`: it connects, names the job with a descriptor of
-the job's folder, and takes the answer, the instance's name and its invocation, as the unit that runs the job, kept in
-the job's folder and never parsed; a reset or an end before any answer is a start that did not happen. The job makes
-every write of its own (its record, its events) through that descriptor. A descriptor opened in the service's mount
-namespace is bound by no mount of the unit's, so `..` from it reaches the jobs' folder: that folder gives the jobs'
-group nothing (`aw-service:aw-job` 2700, setgid so each job's folder is still the group's, and the service in that group
-so that its chmod of a job's folder keeps the folder's setgid and what it makes there is the group's), and the starter
-hands no folder from a jobs' folder of another mode. So no job reaches another's folder, by path or through its
-descriptor; and since each job is undumpable from its first step, which makes its `/proc/<pid>/fd` root's, neither
-another job nor a child of its own lists its descriptors. Only then does the starter open the grant the job's admitted
-method and arguments ask (the `jobs` row's, never a file a job can write) at the key holder naming that unit, hand the
-grant's ID over, and close it where the job does not say it redeemed it; a unit that answered and then failed its start
-is stopped. A job's folder is sticky, and the service reads its own files there (`inputs.json`, `unit.json`) only as
-regular files of its own, off its loop, never waiting on a FIFO; what a job writes there (its record, its events) is
-that job's own word, held to its form, and the record is written by a scratch file renamed over it, never through a
-link. The job takes its folder and its inputs only where its own account does not own them. A job is alive while its
-unit is active with the invocation it answered with, read by `systemctl show`, never by the unit's `Result=`, which a
-collected unit always reads `success`. A cancel goes on the job's connection once the job has redeemed its grant, or,
-where the service has started again since or the start is under way, as a stop of its unit while that unit still runs
-the job's invocation, which reaches the job as SIGTERM; every call to the key holder is answered within a bound, and a
-connection a call failed on is closed. The job, `lib/claude_vm/control/job/main.py`, is one process: it makes itself
-undumpable, answers, handing the service its event file and the file for systemd's result, is told its grant and redeems
-it on a connection of its own, so that the key holder sees its unit, and only then may its kind's work ask for a secret,
-each struck from its events. Each child its work starts has the job's home for `HOME`, and none is `ssh`, whose children
-are the SSH runner's. Its events are numbered on from the last whole line of their file, each line written whole and
-read at once, a torn last line ended first. A stop, the service's cancel on the connection or systemd's SIGTERM, runs
-one ladder over the children its work started and those of each base run its work registered (`runs/children.py`):
-SIGINT to each Ansible child's group, the grace ended as soon as none lives or at 30 seconds, SIGTERM to the rest, the
-job's own masters closed with `-O exit`, then the exit record, the base's `job.json`, all well within the unit's stop
-bound. A line on the connection it cannot read ends the job as failed. The program the stop runs,
+Every job runs as the one account, and `ProtectSystem=strict` leaves `/run` writable and `PrivateDevices=` the machine's
+`/dev/shm`, so `/run` is read-only in each unit (`ReadOnlyPaths=`) but for its own runtime directory, which every other
+job can read but none can write and which holds the file for systemd's result alone, and its `/dev/shm` is its own
+(`TemporaryFileSystem=`); and `PrivateUsers=yes` gives each unit a user namespace of its own, across which the kernel
+refuses one job's descriptors (`/proc/<pid>/fd/<n>`), `root` and `environ`, and those of its children, to another, its
+private `/tmp` and its masters there included. It does not refuse a signal: the kernel lets one through wherever the
+sender's uid is the target's, so one job can signal another, and a job stopped by another's SIGTERM reads as one systemd
+stopped. A uid a job (`DynamicUser=`) or `PrivatePIDs=`, from systemd 257, is L17's. Inside it every account but root
+and the job's own reads as the overflow uid, the service's too, so the job compares nothing with the service's uid: the
+socket admits the service alone. A watchdog that kills with SIGKILL so that no core holds a secret, and
+`KillMode=mixed`, so that a stop and the runtime limit reach the job alone and run its own ladder, with a stop's bound
+past the ladder's grace. The service's side is `lib/claude_vm/control/service/starter.py`, the jobs' `Starter`: it
+connects, names the job with a descriptor of the job's folder, and takes the answer, the instance's name and its
+invocation, as the unit that runs the job, kept in the job's folder and never parsed; a reset or an end before any
+answer is a start that did not happen. The job makes every write of its own (its record, its events) through that
+descriptor. A descriptor opened in the service's mount namespace is bound by no mount of the unit's, so `..` from it
+reaches the jobs' folder: that folder gives the jobs' group nothing (`aw-service:aw-job` 2700, setgid so each job's
+folder is still the group's, and the service in that group so that its chmod of a job's folder keeps the folder's setgid
+and what it makes there is the group's), and the starter hands no folder from a jobs' folder of another mode. So no job
+reaches another's folder, by path or through its descriptor; and since each job is undumpable from its first step, which
+makes its `/proc/<pid>/fd` root's, neither another job nor a child of its own lists its descriptors. Only then does the
+starter open the grant the job's admitted method and arguments ask (the `jobs` row's, never a file a job can write) at
+the key holder naming that unit, hand the grant's ID over, and close it where the job does not say it redeemed it; a
+unit that answered and then failed its start is stopped. A job's folder is sticky, and the service reads its own files
+there (`inputs.json`, `unit.json`) only as regular files of its own, off its loop, never waiting on a FIFO; what a job
+writes there (its record, its events) is that job's own word, held to its form, and the record is written by a scratch
+file renamed over it, never through a link. The job takes its folder and its inputs only where its own account does not
+own them. A job is alive while its unit is active with the invocation it answered with, read by `systemctl show`, never
+by the unit's `Result=`, which a collected unit always reads `success`. A cancel goes on the job's connection once the
+job has redeemed its grant, or, where the service has started again since or the start is under way, as a stop of its
+unit while that unit still runs the job's invocation, which reaches the job as SIGTERM; every call to the key holder is
+answered within a bound, and a connection a call failed on is closed. The job, `lib/claude_vm/control/job/main.py`, is
+one process: it makes itself undumpable, answers, handing the service its event file and the file for systemd's result,
+is told its grant and redeems it on a connection of its own, so that the key holder sees its unit, and only then may its
+kind's work ask for a secret, each struck from its events. Each child its work starts has the job's home for `HOME`, and
+none is `ssh`, whose children are the SSH runner's. Its events are numbered on from the last whole line of their file,
+each line written whole and read at once, a torn last line ended first. A stop, the service's cancel on the connection
+or systemd's SIGTERM, runs one ladder over the children its work started and those of each base run its work registered
+(`runs/children.py`): SIGINT to each Ansible child's group, the grace ended as soon as none lives or at 30 seconds,
+SIGTERM to the rest, the job's own masters closed with `-O exit`, then the exit record, the base's `job.json`, all well
+within the unit's stop bound. A line on the connection it cannot read ends the job as failed. The program the stop runs,
 `lib/claude_vm/control/job/exit.py`, holds no descriptor of the folder: it writes systemd's result into the file the job
 handed the service, and once the unit is gone the service writes it into that record as the unit's word, whatever the
 job wrote. The job could have written that file itself, so it decides nothing: a job that wrote no outcome is `failed`,
-with the unit's word in its why and an end event, and one that wrote an outcome keeps it, so a job its runtime limit
-stopped reads as cancelled by SIGTERM. A service started again since holds no such file and writes nothing, so a job
-killed across a service restart that wrote no outcome settles `lost`. The program removes no run file, since the private
-`/tmp` goes with the unit and the control group's end takes what the job left (`tests/unit/test_control_job.py`, and
-`molecule/job/`, where two jobs run in their units under a systemd of a container's).
+with the unit's word in its why (that it left none, where the file reads no result) and an end event, and one that wrote
+an outcome keeps it, so a job its runtime limit stopped reads as cancelled by SIGTERM. A service started again since
+holds no such file and writes nothing, so a job killed across a service restart that wrote no outcome settles `lost`.
+The program removes no run file, since the private `/tmp` goes with the unit and the control group's end takes what the
+job left (`tests/unit/test_control_job.py`, and `molecule/job/`, where two jobs run in their units under a systemd of a
+container's).
 
 The audit trail is `lib/claude_vm/control/service/audit.py`. Every act the service admits or refuses, from the API or
 from the page, is one row of the store's `audit` table, written in the act's own transaction: a job admitted, refused or

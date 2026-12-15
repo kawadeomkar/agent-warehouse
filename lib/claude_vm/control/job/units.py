@@ -21,6 +21,8 @@ CONTROL: Final = "/tmp/cp"
 REMOTE_TMP: Final = "/tmp/ansible-remote"
 HOME: Final = "/tmp/home"
 RESULT: Final = "result"
+READ_ONLY: Final = "/run"
+SHM: Final = "/dev/shm:mode=1777,nosuid,nodev,noexec"
 SSH_PORT: Final = 22
 SANDBOX: Final = (
     "NoNewPrivileges=yes",
@@ -61,9 +63,10 @@ def fits(account: str, port: int = SSH_PORT, control: str = CONTROL) -> bool:
 
 def units(python: str) -> Mapping[str, str]:
     """The job's socket, one instance of the template a connection, which the service alone may open; and the template,
-    run by python (the release's interpreter) as names.JOB, the jobs' folder out of its reach by path and, since that
-    folder gives the jobs' group nothing, through `..` from the descriptor of its own the service hands it, and other
-    units' processes out of its reach (PrivateUsers=), its stop running the program that leaves systemd's result."""
+    run by python (the release's interpreter) as names.JOB, the jobs' folder out of its reach by path and through `..`;
+    /run read-only but for its runtime directory and /dev/shm its own; other units' descriptors, roots and environments
+    out of its reach (PrivateUsers=), but not their signals, since every job is one uid; its stop running the program
+    that leaves systemd's result."""
     service = (
         "[Unit]\n"
         "Description=agent-warehouse job %i\n"
@@ -81,7 +84,8 @@ def units(python: str) -> Mapping[str, str]:
         f"RuntimeDirectory={names.JOBS_RUNTIME}/%i\n"
         "RuntimeDirectoryMode=0700\n"
         f"InaccessiblePaths={names.in_unit(names.JOBS_STATE)}\n"
-        f"ReadOnlyPaths={names.in_unit(names.JOBS_RUN)}\n"
+        f"ReadOnlyPaths={READ_ONLY}\n"
+        f"TemporaryFileSystem={SHM}\n"
         f"Environment=HOME={HOME}\n"
         f"Environment=ANSIBLE_REMOTE_TMP={REMOTE_TMP}\n"
         f"TimeoutStartSec={START}\n"

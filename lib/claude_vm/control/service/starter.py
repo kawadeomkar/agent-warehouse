@@ -40,6 +40,7 @@ ENDED: Final = ("inactive", "failed")
 INVOCATION: Final = re.compile(r"[0-9a-f]{32}")
 SAID_MOST: Final = 64
 JOBS_MODE: Final = 0o2700
+LEFT: Final = ("result", "code", "status")
 
 Grants = Callable[[str, Mapping[str, object]], tuple[str, str] | None]
 Show = Callable[[str], Awaitable[tuple[str, str]]]
@@ -59,11 +60,14 @@ class Held:
     events: int | None = None
 
 
-def ended(record: Mapping[str, object], result: str, code: str, status: str) -> tuple[str, str] | None:
+def ended(record: Mapping[str, object], result: str | None, code: str = "", status: str = "") -> tuple[str, str] | None:
     """The outcome and why the exit record takes where the job wrote no outcome: failed, with the result, code and
-    status its unit left, which the job could have written and so decide nothing; None where it keeps the job's own."""
+    status its unit left (None: none), which the job could have written and so decide nothing; None where it keeps the
+    job's own."""
     if record.get("outcome") in runs.OUTCOMES:
         return None
+    if result is None:
+        return "failed", "The job ended without saying how; its unit left no result."
     return "failed", f"The job ended without saying how; its unit left {result} ({code}, {status})."
 
 
@@ -331,20 +335,14 @@ def _regular(handles: Sequence[int]) -> bool:
 def _recorded(folder: Path, held: Held) -> None:
     if held.result is None or held.events is None:
         return
-    try:
-        found = json.loads(os.pread(held.result, job_main.LINE_MOST, 0))
-    except (ValueError, RecursionError):
-        return
-    said = [found.get(key) if isinstance(found, dict) else None for key in ("result", "code", "status")]
-    if not all(isinstance(each, str) for each in said):
-        return
-    result, code, status = (one_line(str(each), SAID_MOST) for each in said)
+    left = _left(held.result)
     record = job_main.document(folder / runs.RECORD, os.fstat(held.result).st_uid)
-    decided = ended(record, result, code, status)
-    record["systemd"] = {"result": result, "code": code, "status": status}
+    decided = ended(record, None) if left is None else ended(record, left["result"], left["code"], left["status"])
+    record["systemd"] = left
     record.setdefault("id", folder.name)
     if decided is not None:
         outcome, why = decided
+        code, status = (left or {}).get("code"), (left or {}).get("status", "")
         exited = int(status) if code == "exited" and status.isdigit() else None
         record.update(outcome=outcome, why=why, exit=exited, ended=time.time())
         events = job_main.Events(os.dup(held.events))
@@ -357,6 +355,17 @@ def _recorded(folder: Path, held: Held) -> None:
         job_main.replace(where, runs.RECORD, json.dumps(record, indent=2) + "\n")
     finally:
         os.close(where)
+
+
+def _left(result: int) -> dict[str, str] | None:
+    try:
+        found = json.loads(os.pread(result, job_main.LINE_MOST, 0))
+    except (ValueError, RecursionError):
+        return None
+    said = [found.get(key) if isinstance(found, dict) else None for key in LEFT]
+    if not all(isinstance(each, str) for each in said):
+        return None
+    return dict(zip(LEFT, (one_line(str(each), SAID_MOST) for each in said), strict=True))
 
 
 def _kept(folder: Path, held: Held) -> None:

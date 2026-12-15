@@ -468,6 +468,25 @@ async def test_the_program_after_the_stop_leaves_systemd_s_result_and_the_servic
     assert json.loads((folder / runs.RECORD).read_text())["systemd"]["result"] == "timeout"
 
 
+@pytest.mark.anyio
+@pytest.mark.parametrize("left", [b"", b"{", b"[]", b'{"result": "success", "code": 0, "status": "0"}'])
+async def test_a_job_whose_unit_left_no_result_and_that_wrote_no_outcome_is_failed_with_an_end(
+    tmp_path: Path, left: bytes
+) -> None:
+    # a job that emptied or unlinked the file for its result, or whose exit program never ran: failed, never lost
+    # (review 486)
+    state, runtime = _state(tmp_path)
+    folder = state / JOB
+    (folder / runs.RECORD).write_text(json.dumps({"id": JOB, "pid": 1, "stop": None}))
+    (folder / jobs.EVENTS).write_text('{"seq":1,"kind":"job.started"}\n')
+    (runtime / units.RESULT).write_bytes(left)
+    assert not await _gone(state, runtime).alive(JOB)
+    record = json.loads((folder / runs.RECORD).read_text())
+    assert (record["outcome"], record["exit"], record["systemd"]) == ("failed", None, None)
+    assert "its unit left no result" in record["why"]
+    assert json.loads((folder / jobs.EVENTS).read_text().split("\n")[1])["kind"] == "end"
+
+
 def test_a_job_s_sockets_fit_under_tmp_cp_and_never_inside_the_run_s_directory() -> None:
     account = "u" * 32
     assert len(units.control_path(account)) == 59
@@ -515,9 +534,10 @@ def test_the_units_run_the_job_under_its_account_with_the_mixed_kill_and_a_stop_
         "PrivateUsers=yes",
         f"Slice={names.JOBS_SLICE}",
         f"InaccessiblePaths={names.in_unit(names.JOBS_STATE)}",
-        # every job is one account, /run not read-only under ProtectSystem=strict: another job's runtime directory,
-        # and the file for its result there, written by none (the job scenario, 481)
-        f"ReadOnlyPaths={names.in_unit(names.JOBS_RUN)}",
+        # every job is one account, /run not read-only under ProtectSystem=strict and /dev/shm the machine's: another
+        # job's runtime directory and the file for its result, /run/lock and /dev/shm shared by none (481, 486)
+        "ReadOnlyPaths=/run",
+        "TemporaryFileSystem=/dev/shm:mode=1777,nosuid,nodev,noexec",
         f"Environment=HOME={units.HOME}",
         f"Environment=ANSIBLE_REMOTE_TMP={units.REMOTE_TMP}",
         f"RuntimeDirectory={names.JOBS_RUNTIME}/%i",
