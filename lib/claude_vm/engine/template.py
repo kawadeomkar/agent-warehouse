@@ -1257,11 +1257,14 @@ def _no_files(found: Compared, host: Host, why: str) -> _Ungranted:
     """The seed route's refusal where no storage is named and the token may use none (why): the setting, then init."""
     named = {"name": "proxmox_template_file_storage", "value": PLACEHOLDER}
     values = {"set": Line("settings", named, host_flag=host.host_flag), "init": Line("init", host_flag=host.host_flag)}
-    then = printer.said("set it to the one that takes iso and import, {set}, then run {init}", values)
+    then = printer.said(
+        "Set it to the one that takes iso and import, {set}, then run {init}, which offers the token's grant there as "
+        "a line of its plan.",
+        values,
+    )
     sentence = (
         f"{found.said()} proxmox_template_route is api, and proxmox_template_file_storage names no storage for its "
-        f"image and seed. {why} {then[:1].upper()}{then[1:]}, which offers the token's grant there as a line of its "
-        "plan."
+        f"image and seed. {why} {then}"
     )
     return _Ungranted(sentence, printer.line("init", {}, refused=False, host_flag=host.host_flag))
 
