@@ -11,7 +11,7 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from ..checks import proxmox_name
-from ..fleet import hosts, record
+from ..fleet import hosts, mark, record
 from ..pve import pin, privileges
 from ..schema.patterns import full
 from ..schema.printer import said
@@ -98,14 +98,53 @@ async def _hidden(asking: engine_init._Asking, words: engine_init._Words, held: 
     return None
 
 
+class _Handed:
+    """A client a login's thread hands over, under its lock: the one it gave, and whether its waiter is gone."""
+
+    def __init__(self) -> None:
+        import threading
+
+        self.lock = threading.Lock()
+        self.client: Any = None
+        self.dropped = False
+
+    def give(self, client: Any) -> Any:
+        """client kept for the waiter; closed at once where the waiter is gone."""
+        with self.lock:
+            if not self.dropped:
+                self.client = client
+                return client
+        client.close()
+        return client
+
+    def drop(self) -> None:
+        """The waiter gone: a client given already closed, one given later closed by give."""
+        with self.lock:
+            self.dropped, client = True, self.client
+        if client is not None:
+            client.close()
+
+
+async def _logged_in(*args: Any) -> Any:
+    """pve/access.py's login(*args) in a thread; a client it gives once its waiter is cancelled is closed (_Handed)."""
+    import asyncio
+
+    from ..pve.access import login
+
+    handed = _Handed()
+    try:
+        return await asyncio.to_thread(lambda: handed.give(login(*args)))
+    except BaseException:
+        handed.drop()
+        raise
+
+
 async def _signed_in(
     asking: engine_init._Asking, url: str, pinned: pin.Pin, through: str | None, address: str
 ) -> _Login | None:
     """The administrator's client: a session its login gave, the one-time code asked where its realm asks one, or its
     token; None where a question was left. Refused, nothing made, where Proxmox does not take the login."""
-    import asyncio
-
-    from ..pve.access import Administrator, CodeNeeded, login
+    from ..pve.access import Administrator, CodeNeeded
     from ..pve.answers import ProxmoxError
     from ..pve.client import Token
     from ..vendors.transport import TransportError
@@ -120,7 +159,7 @@ async def _signed_in(
     code = None
     while password is not None:
         try:
-            admin = await asyncio.to_thread(login, url, pinned, who, password, code, through)
+            admin = await _logged_in(url, pinned, who, password, code, through)
         except CodeNeeded:
             code = None if code is not None else await _hidden(asking, CODE, _held_code)
             if code is None:
@@ -236,6 +275,24 @@ def _found(admin: Any, pool: str) -> access.Found:
     )
 
 
+def _ours(found: access.Found, full_id: str, fleet_id: str) -> bool:
+    """Whether the token full_id there is this fleet's by what the host holds of it: privilege separation on, and its
+    comment's mark this fleet's, as every token this road makes carries; a mark that cannot be read is not."""
+    try:
+        marked = mark.parse(found.token_comments.get(full_id, ""))
+    except mark.Refused:
+        return False
+    return bool(found.tokens.get(full_id)) and marked == mark.Mark(fleet_id, mark.NONE)
+
+
+def _unmarked(found: access.Found, pool: str) -> bool:
+    """Whether the pool is there and its comment carries no mark of a fleet (one that cannot be read is plan's)."""
+    try:
+        return pool in found.pools and mark.parse(found.pools[pool]) is None
+    except mark.Refused:
+        return False
+
+
 def _without(found: access.Found, full_id: str) -> access.Found:
     """found with the token full_id gone, and every grant naming it, as its deletion leaves the host."""
     return dataclasses.replace(
@@ -321,6 +378,14 @@ def _unrecorded(home: Any, found: Any, full_id: str, environ: Mapping[str, str])
         raise engine_init.Refused(f"host.yml could not be written ({error.strerror or error})") from None
 
 
+def _left(user: str, name: str) -> str:
+    """How a token a run may leave unheld is deleted: by the next run for the engine's own name alone, the one recorded
+    in made before it is made; else as root, by the line that deletes it."""
+    if engine_init._own_name("token", f"{user}!{name}"):
+        return "the next init with --api-login deletes it"
+    return f"as root there, pveum user token delete {user} {name} deletes it"
+
+
 async def _deleted(admin: Any, user: str, token: str, address: str) -> tuple[str, bool]:
     """The token this run made deleted again, its secret held nowhere: the sentence that says it was, or how it is, and
     whether it was."""
@@ -334,7 +399,7 @@ async def _deleted(admin: Any, user: str, token: str, address: str) -> tuple[str
     except (ProxmoxError, TransportError) as error:
         return (
             f"the token {user}!{token} this run made could not be deleted on {address} ({one_line(str(error), 200)}):"
-            f" the next init deletes it, as does pveum user token delete {user} {token} as root there"
+            f" {_left(user, token)}"
         ), False
     return f"the token {user}!{token} this run made was deleted on {address} again, so none is left unheld", True
 
@@ -352,6 +417,7 @@ class _Progress:
     secured: list[bool] = dataclasses.field(default_factory=lambda: [False])
     sent: str = ""
     minting: bool = False
+    left: str = ""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -373,9 +439,9 @@ async def _mint(admin: Any, token: access.Token, progress: _Progress, hands: _Ha
 
     own = engine_init._own_name("token", token.id)
     if own:
-        progress.wrote += hands.recorded([*progress.made, hosts.Made("token", token.id, engine_init.BY_ENGINE)])
+        progress.wrote += hands.recorded(_own([*progress.made, hosts.Made("token", token.id, engine_init.BY_ENGINE)]))
     try:
-        progress.minting = True
+        progress.minting, progress.left = True, _left(token.user, token.name)
         minted = await asyncio.to_thread(admin.token_make, token.user, token.name, token.comment, token.privsep)
     except (Refused, Denied, Exists):
         progress.minting, progress.secured[0] = False, True
@@ -430,7 +496,7 @@ async def _make(
             progress.ran.append(progress.sent)
         await _steps(admin, steps, progress, hands, address)
     except (ProxmoxError, TransportError) as error:
-        unsaid = " The token may be there with its secret unsaid: the next run deletes it." if progress.minting else ""
+        unsaid = f" The token may be there with its secret unsaid: {progress.left}." if progress.minting else ""
         raise _Stopped(
             f"Proxmox did not take {progress.sent} on {address} ({one_line(str(error), 300)}).{unsaid}"
             + said(
@@ -545,8 +611,16 @@ async def _offered(
         host = access.Host.of(settings, fleet=fleet_id, user=token_user, token=token_id)
     except access.Refused as error:
         raise engine_init.Refused(f"the access cannot be set up on the host {found.name}: {error}") from None
+    if _unmarked(there, pool):
+        raise engine_init._NotOffered(
+            said(
+                "The pool {pool} on {address} carries no fleet's mark, and init takes no such pool through the API:"
+                " {init}, over root SSH, shows it and asks whether to take it. Nothing was made.",
+                {"pool": pool, "address": address, "init": engine_init._with_pool(typed)},
+            )
+        )
     recorded = () if found.state.fields is None else found.state.fields.made
-    stale = not known and full_id in there.tokens
+    stale = not known and full_id in there.tokens and _ours(there, full_id, fleet_id)
     stale = stale and hosts.Made("token", full_id, engine_init.BY_ENGINE) in recorded
     if stale:
         there = _without(there, full_id)
@@ -581,7 +655,10 @@ async def _offered(
         "What it uses there, each object with its privileges, and what is there already:",
         *_lines(listed, planned.steps, host.audit_scope),
         *(
-            [f"  the token {full_id}: there from a run ended before its secret was kept, deleted and made again"]
+            [
+                f"  the token {full_id}: there, this fleet's by its mark, recorded in made, its secret held nowhere"
+                " here: deleted and made again"
+            ]
             if stale
             else []
         ),
@@ -628,10 +705,9 @@ async def _offered(
         return engine_init._record(home, found, address, token_user, token_id, made, environ)
 
     progress = _Progress(secured=[known])
-    ended = said(
-        "The run was ended while the access was set up on {address}: the token {token} may be there with its secret"
-        " held nowhere, and the next {init} deletes it.",
-        {"address": address, "token": full_id, "init": engine_init._init(api_login=True)},
+    ended = (
+        f"The run was ended while the access was set up on {address}: the token {full_id} may be there with its"
+        f" secret held nowhere: {_left(token_user, token_id)}."
     )
     async with (
         asking.running.shield(f"setting up the API access on {address}"),

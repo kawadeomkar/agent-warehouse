@@ -2,20 +2,23 @@
 process, at a terminal of _Person's, against the fake Proxmox with none of the engine's objects and an administrator
 with a password, and a one-time code where one is given: E1's objects made through the API after a y alone, the
 token's secret sealed at once, made recorded, nothing sent again by the same run; a refused login one sentence with
-nothing made; a token an ended run left unheld deleted by the next; no file, question or line holding a secret."""
+nothing made; a token an ended run left unheld deleted by the next, and one not shown to be this fleet's, or an unmarked
+pool, left alone; the client closed, a cancelled login's too; no file, question or line holding a secret."""
 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import dataclasses
 import gc
 import os
+import threading
 from pathlib import Path
 from urllib.parse import unquote
 
 import pytest
 from aw_kit import searched_for
-from fleet_fixture import refusing_ssh, with_port
+from fleet_fixture import HOST, refusing_ssh, with_port
 from harness import ENGINE_POOL, ENGINE_TOKEN, ENGINE_USER, _pve, _pve_requests, fake_fleet
 from test_aw_engine_init import (  # noqa: F401
     _files,
@@ -25,6 +28,7 @@ from test_aw_engine_init import (  # noqa: F401
     _Person,
     _reached,
     _reader,
+    _revealed,
     _vault_refuses,
     pki,
     short_home,
@@ -33,7 +37,7 @@ from test_aw_engine_init import (  # noqa: F401
 from claude_vm import trust
 from claude_vm.engine import init as engine_init
 from claude_vm.engine import init_api
-from claude_vm.fleet import sealed
+from claude_vm.fleet import hosts, mark, overrides, record, sealed
 from claude_vm.pve import access as pve_access
 from claude_vm.pve import pin
 from claude_vm.pve.client import Refused as ProxmoxRefused
@@ -94,6 +98,10 @@ def _api(bare: Bare, person: _Person) -> list[str]:
         _only_the_engine_s_names()
 
 
+def _named_pool() -> None:
+    overrides.set(_home(), "proxmox_pool", "dev-vms", HOST, overrides.read(_home(), HOST).host.digest)
+
+
 def _answers(login: dict, at_the_question=None) -> dict:
     return {**login, engine_init.SET_UP: at_the_question or (lambda _text: engine_init.YES)}
 
@@ -121,12 +129,15 @@ def _token_login(bare: Bare) -> dict:
     return {"Administrator:": own.id, "Administrator's token secret:": own.secret}
 
 
-@pytest.mark.parametrize("login", ["password-and-code", "token"])
+@pytest.mark.parametrize("login", ["password-and-code", "token", "a-named-pool"])
 def test_an_administrator_s_login_makes_e1_s_objects_after_a_y_alone_and_the_same_again_sends_nothing(
     bare, capfd, monkeypatch, login
 ) -> None:
     _administrator(bare, CODE if login == "password-and-code" else "")
-    answers = _session_login(CODE) if login == "password-and-code" else _token_login(bare)
+    answers = _token_login(bare) if login == "token" else _session_login(CODE if login == "password-and-code" else "")
+    named = login == "a-named-pool"
+    if named:
+        _named_pool()
     start = bare.count()
     before_the_y: list[list[tuple[str, str]]] = []
 
@@ -146,15 +157,17 @@ def test_an_administrator_s_login_makes_e1_s_objects_after_a_y_alone_and_the_sam
     person = _Person(_answers(answers, answered))
     _api(bare, person)
     assert sealed_first and all(sealed_first)
-    tickets = [("POST", "/access/ticket")] * (3 if login == "password-and-code" else 0)
+    tickets = [("POST", "/access/ticket")] * {"password-and-code": 3, "token": 0}.get(login, 1)
     assert before_the_y == [tickets]
     [question] = person.question(engine_init.SET_UP)
     writes = bare.writes(start)[len(tickets) :]
     assert writes and writes == _shown(question)
     assert ("POST", f"/access/users/{ENGINE_USER}/token/{ENGINE_TOKEN}") in writes
     made = _made()
-    assert {("pool", ENGINE_POOL, "engine"), ("user", ENGINE_USER, "engine"), ("token", FULL_ID, "engine")} <= made
-    assert len(made) == len(writes)
+    assert {("user", ENGINE_USER, "engine"), ("token", FULL_ID, "engine")} <= made
+    assert (("pool", ENGINE_POOL, "engine") in made) == (not named)
+    assert {what for what, _, _ in made} == {"pool", "role", "user", "token", "grant"} - ({"pool"} if named else set())
+    assert len(made) == len(writes) - named
     assert "token@pve" in _opened()
     again = bare.count()
     person = _Person(_answers(answers))
@@ -164,14 +177,32 @@ def test_an_administrator_s_login_makes_e1_s_objects_after_a_y_alone_and_the_sam
     assert _made() == made
     out, err = capfd.readouterr()
     shown = "\n".join([*person.asked, person.said(), repr(person.running.events), out, err])
-    assert all(secret not in shown for secret in (PASSWORD, CODE, *TICKETS))
-    assert searched_for([PASSWORD, CODE, *TICKETS], _home().root, bare.directory / "pve" / "calls.log") == []
+    held = [_opened()["token@pve"], *([answers["Administrator's token secret:"]] if login == "token" else [])]
+    secrets = [PASSWORD, CODE, *TICKETS, *(_revealed(each) for each in held)]
+    assert all(secret not in shown for secret in secrets)
+    assert searched_for(secrets, _home().root, bare.directory / "pve" / "calls.log") == []
     gc.collect()
     assert [held for held in gc.get_objects() if isinstance(held, Session)] == []
 
 
-def test_a_refused_login_is_one_sentence_and_nothing_is_made(bare) -> None:
+def test_a_refused_login_is_one_sentence_and_nothing_is_made_and_every_client_given_is_closed(
+    bare, monkeypatch
+) -> None:
     _administrator(bare, CODE)
+    given, closed = [], []
+    logged_in, close = pve_access.login, pve_access.Administrator.close
+
+    def login(*args):
+        client = logged_in(*args)
+        given.append(client)
+        return client
+
+    def closing(client) -> None:
+        closed.append(client)
+        close(client)
+
+    monkeypatch.setattr(pve_access, "login", login)
+    monkeypatch.setattr(pve_access.Administrator, "close", closing)
     files = _files()
     cases = {
         "password": {"Administrator:": ADMIN, "Password:": Secret("not-the-password")},
@@ -190,6 +221,76 @@ def test_a_refused_login_is_one_sentence_and_nothing_is_made(bare) -> None:
     _api(bare, person)
     assert set(bare.writes(start)) == {("POST", "/access/ticket")}
     assert "Nothing was made on" in person.said()
+    monkeypatch.setattr(init_api, "NEEDED", (*init_api.NEEDED, "Sys.Unheld"))
+    start = bare.count()
+    person = _Person(_answers(_session_login(CODE)))
+    _api(bare, person)
+    assert set(bare.writes(start)) == {("POST", "/access/ticket")}
+    assert f"{ADMIN} lacks Sys.Unheld on /" in person.said() and not person.question(engine_init.SET_UP)
+    assert len(given) == 2 and all(any(each is client for each in closed) for client in given)
+
+
+def test_a_token_or_a_pool_not_shown_to_be_this_fleet_s_is_left_alone(bare) -> None:
+    _administrator(bare)
+    fleet = record.new_id()
+    record.write(_home(), record.first(fleet))
+    ours, theirs = (mark.render(mark.Mark(each, mark.NONE), "") for each in (fleet, record.new_id()))
+    with pve_access.login(bare.base, pin.kept(bare.pki["ca"]), ADMIN, Secret(PASSWORD)) as admin:
+        admin.user_make(ENGINE_USER, "")
+        admin.token_make(ENGINE_USER, ENGINE_TOKEN, ours)
+    start = bare.count()
+    person = _Person(_answers(_session_login("")))
+    _api(bare, person)
+    assert bare.writes(start) == [("POST", "/access/ticket")]
+    assert f"The token {FULL_ID} is on 127.0.0.1 already" in person.said()
+    with pve_access.login(bare.base, pin.kept(bare.pki["ca"]), ADMIN, Secret(PASSWORD)) as admin:
+        admin.token_delete(ENGINE_USER, ENGINE_TOKEN)
+        admin.token_make(ENGINE_USER, ENGINE_TOKEN, theirs)
+    layout = hosts.Layout(_home())
+    made = [{"what": "token", "id": FULL_ID, "by": "engine"}]
+    hosts.write(layout, HOST, layout.state(HOST).digest, change=lambda raw: raw.update(made=made))
+    start = bare.count()
+    person = _Person(_answers(_session_login("")))
+    _api(bare, person)
+    assert bare.writes(start) == [("POST", "/access/ticket")]
+    assert f"The token {FULL_ID} is on 127.0.0.1 already" in person.said()
+    with pve_access.login(bare.base, pin.kept(bare.pki["ca"]), ADMIN, Secret(PASSWORD)) as admin:
+        admin.pool_make("dev-vms", "")
+    _named_pool()
+    start = bare.count()
+    person = _Person(_answers(_session_login("")))
+    _api(bare, person)
+    assert bare.writes(start) == [("POST", "/access/ticket")]
+    assert "The pool dev-vms on 127.0.0.1 carries no fleet's mark" in person.said()
+    assert "aw init, over root SSH, shows it and asks whether to take it" in person.said()
+
+
+def test_a_cancel_while_the_login_waits_closes_the_client_the_login_gives(monkeypatch) -> None:
+    started, release, closed = threading.Event(), threading.Event(), threading.Event()
+
+    class Client:
+        def close(self) -> None:
+            closed.set()
+
+    def login(*_args: object) -> Client:
+        started.set()
+        release.wait(5)
+        return Client()
+
+    monkeypatch.setattr(pve_access, "login", login)
+
+    async def cancelled() -> None:
+        asking = _Person(_session_login(""))
+        task = asyncio.ensure_future(init_api._signed_in(asking, "https://127.0.0.1:9", pin.kept(None), None, "pve"))
+        while not started.is_set():
+            await asyncio.sleep(0.01)
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
+        release.set()
+
+    asyncio.run(cancelled())
+    assert closed.wait(5)
 
 
 def test_a_token_not_kept_is_deleted_and_one_an_ended_run_left_is_deleted_by_the_next(bare, monkeypatch) -> None:
@@ -272,6 +373,8 @@ def test_with_nobody_there_api_login_is_refused_and_a_pool_is_absent_only_where_
             return ()
 
     assert init_api._found(Admin(f"pool '{ENGINE_POOL}' does not exist"), ENGINE_POOL).pools == {}
+    assert init_api._left(ENGINE_USER, ENGINE_TOKEN) == "the next init with --api-login deletes it"
+    assert init_api._left("ci@pve", "aw") == "as root there, pveum user token delete ci@pve aw deletes it"
     for reason in ("pool 'other' does not exist", "Permission check failed", ""):
         with pytest.raises(ProxmoxRefused):
             init_api._found(Admin(reason), ENGINE_POOL)
