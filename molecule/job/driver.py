@@ -1,0 +1,173 @@
+"""The job scenario's driver: the add-on's job unit under the systemd of a container, through `docker exec`, as the
+control VM runs it (docs/architecture/testing.md §11.3, docs/architecture/engine/11-control.md §16.11).
+
+converge.yml runs `driver.py setup <container>`: the service's and the jobs' accounts in the groups names.GROUPS and
+OWN_GROUPS put them in, the jobs' folder at the mode the starter asks, this checkout's interpreter with the few packages
+the job's modules import, its lib/, and the card's two units as units.units() writes them, the template's ExecStart=
+work.py, which runs the card's main.main with the scenario's two kinds of work; one line of JSON, whether the accounts
+were made. verify.yml runs `driver.py verify <container>`: service.py as the service's account, then each job's folder
+read back as root; one line of JSON, the cases that failed among it, and exit 0 only where none did.
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+import sysconfig
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parents[1]
+sys.path.insert(0, str(REPO / "lib"))
+sys.path.insert(0, str(HERE))
+
+import service
+import work
+
+from claude_vm.control import names
+from claude_vm.control.job import units
+from claude_vm.control.service import jobs, starter
+from claude_vm.runs import job as runs
+
+OPT = "/opt/agent-warehouse-job"
+PYTHON = f"{OPT}/python/bin/python3"
+PACKAGES = ("cryptography", "cffi", "_cffi_backend", "pyrage", "yaml", "_yaml")
+LEFT_OUT = ("--exclude=__pycache__", "--exclude=test", "--exclude=idle_test", "--exclude=tkinter")
+IMPORTED = "import claude_vm.control.job.main, claude_vm.control.job.exit, claude_vm.control.service.starter"
+NOLOGIN = "/usr/sbin/nologin"
+REFUSED = ("EACCES", "EPERM", "EROFS")
+TRIED = (
+    "up_list", "up_append", "up_create", "up_replace", "up_rename", "up_remove", "path_append", "path_create",
+    "path_remove", "proc_list", "proc_open", "runtime_create", "child_own_fds",
+)  # fmt: skip
+GONE = 'for i in $(seq 50); do [ -z "$(ls -A {run})" ] && break; sleep 0.2; done; ls -lAn {run} 2>/dev/null || true'
+FOLDER = {jobs.INPUTS, starter.UNIT, runs.RECORD, jobs.EVENTS}
+
+
+def docker(container: str, *argv: str, user: str = "root", given: bytes | None = None, check: bool = True) -> str:
+    """argv run on container as user, given on its standard input: what it printed, stripped."""
+    asked = ["docker", "exec", *(["-i"] if given is not None else []), "-u", user, container, *argv]
+    done = subprocess.run(asked, input=given, capture_output=True, timeout=300, check=False)
+    if check and done.returncode != 0:
+        raise SystemExit(f"{' '.join(argv)} ended with {done.returncode}: {done.stderr.decode(errors='replace')}")
+    return done.stdout.decode(errors="replace").strip()
+
+
+def copied(container: str, source: Path, target: str, entries: list[str]) -> None:
+    """entries of source copied into target on container, root's, as tar keeps their modes."""
+    packed = subprocess.run(["tar", "-C", str(source), *LEFT_OUT, "-cf", "-", *entries], capture_output=True)
+    if packed.returncode != 0:
+        raise SystemExit(f"tar of {source} ended with {packed.returncode}: {packed.stderr.decode(errors='replace')}")
+    docker(container, "mkdir", "-p", target)
+    docker(container, "tar", "-C", target, "--no-same-owner", "-xf", "-", given=packed.stdout)
+
+
+def setup(container: str) -> dict[str, object]:
+    made = subprocess.run(["docker", "exec", container, "id", "-u", names.SERVICE], capture_output=True).returncode != 0
+    for account in (names.SERVICE, names.JOB) if made else ():
+        docker(container, "useradd", "--system", "--user-group", "--no-create-home", "--shell", NOLOGIN, account)
+    for group, members in (names.GROUPS | names.OWN_GROUPS).items() if made else ():
+        docker(container, "groupadd", "--force", "--system", group)
+        for member in (member for member in members if member in (names.SERVICE, names.JOB)):
+            docker(container, "usermod", "--append", "--groups", group, member)
+    copied(container, Path(sys.base_prefix), f"{OPT}/python", ["."])
+    site = Path(sysconfig.get_path("purelib"))
+    wanted = sorted(entry.name for entry in site.iterdir() if entry.name.split(".")[0].split("-")[0] in PACKAGES)
+    there = docker(container, PYTHON, "-I", "-c", "import sysconfig; print(sysconfig.get_path('purelib'))")
+    copied(container, site, there, wanted)
+    copied(container, REPO / "lib", f"{OPT}/lib", ["claude_vm"])
+    copied(container, HERE, OPT, ["work.py", "service.py"])
+    docker(container, "sh", "-c", f"cat > {there}/agent-warehouse-job.pth", given=f"{OPT}/lib\n".encode())
+    docker(container, PYTHON, "-I", "-c", IMPORTED, user=names.JOB)
+    docker(container, "mkdir", "-p", names.JOBS_STATE)
+    docker(container, "chown", f"{names.SERVICE}:{names.JOB}", names.JOBS_STATE)
+    docker(container, "chmod", f"{starter.JOBS_MODE:o}", names.JOBS_STATE)
+    for name, text in units.units(PYTHON).items():
+        docker(container, "sh", "-c", f"cat > /etc/systemd/system/{name}", given=text.encode())
+    drop_in = f"[Service]\nExecStart=\nExecStart={PYTHON} -I {OPT}/work.py --unit %n\n"
+    docker(container, "mkdir", "-p", f"/etc/systemd/system/{names.JOB_UNIT}.d")
+    docker(container, "sh", "-c", f"cat > /etc/systemd/system/{names.JOB_UNIT}.d/scenario.conf", given=drop_in.encode())
+    docker(container, "systemctl", "daemon-reload")
+    docker(container, "systemctl", "start", names.JOB_SOCKET_UNIT)
+    return {"changed": made}
+
+
+def _json(container: str, path: str) -> dict[str, object]:
+    try:
+        found = json.loads(docker(container, "cat", path, check=False) or "{}")
+    except ValueError:
+        return {}
+    return found if isinstance(found, dict) else {}
+
+
+def _events(container: str, folder: str) -> list[dict[str, object]]:
+    said = docker(container, "cat", f"{folder}/{jobs.EVENTS}", check=False)
+    try:
+        return [json.loads(line) for line in said.splitlines() if line]
+    except ValueError:
+        return [{"kind": "a line that is not one"}]
+
+
+def _listed(container: str, folder: str) -> set[str]:
+    return set(docker(container, "ls", "-A", folder, check=False).split())
+
+
+def verify(container: str) -> dict[str, object]:
+    failed: list[str] = []
+    said = json.loads(docker(container, PYTHON, "-I", f"{OPT}/service.py", user=names.SERVICE).splitlines()[-1])
+    steps = {"holder": "started", "trier": "started", "trier gone": True, "holder alive": True, "cancel": True}
+    for step, wanted in (steps | {"holder gone": True}).items():
+        if said.get(step) != wanted:
+            failed.append(f"the service's {step}: {said.get(step)!r} {said.get('error', '')}".strip())
+    state = names.JOBS_STATE
+    holder, trier = f"{state}/{service.HOLDER}", f"{state}/{service.TRIER}"
+    mode = docker(container, "stat", "-c", "%a %U %G", state)
+    if mode != f"{starter.JOBS_MODE:o} {names.SERVICE} {names.JOB}":
+        failed.append(f"the jobs' folder: {mode}")
+    if _listed(container, state) != {service.HOLDER, service.TRIER}:
+        failed.append(f"the jobs' folder holds {sorted(_listed(container, state))}")
+    if _listed(container, holder) != FOLDER:
+        failed.append(f"the holder's folder holds {sorted(_listed(container, holder))}")
+    record = _json(container, f"{holder}/{runs.RECORD}")
+    stop = record.get("stop")
+    if record.get("outcome") != "cancelled" or not isinstance(stop, dict) or stop.get("by") != "the scenario":
+        failed.append(f"the holder's record: {record}")
+    events = _events(container, holder)
+    if [event.get("seq") for event in events] != list(range(1, len(events) + 1)):
+        failed.append(f"the holder's events are not numbered in turn: {events}")
+    if "held" not in {event.get("kind") for event in events} or "probe" in {event.get("kind") for event in events}:
+        failed.append(f"the holder's events: {[event.get('kind') for event in events]}")
+    tried = _json(container, f"{trier}/{runs.RECORD}")
+    if tried.get("outcome") != "succeeded":
+        failed.append(f"the trier's record: {tried}")
+    for name, found in (("holder", record), ("trier", tried)):
+        unit = found.get("systemd")
+        if not isinstance(unit, dict) or not isinstance(unit.get("result"), str):
+            failed.append(f"the {name}'s record has no result of its unit's: {found}")
+    probes = [event.get("data") for event in _events(container, trier) if event.get("kind") == "probe"]
+    probe = probes[0] if len(probes) == 1 and isinstance(probes[0], dict) else {}
+    if probe.get("own_write") != work.DONE:
+        failed.append(f"the trier's own write through its descriptor: {probe.get('own_write')!r}")
+    failed += [f"the trier's {name}: {probe.get(name)!r}" for name in TRIED if probe.get(name) not in REFUSED]
+    left = docker(container, "sh", "-c", GONE.format(run=names.JOBS_RUN))
+    if len(left.splitlines()) > 1:
+        failed.append(f"left in the jobs' runtime directories: {left}")
+    journal = docker(container, "sh", "-c", "journalctl --no-pager -o cat -u 'aw-job@*' | tail -20", check=False)
+    return {"failed": failed, "said": said, "probe": probe, "journal": journal.splitlines() if failed else []}
+
+
+def main(argv: list[str]) -> int:
+    if len(argv) != 2 or argv[0] not in ("setup", "verify"):
+        print("usage: driver.py setup|verify <container>", file=sys.stderr)
+        return 2
+    if argv[0] == "setup":
+        print(json.dumps(setup(argv[1])))
+        return 0
+    found = verify(argv[1])
+    print(json.dumps(found))
+    return 1 if found["failed"] else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

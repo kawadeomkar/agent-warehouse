@@ -355,6 +355,9 @@ molecule/
   keeper/                         the add-on's keeper of Claude's sign-in in a transient unit, as root in a container
                                   that boots systemd: driver.py, the helper's signin verbs and keeper.py's writer run
                                   there through docker exec against the engine's stand-in claude
+  job/                            the add-on's job unit in a container that boots systemd: driver.py, the card's units,
+                                  two jobs started by service.py through the service's starter, work.py, each job's
+                                  work there, one of them trying the other's folder
 .config/molecule/config.yml       driver, shared provisioner settings, the dependency step off
 .github/                          CI, releases and the sections of their notes (release.yml), the labels
                                   pull requests get from their titles, the docs site, the composite setup

@@ -321,7 +321,7 @@ def test_the_check_catches_what_it_is_for() -> None:
     assert _problem(recipes["test"], recipes, ["unit", "before", "pushing"]) is None
     assert (
         _problem(recipes["test"], recipes, ["sytsem"])
-        == "sytsem is none of unit, engine, molecule, role, system, marker, keeper"
+        == "sytsem is none of unit, engine, molecule, role, system, marker, keeper, job"
     )
     assert _problem(recipes["lint"], recipes, ["synatx"]) is not None
     assert _problem(recipes["docs"], recipes, ["serv"]) is not None

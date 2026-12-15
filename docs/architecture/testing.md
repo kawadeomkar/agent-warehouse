@@ -639,6 +639,7 @@ that no build started.
 | `system` | the engine's system play, `playbooks/system.yml`, against a container standing in for a machine, converged by its layer-1 child as the engine starts one, never by Molecule's own Ansible: `just test system` ([§16.10](engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)) |
 | `marker` | the engine's adoption marker as root: the helper's `marker-read`, `marker-write` and `marker-remove` run on a container standing in for a machine through the helper's script, as the engine sends it: `just test marker` ([§16.10](engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2), "An adopted machine's marker") |
 | `keeper` | the add-on's keeper of Claude's sign-in in a transient unit, as root: the helper's `signin-start`, `signin-end` and `signin-watch` and `keeper.py`'s writer run on a container that boots systemd, against the engine's stand-in `claude`: `just test keeper` ([§16.10](engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2), "The keeper's unit") |
+| `job` | the add-on's job unit under the systemd of a container that boots it: the card's own unit text, `main.py` and `exit.py`, and the service's starter as the service's account, two jobs at once, each in its unit, neither reaching the other's folder: `just test job` ([§16.11](engine/11-control.md#1611-control--what-exists-only-with-a-control-vm)) |
 
 K24 deleted the `configure`, `image` and `provision` scenarios with the 2.x plays they ran; the engine's own tests
 carry what they held.
@@ -702,6 +703,24 @@ the browser's return to the callback, held to the attempt's port and state by `k
 a name already taken told by the unit loaded after `systemd-run`, and another failure of it by its own words; and after
 each, no unit loaded, no folder and no process of the account. It runs on the one image; `MOLECULE_IMAGE` runs it on
 Ubuntu 22.04's (systemd 249) or 26.04's (259).
+
+The `job` scenario runs no play on its container either. `molecule/job/driver.py`'s setup makes the service's and the
+jobs' accounts, the jobs' folder theirs at the mode the starter asks (`aw-service:aw-job` 2700), this checkout's
+interpreter with the few packages the job's modules import and its `lib/` (the image's own Python is older than the
+floor), and the card's units as `lib/claude_vm/control/job/units.py` writes them, a drop-in giving the template
+`molecule/job/work.py` to run, the card's `main.main` with the scenario's two kinds of work; the converge is changed
+exactly when the accounts were made. `verify.yml` runs `molecule/job/service.py` as the service's account: it makes each
+job's folder as the jobs' hook makes one and starts it through `starter.Units`, first a job that holds until its stop,
+then one that tries the holder's folder by every road a job has to it, through `..` from its own descriptor (list,
+append, create, replace, rename and remove, and the same through an `O_PATH` open of `..`), through the holder's
+`/proc/<pid>/fd`, through the holder's runtime directory, and through a child of its own reading its `/proc/<pid>/fd`,
+each refused while its own write goes through, and says each in an event (`/run` is a tmpfs there, as on a machine,
+since systemd removes a unit's runtime directory from no other file system). Then the holder is cancelled, and both units
+gone, the starter writes each record. Root then reads each folder: each job started and wrote its own record and the
+result its unit left, the holder's ended as cancelled by the scenario and the trier's as succeeded, the holder's
+folder and the jobs' folder hold what they held, and no runtime directory is left. A job that refuses its start in its
+unit (review 481's first finding), a jobs' folder its group can search (its second), a job left dumpable, another job's
+runtime directory left writable, or a service outside the jobs' group fails it.
 
 ## 11.4 The fakes — `tests/molecule/`
 
