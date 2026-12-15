@@ -30,8 +30,8 @@ syntax tree for one):
   with `layer1=Layer1(play, connections)`, the run's system play swapped for a play of the test's own and each machine
   reached over F3's test-only local connection, as test_aw_configure.py's Swapped does in the test's own process, so
   that a stop of layer 1's child goes through the run's own ladder (`SWAPPED`, the kit's alone to start), and with its
-  `markers` each listed machine's marker read and written by J5's helper in a folder of the test's own that stands for
-  / on it; `run_aw` takes `layer1=` too, for such a run with no terminal;
+  `markers` each listed machine's marker read and written, and its base read (J8), by J5's helper in a folder of the
+  test's own that stands for / on it; `run_aw` takes `layer1=` too, for such a run with no terminal;
 - `nested_aw(*words, home=...)`: tools/aw's argv as run_aw starts it, `OWN_SHM` and all (and with `layer1=`, its play
   swapped), for a program of the test's own (a stand-in editor, or a shell) to start inside a run of the kit's, whose
   environment it inherits; a test never writes that argv itself;
@@ -692,6 +692,7 @@ if given["markers"]:
         return verb
 
     marker.read, marker.write = stood(marker.read, False), stood(marker.write, True)
+    marker.base = stood(marker.base, False)
 sys.argv = sys.argv[2:]
 runpy.run_path(program, run_name="__main__")
 """

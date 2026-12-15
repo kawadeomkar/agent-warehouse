@@ -1,4 +1,5 @@
-"""A listed machine adopted by its first named deploy (card J7), or taken by its typed name (card J9);
+"""A listed machine adopted by its first named deploy (card J7), or taken by its typed name (card J9), its key shown
+and filed on the yes (card J8);
 lib/claude_vm/engine/deploy.py's `adopting` and `_typed`, engine/configure.py's machine and engine/adoption.py's `kept`;
 docs/architecture/engine/4-engine.md §16.4.
 
@@ -23,7 +24,11 @@ the machine in the same command; and for another fleet's machine (J9) the same s
 the name piped asks nothing, and the name typed takes and configures it. With no terminal: a y piped on standard
 input is no yes, nothing changes and the machine has its end; --adopt adopts and configures; a second deploy asks
 nothing and writes no marker; and a marker write that fails and a machine not reached are each named, ended and not
-configured, each locked as a listed machine.
+configured, each locked as a listed machine. In this process at a terminal (J8): a machine with no key filed is
+reached by a first use whose key's fingerprint each question shows beside the person's own known_hosts, and a y alone
+files it (and the vault keeps it, which a second computer's run takes); a no and a failed read file nothing; this
+fleet's marker asks for the key alone; layer 1's base refuses before any question; a changed key is one line. With no
+terminal, an unkeyed machine is never dialled. Through `aw deploy pi`, the fingerprint is shown and filed on the y.
 """
 
 from __future__ import annotations
@@ -59,13 +64,14 @@ from claude_vm.hosts.model import Request
 from claude_vm.runs import ask, locks, rundir
 from claude_vm.runs import job as jobs
 from claude_vm.schema.words import EXITS
-from claude_vm.ssh import runner
+from claude_vm.ssh import hostkeys, runner
 
 OTHER = "0f1e2d3c-4b5a-4968-8776-a5b4c3d2e1f0"
 CONTROLLER = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
 THIRD = "5d6c7b8a-9f0e-4d1c-8b2a-3f4e5d6c7b8a"
 TYPED = adoption.Asked.TYPED
 QUESTION = b"Adopt pi into this fleet?"
+KNOWN = Path(".ssh") / "agent-warehouse.known_hosts"
 OWNER = (os.getuid(), os.getgid())
 # ---------------------------------------------------------------- in this process ----
 
@@ -86,6 +92,8 @@ def test_the_question_lists_what_changes_by_the_variables_its_play_is_made_from(
     plain = asked("dev_tools_install_docker: false\n")
     assert plain[: len(configure.CHANGES)] == tuple(text.format(user="pi") for text in configure.CHANGES)
     assert not any(name in text for text in plain for name in configure.SWITCHED), plain
+    # X23 on the Pi: the list names what the play puts on every machine, the sign-in page's writer among it.
+    assert any("sign-in page writer, a script in /usr/local/bin" in text for text in plain), plain
     turned = asked(
         f"machines:\n  {fleet.LISTED}/pi:\n    common_harden_ssh: true\n    common_masked_units: [snapd.service]\n",
         "common_apt_upgrade=true",
@@ -97,7 +105,7 @@ def test_the_question_lists_what_changes_by_the_variables_its_play_is_made_from(
         configure.SWITCHED["common_apt_upgrade"],
         configure.SWITCHED["common_masked_units"].format(value="snapd.service"),
     ), turned
-    question = deploy.ADOPT.format(name="pi", path=marker.PATH, changes="  - x")
+    question = deploy.ADOPT.format(name="pi", path=marker.PATH, changes="  - x", key="")
     assert question.endswith("Adopt pi into this fleet? [y/N]") and marker.PATH in question
 
 
@@ -157,6 +165,8 @@ def _slash(one: Machine) -> Path:
     """The folder that stands for / on one, var/lib in it: where its marker's helper reads and writes."""
     root = one.directory / "slash"
     (root / "var" / "lib").mkdir(parents=True)
+    (root / "etc").mkdir()
+    (root / "etc" / "os-release").write_text("ID=debian\n")
     return root
 
 
@@ -172,7 +182,7 @@ def _listed(made, *names: str, unkeyed: tuple[str, ...] = ()) -> dict[str, Machi
     ssh_stand_in(root, found.values())
     text = "".join(f"{one.name}:\n  address: {one.address}\n  user: {one.account}\n" for one in found.values())
     (paths.fleet_dir(paths.home(REPO)) / "machines.yml").write_text(text)
-    known = made.home / ".ssh" / "agent-warehouse.known_hosts"
+    known = made.home / KNOWN
     known.parent.mkdir(parents=True, exist_ok=True)
     with known.open("a") as handle:
         handle.writelines(
@@ -214,10 +224,10 @@ def job(made) -> Iterator[jobs.Job]:
 
 
 def _stood(monkeypatch, machines: dict[str, Machine]) -> None:
-    """J5's read and write of each of machines' markers in the folder that stands for its / (_slash), through the
-    stand-in ssh, sudo the machine's own for a write."""
+    """J5's read and write of each of machines' markers, and J8's base read, in the folder that stands for its /
+    (_slash), through the stand-in ssh, sudo the machine's own for a write."""
     roots = {runner.listed_identity(name): (str(one.directory / "slash"), *OWNER) for name, one in machines.items()}
-    for verb, changes in (("read", False), ("write", True)):
+    for verb, changes in (("read", False), ("write", True), ("base", False)):
         real = getattr(marker, verb)
 
         async def stood(job, target, *args, _real=real, _changes=changes, **more):
@@ -479,6 +489,96 @@ def test_no_unattended_run_and_no_agent_gets_past_what_the_typed_name_takes_and_
     assert _marker(machines["pi"]).read_bytes() == _three("pi", mine)
 
 
+def test_at_a_terminal_a_first_use_shows_the_key_s_fingerprint_and_a_y_alone_files_it(
+    made, job, engine_guard, monkeypatch
+) -> None:
+    # Card J8 (X23 cases 5, 6 and 8), in this process at a terminal, every machine but moved with no key filed here: the
+    # question shows the fingerprint of the key the first use took, beside what your own known_hosts holds for the
+    # address (the same key, another, or none); a y files it under the identity and keeps it in the vault, Enter files
+    # nothing; a machine whose marker says this fleet (a second computer's) is asked for the key alone, and its no
+    # files nothing; a marker read that fails and a base layer 1 refuses ask nothing and file nothing; a changed key is
+    # one line, hostkeys.met's, never ssh's banner. Then with no terminal, an unkeyed machine is never dialled.
+    named = ("pi", "nas", "box", "old", "seen", "diff", "floor", "arm", "moved")
+    machines = _listed(made, *named, unkeyed=named)
+    engine_guard.first_on_path(made.root / SSH_FOLDER)
+    _stood(monkeypatch, machines)
+    mine = _fleet_id()
+    _planted(machines, box=_three("box", mine), old=_three("old", mine))
+    product, pi = made.home / KNOWN, machines["pi"]
+    with product.open("a") as handle:
+        handle.write(f"{runner.listed_identity('moved')} {pi.key}\n")
+    (made.home / ".ssh" / "known_hosts").write_text(
+        f"{machines['seen'].address} {machines['seen'].key}\n{machines['diff'].address} {pi.key}\n"
+    )
+    names = {runner.listed_identity(name): name for name in machines}
+    reading, basing = marker.read, marker.base
+
+    async def floored(job, target, *args, **more):
+        found = await reading(job, target, *args, **more)
+        floor = marker.NotReached("its Python is 3.9.2, older than the helper's floor")
+        return floor if names[target.identity] == "floor" else found
+
+    async def armed(job, target, *args, **more):
+        found = await basing(job, target, *args, **more)
+        return marker.Base(("debian",), "armv7l", 32) if names[target.identity] == "arm" else found
+
+    monkeypatch.setattr(marker, "read", floored)
+    monkeypatch.setattr(marker, "base", armed)
+    answers = {"pi": "y", "nas": "", "box": "y", "old": "n", "seen": "y", "diff": ""}
+    questions: dict[str, str] = {}
+
+    async def answered(ctx, question, default, *_, machine=None, **__):
+        questions[names[machine]] = question
+        return answers[names[machine]]
+
+    monkeypatch.setattr(ask, "ask", answered)
+    heard: list[jobs.Event] = []
+    job.listen(heard.append)
+    started = _adopting(job, mine, *named, terminal=True)
+    said = _reports(heard)
+    assert sorted(questions) == sorted(answers), said
+    fingerprints = {name: hostkeys.parse(one.key).fingerprint for name, one in machines.items()}
+    for name, question in questions.items():
+        shown = f"Its SSH host key, as it answered this run, is ssh-ed25519 {fingerprints[name]}"
+        assert shown in question and f"under {runner.listed_identity(name)} in" in question, question
+    assert questions["pi"].endswith("Adopt pi into this fleet? [y/N]") and "known_hosts holds" not in questions["pi"]
+    assert questions["box"].endswith("File this key for box and go on? [y/N]"), questions["box"]
+    assert f"the key your own ~/.ssh/known_hosts holds for {machines['seen'].address}." in questions["seen"]
+    other = f"holds another key of that type for {machines['diff'].address}, {fingerprints['pi']}: compare both"
+    assert other in questions["diff"], questions["diff"]
+    filed = {name: hostkeys.kept(product, runner.listed_identity(name)) for name in named}
+    assert {name for name, keys in filed.items() if keys} == {"pi", "box", "seen", "moved"}, filed
+    assert all(filed[name] == (hostkeys.parse(machines[name].key),) for name in ("pi", "box", "seen"))
+    assert [name for name in named if _marker(machines[name]).exists()] == ["pi", "box", "old", "seen"]
+    assert _marker(pi).read_bytes() == _three("pi", mine) and _marker(machines["seen"]).read_bytes() == _three(
+        "seen", mine
+    )
+    assert sorted(started.decided.reads) == ["box", "diff", "nas", "pi", "seen"] and started.failed == 4
+    assert "old: its SSH host key was not filed, so nothing was changed on it." in said, said
+    assert (
+        "floor: not reached, so nothing was changed on it: its Python is 3.9.2, older than the helper's floor" in said
+    )
+    refused = "arm cannot be configured: it is armv7l, and Claude Code runs on x86_64 and aarch64 alone; its userland"
+    assert any(text.startswith(refused) for text in said), said
+    [changed] = [text for text in said if text.startswith("moved:")]
+    assert "@" not in changed and "\n" not in changed and "hides the change" in changed, changed
+    assert f"is SHA256:{fingerprints['moved'].removeprefix('SHA256:')}, where" in changed, changed
+    assert fingerprints["pi"] in changed and f"line that begins {runner.listed_identity('moved')} in" in changed
+    # With no terminal: nas, whose key is still filed nowhere, is not dialled, and its line says the way.
+    before, heard[:] = len(machines["nas"].calls()), []
+    alone = _adopting(job, mine, "nas", adopt=True)
+    assert alone.failed == 1 and len(machines["nas"].calls()) == before and not filed["nas"]
+    [unkeyed] = [text for text in _reports(heard) if text.startswith("nas:")]
+    assert unkeyed.startswith("nas: no SSH host key of it is filed here, and this run files none") and (
+        unkeyed.endswith("aw deploy nas at a terminal, which shows the fingerprint and files the key on your y.")
+    ), unkeyed
+    # A second computer of the fleet's: the vault keeps each key a y filed, and its run takes them before a first use.
+    product.write_text("")
+    again = _adopting(job, mine, "pi", "box", "seen")
+    assert again.failed == 0 and {decision.state for decision in again.decisions} == {adoption.State.THIS}, said
+    assert all(filed[name] == hostkeys.kept(product, runner.listed_identity(name)) for name in ("pi", "box", "seen"))
+
+
 # ---------------------------------------------------------------- the program's own runs ----
 
 
@@ -528,7 +628,9 @@ def test_at_a_terminal_a_stopped_question_ends_143_enter_refuses_and_y_adopts_an
     # From an interactive shell, as a person's (C35's case for each question): the question stopped with a Ctrl-Z and
     # the run killed (kill %1: SIGTERM, then SIGCONT) is gone at once, 143, its lock free, as the next run, which asks
     # again, shows; Enter, its no, changes nothing on pi; y writes the marker and configures pi in the same command.
-    pi = _listed(made, "pi")["pi"]
+    # Card J8: pi's key is filed nowhere, so each question shows the fingerprint of the key its first use took, and the
+    # y alone files it, once.
+    pi = _listed(made, "pi", unkeyed=("pi",))["pi"]
     given = _given({"pi": pi}, _play(tmp_path))
     shell = tmp_path / "shell"
     shell.mkdir()
@@ -558,6 +660,10 @@ def test_at_a_terminal_a_stopped_question_ends_143_enter_refuses_and_y_adopts_an
     assert _marker(pi).read_bytes() == _three("pi", _fleet_id())
     ran = [part for part in system.PARTS if (pi.home / TOUCHED.format(part=part)).exists()]
     assert ran == list(configure.SYSTEM_PARTS), said
+    fingerprint = hostkeys.parse(pi.key).fingerprint
+    assert "".join(said.split()).count(f"isssh-ed25519{fingerprint}") == 3, said
+    assert hostkeys.kept(made.home / KNOWN, runner.listed_identity("pi")) == (hostkeys.parse(pi.key),)
+    assert (made.home / KNOWN).read_text().count(pi.key) == 1
 
 
 PIPED = b'echo pi | "$PY" -I -c "$SWAPPED" "$GIVEN" "$AW_PROGRAM" deploy pi\n'
@@ -631,7 +737,7 @@ def test_with_no_terminal_a_write_that_fails_and_a_machine_not_reached_are_named
 ) -> None:
     # Review 379's medium 2: --only configure --adopt, pi's marker folder one its sudo cannot write in and nas's key
     # filed nowhere: each named, neither configured, the run failed (2); each locked as a listed machine, never by the
-    # Proxmox host's name.
+    # Proxmox host's name. Card J8: nas, which no run with no terminal files a key of, is not dialled.
     machines = _listed(made, "pi", "nas", unkeyed=("nas",))
     given = _given(machines, _play(tmp_path))
     lib = machines["pi"].directory / "slash" / "var" / "lib"
@@ -643,7 +749,8 @@ def test_with_no_terminal_a_write_that_fails_and_a_machine_not_reached_are_named
     assert ran.returncode == EXITS["failed"], said[-3000:]
     unwritten = "pi: its marker could not be written, so it was not taken into this fleet and nothing was changed"
     assert unwritten in said, said[-3000:]
-    assert "nas: not reached, so nothing was changed on it:" in said, said[-3000:]
+    assert "nas: no SSH host key of it is filed here, and this run files none" in said, said[-3000:]
+    assert machines["nas"].calls() == [], machines["nas"].calls()
     assert not any(_marker(one).exists() for one in machines.values())
     ran_parts = [(one.name, part) for one in machines.values() for part in system.PARTS if _touched(one, part)]
     assert ran_parts == [], said[-3000:]

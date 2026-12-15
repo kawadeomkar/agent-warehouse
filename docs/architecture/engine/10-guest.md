@@ -204,7 +204,12 @@ or answered anything but its one well-formed line - which is never taken for abs
 `NotReached`. What reaches a person is an ID held to its pattern, a reason of the fixed lists, sudo's words, or
 `remote.py`'s sentence or ssh's or the machine's words made one plain line, never a byte of the marker. `write` refuses before anything starts bytes that are not three
 lines naming no controller. A test names a folder that stands for `/` and the owner's uid and gid (`stand_in`), which no
-code of the product passes. The walk from `/` a folder at a time, the compare-and-write with its token and its lock are
+code of the product passes. A fourth verb of the same file, `base-read` (card J8), reads as the account what layer 1's raw
+base check reads of a VM (`playbooks/system.yml`): the `ID` and `ID_LIKE` words of the first of `/etc/os-release` and
+`/usr/lib/os-release` that is there, `uname`'s machine and the bits of its Python's userland, one line; `marker.base`
+holds each word to its pattern and `base_refusal` says, worded for a machine, why configure can never run there: no
+Ubuntu or Debian family (Raspberry Pi OS 64-bit is `ID=debian`), a machine but `x86_64` and `aarch64` (`arm64` is
+macOS's name for it, a stand-in machine's on a Mac), or a userland that is not 64-bit. The walk from `/` a folder at a time, the compare-and-write with its token and its lock are
 the add-on's (card L20); the decision made from the outcomes is card J6's. `tests/unit/test_aw_marker.py` holds it on
 F30's stand-in machines and in its own process; the `marker` scenario holds root's half
 ([§11.3](../testing.md#113-the-playbook-scenario--just-test-system)).

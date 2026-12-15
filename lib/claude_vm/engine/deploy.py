@@ -20,6 +20,7 @@ from ..hosts import model
 from ..runs.stages import DEPLOY, Declared
 from ..schema.printer import line, said
 from ..schema.words import EXITS, Line
+from ..ssh import hostkeys, runner
 from ..status.lines import listed_unnamed
 from ..text import one_line
 from . import (
@@ -31,6 +32,7 @@ from . import (
     create,
     dry_run,
     fleet,
+    fleet_keys,
     golden,
     login,
     report,
@@ -75,15 +77,15 @@ SKIPPED = "The sign-ins were skipped, since {why}; to sign in later: {line}"
 NOTHING_TO_CREATE = "{name}: nothing to create: it is a machine machines.yml lists."
 ADOPT = (
     "{name} carries no marker, so it is not adopted into this fleet. Adopting it writes {path} on it, and its configure"
-    " then changes, under its profile:\n{changes}\nNothing else of it is changed, and nothing is removed.\nAdopt {name}"
-    " into this fleet? [y/N]"
+    " then changes, under its profile:\n{changes}\nNothing else of it is changed, and nothing is removed.\n{key}Adopt"
+    " {name} into this fleet? [y/N]"
 )
 YES = ("y", "yes")
 NO = "n"
 TAKE = (
     "{held}\n{takes} Taking it writes {path} on it with this fleet's ID and controller none, and its configure then"
-    " changes, under its profile:\n{changes}\nNothing else of it is changed, and nothing else is removed.\nType {name}"
-    " to take it, or press Enter to leave it"
+    " changes, under its profile:\n{changes}\nNothing else of it is changed, and nothing else is removed.\n{key}Type"
+    " {name} to take it, or press Enter to leave it"
 )
 TAKES = {
     adoption.State.OTHER: "A machine is in one fleet at a time: taking it takes it from fleet {fleet}, whose runs"
@@ -98,6 +100,28 @@ NOT_WRITTEN = (
     "{name}: its marker could not be written, so it was not taken into this fleet and nothing was changed on it: {why}"
 )
 STALE = "{name}: its marker changed while the question was asked, so the answer takes nothing; it is decided again."
+KEY = (
+    "Its SSH host key, as it answered this run, is {kind} {fingerprint}{own}. A yes files that key under {identity} in"
+    " {path}, and every later connection to it is checked against it.\n"
+)
+OWN_SAME = ", the key your own {path} holds for {address}"
+OWN_OTHER = (
+    ", and your own {path} holds another key of that type for {address}, {fingerprints}: compare both with what the"
+    " machine itself says of its key before you answer"
+)
+KEY_ONLY = "{name}: no SSH host key of it is filed here.\n{key}File this key for {name} and go on? [y/N]"
+KEY_LEFT = "{name}: its SSH host key was not filed, so nothing was changed on it."
+NOT_FILED = "{name}: its SSH host key was not filed, so nothing was changed on it: {why}"
+UNKEYED = (
+    "{name}: no SSH host key of it is filed here, and this run files none, since it asks nobody to check the key's"
+    " fingerprint: nothing was sent to it. Run {line} at a terminal, which shows the fingerprint and files the key on"
+    " your y."
+)
+CHANGED = (
+    "{name}: not reached, so nothing was changed on it: {said}. A shared connection to it made before its key changed"
+    " hides the change from every run until that connection ends."
+)
+BASE_REFUSED = "{why}. Nothing was changed on it."
 NO_WINDOW = (
     "error: --project is the folder the editor's window opens at the end of the deploy, and deploy_code is false, so"
     " this deploy opens none. Leave --project out, or open the folder afterwards with {code}."
@@ -444,9 +468,10 @@ def _asked(asked: Asked) -> adoption.Asked:
 
 async def adopting(ctx: Context, host: fleet.Host, asked: Asked) -> Adopting | None:
     """Each listed machine the run names read for its marker and decided (adoption.decide) before anything changes on
-    any: at a terminal, one with no marker asks the question with no as Enter's answer, one the typed name takes asks
-    for it (_typed); a y, --adopt or the name says its line and writes its marker; one not reached is named and
-    skipped. None where the run names no listed machine (§16.4)."""
+    any, one with no key filed by a first use at a terminal alone (_first), whose key each question shows and a yes
+    files; layer 1's base read before a question or a write; at a terminal the question with no as Enter's answer,
+    the typed name's (_typed), or the key's alone; a y, --adopt or the name says its line and writes its marker; one
+    not reached is named and skipped. None where the run names no listed machine (§16.4)."""
     import asyncio
     import datetime
 
@@ -456,6 +481,9 @@ async def adopting(ctx: Context, host: fleet.Host, asked: Asked) -> Adopting | N
     if not asked.machines:
         return None
     found = await asyncio.to_thread(fleet.requested, host, asked.machines, change=False, addresses=False)
+    identities = [target.identity for target in found.targets]
+    if why := await asyncio.to_thread(fleet_keys.taken, host, identities):
+        report.say(ctx, None, "vm", why, "")
     route = await routes.settle(ctx, host, vms=len(asked.machines) < len(asked.chosen))
     reached = await route.targets(found.targets)
     env, fleet_id, way = dict(host.environ), host.fleet.fleet, _asked(asked)
@@ -464,35 +492,77 @@ async def adopting(ctx: Context, host: fleet.Host, asked: Asked) -> Adopting | N
     decisions: list[adoption.Decision] = []
     failed = 0
     for target, at in zip(found.targets, reached, strict=True):
-        read = await marker.read(ctx.job, at, env=env)
-        if isinstance(read, marker.NotReached):
-            _stopped(ctx, target.identity, NOT_REACHED.format(name=target.name, why=read.why))
+        again = line("deploy", {"names": [target.name]}, refused=False, host_flag="")
+        reaching = await _first(route, at, asked)
+        if reaching is None:
+            unkeyed = {"name": target.name, "line": Line("deploy", {"names": [target.name]}, host_flag="")}
+            _stopped(ctx, target.identity, said(UNKEYED, unkeyed))
             failed += 1
             continue
-        first, given = adoption.decide(fleet_id, read, way, machine=target.name), way
-        asking = first.outcome is adoption.Outcome.REFUSE and asked.terminal and way is not adoption.Asked.AGENT
-        if asking and first.question in (adoption.Question.YES, adoption.Question.NAME):
-            changing = configure.changes(host, target, asked.configuring.system_parts)
-            listed = "\n".join(f"  - {each}" for each in changing)
-            shown = adoption.token_of(read)
-            if first.question is adoption.Question.NAME:
-                given = await _typed(ctx, fleet_id, read, target, way, listed)
+        first, fresh = reaching
+        read = await marker.read(ctx.job, first, env=env)
+        if isinstance(read, marker.NotReached):
+            _stopped(ctx, target.identity, _unreached(target.name, first, read.why, strict=not fresh))
+            failed += 1
+            continue
+        key: hostkeys.Key | None = None
+        if fresh:
+            assert first.known_hosts is not None
+            try:
+                key = hostkeys.taken(first.known_hosts, target.identity)
+            except hostkeys.Refused as refused:
+                _stopped(ctx, target.identity, NOT_FILED.format(name=target.name, why=one_line(str(refused), None)))
+                failed += 1
+                continue
+        first_decision, given = adoption.decide(fleet_id, read, way, machine=target.name), way
+        asking = (
+            first_decision.outcome is adoption.Outcome.REFUSE and asked.terminal and way is not adoption.Asked.AGENT
+        )
+        question = asking and first_decision.question in (adoption.Question.YES, adoption.Question.NAME)
+        changing = first_decision.outcome is not adoption.Outcome.REFUSE
+        if (question or first_decision.outcome is adoption.Outcome.ADOPT) and (
+            why := await _base(ctx, first, target.name, env, strict=not fresh)
+        ):
+            _stopped(ctx, target.identity, why)
+            failed += 1
+            continue
+        shown = _shown(target, at, key)
+        token, answered = adoption.token_of(read), False
+        if question:
+            changes = "\n".join(
+                f"  - {each}" for each in configure.changes(host, target, asked.configuring.system_parts)
+            )
+            if first_decision.question is adoption.Question.NAME:
+                given = await _typed(ctx, fleet_id, read, target, way, changes, shown)
             else:
-                question = ADOPT.format(name=target.name, path=marker.PATH, changes=listed)
-                answer = await ask.ask(ctx, question, NO, machine=target.identity)
+                text = ADOPT.format(name=target.name, path=marker.PATH, changes=changes, key=shown)
+                answer = await ask.ask(ctx, text, NO, machine=target.identity)
                 given = adoption.Asked.YES if str(answer).strip().casefold() in YES else way
-            if given in (adoption.Asked.TYPED, adoption.Asked.YES):
-                now = await marker.read(ctx.job, at, env=env)
-                if isinstance(now, marker.NotReached):
-                    _stopped(ctx, target.identity, NOT_REACHED.format(name=target.name, why=now.why))
-                    failed += 1
-                    continue
-                if adoption.token_of(now) != shown:
-                    report.say(ctx, target.identity, "vm", STALE.format(name=target.name), "")
-                    read, given = now, way
+            answered = given in (adoption.Asked.TYPED, adoption.Asked.YES)
+        elif key is not None and changing:
+            text = KEY_ONLY.format(name=target.name, key=shown)
+            answered = str(await ask.ask(ctx, text, NO, machine=target.identity)).strip().casefold() in YES
+            if not answered:
+                _stopped(ctx, target.identity, KEY_LEFT.format(name=target.name))
+                failed += 1
+                continue
+        if key is not None and answered:
+            if why := await _filed(ctx, host, target, at, key):
+                _stopped(ctx, target.identity, NOT_FILED.format(name=target.name, why=why))
+                failed += 1
+                continue
+            key = None
+        if answered:
+            now = await marker.read(ctx.job, at, env=env)
+            if isinstance(now, marker.NotReached):
+                _stopped(ctx, target.identity, _unreached(target.name, at, now.why, strict=True))
+                failed += 1
+                continue
+            if adoption.token_of(now) != token:
+                report.say(ctx, target.identity, "vm", STALE.format(name=target.name), "")
+                read, given = now, way
         decision = adoption.decide(fleet_id, read, given, machine=target.name)
         if decision.sentence:
-            again = line("deploy", {"names": [target.name]}, refused=False, host_flag="")
             report.say(ctx, target.identity, "vm", decision.sentence, "" if decision.outcome is ADOPTED else again)
         if decision.outcome is adoption.Outcome.ADOPT:
             data = marker.render(target.name, datetime.datetime.now().date(), fleet_id)
@@ -510,6 +580,88 @@ async def adopting(ctx: Context, host: fleet.Host, asked: Asked) -> Adopting | N
     return Adopting(adoption.Decided(fleet_id, reads, how), tuple(decisions), failed, route)
 
 
+async def _first(route: routes.Route, at: runner.Target, asked: Asked) -> tuple[runner.Target, bool] | None:
+    """at as the run first reaches it, and whether that is a first use: itself where a key is filed under its identity;
+    else, at a terminal a person holds, a first use of its own (route.first_use), whose key a question shows before
+    anything files it; else None, since nobody would see the key's fingerprint (§16.4)."""
+    import asyncio
+
+    assert at.known_hosts is not None
+    if await asyncio.to_thread(hostkeys.kept, at.known_hosts, str(at.identity)):
+        return at, False
+    if not asked.terminal or asked.agent:
+        return None
+    return await route.first_use(at), True
+
+
+def _unreached(name: str, at: runner.Target, why: str, *, strict: bool) -> str:
+    """NOT_REACHED's line for name, reached as at; CHANGED's, hostkeys.met's sentence, where ssh refused over a
+    strict connection another key than the one filed (runner.key_changed)."""
+    if runner.key_changed(why) and at.known_hosts is not None and strict:
+        return CHANGED.format(name=name, said=hostkeys.met(at.known_hosts, str(at.identity), why))
+    return NOT_REACHED.format(name=name, why=one_line(why, None))
+
+
+async def _base(ctx: Context, at: runner.Target, name: str, env: Mapping[str, str], *, strict: bool) -> str:
+    """Why configure can never run on name, read over at by base-read before a question or a marker's write
+    (marker.base_refusal), with BASE_REFUSED's words; "" where it can."""
+    found = await marker.base(ctx.job, at, env=env)
+    if isinstance(found, marker.NotReached):
+        return _unreached(name, at, found.why, strict=strict)
+    refused = marker.base_refusal(name, found)
+    return BASE_REFUSED.format(why=refused) if refused else ""
+
+
+def _own(at: runner.Target) -> tuple[hostkeys.Key, ...]:
+    """The keys the person's own known-hosts files hold for at's address, `[address]:port` off port 22, as ssh finds a
+    name there, hashed too: read, never written, and the one read of them a machine's run makes (§16.4)."""
+    name = at.address if at.port == 22 else f"[{at.address}]:{at.port}"
+    found: list[hostkeys.Key] = []
+    for path in runner.PERSONS_KNOWN_HOSTS:
+        try:
+            text = path.expanduser().read_bytes().decode("utf-8", errors="replace")
+        except OSError:
+            continue
+        found += [key for key in hostkeys._keys_in(text, name) if key not in found]
+    return tuple(found)
+
+
+def _shown(target: fleet.Target, at: runner.Target, key: hostkeys.Key | None) -> str:
+    """KEY for target's key, taken at a first use over at, compared with what the person's own known-hosts files hold
+    for its address (_own); "" where a key was filed already."""
+    if key is None:
+        return ""
+    own = _own(at)
+    same = [other for other in own if other.type == key.type]
+    persons = runner.PERSONS_KNOWN_HOSTS[0]
+    assert at.known_hosts is not None
+    if key in own:
+        mine = OWN_SAME.format(path=persons, address=at.address)
+    elif same:
+        fingerprints = ", ".join(other.fingerprint for other in same)
+        mine = OWN_OTHER.format(path=persons, address=at.address, fingerprints=fingerprints)
+    else:
+        mine = ""
+    return KEY.format(
+        kind=key.type, fingerprint=key.fingerprint, own=mine, identity=target.identity, path=at.known_hosts
+    )
+
+
+async def _filed(ctx: Context, host: fleet.Host, target: fleet.Target, at: runner.Target, key: hostkeys.Key) -> str:
+    """key filed under target's identity in the product's known-hosts file, then kept in the fleet's vault where it
+    holds none (fleet_keys.keep, its why said beside): "", or why it was not filed, one line (hostkeys.Changed's)."""
+    import asyncio
+
+    assert at.known_hosts is not None
+    try:
+        await asyncio.to_thread(hostkeys.file, at.known_hosts, target.identity, key, paths.state(host.home))
+    except (hostkeys.Refused, hostkeys.Changed) as refused:
+        return one_line(str(refused), None)
+    if why := await asyncio.to_thread(fleet_keys.keep, host, target.identity):
+        report.say(ctx, target.identity, "vm", create.KEPT_HERE.format(name=target.name, why=why), "")
+    return ""
+
+
 async def _typed(
     ctx: Context,
     fleet_id: str,
@@ -517,15 +669,16 @@ async def _typed(
     target: fleet.Target,
     way: adoption.Asked,
     changes: str,
+    key: str = "",
 ) -> adoption.Asked:
-    """How the person at the terminal answered TAKE, which lists changes, for target, whose marker the typed name's
-    question takes: typed for its name alone, spaces and tabs around it, yes for a y (which takes nothing), else way
-    (§16.4)."""
+    """How the person at the terminal answered TAKE, which lists changes and shows key (KEY, "" where one is filed), for
+    target, whose marker the typed name's question takes: typed for its name alone, spaces and tabs around it, yes for
+    a y (which takes nothing), else way (§16.4)."""
     from ..runs import ask
 
     takes = TAKES[adoption.state_of(fleet_id, read)].format(fleet=getattr(read, "fleet", ""), name=target.name)
     held = adoption.status_line(fleet_id, read, machine=target.name)
-    question = TAKE.format(held=held, takes=takes, path=marker.PATH, changes=changes, name=target.name)
+    question = TAKE.format(held=held, takes=takes, path=marker.PATH, changes=changes, name=target.name, key=key)
     answer = str(await ask.ask(ctx, question, "", machine=target.identity)).strip(" \t")
     if answer == target.name:
         return adoption.Asked.TYPED

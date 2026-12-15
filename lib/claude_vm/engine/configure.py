@@ -204,17 +204,20 @@ CHANGES = (
     "the packages the roles install, and apt's sources for them",
     "two sshd drop-ins that are not hardening: 15- the PATH of SSH sessions, 20- forwarding and keepalives",
     "one sysctl, files in /etc/profile.d and a block in /etc/tmux.conf",
+    "Claude's sign-in page writer, a script in /usr/local/bin",
     "Claude Code and its settings in {user}'s home",
     "{user}'s global git identity, where it is unset",
     "the keys vm_ssh_public_keys lists, added to {user}'s ~/.ssh/authorized_keys",
     "the projects folder in {user}'s home",
 )
 CHANGES_IF = {
-    "dev_tools_install_docker": "Docker's apt repository, and Docker where none is installed",
+    "dev_tools_install_docker": "Docker's apt repository, and Docker where none is installed: its daemon running,"
+    " with its bridge, docker0, and its firewall rules",
     "dev_tools_install_node": "NodeSource's apt repository, and Node.js where none is installed",
     "dev_tools_install_gh": "GitHub CLI's apt repository and gh",
-    "dev_tools_install_uv": "uv in /usr/local/bin",
-    "claude_code_remote_control": "the Remote Control unit of {user}'s",
+    "dev_tools_install_uv": "uv and uvx in /usr/local/bin",
+    "claude_code_remote_control": "Remote Control's two system units for {user}, in /etc/systemd/system, its path unit"
+    " enabled and running",
     "github_auth": "gh's login as {user}",
 }
 SWITCHED = {

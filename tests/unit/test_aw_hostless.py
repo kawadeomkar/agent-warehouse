@@ -190,6 +190,8 @@ def _listed(where: paths.Home, home: Path, stood: dict[str, Machine], keyed: tup
         handle.writelines(f"{runner.listed_identity(name)} {stood[name].key}\n" for name in keyed)
     for one in stood.values():
         (one.directory / "slash" / "var" / "lib").mkdir(parents=True)
+        (one.directory / "slash" / "etc").mkdir()
+        (one.directory / "slash" / "etc" / "os-release").write_text("ID=debian\n")
 
 
 def test_the_four_sudo_lines_against_stand_in_machines(alone, job, home, tmp_path, engine_guard, monkeypatch) -> None:
@@ -224,8 +226,8 @@ def test_the_four_sudo_lines_against_stand_in_machines(alone, job, home, tmp_pat
     assert len(sudo) == 4 and sudo[3].startswith(wrong) and "1 incorrect password attempt" in sudo[3], lines
     assert re.fullmatch(r"  !!   gone: not reached \(.+\)", next(line for line in lines if "gone" in line)), lines
     assert [line for line in lines if "unkeyed" in line] == [
-        "  !!   unkeyed: no host key of it is filed here, so it is not reached: aw deploy unkeyed, the first run that"
-        " reaches it, files it"
+        "  !!   unkeyed: no host key of it is filed here, so it is not reached: aw deploy unkeyed at a terminal shows"
+        " its key's fingerprint and files the key on your y"
     ]
     absent = f"  note easy: it carries no marker, so it is not adopted into this fleet, {_fleet_id(alone)}: to adopt"
     assert absent + " it, run aw deploy easy at a terminal and answer y" in lines, lines

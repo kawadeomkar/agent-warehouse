@@ -79,7 +79,8 @@ async def _machine(run: Any, host: fleet.Host, target: fleet.Target, at: runner.
     if not filed:
         deploy = Line("deploy", {"names": [name]}, host_flag="")
         text = f"{name}: no host key of it is filed here, so it is not reached"
-        return [Check(PROBLEM, text, said("{deploy}, the first run that reaches it, files it", {"deploy": deploy}))]
+        way = "{deploy} at a terminal shows its key's fingerprint and files the key on your y"
+        return [Check(PROBLEM, text, said(way, {"deploy": deploy}))]
     read = await marker.read(run.job, at, env=env)
     if isinstance(read, marker.NotReached):
         return [Check(PROBLEM, f"{name}: not reached ({one_line(read.why, 200)})")]

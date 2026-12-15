@@ -1,8 +1,8 @@
-"""The helper's verbs marker-read, marker-write and marker-remove: the adoption marker, read by its own name as the
-machine's account, written and removed as root through a temporary file and a rename
-(docs/architecture/engine/10-guest.md §16.10). Each prints one JSON line and is its exit status: DONE, IN_THE_WAY,
-FAILED or BAD; LATE, with no line, once DEADLINE has passed. Python 3.10 and the standard library alone.
-"""
+"""The helper's verbs marker-read, marker-write and marker-remove, the adoption marker read by its own name as the
+account, written and removed as root through a temporary file and a rename, and base-read, what layer 1's raw base
+check reads of the machine (docs/architecture/engine/10-guest.md §16.10). Each prints one JSON line and is its exit
+status: DONE, IN_THE_WAY, FAILED or BAD; LATE, with no line, once DEADLINE has passed. Python 3.10 and the standard
+library alone."""
 
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ import json
 import os
 import signal
 import stat
+import struct
 import sys
 from collections.abc import Mapping
 
@@ -233,6 +234,29 @@ def remove(root: str = "/", owner: tuple[int, int] = (0, 0)) -> tuple[int, dict[
         os.close(folder)
 
 
+def base(root: str = "/") -> dict[str, object]:
+    """The ID and ID_LIKE words of the first of os-release's two files under root that is there, uname's machine, and
+    the bits of this Python's userland."""
+    release: dict[str, str] = {}
+    for path in (("etc", "os-release"), ("usr", "lib", "os-release")):
+        try:
+            with open(os.path.join(root, *path), "rb") as handle:
+                text = handle.read(MOST * 4).decode("utf-8", "replace")
+        except OSError:
+            continue
+        for line in text.splitlines():
+            key, sep, value = line.partition("=")
+            if sep and key in ("ID", "ID_LIKE"):
+                release[key] = value.strip().strip("\"'")
+        break
+    family = [release.get("ID", ""), *release.get("ID_LIKE", "").split()]
+    return {
+        "family": [word for word in family if word],
+        "machine": os.uname().machine,
+        "bits": struct.calcsize("P") * 8,
+    }
+
+
 def where(asked: object) -> tuple[str, tuple[int, int]] | None:
     """The folder that stands for / and the owner's uid and gid, from what the verb was asked: ROOT for {}, a test's
     own for STAND_IN's two keys; None for anything else."""
@@ -265,16 +289,18 @@ def _answered(status: int, line: Mapping[str, object]) -> int:
 
 
 def main(verb: str, asked: object) -> int:
-    """verb, read, write or remove, run under DEADLINE, asked {} (or a test's STAND_IN); write's content its standard
-    input: its exit status, after its one line."""
+    """verb, read, write, remove or base, run under DEADLINE, asked {} (or a test's STAND_IN); write's content its
+    standard input: its exit status, after its one line."""
     signal.signal(signal.SIGALRM, _late)
     signal.setitimer(signal.ITIMER_REAL, DEADLINE)
     found = where(asked)
-    if found is None or verb not in ("read", "write", "remove"):
+    if found is None or verb not in ("read", "write", "remove", "base"):
         return _answered(BAD, {"error": "bad-request"})
     root, owner = found
     if verb == "read":
         return _answered(DONE, read(root, owner))
+    if verb == "base":
+        return _answered(DONE, base(root))
     if verb == "remove":
         return _answered(*remove(root, owner))
     return _answered(*write(sys.stdin.buffer.read(MOST + 1), root, owner))

@@ -1,5 +1,5 @@
 """A machine's adoption marker: its three lines (`render`, `parse`), read, written and removed by the helper's verbs
-marker-read, marker-write and marker-remove, through guest/remote.py's helper alone
+marker-read, marker-write and marker-remove through guest/remote.py's helper alone, and its base read by base-read
 (docs/architecture/engine/10-guest.md §16.10). A read is Absent, Fields, Unreadable or NotReached; a change Done,
 Refused, SudoRefused or NotReached: an ID held to its pattern, a fixed word, sudo's words, remote.py's sentence, or
 ssh's or the machine's words in one line."""
@@ -12,6 +12,7 @@ import dataclasses
 import datetime
 import errno
 import hashlib
+import re
 from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING
 
@@ -56,6 +57,10 @@ TIMEOUT = "timeout"
 LATE = 9
 BAD_ANSWER = "it answered as the marker's verb never does"
 PRINTABLE = frozenset(b"\n" + bytes(range(0x20, 0x7F)))
+BASE = "base-read"
+FAMILIES = frozenset({"debian", "ubuntu"})
+MACHINES = frozenset({"x86_64", "aarch64", "arm64"})
+_WORD = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 
 
 @dataclasses.dataclass(frozen=True)
@@ -109,6 +114,15 @@ class SudoRefused:
     """sudo did not run the verb as root: what it said, one plain line."""
 
     said: str
+
+
+@dataclasses.dataclass(frozen=True)
+class Base:
+    """What base-read found: its os-release's ID and ID_LIKE words, uname's machine, and its userland's bits."""
+
+    family: tuple[str, ...]
+    machine: str
+    bits: int
 
 
 Read = Absent | Fields | Unreadable | NotReached
@@ -218,6 +232,38 @@ def changed_outcome(outcome: remote.Outcome) -> Changed:
     return NotReached(BAD_ANSWER)
 
 
+def base_outcome(outcome: remote.Outcome) -> Base | NotReached:
+    """What base-read's outcome says of the machine: a word off its pattern left out, or the machine's as ""."""
+    one = _one(outcome)
+    if isinstance(one, NotReached):
+        return one
+    status, line = one
+    family, machine, bits = line.get("family"), line.get("machine"), line.get("bits")
+    if status != 0 or set(line) != {"family", "machine", "bits"} or not isinstance(family, list):
+        return NotReached(BAD_ANSWER)
+    if not isinstance(machine, str) or type(bits) is not int:
+        return NotReached(BAD_ANSWER)
+    words = tuple(word for word in family if isinstance(word, str) and _WORD.fullmatch(word))
+    return Base(words, machine if _WORD.fullmatch(machine) else "", bits)
+
+
+def base_refusal(name: str, found: Base) -> str:
+    """Why configure can never run on the machine called name, which is found, as layer 1's raw base check says it of
+    a VM; "" where it can."""
+    why = []
+    if not FAMILIES & set(found.family):
+        named = f" ({' '.join(found.family)})" if found.family else ""
+        why.append(f"its os-release names no Ubuntu or Debian system{named}")
+    if found.machine not in MACHINES:
+        why.append(
+            f"it is {found.machine or 'a machine uname does not name'}, and Claude Code runs on x86_64 and"
+            " aarch64 alone"
+        )
+    if found.bits != 64:
+        why.append(f"its userland is {found.bits}-bit, and Claude Code runs on a 64-bit one alone")
+    return f"{name} cannot be configured: {'; '.join(why)}" if why else ""
+
+
 def _asked(stand_in: tuple[str, int, int] | None) -> dict[str, object]:
     if stand_in is None:
         return {}
@@ -241,6 +287,23 @@ async def read(
         job, target, READ, asked=_asked(stand_in), as_root=False, limits=limits, env=env, python=python, started=started
     )
     return read_outcome(outcome)
+
+
+async def base(
+    job: Job,
+    target: runner.Target,
+    *,
+    env: Mapping[str, str],
+    python: str = bundle.PYTHON,
+    limits: runner.Limits = LIMITS,
+    started: Callable[[Process], None] | None = None,
+    stand_in: tuple[str, int, int] | None = None,
+) -> Base | NotReached:
+    """What target is, read by base-read as its account, no sudo, within limits. stand_in as read's."""
+    outcome = await remote.helper(
+        job, target, BASE, asked=_asked(stand_in), as_root=False, limits=limits, env=env, python=python, started=started
+    )
+    return base_outcome(outcome)
 
 
 async def _changed(

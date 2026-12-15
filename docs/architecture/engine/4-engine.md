@@ -559,8 +559,8 @@ current host. It says the fleet's ID, that nothing was sent to any Proxmox host,
 --check` with no host named, in a fleet with no host's folder and a machine `machines.yml` lists (what the fleet is,
 read inside the checks' refusals: `fleet/hosts` unreadable is one `--` line; with no host and no machine, the host's
 `--` line), are `init_machines.py`'s: for each machine `machines.yml` lists, reached as every run reaches one (`fleet.requested` with `change=False`, on the fleet opened by
-`fleet.open_machines`), whether its host key is filed (one not filed is not dialled: its line names the deploy that
-files it, J8's seam); whether it answers, by J5's marker read (`not reached` and why where it does not); how `sudo`
+`fleet.open_machines`), whether its host key is filed (one not filed is not dialled: its line names the deploy at a
+terminal that shows the key's fingerprint and files it on a `y`, card J8); whether it answers, by J5's marker read (`not reached` and why where it does not); how `sudo`
 answers, `sudo -n true` first, then, only where it asks a password and one is held (`password_of`, the vault's
 `vm_password`, D7's seam), the same with it: "sudo asks nothing", "sudo asks a password, and takes the one the vault
 holds", a `!!` where none is held, since `sudo -n` says the same words for a password rule and for no right at all, and
@@ -925,6 +925,29 @@ terminal a piped `y` is none, `--adopt` adopts, and a second deploy asks nothing
 markers, two fleets taking one machine in turn, each answer to the typed name's question and a marker changed while
 either question waits, an agent's run and `--adopt`
 refused what only the name takes, and a second account's fleet told that taking the machine takes it from the first.
+
+**A machine's first use, before the yes: `deploy.py`'s `_first`** (card J8, from X23). The fleet's vault gives first
+each key it keeps of a machine this computer files none of (`fleet_keys.taken`). A machine whose identity still has no
+key filed here is dialled only at a terminal a person holds, and never by an agent's run: with nobody to see its
+fingerprint, the run files none, sends it nothing and names it, failed, with the deploy at a terminal that files it;
+`--adopt` with no terminal is refused the same way, since a key nobody saw is never filed (a `--host-key` option would
+be a second way to say the same yes). At a terminal its first connection is the run's first use of it
+(`route.first_use`: `accept-new` under the identity into a scratch file of the run's directory, 16.6): the marker is
+read over it, and `hostkeys.taken` reads the key that answered. A read that fails files nothing, since no question
+showed the key (the helper's floor, PAM). Before any question or marker write, layer 1's base check is read over the
+same connection (`marker.base`, 16.10) and a machine configure could never run on is refused, worded for a machine.
+Each question then shows the key's type and SHA256 fingerprint and, read only, what the person's own `known_hosts`
+holds for the address (`_own`, the one read of those files a machine's run makes, never a write): the same key, or
+another of that type with its fingerprints. J7's `y` and
+J9's typed name file it (`hostkeys.file`, under the identity in the product's file, then `fleet_keys.keep`) before the
+marker is read again over the strict connection; a machine whose marker already says this fleet (a second computer's),
+or one `--adopt` takes, is asked for the key alone (`KEY_ONLY`), and a no there files nothing and leaves it, failed.
+Enter files nothing, and the scratch file goes with the run's directory. A key ssh refuses as another than the one filed
+is one line, `hostkeys.met`'s sentence with the line to change, never ssh's banner, saying that a shared connection made
+before the key changed hides the change until it ends. `tests/unit/test_aw_adopt.py` holds it in its process at a
+terminal (each question's fingerprint, the person's own file's two comparisons, the key-only question's yes and no, a
+failed read and a refused base filing nothing, a changed key's line) and with no terminal, and through a shell, each
+question showing the fingerprint and the `y` alone filing the key.
 
 **The route to the machines: `routes.py`.** A run settles how it reaches its host's machines once, and every
 connection it makes holds to that: `settle(run, host)` is `route.py`'s rule, called through

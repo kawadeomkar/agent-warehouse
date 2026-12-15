@@ -230,11 +230,14 @@ def _number(where: paths.Home) -> int:
 
 
 def _host_keys(given: object) -> dict[str, tuple[str, ...]] | None:
-    """given as each machine's host keys (`<type> <base64>`) by its identity, None where it is no such map."""
+    """given as each machine's host keys (`<type> <base64>`) by its identity, a VM's or a listed machine's
+    (runner.is_identity), None where it is no such map."""
+    from ..ssh import runner
+
     if not isinstance(given, Mapping):
         return None
     for identity, keys in given.items():
-        if not isinstance(identity, str) or not checks.HOST_KEY_ALIAS_RE.fullmatch(identity):
+        if not runner.is_identity(identity):
             return None
         if not isinstance(keys, (list, tuple)) or not keys:
             return None

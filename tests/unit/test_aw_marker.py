@@ -23,6 +23,8 @@ is the `marker` Molecule scenario's (molecule/marker/, docs/architecture/testing
 - sudo: -n first; the password only after its refusal, in no process's arguments, no event and no file; a wrong one
   tried once; a refusal in sudo's own words.
 - V2-10: no module but guest/remote.py sends a program to a machine, and the marker is reached through its helper.
+- base-read (card J8): the family os-release names, the first of its two files, uname's machine and the userland's
+  bits; its answers held to their words; and `base_refusal`, layer 1's raw base check worded for a machine, by a table.
 """
 
 from __future__ import annotations
@@ -37,6 +39,7 @@ import json
 import os
 import socket
 import stat
+import struct
 import subprocess
 import sys
 import time
@@ -453,7 +456,7 @@ def test_the_verbs_run_on_python_3_10(tmp_path) -> None:
     floor, env = _floor_python(tmp_path / "empty")
     packed = bundle.sources(marker.READ)
     assert list(packed) == ["marker", bundle.DISPATCHER] and packed["marker"] == VERB_FILE.read_text()
-    assert all(bundle.sources(each) == packed for each in (marker.WRITE, marker.REMOVE))
+    assert all(bundle.sources(each) == packed for each in (marker.WRITE, marker.REMOVE, marker.BASE))
     checked = _ran([*floor, "-I", "-B", "-c", FLOOR_CHECK], json.dumps(packed), env)
     assert (checked.returncode, checked.stderr) == (0, b""), checked.stderr.decode()[-3000:]
     assert json.loads(checked.stdout) == {"version": list(FLOOR), "outside": []}
@@ -467,7 +470,7 @@ os.makedirs(os.path.join(root, "var", "lib"))
 owner = (os.getuid(), os.getgid())
 content = b"adopted as alpha on 2026-12-06\\nfleet=6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b\\ncontroller=none\\n"
 found = [verb.write(content, root, owner), verb.write(content, root, owner), verb.read(root, owner)]
-found += [verb.remove(root, owner), verb.read(root, owner)]
+found += [verb.remove(root, owner), verb.read(root, owner), verb.base(root)["family"]]
 print(json.dumps(found))
 """
     ran = _ran([*floor, "-I", "-B", "-c", program], VERB_FILE.read_text(), env)
@@ -478,6 +481,7 @@ print(json.dumps(found))
         _present(MARKER),
         [0, {"changed": True}],
         {"state": "absent"},
+        [],
     ]
 
 
@@ -522,6 +526,45 @@ def test_marker_read_s_answers_are_its_four_outcomes_and_nothing_raw() -> None:
     cases += [(answer, marker.NotReached(marker.BAD_ANSWER)) for answer in hostile]
     found = [marker.read_outcome(answer) for answer, _ in cases]
     assert found == [outcome for _, outcome in cases]
+
+
+def test_base_read_reads_os_release_s_family_and_its_answers_and_refusals_are_held_to_their_words(tmp_path) -> None:
+    root = tmp_path / "root"
+    (root / "usr" / "lib").mkdir(parents=True)
+    assert verb.base(str(root)) == {"family": [], "machine": os.uname().machine, "bits": struct.calcsize("P") * 8}
+    (root / "usr" / "lib" / "os-release").write_text('NAME="Raspbian"\nID=raspbian\nID_LIKE="debian"\n')
+    assert verb.base(str(root))["family"] == ["raspbian", "debian"]
+    (root / "etc").mkdir()
+    (root / "etc" / "os-release").write_text("ID='fedora'\nVERSION_ID=45\n")
+    assert verb.base(str(root))["family"] == ["fedora"]
+    found = {"family": ["debian"], "machine": "aarch64", "bits": 64}
+    cases = [
+        (_answer(found), marker.Base(("debian",), "aarch64", 64)),
+        (
+            _answer({**found, "family": ["\x1b[31m", "debian"], "machine": "x86_64; reboot"}),
+            marker.Base(("debian",), "", 64),
+        ),
+        (remote.NotRun(FLOOR_SAID, sudo=False), marker.NotReached(FLOOR_SAID)),
+    ]
+    hostile = [{**found, "family": "debian"}, {**found, "bits": "64"}, {**found, "bits": True}, {**found, "more": 1}]
+    cases += [(_answer(line), marker.NotReached(marker.BAD_ANSWER)) for line in hostile]
+    cases += [(_answer(found, status=1), marker.NotReached(marker.BAD_ANSWER))]
+    assert [marker.base_outcome(answer) for answer, _ in cases] == [outcome for _, outcome in cases]
+    no_family = "pi cannot be configured: its os-release names no Ubuntu or Debian system"
+    arch = "it is {}, and Claude Code runs on x86_64 and aarch64 alone"
+    bits = "its userland is 32-bit, and Claude Code runs on a 64-bit one alone"
+    rows = [
+        # Raspberry Pi OS 64-bit is ID=debian (X23); macOS's word for aarch64 is a stand-in machine's on this computer.
+        (marker.Base(("debian",), "aarch64", 64), ""),
+        (marker.Base(("ubuntu", "debian"), "x86_64", 64), ""),
+        (marker.Base(("raspbian", "debian"), "arm64", 64), ""),
+        (marker.Base(("fedora",), "x86_64", 64), no_family + " (fedora)"),
+        (marker.Base((), "x86_64", 64), no_family),
+        (marker.Base(("debian",), "", 64), "pi cannot be configured: " + arch.format("a machine uname does not name")),
+        (marker.Base(("raspbian", "debian"), "aarch64", 32), "pi cannot be configured: " + bits),
+        (marker.Base(("alpine",), "armv7l", 32), f"{no_family} (alpine); {arch.format('armv7l')}; {bits}"),
+    ]
+    assert [marker.base_refusal("pi", found) for found, _ in rows] == [said for _, said in rows]
 
 
 def test_a_change_s_answers_are_its_outcomes_held_to_the_fixed_words() -> None:

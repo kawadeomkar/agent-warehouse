@@ -63,13 +63,17 @@ ROWS: tuple[Row, ...] = (
     Row(
         id="vm_known_hosts",
         path="`~/.ssh/agent-warehouse.known_hosts`",
-        what="each VM's SSH host key, under the VM's identity (`agent-warehouse-<SMBIOS UUID>`), never its address",
+        what=(
+            "each VM's SSH host key, under the VM's identity (`agent-warehouse-<SMBIOS UUID>`), and each listed"
+            " machine's, under `agent-warehouse-machine-<name>`, never an address"
+        ),
         writer=(
-            "the engine, once a VM's first connection took its key into a scratch file of the run's own: one line"
+            "the engine, once a machine's first connection took its key into a scratch file of the run's own (a listed"
+            " machine's after your `y` to its fingerprint, at a terminal): one line"
             " appended under a short lock, never a line replaced (ssh/hostkeys.py's `file`), or the key the fleet's"
             " vault holds for a VM another computer made (engine/fleet_keys.py)"
         ),
-        when="every run that makes or first reaches a VM",
+        when="every run that makes or first reaches a VM, and a deploy that first reaches a listed machine",
         removed_by=(
             "nothing: a deleted VM's key stays under its identity, which no VM made later has, so that any VM given it"
             " again is refused, never taken on first use. `ssh-keygen -R <identity> -f"
