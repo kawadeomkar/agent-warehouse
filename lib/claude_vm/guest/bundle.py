@@ -249,13 +249,14 @@ def installed(seconds: int = INSTALLED_SECONDS) -> str:
     return f"#!{PYTHON} -IB\n{run}{FLOOR_REFUSAL}{_defined(every)}{called}"
 
 
-def pinned() -> str:
+def pinned(seconds: int = INSTALLED_SECONDS) -> str:
     """The held probe as the script a reader's gate pins (guest/reader.py): the probe's sources and helper/held.py,
-    its words the line's, its input after it on standard input; one text for every machine and run of a release."""
+    its words the line's, its input after it on standard input, read within seconds; one text for every machine and run
+    of a release."""
     packed = {f"ansible.module_utils.{name}": HELPER / f"{name}.py" for name in PROBE}
     packed[HELD] = HELPER / f"{HELD}.py"
     sources = {name: path.read_text(encoding="utf-8") for name, path in packed.items()}
-    called = f"_held = sys.modules[{HELD!r}]\nsys.exit(_held.main(sys.argv[1:], _held.given()))\n"
+    called = f"sys.exit(sys.modules[{HELD!r}].run(sys.argv[1:], {int(seconds)}))\n"
     return f"import json, sys, types\n{FLOOR_REFUSAL}{_defined(sources)}{called}"
 
 

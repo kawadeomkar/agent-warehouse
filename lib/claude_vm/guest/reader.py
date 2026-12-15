@@ -21,7 +21,7 @@ NOT_PINNED: Final = "not the pinned script"
 AFTER_HOST: Final = "a command was given after the host"
 ACCOUNT: Final = "aw-reader"
 SUDO: Final = "/usr/bin/sudo"
-TAKEN: Final = ("upgrades", "timeout", "npm", "wanted", "listed", "known")
+TAKEN: Final = ("upgrades", "timeout", "npm", "wanted", "listed", "known", "unit")
 WORD: Final = re.compile(r"[a-z_][a-z0-9_-]{0,31}")
 FOLDER: Final = re.compile(r"/[A-Za-z0-9._/-]{0,255}")
 DIGEST: Final = re.compile(r"[0-9a-f]{64}")
@@ -124,17 +124,19 @@ def _part(asked: Mapping[str, object], name: str) -> Mapping[str, object]:
 
 def held(asked: Mapping[str, object]) -> dict[str, object]:
     """Of status's ask of a VM (the probe's asked, apt's known in its system), what a held probe takes: TAKEN alone."""
-    system, listed = _part(asked, "system"), _part(asked, "keys").get("listed")
+    system, listed, claude = _part(asked, "system"), _part(asked, "keys").get("listed"), _part(asked, "claude")
     found: dict[str, object] = {
         "upgrades": system.get("upgrades", True) is True,
         "timeout": system.get("timeout", 5),
-        "npm": _part(asked, "claude").get("npm") is True,
+        "npm": claude.get("npm") is True,
         "wanted": _part(asked, "tailscale").get("wanted") is True,
         "listed": list(listed) if isinstance(listed, list) else [],
     }
-    known = system.get("known")
+    known, unit = system.get("known"), claude.get("unit")
     if isinstance(known, Mapping) and set(known) == {"key", "upgrades", "security"}:
         found["known"] = dict(known)
+    if isinstance(unit, str):
+        found["unit"] = unit
     return found
 
 

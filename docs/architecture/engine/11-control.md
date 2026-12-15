@@ -261,10 +261,15 @@ deadline; its plan holds one resource exclusive, so a second read is refused `lo
 each host's audit token alone. The work asks for those, adds the key to an `ssh-agent -D` that is its own child, its
 socket in the job's home, and reads each host at once through a child (`status_given`), undumpable, whose standard input
 carries that host's settings and token and whose stdout is the engine's `--emit`; each machine is reached as the read
-job's key (guest/reader.py, [§16.10](10-guest.md)), with no ssh configuration but the job's and its own control folder. A host's
-`end` line is written as `status-<host>.json`, said by a `status.landed` event; a read past the deadline is killed with
-its whole session and one that ends with no report lands nothing, each said by `status.unread`; the job succeeds only
-where every host landed, and the agent is ended and its socket removed whatever happened. `Documents` reads a job's
+job's key (guest/reader.py, [§16.10](10-guest.md)), with no ssh configuration but the job's and its own control folder.
+The job takes no hop through a Proxmox host: the child takes the service's out, and refuses a host whose VMs are
+reached through it (`vm_ssh_route`, under `auto` by the host's address as written) where the run reads them, in one
+line of its own (`status_given.hopped`), never dialling a VM directly. Each VM's `desired` digest is worked out on the
+service's side, by `settings`, for every VM of the host's pool, since a digest needs the vault; one the child was not
+given is "not known", never a change to apply. A host's `end` line is written as `status-<host>.json`, said by a
+`status.landed` event; a read past the deadline is killed with its whole session and one that ends with no report lands
+nothing, each said by `status.unread`, with the child's own line where it refused; the job succeeds only where every
+host landed, and the agent is ended and its socket removed whatever happened. `Documents` reads a job's
 documents for the attention list, each a regular file opened with no link followed, whole and of its host
 (`tests/unit/test_control_status_read.py`). The service's assembly puts the operation, the grant, the row and
 `Documents` together.

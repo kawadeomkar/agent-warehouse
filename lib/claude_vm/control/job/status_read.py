@@ -22,6 +22,7 @@ from claude_vm.control.keys import store
 from claude_vm.control.service import api, jobs
 from claude_vm.fleet import overrides, secrets
 from claude_vm.schema import patterns
+from claude_vm.text import one_line
 
 if TYPE_CHECKING:
     import asyncio
@@ -50,6 +51,8 @@ SETTINGS: Final = "settings"
 SETTINGS_MOST: Final = 1 << 22
 DOCUMENT: Final = re.compile(r"status-([a-z0-9][a-z0-9-]{0,30})\.json")
 DOCUMENT_MOST: Final = 1 << 24
+REFUSED: Final = "refused"
+REFUSED_MOST: Final = 400
 CHILD: Final = (sys.executable, "-I", "-m", "claude_vm.cli.status_given")
 PLAN: Final = jobs.Plan(lambda _given: {RESOURCE: jobs.Mode.EXCLUSIVE}, lambda _given: STAGES)
 
@@ -143,6 +146,8 @@ async def _read(
     assert process.stdin is not None and process.stdout is not None
     stdin, stdout = process.stdin, process.stdout
 
+    refused: list[str] = []
+
     async def lines() -> dict[str, Any] | None:
         stdin.write(json.dumps(said).encode())
         await stdin.drain()
@@ -155,6 +160,8 @@ async def _read(
                 continue
             if isinstance(found, dict) and isinstance(found.get("end"), dict):
                 end = found["end"]
+            elif isinstance(found, dict) and isinstance(found.get(REFUSED), str):
+                refused.append(one_line(found[REFUSED], REFUSED_MOST))
         await process.wait()
         return end
 
@@ -166,7 +173,8 @@ async def _read(
         ctx.emit(NOT_LANDED, None, why, host=host)
         return False
     if end is None or not isinstance(end.get("report"), dict):
-        ctx.emit(NOT_LANDED, None, f"its read ended with exit {process.returncode} and no report", host=host)
+        why = refused[-1] if refused else f"its read ended with exit {process.returncode} and no report"
+        ctx.emit(NOT_LANDED, None, why, host=host)
         return False
     body = {"format": FORMAT, "host": host, "read_at": end.get("done_at"), "report": end["report"]}
     ctx.write(document(host), json.dumps(body, sort_keys=True))

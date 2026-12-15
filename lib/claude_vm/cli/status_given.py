@@ -8,12 +8,14 @@ from __future__ import annotations
 import json
 import os
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping
 from typing import Any, Final
 
 from claude_vm.cli import status_inputs
 from claude_vm.fleet import hosts, overrides, paths, sealed
 from claude_vm.hosts import model
+from claude_vm.schema.printer import said
+from claude_vm.schema.words import Line
 from claude_vm.secret import Secret
 from claude_vm.vendors import proxy
 
@@ -25,18 +27,17 @@ NO_CONFIG: Final = "-F none"
 BASE: Final = ("proxmox_template_vmid", "proxmox_template_name", "proxmox_node", "proxmox_template_rebuild")
 STDIN_MOST: Final = 1 << 22
 REFUSED: Final = 3
+SAID: Final = "refused"
 
 
 class Refused(Exception):
     """What the child does not take, in one sentence."""
 
 
-def settings(
-    fleet: paths.Home, host: str, *, environ: Mapping[str, str], key: Secret, machines: Sequence[str] = ()
-) -> dict[str, object]:
+def settings(fleet: paths.Home, host: str, *, environ: Mapping[str, str], key: Secret) -> dict[str, object]:
     """host's settings as a read job's arguments carry them, LISTED's the listed machines': status_inputs.load's dict
-    (hostless's) as data, no secret and no function in it, desired worked out here for each of machines (the host's
-    own machines where none are given)."""
+    (hostless's) as data, no secret and no function in it, desired worked out here for each VM of the host's pool and
+    each with settings of its own; a name it could not list, or whose digest cannot be worked out, is left out."""
     opts = status_inputs.Opts(emit=True, json=True)
     if host == status_inputs.LISTED:
         config = status_inputs.hostless(fleet, opts, environ=environ)
@@ -58,6 +59,12 @@ def settings(
     url = f"https://{at}:{fields.api_port}"
     record = pool["fleet"]
     desired = pool["desired"]
+    digests: dict[str, str] = {}
+    for name in sorted({*per_vm, *_members(pool["client"], str(pool["pool"]))}):
+        try:
+            digests[name] = desired(name)
+        except (ValueError, OSError):
+            continue
     pool.update(
         client={
             "url": url,
@@ -70,10 +77,21 @@ def settings(
         base={name: value[name] for name in BASE},
         fleet=None if record is None else {"format": record.format, "fleet": record.fleet, "stores": {**record.stores}},
         vault_keys=sorted(pool["vault_keys"]),
-        desired={name: desired(name) for name in (machines or list(per_vm))},
+        desired=digests,
     )
     config["pool"] = pool
     return config
+
+
+def _members(client: Any, pool: str) -> set[str]:
+    from claude_vm.pve.client import ProxmoxError
+
+    try:
+        with client:
+            listed = client.pool(pool)
+    except (ProxmoxError, OSError, ValueError):
+        return set()
+    return {member.name for member in listed.members if member.type == "qemu" and member.name}
 
 
 def token(fleet: paths.Home, host: str, key: Secret) -> Secret:
@@ -140,18 +158,59 @@ def _pool(given: dict[str, Any], secret: Secret | None) -> Any:
     pool["base"] = template.Base.of(pool["base"], pool=pool["pool"], host_flag=pool["host_flag"])
     pool["fleet"] = None if pool["fleet"] is None else FleetRecord(**pool["fleet"])
     pool["vault_keys"] = frozenset(pool["vault_keys"])
-    digests = {str(name): str(digest) for name, digest in dict(pool["desired"]).items()}
-
-    def desired(name: str) -> str:
-        return digests.get(name, "")
-
-    pool["desired"] = desired
+    pool["desired"] = known({str(name): str(digest) for name, digest in dict(pool["desired"]).items()})
     return status_pool.Pool(pool, listed)
 
 
+def known(digests: Mapping[str, str]) -> Callable[[str], str]:
+    """The digest each VM digests names converges to now; ValueError for any other, whose change status says is not
+    known."""
+
+    def desired(name: str) -> str:
+        if name not in digests:
+            raise ValueError(f"no digest was worked out for {name}")
+        return digests[name]
+
+    return desired
+
+
+def hopless(config: dict[str, Any], opts: status_inputs.Opts) -> None:
+    """config's hop taken out; Refused in one line (hopped), before, where its host's VMs are reached through it
+    (vm_ssh_route; under auto, the host's address as written, looked up here) and the run reads them."""
+    from claude_vm import route
+    from claude_vm.status import inputs, model
+
+    hop = config.pop("hop", None) or {}
+    setting = str((config.get("fleet") or {}).get("route") or "auto")
+    if hop and setting != "direct" and model.status_needs_ssh(inputs.sections(opts.only)):
+        if setting == "host" or route.route_rule(setting, _addresses(hop.get("host"))) == "host":
+            flag = str((config.get("pool") or {}).get("host_flag") or "")
+            raise Refused(hopped(str(hop.get("name") or "the Proxmox host"), flag))
+
+
+def hopped(host: str, host_flag: str = "") -> str:
+    """The line a host whose VMs are reached through it is refused with, host_flag the host its status line names ("" in
+    a fleet of one host): the read job takes no hop."""
+    return said(
+        "not read: {host}'s VMs are reached through it, and the background read does not reach VMs through a Proxmox"
+        " host yet; at a computer, {status} does",
+        {"host": host, "status": Line("status", {}, host_flag=host_flag)},
+    )
+
+
+def _addresses(name: object) -> list[str]:
+    import socket
+
+    try:
+        found = socket.getaddrinfo(str(name), None, proto=socket.IPPROTO_TCP)
+    except (OSError, UnicodeError, ValueError):
+        return []
+    return sorted({str(info[4][0]) for info in found})
+
+
 def main(stdin: Any = None, environ: Mapping[str, str] = os.environ) -> int:
-    """The child: undumpable first, then its one document read whole, the engine run with --emit; REFUSED, said on
-    standard error, where the document is not one."""
+    """The child: undumpable first, then its one document read whole, the engine run with --emit; REFUSED, said in one
+    JSON line of SAID's and on standard error, where the document is not one or its host is not read (hopless)."""
     from claude_vm.fleet import vaultkey
     from claude_vm.status.engine import run
 
@@ -160,8 +219,10 @@ def main(stdin: Any = None, environ: Mapping[str, str] = os.environ) -> int:
         given, secret = _given((stdin or sys.stdin.buffer).read(STDIN_MOST + 1))
         opts = _opts(given.pop(OPTS))
         readers(given, environ.get("HOME", "/nonexistent"))
+        hopless(given, opts)
         reader = _pool(given, secret)
     except (Refused, vaultkey.Failed, KeyError, TypeError, ValueError) as error:
+        print(json.dumps({SAID: str(error)}), flush=True)
         print(f"{MAIN}: {error}", file=sys.stderr)
         return REFUSED
     config = {**given, "password": lambda _machine="": ""}

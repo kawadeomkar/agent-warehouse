@@ -4,10 +4,13 @@
 The job asks the key holder for the probe key and each host's audit token alone, puts the key in an ssh-agent that is
 its own child and gone with its socket once the job ends, and reads each host through a child whose standard input
 carries the host's settings and token: the child's document is status --json's report, read from the fake through GET
-alone; a read past its deadline is killed with its whole session and one that ends with no report lands nothing, each
-said by an event. Its work writes no file of the job's own. The service's side: the row put only where it is missing or
-changed, a second read job refused by its lock while one runs, its grant the read's kind whatever its arguments, and
-the documents read from the job's folder as regular files whose host is their name's.
+alone, each VM's unapplied change and the attention list's todos as status --json says them, since each VM of the pool
+is given its desired digest and one given none is not known; a host whose VMs are reached through it is refused in a
+line of its own, the read job taking no hop; a read past its deadline is killed with its whole session and one that
+ends with no report lands nothing, each said by an event. Its work writes no file of the job's own. The service's
+side: the row put only where it is missing or changed, a second read job refused by its lock while one runs, its grant
+the read's kind whatever its arguments, and the documents read from the job's folder as regular files whose host is
+their name's.
 """
 
 from __future__ import annotations
@@ -27,12 +30,12 @@ from typing import Any, cast
 
 import pytest
 import test_control_schedule as scheduled
-from fleet_fixture import Template
+from fleet_fixture import Template, recorded
 from harness import REPO
 from pki import proxmox_pki
-from test_aw_status_pool import API_ONLY, _aw, _made, _report
+from test_aw_status_pool import API_ONLY, FLEET_VMS, _aw, _made, _report
 
-from claude_vm.cli import status_given
+from claude_vm.cli import status_given, status_inputs, status_pool
 from claude_vm.control import names
 from claude_vm.control.job import main, status_read
 from claude_vm.control.keys import service as keys_service
@@ -144,23 +147,39 @@ def _ended(job: Any, short: Path) -> None:
     os.close(job.folder)
 
 
+def _todos(report: Mapping[str, Any]) -> list[tuple[str, str, list[str]]]:
+    return [(item["vm"], item["text"], item["command"].split()[1:]) for item in report["attention"]
+            if item["level"] == "todo"]  # fmt: skip
+
+
 @pytest.mark.anyio
 async def test_a_host_s_read_lands_status_json_s_report_through_get_alone_and_leaves_no_agent(
     held, home, tmp_path, short
 ) -> None:
     where = paths.home(REPO)
     key = vaultkey.open(where, key_file="", key_command=())
+    # alpha converged to what its settings make now, beta to another digest, gamma to none: no, yes and not known.
+    opts = status_inputs.Opts(emit=True, json=True)
+    converged = status_inputs.load(where, held.host, opts, environ=os.environ, key=key)["pool"]["desired"]("alpha")
+    alpha, beta, _ = FLEET_VMS
+    recorded(held.base, [alpha], converged=converged)
+    recorded(held.base, [beta], converged="b" * 64)
     settings = status_given.settings(where, held.host, environ=os.environ, key=key)
     json.dumps(settings)
     settings["opts"] = status_given.opts(str(tmp_path / "cache"), only=API_ONLY)
+    # The same host routed through its Proxmox host, its VMs read: refused in its own line, nothing dialled.
+    routed = json.loads(json.dumps(settings))
+    routed["fleet"]["route"], routed["opts"] = "host", status_given.opts(str(tmp_path / "cache"))
     token = status_given.token(where, held.host, key)
     holder = Holder({store.PROBE_KEY: (short / "probe").read_text(), f"audit_token@{held.host}": token.reveal()})
-    job, ctx = _context(tmp_path / "jobs", short, status_read.arguments({held.host: settings}), holder)
-    assert await status_read.work(_child(short))(ctx) == "succeeded"
+    given = status_read.arguments({held.host: settings, "routed": routed})
+    job, ctx = _context(tmp_path / "jobs", short, given, holder)
+    assert await status_read.work(_child(short))(ctx) == "failed"
     _ended(job, short)
-    assert holder.asked == [store.PROBE_KEY, f"audit_token@{held.host}"]
-    assert [(kind, data) for kind, _, data in job.said] == [
-        (status_read.LANDED, {"host": held.host, "document": status_read.document(held.host)})
+    assert sorted(holder.asked) == sorted([store.PROBE_KEY, f"audit_token@{held.host}", "audit_token@routed"])
+    assert sorted((kind, text, data["host"]) for kind, text, data in job.said) == [
+        (status_read.LANDED, "", held.host),
+        (status_read.NOT_LANDED, status_given.hopped(held.host), "routed"),
     ]
     assert (short / "seen").read_text().split()[:2] == (short / "probe.pub").read_text().split()[:2]
     decided = [json.loads(line) for line in (tmp_path / "fake" / "pve" / "decided.log").read_text().splitlines()]
@@ -169,7 +188,32 @@ async def test_a_host_s_read_lands_status_json_s_report_through_get_alone_and_le
     assert isinstance(document, dict)
     report = _report(_aw(held, home, tmp_path, "--json", "--only", API_ONLY))
     assert set(document) == set(report)
-    assert [(vm["name"], sorted(vm)) for vm in document["vms"]] == [(vm["name"], sorted(vm)) for vm in report["vms"]]
+    assert [vm["unapplied"] for vm in report["vms"]] == ["no", "yes", status_pool.NOT_KNOWN]
+    assert document["vms"] == report["vms"]
+    assert _todos(document) == _todos(report)
+    changed = [vm for vm, text, _ in _todos(report) if text == status_pool.CHANGED_SINCE.format(name=vm)]
+    assert changed == ["beta"]
+
+
+def test_the_child_takes_no_hop_and_says_a_vm_given_no_digest_is_not_known(monkeypatch) -> None:
+    monkeypatch.setattr(status_given, "_addresses", lambda name: [str(name)])
+    every = status_inputs.Opts(emit=True, json=True)
+    api_only = status_inputs.Opts(only=API_ONLY, emit=True, json=True)
+    for setting, address, opts in [("host", "192.0.2.10", every), ("auto", "100.100.1.1", every)]:
+        config = {"fleet": {"route": setting}, "hop": {"name": "lab", "host": address}}
+        with pytest.raises(status_given.Refused) as refused:
+            status_given.hopless(config, opts)
+        assert str(refused.value) == status_given.hopped("lab")
+    for setting, address, opts in [("auto", "192.0.2.10", every), ("direct", "100.100.1.1", every),
+                                 ("host", "100.100.1.1", api_only)]:  # fmt: skip
+        config = {"fleet": {"route": setting}, "hop": {"name": "lab", "host": address}}
+        status_given.hopless(config, opts)
+        assert config == {"fleet": {"route": setting}}
+    pool = status_pool.Pool.__new__(status_pool.Pool)
+    pool.said, pool.host_flag, pool.desired = [], "", status_given.known({"alpha": "a" * 64})
+    assert pool._unapplied("alpha", "a" * 64) == "no"
+    assert pool._unapplied("delta", "b" * 64) == status_pool.NOT_KNOWN and pool.said == []
+    assert status_read.REFUSED == status_given.SAID
 
 
 @pytest.mark.anyio
@@ -247,7 +291,12 @@ async def test_the_row_is_put_where_changed_a_second_read_is_refused_by_the_lock
     (folder / "elsewhere.json").write_text(json.dumps({**body, "host": "linked"}))
     (folder / status_read.document("linked")).symlink_to(folder / "elsewhere.json")
     os.mkfifo(folder / status_read.document("fifo"))
+    fifo = os.open(folder / status_read.document("fifo"), os.O_RDWR | os.O_NONBLOCK)
+    os.write(fifo, json.dumps({**body, "host": "fifo"}).encode())
     (folder / status_read.document("torn")).write_text(json.dumps({**body, "host": "torn"})[:-3])
-    found = await status_read.Documents(folder.parent).read(first)
+    try:
+        found = await status_read.Documents(folder.parent).read(first)
+    finally:
+        os.close(fifo)
     assert found == {"lab": report}
     assert await status_read.Documents(folder.parent).read("../" + first) == {}

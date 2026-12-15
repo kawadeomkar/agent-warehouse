@@ -1,12 +1,14 @@
 """The status probe as a reader's key runs it (card L14, X23b): the account and the projects folder from the words its
-line or its sudoers rule gives, every path fixed here, and from its input only booleans, a timeout, public keys and
-apt's cached answer; anything else refused before anything is read. Python 3.10 and the standard library (§16.10).
+line or its sudoers rule gives, every path fixed here, and from its input only booleans, a timeout, public keys,
+apt's cached answer and Remote Control's unit; anything else refused before anything is read; its read and its run
+each under an alarm. Python 3.10 and the standard library (§16.10).
 """
 
 from __future__ import annotations
 
 import json
 import re
+import signal
 import sys
 from typing import Any
 
@@ -18,12 +20,15 @@ LISTED_MOST = 64
 COUNT_MOST = 100_000
 ACCOUNT = re.compile(r"[a-z_][a-z0-9_-]{0,31}")
 FOLDER = re.compile(r"/[A-Za-z0-9._/-]{0,255}")
-KEY = re.compile(
-    r"(?:ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(?:256|384|521)|sk-ssh-ed25519@openssh\.com"
-    r"|sk-ecdsa-sha2-nistp256@openssh\.com) [A-Za-z0-9+/]{16,8192}={0,2}"
-)
+KEY_TYPE = r"(?:ssh|ecdsa|sk)-[!-~]+|rsa-sha2-(?:256|512)"
+KEY_DATA = r"AAAA[0-9A-Za-z+/]+={0,2}"
+KEY = re.compile(rf"(?:{KEY_TYPE}) {KEY_DATA}\Z")
+KIND = re.compile(r"[a-z0-9@.-]{1,64}\Z")
+UNIT_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9:_.-]{0,127}\Z")
 HEX = re.compile(r"[0-9a-f]{64}")
-TAKEN = frozenset({"upgrades", "timeout", "npm", "wanted", "listed", "known"})
+TAKEN = frozenset({"upgrades", "timeout", "npm", "wanted", "listed", "known", "unit"})
+SECONDS = 20
+RUN_MOST = 90
 LIMIT = 25
 ROOT = "/"
 UNIT = "claude-remote-control"
@@ -98,8 +103,13 @@ def hold(found: object, words: list[str]) -> dict[str, Any]:
     listed = found.get("listed", [])
     if not isinstance(listed, list) or len(listed) > LISTED_MOST:
         raise Refused(f"listed is at most {LISTED_MOST} public keys")
-    if not all(isinstance(key, str) and KEY.fullmatch(key) for key in listed):
-        raise Refused(f"listed is at most {LISTED_MOST} public keys")
+    for key in listed:
+        if not isinstance(key, str) or not KEY.match(key):
+            kind = key.split(" ", 1)[0] if isinstance(key, str) else ""
+            raise Refused("a listed key is no public key" + (f": {kind}" if KIND.match(kind) else ""))
+    unit = found.get("unit", UNIT)
+    if not isinstance(unit, str) or not UNIT_NAME.match(unit):
+        raise Refused("unit is a systemd unit's name")
     system: dict[str, Any] = {
         "root": ROOT,
         "upgrades": _flag(found, "upgrades", True),
@@ -109,7 +119,7 @@ def hold(found: object, words: list[str]) -> dict[str, Any]:
     known = _known(found)
     if known is not None:
         system["known"] = known
-    claude: dict[str, Any] = {"unit": UNIT, **({"npm": True} if _flag(found, "npm", False) else {})}
+    claude: dict[str, Any] = {"unit": unit, **({"npm": True} if _flag(found, "npm", False) else {})}
     return {
         "user": account,
         "limit": LIMIT,
@@ -138,14 +148,31 @@ def given() -> object:
         raise Refused("its input is not one JSON document") from None
 
 
-def main(words: list[str], found: object) -> int:
-    """The probe run with what hold makes of found and words; one line on standard error and REFUSED where hold
-    refuses, nothing read."""
+def _refused(refused: Refused) -> int:
+    sys.stderr.write(f"helper: probe: refused: {refused}\n")
+    sys.stderr.flush()
+    return REFUSED
+
+
+def main(words: list[str], found: object, most: int = RUN_MOST) -> int:
+    """The probe run with what hold makes of found and words, within most seconds; one line on standard error and
+    REFUSED where hold refuses, nothing read."""
     try:
         asked = hold(found, words)
     except Refused as refused:
-        sys.stderr.write(f"helper: probe: refused: {refused}\n")
-        sys.stderr.flush()
-        return REFUSED
+        return _refused(refused)
+    signal.alarm(most)
     sys.modules[PROBE].main(asked)
+    signal.alarm(0)
     return 0
+
+
+def run(words: list[str], seconds: int = SECONDS, most: int = RUN_MOST) -> int:
+    """The pinned script's road: its input read within seconds, a refusal of it one line and REFUSED, then main."""
+    signal.alarm(seconds)
+    try:
+        found = given()
+    except Refused as refused:
+        return _refused(refused)
+    signal.alarm(0)
+    return main(words, found, most)

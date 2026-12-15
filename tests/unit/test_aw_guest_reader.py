@@ -12,12 +12,16 @@ gate that pins another release's probe as one line naming the deploy that rewrit
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import importlib.util
 import json
 import os
+import pty
 import pwd
 import shlex
+import signal
+import struct
 import subprocess
 import sys
 from pathlib import Path
@@ -28,6 +32,7 @@ import pytest
 from claude_vm.cli import status_inputs
 from claude_vm.editors.registry import editor_servers
 from claude_vm.guest import bundle, reader
+from claude_vm.guest import keys as guest_keys
 from claude_vm.guest.layer2 import remote_control
 from claude_vm.status import found, model, reach
 
@@ -56,6 +61,11 @@ def _framed(script: bytes, rest: bytes = b"") -> bytes:
     return f"{len(script)}\n".encode() + script + rest
 
 
+def _line(kind: str, named: bytes) -> str:
+    blob = struct.pack(">I", len(named)) + named + bytes(range(32))
+    return f"{kind} {base64.b64encode(blob).decode()}"
+
+
 # ------------------------------------------------------------------------------------------- the held probe ----
 
 
@@ -67,6 +77,9 @@ def test_the_held_probe_s_fixed_table_is_status_s_own() -> None:
     assert (held.LIMIT, held.ROOT) == (status_inputs.ASKED_LIMIT, status_inputs.SYSTEM_ROOT)
     assert held.UNIT == remote_control.OPTIONS[remote_control.SERVICE]
     assert held.TAKEN == frozenset(reader.TAKEN)
+    assert (held.KEY_TYPE, held.KEY_DATA) == (guest_keys._TYPE, guest_keys._DATA)
+    # The whole run's bound is past the probe's longest read, apt's upgrades at four times the longest timeout.
+    assert held.RUN_MOST > held.TIMEOUT[1] * 4 + 1
     assert (held.ACCOUNT.pattern, held.FOLDER.pattern) == (reader.WORD.pattern, reader.FOLDER.pattern)
 
 
@@ -77,7 +90,11 @@ REFUSALS = [
     ({"timeout": 21}, ["alice", FOLDER], "timeout is 1 to 20 seconds"),
     ({"timeout": True}, ["alice", FOLDER], "timeout is 1 to 20 seconds"),
     ({"npm": "yes"}, ["alice", FOLDER], "npm is true or false"),
-    ({"listed": ["/etc/ssh/ssh_host_ed25519_key"]}, ["alice", FOLDER], "listed is at most 64 public keys"),
+    ({"listed": ["/etc/ssh/ssh_host_ed25519_key"]}, ["alice", FOLDER], "a listed key is no public key\\Z"),
+    ({"listed": ["foo-bar AAAAC3Nz"]}, ["alice", FOLDER], "a listed key is no public key: foo-bar"),
+    ({"listed": "ssh-ed25519 AAAAC3Nz"}, ["alice", FOLDER], "listed is at most 64 public keys"),
+    ({"unit": "-help"}, ["alice", FOLDER], "unit is a systemd unit's name"),
+    ({"unit": "claude\n"}, ["alice", FOLDER], "unit is a systemd unit's name"),
     ({"listed": [PUBLIC.rsplit(" ", 1)[0]] * 65}, ["alice", FOLDER], "listed is at most 64 public keys"),
     ({"known": {"key": "x", "upgrades": 1, "security": 0}}, ["alice", FOLDER], "known is apt's key"),
     ({"known": {"key": "0" * 64, "upgrades": -1, "security": 0}}, ["alice", FOLDER], "upgrades is a count"),
@@ -89,7 +106,7 @@ REFUSALS = [
 ]
 
 
-def test_the_held_probe_takes_its_six_inputs_alone_and_makes_every_path_itself() -> None:
+def test_the_held_probe_takes_its_seven_inputs_alone_and_makes_every_path_itself() -> None:
     held = _held()
     for given, words, said in REFUSALS:
         with pytest.raises(held.Refused, match=said.replace("'", ".")):
@@ -103,14 +120,18 @@ def test_the_held_probe_takes_its_six_inputs_alone_and_makes_every_path_itself()
     assert asked["system"] == {"root": "/", "upgrades": False, "timeout": 7, "editors": list(held.EDITORS),
                                "known": known}  # fmt: skip
     assert asked["claude"] == {"unit": held.UNIT, "npm": True} and asked["tailscale"]["wanted"] is True
-    # What status asks of a VM, cut to the held probe's inputs, is taken whole.
+    # What status asks of a VM, cut to the held probe's inputs, is taken whole: every key type status lists, and
+    # Remote Control's unit by the name the settings give.
+    every = status_inputs._keys([_line("rsa-sha2-512", b"ssh-rsa"), _line("ssh-dss", b"ssh-dss"), PUBLIC])
+    assert len(every) == 3
     status_asked = {
         "system": {"upgrades": True, "timeout": 5, "known": {}},
-        "claude": {"unit": "claude-remote-control"},
-        "keys": {"listed": listed},
+        "claude": {"unit": "my-remote.control"},
+        "keys": {"listed": every},
         "tailscale": {"wanted": False, "joined": "/var/lib/agent-warehouse/tailscale-joined"},
     }
-    assert held.hold(reader.held(status_asked), ["alice", FOLDER])["keys"] == {"listed": listed}
+    taken = held.hold(reader.held(status_asked), ["alice", FOLDER])
+    assert taken["keys"] == {"listed": every} and taken["claude"] == {"unit": "my-remote.control"}
 
 
 # ----------------------------------------------------------------------------------------------- the gate ----
@@ -139,6 +160,18 @@ def test_the_gate_refuses_with_nothing_run(sent: bytes, env: dict[str, str] | No
     )
 
 
+def test_the_gate_refuses_a_terminal_on_its_standard_input() -> None:
+    main, other = pty.openpty()
+    try:
+        argv = [sys.executable, "-I", "-B", "-c", reader.code([hashlib.sha256(WITNESS).hexdigest()]), "alice", FOLDER]
+        ran = subprocess.run(argv, stdin=other, capture_output=True, timeout=30)
+    finally:
+        os.close(main)
+        os.close(other)
+    assert (ran.returncode, ran.stdout) == (reader.REFUSED, b"")
+    assert ran.stderr.decode() == f"{reader.PREFIX}standard input is a terminal\n"
+
+
 def test_the_gate_runs_a_pinned_script_its_words_the_line_s_and_its_input_after_it_and_holds_no_wait() -> None:
     pins = [hashlib.sha256(WITNESS).hexdigest(), "0" * 64]
     ran = _gate(_framed(WITNESS, b'{"timeout": 5}'), pins=pins)
@@ -164,6 +197,9 @@ def test_the_pinned_probe_runs_through_the_gate_and_holds_its_input(tmp_path: Pa
     refused = subprocess.run(argv, input=_framed(script, b'{"user": "root"}'), capture_output=True, timeout=30)
     assert refused.returncode == 2 and refused.stdout == b""
     assert refused.stderr.decode() == "helper: probe: refused: it takes no user\n"
+    past = subprocess.run(argv, input=_framed(script, b" " * (1 << 20) + b"{}"), capture_output=True, timeout=30)
+    assert (past.returncode, past.stdout) == (2, b"")
+    assert past.stderr.decode() == "helper: probe: refused: its input is larger than the bound\n"
     sent = reader.sent({"upgrades": False, "timeout": 1}, gate=True).encode()
     assert sent == _framed(script, b'{"upgrades":false,"timeout":1}')
     # No program on its PATH and a home of its own: the probe finds nothing of this computer's to read.
@@ -172,6 +208,32 @@ def test_the_pinned_probe_runs_through_the_gate_and_holds_its_input(tmp_path: Pa
     ran = subprocess.run(argv, input=sent, capture_output=True, env=alone, timeout=60)
     lines = [json.loads(line) for line in ran.stdout.splitlines()]
     assert ran.returncode == 0 and lines[0] == {"started": True} and set(lines[-1]) == {"user", "root"}, ran.stderr
+
+
+def test_the_held_probe_s_read_and_its_run_each_end_at_their_limit(tmp_path: Path) -> None:
+    """Through the gate, the pinned probe's input held open ends at its limit (1 s here, pinned's seam), and a probe
+    that overruns ends at RUN_MOST's (1 s here, main's seam), each by its alarm."""
+    script = bundle.pinned(seconds=1).encode()
+    argv = [sys.executable, "-I", "-B", "-c", reader.code([hashlib.sha256(script).hexdigest()]), "alice", FOLDER]
+    held_open = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    code = (
+        "import importlib.util, sys, time, types\n"
+        f"spec = importlib.util.spec_from_file_location('held', {str(HELD)!r})\n"
+        "held = importlib.util.module_from_spec(spec)\n"
+        "spec.loader.exec_module(held)\n"
+        "sys.modules[held.PROBE] = types.SimpleNamespace(main=lambda asked: time.sleep(30))\n"
+        f"sys.exit(held.main(['alice', {FOLDER!r}], {{}}, 1))\n"
+    )
+    overrun = subprocess.Popen([sys.executable, "-I", "-B", "-c", code], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        assert held_open.stdin is not None
+        held_open.stdin.write(_framed(script))
+        held_open.stdin.flush()
+        assert (held_open.wait(10), overrun.wait(10)) == (-signal.SIGALRM, -signal.SIGALRM)
+    finally:
+        for process in (held_open, overrun):
+            process.kill()
+            process.communicate()
 
 
 # ----------------------------------------------------------------------------------------------- the lines ----

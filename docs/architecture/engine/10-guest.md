@@ -122,15 +122,18 @@ run. On a VM the line is `restrict`, its shell refusing a command after the host
 /usr/bin/python3 -I -B /usr/local/lib/agent-warehouse/helper probe <account> <folder>` (`vm_line`), which the one
 sudoers rule `sudoers()` allows in plain words, no digest. Either probe is the held one,
 `lib/claude_vm/guest/helper/held.py`: the account and the folder from its words, every path fixed there as status's
-own defaults (`hold`), and from its input only `TAKEN`'s six - booleans, a timeout of 1 to 20, at most 64 public keys
-and apt's cached answer - anything else refused before anything is read, so the key reads no file its words and input
-do not name. The installed program takes the probe's two words alone as the held probe (`HELD_ARGV`), and reads what
-comes before its frame within `BEFORE_MOST` and the frame within `ENTRY_MOST`, under an alarm of `INSTALLED_SECONDS`.
-`status/reach.py` sends a reader's machine `ssh -T` with no command, its input `reader.sent(...)`: the pinned script
-framed by its length then the six inputs, or the installed program's frame of them. A release's new digest is written
-into an adopted machine's line at that machine's first deploy after it; until then the gate refuses the newer probe,
-and status says one line, `not read: the read job's key on <name> pins another release's probe`, naming `aw deploy
-<name>` (`status/model.py`'s `UNPINNED`). `tests/unit/test_aw_guest_reader.py` holds the gate's exit paths, the held
+own defaults (`hold`), and from its input only `TAKEN`'s seven - booleans, a timeout of 1 to 20, at most 64 public
+keys of any type status lists (`KEY_TYPE`, `guest/keys.py`'s), apt's cached answer and Remote Control's unit by the
+name the settings give, held to a unit name's pattern (`UNIT_NAME`) and only read - anything else refused before
+anything is read, in one line and exit status 2, so the key reads no file its words and input do not name. The pinned
+script reads its input inside that refusal (`held.run`), under an alarm of `INSTALLED_SECONDS`, and the probe's run is
+under one of `RUN_MOST`, past its longest read. The installed program takes the probe's two words alone as the held
+probe (`HELD_ARGV`), and reads what comes before its frame within `BEFORE_MOST` and the frame within `ENTRY_MOST`, under
+an alarm of `INSTALLED_SECONDS`. `status/reach.py` sends a reader's machine `ssh -T` with no command, its input
+`reader.sent(...)`: the pinned script framed by its length then the seven inputs, or the installed program's frame of
+them. Writing a release's new digest into an adopted machine's line at that machine's first deploy after it is L20's,
+not built yet; until then the gate refuses the newer probe, and status says one line, `not read: the read job's key on
+<name> pins another release's probe`, naming `aw deploy <name>` (`status/model.py`'s `UNPINNED`). `tests/unit/test_aw_guest_reader.py` holds the gate's exit paths, the held
 probe's refusals, the lines and the reach; `test_aw_guest_helper.py` the installed program's bound and limit.
 
 **A helper verb run on a machine.** `lib/claude_vm/guest/remote.py`'s `helper(job, target, verb, words, ...)` is the one
