@@ -203,15 +203,17 @@ OTHER_NOW = "the sign-in waiting there is not this one"
 NO_ANSWER = "claude ended the sign-in with no answer: its time ran out, or it was ended"
 NOT_WATCHED = "{machine}: the sign-in's outcome could not be read: {why}"
 PIPED = "{machine}: the sign-in waits on the pipe, not in a unit, as {why}"
+LEFT = "a login of Claude Code's made before this sign-in started is there, left as it is"
 
 
 @dataclasses.dataclass(frozen=True)
 class Held(claude.Signin):
-    """A sign-in kept on its machine: unit, the transient unit it waits in, and invocation, that unit's invocation ID,
-    each "" where it waits on 2.x's pipe."""
+    """A sign-in kept on its machine: unit, the transient unit it waits in, invocation, that unit's invocation ID, each
+    "" where it waits on 2.x's pipe, and began, when the unit was started by the machine's clock (0 where unknown)."""
 
     unit: str = ""
     invocation: str = ""
+    began: float = 0.0
 
 
 def _told(told: Callable[[claude.Signin], object] | None, signin: claude.Signin) -> claude.Signin:
@@ -256,8 +258,7 @@ async def _verb(
     ctx: Context, step: str, asked: Mapping[str, object], seconds: float, python: str, *, as_root: bool = False
 ) -> tuple[int | None, dict[str, object], str]:
     """The helper's signin-<step> run as the machine's account, or as root: DONE or IN_THE_WAY and its one document;
-    NO_UNIT where no unit can be kept there, NO_ROOT where sudo did not run it (with why where it refused the vault's
-    password); or why there is none."""
+    NO_UNIT where no unit can be kept there, NO_ROOT where sudo did not run it, each with why; or why there is none."""
     limits = runner.Limits(seconds=seconds)
     verb = f"signin-{step}"
     password = ctx.password if as_root else None
@@ -277,19 +278,18 @@ async def _verb(
     if isinstance(answer, remote.NotAnswered):
         return None, {}, answer.why
     if isinstance(answer, remote.NotRun) and as_root and answer.sudo:
-        refused = password is not None and password.refused
-        return NO_ROOT, {}, not_run(answer, ctx.target.account, password) if refused else ""
+        return NO_ROOT, {}, not_run(answer, ctx.target.account, password)
     if isinstance(answer, remote.NotRun):
         return None, {}, answer.said
     document = answer.lines[-1] if answer.lines else None
     if not isinstance(document, dict):
         return None, {}, f"the helper's {verb} answered with no document" + (f": {answer.said}" if answer.said else "")
-    if answer.status == NO_UNIT and as_root:
-        return NO_UNIT, document, ""
-    if answer.status in (DONE, IN_THE_WAY) and not isinstance(document.get("error"), str):
-        return answer.status, document, ""
     error = document.get("error")
     said = text.one_line(text.plain_text(error), 400) if isinstance(error, str) else ""
+    if answer.status == NO_UNIT and as_root:
+        return NO_UNIT, document, said or "no unit of systemd's can be kept there"
+    if answer.status in (DONE, IN_THE_WAY) and not isinstance(document.get("error"), str):
+        return answer.status, document, ""
     return None, {}, said or f"the helper's {verb} exited {answer.status}"
 
 
@@ -358,7 +358,8 @@ async def start(
     }
     seconds = claude.PAGE_SECONDS + claude.FULL_SECONDS + STEP_SECONDS
     status, document, why = await _verb(ctx, "start", asked, seconds, python, as_root=True)
-    root, unkept = status not in (NO_ROOT, NO_UNIT), why if status == NO_ROOT else ""
+    refused = ctx.password is not None and ctx.password.refused
+    root, unkept = status not in (NO_ROOT, NO_UNIT), why if status == NO_ROOT and refused else ""
     if not root:
         asked = {name: value for name, value in asked.items() if name not in ("unit", "account")} | {"files": FILES}
         status, document, why = await _verb(ctx, "start", asked, seconds, python)
@@ -377,7 +378,9 @@ async def start(
         return _to(told, signin, "failed", said=NOT_KEPT.format(machine=ctx.machine, why=why))
     if root:
         unit, invocation = document.get("unit"), document.get("invocation")
-        signin = dataclasses.replace(held, unit=str(unit or ""), invocation=str(invocation or ""))
+        began = document.get("began")
+        since = float(began) if isinstance(began, (int, float)) else 0.0
+        signin = dataclasses.replace(held, unit=str(unit or ""), invocation=str(invocation or ""), began=since)
     lines = _lines(document)
     pages = claude.pages(lines)
     if document.get("ended") is True or (not root and document.get("ended") is not None):
@@ -590,7 +593,9 @@ async def watch(
         lasts = _lasts(claude.bounds(ctx.settings))
     except Failed as failed:
         return _to(told, signin, "failed", said=f"{signin.machine}: {failed}")
+    since = signin.began if isinstance(signin, Held) else 0.0
     asked = {"id": signin.id, "unit": UNIT, "invocation": invocation, "seconds": lasts}
+    asked |= {"account": ctx.target.account, "since": since}
     answered, document, why = await _verb(ctx, "watch", asked, lasts + STEP_SECONDS, python, as_root=True)
     if answered == IN_THE_WAY:
         why = OTHER_NOW
@@ -598,9 +603,11 @@ async def watch(
         await _end(ctx, signin.id, python, invocation)
         return _to(told, signin, "failed", said=NOT_WATCHED.format(machine=signin.machine, why=why))
     if document.get("watched") is not True:
-        if await claude.stored(ctx, python=python):
+        login = document.get("login")
+        if login == "new":
             return _to(told, signin, "signed_in")
-        return _to(told, signin, "failed", said=f"{signin.machine}: {claude.GONE}")
+        left = f"; {LEFT}" if login == "old" else ""
+        return _to(told, signin, "failed", said=f"{signin.machine}: {claude.GONE}{left}")
     if document.get("ended") is not True:
         return signin
     return await _judged(ctx, signin, _lines(document), told, python)
@@ -613,7 +620,12 @@ def callback(signin: claude.Signin, address: Secret) -> Secret | None:
     value = address.reveal() if isinstance(address, Secret) else ""
     if signin.state != "waiting" or signin.port is None or not ADDRESS.match(value):
         return None
-    url = urllib.parse.urlsplit(value)
+    try:
+        url = urllib.parse.urlsplit(value)
+        if url.port != signin.port:
+            return None
+    except ValueError:
+        return None
     if (url.scheme, url.netloc, url.path, url.fragment) != ("http", f"localhost:{signin.port}", "/callback", ""):
         return None
     query = urllib.parse.parse_qs(url.query, keep_blank_values=True)

@@ -264,7 +264,9 @@ def cases(container: str) -> dict[str, object]:
     sh(container, swap)
     reader = f"exec 3<>{folder}/in; timeout 4 cat <&3 > /root/aw-keeper-got"
     subprocess.run(["docker", "exec", "-d", container, "sh", "-c", reader], capture_output=True, timeout=60, check=True)
-    time.sleep(0.5)
+    ready = time.monotonic() + 10
+    while not sh(container, "test -e /root/aw-keeper-got && echo there || true") and time.monotonic() < ready:
+        time.sleep(0.1)
     status = write(container, again, invocation, CODE)[0]
     time.sleep(0.5)
     got = sh(container, "cat /root/aw-keeper-got; rm -f /root/aw-keeper-got")
@@ -288,6 +290,15 @@ def cases(container: str) -> dict[str, object]:
     late = write(container, expires, str(document.get("invocation")), CODE)[0]
     ended = after == NOTHING and "TERM" in log(container)[before:] and late == keeper.ENDED
     held("the runtime limit ends the attempt, nothing left, a late code refused", (after, late), ended)
+    sh(container, f"mkdir -p {HOME}/.claude && touch -d 2000-01-01 {CREDENTIALS}", user=ACCOUNT)
+    since = document.get("began")
+    gone = {"id": expires, "unit": helper.UNIT, "invocation": str(document.get("invocation")), "seconds": 1}
+    status, watched = answer(verb(container, "signin-watch", {**gone, "account": ACCOUNT, "since": since}))
+    sh(container, f"rm -f {CREDENTIALS}")
+    status_none, unwatched = answer(verb(container, "signin-watch", {**gone, "account": ACCOUNT, "since": since}))
+    logins = (watched.get("watched"), watched.get("login"), unwatched.get("login"))
+    seen = (status, status_none, since, watched, unwatched)
+    held("a watch after the end tells a login older than the attempt", seen, logins == (False, "old", "none"))
 
     watched = uuid.uuid4().hex
     status, document = start(container, watched)
@@ -319,7 +330,8 @@ def cases(container: str) -> dict[str, object]:
     copy = ["docker", "cp", str(source), f"{container}:{COPIED}/"]
     subprocess.run(copy, capture_output=True, timeout=60, check=True)
     quoted = shlex.quote(TAKEN)
-    found_taken = json.loads(sh(container, f"{PYTHON} -I -c {quoted} {ACCOUNT} {taken} {CLAUDE} {unknown}"))
+    words = f"{ACCOUNT} {taken} {CLAUDE} {unknown}"
+    found_taken = json.loads(sh(container, f"{PYTHON} -I -c {quoted} {words}"))
     status, said, refused, other = found_taken
     named = status == 1 and said["taken"] is True and refused != 0 and other["taken"] is False
     named = named and "NoSuchProperty" in other["error"]

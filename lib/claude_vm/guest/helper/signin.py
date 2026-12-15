@@ -507,7 +507,8 @@ def _unit_shown(ident: str, page: float, full: float, kept: Mapping[str, object]
             os.close(handle)
     invocation = seen.get("InvocationID", "")
     pages = [line.strip() for line in _lines(f"{folder}/page")]
-    shown = {"unit": name, "invocation": invocation, "started": _number(seen.get("MainPID")), "lines": lines}
+    pid = _number(seen.get("MainPID"))
+    shown = {"unit": name, "invocation": invocation, "started": pid, "began": kept["started"], "lines": lines}
     if over or not ID.match(invocation):
         return _answered(DONE, {**shown, "ended": True})
     record = {**kept, "id": ident, "invocation": invocation, "port": port(pages[0]) if pages else None}
@@ -546,7 +547,8 @@ def _unit_watch(asked: Mapping[str, object], ident: str) -> int:
     try:
         handle = os.open(f"{_folder(ident)}/out", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     except OSError:
-        return _answered(DONE, {"ended": True, "watched": False, "lines": []})
+        login = _login(asked.get("account"), asked.get("since"))
+        return _answered(DONE, {"ended": True, "watched": False, "lines": [], "login": login})
     try:
         kept = _record(ident)
         if os.fstat(handle).st_nlink and (kept is None or kept.get("invocation") != invocation):
@@ -557,6 +559,20 @@ def _unit_watch(asked: Mapping[str, object], ident: str) -> int:
         os.close(handle)
     lines = said.decode("utf-8", "replace").splitlines()
     return _answered(DONE, {"ended": ended, "watched": True, "lines": lines})
+
+
+def _login(account: object, since: object) -> str:
+    """account's login file of Claude Code's: "new" where made at since or later, "old" where before, else "none";
+    "unknown" where either is not given."""
+    if not (isinstance(account, str) and ACCOUNT.match(account) and isinstance(since, (int, float)) and since > 0):
+        return "unknown"
+    try:
+        found = os.lstat(os.path.join(pwd.getpwnam(account).pw_dir, ".claude", ".credentials.json"))
+    except (KeyError, OSError):
+        return "none"
+    if not stat.S_ISREG(found.st_mode):
+        return "none"
+    return "new" if found.st_mtime >= since else "old"
 
 
 def main(step: str, asked: Mapping[str, object]) -> int:

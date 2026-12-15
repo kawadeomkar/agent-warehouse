@@ -129,6 +129,9 @@ REVEALS: dict[str, str] = {
     "lib/claude_vm/guest/signin/__init__.py": "a Claude sign-in's pasted code (card F17), read in pasted alone for the"
     " space around it, taken off, and wrapped again at once, so that a blank code is no answer: never sent on, written"
     " or said",
+    "lib/claude_vm/guest/signin/keeper.py": "the address the browser came back to, which carries Claude's"
+    " authorization code (card F26), read in callback alone, held to the attempt's port and state and returned still a"
+    " Secret: never sent on, written or said",
     "lib/claude_vm/guest/layer2/claude_settings.py": "the vault's anthropic_api_key, read in api_key for whether one"
     " is set, in managed, where it goes into settings.json's env as today's settings.yml puts it, and in _owner alone,"
     " on a listed machine, for its SHA-256, which the marker of the key the product wrote holds (card J10); struck from"

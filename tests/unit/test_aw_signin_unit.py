@@ -31,6 +31,7 @@ FULL = FULL_PAGE.format(client=CLIENT, port=PORT, scope=SCOPE, challenge="x" * 4
 SHORT = SHORT_PAGE.format(challenge="x" * 43)
 CODE = "the-pasted-code#its-state"
 BOUND = claude.Bounds(words=(), answer=7, approval=60)
+BEGAN = 1_765_000_000.0
 
 
 def test_systemd_run_keeps_claude_on_the_pipe_its_shell_opens_unsandboxed_and_cleaned_after() -> None:
@@ -109,7 +110,7 @@ def _ctx(
 
 WAITING = remote.Answer(
     helper.DONE,
-    ({"unit": helper._unit(IDENT), "invocation": INVOCATION, "lines": [SHORT, FULL], "ended": False},),
+    ({"unit": helper._unit(IDENT), "invocation": INVOCATION, "began": BEGAN, "lines": [SHORT, FULL], "ended": False},),
     "",
 )
 PIPED = remote.Answer(helper.DONE, ({"lines": [SHORT, FULL], "ended": None},), "")
@@ -138,6 +139,7 @@ def test_the_unit_is_tried_first_as_root_and_the_pipe_kept_where_sudo_or_systemd
     ctx.password = SimpleNamespace(refused=True) if refused else None
     signin = asyncio.run(keeper.start(ctx, record={"host": "here"}))
     assert said in signin.said and "\x1b" not in signin.said, signin
+    assert ("waits on the pipe" in signin.said) == refused, signin
     assert [(verb, as_root) for verb, as_root, _ in ran] == [("signin-start", True)] + bool(piped) * [
         ("signin-start", False)
     ]
@@ -148,14 +150,15 @@ def test_the_unit_is_tried_first_as_root_and_the_pipe_kept_where_sudo_or_systemd
     assert ran[0][2]["unit"] == helper.UNIT and ran[0][2]["account"] == "dev"
     if piped:
         assert "unit" not in ran[1][2] and "account" not in ran[1][2] and ran[1][2]["files"] == keeper.FILES
-    assert isinstance(signin, keeper.Held) and (signin.unit, signin.invocation) == (
-        ("", "") if piped else (helper._unit(IDENT), INVOCATION)
+    assert isinstance(signin, keeper.Held) and (signin.unit, signin.invocation, signin.began) == (
+        ("", "", 0.0) if piped else (helper._unit(IDENT), INVOCATION, BEGAN)
     )
 
 
 def _held(again: bool = False) -> keeper.Held:
     pages = {"page": SHORT, "full_page": FULL, "port": PORT}
-    return keeper.Held(IDENT, "alpha", "alpha", "waiting", **pages, again=again, unit="u", invocation=INVOCATION)
+    unit = {"unit": "u", "invocation": INVOCATION, "began": BEGAN}
+    return keeper.Held(IDENT, "alpha", "alpha", "waiting", **pages, again=again, **unit)
 
 
 ACCEPTED = (keeper.WRITTEN, ("Login successful.", '{"ended": true}'))
@@ -207,30 +210,53 @@ def test_a_unit_s_code_is_judged_by_claude_s_words_alone_and_never_said(
         assert signin.again
 
 
-def _watched(ended: bool, watched: bool, *lines: str) -> remote.Answer:
-    return remote.Answer(helper.DONE, ({"ended": ended, "watched": watched, "lines": list(lines)},), "")
+def _watched(ended: bool, watched: bool, *lines: str, login: str = "unknown") -> remote.Answer:
+    return remote.Answer(helper.DONE, ({"ended": ended, "watched": watched, "lines": list(lines), "login": login},), "")
 
 
 @pytest.mark.parametrize(
-    ("answer", "kept", "state", "ended"),
+    ("answer", "state", "said", "ended"),
     [
-        (_watched(True, True, "Login successful."), True, "signed_in", False),
-        (_watched(True, True), True, "failed", False),
-        (_watched(False, True), True, "waiting", False),
-        (_watched(True, False), True, "signed_in", False),
-        (_watched(True, False), False, "failed", False),
-        (remote.Answer(helper.IN_THE_WAY, ({"other": True},), ""), True, "failed", True),
+        (_watched(True, True, "Login successful."), "signed_in", "", False),
+        (_watched(True, True), "failed", keeper.NO_ANSWER, False),
+        (_watched(False, True), "waiting", "", False),
+        (_watched(True, False, login="new"), "signed_in", "", False),
+        (_watched(True, False, login="old"), "failed", keeper.LEFT, False),
+        (_watched(True, False, login="none"), "failed", claude.GONE, False),
+        (remote.Answer(helper.IN_THE_WAY, ({"other": True},), ""), "failed", keeper.OTHER_NOW, True),
+        (SUDO, "failed", "sudo on the machine asks dev for a password", True),
+        (remote.Answer(helper.NO_UNIT, ({"error": "no unit here"},), ""), "failed", "no unit here", True),
     ],
+    ids=["words", "silent", "waits", "new-login", "old-login", "no-login", "other", "sudo", "no-unit"],
 )
-def test_the_browser_s_return_is_judged_by_claude_s_words_read_through_its_output(
-    answer: remote.Answer, kept: bool, state: str, ended: bool, monkeypatch
+def test_the_browser_s_return_is_judged_by_claude_s_words_or_a_login_this_attempt_made(
+    answer: object, state: str, said: str, ended: bool, monkeypatch
 ) -> None:
     ran: list[tuple[str, bool, dict[str, object]]] = []
-    ctx = _ctx(ran, [answer, remote.Answer(helper.DONE, ({"ended": True},), "")], monkeypatch, kept=kept)
+    ctx = _ctx(ran, [answer, remote.Answer(helper.DONE, ({"ended": True},), "")], monkeypatch)
     signin = asyncio.run(keeper.watch(ctx, _held()))
-    assert signin.state == state, signin
-    assert ran[0][:2] == ("signin-watch", True) and ran[0][2]["invocation"] == INVOCATION
+    assert (signin.state, said in signin.said) == (state, True), signin
+    assert ran[0][:2] == ("signin-watch", True)
+    assert {name: ran[0][2][name] for name in ("invocation", "account", "since")} == {
+        "invocation": INVOCATION,
+        "account": "dev",
+        "since": BEGAN,
+    }
     assert [verb for verb, _, _ in ran[1:]] == ended * ["signin-end"]
+
+
+@pytest.mark.parametrize(
+    ("answer", "state"),
+    [(remote.Answer(helper.DONE, ({"ended": True},), ""), "cancelled"), (SUDO, "failed")],
+    ids=["ended", "sudo"],
+)
+def test_end_is_cancelled_only_where_its_unit_was_stopped(answer: object, state: str, monkeypatch) -> None:
+    ran: list[tuple[str, bool, dict[str, object]]] = []
+    signin = asyncio.run(keeper.end(_ctx(ran, [answer], monkeypatch), _held()))
+    assert signin.state == state, signin
+    assert [(verb, as_root, asked.get("invocation")) for verb, as_root, asked in ran] == [
+        ("signin-end", True, INVOCATION)
+    ]
 
 
 CALLBACK = f"http://localhost:{PORT}/callback?code=abc&state={STATE}"
@@ -249,6 +275,8 @@ CALLBACK = f"http://localhost:{PORT}/callback?code=abc&state={STATE}"
         (CALLBACK + "#frag", False),
         (CALLBACK.replace("http:", "https:"), False),
         (CALLBACK + " ", False),
+        (CALLBACK.replace("localhost", "[localhost"), False),
+        (CALLBACK.replace(str(PORT), "99999"), False),
     ],
 )
 def test_only_the_attempt_s_own_callback_is_sent_to_its_port_and_its_code_never_said(address: str, kept: bool) -> None:
@@ -331,3 +359,24 @@ def test_a_start_stops_only_a_unit_named_for_an_attempt(tmp_path: Path, monkeypa
     status = helper.main("start", {**asked, "lasts": 30, "page": 1.0, "full": 1.0})
     assert status == helper.FAILED and "already has a unit" in capsys.readouterr().out
     assert ran == [[helper.SYSTEMCTL, "stop", stale], [helper.SYSTEMCTL, "reset-failed", stale]]
+
+
+@pytest.mark.parametrize(
+    ("made", "since", "login"),
+    [(None, BEGAN, "none"), (BEGAN - 60, BEGAN, "old"), (BEGAN + 1, BEGAN, "new"), (BEGAN + 1, 0, "unknown")],
+)
+def test_a_login_counts_as_this_attempt_s_only_where_made_since_it_started(
+    made: float | None, since: float, login: str, tmp_path: Path, monkeypatch
+) -> None:
+    home = tmp_path / "home"
+    (home / ".claude").mkdir(parents=True)
+    monkeypatch.setattr(helper.pwd, "getpwnam", lambda name: SimpleNamespace(pw_dir=str(home)))
+    if made is not None:
+        credentials = home / ".claude" / ".credentials.json"
+        credentials.write_text("{}")
+        os.utime(credentials, (made, made))
+    assert helper._login("dev", since) == login
+    if made is not None:
+        credentials.unlink()
+        credentials.symlink_to(tmp_path)
+        assert helper._login("dev", since) in ("none", "unknown")
