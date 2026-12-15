@@ -54,6 +54,8 @@ TWICE = "178468f7-1b2c-4d3e-8f90-123456789abc"
 MARKER = "TRANSCRIPT-MARKER-6f1d2c"
 HELPER = REPO / "lib" / "claude_vm" / "guest" / "helper"
 VERSION = "2.1.308"
+STARTED = 10
+STARTS = 200
 CLAUDE = """#!/bin/sh
 echo '2.1.400 (Claude Code)'
 """
@@ -372,7 +374,7 @@ def test_with_no_proc_the_read_goes_on_and_says_when_the_running_sessions_were_n
     (tmp_path / "claude").chmod(0o755)
     stand_in = str(tmp_path / "claude")
     asked = {"path": str(claude), "ids": [ID], "mirror": str(tmp_path / "mirror"), "claude": [stand_in]}
-    process = subprocess.Popen(["claude", "600"], executable="/bin/sleep")
+    process = _claude()
     try:
         (claude / "sessions").mkdir()
         for pid, sid in ((process.pid, ID), (os.getpid(), THIRD)):
@@ -659,9 +661,18 @@ def _refused(world: World, said: str) -> code.Failed:
     return ran.failed
 
 
-def _claude(cwd: Path) -> subprocess.Popen:
-    """A process whose argv is claude's, as /proc shows one, working in cwd."""
-    return subprocess.Popen(["claude", "600"], executable="/bin/sleep", cwd=cwd)
+def _claude(cwd: Path | None = None) -> subprocess.Popen:
+    """A process whose argv is claude's, as /proc and ps show one, working in cwd: handed over once its argv reads
+    so (test_a_claude_stand_in_reads_as_a_running_claude_once_it_is_handed_over)."""
+    process = subprocess.Popen(["claude", "600"], executable="/bin/sleep", cwd=cwd)
+    deadline = time.monotonic() + STARTED
+    while not shared.is_claude(shared.process_argv(process.pid) or []):
+        if time.monotonic() > deadline:
+            process.kill()
+            process.wait()
+            pytest.fail(f"the stand-in claude's argv did not read as claude's within {STARTED} s")
+        time.sleep(0.001)
+    return process
 
 
 def _fetched(world: World) -> None:
@@ -1532,10 +1543,24 @@ def test_memory_is_listed_by_the_folders_whose_memory_holds_a_file(tmp_path):
 @pytest.fixture
 def a_claude():
     """A process whose argv is claude's, as `ps` and /proc show one: its pid."""
-    process = subprocess.Popen(["claude", "600"], executable="/bin/sleep")
+    process = _claude()
     yield process.pid
     process.kill()
     process.wait()
+
+
+def test_a_claude_stand_in_reads_as_a_running_claude_once_it_is_handed_over():
+    """execve closes the descriptors marked close-on-exec, the pipe Popen waits on among them, before it sets where
+    the new argv lies: /proc/<pid>/cmdline reads empty meanwhile, so a stand-in read the moment Popen returned was no
+    running claude now and then, under the load of a whole shard (A61). Repeated, since each start is one chance at
+    that window."""
+    for _ in range(STARTS):
+        process = _claude()
+        try:
+            assert shared.running_claude(process.pid)
+        finally:
+            process.kill()
+            process.wait()
 
 
 def test_an_open_session_is_one_a_running_claude_registered(tmp_path, a_claude):
