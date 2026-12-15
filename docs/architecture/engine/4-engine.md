@@ -638,16 +638,23 @@ setting is each host's, and `proxmox_template_file_storage` names the storage th
 route's grant as a line of its own with its own yes or no, asked before the rest (`SEED_GRANT`), naming the storage,
 the privileges (`privileges.py`'s `SEED_ROUTE`: `Datastore.AllocateTemplate` and `Datastore.Audit` on the storage,
 `Sys.AccessNetwork` on the node, `VM.Config.CDROM`, `.HWType` and `.Network` on the pool), that a rebuild's files stay,
-and the image's size beside the host's `/var/tmp`, which holds an upload whole while it arrives. Each set is an exact
+and what goes where: the node fetches the image into the storage, where it lies whole, and the seed is uploaded
+through the host's `/var/tmp`. Each set is an exact
 role of the engine's own granted on its one path, to the user and the token (`AgentWarehouseFiles`,
-`AgentWarehouseFetch`, `AgentWarehouseSeed`); the access script takes it as `--files <storage>`, and `--files ''`, the
-line declined, makes the rest of the list without it. `ensure` on the route asks the token's own permissions on the
+`AgentWarehouseFetch`, `AgentWarehouseSeed`); the access script takes it as `--files <storage>`, checked as root
+against the node as `--storage` is (it lists the storage for `iso` and for `import`, and it is not the fleet's), and
+`--files ''`, the line declined, makes the rest of the list without it. `ensure` on the route asks the token's own permissions on the
 three paths (`GET /access/permissions`, which asks none): with the grant, a `deploy` with nobody there builds by
-`build_by_api`; without it, a run with no terminal refuses with `Compared.unbuilt`'s sentence naming what is lacking on
-which path, and one at a terminal names `aw init`'s line, nothing created either way. An administrator's login at the
-terminal (card E9) is the way the route has not yet taken. A template that differs under `proxmox_template_rebuild:
-true` is removed first, through 16.5's `replaced` road, held to the UUID `compare` judged, and built again at the same
-ID: removed before the files are put, so a put that fails leaves none, and the next run builds it. A rebuild leaves the
+`build_by_api`; without it, a run refuses naming each privilege lacking with its path, nothing created, and its NEXT
+STEPS line is `aw init`, run at a terminal, whose plan offers the grant: never `deploy --only template`, which builds
+nothing more while an administrator's login at the terminal (card E9) is not there. Where no storage is named and the
+token sees none that takes both, the run says so with `_file_storage`'s reason, and names the setting to set, then
+`aw init`. A template that differs under `proxmox_template_rebuild:
+true` is removed first, through 16.5's `replaced` road, and built again at the same ID. What refuses the build with no
+put refuses first, the old template kept: the guest agent left out of the packages, a storage that takes no `iso` or
+no `import`, an image's digest unread. Then, inside the host's template section held exclusively, `compare` judges
+again, and the template is removed held to the UUID judged there; the section is let go before `build_by_api` takes
+it. A put or a build that fails after the removal leaves no template, and the next run builds it. A rebuild leaves the
 earlier image and seed on the storage, since the token may not delete a file there (`Datastore.Allocate` reaches every
 file of the storage): after the build the run says each `aw-image-` or `aw-seed-` volume the storage held before that
 the new template was not built from, for an administrator's `pvesm free`. A build VM a cut run left at the ID is
