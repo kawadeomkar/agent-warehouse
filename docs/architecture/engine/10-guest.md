@@ -744,10 +744,12 @@ Nothing removes a checkout.
 Over ssh, GitHub's published SSH host keys (the API's `/meta`, which takes no token) are read on this computer by the
 one transport, and the verb puts them in the account's `known_hosts`, replacing a stale line of github.com's. A
 repository not cloned or a checkout git failed to pull fails the step, each named with git's last line, the rest
-cloned. With `github_username` empty, as `init` leaves it at an Enter, the step reads nothing and passes, its line
-(`status/lines.py`'s `checkouts_unnamed`, which `aw status` says too) recorded under NEXT STEPS' `github_identity`; a
-`github_projects` list or the VM's own list has no account to compare its names with, and is refused by name. The
-token joins the run's redaction list before anything is read (`github.wanted`). `tests/unit/test_aw_clones.py`
+cloned. With `github_username` empty, as `init` leaves it at an Enter, nothing of the account is read or done (no
+listing, no clone, no identity derived), and a `git_user_name` or `git_user_email` set is still written where the run
+manages gh; the step ends done where it wrote one, else skipped, its line (`status/lines.py`'s `checkouts_unnamed`,
+which `aw status` says too) recorded under NEXT STEPS' `github_identity` either way; a `github_projects` list or the
+VM's own list has no account to compare its names with, and is refused by name. The token joins the run's redaction
+list before anything is read (`github.wanted`). `tests/unit/test_aw_clones.py`
 holds the copy against `tests/molecule/fake_github_api.py`, local bare repositories and stand-in machines, holds that the copy chooses what
 2.x's module chose, and that a redirect is never followed with the token.
 
