@@ -17,7 +17,7 @@ import secrets
 import sqlite3
 import stat
 import time
-from collections.abc import AsyncGenerator, AsyncIterator, Callable, Mapping, Sequence
+from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Protocol
@@ -80,16 +80,21 @@ class Plan:
 class Act:
     """An act on a job as its audit row records it: the asking device's row and the caller's role (None for the
     service's own), the method, the job (None where none was made), and the outcome: admitted, a refusal's code, or
-    the state the job ended in."""
+    the state the job ended in; the approval it was asked or admitted by, what it acted on and a detail in the
+    service's own words, where it has them."""
 
     device: int | None
     role: str | None
     method: str
     job: str | None
     outcome: str
+    approval: str | None = None
+    subject: str | None = None
+    detail: str | None = None
 
 
 Audit = Callable[[sqlite3.Connection, Act], None]
+Gate = Callable[[str, str | None, Mapping[str, object], str, api.Caller], Awaitable[Mapping[str, object] | None]]
 
 
 class Starter(Protocol):
@@ -132,7 +137,8 @@ def _now() -> int:
 class Jobs:
     """The jobs of store, each with its folder under folder, started by starter; audit writes an act's row in the act's
     own transaction; step is how long an open job's watch and a follower wait before they look again; fault is given
-    each exception a watch or a follower goes on past, with its job, and one fault raises is passed over."""
+    each exception a watch or a follower goes on past, with its job, and one fault raises is passed over; gate, where
+    given, answers or refuses a job-starting request before its admission, or returns None to let it be admitted."""
 
     def __init__(
         self,
@@ -143,6 +149,7 @@ class Jobs:
         step: float = STEP,
         clock: Callable[[], int] = _now,
         fault: Callable[[str, BaseException], None] | None = None,
+        gate: Gate | None = None,
     ) -> None:
         self.store = store
         self.starter = starter
@@ -151,12 +158,15 @@ class Jobs:
         self.step = step
         self.clock = clock
         self.fault = fault
+        self.gate = gate
+        self.plans: dict[str, Plan] = {}
         self._watching: dict[str, asyncio.Task[None]] = {}
 
     def operation(self, method: str, verb: str | None, plan: Plan) -> api.Operation:
         """A job-starting operation: its verb's arguments, a request_id and validate_only."""
         own = {REQUEST_ID: api.Own("value", api._ID.fullmatch), VALIDATE_ONLY: api.Own("flag")}
-        return api.Operation(method, verb, functools.partial(self._asked, method, plan), own=own)
+        self.plans[method] = plan
+        return api.Operation(method, verb, functools.partial(self._asked, method, verb, plan), own=own)
 
     def follower(self) -> api.Operation:
         """job.follow: a job's events past after sent as notices on the caller's connection, then its end."""
@@ -240,22 +250,27 @@ class Jobs:
             task.cancel()
         await asyncio.gather(*watching, return_exceptions=True)
 
-    async def _asked(self, method: str, plan: Plan, arguments: Mapping[str, object], caller: api.Caller) -> object:
-        given = {name: value for name, value in arguments.items() if name not in (REQUEST_ID, VALIDATE_ONLY)}
-        locks = dict(plan.locks(given))
-        if arguments.get(VALIDATE_ONLY) is True:
-            return await self._validated(caller, locks, list(plan.stages(given)))
-        request = arguments.get(REQUEST_ID)
-        if not isinstance(request, str):
-            raise api.Refused(f"{method}.{REQUEST_ID}:type")
-        job = secrets.token_hex(runs.ID_HEX // 2)
+    def admitted(
+        self,
+        job: str,
+        method: str,
+        given: Mapping[str, object],
+        request: str,
+        caller: api.Caller,
+        approval: str,
+        connection: sqlite3.Connection,
+    ) -> api.Refused | None:
+        """job admitted as method of given, the request of caller, by approval, in the transaction connection is in:
+        None where its row, its lock rows and its audit row are written, else the refusal, its audit row written."""
+        locks = dict(self.plans[method].locks(given))
         said = json.dumps(given, sort_keys=True, separators=(",", ":"))
-        admit = functools.partial(_admit, self.audit, job, method, said, request, locks, caller, self.clock())
-        taken = await self.store.write(admit)
+        taken = _admit(self.audit, job, method, said, request, locks, caller, self.clock(), connection, approval)
         if isinstance(taken, _Refusal):
-            raise api.Refused(taken.code, **taken.facts)
-        if not taken.made:
-            return {"id": taken.job, "state": taken.state}
+            return api.Refused(taken.code, **taken.facts)
+        return None if taken.made else api.Refused("request.reused")
+
+    async def launch(self, job: str, method: str, given: Mapping[str, object]) -> dict[str, object]:
+        """The job admitted started through the starter, its inputs in its folder, and watched: its ID and state."""
         import asyncio
 
         try:
@@ -269,6 +284,30 @@ class Jobs:
         await self.store.write(functools.partial(_running, job))
         self._watch(job)
         return {"id": job, "state": "running"}
+
+    async def _asked(
+        self, method: str, verb: str | None, plan: Plan, arguments: Mapping[str, object], caller: api.Caller
+    ) -> object:
+        given = {name: value for name, value in arguments.items() if name not in (REQUEST_ID, VALIDATE_ONLY)}
+        locks = dict(plan.locks(given))
+        if arguments.get(VALIDATE_ONLY) is True:
+            return await self._validated(caller, locks, list(plan.stages(given)))
+        request = arguments.get(REQUEST_ID)
+        if not isinstance(request, str):
+            raise api.Refused(f"{method}.{REQUEST_ID}:type")
+        if self.gate is not None:
+            answered = await self.gate(method, verb, given, request, caller)
+            if answered is not None:
+                return answered
+        job = secrets.token_hex(runs.ID_HEX // 2)
+        said = json.dumps(given, sort_keys=True, separators=(",", ":"))
+        admit = functools.partial(_admit, self.audit, job, method, said, request, locks, caller, self.clock())
+        taken = await self.store.write(admit)
+        if isinstance(taken, _Refusal):
+            raise api.Refused(taken.code, **taken.facts)
+        if not taken.made:
+            return {"id": taken.job, "state": taken.state}
+        return await self.launch(job, method, given)
 
     async def _validated(self, caller: api.Caller, locks: Locks, stages: list[str]) -> object:
         checked = await self.store.read(functools.partial(_checked, caller, locks))
@@ -481,12 +520,13 @@ def _admit(
     caller: api.Caller,
     now: int,
     connection: sqlite3.Connection,
+    approval: str | None = None,
 ) -> _Taken | _Refusal:
     device, admitted = _asker(caller, connection)
     role = None if caller.role is None else str(caller.role)
 
     def refused(code: str, **facts: str) -> _Refusal:
-        audit(connection, Act(device, role, method, None, code))
+        audit(connection, Act(device, role, method, None, code, approval))
         return _Refusal(code, facts)
 
     if not admitted:
@@ -498,15 +538,15 @@ def _admit(
     if held:
         return refused("lock.held", holder=held[0])
     connection.execute(
-        "INSERT INTO jobs (id, kind, state, device, request_id, arguments, created_at) "
-        "VALUES (?, ?, 'admitted', ?, ?, ?, ?)",
-        (job, method, device, request, arguments, now),
+        "INSERT INTO jobs (id, kind, state, device, request_id, arguments, approval, created_at) "
+        "VALUES (?, ?, 'admitted', ?, ?, ?, ?, ?)",
+        (job, method, device, request, arguments, approval, now),
     )
     connection.executemany(
         "INSERT INTO job_locks (job, resource, mode) VALUES (?, ?, ?)",
         [(job, resource, str(mode)) for resource, mode in sorted(locks.items())],
     )
-    audit(connection, Act(device, role, method, job, "admitted"))
+    audit(connection, Act(device, role, method, job, "admitted", approval))
     return _Taken(job, "admitted", True)
 
 

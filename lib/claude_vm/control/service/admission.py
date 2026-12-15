@@ -23,6 +23,7 @@ from claude_vm.control import names
 from claude_vm.control.names import Role
 from claude_vm.control.service import api
 from claude_vm.control.service.api import ATTACH, HELLO, Caller, Operation
+from claude_vm.control.service.approvals import APPROVE, GET
 from claude_vm.control.service.health import HEALTH
 from claude_vm.control.service.jobs import FOLLOW
 from claude_vm.control.service.schedule import KICK
@@ -96,7 +97,7 @@ KINDS: Final = MappingProxyType(
         Kind.EDITOR: Methods(frozenset({HELLO})),
     }
 )
-PAGE: Final = Methods(frozenset({HELLO, HEALTH}), persons=True)
+PAGE: Final = Methods(frozenset({HELLO, HEALTH, GET, APPROVE}), persons=True)
 
 Seat = tuple[Role, Kind | None]
 

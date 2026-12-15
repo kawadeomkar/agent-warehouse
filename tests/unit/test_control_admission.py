@@ -44,7 +44,7 @@ TABLE = {
     ("bridge", "computer"): FOLLOWS,
     ("bridge", "agent"): FOLLOWS,
     ("bridge", "editor"): ["hello"],
-    ("service", None): sorted([*PERSONS, "health"]),
+    ("service", None): sorted([*PERSONS, "approval.approve", "approval.get", "health"]),
 }
 BARRED = {
     "administrator": ["init"],

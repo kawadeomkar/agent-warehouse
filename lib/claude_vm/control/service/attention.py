@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Final, Protocol
 
 from claude_vm.control import names
 from claude_vm.control.names import Role
-from claude_vm.control.service import schedule
+from claude_vm.control.service import approvals, schedule
 from claude_vm.schema import patterns, printer
 from claude_vm.schema.words import VERBS, Line
 from claude_vm.text import one_line
@@ -31,6 +31,7 @@ FIELD_LIMIT: Final = 120
 LINE_LIMIT: Final = 400
 SEALED: Final = "sealed"
 UNREAD: Final = "seal.unread"
+COPIED: Final = "passkey.copied"
 JOBS: Final = "jobs"
 CONTROLLER: Final = "controller"
 STATUS: Final = "status"
@@ -40,11 +41,20 @@ SEALED_SAID: Final = (
     "the controller is sealed: nothing scheduled runs and no job is given a secret until the store is unlocked"
 )
 UNREAD_SAID: Final = "the controller cannot tell whether its store is sealed: the key holder did not answer"
+COPIED_SAID: Final = (
+    "passkey {passkey} of {device} signed with a counter that did not rise: it may have been copied, so revoke it and "
+    "enrol a new one"
+)
 _DIGITS: Final = re.compile(r"[0-9]+")
 _LOGS: Final = VERBS["logs"]
 _ENDED: Final = (
     f"SELECT id, kind, state, device, request_id FROM jobs WHERE state IN ({', '.join('?' * (1 + len(FAILED)))}) "
     "ORDER BY coalesce(ended_at, created_at), created_at, id"
+)
+_COPIED: Final = (
+    "SELECT DISTINCT audit.subject, devices.name FROM audit "
+    "JOIN passkeys ON audit.subject = ? || lower(hex(passkeys.id)) JOIN devices ON devices.id = passkeys.device "
+    "WHERE audit.outcome = ? AND passkeys.revoked_at IS NULL ORDER BY audit.subject"
 )
 
 
@@ -97,14 +107,20 @@ def documented(documents: Mapping[str, object]) -> list[Item]:
     return items
 
 
-def stored(sealed: bool | None, ended: Sequence[tuple[str, str, str]]) -> list[Item]:
-    """The items the store and the seal say: the controller sealed, or its seal unread (None), and each job of ended,
-    one that ended failed or lost, with the command that shows its log."""
+def stored(
+    sealed: bool | None, ended: Sequence[tuple[str, str, str]], copied: Sequence[tuple[str, str]] = ()
+) -> list[Item]:
+    """The items the store and the seal say: the controller sealed, or its seal unread (None), each job of ended, one
+    that ended failed or lost, with the command that shows its log, and each passkey of copied, by its audit subject and
+    its device, one not revoked whose counter did not rise."""
     items = [Item(SEALED, CONTROLLER, line("problem", SEALED_SAID))] if sealed else []
     items += [Item(UNREAD, CONTROLLER, line("problem", UNREAD_SAID))] if sealed is None else []
     for job, kind, state in ended:
         said = f"job {job}, {kind}, ended {state}"
         items.append(Item(f"{JOBS}.{state}", job, line("problem", said, _logs(job))))
+    for passkey, device in copied:
+        said = COPIED_SAID.format(passkey=passkey.removeprefix(approvals.PASSKEY)[:16], device=device)
+        items.append(Item(COPIED, passkey, line("problem", said)))
     return items
 
 
@@ -139,10 +155,11 @@ class Attention:
 
     async def items(self) -> list[Item]:
         """Every item now, ranked by level as status ranks them, each with its dismissal where it has one."""
-        newest, ended, marks = await self.store.read(_known)
+        newest, ended, copied, marks = await self.store.read(_known)
         sealed = await self._sealed()
         said = await self.documents.read(newest[0]) if newest is not None else {}
-        items = sorted([*stored(sealed, ended), *documented(said)], key=lambda item: LEVELS.index(item.line["level"]))
+        listed = [*stored(sealed, ended, copied), *documented(said)]
+        items = sorted(listed, key=lambda item: LEVELS.index(item.line["level"]))
         return [replace(item, dismissed_at=marks.get((item.kind, item.machine))) for item in items]
 
     async def _sealed(self) -> bool | None:
@@ -186,10 +203,11 @@ def _kind(host: str, kept: Mapping[str, str | None]) -> str:
 
 def _known(
     connection: sqlite3.Connection,
-) -> tuple[tuple[str, int] | None, list[tuple[str, str, str]], dict[tuple[str, str], int]]:
+) -> tuple[tuple[str, int] | None, list[tuple[str, str, str]], list[tuple[str, str]], dict[tuple[str, str], int]]:
     ended = failures(connection.execute(_ENDED, (schedule.SUCCEEDED, *FAILED)).fetchall())
+    copied = connection.execute(_COPIED, (approvals.PASSKEY, approvals.COUNTER)).fetchall()
     marks = connection.execute("SELECT kind, machine, dismissed_at FROM attention_marks").fetchall()
-    return newest_read(connection), ended, {(kind, machine): at for kind, machine, at in marks}
+    return newest_read(connection), ended, copied, {(kind, machine): at for kind, machine, at in marks}
 
 
 def _dismissed(kind: str, machine: str, now: int, connection: sqlite3.Connection) -> None:

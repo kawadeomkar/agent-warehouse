@@ -34,6 +34,7 @@ TABLES = {
     "devices",
     "sessions",
     "settings",
+    "passkeys",
     "approvals",
     "jobs",
     "job_locks",

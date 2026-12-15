@@ -45,16 +45,30 @@ CREATE TABLE settings (
     value TEXT NOT NULL,
     changed_at INTEGER NOT NULL
 ) STRICT;
+CREATE TABLE passkeys (
+    id BLOB PRIMARY KEY,
+    device INTEGER NOT NULL REFERENCES devices (id),
+    credential BLOB NOT NULL,
+    counter INTEGER NOT NULL CHECK (counter >= 0),
+    backup_eligible INTEGER NOT NULL CHECK (backup_eligible IN (0, 1)),
+    backed_up INTEGER NOT NULL CHECK (backed_up IN (0, 1)),
+    added_at INTEGER NOT NULL,
+    revoked_at INTEGER
+) STRICT;
 CREATE TABLE approvals (
     id TEXT PRIMARY KEY,
     device INTEGER NOT NULL REFERENCES devices (id),
+    role TEXT NOT NULL,
+    request_id TEXT NOT NULL,
     operation TEXT NOT NULL,
     digest BLOB NOT NULL,
     nonce BLOB NOT NULL,
-    state TEXT NOT NULL,
+    state TEXT NOT NULL CHECK (state IN ('pending', 'consumed')),
     expires_at INTEGER NOT NULL,
-    consumed_at INTEGER
+    consumed_at INTEGER,
+    passkey BLOB REFERENCES passkeys (id)
 ) STRICT;
+CREATE UNIQUE INDEX approvals_request ON approvals (device, request_id);
 CREATE TABLE jobs (
     id TEXT PRIMARY KEY,
     kind TEXT NOT NULL,

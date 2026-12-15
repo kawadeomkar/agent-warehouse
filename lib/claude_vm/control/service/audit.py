@@ -228,7 +228,16 @@ class Trail:
 
     def job(self, connection: sqlite3.Connection, act: jobs.Act) -> None:
         """jobs' Audit: act's row, in the transaction connection is in; its copy sent once that has ended."""
-        entry = Entry(act.device, _account(act.role, None), act.method, act.outcome, job=act.job)
+        entry = Entry(
+            act.device,
+            _account(act.role, None),
+            act.method,
+            act.outcome,
+            act.subject,
+            act.job,
+            act.approval,
+            act.detail,
+        )
         append(entry, self.clock(), connection)
         with contextlib.suppress(RuntimeError):
             self._loop.call_soon_threadsafe(self._kick)
