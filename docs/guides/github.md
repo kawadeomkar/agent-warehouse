@@ -8,8 +8,9 @@ Each deploy clones your GitHub repositories onto the VM and signs `gh` in there,
 `github_projects`, a setting of the fleet's, is a list of repository names. Leave it empty and every repository
 owned by `github_username` (which `aw init` writes from its `--github-user`) is cloned; list names to clone only
 those. With `github_username` empty - `aw init` asked for it and you pressed Enter - a deploy clones nothing and
-goes on: the rest of the VM is set up, `gh` signed in as below, and the run says once, under NEXT STEPS and in
-`aw status`, what to set: `aw settings github_username --value <account>`. A `github_projects` list or a VM's
+goes on: the rest of the VM is set up, `gh` signed in as below, a `git_user_name` or `git_user_email` you set
+written, and the run says once, under NEXT STEPS and in `aw status`, what to set:
+`aw settings github_username --value <account>`. A `github_projects` list or a VM's
 `--repos` is refused while it is empty, since there is no account to compare its names with. Forks and archived
 repositories are skipped unless `github_projects_include_forks` /
 `github_projects_include_archived` are true, and `github_projects_exclude` always wins. One VM can have a list of its

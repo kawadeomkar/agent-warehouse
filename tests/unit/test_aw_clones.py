@@ -534,6 +534,25 @@ def test_with_no_github_user_the_step_reads_nothing_ends_skipped_and_says_one_li
     assert checked.verdict == "would not change", checked
 
 
+def test_with_no_github_user_an_identity_set_here_is_written_the_step_ends_done_and_a_second_run_skips(
+    job, reach, heard_at
+):
+    made, heard = reach(identity={"user.email": "w@example.com"}), _heard(job)
+    url, seen = heard_at
+    settings = _settings(url, github_username="", git_user_name="Dev Eloper", git_user_email="dev@example.com")
+    ctx = _ctx(job, made, settings)
+    (checked,) = asyncio.run(step.check_steps(ctx, [Clones(python="python3")]))
+    assert checked.verdict == "would change" and checked.difference.wanted == "git's user.name and user.email set"
+    ran = asyncio.run(step.run_steps(ctx, [Clones(python="python3", meta=f"{url}/meta")]))
+    assert ran == step.Ran("succeeded", (("clones", True),)), ran
+    assert [event.data.get("outcome") for event in heard if event.kind == "step"] == [None, "done"]
+    assert _next(heard) == f"alpha: {checkouts_unnamed(github.wanted(ctx).configure_command)}"
+    assert (_git(made, "user.name"), _git(made, "user.email")) == (["Dev Eloper"], ["dev@example.com"])
+    assert seen == [] and _there(made) == []
+    again = asyncio.run(step.run_steps(_ctx(job, made, settings), [Clones(python="python3")]))
+    assert again == step.Ran("succeeded", (("clones", False),)), again
+
+
 def test_with_no_github_user_the_line_names_the_host_where_one_is_due(job, reach):
     ctx = _ctx(job, reach(), _settings("http://127.0.0.1:1", github_username="", host_flag="nuc"))
     state = asyncio.run(Clones(python="python3").probe(ctx))
