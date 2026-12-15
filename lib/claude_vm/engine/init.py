@@ -1694,7 +1694,9 @@ async def _node(shell: Shell, address: str, way_on: str) -> str:
 
 
 def _unanswered(address: str, result: runner.Result, way_on: str) -> str:
-    return f"root SSH to {address} did not answer as asked ({_why(result)}), so init makes nothing there: {way_on}"
+    api = said("{init} makes it through Proxmox's API as an administrator", {"init": _init(api_login=True)})
+    unanswered = f"root SSH to {address} did not answer as asked ({_why(result)})"
+    return f"{unanswered}, so init makes nothing there: {way_on}; or {api}"
 
 
 async def _picked(asking: _Asking, what: str, names: Sequence[str], node: str, default: str) -> str:
