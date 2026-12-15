@@ -93,11 +93,13 @@ def github_login_report(facts: Facts) -> dict[str, object]:
 
 
 def checkouts_unnamed(configure_command: str) -> str:
-    """The line of a machine whose checkouts are passed over, github_username naming no GitHub account: the setting,
-    how it is set, and configure_command, which then clones them. A command that ends the line has no full stop."""
+    """The line of a machine whose checkouts and derived git identity are passed over, github_username naming no
+    GitHub account: the setting, how it is set, and configure_command, which then clones them. A command that ends the
+    line has no full stop."""
     return (
-        "no repository is cloned, as github_username names no GitHub account: name the account whose repositories are"
-        f" cloned with aw settings github_username --value followed by its name, then run {configure_command}"
+        "no repository is cloned and no git identity is derived, as github_username names no GitHub account: name the"
+        " account whose repositories are cloned with aw settings github_username --value followed by its name, then run"
+        f" {configure_command}"
     )
 
 

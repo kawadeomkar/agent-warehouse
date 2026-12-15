@@ -170,7 +170,8 @@ Commits need an identity. `git_user_name` and `git_user_email` are written to `~
 left empty, each is derived only where `~/.gitconfig` has none, so an identity you set on the VM stays: the display
 name (or login) and GitHub's noreply address, `<id>+<login>@users.noreply.github.com`, of the account the token
 belongs to, or of `github_username` without one, so no private email lands in commits by default. An organisation
-gives none, which the run says: set the two, or sign gh in as yourself.
+gives none, which the run says: set the two, or sign gh in as yourself. With `github_username` empty nothing is
+derived, even where gh is signed in, and the run's line about it says so: set the two, or name the account.
 
 ## Cloning over SSH
 
