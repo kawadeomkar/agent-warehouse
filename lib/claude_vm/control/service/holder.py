@@ -25,9 +25,9 @@ STEP: Final = 5.0
 
 
 def devices(connection: sqlite3.Connection) -> list[dict[str, object]]:
-    """Every device of the store, revoked ones too, as devices.set takes them."""
-    rows = connection.execute("SELECT name, kind, revoked_at IS NOT NULL FROM devices ORDER BY name")
-    return [{"device": name, "kind": kind, "revoked": bool(revoked)} for name, kind, revoked in rows]
+    """The store's devices not revoked, as devices.set takes them: the key holder reads a device absent as revoked."""
+    rows = connection.execute("SELECT name, kind FROM devices WHERE revoked_at IS NULL ORDER BY name")
+    return [{"device": name, "kind": kind, "revoked": False} for name, kind in rows]
 
 
 class Holder:

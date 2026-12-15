@@ -106,9 +106,10 @@ owns; only then does it give the report the parts left out, so a report that fai
 same module, which imports the standard library and `names.py` alone, so the updater reads it by its path and runs it
 again before it writes (`tests/unit/test_control_keyfiles.py`). A revoke is the writer's one caller so far; the cards to come do
 the rest: the enrolment refuses a name or key out of form where it enters and holds which machines each editor device
-opens (L35), the service calls the writer's start, which sends both files where either differs from the store, and
-writes each part left out to its log and an audit row (L34, L6), the updater's request writes the files (L15), and the
-controller's role installs the bridge as a wrapper that runs it under `python3 -I -S` and `sshd`'s configuration (L17).
+opens (L35), the updater's request that writes the files is L34a's, the service's parts are given the writer, sending
+to that request, and call its start, which sends both files where either differs from the store, and writes each part
+left out to its log and an audit row (L46, L6); until then the service's revoke hands the rewrite to a stand-in that
+refuses, and the controller's role installs the bridge as a wrapper that runs it under `python3 -I -S` and `sshd`'s configuration (L17).
 
 The service's store is `lib/claude_vm/control/service/store.py`: one SQLite file in the service's state directory, on
 one connection that one worker thread owns, which the loop awaits, so every call to it is serial and a commit's fsync
@@ -353,20 +354,27 @@ socket units' names (`LISTEN_PID`, `LISTEN_FDS`, `LISTEN_FDNAMES`), each a strea
 nothing else handed, since `uvicorn --uds` would make the page's socket and then set it to 0666. On one event loop
 it serves the API's JSON-RPC on the first and the page's application on the second through uvicorn, with h11 alone, no
 WebSocket, no lifespan, no proxy headers taken and its own signal handling left to the service, sends `READY=1` once
-both listen, and at SIGTERM closes both without removing either path. One function composes the service's parts (the
+both listen, and at SIGTERM says `STOPPING=1` and ends the page's streams as the stop begins, so a page left open
+costs the stop no grace, then closes both sockets without removing either path. A part that cannot start (a socket
+handed that is none, a store it cannot use, an account the controller's role did not make) is said in one line, and
+the service exits 1. One function composes the service's parts (the
 store, the audit trail, the key holder's side, the jobs and their units, the scheduler, the health record, the API and
 admission), which the cards that wire more into it extend. The key holder keeps the device table in memory only, so the
-service gives it the whole table (`devices.set`) on every connection it makes to it, holds one connection open from its
+service gives it the devices not revoked (`devices.set`; it reads a device absent as revoked, so the table never grows
+with the revoked) on every connection it makes to it, holds one connection open from its
 start and makes another after the key holder ends one, so a key holder started again is given the table at once; a
 revoke the key holder was not told within its bound is followed by the table on a connection of its own
 (`lib/claude_vm/control/service/holder.py`). A device may have no SSH key, a phone that only uses the page, and is then
-left out of the key files; a device that uses the page has its tailnet node's stable ID (`tests/unit/test_control_service.py`).
+left out of the key files; a device that uses the page has its tailnet node's stable ID, which only a `computer` may
+have (a phone is one), unique among the devices not revoked, so a revoked phone's node can be enrolled again
+(`tests/unit/test_control_service.py`, `tests/unit/test_control_store.py`).
 
 The page's shell is `lib/claude_vm/control/service/page/`. The guard is plain ASGI middleware around the whole
 application: a request is admitted only where it holds one `X-Forwarded-For`, an address, and one `X-Forwarded-Host`,
 the control VM's name, as Serve sends them, and `tailscale whois --json` for that address, run as a child within a
-bound and its answer kept 60 seconds, names a node of a person's (a tagged node, `tagged-devices`, or one with no login
-is refused) whose stable ID is a device's not revoked, looked up at every request, so a revoke holds at once; every
+bound, names a node of a person's (a tagged node, `tagged-devices`, or one with no login is refused) whose stable ID
+is a device's not revoked, looked up at every request, so a revoke holds at once. Only a clear answer is kept 60
+seconds, a node or `peer not found`; any other failure is asked again at the next request. Every
 answer, a refusal too, carries the policy headers (a content security policy of the page's own origin with Trusted
 Types required, `nosniff`, no referrer, the opener and resource policies of the same origin, passkeys to the page
 alone, `no-store`). A session is a random token in a `__Host-` cookie (`Secure`, `HttpOnly`, `SameSite=Strict`,
@@ -375,10 +383,16 @@ session's only from that node, its device being that node's. A POST is taken onl
 and the name, and `Sec-Fetch-Site: same-origin`, and its own content type; nothing changes on a GET; a body is at most
 64 KiB. Every method the page asks is served by `Api.dispatch` under the session's caller, so admission's refusals and
 their audit rows hold for the page as for the socket. A value posted for the key holder, a secret or a job's input, is
-handed to its `secret.put` or `input.put` and kept in no row, log line or audit row: the act's row names the secret, its
-value never. A job's events stream as server-sent events written by hand from the follower in the same process,
-admitted as `job.follow` is: a retry, numbered frames, a heartbeat every 15 seconds as a real event, and the job's end
-with its state, resumed from the browser's `Last-Event-ID`, or else the query's `after`. One Jinja2 environment serves
+handed to its `secret.put` or `input.put` only where the key holder's own table of methods by device kind gives the
+session's device that method (the service reaches the key holder under its own role, so the key holder's check by kind
+never runs for the page), and kept in no row, log line or audit row: the act's row names the secret, its value never;
+a refusal is answered in the API's error shape, and a failure's type name given to the service's fault line. A job's
+events stream as server-sent events written by hand from the follower in the same process, admitted as `job.follow`
+is: a retry, numbered frames, a heartbeat every 15 seconds as a real event, and the job's end with its state, resumed
+from the browser's `Last-Event-ID`, or else the query's `after`. A stream is held under its device as the bridge's
+connections are, so a revoke ends it at once; it asks for its session again at each heartbeat and ends, with no end of
+the job's, once the session no longer admits it (an expiry); and a device holds at most 8 at once, the next refused
+with 429, so one device's tabs never take uvicorn's 64 connections from the rest. One Jinja2 environment serves
 every template, autoescape on whatever a template's name and an undefined value an error, and no template marks a value
 safe or puts one in a script, a style, an event or style attribute or a URL (`tests/unit/test_control_page.py`). The
 page has no screen of its own yet: those are the cards after it.

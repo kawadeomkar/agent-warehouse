@@ -7,12 +7,12 @@ from __future__ import annotations
 
 import functools
 import urllib.parse
-from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from collections.abc import AsyncGenerator, Awaitable, Callable
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Protocol
 
-from claude_vm.control.keys.service import INPUT_PUT, PUT
+from claude_vm.control.keys.service import DEVICE_METHODS, ERRORS, INPUT_PUT, PUT
 from claude_vm.control.service import api
 from claude_vm.control.service.audit import ADMITTED
 from claude_vm.control.service.jobs import FOLLOW, UNKNOWN
@@ -34,6 +34,7 @@ JSON: Final = "application/json"
 EVENTS: Final = "text/event-stream"
 SAME_ORIGIN: Final = "same-origin"
 INTERNAL: Final = "internal"
+BUSY: Final = 429
 
 Act = Callable[[api.Caller, str, str, str | None], Awaitable[None]]
 
@@ -49,7 +50,8 @@ class Keys(Protocol):
 @dataclass(frozen=True)
 class Page:
     """What the page serves from: the control VM's full name, the API, admission, the jobs, the key holder, the audit
-    trail's act for what the page serves itself, whois, and the stream's heartbeat in seconds."""
+    trail's act for what the page serves itself, whois, the stream's heartbeat in seconds, the fault hook given each
+    failure behind a value handed on, and the streams open."""
 
     name: str
     api: api.Api
@@ -59,6 +61,16 @@ class Page:
     act: Act
     whois: Callable[[str], Awaitable[str | None]]
     heartbeat: float = stream.HEARTBEAT
+    fault: Callable[[str, BaseException], None] | None = None
+    streams: stream.Streams = field(default_factory=stream.Streams)
+
+
+def refusal(code: str) -> dict[str, object]:
+    """The error object of a code the key holder answers, in the API's shape; internal for a code it has not got."""
+    known = ERRORS.get(code)
+    if known is None:
+        return refusal(INTERNAL)
+    return {"code": known.number, "message": known.message, "data": {"code": code}}
 
 
 def environment(folder: Path = TEMPLATES) -> jinja2.Environment:
@@ -128,6 +140,9 @@ def application(page: Page) -> guard.App:
         status = posted(request, FORM)
         if status is not None:
             return refused(status)
+        kind = None if caller.device is None else await page.admission.kind(caller.device)
+        if kind is None or method not in DEVICE_METHODS[kind]:
+            return refused(403)
         given = form(await request.body(), wanted)
         if given is None:
             return refused(400)
@@ -139,10 +154,31 @@ def application(page: Page) -> guard.App:
             outcome = ADMITTED
         except api.Refused as error:
             outcome = error.code
-        except Exception:
+        except Exception as error:
             outcome = INTERNAL
+            if page.fault is not None:
+                page.fault(method, error)
         await page.act(caller, method, outcome, given["name"] if outcome == ADMITTED else None)
-        return JSONResponse({"result": {}} if outcome == ADMITTED else {"error": {"code": outcome}})
+        return JSONResponse({"result": {}} if outcome == ADMITTED else {"error": refusal(outcome)})
+
+    async def streamed(request: Request, device: str, job: str, after: int) -> AsyncGenerator[bytes]:
+        holding = page.streams.open(device)
+        if holding is None:
+            return
+        page.admission.hold(device, holding)
+
+        async def admitted() -> bool:
+            return await caller_of(request) is not None
+
+        state = functools.partial(page.jobs.state, job)
+        frames = stream.frames(page.jobs.follow(job, after), state, admitted, holding.closed, page.heartbeat)
+        try:
+            async for chunk in frames:
+                yield chunk
+        finally:
+            await frames.aclose()
+            page.admission.drop(device, holding)
+            page.streams.left(device, holding)
 
     async def events(request: Request) -> Response:
         caller = await caller_of(request)
@@ -155,10 +191,11 @@ def application(page: Page) -> guard.App:
         if after is None:
             return refused(400)
         why = await page.jobs.followable(job, caller)
-        if why is not None:
+        if why is not None or caller.device is None:
             return refused(404 if why == UNKNOWN else 403)
-        frames = stream.frames(page.jobs.follow(job, after), functools.partial(page.jobs.state, job), page.heartbeat)
-        return StreamingResponse(frames, media_type=EVENTS)
+        if page.streams.held(caller.device) >= page.streams.most:
+            return refused(BUSY)
+        return StreamingResponse(streamed(request, caller.device, job, after), media_type=EVENTS)
 
     routes = [
         Route("/call/{method}", call, methods=["POST"]),

@@ -58,9 +58,13 @@ def take(environ: Mapping[str, str], pid: int, first: int = FIRST) -> dict[str, 
         raise Refused(f"systemd hands the service {API} and {PAGE}, and nothing else.")
     taken: dict[str, socket.socket] = {}
     for offset, name in enumerate(named):
-        handed = socket.socket(fileno=first + offset)
-        taken[name] = handed
-        if handed.family != socket.AF_UNIX or handed.type != socket.SOCK_STREAM:
+        try:
+            handed = socket.socket(fileno=first + offset)
+        except OSError:
+            handed = None
+        else:
+            taken[name] = handed
+        if handed is None or handed.family != socket.AF_UNIX or handed.type != socket.SOCK_STREAM:
             for each in taken.values():
                 each.detach()
             raise Refused(f"{name} is no stream socket of the file system's.")
@@ -103,31 +107,37 @@ def _server(settings: uvicorn.Config) -> uvicorn.Server:
 async def serve(
     served: api.Api,
     admit: api.Admit,
-    app: App,
+    page: Page,
     sockets: Mapping[str, socket.socket],
     stop: asyncio.Event,
     ready: Callable[[], None] = lambda: None,
+    stopping: Callable[[], None] = lambda: None,
 ) -> None:
-    """The API on the API's socket and app on the page's, on the running loop, until stop is set or the page's server
-    ends; ready is called once both listen. Neither socket's path is removed."""
+    """The API on the API's socket and page's application on the page's, on the running loop, until stop is set or the
+    page's server ends; ready is called once both listen, and stopping, the page's streams ended, as the stop begins.
+    Neither socket's path is removed."""
     import asyncio
 
-    server = _server(config(app))
+    from claude_vm.control.service.page import app
+
+    server = _server(config(app.application(page)))
     listening = await api.serve(sockets[API], served, admit)
-    page = asyncio.create_task(server.serve(sockets=[sockets[PAGE]]))
+    serving = asyncio.create_task(server.serve(sockets=[sockets[PAGE]]))
     try:
-        while not server.started and not page.done():
+        while not server.started and not serving.done():
             await asyncio.sleep(STEP)
-        if not page.done():
+        if not serving.done():
             ready()
             stopped = asyncio.create_task(stop.wait())
-            await asyncio.wait({page, stopped}, return_when=asyncio.FIRST_COMPLETED)
+            await asyncio.wait({serving, stopped}, return_when=asyncio.FIRST_COMPLETED)
             stopped.cancel()
     finally:
+        stopping()
+        page.streams.close()
         server.should_exit = True
         listening.close()
         listening.close_clients()
-        await page
+        await serving
         await listening.wait_closed()
 
 
@@ -170,33 +180,35 @@ def parts(opened: Store, trail: Trail, name: str, release: str) -> Parts:
     from claude_vm.control.service.page import app as page_app
     from claude_vm.control.service.page import guard
 
+    try:
+        roles = admission.accounts()
+    except (KeyError, ValueError) as error:
+        raise Refused(f"The service's accounts are not as the controller's role makes them: {error}") from None
     keys = holder.Holder(opened, fault=_fault("key holder"))
     made = jobs.Jobs(opened, starter.Units(), trail.job, fault=_fault("jobs"))
     scheduler = schedule.Scheduler(opened, keys.sealed, fault=_fault("schedule"))
     record = health.Health(opened, scheduler, keys.sealed, release, _no_backup)
     operations = (made.follower(), scheduler.operation(), record.operation())
     served = api.Api(release, operations, _fault("operation"), trail.refused)
-    admitted = admission.Admission(served, opened, admission.accounts(), _key_files_unwritten, revoked=keys.revoked)
-    page = page_app.Page(name, served, admitted, made, keys, trail.act, guard.Whois())
+    admitted = admission.Admission(served, opened, roles, _key_files_unwritten, revoked=keys.revoked)
+    page = page_app.Page(name, served, admitted, made, keys, trail.act, guard.Whois(), fault=_fault("page"))
     return Parts(opened, trail, keys, made, scheduler, record, served, admitted, page)
 
 
 async def run(name: str, release: str, sockets: Mapping[str, socket.socket], environ: Mapping[str, str]) -> None:
     """The service's parts made on the running loop and served until SIGTERM or SIGINT; READY=1 sent to systemd once
-    both sockets listen."""
+    both sockets listen, STOPPING=1 as the stop begins."""
     import asyncio
     import signal
 
     from claude_vm.control.job.main import notify
-    from claude_vm.control.service import audit, store
-    from claude_vm.control.service.page import app as page_app
 
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     for number in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(number, stop.set)
-    async with await store.Store.open() as opened:
-        made = parts(opened, await audit.Trail.open(opened, fault=_fault("audit")), name, release)
+    async with await _store() as opened:
+        made = parts(opened, await _trail(opened), name, release)
         try:
             try:
                 await made.keys.push()
@@ -206,13 +218,35 @@ async def run(name: str, release: str, sockets: Mapping[str, socket.socket], env
             await made.jobs.recover()
             made.scheduler.start(made.api)
             ready = functools.partial(notify, "READY=1", environ)
-            await serve(made.api, made.admission.admit, page_app.application(made.page), sockets, stop, ready)
+            stopping = functools.partial(notify, "STOPPING=1", environ)
+            await serve(made.api, made.admission.admit, made.page, sockets, stop, ready, stopping)
         finally:
-            notify("STOPPING=1", environ)
             await made.scheduler.aclose()
             await made.jobs.aclose()
             await made.keys.aclose()
             await made.trail.aclose()
+
+
+async def _store() -> Store:
+    import sqlite3
+
+    from claude_vm.control.service import store
+
+    try:
+        return await store.Store.open()
+    except (store.Unusable, sqlite3.DatabaseError, OSError) as error:
+        raise Refused(f"The service's store cannot be used: {error}") from None
+
+
+async def _trail(opened: Store) -> Trail:
+    import sqlite3
+
+    from claude_vm.control.service import audit
+
+    try:
+        return await audit.Trail.open(opened, fault=_fault("audit"))
+    except sqlite3.DatabaseError as error:
+        raise Refused(f"The service's audit trail cannot be read: {error}") from None
 
 
 def main(argv: Sequence[str] | None = None, environ: Mapping[str, str] = os.environ) -> int:

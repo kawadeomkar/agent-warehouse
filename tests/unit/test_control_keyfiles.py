@@ -101,16 +101,20 @@ def test_a_device_s_line_in_its_exact_form_for_each_file() -> None:
         keyfiles.jump_line(EDITOR, [])
 
 
-def _put(devices: Iterable[tuple[str, str, str, int | None]], connection: sqlite3.Connection) -> None:
+def _put(devices: Iterable[tuple[str, str, str | None, int | None]], connection: sqlite3.Connection) -> None:
     for name, kind, key, revoked in devices:
+        fingerprint, node = (f"SHA256:{name}", None) if key is not None else (None, f"n{name}")
         connection.execute(
-            "INSERT INTO devices (name, kind, public_key, fingerprint, added_at, revoked_at) VALUES (?, ?, ?, ?, 0, ?)",
-            (name, kind, key, f"SHA256:{name}", revoked),
+            "INSERT INTO devices (name, kind, public_key, fingerprint, node, added_at, revoked_at) "
+            "VALUES (?, ?, ?, ?, ?, 0, ?)",
+            (name, kind, key, fingerprint, node, revoked),
         )
 
 
 @contextlib.asynccontextmanager
-async def _store(tmp_path: Path, more: Sequence[tuple[str, str, str, int | None]] = ()) -> AsyncIterator[store.Store]:
+async def _store(
+    tmp_path: Path, more: Sequence[tuple[str, str, str | None, int | None]] = ()
+) -> AsyncIterator[store.Store]:
     rows = [(device.name, device.kind, device.public_key, None) for device in DEVICES]
     async with await store.Store.open(tmp_path / "store.sqlite") as opened:
         await opened.write(lambda connection: _put([*rows, ("gone1", "editor", _key(4), 10), *more], connection))
@@ -141,10 +145,10 @@ def _bridge(*gone: str) -> tuple[str, ...]:
 
 
 @pytest.mark.anyio
-async def test_a_revoked_device_s_lines_are_gone_at_the_rewrite(tmp_path: Path) -> None:
+async def test_a_revoked_device_and_one_with_no_key_have_no_lines_at_the_rewrite(tmp_path: Path) -> None:
     sent: list[dict[str, tuple[str, ...]]] = []
     said: list[Left] = []
-    async with _store(tmp_path) as opened:
+    async with _store(tmp_path, [("phone1", "computer", None, None)]) as opened:
         assert await admission.Admission(api.Api("3.1.0"), opened, {}, _writer(opened, sent, said)).revoke("editor1")
     assert sent == [{BRIDGE: _bridge("editor1"), JUMP: (LINES[JUMP][1],)}]
     assert said == []

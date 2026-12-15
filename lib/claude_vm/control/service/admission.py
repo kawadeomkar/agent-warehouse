@@ -252,18 +252,26 @@ class Admission:
         stated = attachment(line)
         if stated is not None:
             device = stated.device
-            opened = {other for other in self._open.get(device, ()) if not other.is_closing()}
-            self._open[device] = opened | {connection}
+            self.hold(device, connection)
             row = await self.store.read(functools.partial(_device, device))
             if row is not None and row[1] == stated.key and row[2] is None and not connection.is_closing():
                 return Caller(self.table[Role.BRIDGE, Kind(row[0])], uid, Role.BRIDGE, device)
-            left = self._open.get(device, set()) - {connection}
-            if left:
-                self._open[device] = left
-            else:
-                self._open.pop(device, None)
+            self.drop(device, connection)
         await self.api.not_admitted(Caller(frozenset(), uid, Role.BRIDGE), ATTACH)
         return None
+
+    def hold(self, device: str, connection: Connection) -> None:
+        """connection held open under device, which its revoke closes, until dropped."""
+        opened = {other for other in self._open.get(device, ()) if not other.is_closing()}
+        self._open[device] = opened | {connection}
+
+    def drop(self, device: str, connection: Connection) -> None:
+        """connection no longer held under device."""
+        left = self._open.get(device, set()) - {connection}
+        if left:
+            self._open[device] = left
+        else:
+            self._open.pop(device, None)
 
     async def page(self, session: bytes, node: str) -> Caller | None:
         """The caller of a request of the page from the tailnet node node whose session's digest is session: its
@@ -276,6 +284,11 @@ class Admission:
         """The name of the device not revoked whose tailnet node's stable ID is node; None where there is none."""
         row = await self.store.read(functools.partial(_node, node))
         return None if row is None else row[0]
+
+    async def kind(self, device: str) -> Kind | None:
+        """The kind of device where it is not revoked; None where there is no such device."""
+        row = await self.store.read(functools.partial(_kind, device))
+        return None if row is None else Kind(row[0])
 
     async def revoke(self, device: str) -> bool:
         """Marks device revoked, closes its open connections, gives revoked the device, then rewrite the devices left,
@@ -295,6 +308,10 @@ class Admission:
 
 def _device(name: str, connection: sqlite3.Connection) -> tuple[str, str, int | None] | None:
     return connection.execute("SELECT kind, fingerprint, revoked_at FROM devices WHERE name = ?", (name,)).fetchone()
+
+
+def _kind(name: str, connection: sqlite3.Connection) -> tuple[str] | None:
+    return connection.execute("SELECT kind FROM devices WHERE name = ? AND revoked_at IS NULL", (name,)).fetchone()
 
 
 def _node(node: str, connection: sqlite3.Connection) -> tuple[str] | None:

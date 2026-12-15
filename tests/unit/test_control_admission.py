@@ -60,6 +60,7 @@ DEVICES = {
     "agent1": ("agent", "SHA256:agent1", None),
     "editor1": ("editor", "SHA256:editor1", None),
     "gone1": ("computer", "SHA256:gone1", NOW - 10),
+    "phone1": ("computer", None, None),
 }
 
 
@@ -81,10 +82,12 @@ def _api(audits: list[tuple[api.Caller, str, str]]) -> api.Api:
 
 def _put(connection: sqlite3.Connection) -> None:
     for name, (kind, fingerprint, revoked) in DEVICES.items():
+        key = None if fingerprint is None else f"ssh-ed25519 {name}"
+        node = f"n{name}" if kind == "computer" else None
         connection.execute(
             "INSERT INTO devices (name, kind, public_key, fingerprint, node, added_at, revoked_at) "
             "VALUES (?, ?, ?, ?, ?, 0, ?)",
-            (name, kind, f"ssh-ed25519 {name}", fingerprint, f"n{name}", revoked),
+            (name, kind, key, fingerprint, node, revoked),
         )
     sessions = {b"current": ("laptop1", NOW + 60), b"expired": ("laptop1", NOW), b"of-gone": ("gone1", NOW + 60)}
     for digest, (device, expires) in sessions.items():

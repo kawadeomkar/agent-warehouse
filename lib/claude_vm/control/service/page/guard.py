@@ -9,11 +9,15 @@ import json
 import re
 import time
 from collections.abc import Awaitable, Callable, MutableMapping, Sequence
-from typing import Any, Final
+from typing import TYPE_CHECKING, Any, Final
+
+if TYPE_CHECKING:
+    import asyncio
 
 FORWARDED_FOR: Final = b"x-forwarded-for"
 FORWARDED_HOST: Final = b"x-forwarded-host"
 TAGGED: Final = "tagged-devices"
+NOT_FOUND: Final = b"peer not found"
 STABLE_ID: Final = re.compile(r"[A-Za-z0-9_-]{1,64}")
 LIFE: Final = 60.0
 WAIT: Final = 5.0
@@ -46,6 +50,19 @@ Device = Callable[[str], Awaitable[str | None]]
 def node_of(said: bytes) -> str | None:
     """The stable ID of the node `whois --json` said, None where it is a tagged node, has no user's identity, or
     the answer is not of its shape."""
+    answered = _answer(said)
+    return None if answered is None else answered[0]
+
+
+def heard(code: int, said: bytes, err: bytes) -> tuple[str | None] | None:
+    """What whois's exit and output clearly say, to be kept: a node's stable ID or (None,) for no person's node, the
+    peer not found among them; None for any other failure, asked again at the next request."""
+    if code == 1 and NOT_FOUND in err:
+        return (None,)
+    return _answer(said) if code == 0 else None
+
+
+def _answer(said: bytes) -> tuple[str | None] | None:
     try:
         answer = json.loads(said)
     except ValueError:
@@ -56,13 +73,13 @@ def node_of(said: bytes) -> str | None:
         return None
     stable, tags, login = node.get("StableID"), node.get("Tags"), profile.get("LoginName")
     if tags or not isinstance(login, str) or not login or login == TAGGED:
-        return None
-    return stable if isinstance(stable, str) and STABLE_ID.fullmatch(stable) else None
+        return (None,)
+    return (stable,) if isinstance(stable, str) and STABLE_ID.fullmatch(stable) else (None,)
 
 
 class Whois:
     """The node an address of the tailnet is, by program's `whois --json` run as a child within wait seconds, each
-    answer kept life seconds by clock; a child that fails to answer in time is asked again at the next request."""
+    clear answer kept life seconds by clock; any other is asked again at the next request."""
 
     def __init__(
         self,
@@ -101,28 +118,31 @@ class Whois:
                 address,
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
-                stderr=subprocess.DEVNULL,
+                stderr=subprocess.PIPE,
             )
         except OSError:
             return None
-        said = b""
         try:
             async with asyncio.timeout(self.wait):
-                while child.stdout is not None and len(said) <= SAID_MOST:
-                    chunk = await child.stdout.read(SAID_MOST + 1 - len(said))
-                    if not chunk:
-                        break
-                    said += chunk
-                if len(said) > SAID_MOST:
-                    child.kill()
+                said, err = await asyncio.gather(_read(child, child.stdout), _read(child, child.stderr))
                 code = await child.wait()
         except TimeoutError:
             child.kill()
             await child.wait()
             return None
-        if code == 1:
-            return (None,)
-        return (node_of(said),) if code == 0 and len(said) <= SAID_MOST else None
+        return heard(code, said, err) if len(said) <= SAID_MOST and len(err) <= SAID_MOST else None
+
+
+async def _read(child: asyncio.subprocess.Process, stream: asyncio.StreamReader | None) -> bytes:
+    said = b""
+    while stream is not None and len(said) <= SAID_MOST:
+        chunk = await stream.read(SAID_MOST + 1 - len(said))
+        if not chunk:
+            break
+        said += chunk
+    if len(said) > SAID_MOST:
+        child.kill()
+    return said
 
 
 def _one(scope: Scope, name: bytes) -> str | None:

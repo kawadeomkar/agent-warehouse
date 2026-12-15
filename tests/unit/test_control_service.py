@@ -59,8 +59,9 @@ def test_the_service_takes_its_two_sockets_from_systemd_by_name_and_nothing_else
     with _folder() as folder:
         api_socket, page_socket = _listening(folder / "a"), _listening(folder / "p")
         dgram = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
-        with api_socket, page_socket, dgram:
-            for offset, made in enumerate((page_socket, api_socket, dgram)):
+        (folder / "plain").write_text("")
+        with api_socket, page_socket, dgram, (folder / "plain").open() as plain:
+            for offset, made in enumerate((page_socket, api_socket, dgram, plain)):
                 os.dup2(made.fileno(), HIGH + offset)
             said = {}
             for why, environ in refused.items():
@@ -69,7 +70,7 @@ def test_the_service_takes_its_two_sockets_from_systemd_by_name_and_nothing_else
                 said[why] = str(raised.value)
             right = {"LISTEN_PID": str(pid), "LISTEN_FDS": "2"}
             odd = {}
-            for first in (HIGH + 1, HIGH + 2):
+            for first in (HIGH + 1, HIGH + 2, HIGH + 3):
                 with pytest.raises(main.Refused) as raised:
                     main.take({**right, "LISTEN_FDNAMES": both}, pid, first)
                 odd[first - HIGH] = str(raised.value)
@@ -84,6 +85,7 @@ def test_the_service_takes_its_two_sockets_from_systemd_by_name_and_nothing_else
             for handed in taken.values():
                 handed.close()
             os.close(HIGH + 2)
+            os.close(HIGH + 3)
     assert said == {
         **dict.fromkeys(["another pid", "a count unlike the names", "none"], "systemd handed the service no sockets."),
         **dict.fromkeys(
@@ -94,6 +96,7 @@ def test_the_service_takes_its_two_sockets_from_systemd_by_name_and_nothing_else
     assert odd == {
         1: f"{names.PAGE_SOCKET_UNIT} is no stream socket of the file system's.",
         2: f"{names.API_SOCKET_UNIT} is no stream socket of the file system's.",
+        3: f"{names.API_SOCKET_UNIT} is no stream socket of the file system's.",
     }
 
 
@@ -133,6 +136,33 @@ def test_the_entry_is_started_with_the_control_vm_s_name_and_its_release_alone(
         False,
         None,
         None,
+    )
+
+
+def test_a_part_that_fails_at_start_is_said_in_one_line(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Review 495's L1: a store the service cannot use, or an account the controller's role did not make, ends the
+    start with exit 1 and one line, as a refusal of its sockets does."""
+    real = store.Store.open
+
+    def missing() -> Mapping[int, Role]:
+        raise KeyError("aw-bridge")
+
+    monkeypatch.setattr(main, "take", lambda environ, pid: {})
+    monkeypatch.setattr(admission, "accounts", missing)
+    said = {}
+    with _folder() as folder:
+        (folder / "file").write_text("")
+        for why, path in {"store": folder / "file" / "store.sqlite", "accounts": folder / "store.sqlite"}.items():
+            monkeypatch.setattr(store.Store, "open", classmethod(lambda cls, path=path: real(path)))
+            said[why] = (main.main(["--name", NAME, "--release", "3.1.0"], {}), capsys.readouterr().err)
+    unusable = f"{names.SERVICE}: The service's store cannot be used: "
+    assert said["store"][0] == 1 and said["store"][1].startswith(unusable)
+    assert said["store"][1].count("\n") == 1
+    assert said["accounts"] == (
+        1,
+        f"{names.SERVICE}: The service's accounts are not as the controller's role makes them: 'aw-bridge'\n",
     )
 
 
@@ -186,9 +216,7 @@ async def test_one_loop_serves_the_api_on_its_socket_and_the_page_on_its_own_and
             token = await session.opened(admitted.store, "phone1", "nPHONE1")
             stop = asyncio.Event()
             running = asyncio.create_task(
-                main.serve(
-                    served, admitted.admit, page_app.application(page), sockets, stop, lambda: ready.append(True)
-                )
+                main.serve(served, admitted.admit, page, sockets, stop, lambda: ready.append(True))
             )
             while not ready and not running.done():
                 await asyncio.sleep(0.02)
@@ -218,6 +246,57 @@ async def test_one_loop_serves_the_api_on_its_socket_and_the_page_on_its_own_and
 
 
 @pytest.mark.anyio
+async def test_a_stop_ends_the_page_s_streams_and_says_stopping_before_the_page_s_server_waits(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Review 495's L7: STOPPING=1 is said and every stream ended as the stop begins, so a stop with a page open
+    takes no grace; the browser resumes by Last-Event-ID from the next start. The grace is two seconds here, and the
+    stop is held to under one."""
+    monkeypatch.setattr(main, "GRACE", 2)
+    job = "3f9a0c1e7b2d4a58"
+    chunks: list[str] = []
+    marks: list[str] = []
+    with _folder() as folder:
+        sockets = {names.API_SOCKET_UNIT: _listening(folder / "a"), names.PAGE_SOCKET_UNIT: _listening(folder / "p")}
+        async with _parts(folder) as (served, admitted, page):
+            await admitted.store.write(
+                lambda connection: connection.execute(
+                    "INSERT INTO jobs (id, kind, state, request_id, arguments, created_at) "
+                    "VALUES (?, 'status', 'running', 'r1', '{}', 0)",
+                    (job,),
+                )
+            )
+            (folder / job).mkdir()
+            (folder / job / jobs.EVENTS).write_bytes(b'{"seq": 1, "kind": "a"}\n')
+            token = await session.opened(admitted.store, "phone1", "nPHONE1")
+            stop = asyncio.Event()
+            ready: list[bool] = []
+
+            def stopping() -> None:
+                marks.append(f"stopping, streams open {page.streams.held('phone1')}")
+
+            running = asyncio.create_task(
+                main.serve(served, admitted.admit, page, sockets, stop, lambda: ready.append(True), stopping)
+            )
+            while not ready and not running.done():
+                await asyncio.sleep(0.02)
+            transport = httpx2.AsyncHTTPTransport(uds=str(folder / "p"))
+            headers = {"x-forwarded-for": "100.64.0.7", "x-forwarded-host": NAME, "cookie": f"{session.COOKIE}={token}"}
+            async with httpx2.AsyncClient(transport=transport, base_url=f"http://{NAME}", timeout=10) as client:
+                async with client.stream("GET", f"/jobs/{job}/events", headers=headers) as response:
+                    async for chunk in response.aiter_text():
+                        chunks.append(chunk)
+                        if '"kind":"a"' in "".join(chunks) and not stop.is_set():
+                            began = asyncio.get_running_loop().time()
+                            stop.set()
+                    took = asyncio.get_running_loop().time() - began
+            await running
+    assert marks == ["stopping, streams open 1"]
+    assert took < 1
+    assert "".join(chunks).endswith('event: event\ndata: {"kind":"a"}\n\n')
+
+
+@pytest.mark.anyio
 async def test_one_function_makes_and_joins_the_service_s_parts_on_one_store_and_starts_nothing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -229,6 +308,7 @@ async def test_one_function_makes_and_joins_the_service_s_parts_on_one_store_and
             await trail.aclose()
     assert sorted(made.api.operations) == ["health", "hello", "job.follow", "scheduler.kick"]
     assert made.api.audit == trail.refused and made.admission.revoked == made.keys.revoked
+    assert made.page.fault is not None
     assert isinstance(made.jobs.starter, starter.Units) and made.jobs.audit == trail.job
     assert (made.page.name, made.page.api, made.page.jobs, made.page.holder) == (NAME, made.api, made.jobs, made.keys)
     assert made.scheduler.held
@@ -289,10 +369,7 @@ async def test_the_key_holder_is_given_the_devices_on_every_connection_and_again
                 stand_in.refuse = True
                 with pytest.raises(api.Refused):
                     await keys.revoked("phone1")
-    devices = [
-        {"device": "gone1", "kind": "agent", "revoked": True},
-        {"device": "phone1", "kind": "computer", "revoked": False},
-    ]
+    devices = [{"device": "phone1", "kind": "computer", "revoked": False}]
     pushed = ("devices.set", {"devices": devices})
     assert sealed is False
     assert stand_in.asked[:2] == [pushed, pushed]

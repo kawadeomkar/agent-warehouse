@@ -144,6 +144,51 @@ def test_a_new_store_has_every_table_strict_its_pragmas_and_its_marks(tmp_path) 
     assert [child.name for child in state.iterdir()] == ["store.sqlite"]
 
 
+DEVICE = "INSERT INTO devices (name, kind, public_key, fingerprint, node, added_at, revoked_at) VALUES "
+ROWS = {
+    "a key with no fingerprint": DEVICE + "('k1', 'computer', 'ssh-ed25519 k', NULL, NULL, 0, NULL)",
+    "neither a key nor a node": DEVICE + "('k2', 'computer', NULL, NULL, NULL, 0, NULL)",
+    "an editor's node": DEVICE + "('e1', 'editor', 'ssh-ed25519 e', 'SHA256:e', 'nEDITOR1', 0, NULL)",
+    "an agent's node": DEVICE + "('a1', 'agent', 'ssh-ed25519 a', 'SHA256:a', 'nAGENT1', 0, NULL)",
+    "a live device's node": DEVICE + "('p2', 'computer', NULL, NULL, 'nPHONE1', 0, NULL)",
+    "a revoked device's node": DEVICE + "('p3', 'computer', NULL, NULL, 'nGONE1', 0, NULL)",
+    "a session of no node": "INSERT INTO sessions VALUES (x'01', 1, NULL, 0, 1)",
+}
+
+
+def test_a_node_is_a_computer_s_one_among_live_devices_and_a_device_needs_a_key_or_a_node(tmp_path) -> None:
+    """A node is a person's computer's (a phone is one), so an editor or an agent never gets a session; a node is
+    unique among the devices not revoked alone, so a revoked phone can be enrolled again; a key comes with its
+    fingerprint, and a device with neither key nor node is none; a session names the node it was made from (review
+    495's M1, M3 and M5: each row breaks one rule, or none)."""
+
+    def put(connection: sqlite3.Connection) -> None:
+        connection.execute(DEVICE + "('phone1', 'computer', NULL, NULL, 'nPHONE1', 0, NULL)")
+        connection.execute(DEVICE + "('gone1', 'computer', NULL, NULL, 'nGONE1', 0, 5)")
+
+    async def tried() -> dict[str, str]:
+        said = {}
+        async with await store.Store.open(tmp_path / "store.sqlite") as opened:
+            await opened.write(put)
+            for why, row in ROWS.items():
+                try:
+                    await opened.write(lambda c, row=row: c.execute(row))
+                    said[why] = "stored"
+                except sqlite3.IntegrityError as error:
+                    said[why] = str(error).split(":")[0] if str(error).startswith("CHECK") else str(error)
+        return said
+
+    assert asyncio.run(tried()) == {
+        "a key with no fingerprint": "CHECK constraint failed",
+        "neither a key nor a node": "CHECK constraint failed",
+        "an editor's node": "CHECK constraint failed",
+        "an agent's node": "CHECK constraint failed",
+        "a live device's node": "UNIQUE constraint failed: devices.node",
+        "a revoked device's node": "stored",
+        "a session of no node": "NOT NULL constraint failed: sessions.node",
+    }
+
+
 def test_a_second_open_of_a_migrated_file_changes_nothing(tmp_path) -> None:
     state = _state(tmp_path)
     path = state / "store.sqlite"

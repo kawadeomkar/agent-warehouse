@@ -31,12 +31,14 @@ CREATE TABLE devices (
     kind TEXT NOT NULL CHECK (kind IN ('computer', 'agent', 'editor')),
     public_key TEXT,
     fingerprint TEXT UNIQUE,
-    node TEXT UNIQUE,
+    node TEXT,
     added_at INTEGER NOT NULL,
     revoked_at INTEGER,
     CHECK ((public_key IS NULL) = (fingerprint IS NULL)),
-    CHECK (public_key IS NOT NULL OR node IS NOT NULL)
+    CHECK (public_key IS NOT NULL OR node IS NOT NULL),
+    CHECK (node IS NULL OR kind = 'computer')
 ) STRICT;
+CREATE UNIQUE INDEX devices_node ON devices (node) WHERE revoked_at IS NULL;
 CREATE TABLE sessions (
     digest BLOB PRIMARY KEY,
     device INTEGER NOT NULL REFERENCES devices (id),

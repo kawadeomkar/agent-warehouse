@@ -15,11 +15,12 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import dataclasses
 import json
 import logging
 import re
 import sqlite3
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator, Callable, Mapping
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
 from pathlib import Path
@@ -30,6 +31,7 @@ import jinja2
 import pytest
 from harness import FAKES
 
+from claude_vm.control.keys import service as keys_service
 from claude_vm.control.service import admission, api, audit, jobs, store
 from claude_vm.control.service.page import app as page_app
 from claude_vm.control.service.page import guard, session, stream
@@ -44,6 +46,7 @@ DEVICES = {
     "phone1": ("computer", None, "nPHONE1", None),
     "laptop1": ("computer", "SHA256:laptop1", "nLAPTOP1", None),
     "agent1": ("agent", "SHA256:agent1", None, None),
+    "editor1": ("editor", "SHA256:editor1", None, None),
     "gone1": ("computer", None, "nGONE1", NOW - 10),
 }
 NODES = {PHONE: "nPHONE1", "100.64.0.8": "nLAPTOP1", "100.64.0.9": "nGONE1", "100.64.0.10": "nSTRANGER"}
@@ -91,6 +94,8 @@ class Keys:
     async def put(self, name: str, value: str) -> None:
         if name == "unknown_name":
             raise api.Refused("secret.unknown")
+        if name == "broken_name":
+            raise RuntimeError(value)
         self.put_given.append((name, value))
 
     async def input(self, job: str, name: str, value: str) -> None:
@@ -105,6 +110,7 @@ class Shell:
     asked: list[str]
     folder: Path
     page: page_app.Page
+    faults: list[tuple[str, BaseException]]
 
     async def token(self, device: str = "phone1", node: str = "nPHONE1") -> str:
         made = await session.opened(self.store, device, node, clock=lambda: NOW)
@@ -116,8 +122,9 @@ class Shell:
 
 
 @contextlib.asynccontextmanager
-async def _shell(tmp_path: Path, heartbeat: float = stream.HEARTBEAT) -> AsyncIterator[Shell]:
+async def _shell(tmp_path: Path, heartbeat: float = stream.HEARTBEAT, most: int = stream.MOST) -> AsyncIterator[Shell]:
     asked: list[str] = []
+    faults: list[tuple[str, BaseException]] = []
 
     async def whois(address: str) -> str | None:
         asked.append(address)
@@ -136,11 +143,22 @@ async def _shell(tmp_path: Path, heartbeat: float = stream.HEARTBEAT) -> AsyncIt
         served = api.Api("3.1.0", operations, audit=trail.refused)
         admitted = admission.Admission(served, opened, {}, rewrite, clock=lambda: NOW)
         keys = Keys()
-        page = page_app.Page(NAME, served, admitted, made, keys, trail.act, whois, heartbeat)
+        page = page_app.Page(
+            NAME,
+            served,
+            admitted,
+            made,
+            keys,
+            trail.act,
+            whois,
+            heartbeat,
+            lambda method, error: faults.append((method, error)),
+            stream.Streams(most),
+        )
         transport = httpx2.ASGITransport(app=page_app.application(page))
         headers = {"x-forwarded-for": PHONE, "x-forwarded-host": NAME}
         async with httpx2.AsyncClient(transport=transport, base_url="http://localhost", headers=headers) as client:
-            yield Shell(client, opened, keys, asked, folder, page)
+            yield Shell(client, opened, keys, asked, folder, page, faults)
         await trail.aclose()
 
 
@@ -173,8 +191,44 @@ def test_whois_admits_a_person_s_node_by_its_stable_id_and_refuses_a_tagged_or_o
     assert {said: guard.node_of(said) for said in answers} == answers
 
 
+def test_only_a_clear_answer_of_whois_is_kept() -> None:
+    owned, tagged = json.dumps(OWNED).encode(), json.dumps(TAGGED).encode()
+    answers = {
+        (0, owned, b""): ("nPHONE1",),
+        (0, tagged, b""): (None,),
+        (1, b"", b"peer not found\n"): (None,),
+        (1, b"", b"failed to connect to local tailscaled; it doesn't appear to be running\n"): None,
+        (0, b"peer not found", b""): None,
+        (0, b"{}", b""): None,
+        (2, owned, b""): None,
+        (-9, b"", b""): None,
+    }
+    assert {said: guard.heard(*said) for said in answers} == answers
+
+
 @pytest.mark.anyio
-async def test_the_stand_in_whois_names_a_person_s_node_keeps_each_answer_and_refuses_a_tagged_or_unknown_one(
+async def test_whois_keeps_each_clear_answer_its_life_and_asks_again_after_any_other(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clock = [0.0]
+    heard: dict[str, list[tuple[str | None] | None]] = {"a": [("nA",), ("nA2",)], "b": [None, (None,)]}
+    asked: list[str] = []
+
+    async def asking(address: str) -> tuple[str | None] | None:
+        asked.append(address)
+        return heard[address].pop(0)
+
+    whois = guard.Whois(clock=lambda: clock[0])
+    monkeypatch.setattr(whois, "_asked", asking)
+    said = [await whois("a"), await whois("a"), await whois("b"), await whois("b"), await whois("b")]
+    clock[0] = guard.LIFE
+    said.append(await whois("a"))
+    assert said == ["nA", "nA", None, None, None, "nA2"]
+    assert asked == ["a", "b", "b", "a"]
+
+
+@pytest.mark.anyio
+async def test_the_stand_in_whois_names_a_person_s_node_and_refuses_a_tagged_or_unknown_one(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     state = tmp_path / "ts"
@@ -182,14 +236,11 @@ async def test_the_stand_in_whois_names_a_person_s_node_keeps_each_answer_and_re
     (state / "whois" / PHONE).write_text("nPHONE1\nowner@example.com\n")
     (state / "whois" / "100.64.0.8").write_text("nTAGGED1\ntag:aw-exp\n")
     monkeypatch.setenv("TS_FAKE_DIR", str(state))
-    clock = [0.0]
-    whois = guard.Whois(("/bin/sh", str(FAKES / "fake_tailscale.sh")), clock=lambda: clock[0])
-    said = [await whois(PHONE), await whois(PHONE), await whois("100.64.0.8"), await whois("100.64.0.11")]
-    clock[0] = guard.LIFE
-    said.append(await whois(PHONE))
-    assert said == ["nPHONE1", "nPHONE1", None, None, "nPHONE1"]
+    whois = guard.Whois(("/bin/sh", str(FAKES / "fake_tailscale.sh")))
+    said = [await whois(address) for address in (PHONE, "100.64.0.8", "100.64.0.11", PHONE, "100.64.0.11")]
+    assert said == ["nPHONE1", None, None, "nPHONE1", None]
     calls = (state / "calls.log").read_text().splitlines()
-    assert calls == [f"whois --json {address}" for address in (PHONE, "100.64.0.8", "100.64.0.11", PHONE)]
+    assert calls == [f"whois --json {address}" for address in (PHONE, "100.64.0.8", "100.64.0.11")]
 
 
 @pytest.mark.anyio
@@ -305,27 +356,86 @@ async def test_a_secret_posted_goes_to_the_key_holder_alone_and_into_no_row_log_
             await shell.client.post("/secret", headers=headers, content=f"name=github_token&value={CANNED}"),
             await shell.client.post("/secret", headers=headers, content=f"name=unknown_name&value={CANNED}"),
             await shell.client.post("/input", headers=headers, content=f"job_id={JOB}&name=code&value={CANNED}"),
+            await shell.client.post("/secret", headers=headers, content=f"name=broken_name&value={CANNED}"),
             await shell.client.post("/secret", headers=headers, content=f"name=a&value={CANNED}&value=again"),
         ]
         rows = await shell.rows("SELECT operation, subject, outcome FROM audit ORDER BY seq")
         dumped = await shell.store.read(lambda connection: "\n".join(connection.iterdump()))
-    assert [answer.status_code for answer in answers] == [200, 200, 200, 400]
-    assert [answer.json() for answer in answers[:3]] == [
+    assert [answer.status_code for answer in answers] == [200, 200, 200, 200, 400]
+    assert [answer.json() for answer in answers[:4]] == [
         {"result": {}},
-        {"error": {"code": "secret.unknown"}},
+        {"error": page_app.refusal("secret.unknown")},
         {"result": {}},
+        {"error": shell.page.api.error("internal")},
     ]
+    unknown = keys_service.ERRORS["secret.unknown"]
+    assert page_app.refusal("secret.unknown") == {
+        "code": unknown.number,
+        "message": unknown.message,
+        "data": {"code": "secret.unknown"},
+    }
+    assert page_app.refusal("nothing.such") == shell.page.api.error("internal")
     assert shell.keys.put_given == [("github_token", CANNED)]
     assert shell.keys.inputs == [(JOB, "code", CANNED)]
+    assert [(method, type(error).__name__) for method, error in shell.faults] == [("secret.put", "RuntimeError")]
     assert rows == [
         ("secret.put", "github_token", "admitted"),
         ("secret.put", None, "secret.unknown"),
         ("input.put", "code", "admitted"),
+        ("secret.put", None, "internal"),
     ]
     printed = capfd.readouterr()
     assert CANNED not in dumped
     assert CANNED not in printed.out + printed.err + caplog.text
     assert CANNED.encode() not in (tmp_path / "store.sqlite").read_bytes()
+
+
+@pytest.mark.anyio
+async def test_a_value_is_handed_on_only_for_a_kind_the_key_holder_lets_post_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review 495's M1 (P2): a node is a computer's alone, by the store's rule; were an agent's or an editor's session
+    ever made, the page hands on only what the key holder's own table gives that kind."""
+    async with _shell(tmp_path) as shell:
+        headers = _posting(await shell.token(), **{"content-type": page_app.FORM})
+        admitted = shell.page.admission
+        page = admitted.page
+        said = {}
+        for device in ("phone1", "agent1", "editor1"):
+
+            async def as_device(digest: bytes, node: str, device: str = device) -> api.Caller | None:
+                caller = await page(digest, node)
+                return None if caller is None else dataclasses.replace(caller, device=device)
+
+            monkeypatch.setattr(admitted, "page", as_device)
+            posts = {"/secret": "name=github_token&value=v", "/input": f"job_id={JOB}&name=code&value=v"}
+            said[device] = [
+                (await shell.client.post(path, headers=headers, content=body)).status_code
+                for path, body in posts.items()
+            ]
+    assert said == {"phone1": [200, 200], "agent1": [403, 200], "editor1": [403, 403]}
+    assert shell.keys.put_given == [("github_token", "v")]
+    assert shell.keys.inputs == [(JOB, "code", "v"), (JOB, "code", "v")]
+
+
+@pytest.mark.anyio
+async def test_a_session_is_no_one_s_once_its_device_is_another_node(tmp_path: Path) -> None:
+    """Review 495's M3: phone1's session was made from nPHONE1; once phone1 is another node and nPHONE1 a new
+    device's, a request from nPHONE1 with that session is refused, never served as phone1's."""
+    async with _shell(tmp_path) as shell:
+        token = await shell.token()
+
+        def moved(connection: sqlite3.Connection) -> None:
+            connection.execute("UPDATE devices SET node = 'nPHONE9' WHERE name = 'phone1'")
+            connection.execute(
+                "INSERT INTO devices (name, kind, node, added_at) VALUES ('phone2', 'computer', 'nPHONE1', 0)"
+            )
+
+        await shell.store.write(moved)
+        caller = await shell.page.admission.page(session.digest(token) or b"", "nPHONE1")
+        answer = await shell.client.post("/call/hello", headers=_posting(token), content=b"{}")
+    assert caller is None
+    assert answer.status_code == 401
 
 
 def _events(*events: dict[str, object]) -> bytes:
@@ -388,6 +498,105 @@ async def test_a_job_s_events_stream_from_the_cursor_with_heartbeats_until_its_e
         "/jobs/x/events": 404,
     }
     assert unsigned.status_code == 401
+
+
+async def _job(shell: Shell) -> Path:
+    await shell.store.write(
+        lambda connection: connection.execute(
+            "INSERT INTO jobs (id, kind, state, request_id, arguments, created_at) "
+            "VALUES (?, 'status', 'running', 'r1', '{}', 0)",
+            (JOB,),
+        )
+    )
+    (shell.folder / JOB).mkdir()
+    events = shell.folder / JOB / jobs.EVENTS
+    events.write_bytes(b"")
+    return events
+
+
+async def _until(held: Callable[[], bool], most: float = 2.0) -> None:
+    for _ in range(int(most / 0.01)):
+        if held():
+            return
+        await asyncio.sleep(0.01)
+
+
+async def _ended(shell: Shell, events: Path) -> None:
+    events.write_bytes(_events({"seq": 1, "kind": "after"}))
+    await shell.store.write(lambda c: c.execute("UPDATE jobs SET state = 'succeeded' WHERE id = ?", (JOB,)))
+
+
+@pytest.mark.anyio
+async def test_a_stream_ends_at_once_when_its_device_is_revoked(tmp_path: Path) -> None:
+    """Review 495's M2 (P1): a revoke closes the device's open streams as it closes its bridge connections, so no
+    event written after it is sent; the heartbeat is a minute, so only the revoke can end the stream here."""
+    async with _shell(tmp_path, heartbeat=60) as shell:
+        events = await _job(shell)
+        headers = {"cookie": f"{session.COOKIE}={await shell.token()}"}
+
+        async def later() -> None:
+            await _until(lambda: shell.page.streams.held("phone1") == 1)
+            assert await shell.page.admission.revoke("phone1")
+            await _until(lambda: shell.page.streams.held("phone1") == 0)
+            await _ended(shell, events)
+
+        ending = asyncio.create_task(later())
+        streamed = await shell.client.get(f"/jobs/{JOB}/events", headers=headers)
+        await ending
+        again = await shell.client.get(f"/jobs/{JOB}/events", headers=headers)
+    assert streamed.text == f"retry: {stream.RETRY}\n\n"
+    assert again.status_code == 403
+
+
+@pytest.mark.anyio
+async def test_a_stream_ends_at_the_heartbeat_after_its_session_expires(tmp_path: Path) -> None:
+    """Review 495's M2: the stream asks for its session again at each heartbeat and ends, with no end of the job's,
+    once the session no longer admits it; the browser's next request is refused."""
+    async with _shell(tmp_path, heartbeat=0.05) as shell:
+        events = await _job(shell)
+        headers = {"cookie": f"{session.COOKIE}={await shell.token()}"}
+
+        async def later() -> None:
+            await _until(lambda: shell.page.streams.held("phone1") == 1)
+            shell.page.admission.clock = lambda: NOW + session.LIFE
+            await _until(lambda: shell.page.streams.held("phone1") == 0)
+            await _ended(shell, events)
+
+        ending = asyncio.create_task(later())
+        streamed = await shell.client.get(f"/jobs/{JOB}/events", headers=headers)
+        await ending
+        again = await shell.client.get(f"/jobs/{JOB}/events", headers=headers)
+    assert [frame for frame in _frames(streamed.text) if frame[1] != stream.BEAT] == []
+    assert again.status_code == 401
+
+
+@pytest.mark.anyio
+async def test_a_device_holds_at_most_its_streams_and_another_device_is_not_shut_out(tmp_path: Path) -> None:
+    """Review 495's L5: past its cap a device's next stream is refused by the page, behind the guard and with the
+    policy headers, before uvicorn's own limit for every device is reached."""
+    async with _shell(tmp_path, most=1) as shell:
+        events = await _job(shell)
+        await _ended(shell, events)
+        held = shell.page.streams.open("phone1")
+        assert held is not None
+        busy = await shell.client.get(
+            f"/jobs/{JOB}/events", headers={"cookie": f"{session.COOKIE}={await shell.token()}"}
+        )
+        laptop = {
+            "cookie": f"{session.COOKIE}={await shell.token('laptop1', 'nLAPTOP1')}",
+            "x-forwarded-for": "100.64.0.8",
+        }
+        other = await shell.client.get(f"/jobs/{JOB}/events", headers=laptop)
+        shell.page.streams.left("phone1", held)
+        after = await shell.client.get(
+            f"/jobs/{JOB}/events", headers={"cookie": f"{session.COOKIE}={await shell.token()}"}
+        )
+    assert (busy.status_code, busy.text) == (429, "Refused.\n")
+    assert {key: busy.headers.get(key) for key in POLICY} == POLICY
+    ended = [("1", "event", {"kind": "after"}), (None, "end", {"state": "succeeded"})]
+    assert [frame for frame in _frames(other.text) if frame[1] != stream.BEAT] == ended
+    assert [frame for frame in _frames(after.text) if frame[1] != stream.BEAT] == ended
+    assert shell.page.streams.held("phone1") == shell.page.streams.held("laptop1") == 0
 
 
 def test_the_cursor_is_the_browser_s_header_before_the_query_and_a_whole_number() -> None:
