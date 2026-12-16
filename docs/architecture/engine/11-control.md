@@ -267,9 +267,11 @@ enrols the editor device and keeps its machines are later cards'.
 **The base's verbs as jobs.** `deploy` is a kind of job (`names.DEPLOY`, `lib/claude_vm/control/job/verbs.py`) that runs
 the base's own engine, never a copy of it: `engine/deploy.py`'s `parsed`, `asked_of` and `walk`, the reading and the
 links a computer runs, on the host the job's reach opens for the run with the run's `--set` words (`Reach.opened`), the
-engine's run it works under registered with the job. A stop asked of the job is the run's cancel, and the job's ladder
-waits, up to its grace, while the run holds a shield (`runs/attached.py`'s `Context.shield`: a clone or a deletion
-already sent), as a computer's first Ctrl-C does. An agent's job (the service writes `agent` into its inputs, beside an
+engine's run it works under registered with the job. A stop asked of the job is the run's first Ctrl-C: its
+`cancelled` and `stopping` set, as `runs/attached.py`'s ladder sets them, so a workflow sees it between its steps and a
+blocking call in a thread is woken; the job's ladder leaves the walk to its own end within its grace, and past the
+grace waits on while the run holds a shield (`Context.shield`: a clone or a deletion already sent), as a computer's
+grace does, the unit's own limits bounding it. An agent's job (the service writes `agent` into its inputs, beside an
 approval's) runs as an agents' server's run does (starter `mcp`), so a VM it makes is marked as an agent's. The service
 names the host at the ask (`hosted`): the one `--host` gives, else the fleet's one host, refused `deploy.unhosted` where
 it holds several and `deploy.unopened` where it holds none, and says `many` where the fleet holds several, so the run's
@@ -278,12 +280,22 @@ the host's: its VMs (`vms:<host>`) exclusively where it names none and for `--on
 VM it names, exclusively (`vm:<host>/<name>`, case, `-` and `_` alike); the host's base template, shared as a clone
 holds it and exclusive for `--only template`; and a `--check`, as the base's dry run, nothing. Its grant is that host's:
 its change token and every value of the vault a deploy reads, never the Tailscale API's credentials, which only a
-release reads; nothing else of the key holder's. A `--set` of a setting that chooses where the vault sends a secret
-(`verbs.py`'s `ROUTED`: the repositories' listing server, Tailscale's login server and join flags, and the certificates
-trusted) is refused there, and an agent's job takes by `--set` only the settings an agent may change
-(`mcp/confirm.py`'s `ALLOWED`). Its first event, `run.declared`, carries the run's declared stages, title, host, check
+release reads; nothing else of the key holder's. A job takes by `--set` only the settings of its verb's allow-list
+(`verbs.py`'s `SETTABLE`, by verb: what neither runs a program, chooses where a secret goes, nor loosens a check), and an
+agent's job only those of them an agent may change (`mcp/confirm.py`'s `ALLOWED`); every other setting is refused
+with its reason (`REFUSED`, by verb too: a program, a file or ssh's options on the controller, where the vault sends a secret
+(`ROUTED`), the repositories, the host and its template, who reaches the VMs, what runs on them, and the guards).
+`deploy --only ssh-config` is refused: its whole effect is this computer's aliases, which a job would write into its
+own home on the controller. A machine machines.yml lists is refused as a computer refuses it
+(`fleet.listed_refusal`, read in the opened host's home before anything is declared), and any one left after that,
+which a job reaches none of. A job writes and removes no machine's marker, which at a fleet with a controller the person's
+computer alone writes: `--adopt` is refused before the host is opened, and the walk, asked with `marking` false
+(`deploy.py`'s `Asked`), refuses at its start a machine it would adopt (the write at `adopting`) or whose unfinished
+adoption a whole configure would finish (`configure.py`'s `_finished`), changing nothing on it; a deploy reaches no
+removal (`release.py`'s alone). Its first event, `run.declared`, carries the run's declared stages, title, host, check
 and start (`control/job/drawn.py`); each line the run says on standard output or error is a `run.said` event of its
-stream, and the run's own events follow, its end with its exit status. The client draws them with `runs/live.py`'s view
+stream, and the run's own events follow, its end with its exit status, each event numbered one writer at a time
+whichever thread writes it. The client draws them with `runs/live.py`'s view
 as the run is drawn at a computer and exits with that status, drawing nothing after it, so a deploy says, draws and
 exits at a client what `deploy` does at a computer with no terminal, its refusals before the run among them (a refused
 opening of the host said as one, though before any view, where a computer has drawn its summary); a job that declares

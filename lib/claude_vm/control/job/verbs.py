@@ -1,8 +1,8 @@
 """The base's verbs as kinds of job (card L21a): names.DEPLOY runs engine/deploy.py's own reading and walk on the host
-its job opens for the run, under the job's account, granted that host's change token, the vault's values a deploy
-reads and the fleet key's signatures; its drawing, its words and its end carried as events (control/job/drawn.py), so
-that its client says and exits what the run would at a computer; a stop waits for the run's shield, up to the job's
-grace (docs/architecture/engine/11-control.md §16.11)."""
+its job opens for the run, under the job's account, granted that host's change token and the vault's values a deploy
+reads; its drawing, its words and its end carried as events (control/job/drawn.py), so that its client says and exits
+what the run would at a computer; a stop is the run's first Ctrl-C, its body left to its own end within the job's
+grace, which waits out the run's shield (docs/architecture/engine/11-control.md §16.11)."""
 
 from __future__ import annotations
 
@@ -51,9 +51,137 @@ ROUTED: Final[Mapping[str, str]] = MappingProxyType(
         "tls_ca_file": "the host's token, vm_password, github_token and tailscale_auth_key, to a server it vouches for",
     }
 )
-ROUTING: Final = (
-    "error: --set {name} is refused at a controller: it chooses where the vault sends {sent}, which a run's --set"
-    " never chooses there. Change the setting itself, for every run: nothing was run."
+DEPLOY_SETTABLE: Final = frozenset(
+    {
+        "claude_code_login_approval_timeout",
+        "claude_code_login_timeout",
+        "claude_code_remote_control",
+        "claude_extensions_sync",
+        "claude_history_sync",
+        "claude_instructions_sync",
+        "claude_memory_sync",
+        "claude_plugins_sync",
+        "claude_sessions_sync",
+        "claude_sessions_sync_max_size",
+        "claude_sessions_sync_subagents",
+        "claude_settings_sync",
+        "deploy_code",
+        "deploy_sign_in",
+        "destroy_release",
+        "destroy_save_sessions",
+        "dev_tools_install_docker",
+        "dev_tools_install_gh",
+        "dev_tools_install_node",
+        "dev_tools_install_rust",
+        "dev_tools_install_uv",
+        "dev_tools_node_major",
+        "editor",
+        "editor_claude_terminal",
+        "editor_session_notes",
+        "github_login_auto_start",
+        "github_projects_clone_jobs",
+        "github_projects_depth",
+        "github_projects_update_existing",
+        "proxmox_vm_force_update",
+        "repo_sync",
+        "repo_sync_ignored",
+        "repo_sync_max_size",
+        "run_forks",
+        "tailscale_login_auto_start",
+        "tailscale_login_timeout",
+        "vm_cores",
+        "vm_default_name",
+        "vm_disk_size",
+        "vm_label",
+        "vm_memory_mb",
+        "vm_memory_min_mb",
+    }
+)
+PROGRAM: Final = (
+    "it names a program, a file or ssh's options on the machine the job runs on, which would run or be read there"
+    " beside the job's grant"
+)
+REPOSITORIES: Final = (
+    "it decides which repositories each VM gets and how it reaches GitHub, which the fleet's settings decide, and"
+    " under the GitHub App's opt-in a person's approval"
+)
+HOSTS: Final = (
+    "it is the host's or its template's, which every VM shares, or a check on the image the template is built from,"
+    " which the fleet's settings decide"
+)
+REACH: Final = "it decides who and what reaches the VMs and how: their accounts, keys, addresses, network and VPN"
+GUEST: Final = "it decides what runs on the VMs, as root or as their Claude Code, and what that may do"
+GUARD: Final = (
+    "it is a guard of the fleet's (a lock, a limit, a cap, a confirmation or a wait) or the asking computer's own"
+    " (its aliases, its pages), which a job's run neither loosens nor writes"
+)
+_REFUSED: Final = (
+    (
+        PROGRAM,
+        "claude_settings_sync_keys claude_ssh_identity_file claude_ssh_options destroy_sessions_dir ssh_executable"
+        " ssh_identity_file vault_key_command vault_key_file vm_ssh_options vscode_user_settings_file",
+    ),
+    (
+        REPOSITORIES,
+        "github_app github_app_api_url github_auth github_auth_method github_login_scopes github_projects"
+        " github_projects_clone_protocol github_projects_exclude github_projects_home github_projects_include_archived"
+        " github_projects_include_forks github_username repo_sync_exclude",
+    ),
+    (
+        HOSTS,
+        "proxmox_audit_scope proxmox_bridge proxmox_nic proxmox_node proxmox_pool proxmox_storage"
+        " proxmox_template_bridge proxmox_template_cores proxmox_template_cpu_type proxmox_template_custom"
+        " proxmox_template_customize_packages proxmox_template_file_storage proxmox_template_golden"
+        " proxmox_template_golden_cores proxmox_template_golden_disk_size proxmox_template_golden_memory_mb"
+        " proxmox_template_image_checksum proxmox_template_image_dir proxmox_template_image_fingerprint"
+        " proxmox_template_image_key proxmox_template_image_signature proxmox_template_image_url"
+        " proxmox_template_install_guest_agent proxmox_template_manage_libguestfs proxmox_template_memory_mb"
+        " proxmox_template_name proxmox_template_ostype proxmox_template_rebuild proxmox_template_route"
+        " proxmox_template_storage proxmox_template_vmid proxmox_vm_disk",
+    ),
+    (
+        REACH,
+        "network_proxy tailscale_accept_dns tailscale_accept_routes tailscale_advertise_tags tailscale_api_auth_method"
+        " tailscale_auth_method tailscale_daemon_flags tailscale_hostname tailscale_ssh tailscale_upload_logs"
+        " vm_automation_user vm_ipconfig vm_nameservers vm_searchdomain vm_ssh_public_keys vm_ssh_route vm_user vpn"
+        " vscode_remote",
+    ),
+    (
+        GUEST,
+        "claude_code_global_instructions claude_code_login_args claude_code_remote_control_dir"
+        " claude_code_remote_control_name claude_code_remote_control_permission_mode claude_code_remote_control_service"
+        " claude_code_remote_control_spawn claude_code_version editor_files_dir git_user_email git_user_name"
+        " vm_extra_packages vm_first_boot_upgrade vm_projects_dir",
+    ),
+    (
+        GUARD,
+        "agents_vm_cap claude_ssh_config claude_ssh_config_include claude_ssh_forward_agent claude_ssh_host_domain"
+        " configure_wait_for_cloud_init destroy_allow_unrecorded destroy_confirm destroy_sessions_max_size"
+        " login_desktop machine_claims run_detached_limit run_lock",
+    ),
+)
+DEPLOY_REFUSED: Final[Mapping[str, str]] = MappingProxyType(
+    {
+        **{name: why for why, named in _REFUSED for name in named.split()},
+        **{name: f"it chooses where the vault sends {sent}" for name, sent in ROUTED.items()},
+    }
+)
+SETTABLE: Final[Mapping[str, frozenset[str]]] = MappingProxyType({names.DEPLOY: DEPLOY_SETTABLE})
+REFUSED: Final[Mapping[str, Mapping[str, str]]] = MappingProxyType({names.DEPLOY: DEPLOY_REFUSED})
+LISTED: Final = (
+    "error: {names} {be} listed in machines.yml, and a controller's job reaches no listed machine, which the person's"
+    " computer reaches: nothing was run. A deploy of a listed machine at a fleet with a controller is not built yet."
+)
+UNKNOWN_SET: Final = "it is not among the settings a run takes for itself at a controller"
+UNSET: Final = "error: --set {name} is refused at a controller: {why}. Nothing was run."
+ADOPTING: Final = (
+    "error: deploy --adopt writes a machine's marker, which at a fleet with a controller the person's computer alone"
+    " writes: nothing was run. A deploy at your computer that adopts a machine and hands it over in one command is not"
+    " built yet."
+)
+ALIASES: Final = (
+    "error: deploy --only ssh-config writes this computer's SSH aliases, which a controller's job would write into its"
+    " own home there, never yours: nothing was written. A client writing its own aliases is not built yet."
 )
 UNALLOWED: Final = (
     "error: --set {name} is not an agent's to give: an agent changes only the settings the agents' server lets it,"
@@ -61,7 +189,6 @@ UNALLOWED: Final = (
 )
 DONE: Final = "done"
 UNHANDLED: Final = "an error the run did not handle: {error}"
-STEP: Final = 0.05
 
 Open = Callable[["Context", str, Sequence[str]], Awaitable[images.Opened]]
 Opted = Callable[["Context"], Awaitable[bool]]
@@ -150,7 +277,7 @@ def _host(value: str) -> bool:
 class Deploy:
     """The kind names.DEPLOY: engine/deploy.py's parsed, asked_of and walk, on the host opened opens for the run, the
     opt-in read by opted, an agent's job run as an agents' server's (starter mcp); its drawing, each line the run says
-    and its end with its exit status the job's events; a stop the run's cancel, which waits for its shield."""
+    and its end with its exit status the job's events; a stop the run's first Ctrl-C, the body left to its own end."""
 
     opened: Open = unopened
     opted: Opted = unknown
@@ -171,9 +298,13 @@ class Deploy:
                 read = deploy.parsed(values, words if isinstance(words, list) else ())
             except ValueError as error:
                 return _ended(ctx, _refused(_error(error)))
-            unset = _unset(read.words, ctx.agent)
+            unset = _unset(read.words, ctx.agent, ctx.method)
             if unset is not None:
                 return _ended(ctx, _refused(unset))
+            if read.stage == deploy.ALIASES:
+                return _ended(ctx, _refused(ALIASES))
+            if values.get("adopt") is True:
+                return _ended(ctx, _refused(ADOPTING))
             try:
                 opened = await self.opened(ctx, host, read.words)
             except _opening() as error:
@@ -192,12 +323,16 @@ class Deploy:
 
         settings, name = opened.host.values, opened.host.name
         starter = "mcp" if ctx.agent else "terminal"
+        machines = await asyncio.to_thread(_listed, values, opened.host, read.names)
+        if machines is not None:
+            return _refused(machines)
         try:
             asked = deploy.asked_of(
                 values, read, settings, os.environ, listing=_unlisted, many=many, host_name=name, starter=starter
             )
         except deploy.Unread as unread:
             return _refused(unread.sentence)
+        asked = dataclasses.replace(asked, marking=False)
         title = deploy.title_of(values, name, many)
         record = opened.run.job.read()
         began = record.get("started") if isinstance(record, dict) else None
@@ -208,9 +343,9 @@ class Deploy:
             held = await _held(opened.host, asked.chosen, ctx.approved)
             if held is not None:
                 return _refused(printer.said(HELD, {"name": held}))
-        with contextlib.ExitStack() as hold:
-            hold.enter_context(ctx.shielded())
-            stop = asyncio.create_task(_stopped(ctx, opened.run, hold))
+        shielding = getattr(opened.run, "shielding", None)
+        with ctx.shielded(), ctx.outlasted(shielding if callable(shielding) else _unshielded):
+            stop = asyncio.create_task(_stopped(ctx, opened.run))
             try:
                 return await deploy.walk(opened.run, opened.host, asked)
             except Exception as error:
@@ -225,6 +360,22 @@ def _unlisted(chosen: tuple[str, ...]) -> tuple[str, ...]:
     return ()
 
 
+def _listed(values: Mapping[str, object], host: Any, chosen: Sequence[str]) -> str | None:
+    """What a computer refuses of machines.yml's machines among chosen (fleet.listed_refusal, in host's home), then any
+    one left, which a job reaches none of (LISTED): the sentence, or None."""
+    from claude_vm.engine import fleet
+
+    try:
+        every = fleet.listed(host.home, chosen)
+    except fleet.Refused as error:
+        return _error(error)
+    refused = fleet.listed_refusal("deploy", values, every, proxmox=True)
+    if refused is not None or not every:
+        return refused
+    listed = {"names": ", ".join(each.name for each in every), "be": "is" if len(every) == 1 else "are"}
+    return printer.said(LISTED, listed)
+
+
 def _opening() -> tuple[type[Exception], ...]:
     """What opening a host refuses with, which a run at a computer says as one sentence (engine/deploy.py's deploy)."""
     from claude_vm.engine import fleet
@@ -237,15 +388,16 @@ def _error(error: Exception) -> str:
     return f"error: {one_line(str(error), None).removeprefix('error: ')}"
 
 
-def _unset(words: Sequence[str], agent: bool) -> str | None:
-    """The sentence that refuses a --set word: of a setting that chooses where a vault secret is sent (ROUTED), or, for
-    an agent's job, of one the agents' settings (mcp/confirm.py's ALLOWED) do not hold; None for none."""
+def _unset(words: Sequence[str], agent: bool, verb: str) -> str | None:
+    """The sentence that refuses a --set word of a setting the verb's allow-list (SETTABLE) does not hold, with why
+    (REFUSED), or, for an agent's job, one the agents' settings (mcp/confirm.py's ALLOWED) do not hold; else None."""
     from claude_vm.mcp.confirm import ALLOWED
 
+    settable, refused = SETTABLE.get(verb, frozenset()), REFUSED.get(verb, {})
     for word in words:
         name = word.partition("=")[0].strip()
-        if name in ROUTED:
-            return printer.said(ROUTING, {"name": name, "sent": ROUTED[name]})
+        if name not in settable:
+            return printer.said(UNSET, {"name": name, "why": refused.get(name, UNKNOWN_SET)})
         if agent and name not in ALLOWED:
             return printer.said(UNALLOWED, {"name": name})
     return None
@@ -267,16 +419,21 @@ def _ended(ctx: Context, status: int) -> str:
     return outcome
 
 
-async def _stopped(ctx: Context, run: Any, hold: contextlib.ExitStack) -> None:
-    """A stop of the job made the run's cancel, the job's ladder held (hold) while the run's shield is up."""
-    import asyncio
+async def _stopped(ctx: Context, run: Any) -> None:
+    """A stop of the job made the run's first Ctrl-C (runs/attached.py's _Ladder.stop): cancelled and stopping set,
+    which a workflow checks between its steps and a blocking call in a thread is handed."""
+    from claude_vm.runs.whole import HOLD
 
     await ctx.stopping.wait()
     run.cancelled.set()
-    shielding = getattr(run, "shielding", None)
-    while callable(shielding) and shielding():
-        await asyncio.sleep(STEP)
-    hold.close()
+    stopping = getattr(run, "stopping", None)
+    if stopping is not None:
+        with HOLD:  # §16.8
+            stopping.set()
+
+
+def _unshielded() -> bool:
+    return False
 
 
 async def _held(host: Any, chosen: Sequence[str], approved: Sequence[str]) -> str | None:

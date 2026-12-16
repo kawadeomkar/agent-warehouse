@@ -15,6 +15,7 @@ import socket
 import stat
 import sys
 import tempfile
+import threading
 import time
 from collections.abc import Awaitable, Callable, Generator, Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -75,6 +76,7 @@ class Events:
         self.handle = handle
         self.seq, self.torn = _numbered(handle)
         self.secrets: list[Secret] = []
+        self.lock = threading.Lock()
 
     @classmethod
     def opened(cls, folder: int) -> Events:
@@ -85,17 +87,19 @@ class Events:
         return events
 
     def add(self, kind: str, machine: str | None = None, text: str = "", **data: object) -> int:
-        """One event written, its number given back: every string made plain and struck of the job's secrets."""
+        """One event written, its number given back: every string made plain and struck of the job's secrets; one writer
+        at a time, whichever thread writes."""
         said = _said({"kind": kind, "machine": machine, "text": text, "data": data}, self.secrets)
         assert isinstance(said, dict)
-        line = json.dumps({"seq": self.seq + 1, "time": time.time(), **said}, separators=(",", ":")) + "\n"
-        left = memoryview((("\n" if self.torn else "") + line).encode())
-        self.torn = True
-        while left:
-            left = left[os.write(self.handle, left) :]
-        self.torn = False
-        self.seq += 1
-        return self.seq
+        with self.lock:
+            line = json.dumps({"seq": self.seq + 1, "time": time.time(), **said}, separators=(",", ":")) + "\n"
+            left = memoryview((("\n" if self.torn else "") + line).encode())
+            self.torn = True
+            while left:
+                left = left[os.write(self.handle, left) :]
+            self.torn = False
+            self.seq += 1
+            return self.seq
 
     def heard(self, event: runs.Event) -> None:
         """A base run's event (runs.job.Listener), added as it was emitted."""
@@ -225,6 +229,16 @@ class Context:
         finally:
             self._job.shielded -= 1
 
+    @contextlib.contextmanager
+    def outlasted(self, holding: Callable[[], bool]) -> Generator[None]:
+        """A window past a stop's grace: while holding() says so (a base run's shield, a clone or a deletion under way),
+        the ladder waits on, as a computer's grace waits for a shield; the unit's own limits bound it."""
+        self._job.outlasting.append(holding)
+        try:
+            yield
+        finally:
+            self._job.outlasting.remove(holding)
+
     def register(self, run: runs.Job) -> None:
         """run, a base run the work's workflow runs under: its children (runs/children.py) end on the job's ladder as
         the job's own, its Ansible children's groups interrupted first."""
@@ -301,6 +315,7 @@ class Job:
         self.children: list[Child] = []
         self.runs: list[runs.Job] = []
         self.shielded = 0
+        self.outlasting: list[Callable[[], bool]] = []
         self.fault: str | None = None
         self.keys: Keys | None = None
 
@@ -455,7 +470,7 @@ class Job:
         self.events.add("job.stop", None, "", by=by, interrupted=len(interrupted))
         deadline = asyncio.get_running_loop().time() + self.grace
         while not task.done() and (self.shielded or set(interrupted) & set(self._running(ansible=True))):
-            if asyncio.get_running_loop().time() >= deadline:
+            if asyncio.get_running_loop().time() >= deadline and not any(holds() for holds in self.outlasting):
                 break
             await asyncio.wait({task}, timeout=POLL)
         _signalled(self._running(), signal.SIGTERM)

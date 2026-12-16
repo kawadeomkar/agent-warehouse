@@ -127,6 +127,11 @@ UNFINISHED = (
     "{name}: --tags configures only the parts it names, and no whole configure of it has yet succeeded in this fleet,"
     " so nothing was changed on it. {line} configures it whole; --tags then configures a part of it again."
 )
+MARKED_AT_THE_COMPUTER = (
+    "{name}: this run would write its marker, which at a fleet with a controller the person's computer alone writes,"
+    " so nothing was changed on it. A deploy at your computer that adopts a machine and hands it over in one command"
+    " is not built yet."
+)
 CHECK_UNFINISHED = (
     "{name}: the run checked would be refused (3), changing nothing on it: --tags configures only the parts it names,"
     " and no whole configure of it has yet succeeded in this fleet. {line} configures it whole."
@@ -197,8 +202,8 @@ class Asked:
     """What a deploy asks, read before its run: the stage (None: the chain), the VMs chosen, provision's and
     configure's plans, whether a person is at the terminal or the agents' server says one is at the screen, --take-over,
     the settings --set gave by name, --check, --project's folder for the window, the folder a repository sync carries
-    from and its word (cli/started.py's source), the chosen machines.yml lists, --adopt, an agent's run, and what its
-    start decided of them (adopting)."""
+    from and its word (cli/started.py's source), the chosen machines.yml lists, --adopt, an agent's run, whether the
+    run may write a machine's marker (false for a controller's job, §16.11), and what its start decided of them."""
 
     stage: str | None
     chosen: tuple[str, ...]
@@ -214,6 +219,7 @@ class Asked:
     machines: tuple[str, ...] = ()
     adopt: bool = False
     agent: bool = False
+    marking: bool = True
     decided: adoption.Decided | None = None
 
 
@@ -534,8 +540,8 @@ async def adopting(ctx: Context, host: fleet.Host, asked: Asked) -> Adopting | N
     """Each listed machine the run names read for its marker and decided (adoption.decide) before anything changes on
     any, one with no key filed, or a key ssh refused (_rekeyed), by a first use at a terminal alone (_first), whose key
     a question shows and a yes files; layer 1's base read first; at a terminal no as Enter's answer, or the name's
-    (_typed); a y, --adopt or the name writes its marker, but beside a --tags of fewer than the six parts (WHOLE_FIRST),
-    refusing an unfinished one too (UNFINISHED); one not reached is named and skipped; None for none listed (§16.4)."""
+    (_typed); a y, --adopt or the name writes its marker, not beside a short --tags, nor an unfinished one, nor where
+    not asked.marking (WHOLE_FIRST, UNFINISHED, MARKED_AT_THE_COMPUTER); one unreached is skipped (§16.4, §16.11)."""
     import asyncio
     import datetime
 
@@ -633,6 +639,13 @@ async def adopting(ctx: Context, host: fleet.Host, asked: Asked) -> Adopting | N
                 read, given = now, way
         decision = adoption.decide(fleet_id, read, given, machine=target.name)
         unfinished = decision.outcome is adoption.Outcome.CHANGE and marker.unfinished(fleet_id, read)
+        if not asked.marking and (decision.outcome is ADOPTED or unfinished):
+            text = said(MARKED_AT_THE_COMPUTER, {"name": target.name})
+            report.say(ctx, target.identity, "vm", text, "")
+            ctx.emit("end", target.identity, text, outcome="failed")
+            refused = adoption.Outcome.REFUSE, adoption.Question.REFUSED, text, EXITS["machine_refused"]
+            decisions.append(adoption.Decision(decision.state, *refused))
+            continue
         if (decision.outcome is ADOPTED or unfinished) and asked.configuring.parts != configure.CONFIGURE_ROLES:
             whole = {"names": [target.name], **({} if unfinished else {"adopt": True})}
             sentence = UNFINISHED if unfinished else WHOLE_FIRST
