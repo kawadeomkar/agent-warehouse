@@ -327,6 +327,8 @@ lib/claude_vm/control/            the add-on's, with a control VM only: nothing 
                                   a peer's roles), spelled there once; service/api.py, the service's API, one JSON-RPC
                                   request a line, its one dispatch, which the page calls too, and its table of errors;
                                   service/main.py, the service's one process on the two sockets systemd hands it;
+                                  service/saves.py and client/saves.py, the sessions a destroy sealed, waiting on the
+                                  controller and collected at a computer (L23);
                                   service/page/, the page: its guard, session, stream, templates and screens;
                                   updater/updater.py, root's one program the service may ask, on the distribution's
                                   python3 with the standard library alone: a signed release installed beside the last,

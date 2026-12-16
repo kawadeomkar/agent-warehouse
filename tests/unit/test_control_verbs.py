@@ -22,6 +22,7 @@ import functools
 import io
 import json
 import os
+import re
 import tempfile
 import threading
 import time
@@ -47,7 +48,7 @@ from claude_vm.control.service import api, jobs
 from claude_vm.engine import configure, create, deploy, fleet, golden
 from claude_vm.fleet import paths, secrets
 from claude_vm.runs import job as runs
-from claude_vm.runs import live
+from claude_vm.runs import live, view
 from claude_vm.schema.words import EXITS
 
 HOST = "pve"
@@ -284,6 +285,21 @@ def _at_a_computer(
     return status, out.getvalue(), err.getvalue()
 
 
+# The clock a run's view says, HH:MM: the summary's end and the header's start (runs/view.py's _head and _header).
+CLOCK = re.compile(r"(?m)( · (?:started )?)[0-9]{2}:[0-9]{2}(?= ·|$)")
+
+
+def unclocked(said: tuple[int, str, str]) -> tuple[int, str, str]:
+    """A run's exit and output, the clock its view says made HH:MM: two runs of one ask say the same across a minute."""
+    return said[0], CLOCK.sub(r"\1HH:MM", said[1]), CLOCK.sub(r"\1HH:MM", said[2])
+
+
+def a_minute_on(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The clock runs/view.py says a minute on, as a run that ends in the next minute reads it."""
+    later = SimpleNamespace(strftime=time.strftime, localtime=lambda at: time.localtime(at + 60))
+    monkeypatch.setattr(view, "time", later)
+
+
 CASES = {
     "two-vms": ({"names": ["alpha", "beta"]}, {}, {}, 0, {}),
     "configure-failed": ({"names": ["alpha"]}, {"alpha": _ended("alpha", "failed")}, {}, EXITS["failed"], {}),
@@ -296,6 +312,7 @@ CASES = {
     "stopped-in-configure": ({"names": ["alpha"]}, {}, {}, EXITS["cancelled"], {"stop": True}),
     "sized-beside-a-listed-one": ({"names": ["alpha", "pi"], "cores": 4}, {}, {}, EXITS["refused"], {"listed": "pi"}),
 }
+FIRST = next(iter(CASES))
 
 
 def _listing(monkeypatch: pytest.MonkeyPatch, *listed: str) -> None:
@@ -335,7 +352,10 @@ def test_a_deploy_job_drawn_at_its_client_says_and_exits_what_deploy_says_at_a_c
 
     if how.get("stop"):
         monkeypatch.setattr(configure, "configure", stopped)
-    there = _at_the_controller(values, _host(**settings), case, **given, stop=stop if how.get("stop") else None)
+    with monkeypatch.context() as clock:
+        if case == FIRST:
+            a_minute_on(clock)
+        there = _at_the_controller(values, _host(**settings), case, **given, stop=stop if how.get("stop") else None)
     stop.clear()
     here = _at_a_computer(
         monkeypatch, tmp_path, values, _host(**settings), case, **given, stop=stop if how.get("stop") else None
@@ -344,7 +364,7 @@ def test_a_deploy_job_drawn_at_its_client_says_and_exits_what_deploy_says_at_a_c
         # a computer opens its host once its view is up, which draws the summary; a job opens it before it can declare
         assert (there[0], there[1], there[2]) == (here[0], "", here[2]) and here[2] == f"error: {UNREAD}\n"
     else:
-        assert there == here
+        assert unclocked(there) == unclocked(here)
     assert here[0] == status and (here[1] if status != EXITS["refused"] else here[2]), here
     assert plans == ([how.get("agent", False)] * 2 if plans else [])
     assert (f" · {HOST}" in here[1]) == bool(how.get("many")), here[1]

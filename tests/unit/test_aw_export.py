@@ -38,6 +38,7 @@ import subprocess
 import sys
 import tarfile
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from ansible.module_utils import agent_warehouse as shared
@@ -405,6 +406,28 @@ def test_past_the_most_a_save_may_hold_it_fails_and_keeps_what_arrived(job, reac
         True,
     )
     assert not (folder / "sessions.json").exists()
+
+
+@GNU
+def test_past_the_most_a_sealed_save_may_hold_it_fails_at_the_job_and_its_file_is_dropped(job, reach, tmp_path):
+    """Card L23: seal walks the machine's archive under the bounds save unpacks it with, writing nothing of it: past
+    most it fails as save does, and the file it opened is dropped, never kept."""
+    from claude_vm.fleet import sealed
+
+    alpha = reach()
+    _sessions(alpha.home)
+    opened, dropped, kept = [], [], []
+    recipient = str(sealed.age().x25519.Identity.generate().to_public())
+
+    def made(vm: str):
+        opened.append(tmp_path / f"{vm}.age")
+        return f"{vm}-1", open(opened[-1], "xb")
+
+    sealing = SimpleNamespace(recipients=(recipient,), opened=made, dropped=dropped.append, kept=kept.append)
+    given = {"vm": "alpha", "manifest": export.manifest(), "env": dict(os.environ), "python": "python3", "most": 10}
+    got = asyncio.run(export.seal(job, target(alpha), sealing, **given))
+    assert got == export.NotSaved("the VM sent more than the 10 bytes of files destroy_sessions_max_size allows", True)
+    assert (dropped, kept) == (["alpha-1"], [])
 
 
 @pytest.mark.parametrize(

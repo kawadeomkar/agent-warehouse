@@ -47,6 +47,7 @@ from claude_vm.control.service import (
     keyfiles,
     main,
     passkeys,
+    saves,
     schedule,
     signins,
     store,
@@ -93,6 +94,8 @@ OPERATIONS = sorted(
         controller.REBOOT,
         controller.ADD,
         controller.ENROL,
+        saves.LIST,
+        saves.COLLECTED,
         *names.JOB_KINDS,
     }
 )

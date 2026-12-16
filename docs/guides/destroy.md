@@ -94,6 +94,14 @@ connection lost part way - keeps that VM, neither released nor deleted, and the 
 line at the end, and its kept SSH alias, say it was kept for that, its deletion never tried.
 `destroy_save_sessions: false` deletes the sessions with the VM.
 
+With a control VM, the destroy runs there, and the save never lies there readable: the controller seals it to your
+computer's key and to the recovery key as it arrives, and keeps only that sealed file. When the destroy ends, your
+computer fetches each save, checks its size and digest, opens it with its key and unpacks it as above, into
+`.sessions/<vm>-<YYYYMMDD-HHMMSS>/` in this checkout; only then does the controller delete its copy. A destroy
+asked from another device, which holds no key, says the save waits; the computer that holds the key collects every
+save waiting with `control sync`, a word of the `control` command that comes with it. The recovery key opens a save
+too, should that computer be lost. At a controller one VM's save holds at most 4G.
+
 ## Reaching a VM
 
 Saving and releasing happen on the VM, over SSH, since what it holds is on its disk; a stopped VM is started for them

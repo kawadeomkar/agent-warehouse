@@ -21,7 +21,7 @@ from collections.abc import Awaitable, Callable, Generator, Iterable, Mapping, S
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Final, Protocol
+from typing import IO, TYPE_CHECKING, Final, Protocol
 
 from claude_vm.control import names
 from claude_vm.control.job import github, github_app, github_manifest, images, signin, status_read, units, verbs
@@ -54,6 +54,8 @@ HOST: Final = "master"
 TAIL_MOST: Final = 1 << 20
 PIPE_LINE: Final = 1 << 24
 WRITTEN: Final = re.compile(r"[a-z][a-z0-9-]{0,62}\.json")
+SEALED: Final = re.compile(r"save-[1-9][0-9]{0,5}\.age")
+SEALED_MODE: Final = 0o640
 NOT_WRITTEN: Final = "unit.json"
 NOT_HANDED: Final = ("NOTIFY_SOCKET", "LISTEN_FDS", "LISTEN_PID", "LISTEN_FDNAMES", "WATCHDOG_USEC", "WATCHDOG_PID")
 
@@ -265,6 +267,24 @@ class Context:
         if not WRITTEN.fullmatch(name) or name in (runs.RECORD, EVENTS, INPUTS, NOT_WRITTEN):
             raise Refused(f"A job's work writes no file named {name}.")
         replace(self._job.folder, name, text)
+
+    def created(self, name: str) -> IO[bytes]:
+        """A new file name in the job's folder, SEALED_MODE, opened to be written: a save sealed for the service to
+        hand on; Refused for a name off SEALED's pattern, FileExistsError for one there already."""
+        if not SEALED.fullmatch(name):
+            raise Refused(f"A job's work seals no file named {name}.")
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
+        handle = os.open(name, flags, SEALED_MODE, dir_fd=self._job.folder)
+        os.fchmod(handle, SEALED_MODE)
+        return os.fdopen(handle, "wb")
+
+    def removed(self, name: str) -> None:
+        """The file name the work made in the job's folder (created's or write's) removed, where it is there."""
+        own = (runs.RECORD, EVENTS, INPUTS, NOT_WRITTEN)
+        if not (SEALED.fullmatch(name) or WRITTEN.fullmatch(name)) or name in own:
+            raise Refused(f"A job's work removes no file named {name}.")
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(name, dir_fd=self._job.folder)
 
     def control(self, account: str, port: int = units.SSH_PORT) -> str:
         """The path of the job's shared connection to a machine reached as account at port, its folder made the job's
