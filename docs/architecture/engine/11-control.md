@@ -741,6 +741,25 @@ on a machine not the product's own), so that a missing table is never taken for 
 the units to restart from the updater's report, asked on its socket (`tests/unit/test_control_upkeep.py`,
 `test_control_updater.py`).
 
+The controller's install is `lib/claude_vm/control/install.py`, plain data the controller's role, `roles/controller/`,
+applies through its one lookup: nothing of it is written in the role. The packages (the TPM's three libraries,
+`nftables`, `needrestart`, `polkitd`, `openssh-server`, Tailscale and `gh` from their apt repositories, each with a
+vendored key the base's roles hold too); the five accounts and their groups as `names.py` gives them, each home `/`,
+the bridge's shell `/bin/sh`, which runs its forced command; every folder root's alone, but the jobs' folder,
+`aw-service:aw-job` 2700 as the starter asks; the tree the updater reads its check and `names.py` from, under
+`names.TREE`, root's alone, copied from the release, with the bridge's forced program, which a wrapper runs under
+`python3 -I -S`; a `claude_vm.pth` in the release's environment, which holds no package of its own (`package = false`);
+the signers file; `sshd`'s drop-in, with no `AuthorizedKeysCommand`, the bridge's and the jump's key files and blocks,
+checked by `sshd -t` and then asserted per account by `sshd -T -C user=...`, as `sshd` will apply it; the upkeep's
+files; the ARP setting on the agents' bridge; the polkit rule that lets the service stop a job's unit alone; and every
+unit of `names.UNITS`, each socket named for the program that takes it by `LISTEN_FDNAMES`. A unit that runs from a
+release (the service, the key holder, the agent) is restarted when its file changes, never stopped, so the key holder's
+descriptor store is kept; the kick resets the service and its sockets before it starts them (X31); a job's unit takes
+`PrivatePIDs=yes` on systemd 257 and later. The role's variables are no fleet setting:
+`lib/claude_vm/fleet/passthrough.py` leaves the add-on's roles out of its table (`ADD_ON`), and its page is generated
+beside the base's. The updater does not yet run the role after its switch (`tests/unit/test_control_install.py`, the
+`controller` scenario).
+
 The key holder is `lib/claude_vm/control/keys/service.py`, one process behind the key holder's socket, framed as the API
 is (one JSON-RPC 2.0 request a line, at most 262,144 bytes), with an error table of its own that never says the input
 back. A verb is admitted by the peer's account, read when the connection is accepted: the service may unlock, put a

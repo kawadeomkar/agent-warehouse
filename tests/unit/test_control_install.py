@@ -1,0 +1,253 @@
+"""The controller's install, lib/claude_vm/control/install.py, which the controller's role applies through its lookup
+(docs/architecture/engine/11-control.md §16.11): every unit of names.UNITS written, each socket at its path and named
+for the program that takes it, the accounts in the groups names.py gives them, the folders' owners and modes, the tree
+the updater reads its check from, sshd's drop-in and the files; the kick's call and the key holder's entry; and the
+role reading each part of the plan. The real systemd and sshd are the controller scenario's (molecule/controller/)."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import socket
+import tempfile
+import threading
+from pathlib import Path
+
+import pytest
+import yaml
+from harness import REPO, load_module
+
+from claude_vm.control import install, names, upkeep
+from claude_vm.control.job import units as job_units
+from claude_vm.control.keys import main as keys_main
+from claude_vm.control.keys import slots
+from claude_vm.control.service import kick, starter
+from claude_vm.control.service import main as service_main
+from claude_vm.control.updater import updater
+
+RELEASE = "1.2.3"
+NAME = "control.tailnet.ts.net"
+UNITS = install.units(RELEASE, NAME, 255)
+TASKS = REPO / "roles" / "controller" / "tasks" / "main.yml"
+
+
+def _lines(text: str) -> list[str]:
+    return text.splitlines()
+
+
+def test_every_unit_of_names_is_written_in_its_order() -> None:
+    assert list(UNITS) == list(names.UNITS)
+    assert all(text.endswith("\n") and "[Unit]\n" in text for text in UNITS.values())
+
+
+def test_each_socket_listens_at_its_path_and_hands_its_program_the_name_it_takes() -> None:
+    """The service takes aw-api.socket and aw-page.socket by LISTEN_FDNAMES, the key holder its two, and nothing reads
+    a descriptor's position (X31)."""
+    for unit, path in names.SOCKET_UNITS.items():
+        assert f"ListenStream={names.in_unit(path)}" in _lines(UNITS[unit]), unit
+    taken = {service_main.API, service_main.PAGE, keys_main.KEYS, keys_main.AGENT}
+    for unit in taken:
+        assert f"FileDescriptorName={unit}" in _lines(UNITS[unit])
+    assert f"Sockets={service_main.API} {service_main.PAGE}" in _lines(UNITS[names.SERVICE_UNIT])
+    assert f"Sockets={keys_main.KEYS} {keys_main.AGENT}" in _lines(UNITS[names.KEYS_UNIT])
+
+
+def test_each_socket_is_open_to_the_accounts_of_its_group_alone() -> None:
+    wanted = {
+        names.API_SOCKET_UNIT: names.API_CLIENTS,
+        names.KEYS_SOCKET_UNIT: names.KEY_CLIENTS,
+        names.AGENT_SOCKET_UNIT: names.JOB,
+        names.UPDATER_SOCKET_UNIT: names.SERVICE,
+    }
+    for unit, group in wanted.items():
+        assert {f"SocketGroup={group}", "SocketMode=0660"} <= set(_lines(UNITS[unit])), unit
+    assert "SocketMode=0600" in _lines(UNITS[names.PAGE_SOCKET_UNIT])
+    assert not any(line.startswith("SocketGroup=") for line in _lines(UNITS[names.PAGE_SOCKET_UNIT]))
+
+
+def test_the_service_is_started_with_its_name_and_release_from_the_release_s_environment() -> None:
+    service = _lines(UNITS[names.SERVICE_UNIT])
+    python = f"{names.RELEASES}/{RELEASE}/{updater.ENVIRONMENT}/bin/python"
+    assert f"ExecStart={python} -I -m claude_vm.control.service.main --name {NAME} --release {RELEASE}" in service
+    assert {"Type=notify", f"User={names.SERVICE}", f"ReadWritePaths={names.in_unit(names.JOBS_STATE)}"} <= set(service)
+    with pytest.raises(install.Refused):
+        install.units(RELEASE, "control", 255)
+    with pytest.raises(install.Refused):
+        install.units("../1.2.3", NAME, 255)
+
+
+def test_the_kick_resets_the_service_and_its_sockets_then_starts_the_sockets_then_asks() -> None:
+    """X31: past its start limit the service leaves both sockets failed, and neither the timer nor the kick's call
+    alone brings them back."""
+    starts = [line for line in _lines(UNITS[names.KICK_UNIT]) if line.startswith("Exec")]
+    sockets = f"{names.API_SOCKET_UNIT} {names.PAGE_SOCKET_UNIT}"
+    assert starts == [
+        f"ExecStartPre=-/usr/bin/systemctl reset-failed {names.SERVICE_UNIT} {sockets}",
+        f"ExecStartPre=/usr/bin/systemctl start {sockets}",
+        f"ExecStart={install.python(RELEASE)} -I -m claude_vm.control.service.kick",
+    ]
+    assert "OnCalendar=hourly" in _lines(UNITS[names.KICK_TIMER])
+
+
+def test_the_key_holder_keeps_its_identity_across_a_crash_and_its_memory_for_scrypt() -> None:
+    """Review 466 and X13: Restart=on-failure keeps the descriptor store, which FileDescriptorStorePreserve= at its
+    default drops once the unit fails for good; scrypt at 2^20 takes 1 GiB; ProtectProc=invisible, as L11 reads the
+    jobs slice's cgroup and never /proc."""
+    keys = _lines(UNITS[names.KEYS_UNIT])
+    assert {"Restart=on-failure", "FileDescriptorStoreMax=1", "ProtectProc=invisible"} <= set(keys)
+    assert not any(line.startswith("FileDescriptorStorePreserve=") for line in keys)
+    memory = next(line.removeprefix("MemoryMax=") for line in keys if line.startswith("MemoryMax="))
+    assert int(memory.removesuffix("M")) * 2**20 >= 1.1 * 2**30
+    assert any(line.startswith("StartLimitBurst=") for line in keys)
+    assert f"Wants={names.SSH_AGENT_UNIT}" in keys
+
+
+def test_no_unit_sets_what_systemd_259_ignores_or_names_an_instance_s_spelling() -> None:
+    """X1: CPUAccounting= is ignored on 259, and an Accept=yes instance is 0-<pid>-0 on 255 but not on 259."""
+    every = "".join(UNITS.values())
+    assert "CPUAccounting=" not in every
+    assert re.search(r"@0-", every) is None
+
+
+def test_a_job_s_unit_hides_the_other_jobs_processes_from_systemd_257_on() -> None:
+    assert job_units.PRIVATE_PIDS_FROM == 257
+    assert "PrivatePIDs=yes" in _lines(install.units(RELEASE, NAME, 259)[names.JOB_UNIT])
+    assert "PrivatePIDs=yes" not in _lines(UNITS[names.JOB_UNIT])
+    assert install.units(RELEASE, NAME, 255)[names.JOB_UNIT] == job_units.units(install.python(RELEASE))[names.JOB_UNIT]
+
+
+def test_the_updater_and_the_upkeep_run_from_the_tree() -> None:
+    assert f"ExecStart={install.PYTHON} -I -S {install.UPDATER}" in _lines(UNITS[names.UPDATER_UNIT])
+    assert {"Accept=yes", "StandardInput=socket"} <= {
+        *_lines(UNITS[names.UPDATER_SOCKET_UNIT]),
+        *_lines(UNITS[names.UPDATER_UNIT]),
+    }
+    for unit, text in upkeep.units(install.UPDATER).items():
+        assert UNITS[unit] == text
+
+
+def test_the_accounts_are_in_the_groups_names_gives_them_with_a_home_none_can_write() -> None:
+    """X10's (5) and review 474's (G): / for a home, which no job can write and ssh never reads a file of; the bridge's
+    shell runs its forced command; the bridge's and the jump's groups their own, each key file's group."""
+    made = {account["name"]: account for account in install.accounts()}
+    assert set(made) == set(names.ACCOUNTS)
+    for group, members in (*names.GROUPS.items(), *names.OWN_GROUPS.items()):
+        assert {name for name, account in made.items() if group in account["groups"]} == set(members), group
+    assert {account["home"] for account in made.values()} == {"/"}
+    assert {name for name, account in made.items() if account["shell"] != install.NOLOGIN} == {names.BRIDGE}
+    assert all(account["group"] == name for name, account in made.items())
+    assert set(install.groups()) == {*names.ACCOUNTS, *names.GROUPS}
+
+
+def test_every_folder_is_root_s_alone_but_the_jobs_folder_at_the_starter_s_mode() -> None:
+    folders = {folder["path"]: folder for folder in install.folders()}
+    jobs = folders.pop(names.JOBS_STATE)
+    assert (jobs["owner"], jobs["group"], int(jobs["mode"], 8)) == (names.SERVICE, names.JOB, starter.JOBS_MODE)
+    assert {(folder["owner"], folder["group"]) for folder in folders.values()} == {(names.ROOT, names.ROOT)}
+    assert all(int(folder["mode"], 8) & 0o022 == 0 for folder in folders.values())
+    assert set(names.INSTALLED_DIRECTORIES) <= {*folders, names.JOBS_STATE}
+    order = [folder["path"] for folder in install.folders()]
+    parents = [(os.path.dirname(path), path) for path in order if os.path.dirname(path) in order]
+    assert all(order.index(parent) < order.index(path) for parent, path in parents)
+
+
+def test_the_tree_holds_what_the_updater_s_check_reads_each_folder_down_to_it() -> None:
+    """The updater reads its check only from a tree root's alone: every folder from the one holding claude_vm/ down to
+    control/service/, and the four files the check loads (L34a's rework)."""
+    relative = set(install.TREE_FILES)
+    assert {*updater.CHECK_IMPORTS, str(updater.CHECK_IN_TREE)} <= relative
+    check = updater.CHECK_IN_TREE.parts
+    wanted = {"/".join((names.TREE, *check[:depth])) for depth in range(len(check))}
+    assert wanted <= set(install.tree_folders())
+    assert install.UPDATER == f"{names.TREE}/claude_vm/control/updater/updater.py"
+    for each in install.tree(RELEASE):
+        assert (REPO / "lib" / each["src"].split("/lib/", 1)[1]).is_file()
+        assert each["path"].startswith(f"{names.TREE}/") and each["mode"] == "0644"
+    assert install.bridge_command() == f'#!/bin/sh\nexec /usr/bin/python3 -I -S {install.FORCED} "$@"\n'
+
+
+def test_sshd_reads_each_account_s_key_file_and_runs_no_look_up_program() -> None:
+    lines = _lines(install.drop_in(["100.64.0.1"]))
+    assert "AuthorizedKeysCommand" not in "".join(lines)
+    assert lines[0] == "ListenAddress 100.64.0.1" and lines[-1] == "Match all"
+    bridge, jump = lines.index(f"Match User {names.BRIDGE}"), lines.index(f"Match User {names.JUMP}")
+    assert f"    AuthorizedKeysFile {names.AUTHORIZED_KEYS}" in lines[bridge:jump]
+    assert f"    AuthorizedKeysFile {names.JUMP_AUTHORIZED_KEYS}" in lines[jump:]
+    assert {"    DisableForwarding yes", "    ExposeAuthInfo yes"} <= set(lines[bridge:jump])
+    assert {"    AllowTcpForwarding local", "    MaxSessions 0"} <= set(lines[jump:])
+
+
+def test_the_files_are_the_upkeep_s_and_an_interface_out_of_form_is_refused() -> None:
+    files = {each["path"]: each for each in install.files("vmbr1", "eth0")}
+    assert files[names.FIREWALL]["content"] == upkeep.table("vmbr1", "eth0")
+    assert files[names.NEEDRESTART]["content"] == upkeep.needrestart()
+    assert files[names.SYSCTL]["content"] == "net.ipv4.conf.vmbr1.arp_ignore = 1\n"
+    assert files[names.BRIDGE_COMMAND]["mode"] == "0755"
+    assert files[names.SSHD_DROP_IN]["validate"].endswith(" -t -f %s")
+    assert f'template === "{names.JOB_UNIT}"' in files[names.POLKIT]["content"]
+    with pytest.raises(install.Refused):
+        install.files("vmbr1; drop")
+
+
+def test_the_role_reads_every_part_of_the_plan_through_its_lookup() -> None:
+    """The plan is plain data, the lookup's return; a part the role never reads is an install nobody applies."""
+    plan = install.plan(RELEASE, NAME, "vmbr1", systemd=255)
+    assert json.loads(json.dumps(plan)) == plan
+    lookup = load_module("roles/controller/lookup_plugins/controller_install.py", "controller_install", register=False)
+    given = {"release": RELEASE, "name": NAME, "agents": "vmbr1", "owner": "", "listen": [], "systemd": 255}
+    assert lookup.LookupModule().run([], **given) == [plan]
+    tasks = TASKS.read_text()
+    unread = [key for key in plan if f"controller_plan.{key}" not in tasks]
+    assert unread == []
+    spec = yaml.safe_load((REPO / "roles" / "controller" / "meta" / "argument_specs.yml").read_text())
+    given = ("release", "name", "bridge", "owner_interface", "listen")
+    assert set(spec["argument_specs"]["main"]["options"]) == {f"controller_{each}" for each in given}
+
+
+def test_the_kick_is_answered_by_a_result_alone() -> None:
+    with tempfile.TemporaryDirectory(dir="/tmp") as folder:
+        path = str(Path(folder) / "api.sock")
+        for answer, kicked in ((b'{"jsonrpc":"2.0","id":1,"result":{}}\n', True), (b'{"error":{}}\n', False)):
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as server:
+                server.bind(path)
+                server.listen(1)
+                heard: list[bytes] = []
+
+                def serve(server: socket.socket = server, answer: bytes = answer, heard: list[bytes] = heard) -> None:
+                    connection, _ = server.accept()
+                    with connection:
+                        heard.append(connection.makefile("rb").readline())
+                        connection.sendall(answer)
+
+                thread = threading.Thread(target=serve)
+                thread.start()
+                assert kick.kick(path, 5) is kicked
+                thread.join(5)
+            os.unlink(path)
+            assert json.loads(heard[0])["method"] == kick.KICK
+
+
+def test_the_key_holder_takes_its_two_sockets_by_name_beside_the_kept_identity() -> None:
+    made = [socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) for _ in range(2)]
+    handles = [each.fileno() for each in made]
+    first = max(handles) + 10
+    try:
+        os.dup2(handles[0], first)
+        os.dup2(handles[1], first + 2)
+        environ = {"LISTEN_PID": "7", "LISTEN_FDS": "3"}
+        named = {"LISTEN_FDNAMES": f"{keys_main.KEYS}:{slots.FDNAME}:{keys_main.AGENT}"}
+        taken = keys_main.take(environ | named, 7, first)
+        wanted = {keys_main.KEYS: first, keys_main.AGENT: first + 2}
+        assert {name: each.fileno() for name, each in taken.items()} == wanted
+        for each in taken.values():
+            each.detach()
+        with pytest.raises(keys_main.Refused):
+            keys_main.take(environ | {"LISTEN_FDNAMES": f"{keys_main.KEYS}:{slots.FDNAME}:other"}, 7, first)
+        with pytest.raises(keys_main.Refused):
+            keys_main.take(environ | named, 8, first)
+    finally:
+        for handle in (first, first + 2):
+            os.close(handle)
+        for each in made:
+            each.close()

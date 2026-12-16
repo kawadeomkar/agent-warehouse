@@ -108,6 +108,9 @@ roles/                            one role per concern, each with defaults/, met
                                   units, which lib/claude_vm/guest/layer2/remote_control.py renders (§16.10)
   tailscale/                      system.yml, layer 1's: the package alone, with install.yml and ownership.yml it
                                   includes (§16.10); files/tailscale.asc, the vendored signing key
+  controller/                     the add-on's (§16.11): tasks/main.yml applies the plan its one lookup,
+                                  lookup_plugins/controller_install.py, reads from lib/claude_vm/control/install.py;
+                                  files/*.asc, copies of the tailscale and dev_tools roles' vendored keys
 
 lib/claude_vm/                    the package (§7.10), and at its top the modules its parts reuse: records.py, every
                                   record's base, and wire.py, its one way out; refs.py, a VM and a command as data;
@@ -338,7 +341,9 @@ lib/claude_vm/control/            the add-on's, with a control VM only: nothing 
                                   token minted for one machine's repositories (L29); github_manifest.py, the App made by
                                   GitHub's manifest flow, its ID and key kept (L29b); status_read.py, the status read
                                   job: its work, row, lock, grant and documents (L14); and images.py, the golden image
-                                  built and collected by jobs of their own on the scheduler's rows
+                                  built and collected by jobs of their own on the scheduler's rows; install.py, the
+                                  whole install the controller's role applies, as data; keys/main.py, the key holder's
+                                  process on its two sockets; service/kick.py, the kick unit's one call
 lib/claude_vm/secret.py           the engine's Secret: a value shown as a mark wherever it is shown, never pickled
                                   or turned into JSON, read only by reveal() in the modules a test names (§16.1)
 
@@ -375,6 +380,9 @@ molecule/
   job/                            the add-on's job unit in a container that boots systemd: driver.py, the card's units,
                                   two jobs started by service.py through the service's starter, work.py, each job's
                                   work there, one of them trying the other's folder
+  controller/                     the add-on's controller role converged in a container that boots systemd: driver.py
+                                  lays a release there and checks the accounts, folders, tree, units, sockets, sshd,
+                                  the updater's key files and the kick live
 .config/molecule/config.yml       driver, shared provisioner settings, the dependency step off
 .github/                          CI, releases and the sections of their notes (release.yml), the labels
                                   pull requests get from their titles, the docs site, the composite setup

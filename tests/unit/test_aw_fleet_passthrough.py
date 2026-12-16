@@ -1136,7 +1136,7 @@ def test_the_table_reads_and_parses_each_of_the_roles_files_once(monkeypatch) ->
     # Every role's spec and defaults: each read from disk once and parsed once, for the specs and the entry points
     # alike.
     files = [REPO / "roles" / role / "meta" / "argument_specs.yml" for role in ROLES]
-    files += sorted((REPO / "roles").glob("*/defaults/main.yml"))
+    files += sorted(path for path in (REPO / "roles").glob("*/defaults/main.yml") if path.parent.parent.name in ROLES)
     texts = {path: path.read_text() for path in files}
     read: Counter = Counter()
     parsed: Counter = Counter()

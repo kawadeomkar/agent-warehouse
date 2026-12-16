@@ -641,6 +641,7 @@ that no build started.
 | `marker` | the engine's adoption marker as root: the helper's `marker-read`, `marker-write` and `marker-remove` run on a container standing in for a machine through the helper's script, as the engine sends it: `just test marker` ([§16.10](engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2), "An adopted machine's marker") |
 | `keeper` | the add-on's keeper of Claude's sign-in in a transient unit, as root: the helper's `signin-start`, `signin-end` and `signin-watch` and `keeper.py`'s writer run on a container that boots systemd, against the engine's stand-in `claude`: `just test keeper` ([§16.10](engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2), "The keeper's unit") |
 | `job` | the add-on's job unit under the systemd of a container that boots it: the card's own unit text, `main.py` and `exit.py`, and the service's starter as the service's account, two jobs at once, each in its unit, neither reaching the other's folder: `just test job` ([§16.11](engine/11-control.md#1611-control--what-exists-only-with-a-control-vm)) |
+| `controller` | the add-on's controller role, `roles/controller/`, converged on a container that boots systemd, against a release laid there: the accounts, folders, tree, files and every unit of `names.UNITS` as `lib/claude_vm/control/install.py` makes them, then the sockets, `sshd`, the updater's key files and the kick live: `just test controller` ([§16.11](engine/11-control.md#1611-control--what-exists-only-with-a-control-vm)) |
 
 K24 deleted the `configure`, `image` and `provision` scenarios with the 2.x plays they ran; the engine's own tests
 carry what they held.
@@ -725,6 +726,19 @@ trier's as succeeded, the holder's folder and the jobs' folder hold what they he
 job that refuses its start in its unit (review 481's first finding), a jobs' folder its group can search (its second), a
 job left dumpable, `PrivateUsers=` dropped, `/run` or `/dev/shm` left shared, inputs of the job's own account taken, or
 a service outside the jobs' group fails it.
+
+The `controller` scenario converges the add-on's role, `roles/controller/`, on a container that boots systemd. Its
+prepare lays a release there with `molecule/controller/driver.py`: this checkout's interpreter as the release's
+environment with the packages the add-on's programs import, its `lib/` and its signers file, and the agents' bridge as
+an empty bridge. The converge runs the role as the computer runs it, and the idempotence step runs it again unchanged.
+`verify.yml` runs the driver's checks as root: each account, group and member as `names.py` gives them; each folder's,
+the tree's and each file's owner and mode, nothing of the tree writable by another; each unit file equal to
+`install.units`; each started unit active and each socket at its owner and mode; the firewall's table loaded with
+`nftables.service` not enabled; `arp_ignore` on the bridge. Then live: the updater, asked as the service's account,
+writes the bridge's key line into the file `sshd` reads, its check read from the tree; `ssh` as the bridge's account is
+admitted by the real `sshd` and root is refused by the updater; emptied, the file refuses the same key; the key holder
+answers `status` to the service's account; and the service, killed past its start limit until both sockets are failed,
+is brought back by the kick alone (X31).
 
 ## 11.4 The fakes — `tests/molecule/`
 

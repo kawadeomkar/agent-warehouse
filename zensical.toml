@@ -67,6 +67,7 @@ nav = [
       { "dev_tools" = "reference/roles/dev_tools.md" },
       { "claude_code" = "reference/roles/claude_code.md" },
       { "tailscale" = "reference/roles/tailscale.md" },
+      { "controller" = "reference/roles/controller.md" },
     ] },
   ] },
   { "Architecture" = [

@@ -48,6 +48,8 @@ SANDBOX: Final = (
     "CapabilityBoundingSet=",
     "UMask=0077",
 )
+PRIVATE_PIDS: Final = ("PrivatePIDs=yes",)
+PRIVATE_PIDS_FROM: Final = 257
 
 
 def control_path(account: str, port: int = SSH_PORT, control: str = CONTROL) -> str:
@@ -61,12 +63,11 @@ def fits(account: str, port: int = SSH_PORT, control: str = CONTROL) -> bool:
     return route.socket_fits(control_path(account, port, control))
 
 
-def units(python: str) -> Mapping[str, str]:
+def units(python: str, private_pids: bool = False) -> Mapping[str, str]:
     """The job's socket, one instance of the template a connection, which the service alone may open; and the template,
-    run by python (the release's interpreter) as names.JOB, the jobs' folder out of its reach by path and through `..`;
-    /run read-only but for its runtime directory and /dev/shm its own; other units' descriptors, roots and environments
-    out of its reach (PrivateUsers=), but not their signals, since every job is one uid; its stop running the program
-    that leaves systemd's result."""
+    run by python (the release's interpreter) as names.JOB, the jobs' folder out of its reach; /run read-only but its
+    runtime directory, /dev/shm its own; other units' descriptors, roots and environments out of reach (PrivateUsers=),
+    and their signals too where private_pids (PrivatePIDs=, systemd 257 on); its stop leaving systemd's result."""
     service = (
         "[Unit]\n"
         "Description=agent-warehouse job %i\n"
@@ -96,7 +97,7 @@ def units(python: str) -> Mapping[str, str]:
         "KillMode=mixed\n"
         f"TimeoutStopSec={STOP}\n"
         "Restart=no\n"
-        f"Slice={names.JOBS_SLICE}\n" + "".join(f"{line}\n" for line in SANDBOX)
+        f"Slice={names.JOBS_SLICE}\n" + "".join(f"{line}\n" for line in (*SANDBOX, *(PRIVATE_PIDS * private_pids)))
     )
     return {
         names.JOB_SOCKET_UNIT: (

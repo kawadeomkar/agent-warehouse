@@ -1,0 +1,13 @@
+---
+# Internals, read lazily from the registers tasks/main.yml leaves.
+
+# systemd's version, the second word of systemctl --version's first line.
+controller_systemd: "{{ (controller_systemd_said.stdout_lines | first).split()[1] | int }}"
+# Debian's name for the machine's architecture, as the apt repositories list it.
+controller_deb_arch: "{{ 'arm64' if ansible_facts.architecture == 'aarch64' else 'amd64' }}"
+# The paths of the files this run wrote anew.
+controller_files_changed: >-
+  {{ controller_files_written.results | default([]) | selectattr('changed') | map(attribute='item.path') | list }}
+# The names of the units this run wrote anew.
+controller_units_changed: >-
+  {{ controller_units_written.results | default([]) | selectattr('changed') | map(attribute='item.name') | list }}

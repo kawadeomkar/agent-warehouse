@@ -109,6 +109,7 @@ INSTALL: Final = f"/opt/{DIRECTORY}"
 RELEASES: Final = f"{INSTALL}/releases"
 PYTHONS: Final = f"{INSTALL}/python"
 PROGRAMS: Final = f"/usr/lib/{DIRECTORY}"
+TREE: Final = f"{PROGRAMS}/tree"
 CONFIG: Final = f"/etc/{DIRECTORY}"
 CREDSTORE: Final = "/etc/credstore.encrypted"
 KEYS_DROP_INS: Final = f"/etc/systemd/system/{KEYS_UNIT}.d"
@@ -122,7 +123,7 @@ UNIT_DIRECTORIES: Final = (
     CACHE,
     UV_CACHE,
 )
-INSTALLED_DIRECTORIES: Final = (INSTALL, RELEASES, PYTHONS, PROGRAMS, CONFIG, JOBS_STATE, KEYS_DROP_INS)
+INSTALLED_DIRECTORIES: Final = (INSTALL, RELEASES, PYTHONS, PROGRAMS, TREE, CONFIG, JOBS_STATE, KEYS_DROP_INS)
 SYSTEMD_DIRECTORIES: Final = (CREDSTORE,)
 DIRECTORIES: Final = (*UNIT_DIRECTORIES, *INSTALLED_DIRECTORIES, *SYSTEMD_DIRECTORIES)
 
@@ -169,6 +170,7 @@ JUMP_AUTHORIZED_KEYS_NAME: Final = "jump_authorized_keys"
 DROP_IN_NAME: Final = f"50-{DIRECTORY}.conf"
 FIREWALL_NAME: Final = "firewall.nft"
 UNATTENDED_NAME: Final = f"52{DIRECTORY}"
+POLKIT_NAME: Final = f"50-{DIRECTORY}.rules"
 SLOT_CREDENTIAL_NAME: Final = f"{DIRECTORY}-slot"
 SLOT_KEY_NAME: Final = "slot-key"
 CURRENT: Final = f"{INSTALL}/{CURRENT_NAME}"
@@ -183,6 +185,8 @@ SLOT_DROP_IN: Final = f"{KEYS_DROP_INS}/{DROP_IN_NAME}"
 NEEDRESTART: Final = f"/etc/needrestart/conf.d/{DROP_IN_NAME}"
 FIREWALL: Final = f"{CONFIG}/{FIREWALL_NAME}"
 UNATTENDED: Final = f"/etc/apt/apt.conf.d/{UNATTENDED_NAME}"
+SYSCTL: Final = f"/etc/sysctl.d/{DROP_IN_NAME}"
+POLKIT: Final = f"/etc/polkit-1/rules.d/{POLKIT_NAME}"
 FILES: Final = (
     CURRENT,
     BRIDGE_COMMAND,
@@ -193,6 +197,8 @@ FILES: Final = (
     NEEDRESTART,
     FIREWALL,
     UNATTENDED,
+    SYSCTL,
+    POLKIT,
     SLOT_CREDENTIAL,
     SLOT_KEY,
     SLOT_DROP_IN,

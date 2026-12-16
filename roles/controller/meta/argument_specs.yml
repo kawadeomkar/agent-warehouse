@@ -1,0 +1,32 @@
+---
+argument_specs:
+  main:
+    short_description: Install a control VM from one of its releases
+    description:
+      - Makes the add-on's five accounts and their groups, its folders, the tree the updater reads its check from, sshd's
+        drop-in, the firewall's table, the upkeep's files and every unit of the add-on, each named in
+        lib/claude_vm/control/names.py and written as lib/claude_vm/control/install.py's plan has it, and starts its
+        sockets and timers. Run from the person's computer by control, and on the control VM by the updater after a
+        switch.
+    options:
+      controller_release:
+        type: str
+        required: true
+        description: The release to install from, the name of its folder among the control VM's releases.
+      controller_name:
+        type: str
+        required: true
+        description: The control VM's full name on the tailnet, which the service is started with.
+      controller_bridge:
+        type: str
+        required: true
+        description: The agents' bridge, the interface on which nothing of the control VM answers.
+      controller_owner_interface:
+        type: str
+        default: ""
+        description: The one interface beside the tailnet on which the owner may reach sshd; none where empty.
+      controller_listen:
+        type: list
+        elements: str
+        default: []
+        description: The addresses sshd listens on, a ListenAddress line each; every address where empty.
