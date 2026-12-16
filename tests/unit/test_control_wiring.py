@@ -137,6 +137,12 @@ class Keyholder:
         self.shelf: dict[tuple[str, str], str] = {}
 
     async def connected(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        """One connection served to its end; a peer that resets it ends it, as a stop ends the service's."""
+        with contextlib.suppress(ConnectionError):
+            await self._served(reader, writer)
+        writer.close()
+
+    async def _served(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         redeemed: tuple[str, str, str] | None = None
         while line := await reader.readline():
             request = json.loads(line)
@@ -154,7 +160,6 @@ class Keyholder:
                 said = {"result": {"value": self.shelf.pop((redeemed[0], params["name"]))}}
             writer.write(json.dumps({"jsonrpc": "2.0", "id": request["id"], **said}).encode() + b"\n")
             await writer.drain()
-        writer.close()
 
 
 class Units:
