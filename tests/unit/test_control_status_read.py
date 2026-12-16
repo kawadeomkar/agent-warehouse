@@ -302,20 +302,17 @@ def test_the_child_takes_no_hop_and_says_a_vm_given_no_digest_is_not_known(monke
 async def test_a_read_past_its_deadline_is_killed_with_its_session_a_host_not_read_is_its_line_and_none_read_fails(
     tmp_path, short
 ) -> None:
-    routed = {"opts": {}, "reach": {"ssh_args": ""}, "per_vm": {}, "listed": {"machines": []},
-              "fleet": {"route": "host"}, "hop": {"name": "lab", "host": "192.0.2.10"}}  # fmt: skip
-    hosts = {"hung": {"opts": {}, STAND_IN: "hang"}, "mute": {"opts": {}, STAND_IN: "mute"}, "routed": routed}
+    hosts = {"hung": {"opts": {}, STAND_IN: "hang"}, "mute": {"opts": {}, STAND_IN: "mute"}}
     holder = Holder({store.PROBE_KEY: (short / "probe").read_text()})
     job, ctx = _context(tmp_path / "jobs", short, status_read.arguments(hosts, deadline=1), holder)
     started = time.monotonic()
     assert await status_read.work(_child(short))(ctx) == "failed"
     assert time.monotonic() - started < 10
     _ended(job, short)
-    assert holder.asked == [store.PROBE_KEY, "audit_token@hung", "audit_token@mute", "audit_token@routed"]
+    assert holder.asked == [store.PROBE_KEY, "audit_token@hung", "audit_token@mute"]
     assert sorted((kind, data["host"], text) for kind, text, data in job.said) == [
         (status_read.NOT_LANDED, "hung", "not read: it took longer than 1 s"),
         (status_read.NOT_LANDED, "mute", "not read: its read ended with exit 4 and no report"),
-        (status_read.NOT_LANDED, "routed", str(status_given.hopped("lab"))),
     ]
     assert sorted(child.process.returncode for child in job.children)[0] == -signal.SIGKILL
     sleeper = int((short / "seen.sleeper").read_text())
@@ -341,6 +338,18 @@ async def test_a_read_past_its_deadline_is_killed_with_its_session_a_host_not_re
     finally:
         os.close(job.folder)
     assert sorted(os.listdir(tmp_path / "jobs" / JOB)) == sorted([*documents, "status-a.json"])
+    # Every host refused, at the default deadline, which its child's start never meets: failed, its line its document.
+    routed = {"opts": {}, "reach": {"ssh_args": ""}, "per_vm": {}, "listed": {"machines": []},
+              "fleet": {"route": "host"}, "hop": {"name": "lab", "host": "192.0.2.10"}}  # fmt: skip
+    refusal = status_given.hopped("lab")
+    job, ctx = _context(tmp_path / "refused", short, status_read.arguments({"routed": routed}), holder)
+    assert await status_read.work(_child(short))(ctx) == "failed"
+    _ended(job, short)
+    assert [(kind, data["host"], text) for kind, text, data in job.said] == [
+        (status_read.NOT_LANDED, "routed", str(refusal))
+    ]
+    found = await status_read.Documents(tmp_path / "refused").read(JOB)
+    assert found == {"routed": status_read.unread(str(refusal), refusal.command)}
 
 
 @pytest.mark.anyio
