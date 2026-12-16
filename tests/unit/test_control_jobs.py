@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import dataclasses
 import functools
 import json
 import os
@@ -204,7 +205,7 @@ async def test_a_repeat_of_a_request_id_is_the_job_already_made_and_one_with_oth
         unasked = await service.ask("deploy", names=["alpha"])
         formless = await service.ask("deploy", request_id="r 1", names=["alpha"])
         elsewhere = await service.ask("deploy", AGENT, request_id="r1", names=["alpha"])
-        agent_s = await service.started(caller=AGENT, request_id="r1", names=["beta"])
+        agent_s = await service.started(caller=dataclasses.replace(AGENT, agent=True), request_id="r1", names=["beta"])
         acts = await service.rows("SELECT device, account, operation, job, outcome FROM audit ORDER BY seq")
         made = await service.rows("SELECT id, kind, state, request_id, device FROM jobs ORDER BY device")
     assert again == {"result": {"id": job, "state": "running"}}
@@ -220,8 +221,9 @@ async def test_a_repeat_of_a_request_id_is_the_job_already_made_and_one_with_oth
         (2, "bridge", "deploy", None, "lock.held"),
         (2, "bridge", "deploy", agent_s, "admitted"),
     ]
-    inputs = json.loads((service.folder / job / jobs.INPUTS).read_text())
+    inputs, agent_s_inputs = (json.loads((service.folder / each / jobs.INPUTS).read_text()) for each in (job, agent_s))
     assert inputs == {"method": "deploy", "arguments": {"names": ["alpha"]}}
+    assert agent_s_inputs == {"method": "deploy", "arguments": {"names": ["beta"]}, jobs.AGENT: True}
 
 
 @pytest.mark.anyio
@@ -343,7 +345,7 @@ async def test_validate_only_says_the_locks_the_refusals_from_live_state_and_the
                 {"resource": "machine:alpha", "mode": "exclusive"},
                 {"resource": TEMPLATE, "mode": "shared"},
             ],
-            "refusals": [{"code": "lock.held", "holder": holder, "resource": "machine:alpha"}],
+            "refusals": [{"code": "lock.held", "holder": holder, "resource": "machine:alpha", "kind": "deploy"}],
             "stages": STAGES,
         }
     }

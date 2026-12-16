@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING, Final, Protocol
 
 from claude_vm.control import names
 from claude_vm.control.job import github, github_app, github_manifest, images, signin, status_read, units, verbs
-from claude_vm.control.service.jobs import EVENTS, INPUTS, RECORD_MOST
+from claude_vm.control.service.jobs import AGENT, EVENTS, INPUTS, RECORD_MOST
 from claude_vm.runs import children
 from claude_vm.runs import job as runs
 from claude_vm.schema import patterns
@@ -136,6 +136,11 @@ class Context:
     def approved(self) -> tuple[str, ...]:
         """The names of the machines the approval that admitted the job named; none where no approval did."""
         return self._job.approved
+
+    @property
+    def agent(self) -> bool:
+        """Whether an agent's device asked for the job (the service's AGENT in its inputs)."""
+        return self._job.agent
 
     @property
     def home(self) -> str:
@@ -291,6 +296,7 @@ class Job:
         self.method = ""
         self.arguments: Mapping[str, object] = {}
         self.approved: tuple[str, ...] = ()
+        self.agent = False
         self.record: dict[str, object] = {}
         self.children: list[Child] = []
         self.runs: list[runs.Job] = []
@@ -383,6 +389,7 @@ class Job:
         machines = inputs.get("machines")
         listed = machines if isinstance(machines, list) else []
         self.approved = tuple(str(one["name"]) for one in listed if isinstance(one, dict) and "name" in one)
+        self.agent = inputs.get(AGENT) is True
 
     def _result(self) -> int:
         flags = os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC

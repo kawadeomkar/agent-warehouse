@@ -1,7 +1,8 @@
 """The base's verbs as kinds of job (card L21a): names.DEPLOY runs engine/deploy.py's own reading and walk on the host
 its job opens for the run, under the job's account, granted that host's change token, the vault's values a deploy
 reads and the fleet key's signatures; its drawing, its words and its end carried as events (control/job/drawn.py), so
-that its client says and exits what the run would at a computer (docs/architecture/engine/11-control.md §16.11)."""
+that its client says and exits what the run would at a computer; a stop waits for the run's shield, up to the job's
+grace (docs/architecture/engine/11-control.md §16.11)."""
 
 from __future__ import annotations
 
@@ -11,6 +12,7 @@ import io
 import os
 import threading
 from collections.abc import Awaitable, Callable, Generator, Mapping, Sequence
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Final, override
 
 from claude_vm.control import names
@@ -25,7 +27,9 @@ if TYPE_CHECKING:
 
 HOST: Final = "host"
 HOSTED: Final = "hosted"
+MANY: Final = "many"
 VM: Final = "vm:{host}/{name}"
+VMS: Final = "vms:{host}"
 UNOPENED: Final = "deploy.unopened"
 UNHOSTED: Final = "deploy.unhosted"
 UNKNOWN: Final = "deploy.host_unknown"
@@ -39,8 +43,25 @@ HELD: Final = (
     " waits for a person's approval while the GitHub App's opt-in is on: nothing was changed on it. Ask again, and the"
     " request waits for that approval."
 )
+ROUTED: Final[Mapping[str, str]] = MappingProxyType(
+    {
+        "github_projects_api_url": "github_token, to the server that lists the repositories",
+        "tailscale_login_server": "tailscale_auth_key, to the control server a VM joins",
+        "tailscale_up_args": "tailscale_auth_key, to the control server a join's flags may name",
+        "tls_ca_file": "the host's token, vm_password, github_token and tailscale_auth_key, to a server it vouches for",
+    }
+)
+ROUTING: Final = (
+    "error: --set {name} is refused at a controller: it chooses where the vault sends {sent}, which a run's --set"
+    " never chooses there. Change the setting itself, for every run: nothing was run."
+)
+UNALLOWED: Final = (
+    "error: --set {name} is not an agent's to give: an agent changes only the settings the agents' server lets it,"
+    " once a person confirms: nothing was run."
+)
 DONE: Final = "done"
 UNHANDLED: Final = "an error the run did not handle: {error}"
+STEP: Final = 0.05
 
 Open = Callable[["Context", str, Sequence[str]], Awaitable[images.Opened]]
 Opted = Callable[["Context"], Awaitable[bool]]
@@ -69,19 +90,25 @@ def grant(method: str, arguments: Mapping[str, object]) -> tuple[str, str] | Non
 
 
 def plan() -> jobs.Plan:
-    """What a deploy holds: its host's base template, shared as a clone holds it, exclusively for --only template, which
-    may build it; and each VM it names, exclusively. Its stages, its links' (engine/deploy.py's LINKS)."""
+    """What a deploy holds, as a run at a computer does (runs/lock_sets.py): its host's VMs (VMS) exclusively where it
+    names none and for --only template, else shared beside each VM it names, exclusively; its host's base template,
+    shared as a clone holds it, exclusively for --only template, which may build it; --check, a dry run, nothing. Its
+    stages, its links' (engine/deploy.py's LINKS)."""
     from claude_vm.engine import deploy, template
 
     def locks(arguments: Mapping[str, object]) -> jobs.Locks:
         host = arguments.get(HOSTED)
-        if not isinstance(host, str):
+        if not isinstance(host, str) or arguments.get("check") is True:
             return {}
         stage = deploy.stage_of(arguments)
-        held = {images.TEMPLATE.format(host=host): jobs.Mode.EXCLUSIVE if stage == template.STAGE else jobs.Mode.SHARED}
         named = arguments.get("names")
-        for name in named if isinstance(named, list) and stage != template.STAGE else ():
-            held[VM.format(host=host, name=_taken(str(name)))] = jobs.Mode.EXCLUSIVE
+        vms = [_taken(str(name)) for name in named] if isinstance(named, list) and stage != template.STAGE else []
+        exclusive, shared = jobs.Mode.EXCLUSIVE, jobs.Mode.SHARED
+        held = {
+            VMS.format(host=host): shared if vms else exclusive,
+            images.TEMPLATE.format(host=host): exclusive if stage == template.STAGE else shared,
+        }
+        held.update({VM.format(host=host, name=name): exclusive for name in vms})
         return held
 
     def stages(arguments: Mapping[str, object]) -> Sequence[str]:
@@ -92,8 +119,9 @@ def plan() -> jobs.Plan:
 
 def operation(made: jobs.Jobs, hosts: Callable[[], Awaitable[Sequence[str] | None]]) -> api.Operation:
     """names.DEPLOY as the service serves it: made's job-starting operation of the verb deploy, its host named
-    (HOSTED) at the ask, the one --host gives, else the fleet's one host; refused UNOPENED, UNHOSTED or UNKNOWN."""
-    served = made.operation(names.DEPLOY, "deploy", plan(), {HOSTED: api.Own("value", _host)})
+    (HOSTED) at the ask, the one --host gives, else the fleet's one host, and MANY where the fleet holds several;
+    refused UNOPENED, UNHOSTED or UNKNOWN."""
+    served = made.operation(names.DEPLOY, "deploy", plan(), {HOSTED: api.Own("value", _host), MANY: api.Own("flag")})
 
     async def asked(given: Mapping[str, object], caller: api.Caller) -> object:
         found = await hosts()
@@ -108,7 +136,8 @@ def operation(made: jobs.Jobs, hosts: Callable[[], Awaitable[Sequence[str] | Non
             host = found[0]
         else:
             raise api.Refused(UNHOSTED if found else UNOPENED)
-        return await served.handler({**given, HOSTED: host}, caller)
+        own = {name: value for name, value in given.items() if name != MANY}
+        return await served.handler({**own, HOSTED: host, **({MANY: True} if len(found) > 1 else {})}, caller)
 
     return dataclasses.replace(served, handler=asked, refusals={**served.refusals, **REFUSALS})
 
@@ -120,7 +149,8 @@ def _host(value: str) -> bool:
 @dataclasses.dataclass(frozen=True)
 class Deploy:
     """The kind names.DEPLOY: engine/deploy.py's parsed, asked_of and walk, on the host opened opens for the run, the
-    opt-in read by opted; its drawing, each line the run says and its end with its exit status the job's events."""
+    opt-in read by opted, an agent's job run as an agents' server's (starter mcp); its drawing, each line the run says
+    and its end with its exit status the job's events; a stop the run's cancel, which waits for its shield."""
 
     opened: Open = unopened
     opted: Opted = unknown
@@ -129,7 +159,7 @@ class Deploy:
         from claude_vm.engine import deploy
 
         host = ctx.arguments.get(HOSTED)
-        values = {name: value for name, value in ctx.arguments.items() if name != HOSTED}
+        values = {name: value for name, value in ctx.arguments.items() if name not in (HOSTED, MANY)}
         if not isinstance(host, str) or not patterns.full("current_host", host):
             raise Failed(f"{ctx.method} takes the host the service named for it")
         with _said(ctx) as forward:
@@ -140,43 +170,85 @@ class Deploy:
             try:
                 read = deploy.parsed(values, words if isinstance(words, list) else ())
             except ValueError as error:
-                return _ended(ctx, _refused(f"error: {one_line(str(error), None).removeprefix('error: ')}"))
-            opened = await self.opened(ctx, host, read.words)
+                return _ended(ctx, _refused(_error(error)))
+            unset = _unset(read.words, ctx.agent)
+            if unset is not None:
+                return _ended(ctx, _refused(unset))
+            try:
+                opened = await self.opened(ctx, host, read.words)
+            except _opening() as error:
+                return _ended(ctx, _refused(_error(error)))
             ctx.register(opened.run.job)
             opened.run.job.listen(forward)
             with _closing(opened.host):
-                return _ended(ctx, await self._walked(ctx, opened, values, read))
+                return _ended(ctx, await self._walked(ctx, opened, values, read, ctx.arguments.get(MANY) is True))
 
-    async def _walked(self, ctx: Context, opened: images.Opened, values: Mapping[str, object], read: Any) -> int:
+    async def _walked(
+        self, ctx: Context, opened: images.Opened, values: Mapping[str, object], read: Any, many: bool
+    ) -> int:
         import asyncio
 
         from claude_vm.engine import deploy
 
-        settings = opened.host.values
+        settings, name = opened.host.values, opened.host.name
+        starter = "mcp" if ctx.agent else "terminal"
         try:
-            asked = deploy.asked_of(values, read, settings, os.environ, listing=_unlisted, many=False, host_name="")
+            asked = deploy.asked_of(
+                values, read, settings, os.environ, listing=_unlisted, many=many, host_name=name, starter=starter
+            )
         except deploy.Unread as unread:
             return _refused(unread.sentence)
-        title = deploy.title_of(values, opened.host.name, False)
-        drawing = drawn.Drawing(deploy.drawn(asked, settings), title, "", asked.check)
+        title = deploy.title_of(values, name, many)
+        record = opened.run.job.read()
+        began = record.get("started") if isinstance(record, dict) else None
+        started = float(began) if isinstance(began, (int, float)) and not isinstance(began, bool) else None
+        drawing = drawn.Drawing(deploy.drawn(asked, settings), title, name if many else "", asked.check, started)
         ctx.emit(drawn.DECLARED, None, "", **drawn.data(drawing))
         if read.repos and not asked.check and await self.opted(ctx):
             held = await _held(opened.host, asked.chosen, ctx.approved)
             if held is not None:
                 return _refused(printer.said(HELD, {"name": held}))
-        stop = asyncio.create_task(_stopped(ctx, opened.run))
-        try:
-            return await deploy.walk(opened.run, opened.host, asked)
-        except Exception as error:
-            why = UNHANDLED.format(error=one_line(f"{type(error).__name__}: {error}", None))
-            ctx.emit("end", None, why, outcome="failed", exit=EXITS["failed"])
-            raise
-        finally:
-            stop.cancel()
+        with contextlib.ExitStack() as hold:
+            hold.enter_context(ctx.shielded())
+            stop = asyncio.create_task(_stopped(ctx, opened.run, hold))
+            try:
+                return await deploy.walk(opened.run, opened.host, asked)
+            except Exception as error:
+                why = UNHANDLED.format(error=one_line(f"{type(error).__name__}: {error}", None))
+                ctx.emit("end", None, why, outcome="failed", exit=EXITS["failed"])
+                raise
+            finally:
+                stop.cancel()
 
 
 def _unlisted(chosen: tuple[str, ...]) -> tuple[str, ...]:
     return ()
+
+
+def _opening() -> tuple[type[Exception], ...]:
+    """What opening a host refuses with, which a run at a computer says as one sentence (engine/deploy.py's deploy)."""
+    from claude_vm.engine import fleet
+    from claude_vm.fleet import overrides, paths, sealed
+
+    return (fleet.Refused, overrides.Refused, sealed.Refused, paths.Refused)
+
+
+def _error(error: Exception) -> str:
+    return f"error: {one_line(str(error), None).removeprefix('error: ')}"
+
+
+def _unset(words: Sequence[str], agent: bool) -> str | None:
+    """The sentence that refuses a --set word: of a setting that chooses where a vault secret is sent (ROUTED), or, for
+    an agent's job, of one the agents' settings (mcp/confirm.py's ALLOWED) do not hold; None for none."""
+    from claude_vm.mcp.confirm import ALLOWED
+
+    for word in words:
+        name = word.partition("=")[0].strip()
+        if name in ROUTED:
+            return printer.said(ROUTING, {"name": name, "sent": ROUTED[name]})
+        if agent and name not in ALLOWED:
+            return printer.said(UNALLOWED, {"name": name})
+    return None
 
 
 def _refused(sentence: str) -> int:
@@ -195,9 +267,16 @@ def _ended(ctx: Context, status: int) -> str:
     return outcome
 
 
-async def _stopped(ctx: Context, run: Any) -> None:
+async def _stopped(ctx: Context, run: Any, hold: contextlib.ExitStack) -> None:
+    """A stop of the job made the run's cancel, the job's ladder held (hold) while the run's shield is up."""
+    import asyncio
+
     await ctx.stopping.wait()
     run.cancelled.set()
+    shielding = getattr(run, "shielding", None)
+    while callable(shielding) and shielding():
+        await asyncio.sleep(STEP)
+    hold.close()
 
 
 async def _held(host: Any, chosen: Sequence[str], approved: Sequence[str]) -> str | None:

@@ -443,7 +443,7 @@ async def test_a_code_waits_while_a_job_holds_its_machine_within_a_bound_and_of_
             service.signins.wait = 0.2
             held = await service.ask(signins.COMPLETE, attempt=attempt, code="early#code", request_id="complete-0")
             machine = jobs.machine(str(HELD["identity"]))
-            assert _code(held) == {"code": "lock.held", "holder": start, "resource": machine}
+            assert _code(held) == {"code": "lock.held", "holder": start, "resource": machine, "kind": signins.START}
             assert service.keys.puts == [] and (await service.signins.read(attempt) or {})["state"] == "waiting"
             service.signins.wait = WAITS
             gated.gates["complete-after"].clear()
@@ -512,7 +512,8 @@ async def test_a_start_offered_once_a_code_was_refused_waits_while_the_code_s_jo
             service.signins.wait = 0.2
             held = await service.ask(signins.START, machine="alpha", request_id="start-2")
             machine = jobs.machine(str(HELD["identity"]))
-            assert _code(held) == {"code": "lock.held", "holder": completing[signins.JOB], "resource": machine}
+            holder = completing[signins.JOB]
+            assert _code(held) == {"code": "lock.held", "holder": holder, "resource": machine, "kind": signins.COMPLETE}
             service.signins.wait = WAITS
             again = asyncio.create_task(service.started("start-3"))
             for _ in range(10):

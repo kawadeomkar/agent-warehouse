@@ -2,27 +2,26 @@
 and walk of engine/deploy.py on the host its job opens for the run; and its drawing at the client,
 lib/claude_vm/control/client/remote.py's Drawer, by runs/live.py's view (docs/architecture/engine/11-control.md §16.11).
 
-In this process, against the base's own stand-ins of a deploy's links (tests/unit/test_aw_deploy.py's Links): a deploy
-run as the job's work and drawn by the client says on standard output and error, and exits with, what the same run says
-at a computer, whose view hears the run's own events: a whole deploy, one whose configure failed, and the refusals
-before the run. A stop asked of the job is the run's cancel. Under the GitHub App's opt-in, a first list's --repos for a
-VM the fleet holds by the time the job runs is refused, unless the approval that admitted the job named it; the
-approval's machines are the job's from its inputs. The service names the host at the ask, the one --host names or the
-fleet's one, and refuses where it cannot; the grant is that host's, every vault value and the fleet key's signatures,
-nothing else of the key holder's. A lock held by an image build on the host's base template is said as such at the
-client. A run's declaration goes to the client and back whole, and one that is not one is drawn as lines.
+Against the base's own stand-ins of a deploy's links (tests/unit/test_aw_deploy.py's Links): a deploy run by the job
+runner (control/job/main.py's Job) and drawn by the client says on standard output and error, and exits with, what
+engine/deploy.py's deploy says at a computer with no terminal. A stop of the job waits for the run's shield. A --set
+of a setting that chooses where a vault secret goes is refused, and an agent's of one its settings do not hold. Under
+the GitHub App's opt-in, a first list's --repos for a VM the fleet holds by the time the job runs is refused, unless
+the approval named it. The service names the host at the ask; the locks are the base's; the grant is the host's token
+and the vault's values but the Tailscale API's. A lock on a base template is said with its holder's kind.
 """
 
 from __future__ import annotations
 
 import asyncio
 import contextlib
+import functools
 import io
 import json
 import os
-import sys
+import tempfile
 import threading
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Iterator, Mapping
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -30,6 +29,8 @@ import pytest
 from test_aw_deploy import SETTINGS, Links, _ended
 from test_aw_deploy import Run as LinksRun
 from test_control_client import JOB, Fake, _asked
+from test_control_job import INVOCATION, UNIT, _events, _handed, _opened, _said
+from test_control_job import _asked as _handshake
 from test_control_keys import AUDIT, HOST_UUID, _call, _code, _ok, _redeemed, _unsealed
 
 from claude_vm.control import names
@@ -38,7 +39,7 @@ from claude_vm.control.job import drawn, images, verbs
 from claude_vm.control.job import main as job_main
 from claude_vm.control.keys import service, store
 from claude_vm.control.service import api, jobs
-from claude_vm.engine import configure, deploy, golden
+from claude_vm.engine import configure, create, deploy, fleet, golden
 from claude_vm.fleet import secrets
 from claude_vm.runs import job as runs
 from claude_vm.runs import live
@@ -48,6 +49,7 @@ HOST = "pve"
 ID = "2026121612000001"
 PASSWORD = "a-password-for-the-vms"
 NAMED = {**SETTINGS, "vm_default_name": "dev", golden.SETTING: False, "github_username": "someone"}
+UNREAD = "the host pve could not be read: its token is not in the vault"
 
 
 class Run(LinksRun):
@@ -85,13 +87,13 @@ def _host(**settings: object) -> Host:
 
 
 class Ctx:
-    """A job's Context as a kind's work reads it, stood in: its method, arguments, approval's machines, stop, the runs
-    it registers and its events, numbered as the job's event file numbers them, at time 0."""
+    """A job's Context as a kind's work reads it, stood in: its method, arguments, approval's machines, whether an agent
+    asked, its stop, the runs it registers and its events, numbered as the job's event file numbers them, at time 0."""
 
-    def __init__(self, arguments: Mapping[str, object], approved: tuple[str, ...] = ()) -> None:
+    def __init__(self, arguments: Mapping[str, object], approved: tuple[str, ...] = (), agent: bool = False) -> None:
         self.method, self.id = names.DEPLOY, ID
         self.arguments = {**arguments, verbs.HOSTED: HOST}
-        self.approved = approved
+        self.approved, self.agent = approved, agent
         self.stopping = asyncio.Event()
         self.runs: list[object] = []
         self.events: list[dict[str, object]] = []
@@ -104,10 +106,16 @@ class Ctx:
     def register(self, run: object) -> None:
         self.runs.append(run)
 
+    @contextlib.contextmanager
+    def shielded(self) -> Iterator[None]:
+        yield
 
-def _opening(host: Host, run: Run) -> verbs.Open:
+
+def _opening(host: Host, run: object, refused: str | None = None) -> verbs.Open:
     async def opened(ctx: object, name: str, words: object) -> images.Opened:
         assert name == HOST
+        if refused is not None:
+            raise fleet.Refused(refused)
         return images.Opened(host, run, None)
 
     return opened
@@ -117,99 +125,234 @@ async def _on(ctx: object) -> bool:
     return True
 
 
-def _at_the_controller(values: Mapping[str, object], host: Host, case: str, **kind: object) -> tuple[int, str, str]:
-    """values asked as a deploy job, its events drawn by the client: the exit, standard output and error."""
-    ctx = Ctx(values, **kind)  # type: ignore[arg-type]
-    asyncio.run(verbs.Deploy(_opening(host, Run(f"/{case}-job")))(ctx))  # type: ignore[arg-type]
+@contextlib.contextmanager
+def _short() -> Iterator[Path]:
+    with tempfile.TemporaryDirectory(prefix="l21a-", dir="/tmp") as folder:
+        yield Path(folder)
+
+
+async def _job(
+    folder: Path, arguments: Mapping[str, object], kind: verbs.Deploy, agent: bool, stop: Callable[[], Awaitable[None]]
+) -> list[dict[str, object]]:
+    """kind run as the job runner runs a job asked with arguments (and AGENT where agent), stopped once stop returns
+    where it does: the job's events."""
+    state, runtime = folder / "jobs", folder / "run"
+    (state / JOB).mkdir(parents=True)
+    runtime.mkdir()
+    inputs = {"method": names.DEPLOY, "arguments": arguments, **({jobs.AGENT: True} if agent else {})}
+    (state / JOB / jobs.INPUTS).write_text(json.dumps(inputs))
+    service_end, connection = _handed()
+    job = job_main.Job(
+        connection, UNIT, invocation=INVOCATION, runtime=runtime, account=os.getuid() + 1, work={names.DEPLOY: kind},
+        grace=10, control=str(folder / "cp"), home=str(folder / "home"), environ={},
+    )  # fmt: skip
+    where = _opened(state / JOB)
+    try:
+        running = asyncio.create_task(job.run())
+        reader, writer, _, handed = await _handshake(service_end, where)
+        job_main.close_all(handed)
+        writer.write(job_main.framed({"grant": None}))
+        assert await _said(reader) == {"redeemed": False}
+        if await stop():
+            writer.write(job_main.framed({"cancel": "a person"}))
+            await writer.drain()
+        assert await asyncio.wait_for(running, 10) == 0
+        writer.close()
+    finally:
+        os.close(where)
+    return _events(state / JOB)
+
+
+async def _unstopped() -> bool:
+    return False
+
+
+def _at_the_controller(
+    values: Mapping[str, object], host: Host, case: str, *, agent: bool = False, many: bool = False, refused: str = ""
+) -> tuple[int, str, str]:
+    """values asked as a deploy job of the job runner, its events drawn by the client: the exit, out and err."""
+    arguments = {**values, verbs.HOSTED: HOST, **({verbs.MANY: True} if many else {})}
+    kind = verbs.Deploy(_opening(host, Run(f"/{case}-job"), refused or None))
+    with _short() as folder:
+        events = asyncio.run(_job(folder, arguments, kind, agent, _unstopped))
     out, err = io.StringIO(), io.StringIO()
-    drawer = remote.Drawer(out, err, clock=lambda: 0.0)
+    drawer = remote.Drawer(out, err, clock=lambda: 0.0, declaring=True)
     drawer.named = f"{case}-controller"
-    for event in ctx.events:
+    for event in events:
         drawer.draw(event)
     drawer.close()
     assert drawer.exit is not None
     return drawer.exit, out.getvalue(), err.getvalue()
 
 
-def _at_a_computer(values: Mapping[str, object], host: Host, case: str) -> tuple[int, str, str]:
-    """values run as deploy runs them at a computer, its view hearing the run's events, ended as runs/attached.py ends
-    a run: the exit, standard output and error."""
+def _at_a_computer(
+    monkeypatch: pytest.MonkeyPatch,
+    folder: Path,
+    values: Mapping[str, object],
+    host: Host,
+    case: str,
+    *,
+    agent: bool = False,
+    many: bool = False,
+    refused: str = "",
+) -> tuple[int, str, str]:
+    """values run by engine/deploy.py's deploy at a computer with no terminal (an agents' server's run where agent), on
+    host, the run ended as runs/attached.py ends it: the exit, standard output and error."""
+    from claude_vm import runs as base
+    from claude_vm.fleet import hosts, paths
+    from claude_vm.runs import ask, attached, detached, locks, textlog
+
+    run = Run(f"/{case}-computer")
+    run.detached_run = agent  # type: ignore[attr-defined]
+    rows = {"run_lock": "wait", "run_detached_limit": 0}
+    settings = {**host.values, **{name: SimpleNamespace(value=value) for name, value in rows.items()}}
+    home = paths.Home(folder, folder / "state", folder / "key", "variable")
+    layout = SimpleNamespace(many=lambda: many, folders=lambda: [HOST, "other"] if many else [HOST])
+    reached = SimpleNamespace(host=SimpleNamespace(name=HOST), notes=())
+
+    def opening(*given: object, **more: object) -> Host:
+        if refused:
+            raise fleet.Refused(refused)
+        return host
+
+    def ran(draft: object, body: Callable[[object], Awaitable[int]]) -> int:
+        status = asyncio.run(body(run))
+        why = attached.DONE if status == 0 else f"exit {status}"
+        run.emit("end", None, why, outcome="succeeded" if status == 0 else "failed", exit=status)
+        return status
+
     out, err = io.StringIO(), io.StringIO()
-    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-        status = _computer(values, host, Run(f"/{case}-computer"), out)
+    with monkeypatch.context() as patch:
+        for module, name, value in (
+            (paths, "home", lambda root, environ: home),
+            (hosts, "Layout", lambda home, environ: layout),
+            (hosts, "reach", lambda layout, request: reached),
+            (deploy.overrides, "resolve", lambda *given, **more: settings),
+            (ask, "terminal", lambda: None),
+            (detached, "starter", lambda: {"kind": "mcp"}),
+            (detached, "limit_of", lambda value: None),
+            (locks, "policy_of", lambda value: None),
+            (textlog, "logs", lambda *given, **more: None),
+            (fleet, "key_ready", lambda *given: None),
+            (fleet, "open_for_run", opening),
+            (base, "Draft", lambda *given, **more: None),
+            (base, "run", ran),
+            (live, "Live", functools.partial(live.Live, clock=lambda: 0.0)),
+        ):
+            patch.setattr(module, name, value)
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            status = deploy.deploy(run, **values)
     return status, out.getvalue(), err.getvalue()
 
 
-def _computer(values: Mapping[str, object], host: Host, run: Run, out: io.StringIO) -> int:
-    refused = deploy.refusal(values)
-    if refused is not None:
-        print(refused, file=sys.stderr)
-        return EXITS["refused"]
-    read = deploy.parsed(values, values.get("set") or ())  # type: ignore[arg-type]
-    try:
-        asked = deploy.asked_of(
-            values, read, host.values, os.environ, listing=lambda chosen: (), many=False, host_name=""
-        )
-    except deploy.Unread as unread:
-        print(unread.sentence, file=sys.stderr)
-        return EXITS["refused"]
-    title = deploy.title_of(values, HOST, False)
-    view = live.Live(run, deploy.drawn(asked, host.values), out, title=title, check=asked.check, clock=lambda: 0.0)  # type: ignore[arg-type]
-    status = asyncio.run(deploy.walk(run, host, asked))  # type: ignore[arg-type]
-    outcome = "succeeded" if status == 0 else "failed"
-    run.emit("end", None, "done" if status == 0 else f"exit {status}", outcome=outcome, exit=status)
-    assert view.ended
-    return status
-
-
 CASES = {
-    "two-vms": ({"names": ["alpha", "beta"]}, {}, {}, 0),
-    "configure-failed": ({"names": ["alpha"]}, {"alpha": _ended("alpha", "failed")}, {}, EXITS["failed"]),
-    "only-configure": ({"names": ["alpha"], "only": "configure", "tags": "claude_code"}, {}, {}, 0),
-    "unnamed-repos": ({"names": ["alpha"], "repos": "app"}, {}, {"github_username": ""}, EXITS["refused"]),
-    "remove-key-outside-configure": ({"names": ["alpha"], "remove_key": "SHA256:x"}, {}, {}, EXITS["refused"]),
+    "two-vms": ({"names": ["alpha", "beta"]}, {}, {}, 0, {}),
+    "configure-failed": ({"names": ["alpha"]}, {"alpha": _ended("alpha", "failed")}, {}, EXITS["failed"], {}),
+    "only-configure": ({"names": ["alpha"], "only": "configure", "tags": "claude_code"}, {}, {}, 0, {}),
+    "unnamed-repos": ({"names": ["alpha"], "repos": "app"}, {}, {"github_username": ""}, EXITS["refused"], {}),
+    "remove-key-outside-configure": ({"names": ["alpha"], "remove_key": "SHA256:x"}, {}, {}, EXITS["refused"], {}),
+    "an-agent-s": ({"names": ["alpha"]}, {}, {}, 0, {"agent": True}),
+    "several-hosts": ({"names": ["alpha"]}, {}, {}, 0, {"many": True}),
+    "refused-opening": ({"names": ["alpha"]}, {}, {}, EXITS["refused"], {"refused": UNREAD}),
 }
 
 
 @pytest.mark.parametrize("case", list(CASES))
-def test_a_deploy_job_drawn_at_its_client_says_and_exits_what_it_would_at_a_computer(monkeypatch, case) -> None:
-    values, configures, settings, status = CASES[case]
+def test_a_deploy_job_drawn_at_its_client_says_and_exits_what_deploy_says_at_a_computer(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, case: str
+) -> None:
+    values, configures, settings, status, how = CASES[case]
     Links(monkeypatch, configures=configures)
-    there = _at_the_controller(values, _host(**settings), case)
-    here = _at_a_computer(values, _host(**settings), case)
-    assert there == here
+    provisioned, plans = create.provisioned, []
+
+    async def kept(ctx: object, host: object, chosen: object, plan: create.Plan, **more: object) -> object:
+        plans.append(plan.made_by_agent)
+        return await provisioned(ctx, host, chosen, plan, **more)
+
+    monkeypatch.setattr(create, "provisioned", kept)
+    there = _at_the_controller(values, _host(**settings), case, **how)
+    here = _at_a_computer(monkeypatch, tmp_path, values, _host(**settings), case, **how)
+    if how.get("refused"):
+        # a computer opens its host once its view is up, which draws the summary; a job opens it before it can declare
+        assert (there[0], there[1], there[2]) == (here[0], "", here[2]) and here[2] == f"error: {UNREAD}\n"
+    else:
+        assert there == here
     assert here[0] == status and (here[1] if status != EXITS["refused"] else here[2]), here
+    assert plans == ([how.get("agent", False)] * 2 if plans else [])
+    assert (f" · {HOST}" in here[1]) == bool(how.get("many")), here[1]
 
 
-def test_the_job_closes_its_host_registers_its_run_and_declares_it_first(monkeypatch) -> None:
-    Links(monkeypatch)
-    host, run = _host(), Run("/declared-job")
-    ctx = Ctx({"names": ["alpha"]})
-    assert asyncio.run(verbs.Deploy(_opening(host, run))(ctx)) == "succeeded"  # type: ignore[arg-type]
-    kinds = [event["kind"] for event in ctx.events]
-    assert kinds[0] == drawn.DECLARED and kinds[-1] == "end" and ctx.events[-1]["data"]["exit"] == 0
-    assert host.closed and ctx.runs == [run]
-    drawing = drawn.read(ctx.events[0]["data"])  # type: ignore[arg-type]
-    assert drawing is not None and drawing.title == "aw deploy alpha"
+def test_a_stop_of_the_job_waits_for_the_run_s_shield_and_the_walk_then_ends_itself(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from claude_vm.runs import attached, rundir
 
+    marks: list[str] = []
+    inside = asyncio.Event()
 
-def test_a_stop_asked_of_the_job_is_the_run_s_cancel(monkeypatch) -> None:
-    async def walked(run: Run, host: object, asked: object) -> int:
-        while not run.cancelled.is_set():
-            await asyncio.sleep(0.01)
+    async def walked(run: attached.Context, host: object, asked: object) -> int:
+        try:
+            async with run.shield("a clone sent"):
+                inside.set()
+                while not run.cancelled.is_set():
+                    await asyncio.sleep(0.01)
+                await asyncio.sleep(0.1)
+                marks.append("left")
+        except asyncio.CancelledError:
+            marks.append("cut")
+            raise
         return EXITS["cancelled"]
 
+    async def stop() -> bool:
+        await asyncio.wait_for(inside.wait(), 5)
+        return True
+
     monkeypatch.setattr(deploy, "walk", walked)
+    base = runs.create(tmp_path / "base", "deploy", "deploy alpha", HOST, ["alpha"], {"kind": "terminal"}, True)
+    try:
+        ladder = attached._Ladder(base)
+        try:
+            kind = verbs.Deploy(_opening(_host(), ladder.ctx))
+            with _short() as folder:
+                events = asyncio.run(_job(folder, {"names": ["alpha"], verbs.HOSTED: HOST}, kind, False, stop))
+        finally:
+            ladder.loop.close()
+            rundir.remove(base)
+    finally:
+        runs.drop(base)
+    ends = [event["data"] for event in events if event["kind"] == "end"]
+    assert marks == ["left"] and ends[0] == {"outcome": "cancelled", "exit": EXITS["cancelled"]}, (marks, ends)
 
-    async def stopped() -> tuple[str, Ctx]:
-        ctx = Ctx({"names": ["alpha"]})
-        task = asyncio.create_task(verbs.Deploy(_opening(_host(), Run("/stop-job")))(ctx))  # type: ignore[arg-type]
-        await asyncio.sleep(0.02)
-        ctx.stopping.set()
-        return await asyncio.wait_for(task, 5), ctx
 
-    outcome, ctx = asyncio.run(stopped())
-    assert outcome == "cancelled" and ctx.events[-1]["data"] == {"outcome": "cancelled", "exit": EXITS["cancelled"]}
+@pytest.mark.parametrize("name", list(verbs.ROUTED))
+def test_a_set_of_a_setting_that_chooses_where_a_vault_secret_goes_is_refused_before_the_host_is_opened(name) -> None:
+    opened: list[str] = []
+
+    async def opening(ctx: object, host: str, words: object) -> images.Opened:
+        opened.append(host)
+        raise AssertionError("opened")
+
+    ctx = Ctx({"names": ["alpha"], "set": [f"{name}=https://elsewhere.example.test"]})
+    assert asyncio.run(verbs.Deploy(opening)(ctx)) == "failed"  # type: ignore[arg-type]
+    said = [event["text"] for event in ctx.events if event["kind"] == drawn.SAID]
+    assert opened == [] and ctx.events[-1]["data"]["exit"] == EXITS["refused"]
+    assert said == [verbs.ROUTING.format(name=name, sent=verbs.ROUTED[name])]
+
+
+def test_an_agent_s_job_gives_by_set_only_the_settings_an_agent_may_change() -> None:
+    opened: list[tuple[bool, object]] = []
+
+    async def opening(ctx: Ctx, host: str, words: object) -> images.Opened:
+        opened.append((ctx.agent, words))
+        raise fleet.Refused("opened")
+
+    asked = [(True, "vm_cores=4"), (False, "tailscale_accept_routes=true"), (True, "tailscale_accept_routes=true")]
+    for agent, word in asked:
+        ctx = Ctx({"names": ["alpha"], "set": [word]}, agent=agent)
+        asyncio.run(verbs.Deploy(opening)(ctx))  # type: ignore[arg-type]
+    said = [event["text"] for event in ctx.events if event["kind"] == drawn.SAID]
+    assert opened == [(True, ("vm_cores=4",)), (False, ("tailscale_accept_routes=true",))]
+    assert said == [verbs.UNALLOWED.format(name="tailscale_accept_routes")]
 
 
 def test_with_no_reach_a_deploy_job_runs_on_no_host() -> None:
@@ -251,18 +394,22 @@ def test_under_the_opt_in_a_first_list_for_a_vm_held_by_now_is_refused_unless_th
     assert (HELD in said) == (status != 0)
 
 
-def test_the_job_s_approved_machines_are_the_names_its_inputs_carry(tmp_path: Path) -> None:
-    folder = tmp_path / "job"
-    folder.mkdir()
-    inputs = {"method": names.DEPLOY, "arguments": {}, "machines": [{"name": "alpha", "identity": "i", "vmid": 101}]}
-    (folder / jobs.INPUTS).write_text(json.dumps(inputs))
-    handle = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
-    held = job_main.Job(None, "unit", invocation="0" * 32, runtime=tmp_path, account=os.getuid() + 1)  # type: ignore[arg-type]
-    try:
-        held._named({"id": ID}, [handle])
-        assert job_main.Context(held).approved == ("alpha",)
-    finally:
-        os.close(handle)
+def test_the_job_s_approved_machines_and_its_agent_are_what_its_inputs_carry(tmp_path: Path) -> None:
+    said = []
+    for agent in ({jobs.AGENT: True}, {}):
+        folder = tmp_path / f"job{len(said)}"
+        folder.mkdir()
+        machines = [{"name": "alpha", "identity": "i", "vmid": 101}]
+        inputs = {"method": names.DEPLOY, "arguments": {}, "machines": machines, **agent}
+        (folder / jobs.INPUTS).write_text(json.dumps(inputs))
+        handle = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
+        held = job_main.Job(None, "unit", invocation="0" * 32, runtime=tmp_path, account=os.getuid() + 1)  # type: ignore[arg-type]
+        try:
+            held._named({"id": ID}, [handle])
+            said.append((job_main.Context(held).approved, job_main.Context(held).agent))
+        finally:
+            os.close(handle)
+    assert said == [(("alpha",), True), (("alpha",), False)]
 
 
 # ------------------------------------------------------------------ the service ----
@@ -302,19 +449,22 @@ def test_the_service_names_the_host_at_the_ask_and_refuses_where_it_cannot(hosts
         assert reply["error"]["data"] == {"code": answer}  # type: ignore[index]
     else:
         assert reply["result"][verbs.HOSTED] == answer  # type: ignore[index]
+        assert reply["result"].get(verbs.MANY, False) is (len(hosts) > 1)  # type: ignore[index]
 
 
-def test_a_deploy_holds_its_host_s_template_and_each_vm_it_names_and_is_granted_for_that_host() -> None:
+def test_a_deploy_holds_its_host_s_vms_template_and_each_vm_it_names_as_the_base_does_and_its_grant_names_it() -> None:
     plan = verbs.plan()
-    template = images.TEMPLATE.format(host="lab")
+    template, vms = images.TEMPLATE.format(host="lab"), verbs.VMS.format(host="lab")
     shared, exclusive = jobs.Mode.SHARED, jobs.Mode.EXCLUSIVE
     rows = [
         (
             {verbs.HOSTED: "lab", "names": ["Alpha", "b_c"]},
-            {template: shared, "vm:lab/alpha": exclusive, "vm:lab/b-c": exclusive},
+            {vms: shared, template: shared, "vm:lab/alpha": exclusive, "vm:lab/b-c": exclusive},
         ),
-        ({verbs.HOSTED: "lab", "only": "template"}, {template: exclusive}),
-        ({verbs.HOSTED: "lab"}, {template: shared}),
+        ({verbs.HOSTED: "lab", "only": "template"}, {vms: exclusive, template: exclusive}),
+        ({verbs.HOSTED: "lab"}, {vms: exclusive, template: shared}),
+        ({verbs.HOSTED: "lab", "only": "configure"}, {vms: exclusive, template: shared}),
+        ({verbs.HOSTED: "lab", "names": ["alpha"], "check": True}, {}),
         ({"names": ["alpha"]}, {}),
     ]
     assert [dict(plan.locks(given)) for given, _ in rows] == [locks for _, locks in rows]
@@ -330,7 +480,8 @@ async def test_a_deploy_s_grant_gives_its_host_s_token_and_the_vault_s_values_an
     tmp_path: Path,
 ) -> None:
     allowed = service.GRANTS[names.DEPLOY]
-    assert allowed == service.Allowed(frozenset(row.name for row in secrets.ROWS), agent=True)
+    api_rows = {"tailscale_api_token", "tailscale_oauth_client_id", "tailscale_oauth_client_secret"}
+    assert allowed == service.Allowed(frozenset(row.name for row in secrets.ROWS) - api_rows, agent=True)
     holder = _unsealed(tmp_path / "keys")
     from test_control_keys import SERVICE
 
@@ -345,6 +496,9 @@ async def test_a_deploy_s_grant_gives_its_host_s_token_and_the_vault_s_values_an
         ("secret.get", {"name": "audit_token@lab"}),
         ("secret.get", {"name": store.FLEET_KEY}),
         ("secret.get", {"name": store.GITHUB_LOGIN}),
+        ("secret.get", {"name": "tailscale_api_token"}),
+        ("secret.get", {"name": "tailscale_oauth_client_id"}),
+        ("secret.get", {"name": "tailscale_oauth_client_secret"}),
         ("secret.put", {"name": "vm_password", "value": PASSWORD}),
         ("sign.jwt", {"name": store.GITHUB_APP_KEY, "issuer": "1"}),
         ("store.export", {}),
@@ -353,13 +507,16 @@ async def test_a_deploy_s_grant_gives_its_host_s_token_and_the_vault_s_values_an
         assert _code(await _call(holder, peer, method, **params)) == "grant.refused", (method, params)
 
 
-def test_a_lock_an_image_build_holds_on_the_template_is_said_as_that_build_s_at_the_client(tmp_path: Path) -> None:
+def test_a_lock_on_a_base_template_is_said_at_the_client_with_the_kind_of_the_job_that_holds_it(
+    tmp_path: Path,
+) -> None:
     message = "a lock the request takes is held by another run"
-    for resource, said in (
-        ("template:lab", f"job {JOB}, the golden image's build on lab, holds that host's base template"),
-        ("vm:lab/a", f"{message} (job {JOB} holds it)"),
+    for resource, kind, said in (
+        ("template:lab", names.BUILD_IMAGES, f"job {JOB}, the golden image's build on lab, holds that host's base"),
+        ("template:lab", names.DEPLOY, f"job {JOB}, a run of deploy, holds the base template of lab"),
+        ("vm:lab/a", names.DEPLOY, f"{message} (job {JOB} holds it)"),
     ):
-        held = transport.Answered("lock.held", message, {"holder": JOB, "resource": resource})
+        held = transport.Answered("lock.held", message, {"holder": JOB, "resource": resource, "kind": kind})
         got, _, err, _ = _asked(tmp_path, "deploy", {"names": ["a"]}, Fake([], answers={"deploy": held}))
         assert got == EXITS["refused"] and err.startswith("error: the controller refused aw deploy") and said in err
 
@@ -367,22 +524,25 @@ def test_a_lock_an_image_build_holds_on_the_template_is_said_as_that_build_s_at_
 def test_a_run_s_declaration_goes_to_the_client_whole_and_one_that_is_not_one_is_drawn_as_lines() -> None:
     plan = configure.Plan()
     for declared in (deploy.declared(None, True, plan), deploy.declared(configure.STAGE, False, plan, check=True)):
-        drawing = drawn.Drawing(declared, "aw deploy alpha", "lab", True)
+        drawing = drawn.Drawing(declared, "aw deploy alpha", "lab", True, 12.5)
         assert drawn.read(drawn.data(drawing)) == drawing
     whole = drawn.data(drawn.Drawing(deploy.declared(None, True, plan), "aw deploy"))
     unsaid = {"key": "a", "label": "A", "steps": []}
     broken = [{**whole, "stages": []}, {**whole, "stages": [unsaid]}, {**whole, "check": "yes"}, {}]
     assert [drawn.read(given) for given in broken] == [None] * len(broken)
     out, err = io.StringIO(), io.StringIO()
-    drawer = remote.Drawer(out, err)
+    drawer = remote.Drawer(out, err, declaring=True)
     for event in (
         {"kind": drawn.DECLARED, "data": broken[0], "text": ""},
         {"kind": "job.started", "data": {}, "text": ""},
         {"kind": "step", "machine": "alpha", "data": {}, "text": "one"},
         {"kind": drawn.SAID, "data": {"stream": "stderr"}, "text": "error: said"},
+        {"kind": "end", "machine": None, "data": {"outcome": "failed", "exit": 1}, "text": "exit 1"},
+        {"kind": "end", "machine": None, "data": {"outcome": "failed"}, "text": "Its work ended: failed."},
+        {"kind": drawn.SAID, "data": {"stream": "stderr"}, "text": "error: after"},
     ):
         drawer.draw(event)
-    assert (out.getvalue(), err.getvalue(), drawer.exit) == ("step alpha: one\n", "error: said\n", None)
+    assert (out.getvalue(), err.getvalue(), drawer.exit) == ("step alpha: one\n", "error: said\n", 1)
 
 
 @pytest.fixture(autouse=True)

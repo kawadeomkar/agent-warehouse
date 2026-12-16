@@ -179,6 +179,7 @@ class Allowed:
     agent: bool = False
 
 
+TAILSCALE_API: Final = frozenset({"tailscale_api_token", "tailscale_oauth_client_id", "tailscale_oauth_client_secret"})
 GRANTS: Final[Mapping[str, Allowed]] = MappingProxyType(
     {
         names.READ_STATUS: Allowed(frozenset({store.AUDIT_TOKEN, store.PROBE_KEY}), every_host=True),
@@ -205,7 +206,7 @@ GRANTS: Final[Mapping[str, Allowed]] = MappingProxyType(
         ),
         names.BUILD_IMAGES: Allowed(frozenset({store.CHANGE_TOKEN}), agent=True),
         names.COLLECT_IMAGES: Allowed(frozenset({store.CHANGE_TOKEN}), every_host=True),
-        names.DEPLOY: Allowed(frozenset(row.name for row in ROWS), agent=True),
+        names.DEPLOY: Allowed(frozenset(row.name for row in ROWS) - TAILSCALE_API, agent=True),
     }
 )
 
