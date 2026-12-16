@@ -14,6 +14,7 @@ own process.
 from __future__ import annotations
 
 import contextlib
+import json
 import re
 from collections.abc import AsyncIterator, Mapping
 from dataclasses import dataclass, field
@@ -25,6 +26,7 @@ import httpx2
 import pytest
 
 from claude_vm.cli import status_inputs
+from claude_vm.control import names
 from claude_vm.control.job import status_read
 from claude_vm.control.service import admission, api, attention, store
 from claude_vm.control.service.page import app as page_app
@@ -147,7 +149,7 @@ class Screens:
 
 
 @contextlib.asynccontextmanager
-async def _screens(tmp_path: Path) -> AsyncIterator[Screens]:
+async def _screens(tmp_path: Path, documents: Path | None = None) -> AsyncIterator[Screens]:
     answers: list[object] = [_fleet()]
     asked: list[api.Caller] = []
 
@@ -173,13 +175,25 @@ async def _screens(tmp_path: Path) -> AsyncIterator[Screens]:
                 "INSERT INTO devices (name, kind, node, added_at) VALUES ('phone1', 'computer', 'nPHONE1', 0)"
             )
         )
-        served = api.Api("3.1.0", (api.Operation(screens.STATUS, "status", status),))
+        made = api.Operation(screens.STATUS, "status", status)
+        if documents is not None:
+            made = status_read.shown(opened, status_read.Documents(documents), lambda: NOW)
+        served = api.Api("3.1.0", (made,))
         admitted = admission.Admission(served, opened, {}, rewrite, clock=lambda: NOW)
         listed = Listed()
         none = cast(Any, None)
         page = page_app.Page(NAME, served, admitted, none, none, act, whois, attention=listed)
         token = await session.opened(opened, "phone1", "nPHONE1", clock=lambda: NOW)
         assert token is not None
+        for job, ended in ((OLDER, NOW - 1000), (JOB, NOW - 60)) if documents is not None else ():
+            given = json.dumps(status_read.arguments(dict.fromkeys(("nuc", "pve"), {})))
+            await opened.write(
+                lambda connection, job=job, ended=ended, given=given: connection.execute(
+                    "INSERT INTO jobs (id, kind, state, request_id, arguments, created_at, ended_at)"
+                    " VALUES (?, ?, 'succeeded', ?, ?, 0, ?)",
+                    (job, names.READ_STATUS, job, given, ended),
+                )
+            )
         transport = httpx2.ASGITransport(app=page_app.application(page))
         async with httpx2.AsyncClient(transport=transport, base_url="http://localhost") as client:
             yield Screens(client, answers, asked, listed, {"cookie": f"{session.COOKIE}={token}"})
@@ -359,6 +373,33 @@ async def test_the_fleet_says_a_read_that_failed_none_read_and_the_attention_lis
         shown.listed.said = []
         shown.answers.append({"now": NOW, "read_job": None, "hosts": {}, "failed": None})
         assert screens.NONE_READ in _words((await shown.page("/")).text)
+
+
+def _document(folder: Path, job: str, host: str, report: Mapping[str, object], read: bool = True) -> None:
+    (folder / job).mkdir(parents=True, exist_ok=True)
+    body = {"format": status_read.FORMAT, "host": host, "read_at": {} if read else None, "report": report}
+    (folder / job / status_read.document(host)).write_text(json.dumps(body))
+
+
+@pytest.mark.anyio
+async def test_a_host_the_newest_read_missed_says_so_with_that_read_s_lines_through_the_status_operation(
+    tmp_path: Path,
+) -> None:
+    folder = tmp_path / "jobs"
+    for job, back in ((OLDER, 1000), (JOB, 60)):
+        _document(folder, job, "nuc", {**_report([_vm("web", 201)]), "now": NOW - back})
+    _document(folder, OLDER, "pve", {**_report([_vm("alpha", 101)]), "now": NOW - 1000})
+    _document(folder, JOB, "pve", status_read.unread(UNREAD), read=False)
+    async with _screens(tmp_path, folder) as shown:
+        shown.listed.said = attention.documented(await status_read.Documents(folder).read(JOB))
+        answer = await shown.page("/")
+        text = _words(answer.text)
+        missed = f"The newest status read, job {JOB}, did not read pve: what is shown is from job {OLDER}."
+        assert "nuc 1 machine Read 1 m ago" in text and "pve 1 machine Read 16 m ago" in text
+        assert text.count("did not read") == 1 and missed in text and UNREAD in text
+        alpha = _words((await shown.page("/vm/pve/alpha")).text)
+        assert missed in alpha and f"by status read job {OLDER}" in alpha
+        assert WARM.search(text) is None and WARM.search(alpha) is None
 
 
 HELD = {
