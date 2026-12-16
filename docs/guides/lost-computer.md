@@ -268,12 +268,15 @@ in the lost computer's browser, so that the reboot started Remote Control with i
 
 ```bash
 aw status --only sign-ins                    # "not signed in" for each VM step 8 signed out
-ssh alpha .local/bin/claude auth status      # "loggedIn": false (under npm: ssh alpha claude auth status)
+ssh alpha .local/bin/claude auth status      # its "loggedIn" and "authMethod" (npm: ssh alpha claude auth status)
 ```
 
-`aw status` says that line only where the vault holds no API key; the second reads the login either way. Where a VM
-is signed in again, a session undid step 8 before the reboot, and Remote Control has run since: stop its units and
-sign it out again as step 8 does, and build the VM again ([Tearing down](destroy.md)). The lost computer was root on
+`aw status` says that line only where the vault holds no API key; the second reads the login either way, by its
+`authMethod`. A VM step 8 signed out answers `"loggedIn": false`, or, where the vault holds an API key,
+`"authMethod": "api_key"`: Claude Code uses the key, which is no login. Any other answer, a `"claude.ai"` login above
+all, even beside the key, is a login put back: a session undid step 8 before the reboot, and where the vault holds no
+API key, Remote Control has run since. Stop its units and sign it out again as step 8 does, and build the VM again
+([Tearing down](destroy.md)). The lost computer was root on
 each VM, so other accounts' files and more could have been changed too: where you cannot tell, build the VM again.
 
 ### 12. The other secrets, and the sign-ins made again
