@@ -1,8 +1,8 @@
 """A verb at a controller's client (cli/dispatch.py hands it here where the fleet's record names a controller): a job's
-verb asked as its method with a fresh request_id and followed to its end, drawn as at the computer by runs/live.py's
-view (control/job/drawn.py), exiting as the same run would; cancel as job.cancel; logs <job> --follow as job.follow;
-status as control/client/status.py draws it; control as control/client/control.py asks it; release, which the
-person's computer carries out at a client, and any other verb refused in one sentence (§16.11)."""
+verb asked as its method with a fresh request_id and followed to its end, drawn by runs/live.py's view as at the
+computer (control/job/drawn.py), exiting as the same run would, a destroy's saves then collected (client/saves.py);
+cancel as job.cancel; logs <job> --follow as job.follow; status and control as client/status.py and client/control.py
+draw and ask them; release, which the person's computer carries out, and any other verb refused (§16.11)."""
 
 from __future__ import annotations
 
@@ -137,6 +137,13 @@ def asked(
         return _unasked(cause, command, controller, err)
     ended: follow.Followed | None = None
     drawer = Drawer(out, err, run.verbosity, declaring=verb.name in DECLARING)
+    saved: list[Mapping[str, object]] = []
+
+    def draw(event: Mapping[str, object]) -> None:
+        if verb.name == "destroy" and event.get("kind") == drawn.SAVED:
+            saved.append(event)
+        drawer.draw(event)
+
     try:
         if verb.name == "cancel" and isinstance(job, str):
             return _stop(session, job, controller, out, err)
@@ -152,7 +159,7 @@ def asked(
                 return EXITS["cancelled"] if stopped == EXITS["done"] else stopped
         assert isinstance(job, str)
         drawer.named = job
-        ended = follow.follow(job, drawer.draw, reopen, session, cancel=cancel, say=lambda line: print(line, file=err))
+        ended = follow.follow(job, draw, reopen, session, cancel=cancel, say=lambda line: print(line, file=err))
     except Unasked as unasked:
         return _unasked(unasked.cause, command, controller, err)
     except Unknown as unknown:
@@ -192,9 +199,27 @@ def asked(
     if ended.lost:
         print(printer.said(LOST, {"id": job, "why": ended.lost, "follow": _again(job)}), file=err)
         return EXITS["failed"]
+    if saved:
+        collected(controller, control_dir, saved, err)
     if drawer.exit is not None and ended.state in EXIT_OF and ended.state != "lost":
         return drawer.exit
     return EXIT_OF[ended.state] if ended.state in EXIT_OF else EXITS["failed"]
+
+
+def collected(controller: state.Controller, control_dir: Path, saved: list[Mapping[str, object]], err: IO[str]) -> None:
+    """Each save a destroy's job said, collected into this computer's destroy_sessions_dir (control/client/saves.py); a
+    Ctrl-C stops it, those not yet collected left waiting."""
+    from claude_vm.control.client import saves
+
+    try:
+        root = saves.root()
+    except ValueError as error:
+        print(f"error: {error}: the saves wait on the controller", file=err)
+        return
+    try:
+        saves.after(controller, control_dir, saved, root, err=err)
+    except KeyboardInterrupt:
+        print(saves.STOPPED, file=err)
 
 
 class Unknown(Exception):

@@ -37,6 +37,7 @@ if TYPE_CHECKING:
     from claude_vm.control.service.keyfiles import Keyfiles, Left, Send
     from claude_vm.control.service.page.app import Page
     from claude_vm.control.service.page.guard import App
+    from claude_vm.control.service.saves import Saves
     from claude_vm.control.service.schedule import Scheduler
     from claude_vm.control.service.signins import Signins
     from claude_vm.control.service.starter import Grants
@@ -130,16 +131,17 @@ async def serve(
     stop: asyncio.Event,
     ready: Callable[[], None] = lambda: None,
     stopping: Callable[[], None] = lambda: None,
+    bulk: api.Bulk | None = None,
 ) -> None:
     """The API on the API's socket and page's application on the page's, on the running loop, until stop is set or the
-    page's server ends; ready is called once both listen, and stopping, the page's streams ended, as the stop begins.
-    Neither socket's path is removed."""
+    page's server ends; ready is called once both listen, and stopping, the page's streams ended, as the stop begins;
+    a bulk channel's save sent by bulk. Neither socket's path is removed."""
     import asyncio
 
     from claude_vm.control.service.page import app
 
     server = _server(config(app.application(page)))
-    listening = await api.serve(sockets[API], served, admit)
+    listening = await api.serve(sockets[API], served, admit, bulk)
     serving = asyncio.create_task(server.serve(sockets=[sockets[PAGE]]))
     try:
         while not server.started and not serving.done():
@@ -287,7 +289,8 @@ def _units(granted: Grants) -> Starter:
 class Parts:
     """The service's parts on one store: its audit trail, its side of the key holder, the jobs and their units, the
     scheduler, the health record, the API with every operation, admission and the page; the sign-ins, the approvals,
-    the attention list, the fleet they read, the key files' writer, and the service's own watches: each status read's
+    the attention list, the fleet they read, the key files' writer, the saves destroy jobs sealed, and the service's own
+    watches: each status read's
     end, which makes the list forget, and the fleet's changes, which put the rows again."""
 
     store: Store
@@ -304,6 +307,7 @@ class Parts:
     attention: Attention
     fleet: Fleet
     keyfiles: Keyfiles
+    saves: Saves
     watching: set[asyncio.Task[None]] = field(default_factory=set["asyncio.Task[None]"])
 
 
@@ -335,6 +339,7 @@ def parts(
         jobs,
         keyfiles,
         passkeys,
+        saves,
         schedule,
         signins,
     )
@@ -371,6 +376,7 @@ def parts(
         opened, status_read.Documents(folder), keys.sealed, said=functools.partial(_said, made)
     )
     watching: set[asyncio.Task[None]] = set()
+    waiting = saves.Saves(opened, trail.act, folder)
     renew = {"signin": api.Own("flag"), "deliver": api.Own("flag")}
     mint = {MACHINE: api.Own("value", github.WORD.fullmatch, needed=True)}
     kinds = (
@@ -384,7 +390,7 @@ def parts(
             for kind in (names.BUILD_IMAGES, names.COLLECT_IMAGES)
         ),
         held.then(verbs.operation(made, read.hosts)),
-        verbs.operation(made, read.hosts, names.DESTROY),
+        verbs.operation(made, read.hosts, names.DESTROY, waiting.recipients),
     )
     missing = sorted(set(made.plans) - set(job.WORK if work is None else work))
     if missing:
@@ -404,6 +410,7 @@ def parts(
         *approving.operations(made),
         *ceremonies.operations(),
         *acting.operations(),
+        *waiting.operations(),
     )
     served = api.Api(release, operations, _fault("operation"), trail.refused)
     admitted = admission.Admission(served, opened, roles, writer, revoked=keys.revoked)
@@ -419,7 +426,7 @@ def parts(
         passkeys=ceremonies,
         attention=listed,
     )
-    parted = (served, admitted, page, held, approving, listed, read, writer, watching)
+    parted = (served, admitted, page, held, approving, listed, read, writer, waiting, watching)
     return Parts(opened, trail, keys, made, scheduler, record, *parted)
 
 
@@ -593,7 +600,7 @@ async def run(name: str, release: str, sockets: Mapping[str, socket.socket], env
             await started(made)
             ready = functools.partial(notify, "READY=1", environ)
             stopping = functools.partial(notify, "STOPPING=1", environ)
-            await serve(made.api, made.admission.admit, made.page, sockets, stop, ready, stopping)
+            await serve(made.api, made.admission.admit, made.page, sockets, stop, ready, stopping, made.saves.send)
         finally:
             await stopped(made)
 

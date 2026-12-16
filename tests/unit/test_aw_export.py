@@ -27,6 +27,7 @@ here, held to its copy.
 from __future__ import annotations
 
 import asyncio
+import errno
 import hashlib
 import inspect
 import io
@@ -38,6 +39,7 @@ import subprocess
 import sys
 import tarfile
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from ansible.module_utils import agent_warehouse as shared
@@ -405,6 +407,51 @@ def test_past_the_most_a_save_may_hold_it_fails_and_keeps_what_arrived(job, reac
         True,
     )
     assert not (folder / "sessions.json").exists()
+
+
+SEAL_FAILS = [
+    pytest.param(
+        10, "the VM sent more than the 10 bytes of files destroy_sessions_max_size allows", ["alpha-1"], id="past-most"
+    ),
+    pytest.param(
+        export.MOST_BYTES + 1, "a sealed save holds 4G at most, the most a computer collects", [], id="past-4g"
+    ),
+    pytest.param(
+        export.MOST_BYTES,
+        f"the sealed save could not be recorded: {os.strerror(errno.ENOSPC)}",
+        ["alpha-1"],
+        id="unrecorded",
+    ),
+]
+
+
+@GNU
+@pytest.mark.parametrize(("most", "why", "dropped_names"), SEAL_FAILS)
+def test_past_the_most_a_sealed_save_may_hold_it_fails_at_the_job_and_its_file_is_dropped(
+    job, reach, tmp_path, most, why, dropped_names
+):
+    """Card L23: seal walks the machine's archive under the bounds save unpacks it with, writing nothing of it: past
+    most it fails as save does, past 4G before anything is opened, and a save whose record cannot be written fails;
+    the file it opened is dropped, never kept."""
+    from claude_vm.fleet import sealed
+
+    alpha = reach()
+    _sessions(alpha.home)
+    opened, dropped = [], []
+    recipient = str(sealed.age().x25519.Identity.generate().to_public())
+
+    def made(vm: str):
+        opened.append(tmp_path / f"{vm}.age")
+        return f"{vm}-1", open(opened[-1], "xb")
+
+    def kept(made: export.Sealed) -> None:
+        raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+
+    sealing = SimpleNamespace(recipients=(recipient,), opened=made, dropped=dropped.append, kept=kept)
+    given = {"vm": "alpha", "manifest": export.manifest(), "env": dict(os.environ), "python": "python3", "most": most}
+    got = asyncio.run(export.seal(job, target(alpha), sealing, **given))
+    assert got == export.NotSaved(why, True)
+    assert dropped == dropped_names
 
 
 @pytest.mark.parametrize(

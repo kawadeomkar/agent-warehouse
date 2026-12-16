@@ -192,6 +192,23 @@ def client_for(
                 {"name": name, "vault": Line("vault", {"name": "token", "host": name})},
             )
         )
+    url, pinned, through = reaching(fields, anchor, values, environ, name=name)
+    try:
+        return Proxmox(url, pinned, Token(f"{fields.token_user}!{fields.token_id}", secret), through)
+    except ValueError as error:
+        raise Refused(f"{name}'s API cannot be reached as its files say: {sentence(error)}") from None
+
+
+def reaching(
+    fields: hosts.HostFile,
+    anchor: str | None,
+    values: Mapping[str, overrides.Value],
+    environ: Mapping[str, str],
+    *,
+    name: str = "",
+) -> tuple[str, pin.Pin, str | None]:
+    """The host's API as its folder keeps it: its URL, the pin its connections are verified by, and the proxy the
+    setting network_proxy gives for it; Refused as client_for is, for the host called name."""
     # The address and port as a URL has them: an IPv6 address in brackets.
     at = f"[{fields.address}]" if ":" in fields.address else fields.address
     url = f"https://{at}:{fields.api_port}"
@@ -199,11 +216,9 @@ def client_for(
     assert isinstance(ca_file, str) and isinstance(proxy_setting, str)
     try:
         pinned = pin.kept(anchor, fields.fingerprint if anchor is not None else "", ca_file or None)
-        through = proxy.choose(proxy_setting, environ, url)
-        token = Token(f"{fields.token_user}!{fields.token_id}", secret)
-        return Proxmox(url, pinned, token, through)
+        return url, pinned, proxy.choose(proxy_setting, environ, url)
     except (ValueError, OSError, Unusable) as error:
-        raise Refused(f"{name}'s API cannot be reached as its files say: {sentence(error)}") from None
+        raise Refused(f"{name or fields.address}'s API cannot be reached as its files say: {sentence(error)}") from None
 
 
 def connect(

@@ -172,6 +172,12 @@ PATTERNS: dict[str, Pattern] = {
         "a host's name or an IP address: letters, digits, dots, colons and hyphens",
         ("pve.example", "192.0.2.10"),
     ),
+    # §16.11
+    "ip_prefix": Pattern(
+        "[0-9A-Fa-f.:]*(/[0-9]{1,3})?",
+        "an IP address and its prefix's length, joined by /",
+        ("192.0.2.20/24",),
+    ),
     # init's --storage, --bridge and --token-id: the names Proxmox gives a storage, a bridge and a token; and aw's init
     # --pool, a pool's. The example is a storage's: --bridge, --token-id and --pool give one of their own (words.py).
     "proxmox_id": Pattern(

@@ -35,7 +35,7 @@ from test_aw_adopt import _fleet_id, _marker, _planted, _three, job, made, pki
 from test_aw_adopt import _listed as _adopt_listed
 from test_aw_adopt import _stood as _adopt_stood
 from test_aw_adoption import ASKS, LINE, C, F, G, M, Z, _up
-from test_aw_adoption_parties import CONTROL_ROW, KINDS, RETIRING, _fields
+from test_aw_adoption_parties import KINDS, RETIRING, _fields
 from test_aw_controller_lines import SSHD, _files, _product, _without
 from test_aw_create import _open
 from test_aw_fleet_export import _made, _no_ask
@@ -51,7 +51,6 @@ from claude_vm.guest import marker
 from claude_vm.hosts.model import Request
 from claude_vm.runs import ask
 from claude_vm.runs import job as jobs
-from claude_vm.schema import words
 from claude_vm.schema.words import EXITS
 from claude_vm.secret import Secret
 from claude_vm.ssh import runner
@@ -85,11 +84,6 @@ FINISHED = (
 def worker_fleet(tmp_path_factory) -> Template:
     """The fleet made copies for this module's tests on this worker, made again on each worker (EACH_WORKER)."""
     return Template(tmp_path_factory.mktemp("worker-fleet"))
-
-
-@pytest.fixture(autouse=True)
-def _control_s_row(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setitem(words.VERBS, "control", CONTROL_ROW)
 
 
 def _retired(fleet_id: str, *names: str) -> record.FleetRecord:

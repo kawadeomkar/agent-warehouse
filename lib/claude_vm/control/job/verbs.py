@@ -9,11 +9,14 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import io
+import json
 import os
+import re
 import threading
+import time
 from collections.abc import Awaitable, Callable, Generator, Mapping, Sequence
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, Final, override
+from typing import IO, TYPE_CHECKING, Any, Final, override
 
 from claude_vm.control import names
 from claude_vm.control.job import drawn, images
@@ -28,6 +31,9 @@ if TYPE_CHECKING:
 HOST: Final = "host"
 HOSTED: Final = "hosted"
 MANY: Final = "many"
+SEALED: Final = "sealed"
+RECIPIENT: Final = re.compile(r"age1[02-9ac-hj-np-z]{58}")
+RECIPIENTS_MOST: Final = 4
 VM: Final = "vm:{host}/{name}"
 VMS: Final = "vms:{host}"
 HOSTING: Final[Mapping[str, str]] = MappingProxyType(
@@ -219,9 +225,9 @@ UNLISTED: Final = (
     "error: the VMs a person approved deleting are {approved}, but the job names {given} ({differs}): nothing was"
     " deleted."
 )
-UNSAVED: Final = (
-    "error: a destroy at a controller saves no VM's Claude Code sessions yet, and destroy_save_sessions is on: nothing"
-    " was deleted. Ask again with --set destroy_save_sessions=false to delete them unsaved."
+UNSEALED: Final = (
+    "error: the controller holds no key to seal a VM's Claude Code sessions to, and destroy_save_sessions is on:"
+    " nothing was deleted. Ask again with --set destroy_save_sessions=false to delete them unsaved."
 )
 RUN_WORDS: Final = ("set", "verbosity")
 DONE: Final = "done"
@@ -304,13 +310,20 @@ def destroying() -> jobs.Plan:
 
 
 def operation(
-    made: jobs.Jobs, hosts: Callable[[], Awaitable[Sequence[str] | None]], method: str = names.DEPLOY
+    made: jobs.Jobs,
+    hosts: Callable[[], Awaitable[Sequence[str] | None]],
+    method: str = names.DEPLOY,
+    sealed: Callable[[], Awaitable[str | None]] | None = None,
 ) -> api.Operation:
     """method (names.DEPLOY or names.DESTROY) as the service serves it: made's job-starting operation of its verb, its
     host named (HOSTED) at the ask, the one --host gives, else the fleet's one host, and MANY where the fleet holds
-    several; refused with refusals(method)'s codes."""
+    several; a destroy given the recipients sealed reads (SEALED), never the client's; refused with refusals(method)'s
+    codes."""
     planned = plan() if method == names.DEPLOY else destroying()
-    served = made.operation(method, method, planned, {HOSTED: api.Own("value", _host), MANY: api.Own("flag")})
+    own = {HOSTED: api.Own("value", _host), MANY: api.Own("flag")}
+    if method == names.DESTROY:
+        own[SEALED] = api.Own("value", recipients_of)
+    served = made.operation(method, method, planned, own)
 
     async def asked(given: Mapping[str, object], caller: api.Caller) -> object:
         found = await hosts()
@@ -325,8 +338,10 @@ def operation(
             host = found[0]
         else:
             raise api.Refused(f"{method}.unhosted" if found else f"{method}.unopened")
-        own = {name: value for name, value in given.items() if name != MANY}
-        return await served.handler({**own, HOSTED: host, **({MANY: True} if len(found) > 1 else {})}, caller)
+        own = {name: value for name, value in given.items() if name not in (MANY, SEALED)}
+        keys = await sealed() if sealed is not None and method == names.DESTROY else None
+        given = {**own, HOSTED: host, **({MANY: True} if len(found) > 1 else {}), **({SEALED: keys} if keys else {})}
+        return await served.handler(given, caller)
 
     return dataclasses.replace(served, handler=asked, refusals={**served.refusals, **refusals(method)})
 
@@ -417,7 +432,9 @@ class Destroy:
 
     async def __call__(self, ctx: Context) -> str:
         host = ctx.arguments.get(HOSTED)
-        values = {name: value for name, value in ctx.arguments.items() if name not in (HOSTED, MANY, *RUN_WORDS)}
+        values = {
+            name: value for name, value in ctx.arguments.items() if name not in (HOSTED, MANY, SEALED, *RUN_WORDS)
+        }
         if not isinstance(host, str) or not patterns.full("current_host", host):
             raise Failed(f"{ctx.method} takes the host the service named for it")
         with _said(ctx) as forward:
@@ -434,10 +451,17 @@ class Destroy:
             ctx.register(opened.run.job)
             opened.run.job.listen(forward)
             with _closing(opened.host):
-                return _ended(ctx, await self._deleted(ctx, opened, values, words, ctx.arguments.get(MANY) is True))
+                many = ctx.arguments.get(MANY) is True
+                return _ended(ctx, await self._deleted(ctx, opened, values, words, many, forward))
 
     async def _deleted(
-        self, ctx: Context, opened: images.Opened, values: Mapping[str, object], words: Sequence[str], many: bool
+        self,
+        ctx: Context,
+        opened: images.Opened,
+        values: Mapping[str, object],
+        words: Sequence[str],
+        many: bool,
+        forward: Callable[[Any], None],
     ) -> int:
         import asyncio
 
@@ -450,10 +474,14 @@ class Destroy:
             return _refused(_error(error))
         if machines is not None:
             return _refused(machines)
+        sealing = None
         if settings["destroy_save_sessions"].value is not False:
-            return _refused(UNSAVED)
+            recipients = recipients_of(ctx.arguments.get(SEALED))
+            if not recipients:
+                return _refused(UNSEALED)
+            sealing = Saves(ctx, recipients, forward)
         try:
-            how = destroy.how_of(values, settings, words, name, many, os.environ)
+            how = destroy.how_of(values, settings, words, name, many, os.environ, sealing=sealing)
         except ValueError as error:
             return _refused(f"error: {error}")
         how = dataclasses.replace(how, held={one.name: (one.identity, one.vmid) for one in ctx.machines})
@@ -469,6 +497,44 @@ class Destroy:
                 return _refused(_error(error))
 
         return await _guarded(ctx, opened.run, deleting())
+
+
+class Saves:
+    """Where a destroy job seals each VM's save (guest/export.py's Sealing): to recipients, in the job's folder as
+    save-<n>.age, its record beside it as save-<n>.json for the service (control/service/saves.py), and said as a
+    drawn.SAVED event, by which the client collects it; the save's name is the job's ID and n."""
+
+    def __init__(self, ctx: Context, recipients: tuple[str, ...], said: Callable[[Any], None]) -> None:
+        self.ctx, self.recipients, self.said, self.made = ctx, recipients, said, 0
+
+    def opened(self, vm: str) -> tuple[str, IO[bytes]]:
+        self.made += 1
+        return f"{self.ctx.id}-{self.made}", self.ctx.created(f"save-{self.made}.age")
+
+    def dropped(self, name: str) -> None:
+        self.ctx.removed(f"save-{name.rpartition('-')[2]}.age")
+
+    def kept(self, sealed: Any) -> None:
+        from claude_vm.runs.job import Event
+
+        record = {
+            "save": sealed.name, "vm": sealed.vm, "host": sealed.host, "at": sealed.at, "size": sealed.size,
+            "digest": sealed.digest, "opened": sealed.opened, "sessions": sealed.sessions,
+        }  # fmt: skip
+        self.ctx.write(f"save-{sealed.name.rpartition('-')[2]}.json", json.dumps(record))
+        said = {name: record[name] for name in ("save", "size", "digest")}
+        self.said(Event(time.time(), drawn.SAVED, sealed.vm, "", said))
+
+
+def recipients_of(given: object) -> tuple[str, ...]:
+    """The age recipients the service gives a destroy job (SEALED), one to RECIPIENTS_MOST joined by a space, each
+    whole; none for anything else."""
+    if not isinstance(given, str):
+        return ()
+    found = tuple(given.split(" "))
+    if not 0 < len(found) <= RECIPIENTS_MOST or not all(RECIPIENT.fullmatch(each) for each in found):
+        return ()
+    return found
 
 
 def _unapproved(values: Mapping[str, object], machines: Sequence[Any]) -> str | None:

@@ -20,6 +20,7 @@ if TYPE_CHECKING:
     import socket
 
     Admit = Callable[[asyncio.StreamReader, asyncio.StreamWriter], Awaitable["Caller | None"]]
+    Bulk = Callable[["Caller", asyncio.StreamWriter], Awaitable[None]]
 
 LINE_MOST: Final = 262_144
 SCHEMA: Final = 1
@@ -150,8 +151,9 @@ class Notices:
 @dataclass(frozen=True)
 class Caller:
     """Who sent a request, as admission states it: the methods it is admitted to, the peer's uid and role where it came
-    on the socket, the device it is where one was stated, its connection's notifications where it has one, and whether
-    the device is an agent's, which no option an agent's tool refuses is taken from."""
+    on the socket, the device it is where one was stated, its connection's notifications where it has one, whether
+    the device is an agent's, which no option an agent's tool refuses is taken from, and the save a bulk channel
+    collects, which no request is admitted beside."""
 
     methods: frozenset[str]
     uid: int | None = None
@@ -159,6 +161,7 @@ class Caller:
     device: str | None = None
     notices: Notices | None = field(default=None, compare=False, repr=False)
     agent: bool = False
+    save: str | None = None
 
 
 @dataclass(frozen=True)
@@ -297,11 +300,12 @@ class Api:
             return _line(ident, {"error": self.error("internal")})
 
 
-async def serve(sock: socket.socket, api: Api, admit: Admit) -> asyncio.Server:
+async def serve(sock: socket.socket, api: Api, admit: Admit, bulk: Bulk | None = None) -> asyncio.Server:
     """Serves api on sock, a listening Unix socket held to the kernel's most connections waiting, each connection's
     caller as admit states it. A connection admit refuses, or one that names bridge.attach, is answered
     method.not_admitted and closed; a line past LINE_MOST bytes is answered request.too_long and its connection closed;
-    no line is answered once its connection is closing. The socket's path is never removed."""
+    no line is answered once its connection is closing; a caller's bulk channel is given to bulk with its caller, then
+    closed. The socket's path is never removed."""
     import asyncio
     import socket
 
@@ -309,6 +313,10 @@ async def serve(sock: socket.socket, api: Api, admit: Admit) -> asyncio.Server:
         notices = Notices(writer)
         try:
             caller = await admit(reader, writer)
+            if caller is not None and caller.save is not None:
+                if bulk is not None:
+                    await bulk(caller, writer)
+                return
             if caller is not None:
                 caller = replace(caller, notices=notices)
             while caller is not None:

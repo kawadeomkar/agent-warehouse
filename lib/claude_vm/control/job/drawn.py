@@ -1,7 +1,7 @@
 """A base run's drawing carried from a controller's job to its client (docs/architecture/engine/11-control.md §16.11):
 the run's declaration, title and host as the first event, each line its run said on standard output or error as an
 event, the run's own events between them; the client draws them with runs/live.py's view as the run is drawn at a
-computer."""
+computer, and collects each save a SAVED event names."""
 
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ from claude_vm.runs.stages import Declared, Stage, Step
 
 DECLARED: Final = "run.declared"
 SAID: Final = "run.said"
+SAVED: Final = "job.saved"
 STREAMS: Final = ("stdout", "stderr")
 
 

@@ -279,12 +279,12 @@ def test_release_s_rows_say_one_adopted_machine_never_a_vm() -> None:
 
 
 def test_an_option_of_a_later_card_is_left_out_of_help_and_the_reference_until_that_card(monkeypatch) -> None:
-    # No option is a later card's now: the installed program's, H14's and H15's, are shown. One marked so, as install's
-    # --newer was until H15, is left out of help and the reference, and the parser and the check take it all the same.
+    # One option is a later card's now, control's --retire (L25's, which the base's sentences name). One marked so is
+    # left out of help and the reference, and the parser and the check take it all the same.
     later = {
         (name, option.long): option.until for name, verb in VERBS.items() for option in verb.options if option.until
     }
-    assert later == {}
+    assert later == {("control", "retire"): "L25"}
     for long in ("version", "newer", "rollback", "without", "from", "lock"):
         assert f"--{long}" in helps.of("install") and f"`--{long}" in reference.commands(), long
     verb = VERBS["install"]
@@ -314,6 +314,7 @@ USAGE_WORDS = {
     "cancel": ["[<job>]"],
     "control": ["[<word>]"],
     "mcp": [],
+    "control": [],
 }
 
 

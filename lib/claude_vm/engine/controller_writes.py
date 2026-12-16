@@ -151,7 +151,7 @@ ROWS: tuple[Row, ...] = (
         writer="`aw destroy`",
         when="only where you point it outside the checkout",
         removed_by="you",
-        sources=(f"{GUEST}export.py",),
+        sources=(f"{GUEST}export.py", "lib/claude_vm/control/client/saves.py"),
         setting="destroy_sessions_dir",
     ),
     Row(
@@ -322,6 +322,21 @@ ROWS: tuple[Row, ...] = (
         when="the first install, and any after it that finds none",
         removed_by="you",
         sources=(f"{CLI}install.py",),
+    ),
+    Row(
+        id="controller_bootstrap",
+        path=(
+            "the state folder's `controller/` (control/client/state.py's `folder`): `bootstrap.json`, `bootstrap_key`"
+            " with its `.pub`, and `known_hosts`"
+        ),
+        what=(
+            "what `aw control` makes the control VM with: the VMID it took, the key its bootstrap account takes, and"
+            " the control VM's host key, pinned; at 0600 in a folder of the account's alone"
+        ),
+        writer="`aw control` at a computer whose fleet names no controller (control/bootstrap.py)",
+        when="each `aw control` before its hand-over, each file where it is not there",
+        removed_by="nothing yet: the hand-over, not built yet, takes the bootstrap key off the control VM (card L18)",
+        sources=("lib/claude_vm/control/bootstrap.py",),
     ),
     Row(
         id="export",

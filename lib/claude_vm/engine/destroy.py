@@ -69,7 +69,7 @@ from ..vendors.transport import TransportError, Unknown
 from . import adoption, aliases, claims, confirm, fleet, release, report, routes
 
 if TYPE_CHECKING:
-    from ..guest.export import Saved
+    from ..guest.export import Saved, Sealed
     from ..runs.attached import Context
 
 PROGRAM_ROOT = Path(__file__).resolve().parents[3]
@@ -257,8 +257,8 @@ class Started:
 @dataclasses.dataclass(frozen=True)
 class How:
     """What a run's deletion was asked: --confirm's names, what the question takes, destroy_allow_unrecorded, the host
-    the question names ("" with one), the save: whether, into which folder and how much at most; whether each VM is
-    released; machine_claims' rule, --take-over, the line that takes over and the settings --set gave, which it leaves
+    the question names ("" with one), the save: whether, into which folder or sealing (a controller's) and how much at
+    most; whether each VM is released; machine_claims' rule, --take-over, its line and --set's settings, which it leaves
     out (claims.stand_back, claims.given), and all of them (named), which a VM's own line run again leaves out; and at a
     controller's job the identity and VMID approved under each VM's name (held; None at a computer)."""
 
@@ -276,6 +276,7 @@ class How:
     given: tuple[str, ...] = ()
     named: tuple[str, ...] = ()
     held: Mapping[str, tuple[str, int]] | None = None
+    sealed: Any = None
 
 
 def declared(how: How) -> Declared:
@@ -329,9 +330,12 @@ def sessions_root(program_root: str | os.PathLike[str], environ: Mapping[str, st
         raise ValueError(f"destroy_sessions_dir is empty, and {refused}") from None
 
 
-def _saving(settings: Mapping[str, overrides.Value], environ: Mapping[str, str]) -> tuple[Path, int]:
+def _saving(
+    settings: Mapping[str, overrides.Value], environ: Mapping[str, str], sealed: bool = False
+) -> tuple[Path | None, int]:
     """The save's folder and its most in bytes, from destroy_sessions_dir (absolute, its ~ made the home, by the
-    settings' type) and destroy_sessions_max_size: ValueError, with the sentence that refuses the run, for no size."""
+    settings' type) and destroy_sessions_max_size, no folder where the save is sealed: ValueError, with the sentence
+    that refuses the run, for no size, or a sealed save's past export.MOST_BYTES, the most a computer collects."""
     size = settings["destroy_sessions_max_size"].value
     most = sessions.claude_sessions_cap(size)
     if most < 1:
@@ -339,13 +343,26 @@ def _saving(settings: Mapping[str, overrides.Value], environ: Mapping[str, str])
             f"destroy_sessions_max_size is the most one VM's saved sessions may hold, a size such as 4G or 500M, not"
             f" {one_line(str(size), 60)!r}: nothing was deleted"
         )
+    from ..guest import export
+
+    if sealed and most > export.MOST_BYTES:
+        raise ValueError(
+            f"destroy_sessions_max_size at a controller is {export.MOST_BYTES >> 30}G at most, the most a computer"
+            f" collects of a sealed save, not {one_line(str(size), 60)!r}: nothing was deleted"
+        )
+    return (None if sealed else sessions_dir(settings, environ, ": nothing was deleted")), most
+
+
+def sessions_dir(settings: Mapping[str, overrides.Value], environ: Mapping[str, str], then: str = "") -> Path:
+    """destroy_sessions_dir's folder on this computer: absolute (its ~ made the home, by the settings' type), else its
+    default (sessions_root); ValueError, its sentence ending in then, for a relative one."""
     folder = str(settings["destroy_sessions_dir"].value or "")
     if folder and not os.path.isabs(folder):
         raise ValueError(
             f"destroy_sessions_dir is a folder on this computer and must be an absolute path (or start with ~), not"
-            f" {one_line(folder, 200)!r}: nothing was deleted"
+            f" {one_line(folder, 200)!r}{then}"
         )
-    return (Path(folder) if folder else sessions_root(PROGRAM_ROOT, environ)), most
+    return Path(folder) if folder else sessions_root(PROGRAM_ROOT, environ)
 
 
 def chosen_of(values: Mapping[str, object], settings: Mapping[str, overrides.Value]) -> tuple[str, ...]:
@@ -385,11 +402,13 @@ def how_of(
     host_name: str,
     many: bool,
     environ: Mapping[str, str],
+    sealing: Any = None,
 ) -> How:
     """What a destroy of values asks with the run's --set words, the host's settings resolved, at a computer and at a
-    controller's job alike; ValueError, the sentence that refuses the run, for the save's folder or size."""
+    controller's job alike, a save sealed where sealing is given; ValueError, the sentence that refuses the run, for the
+    save's folder or size."""
     save = settings["destroy_save_sessions"].value is not False
-    folder, most = _saving(settings, environ) if save else (None, 0)
+    folder, most = _saving(settings, environ, sealing is not None) if save else (None, 0)
     given = claims.given({"set": list(words)})
     return How(
         confirmed=str(values.get("confirm") or ""),
@@ -399,6 +418,7 @@ def how_of(
         save=save,
         sessions=folder,
         most=most,
+        sealed=sealing if save else None,
         release=settings["destroy_release"].value is not False,
         rule=str(settings["machine_claims"].value),
         take_over=values.get("take_over") is True,
@@ -1113,24 +1133,28 @@ async def _save(
     import time
 
     values = {each: found.value for each, found in host.values.items()}
+    manifest = export.manifest(str(values.get("vm_projects_dir") or ""), str(values.get("editor_files_dir") or ""))
+    if how.sealed is not None:
+        sealing = export.seal(
+            ctx.job, reached, how.sealed, vm=target.name, host=host.name, manifest=manifest, most=how.most, env=env,
+            python=PYTHON,
+        )  # fmt: skip
+        made = await _raced(ctx, sealing, BEFORE_SAVED)
+        if isinstance(made, export.NotSaved):
+            raise Kept(made.why)
+        step(SAVE_STEP, "done", stage=SAVE)
+        return sealed_line(made) if isinstance(made, export.Sealed) else saved_line(made)
     assert how.sessions is not None
     folder = how.sessions / f"{target.name}-{time.strftime('%Y%m%d-%H%M%S')}"
     saving = export.save(
-        ctx.job,
-        reached,
-        folder,
-        vm=target.name,
-        host=host.name,
-        manifest=export.manifest(str(values.get("vm_projects_dir") or ""), str(values.get("editor_files_dir") or "")),
-        most=how.most,
-        env=env,
+        ctx.job, reached, folder, vm=target.name, host=host.name, manifest=manifest, most=how.most, env=env,
         python=PYTHON,
-    )
+    )  # fmt: skip
     saved = await _raced(ctx, saving, BEFORE_SAVED)
     if isinstance(saved, export.NotSaved):
         raise Kept(saved.why)
     step(SAVE_STEP, "done", stage=SAVE)
-    return _saved_line(saved)
+    return saved_line(saved)
 
 
 async def _release(
@@ -1246,7 +1270,17 @@ def _stopped_units(ran: runner.Result | remote.NotRun, service: str) -> list[str
     return [unit for unit in ran.lines if unit in (f"{service}.path", f"{service}.service")]
 
 
-def _saved_line(saved: Saved) -> str:
+def sealed_line(made: Sealed) -> str:
+    """The sessions line of a save sealed at a controller, in its words."""
+    memory = f", with the auto memory of {made.memory} project(s)," if made.memory else ""
+    return (
+        f"Claude Code sessions: {made.sessions} saved ({made.started} started there, {made.continued} continued"
+        f" there){memory} and sealed on the controller as save {made.name}, for the computer that holds its key to"
+        " collect."
+    )
+
+
+def saved_line(saved: Saved) -> str:
     """The sessions line of a save that held, in its words."""
     projects = f"the auto memory of {len(saved.memory)} project(s)"
     if not saved.sessions:

@@ -241,8 +241,9 @@ def test_a_tool_whose_verb_s_run_is_a_job_starts_it_detached(tool: str) -> None:
 
 
 def test_every_verb_whose_run_is_a_job_has_a_tool() -> None:
+    # But control (card L18), which asks the administrator's credential hidden at the person's terminal alone.
     for name, verb in VERBS.items():
-        if verb.changes:
+        if verb.changes and name != "control":
             assert isinstance(verb.tools, tuple) and verb.tools, name
 
 

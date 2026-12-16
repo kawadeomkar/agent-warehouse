@@ -28,6 +28,7 @@ from claude_vm.control.service.controller import ADD, ENROL, REBOOT, UPDATE
 from claude_vm.control.service.health import HEALTH
 from claude_vm.control.service.jobs import CANCEL, FOLLOW
 from claude_vm.control.service.passkeys import LINK, REVOKE
+from claude_vm.control.service.saves import COLLECTED, LIST, NAME
 from claude_vm.control.service.schedule import KICK
 from claude_vm.control.service.signins import COMPLETE, START
 from claude_vm.schema.words import VERBS
@@ -45,7 +46,8 @@ DARWIN_XUCRED_SIZE: Final = 76
 API_ROLES: Final = (Role.ROOT, Role.JOB, Role.BRIDGE)
 ATTACH_MEMBERS: Final = frozenset({"jsonrpc", "method", "params"})
 ATTACH_PARAMS: Final = ("device", "key", "from", "channel")
-CHANNELS: Final = frozenset({"api"})
+BULK: Final = "bulk"
+CHANNELS: Final = frozenset({"api", BULK})
 
 
 class Kind(enum.StrEnum):
@@ -68,7 +70,7 @@ class Barred(enum.StrEnum):
 
 BARRED: Final = MappingProxyType(
     {
-        Barred.ADMINISTRATOR: frozenset({"init"}),
+        Barred.ADMINISTRATOR: frozenset({"init", "control"}),
         Barred.ENROLMENT: frozenset({"init"}),
         Barred.SECRET: frozenset({"vault"}),
         Barred.LAPTOP: frozenset({"code", "control", "help", "host", "install", "mcp"}),
@@ -91,14 +93,20 @@ ROLES: Final = MappingProxyType(
         Role.ROOT: Methods(frozenset({HELLO, KICK, LINK})),
         Role.JOB: Methods(frozenset({HELLO})),
         Role.BRIDGE: Methods(
-            frozenset({HELLO, FOLLOW, CANCEL, HEALTH, START, COMPLETE, READ, UPDATE, REBOOT, ADD, ENROL}), persons=True
+            frozenset(
+                {HELLO, FOLLOW, CANCEL, HEALTH, START, COMPLETE, READ, UPDATE, REBOOT, ADD, ENROL, LIST, COLLECTED}
+            ),
+            persons=True,
         ),
     }
 )
 KINDS: Final = MappingProxyType(
     {
         Kind.COMPUTER: Methods(
-            frozenset({HELLO, FOLLOW, CANCEL, HEALTH, START, COMPLETE, READ, UPDATE, REBOOT, ADD, ENROL}), persons=True
+            frozenset(
+                {HELLO, FOLLOW, CANCEL, HEALTH, START, COMPLETE, READ, UPDATE, REBOOT, ADD, ENROL, LIST, COLLECTED}
+            ),
+            persons=True,
         ),
         Kind.AGENT: Methods(frozenset({HELLO, FOLLOW, CANCEL, HEALTH, START, READ}), persons=True),
         Kind.EDITOR: Methods(frozenset({HELLO})),
@@ -155,18 +163,19 @@ def accounts(uid: Callable[[str], int] = _uid, roles: Sequence[Role] = API_ROLES
 @dataclass(frozen=True)
 class Attach:
     """The bridge's first line: the device its key is forced to, the key's fingerprint, the client's address and the
-    channel."""
+    channel, with the save a bulk channel collects."""
 
     device: str
     key: str
     address: str
     channel: str
+    save: str | None = None
 
 
 def attachment(line: bytes, channels: frozenset[str] = CHANNELS) -> Attach | None:
     """The bridge's attach in line, a JSON-RPC message of no ID whose method is bridge.attach and whose arguments are
-    exactly ATTACH_PARAMS, each a string, the address an IP address and the channel one of channels (the API's by
-    default); None for any other line."""
+    exactly ATTACH_PARAMS, each a string, the address an IP address and the channel one of channels (the API's or the
+    bulk channel's by default), a bulk channel's with the save it collects beside them; None for any other line."""
     try:
         members = api._members(api._parse(line))
     except api.Refused:
@@ -174,7 +183,11 @@ def attachment(line: bytes, channels: frozenset[str] = CHANNELS) -> Attach | Non
     if members is None or members.keys() != ATTACH_MEMBERS or members["method"] != ATTACH:
         return None
     params = api._members(members["params"])
-    if members["jsonrpc"] != api.JSONRPC or params is None or params.keys() != set(ATTACH_PARAMS):
+    if members["jsonrpc"] != api.JSONRPC or params is None:
+        return None
+    given = params.pop("save", None) if params.get("channel") == BULK else None
+    save = given if isinstance(given, str) and NAME.fullmatch(given) else None
+    if params.keys() != set(ATTACH_PARAMS) or (params["channel"] == BULK) != (save is not None):
         return None
     device, key, address, channel = (params[name] for name in ATTACH_PARAMS)
     if not (isinstance(device, str) and isinstance(key, str) and isinstance(address, str) and isinstance(channel, str)):
@@ -183,7 +196,7 @@ def attachment(line: bytes, channels: frozenset[str] = CHANNELS) -> Attach | Non
         ipaddress.ip_address(address)
     except ValueError:
         return None
-    return Attach(device, key, address, channel) if channel in channels else None
+    return Attach(device, key, address, channel, save) if channel in channels else None
 
 
 @dataclass(frozen=True)
@@ -262,7 +275,10 @@ class Admission:
             row = await self.store.read(functools.partial(_device, device))
             if row is not None and row[1] == stated.key and row[2] is None and not connection.is_closing():
                 kind = Kind(row[0])
-                return Caller(self.table[Role.BRIDGE, kind], uid, Role.BRIDGE, device, agent=kind is Kind.AGENT)
+                if stated.save is not None and kind is Kind.COMPUTER:
+                    return Caller(frozenset(), uid, Role.BRIDGE, device, save=stated.save)
+                if stated.save is None:
+                    return Caller(self.table[Role.BRIDGE, kind], uid, Role.BRIDGE, device, agent=kind is Kind.AGENT)
             self.drop(device, connection)
         await self.api.not_admitted(Caller(frozenset(), uid, Role.BRIDGE), ATTACH)
         return None

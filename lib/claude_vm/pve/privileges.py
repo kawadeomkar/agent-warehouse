@@ -21,7 +21,8 @@ says where Proxmox checks it:
 
 The administrator's calls (ACCESS_CALLS, card B14) are rows of their own, on kinds of their own (ACCESS_KINDS: /access,
 a realm, a user, a pool by its poolid, an entry's own path), apart from CALLS: needed() reads none of them, and no row
-of theirs is one init grants.
+of theirs is one init grants. The control VM's calls (CONTROL_CALLS, card L18, pve/outside.py) are the administrator's
+too, on the one VM no pool holds: rows apart from ROWS, which needed() and the fake's enforcement never read.
 
 Where Proxmox takes either of two privileges, or either of two paths, the row says so: its privilege, or its kind, is
 then a tuple of the alternatives, any of which suffices (a node's storages take Datastore.Audit or
@@ -73,6 +74,7 @@ __all__ = [
     "ACCESS_KINDS",
     "CALLS",
     "CONFIG_ANY",
+    "CONTROL_CALLS",
     "ENGINE_ROWS",
     "KINDS",
     "ROWS",
@@ -275,6 +277,15 @@ SEED_ROUTE = (
     ("storage", ("Datastore.AllocateTemplate", "Datastore.Audit")),
     ("node", ("Sys.AccessNetwork",)),
     ("pool", ("VM.Config.CDROM", "VM.Config.HWType", "VM.Config.Network")),
+)
+# §16.5
+CONTROL_CALLS = (
+    Call("clone", "POST", CLONE, "VM.Clone", "vm"),
+    Call("clone", "POST", CLONE, "VM.Allocate", "new"),
+    Call("configure", "PUT", CONFIG, CONFIG_ANY, "vm"),
+    Call("start", "POST", "/nodes/{node}/qemu/{vmid}/status/start", "VM.PowerMgmt", "vm"),
+    Call("ping", "POST", "/nodes/{node}/qemu/{vmid}/agent/ping", AGENT, "vm"),
+    Call("read_file", "GET", "/nodes/{node}/qemu/{vmid}/agent/file-read", "VM.GuestAgent.FileRead", "vm"),
 )
 ENGINE_ROWS = (*CALLS, *STORAGE_CALLS)
 ROWS = (*CALLS, *ACCESS_CALLS, *STORAGE_CALLS)

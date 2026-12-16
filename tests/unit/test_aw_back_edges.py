@@ -385,6 +385,8 @@ def test_a_probe_s_connection_started_on_a_thread_of_the_pool_takes_the_interrup
 THREADS = {
     ("cli/mcp_runs.py", "stop"): (1, "none", "the agents' server's, which takes no hold"),
     ("control/service/store.py", "Store.open"): (1, "none", "the service's store, whose process takes no hold"),
+    ("guest/export.py", "_sealed.sealing"): (1, "none", "a save's encryption, a controller's job's: no hold"),
+    ("guest/export.py", "unseal"): (1, "none", "a save's decryption, the new engine's at a client, as _Threads"),
     ("guest/helper/clones.py", "run"): (1, "none", "the machine's helper, which takes no hold"),
     ("guest/helper/status_probe.py", "_at_once"): (1, "none", "the machine's helper, which takes no hold"),
     ("guest/helper/status_probe.py", "probe"): (2, "none", "the machine's helper, which takes no hold"),

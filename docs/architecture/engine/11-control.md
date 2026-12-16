@@ -320,13 +320,35 @@ alone. Then `delete` reads each VM as at a computer and holds it to the identity
 refused by name and nothing is deleted, and the base's second look holds each VM to that read until its deletion. The
 release, a name two VMs carry and the interlock are the base's run, under the job's grant: that host's change token,
 `vm_password`, `github_token` and the Tailscale API's credentials, which a release reads, nothing else of the vault. A
-destroy saves no sessions at a controller yet (L23 brings them to the computer that asked): with
-`destroy_save_sessions` on the job refuses before its run, nothing deleted, as a failed save keeps a VM. Its `--set`
+save at a controller is sealed, never written out: the service gives a destroy the age recipients the store keeps
+(`saves.recipients`: the enrolled computer's key and the recovery key, `Saves.keep`) as its own argument `sealed`,
+whatever the client sent, and with `destroy_save_sessions` on and none kept the job refuses before its run, nothing
+deleted. Its `--set`
 allow-list is `destroy_release`, `destroy_save_sessions` and `destroy_allow_unrecorded`, the last never an agent's;
 every other setting is refused with its reason. A stop is the run's first Ctrl-C, as a deploy's: a VM's stop is
 followed with the run's `stopping`, which leaves it stopped and not deleted, and a deletion already sent is waited out
 in its shield, past the grace, then said. Its locks are the base's (`machines`): the host's VMs shared beside each VM
 it names, exclusively (`tests/unit/test_control_destroy.py`).
+
+The save itself is the base's ([§16.10](10-guest.md)) with its folder replaced by a sealed file (`export.seal`, `How.sealed`): the
+helper's list on a first line, then the machine's `tar` of it, walked under `unpack`'s bounds with nothing written and
+piped through age to the recipients into `save-<n>.age` in the job's folder (`Context.created`, `0640`, the service's
+group), its record `save-<n>.json` beside it and a `job.saved` event naming the save `<job>-<n>`, its size and digest
+(`control/job/verbs.py`'s `Saves`). A save that fails drops its file and keeps the VM, as at a computer; a sealed save
+holds 4G of files at most (`export.MOST_BYTES`), so a controller's `destroy_sessions_max_size` past it is refused
+before anything is deleted; a sealed file a job ended mid-save left with no record is removed when its job is
+settled. The service (`control/service/saves.py`) lists the saves waiting (`save.list`), sends one down the bridge's
+`bulk` channel, which a computer alone is admitted to, as a line of its name, size and SHA-256 and then its bytes, and
+removes one (`save.collected`) only for the SHA-256 of what it seals, which a computer knows only by opening it; a send,
+a removal or its refusal, and the recipients kept are each one audit row. At the client (`control/client/saves.py`) a
+destroy collects each save its job said where the state folder holds the key (`saves_key`, age's identity file of one
+key: `key_of`), into this computer's own `destroy_sessions_dir` (`root`, held as a destroy at a computer holds it): a
+save's name held to the service's form before a path is made of it, fetched into a file of its own, refused past the
+most a sealed save of 4G may be or for a digest that differs, opened, and unpacked by `export.unseal` with the base's
+bounded unpacker into `<vm>-<time>/` with `sessions.json`, and then removed on the controller. A device without the
+key says each save waits, and a key there but unreadable says so; `sync` at the computer that holds it collects every
+save waiting, the word `control sync` wired with the `control` command's words, into the same `root`
+(`tests/unit/test_control_saves.py`).
 
 **`control`'s later words at a client.** `remote.py` hands `control` to `client/control.py`, one word at a time; the
 verb's row (`schema/words.py`, with the fleet's lock) gives `unlock` and the fields `add_device`, `update` and `reboot`,
@@ -376,6 +398,27 @@ client (ed25519, by `cryptography`) and enrolled by the link at once: an agent's
 makes a path, and removes only what its run made, where the controller refuses the enrolment (`enrolment.*`); where its
 answer is lost or another's, it keeps the key and says where, and how to revoke it
 (`tests/unit/test_control_controller.py`).
+
+**The control VM made: `bootstrap.py`** (card L18, its first part). `aw control --address <ip>/<prefix> --gateway <ip>`,
+at a computer whose fleet names no controller, makes the control VM (`names.CONTROL_VM` unless `--name`) on the current
+host's `proxmox_node`, a full clone of the base template (`proxmox_template_vmid`, refused unless it is a template), in
+no pool, so that no verb of the fleet's ever counts, changes or destroys it (`pve/outside.py`'s calls, [§16.5](5-pve.md#165-pve--the-typed-proxmox-client-and-the-one-table-of-privileges)). Its
+values are held to their forms before anything is asked; a run without a terminal asks nothing. Under the fleet's lock
+the administrator logs in as `init` asks one (`engine/init_api.py`'s `_signed_in`), the plan is said with the VMID it
+takes, and only a `yes` goes on. Each step reads what is there first, so a run that stopped anywhere is run again: the
+VMID is filed in the client's state folder (`bootstrap.json`, 0600, in `controller/`, 0700) before the clone, and a run
+again takes it, refusing where it holds another VM, a template or a pool's member; the configuration is written only
+where it lacks the plan's (the static `ipconfig0`, so no DHCP answer re-points it, `nameserver`, the bootstrap account
+`names.BOOTSTRAP` with a key made here, `onboot`, `protection`, the guest agent, `backup=0` on its disk, since a backup
+would carry the store, and a `tpmstate0` volume on `proxmox_storage` unless `--no-tpm`); it is started where it does
+not run; its agent is pinged every 2 s for 300 s at most; and its ed25519 host key is read through the agent
+(`/etc/ssh/ssh_host_ed25519_key.pub`) and pinned in the state folder's `known_hosts` by its address, another key there
+refused. The administrator's credential - the password, the one-time code, the ticket and its CSRF value - is held in
+memory for the run alone: nothing written to the control VM's configuration, which cloud-init hands it, nor to the state
+folder holds it (`tests/unit/test_control_bootstrap.py`). The controller's install from its release's signed tag, and
+the hand-over (the store's passphrase and the tokens to the key holder, the tailnet, the first device and the second
+approver, the bootstrap key taken off), are the card's later parts; until then the run says so. `--retire` is card
+L25's.
 
 A job runs in a unit of its own: `lib/claude_vm/control/job/units.py` holds the job socket, which the service's account
 alone may open and which makes one instance of the job's template a connection, and the template, run as the job's

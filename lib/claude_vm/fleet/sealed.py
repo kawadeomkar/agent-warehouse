@@ -106,7 +106,8 @@ class _Passphrase(Protocol):
 
 
 class Age(Protocol):
-    """What of pyrage the vault calls, and an export (export.py): its passphrase and a person's public key."""
+    """What of pyrage the vault calls, an export (export.py) and a save sealed at a controller (guest/export.py): its
+    passphrase, a person's public key and a stream's."""
 
     @property
     def x25519(self) -> _X25519: ...
@@ -126,6 +127,10 @@ class Age(Protocol):
     def decrypt(self, data: bytes, identities: Sequence[Identity], /) -> bytes: ...
 
     def encrypt(self, data: bytes, recipients: Sequence[object], /, armored: bool = False) -> bytes: ...
+
+    def encrypt_io(self, reader: object, writer: object, recipients: Sequence[object], /) -> None: ...
+
+    def decrypt_io(self, reader: object, writer: object, identities: Sequence[object], /) -> None: ...
 
 
 def age() -> Age:
