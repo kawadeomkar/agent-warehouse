@@ -65,7 +65,7 @@ ERRORS: Final[Mapping[str, Error]] = {
     "request.too_long": Error(INVALID, f"a line is longer than {LINE_MOST} bytes"),
     "method.unknown": Error(NO_METHOD, "no such method"),
     "method.not_admitted": Error(NO_METHOD, "a method this caller is not admitted to"),
-    "lock.held": Error(LOCKED, "a lock the request takes is held by another run", ("holder",)),
+    "lock.held": Error(LOCKED, "a lock the request takes is held by another run", ("holder", "resource")),
     "request.reused": Error(LIVE, "a request_id the service has taken already, with other arguments"),
     "approval.required": Error(
         APPROVAL,

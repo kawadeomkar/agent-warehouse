@@ -620,20 +620,22 @@ def _cancelling(audit: Audit, job: str, caller: api.Caller, connection: sqlite3.
     return None
 
 
-def _holders(locks: Locks, connection: sqlite3.Connection) -> list[str]:
-    held: list[str] = []
+def _holders(locks: Locks, connection: sqlite3.Connection) -> list[tuple[str, str]]:
+    """Each job that holds a resource of locks against its mode, with that resource."""
+    held: list[tuple[str, str]] = []
     for resource, mode in sorted(locks.items()):
         query = "SELECT job FROM job_locks WHERE resource = ?"
         if mode is not Mode.EXCLUSIVE:
             query += " AND mode = 'exclusive'"
-        held += [row[0] for row in connection.execute(f"{query} ORDER BY job LIMIT 1", (resource,))]
+        held += [(row[0], resource) for row in connection.execute(f"{query} ORDER BY job LIMIT 1", (resource,))]
     return held
 
 
 def _checked(caller: api.Caller, locks: Locks, connection: sqlite3.Connection) -> list[dict[str, str]] | _Refusal:
     if not _asker(caller, connection)[1]:
         return _Refusal("method.not_admitted", {})
-    return [{"code": "lock.held", "holder": holder} for holder in dict.fromkeys(_holders(locks, connection))]
+    held = dict.fromkeys(_holders(locks, connection))
+    return [{"code": "lock.held", "holder": holder, "resource": resource} for holder, resource in held]
 
 
 def _taken(name: str) -> str:
@@ -705,7 +707,7 @@ def _admit(
         return refused(CAP)
     held = _holders(locks, connection)
     if held:
-        return refused("lock.held", holder=held[0])
+        return refused("lock.held", holder=held[0][0], resource=held[0][1])
     connection.execute(
         "INSERT INTO jobs (id, kind, state, device, request_id, arguments, approval, creates, created_at) "
         "VALUES (?, ?, 'admitted', ?, ?, ?, ?, ?, ?)",

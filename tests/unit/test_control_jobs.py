@@ -343,7 +343,7 @@ async def test_validate_only_says_the_locks_the_refusals_from_live_state_and_the
                 {"resource": "machine:alpha", "mode": "exclusive"},
                 {"resource": TEMPLATE, "mode": "shared"},
             ],
-            "refusals": [{"code": "lock.held", "holder": holder}],
+            "refusals": [{"code": "lock.held", "holder": holder, "resource": "machine:alpha"}],
             "stages": STAGES,
         }
     }

@@ -32,6 +32,7 @@ import pytest
 from harness import REPO, repo_files
 
 from claude_vm.control import names
+from claude_vm.schema.words import VERBS
 
 LIB = REPO / "lib"
 NAMES = LIB / "claude_vm" / "control" / "names.py"
@@ -58,6 +59,8 @@ DISTINCT = frozenset("/-._")
 # A socket's or file's own name that other programs' paths end in too, looked for only in its whole path: Proxmox's
 # status/current, which a status read asks for; any program's socket; a machine's ~/.ssh/authorized_keys.
 COMMON = {"current", "socket", "authorized_keys"}
+# A job kind named for a verb of the base's (names.DEPLOY): a word command lines and approvals' table say as the verb.
+VERB_WORDS = frozenset(VERBS)
 # §16.11: a string of names.py that is a piece of another (PIECES) is used only whole. What is glued to it, up to one
 # of these, may hold no letter and no other name: names.STATE + "/jobs" and {{ controller_directory }}/jobs build a name
 # again; f"{names.JOBS_RUN}/{job}", "cannot reach " + names.API_SOCKET and User={{ controller_job }} do not.
@@ -100,7 +103,7 @@ def _spellings() -> tuple[set[str], set[str], set[str]]:
     a file's path, found after a / too."""
     texts, words = set(), set()
     for key, value in _constants().items():
-        if key in ROOTS or value in COMMON:
+        if key in ROOTS or value in COMMON or value in VERB_WORDS:
             continue
         (texts if DISTINCT & set(value) else words).add(value)
         for base in BASES:

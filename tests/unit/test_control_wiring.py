@@ -32,7 +32,7 @@ import test_control_keyfiles
 from test_control_job import _handed, _serving
 
 from claude_vm.control import names
-from claude_vm.control.job import github, github_app, images, status_read
+from claude_vm.control.job import github, github_app, images, status_read, verbs
 from claude_vm.control.job import main as job
 from claude_vm.control.job import units as job_units
 from claude_vm.control.keys import service as keys
@@ -154,6 +154,9 @@ class Reach:
 
     async def hosts(self, ctx: job.Context, host: str | None) -> Sequence[images.Opened]:
         return self._refused(ctx, "hosts", host)
+
+    async def opened(self, ctx: job.Context, host: str, words: Sequence[str]) -> images.Opened:
+        return self._refused(ctx, "opened", host)
 
     def _refused(self, ctx: job.Context, what: str, name: str | None) -> object:
         self.asked.append((ctx.method, what, str(name)))
@@ -338,6 +341,7 @@ def test_a_kind_missing_from_the_job_s_table_or_its_grants_is_refused_when_the_s
         names.MAKE_GITHUB_APP: {},
         names.BUILD_IMAGES: {images.HOST: "lab"},
         names.COLLECT_IMAGES: {},
+        names.DEPLOY: {verbs.HOSTED: "lab", "names": ["alpha"]},
     }
     targets = {kind: main.grants(kind, given[kind]) for kind in names.JOB_KINDS}
     assert targets == {
@@ -349,10 +353,18 @@ def test_a_kind_missing_from_the_job_s_table_or_its_grants_is_refused_when_the_s
         names.MAKE_GITHUB_APP: (names.MAKE_GITHUB_APP, github.CONTROLLER),
         names.BUILD_IMAGES: (names.BUILD_IMAGES, "lab"),
         names.COLLECT_IMAGES: (names.COLLECT_IMAGES, images.CONTROLLER),
+        names.DEPLOY: (names.DEPLOY, "lab"),
     }
     assert main.grants("deploy", {"names": ["alpha"]}) is None and main.grants(signins.START, {}) is None
     signed = {kind for kind, allowed in keys.GRANTS.items() if allowed.agent}
-    assert signed == {signins.START, signins.COMPLETE, names.RENEW_GITHUB, names.MINT_GITHUB, names.BUILD_IMAGES}
+    assert signed == {
+        signins.START,
+        signins.COMPLETE,
+        names.RENEW_GITHUB,
+        names.MINT_GITHUB,
+        names.BUILD_IMAGES,
+        names.DEPLOY,
+    }
     reach = Reach()
     reaching = job.works(reach)
     opted = [getattr(reaching[kind], "opted", None) for kind in (names.RENEW_GITHUB, names.MINT_GITHUB)]
@@ -409,6 +421,7 @@ async def test_the_service_runs_a_job_of_each_kind_to_its_end_each_granted_and_r
             (names.MAKE_GITHUB_APP, {jobs.REQUEST_ID: "r-app"}),
             (names.BUILD_IMAGES, {images.HOST: "lab", jobs.REQUEST_ID: "r-build"}),
             (names.COLLECT_IMAGES, {jobs.REQUEST_ID: "r-collect"}),
+            (names.DEPLOY, {"names": ["alpha"], jobs.REQUEST_ID: "r-deploy"}),
         )
         attempt, marked = "", list[int]()
         for method, params in asked:
@@ -441,6 +454,7 @@ async def test_the_service_runs_a_job_of_each_kind_to_its_end_each_granted_and_r
         (names.MAKE_GITHUB_APP, (names.MAKE_GITHUB_APP, github.CONTROLLER)),
         (names.BUILD_IMAGES, (names.BUILD_IMAGES, "lab")),
         (names.COLLECT_IMAGES, (names.COLLECT_IMAGES, images.CONTROLLER)),
+        (names.DEPLOY, (names.DEPLOY, "lab")),
     ]
     assert reach.asked == [
         (signins.START, "machine", IDENTITY, "alpha"),
@@ -451,6 +465,7 @@ async def test_the_service_runs_a_job_of_each_kind_to_its_end_each_granted_and_r
         (names.MINT_GITHUB, "machine", IDENTITY, "None"),
         (names.BUILD_IMAGES, "hosts", "lab"),
         (names.COLLECT_IMAGES, "hosts", "None"),
+        (names.DEPLOY, "opened", "lab"),
     ]
     assert held.shelf == {}
     assert ended.pop(names.READ_STATUS).startswith("succeeded")
