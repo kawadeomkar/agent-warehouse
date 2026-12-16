@@ -201,6 +201,8 @@ CASES: dict[str, tuple[list[str], list[str]]] = {
     # test_code_passes_an_editor_as_its_own_json_extra_var;
     # test_code_refuses_an_editor_it_cannot_open_before_the_playbook.
     "editor": (["vscode", "zed", ""], ["emacs", "VSCode", "vscode,zed", '"}', "$(x)", "-e"]),
+    "control_word": (["unlock", ""], ["Unlock", "lock", "unlock,unlock", "unlock ", "-u"]),
+    "device_kind": (["passkey", "computer", "agent", "editor", ""], ["phone", "Agent", "agent,editor", "laptop", "-a"]),
     # test_just_lists_every_recipe_and_help_names_each_option, help with each recipe's name; the refused this file's
     # own.
     "verb": (
@@ -468,6 +470,8 @@ NEAR_MISSES: dict[str, dict[str, str]] = {
     "secret_name": {"github_token": "github-token"},
     "ssh_fingerprint": {EXAMPLE_SSH_FINGERPRINT: EXAMPLE_SSH_FINGERPRINT[:-1]},
     "release": {"v3.0.0": "v3.0", "3.0.0-rc.1": "3.0.0-RC.1"},
+    "control_word": {"unlock": "Unlock"},
+    "device_kind": {"agent": "Agent"},
     "dependency_group": {"mcp": "dev"},
     "release_tree": {".": "..", "~/agent-warehouse": "agent-warehouse"},
     "fleet_id": {FLEET_ID: FLEET_ID.replace("-", "_")},
@@ -504,6 +508,8 @@ SHOWS_NONE = {
     "fingerprint",
     "ssh_fingerprint",
     "dependency_group",
+    "control_word",
+    "device_kind",
 }
 # The values a reviewer read the words as taking and the text refuses (review/code/H29.md 1, and its probe), with
 # others of the same kind, each by its pattern, and the clause of the words that says why it is refused: the words
