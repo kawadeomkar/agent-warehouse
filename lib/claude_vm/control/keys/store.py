@@ -39,6 +39,8 @@ GITHUB_ACCESS: Final = "github_access"
 GITHUB_EXPIRES: Final = "github_expires"
 GITHUB_REFUSED: Final = "github_refused"
 GITHUB_DELIVERED: Final = "github_delivered"
+GITHUB_APP_ID: Final = "github_app_id"
+GITHUB_APP_KEY: Final = "github_app_key"
 CHANGE_TOKEN: Final = "token"
 ARMOR: Final = "OPENSSH " + "PRIVATE KEY-----"
 OPENSSH_KEY: Final = ValueRule(
@@ -50,6 +52,12 @@ GH_EXPIRES: Final = ValueRule(
     r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,9})?Z", "an expiry as gh records it, in UTC"
 )
 DIGEST: Final = ValueRule(r"[0-9a-f]{64}", "a SHA-256 in hexadecimal")
+APP_ID: Final = ValueRule(r"[1-9][0-9]{0,19}", "a GitHub App's numeric ID")
+RSA_ARMOR: Final = "(?:RSA )?PRIVATE " + "KEY-----"
+APP_KEY: Final = ValueRule(
+    rf"-----BEGIN {RSA_ARMOR}\n[A-Za-z0-9+/=\n]{{1,16384}}-----END {RSA_ARMOR}\n?",
+    "a GitHub App's private key as GitHub gives it, an RSA key in PEM",
+)
 DELIVERED: Final = ValueRule(
     r"[0-9a-f]{64}(?:\n[!-~]{1,255}){0,1024}", "a token's SHA-256, then each machine's key that took it, a line each"
 )
@@ -63,6 +71,8 @@ ADDED: Final[Mapping[str, tuple[str, ValueRule]]] = MappingProxyType(
         GITHUB_EXPIRES: ("global", GH_EXPIRES),
         GITHUB_REFUSED: ("global", DIGEST),
         GITHUB_DELIVERED: ("global", DELIVERED),
+        GITHUB_APP_ID: ("global", APP_ID),
+        GITHUB_APP_KEY: ("global", APP_KEY),
     }
 )
 

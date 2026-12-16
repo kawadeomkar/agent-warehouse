@@ -195,6 +195,7 @@ GRANTS: Final[Mapping[str, Allowed]] = MappingProxyType(
                 }
             ),
         ),
+        names.MINT_GITHUB: Allowed(frozenset({store.GITHUB_APP_ID}), sign=frozenset({store.GITHUB_APP_KEY})),
         names.BUILD_IMAGES: Allowed(frozenset({store.CHANGE_TOKEN}), agent=True),
         names.COLLECT_IMAGES: Allowed(frozenset({store.CHANGE_TOKEN}), every_host=True),
     }

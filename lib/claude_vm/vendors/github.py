@@ -1,8 +1,8 @@
 """GitHub's REST API on the one transport: the account a token belongs to, an account's profile, its repositories with
-their pages, and the rate limit (docs/architecture/engine/7-vendors.md §16.7). Which repositories are kept and which are
-empty is roles/github_projects/library/github_repos.py's. A token is a Secret that no answer, repr or error says: a
-public call's error leaves as a fresh copy, with no frame, chain or note below the call, and any failure but GitHub's,
-the transport's or an interrupt's is Malformed, naming the call's first request. Thread-safe as the transport is."""
+their pages, the rate limit, and a GitHub App's installation and narrowed token (§16.7). Which repositories are kept is
+roles/github_projects/library/github_repos.py's. A token is a Secret that no answer, repr or error says: a public
+call's error leaves as a fresh copy, with no frame, chain or note below the call, and any failure but GitHub's, the
+transport's or an interrupt's is Malformed, naming the call's first request. Thread-safe as the transport is."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ import json
 import os
 import re
 import urllib.parse
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Any
 
 from ..secret import Secret
@@ -27,10 +27,12 @@ __all__ = [
     "GitHubError",
     "Listing",
     "Malformed",
+    "Minted",
     "RateLimit",
     "Refused",
     "Repository",
     "Unfollowed",
+    "narrowed",
     "select",
 ]
 
@@ -51,6 +53,9 @@ LINKS = ("clone_url", "ssh_url", "default_branch")
 FLAGS = ("fork", "archived", "private")
 FIELDS = NAMES + LINKS + FLAGS
 COUNTS = ("limit", "remaining", "used", "reset")
+MINTED = 201
+TOKEN = re.compile(r"[!-~]{1,255}")
+EXPIRES = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
 DOTS = (".", "..")
 
 
@@ -137,6 +142,16 @@ class Listing:
     repositories: tuple[Repository, ...]
     total: int
     account: Account | None
+
+
+@dataclasses.dataclass(frozen=True)
+class Minted:
+    """A token of a GitHub App's installation as GitHub minted it: the token, its expiry as GitHub wrote it, and the
+    repositories it is narrowed to, by name."""
+
+    token: Secret
+    expires: str
+    repositories: tuple[str, ...]
 
 
 @dataclasses.dataclass(frozen=True)
@@ -444,3 +459,66 @@ class GitHub:
         if not isinstance(core, dict) or not all(_count(core.get(count)) for count in COUNTS):
             raise Malformed(f"GitHub answered {_asked('rate_limit')} with something that is not a rate limit")
         return RateLimit(*(core[count] for count in COUNTS))
+
+    def installation(self, owner: str, jwt: Secret) -> int:
+        """GET /users/<owner>/installation with a GitHub App's JWT: the ID of the App's installation on owner's account.
+        Raises Denied where GitHub did not take the JWT, Refused for any other answer but a 200 (a 404 where the App is
+        not installed there), Malformed for a 200 with no ID; ValueError for a name as user's; TypeError, no Secret."""
+        if _token(jwt) is None:
+            raise TypeError("a JWT is a Secret")
+        path = f"users/{_login(owner)}/installation"
+        return self._held(_asked(path), lambda: self._installed(path, jwt))
+
+    def minted(self, jwt: Secret, installation: int, repositories: Sequence[str]) -> Minted:
+        """POST /app/installations/<installation>/access_tokens with a GitHub App's JWT: a token narrowed to
+        repositories, names of the installation's account. Raises Denied, Refused (a 422 for a repository the
+        installation lacks), Malformed for an answer that is not a token narrowed to exactly those; ValueError for no
+        name or one not GitHub's, or an installation that is no ID; TypeError for a JWT not a Secret."""
+        if _token(jwt) is None:
+            raise TypeError("a JWT is a Secret")
+        if not _count(installation) or installation < 1:
+            raise ValueError("an installation is GitHub's numeric ID")
+        if isinstance(repositories, str) or not repositories or not all(_name(name) for name in repositories):
+            raise ValueError("a token is narrowed to one repository's name or more, each of GitHub's characters")
+        path = f"app/installations/{installation}/access_tokens"
+        return self._held(f"POST /{path}", lambda: self._mint(path, jwt, tuple(repositories)))
+
+    def _installed(self, path: str, jwt: Secret) -> int:
+        found = _json(self._get(path, None, jwt).body)
+        ident = found.get("id") if isinstance(found, dict) else None
+        if not isinstance(ident, int) or isinstance(ident, bool) or ident < 1:
+            raise Malformed(f"GitHub answered {_asked(path)} with something that is not an installation")
+        return ident
+
+    def _mint(self, path: str, jwt: Secret, repositories: tuple[str, ...]) -> Minted:
+        asked = f"POST /{path}"
+        body = {"repositories": list(repositories)}
+        answer = self._transport.request("POST", path, headers=_headers(jwt), json=body, deadline=DEADLINE)
+        if answer.status == 401:
+            raise Denied(asked)
+        if answer.status != MINTED:
+            raise Refused(answer.status, _words(answer, jwt), asked)
+        found = narrowed(_json(answer.body), repositories)
+        if found is None:
+            raise Malformed(
+                f"GitHub answered {asked} with something that is not a token narrowed to those repositories"
+            )
+        return found
+
+
+def narrowed(found: Any, repositories: Sequence[str]) -> Minted | None:
+    """GitHub's answer to a mint as a Minted, where it is a token whose selection is the repositories named, exactly
+    those in any case; None for any other, whose token is never kept."""
+    if not isinstance(found, dict) or found.get("repository_selection") != "selected":
+        return None
+    token, expires, listed = found.get("token"), found.get("expires_at"), found.get("repositories")
+    if not isinstance(token, str) or not TOKEN.fullmatch(token):
+        return None
+    if not isinstance(expires, str) or not EXPIRES.fullmatch(expires) or not isinstance(listed, list):
+        return None
+    names = [one.get("name") if isinstance(one, dict) else None for one in listed]
+    if not all(_name(name) for name in names) or len(names) != len(set(repositories)):
+        return None
+    if {str(name).lower() for name in names} != {name.lower() for name in repositories}:
+        return None
+    return Minted(Secret(token), expires, tuple(str(name) for name in names))

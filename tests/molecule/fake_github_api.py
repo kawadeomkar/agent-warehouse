@@ -23,6 +23,22 @@ repositories so the step can be tested without network access:
   /fake/asked            every request made of the API, in order: its method, its path as sent,
                          its X-GitHub-Api-Version header (null without one) and the login its
                          token belongs to (null without one it takes)
+  /repos/<name>/<repo>   a repository, 404 for one the caller is not shown
+
+Given --app with an App's ID and the file of its public key, a GitHub App installed on every
+repository here, answering as GitHub did in experiment X15:
+
+  /users/<name>/installation
+                         the App's installation, to the App's JWT alone (RS256, iss the App's ID,
+                         a life of at most ten minutes): 401 for any other
+  POST /app/installations/<id>/access_tokens
+                         a token of the installation (ghs_), for an hour, narrowed to the
+                         repositories named; 422 for a name the installation does not hold
+  /installation/repositories
+                         the repositories a minted token reaches
+
+A minted token reaches only its repositories: any other is 404, as GitHub answers, and /user is
+403, an installation's token being no account's.
 
 A token is a stand-in too: "bad-token" is refused, and anything else is
 <name>'s own.
@@ -31,15 +47,19 @@ Plain HTTP, as today's role and its tests reach it; given --tls with a certifica
 its key's, HTTPS with that certificate alone, its next links https:// too, as the new engine's
 one transport, which takes an https:// address only, reaches it (tests/unit/test_aw_github.py).
 
-Usage: fake_github_api.py <port> [--tls <certfile> <keyfile>] <username> <git_root> <repo-spec>...
+Usage: fake_github_api.py <port> [--tls <certfile> <keyfile>] [--app <id> <public-key-file>] <username> <git_root>
+         <repo-spec>...
   repo-spec: name[:fork][:archived][:empty][:fresh][:private]
     empty = never pushed (no pushed_at, as GitHub listed new repositories once); fresh = created and given no
     commit, as GitHub lists one now: its creation's push time, size 0, no branch; private = listed only to its owner
 """
 
+import base64
 import json
+import secrets
 import ssl
 import sys
+import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs, urlparse
 
@@ -47,6 +67,9 @@ PORT = int(sys.argv[1])
 ARGS = sys.argv[2:]
 TLS = ARGS[1:3] if ARGS[:1] == ["--tls"] else None
 if TLS is not None:
+    ARGS = ARGS[3:]
+APP = ARGS[1:3] if ARGS[:1] == ["--app"] else None
+if APP is not None:
     ARGS = ARGS[3:]
 SCHEME = "http" if TLS is None else "https"
 USERNAME = ARGS[0]
@@ -60,6 +83,36 @@ META = {"ssh_keys": ["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMoleculeTestKeyDoNot
 # GitHub's core budgets, with a token and without, and a reset time in the future of every test run.
 LIMITS = {True: 5000, False: 60}
 RESET = 4102444800
+INSTALLATION = 7
+TOKEN_LIFE = 3600
+JWT_LIFE = 600
+NOT_HELD = "There is at least one repository that does not exist or is not accessible to the parent installation."
+
+
+def jwt_taken(token):
+    """Whether token is the App's JWT as GitHub takes one: RS256 by the App's key, iss its ID, live, at most ten
+    minutes long."""
+    from cryptography.exceptions import InvalidSignature
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import padding
+
+    if APP is None or token.count(".") != 2:
+        return False
+    try:
+        head, claims, signature = (base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)) for part in token.split("."))
+        head, claims = json.loads(head), json.loads(claims)
+        if not isinstance(claims, dict):
+            return False
+        key = serialization.load_pem_public_key(open(APP[1], "rb").read())
+        key.verify(signature, token.rpartition(".")[0].encode(), padding.PKCS1v15(), hashes.SHA256())
+    except (InvalidSignature, ValueError):
+        return False
+    now, iat, exp = time.time(), claims.get("iat"), claims.get("exp")
+    if head != {"alg": "RS256", "typ": "JWT"} or str(claims.get("iss")) != APP[0]:
+        return False
+    if not isinstance(iat, int) or not isinstance(exp, int):
+        return False
+    return iat <= now + 60 and now < exp and exp - iat <= JWT_LIFE
 
 
 def repos(private_too):
@@ -102,15 +155,69 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(json.dumps(body).encode())
 
-    def _account(self):
-        """Who the Authorization header belongs to, or None without a valid token."""
+    def _token(self):
         auth = self.headers.get("Authorization", "")
-        if not auth.startswith("Bearer "):
-            return None
-        token = auth[len("Bearer ") :]
-        if token == "bad-token":
+        return auth[len("Bearer ") :] if auth.startswith("Bearer ") else None
+
+    def _account(self):
+        """Who the Authorization header belongs to, or None without a valid token: never an App's JWT or token."""
+        token = self._token()
+        if token is None or token == "bad-token" or token.startswith("ghs_") or token.count(".") == 2:
             return None
         return ACCOUNT
+
+    def _reached(self):
+        """The repositories a minted token reaches, by name, or None for any other caller."""
+        token = self._token() or ""
+        held = MINTED.get(token)
+        return None if held is None or held["expires"] <= time.time() else held["names"]
+
+    def _shown(self, name):
+        """name's repository where the caller is shown it, else None: a minted token's own alone."""
+        reached = self._reached()
+        found = [repo for repo in repos(private_too=reached is not None or self._account() is ACCOUNT)]
+        found = [repo for repo in found if repo["name"] == name]
+        if reached is not None and name not in reached:
+            return None
+        return found[0] if found else None
+
+    def _app(self, url):
+        if not jwt_taken(self._token() or ""):
+            self._send(401, {"message": "A JSON web token could not be decoded"})
+        elif url.path == f"/users/{USERNAME}/installation":
+            self._send(200, {"id": INSTALLATION, "account": ACCOUNT, "repository_selection": "all"})
+        else:
+            self._send(404, {"message": "Not Found"})
+
+    def _mint(self, body):
+        if not jwt_taken(self._token() or ""):
+            self._send(401, {"message": "A JSON web token could not be decoded"})
+            return
+        try:
+            asked = json.loads(body or b"{}")
+        except ValueError:
+            asked = None
+        if not isinstance(asked, dict):
+            self._send(400, {"message": "Problems parsing JSON"})
+            return
+        named = asked.get("repositories")
+        held = {repo["name"]: repo for repo in repos(private_too=True)}
+        if named is not None and (not isinstance(named, list) or not all(name in held for name in named)):
+            self._send(422, {"message": NOT_HELD})
+            return
+        token = "ghs_" + secrets.token_hex(18)
+        expires = time.time() + TOKEN_LIFE
+        names = list(held) if named is None else list(dict.fromkeys(named))
+        MINTED[token] = {"names": set(names), "expires": expires}
+        said = {
+            "token": token,
+            "expires_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(expires)),
+            "permissions": asked.get("permissions") or {"contents": "write", "metadata": "read"},
+            "repository_selection": "all" if named is None else "selected",
+        }
+        if named is not None:
+            said["repositories"] = [held[name] for name in names]
+        self._send(201, said)
 
     def _page(self, items, url):
         page = int(parse_qs(url.query).get("page", ["1"])[0])
@@ -156,9 +263,20 @@ class Handler(BaseHTTPRequestHandler):
             self._rate_limit()
         elif url.path == "/fake/asked":
             self._send(200, ASKED)
+        elif url.path == "/user" and self._reached() is not None:
+            self._send(403, {"message": "Resource not accessible by integration"})
         elif url.path == "/user":
             account = self._account()
             self._send(200, account) if account else self._send(401, {"message": "Bad credentials"})
+        elif url.path.endswith("/installation") and url.path.startswith("/users/"):
+            self._app(url)
+        elif url.path == "/installation/repositories":
+            reached = self._reached()
+            if reached is None:
+                self._send(401, {"message": "Bad credentials"})
+            else:
+                shown = [repo for repo in repos(private_too=True) if repo["name"] in reached]
+                self._send(200, {"total_count": len(shown), "repositories": shown})
         elif url.path == "/fake/revoked":
             self._send(200, REVOKED)
         elif url.path == "/user/repos":
@@ -169,7 +287,12 @@ class Handler(BaseHTTPRequestHandler):
                 self._page(repos(private_too=True), url)
         elif url.path.startswith(f"/repos/{USERNAME}/") and url.path.endswith("/branches"):
             name = url.path[len(f"/repos/{USERNAME}/") : -len("/branches")]
-            found = branches(name, private_too=self._account() is ACCOUNT)
+            reached = self._reached()
+            found = branches(name, private_too=reached is not None or self._account() is ACCOUNT)
+            found = None if reached is not None and name not in reached else found
+            self._send(200, found) if found is not None else self._send(404, {"message": "Not Found"})
+        elif url.path.startswith(f"/repos/{USERNAME}/") and url.path.count("/") == 3:
+            found = self._shown(url.path[len(f"/repos/{USERNAME}/") :])
             self._send(200, found) if found is not None else self._send(404, {"message": "Not Found"})
         else:
             self._send(404, {"message": "Not Found"})
@@ -179,7 +302,9 @@ class Handler(BaseHTTPRequestHandler):
         self._asked("POST", url)
         length = int(self.headers.get("Content-Length") or 0)
         body = self.rfile.read(length) if length else b""
-        if url.path != "/credentials/revoke":
+        if url.path == f"/app/installations/{INSTALLATION}/access_tokens":
+            self._mint(body)
+        elif url.path != "/credentials/revoke":
             self._send(404, {"message": "Not Found"})
         elif self.headers.get("Authorization"):
             # GitHub's own rule for this endpoint: it is for anyone, so an
@@ -202,6 +327,7 @@ class Handler(BaseHTTPRequestHandler):
 
 REVOKED: list = []
 ASKED: list = []
+MINTED: dict = {}
 server = HTTPServer(("127.0.0.1", PORT), Handler)
 if TLS is not None:
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)

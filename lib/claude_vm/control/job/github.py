@@ -333,10 +333,12 @@ def offered(state: State | None, ran: Ran) -> str:
     return "kept" if acts.case == "beside" else "failed"
 
 
-async def delivered(ctx: Context, due: Sequence[Machine], token: Secret) -> tuple[frozenset[str], list[str]]:
+async def delivered(
+    ctx: Context, due: Sequence[Machine], token: Secret, said: Callable[[str], str] | None = None
+) -> tuple[frozenset[str], list[str]]:
     """token offered to gh on each machine of due by layer 2's github-auth step, as github_token under the method auto
     whatever the machine's own, never to one whose github_auth is off, each machine's base run registered with the job
-    first; the machines whose delivery ended, and those it failed on, each with its next step."""
+    first; the machines whose delivery ended, and those it failed on, each with its next step, said's or a renewal's."""
     from claude_vm.guest.layer2 import step
     from claude_vm.guest.layer2.github import METHOD, SECRET, GitHubAuth
 
@@ -360,7 +362,8 @@ async def delivered(ctx: Context, due: Sequence[Machine], token: Secret) -> tupl
             ended.add(machine.machine)
             continue
         failed.append(machine.machine)
-        ctx.emit("next", machine.machine, undelivered_said(machine.machine), **({"why": ran.why} if ran.why else {}))
+        step_said = (said or undelivered_said)(machine.machine)
+        ctx.emit("next", machine.machine, step_said, **({"why": ran.why} if ran.why else {}))
     return frozenset(ended), failed
 
 

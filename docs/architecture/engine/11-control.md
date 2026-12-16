@@ -283,6 +283,21 @@ documents for the attention list, each a regular file opened with no link follow
 (`tests/unit/test_control_status_read.py`). The service's assembly puts the operation, the grant, the row and
 `Documents` together.
 
+The stricter choice, the GitHub App opt-in (X15), is the kind `credentials.mint`,
+`lib/claude_vm/control/job/github_app.py`: a token of the App's installation, for an hour, narrowed to one machine's
+repositories, its own list (`--repos`) where it has one, else `github_projects`, and never minted for a machine with
+neither, so that the list bounds what the machine's credential reaches. Its grant gets the App's ID and may sign by the
+App's key, `github_app_key`, which it never gets: the key holder signs the JWT itself (`sign.jwt`, RS256, its life and
+issuer fixed there), and the job, under an exclusive lock on the machine, finds the App's installation on the account
+`github_username` names and exchanges the JWT for the token with GitHub's two calls ([§16.7](7-vendors.md)), the
+repositories named in the request and the answer refused unless it names exactly those. It offers the token to gh on
+that machine by the renewal's step, under the method `auto`, the machine's base run registered first, and a failed
+delivery's next step is a mint now; a machine whose `github_auth` is off is given nothing, and nothing is signed. The
+token and the JWT are struck from the job's words. A later change to the list reaches the machine's credential at its
+next mint; the approval that change waits for under the opt-in is the approvals list's, not built yet. What calls the
+kind is the wiring's, as for the renewal: the machine, an hourly row for each machine under the opt-in, and the
+starter's grant; until then it refuses before anything is read (`tests/unit/test_control_github_app.py`).
+
 The audit trail is `lib/claude_vm/control/service/audit.py`. Every act the service admits or refuses, from the API or
 from the page, is one row of the store's `audit` table, written in the act's own transaction: a job admitted, refused or
 ended through the jobs' hook, a refusal of admission's in a transaction of its own through the API's. A row holds its

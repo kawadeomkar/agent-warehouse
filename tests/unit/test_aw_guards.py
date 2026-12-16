@@ -165,11 +165,15 @@ REVEALS: dict[str, str] = {
     " key holder's input.put for the job that completes the attempt, on the service's own connection: never in the"
     " store, an audit row, a job's arguments, an event or said",
     "lib/claude_vm/control/job/main.py": "a secret a job's work puts, read in Context.put alone into the request on the"
-    " job's own connection to the key holder (card L28): never in an event, the record or said",
+    " job's own connection to the key holder (card L28), and the GitHub App's ID a JWT is signed for, in Context.signed"
+    " alone (card L29): never in an event, the record or said",
     "lib/claude_vm/control/job/github.py": "the owner's GitHub login, read in _renewed alone into gh's hosts.yml in the"
     " job's private HOME, 0600 in gh's folders of 0700 there, removed as the work ends, and, with the token kept"
     " beside it, to compare it with what gh holds; the token, the refused login and the machines that took it, each"
     " read into a SHA-256 alone (card L28): the token and both refresh tokens struck from every event, never said",
+    "lib/claude_vm/control/job/github_app.py": "the GitHub App's token as GitHub minted it, read in Mint.__call__ alone"
+    " into the job's held secrets, so that it is struck from every event, then offered to gh on the machine on its"
+    " standard input by layer 2's step (card L29): never said",
 }
 
 # The fixtures of the engine's test files whose scope is wider than one test, each with why it may be: pytest makes

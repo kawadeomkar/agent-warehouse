@@ -1,0 +1,143 @@
+"""The kind names.MINT_GITHUB, the GitHub App opt-in: a token of the App's installation narrowed to one machine's
+repositories, its own list else github_projects, minted with a JWT the key holder signs by the App's key, which never
+leaves it, and offered to gh on that machine by layer 2's github-auth step in the same job (§16.11)."""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Final
+
+from claude_vm.control import names
+from claude_vm.control.job import github
+from claude_vm.control.keys import store
+from claude_vm.control.service import jobs
+
+if TYPE_CHECKING:
+    from claude_vm.control.job.main import Context
+    from claude_vm.guest.layer2.step import Context as Machine
+    from claude_vm.secret import Secret
+    from claude_vm.vendors.github import GitHub, Minted
+
+API: Final = "https://api.github.com"
+ASKED: Final = ("machine",)
+NAME: Final = re.compile(r"[A-Za-z0-9._-]{1,100}")
+OWNER: Final = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})")
+PLAN: Final = jobs.Plan(
+    lambda arguments: {jobs.machine(str(arguments.get("machine"))): jobs.Mode.EXCLUSIVE},
+    lambda arguments: ["mint", "deliver"],
+)
+UNLISTED: Final = (
+    "{machine} has no list of repositories, its own or github_projects: the GitHub App mints a token narrowed to one,"
+    " never one for every repository it reaches"
+)
+UNOWNED: Final = "github_username names no GitHub account for {machine}: the GitHub App's installation is found by it"
+UNDELIVERED: Final = (
+    "{machine}: the token the GitHub App minted for it was not delivered: a mint now ({mint}) gives it another"
+)
+
+Reached = Callable[["Context"], Awaitable["Machine"]]
+Client = Callable[["Machine"], "GitHub"]
+
+
+async def unwired(ctx: Context) -> Machine:
+    """No machine reached: what the job's table is given until the fleet's riders on Context.control are wired."""
+    raise github.Failed("no machine is reached from a job yet, so no token is minted that could not be delivered")
+
+
+def opened(machine: Machine) -> GitHub:
+    """GitHub's API as the machine's settings name it, through the proxy network_proxy chooses for it."""
+    from claude_vm.vendors import proxy
+    from claude_vm.vendors.github import GitHub
+
+    url = str(machine.settings.get("github_projects_api_url") or API).rstrip("/")
+    tls_ca_file = machine.settings.get("tls_ca_file") or None
+    try:
+        chosen = proxy.choose(str(machine.settings.get("network_proxy") or proxy.ENVIRONMENT), machine.env, url)
+        return GitHub(url, tls_ca_file=str(tls_ca_file) if tls_ca_file else None, proxy=chosen)
+    except ValueError as error:
+        raise github.Failed(f"GitHub's API at {url} is not reached from the controller: {error}") from None
+
+
+@dataclass(frozen=True)
+class Mint:
+    """The kind's work: the one machine the mint names, as a layer-2 context riding the job's control directory, and
+    the client of GitHub's API for it."""
+
+    machine: Reached = unwired
+    client: Client = opened
+
+    async def __call__(self, ctx: Context) -> str:
+        import asyncio
+
+        identity = asked(ctx.arguments)
+        reached = await self.machine(ctx)
+        if reached.machine != identity:
+            raise github.Failed("the machine reached is not the one the mint names")
+        if reached.settings.get("github_auth", True) is False:
+            ctx.emit("github.delivered", identity, github.OFFERED["off"], outcome="off")
+            return "succeeded"
+        owner, repositories = listed(identity, reached.settings)
+        app = await ctx.secret(store.GITHUB_APP_ID)
+        jwt = await ctx.signed(store.GITHUB_APP_KEY, app)
+        minted = await asyncio.to_thread(self._minted, reached, jwt, owner, repositories)
+        token = ctx.hold(minted.token.reveal())
+        if ctx.stopping.is_set():
+            return "cancelled"
+        said = f"a token for {', '.join(minted.repositories)}, expiring {minted.expires}"
+        ctx.emit("github.minted", identity, said, repositories=list(minted.repositories), expires=minted.expires)
+        _, failed = await github.delivered(ctx, [reached], token, undelivered_said)
+        if failed:
+            raise github.Failed(f"the token was not delivered to {', '.join(failed)}")
+        return "succeeded"
+
+    def _minted(self, reached: Machine, jwt: Secret, owner: str, repositories: tuple[str, ...]) -> Minted:
+        from claude_vm.vendors.github import GitHubError
+        from claude_vm.vendors.transport import TransportError
+
+        try:
+            with self.client(reached) as hub:
+                return hub.minted(jwt, hub.installation(owner, jwt), repositories)
+        except (GitHubError, TransportError) as error:
+            raise github.Failed(f"no token was minted for {reached.machine}: {error}") from None
+
+
+def asked(arguments: Mapping[str, object]) -> str:
+    """The identity of the machine a mint names; Failed for any other arguments."""
+    identity = arguments.get("machine")
+    if set(arguments) != set(ASKED) or not isinstance(identity, str) or not github.WORD.fullmatch(identity):
+        raise github.Failed(f"{names.MINT_GITHUB} takes machine alone, a machine's identity")
+    return identity
+
+
+def listed(identity: str, settings: Mapping[str, object]) -> tuple[str, tuple[str, ...]]:
+    """The account and the repositories a machine's token is narrowed to: its own list where it has one, else
+    github_projects; Failed for none, or for a name or an account that is not GitHub's."""
+    own = settings.get("vm_repos")
+    chosen = settings.get("github_projects") if own is None else own
+    chosen = () if chosen is None else chosen
+    if isinstance(chosen, str) or not isinstance(chosen, (list, tuple)):
+        raise github.Failed(f"the repositories of {identity} are a list of names")
+    if not chosen:
+        raise github.Failed(UNLISTED.format(machine=identity))
+    named = [name for name in chosen if isinstance(name, str) and NAME.fullmatch(name) and name not in (".", "..")]
+    if len(named) != len(chosen):
+        raise github.Failed(f"the repositories of {identity} are names of GitHub's, with no owner")
+    owner = settings.get("github_username")
+    if not isinstance(owner, str) or not OWNER.fullmatch(owner):
+        raise github.Failed(UNOWNED.format(machine=identity))
+    return owner, tuple(dict.fromkeys(named))
+
+
+def undelivered_said(machine: str) -> str:
+    """The step for machine a minted token's delivery failed on: a mint now."""
+    return UNDELIVERED.format(machine=machine, mint=names.MINT_GITHUB)
+
+
+def grant(method: str, arguments: Mapping[str, object]) -> tuple[str, str] | None:
+    """The grant a mint's job is opened with (starter.Grants): its kind, for the machine it names."""
+    return (names.MINT_GITHUB, asked(arguments)) if method == names.MINT_GITHUB else None
+
+
+mint: Final = Mint()

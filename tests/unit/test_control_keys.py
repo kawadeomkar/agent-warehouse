@@ -147,6 +147,14 @@ GRANTS = {
         "every_host": True,
         "agent": False,
     },
+    "credentials.mint": {
+        "get": ["github_app_id"],
+        "put": [],
+        "sign": ["github_app_key"],
+        "export": False,
+        "every_host": False,
+        "agent": False,
+    },
 }
 LOG_MEMBERS = {"time", "grant", "job_id", "kind", "name", "version", "verb"}
 

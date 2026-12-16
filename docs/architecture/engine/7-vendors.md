@@ -291,6 +291,11 @@ given, `Authorization: Bearer` with the token, a `Secret` the transport alone re
   sorted by name in any case. An answer of the branches that is not a list of them leaves the repository to clone.
 - `rate_limit(token=None)`: `/rate_limit`, the core budget of the token, or of the address with none, a
   `RateLimit(limit, remaining, used, reset)`; the call costs none of it.
+- `installation(owner, jwt)` and `minted(jwt, installation, repositories)`: a GitHub App's two calls, for the add-on's
+  App opt-in alone ([§16.11](11-control.md)), each with the App's JWT as the token. The first is
+  `/users/<owner>/installation`, the installation's ID; the second `POST /app/installations/<id>/access_tokens` with
+  the repositories by name, a 201 that is a `Minted(token, expires, repositories)` only where `narrowed` finds its
+  selection the repositories asked, exactly, in any case: a token wider, narrower or whole is `Malformed`, never kept.
 
 A 401 to a token is `Denied`, by its status alone: `bad-token` in the fake. Any other answer but a 200 is `Refused`,
 with GitHub's words (its JSON's `message`, else its status line's), the token struck from them as they came and once

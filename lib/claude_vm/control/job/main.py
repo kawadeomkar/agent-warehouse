@@ -22,7 +22,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Final
 
 from claude_vm.control import names
-from claude_vm.control.job import github, images, status_read, units
+from claude_vm.control.job import github, github_app, images, status_read, units
 from claude_vm.control.service.jobs import EVENTS, INPUTS, RECORD_MOST
 from claude_vm.runs import children
 from claude_vm.runs import job as runs
@@ -58,6 +58,7 @@ Work = Callable[["Context"], Awaitable[str]]
 WORK: Final[Mapping[str, Work]] = MappingProxyType(
     {
         names.RENEW_GITHUB: github.renew,
+        names.MINT_GITHUB: github_app.mint,
         names.READ_STATUS: status_read.work(),
         names.BUILD_IMAGES: images.Build(),
         names.COLLECT_IMAGES: images.Collect(),
@@ -166,6 +167,11 @@ class Context:
         if not isinstance(version, int):
             raise Refused("The key holder answered no version.")
         return version
+
+    async def signed(self, name: str, issuer: Secret) -> Secret:
+        """A JWT for issuer the key holder signs by the key name, which never leaves it; struck from every event."""
+        said = await self._job.granted().ask("sign.jwt", {"name": name, "issuer": issuer.reveal()})
+        return self._job.held(said.get("jwt"))
 
     async def take(self, name: str) -> Secret:
         """An input put for this job, taken once."""
