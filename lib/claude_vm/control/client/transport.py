@@ -1,22 +1,23 @@
-"""The client's one connection to its controller: `ssh` to the bridge with a fixed option list ahead of the person's
-own config, a master opened once (`-O check`, then `ControlMaster=yes`) and lapsing a minute after its last session,
-and one session a call speaking JSON-RPC a line, `hello` first, whose schema must be this release's (§16.11)."""
+"""The client's one connection to its controller: `ssh` to the bridge reading no config (`-F none`) with a fixed option
+list, a master opened as the base opens its own (the control directory held by connections._owned, a stale socket
+removed, another call's master taken) and lapsing a minute after its last session, and one session a call speaking
+JSON-RPC a line, `hello` first, whose schema must be this release's (§16.11)."""
 
 from __future__ import annotations
 
 import collections
+import hashlib
 import json
 import os
+import signal
+import tempfile
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import IO, TYPE_CHECKING, Any, Final
+from typing import IO, Any, Final, Protocol
 
 from claude_vm.control.client.state import USER, Controller
 from claude_vm.control.service import api
-
-if TYPE_CHECKING:
-    import subprocess
 
 SSH: Final = "ssh"
 API: Final = "api"
@@ -25,18 +26,34 @@ ALIVE: Final = 15
 ALIVE_MOST: Final = 3
 CONNECT: Final = 10
 OPEN_MOST: Final = 30.0
+END_MOST: Final = 1.0
 LINE_MOST: Final = 1 << 21
 STEP: Final = 65536
-ERRORS: Final = "ssh.errors"
 SAID_MOST: Final = 4096
+SOCKET: Final = "c-"
+TAKEN: Final = "already exists, disabling multiplexing"
 UNREACHABLE: Final = "error: the controller {controller} cannot be reached at {address}: {why}. Nothing was asked of it"
 SKEWED: Final = (
     "error: the controller {controller} runs release {release}, whose API is schema {schema}; this aw speaks schema"
     " {own}: bring the two to one release"
 )
 
-Run = Callable[..., "subprocess.CompletedProcess[bytes]"]
-Start = Callable[..., "subprocess.Popen[bytes]"]
+Run = Callable[..., Mapping[str, Any]]
+
+
+class Process(Protocol):
+    """What a session needs of its ssh: subprocess.Popen's."""
+
+    pid: int
+    stdin: IO[bytes] | None
+    stdout: IO[bytes] | None
+
+    def wait(self, timeout: float | None = None) -> int: ...
+
+    def poll(self) -> int | None: ...
+
+
+Start = Callable[..., Process]
 
 
 class Lost(Exception):
@@ -70,23 +87,32 @@ class Hello:
     extensions: frozenset[str]
 
 
-def control_path(controller: Controller, control_dir: Path) -> str:
-    """The master's socket in the shared control directory, or none where its path could not be bound."""
+def socket(controller: Controller, control_dir: Path) -> Path | None:
+    """The master's socket in the shared control directory, named for the controller and its address; None where its
+    path could not be bound or given to ssh."""
     from claude_vm import route
 
-    fits = route.socket_fits(control_dir / ("0" * 40))
-    return f"{control_dir}/%C" if fits else "none"
+    named = hashlib.sha256(f"{controller.controller}@{controller.address}".encode()).hexdigest()[:24]
+    path = control_dir / f"{SOCKET}{named}"
+    given = str(path)
+    if "%" in given or any(ch in given for ch in '"\n\r\0'):
+        return None
+    return path if route.socket_fits(path) else None
 
 
 def options(controller: Controller, control_dir: Path) -> list[str]:
-    """The options every ssh to the controller carries, first on its line so that no Host block loosens them."""
+    """The words every ssh to the controller starts with: no config of the person's or the system's read (-F none),
+    then the options, each path quoted as one word."""
+    from claude_vm.checks import vm_ssh_word
+
+    shared = socket(controller, control_dir)
     pairs = {
         "BatchMode": "yes",
         "IdentitiesOnly": "yes",
-        "IdentityFile": str(controller.key),
+        "IdentityFile": vm_ssh_word(controller.key),
         "IdentityAgent": "none",
         "StrictHostKeyChecking": "yes",
-        "UserKnownHostsFile": str(controller.known_hosts),
+        "UserKnownHostsFile": vm_ssh_word(controller.known_hosts),
         "GlobalKnownHostsFile": "none",
         "HostKeyAlias": controller.controller,
         "UpdateHostKeys": "no",
@@ -100,9 +126,9 @@ def options(controller: Controller, control_dir: Path) -> list[str]:
         "ServerAliveCountMax": str(ALIVE_MOST),
         "ConnectTimeout": str(CONNECT),
         "LogLevel": "INFO",
-        "ControlPath": control_path(controller, control_dir),
+        "ControlPath": "none" if shared is None else vm_ssh_word(shared),
     }
-    return ["-T", *(word for name, value in pairs.items() for word in ("-o", f"{name}={value}"))]
+    return ["-F", "none", "-T", *(word for name, value in pairs.items() for word in ("-o", f"{name}={value}"))]
 
 
 def destination(controller: Controller) -> str:
@@ -110,126 +136,186 @@ def destination(controller: Controller) -> str:
 
 
 def master(controller: Controller, control_dir: Path, run: Run | None = None) -> None:
-    """The master made sure of: none where the socket could not be bound; one found by -O check; else one opened,
-    lapsing PERSIST seconds after its last session. Lost, with ssh's last line, where it could not be opened."""
-    import subprocess
+    """The master made sure of, as route.hop_held makes the hop's: none where no socket can be bound; the control
+    directory made 0700 and held by connections._owned; then, under the socket's short lock (two calls at once share
+    one master, §16.11), one found by -O check, a stale socket removed, else one opened, lapsing PERSIST seconds after
+    its last session, one another program opened meanwhile taken. Lost with ssh's last line where none answers."""
+    from claude_vm import route
+    from claude_vm.runs import locks
+    from claude_vm.ssh import connections
 
-    run = run or subprocess.run
-    words = options(controller, control_dir)
-    if words[-1] == "ControlPath=none":
+    shared = socket(controller, control_dir)
+    if shared is None:
         return
-    line = [SSH, *words]
-    quiet = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL, "process_group": 0, "timeout": OPEN_MOST}
     try:
-        if run([*line, "-O", "check", destination(controller)], stderr=subprocess.DEVNULL, **quiet).returncode == 0:
-            return
-        with open(controller.folder / ERRORS, "wb") as errors:
-            persisting = ["-o", "ControlMaster=yes", "-o", f"ControlPersist={PERSIST}", "-N", "-f"]
-            opened = run([*line, *persisting, destination(controller)], stderr=errors, **quiet)
-    except (OSError, subprocess.TimeoutExpired) as error:
-        raise Lost(type(error).__name__) from None
-    if opened.returncode != 0:
-        raise Lost(said(controller.folder / ERRORS) or f"its ssh exited {opened.returncode}")
+        os.makedirs(control_dir, mode=0o700, exist_ok=True)
+        connections._owned(control_dir)
+    except connections.Unsafe as unsafe:
+        raise Lost(str(unsafe)) from None
+    except OSError as error:
+        raise Lost(f"the control directory {control_dir}: {error.strerror or error}") from None
+    with locks.short(controller.folder.parent, shared):
+        own = {"process_group": connections.OWN_GROUP, "preexec_fn": connections.OWN_SIGNALS}
+        _opened(controller, control_dir, shared, run or route._run, own)
 
 
-def said(path: Path) -> str:
-    """The last line ssh wrote to path, one line; empty where it wrote none."""
+def _opened(controller: Controller, control_dir: Path, shared: Path, run: Run, own: Mapping[str, Any]) -> None:
+    line = [SSH, *options(controller, control_dir)]
+    check = [*line, "-O", "check", destination(controller)]
+    checked = run(check, OPEN_MOST, **own)
+    if checked["rc"] == 0:
+        return
+    if not checked["killed"] and "Connection refused" in str(checked["said"]):
+        try:
+            os.unlink(shared)
+        except FileNotFoundError:
+            pass
+        except OSError as error:
+            raise Lost(f"{shared}: {error.strerror or error}") from None
+    persisting = ["-o", "ControlMaster=yes", "-o", f"ControlPersist={PERSIST}", "-N", "-f"]
+    opened = run([*line, *persisting, destination(controller)], OPEN_MOST, until=TAKEN, **own)
+    if run(check, OPEN_MOST, **own)["rc"] == 0:
+        return
+    timed = f"no answer within {OPEN_MOST:g} s" if opened["killed"] else f"its ssh exited {opened['rc']}"
+    raise Lost(_last(str(opened["said"])) or timed)
+
+
+def _last(said: str) -> str:
+    """ssh's last line of said, one line; empty where it said none."""
     from claude_vm.text import one_line
 
-    try:
-        with open(path, "rb") as errors:
-            errors.seek(max(0, os.fstat(errors.fileno()).st_size - SAID_MOST))
-            tail = errors.read()
-    except OSError:
-        return ""
-    lines = [line for line in tail.decode(errors="replace").splitlines() if line.strip()]
+    lines = [line for line in said.replace("\r", "").splitlines() if line.strip()]
     return one_line(lines[-1], None) if lines else ""
 
 
 class Session:
     """One session on the connection: requests written a line each, each answered by its ID, the notifications that
-    come between kept in order for notice()."""
+    come between kept in order for notice(); an answer to a request given up on (a Ctrl-C while it waited) passed over,
+    its error raised."""
 
-    def __init__(self, process: subprocess.Popen[bytes], errors: Path) -> None:
+    def __init__(self, process: Process, errors: IO[bytes]) -> None:
         self._process = process
         self._errors = errors
         self._buffer = bytearray()
         self._ident = 0
+        self._pending: set[int] = set()
         self._notices: collections.deque[dict[str, Any]] = collections.deque()
         self.hello = Hello("", 0, frozenset())
 
     @staticmethod
     def open(controller: Controller, control_dir: Path, channel: str = API, start: Start | None = None) -> Session:
-        """A session on channel, its ssh in a process group of its own; hello not yet asked."""
+        """A session on channel, its ssh in a process group of its own and its standard error a file of its own; hello
+        not yet asked."""
         import subprocess
 
         start = start or subprocess.Popen
         line = [SSH, *options(controller, control_dir), "-o", "ControlMaster=no", destination(controller), channel]
-        errors = controller.folder / ERRORS
+        errors = tempfile.TemporaryFile()
         try:
-            with open(errors, "ab") as written:
-                process = start(
-                    line, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=written, process_group=0, bufsize=0
-                )
+            piped = {"stdin": subprocess.PIPE, "stdout": subprocess.PIPE}
+            process = start(line, **piped, stderr=errors, process_group=0, bufsize=0)
         except OSError as error:
+            errors.close()
             raise Lost(type(error).__name__) from None
         return Session(process, errors)
 
     def greet(self, controller: Controller) -> Hello:
         """hello asked, its answer kept; Skewed where its schema is not this release's."""
+        from claude_vm.text import one_line
+
         answer = self.call(api.HELLO, {})
         if not isinstance(answer, dict):
             raise Lost("hello was not answered with an object")
         release, schema, extensions = answer.get("release"), answer.get("schema"), answer.get("extensions")
         if not isinstance(release, str) or type(schema) is not int or not isinstance(extensions, list):
             raise Lost("hello was not answered as the API answers it")
+        release = one_line(release, 64)
         self.hello = Hello(release, schema, frozenset(item for item in extensions if isinstance(item, str)))
         if schema != api.SCHEMA:
             facts = {"controller": controller.controller, "release": release, "schema": schema, "own": api.SCHEMA}
             raise Skewed(SKEWED.format(**facts))
         return self.hello
 
-    def call(self, method: str, params: Mapping[str, object]) -> object:
-        """method's result; Answered for its error, Lost where the session ended first."""
+    def send(self, method: str, params: Mapping[str, object]) -> int:
+        """method written, its ID returned once the whole line is; Lost where the session ended first."""
         self._ident += 1
         ident = self._ident
+        self._pending.add(ident)
         self._write({"jsonrpc": api.JSONRPC, "id": ident, "method": method, "params": dict(params)})
+        return ident
+
+    def answer(self, ident: int) -> object:
+        """The result of the request ident; Answered for its error, Lost where the session ended first."""
         while True:
             message = self._message()
             if "id" not in message:
                 self._notices.append(message)
                 continue
+            if self._passed(message, ident):
+                continue
+            self._pending.discard(ident)
             answered = _answered(message)
             if answered is not None:
                 raise answered
-            if message.get("id") != ident:
-                raise Lost(f"an answer came for request {message.get('id')!r}, not {ident}")
             return message.get("result")
+
+    def call(self, method: str, params: Mapping[str, object]) -> object:
+        """method's result; Answered for its error, Lost where the session ended first."""
+        return self.answer(self.send(method, params))
 
     def notice(self) -> dict[str, Any]:
         """The next notification, in the order it came; Lost where the session ended first."""
-        if self._notices:
-            return self._notices.popleft()
-        message = self._message()
-        if "id" not in message:
-            return message
-        raise _answered(message) or Lost("an answer came that no request asked for")
+        while True:
+            if self._notices:
+                return self._notices.popleft()
+            message = self._message()
+            if "id" not in message:
+                return message
+            if not self._passed(message, None):
+                raise _answered(message) or Lost("an answer came that no request asked for")
 
     def close(self) -> None:
-        """Standard input closed, so the session ends; ssh waited for."""
-        import subprocess
-
+        """Standard input closed, so the session ends; ssh waited for, ended where it outlives OPEN_MOST."""
         stdin = self._process.stdin
         if stdin is not None and not stdin.closed:
             try:
                 stdin.close()
             except OSError:
                 pass
+        self._ended(OPEN_MOST)
+
+    def end(self) -> None:
+        """The session ended at once, its ssh's group asked to stop and killed past END_MOST: for a stop, or a drop."""
+        self._signal(signal.SIGTERM)
+        self._ended(END_MOST)
+
+    def _ended(self, within: float) -> None:
+        import subprocess
+
         try:
-            self._process.wait(timeout=OPEN_MOST)
+            self._process.wait(timeout=within)
         except subprocess.TimeoutExpired:
-            self._process.kill()
+            self._signal(signal.SIGKILL)
             self._process.wait()
+        self._errors.close()
+
+    def _signal(self, sent: signal.Signals) -> None:
+        if self._process.poll() is None:
+            try:
+                os.killpg(self._process.pid, sent)
+            except (ProcessLookupError, PermissionError):
+                pass
+
+    def _passed(self, message: Mapping[str, object], ident: int | None) -> bool:
+        """Whether message answers a request given up on, other than ident: passed over, its error raised."""
+        other = message.get("id")
+        if other == ident or not isinstance(other, int) or other not in self._pending:
+            return False
+        self._pending.discard(other)
+        answered = _answered(message)
+        if answered is not None:
+            raise answered
+        return True
 
     def _write(self, message: Mapping[str, object]) -> None:
         stdin = self._process.stdin
@@ -245,18 +331,17 @@ class Session:
         while True:
             at = self._buffer.find(b"\n")
             if at >= 0:
-                line = bytes(self._buffer[:at])
-                del self._buffer[: at + 1]
                 try:
-                    message = json.loads(line)
+                    message = json.loads(bytes(self._buffer[:at]))
                 except (ValueError, RecursionError):
                     raise Lost("a line from the controller is not JSON") from None
+                del self._buffer[: at + 1]
                 if not isinstance(message, dict):
                     raise Lost("a line from the controller is not a JSON-RPC message")
                 return message
             if len(self._buffer) > LINE_MOST:
                 raise Lost(f"a line from the controller is longer than {LINE_MOST} bytes")
-            stdout: IO[bytes] | None = self._process.stdout
+            stdout = self._process.stdout
             assert stdout is not None
             chunk = os.read(stdout.fileno(), STEP)
             if not chunk:
@@ -269,9 +354,14 @@ class Session:
         try:
             status = self._process.wait(timeout=OPEN_MOST)
         except subprocess.TimeoutExpired:
-            self._process.kill()
+            self._signal(signal.SIGKILL)
             status = self._process.wait()
-        return Lost(said(self._errors) or f"its ssh exited {status}")
+        try:
+            self._errors.seek(max(0, os.fstat(self._errors.fileno()).st_size - SAID_MOST))
+            said = self._errors.read().decode(errors="replace")
+        except (OSError, ValueError):
+            said = ""
+        return Lost(_last(said) or f"its ssh exited {status}")
 
 
 def connect(controller: Controller, control_dir: Path, run: Run | None = None, start: Start | None = None) -> Session:
@@ -281,7 +371,7 @@ def connect(controller: Controller, control_dir: Path, run: Run | None = None, s
     try:
         session.greet(controller)
     except BaseException:
-        session.close()
+        session.end()
         raise
     return session
 

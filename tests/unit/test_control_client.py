@@ -11,13 +11,18 @@ drawn; the first Ctrl-C sends job.cancel and keeps following, the second stops f
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import os
 import shutil
+import signal
+import stat
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import types
 from collections.abc import Iterator, Mapping
 from pathlib import Path
@@ -27,7 +32,8 @@ from aw_kit import Guard
 
 from claude_vm.cli import dispatch
 from claude_vm.control.client import follow, remote, state, transport
-from claude_vm.fleet import record
+from claude_vm.fleet import paths, record
+from claude_vm.runs import locks
 from claude_vm.schema.words import EXITS, VERBS
 
 REPO = Path(__file__).resolve().parents[2]
@@ -48,8 +54,9 @@ def _ended(state_: str, job: str = JOB) -> dict[str, object]:
 
 
 class Fake:
-    """A session stood in, in this process: each call recorded and answered from answers (an exception raised), each
-    notice the next of notices, a Ctrl-C at each count in interrupts, and Lost once notices run out."""
+    """A session stood in, in this process: each call recorded and answered from answers (an exception raised, a
+    KeyboardInterrupt the first time alone), each notice the next of notices, a Ctrl-C at each count in interrupts, and
+    Lost once notices run out."""
 
     def __init__(
         self,
@@ -65,13 +72,24 @@ class Fake:
         self.calls: list[tuple[str, dict[str, object]]] = []
         self.asked = 0
         self.closed = False
+        self.ended = False
 
-    def call(self, method: str, params: Mapping[str, object]) -> object:
+    def send(self, method: str, params: Mapping[str, object]) -> int:
         self.calls.append((method, dict(params)))
-        answer = self.answers.get(method, {})
+        return len(self.calls)
+
+    def answer(self, ident: int) -> object:
+        method = self.calls[ident - 1][0]
+        answer = self.answers.get(method, {"sent": True} if method == follow.CANCEL else {})
+        if isinstance(answer, KeyboardInterrupt):
+            self.answers[method] = {}
+            raise answer
         if isinstance(answer, Exception):
             raise answer
         return answer
+
+    def call(self, method: str, params: Mapping[str, object]) -> object:
+        return self.answer(self.send(method, params))
 
     def notice(self) -> dict[str, object]:
         self.asked += 1
@@ -83,6 +101,9 @@ class Fake:
 
     def close(self) -> None:
         self.closed = True
+
+    def end(self) -> None:
+        self.ended = self.closed = True
 
 
 def _controller(folder: Path) -> state.Controller:
@@ -97,15 +118,15 @@ def test_every_ssh_to_the_controller_carries_the_fixed_options_first_and_the_kee
 ) -> None:
     controller = _controller(tmp_path)
     words = transport.options(controller, Path("/tmp/cp"))
-    pairs = dict(word.split("=", 1) for word in words[2::2])
-    assert words[0] == "-T" and words[1::2][1:] == ["-o"] * (len(words[2::2]) - 1)
+    pairs = dict(word.split("=", 1) for word in words[4::2])
+    assert words[:3] == ["-F", "none", "-T"] and words[3::2] == ["-o"] * len(words[4::2])
     assert pairs == {
         "BatchMode": "yes",
         "IdentitiesOnly": "yes",
-        "IdentityFile": str(tmp_path / state.KEY),
+        "IdentityFile": f'"{tmp_path / state.KEY}"',
         "IdentityAgent": "none",
         "StrictHostKeyChecking": "yes",
-        "UserKnownHostsFile": str(tmp_path / state.KNOWN_HOSTS),
+        "UserKnownHostsFile": f'"{tmp_path / state.KNOWN_HOSTS}"',
         "GlobalKnownHostsFile": "none",
         "HostKeyAlias": CONTROLLER,
         "UpdateHostKeys": "no",
@@ -119,10 +140,16 @@ def test_every_ssh_to_the_controller_carries_the_fixed_options_first_and_the_kee
         "ServerAliveCountMax": "3",
         "ConnectTimeout": "10",
         "LogLevel": "INFO",
-        "ControlPath": "/tmp/cp/%C",
+        "ControlPath": f'"{transport.socket(controller, Path("/tmp/cp"))}"',
     }
+    assert transport.socket(controller, Path("/tmp/cp")) == Path("/tmp/cp") / (
+        transport.SOCKET + hashlib.sha256(f"{CONTROLLER}@{ADDRESS}".encode()).hexdigest()[:24]
+    )
     assert transport.destination(controller) == f"aw-bridge@{ADDRESS}"
-    assert transport.options(controller, Path("/" + "x" * 60))[-1] == "ControlPath=none"
+    assert transport.options(controller, Path("/" + "x" * 90))[-1] == "ControlPath=none"
+    assert transport.options(controller, Path("/tmp/c%p"))[-1] == "ControlPath=none"
+    spaced = transport.options(_controller(Path("/tmp/My Fleet/controller")), Path("/tmp/cp"))
+    assert 'IdentityFile="/tmp/My Fleet/controller/key"' in spaced
 
 
 # ---------------------------------------------------------------- the state folder ----
@@ -130,7 +157,7 @@ def test_every_ssh_to_the_controller_carries_the_fixed_options_first_and_the_kee
 
 def _folder(tmp_path: Path, **said: object) -> Path:
     folder = tmp_path / state.FOLDER
-    folder.mkdir(mode=0o700)
+    folder.mkdir(mode=0o700, parents=True)
     fields = {"format": state.FORMAT, "controller": CONTROLLER, "address": ADDRESS, "device": "laptop1", **said}
     for name, text in ((state.FILE, json.dumps(fields)), (state.KEY, "key"), (state.KNOWN_HOSTS, "known")):
         (folder / name).write_text(text)
@@ -145,6 +172,8 @@ def _folder(tmp_path: Path, **said: object) -> Path:
         ("missing", "it is missing"),
         ("open", "it is not a folder of this account's alone"),
         ("key", "its key is not a file of this account's alone"),
+        ("known_hosts", "its known_hosts is not a file of this account's alone"),
+        ("percent", "its path holds a %, a double quote or a control character, which ssh cannot be given"),
         ("json", f"its {state.FILE} cannot be read"),
         ("format", f"its {state.FILE} is not of format {state.FORMAT}"),
         ("address", "its address is not a host's name or an IP address"),
@@ -159,13 +188,15 @@ def test_the_state_folder_says_how_to_reach_the_controller_or_the_client_refuses
     said |= {"address": "-oProxyCommand=x"} if change == "address" else {}
     said |= {"device": "Laptop 1"} if change == "device" else {}
     said |= {"controller": FLEET} if change == "other" else {}
-    folder = _folder(tmp_path, **said)
+    folder = _folder(tmp_path / "50%" if change == "percent" else tmp_path, **said)
     if change == "missing":
         shutil.rmtree(folder)
     elif change == "open":
         folder.chmod(0o750)
     elif change == "key":
         (folder / state.KEY).chmod(0o644)
+    elif change == "known_hosts":
+        (folder / state.KNOWN_HOSTS).chmod(0o644)
     elif change == "json":
         (folder / state.FILE).write_text("{")
     if why is None:
@@ -189,8 +220,11 @@ def test_a_record_that_names_no_controller_switches_nothing(tmp_path: Path) -> N
 
 
 def test_with_a_controller_s_record_every_verb_but_init_and_install_is_asked_of_it(
-    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """The switch, through the real _held over a fleet.json this program reads once FORMAT is CONTROLLED (raised by
+    L21b or the merge): a record naming a controller hands deploy to the client and init to its own handler; one
+    naming none hands deploy to its own."""
     controlled = record.FleetRecord(record.CONTROLLED, FLEET, dict(record.KNOWN), CONTROLLER)
     alone = record.FleetRecord(record.FORMAT, FLEET, dict(record.KNOWN))
     asked = sorted(name for name, verb in VERBS.items() if dispatch.controlled(controlled, verb))
@@ -201,14 +235,21 @@ def test_with_a_controller_s_record_every_verb_but_init_and_install_is_asked_of_
     def load(handler: str) -> object:
         return lambda *given, **named: loaded.append((handler, given)) or 7
 
-    monkeypatch.setattr(dispatch, "_home", lambda root, environ: types.SimpleNamespace())
+    home = paths.Home(tmp_path, tmp_path / "state", tmp_path / "key", "variable")
+    paths.fleet_dir(home).mkdir(parents=True)
+    monkeypatch.setattr(record, "FORMAT", record.CONTROLLED)
+    monkeypatch.setattr(dispatch, "_home", lambda root, environ: home)
     monkeypatch.setattr(dispatch, "_fleet", lambda *given, **named: None)
-    monkeypatch.setattr(dispatch, "_held", lambda home, verb: controlled)
     monkeypatch.setattr(dispatch, "_load", load)
+    record.write(home, controlled)
     assert dispatch.dispatch(REPO, VERBS["deploy"], RUN, {"names": ["alpha"]}, environ={}) == 7
     assert dispatch.dispatch(REPO, VERBS["init"], RUN, {}, environ={}) == 7
     assert [handler for handler, _ in loaded] == [dispatch.CLIENT, VERBS["init"].handler]
     assert loaded[0][1][1:] == (controlled, VERBS["deploy"], RUN, {"names": ["alpha"]})
+    record.write(home, record.FleetRecord(record.CONTROLLED, FLEET, dict(record.KNOWN)))
+    loaded.clear()
+    assert dispatch.dispatch(REPO, VERBS["deploy"], RUN, {"names": ["alpha"]}, environ={}) == 7
+    assert [handler for handler, _ in loaded] == [VERBS["deploy"].handler]
 
 
 # ---------------------------------------------------------------- the follower ----
@@ -274,21 +315,62 @@ def test_the_first_ctrl_c_cancels_the_job_and_keeps_following_and_the_second_sto
     ended, _, said, _ = _followed(older)
     assert ended == follow.Followed(None, 1, stopped=True) and [m for m, _ in older.calls] == [follow.FOLLOW]
     assert said == [follow.UNCANCELLED.format(release="3.1.0", job=JOB)]
+    unsent = Fake([_event(1), _ended("cancelled")], answers={follow.CANCEL: {"sent": False}}, interrupts=(2,))
+    assert _followed(unsent)[2] == [follow.NOT_SENT.format(job=JOB)]
+
+
+def test_a_ctrl_c_while_the_follow_waits_for_its_answer_cancels_and_keeps_following() -> None:
+    """Review 534's P8: the first Ctrl-C lands while job.follow waits; the follow is not asked again, the cancel is
+    sent, and the job is followed to its end."""
+    session = Fake([_event(1), _ended("cancelled")], answers={follow.FOLLOW: KeyboardInterrupt()})
+    ended, drawn, said, _ = _followed(session)
+    assert ended == follow.Followed("cancelled", 1) and drawn == ["step 1"]
+    assert [method for method, _ in session.calls] == [follow.FOLLOW, follow.CANCEL]
+    assert said == [follow.CANCELLING.format(job=JOB)]
+
+
+def test_a_follow_dropped_after_each_event_goes_on_past_tries_and_an_open_end_is_a_drop() -> None:
+    """TRIES + 1 drops, each after an event drawn, never end the follow (the tries are since the last event); a
+    job.ended whose state is still open is a relay that stopped, so the follow opens again; a reopen that meets a
+    controller of another schema ends the follow with its sentence."""
+    sessions = [Fake([_event(n)]) for n in range(1, follow.TRIES + 2)]
+    sessions.append(Fake([_event(follow.TRIES + 2), _ended("running")]))
+    sessions.append(Fake([_ended("succeeded")]))
+    ended, drawn, _, slept = _followed(*sessions)
+    assert ended == follow.Followed("succeeded", follow.TRIES + 2)
+    assert drawn == [f"step {n}" for n in range(1, follow.TRIES + 3)]
+    assert slept == [follow.BACKOFF] * (follow.TRIES + 2)
+    assert all(session.ended for session in sessions[:-1])
+    skew = transport.Skewed("skewed")
+
+    def skewed() -> Fake:
+        raise skew
+
+    ended = follow.follow(JOB, lambda event: None, skewed, Fake([_event(1)]), sleep=lambda _: None)
+    assert ended == follow.Followed(None, 1, skewed="skewed")
 
 
 # ---------------------------------------------------------------- a verb at a client ----
 
 
 def _asked(
-    tmp_path: Path, verb: str, values: Mapping[str, object], session: Fake | Exception, **run: object
+    tmp_path: Path,
+    verb: str,
+    values: Mapping[str, object],
+    session: Fake | BaseException | list[Fake | BaseException],
+    **run: object,
 ) -> tuple[int, str, str, list[int]]:
+    """verb asked through remote.asked, each connect the next of session (the one session, where not a list, again
+    and again): the exit, what it said on out and err, one 1 for each connect."""
     out, err, opened = io.StringIO(), io.StringIO(), []
+    given = session if isinstance(session, list) else None
 
     def connect(controller: state.Controller, folder: Path) -> Fake:
         opened.append(1)
-        if isinstance(session, Exception):
-            raise session
-        return session
+        each = session if given is None else (given.pop(0) if given else transport.Lost("no more sessions"))
+        if isinstance(each, BaseException):
+            raise each
+        return each
 
     words = types.SimpleNamespace(**{**vars(RUN), **run})
     controller = _controller(tmp_path)
@@ -314,9 +396,14 @@ def test_a_job_s_verb_is_asked_with_a_fresh_request_id_and_exits_as_the_run_woul
 def test_cancel_and_a_followed_log_are_the_job_s_own_calls_and_every_other_verb_is_refused_unasked(
     tmp_path: Path,
 ) -> None:
-    cancelled = Fake([])
-    assert _asked(tmp_path, "cancel", {"job": JOB}, cancelled)[0] == EXITS["done"]
+    cancelled = Fake([], answers={follow.CANCEL: {"id": JOB, "state": "cancelling", "sent": True}})
+    got, out, _, _ = _asked(tmp_path, "cancel", {"job": JOB}, cancelled)
+    assert (got, out) == (EXITS["done"], f"Stopping job {JOB} on the controller.\n")
     assert cancelled.calls == [(follow.CANCEL, {"id": JOB})]
+    unsent = Fake([], answers={follow.CANCEL: {"id": JOB, "state": "cancelling", "sent": False}})
+    got, out, _, _ = _asked(tmp_path, "cancel", {"job": JOB}, unsent)
+    said = f"Job {JOB} is set to stop on the controller, but no stop has reached its run yet.\n"
+    assert (got, out) == (EXITS["done"], said)
     logged = Fake([_event(1), _ended("succeeded")])
     assert _asked(tmp_path, "logs", {"job": JOB, "follow": True, "save": False}, logged)[0] == EXITS["done"]
     assert logged.calls == [(follow.FOLLOW, {"id": JOB, "after": 0})]
@@ -345,26 +432,85 @@ def test_a_refusal_an_unreachable_or_skewed_controller_a_stop_and_a_lost_follow_
     assert (got, err) == (EXITS["refused"], transport.UNREACHABLE.format(**facts) + "\n")
     assert _asked(tmp_path, "login", {}, transport.Skewed("skewed"))[:3] == (EXITS["refused"], "", "skewed\n")
     answered = {"login": {"id": JOB, "state": "running"}}
-    got, _, err, _ = _asked(tmp_path, "login", {}, Fake([_event(1)], answers=answered, interrupts=(2, 3)))
+    twice = Fake([_event(1)], answers=answered, interrupts=(2, 3))
+    got, _, err, _ = _asked(tmp_path, "login", {}, twice)
     stopped = f"Stopped following job {JOB}: it goes on. Follow it again: aw logs {JOB} --follow"
-    assert (got, err.splitlines()[-1]) == (EXITS["cancelled"], stopped)
+    assert (got, err.splitlines()[-1], twice.ended) == (EXITS["cancelled"], stopped, True)
+    reopened = [Fake([_event(1)], answers=answered), transport.Skewed("skewed")]
+    got, _, err, _ = _asked(tmp_path, "login", {}, reopened)
+    again = f"Job {JOB} goes on on the controller. Follow it again: aw logs {JOB} --follow"
+    assert (got, err.splitlines()) == (EXITS["refused"], ["skewed", again])
+    odd = {"time": 0, "kind": "st\x1bep\n", "machine": "al\npha", "text": "x", "data": {"k\ney": "v"}}
+    drawn = {"jsonrpc": "2.0", "method": follow.EVENT, "params": {"id": JOB, "seq": 1, "event": odd}}
+    got, out, _, _ = _asked(tmp_path, "login", {}, Fake([drawn, _ended("succeeded")], answers=answered))
+    assert got == EXITS["done"] and len(out.splitlines()) == 1 and "\x1b" not in out
+
+
+def test_a_start_whose_answer_is_lost_or_interrupted_is_asked_again_with_its_request_id_and_followed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review 534's finding 1: once the start is written, a drop or a first Ctrl-C before its answer reopens and asks
+    again with the same request_id (the service's repeat answers the same job), then follows, the Ctrl-C as the
+    ladder's first rung; "Nothing was asked of it" only where the connection never opened."""
+    monkeypatch.setattr(follow, "BACKOFF", 0.0)
+    started = {"id": JOB, "state": "running"}
+    first = Fake([], answers={"deploy": transport.Lost("Connection closed by remote host")})
+    second = Fake([_event(1), _ended("succeeded")], answers={"deploy": started})
+    got, out, err, opened = _asked(tmp_path, "deploy", {"names": ["alpha"]}, [first, second])
+    assert (got, out, err, len(opened)) == (EXITS["done"], "step: step 1\n", "", 2)
+    asked = [params[remote.REQUEST_ID] for _, params in first.calls + second.calls if remote.REQUEST_ID in params]
+    assert len(asked) == 2 and asked[0] == asked[1] and first.ended
+    interrupted = Fake([], answers={"deploy": KeyboardInterrupt()})
+    then = Fake([_event(1), _ended("cancelled")], answers={"deploy": started, follow.CANCEL: {"sent": True}})
+    got, _, err, _ = _asked(tmp_path, "deploy", {"names": ["alpha"]}, [interrupted, then])
+    assert got == EXITS["cancelled"] and [m for m, _ in then.calls] == ["deploy", follow.FOLLOW, follow.CANCEL]
+    assert err == follow.CANCELLING.format(job=JOB) + "\n"
+    assert interrupted.calls[0][1][remote.REQUEST_ID] == then.calls[0][1][remote.REQUEST_ID]
+    lost = Fake([], answers={"destroy": transport.Lost("gone")})
+    got, _, err, opened = _asked(tmp_path, "destroy", {"names": ["alpha"]}, [lost])
+    assert len(opened) == follow.TRIES + 1
+    assert got == EXITS["failed"] and "Nothing was asked" not in err
+    assert err == (
+        "error: the connection to the controller ended after aw destroy was asked of it (no more sessions): it may run"
+        " there, and its job is not known here\n"
+    )
+    twice = [Fake([], answers={"deploy": KeyboardInterrupt()}), Fake([], answers={"deploy": KeyboardInterrupt()})]
+    got, _, err, _ = _asked(tmp_path, "deploy", {"names": ["alpha"]}, twice)
+    assert got == EXITS["cancelled"]
+    assert err == "Stopped: aw deploy was asked of the controller and may run there; its job is not known here\n"
+    got, _, err, opened = _asked(tmp_path, "deploy", {"names": ["alpha"]}, KeyboardInterrupt())
+    said = "Stopped before aw deploy was asked of the controller: nothing was asked of it\n"
+    assert (got, err, len(opened)) == (EXITS["cancelled"], said, 1)
 
 
 # ---------------------------------------------------------------- through a stand-in ssh ----
 
 STAND_IN = """
-import json, os, sys
+import json, os, sys, time
 here = os.path.dirname(os.path.realpath(__file__))
 argv = sys.argv[1:]
 with open(os.path.join(here, "calls"), "a") as log:
     log.write(json.dumps(argv) + "\\n")
-master = os.path.join(here, "master")
-if "-O" in argv:
-    sys.exit(0 if os.path.exists(master) else 255)
-if "-N" in argv:
-    open(master, "w").close()
-    sys.exit(0)
 mode = open(os.path.join(here, "mode")).read().strip()
+path = [word.split("=", 1)[1].strip('"') for word in argv if word.startswith("ControlPath=")][0]
+if "-O" in argv:
+    if os.path.exists(path):
+        if open(path).read() == "live":
+            sys.exit(0)
+        sys.stderr.write("Control socket connect(%%s): Connection refused\\n" %% path)
+        sys.exit(255)
+    if mode == "race":
+        open(path, "w").write("live")
+    sys.stderr.write("Control socket connect(%%s): No such file or directory\\n" %% path)
+    sys.exit(255)
+if "-N" in argv:
+    if os.path.exists(path):
+        open(os.path.join(here, "plain.pid"), "w").write(str(os.getpid()))
+        sys.stderr.write("ControlSocket %%s already exists, disabling multiplexing\\n" %% path)
+        sys.stderr.flush()
+        time.sleep(30)
+    open(path, "w").write("live")
+    sys.exit(0)
 counted = os.path.join(here, "sessions")
 n = int(open(counted).read()) + 1 if os.path.exists(counted) else 1
 open(counted, "w").write(str(n))
@@ -398,6 +544,7 @@ def stand_in(
     """A stand-in ssh first on PATH, and a control directory short enough for a socket's path."""
     bin_ = tmp_path / "bin"
     bin_.mkdir()
+    (tmp_path / "state").mkdir()
     program = bin_ / transport.SSH
     program.write_text(f"#!{sys.executable} -I\n" + STAND_IN % {"job": JOB})
     program.chmod(0o755)
@@ -417,23 +564,40 @@ def _calls(bin_: Path) -> list[list[str]]:
     return [json.loads(line) for line in (bin_ / "calls").read_text().splitlines()]
 
 
-@pytest.mark.parametrize("mode", ["ok", "drop", "skew"])
+@pytest.mark.parametrize("mode", ["ok", "drop", "skew", "stale", "race", "unmade"])
 def test_through_ssh_a_master_is_opened_once_hello_comes_first_and_a_job_is_followed_by_number(
     tmp_path: Path, stand_in: tuple[Path, Path], mode: str
 ) -> None:
     """ok: the master opened after a failed check, one session, the job followed to its end. drop: the session ends
     with 255 after two events, a second is opened on the master and followed from the second, nothing drawn twice.
-    skew: a controller of another schema refused at hello, nothing asked."""
+    skew: a controller of another schema refused at hello, nothing asked. stale: a socket nothing listens at removed
+    before the open. race: another call's master made meanwhile taken, this open's plain connection ended. unmade: the
+    control directory made 0700 (review 534's finding 2)."""
     bin_, control_dir = stand_in
     (bin_ / "mode").write_text(mode)
     out, err = io.StringIO(), io.StringIO()
-    controller = _controller(tmp_path)
+    controller = _controller(tmp_path / "state" / "controller")
+    shared = transport.socket(controller, control_dir)
+    assert shared is not None
+    if mode == "stale":
+        shared.write_text("dead")
+    if mode == "unmade":
+        shutil.rmtree(control_dir)
     named = {"names": ["alpha"]}
+    began = time.monotonic()
     status = remote.asked(controller, control_dir, VERBS["deploy"], RUN, named, out=out, err=err)
+    took = time.monotonic() - began
     calls = _calls(bin_)
     masters = [call for call in calls if "-N" in call]
+    assert all(call[:3] == ["-F", "none", "-T"] for call in calls)
     assert calls[0][-3:] == ["-O", "check", f"aw-bridge@{ADDRESS}"]
     assert len(masters) == 1 and masters[0][-3:] == ["-N", "-f", f"aw-bridge@{ADDRESS}"]
+    assert shared.read_text() == "live" and stat.S_IMODE(control_dir.stat().st_mode) == 0o700
+    if mode == "race":
+        plain = int((bin_ / "plain.pid").read_text())
+        with pytest.raises(ProcessLookupError):
+            os.kill(plain, 0)
+        assert took < transport.OPEN_MOST / 3
     assert "ControlMaster=yes" in masters[0] and "ControlPersist=60" in masters[0]
     sessions = [call for call in calls if call[-1] == transport.API]
     assert all(call[-2] == f"aw-bridge@{ADDRESS}" and "ControlMaster=no" in call for call in sessions)
@@ -445,6 +609,113 @@ def test_through_ssh_a_master_is_opened_once_hello_comes_first_and_a_job_is_foll
     assert (status, err.getvalue()) == (EXITS["done"], "")
     assert out.getvalue() == "step: step 1\nstep: step 2\nstep: step 3\n"
     assert len(sessions) == (2 if mode == "drop" else 1)
+
+
+def test_a_control_directory_others_may_write_in_is_refused_and_nothing_is_run(
+    tmp_path: Path, stand_in: tuple[Path, Path]
+) -> None:
+    """CLAUDE.md's Unsafe rule, kept by the client's master (connections._owned): nothing is started."""
+    bin_, control_dir = stand_in
+    (bin_ / "mode").write_text("ok")
+    control_dir.chmod(0o770)
+    with pytest.raises(transport.Lost) as lost:
+        transport.master(_controller(tmp_path / "state" / "controller"), control_dir)
+    assert "may be written in by its group or others" in lost.value.why and not (bin_ / "calls").exists()
+
+
+def test_a_master_s_open_waits_for_another_call_s_and_takes_its_master(
+    tmp_path: Path, stand_in: tuple[Path, Path]
+) -> None:
+    """Two calls at once share one master: the second's open waits on the base's short lock on the socket, then finds
+    the first's by -O check and opens none (the real sshd's probe D left two connections without it)."""
+    bin_, control_dir = stand_in
+    (bin_ / "mode").write_text("ok")
+    controller = _controller(tmp_path / "state" / "controller")
+    shared = transport.socket(controller, control_dir)
+    assert shared is not None
+    waiting = threading.Thread(target=transport.master, args=(controller, control_dir))
+    with locks.short(tmp_path / "state", shared):
+        waiting.start()
+        time.sleep(0.5)
+        assert waiting.is_alive() and not (bin_ / "calls").exists()
+        shared.write_text("live")
+    waiting.join(10)
+    assert not waiting.is_alive() and [call[-2:] for call in _calls(bin_)] == [["check", f"aw-bridge@{ADDRESS}"]]
+
+
+class Piped:
+    """A session's ssh stood in: what it wrote, read from a pipe; ended already."""
+
+    def __init__(self, lines: list[dict[str, object]]) -> None:
+        read, write = os.pipe()
+        os.write(write, b"".join(json.dumps(line).encode() + b"\n" for line in lines))
+        os.close(write)
+        self.pid = 0
+        self.stdin = io.BytesIO()
+        self.stdout = open(read, "rb", buffering=0)
+
+    def wait(self, timeout: float | None = None) -> int:
+        return 0
+
+    def poll(self) -> int | None:
+        return 0
+
+
+def _answer(ident: int, **said: object) -> dict[str, object]:
+    return {"jsonrpc": "2.0", "id": ident, **said}
+
+
+def test_a_session_passes_over_an_answer_given_up_on_and_keeps_a_line_whose_parse_was_interrupted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Review 534's finding 6: a follow given up on at a Ctrl-C is answered later, between the cancel's answer and the
+    events; its answer is passed over (its error raised), and a line whose parse a Ctrl-C ended is read again."""
+    lines = [_answer(1, result={"id": JOB}), _event(1), _answer(2, result={"sent": True}), _event(2)]
+    session = transport.Session(Piped(lines), tempfile.TemporaryFile())
+    session.send(follow.FOLLOW, {"id": JOB, "after": 0})
+    assert session.call(follow.CANCEL, {"id": JOB}) == {"sent": True}
+    assert session.notice() == _event(1)
+    real, broken = json.loads, [True]
+
+    def loads(text: object) -> object:
+        if broken.pop() if broken else False:
+            raise KeyboardInterrupt
+        return real(text)
+
+    monkeypatch.setattr(transport.json, "loads", loads)
+    with pytest.raises(KeyboardInterrupt):
+        session.notice()
+    assert session.notice() == _event(2)
+    refused = {"code": -32001, "message": "a job this connection follows already", "data": {"code": "job.unknown"}}
+    errs = transport.Session(Piped([_answer(1, error=refused), _answer(2, result={})]), tempfile.TemporaryFile())
+    errs.send(follow.FOLLOW, {"id": JOB, "after": 0})
+    with pytest.raises(transport.Answered) as answered:
+        errs.call(follow.CANCEL, {"id": JOB})
+    assert answered.value.code == "job.unknown"
+
+
+def test_a_stop_ends_the_session_s_ssh_at_once_even_one_that_takes_no_term(tmp_path: Path) -> None:
+    """Review 534's finding 8: after the second Ctrl-C the ssh's group is asked to stop and killed past END_MOST."""
+    deaf = "import signal, time\nsignal.signal(signal.SIGTERM, signal.SIG_IGN)\nprint(1, flush=True)\ntime.sleep(60)\n"
+    child = subprocess.Popen(
+        [sys.executable, "-I", "-c", deaf], stdin=subprocess.PIPE, stdout=subprocess.PIPE, process_group=0
+    )
+    assert child.stdout is not None and child.stdout.readline() == b"1\n"
+    ending = threading.Thread(target=transport.Session(child, tempfile.TemporaryFile()).end, daemon=True)
+    ending.start()
+    ending.join(transport.END_MOST + 2)
+    ended = not ending.is_alive()
+    if not ended:
+        os.killpg(child.pid, signal.SIGKILL)
+    assert ended and child.returncode == -signal.SIGKILL
+
+
+def test_hello_s_release_is_kept_to_one_short_line() -> None:
+    """A controller's release is said in sentences: hello's is kept to one line of at most 64 characters."""
+    told = {"release": "3.1.0\x1b[2J\n" + "x" * 200, "schema": transport.api.SCHEMA, "extensions": []}
+    session = transport.Session(Piped([_answer(1, result=told)]), tempfile.TemporaryFile())
+    hello = session.greet(_controller(Path("/nonexistent")))
+    assert len(hello.release) <= 64 and "\n" not in hello.release and "\x1b" not in hello.release
 
 
 def test_the_client_imports_nothing_the_add_on_s_group_brings() -> None:

@@ -77,6 +77,8 @@ def read(at: Path, controller: str) -> Controller:
     def unenrolled(why: str) -> Unenrolled:
         return Unenrolled(UNENROLLED.format(controller=controller, folder=at, why=why))
 
+    if any(ch in str(at) for ch in '%"') or any(ord(ch) < 32 or ord(ch) == 127 for ch in str(at)):
+        raise unenrolled("its path holds a %, a double quote or a control character, which ssh cannot be given")
     try:
         held = os.lstat(at)
     except OSError:

@@ -1638,10 +1638,9 @@ STARTERS = {
     " engine's starts: its work's, each in a session of its own on /dev/null without the unit's descriptors, which the"
     " job's ladder ends, and ssh -O exit on its own masters at its end, waited for within MASTER_WAIT"
     " (tests/unit/test_control_job.py)",
-    "lib/claude_vm/control/client/transport.py": "the client's ssh to its controller, which no run starts (§16.11):"
-    " ssh -O check and the master's open in master, each an argument list on /dev/null in a group of its own within"
-    " OPEN_MOST, and one session a call in Session.open, an argument list in a group of its own speaking on its pipes,"
-    " its standard input closed and waited for, the third its annotation of that process"
+    "lib/claude_vm/control/client/transport.py": "the client's session with its controller, which no run starts"
+    " (§16.11): one a call in Session.open, an argument list in a group of its own speaking on its pipes, its standard"
+    " input closed and waited for, or its group ended within END_MOST at a stop; its master is route._run's"
     " (tests/unit/test_control_client.py)",
     "lib/claude_vm/control/service/starter.py": "systemctl show, by the service on the control VM, which no run starts:"
     " an argument list on /dev/null, with no job or lock held, waited for within WAIT"
@@ -1936,7 +1935,7 @@ def _rel(path: Path) -> str:
 STARTS_COUNTED = {
     "lib/claude_vm/control/job/main.py": 2,
     "lib/claude_vm/control/service/starter.py": 1,
-    "lib/claude_vm/control/client/transport.py": 3,
+    "lib/claude_vm/control/client/transport.py": 1,
     "lib/claude_vm/control/service/page/guard.py": 1,
 }
 

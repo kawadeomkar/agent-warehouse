@@ -1347,7 +1347,7 @@ def test_only_ensure_opens_a_master_and_only_with_the_kind_that_carries_no_marke
         "connections.py:_child: children.MASTER",
         "connections.py:ensure: ControlMaster=yes",
         "connections.py:ensure: master=True",
-        "transport.py:master: ControlMaster=yes",
+        "transport.py:_opened: ControlMaster=yes",
     ]
 
 

@@ -167,17 +167,28 @@ of `words.py`'s refusals, `api.refused_to_agents`), whatever the opt-in says: th
 the base imports `control/` and the client takes none of the add-on's group's packages. The client's state folder,
 `controller/` in the fleet's state folder (`client/state.py`), names the controller, its address and this computer's
 device beside the device's key and the controller's pinned host key, the account's alone, or the verb is refused in one
-sentence. `client/transport.py` reaches the bridge's account by `ssh` with a fixed option list first on its line (no
-agent, the device's key alone, the pinned key under the controller's ID, no forwards, `ServerAliveInterval=15` and
+sentence, as is one whose path holds a `%`, a double quote or a control character, which `ssh` cannot be given.
+`client/transport.py` reaches the bridge's account by `ssh` reading no config, the person's or the system's (`-F none`,
+as the base's hop with a known-hosts file of its own), with a fixed option list (no agent, the device's key alone, the
+pinned key under the controller's ID, each path quoted as one word, no forwards, `ServerAliveInterval=15` and
 `ServerAliveCountMax=3`, since with the server's keepalives alone a client whose controller vanished waits for ever:
-X10), a master made sure of by `-O check` and opened once with `ControlPersist=60` in the shared control directory, and
-one session a call on the `api` channel whose first request is `hello`: a schema other than this release's is refused,
-naming both. A job's verb is asked as its method with a fresh `request_id`; `client/follow.py` follows it by sequence
-number, opening the connection again three times, backing off, from the last number drawn, and the first Ctrl-C sends
-`job.cancel` and keeps following, the second stops following and exits 130. The run exits as it would at a computer by
-the job's end (`succeeded` 0, `failed` and `lost` 2, `cancelled` 130, `declined` 1); `--detach` says the job and how to
-follow it; `cancel <job>` is `job.cancel` and `logs <job> --follow` is `job.follow`. Every other verb is refused at a
-client until the controller serves it (`tests/unit/test_control_client.py`).
+X10). Its master, at a socket named for the controller and its address in the shared control directory, is opened as the
+base opens the hop's (`route.hop_held`): the directory made 0700 and refused as `Unsafe` by
+`lib/claude_vm/ssh/connections.py`'s rule, `-O check` first, a socket nothing listens at removed, the open run by
+`route.py` with `ControlPersist=60`, and one that finds another call's master made meanwhile ended and that master
+taken; the open is held by the base's short lock on the socket (`runs/locks.py`), so two calls at once share one master.
+One session a call speaks on the `api` channel, `hello` first: a schema other than this release's is refused, naming
+both. A job's verb is asked as its method with a fresh `request_id`; once that request is written, a dropped connection
+or a first Ctrl-C before its answer opens a new session and asks again with the same `request_id`, which the service
+answers with the same job, and "Nothing was asked of it" is said only where no connection opened. `client/follow.py`
+follows the job by sequence number, opening the connection again three times since the last event drawn, backing off,
+from the last number drawn; a `job.ended` with a state still open is a relay that stopped, and is followed again. The
+first Ctrl-C sends `job.cancel`, says whether the stop was sent, and keeps following, wherever it lands (an answer given
+up on is passed over, a line whose parse it ended is read again); the second stops following, ends the session's `ssh`
+at once and exits 130. The run exits as it would at a computer by the job's end (`succeeded` 0, `failed` and `lost` 2,
+`cancelled` 130, `declined` 1); `--detach` says the job and how to follow it; `cancel <job>` is `job.cancel` and `logs
+<job> --follow` is `job.follow`. Every other verb is refused at a client until the controller serves it
+(`tests/unit/test_control_client.py`).
 
 A job runs in a unit of its own: `lib/claude_vm/control/job/units.py` holds the job socket, which the service's account
 alone may open and which makes one instance of the job's template a connection, and the template, run as the job's

@@ -219,7 +219,7 @@ ROWS: tuple[Row, ...] = (
         what="one empty file a lock - the fleet's, each machine's, the short sections', each short write's - held by"
         " the kernel",
         writer="every run that takes a lock, and every short write of a file of the fleet's, a job's record, the SSH"
-        " config or the known-hosts file (runs/locks.py)",
+        " config or the known-hosts file, and a controller's client's open of its master (runs/locks.py)",
         when="every run but the ones that take none, and every short write",
         removed_by="nothing: empty, and released when the run ends",
         sources=(f"{RUNS}locks.py",),
@@ -288,12 +288,16 @@ ROWS: tuple[Row, ...] = (
         path="Ansible's own `~/.ansible/cp`",
         what=(
             "the SSH connection sockets a run shares, the one through the Proxmox host among them where the VMs are"
-            " reached through it: Ansible's own folder, which layer 1's runs write too"
+            " reached through it, and a controller's client's, `c-<hash>`: Ansible's own folder, which layer 1's runs"
+            " write too"
         ),
-        writer="every run that reaches a machine (ssh/connections.py)",
-        when="every run that reaches a machine",
+        writer=(
+            "every run that reaches a machine (ssh/connections.py), and every verb at a client of a controller, whose"
+            " connection to it is shared there too (control/client/transport.py)"
+        ),
+        when="every run that reaches a machine, and every verb asked of a controller",
         removed_by="each socket goes with its connection",
-        sources=(f"{SSH}connections.py",),
+        sources=(f"{SSH}connections.py", "lib/claude_vm/control/client/transport.py"),
         where=paths.control_dir,
     ),
     Row(
@@ -330,18 +334,6 @@ ROWS: tuple[Row, ...] = (
         when="each `aw init --export`",
         removed_by="you: the file is yours, a second computer's way in and the fleet's backup",
         sources=(f"{FLEET}export.py",),
-    ),
-    Row(
-        id="controller",
-        path="the state folder's `controller/ssh.errors`, in a controller's client's state folder",
-        what=(
-            "what `ssh` said last on its way to the controller, which a refusal quotes: the master's open rewrites it"
-            " and each session appends to it"
-        ),
-        writer="every verb at a client of a controller (control/client/transport.py)",
-        when="each verb asked of the controller, where the fleet's record names one",
-        removed_by="the next master's open",
-        sources=("lib/claude_vm/control/client/transport.py",),
     ),
 )
 

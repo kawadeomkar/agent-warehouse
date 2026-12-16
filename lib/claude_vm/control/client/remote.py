@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import secrets
 import sys
+import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import IO, TYPE_CHECKING, Final
@@ -35,6 +36,16 @@ REFUSED: Final = "error: the controller refused {command}: {message}"
 HELD: Final = "error: the controller refused {command}: {message} (job {holder} holds it)"
 DETACHED: Final = "Job {id} runs on the controller {controller}. Follow it: {follow}"
 STOPPED: Final = "Stopped following job {id}: it goes on. Follow it again: {follow}"
+UNASKED: Final = "Stopped before {command} was asked of the controller: nothing was asked of it"
+UNKNOWN_JOB: Final = (
+    "error: the connection to the controller ended after {command} was asked of it ({why}): it may run there, and its"
+    " job is not known here"
+)
+UNKNOWN_STOPPED: Final = "Stopped: {command} was asked of the controller and may run there; its job is not known here"
+UNSAID: Final = "Stopped: what {command} asked of the controller is not known here"
+CANCELLED: Final = "Stopping job {id} on the controller."
+UNSENT: Final = "Job {id} is set to stop on the controller, but no stop has reached its run yet."
+AGAIN: Final = "Job {id} goes on on the controller. Follow it again: {follow}"
 LOST: Final = (
     "error: the connection to the controller ended while following job {id} ({why}): it goes on. Follow it again:"
     " {follow}"
@@ -86,9 +97,17 @@ def asked(
     if verb.name not in JOBS and not following and not (verb.name == "cancel" and isinstance(job, str)):
         print(printer.said(NOT_YET, {"command": command, "controller": controller.controller}), file=err)
         return EXITS["refused"]
-    opened = connect or (lambda reached, folder: transport.connect(reached, folder))
+    made: list[transport.Session] = []
+
+    def reopen() -> transport.Session:
+        made.append((connect or transport.connect)(controller, control_dir))
+        return made[-1]
+
     try:
-        session = opened(controller, control_dir)
+        session = reopen()
+    except KeyboardInterrupt:
+        print(printer.said(UNASKED, {"command": command}), file=err)
+        return EXITS["cancelled"]
     except transport.Skewed as skewed:
         print(skewed, file=err)
         return EXITS["refused"]
@@ -98,42 +117,105 @@ def asked(
     ended: follow.Followed | None = None
     try:
         if verb.name == "cancel" and isinstance(job, str):
-            session.call(follow.CANCEL, {"id": job})
+            answer = session.call(follow.CANCEL, {"id": job})
+            sent = isinstance(answer, dict) and answer.get("sent") is True
+            print(printer.said(CANCELLED if sent else UNSENT, {"id": job}), file=out)
             return EXITS["done"]
+        cancel = False
         if not following:
-            answer = session.call(verb.name, {**plain, REQUEST_ID: secrets.token_hex(16)})
-            job = answer.get("id") if isinstance(answer, dict) else None
-            if not isinstance(job, str):
-                raise transport.Lost(f"{verb.name} was not answered with a job's ID")
+            job, session, cancel = _start(verb.name, {**plain, REQUEST_ID: secrets.token_hex(16)}, session, reopen)
             if run.detach:
                 named = {"id": job, "controller": controller.controller, "follow": _again(job)}
                 print(printer.said(DETACHED, named), file=out)
                 return EXITS["done"]
         assert isinstance(job, str)
-        ended = follow.follow(
-            job,
-            _drawn(out),
-            lambda: opened(controller, control_dir),
-            session,
-            say=lambda line: print(line, file=err),
-        )
+        ended = follow.follow(job, _drawn(out), reopen, session, cancel=cancel, say=lambda line: print(line, file=err))
+    except Unknown as unknown:
+        if unknown.why:
+            print(printer.said(UNKNOWN_JOB, {"command": command, "why": unknown.why}), file=err)
+            return EXITS["failed"]
+        print(printer.said(UNKNOWN_STOPPED, {"command": command}), file=err)
+        return EXITS["cancelled"]
+    except KeyboardInterrupt:
+        print(printer.said(UNSAID, {"command": command}), file=err)
+        return EXITS["cancelled"]
     except transport.Answered as answered:
         print(_refusal(answered, command, controller, session), file=err)
         return EXITS["refused"]
     except transport.Lost as lost:
-        print(_unreached(controller, lost), file=err)
-        return EXITS["refused"]
-    finally:
-        session.close()
-    if ended is None:
+        print(printer.said(UNKNOWN_JOB, {"command": command, "why": lost.why}), file=err)
         return EXITS["failed"]
+    finally:
+        for each in made:
+            if ended is not None and ended.stopped:
+                each.end()
+            else:
+                each.close()
+    assert ended is not None
     if ended.stopped:
         print(printer.said(STOPPED, {"id": job, "follow": _again(job)}), file=err)
         return EXITS["cancelled"]
+    if ended.skewed:
+        print(ended.skewed, file=err)
+        print(printer.said(AGAIN, {"id": job, "follow": _again(job)}), file=err)
+        return EXITS["refused"]
     if ended.lost:
         print(printer.said(LOST, {"id": job, "why": ended.lost, "follow": _again(job)}), file=err)
         return EXITS["failed"]
-    return EXIT_OF.get(ended.state or "", EXITS["failed"])
+    return EXIT_OF[ended.state] if ended.state in EXIT_OF else EXITS["failed"]
+
+
+class Unknown(Exception):
+    """A start asked of the controller whose job is not known here: why the connection ended, or empty where a second
+    Ctrl-C stopped the asking."""
+
+    def __init__(self, why: str) -> None:
+        super().__init__(why)
+        self.why = why
+
+
+def _start(
+    method: str,
+    params: Mapping[str, object],
+    session: transport.Session,
+    reopen: Callable[[], transport.Session],
+    tries: int = follow.TRIES,
+    sleep: Callable[[float], None] = time.sleep,
+) -> tuple[str, transport.Session, bool]:
+    """method asked on session, and again with the same request_id on a new one where the connection ended or a Ctrl-C
+    came before its answer (the service answers a repeat with the same job): the job's ID, the session it was answered
+    on, and whether a first Ctrl-C was pressed. Unknown once TRIES reopens fail, or at a second Ctrl-C."""
+    current: transport.Session | None = session
+    interrupts, left, pause = 0, tries, 0.0
+    while True:
+        try:
+            if pause:
+                pause, waited = 0.0, pause
+                sleep(waited)
+            if current is None:
+                current = reopen()
+            answer = current.call(method, params)
+            job = answer.get("id") if isinstance(answer, dict) else None
+            if not isinstance(job, str):
+                raise transport.Lost(f"{method} was not answered with a job's ID")
+            return job, current, interrupts > 0
+        except KeyboardInterrupt:
+            interrupts += 1
+            if current is not None:
+                current.end()
+            current = None
+            if interrupts > 1:
+                raise Unknown("") from None
+        except transport.Skewed as skewed:
+            raise Unknown(str(skewed)) from None
+        except transport.Lost as lost:
+            if current is not None:
+                current.end()
+            current = None
+            if left <= 0:
+                raise Unknown(lost.why) from None
+            pause = follow.BACKOFF * 2 ** (tries - left)
+            left -= 1
 
 
 def _own(run: RunWords) -> dict[str, object]:
@@ -164,6 +246,7 @@ def _drawn(out: IO[str]) -> Callable[[Mapping[str, object]], None]:
     """Each event of the job said as one line, as a run with -v says it (runs/live.py's streamed)."""
     from claude_vm.runs import job as jobs
     from claude_vm.runs import live
+    from claude_vm.text import one_line
 
     def draw(event: Mapping[str, object]) -> None:
         when, kind, machine, text, data = (event.get(name) for name in ("time", "kind", "machine", "text", "data"))
@@ -172,7 +255,9 @@ def _drawn(out: IO[str]) -> Callable[[Mapping[str, object]], None]:
         if machine is not None and not isinstance(machine, str):
             return
         moment = float(when) if isinstance(when, (int, float)) and not isinstance(when, bool) else 0.0
-        said = live.streamed(jobs.Event(moment, kind, machine, text, {str(key): value for key, value in data.items()}))
+        named = None if machine is None else one_line(machine, None)
+        clean = {one_line(key, None): value for key, value in data.items()}
+        said = live.streamed(jobs.Event(moment, one_line(kind, None), named, text, clean))
         print(said, file=out, flush=True)
 
     return draw
