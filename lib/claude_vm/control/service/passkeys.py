@@ -37,6 +37,7 @@ LINK_LIFE: Final = 600
 LINK_BYTES: Final = 16
 ATTEMPTS: Final = 5
 CHALLENGE: Final = 32
+HELD_MOST: Final = 4
 CODE_LETTERS: Final = "ACDEFGHJKMNPQRTUVWXY34679"
 CODE_LENGTH: Final = 6
 TOKEN: Final = re.compile(r"[A-Za-z0-9_-]{22}")
@@ -45,10 +46,13 @@ SERVICE: Final = str(Role.SERVICE)
 UNKNOWN: Final = "enrol.unknown"
 NODE: Final = "enrol.node"
 BEGUN: Final = "signin.unknown"
+NONE: Final = "signin.none"
+UNWRITTEN: Final = "device.unwritten"
+INTERNAL: Final = "internal"
 REFUSALS: Final = MappingProxyType(
     {
         BEGUN: api.Error(api.LIVE, "no ceremony of that ID begun from this device: never begun, used or expired"),
-        "signin.none": api.Error(api.LIVE, "this device holds no passkey: add one from a signed-in device"),
+        NONE: api.Error(api.LIVE, "this device holds no passkey: add one from a signed-in device"),
         UNKNOWN: api.Error(api.LIVE, "no one-time link of that token: never made, used, ended or expired"),
         NODE: api.Error(api.LIVE, "the one-time link was made for another device: open it on that one"),
         "enrol.refused": api.Error(api.LIVE, "the passkey was not registered: open the link again"),
@@ -65,6 +69,9 @@ REVOKES: Final = MappingProxyType(
     {
         "device.unknown": api.Error(api.LIVE, "no device of that name that is not revoked"),
         "device.last": api.Error(api.LIVE, "the last device whose passkey approves: enrol another before"),
+        UNWRITTEN: api.Error(
+            api.LIVE, "the device is revoked and its sessions ended, but its key files or the key holder were not told"
+        ),
     }
 )
 
@@ -139,8 +146,12 @@ class Passkeys:
         named = api.Own("value", DEVICE.fullmatch, True)
         own = {"name": named, "node": api.Own("value", STABLE_ID.fullmatch, True)}
         link = api.Operation(LINK, None, self._link, LINKS, own)
-        act = approvals.Act(_revocable, self._revoked)
+        act = approvals.Act(self._revocable, self._revoked)
         return link, self.approvals.act(REVOKE, act, {"device": named}, REVOKES)
+
+    async def pending(self, device: str) -> bool:
+        """Whether device is a link's, its first passkey not enrolled yet: no SSH key and no passkey."""
+        return await self.store.read(functools.partial(_pending, device))
 
     async def holds(self, device: str) -> bool:
         """Whether device holds a passkey that may sign."""
@@ -153,7 +164,8 @@ class Passkeys:
 
         held = await self.store.read(functools.partial(_held, device))
         if not held:
-            raise api.Refused("signin.none")
+            await self.act(_service(device), purpose, NONE, None)
+            raise api.Refused(NONE)
         challenge, ceremony, now = secrets.token_bytes(CHALLENGE), secrets.token_hex(16), self.clock()
         options, _ = self.approvals.server.authenticate_begin(
             credentials=[approvals._credential(credential) for credential, _ in held.values()],
@@ -161,13 +173,16 @@ class Passkeys:
             challenge=challenge,
         )
         self._begun = {key: kept for key, kept in self._begun.items() if kept.expires > now}
+        mine = [key for key, kept in self._begun.items() if kept.device == device]
+        for key in mine[: max(0, len(mine) - HELD_MOST + 1)]:
+            del self._begun[key]
         self._begun[ceremony] = _Begun(purpose, device, node, challenge, now + self.life)
         return ceremony, dict(options)["publicKey"]
 
     async def signin(self, ceremony: str, device: str, node: str, response: str) -> str:
         """The token of a session of device from node, its ceremony's assertion verified in the transaction that makes
         it; Refused otherwise, each outcome audited."""
-        begun = self._taken(ceremony, SIGNIN, device, node)
+        begun = await self._taken(ceremony, SIGNIN, device, node)
         check = functools.partial(self._signed, begun, SIGNIN, device, node, response, self.clock())
         made = await self.store.write(check)
         if isinstance(made, api.Refused):
@@ -177,17 +192,20 @@ class Passkeys:
     async def unlocked(self, ceremony: str, device: str, node: str, response: str, passphrase: str) -> None:
         """The key holder's store unsealed with passphrase, once the ceremony's assertion is verified; Refused with
         the ceremony's or the key holder's code, each outcome audited and the passphrase kept nowhere."""
-        begun = self._taken(ceremony, UNLOCK, device, node)
+        begun = await self._taken(ceremony, UNLOCK, device, node)
         check = functools.partial(self._signed, begun, UNLOCK, device, node, response, self.clock())
         made = await self.store.write(check)
         if isinstance(made, api.Refused):
             raise made
-        caller = api.Caller(frozenset(), None, Role.SERVICE, device)
+        caller = _service(device)
         try:
             await self.unlock(passphrase)
         except api.Refused as refused:
             await self.act(caller, UNLOCK, refused.code, None)
             raise
+        except Exception:
+            await self.act(caller, UNLOCK, INTERNAL, None)
+            raise api.Refused(INTERNAL) from None
         await self.act(caller, UNLOCK, ADMITTED, None)
 
     async def opened(self, token: str, node: str) -> Mapping[str, object]:
@@ -230,15 +248,16 @@ class Passkeys:
     async def ended(self, token: str, node: str) -> bool:
         """The one-time link of token ended from its own node, as a person who saw another code ends it."""
         held = digest(token)
-        gone = held is not None and await self.store.write(functools.partial(_ended, held, node))
+        gone = held is not None and await self.store.write(functools.partial(_ended, held, node, self.clock()))
         if gone:
             await self.act(api.Caller(frozenset(), None, Role.SERVICE), ENDED, ADMITTED, None)
         return gone
 
-    def _taken(self, ceremony: str, purpose: str, device: str, node: str) -> _Begun:
+    async def _taken(self, ceremony: str, purpose: str, device: str, node: str) -> _Begun:
         begun = self._begun.pop(ceremony, None) if CEREMONY.fullmatch(ceremony) else None
         wanted = (purpose, device, node)
         if begun is None or begun.expires <= self.clock() or (begun.purpose, begun.device, begun.node) != wanted:
+            await self.act(_service(device), purpose, BEGUN, None)
             raise api.Refused(BEGUN)
         return begun
 
@@ -263,7 +282,7 @@ class Passkeys:
             named = None if passkey is None else approvals.subject(passkey)
             self.audit(connection, jobs.Act(owner, SERVICE, purpose, None, outcome, None, named, detail))
 
-        none = ("signin.none", "the device holds no passkey")
+        none = (NONE, "the device holds no passkey")
         verified = none if row is None else self.approvals.asserted(response, begun.challenge, held)
         if not isinstance(verified, approvals.Asserted):
             audited(verified[0], detail=verified[1])
@@ -275,8 +294,8 @@ class Passkeys:
         approvals.keep_counter(verified, connection)
         token = session.within(device, node, now, connection) if purpose == SIGNIN else ""
         if token is None:
-            audited("signin.none", verified.passkey)
-            return api.Refused("signin.none")
+            audited(NONE, verified.passkey)
+            return api.Refused(NONE)
         if purpose == SIGNIN:
             audited(ADMITTED, verified.passkey, f"counter {verified.last} to {verified.counter}")
         return token
@@ -296,6 +315,7 @@ class Passkeys:
     def _minted(
         self, name: str, node: str, held: bytes, said: str, now: int, role: str | None, connection: sqlite3.Connection
     ) -> str | None:
+        _swept(now, connection)
         if connection.execute(_SIGNING + " LIMIT 1").fetchone() is not None:
             return "enrol.not_first"
         row = connection.execute("SELECT id, kind, public_key, node, revoked_at FROM devices WHERE name = ?", (name,))
@@ -323,17 +343,55 @@ class Passkeys:
         self.audit(connection, jobs.Act(device, role, LINK, None, ADMITTED, None, name))
         return None
 
+    def _revocable(self, arguments: Mapping[str, object], connection: sqlite3.Connection) -> str | None:
+        name = str(arguments["device"])
+        row = connection.execute("SELECT id FROM devices WHERE name = ? AND revoked_at IS NULL", (name,)).fetchone()
+        if row is None:
+            return "device.unknown"
+        signing = {owner for (owner,) in connection.execute(_SIGNING)}
+        if signing == {row[0]}:
+            return "device.last"
+        connection.execute("UPDATE devices SET revoked_at = ? WHERE id = ?", (self.clock(), row[0]))
+        return None
+
     async def _revoked(self, arguments: Mapping[str, object], caller: api.Caller) -> Mapping[str, object]:
         name = str(arguments["device"])
-        marked = await self.revoke(name)
-        await self.act(caller, REVOKE, ADMITTED if marked else "device.unknown", name)
-        return {"device": name, "revoked": marked}
+        await self.act(caller, REVOKE, ADMITTED, name)
+        try:
+            await self.revoke(name)
+        except Exception:
+            await self.act(caller, REVOKE, UNWRITTEN, name)
+            raise api.Refused(UNWRITTEN) from None
+        return {"device": name, "revoked": True}
 
 
 _SIGNING: Final = (
     "SELECT passkeys.device FROM passkeys JOIN devices ON devices.id = passkeys.device "
     "WHERE passkeys.revoked_at IS NULL AND devices.revoked_at IS NULL AND devices.kind = 'computer'"
 )
+
+
+def _service(device: str | None) -> api.Caller:
+    return api.Caller(frozenset(), None, Role.SERVICE, device)
+
+
+def _pending(device: str, connection: sqlite3.Connection) -> bool:
+    row = connection.execute(
+        "SELECT 1 FROM devices WHERE name = ? AND revoked_at IS NULL AND public_key IS NULL "
+        "AND NOT EXISTS (SELECT 1 FROM passkeys WHERE passkeys.device = devices.id)",
+        (device,),
+    ).fetchone()
+    return row is not None
+
+
+def _swept(now: int, connection: sqlite3.Connection) -> None:
+    connection.execute("DELETE FROM enrolments WHERE expires_at <= ? OR attempts >= ?", (now, ATTEMPTS))
+    connection.execute(
+        "DELETE FROM devices WHERE public_key IS NULL AND revoked_at IS NULL "
+        "AND NOT EXISTS (SELECT 1 FROM passkeys WHERE passkeys.device = devices.id) "
+        "AND NOT EXISTS (SELECT 1 FROM enrolments WHERE enrolments.device = devices.id) "
+        "AND NOT EXISTS (SELECT 1 FROM sessions WHERE sessions.device = devices.id)"
+    )
 
 
 def _held(device: str, connection: sqlite3.Connection) -> dict[bytes, tuple[bytes, int]]:
@@ -354,7 +412,7 @@ def _owner(passkey: bytes, connection: sqlite3.Connection) -> str | None:
 
 
 def _link_of(held: bytes, now: int, connection: sqlite3.Connection) -> tuple[str, str | None, str, int, int] | None:
-    connection.execute("DELETE FROM enrolments WHERE expires_at <= ? OR attempts >= ?", (now, ATTEMPTS))
+    _swept(now, connection)
     return connection.execute(
         "SELECT devices.name, devices.node, enrolments.code, enrolments.attempts, enrolments.expires_at "
         "FROM enrolments JOIN devices ON devices.id = enrolments.device "
@@ -367,8 +425,12 @@ def _opening(held: bytes, node: str, now: int, connection: sqlite3.Connection) -
     found = _link_of(held, now, connection)
     if found is None:
         return None
+    device, owner, said, attempts, expires = found
+    if attempts + 1 >= ATTEMPTS:
+        connection.execute("DELETE FROM enrolments WHERE digest = ?", (held,))
+        _swept(now, connection)
+        return None
     connection.execute("UPDATE enrolments SET attempts = attempts + 1 WHERE digest = ?", (held,))
-    device, owner, said, _, expires = found
     return NODE if owner != node else (device, said, expires)
 
 
@@ -386,17 +448,9 @@ def _attempted(held: bytes, connection: sqlite3.Connection) -> None:
     connection.execute("UPDATE enrolments SET attempts = attempts + 1 WHERE digest = ?", (held,))
 
 
-def _ended(held: bytes, node: str, connection: sqlite3.Connection) -> bool:
+def _ended(held: bytes, node: str, now: int, connection: sqlite3.Connection) -> bool:
     gone = connection.execute(
         "DELETE FROM enrolments WHERE digest = ? AND device IN (SELECT id FROM devices WHERE node = ?)", (held, node)
     )
+    _swept(now, connection)
     return gone.rowcount == 1
-
-
-def _revocable(arguments: Mapping[str, object], connection: sqlite3.Connection) -> str | None:
-    name = str(arguments["device"])
-    row = connection.execute("SELECT id FROM devices WHERE name = ? AND revoked_at IS NULL", (name,)).fetchone()
-    if row is None:
-        return "device.unknown"
-    signing = {owner for (owner,) in connection.execute(_SIGNING)}
-    return "device.last" if signing == {row[0]} else None

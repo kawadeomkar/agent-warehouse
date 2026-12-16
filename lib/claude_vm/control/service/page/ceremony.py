@@ -23,6 +23,7 @@ if TYPE_CHECKING:
 STATIC: Final = Path(__file__).parent / "static"
 FILES: Final = {"page.css": "text/css; charset=utf-8", "ceremony.js": "text/javascript; charset=utf-8"}
 JSON: Final = "application/json"
+ENROLLING: Final = frozenset({"/enrol", "/enrol/begin", "/enrol/done", "/enrol/end"})
 
 Caller = Callable[["Request"], Awaitable[api.Caller | None]]
 Posted = Callable[["Request", str], "int | None"]
@@ -37,6 +38,26 @@ def fields(body: bytes, wanted: tuple[str, ...]) -> dict[str, str] | None:
     if members is None or sorted(members) != sorted(wanted) or not all(isinstance(v, str) for v in members.values()):
         return None
     return {name: str(value) for name, value in members.items()}
+
+
+class Gated:
+    """app behind the guard, a link's device, its first passkey not enrolled, admitted to /enrol and the static
+    files alone."""
+
+    def __init__(self, app: guard.App, held: Passkeys) -> None:
+        self.app = app
+        self.held = held
+
+    async def __call__(self, scope: guard.Scope, receive: guard.Receive, send: guard.Send) -> None:
+        path = str(scope.get("path", ""))
+        if scope["type"] == "http" and path not in ENROLLING and not path.startswith("/static/"):
+            if await self.held.pending(scope["state"][guard.DEVICE]):
+                await send(
+                    {"type": "http.response.start", "status": 403, "headers": [(b"content-type", b"text/plain")]}
+                )
+                await send({"type": "http.response.body", "body": guard.REFUSED})
+                return
+        await self.app(scope, receive, send)
 
 
 def routes(page: Page, held: Passkeys, caller_of: Caller, posted: Posted) -> list[Route]:
