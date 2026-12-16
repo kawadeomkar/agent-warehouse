@@ -349,7 +349,7 @@ def parts(
     approving = approvals.Approvals(opened, trail.job, read.machines, name, fleet=read.approving)
 
     async def revoke(device: str) -> bool:
-        return await admitted.revoke(device)
+        return await admitted.revoke(device, marked=True)
 
     ceremonies = passkeys.Passkeys(opened, approving, trail.job, trail.act, revoke, keys.unlock, keys.sealed)
     starting = units(grants)

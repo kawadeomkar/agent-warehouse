@@ -12,7 +12,7 @@ import json
 import os
 import re
 import sqlite3
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator, Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -55,8 +55,11 @@ class Holder:
     sealed_now: bool = True
     given: list[str] = field(default_factory=list[str])
     refuse: str | None = None
+    broken: bool = False
 
     async def unlock(self, passphrase: str) -> None:
+        if self.broken:
+            raise OSError("no key holder")
         if self.refuse is not None:
             raise api.Refused(self.refuse)
         self.given.append(passphrase)
@@ -85,6 +88,7 @@ class Page:
     sent: list[dict[str, tuple[str, ...]]]
     told: list[str]
     folder: Path
+    breaks: list[bool]
     cookies: dict[str, str] = field(default_factory=dict[str, str])
 
     def headers(self, at: str, **more: str) -> dict[str, str]:
@@ -144,11 +148,14 @@ async def _page(tmp_path: Path) -> AsyncIterator[Page]:
     sent: list[dict[str, tuple[str, ...]]] = []
     told: list[str] = []
     holder = Holder()
+    breaks = [False]
 
     async def whois(address: str) -> str | None:
         return NODES.get(address)
 
     async def send(files: keyfiles.Files) -> None:
+        if breaks[0]:
+            raise OSError("no updater")
         sent.append(dict(files))
 
     async def left(part: keyfiles.Left) -> None:
@@ -158,7 +165,7 @@ async def _page(tmp_path: Path) -> AsyncIterator[Page]:
         told.append(device)
 
     async def revoke(device: str) -> bool:
-        return await admitted.revoke(device)
+        return await admitted.revoke(device, marked=True)
 
     async with await store.Store.open(folder / "store.sqlite") as opened:
         await opened.write(_put)
@@ -178,7 +185,7 @@ async def _page(tmp_path: Path) -> AsyncIterator[Page]:
         base = {"x-forwarded-host": RP}
         try:
             async with httpx2.AsyncClient(transport=transport, base_url="http://localhost", headers=base) as client:
-                yield Page(client, app, opened, held, served, admitted, holder, clock, sent, told, folder)
+                yield Page(client, app, opened, held, served, admitted, holder, clock, sent, told, folder, breaks)
         finally:
             await work.aclose()
             await trail.aclose()
@@ -248,29 +255,41 @@ async def test_a_link_is_refused_from_another_node_after_its_time_or_attempts_or
     async with _page(tmp_path) as page:
 
         async def opened(token: str, at: str = PHONE) -> object:
-            return _code((await page.post("/enrol/begin", {"link": token}, at)).json())
+            answer = await page.post("/enrol/begin", {"link": token}, at)
+            return _code(answer.json()) if answer.status_code == 200 else answer.status_code
 
+        async def done(token: str, at: str, response: Callable[[Mapping[str, Any]], str]) -> object:
+            begun = (await page.post("/enrol/begin", {"link": token})).json()["result"]
+            made = {"link": token, "registration": begun["registration"], "response": response(begun["publicKey"])}
+            return _code((await page.post("/enrol/done", made, at)).json())
+
+        phone = "SELECT count(*) FROM devices WHERE name = 'phone1'"
         token = await page.link()
         other, stranger = await opened(token, LAPTOP), await page.post("/enrol/begin", {"link": token}, STRANGER)
         counted = await page.rows("SELECT attempts FROM enrolments")
-        tries = [await opened(token) for _ in range(5)]
+        tries = [await opened(token) for _ in range(4)]
+        removed = await page.rows(phone)
         token = await page.link()
         page.clock[0] += 600
         late = await opened(token)
         token = await page.link()
         ended = [(await page.post("/enrol/end", {"link": token}, at)).json() for at in (LAPTOP, PHONE)]
-        after = await opened(token)
+        after = [await opened(token), await page.rows(phone)]
         token = await page.link()
-        begun = (await page.post("/enrol/begin", {"link": token})).json()["result"]
-        wrong = Soft().registered(begun["publicKey"], origin="https://other.example.test")
-        made = {"link": token, "registration": begun["registration"], "response": wrong}
-        refused = _code((await page.post("/enrol/done", made)).json())
+        wrong = await done(
+            token, PHONE, lambda options: Soft().registered(options, origin="https://other.example.test")
+        )
+        unformed = await done(token, PHONE, lambda options: json.dumps({"id": "x"}))
         spent = await page.rows("SELECT attempts FROM enrolments")
-        unformed = await opened("not-a-token")
+        token = await page.link()
+        moved = await done(token, LAPTOP, Soft().registered)
+        trail = await page.rows("SELECT outcome FROM audit WHERE operation = 'enrol' ORDER BY seq")
+        unknown = await opened("not-a-token")
     assert other == "enrol.node" and stranger.status_code == 403 and counted == [(1,)]
-    assert tries == [None, None, None, None, "enrol.unknown"] and late == "enrol.unknown"
-    assert ended == [{"result": {"ended": False}}, {"result": {"ended": True}}] and after == "enrol.unknown"
-    assert refused == "enrol.refused" and spent == [(2,)] and unformed == "enrol.unknown"
+    assert tries == [None, None, None, "enrol.unknown"] and removed == [(0,)] and late == "enrol.unknown"
+    assert ended == [{"result": {"ended": False}}, {"result": {"ended": True}}] and after == [403, [(0,)]]
+    assert [wrong, unformed, spent, moved] == ["enrol.refused", "enrol.refused", [(4,)], "enrol.node"]
+    assert trail == [("enrol.refused",), ("enrol.refused",), ("enrol.node",)] and unknown == "enrol.unknown"
 
 
 @pytest.mark.anyio
@@ -288,6 +307,12 @@ async def test_a_sign_in_opens_a_session_of_the_node_s_device_by_that_device_s_o
         answer = {"ceremony": begun["ceremony"], "response": phone.asserted(begun["publicKey"]["challenge"], 1)}
         signed = await page.post("/signin/done", answer)
         replayed = _code((await page.post("/signin/done", answer)).json())
+        unlocking = (await page.post("/unlock/begin", {})).json()["result"]
+        purposed = {
+            "ceremony": unlocking["ceremony"],
+            "response": phone.asserted(unlocking["publicKey"]["challenge"], 2),
+        }
+        purpose = _code((await page.post("/signin/done", purposed)).json())
         another = _code(await page.signed("/signin", laptop, 1))
         begun = (await page.post("/signin/begin", {})).json()["result"]
         moved = {"ceremony": begun["ceremony"], "response": phone.asserted(begun["publicKey"]["challenge"], 2)}
@@ -295,6 +320,10 @@ async def test_a_sign_in_opens_a_session_of_the_node_s_device_by_that_device_s_o
         counted = _code(await page.signed("/signin", phone, 1))
         framed = _code(await page.signed("/signin", phone, 3, cross=True))
         unverified = _code(await page.signed("/signin", phone, 4, flags=AuthenticatorData.FLAG.UP))
+        held = [(await page.post("/signin/begin", {})).json()["result"] for _ in range(passkeys.HELD_MOST + 1)]
+        oldest = {"ceremony": held[0]["ceremony"], "response": phone.asserted(held[0]["publicKey"]["challenge"], 5)}
+        bounded = _code((await page.post("/signin/done", oldest)).json())
+        kept = [one.device for one in page.passkeys._begun.values()].count("phone1")
         begun = (await page.post("/signin/begin", {})).json()["result"]
         page.clock[0] += passkeys.LIFE
         late = {"ceremony": begun["ceremony"], "response": phone.asserted(begun["publicKey"]["challenge"], 5)}
@@ -302,11 +331,20 @@ async def test_a_sign_in_opens_a_session_of_the_node_s_device_by_that_device_s_o
         token = page.cookies[PHONE]
         out = await page.post("/signout", {})
         closed = await page.admission.page(session.digest(token) or b"", "nPHONE1")
+        begun = (await page.post("/signin/begin", {})).json()["result"]
+        await page.store.write(
+            lambda connection: connection.execute("UPDATE devices SET node = 'nMOVED' WHERE name = 'phone1'")
+        )
+        with pytest.raises(api.Refused, match=passkeys.NONE):
+            await page.passkeys.signin(
+                begun["ceremony"], "phone1", "nPHONE1", phone.asserted(begun["publicKey"]["challenge"], 9)
+            )
         trail = await page.rows("SELECT outcome, subject FROM audit WHERE operation = 'signin' ORDER BY seq")
     assert NO_PASSKEY not in shown[0] and NO_PASSKEY in shown[1] and none == "signin.none"
     assert allowed == [_b64(CREDENTIAL)]
     assert signed.json() == {"result": {"device": "phone1"}} and session.COOKIE in signed.headers["set-cookie"]
-    assert replayed == "signin.unknown" and another == "assertion.invalid" and elsewhere == "signin.unknown"
+    assert [replayed, purpose, another, elsewhere] == [*["signin.unknown"] * 2, "assertion.invalid", "signin.unknown"]
+    assert bounded == "signin.unknown" and kept == passkeys.HELD_MOST
     assert [counted, framed, unverified, late_code] == [
         "counter.not_rising",
         "assertion.invalid",
@@ -314,9 +352,21 @@ async def test_a_sign_in_opens_a_session_of_the_node_s_device_by_that_device_s_o
         "signin.unknown",
     ]
     assert out.headers["set-cookie"].startswith(f"{session.COOKIE}=;") and closed is None
-    mine = approvals.subject(CREDENTIAL)
-    outcomes = ["admitted", "assertion.invalid", "counter.not_rising", "assertion.invalid", "assertion.invalid"]
-    assert trail == list(zip(outcomes, [mine, None, mine, None, None], strict=True))
+    mine, unknown, invalid = approvals.subject(CREDENTIAL), ("signin.unknown", None), ("assertion.invalid", None)
+    assert trail == [
+        ("signin.none", None),
+        ("admitted", mine),
+        unknown,
+        unknown,
+        invalid,
+        unknown,
+        ("counter.not_rising", mine),
+        invalid,
+        invalid,
+        unknown,
+        unknown,
+        ("signin.none", None),
+    ]
 
 
 @pytest.mark.anyio
@@ -327,16 +377,19 @@ async def test_the_unlock_asks_the_passkey_again_and_hands_the_passphrase_on_kee
         opened = await page.signed("/unlock", Soft(), 1)
         page.holder.refuse = "unlock.refused"
         refused = _code(await page.signed("/unlock", Soft(), 2))
-        unverified = _code(await page.signed("/unlock", Soft(), 3, flags=AuthenticatorData.FLAG.UP))
+        page.holder.broken = True
+        failed = _code(await page.signed("/unlock", Soft(), 3))
+        unverified = _code(await page.signed("/unlock", Soft(), 4, flags=AuthenticatorData.FLAG.UP))
         page.cookies.clear()
         anonymous = [(await page.post(path, {})).status_code for path in ("/unlock/begin", "/unlock")]
         away = await page.get("/unlock")
         trail = await page.rows("SELECT outcome FROM audit WHERE operation = 'unlock' ORDER BY seq")
         kept = [path for path in page.folder.rglob("*") if path.is_file() and PASSPHRASE.encode() in path.read_bytes()]
     assert "The store is locked" in shown and opened == {"result": {"sealed": False}}
-    assert page.holder.given == [PASSPHRASE] and refused == "unlock.refused" and unverified == "assertion.invalid"
+    assert page.holder.given == [PASSPHRASE] and [refused, failed] == ["unlock.refused", "internal"]
+    assert unverified == "assertion.invalid"
     assert anonymous == [401, 401] and away.status_code == 303 and away.headers["location"] == "/signin"
-    assert trail == [("admitted",), ("unlock.refused",), ("assertion.invalid",)] and kept == []
+    assert trail == [("admitted",), ("unlock.refused",), ("internal",), ("assertion.invalid",)] and kept == []
 
 
 @pytest.mark.anyio
@@ -364,19 +417,41 @@ async def test_a_revoke_on_the_page_waits_for_a_passkey_then_ends_the_device_s_s
             ended = await asyncio.wait_for(reader.read(), 10)
         finally:
             writer.close()
-        last = await revoke("phone1", "r2", 2)
+        page.breaks[0] = True
+        unwritten = await revoke("editor1", "r2", 2)
+        last = await revoke("phone1", "r3", 3)
         gone = await page.admission.page(session.digest(laptop or "") or b"", "nLAPTOP1")
         guarded = (await page.get("/signin", LAPTOP)).status_code
         query = "SELECT operation, outcome FROM audit WHERE operation IN (?, ?) ORDER BY seq"
         trail = await page.rows(query, passkeys.REVOKE, approvals.APPROVE)
     lines = [line for files in page.sent for kept in files.values() for line in kept]
     assert "result" in hello and unsent == [] and done["result"]["revoked"] is True
-    assert ended == b"" and page.told == ["laptop1"] and gone is None and guarded == 403
+    assert ended == b"" and page.told == ["laptop1", "editor1"] and gone is None and guarded == 403
     assert len(page.sent) == 1 and not any(LAPTOP_KEY.split()[1] in line for line in lines)
-    assert _code(last) == "device.last"
+    assert _code(unwritten) == passkeys.UNWRITTEN and _code(last) == "device.last"
     asked, approved = (passkeys.REVOKE, approvals.REQUIRED), (approvals.APPROVE, approvals.APPROVED)
     revoked, last_one = (passkeys.REVOKE, "admitted"), (approvals.APPROVE, "device.last")
-    assert trail == [asked, approved, revoked, asked, last_one]
+    told = (passkeys.REVOKE, passkeys.UNWRITTEN)
+    assert trail == [asked, approved, revoked, asked, approved, revoked, told, asked, last_one]
+
+
+@pytest.mark.anyio
+async def test_two_revokes_approved_at_once_leave_a_computer_whose_passkey_approves(tmp_path: Path) -> None:
+    async with _page(tmp_path) as page:
+        phone = Soft()
+        await page.enrol(phone)
+        registration, options = await page.passkeys.approvals.enrol("laptop1")
+        await page.passkeys.approvals.enrolled(registration, Soft(OTHER_SCALAR, COPY).registered(options))
+        given: list[dict[str, str]] = []
+        for request, device in (("r1", "laptop1"), ("r2", "phone1")):
+            asked = (await page.post(f"/call/{passkeys.REVOKE}", {"device": device, "request_id": request})).json()
+            approval = asked["error"]["data"]["approval"]
+            shown = (await page.post(f"/call/{approvals.GET}", {"approval": approval})).json()["result"]
+            given.append({"approval": approval, "response": phone.asserted(shown["publicKey"]["challenge"], 0)})
+        answers = await asyncio.gather(*(page.post(f"/call/{approvals.APPROVE}", one) for one in given))
+        left = await page.rows("SELECT count(*) FROM devices WHERE kind = 'computer' AND revoked_at IS NULL")
+    codes = sorted(str(_code(answer.json()) or answer.json()["result"]["revoked"]) for answer in answers)
+    assert codes == ["True", "device.last"] and left == [(1,)]
 
 
 @pytest.mark.anyio
@@ -385,9 +460,12 @@ async def test_no_ceremony_is_served_to_a_stranger_a_cross_site_post_or_a_body_o
 ) -> None:
     async with _page(tmp_path) as page:
         await page.link()
+        waiting = [(await page.get(path)).status_code for path in ("/signin", "/unlock", "/static/page.css", "/enrol")]
+        await page.enrol(Soft())
+        signed = (await page.get("/signin")).status_code
         served = [
             (method, route.path)
-            for route in page.app.app.routes
+            for route in page.app.app.app.routes
             if route.endpoint.__module__ == ceremony.__name__
             for method in sorted(route.methods)
             if method != "HEAD"
@@ -402,8 +480,8 @@ async def test_no_ceremony_is_served_to_a_stranger_a_cross_site_post_or_a_body_o
         shaped = (await page.post("/enrol/begin", {"link": "x", "more": "y"})).status_code
         style, script, other = [await page.get(f"/static/{name}") for name in ("page.css", "ceremony.js", "base.html")]
     assert len(served) == 12 and set(strangers.values()) == {403}
-    signed = {path: 401 for path in posts if path.startswith("/unlock")}
-    assert crossed == {**dict.fromkeys(posts, 403), **signed} and typed == {**dict.fromkeys(posts, 415), **signed}
+    assert waiting == [403, 403, 200, 200] and signed == 200
+    assert set(crossed.values()) == {403} and set(typed.values()) == {415}
     assert shaped == 400
     assert style.headers["content-type"].startswith("text/css") and script.text.startswith("const bytes")
     assert other.status_code == 404 and "script-src 'self'" in style.headers["content-security-policy"]

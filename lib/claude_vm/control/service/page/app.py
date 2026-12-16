@@ -211,4 +211,5 @@ def application(page: Page) -> guard.App:
         routes.extend(ceremony.routes(page, page.passkeys, caller_of, posted))
     app = Starlette(routes=routes, max_body_size=BODY_MOST)
     app.state.templates = Jinja2Templates(env=environment())
-    return guard.Guard(app, page.name, page.whois, page.admission.node)
+    inner = app if page.passkeys is None else ceremony.Gated(app, page.passkeys)
+    return guard.Guard(inner, page.name, page.whois, page.admission.node)

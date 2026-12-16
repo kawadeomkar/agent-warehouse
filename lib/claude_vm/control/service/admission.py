@@ -292,11 +292,11 @@ class Admission:
         row = await self.store.read(functools.partial(_kind, device))
         return None if row is None else Kind(row[0])
 
-    async def revoke(self, device: str) -> bool:
+    async def revoke(self, device: str, marked: bool = False) -> bool:
         """Marks device revoked, closes its open connections, gives revoked the device, then rewrite the devices left,
         the second whether or not the first raised; False, and neither called, where no device of that name was left
-        to revoke."""
-        marked, kept = await self.store.write(functools.partial(_revoke, device, self.clock()))
+        to revoke. Where marked, device was marked revoked already, in the transaction that checked it may be."""
+        marked, kept = await self.store.write(functools.partial(_revoke, device, self.clock(), marked))
         for connection in self._open.pop(device, set()):
             connection.close()
         if marked:
@@ -329,10 +329,13 @@ def _session(digest: bytes, node: str, now: int, connection: sqlite3.Connection)
     ).fetchone()
 
 
-def _revoke(name: str, now: int, connection: sqlite3.Connection) -> tuple[bool, tuple[Device, ...]]:
-    marked = connection.execute(
-        "UPDATE devices SET revoked_at = ? WHERE name = ? AND revoked_at IS NULL", (now, name)
-    ).rowcount
+def _revoke(name: str, now: int, already: bool, connection: sqlite3.Connection) -> tuple[bool, tuple[Device, ...]]:
+    if already:
+        query = "SELECT count(*) FROM devices WHERE name = ? AND revoked_at IS NOT NULL"
+        marked = connection.execute(query, (name,)).fetchone()[0]
+    else:
+        query = "UPDATE devices SET revoked_at = ? WHERE name = ? AND revoked_at IS NULL"
+        marked = connection.execute(query, (now, name)).rowcount
     kept = connection.execute(
         "SELECT name, kind, public_key, fingerprint FROM devices "
         "WHERE revoked_at IS NULL AND public_key IS NOT NULL ORDER BY name"

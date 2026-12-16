@@ -467,7 +467,10 @@ class Approvals:
         device, state, expires = self._registrations.pop(registration, ("", {}, 0))
         if expires <= self.clock():
             raise ValueError("no registration of that ID")
-        made = RegistrationResponse.from_dict(_parsed(response))
+        try:
+            made = RegistrationResponse.from_dict(_parsed(response))
+        except Exception:
+            raise ValueError("the response is not a WebAuthn registration") from None
         if made.response.client_data.cross_origin is not False:
             raise ValueError("a registration made in a frame of another site")
         data = self.server.register_complete(state, made)
