@@ -1,8 +1,8 @@
 """The kind names.RENEW_GITHUB: the owner's GitHub login, gh's hosts.yml kept in the key holder's store, refreshed by
 the real gh in the job's private folder and put back only where gh exits 0, its token and expiry kept beside it and
-offered to each running machine not under the GitHub App opt-in by layer 2's github-auth step in the same job, and at
-each run after to one it missed; and the first sign-in, gh's device flow on the controller, its code and page events
-of an observed sign-in (§16.11)."""
+offered to each running machine by layer 2's github-auth step in the same job, and at each run after to one it missed,
+to none while the fleet's GitHub App opt-in is on; and the first sign-in, gh's device flow on the controller, its code
+and page events of an observed sign-in (§16.11)."""
 
 from __future__ import annotations
 
@@ -78,6 +78,10 @@ DEAD: Final = (
     "{machine}: gh there holds a GitHub token of the controller's that GitHub no longer takes: a renewal that delivers"
     " ({renew} with deliver) gives it the current one"
 )
+DEAD_MINTED: Final = (
+    "{machine}: gh there holds a token the GitHub App minted that GitHub no longer takes: a mint now ({mint}) gives it"
+    " a new one"
+)
 UNDELIVERED: Final = (
     "{machine}: the controller's GitHub token was not delivered there: the next renewal delivers it, or one now that"
     " delivers ({renew} with deliver)"
@@ -93,6 +97,7 @@ OFFERED: Final = MappingProxyType(
 
 Machines = Callable[["Context"], Awaitable[Sequence["Machine"]]]
 Scopes = Callable[["Context"], Awaitable[Sequence[str]]]
+Opted = Callable[["Context"], Awaitable[bool]]
 
 
 class SignInAgain(Exception):
@@ -113,14 +118,21 @@ async def unscoped(ctx: Context) -> Sequence[str]:
     raise Failed("the fleet's github_login_scopes does not reach a job yet, so the controller signs in to nothing")
 
 
+async def unopted(ctx: Context) -> bool:
+    """No opt-in read: what the job's table is given until the fleet's github_app reaches a job."""
+    raise Failed("the fleet's github_app does not reach a job yet, so no machine's GitHub token is chosen")
+
+
 @dataclass(frozen=True)
 class Renew:
     """The kind's work: gh by its path, the running machines a delivery reaches, each a layer-2 context riding the
-    job's control directory, the fleet's github_login_scopes, and how long gh's token and the device flow may take."""
+    job's control directory, the fleet's github_login_scopes and its github_app, and how long gh's token and the
+    device flow may take."""
 
     gh: str = GH
     machines: Machines = unwired
     scopes: Scopes = unscoped
+    opted: Opted = unopted
     wait: float = WAIT
     flow: float = FLOW
 
@@ -156,9 +168,9 @@ class Renew:
             return "cancelled"
         record = await _kept(ctx, store.GITHUB_DELIVERED)
         settled = given(record.reveal() if record is not None else "", token)
-        minting = {machine.machine for machine in reached if minted(machine)}
-        due = [each for each in reached if each.machine not in minting and (deliver or each.machine not in settled)]
-        left = settled - minting
+        app = await self.opted(ctx)
+        due = [each for each in reached if not app and (deliver or each.machine not in settled)]
+        left = frozenset[str]() if app else settled
         if not (changed or fresh or due or left != settled):
             ctx.emit("github.renewed", CONTROLLER, "nothing to refresh", refreshed=False)
             return "succeeded"
@@ -324,11 +336,6 @@ class _Offer:
         return self.step.difference(state)
 
 
-def minted(machine: Machine) -> bool:
-    """Whether machine is under the GitHub App opt-in, its token the App's mint, never the controller's login."""
-    return machine.settings.get(APP) is True
-
-
 def offered(state: State | None, ran: Ran) -> str:
     """What a machine did with the token offered: took (gh holds it), kept (a login of the machine's own stays), or
     failed."""
@@ -386,17 +393,25 @@ def undelivered_said(machine: str) -> str:
     return UNDELIVERED.format(machine=machine, renew=names.RENEW_GITHUB)
 
 
-def dead(machine: str, found: Found) -> str | None:
-    """deliver_said where gh on machine holds the token this product delivered and GitHub refuses it, by gh's state
-    alone, whose JSON exits 0 on a dead token; None otherwise."""
-    return deliver_said(machine) if found.refused and found.ours else None
+def mint_said(machine: str) -> str:
+    """The step for machine whose minted token GitHub no longer takes, under the GitHub App opt-in: a mint now."""
+    return DEAD_MINTED.format(machine=machine, mint=names.MINT_GITHUB)
 
 
-def item(machine: str, found: Found) -> Item | None:
+def dead(machine: str, found: Found, *, app: bool) -> str | None:
+    """deliver_said, or mint_said where the fleet's GitHub App opt-in (app) is on, where gh on machine holds the token
+    this product delivered and GitHub refuses it, by gh's state alone, whose JSON exits 0 on a dead token; None
+    otherwise."""
+    if not (found.refused and found.ours):
+        return None
+    return mint_said(machine) if app else deliver_said(machine)
+
+
+def item(machine: str, found: Found, *, app: bool) -> Item | None:
     """The attention item of a machine whose delivered token is dead (dead), or None."""
     from claude_vm.control.service import attention
 
-    said = dead(machine, found)
+    said = dead(machine, found, app=app)
     if said is None:
         return None
     return attention.Item("github.dead", machine, {**attention.line("problem", said), "vm": machine})

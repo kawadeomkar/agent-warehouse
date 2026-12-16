@@ -223,7 +223,7 @@ def _held(made: Machine) -> str:
 
 async def _signed_in(tmp_path: Path, hub: GitHub, keys: Keys, reached: list[step.Context]) -> None:
     """The first sign-in, the device flow approved at once: a renewal with signin, the fleet's scopes [workflow]."""
-    work = github.Renew(gh=str(hub.gh), machines=_given(reached), scopes=_scopes(("workflow",)))
+    work = github.Renew(opted=_opted(False), gh=str(hub.gh), machines=_given(reached), scopes=_scopes(("workflow",)))
     async with _context(tmp_path, keys, signin=True) as ctx:
         assert await work(ctx) == "succeeded"
 
@@ -233,6 +233,13 @@ def _given(reached: list[step.Context]) -> github.Machines:
         return reached
 
     return machines
+
+
+def _opted(on: bool) -> github.Opted:
+    async def opted(ctx: main.Context) -> bool:
+        return on
+
+    return opted
 
 
 def _scopes(asked: Sequence[str]) -> github.Scopes:
@@ -351,7 +358,7 @@ async def test_the_row_refreshes_and_delivers_before_the_delivered_token_dies(
         assert "L28_JOB_ONLY" not in given and not any(name.startswith("XDG_") for name in given)
     assert len(hub.environments()) == 2
     assert github.PERIOD <= github.LEEWAY < github.PERIOD * 6
-    work = github.Renew(gh=str(hub.gh), machines=_given(reached))
+    work = github.Renew(opted=_opted(False), gh=str(hub.gh), machines=_given(reached))
     due, ends = START, START + LIFE
     deliveries: list[str] = []
     ran: list[main.Job] = []
@@ -395,7 +402,7 @@ async def test_a_job_that_dies_between_github_s_answer_and_the_put_back_leaves_t
     hub.at(START + LIFE - 60)
     keys.gate = asyncio.Event()
     async with _context(tmp_path, keys) as ctx:
-        task = asyncio.create_task(github.Renew(gh=str(hub.gh), machines=_given(reached))(ctx))
+        task = asyncio.create_task(github.Renew(opted=_opted(False), gh=str(hub.gh), machines=_given(reached))(ctx))
         for _ in range(600):
             if keys.waiting:
                 break
@@ -425,17 +432,17 @@ async def test_a_refused_refresh_raises_the_sign_in_once_and_puts_nothing_back(t
     hub.at(START + LIFE - 60)
     async with _context(tmp_path, keys) as ctx:
         with pytest.raises(github.Failed, match="gh auth token exited 1: error connecting to api.github.com"):
-            await github.Renew(gh=str(down), machines=_given([]))(ctx)
+            await github.Renew(opted=_opted(False), gh=str(down), machines=_given([]))(ctx)
     assert len(keys.puts) == puts and store.GITHUB_REFUSED not in keys.kept
     async with _context(tmp_path, keys) as ctx:
-        assert await github.Renew(gh=str(hub.gh), machines=_given([]))(ctx) == "succeeded"
+        assert await github.Renew(opted=_opted(False), gh=str(hub.gh), machines=_given([]))(ctx) == "succeeded"
     keys.kept[store.GITHUB_LOGIN] = stale
     puts, calls = len(keys.puts), len(hub.calls())
     hub.at(START + 2 * LIFE - 60)
     for again in (False, True):
         async with _context(tmp_path, keys) as ctx:
             with pytest.raises(github.SignInAgain, match="sign in to GitHub on the controller again"):
-                await github.Renew(gh=str(hub.gh), machines=_given([]))(ctx)
+                await github.Renew(opted=_opted(False), gh=str(hub.gh), machines=_given([]))(ctx)
         assert len(hub.calls()) == calls + 1, again
     assert keys.puts[puts:] == [store.GITHUB_REFUSED]
     assert keys.kept[store.GITHUB_LOGIN] == stale and keys.kept[store.GITHUB_REFUSED] == github.digest(stale)
@@ -446,18 +453,22 @@ async def test_a_dead_token_on_a_machine_is_read_from_state_and_its_step_is_a_de
     tmp_path: Path, hub: GitHub, alpha: Machine, run_job: runs.Job
 ) -> None:
     """A machine given the controller's token, then the token past its eight hours: gh's status JSON exits 0 with
-    state error, which the probe reads; its line and attention item name a delivery, never gh's own refresh."""
+    state error, which the probe reads; its line and attention item name a delivery, or under the GitHub App opt-in a
+    mint now, never gh's own refresh."""
     keys = Keys()
     await _signed_in(tmp_path, hub, keys, [_machine(run_job, alpha)])
     hub.at(START + LIFE + 60)
     found = await layer2.read(_machine(run_job, alpha))
     assert (found.status, found.state, found.refused, found.ours) == (0, "error", True, True)
-    said = github.dead(alpha.identity, found)
+    said = github.dead(alpha.identity, found, app=False)
     assert said == github.deliver_said(alpha.identity) and "deliver" in said and "auth refresh" not in said
-    made = github.item(alpha.identity, found)
+    made = github.item(alpha.identity, found, app=False)
     assert made is not None and made.line["text"] == said and made.line["vm"] == alpha.identity
+    minted = github.item(alpha.identity, found, app=True)
+    assert minted is not None and minted.line["text"] == github.mint_said(alpha.identity)
+    assert names.MINT_GITHUB in github.mint_said(alpha.identity)
     hub.at(START + 60)
-    assert github.dead(alpha.identity, await layer2.read(_machine(run_job, alpha))) is None
+    assert github.dead(alpha.identity, await layer2.read(_machine(run_job, alpha)), app=True) is None
 
 
 @pytest.mark.anyio
@@ -475,7 +486,7 @@ async def test_a_run_with_nothing_to_refresh_writes_nothing_and_delivers_nothing
     own.write_text("[user]\n")
     untouchable: list[step.Context] = [SimpleNamespace(machine="ghost", settings={})]  # type: ignore[list-item]
     async with _context(tmp_path, keys) as ctx:
-        assert await github.Renew(gh=str(hub.gh), machines=_given(untouchable))(ctx) == "succeeded"
+        assert await github.Renew(opted=_opted(False), gh=str(hub.gh), machines=_given(untouchable))(ctx) == "succeeded"
     assert keys.puts == puts
     assert _events(tmp_path)[-1]["data"] == {"refreshed": False}
     assert sorted(str(path.relative_to(tmp_path / "private")) for path in (tmp_path / "private").rglob("*")) == [
@@ -517,7 +528,7 @@ async def test_each_machine_is_offered_the_token_by_its_own_choice_and_one_misse
 
     monkeypatch.setattr(step, "run_steps", checked)
     keys = Keys()
-    work = github.Renew(gh=str(hub.gh), machines=_given(reached), scopes=_scopes(()))
+    work = github.Renew(opted=_opted(False), gh=str(hub.gh), machines=_given(reached), scopes=_scopes(()))
     async with _context(tmp_path, keys, ran, signin=True) as ctx:
         with pytest.raises(github.Failed, match=f"the token was not delivered to {beta.identity}$"):
             await work(ctx)
@@ -556,7 +567,8 @@ async def test_a_stop_asked_while_gh_refreshes_waits_for_the_login_s_put(tmp_pat
     signed = len(_events(tmp_path))
     async with _context(tmp_path, keys, ran) as ctx:
         job = ran[0]
-        job.work, job.grace = {names.RENEW_GITHUB: github.Renew(gh=str(hub.gh), machines=_given([]))}, 5.0
+        renewing = github.Renew(opted=_opted(False), gh=str(hub.gh), machines=_given([]))
+        job.work, job.grace = {names.RENEW_GITHUB: renewing}, 5.0
         task = asyncio.create_task(job._worked())
         for _ in range(600):
             if keys.waiting:
@@ -571,7 +583,7 @@ async def test_a_stop_asked_while_gh_refreshes_waits_for_the_login_s_put(tmp_pat
     assert [event["kind"] for event in _events(tmp_path)[signed:]] == ["job.stop"]
     keys.gate = None
     async with _context(tmp_path, keys) as ctx:
-        assert await github.Renew(gh=str(hub.gh), machines=_given([]))(ctx) == "succeeded"
+        assert await github.Renew(opted=_opted(False), gh=str(hub.gh), machines=_given([]))(ctx) == "succeeded"
 
 
 ASKED = (
@@ -624,4 +636,6 @@ def test_the_kind_its_grant_its_lock_and_what_it_reads() -> None:
         asyncio.run(github.unwired(None))  # type: ignore[arg-type]
     with pytest.raises(github.Failed, match="github_login_scopes does not reach a job"):
         asyncio.run(github.unscoped(None))  # type: ignore[arg-type]
+    with pytest.raises(github.Failed, match="github_app does not reach a job"):
+        asyncio.run(github.unopted(None))  # type: ignore[arg-type]
     assert re.fullmatch(store.GH_EXPIRES.pattern, "2026-12-11T17:28:57.655501869Z")

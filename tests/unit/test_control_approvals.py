@@ -14,6 +14,7 @@ import asyncio
 import base64
 import contextlib
 import hashlib
+import inspect
 import json
 import sqlite3
 from collections.abc import AsyncIterator, Mapping, Sequence
@@ -239,7 +240,7 @@ LISTED = [
 def test_the_list_is_one_for_every_client_and_says_why_a_request_waits() -> None:
     """The list keys on the verb and its arguments, never the caller: a destroy, a change to the whole fleet with no
     names (configure or roles with none named), and the start of a stopped VM; --check changes nothing."""
-    assert [approvals.listed(verb, arguments) for verb, arguments, _ in LISTED] == [why for _, _, why in LISTED]
+    assert [approvals.listed(verb, given, approvals.OFF) for verb, given, _ in LISTED] == [w for _, _, w in LISTED]
     assert [approvals.listed(verb, given, approvals.UNREAD) for verb, given, _ in LISTED] == [w for _, _, w in LISTED]
 
 
@@ -253,11 +254,20 @@ APP_LISTED = [
     ("deploy", {"names": ["gamma", "beta"], "repos": "a"}, HELD, REPOSITORIES),
     ("deploy", {"names": ["gamma"], "repos": "a"}, approvals.UNREAD, REPOSITORIES),
     ("deploy", {"names": ["alpha"]}, HELD, None),
+    ("deploy", {"repos": "a"}, HELD, REPOSITORIES),
+    ("deploy", {"names": [], "repos": "a"}, HELD, REPOSITORIES),
+    ("deploy", {"repos": "a", "set": ["vm_default_name=alpha"]}, HELD, REPOSITORIES),
+    ("deploy", {"repos": "a"}, approvals.UNREAD, REPOSITORIES),
+    ("deploy", {"repos": "a"}, UNOPTED, None),
+    ("deploy", {"names": [], "only": "configure"}, HELD, approvals.Reason.FLEET),
+    ("deploy", {"names": ["al_pha"], "repos": "a"}, approvals.Fleet(True, frozenset({"al-pha"})), REPOSITORIES),
+    ("deploy", {"names": ["al-pha"], "repos": "a"}, approvals.Fleet(True, frozenset({"al_pha"})), REPOSITORIES),
     ("deploy", {"names": ["alpha"], "repos": "a", "check": True}, HELD, None),
     ("settings", {"setting_name": "github_projects", "value": "a,b"}, HELD, REPOSITORIES),
     ("settings", {"setting_name": "github_projects", "value": "a,b"}, UNOPTED, None),
     ("settings", {"setting_name": "github_projects_exclude", "reset": True}, HELD, REPOSITORIES),
     ("settings", {"setting_name": "github_app", "value": "false"}, HELD, REPOSITORIES),
+    ("settings", {"setting_name": "github_username", "value": "someoneelse"}, HELD, REPOSITORIES),
     ("settings", {"setting_name": "github_app", "value": "true"}, UNOPTED, None),
     ("settings", {"setting_name": "edit"}, HELD, REPOSITORIES),
     ("settings", {"setting_name": "github_projects"}, HELD, None),
@@ -266,16 +276,20 @@ APP_LISTED = [
 
 
 def test_under_the_github_app_opt_in_a_change_to_what_a_machine_s_token_reaches_waits() -> None:
-    """Off, no change to a repository list waits; on, a later list for a machine the fleet holds does, a first list
-    does not, and so do github_projects and github_projects_exclude, which widen every machine with no list of its own,
-    and the opt-in turned off. Unread, the opt-in is taken for on and every name for a machine held. The opt-in is one
-    setting of the fleet's, off by default, which no agent may change and the renewal reads."""
+    """Off, no change to a repository list waits; on, a later list for a machine the fleet holds does (- and _ alike),
+    and one naming none, the default VM; a first list does not; github_projects, github_projects_exclude,
+    github_username and the opt-in turned off wait. Unread, the opt-in is on and every name held; listed is never told
+    the opt-in is off by leaving the fleet out. The opt-in is the fleet's, off by default, no agent's to change, and
+    its description names what waits."""
     said = [approvals.listed(verb, arguments, fleet) for verb, arguments, fleet, _ in APP_LISTED]
     assert said == [why for *_, why in APP_LISTED]
     assert asyncio.run(approvals.unread()) is approvals.UNREAD
     row = registry.row(github.APP)
     assert (row.type, row.default, row.agent, row.name in confirm.ALLOWED) == ("bool", False, False, False)
     assert set(approvals.WIDENS) <= {each.name for each in registry.rows()}
+    named = (*(approvals.WIDENS - {github.APP}), "settings edit", "deploy --repos")
+    assert all(name in row.description for name in named)
+    assert inspect.signature(approvals.listed).parameters["fleet"].default is inspect.Parameter.empty
 
 
 DIFFERS = [
@@ -735,10 +749,13 @@ async def test_a_later_repository_list_waits_under_the_opt_in_and_only_a_person_
     tmp_path: Path,
 ) -> None:
     """Off, a list for a machine the fleet holds is admitted with no approval; on, an agent's waits, a first list for a
-    machine not yet held does not, the agent cannot give the approval, and the person's passkey admits it."""
+    machine not yet held does not, the agent cannot give the approval, and the person's passkey admits it. The fleet
+    is read for a request that gives repos alone."""
     fleet = [UNOPTED]
+    read_for: list[str] = []
 
     async def read() -> approvals.Fleet:
+        read_for.append("read")
         return fleet[0]
 
     async with _service(tmp_path, read) as service:
@@ -748,6 +765,7 @@ async def test_a_later_repository_list_waits_under_the_opt_in_and_only_a_person_
         fleet[0] = HELD
         approval = _approval(await service.ask("deploy", AGENT, request_id="a1", names=["alpha"], repos="a,b"))
         first = await service.ask("deploy", AGENT, request_id="a2", names=["gamma"], repos="c")
+        plain = await service.ask("deploy", AGENT, request_id="a3", names=["delta"])
         challenge = await _challenge(service, approval)
         by_agent = await service.ask(
             approvals.APPROVE, _caller("agent1"), approval=approval, response=soft.asserted(challenge, 0)
@@ -756,6 +774,7 @@ async def test_a_later_repository_list_waits_under_the_opt_in_and_only_a_person_
         acts = await service.rows("SELECT outcome, approval, detail FROM audit WHERE operation = 'deploy'")
     assert unopted["result"] == {"id": service.unit.started[0], "state": "running"}
     assert first["result"] == {"id": service.unit.started[1], "state": "running"}
+    assert plain["result"] == {"id": service.unit.started[2], "state": "running"} and len(read_for) == 3
     assert _code(by_agent) == "method.not_admitted"
-    assert given["result"] == {"approval": approval, "id": service.unit.started[2], "state": "running"}
+    assert given["result"] == {"approval": approval, "id": service.unit.started[3], "state": "running"}
     assert (approvals.REQUIRED, approval, "repositories") in acts

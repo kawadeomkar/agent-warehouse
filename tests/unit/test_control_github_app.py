@@ -30,7 +30,7 @@ import pytest
 from aw_machine import Machine, filed, machine, ssh_stand_in, target
 from harness import FAKES, REPO, _start, _stop
 from pki import proxmox_pki
-from test_control_github import JOB, _context, _delivered, _events, _given, _scopes, _signed_in, stood_in
+from test_control_github import JOB, _context, _delivered, _events, _given, _opted, _scopes, _signed_in, stood_in
 from test_control_github import Keys as Renewing
 
 from claude_vm.control import names
@@ -247,15 +247,16 @@ async def test_a_mint_gives_its_machine_a_token_that_reaches_only_its_listed_rep
         ({"vm_repos": ["alpha", "nosuch"]}, "does not hold every repository"),
     )
     for over, expected in unminted:
+        unheld = _machine(run_job, alpha, fake, **over)
         async with _context(tmp_path, keys, machine=alpha.identity) as ctx:
             with pytest.raises(github.Failed, match=expected):
-                await github_app.Mint(machine=_reaching(_machine(run_job, alpha, fake, **over)))(ctx)
+                await github_app.Mint(opted=_opted(True), machine=_reaching(unheld))(ctx)
     assert not (alpha.home / ".config" / "gh" / "fake-token").exists()
     keys.asked.clear()
     reached = _machine(run_job, alpha, fake, vm_repos=["alpha", "Zeta"])
     ran: list[main.Job] = []
     async with _context(tmp_path, keys, ran, machine=alpha.identity) as ctx:
-        assert await github_app.Mint(machine=_reaching(reached))(ctx) == "succeeded"
+        assert await github_app.Mint(opted=_opted(True), machine=_reaching(reached))(ctx) == "succeeded"
     first = _held(alpha)
     assert fake.reached(first) == ["alpha", "Zeta"]
     assert keys.asked == [("secret.get", store.GITHUB_APP_ID), ("sign.jwt", store.GITHUB_APP_KEY)]
@@ -270,7 +271,7 @@ async def test_a_mint_gives_its_machine_a_token_that_reaches_only_its_listed_rep
     assert first not in written and "ghs_" not in written and "eyJ" not in written
     later = _machine(run_job, alpha, fake, vm_repos=["fresh"])
     async with _context(tmp_path, keys, machine=alpha.identity) as ctx:
-        assert await github_app.Mint(machine=_reaching(later))(ctx) == "succeeded"
+        assert await github_app.Mint(opted=_opted(True), machine=_reaching(later))(ctx) == "succeeded"
     assert _held(alpha) != first and fake.reached(_held(alpha)) == ["fresh"]
 
 
@@ -278,27 +279,33 @@ async def test_a_mint_gives_its_machine_a_token_that_reaches_only_its_listed_rep
 async def test_under_the_opt_in_the_renewal_leaves_a_minted_machine_its_token_and_offers_it_again_once_off(
     tmp_path: Path, fake: Fake, alpha: Machine, run_job: runs.Job, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Off, the renewal's sign-in gives alpha the controller's login; on, the mint gives it its narrowed token, which a
-    renewal asked to deliver leaves where it is, offering the login's to no machine and forgetting alpha in its record;
-    off again, the next renewal, with nothing to refresh, offers alpha the login's token."""
+    """Off, the renewal's sign-in gives alpha the controller's login; on, the mint gives it its narrowed token. Under
+    the opt-in, read from the fleet and never from a machine's settings, a renewal that reaches no machine forgets
+    alpha in its record all the same, and the periodic renewal and one asked to deliver each leave alpha its minted
+    token, offering the login's to no machine; off again, the next renewal, with nothing to refresh, offers alpha the
+    login's token."""
     hub, renewing = stood_in(tmp_path, monkeypatch), Renewing()
-    off = _machine(run_job, alpha, fake, vm_repos=["alpha"])
-    on = _machine(run_job, alpha, fake, vm_repos=["alpha"], github_app=True)
-    await _signed_in(tmp_path, hub, renewing, [off])
+    reached = _machine(run_job, alpha, fake, vm_repos=["alpha"])
+    await _signed_in(tmp_path, hub, renewing, [reached])
     login = renewing.kept[store.GITHUB_ACCESS]
     assert _held(alpha) == login
     keys = Keys({store.GITHUB_APP_ID: APP, store.GITHUB_APP_KEY: fake.key})
     async with _context(tmp_path, keys, machine=alpha.identity) as ctx:
-        assert await github_app.Mint(machine=_reaching(on))(ctx) == "succeeded"
+        assert await github_app.Mint(opted=_opted(True), machine=_reaching(reached))(ctx) == "succeeded"
     minted, said = _held(alpha), len(_events(tmp_path))
-    async with _context(tmp_path, renewing, deliver=True) as ctx:
-        assert await github.Renew(gh=str(hub.gh), machines=_given([on]), scopes=_scopes(()))(ctx) == "succeeded"
+    async with _context(tmp_path, renewing) as ctx:
+        assert await github.Renew(gh=str(hub.gh), machines=_given([]), opted=_opted(True))(ctx) == "succeeded"
+    assert github.given(renewing.kept[store.GITHUB_DELIVERED], Secret(login)) == frozenset()
+    on = github.Renew(gh=str(hub.gh), machines=_given([reached]), scopes=_scopes(()), opted=_opted(True))
+    for asked in ({}, {"deliver": True}):
+        async with _context(tmp_path, renewing, **asked) as ctx:
+            assert await on(ctx) == "succeeded"
     assert _held(alpha) == minted and fake.reached(minted) == ["alpha"]
     assert _delivered(_events(tmp_path)[said:]) == []
-    assert github.given(renewing.kept[store.GITHUB_DELIVERED], Secret(login)) == frozenset()
     said = len(_events(tmp_path))
+    off = github.Renew(gh=str(hub.gh), machines=_given([reached]), scopes=_scopes(()), opted=_opted(False))
     async with _context(tmp_path, renewing) as ctx:
-        assert await github.Renew(gh=str(hub.gh), machines=_given([off]), scopes=_scopes(()))(ctx) == "succeeded"
+        assert await off(ctx) == "succeeded"
     assert _delivered(_events(tmp_path)[said:]) == [(alpha.identity, "took")] and _held(alpha) == login
 
 
@@ -376,8 +383,8 @@ def test_the_kind_its_grant_its_lock_and_what_it_reads() -> None:
 @pytest.mark.anyio
 async def test_nothing_is_signed_or_minted_for_a_machine_off_with_no_list_or_not_the_one_named(tmp_path: Path) -> None:
     """A machine whose github_auth is off is given nothing and said so; one with no list fails naming why; one reached
-    that is not the one named fails: in each the key holder is asked nothing. With no App kept the mint says what puts
-    it."""
+    that is not the one named fails; with the fleet's opt-in off the mint refuses saying so: in each the key holder is
+    asked nothing. With no App kept the mint says what puts it."""
     keys = Keys({store.GITHUB_APP_ID: APP})
     cases = (
         ({"github_auth": False}, "m", "succeeded"),
@@ -386,13 +393,17 @@ async def test_nothing_is_signed_or_minted_for_a_machine_off_with_no_list_or_not
     )
     for settings, identity, expected in cases:
         reached = SimpleNamespace(machine=identity, settings=settings)
-        work = github_app.Mint(machine=_reaching(reached))  # type: ignore[arg-type]
+        work = github_app.Mint(opted=_opted(True), machine=_reaching(reached))  # type: ignore[arg-type]
         async with _context(tmp_path, keys, machine="m") as ctx:
             if expected == "succeeded":
                 assert await work(ctx) == expected
             else:
                 with pytest.raises(github.Failed, match=expected):
                     await work(ctx)
+    listed = SimpleNamespace(machine="m", settings={"github_username": OWNER, "github_projects": ["a"]})
+    async with _context(tmp_path, keys, machine="m") as ctx:
+        with pytest.raises(github.Failed, match=r"opt-in is off \(github_app\).*nothing is minted for m"):
+            await github_app.Mint(opted=_opted(False), machine=_reaching(listed))(ctx)  # type: ignore[arg-type]
     assert keys.asked == []
     off = [event for event in _events(tmp_path) if event["kind"] == "github.delivered"]
     assert [(event["machine"], event["data"]["outcome"]) for event in off] == [("m", "off")]
@@ -400,7 +411,7 @@ async def test_nothing_is_signed_or_minted_for_a_machine_off_with_no_list_or_not
         reached = SimpleNamespace(machine="m", settings={"github_username": OWNER, "github_projects": ["a"]})
         async with _context(tmp_path, Keys(kept), machine="m") as ctx:
             with pytest.raises(github.Failed, match="no GitHub App is kept.*github_app_id.*github_app_key"):
-                await github_app.Mint(machine=_reaching(reached))(ctx)  # type: ignore[arg-type]
+                await github_app.Mint(opted=_opted(True), machine=_reaching(reached))(ctx)  # type: ignore[arg-type]
 
 
 TOKEN = "ghs_" + "a" * 36

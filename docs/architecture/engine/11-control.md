@@ -234,16 +234,20 @@ off is given nothing. Each machine's base run is registered with the job first, 
 step's children, and each machine's event says what it did: took the token, kept a login of its own, off, or failed,
 with its next step. The store keeps a record of the machines whose delivery of the current token ended (its SHA-256,
 then their keys), and every renewal offers the token to each running machine not in it, refreshed or not, so a machine
-missed by a refresh's delivery has it at the next run. A machine under the GitHub App opt-in (`github_app`, below) is
-offered nothing, since its token is the App's narrowed mint and the login's would reach every repository the owner
-does, and the record forgets it, so that once the opt-in is off the next renewal offers it the login's token again. A
+missed by a refresh's delivery has it at the next run. The renewal reads the fleet's GitHub App opt-in (`github_app`,
+below) once, through its port `opted`, just before it delivers, never a machine's own settings: while it is on, no
+machine is offered the login's token, since each one's token is the App's narrowed mint and the login's would reach
+every repository the owner does, and the record forgets every machine, reached or not, so that once the opt-in is off
+the next renewal offers each the login's token again. Two edges stay across a turn of it: a renewal that read it off
+just before it was turned on can put the login's token over a mint made since, until the next mint (`PERIOD`, twenty
+minutes); and a mint under way as it is turned off leaves its token until the next renewal, within five minutes. A
 refusal of the spent refresh token, after which gh deletes the
 credential from its copy, puts nothing of that copy back: the refused login's digest is kept, and every later renewal
 ends saying to sign in to GitHub again without presenting it; a gh that fails otherwise, its copy as it was, fails the
 job and keeps nothing as refused. A run with nothing to refresh and no machine to offer it to writes nothing and
 delivers nothing, unless asked to deliver. A machine's gh records no expiry for a delivered token, and its status JSON
 exits 0 on a dead one, so a machine's dead token is read from gh's `state`, and its line and attention item name a
-renewal that delivers, never gh's own refresh, which starts a sign-in outside the controller. The first sign-in is gh's
+renewal that delivers, or under the opt-in a mint now (`mint_said`), never gh's own refresh, which starts a sign-in outside the controller. The first sign-in is gh's
 device flow on the controller, a renewal with `signin`, its code and GitHub's page events of an observed sign-in whose
 machine is the controller; it asks `read:public_key` on top of gh's own scopes, as X34's logins did, so that the
 brokered chain is another login than any the owner makes with gh by hand, and the fleet's `github_login_scopes`. What a
@@ -300,7 +304,8 @@ sends), and the job finds the App's installation on the account `github_username
 token with GitHub's two calls ([§16.7](7-vendors.md)), the repositories named in the request and the answer refused
 unless it names exactly those. Both calls go to the App's own API, `github_app_api_url` (github.com's by default), a
 setting no agent may change, never to `github_projects_api_url`, which only lists. With no App kept, the App not
-installed on that account, or a repository the installation lacks, the job fails saying which, with its next step. It
+installed on that account, or a repository the installation lacks, the job fails saying which, with its next step;
+with the opt-in off, read through the same port `opted` before anything else, it mints nothing and fails saying so. It
 offers the token to gh on that machine by the renewal's step, under the method `auto`, the machine's base run
 registered first, and a failed delivery's next step is a mint now; a machine whose `github_auth` is off is given
 nothing, and nothing is signed. The token and the JWT are struck from the job's words. A mint holds a lock of its own,
@@ -412,12 +417,18 @@ Approvals are `lib/claude_vm/control/service/approvals.py`. A request on the lis
 asked: an agent asks exactly where the page or a terminal does, and can never give one. The list keys on the verb and
 its arguments: a destroy, a change to the whole fleet with no names (`deploy --only configure` or `--tags` with no
 name), the start of a stopped VM (`--start`), and, while the GitHub App opt-in is on, a change to the repositories a
-machine's token reaches: `deploy --repos` naming a machine the fleet holds (a first list, for a machine it does not
-hold yet, is no change), a change to `github_projects` or `github_projects_exclude`, which widens every machine with no
-list of its own, the opt-in turned off, which hands every machine the controller's login, and the settings opened to
-edit. The list reads the opt-in and the fleet's machines through the `fleet` port at each ask; until the service's
-wiring reads them (L46) it takes the opt-in for on and every machine named for one the fleet holds, so such a request
-waits rather than passes. Each later operation on the list (releasing a machine, a credential, a device, a listed
+machine's token reaches: `deploy --repos` naming a machine the fleet holds, `-` and `_` alike as a run takes a name (a
+first list, for a machine it does not hold yet, is no change), or naming none, which reaches the default VM, whichever
+the fleet's `vm_default_name` or the request's own `--set` names; a change to `github_projects`, which widens every
+machine with no list of its own, or to `github_projects_exclude`, subtracted from every machine's list, its own
+included; a change to `github_username`, which moves every mint to another account's installation; the opt-in turned
+off, which hands every machine the controller's login; and the settings opened to edit. The list reads the opt-in and
+the fleet's machines through the `fleet` port at the ask, and only for the rows that use them (a deploy that gives
+`repos`, and `settings`): the machines are every VM the fleet's pools hold at that ask, a half-made one included, never
+a document read earlier, since an unlisted request is admitted on that answer while its job acts later; that a job
+refuses a first list's `--repos` for a VM that exists by the time it runs is the card's that makes `deploy` a job kind.
+Until the service's wiring reads them (L46) the port takes the opt-in for on and every machine named for one the fleet
+holds, so such a request waits rather than passes. Each later operation on the list (releasing a machine, a credential, a device, a listed
 setting, the controller's upgrade or reboot) adds its row with the card that adds the operation. Jobs ask the list through their gate before they admit: the first
 ask writes the approval, an ID, the canonical operation (its method, verb and arguments, every machine's name, identity
 and VMID, and the device that asked, as canonical JSON), its SHA-256 digest, a 32-byte nonce and an expiry five minutes

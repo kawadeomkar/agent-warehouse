@@ -50,6 +50,10 @@ UNHELD: Final = (
     "the GitHub App's installation on {owner}'s account does not hold every repository {machine} lists: add them to"
     " the installation, or take them out of the list, then mint again"
 )
+UNOPTED: Final = (
+    "the GitHub App opt-in is off (github_app): the controller's GitHub login is each machine's token, so nothing is"
+    " minted for {machine}; turn github_app on to mint"
+)
 UNDELIVERED: Final = (
     "{machine}: the token the GitHub App minted for it was not delivered: a mint now ({mint}) gives it another"
 )
@@ -84,16 +88,19 @@ def opened(machine: Machine) -> GitHub:
 
 @dataclass(frozen=True)
 class Mint:
-    """The kind's work: the one machine the mint names, as a layer-2 context riding the job's control directory, and
-    the client of GitHub's API for it."""
+    """The kind's work: the one machine the mint names, as a layer-2 context riding the job's control directory, the
+    client of GitHub's API for it, and the fleet's github_app, without which nothing is minted."""
 
     machine: Reached = unwired
     client: Client = opened
+    opted: github.Opted = github.unopted
 
     async def __call__(self, ctx: Context) -> str:
         import asyncio
 
         identity = asked(ctx.arguments)
+        if not await self.opted(ctx):
+            raise github.Failed(UNOPTED.format(machine=identity))
         reached = await self.machine(ctx)
         if reached.machine != identity:
             raise github.Failed("the machine reached is not the one the mint names")
