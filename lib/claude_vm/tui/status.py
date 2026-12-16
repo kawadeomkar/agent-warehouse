@@ -20,7 +20,7 @@ WIDTH = 100
 # The widest a VM's name is drawn, in every section: so a row fits WIDTH with every cell at its widest.
 NAME_WIDTH = 13
 # §16.3
-LAN_LEAST, LAN_MOST = 14, 41
+LAN_LEAST, LAN_MOST = 14, 17
 
 
 # ------------------------------------------------------------------------------------------------- the text ----
@@ -315,7 +315,9 @@ def _access_lines(model: Part) -> list[Line]:
         lan = vm.get("address") or ("stopped" if state == "stopped" else "—")
         if model.get("fleet_pending") and not vm.get("address") and state == "running":
             lan = PENDING
-        row = [seg(f" {_short(vm['name'], nw):<{nw}}   "), *_cell(lan, lan_width, "d" if not vm.get("address") else "")]
+        # §16.3
+        lan_cell = _cell(lan, lan_width - 1, "d" if not vm.get("address") else "")
+        row = [seg(f" {_short(vm['name'], nw):<{nw}}   "), *lan_cell, seg(" ")]
         if aliases and model.get("fleet_pending"):
             row += [seg(f"{PENDING:<{alias_width}}", "c")]
         elif aliases:

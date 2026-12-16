@@ -101,12 +101,13 @@ def printed_line(settings: Part, key: str, default: str, name: object = "") -> s
     return printed.replace(LINE_NAME, shlex.quote(str(name))) if name else printed
 
 
-def aliases_line(on: str) -> str:
+def aliases_line(on: str, name: str = "") -> str:
     """The aliases' line where the settings give none: deploy --only ssh-config as aw's printer writes it, then on,
-    the host's flag."""
+    the host's flag; of the machine called name alone where name is given, which opens no host."""
     from ..schema import printer
 
-    return printer.line("deploy", {"only": "ssh-config"}, refused=False, host_flag="") + on
+    values = {"names": [name], "only": "ssh-config"} if name else {"only": "ssh-config"}
+    return printer.line("deploy", values, refused=False, host_flag="") + on
 
 
 def _proxmox_way(settings: Part) -> str:
@@ -734,8 +735,8 @@ def _drift_item(vm: Part, drift: Part, settings: Part) -> Record | None:
 
 
 def _vm_items(vm: Part, settings: Part, live: bool) -> list[Record]:
-    """The attention items of one VM, from what was read of it: none of a machine read over SSH alone, which has no
-    Proxmox half."""
+    """The attention items of one VM, from what was read of it; of a machine read over SSH alone, which has no Proxmox
+    half, its alias's alone (_unaliased)."""
     items: list[Record] = []
     if vm.get("kind") == "machine":
         return _unaliased(vm, settings)
@@ -812,7 +813,11 @@ def _unaliased(vm: Part, settings: Part) -> list[Record]:
         return []
     if not vm.get("address") or vm.get("state") != "running":
         return []
-    line = printed_line(settings, "ssh_config", aliases_line(_host_flag(settings)))
+    if _is_machine(vm):
+        # §16.3
+        line = aliases_line("", str(vm.get("name")))
+    else:
+        line = printed_line(settings, "ssh_config", aliases_line(_host_flag(settings)))
     return [_item("todo", vm.get("name"), "it has no SSH alias", line)]
 
 
@@ -1134,6 +1139,8 @@ def _ssh_items(vm: Part, settings: Part, live: bool, now: float) -> list[Record]
         more, defaults = int(keys.get("unlisted_more") or 0), bool(keys.get("defaults")) and not said
         add("todo", unlisted_keys(list(unlisted), line, more, defaults))
     unread = ssh.get("unread") or {}
+    # §16.3
+    system_asked = not machine or _system_asked(settings)
     for part, said in (
         ("system", "its system"),
         ("claude", "Claude Code"),
@@ -1141,9 +1148,9 @@ def _ssh_items(vm: Part, settings: Part, live: bool, now: float) -> list[Record]
         ("tailscale", "Tailscale"),
         ("work", "its checkouts"),
     ):
-        if unread.get(part):
+        if unread.get(part) and (part != "system" or system_asked):
             add("unread", f"{said} was not read: {unread[part]}")
-    system = ssh.get("system")
+    system = ssh.get("system") if system_asked else None
     if system:
         if (system.get("unread") or {}).get("upgrades"):
             add("unread", f"apt's upgrades were not read: {system['unread']['upgrades']}")
@@ -1288,6 +1295,14 @@ def _storage_items(storages: Iterable[Part]) -> list[Record]:
                     "free space on it, or move disks off it",
                 )
     return items
+
+
+def _system_asked(settings: Part) -> bool:
+    """Whether the run's sections ask a VM's system part (found.py's parts_wanted), which a machine's row reads under
+    vms too: its items are said only where they do."""
+    from . import found
+
+    return "system" in found.parts_wanted(status_sections(settings.get("sections")))
 
 
 def _listed_machine(vm: Record, parts: Part, ssh_wanted: bool, live: bool) -> Record:

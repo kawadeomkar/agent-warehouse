@@ -571,9 +571,11 @@ def _machine(name: str, address: str, port: int = 22, alias: bool | None = None)
     return status_pool.Listed._row({**one, "user": "me", "port": port, "alias": alias})
 
 
-def _read(*rows: dict, ssh: dict, aliases: bool = True, fleet: dict | None = None) -> dict:
-    """The report of rows, each read as ssh says, in a fleet whose aliases are on or off, drawn by every section."""
-    settings = {**AW_SETTINGS, "sections": list(model.SECTIONS)}
+def _read(
+    *rows: dict, ssh: dict, aliases: bool = True, fleet: dict | None = None, sections: tuple[str, ...] = model.SECTIONS
+) -> dict:
+    """The report of rows, each read as ssh says, in a fleet whose aliases are on or off, drawn by sections."""
+    settings = {**AW_SETTINGS, "sections": list(sections)}
     whole = {**(fleet or {}), "settings": settings, "vms": [*(fleet or {}).get("vms", []), *rows]}
     whole["aliases"] = [] if aliases else None
     found = {"localhost": {"fleet": whole}, **{row["name"]: {"ssh": ssh} for row in rows}}
@@ -582,9 +584,9 @@ def _read(*rows: dict, ssh: dict, aliases: bool = True, fleet: dict | None = Non
 
 def test_a_machine_s_ssh_lines_name_its_alias_and_one_with_none_is_said_with_the_line_that_writes_it() -> None:
     """X23 case 7: where the managed SSH config holds a listed machine's alias of this fleet's, the lines that say ssh
-    to it name the alias, which carries its identity, its key file and its route; one with none is said, with the
-    aliases' line, and its lines name its account and address. With the aliases off, none is said. X23's low: no line
-    of a machine names --tags, since status reads no adoption marker: its configure, whole, adopts it on a y first."""
+    to it name the alias, which carries its identity, its key file and its route; one with none is said, with its own
+    aliases' line, which opens no host (review 526), and its lines name its account and address; with the aliases off,
+    none is said. X23's low: no line of a machine names --tags, as status reads no adoption marker."""
     claude = {"installed": False, "remote_control_wanted": True, "service": FAILED}
     reached = {"reached": True, "system": {"security": 2}, "claude": claude}
     pi, nas = _machine("pi", "pi.example.test", 2222, True), _machine("nas", "198.51.100.110", alias=False)
@@ -593,7 +595,7 @@ def test_a_machine_s_ssh_lines_name_its_alias_and_one_with_none_is_said_with_the
     commands = [item["command"] for item in report["attention"]]
     assert said[("pi", "2 security upgrades wait to be installed")] == "ssh -t pi sudo apt-get upgrade", said
     assert said[("nas", "2 security upgrades wait to be installed")] == "ssh -t me@198.51.100.110 sudo apt-get upgrade"
-    assert said[("nas", "it has no SSH alias")] == "aw deploy --only ssh-config", said
+    assert said[("nas", "it has no SSH alias")] == "aw deploy nas --only ssh-config", said
     assert ("pi", "it has no SSH alias") not in said, said
     assert said[("pi", "Claude Code is not installed")] == "aw deploy pi --only configure", said
     claude["installed"] = True
@@ -610,16 +612,23 @@ def test_a_machine_s_ssh_lines_name_its_alias_and_one_with_none_is_said_with_the
 
 def test_a_machine_s_access_row_names_its_alias_and_holds_its_address_and_a_fleet_with_no_host_has_no_storage() -> None:
     """X23's lows: an address of 14 or 15 characters ran into the next column, and a fleet with no Proxmox host said
-    a template; the ACCESS row of a machine names its alias where it has one (aw code, the hint below, goes there)."""
+    a template; the ACCESS row of a machine names its alias where it has one (aw code, the hint below, goes there). A
+    longer host name is cut, so the tailnet column stays within the report's width (review 526)."""
+    far = "a-long-host-name-of-a-machine.example.test"
     rows = [_machine("pi", "pi.example.test", alias=True), _machine("nas", "198.51.100.110", alias=False)]
+    rows.append(_machine("far", far, alias=True))
     hostless = model.status_fleet([], aliases=[], settings={}, hostless=True)
-    report = _read(*rows, ssh={"reached": True}, fleet=hostless)
+    tailnet = {"case": "unmanaged", "backend": "Running", "dns_name": "far-machine.tail0000.ts.net"}
+    tailnet["ipv4"] = "100.64.0.1"
+    report = _read(*rows, ssh={"reached": True, "tailscale": tailnet}, fleet=hostless)
     assert report["template"] == {}, report["template"]
     text = view.status_text(report, lines=status_inputs.lines(""))
     assert "STORAGE" not in text and "template" not in text, text
     access = text[text.index("ACCESS") :].splitlines()
     assert [line for line in access if re.match(r" pi +pi\.example\.test {2,}pi ", line)], access
     assert [line for line in access if re.match(r" nas +198\.51\.100\.110 {2,}none", line)], access
+    [row] = [line for line in access if line.startswith(" far ") and f" {far[:14]}" in line]
+    assert f" {far[:14]}…  far " in row and row.endswith("  100.64.0.1  unmanaged") and len(row) <= view.WIDTH, row
     with_host = _read(*rows, ssh={"reached": True}, fleet=model.status_fleet([], settings={}))
     assert "template" in view.status_text(with_host, lines=status_inputs.lines(""))
 
@@ -645,7 +654,8 @@ def test_status_reads_a_machine_s_alias_as_the_aliases_write_and_own_it() -> Non
 
 def test_the_vms_section_alone_reads_a_machine_s_system_but_never_apt_s_upgrades() -> None:
     """X23's low: --only vms showed every machine unknown. vms reads a listed machine, whose row is its probe's: its
-    system, but apt's simulation, which only the system and work sections ask, and no VM is dialled for it."""
+    system, but apt's simulation, which only the system and work sections ask, and no VM is dialled for it. Its system
+    items are said only where the run asks that part, and sign-ins alone read none of it (review 526)."""
     asked = {"user": "me", "limit": 25, "system": {"upgrades": True}, "claude": {"unit": "u"}}
     run = SimpleNamespace(sections=["vms"], known={})
     sections = engine.Run.machine_sections(run)
@@ -655,6 +665,15 @@ def test_the_vms_section_alone_reads_a_machine_s_system_but_never_apt_s_upgrades
     assert not model.status_listed_read(["storage", "capacity"])
     run.sections = ["vms", "system"]
     assert engine.Run.asked(run, {"asked": asked}, "pi/machine", engine.Run.machine_sections(run))["system"]["upgrades"]
+    run.sections = ["sign-ins"]
+    assert engine.Run.machine_sections(run) == ["sign-ins"]
+    reboot = {"reached": True, "system": {"reboot_required": True, "uptime": 60}, "unread": {"system": "it failed"}}
+    for sections, said in ((("vms",), False), (("vms", "system"), True)):
+        report = _read(_machine("pi", "pi.example.test", alias=True), ssh=reboot, sections=sections)
+        texts = [item["text"] for item in report["attention"]]
+        assert any(text.startswith("waits for a reboot") for text in texts) is said, (sections, texts)
+        assert ("its system was not read: it failed" in texts) is said, (sections, texts)
+        assert report["vms"][0]["uptime"] == 60, report["vms"]
 
 
 def test_a_machine_s_role_lines_name_its_whole_configure_and_its_gh_line_its_alias() -> None:

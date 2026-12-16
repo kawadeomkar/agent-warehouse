@@ -154,8 +154,9 @@ BUILT = "the template gets it when it is built: one that exists stays as it is"
 # §16.10
 KEYS_ROWS = frozenset({"vm_ssh_public_keys"})
 KEYS = (
-    "{deploy} puts each key it lists that is missing on the account SSH reaches, a VM's and an adopted machine's"
-    " alike, and takes none off ({remove} does); a new VM gets them when it is created"
+    "{vms} puts each key it lists that is missing on every VM's account, and the same with an adopted machine's name on"
+    " that machine's; each takes one off only with --remove-key, as {remove} does on a machine; a new VM gets them when"
+    " it is created"
 )
 NEXT_RUN = "the next run uses it"
 # edit's sentences.
@@ -881,13 +882,13 @@ def applies(name: str, host_flag: str) -> list[str]:
     roles |= {role for role, read in READ_BY.items() if name in read}
     found = []
     configured = [role for role in CONFIGURED if role in roles]
-    if configured:
-        deploy = Line("deploy", {"only": "configure", "tags": ",".join(configured)}, host_flag=host_flag)
+    deploy = Line("deploy", {"only": "configure", "tags": ",".join(configured)}, host_flag=host_flag)
+    if configured and name not in KEYS_ROWS:
         found.append(said(CONFIGURES, {"deploy": deploy}))
     if name in KEYS_ROWS:
-        configure = Line("deploy", {"only": "configure"}, host_flag=host_flag)
-        remove = Line("deploy", {"only": "configure", "remove_key": PLACEHOLDER}, host_flag=host_flag)
-        found.append(said(KEYS, {"deploy": configure, "remove": remove}))
+        vms = deploy if configured else Line("deploy", {"only": "configure"}, host_flag=host_flag)
+        remove = Line("deploy", {"names": PLACEHOLDER, "only": "configure", "remove_key": PLACEHOLDER}, host_flag="")
+        found.append(said(KEYS, {"vms": vms, "remove": remove}))
     elif "proxmox_vm" in roles:
         found.append(said(CREATED, {"status": _STATUS}))
     if "proxmox_template" in roles:
