@@ -4,13 +4,14 @@ lib/claude_vm/cli/dispatch.py (docs/architecture/engine/11-control.md §16.11, c
 Where the fleet's record names a controller, every verb but init and install is asked of it: a job's verb as its method
 with a fresh request_id, followed by sequence number to its end and exiting as the run would at a computer; cancel as
 job.cancel; logs <job> --follow as job.follow. The client reaches the controller by its state folder, the account's
-alone, over one ssh connection with a fixed option list ahead of the person's config (the keepalives X10 asked for
-among them), one session a call, hello first. A connection that ends is opened again and followed from the last number
-drawn; the first Ctrl-C sends job.cancel and keeps following, the second stops following.
+alone, over one ssh connection reading no config (-F none) with a fixed option list (the keepalives X10 asked for
+among them) on a master one key's alone, one session a call, hello first. A connection that ends is opened again and
+followed from the last number drawn; the first Ctrl-C sends job.cancel and keeps following, the second stops following.
 """
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import io
 import json
@@ -55,8 +56,8 @@ def _ended(state_: str, job: str = JOB) -> dict[str, object]:
 
 class Fake:
     """A session stood in, in this process: each call recorded and answered from answers (an exception raised, a
-    KeyboardInterrupt the first time alone), each notice the next of notices, a Ctrl-C at each count in interrupts, and
-    Lost once notices run out."""
+    KeyboardInterrupt the first time alone), a write failed once by sends, each notice the next of notices, a Ctrl-C at
+    each count in interrupts, and Lost once notices run out."""
 
     def __init__(
         self,
@@ -64,8 +65,10 @@ class Fake:
         answers: Mapping[str, object] | None = None,
         interrupts: tuple[int, ...] = (),
         extensions: tuple[str, ...] = (follow.CANCEL,),
+        sends: Mapping[str, BaseException] | None = None,
     ) -> None:
         self.hello = transport.Hello("3.1.0", 1, frozenset(extensions))
+        self.sends = dict(sends or {})
         self.notices = list(notices)
         self.answers = dict(answers or {})
         self.interrupts = set(interrupts)
@@ -75,6 +78,8 @@ class Fake:
         self.ended = False
 
     def send(self, method: str, params: Mapping[str, object]) -> int:
+        if method in self.sends:
+            raise self.sends.pop(method)
         self.calls.append((method, dict(params)))
         return len(self.calls)
 
@@ -110,13 +115,20 @@ def _controller(folder: Path) -> state.Controller:
     return state.Controller(CONTROLLER, ADDRESS, "laptop1", folder)
 
 
+def _keyed(folder: Path, key: bytes = b"the device's key\n", device: str = "laptop1") -> state.Controller:
+    """A controller whose state folder is made, with key as the device's key: what a master's socket is named from."""
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / state.KEY).write_bytes(key)
+    return state.Controller(CONTROLLER, ADDRESS, device, folder)
+
+
 # ---------------------------------------------------------------- the transport's options ----
 
 
 def test_every_ssh_to_the_controller_carries_the_fixed_options_first_and_the_keepalives_x10_asked_for(
     tmp_path: Path,
 ) -> None:
-    controller = _controller(tmp_path)
+    controller = _keyed(tmp_path)
     words = transport.options(controller, Path("/tmp/cp"))
     pairs = dict(word.split("=", 1) for word in words[4::2])
     assert words[:3] == ["-F", "none", "-T"] and words[3::2] == ["-o"] * len(words[4::2])
@@ -142,14 +154,33 @@ def test_every_ssh_to_the_controller_carries_the_fixed_options_first_and_the_kee
         "LogLevel": "INFO",
         "ControlPath": f'"{transport.socket(controller, Path("/tmp/cp"))}"',
     }
+    key = hashlib.sha256(b"the device's key\n").hexdigest()
+    named = "\0".join((CONTROLLER, ADDRESS, os.path.realpath(tmp_path), "laptop1", key))
     assert transport.socket(controller, Path("/tmp/cp")) == Path("/tmp/cp") / (
-        transport.SOCKET + hashlib.sha256(f"{CONTROLLER}@{ADDRESS}".encode()).hexdigest()[:24]
+        transport.SOCKET + hashlib.sha256(named.encode()).hexdigest()[:24]
     )
     assert transport.destination(controller) == f"aw-bridge@{ADDRESS}"
     assert transport.options(controller, Path("/" + "x" * 90))[-1] == "ControlPath=none"
     assert transport.options(controller, Path("/tmp/c%p"))[-1] == "ControlPath=none"
     spaced = transport.options(_controller(Path("/tmp/My Fleet/controller")), Path("/tmp/cp"))
     assert 'IdentityFile="/tmp/My Fleet/controller/key"' in spaced
+
+
+def test_a_master_s_socket_is_one_key_s_alone(tmp_path: Path) -> None:
+    """Review 540's finding 1: a session on a master never authenticates, and the bridge names the device by the
+    master's key, so a second device, state folder or key never rides another's master; one folder reached by a link
+    is the same."""
+    cp = Path("/tmp/cp")
+    first = _keyed(tmp_path / "one" / "controller")
+    other_folder = _keyed(tmp_path / "two" / "controller")
+    agent = dataclasses.replace(first, device="agent1")
+    (tmp_path / "link").symlink_to(tmp_path / "one")
+    linked = dataclasses.replace(first, folder=tmp_path / "link" / "controller")
+    sockets = [transport.socket(each, cp) for each in (first, other_folder, agent, linked)]
+    assert None not in sockets and len(set(sockets)) == 3 and sockets[0] == sockets[3]
+    _keyed(first.folder, b"a key made again\n")
+    assert transport.socket(first, cp) not in (sockets[0], None)
+    assert transport.socket(_controller(tmp_path / "none"), cp) is None
 
 
 # ---------------------------------------------------------------- the state folder ----
@@ -483,6 +514,87 @@ def test_a_start_whose_answer_is_lost_or_interrupted_is_asked_again_with_its_req
     assert (got, err, len(opened)) == (EXITS["cancelled"], said, 1)
 
 
+NOT_ADMITTED = transport.Answered("method.not_admitted", "the caller may not ask this", {})
+
+
+def test_a_connection_refused_at_hello_is_the_connection_s_end_never_the_verb_s_refusal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review 540's finding 2: the service refuses a device it does not admit with an error of no request's (id null)
+    at hello. connect makes it the connection's own Lost: the first connect says nothing was asked (1), a start's reopen
+    that it was asked and may run (2), a follow's reopen that it goes on, with the follow line (2); a start's reopen of
+    another schema says so in its own sentence (2)."""
+    monkeypatch.setattr(follow, "BACKOFF", 0.0)
+    error = {"code": -32001, "message": NOT_ADMITTED.message, "data": {"code": NOT_ADMITTED.code}}
+    piped = Piped([{"jsonrpc": "2.0", "id": None, "error": error}])
+    with pytest.raises(transport.Lost) as lost:
+        transport.connect(_controller(tmp_path), tmp_path, start=lambda line, **named: piped)
+    why = "it refused this connection (method.not_admitted: the caller may not ask this)"
+    assert lost.value.why == why
+    refused = transport.refused(NOT_ADMITTED)
+    got, _, err, _ = _asked(tmp_path, "deploy", {"names": ["alpha"]}, [refused])
+    facts = {"controller": CONTROLLER, "address": ADDRESS, "why": why}
+    assert (got, err) == (EXITS["refused"], transport.UNREACHABLE.format(**facts) + "\n")
+    dropped = Fake([], answers={"deploy": transport.Lost("Connection closed by remote host")})
+    got, _, err, _ = _asked(tmp_path, "deploy", {"names": ["alpha"]}, [dropped, refused])
+    assert got == EXITS["failed"] and err.startswith("error: the connection to the controller ended after aw deploy")
+    assert err.endswith("it may run there, and its job is not known here\n")
+    running = Fake([_event(1)], answers={"deploy": {"id": JOB, "state": "running"}})
+    got, out, err, _ = _asked(tmp_path, "deploy", {"names": ["alpha"]}, [running, refused, refused, refused, refused])
+    assert (got, out) == (EXITS["failed"], "step: step 1\n")
+    assert err == (
+        f"error: the connection to the controller ended while following job {JOB} ({why}): it goes on. Follow it"
+        f" again: aw logs {JOB} --follow\n"
+    )
+    dropped = Fake([], answers={"deploy": transport.Lost("Connection closed by remote host")})
+    got, _, err, _ = _asked(tmp_path, "deploy", {"names": ["alpha"]}, [dropped, transport.Skewed("error: skewed")])
+    assert (got, err.splitlines()) == (
+        EXITS["failed"],
+        [
+            "error: skewed",
+            "error: aw deploy was asked of the controller before its release changed, and may run there; its job is"
+            " not known here",
+        ],
+    )
+
+
+def test_a_cancel_a_detached_start_and_a_start_never_written_each_say_what_happened(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review 540's lows: a first Ctrl-C's job.cancel lost at a drop is sent again after the reopen; a first Ctrl-C
+    during a --detach start cancels; aw cancel <job> lost says so of the stop; a start no write of which reached ssh is
+    never asked afresh after a Ctrl-C (nothing asked, 130), and its spent tries say the controller was not reached."""
+    monkeypatch.setattr(follow, "BACKOFF", 0.0)
+    started = {"id": JOB, "state": "running"}
+    cut = Fake([_event(1), _event(2)], answers={"deploy": started, follow.CANCEL: transport.Lost("dropped")})
+    cut.interrupts = {2}
+    after = Fake([_event(2), _ended("cancelled")])
+    got, _, err, _ = _asked(tmp_path, "deploy", {"names": ["alpha"]}, [cut, after])
+    assert got == EXITS["cancelled"] and [method for method, _ in after.calls] == [follow.FOLLOW, follow.CANCEL]
+    assert err == follow.CANCELLING.format(job=JOB) + "\n"
+    interrupted = Fake([], answers={"deploy": KeyboardInterrupt()})
+    then = Fake([], answers={"deploy": started})
+    got, out, err, _ = _asked(tmp_path, "deploy", {"names": ["alpha"]}, [interrupted, then], detach=True)
+    assert [method for method, _ in then.calls] == ["deploy", follow.CANCEL] and got == EXITS["cancelled"]
+    assert err == f"Stopping job {JOB} on the controller.\n" and out.startswith(f"Job {JOB} runs on the controller")
+    lost = Fake([], answers={follow.CANCEL: transport.Lost("gone")})
+    got, out, err, _ = _asked(tmp_path, "cancel", {"job": JOB}, [lost])
+    assert (got, out) == (EXITS["failed"], "")
+    assert err == (
+        f"error: the connection to the controller ended while the stop of job {JOB} was asked (gone): whether it was"
+        f" asked is not known here. Follow it: aw logs {JOB} --follow\n"
+    )
+    broken = Fake([], sends={"deploy": transport.Lost("Broken pipe")})
+    fresh = Fake([_event(1), _ended("cancelled")], answers={"deploy": started})
+    got, _, err, opened = _asked(tmp_path, "deploy", {"names": ["alpha"]}, [broken, KeyboardInterrupt(), fresh])
+    said = "Stopped before aw deploy was asked of the controller: nothing was asked of it\n"
+    assert (got, err, len(opened), fresh.calls) == (EXITS["cancelled"], said, 2, [])
+    never = [Fake([], sends={"deploy": transport.Lost("Broken pipe")}) for _ in range(follow.TRIES + 1)]
+    got, _, err, _ = _asked(tmp_path, "deploy", {"names": ["alpha"]}, never)
+    facts = {"controller": CONTROLLER, "address": ADDRESS, "why": "Broken pipe"}
+    assert (got, err) == (EXITS["refused"], transport.UNREACHABLE.format(**facts) + "\n")
+
+
 # ---------------------------------------------------------------- through a stand-in ssh ----
 
 STAND_IN = """
@@ -576,7 +688,7 @@ def test_through_ssh_a_master_is_opened_once_hello_comes_first_and_a_job_is_foll
     bin_, control_dir = stand_in
     (bin_ / "mode").write_text(mode)
     out, err = io.StringIO(), io.StringIO()
-    controller = _controller(tmp_path / "state" / "controller")
+    controller = _keyed(tmp_path / "state" / "controller")
     shared = transport.socket(controller, control_dir)
     assert shared is not None
     if mode == "stale":
@@ -619,7 +731,7 @@ def test_a_control_directory_others_may_write_in_is_refused_and_nothing_is_run(
     (bin_ / "mode").write_text("ok")
     control_dir.chmod(0o770)
     with pytest.raises(transport.Lost) as lost:
-        transport.master(_controller(tmp_path / "state" / "controller"), control_dir)
+        transport.master(_keyed(tmp_path / "state" / "controller"), control_dir)
     assert "may be written in by its group or others" in lost.value.why and not (bin_ / "calls").exists()
 
 
@@ -630,7 +742,7 @@ def test_a_master_s_open_waits_for_another_call_s_and_takes_its_master(
     the first's by -O check and opens none (the real sshd's probe D left two connections without it)."""
     bin_, control_dir = stand_in
     (bin_ / "mode").write_text("ok")
-    controller = _controller(tmp_path / "state" / "controller")
+    controller = _keyed(tmp_path / "state" / "controller")
     shared = transport.socket(controller, control_dir)
     assert shared is not None
     waiting = threading.Thread(target=transport.master, args=(controller, control_dir))
@@ -694,8 +806,16 @@ def test_a_session_passes_over_an_answer_given_up_on_and_keeps_a_line_whose_pars
     assert answered.value.code == "job.unknown"
 
 
-def test_a_stop_ends_the_session_s_ssh_at_once_even_one_that_takes_no_term(tmp_path: Path) -> None:
+def test_an_answer_no_request_asked_for_ends_the_session() -> None:
+    """Review 540's low: an answer whose ID is neither the one waited for nor one given up on is never taken for it."""
+    stray = transport.Session(Piped([_answer(7, result={"id": "f" * 16})]), tempfile.TemporaryFile())
+    with pytest.raises(transport.Lost, match="no request asked for"):
+        stray.call("deploy", {})
+
+
+def test_a_stop_ends_the_session_s_ssh_at_once_even_one_that_takes_no_term(monkeypatch: pytest.MonkeyPatch) -> None:
     """Review 534's finding 8: after the second Ctrl-C the ssh's group is asked to stop and killed past END_MOST."""
+    monkeypatch.setattr(transport, "END_MOST", 0.05)
     deaf = "import signal, time\nsignal.signal(signal.SIGTERM, signal.SIG_IGN)\nprint(1, flush=True)\ntime.sleep(60)\n"
     child = subprocess.Popen(
         [sys.executable, "-I", "-c", deaf], stdin=subprocess.PIPE, stdout=subprocess.PIPE, process_group=0

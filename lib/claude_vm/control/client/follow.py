@@ -1,7 +1,7 @@
 """A job followed from the controller: job.follow from the last sequence number drawn, each job.event drawn once and
 in order until job.ended; a connection that ends is opened again (TRIES times since the last event drawn, backing off)
-and followed from that number. The first Ctrl-C sends job.cancel and keeps following; the second stops following,
-the job going on (§16.11)."""
+and followed from that number. The first Ctrl-C sends job.cancel (again after a reopen where the connection ended
+before its answer) and keeps following; the second stops following, the job going on (§16.11)."""
 
 from __future__ import annotations
 
@@ -69,11 +69,11 @@ def follow(
                 following = True
                 _followed(session, sent)
             if asked:
-                asked = False
                 if CANCEL not in session.hello.extensions:
                     say(UNCANCELLED.format(release=session.hello.release, job=job))
                     return Followed(None, last, stopped=True)
                 cancelling = _cancelled(session, job)
+                asked = False
                 if cancelling:
                     say(cancelling)
             message = session.notice()

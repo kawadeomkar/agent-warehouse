@@ -41,6 +41,14 @@ UNKNOWN_JOB: Final = (
     "error: the connection to the controller ended after {command} was asked of it ({why}): it may run there, and its"
     " job is not known here"
 )
+UNKNOWN_SKEWED: Final = (
+    "error: {command} was asked of the controller before its release changed, and may run there; its job is not known"
+    " here"
+)
+CANCEL_LOST: Final = (
+    "error: the connection to the controller ended while the stop of job {id} was asked ({why}): whether it was asked"
+    " is not known here. Follow it: {follow}"
+)
 UNKNOWN_STOPPED: Final = "Stopped: {command} was asked of the controller and may run there; its job is not known here"
 UNSAID: Final = "Stopped: what {command} asked of the controller is not known here"
 CANCELLED: Final = "Stopping job {id} on the controller."
@@ -105,32 +113,31 @@ def asked(
 
     try:
         session = reopen()
-    except KeyboardInterrupt:
-        print(printer.said(UNASKED, {"command": command}), file=err)
-        return EXITS["cancelled"]
-    except transport.Skewed as skewed:
-        print(skewed, file=err)
-        return EXITS["refused"]
-    except transport.Lost as lost:
-        print(_unreached(controller, lost), file=err)
-        return EXITS["refused"]
+    except (KeyboardInterrupt, transport.Skewed, transport.Lost) as cause:
+        return _unasked(cause, command, controller, err)
     ended: follow.Followed | None = None
     try:
         if verb.name == "cancel" and isinstance(job, str):
-            answer = session.call(follow.CANCEL, {"id": job})
-            sent = isinstance(answer, dict) and answer.get("sent") is True
-            print(printer.said(CANCELLED if sent else UNSENT, {"id": job}), file=out)
-            return EXITS["done"]
+            return _stop(session, job, controller, out, err)
         cancel = False
         if not following:
             job, session, cancel = _start(verb.name, {**plain, REQUEST_ID: secrets.token_hex(16)}, session, reopen)
             if run.detach:
+                stopped = _stop(session, job, controller, err, err) if cancel else None
                 named = {"id": job, "controller": controller.controller, "follow": _again(job)}
                 print(printer.said(DETACHED, named), file=out)
-                return EXITS["done"]
+                if stopped is None:
+                    return EXITS["done"]
+                return EXITS["cancelled"] if stopped == EXITS["done"] else stopped
         assert isinstance(job, str)
         ended = follow.follow(job, _drawn(out), reopen, session, cancel=cancel, say=lambda line: print(line, file=err))
+    except Unasked as unasked:
+        return _unasked(unasked.cause, command, controller, err)
     except Unknown as unknown:
+        if unknown.skewed:
+            print(unknown.why, file=err)
+            print(printer.said(UNKNOWN_SKEWED, {"command": command}), file=err)
+            return EXITS["failed"]
         if unknown.why:
             print(printer.said(UNKNOWN_JOB, {"command": command, "why": unknown.why}), file=err)
             return EXITS["failed"]
@@ -166,12 +173,21 @@ def asked(
 
 
 class Unknown(Exception):
-    """A start asked of the controller whose job is not known here: why the connection ended, or empty where a second
-    Ctrl-C stopped the asking."""
+    """A start asked of the controller whose job is not known here: why the connection ended (skewed: the sentence of
+    a reopen that met another schema), or empty where a second Ctrl-C stopped the asking."""
 
-    def __init__(self, why: str) -> None:
+    def __init__(self, why: str, *, skewed: bool = False) -> None:
         super().__init__(why)
         self.why = why
+        self.skewed = skewed
+
+
+class Unasked(Exception):
+    """A start no write of which reached ssh: what ended it (a Ctrl-C, Skewed or Lost), said as at the first connect."""
+
+    def __init__(self, cause: BaseException) -> None:
+        super().__init__(str(cause))
+        self.cause = cause
 
 
 def _start(
@@ -184,9 +200,10 @@ def _start(
 ) -> tuple[str, transport.Session, bool]:
     """method asked on session, and again with the same request_id on a new one where the connection ended or a Ctrl-C
     came before its answer (the service answers a repeat with the same job): the job's ID, the session it was answered
-    on, and whether a first Ctrl-C was pressed. Unknown once TRIES reopens fail, or at a second Ctrl-C."""
+    on, and whether a first Ctrl-C was pressed. Unasked while no write has reached ssh; once one has, Unknown once
+    TRIES reopens fail, at a reopen of another schema, or at a second Ctrl-C."""
     current: transport.Session | None = session
-    interrupts, left, pause = 0, tries, 0.0
+    interrupts, left, pause, written = 0, tries, 0.0, False
     while True:
         try:
             if pause:
@@ -194,26 +211,32 @@ def _start(
                 sleep(waited)
             if current is None:
                 current = reopen()
-            answer = current.call(method, params)
+            sent = current.send(method, params)
+            written = True
+            answer = current.answer(sent)
             job = answer.get("id") if isinstance(answer, dict) else None
             if not isinstance(job, str):
                 raise transport.Lost(f"{method} was not answered with a job's ID")
             return job, current, interrupts > 0
-        except KeyboardInterrupt:
-            interrupts += 1
+        except KeyboardInterrupt as interrupt:
             if current is not None:
                 current.end()
             current = None
+            if not written:
+                raise Unasked(interrupt) from None
+            interrupts += 1
             if interrupts > 1:
                 raise Unknown("") from None
         except transport.Skewed as skewed:
-            raise Unknown(str(skewed)) from None
+            if not written:
+                raise Unasked(skewed) from None
+            raise Unknown(str(skewed), skewed=True) from None
         except transport.Lost as lost:
             if current is not None:
                 current.end()
             current = None
             if left <= 0:
-                raise Unknown(lost.why) from None
+                raise (Unknown(lost.why) if written else Unasked(lost)) from None
             pause = follow.BACKOFF * 2 ** (tries - left)
             left -= 1
 
@@ -221,6 +244,33 @@ def _start(
 def _own(run: RunWords) -> dict[str, object]:
     """The run's own words a verb's operation takes as its arguments: --set and -v."""
     return {"set": list(run.set), "verbosity": run.verbosity}
+
+
+def _unasked(cause: BaseException, command: Line, controller: state.Controller, err: IO[str]) -> int:
+    """Said where nothing reached the controller: a Ctrl-C, another schema, or a connection that never opened."""
+    if isinstance(cause, transport.Skewed):
+        print(cause, file=err)
+        return EXITS["refused"]
+    if isinstance(cause, transport.Lost):
+        print(_unreached(controller, cause), file=err)
+        return EXITS["refused"]
+    print(printer.said(UNASKED, {"command": command}), file=err)
+    return EXITS["cancelled"]
+
+
+def _stop(session: transport.Session, job: str, controller: state.Controller, out: IO[str], err: IO[str]) -> int:
+    """job.cancel asked of job, said on out: whether the stop reached its run; a drop said as such, with the follow."""
+    try:
+        answer = session.call(follow.CANCEL, {"id": job})
+    except transport.Lost as lost:
+        print(printer.said(CANCEL_LOST, {"id": job, "why": lost.why, "follow": _again(job)}), file=err)
+        return EXITS["failed"]
+    except transport.Answered as answered:
+        print(_refusal(answered, Line("cancel", {JOB: job}), controller, session), file=err)
+        return EXITS["refused"]
+    sent = isinstance(answer, dict) and answer.get("sent") is True
+    print(printer.said(CANCELLED if sent else UNSENT, {"id": job}), file=out)
+    return EXITS["done"]
 
 
 def _unreached(controller: state.Controller, lost: transport.Lost) -> str:

@@ -1,7 +1,7 @@
 """The client's one connection to its controller: `ssh` to the bridge reading no config (`-F none`) with a fixed option
-list, a master opened as the base opens its own (the control directory held by connections._owned, a stale socket
-removed, another call's master taken) and lapsing a minute after its last session, and one session a call speaking
-JSON-RPC a line, `hello` first, whose schema must be this release's (§16.11)."""
+list, a master one key's alone opened as the base opens its own (the control directory held by connections._owned, a
+stale socket removed, another program's master taken) and lapsing a minute after its last session, and one session a
+call speaking JSON-RPC a line, `hello` first, whose schema must be this release's (§16.11)."""
 
 from __future__ import annotations
 
@@ -88,11 +88,17 @@ class Hello:
 
 
 def socket(controller: Controller, control_dir: Path) -> Path | None:
-    """The master's socket in the shared control directory, named for the controller and its address; None where its
-    path could not be bound or given to ssh."""
+    """The master's socket in the shared control directory, one key's alone: named for the controller, its address, the
+    state folder's real path, the device and a digest of its key, so no other key's session rides it (a session on a
+    master never authenticates). None where the key is unread or the path could not be bound or given to ssh."""
     from claude_vm import route
 
-    named = hashlib.sha256(f"{controller.controller}@{controller.address}".encode()).hexdigest()[:24]
+    try:
+        key = hashlib.sha256(controller.key.read_bytes()).hexdigest()
+    except OSError:
+        return None
+    held = (controller.controller, controller.address, os.path.realpath(controller.folder), controller.device, key)
+    named = hashlib.sha256("\0".join(held).encode()).hexdigest()[:24]
     path = control_dir / f"{SOCKET}{named}"
     given = str(path)
     if "%" in given or any(ch in given for ch in '"\n\r\0'):
@@ -137,9 +143,9 @@ def destination(controller: Controller) -> str:
 
 def master(controller: Controller, control_dir: Path, run: Run | None = None) -> None:
     """The master made sure of, as route.hop_held makes the hop's: none where no socket can be bound; the control
-    directory made 0700 and held by connections._owned; then, under the socket's short lock (two calls at once share
-    one master, §16.11), one found by -O check, a stale socket removed, else one opened, lapsing PERSIST seconds after
-    its last session, one another program opened meanwhile taken. Lost with ssh's last line where none answers."""
+    directory made 0700 and held by connections._owned; then, under the socket's short lock in its own state folder
+    (one key's socket, so two calls at once share one master, §16.11), one found by -O check, a stale socket removed,
+    else one opened, lapsing PERSIST seconds after its last session. Lost with ssh's last line where none answers."""
     from claude_vm import route
     from claude_vm.runs import locks
     from claude_vm.ssh import connections
@@ -253,10 +259,15 @@ class Session:
                 continue
             if self._passed(message, ident):
                 continue
+            other = message.get("id")
+            if other != ident and other is not None:
+                raise Lost("an answer came that no request asked for")
             self._pending.discard(ident)
             answered = _answered(message)
             if answered is not None:
                 raise answered
+            if other is None:
+                raise Lost("an answer came that no request asked for")
             return message.get("result")
 
     def call(self, method: str, params: Mapping[str, object]) -> object:
@@ -370,10 +381,21 @@ def connect(controller: Controller, control_dir: Path, run: Run | None = None, s
     session = Session.open(controller, control_dir, start=start)
     try:
         session.greet(controller)
+    except Answered as answered:
+        session.end()
+        raise refused(answered) from None
     except BaseException:
         session.end()
         raise
     return session
+
+
+def refused(answered: Answered) -> Lost:
+    """A connection the controller refused at hello (an error of no request's, id null: a device unknown, revoked or
+    not admitted), as the connection's own end, never a verb's refusal."""
+    from claude_vm.text import one_line
+
+    return Lost(f"it refused this connection ({one_line(answered.code, 64)}: {one_line(answered.message)})")
 
 
 def _answered(message: Mapping[str, object]) -> Answered | None:
