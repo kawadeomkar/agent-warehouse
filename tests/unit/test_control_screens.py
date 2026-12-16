@@ -2,11 +2,13 @@
 
 / and /vm/<host>/<name> are drawn from what the status operation answers the session's caller, through the API's one
 dispatch, and from the attention list's items that no document said. Each host's group and each machine say how long
-ago their document was read, amber past the schedule's period, and a warm document is never called current: a newer
-read that failed is said beside the older documents, and no state is drawn without its age. Every value a machine or
-Proxmox supplied is one line of plain text that the template engine escapes; a command is offered with Copy only where
-it is an aw line the one check reads, and the Claude app's link is a constant, never a URL a machine printed. The
-status operation is a stand-in answering in its shape (L21b's `status_read.shown`), driven in the test's own process.
+ago their document was read and when, amber once the next read is past due, and a warm document is never called
+current: a host the newest read did not read says so, with that read's own lines, a newer read that failed is said
+beside the older documents, and no state is drawn without its age. Every value a machine or Proxmox supplied is one line
+of plain text that the template engine escapes; a command is shown as said and offered with Copy only where it is an aw
+line the one check reads and the printer writes the same, and the Claude app's link is a constant, never a URL a machine
+printed. The status operation is a stand-in answering in its shape (L21b's `status_read.shown`), driven in the test's
+own process.
 """
 
 from __future__ import annotations
@@ -22,10 +24,12 @@ from typing import Any, cast
 import httpx2
 import pytest
 
+from claude_vm.cli import status_inputs
 from claude_vm.control.job import status_read
 from claude_vm.control.service import admission, api, attention, store
 from claude_vm.control.service.page import app as page_app
 from claude_vm.control.service.page import screens, session
+from claude_vm.schema import printer
 
 NOW = 1_000_000
 NAME = "control.stand-in.ts.net"
@@ -46,6 +50,11 @@ SIGNED_OUT = {
 }
 GITHUB = {"installed": True, "readable": True, "signed_in": True, "account": "octo"}
 TAILNET = {"enabled": True, "case": "Running"}
+STOPPED_RC = {"installed": True, "login_stored": True, "remote_control_wanted": True, "service": WAITS}
+LOGIN = status_inputs._commands("beta", "pve")["claude_login"]
+START = printer.line("deploy", {"names": ["app"]}, refused=False, host_flag="pve")
+UNREAD = "not read: it took longer than 120 s"
+REPAIR = status_inputs.lines("")["repair"].replace(str(printer.PLACEHOLDER), "alpha")
 EVIL = "https://evil.example/claim"
 WARM = re.compile(r"\b(current|currently|live|up to date|up-to-date)\b", re.IGNORECASE)
 HREFS = {
@@ -99,10 +108,8 @@ def _fleet() -> dict[str, Any]:
     pve = _report(
         [_vm("alpha", 101), beta, _vm("app", 103, state="stopped")],
         [
-            _item(
-                "problem", "beta", "Claude is not signed in, so Remote Control is off", "aw login beta --only claude"
-            ),
-            _item("todo", "app", "app is stopped", "aw deploy app"),
+            _item("problem", "beta", "Claude is not signed in, so Remote Control is off", LOGIN),
+            _item("todo", "app", "app is stopped", START),
             _item("todo", "beta", f"open {EVIL} to finish", EVIL),
             _item("todo", "storage1", "storage1 is 91% full"),
         ],
@@ -112,7 +119,7 @@ def _fleet() -> dict[str, Any]:
         "read_job": JOB,
         "hosts": {
             "pve": {"read_job": JOB, "read_at": NOW - 120, "report": pve},
-            "nuc": {"read_job": OLDER, "read_at": NOW - 7200, "report": _report([_vm("web", 201)])},
+            "nuc": {"read_job": OLDER, "read_at": NOW - 7200, "report": _report([_vm("web", 201, STOPPED_RC)])},
         },
         "failed": None,
     }
@@ -212,17 +219,27 @@ async def test_each_host_s_machines_say_how_long_ago_their_document_was_read_and
     tmp_path: Path,
 ) -> None:
     async with _screens(tmp_path) as shown:
+        newest = {host: {"attention": [_item("unread", None, f"{UNREAD} on {host}")]} for host in ("nuc", "pve")}
+        shown.listed.said = attention.documented(newest)
         answer = await shown.page("/")
         assert answer.status_code == 200
         text = _words(answer.text)
-        assert "pve 3 machines Read 2 m ago" in text and "nuc 1 machine Read 2 h ago" in text
+        missed = f"The newest status read, job {JOB}, did not read nuc: what is shown is from job {OLDER}."
+        assert "pve 3 machines Read 2 m ago 12 Jan 13:44 UTC" in text and "nuc 1 machine Read 2 h ago" in text
+        assert missed in text and f"{UNREAD} on nuc" in text and f"{UNREAD} on pve" not in text
+        assert text.count("did not read") == 1 and 'datetime="1970-01-12T13:44:40Z"' in answer.text
         assert (
             answer.text.count('class="age old"') == 1 and 'class="age old" title="job 0a1b2c3d4e5f6071"' in answer.text
         )
-        assert WARM.search(text) is None and "agent-warehouse  now" not in answer.text
-        one = _words((await shown.page("/vm/nuc/web")).text)
-        assert "On nuc · VM 201 · Read 2 h ago" in one and f"Read 2 h ago, by status read job {OLDER}" in one
-        assert WARM.search(one) is None
+        assert (
+            WARM.search(text) is None
+            and "agent-warehouse  now" not in answer.text
+            and "&lt;name&gt;" not in answer.text
+        )
+        web = (await shown.page("/vm/nuc/web")).text
+        one = _words(web)
+        assert "On nuc · VM 201 · Read 2 h ago" in one and f"by status read job {OLDER}" in one and missed in one
+        assert 'class="age old"' in web and WARM.search(one) is None
 
         fleet = _fleet()
         fleet["hosts"]["pve"]["read_at"] = None
@@ -233,7 +250,7 @@ async def test_each_host_s_machines_say_how_long_ago_their_document_was_read_and
         assert (
             f"The newest status read, job {FAILED}, failed 1 m ago: what is shown is from the reads before it." in text
         )
-        assert "pve 3 machines Read at a time its document does not say" in text and "Read 2 h ago" in text
+        assert f"pve 3 machines {screens.UNSAID}" in text and "Read 2 h ago" in text
         assert answer.text.count('class="age old"') == 2 and f"aw logs {FAILED}" in _read(answer.text).copies
         assert WARM.search(text) is None
 
@@ -247,28 +264,32 @@ async def test_a_machine_s_page_holds_its_sign_ins_next_steps_code_line_and_a_co
         said, words = _read(alpha), _words(alpha)
         assert said.hrefs <= HREFS and screens.REMOTE_CONTROL in said.hrefs
         assert "Claude signed in GitHub octo Tailscale running" in words and "None listed." in words
+        assert 'data-s="bad"' not in alpha
         assert said.copies == ["aw code alpha --host pve"]
         assert "4 cores · 8.0 GiB memory · 64 GiB disk" in words
 
         beta = (await shown.page("/vm/pve/beta")).text
         said, words = _read(beta), _words(beta)
-        assert (
-            said.hrefs <= HREFS
-            and screens.REMOTE_CONTROL not in said.hrefs
-            and EVIL not in beta.replace("open " + EVIL, "")
-        )
+        assert said.hrefs <= HREFS and screens.REMOTE_CONTROL not in said.hrefs and EVIL not in said.copies
         assert '<span class="btn" aria-disabled="true">Open in the Claude app</span>' in beta
         assert "Remote Control: waits for the login" in words and "Claude not signed in" in words
-        assert said.copies == ["aw login beta --only claude", "aw login beta --only claude", "aw code beta --host pve"]
-        assert f"open {EVIL} to finish" in words
+        assert said.copies == [LOGIN, LOGIN, "aw code beta --host pve"] and LOGIN.endswith("--host pve")
+        assert f"open {EVIL} to finish" in words and f"<code>{EVIL}</code>" in beta
+
+        web = (await shown.page("/vm/nuc/web")).text
+        assert screens.REMOTE_CONTROL not in _read(web).hrefs and "Remote Control: stopped" in _words(web)
+        app = (await shown.page("/vm/pve/app")).text
+        assert "Claude not read: it is stopped" in _words(app) and 'data-s="bad"' not in app
+        assert 'data-s="off"' in app and screens.REMOTE_CONTROL not in _read(app).hrefs
 
         fleet = _fleet()
         del fleet["hosts"]["nuc"]
         shown.answers.append(fleet)
         whole = (await shown.page("/")).text
         said = _read(whole)
-        assert said.hrefs <= HREFS and "aw code alpha" in said.copies and "aw deploy app" in said.copies
-        assert "storage1 is 91% full" in _words(whole)
+        assert said.hrefs <= HREFS and "aw code alpha" in said.copies and START in said.copies
+        assert "storage1 is 91% full" in _words(whole) and "did not read" not in _words(whole)
+        assert "<dt>Next step</dt><dd>Claude is not signed in, so Remote Control is off</dd>" in whole
 
 
 @pytest.mark.anyio
@@ -279,6 +300,8 @@ async def test_every_value_a_machine_supplied_reaches_the_page_as_one_escaped_li
             _item("problem", "alpha", "<script>alert(1)</script>\nsecond line\x1b[31m red"),
             _item("todo", "alpha", "fix it", "aw deploy alpha; rm -rf ~"),
             _item("todo", "alpha", "configure it", "aw deploy alpha --only configure"),
+            _item("problem", "alpha", "not read: it refused this key", status_inputs.ways("alpha", "")["keys"]),
+            _item("todo", "alpha", "repair it", REPAIR),
         ]
         shown.answers.append(
             {"now": NOW, "hosts": {"pve": {"read_at": NOW, "report": _report([_vm("alpha", 1), odd], items)}}}
@@ -288,7 +311,11 @@ async def test_every_value_a_machine_supplied_reaches_the_page_as_one_escaped_li
         assert "<img src=x" not in whole and "&lt;img src=x onerror=&#34;go()&#34;&gt;" in whole
         said = _read(whole)
         assert said.hrefs == {"/static/page.css", "/vm/pve/alpha", screens.REMOTE_CONTROL}
-        assert "aw deploy alpha; rm -rf ~" not in whole and "aw deploy alpha --only configure" in said.copies
+        assert "aw deploy alpha --only configure" in said.copies
+        one = (await shown.page("/vm/pve/alpha")).text
+        said, keys = _read(one), status_inputs.ways("alpha", "")["keys"]
+        assert "aw deploy alpha; rm -rf ~" not in said.copies and "aw deploy alpha; rm -rf ~" in _words(one)
+        assert keys in _words(one) and keys not in said.copies and REPAIR in said.copies
 
 
 @pytest.mark.anyio
@@ -304,6 +331,8 @@ async def test_the_screens_read_status_as_the_session_s_caller_and_refuse_anyone
         shown.answers.append(api.Refused("status.set"))
         text = _words((await shown.page("/")).text)
         assert "The controller did not answer what its status reads found: the service failed to answer" in text
+        one = await shown.page("/vm/pve/alpha")
+        assert one.status_code == 503 and "did not answer what its status reads found" in _words(one.text)
 
 
 @pytest.mark.anyio
@@ -318,20 +347,25 @@ async def test_the_fleet_says_a_read_that_failed_none_read_and_the_attention_lis
         )
         dismissed = attention.Item("jobs.failed", JOB, attention.line("problem", "gone"), dismissed_at=NOW)
         documented = attention.Item("status:0123", "alpha", attention.line("todo", "said by a document"))
-        shown.listed.said = [sealed, dismissed, documented]
+        ended = attention.Item("jobs.failed", FAILED, attention.line("problem", "the read's own job item"))
+        shown.listed.said = [sealed, dismissed, documented, ended]
         answer = await shown.page("/")
         text, said = _words(answer.text), _read(answer.text)
         assert f"The newest status read, job {FAILED}, failed 5 m ago before any read landed." in text
         assert "pve 0 machines Tried 5 m ago" in text and "not read: it took longer than 120 s" in text
         assert attention.SEALED_SAID in text and "/unlock" in said.hrefs
-        assert "gone" not in text and "said by a document" not in text
+        assert "gone" not in text and "said by a document" not in text and "the read's own job item" not in text
+        assert text.count(f"job {FAILED}") == 1
         shown.listed.said = []
         shown.answers.append({"now": NOW, "read_job": None, "hosts": {}, "failed": None})
         assert screens.NONE_READ in _words((await shown.page("/")).text)
 
 
 HELD = {
-    "aw login beta --only claude": True,
+    **dict.fromkeys(status_inputs._commands("beta", "pve").values(), True),
+    **dict.fromkeys(status_inputs._commands("beta", "").values(), True),
+    status_inputs.lines("pve")["repair"].replace(str(printer.PLACEHOLDER), "beta"): True,
+    "aw login beta --host pve --only claude": True,
     "aw deploy app": True,
     "aw code beta --host pve": True,
     "aw deploy beta; rm -rf ~": False,
@@ -349,15 +383,17 @@ def test_a_command_is_offered_with_copy_only_where_the_one_check_reads_it_as_an_
     assert screens.held(7) == screens.held(None) == ""
 
 
-def test_an_age_is_old_past_the_schedule_s_period_and_a_time_to_come_is_now() -> None:
-    assert screens.OLD == status_read.PERIOD
-    ages = [screens._age(NOW - back, NOW, JOB, False) for back in (0, screens.OLD, screens.OLD + 1, -30)]
+def test_an_age_is_old_once_the_next_read_is_past_due_and_a_time_to_come_is_said() -> None:
+    assert screens.OLD > status_read.PERIOD + status_read.DEADLINE
+    back = (0, status_read.PERIOD + 1, screens.OLD, screens.OLD + 1, -screens.SKEW, -screens.SKEW - 1)
+    ages = [screens._age(NOW - each, NOW, JOB, False) for each in back]
     assert [(age.words, age.old) for age in ages] == [
         ("Read just now", False),
         ("Read 15 m ago", False),
-        ("Read 15 m ago", True),
+        ("Read 26 m ago", False),
+        ("Read 26 m ago", True),
         ("Read just now", False),
+        ("Read at a time to come, by this controller's clock", True),
     ]
-    assert screens._age(float("nan"), NOW, JOB, True) == screens.Age(
-        "Read at a time its document does not say", True, JOB
-    )
+    assert screens._age(float("nan"), NOW, JOB, True) == screens.Age(screens.UNSAID, True, JOB)
+    assert screens._age(1e300, NOW, JOB, False).clock == ""

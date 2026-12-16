@@ -6,13 +6,14 @@ from __future__ import annotations
 
 import math
 import shlex
+import time
 import urllib.parse
 from collections.abc import Awaitable, Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Final, Protocol
 
-from claude_vm.control.job.status_read import PERIOD
-from claude_vm.control.service import api
+from claude_vm.control.job.status_read import DEADLINE_MOST, PERIOD
+from claude_vm.control.service import api, attention, schedule
 from claude_vm.schema import patterns, printer
 from claude_vm.schema.words import VERBS, Line
 from claude_vm.status import model
@@ -29,7 +30,8 @@ if TYPE_CHECKING:
 
 STATUS: Final = "status"
 REMOTE_CONTROL: Final = "https://claude.ai/code"
-OLD: Final = PERIOD
+OLD: Final = PERIOD + schedule.STEP + DEADLINE_MOST
+SKEW: Final = 60
 FIELD_MOST: Final = 120
 LINE_MOST: Final = 400
 LEVELS: Final = ("unread", "problem", "todo")
@@ -40,12 +42,17 @@ MACHINE: Final = "machine"
 RUNNING: Final = "running"
 STOPPED: Final = "stopped"
 MARKS: Final = {"g": "ok", "y": "need", "r": "bad", "d": "off", "c": "off"}
+NOT_READ: Final = "not read"
 GLYPHS: Final = ("● ", "○ ", "? ")
 PROVIDERS: Final = (("claude", "Claude"), ("github", "GitHub"), ("tailscale", "Tailscale"))
 NONE_READ: Final = "No status read has landed yet: what each machine is doing shows once one has."
 UNASKED: Final = "The controller did not answer what its status reads found: {said}"
 FAILED: Final = "The newest status read, job {job}, failed {ago}: what is shown is from the reads before it."
 TRIED: Final = "The newest status read, job {job}, failed {ago} before any read landed."
+MISSED: Final = "The newest status read, job {newest}, did not read {host}: what is shown is from job {job}."
+UNSAID: Final = "Read at a time its document does not say"
+AHEAD: Final = "{word} at a time to come, by this controller's clock"
+STOPPED_SIGNINS: Final = "not read: it is {state}"
 
 Caller = Callable[["Request"], Awaitable[api.Caller | None]]
 
@@ -58,13 +65,14 @@ class Listed(Protocol):
 
 @dataclass(frozen=True)
 class Said:
-    """A line said: its level, its text and the command that does it, an aw line the one check reads, else ""; kind
-    is the attention list's where it is that list's."""
+    """A line said: its level, its text, the command that does it as said (shown), that command where held keeps it,
+    else "" (command, the one given Copy); kind is the attention list's where it is that list's."""
 
     level: str
     text: str
     command: str = ""
     kind: str = ""
+    shown: str = ""
 
 
 @dataclass(frozen=True)
@@ -78,11 +86,15 @@ class Signin:
 
 @dataclass(frozen=True)
 class Age:
-    """When a host's document was read: its words, whether it is older than the schedule's period, and its job."""
+    """When a host's document was read: its words, whether it is old (OLD), its job, the time itself (at, ISO 8601, and
+    clock, as a person reads it), and where the newest read did not read the host, the line that says so."""
 
     words: str
     old: bool
     job: str
+    at: str = ""
+    clock: str = ""
+    missed: str = ""
 
 
 @dataclass(frozen=True)
@@ -119,23 +131,37 @@ class Group:
 
 @dataclass(frozen=True)
 class Fleet:
-    """The fleet as the screens draw it: the page's notices, then each host's group."""
+    """The fleet as the screens draw it: the page's notices, then each host's group; answered, whether status did."""
 
     notices: tuple[Said, ...]
     groups: tuple[Group, ...]
+    answered: bool = True
 
 
 def held(command: object) -> str:
-    """command as one line where it is an aw line the one check reads whole and the printer writes the same, else ""."""
+    """command where it is an aw line the one check reads whole and the printer writes the same, its host given as the
+    host's flag where the verb takes one, as status prints it; else ""."""
     from claude_vm.cli import parse
 
     said = one_line(command, LINE_MOST) if isinstance(command, str) else ""
     try:
         read = parse.read(shlex.split(said)[1:])
-        printed = printer.as_aw(Line(read.verb, read.values, None if printer.HOST in read.values else ""))
     except (parse.Refused, ValueError):
         return ""
-    return said if printed == said and not read.before else ""
+    host = read.values.get(printer.HOST)
+    rest = {key: value for key, value in read.values.items() if key != printer.HOST}
+    for values, flag in ((read.values, ""), *([(rest, host)] if isinstance(host, str) and host else [])):
+        try:
+            if printer.line(read.verb, values, refused=False, host_flag=flag) == said:
+                return said
+        except ValueError:
+            continue
+    return ""
+
+
+def _told(level: str, text: object, command: object = "", kind: str = "") -> Said:
+    shown = one_line(command, LINE_MOST) if isinstance(command, str) else ""
+    return Said(level, _text(text), held(shown), kind, shown)
 
 
 def path(host: object, name: object) -> str:
@@ -168,8 +194,7 @@ def _text(value: object, most: int = FIELD_MOST) -> str:
 def _said(one: object) -> tuple[str, Said] | None:
     if not isinstance(one, Mapping) or one.get("level") not in LEVELS or not isinstance(one.get("text"), str):
         return None
-    level = str(one["level"])
-    return _text(one.get("vm")), Said(level, _text(one["text"]), held(one.get("command")))
+    return _text(one.get("vm")), _told(str(one["level"]), one["text"], one.get("command"))
 
 
 def _line(verb: str, value: str, host: str = "") -> str:
@@ -183,10 +208,18 @@ def _line(verb: str, value: str, host: str = "") -> str:
 
 
 def _age(at: object, now: float, job: object, tried: bool) -> Age:
-    when = _number(at)
+    when, job = _number(at), _text(job)
     if when is None:
-        return Age("Read at a time its document does not say", True, _text(job))
-    return Age(f"{'Tried' if tried else 'Read'} {ago(now - when)}", now - when > OLD, _text(job))
+        return Age(UNSAID, True, job)
+    try:
+        stamp = time.gmtime(when)
+        iso, clock = time.strftime("%Y-%m-%dT%H:%M:%SZ", stamp), time.strftime("%d %b %H:%M UTC", stamp)
+    except (OverflowError, OSError, ValueError):
+        iso = clock = ""
+    word = "Tried" if tried else "Read"
+    if when - now > SKEW:
+        return Age(AHEAD.format(word=word), True, job, iso, clock)
+    return Age(f"{word} {ago(now - when)}", now - when > OLD, job, iso, clock)
 
 
 def _size(vm: Mapping[str, object]) -> str:
@@ -197,18 +230,22 @@ def _size(vm: Mapping[str, object]) -> str:
     return " · ".join(parts)
 
 
-def _signins(vm: Mapping[str, object], now: float) -> tuple[tuple[Signin, ...], str, bool]:
+def _signins(vm: Mapping[str, object], now: float, state: str) -> tuple[tuple[Signin, ...], str, bool]:
+    if not vm.get("needs_ssh"):
+        words = STOPPED_SIGNINS.format(state=state.lower()) if state != NOT_READ.capitalize() else NOT_READ
+        return tuple(Signin(name, "off", words) for _, name in PROVIDERS), words, False
     try:
         cells = drawn.signins(vm, now)
+        on = drawn.remote_control_state(vm, now) == RUNNING
     except (AttributeError, TypeError, ValueError, KeyError):
-        return (), "not read", False
+        return (), NOT_READ, False
     signins = []
     for part, name in PROVIDERS:
         text, style = cells[part]
         words = text[2:] if text[:2] in GLYPHS else text
         signins.append(Signin(name, MARKS.get(style, "off"), _text(words)))
-    remote, style = cells["remote_control"]
-    return tuple(signins), _text(remote[2:] if remote[:2] in GLYPHS else remote), MARKS.get(style) == "ok"
+    remote = cells["remote_control"][0]
+    return tuple(signins), _text(remote[2:] if remote[:2] in GLYPHS else remote), on
 
 
 def _state(vm: Mapping[str, object]) -> tuple[str, str]:
@@ -217,7 +254,7 @@ def _state(vm: Mapping[str, object]) -> tuple[str, str]:
         return "Running", "ok"
     if state == STOPPED:
         return "Stopped", ""
-    return (state.capitalize() if state else "Not read"), "warn"
+    return (state.capitalize() if state else NOT_READ.capitalize()), "warn"
 
 
 def _machine(
@@ -228,8 +265,8 @@ def _machine(
     mine = [said for of, said in items if name and of == name]
     warnings = tuple(said for said in mine if said.level in WARNINGS)
     steps = tuple(said for said in mine if said.level not in WARNINGS)
-    signins, remote, on = _signins(vm, now)
     state, pill = _state(vm)
+    signins, remote, on = _signins(vm, now, state)
     vmid = _number(vm.get("vmid"))
     return Machine(
         host=host,
@@ -251,7 +288,15 @@ def _machine(
     )
 
 
-def _group(host: str, entry: Mapping[str, object], now: float, several: bool, tried: bool = False) -> Group:
+def _group(
+    host: str,
+    entry: Mapping[str, object],
+    now: float,
+    several: bool,
+    tried: bool = False,
+    newest: str = "",
+    kept: Sequence[Item] = (),
+) -> Group:
     report = entry.get("report")
     report = report if isinstance(report, Mapping) else {}
     proxmox = report.get("proxmox")
@@ -259,6 +304,9 @@ def _group(host: str, entry: Mapping[str, object], now: float, several: bool, tr
     age = _age(entry.get("read_at"), now, entry.get("read_job"), unread)
     listed = report.get("attention")
     items = [found for one in (listed if isinstance(listed, list) else []) if (found := _said(one)) is not None]
+    if newest and age.job != newest:
+        age = replace(age, missed=MISSED.format(newest=newest, host=_text(host), job=age.job or "unnamed"))
+        items += [found for item in kept if (found := _said(item.line)) is not None and found not in items]
     vms = report.get("vms")
     machines = tuple(
         _machine(host, vm, items, now, age, several)
@@ -275,26 +323,50 @@ def _mapping(value: object) -> Mapping[str, object]:
 
 
 def _noticed(item: Item) -> Said:
-    level = item.line.get("level")
-    return Said(str(level or "problem"), _text(item.line.get("text")), held(item.line.get("command")), item.kind)
+    return _told(str(item.line.get("level") or "problem"), item.line.get("text"), item.line.get("command"), item.kind)
+
+
+def _of(host: str, item: Item) -> bool:
+    return any(found.kind == item.kind for found in attention.documented({host: {"attention": [dict(item.line)]}}))
 
 
 def fleet(answer: Mapping[str, object], now: float, listed: Sequence[Item] = ()) -> Fleet:
-    """The fleet from the status operation's answer at now and the attention list's items: each host's newest
-    document, else the failed read's line where none succeeded, and the list's items of no document not dismissed."""
-    notices = [_noticed(item) for item in listed if not item.kind.startswith(DOCUMENTED) and item.dismissed_at is None]
+    """The fleet from the status operation's answer at now and the attention list's items not dismissed: each host's
+    newest document, saying so where the newest read did not read the host, with that read's items of it; else the
+    failed read's line where none succeeded; and the list's items of no document, but the failed read's own."""
+    shown = [item for item in listed if item.dismissed_at is None]
     result = answer.get("result")
     if not isinstance(result, Mapping):
         message = _mapping(answer.get("error")).get("message")
-        return Fleet((*notices, Said("unread", UNASKED.format(said=_text(message) or "no answer"))), ())
+        notices = [_noticed(item) for item in shown if not item.kind.startswith(DOCUMENTED)]
+        return Fleet((*notices, Said("unread", UNASKED.format(said=_text(message) or "no answer"))), (), False)
     now = _number(result.get("now")) or now
-    hosts, failed = _mapping(result.get("hosts")), result.get("failed")
+    hosts, failed, newest = _mapping(result.get("hosts")), result.get("failed"), _text(result.get("read_job"))
+    job = _text(failed.get("read_job")) if isinstance(failed, Mapping) else ""
+    notices = [
+        _noticed(item)
+        for item in shown
+        if not item.kind.startswith(DOCUMENTED)
+        and not (item.kind.startswith(f"{attention.JOBS}.") and item.machine == job)
+    ]
+    documented = [item for item in shown if item.kind.startswith(DOCUMENTED)]
     several = len(hosts) > 1
-    groups = [_group(str(host), _mapping(hosts[host]), now, several) for host in sorted(hosts)]
+    groups = [
+        _group(
+            str(host),
+            _mapping(hosts[host]),
+            now,
+            several,
+            newest=newest,
+            kept=[item for item in documented if _of(str(host), item)],
+        )
+        for host in sorted(hosts)
+    ]
     if isinstance(failed, Mapping):
-        job, ended = _text(failed.get("read_job")), _number(failed.get("ended_at"))
+        ended = _number(failed.get("ended_at"))
         when = "at a time it does not say" if ended is None else ago(now - ended)
-        notices.append(Said("problem", (FAILED if groups else TRIED).format(job=job, ago=when), _line("logs", job)))
+        logs = _line("logs", job)
+        notices.append(Said("problem", (FAILED if groups else TRIED).format(job=job, ago=when), logs, shown=logs))
         tried: Mapping[str, object] = {} if groups else _mapping(failed.get("hosts"))
         groups += [
             _group(str(host), {"read_job": job, "read_at": ended, "report": tried[host]}, now, len(tried) > 1, True)
@@ -319,9 +391,9 @@ def routes(page: Page, caller_of: Caller, clock: Callable[[], float]) -> list[Ro
         listed = await page.attention.items() if page.attention is not None else []
         return fleet(answer, clock(), listed)
 
-    def shown(request: Request, name: str, **said: object) -> Response:
+    def shown(request: Request, name: str, code: int = 200, **said: object) -> Response:
         context = {"ceremony": "", **said}
-        return request.app.state.templates.TemplateResponse(request, name, context)
+        return request.app.state.templates.TemplateResponse(request, name, context, status_code=code)
 
     async def whole(request: Request) -> Response:
         found = await read(request)
@@ -336,6 +408,8 @@ def routes(page: Page, caller_of: Caller, clock: Callable[[], float]) -> list[Ro
         found = await read(request)
         if not isinstance(found, Fleet):
             return found
+        if not found.answered:
+            return shown(request, "fleet.html", 503, title="Fleet", fleet=found)
         machines = [m for group in found.groups if group.host == host for m in group.machines if m.name == name]
         if len(machines) != 1:
             return PlainTextResponse("Not found.\n", 404)
