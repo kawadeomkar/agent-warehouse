@@ -646,7 +646,7 @@ that no build started.
 | `marker` | the engine's adoption marker as root: the helper's `marker-read`, `marker-write` and `marker-remove` run on a container standing in for a machine through the helper's script, as the engine sends it: `just test marker` ([§16.10](engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2), "An adopted machine's marker") |
 | `keeper` | the add-on's keeper of Claude's sign-in in a transient unit, as root: the helper's `signin-start`, `signin-end` and `signin-watch` and `keeper.py`'s writer run on a container that boots systemd, against the engine's stand-in `claude`: `just test keeper` ([§16.10](engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2), "The keeper's unit") |
 | `job` | the add-on's job unit under the systemd of a container that boots it: the card's own unit text, `main.py` and `exit.py`, and the service's starter as the service's account, two jobs at once, each in its unit, neither reaching the other's folder: `just test job` ([§16.11](engine/11-control.md#1611-control--what-exists-only-with-a-control-vm)) |
-| `controller` | the add-on's controller role, `roles/controller/`, converged on a container that boots systemd, against a release laid there: the accounts, folders, tree, files and every unit of `names.UNITS` as `lib/claude_vm/control/install.py` makes them, then the sockets, `sshd`, the updater's key files, the kick and three updates live, the last refused: `just test controller` ([§16.11](engine/11-control.md#1611-control--what-exists-only-with-a-control-vm)) |
+| `controller` | the add-on's controller role, `roles/controller/`, converged on a container that boots systemd, against a release laid there: the accounts, folders, tree, files and every unit of `names.UNITS` as `lib/claude_vm/control/install.py` makes them, then the sockets, `sshd`, the updater's key files, the kick, a job asked of the service and three updates live, the last refused: `just test controller` ([§16.11](engine/11-control.md#1611-control--what-exists-only-with-a-control-vm)) |
 
 K24 deleted the `configure`, `image` and `provision` scenarios with the 2.x plays they ran; the engine's own tests
 carry what they held.
@@ -760,7 +760,12 @@ attach itself is the live tries'); root is refused by the updater; emptied, the 
 the service's account stop a job's unit and refuses its restart, a stop of another unit or of an instance out of form,
 and a job's stop; a job's account writes neither the key holder's state nor the jobs' folder, and the updater refuses a
 check from a tree its group can write; the key holder answers `status` to the service's account; and the service, killed
-past its start limit until both sockets are failed, is brought back by the kick alone (X31). Last, the updater updates
+past its start limit until both sockets are failed, is brought back by the kick alone (X31). A computer's device then
+asks the service for a deploy through the bridge, the service under its unit as the role installs it, no drop-in, its
+fleet alone stood in by a hook in the release's packages until the controller's fleet is opened (L18c, L19): the job is
+admitted, its folder the jobs' group's at 1770 with its inputs, its grant redeemed, and it ends failed with its exit
+record, no host being opened for it (X30's B0, which lost every job to the service's setgid chmod; the container has a
+cgroup namespace of its own, without which the key holder refuses the job's grant). Last, the updater updates
 twice in a row, each time to a release the driver signs in a repository in the container, its tree and signers file
 its own, which the updater fetches and builds itself, its uv from PyPI as the lock holds it and the packages through
 it, the interpreter this checkout's, laid among the Pythons under uv's key for it, the one name uv finds a managed

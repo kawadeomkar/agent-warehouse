@@ -507,16 +507,17 @@ def _made(folder: Path, inputs: bytes) -> None:
     os.mkdir(folder, FOLDER_MODE)
     handle = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
     try:
-        os.fchmod(handle, FOLDER_MODE | stat.S_ISVTX | os.fstat(handle).st_mode & stat.S_ISGID)
-        _new(handle, INPUTS, inputs, INPUTS_MODE)
+        os.fchmod(handle, FOLDER_MODE | stat.S_ISVTX)
+        _new(handle, INPUTS, inputs, INPUTS_MODE, os.fstat(handle).st_gid)
     finally:
         os.close(handle)
 
 
-def _new(folder: int, name: str, said: bytes, mode: int) -> None:
+def _new(folder: int, name: str, said: bytes, mode: int, group: int = -1) -> None:
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
     handle = os.open(name, flags, mode, dir_fd=folder)
     try:
+        os.fchown(handle, -1, group)
         os.fchmod(handle, mode)
         left = memoryview(said)
         while left:

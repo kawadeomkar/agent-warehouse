@@ -477,8 +477,9 @@ stopped between the two) is a busy controller too: the job alive no longer at on
 free for the start asked again. The job makes every write of its own (its record, its events) through that
 descriptor. A descriptor opened in the service's mount namespace is bound by no mount of the unit's, so `..` from it
 reaches the jobs' folder: that folder gives the jobs' group nothing (`aw-service:aw-job` 2700, setgid so each job's
-folder is still the group's, and the service in that group so that its chmod of a job's folder keeps the folder's setgid
-and what it makes there is the group's), and the starter hands no folder from a jobs' folder of another mode. So no job
+folder is made the group's; the service's chmod of a job's folder, sticky and 1770 whatever the umask, sets no setgid
+bit, which its unit's `RestrictSUIDSGID=` refuses, and the service, in that group, gives the group what it makes there),
+and the starter hands no folder from a jobs' folder of another mode. So no job
 reaches another's folder, by path or through its descriptor; and since each job is undumpable from its first step, which
 makes its `/proc/<pid>/fd` root's, neither another job nor a child of its own lists its descriptors. Only then does the
 starter open the grant the job's admitted method and arguments ask (the `jobs` row's, never a file a job can write) at
