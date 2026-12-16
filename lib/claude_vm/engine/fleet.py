@@ -1077,9 +1077,10 @@ def chosen_refusal(verb: str, values: Mapping[str, object], home: paths.Home, ch
     return listed_refusal(verb, {**values, "names": list(chosen)}, every)
 
 
-def listed_names(home: paths.Home, names: Sequence[str]) -> tuple[str, ...]:
-    """Of names, those machines.yml lists, as it spells them, in its order. Refused as listed() is."""
-    return tuple(target.name for target in listed(home, names))
+def listed_names(home: paths.Home, names: Sequence[str], *, vms: Sequence[str] = ()) -> tuple[str, ...]:
+    """Of names (every one where none is given), those machines.yml lists, as it spells them, in its order. Refused as
+    listed() is, vms held as it holds them."""
+    return tuple(target.name for target in listed(home, names, vms=vms))
 
 
 def every_listed(home: paths.Home, names: Sequence[str]) -> bool:

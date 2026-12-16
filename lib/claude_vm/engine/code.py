@@ -1257,11 +1257,11 @@ def run(given: Any, **values: object) -> int:
     try:
         home = paths.home(PROGRAM_ROOT, environ)
         layout = hosts.Layout(home, environ)
-        every = fleet.listed(home, (asked.name,))
-        machine = fleet.listed_refusal("code", values, every)
+        machine = fleet.listed_refusal("code", values, fleet.listed(home, (asked.name,)))
         if machine is not None:
             return _refused(machine)
-        listed = every[0].name if every else None
+        spelled = fleet.listed_names(home, (asked.name,))
+        listed = spelled[0] if spelled else None
         request = model.Request(host=str(values.get("host") or ""), names=(asked.name,))
         reached = None if listed else hosts.reach(layout, request)
         many = reached is not None and layout.many()

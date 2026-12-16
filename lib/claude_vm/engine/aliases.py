@@ -727,7 +727,9 @@ async def refresh(ctx: Context, host: fleet.Host, names: Sequence[str]) -> bool:
     rules = Rules.of(host, names, through=through)
     machines = [target for target in found.targets if target.kind == fleet.MACHINE]
     if not names:
-        machines = list(await asyncio.to_thread(fleet.listed, host.home, vms=found.names))
+        spelled = await asyncio.to_thread(fleet.listed_names, host.home, (), vms=found.names)
+        if spelled:
+            machines = list((await asyncio.to_thread(fleet.requested, host, spelled, change=False)).targets)
     owned = []
     for target in (each for each in found.targets if each.kind != fleet.MACHINE):
         why = fleet.refusal(target)
