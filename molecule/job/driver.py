@@ -4,7 +4,7 @@ control VM runs it (docs/architecture/testing.md §11.3, docs/architecture/engin
 converge.yml runs `driver.py setup <container>`: the service's and the jobs' accounts in the groups names.GROUPS and
 OWN_GROUPS put them in, the jobs' folder at the mode the starter asks, this checkout's interpreter with the few packages
 the job's modules import, its lib/, and the card's two units as units.units() writes them, the template's ExecStart=
-work.py, which runs the card's main.main with the scenario's two kinds of work; one line of JSON, whether any of it
+work.py, which runs the card's main.main with the scenario's three kinds of work; one line of JSON, whether any of it
 changed (a copy, a unit, the folder's mode, the accounts). verify.yml runs `driver.py verify <container>`: service.py as
 the service's account, then each job's folder read back as root; one line of JSON, the cases that failed among it, and
 exit 0 only where none did.
@@ -43,11 +43,11 @@ NOLOGIN = "/usr/sbin/nologin"
 REFUSED = ("EACCES", "EPERM", "EROFS")
 TRIED = (
     "up_list", "up_append", "up_create", "up_replace", "up_rename", "up_remove", "path_append", "path_create",
-    "path_remove", "proc_list", "proc_open", "runtime_create", "child_own_fds", "child_root", "child_environ",
-    "shm_other", "run_lock",
+    "path_remove", "proc_list", "proc_open", "runtime_read", "runtime_create", "child_own_fds", "child_root",
+    "child_environ", "shm_other", "run_lock",
 )  # fmt: skip
-# another job's /dev/shm is not seen at all
-UNSEEN = {"shm_other": "ENOENT"}
+# another job's /dev/shm and runtime directory are not seen at all
+UNSEEN = {"shm_other": "ENOENT", "runtime_read": "ENOENT", "runtime_create": "ENOENT"}
 GONE = 'for i in $(seq 50); do [ -z "$(ls -A {run})" ] && break; sleep 0.2; done; ls -lAn {run} 2>/dev/null || true'
 FOLDER = {jobs.INPUTS, starter.UNIT, runs.RECORD, jobs.EVENTS}
 
@@ -155,18 +155,23 @@ def verify(container: str) -> dict[str, object]:
     _own_inputs(container)
     said = json.loads(docker(container, PYTHON, "-I", f"{OPT}/service.py", user=names.SERVICE).splitlines()[-1])
     steps = {"holder": "started", "trier": "started", "trier gone": True, "holder alive": True, "cancel": True}
-    for step, wanted in (steps | {"holder gone": True, "own inputs": "refused"}).items():
+    steps |= {"holder gone": True, "killed gone": True, "killed runtime gone": True, "own inputs": "refused"}
+    for step, wanted in (steps | {"holder runtime": f"700 {names.JOB} tmpfs"}).items():
         if said.get(step) != wanted:
             failed.append(f"the service's {step}: {said.get(step)!r} {said.get('error', '')}".strip())
     state = names.JOBS_STATE
-    holder, trier = f"{state}/{service.HOLDER}", f"{state}/{service.TRIER}"
+    holder, trier, killed = (f"{state}/{each}" for each in (service.HOLDER, service.TRIER, service.KILLED))
     mode = docker(container, "stat", "-c", "%a %U %G", state)
     if mode != f"{starter.JOBS_MODE:o} {names.SERVICE} {names.JOB}":
         failed.append(f"the jobs' folder: {mode}")
-    if _listed(container, state) != {service.HOLDER, service.TRIER, service.OWN}:
+    if _listed(container, state) != {service.HOLDER, service.TRIER, service.OWN, service.KILLED}:
         failed.append(f"the jobs' folder holds {sorted(_listed(container, state))}")
-    if _listed(container, holder) != FOLDER:
-        failed.append(f"the holder's folder holds {sorted(_listed(container, holder))}")
+    for name, folder in (("holder", holder), ("killed job", killed)):
+        if _listed(container, folder) != FOLDER:
+            failed.append(f"the {name}'s folder holds {sorted(_listed(container, folder))}")
+    ended = _json(container, f"{killed}/{runs.RECORD}")
+    if ended.get("outcome") != "failed" or not isinstance(ended.get("systemd"), dict):
+        failed.append(f"the killed job's record: {ended}")
     if _listed(container, f"{state}/{service.OWN}") != {jobs.INPUTS}:
         failed.append(f"the own inputs' folder holds {_listed(container, f'{state}/{service.OWN}')}")
     record = _json(container, f"{holder}/{runs.RECORD}")
@@ -179,6 +184,10 @@ def verify(container: str) -> dict[str, object]:
     held = [event.get("data") for event in events if event.get("kind") == "held"]
     if len(held) != 1 or not isinstance(held[0], dict) or held[0].get("shm_own") != work.DONE:
         failed.append(f"the holder's events: {events}")
+    own = str(said.get("holder runtime path"))
+    told = held[0] if len(held) == 1 and isinstance(held[0], dict) else {}
+    if (told.get("tmpdir"), told.get("home"), str(told.get("made")).rpartition("/")[0]) != (own, own, own):
+        failed.append(f"the holder's temporary directory, home and run's directory are not {own}: {told}")
     tried = _json(container, f"{trier}/{runs.RECORD}")
     if tried.get("outcome") != "succeeded":
         failed.append(f"the trier's record: {tried}")

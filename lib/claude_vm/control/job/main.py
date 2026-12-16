@@ -14,6 +14,7 @@ import signal
 import socket
 import stat
 import sys
+import tempfile
 import time
 from collections.abc import Awaitable, Callable, Generator, Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -180,9 +181,9 @@ class Context:
         piped: bool = False,
     ) -> asyncio.subprocess.Process:
         """argv started in a session of its own, its standard input /dev/null, its output and error piped where output
-        (with piped, its standard input and output pipes the work holds, a line PIPE_LINE at most), and its HOME the
-        job's home; Refused once a stop is asked, and for ssh, whose children are the SSH runner's. An Ansible child is
-        the one the ladder interrupts first."""
+        (with piped, its standard input and output pipes the work holds, a line PIPE_LINE at most), its HOME the job's
+        home and its TMPDIR the unit's runtime directory; Refused once a stop is asked, and for ssh, whose children are
+        the SSH runner's. An Ansible child is the one the ladder interrupts first."""
         import asyncio
 
         if self._job.stopping.is_set():
@@ -191,6 +192,7 @@ class Context:
             raise Refused("An ssh child is the SSH runner's: a job starts none of its own.")
         given = {key: value for key, value in (os.environ if env is None else env).items() if key not in NOT_HANDED}
         given["HOME"] = self._job.home
+        given["TMPDIR"] = str(self._job.runtime)
         pipe = asyncio.subprocess.PIPE
         process = await asyncio.create_subprocess_exec(
             *argv,
@@ -239,8 +241,9 @@ class Context:
 
 class Job:
     """One job on connection, the service's, as the instance unit with invocation; its folder the descriptor handed
-    on the connection, runtime the unit's runtime directory, home the job's own folder (HOME), account the job's own
-    uid, which the folder and its inputs must not be of, keys the key holder's socket."""
+    on the connection, runtime the unit's runtime directory (the work's temporary directory), home the job's own
+    folder (HOME; by default runtime), account the job's own uid, which the folder and its inputs must not be of, keys
+    the key holder's socket."""
 
     stopped: asyncio.Future[str]
     events: Events
@@ -256,7 +259,7 @@ class Job:
         work: Mapping[str, Work] | None = None,
         grace: float = units.GRACE,
         control: str = units.CONTROL,
-        home: str = units.HOME,
+        home: str | None = None,
         ssh: str = SSH,
         environ: Mapping[str, str] = os.environ,
         account: int | None = None,
@@ -274,7 +277,7 @@ class Job:
         self.work = WORK if work is None else work
         self.grace = grace
         self.control = control
-        self.home = home
+        self.home = str(self.runtime) if home is None else home
         self.ssh = ssh
         self.environ = environ
         self.signals = signals
@@ -415,11 +418,12 @@ class Job:
         if self.stopping.is_set():
             return "cancelled", f"Stopped by {self.stopped.result()} before it began."
         _private(self.home)
-        task = asyncio.create_task(_outcome(work(Context(self))))
-        await asyncio.wait({task, self.stopped}, return_when=asyncio.FIRST_COMPLETED)
-        if task.done():
-            return task.result()
-        await self._ladder(task)
+        with _temporary(self.runtime):
+            task = asyncio.create_task(_outcome(work(Context(self))))
+            await asyncio.wait({task, self.stopped}, return_when=asyncio.FIRST_COMPLETED)
+            if task.done():
+                return task.result()
+            await self._ladder(task)
         if self.fault is not None:
             return "failed", self.fault
         return "cancelled", f"Stopped by {self.stopped.result()}."
@@ -727,6 +731,16 @@ def _signalled(groups: Sequence[int], signum: int) -> None:
     for group in groups:
         with contextlib.suppress(ProcessLookupError, PermissionError):
             os.killpg(group, signum)
+
+
+@contextlib.contextmanager
+def _temporary(folder: Path) -> Generator[None]:
+    """folder as tempfile's directory while the work runs, so that a base run's directory is made in it (§16.11)."""
+    before, tempfile.tempdir = tempfile.tempdir, str(folder)
+    try:
+        yield
+    finally:
+        tempfile.tempdir = before
 
 
 def _private(path: str) -> None:

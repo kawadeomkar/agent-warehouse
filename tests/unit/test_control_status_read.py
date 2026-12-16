@@ -125,7 +125,7 @@ def _context(
     job = SimpleNamespace(
         id=JOB, method=names.READ_STATUS, arguments=arguments, home=str(home), stopping=asyncio.Event(), children=[],
         runs=[], folder=os.open(jobs_folder / JOB, os.O_RDONLY | os.O_DIRECTORY), events=SimpleNamespace(add=add),
-        said=said, granted=lambda: holder, held=Secret, control=str(home / control),
+        said=said, granted=lambda: holder, held=Secret, control=str(home / control), runtime=home,
     )  # fmt: skip
     return job, main.Context(cast("main.Job", job))
 

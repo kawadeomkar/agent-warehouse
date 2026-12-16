@@ -16,14 +16,14 @@ one never redeemed, and calls a job alive while its unit runs the invocation it 
 
 Every job runs as one account (review 470): so the service takes the grant's method and arguments from what it admitted,
 never from a file a job could replace; reads its own files only as regular files it owns, never waiting on a FIFO a job
-put there; a job's home is in its private /tmp, which no other job sees; a cancel after the service started again stops
-the job's unit; and a line the job cannot read ends it, failed, rather than spinning its loop. No job reaches another's
-folder (reviews 474 and 481): the jobs' folder is out of the unit's reach by path, each job is handed its own, and the
-service hands none from a jobs' folder its group can search, so `..` from a job's descriptor leads nowhere (the job
-scenario, molecule/job/, holds both in real units); the job takes only a folder and inputs its own account does not
-own, since under PrivateUsers=yes the service's uid reads as the overflow uid; the result the unit leaves decides no
-outcome; a cancel with no connection stops only the unit that still runs the job, and none goes on the connection
-before the grant is redeemed.
+put there; a job's home and temporary directory are its unit's runtime directory, a tmpfs no other job sees (L45); a
+cancel after the service started again stops the job's unit; and a line the job cannot read ends it, failed, rather
+than spinning its loop. No job reaches another's folder (reviews 474 and 481): the jobs' folder is out of the unit's
+reach by path, each job is handed its own, and the service hands none from a jobs' folder its group can search, so `..`
+from a job's descriptor leads nowhere (the job scenario, molecule/job/, holds both in real units); the job takes only a
+folder and inputs its own account does not own, since under PrivateUsers=yes the service's uid reads as the overflow
+uid; the result the unit leaves decides no outcome; a cancel with no connection stops only the unit that still runs the
+job, and none goes on the connection before the grant is redeemed.
 """
 
 from __future__ import annotations
@@ -487,6 +487,44 @@ async def test_a_job_whose_unit_left_no_result_and_that_wrote_no_outcome_is_fail
     assert json.loads((folder / jobs.EVENTS).read_text().split("\n")[1])["kind"] == "end"
 
 
+@pytest.mark.anyio
+async def test_the_work_s_temporary_directory_and_every_child_s_are_the_runtime_directory_the_unit_gave(
+    tmp_path: Path, short: Path
+) -> None:
+    """L45: a base run's directory is made in the unit's runtime directory (rundir.parent, by tempfile's own), which is
+    the job's home by default and every child's TMPDIR and HOME, whatever the child is given; tempfile's directory is
+    given back once the work ends."""
+    state, runtime = _state(tmp_path)
+    runtime.chmod(0o700)
+    before = tempfile.gettempdir()
+    seen: dict[str, object] = {}
+
+    async def work(context: main.Context) -> str:
+        seen["parent"], seen["home"] = rundir.parent(), context.home
+        told = [sys.executable, "-I", "-c", "import os, tempfile; print(tempfile.gettempdir(), os.environ['HOME'])"]
+        child = await context.start(told, env={"TMPDIR": str(tmp_path), "HOME": "/elsewhere"}, output=True)
+        seen["child"] = (await child.communicate())[0].decode().split()
+        return "succeeded"
+
+    service, connection = _handed()
+    job = main.Job(
+        connection, UNIT, invocation=INVOCATION, runtime=runtime, account=os.getuid() + 1,
+        work={KIND: work}, control=str(short / "cp"), environ={},
+    )  # fmt: skip
+    where = _opened(state / JOB)
+    running = asyncio.create_task(job.run())
+    reader, writer, _, handed = await _asked(service, where)
+    main.close_all(handed)
+    os.close(where)
+    writer.write(main.framed({"grant": None}))
+    await _said(reader)
+    assert await asyncio.wait_for(running, 10) == 0
+    writer.close()
+    assert seen == {"parent": str(runtime), "home": str(runtime), "child": [str(runtime), str(runtime)]}
+    assert tempfile.gettempdir() == before
+    assert json.loads((state / JOB / runs.RECORD).read_text())["outcome"] == "succeeded"
+
+
 def test_a_job_s_sockets_fit_under_tmp_cp_and_never_inside_the_run_s_directory() -> None:
     account = "u" * 32
     assert len(units.control_path(account)) == 59
@@ -538,10 +576,15 @@ def test_the_units_run_the_job_under_its_account_with_the_mixed_kill_and_a_stop_
         # job's runtime directory and the file for its result, /run/lock and /dev/shm shared by none (481, 486)
         "ReadOnlyPaths=/run",
         "TemporaryFileSystem=/dev/shm:mode=1777,nosuid,nodev,noexec",
-        f"Environment=HOME={units.HOME}",
-        f"Environment=ANSIBLE_REMOTE_TMP={units.REMOTE_TMP}",
         f"Environment=SSH_AUTH_SOCK={names.in_unit(names.AGENT_SOCKET)}",
         f"RuntimeDirectory={names.JOBS_RUNTIME}/%i",
+        "RuntimeDirectoryMode=0700",
+        # a job's short-lived files on the tmpfs of its runtime directory, which no other job sees (L45)
+        f"TemporaryFileSystem={names.in_unit(names.JOBS_RUN)}",
+        f"BindPaths={units.RUN}",
+        f"Environment=HOME={units.RUN}",
+        f"Environment=TMPDIR={units.RUN}",
+        f"Environment=ANSIBLE_REMOTE_TMP={units.RUN}",
         f"ExecStart=/opt/agent-warehouse/current/.venv/bin/python -I -m {units.MAIN} --unit %n",
         f"ExecStopPost=/opt/agent-warehouse/current/.venv/bin/python -I -m {units.EXIT}",
     }
@@ -549,15 +592,15 @@ def test_the_units_run_the_job_under_its_account_with_the_mixed_kill_and_a_stop_
     assert f"TimeoutStopSec={units.STOP}" in service and units.STOP > units.GRACE == STOP_GRACE
     # the worst stop the job makes itself, the grace and every wait after it, well inside systemd's (review 470 L4)
     assert units.STOP - (units.GRACE + 3 * main.SETTLE + main.MASTER_WAIT) >= 5
-    # a job's own files in its private /tmp: every job is one account, and each can read another's runtime directory
-    assert all(path.startswith("/tmp/") for path in (units.REMOTE_TMP, units.CONTROL, units.HOME))
+    assert units.RUN == f"%t/{names.JOBS_RUNTIME}/%i" and units.CONTROL.startswith("/tmp/")
     assert names.JOB in names.GROUPS[names.API_CLIENTS] and names.JOB in names.GROUPS[names.KEY_CLIENTS]
     # the service in the jobs' group: a chmod by an owner outside a folder's group drops its setgid, and a job's folder
     # without it makes inputs.json the service's group's, which the job cannot read (the job scenario, 481)
     assert names.OWN_GROUPS == {names.JOB: (names.SERVICE,)} and set(names.OWN_GROUPS) <= set(names.ACCOUNTS)
     assert names.JOB != names.SERVICE and not any(line.startswith("StateDirectory=") for line in service)
     # no job writes the jobs' folder but through the descriptor of its own the service hands it (review 474 A)
-    assert not any(line.startswith(("ReadWritePaths=", "BindPaths=")) for line in service)
+    assert not any(line.startswith("ReadWritePaths=") for line in service)
+    assert [line for line in service if line.startswith("BindPaths=")] == [f"BindPaths={units.RUN}"]
 
 
 @pytest.mark.skipif(sys.platform != "linux" or not shutil.which("systemd-analyze"), reason="systemd reads the units")

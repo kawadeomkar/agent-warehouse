@@ -471,7 +471,7 @@ async def _ended(process: asyncio.subprocess.Process) -> None:
 
 
 def private(ctx: Context) -> Path:
-    """The job's own folder, which no other job may read: its HOME, in its unit's private /tmp, and every child's."""
+    """The job's own folder, which no other job may read: its HOME, its unit's runtime directory, and every child's."""
     return Path(ctx.home)
 
 

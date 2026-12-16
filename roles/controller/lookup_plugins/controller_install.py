@@ -1,6 +1,6 @@
 """The controller's role's one lookup: the whole install as lib/claude_vm/control/install.py's plan makes it, for the
-release, the control VM's name, the agents' bridge, the owner's interface, sshd's addresses, systemd's version and the
-distribution given, from the checkout or release this role is part of (§16.11)."""
+release, the control VM's name, the agents' bridge, the owner's interface, sshd's addresses, systemd's version, the
+distribution and the file system /run is on given, from the checkout or release this role is part of (§16.11)."""
 
 import sys
 from pathlib import Path
@@ -9,7 +9,7 @@ from ansible.errors import AnsibleLookupError
 from ansible.plugins.lookup import LookupBase
 
 _LIB = str(Path(__file__).resolve().parents[3] / "lib")
-TAKES = frozenset({"release", "name", "agents", "owner", "listen", "systemd", "distribution", "codename"})
+TAKES = frozenset({"release", "name", "agents", "owner", "listen", "systemd", "distribution", "codename", "run"})
 
 
 class LookupModule(LookupBase):

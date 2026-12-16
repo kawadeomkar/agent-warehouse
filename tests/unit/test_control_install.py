@@ -233,13 +233,30 @@ def test_the_role_reads_every_part_of_the_plan_through_its_lookup() -> None:
     assert json.loads(json.dumps(plan)) == plan
     lookup = load_module("roles/controller/lookup_plugins/controller_install.py", "controller_install", register=False)
     given = {"release": RELEASE, "name": NAME, "agents": "vmbr1", "owner": "", "listen": [], "systemd": 255}
-    assert lookup.LookupModule().run([], **given) == [plan]
+    assert lookup.LookupModule().run([], **given, run="tmpfs") == [plan]
     tasks = TASKS.read_text()
     unread = [key for key in plan if f"controller_plan.{key}" not in tasks]
     assert unread == []
     spec = yaml.safe_load((REPO / "roles" / "controller" / "meta" / "argument_specs.yml").read_text())
     given = ("release", "name", "bridge", "owner_interface", "listen")
     assert set(spec["argument_specs"]["main"]["options"]) == {f"controller_{each}" for each in given}
+
+
+def test_the_install_is_refused_where_run_is_no_tmpfs_naming_what_it_is() -> None:
+    """L45: a job's short-lived files are in its unit's runtime directory under /run, which must never be a disk; the
+    role reads /run's file system before its plan, which names it in its refusal."""
+    assert install.plan(RELEASE, NAME, "vmbr1", run="tmpfs") == install.plan(RELEASE, NAME, "vmbr1")
+    for found, said in (("ext4", "/run on this machine is ext4, not a tmpfs"), ("", "no file system findmnt names")):
+        with pytest.raises(install.Refused, match=said):
+            install.plan(RELEASE, NAME, "vmbr1", run=found)
+    read = _tasks()["Read the file system /run is on"]
+    assert read["ansible.builtin.command"]["argv"] == ["findmnt", "-n", "-o", "FSTYPE", "/run"]
+    assert (read["register"], read["changed_when"], read["check_mode"]) == ("controller_run_said", False, False)
+    made = _tasks()["Make the install's plan from the release's names"]["ansible.builtin.set_fact"]["controller_plan"]
+    assert "run=controller_run_said.stdout)" in made
+    assert list(_tasks()).index("Read the file system /run is on") < list(_tasks()).index(
+        "Make the install's plan from the release's names"
+    )
 
 
 def test_the_polkit_rule_lets_the_service_s_account_stop_a_job_s_unit_and_nothing_else() -> None:

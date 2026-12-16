@@ -1,9 +1,10 @@
 ---
-# Two jobs started by the service's starter as the service's account, each in its unit, run by driver.py on the
-# container, which exits 0 only where every case held: each job started and wrote its own record, events and the result
-# its unit left; the one job's tries at the other's folder, through `..` from its descriptor, through /proc and through
-# the other's runtime directory, each refused while its own write went through; its own child kept off its descriptor;
-# and the other's folder and the jobs' folder as they were.
+# Jobs started by the service's starter as the service's account, each in its unit, run by driver.py on the container,
+# which exits 0 only where every case held: each job started and wrote its own record, events and the result its unit
+# left; the holder's runtime directory 0700, the jobs' account's, on a tmpfs, its TMPDIR and HOME; the one job's tries
+# at the other's folder, through `..` from its descriptor, through /proc and through the other's runtime directory, each
+# refused or unseen while its own write went through; its own child kept off its descriptor; a job ended by SIGKILL
+# leaving no runtime directory; and each folder holding its inputs, unit, record and events, the jobs' folder as it was.
 - name: Verify two jobs in their units
   hosts: localhost
   gather_facts: false

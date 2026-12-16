@@ -8,12 +8,20 @@
   changed_when: false
   check_mode: false
 
+- name: Read the file system /run is on
+  ansible.builtin.command:
+    argv: [findmnt, -n, -o, FSTYPE, /run]
+  register: controller_run_said
+  changed_when: false
+  check_mode: false
+
 - name: Make the install's plan from the release's names
   ansible.builtin.set_fact:
     controller_plan: >-
       {{ lookup('controller_install', release=controller_release, name=controller_name, agents=controller_bridge,
                 owner=controller_owner_interface, listen=controller_listen, systemd=controller_systemd | int,
-                distribution=ansible_facts.distribution, codename=ansible_facts.distribution_release) }}
+                distribution=ansible_facts.distribution, codename=ansible_facts.distribution_release,
+                run=controller_run_said.stdout) }}
 
 - name: Install what managing an apt repository needs
   ansible.builtin.apt:

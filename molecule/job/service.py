@@ -1,8 +1,9 @@
 """The job scenario's service: the card's starter, as the service's account on the container, starting the job that
-holds and then the one that tries it, the holder's pid and its child's in the trier's arguments, cancelling the
-holder once the trier has ended, and waiting for both units to be gone, so that the starter writes each exit record;
-then starting a job whose inputs.json is its own account's, which must refuse. One line of JSON: each step's word, an
-error as its type and text.
+holds, reading its runtime directory's mode, owner and file system while it runs, and then the one that tries it, the
+holder's pid, its child's and its runtime directory in the trier's arguments, cancelling the holder once the trier has
+ended, and waiting for both units to be gone, so that the starter writes each exit record; then a job that ends itself
+with SIGKILL, its runtime directory gone with its unit (L45); then a job whose inputs.json is its own account's, which
+must refuse. One line of JSON: each step's word, an error as its type and text.
 """
 
 from __future__ import annotations
@@ -10,6 +11,8 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import pwd
+import subprocess
 import time
 from pathlib import Path
 
@@ -17,7 +20,7 @@ from claude_vm.control import names
 from claude_vm.control.service import jobs, starter
 from claude_vm.runs import job as runs
 
-HOLDER, TRIER, OWN = "0123456789abcdef", "fedcba9876543210", "00000000ffffffff"
+HOLDER, TRIER, OWN, KILLED = "0123456789abcdef", "fedcba9876543210", "00000000ffffffff", "0000ffff0000ffff"
 WAIT = 60
 
 
@@ -47,6 +50,27 @@ def pids(folder: Path) -> tuple[int, int]:
     raise TimeoutError(f"no pid in {folder}")
 
 
+def runtime(folder: Path) -> Path:
+    """The runtime directory of the unit that runs the job in folder, from the unit's name the starter kept there."""
+    unit = json.loads((folder / starter.UNIT).read_text())["unit"]
+    template, suffix = names.JOB_UNIT.split("@")
+    return Path(names.JOBS_RUN, unit.removeprefix(f"{template}@").removesuffix(suffix))
+
+
+def removed(path: Path) -> bool:
+    deadline = time.monotonic() + WAIT
+    while path.exists() and time.monotonic() < deadline:
+        time.sleep(0.1)
+    return not path.exists()
+
+
+def seen(path: Path) -> str:
+    """path's mode, owner and file system, as another account sees it from outside the job's unit."""
+    found = os.stat(path)
+    kind = subprocess.run(["findmnt", "-n", "-o", "FSTYPE", "--target", str(path)], capture_output=True, text=True)
+    return f"{found.st_mode & 0o7777:o} {pwd.getpwuid(found.st_uid).pw_name} {kind.stdout.strip()}"
+
+
 async def run(said: dict[str, object]) -> None:
     state = Path(names.JOBS_STATE)
     units = starter.Units(folder=state)
@@ -54,7 +78,9 @@ async def run(said: dict[str, object]) -> None:
     await units.start(HOLDER, state / HOLDER, "hold", {})
     said["holder"] = "started"
     held, child = await asyncio.to_thread(pids, state / HOLDER)
-    asked = {"victim": HOLDER, "pid": held, "child": child}
+    holding = runtime(state / HOLDER)
+    said["holder runtime"], said["holder runtime path"] = seen(holding), str(holding)
+    asked = {"victim": HOLDER, "pid": held, "child": child, "runtime": holding.name}
     jobs._made(state / TRIER, json.dumps({"method": "attack", "arguments": asked}).encode())
     await units.start(TRIER, state / TRIER, "attack", asked)
     said["trier"] = "started"
@@ -62,6 +88,11 @@ async def run(said: dict[str, object]) -> None:
     said["holder alive"] = await units.alive(HOLDER)
     said["cancel"] = await units.cancel(HOLDER, "the scenario")
     said["holder gone"] = await gone(units, HOLDER)
+    jobs._made(state / KILLED, json.dumps({"method": "killed", "arguments": {}}).encode())
+    await units.start(KILLED, state / KILLED, "killed", {})
+    killing = runtime(state / KILLED)
+    said["killed gone"] = await gone(units, KILLED)
+    said["killed runtime gone"] = await asyncio.to_thread(removed, killing)
     # a folder of the service's whose inputs.json is the job's account's, as a job could have put there: refused
     try:
         await units.start(OWN, state / OWN, "hold", {})

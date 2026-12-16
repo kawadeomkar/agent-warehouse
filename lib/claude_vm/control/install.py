@@ -36,6 +36,7 @@ HOME: Final = "/"
 SSHD: Final = "/usr/sbin/sshd"
 LIB_PATH: Final = updater.LIB_PATH
 SSHD_RUN: Final = "/run/sshd"
+RUN_FILESYSTEM: Final = "tmpfs"
 FOLDER: Final = 0o755
 FILE: Final = 0o644
 PROGRAM: Final = 0o755
@@ -462,10 +463,17 @@ def plan(
     systemd: int = 0,
     distribution: str = "ubuntu",
     codename: str = "noble",
+    run: str = RUN_FILESYSTEM,
 ) -> Mapping[str, Any]:
     """The whole install for release on the control VM named name, its agents' bridge agents and the owner's interface
     owner, sshd listening on listen, under systemd's version systemd, on distribution's release codename: what the role
-    applies, as plain data."""
+    applies, as plain data. Refused where /run is on run, a file system other than a tmpfs."""
+    if run != RUN_FILESYSTEM:
+        raise Refused(
+            f"/run on this machine is {run or 'no file system findmnt names'}, not a {RUN_FILESYSTEM}: a job's "
+            f"short-lived files live in its unit's runtime directory under /run, and would reach a disk. Mount /run as "
+            f"a {RUN_FILESYSTEM}, as systemd does by default, then install again."
+        )
     key, value = arp(agents)
     return {
         "repositories": repositories(distribution, codename),

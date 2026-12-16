@@ -157,13 +157,20 @@ any job, an agent only the jobs its own device admitted (`tests/unit/test_contro
 
 A job runs in a unit of its own: `lib/claude_vm/control/job/units.py` holds the job socket, which the service's account
 alone may open and which makes one instance of the job's template a connection, and the template, run as the job's
-account with no state directory of its own, the jobs' state folder out of its reach by path (`InaccessiblePaths=`), its
-home (`/tmp/home`, made 0700 before any child), Ansible's remote temporary folder and its shared connections (`/tmp/cp`,
-short enough for a 32-character VM user, never in the run's directory) in its private `/tmp`, which no other job sees.
-Every job runs as the one account, and `ProtectSystem=strict` leaves `/run` writable and `PrivateDevices=` the machine's
-`/dev/shm`, so `/run` is read-only in each unit (`ReadOnlyPaths=`) but for its own runtime directory, which every other
-job can read but none can write and which holds the file for systemd's result alone, and its `/dev/shm` is its own
-(`TemporaryFileSystem=`); and `PrivateUsers=yes` gives each unit a user namespace of its own, across which the kernel
+account with no state directory of its own, the jobs' state folder out of its reach by path (`InaccessiblePaths=`). A
+job's short-lived files never touch a disk: its runtime directory (`names.JOBS_RUN` and the instance, 0700, the job's
+account's), on `/run`'s tmpfs, made at the unit's start and removed at its end however the job ended, a SIGKILL
+included, is its home (`HOME`, every child's), its temporary directory (`TMPDIR`, every child's, and `tempfile`'s
+while its work runs, so a base run's directory, the layer-1 child's generated files, is made there with no change to the
+base's `mkdtemp`) and Ansible's remote temporary folder; it holds the file for systemd's result too, and nothing that
+must outlive the job, which is in the job's folder (its record, its events). Its shared connections alone stay in its
+private `/tmp` (`/tmp/cp`, short enough for a 32-character VM user, never in the run's directory), which no other job
+sees. The controller's role refuses a machine whose `/run` is no tmpfs, naming what it is. Every job runs as the one
+account, and `ProtectSystem=strict` leaves `/run` writable and `PrivateDevices=` the machine's `/dev/shm`, so `/run` is
+read-only in each unit (`ReadOnlyPaths=`) but for its own runtime directory; every other job's is out of its sight, an
+empty tmpfs over the jobs' runtime folder with its own bound back (`TemporaryFileSystem=`, `BindPaths=`), since the one
+account would read them; its `/dev/shm` is its own (`TemporaryFileSystem=`); and `PrivateUsers=yes` gives each unit a
+user namespace of its own, across which the kernel
 refuses one job's descriptors (`/proc/<pid>/fd/<n>`), `root` and `environ`, and those of its children, to another, its
 private `/tmp` and its masters there included. It does not refuse a signal: the kernel lets one through wherever the
 sender's uid is the target's, so one job can signal another, and a job stopped by another's SIGTERM reads as one systemd
@@ -207,16 +214,16 @@ job wrote. The job could have written that file itself, so it decides nothing: a
 with the unit's word in its why (that it left none, where the file reads no result) and an end event, and one that wrote
 an outcome keeps it, so a job its runtime limit stopped reads as cancelled by SIGTERM. A service started again since
 holds no such file and writes nothing, so a job killed across a service restart that wrote no outcome settles `lost`.
-The program removes no run file, since the private `/tmp` goes with the unit and the control group's end takes what the
-job left (`tests/unit/test_control_job.py`, and `molecule/job/`, where two jobs run in their units under a systemd of a
-container's).
+The program removes no run file, since the runtime directory and the private `/tmp` go with the unit and the control
+group's end takes what the job left (`tests/unit/test_control_job.py`, and `molecule/job/`, where two jobs run in their
+units under a systemd of a container's).
 
 The job's first kind of work is `credentials.renew`, `lib/claude_vm/control/job/github.py`: GitHub brokered as the owner
 (decision 2 of the nine; X34). The login is gh's `hosts.yml` alone, kept in the key holder's store with the access token
 and the expiry gh recorded beside it; the kind's grant gets the login, the token, a refused login's digest and the record
 of deliveries, and puts those and the expiry. Under an exclusive lock on the login, a renewal writes it into the job's
-own home, every child's `HOME`, in its unit's private `/tmp` (never the runtime directory, which every job's one account
-may read), and runs the real `gh auth token` there, started through the job so that the ladder reaches it, with nothing
+own home, every child's `HOME`, its unit's runtime directory (a tmpfs no other job sees), and runs the real `gh auth
+token` there, started through the job so that the ladder reaches it, with nothing
 of the job's environment: `GH_CONFIG_DIR` in that home and no `XDG_` variable, so that gh's state directory,
 `.local/state/gh` there, is the job's and writable for gh's `refresh.lock` (gh skips a refresh without it), and
 `GH_TELEMETRY=false` (else gh leaves a telemetry sender in the unit). gh's two folders are made there where they are
@@ -755,7 +762,9 @@ the units to restart from the updater's report, asked on its socket (`tests/unit
 `test_control_updater.py`).
 
 The controller's install is `lib/claude_vm/control/install.py`, plain data the controller's role, `roles/controller/`,
-applies through its one lookup: nothing of it is written in the role. The packages (the TPM's three libraries,
+applies through its one lookup: nothing of it is written in the role. It first reads the file system `/run` is on
+(`findmnt`), and the plan refuses, naming it, where that is no tmpfs, since a job's runtime directory is there. The
+packages (the TPM's three libraries,
 `nftables`, `needrestart`, `polkitd`, `openssh-server`, Tailscale and `gh` from their apt repositories, each with a
 vendored key the base's roles hold too); the five accounts and their groups as `names.py` gives them, each home `/`, the
 bridge's shell `/bin/sh`, which runs its forced command; every folder root's alone, but the jobs' folder,

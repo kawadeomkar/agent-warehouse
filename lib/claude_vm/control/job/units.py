@@ -18,8 +18,7 @@ STOP: Final = 45
 WATCHDOG: Final = 60
 RUNTIME: Final = "2h"
 CONTROL: Final = "/tmp/cp"
-REMOTE_TMP: Final = "/tmp/ansible-remote"
-HOME: Final = "/tmp/home"
+RUN: Final = f"{names.in_unit(names.JOBS_RUN)}/%i"
 RESULT: Final = "result"
 READ_ONLY: Final = "/run"
 SHM: Final = "/dev/shm:mode=1777,nosuid,nodev,noexec"
@@ -66,8 +65,9 @@ def fits(account: str, port: int = SSH_PORT, control: str = CONTROL) -> bool:
 def units(python: str, private_pids: bool = False) -> Mapping[str, str]:
     """The job's socket, one instance of the template a connection, which the service alone may open; and the template,
     run by python (the release's interpreter) as names.JOB, the jobs' folder out of its reach; /run read-only but its
-    runtime directory, /dev/shm its own; other units' descriptors, roots and environments out of reach (PrivateUsers=),
-    and their signals too where private_pids (PrivatePIDs=, systemd 257 on); its stop leaving systemd's result."""
+    runtime directory, a tmpfs no other job sees and its HOME and TMPDIR; /dev/shm its own; other units' descriptors,
+    roots and environments out of reach (PrivateUsers=), their signals too where private_pids (PrivatePIDs=, systemd 257
+    on); its stop leaving systemd's result."""
     service = (
         "[Unit]\n"
         "Description=agent-warehouse job %i\n"
@@ -84,11 +84,14 @@ def units(python: str, private_pids: bool = False) -> Mapping[str, str]:
         "StandardError=journal\n"
         f"RuntimeDirectory={names.JOBS_RUNTIME}/%i\n"
         "RuntimeDirectoryMode=0700\n"
+        f"TemporaryFileSystem={names.in_unit(names.JOBS_RUN)}\n"
+        f"BindPaths={RUN}\n"
         f"InaccessiblePaths={names.in_unit(names.JOBS_STATE)}\n"
         f"ReadOnlyPaths={READ_ONLY}\n"
         f"TemporaryFileSystem={SHM}\n"
-        f"Environment=HOME={HOME}\n"
-        f"Environment=ANSIBLE_REMOTE_TMP={REMOTE_TMP}\n"
+        f"Environment=HOME={RUN}\n"
+        f"Environment=TMPDIR={RUN}\n"
+        f"Environment=ANSIBLE_REMOTE_TMP={RUN}\n"
         f"Environment=SSH_AUTH_SOCK={names.in_unit(names.AGENT_SOCKET)}\n"
         f"TimeoutStartSec={START}\n"
         f"RuntimeMaxSec={RUNTIME}\n"
