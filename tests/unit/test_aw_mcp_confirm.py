@@ -281,29 +281,47 @@ def test_nothing_is_deleted_without_exactly_what_the_dialog_asked(world, answer)
 
 
 def test_release_runs_with_confirm_only_once_the_person_typed_the_code_and_the_name(world) -> None:
-    """I7: the dialog says what a release ends and that nothing is uninstalled, then the code with the machine's name; a
-    decline, a hook's name alone or a wrong code release nothing, said with the line for a terminal, and the right
-    answer starts aw release pi --confirm=pi --detach."""
+    """I7: the dialog says what a release ends, that nothing is uninstalled and what the run refuses, then the code with
+    the machine's name; a decline, a cancel, a hook's name alone, the code alone, a wrong code or another machine's
+    code release nothing, said with the line for a terminal, and the right answer starts aw release pi --confirm=pi
+    --detach. pi2's dialog, declined, gives another machine's code (review 527, low 2)."""
+    codes: dict[str, str] = {}
     answers = iter(
         [
             lambda m: ("decline", None),
+            lambda m: ("cancel", None),
             lambda m: ("accept", {"confirm": LISTED}),
+            lambda m: ("accept", {"confirm": codes[LISTED]}),
             lambda m: ("accept", {"confirm": f"ZZZZ {LISTED}"}),
+            lambda m: ("accept", {"confirm": f"{codes['pi2']} {LISTED}"}),
             _accept,
         ]
     )
-    _, asked, results = _talk(world, [("release", {"name": LISTED})] * 4, lambda m: next(answers)(m))
-    first, *_ = asked
-    assert len(set(asked)) == 1 and len(asked) == 4, asked
+
+    def answer(message: str) -> tuple[str, dict | None]:
+        code, name = _typed(message).split(" ")
+        codes[name] = code
+        return ("decline", None) if name == "pi2" else next(answers)(message)
+
+    steps = [("release", {"name": "pi2"}), *[("release", {"name": LISTED})] * 7]
+    _, asked, (_, *results) = _talk(world, steps, answer)
+    other, first, *_ = asked
+    assert len(set(asked[1:])) == 1 and len(asked) == 8 and codes["pi2"] != codes[LISTED], asked
     lines = first.splitlines()
-    assert lines[0].startswith(f"This releases the adopted machine {LISTED}: it ends the logins this project"), first
+    assert lines[0].startswith(f"This releases {LISTED}, an adopted machine machines.yml lists: it ends"), first
+    assert "the vault's API key" in lines[0] and "whose device is deleted from the tailnet" in lines[0], first
     assert "SSH alias and this fleet's adoption marker" in lines[0], first
     assert re.fullmatch(f"To release, type: [{confirm.ALPHABET}]{{4}} {LISTED}", lines[1]), first
     assert lines[2].startswith("Nothing is uninstalled"), first
+    assert "another fleet or a controller, or cannot be read, is left" in lines[2], first
+    refused = "A VM, or a name machines.yml does not list, is refused by the run: destroy deletes a VM."
+    assert lines[2].endswith(refused), first
     terminal = _said(mcp_runs.release_line(LISTED))
-    why = ("the user's answer was decline", *["what was typed was not the code and the names the dialog showed"] * 2)
+    wrong = "what was typed was not the code and the names the dialog showed"
+    why = ("the user's answer was decline", "the user's answer was cancel", *[wrong] * 4)
     for result, said in zip(results, why, strict=False):
-        assert result.is_error and _text(result).endswith(f"Nothing was released: {said}. At a terminal: {terminal}")
+        text = _text(result)
+        assert result.is_error and text.endswith(f"Nothing was released: {said}. At a terminal: {terminal}"), text
     assert not results[-1].is_error and ": succeeded" in _text(results[-1]), _text(results[-1])
     (started,) = _started(world, "release")
     assert started[started.index("release") + 1] == LISTED and started[started.index("--confirm") + 1] == LISTED
@@ -344,13 +362,20 @@ def test_no_other_client_is_asked_anything_and_nothing_runs(world, client) -> No
 
 
 def test_a_headless_client_with_no_dialog_deletes_or_releases_nothing(world) -> None:
-    """Claude Code with no dialog to show: the SDK's client answers that it has none, and the call fails."""
-    try:
-        _, _, results = _talk(world, [("destroy", {"names": ["alpha"]}), ("release", {"name": LISTED})], None)
-    except Exception:
-        results = []
-    assert all(result.is_error for result in results)
+    """Claude Code with no dialog to show: the SDK's resolver refuses each call for the capability the client lacks, a
+    protocol error that ends the session, so each tool is called in a server of its own (review 527, low 1)."""
+    for name, arguments in (("destroy", {"names": ["alpha"]}), ("release", {"name": LISTED})):
+        with pytest.raises(BaseException) as raised:
+            _talk(world, [(name, arguments)], None)
+        leaves = _leaves(raised.value)
+        assert [type(each).__name__ for each in leaves] == ["MCPError"], (name, leaves)
+        assert "elicitation" in str(leaves[0]).lower(), (name, leaves)
     assert not _started(world, "destroy") and not _started(world, "release") and world.notes("run") == []
+
+
+def _leaves(error: BaseException) -> list[BaseException]:
+    grouped = getattr(error, "exceptions", None)
+    return [leaf for each in grouped for leaf in _leaves(each)] if grouped else [error]
 
 
 def test_settings_set_changes_an_allowed_setting_once_confirmed(world) -> None:

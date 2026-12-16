@@ -489,20 +489,23 @@ the same locks and opens the vault as a terminal's run does
 - **A server that cannot run says so.** It never exits at its start - Claude Code pins a stdio server that dies
   within 3 s to the older protocol for 7 days - and answers each call with what is wrong instead: its command line, or
   a vault no run with no terminal could open, naming `aw mcp`.
-- **What an agent may delete or change.** `destroy`, `settings_set`, `init` and `install` carry Claude Code's
-  `requiresUserInteraction` prompt, which no hook of the calling project's can answer and which `-p` and `dontAsk`
-  deny, and run only for Claude Code 2.1.309 or later. `destroy` and `settings_set` then show what is at stake in a
-  dialog that wants a code with the names: a project's `Elicitation` hook can answer a dialog, so the prompt is the
-  gate and the code keeps a generic hook from passing it. `aw destroy --confirm <names>` answers the question only for the VMs
-  it names. `settings_set` writes only an allow list's settings - never where a credential is sent, what runs on every
+- **What an agent may delete or change.** `destroy`, `release`, `settings_set`, `init` and `install` carry Claude
+  Code's `requiresUserInteraction` prompt, which no hook of the calling project's can answer and which `-p` and
+  `dontAsk` deny, and run only for Claude Code 2.1.309 or later. `destroy`, `release` and `settings_set` then show what
+  is at stake in a dialog that wants a code with the names: a project's `Elicitation` hook can answer a dialog, so the
+  prompt is the gate and the code keeps a generic hook from passing it. `aw destroy --confirm <names>` answers the
+  question only for the VMs it names, and `aw release --confirm <name>` only for the one machine; an agent's release
+  never goes past a marker of another fleet's or a controller's, or one that cannot be read: only a person types its
+  name, at a terminal. `settings_set` writes only an allow list's settings - never where a credential is sent, what runs on every
   VM, what reaches this computer, or who reaches the VMs. A `deploy` that would make a VM is refused past
   `agents_vm_cap` VMs (5 by default) that an agent's run made.
 - **What an agent may start, and what the rules ask.** In auto mode, without an `ask` rule, Claude Code's classifier
   alone decides whether an agent deploys, signs in or opens a VM, so `aw mcp` prints permission rules for the person to
   add: the seven tools the rules allow (`status`, `settings`, `logs`, `log`, `jobs`, `job`, `hosts`), and `ask`
-  before `deploy`, `login`, `code` and `cancel`, and before `Bash(aw destroy:*)` and `Bash(aw settings:*)`
+  before `deploy`, `login`, `code` and `cancel`, and before `Bash(aw destroy:*)`, `Bash(aw release:*)` and
+  `Bash(aw settings:*)`
   (`lib/claude_vm/engine/mcp.py`). An agent with Bash in another project could run `aw` itself, which MCP's own gates
-  never see. The rules ask before a Bash `aw destroy` or `aw settings`, and never before a Bash `aw deploy`, `aw login`
+  never see. The rules ask before a Bash `aw destroy`, `aw release` or `aw settings`, and never before a Bash `aw deploy`, `aw login`
   or `aw code`: such a run is the person's own command, which the agents' cap does not count, and an `ask` rule for it
   is the person's to add (review 399). `install` asks every time, in Claude Code's own prompt, and runs for no other
   client. A run takes the same locks as a terminal's ([§4.16](lifecycle.md#416-a-run-one-process-its-job-its-locks-and-its-end)).

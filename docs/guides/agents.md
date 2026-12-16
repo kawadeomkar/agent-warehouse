@@ -16,6 +16,7 @@ the same name, with the same options, as a program of its own: every rule and re
 | `code` | `aw code --detach` | opens a VM in your editor, with this machine's sessions copied there |
 | `install` | `aw install --detach` | in a checkout, syncs the environment every run and the server use; in the installed program, brings it to the newest signed release; Claude Code asks you first, every time |
 | `destroy` | `aw destroy <names> --confirm <names> --detach` | deletes the VMs named, once you confirmed twice (below) |
+| `release` | `aw release <name> --confirm <name> --detach` | lets go of an adopted machine: ends the logins this project made there, removes its alias and this fleet's marker, uninstalls nothing; once you confirmed twice |
 | `settings_set` | `aw settings <name> --value <value>`, or `--reset` | changes one setting of a short list, once you confirmed twice |
 | `init` | `aw init --no-prompt --detach` | sets this fleet up with the values given, never a secret; Claude Code asks you first |
 | `jobs`, `job` | - | the jobs; one followed to its next wait for you, or its end |
@@ -128,7 +129,7 @@ on - the MCP SDK, which Dependabot raises often - restart it yourself with `/mcp
 Claude Code's permission rules decide what an agent runs without asking you; the project never writes your settings.
 In auto mode, without an `ask` rule, its classifier alone decides whether an agent deploys, signs in or opens a VM.
 `aw mcp` prints these to add to `~/.claude/settings.json`: the tools that only read run unasked, the rest ask, and
-an agent that reaches for Bash to run `aw destroy` or `aw settings` itself is asked about first.
+an agent that reaches for Bash to run `aw destroy`, `aw release` or `aw settings` itself is asked about first.
 `install` and `init` ask every time whatever the rules say, in Claude Code's own prompt, and run for no other client.
 
 ```json
@@ -137,23 +138,25 @@ an agent that reaches for Bash to run `aw destroy` or `aw settings` itself is as
             "mcp__agent-warehouse__log", "mcp__agent-warehouse__jobs", "mcp__agent-warehouse__job",
             "mcp__agent-warehouse__hosts"],
   "ask": ["mcp__agent-warehouse__deploy", "mcp__agent-warehouse__login", "mcp__agent-warehouse__code",
-          "mcp__agent-warehouse__cancel", "Bash(aw destroy:*)", "Bash(aw settings:*)"]
+          "mcp__agent-warehouse__cancel", "Bash(aw destroy:*)", "Bash(aw release:*)", "Bash(aw settings:*)"]
 }
 ```
 
 ## Confirmations
 
-`destroy` and `settings_set` run only after two steps an agent cannot take for you:
+`destroy`, `release` and `settings_set` run only after two steps an agent cannot take for you:
 
 1. **Claude Code's own prompt**, Yes or No, before every call whatever your permission rules say. A hook of the
    project the agent works in cannot answer it, and `claude -p` and the `dontAsk` mode refuse the tool outright, so
-   nothing headless deletes a VM or changes a setting.
+   nothing headless deletes a VM, releases a machine or changes a setting.
 2. **The server's dialog**, which shows what is at stake - for `destroy`, each VM's ID, node, state and size, and the
-   work on it that exists nowhere else; for `settings_set`, the setting's value now and the new one - and asks you to
+   work on it that exists nowhere else; for `release`, what a release ends (the logins this project made there, the
+   vault's API key in Claude Code's settings, the Tailscale device, Remote Control's units, the alias and this fleet's
+   marker) and that nothing is uninstalled; for `settings_set`, the setting's value now and the new one - and asks you to
    type a short code it shows, then the names. A decline, a cancel or anything else typed, and nothing runs; the
    answer names the line that does it at a terminal.
 
-`init` and `install` show the prompt alone. All four run only for Claude Code 2.1.309 or later, the one client whose
+`init` and `install` show the prompt alone. All five run only for Claude Code 2.1.309 or later, the one client whose
 prompt was seen; another client is told the command to run at a terminal. `settings_set` changes only the VMs' size,
 the default VM's name, the editor, which repositories are cloned, what a run carries to the VMs, a run's switches,
 the sign-ins' timing and starts, and the VMs' tools - Claude Code's version only as `stable`, `latest` or a version:

@@ -415,8 +415,9 @@ pytest over `tests/unit/`, file by file:
   outliving its call and its server; `cancel` stopping a run this server started, and refusing a terminal's and another
   server's by name; the cap on the VMs agents' runs may create, refused before any job is made; GitHub's one-time code
   handed in the tool's result and in no file of the run's.
-- **The agents' server's confirmations** (`test_aw_mcp_confirm.py`): `destroy` and `settings_set` ask in a dialog that
-  wants a code with the names, and nothing runs for a decline, a cancel, a generic hook's answer or other words;
+- **The agents' server's confirmations** (`test_aw_mcp_confirm.py`): `destroy`, `release` and `settings_set` ask in a
+  dialog that wants a code with the names, and nothing runs for a decline, a cancel, a generic hook's answer or other
+  words, and a release of a VM is the run's refusal with the `destroy` line;
   `init` and `install` ask in Claude Code's own prompt; the settings an agent may ask for are the settings table's
   column `agent`.
 - **The agents' server** (`test_aw_mcp_tools.py`, `test_aw_mcp_server.py`, `test_aw_mcp_register.py`): every verb a

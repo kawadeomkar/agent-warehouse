@@ -79,12 +79,14 @@ def release_message(name: str, typed: str) -> str:
     that nothing is uninstalled, and what the run refuses whatever is typed here."""
     return "\n".join(
         (
-            f"This releases the adopted machine {name}: it ends the logins this project made on it (Claude Code, GitHub"
-            ", Tailscale: each one its own marker records), takes off Remote Control's units, and removes its SSH alias"
-            " and this fleet's adoption marker.",
+            f"This releases {name}, an adopted machine machines.yml lists: it ends the logins this project made on it"
+            " (Claude Code, with the vault's API key in its settings; GitHub; Tailscale, whose device is deleted from"
+            " the tailnet: each one its own marker records), takes off Remote Control's units, and removes its SSH"
+            " alias and this fleet's adoption marker.",
             f"To release, type: {typed}",
             "Nothing is uninstalled: what its deploys installed stays on it, and the run says what. A machine whose"
-            " marker names another fleet, or cannot be read, is left: only the user releases it, at a terminal.",
+            " marker names another fleet or a controller, or cannot be read, is left: only the user releases it, at a"
+            " terminal. A VM, or a name machines.yml does not list, is refused by the run: destroy deletes a VM.",
         )
     )
 

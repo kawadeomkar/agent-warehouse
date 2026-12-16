@@ -22,7 +22,7 @@ OLDEST = (2, 1, 309)
 SDK = "import mcp.server.mcpserver"
 READS = ("status", "settings", "logs", "log", "jobs", "job", "hosts")
 ASKED = ("deploy", "login", "code", "cancel")
-BY_HAND = ("destroy", "settings")
+BY_HAND = ("destroy", "release", "settings")
 
 
 class Refused(Exception):
@@ -324,12 +324,12 @@ def _add(
 def _rules() -> str:
     reads = [f'"mcp__{NAME}__{name}"' for name in READS]
     asked = [f'"mcp__{NAME}__{name}"' for name in ASKED]
-    by_hand = {"destroy": printer.as_aw(Line("destroy", host_flag="")), "settings": printer.as_aw(Line("settings"))}
+    by_hand = {verb: printer.as_aw(Line(verb, host_flag="")) for verb in BY_HAND}
     bash = [f'"Bash({by_hand[verb]}:*)"' for verb in BY_HAND]
     intro = said(
         "\nClaude Code's permission rules decide what runs unasked: without an ask rule, auto mode alone decides\n"
         "whether an agent deploys, signs in or opens a VM. These let the tools that only read run, ask before the\n"
-        "rest, and ask before an agent runs {destroy} or {settings} itself through Bash; add them to"
+        "rest, and ask before an agent runs {destroy}, {release} or {settings} itself through Bash; add them to"
         " ~/.claude/settings.json:\n",
         by_hand,
     )

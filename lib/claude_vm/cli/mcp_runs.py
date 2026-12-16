@@ -75,8 +75,8 @@ DESCRIBED = {
     f"type its code and the names; never type it for them. {BUSY}",
     "release": "Only a machine machines.yml lists, never a VM: a VM is deleted by destroy. The user confirms twice, as "
     "for destroy: Claude Code's prompt, then a dialog saying what the release ends, where they type its code and the "
-    "machine's name; never type it for them. A machine whose marker names another fleet, or cannot be read, is "
-    f"refused: only the user releases it, at a terminal. {BUSY}",
+    "machine's name; never type it for them. A machine whose marker names another fleet or a controller, or cannot "
+    f"be read, is refused: only the user releases it, at a terminal. {BUSY}",
     "settings_set": "Only the VMs' size, the editor, which repositories are cloned, a run's switches and the VMs' "
     "tools; the user confirms twice, as for destroy. Anything else is the user's, at a terminal.",
     "jobs": "",
