@@ -1472,6 +1472,21 @@ def test_what_was_typed_before_a_raise_is_what_the_questions_end_reads() -> None
     assert got == b"abc"
 
 
+def test_a_typed_answer_loses_only_the_spaces_and_tabs_around_it_and_its_end(monkeypatch) -> None:
+    # Card J9, review 385 (review 382, L4): a line answer keeps a control key or a Unicode space typed around it, so
+    # that `pi` then Ctrl-K is no machine's name; Enter alone is still the default.
+    lines: list[str] = []
+
+    async def line(*_, **__) -> str:
+        return lines.pop(0)
+
+    monkeypatch.setattr(asking, "_line", line)
+    typed = [" pi\t\n", "pi\x0b\n", "\u00a0pi\n", "pi\x1d\r\n", "\n"]
+    lines.extend(typed)
+    got = [asyncio.run(asking._answered(None, Question("Machine:", "kept"), 0, sys.stdout)) for _ in typed]
+    assert got == ["pi", "pi\x0b", "\u00a0pi", "pi\x1d", "kept"]
+
+
 @pytest.mark.parametrize(("typed", "keys", "left"), CUT)
 def test_the_menus_keys_are_cut_from_a_read_as_choose_reads_them_one_at_a_time(typed, keys, left) -> None:
     assert choose.split(typed) == (keys, left)

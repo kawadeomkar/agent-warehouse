@@ -15,7 +15,8 @@ On a whole fleet folder against the fake Proxmox, the VM made by G3's `aw deploy
 stand-in machine (tests/unit/aw_machine.py), with stand-ins of the editors' commands first on PATH that record how they
 were started, and never the developer's editor. Through `aw code` as a person runs it: Zed's window opened with the
 alias and the folder (`aw code delta --editor zed`), its task file, its helper, the session notes and code's directory
-written on the VM, and every command the VM was sent one of the module's; VS Code's, the Remote - SSH extension
+written on the VM, and every command the VM was sent one of the module's; a machine machines.yml lists (card J12) opened
+in Zed by its alias, on its port, Proxmox asked nothing, its notes saying machine; VS Code's, the Remote - SSH extension
 installed where it lacks it and never again, the person's settings read and never written; and each refusal before
 anything is written - a stopped VM with the line that starts it, code's directory inside a checkout, a folder that is
 not there with the projects there, the managed file off, more than one name and a --project that is not one folder -
@@ -40,12 +41,13 @@ from types import SimpleNamespace
 
 import pytest
 from aw_kit import aw_at_a_terminal, run_aw
-from aw_machine import SSH_FOLDER, Machine, unbounded
+from aw_machine import SSH_FOLDER, Machine, machine, ssh_stand_in, unbounded
 from fleet_fixture import Template
 from harness import REPO, _lines, _pve
 from pki import proxmox_pki
 from test_aw_create import FIRST, Made, _making, _ok
 
+from claude_vm import refs
 from claude_vm.editors import common, registry
 from claude_vm.editors.vscode import HELPERS as FAMILY_HELPERS
 from claude_vm.engine import aliases, carry, code, fleet, routes, signin_github
@@ -53,6 +55,7 @@ from claude_vm.fleet import paths
 from claude_vm.guest import bundle
 from claude_vm.guest.signin import github as signin_device
 from claude_vm.pve.answers import ProxmoxError
+from claude_vm.runs import job as jobs
 from claude_vm.ssh import runner
 from claude_vm.vendors.transport import TransportError
 
@@ -232,13 +235,18 @@ class _Ctx:
         self.events.append((kind, machine, text, data))
 
 
-def _host(**values: object) -> SimpleNamespace:
+# The controller the fleet's record names, on which the GitHub App's opt-in waits; "none" for a fleet with none.
+CONTROLLER = "0b0e3a8c-5d2f-4e61-9a7b-3c4d5e6f7a8b"
+
+
+def _host(fleet_controller: str = CONTROLLER, **values: object) -> SimpleNamespace:
     settings = _settings(**values)
     return SimpleNamespace(
         name="pve",
         host_flag="",
         environ={},
         values={name: SimpleNamespace(value=value) for name, value in settings.items()},
+        fleet=SimpleNamespace(controller=fleet_controller),
     )
 
 
@@ -279,6 +287,9 @@ def test_code_s_plan_says_the_github_sign_in_and_the_remote_control_unit_the_set
     option passed through, whose default is layer 2's (remote_control.unit)."""
     plan, notes = _plan()
     assert SIGNED_IN in plan and "/etc/systemd/system/claude-remote-control.path" in plan
+    assert "deploy delta --tags github_projects" in plan
+    plan = _plan(github_username="")[0]
+    assert SIGNED_IN in plan and "--tags github_projects" not in plan and "private repositories" not in plan
     assert (notes["github_auth"], notes["code_remote_control_unit"]) == (True, "claude-remote-control")
     plan, notes = _plan(github_auth=False)
     assert SIGNED_IN not in plan and notes["github_auth"] is False
@@ -296,11 +307,31 @@ NINE = {f"m{number}": "it runs with no address yet" for number in range(9)}
 HELD_PAST_TEN = "Not signed in to GitHub. A sign-in here would be GitHub CLI sign-in 11 of the ten"
 
 
-def _github(monkeypatch, pool: object, *, signed_in: bool = False, host_flag: str = "", **values: object):
+def _gh(entry: dict | None, rc: int = 0) -> dict[str, object]:
+    """The probe's document of delta's gh (guest/helper/status_probe.py's github): its status as JSON with entry, the
+    active github.com account (None: none), rc its exit, 1 for a gh too old for --json, which writes no JSON."""
+    said = json.dumps({"hosts": {"github.com": [{"active": True, **entry}] if entry else []}}) if rc == 0 else ""
+    status = {"rc": rc, "stdout": said, "stderr": "" if rc == 0 else "unknown flag: --json"}
+    return {"user": {"github": {"found": True, "status": status, "kind": "", "marked": False}}}
+
+
+SIGNED_IN_ENTRY = {"state": "success", "login": "octocat", "host": "github.com", "gitProtocol": "https"}
+
+
+def _github(
+    monkeypatch,
+    pool: object,
+    *,
+    signed_in: bool = False,
+    gh: dict | None = None,
+    rc: int = 0,
+    host_flag: str = "",
+    **values: object,
+):
     """delta's VS Code window planned by editor_here with GitHub's count over pool (an exception: raised; a
-    RuntimeError or a cancel, out of editor_here too), delta's gh signed in or not: the Opening, the Claude task's
-    GitHub arguments ($5 to $7), the hosts whose pool was asked for, the go paths the count was given, the plan's
-    report, and the marks' and the go's look, writes and the count in their order (events)."""
+    RuntimeError or a cancel, out of editor_here too), delta's gh signed in, or its active entry gh and status rc, read
+    by the real read over the probe's document: the Opening, the Claude task's GitHub arguments ($5 to $7), the hosts
+    whose pool was asked for, the go paths the count was given, the plan's report, and the events in their order."""
     asked: list[str] = []
     gone: list[str] = []
     events: list[tuple] = []
@@ -327,8 +358,9 @@ def _github(monkeypatch, pool: object, *, signed_in: bool = False, host_flag: st
         events.append((name, list(words)))
         return runner.Done(0, ("removed",), "")
 
-    async def own(job, target, env) -> bool:
-        return signed_in
+    async def document(job, target, asked, *, env, limits) -> dict[str, object]:
+        assert target.account == "dev" and asked["user"] == "dev"
+        return _gh(SIGNED_IN_ENTRY if signed_in else gh, rc)
 
     async def probe(settled: object, where: str) -> dict[str, object]:
         return {"which": ["/usr/bin/code"], "settings_file": "", "settings_exists": False, "settings_text": ""}
@@ -338,10 +370,10 @@ def _github(monkeypatch, pool: object, *, signed_in: bool = False, host_flag: st
 
     monkeypatch.setattr(signin_github.GitHub, "counted", counted)
     monkeypatch.setattr(signin_device, "count", counting)
-    monkeypatch.setattr(signin_device, "signed_in", own)
+    monkeypatch.setattr(signin_device.states, "document", document)
     opening = _opening(code.Asked("delta"), {"folder": ["dir"]}, key="vscode", **values)
     opening.host.host_flag = host_flag
-    opening.reached = SimpleNamespace()  # type: ignore[assignment]
+    opening.reached = SimpleNamespace(account="dev")  # type: ignore[assignment]
     opening.probe, opening.here = probe, here  # type: ignore[method-assign]
     opening.write, opening.no_links, opening.on_machine = write, no_links, on_machine  # type: ignore[method-assign]
     settled = _folder(opening)
@@ -402,6 +434,54 @@ def test_the_claude_terminal_starts_github_s_device_flow_only_under_github_s_ten
         assert ran.asked == [] and "Not signed in" not in json.dumps(ran.args) and ran.opening.github_go is None, off
     ran = _github(monkeypatch, routes.Unusable("not asked"), signed_in=True)
     assert ran.asked == [] and ran.args[1] == "https" and ran.opening.github_go is None
+
+
+# The terminal's GitHub line under the GitHub App opt-in, by gh's active entry as GitHub checked it (card L29e).
+MINT = (
+    "Not signed in to GitHub. Under the GitHub App opt-in no GitHub sign-in starts here: the controller's mint"
+    " signs gh in with the App's token, a mint now (credentials.mint)"
+)
+OWN = (
+    "GitHub left as it is: gh holds a login that is not the GitHub App's, which GitHub refused or did not answer for."
+    " Under the GitHub App opt-in no GitHub sign-in starts here and no mint signs in over it: to sign gh in with a"
+    " token instead, set github_token and github_auth_method: token, then run aw deploy delta --tags github_projects"
+)
+TOO_OLD = (
+    "GitHub left as it is: gh on the machine could not report its login state. `gh auth status --json` needs gh"
+    " 2.81.0 or newer. Install gh from GitHub's apt repository (dev_tools_install_gh: true), or set github_auth: false"
+    " to leave gh alone."
+)
+REFUSED = {"state": "error", "error": "HTTP 401: Bad credentials (https://api.github.com/)", "host": "github.com"}
+HELD_BACK = (
+    ({"gh": None}, MINT),
+    ({"gh": {**REFUSED, "login": "aw-app[bot]"}}, MINT),
+    ({"gh": {**REFUSED, "login": "octocat"}}, OWN),
+    ({"gh": {"state": "timeout", "error": "context deadline exceeded", "login": "octocat"}}, OWN),
+    ({"rc": 1}, TOO_OLD),
+    ({"rc": 1, "github_app": False}, TOO_OLD),
+)
+
+
+def test_under_the_github_app_s_opt_in_the_claude_terminal_counts_nothing_and_says_the_mint_s_line(
+    monkeypatch,
+) -> None:
+    """Review 525's M2 and 531's M1, L1 and L3 (card L29e): under the opt-in nothing is counted and no go written; the
+    protocol empty, the terminal is handed the mint's line where gh holds no login or the App's refused, and a login
+    not the App's, refused or unanswered, is left as it is, told of no mint; signed in, no line. A gh too old for
+    --json is never signed out, opt-in or not. With no controller named, the opt-in waits: as with it off."""
+    for given, line in HELD_BACK:
+        ran = _github(monkeypatch, routes.Unusable("not asked"), **{"github_app": True, **given})
+        assert ran.args == [line, "", ""] and ran.asked == [] and ran.go == [] and ran.events == [], given
+        assert ran.opening.github_go is False and line in ran.report and "and to GitHub" not in ran.report, given
+    ran = _github(monkeypatch, routes.Unusable("not asked"), signed_in=True, github_app=True)
+    assert ran.args == ["", "https", ""] and ran.asked == [] and ran.events == [] and ran.opening.github_go is None
+    assert "signing in to Claude first" in ran.report
+    ran = _github(monkeypatch, {**NINE, "delta": "itself"}, github_app=True, fleet_controller="none")
+    assert ran.args[0].startswith(SIGNED_IN) and ran.args[1:] == ["https", ""] and ran.opening.github_go is True
+    # The notes are marked under the opt-in, so their helper says the mint (test_aw_session_notes.py), and not where
+    # it waits on a controller.
+    assert _plan(github_app=True)[1]["github_app"] is True and _plan()[1]["github_app"] is False
+    assert _plan(github_app=True, fleet_controller="none")[1]["github_app"] is False
 
 
 def test_the_count_s_mark_is_written_before_it_the_go_only_after_it_passed_and_the_mark_removed_on_every_way_out(
@@ -743,6 +823,33 @@ def test_zed_s_window_opens_with_the_alias_and_the_folder_and_writes_only_in_cod
     assert tasks.stat().st_mtime_ns == stamp and editors.started()[-1] == ["zeditor", f"ssh://delta{root}"]
 
 
+def test_a_listed_machine_opens_by_its_alias_on_its_port_with_proxmox_asked_nothing(made, tmp_path) -> None:
+    # Card J12: the name found among the machines first, with no listing and no agent asked; the notes say machine.
+    pi = machine(made.root, "pi")
+    made.machines.append(pi)
+    ssh_stand_in(made.root, made.machines)
+    listed = f"pi:\n  address: {pi.address}\n  user: {pi.account}\n  port: 2222\n"
+    (paths.fleet_dir(paths.home(REPO)) / "machines.yml").write_text(listed)
+    known = made.home / ".ssh" / "agent-warehouse.known_hosts"
+    known.parent.mkdir(parents=True, exist_ok=True)
+    known.write_text(f"{runner.listed_identity('pi')} {pi.key}\n")
+    root = pi.home / "projects"
+    root.mkdir()
+    editors = Editors(tmp_path / "editors", extension=True)
+    before = len(made.sent())
+    _ok(_code(made, editors, "pi", "--editor", "zed"))
+    assert made.sent()[before:] == []
+    # Its run was the listed machines', under their lock, no Proxmox host opened for it.
+    records = [json.loads(each.record.read_text()) for each in jobs.listed(paths.jobs_dir(paths.home(REPO)))]
+    assert [record["host"] for record in records if record["verb"] == "code"] == [fleet.LISTED]
+    assert editors.started() == [["zeditor", "--version"], ["zeditor", f"ssh://pi{root}"]]
+    assert "# origin: machines\n# fleet: " in _config(made) and "    Port 2222\n" in _config(made)
+    ran = [call["argv"] for call in pi.calls() if call["outcome"] == "ran"]
+    assert ran and all(argv[argv.index("-p") + 1] == "2222" for argv in ran), ran
+    notes = (root / ".agent-warehouse" / "session" / "pi-session.md").read_text()
+    assert "A machine machines.yml lists" in notes and "VM 100" not in notes and "Proxmox's console" not in notes
+
+
 def test_vs_code_s_window_installs_its_extension_once_and_reads_the_settings_never_writing_them(made, tmp_path) -> None:
     machine = _ready(made)
     settings = made.home / ".config" / "Code" / "User" / "settings.json"
@@ -889,7 +996,7 @@ def test_a_vm_whose_state_was_not_read_is_refused_with_why_never_as_stopped(monk
     """A target whose state was not read (fleet.Target.runs_unread) is refused with that why before the stopped check,
     in process: the refusal's road through aw code is the stopped one's, below (card G12d, review 250, 6)."""
     why = "whether delta runs could not be read (Proxmox answered 500: refused)"
-    target = SimpleNamespace(name="delta", identity="id-delta", record=None, runs_unread=why, running=False)
+    target = SimpleNamespace(kind="vm", name="delta", identity="id-delta", record=None, runs_unread=why, running=False)
     found = SimpleNamespace(said=(), targets=(target,))
     monkeypatch.setattr(code.fleet, "requested", lambda host, names, *, change: found)
     monkeypatch.setattr(code.fleet, "refusal", lambda target: "")
@@ -902,6 +1009,62 @@ def test_a_vm_whose_state_was_not_read_is_refused_with_why_never_as_stopped(monk
     with pytest.raises(code.Failed) as failed:
         asyncio.run(opening.find())
     assert failed.value.sentence == f"Not opening delta: {why}; aw code delta --editor zed tries it again."
+
+
+PI = fleet.Target(fleet.MACHINE, "pi", runner.listed_identity("pi"), fleet.LISTED, "", 0, "pi", "192.0.2.60")
+
+
+def test_a_listed_machine_is_found_with_the_vault_s_key_taken_first_and_its_route_settled_for_machines(
+    monkeypatch,
+) -> None:
+    """Card J12, in process (review 505's medium 2, and medium 4's F1 and F8): a machine machines.yml lists is found
+    with no fleet.refusal, the key the fleet's vault keeps filed before the check (fleet_keys.taken, why not said),
+    refused with the deploy that adopts it where none is filed; its route settled with vms=False (J3's review 326)."""
+    vault: dict[str, str] = {}
+    here: list[str] = []
+
+    def taken(host: object, identities: list[str]) -> str:
+        here.extend(vault[each] for each in identities if each in vault)
+        return "" if vault else "The fleet's SSH host keys were not taken from its vault: shut."
+
+    monkeypatch.setattr(code.fleet, "requested", lambda host, names, *, change: SimpleNamespace(said=(), targets=(PI,)))
+    monkeypatch.setattr(code.fleet, "refusal", lambda target: pytest.fail("a listed machine is judged by no refusal"))
+    monkeypatch.setattr(code.fleet_keys, "taken", taken)
+    monkeypatch.setattr(code.hostkeys, "kept", lambda path, identity: list(here))
+    opening = _opening(code.Asked("pi", editor="zed"), {})
+    with pytest.raises(code.Failed) as failed:
+        asyncio.run(opening.find())
+    assert failed.value.sentence == (
+        "Not opening pi: no host key of agent-warehouse-machine-pi is filed here, so its alias would refuse it: aw"
+        " deploy pi adopts it and files its key."
+    )
+    assert "The fleet's SSH host keys were not taken from its vault: shut." in [each[2] for each in opening.ctx.events]
+    vault[PI.identity] = "ssh-ed25519 AAAA"
+    assert asyncio.run(opening.find()) is PI
+    settled: list[bool] = []
+
+    async def settle(run: object, host: object, *, vms: bool = True) -> None:
+        settled.append(vms)
+        raise routes.Refused("stopped here")
+
+    monkeypatch.setattr(code.routes, "settle", settle)
+    with pytest.raises(code.Failed):
+        asyncio.run(opening.reach(PI))
+    assert settled == [False]
+
+
+def test_a_listed_machine_s_vm_id_is_the_plan_s_alone_and_reaches_only_vm_ref_s_validation() -> None:
+    # Review 505's low 7: the editors' plan holds its VM to refs.VmRef; nothing of editors/ reads the ID, nor the notes.
+    assert code.vm_of(PI) == {"name": "pi", "vmid": code.PLAN_VMID}
+    refs.VmRef(name="pi", vmid=code.PLAN_VMID)
+    with pytest.raises(ValueError, match="not a VM"):
+        refs.VmRef(name="pi", vmid=code.PLAN_VMID - 1)
+    editors = REPO / "lib" / "claude_vm" / "editors"
+    assert [path.name for path in editors.glob("*.py") if "vmid" in path.read_text()] == []
+    opening = _opening(code.Asked("pi", editor="zed"), {})
+    settled = {"root": "/home/pi/projects", "target": "/home/pi/projects", "notes_dir": "/home/pi/n"}
+    [vm] = opening.notes_values(PI, settled, {}, False, "")["claude_vm_addressed"]
+    assert "vmid" not in vm and vm["machine"] is True
 
 
 def test_a_stopped_vm_is_refused_with_the_line_that_starts_it_and_never_reached(made, tmp_path) -> None:

@@ -112,7 +112,8 @@ def test_status_reads_inside_every_vm_changes_nothing_there_and_says_what_is_to_
     before = {name: _files(one.directory / "home") for name, one in machines.items()}
     sent_before = len(_pve_requests(tmp_path / "fake"))
     first = ssh_stand_in(tmp_path / "ssh", list(machines.values()))
-    words = ("alpha", "beta", "gamma", "delta", "gama", "--json", "--set", "vpn=tailscale", "--set", "editor=zed")
+    sets = ("vpn=tailscale", "editor=zed", "github_username=octocat")
+    words = ("alpha", "beta", "gamma", "delta", "gama", "--json", *(word for each in sets for word in ("--set", each)))
     ran = _aw(made, home, tmp_path, *words, first=first)
     report = _report(ran)
     assert ran.returncode == report["exit"] == 2, ran.stderr[-2000:]

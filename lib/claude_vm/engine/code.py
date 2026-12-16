@@ -1,4 +1,5 @@
-"""`code`: one VM opened in the editor over its SSH alias (card G17; docs/architecture/engine/4-engine.md §16.4).
+"""`code`: one VM, or one machine machines.yml lists (card J12), opened in the editor over its SSH alias (card G17;
+docs/architecture/engine/4-engine.md §16.4).
 
 The window step in plain code, over the pure decisions of editors/: the editor's plan
 (editors/registry.py's `editor_open_plan`, each family's), the projects directory and `code`'s own directory on the VM
@@ -27,10 +28,11 @@ row's commands on PATH (each asked `--version` where the row says what it must a
 for the family that reads them (`SETTINGS_FAMILY`) the extension it lacks installed through its own command line (the
 one write here beyond the alias) and its settings read, never written, so that the plan says whether
 `task.allowAutomaticTasks` will ask; for a plan that writes a task file, its first line read for the marker - and the
-plan made, and refused where it refuses; GitHub's step of the window's Claude terminal, where the VM's gh is signed out
-(read on its connection): this run's own mark of its count (`helpers/github-counting-<ID>`, 0600, the run's ID; its
-path and the go's looked at first, code's own directory made where new) written, then the fleet counted as aw login
-counts it, which reads the pool again and every other running machine of it and lists the other hosts' pools
+plan made, and refused where it refuses; GitHub's step of the window's Claude terminal, where the VM's gh holds no
+login GitHub checked (read on its connection), a gh too old to say and the GitHub App's opt-in given a line alone and
+nothing written or counted (§16.4), else: this run's own mark of its count (`helpers/github-counting-<ID>`, 0600, the
+run's ID; its path and the go's looked at first, code's own directory made where new) written, then the fleet counted as
+aw login counts it, which reads the pool again and every other running machine of it and lists the other hosts' pools
 (guest/signin/github.py's `count`), then the go (`helpers/github-go`) written where it passed, or the plan made again
 where it is held, and the mark removed, by its ID, on every way out; then the writes on the VM, as its account, every
 one in `code`'s own directory:
@@ -49,7 +51,7 @@ Claude Code's security question, or writes a setting of an editor's.
 
 Every command run on the VM is one of `READS` or `WRITES`, by name, each a fixed script or program given its values as
 arguments (tests/unit/test_aw_code.py holds it, from what the stand-in machine was sent), but GitHub's step's read of
-the VM's own gh, the count's probe (guest/signin/github.py's `signed_in`); every command run here is one of `HERE`'s,
+the VM's own gh, the count's probe (guest/signin/github.py's `held`); every command run here is one of `HERE`'s,
 the window's aside; the handoff's and the carry's are their own.
 
 **Inside `deploy`** (`window(..., in_deploy=True)`, which card G10 composes into the chain) every failure of the window
@@ -87,11 +89,12 @@ from ..runs.stages import DEPLOY, Declared, Stage
 from ..schema import printer
 from ..schema.printer import said
 from ..schema.words import EXITS, Line
-from ..ssh import runner
+from ..ssh import hostkeys, runner
+from ..status.lines import MINT, github_app_on, github_too_old_said
 from ..text import one_line, plain_text
 from ..vendors.transport import TransportError
-from . import aliases, carry, claims, controller_writes, fleet, handoff, report, repository, routes
-from .configure import home_of
+from . import aliases, carry, claims, controller_writes, fleet, fleet_keys, handoff, report, repository, routes
+from .configure import GITHUB_APP, home_of
 
 if TYPE_CHECKING:
     from ..runs.attached import Context
@@ -126,6 +129,12 @@ DECLARED = Declared(
 MATTER = "editor"
 STOPPED_MATTER = "vm"
 RUNS_UNREAD = "Not opening {name}: {why}; {again} tries it again."
+# §16.4
+PLAN_VMID = 100
+UNFILED = (
+    "Not opening {name}: no host key of {identity} is filed here, so its alias would refuse it: {deploy} adopts it and"
+    " files its key."
+)
 # The helpers any editor's task runs, every one the plan may name: the shared one (code.yml's code_shared_helpers), then
 # the family's that starts its terminal (its vars file's code_helpers, its module's HELPERS), held to both by the test.
 SHARED_HELPERS = ("claude-start.sh",)
@@ -164,6 +173,17 @@ GITHUB_UNCOUNTED = (
     "Not signed in to GitHub. The fleet's GitHub CLI sign-ins could not be counted against the ten GitHub keeps"
     " ({why}), so none is started here. From your machine, {login} counts them and asks first."
 )
+# §16.10
+GITHUB_MINT = (
+    "Not signed in to GitHub. Under the GitHub App opt-in no GitHub sign-in starts here: the controller's mint signs gh"
+    " in with the App's token, a mint now ({mint})"
+)
+GITHUB_OWN = (
+    "GitHub left as it is: gh holds a login that is not the GitHub App's, which GitHub refused or did not answer for."
+    " Under the GitHub App opt-in no GitHub sign-in starts here and no mint signs in over it: to sign gh in with a"
+    " token instead, set github_token and github_auth_method: token, then run {configure}"
+)
+GITHUB_TOO_OLD = "GitHub left as it is: gh on the machine could not report its login state. {old}"
 
 # ---------------------------------------------------------------- the commands, each by name ----
 
@@ -407,6 +427,8 @@ class Opening:
         self.ctx, self.host, self.asked, self.key, self.route = ctx, host, asked, key, route
         self.editor = EDITORS[key]
         self.settings = _values(host.values)
+        if self.settings.get(GITHUB_APP) is True:
+            self.settings[GITHUB_APP] = github_app_on(True, host.fleet.controller)
         self.machine: str | None = None
         self.step_open = ""
         self.target: fleet.Target | None = None
@@ -585,7 +607,8 @@ class Opening:
     # ------------------------------------------------------------ the steps ----
 
     async def find(self) -> fleet.Target:
-        """The VM from a live read that changes nothing: the fleet's own, running, with an address and its key filed."""
+        """The VM from a live read that changes nothing: the fleet's own, running, with an address and its key filed; or
+        the machine machines.yml lists of the name (listed)."""
         import asyncio
 
         name = self.asked.name
@@ -601,6 +624,8 @@ class Opening:
         self.machine = target.identity
         self.ctx.emit("stage", self.machine, STAGE, name=name)
         self.step("find")
+        if target.kind == fleet.MACHINE:
+            return await self.listed(target)
         why = fleet.refusal(target)
         if why:
             raise Failed(f"Not opening {name}: {why}")
@@ -632,20 +657,41 @@ class Opening:
         self.step("find", "done")
         return target
 
+    async def listed(self, target: fleet.Target) -> fleet.Target:
+        """target, a machine machines.yml lists, found: no record, claim or state of Proxmox's to read, its host key
+        filed under its identity, the fleet's vault's taken first (fleet_keys.taken; why not, said); Failed with the
+        deploy that adopts it and files one, where none is."""
+        import asyncio
+
+        why = await asyncio.to_thread(fleet_keys.taken, self.host, [target.identity])
+        if why:
+            report.say(self.ctx, None, "fleet", why, "")
+        try:
+            filed = hostkeys.kept(runner.KNOWN_HOSTS, target.identity)
+        except hostkeys.Refused as refused:
+            raise Failed(f"{target.name}: {one_line(str(refused), None)}") from None
+        if not filed:
+            adopts = Line("deploy", {"names": [target.name]}, host_flag="")
+            raise Failed(said(UNFILED, {"name": target.name, "identity": target.identity, "deploy": adopts}))
+        self.step("find", "done")
+        return target
+
     async def reach(self, target: fleet.Target) -> tuple[routes.Route, aliases.Rules, aliases.Alias, str, str]:
         """The route settled and the VM's Target taken from it, its account's home read from the password database
         where vm_projects_dir does not say the projects directory outright: the route, the alias's rules and record
         (its workspace still empty), where the editor reaches the VM (the alias's HostName) and the home ("" unread)."""
         self.step("reach")
         try:
-            route = self.route if self.route is not None else await routes.settle(self.ctx, self.host)
+            vms = target.kind != fleet.MACHINE
+            route = self.route if self.route is not None else await routes.settle(self.ctx, self.host, vms=vms)
             [reached] = await route.targets([target])
             await route.ensure(reached)
         except routes.Refused as refused:
             raise Failed(f"{self.asked.name}: {refused.sentence}") from None
         self.reached = reached
         rules = aliases.Rules.of(self.host, (target.name,), through=route.through)
-        alias = aliases.Alias(target.name, target.address, target.user, target.identity)
+        listed = target.kind == fleet.MACHINE
+        alias = aliases.Alias(target.name, target.address, target.user, target.identity, listed=listed)
         where = aliases.hostname(alias, rules)
         home = ""
         if not str(self.settings.get("vm_projects_dir") or "") or self.handoff.on or self.carry.on:
@@ -855,28 +901,45 @@ class Opening:
         return lines[1] if lines[0] == "there" and len(lines) > 1 else ""
 
     def github_web(self) -> bool:
-        """Whether the settings have gh signed in by GitHub's device flow: github_auth on, its method not token."""
+        """Whether the settings have gh signed in by GitHub's device flow: github_auth on, its method not token, and the
+        GitHub App's opt-in off, under which its mint signs gh in instead (§16.10)."""
+        return self.github_signs_in() and self.settings.get("github_app") is not True
+
+    def github_signs_in(self) -> bool:
+        """Whether the settings have gh signed in where it is not: github_auth on, its method not token."""
         return self.settings.get("github_auth") is not False and self.settings.get("github_auth_method") != "token"
 
     async def github_decided(
         self, target: fleet.Target, settled: Mapping[str, Any], where: str, route: routes.Route
     ) -> None:
-        """GitHub's step of a Claude terminal the window starts under github_web, where the VM's gh is not signed in
-        (read first): this run's mark of a count under way written, the fleet counted once as aw login counts it,
-        target left out; under ten the go written (github_go True), else github_held; the mark removed on every way
-        out."""
+        """GitHub's step of a Claude terminal the window starts under github_signs_in, where the VM's gh holds no login
+        GitHub checked (device.held, read first): a gh too old to say held (github_held); under the GitHub App's opt-in
+        the mint's line held, or for a login not the App's, its own; else this run's mark of a count written, the fleet
+        counted once as aw login counts it, target left out; under ten the go written (github_go True), else
+        github_held; the mark removed on every way out."""
         from ..guest.signin import github as device
         from . import signin_github
 
         self.github_held, self.github_go = "", None
-        if not (settled["terminal"] and self.editor.get("claude_terminal") == "started" and self.github_web()):
+        if not (settled["terminal"] and self.editor.get("claude_terminal") == "started" and self.github_signs_in()):
             return
         assert self.reached is not None
         env = dict(self.host.environ)
         login = Line("login", {"names": [target.name], "only": signin_github.NAME}, host_flag=self.host.host_flag)
         marked, counting = False, self.helper(settled, device.COUNTING + self.ctx.job.id)
         try:
-            if await device.signed_in(self.ctx.job, self.reached, env):
+            state = await device.held(self.ctx.job, self.reached, env)
+            if state == device.SIGNED_IN:
+                return
+            if state == device.TOO_OLD:
+                self.github_held, self.github_go = GITHUB_TOO_OLD.format(old=github_too_old_said(True)), False
+                return
+            if not self.github_web():
+                configure = Line(
+                    "deploy", {"names": [target.name], "tags": "github_projects"}, host_flag=self.host.host_flag
+                )
+                own = said(GITHUB_OWN, {"configure": configure}) if state == device.OWN else ""
+                self.github_held, self.github_go = own or GITHUB_MINT.format(mint=MINT), False
                 return
             await self.no_links([posixpath.dirname(counting), counting, self.helper(settled, device.GO)], where)
             marked = True
@@ -941,6 +1004,7 @@ class Opening:
             "probe": dict(probe),
             "remote_control": self.settings.get("claude_code_remote_control") is not False,
             "github_signed_in": self.github_web(),
+            "github_user": self.settings.get("github_username") != "",
             "github_held": self.github_held,
             "clone_protocol": str(self.settings.get("github_projects_clone_protocol") or "https"),
             "login_scopes": ",".join(str(each) for each in scopes),
@@ -1079,7 +1143,8 @@ class Opening:
     ) -> dict[str, object]:
         """vm_session.md.j2's values, by code.yml's names, for target: the program PRODUCT, the writes on this
         computer the engine's own list's (controller_writes.py, its rows built), the live section live."""
-        vm: dict[str, object] = {**vm_of(target), "node": target.node, "address": target.address}
+        vm: dict[str, object] = {"name": target.name, "node": target.node, "address": target.address}
+        vm.update({"machine": True} if target.kind == fleet.MACHINE else {"vmid": target.vmid, "machine": False})
         vm.update({key: getattr(target, key) for key in ("maxcpu", "maxmem", "maxdisk") if getattr(target, key)})
         vm["key_alias"] = target.identity
         host_flag = f" --host {self.host.host_flag}" if self.host.host_flag else ""
@@ -1106,6 +1171,7 @@ class Opening:
             "code_remote_control_unit": remote_control.unit(self.settings),
             "claude_code_remote_control": self.settings.get("claude_code_remote_control") is not False,
             "github_auth": self.settings.get("github_auth") is not False,
+            "github_app": self.settings.get("github_app") is True,
             "tailscale_wanted": self.settings.get("vpn") == "tailscale",
             "code_here_home": self.host.environ.get("HOME", ""),
             "claude_ssh_known_hosts_file": str(runner.KNOWN_HOSTS),
@@ -1128,8 +1194,9 @@ class Opening:
 
 
 def vm_of(target: fleet.Target) -> dict[str, object]:
-    """target as the editors' plan and the notes name it: its name and its VM ID."""
-    return {"name": target.name, "vmid": target.vmid}
+    """target as the editors' plan names it: its name and its VM ID. A listed machine has none: it is given PLAN_VMID,
+    the least refs.VmRef's validation takes, which nothing of editors/ reads and the notes never get (card J12)."""
+    return {"name": target.name, "vmid": target.vmid if target.kind != fleet.MACHINE else PLAN_VMID}
 
 
 def written_here() -> dict[str, object]:
@@ -1232,14 +1299,21 @@ def run(given: Any, **values: object) -> int:
     try:
         home = paths.home(PROGRAM_ROOT, environ)
         layout = hosts.Layout(home, environ)
-        reached = hosts.reach(layout, model.Request(host=str(values.get("host") or ""), names=(asked.name,)))
-        many = layout.many()
-        for note in reached.notes:
+        machine = fleet.listed_refusal("code", values, fleet.listed(home, (asked.name,)))
+        if machine is not None:
+            return _refused(machine)
+        spelled = fleet.listed_names(home, (asked.name,))
+        listed = spelled[0] if spelled else None
+        request = model.Request(host=str(values.get("host") or ""), names=(asked.name,))
+        reached = None if listed else hosts.reach(layout, request)
+        many = reached is not None and layout.many()
+        for note in reached.notes if reached is not None else ():
             print(f"warning: {note.text}" if note.level == "warning" else note.text, file=sys.stderr)
+        host_name = fleet.LISTED if reached is None else reached.host.name
         given_values = overrides.run_values(words, secrets=(), environ=environ)
-        settings = overrides.resolve(home, reached.host.name, given_values, environ=environ)
+        settings = overrides.resolve(home, host_name, given_values, machine=listed, environ=environ)
         before(asked, _values(settings))
-    except (hosts.Refused, overrides.Refused, paths.Refused, ValueError) as error:
+    except (hosts.Refused, overrides.Refused, paths.Refused, fleet.Refused, ValueError) as error:
         return _refused(str(error))
     except Failed as failed:
         return _refused(failed.sentence)
@@ -1247,7 +1321,6 @@ def run(given: Any, **values: object) -> int:
     from .. import runs
     from ..runs import live, locks, textlog
 
-    host_name = reached.host.name
     detached = getattr(given, "detached_run", False) is True
     starter = {"kind": "detach" if detached else "terminal"}
     verbosity = getattr(given, "verbosity", 0)
@@ -1266,7 +1339,12 @@ def run(given: Any, **values: object) -> int:
             host=host_name if many else "",
         )
         try:
-            host = await asyncio.to_thread(fleet.open_for_run, home, reached, words, environ, aside=view.aside)
+            if reached is None:
+                host = await asyncio.to_thread(
+                    fleet.open_machines, home, words, environ, aside=view.aside, machine=listed
+                )
+            else:
+                host = await asyncio.to_thread(fleet.open_for_run, home, reached, words, environ, aside=view.aside)
         except (fleet.Refused, overrides.Refused, sealed.Refused, paths.Refused) as error:
             return _refused(fleet.sentence(error))
         with host:
@@ -1287,7 +1365,7 @@ def run(given: Any, **values: object) -> int:
         starter,
         True,
         values=values,
-        lock_machines=[(host_name, asked.name)],
+        lock_machines=[(host_name, listed or asked.name)],
         lock_policy=locks.policy_of(str(settings["run_lock"].value)),
         logs=textlog.logs(home, given),
         ready=fleet.key_ready(home, settings, environ),

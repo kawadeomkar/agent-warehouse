@@ -312,11 +312,14 @@ def test_an_unapplied_change_is_said_where_the_record_s_digest_is_not_the_one_th
 
 def test_every_line_names_aw_and_parses_back_through_the_one_check(made, home, tmp_path) -> None:
     # Each line the model and the drawing name, printed whole for one host and for a host of several, read back by the
-    # one check as the words it was printed from (the code form's placeholders aside, which name no value).
+    # one check as the words it was printed from (the code form's placeholders aside, which name no value; the key
+    # form's given a fingerprint).
     for host in ("", "nuc"):
         for key, line in status_inputs.lines(host).items():
             words = shlex.split(line)
             assert words[0] == "aw" and (not host or "--host" in words or words[1] == "help"), line
+            if key == "remove_key":
+                words = ["SHA256:" + "A" * 43 if word == "<fingerprint>" else word for word in words]
             if key != "code_form":
                 assert parse.read(words[1:]).verb == words[1], line
     # A report of a fleet with every kind of line this reader adds: none names just, and each command that names the
@@ -560,10 +563,15 @@ def test_a_vm_s_cloud_init_keys_are_no_drift_on_aw_s_road(made, home, tmp_path, 
 
 def test_a_listed_key_missing_from_the_vm_user_s_account_is_said_with_its_configure_line(made, home, tmp_path) -> None:
     """Card G50: the probe reads the account's authorized_keys and compares each listed key by its type and base64;
-    one there behind options and under another comment is there, one added by hand is no matter, one missing is said
-    by its fingerprint, with the configure that puts it there."""
-    held, gone, own = _made_up_key(), _made_up_key(), _made_up_key()
+    one there behind options and under another comment is there, one missing is said by its fingerprint, with the
+    configure that puts it there. Card J19: a key line of the files sshd reads that no list names, one added by hand,
+    one in authorized_keys2 and (card J19a) one alone in a third file its sshd -T names, each named by its fingerprint
+    and file in one line, with deploy --remove-key's form; every file as it was. The stand-in sshd answers where its
+    stand-in sudo set SUDO_USER, as real sshd answers root alone; that the root parent asks it, for the VM user's
+    account, is test_aw_guest_helper.py's (review 508's H1)."""
+    held, gone, own, second, third = (_made_up_key() for _ in range(5))
     alpha = machine(tmp_path / "machines", "alpha")
+    (alpha.directory / "authorized-keys-file").write_text(".ssh/authorized_keys .ssh/authorized_keys2 %h/.ssh/third\n")
     planted(made.base, 9010, alpha)
     recorded(made.base, (9010,))
     filed(alpha, home.joinpath(*hosts.ALIASES).parent / status_inputs.KNOWN_HOSTS)
@@ -571,22 +579,89 @@ def test_a_listed_key_missing_from_the_vm_user_s_account_is_said_with_its_config
     (alpha.home / ".ssh" / "authorized_keys").write_text(
         f'no-pty,from="10.0.0.1" {held} other@comment\n{own} by-hand\n'
     )
+    (alpha.home / ".ssh" / "authorized_keys2").write_text(f"{held} listed\n\n{second} in-the-second\r\n")
+    (alpha.home / ".ssh" / "third").write_text(f"{third} only-here\n")
+    before = {path.name: (path.read_bytes(), path.stat().st_mtime_ns) for path in (alpha.home / ".ssh").iterdir()}
     listed = [f"{held} dev@mac", f"{gone} dev@laptop"]
     words = ("alpha", "--json", "--only", "access", "--set", f"vm_ssh_public_keys={json.dumps(listed)}")
     report = _report(_aw(made, home, tmp_path, *words, first=ssh_stand_in(tmp_path / "ssh", [alpha])))
-    missing = guest_keys.parsed(gone).fingerprint
-    assert report["vms"][0]["ssh"]["keys"] == {"missing": [missing]}, report["vms"][0]["ssh"]
-    [item] = [item for item in report["attention"] if "vm_ssh_public_keys" in item["text"]]
+    missing, by_hand, unlisted, alone = (guest_keys.parsed(one).fingerprint for one in (gone, own, second, third))
+    named = [
+        {"file": ".ssh/authorized_keys", "fingerprint": by_hand},
+        {"file": ".ssh/authorized_keys2", "fingerprint": unlisted},
+        {"file": "%h/.ssh/third", "fingerprint": alone},
+    ]
+    assert report["vms"][0]["ssh"]["keys"] == {"missing": [missing], "unlisted": named}, report["vms"][0]["ssh"]
+    [item] = [item for item in report["attention"] if "a key of vm_ssh_public_keys" in item["text"]]
     assert item["level"] == "todo" and f"a key of vm_ssh_public_keys is not on its account ({missing})" in item["text"]
     assert item["command"].endswith("aw deploy alpha --only configure"), item
+    [item] = [item for item in report["attention"] if "no list names" in item["text"]]
+    every = f"({by_hand} in .ssh/authorized_keys, {unlisted} in .ssh/authorized_keys2, {alone} in %h/.ssh/third):"
+    assert item["level"] == "todo" and f"3 key lines of its account that no list names log in {every}" in item["text"]
+    assert "aw deploy alpha --only configure --remove-key <" in item["text"], item
+    # sshd -T asked once, under the stand-in sudo, for the account's sessions from the loopback.
+    asked = (alpha.directory / "sshd.log").read_text().splitlines()
+    assert asked[:2] == ["-T", "-C"] and asked[2].endswith(",host=127.0.0.1,addr=127.0.0.1") and len(asked) == 3
+    after = {path.name: (path.read_bytes(), path.stat().st_mtime_ns) for path in (alpha.home / ".ssh").iterdir()}
+    assert after == before
 
 
 def test_the_keys_read_is_said_as_the_account_s_keys_or_as_not_read_and_today_s_reads_none() -> None:
     fingerprint = guest_keys.parsed(_made_up_key()).fingerprint
     settings = {"vpn": ""}
+    most = [{"file": ".ssh/authorized_keys2", "fingerprint": fingerprint}] * found.UNLISTED_MOST
+    not_one = {"unread": "its answer could not be read: its count of key lines past those named is not one"}
+    not_a_line = {
+        "unread": "its answer could not be read: its words of sshd are not a line where the default files were read"
+    }
     for user, keys in (
+        (
+            {"keys": {"missing": [], "unlisted": most, "unlisted_more": 3}},
+            {"missing": [], "unlisted": most, "unlisted_more": 3},
+        ),
+        ({"keys": {"missing": [], "unlisted": most[:1], "unlisted_more": 3}}, not_one),
+        ({"keys": {"missing": [], "unlisted": most, "unlisted_more": True}}, not_one),
+        ({"keys": {"missing": [], "unlisted": most, "unlisted_more": -1}}, not_one),
         ({"keys": {"missing": [fingerprint]}}, {"missing": [fingerprint]}),
         ({"keys": {"missing": []}}, {"missing": []}),
+        ({"keys": {"missing": [], "unlisted": []}}, {"missing": []}),
+        (
+            {"keys": {"missing": [], "unlisted": [{"file": ".ssh/authorized_keys2", "fingerprint": fingerprint}]}},
+            {"missing": [], "unlisted": [{"file": ".ssh/authorized_keys2", "fingerprint": fingerprint}]},
+        ),
+        (
+            {"keys": {"missing": [], "unlisted": [{"file": "%h/keys file", "fingerprint": fingerprint}]}},
+            {"unread": "its answer could not be read: its key lines are not a list of files and fingerprints"},
+        ),
+        ({"keys": {"missing": [], "defaults": True}}, {"missing": [], "defaults": True}),
+        (
+            {"keys": {"missing": [], "unlisted": [{"file": "%h/.ssh/clés", "fingerprint": fingerprint}]}},
+            {"missing": [], "unlisted": [{"file": "%h/.ssh/clés", "fingerprint": fingerprint}]},
+        ),
+        (
+            {"keys": {"missing": [], "unlisted": [{"file": "%h/\x1b[2Jkeys", "fingerprint": fingerprint}]}},
+            {"unread": "its answer could not be read: its key lines are not a list of files and fingerprints"},
+        ),
+        (
+            {"keys": {"missing": [], "defaults": True, "sshd_said": "\x1b[31mMatch LocalPort\tstops it\n" + "x" * 200}},
+            {"missing": [], "defaults": True, "sshd_said": "Match LocalPort stops it " + "x" * 94 + "…"},
+        ),
+        (
+            {"keys": {"missing": [], "defaults": True, "sshd_said": ""}},
+            {"missing": [], "defaults": True, "sshd_said": "it said nothing"},
+        ),
+        (
+            {"keys": {"missing": [], "sshd_said": "it named no file"}},
+            not_a_line,
+        ),
+        (
+            {"keys": {"missing": [], "defaults": True, "sshd_said": ["two", "lines"]}},
+            not_a_line,
+        ),
+        (
+            {"keys": {"missing": [], "defaults": "yes"}},
+            {"unread": "its answer could not be read: its mark of the default files is not true or false"},
+        ),
         (
             {"keys": {"missing": ["SHA256:short"]}},
             {"unread": "its answer could not be read: its keys are not a list of fingerprints"},
@@ -600,6 +675,34 @@ def test_the_keys_read_is_said_as_the_account_s_keys_or_as_not_read_and_today_s_
     two = {"ssh": {"reached": True, "keys": {"missing": [fingerprint, guest_keys.parsed(_made_up_key()).fingerprint]}}}
     [said] = [one for one in _said(road, two) if "vm_ssh_public_keys" in one]
     assert said.startswith("2 keys of vm_ssh_public_keys are not on its account") and "--only configure" in said
+    # Review 497, L4: one line logs in; past UNLISTED_MOST the line says how many more.
+    one = {"ssh": {"reached": True, "keys": {"missing": [], "unlisted": most[:1]}}}
+    [said] = [each for each in _said(road, one) if "no list names" in each]
+    assert said.startswith(f"a key line of its account that no list names logs in ({fingerprint} in .ssh/"), said
+    assert "were read" not in said
+    # Card J19a: where sshd named no files (asked as the account alone), the line says only the default two were read.
+    alone = {"ssh": {"reached": True, "keys": {"missing": [], "unlisted": most[:1], "defaults": True}}}
+    [said] = [each for each in _said(road, alone) if "no list names" in each]
+    only = "; only .ssh/authorized_keys and .ssh/authorized_keys2 were read, as sshd tells root alone which files it"
+    assert f"authorized_keys2){only} reads: add each of yours" in said, said
+    # Review 508's M1: where root asked and sshd -T did not answer, a line of its own says so with sshd's words,
+    # whether or not a key line was named, and the line naming one gives no reason of root's.
+    stopped = "sshd -T said: 'Match LocalPort' in configuration but 'lport' not in connection test specification."
+    unasked = (
+        f"the files sshd reads for its account could not be asked, as {stopped}: only .ssh/authorized_keys and"
+        " .ssh/authorized_keys2 were read for its key lines"
+    )
+    for shown in ({}, {"unlisted": most[:1]}):
+        failed = {"ssh": {"reached": True, "keys": {"missing": [], **shown, "defaults": True, "sshd_said": stopped}}}
+        said = _said(road, failed)
+        # Review 514's M1: its level is unread, which status's exit reads.
+        levels = [item["level"] for item in _attention(road, failed) if item["text"].startswith(unasked)]
+        assert levels == ["unread"], (levels, said)
+        assert len([each for each in said if "no list names" in each]) == len(shown), said
+        assert not [each for each in said if "tells root alone" in each], said
+    many = {"ssh": {"reached": True, "keys": {"missing": [], "unlisted": most, "unlisted_more": 3}}}
+    [said] = [each for each in _said(road, many) if "no list names" in each]
+    assert said.startswith("67 key lines of its account that no list names log in (") and ", and 3 more):" in said
     unread = {"ssh": {"reached": True, "keys": {"unread": "it took longer than 25 s"}}}
     assert "its account's authorized keys were not read: it took longer than 25 s " in _said(road, unread)
     for nothing in ({"ssh": {"reached": True, "keys": {"missing": []}}}, {"ssh": {"reached": True}}):
@@ -738,6 +841,7 @@ def _unread(sends, settings: dict, vms: bool) -> dict:
         ready=lambda item: None,
         later=lambda run, requested: [],
         fleet=lambda run, fleet, results: fleet,
+        machines=lambda run, fleet: fleet,
     )
     run = SimpleNamespace(settings=settings, fleet=fleet, names=[], reader=reader, clean=lambda value: value)
     run.screen = SimpleNamespace(land=lambda host, part: landed.update(part["fleet"]))
@@ -745,6 +849,8 @@ def _unread(sends, settings: dict, vms: bool) -> dict:
     refused = [{"item": {"kind": "config", "vmid": 9010}, **sends("nodes/pve/qemu/9010/config")}]
     run.reach_each = lambda *args: (engine._denied(refused), [])
     run.unread = functools.partial(engine.Run.unread, run)
+    run.landed = functools.partial(engine.Run.landed, run)
+    run.start_listed = lambda: None
     listed = {"status": 200, "json": {"data": []}}
     api = engine.Proxmox((lambda path: listed) if vms else sends)
     try:
@@ -757,12 +863,16 @@ def _unread(sends, settings: dict, vms: bool) -> dict:
     return landed
 
 
-def _said(settings: dict, parts: dict, **fleet) -> list[str]:
-    """Each thing to do and why of a report of alpha, read as parts, with the settings given."""
+def _attention(settings: dict, parts: dict, **fleet) -> list[dict]:
+    """Each item of a report of alpha's attention, read as parts, with the settings given."""
     vm = {"name": "alpha", "read": True, "status": "running", "address": "192.0.2.9"}
     whole = {"settings": {"editor_name": "VS Code", "aliases": None, **settings}, "vms": [vm], **fleet}
-    report = model.status_report({"localhost": {"fleet": whole}, "alpha": parts}, commands=model.LINE_LIMIT)
-    return [f"{item['text']} {item['command']}" for item in report["attention"]]
+    return model.status_report({"localhost": {"fleet": whole}, "alpha": parts}, commands=model.LINE_LIMIT)["attention"]
+
+
+def _said(settings: dict, parts: dict, **fleet) -> list[str]:
+    """Each thing to do and why of a report of alpha, read as parts, with the settings given."""
+    return [f"{item['text']} {item['command']}" for item in _attention(settings, parts, **fleet)]
 
 
 def test_every_way_on_status_says_names_the_fleet_s_settings(tmp_path) -> None:
@@ -888,6 +998,17 @@ def test_a_disk_smaller_than_the_settings_ask_is_no_drift_where_no_repair_resize
     asked = status_pool.Pool(_given(tmp_path)).wanted(None, wanted, {"vmid": 9010}, None)
     drift = proxmox.proxmox_vm_drift({"cores": 2, "scsi0": "local-lvm:vm-9010-disk-0,size=32G"}, asked)
     assert [one["setting"] for one in drift["hardware"]] == ["cores"], drift
+
+
+def test_cloud_init_s_user_is_the_record_s_and_the_setting_s_only_where_there_is_no_record(tmp_path) -> None:
+    """Card F23 (review 367's L4): a VM keeps the account it was made with, so its record's automation account, or
+    vm_user where the record names none, is what cloud-init's user should be, whatever the setting says now."""
+    wanted = {"drift": {"ciuser": "aw"}, "sized_tag": "", "asked": {"user": "dev"}}
+    pool = status_pool.Pool(_given(tmp_path))
+    pool.read[9010] = status_pool._Read({"vmid": 9010, "name": "delta"}, {"stage": "finished", "automation": "bot"})
+    pool.read[9011] = status_pool._Read({"vmid": 9011, "name": "echo"}, {"stage": "finished"})
+    said = {number: pool.wanted(None, wanted, {"vmid": number}, None)["ciuser"] for number in (9010, 9011, 9012)}
+    assert said == {9010: "bot", 9011: "dev", 9012: "aw"}
 
 
 # ------------------------------------------------------------------------------------------ the certificate ----

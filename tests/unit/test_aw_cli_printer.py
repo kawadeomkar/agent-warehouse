@@ -244,6 +244,8 @@ EXAMPLES = (
     "destroy alpha",
     "destroy alpha,beta",
     "destroy --confirm=alpha alpha",
+    "release pi",
+    "release --confirm=pi pi",
     "host",
     "host --json",
     "host lab2",
@@ -797,6 +799,8 @@ def test_only_the_values_of_free_text_would_pass_their_own_pattern_as_a_placehol
         if all(item.pattern is None or full(item.pattern, words[-1]) for item in held):
             passing.append(" ".join(words))
     assert sorted(passing) == [
+        "init --export <file>",
+        "init --import <file>",
         "init --token-secret-file <file>",
         "mcp --browser <browser>",
         "settings --value <value>",

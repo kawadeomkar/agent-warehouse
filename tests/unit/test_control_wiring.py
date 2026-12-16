@@ -1,0 +1,716 @@
+"""The service's wiring, lib/claude_vm/control/service/main.py's parts, started and rows, and the job's table,
+lib/claude_vm/control/job/main.py's works (docs/architecture/engine/11-control.md §16.11; card L46).
+
+The service's one function makes every kind's operation, each job's grant, the sign-ins and the key files' writer,
+and refuses to start where an operation starts a kind the job's table has no work for or no grant is given for, so a
+missing kind is said at the start, never by a job. Each kind's own work against its stand-ins is its card's test; here
+the joins are held: the operation, admission, the grant, the unit, the job's table and the kind's work, each kind
+reaching its machines and hosts through the one reach, and the job's program as its unit runs it. An attempt a stopped
+service left open is heard again at the next start, and the rows are put where missing alone, again at each change of
+the fleet.
+"""
+
+from __future__ import annotations
+
+import ast
+import asyncio
+import contextlib
+import json
+import os
+import secrets
+import socket
+import sqlite3
+import subprocess
+import sys
+import tempfile
+from collections.abc import AsyncIterator, Iterator, Mapping, Sequence
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+import test_control_keyfiles
+from test_control_job import _handed, _serving
+
+from claude_vm.control import names
+from claude_vm.control.job import github, github_app, images, status_read
+from claude_vm.control.job import main as job
+from claude_vm.control.job import units as job_units
+from claude_vm.control.keys import service as keys
+from claude_vm.control.names import Role
+from claude_vm.control.service import admission, api, approvals, audit, jobs, keyfiles, main, schedule, signins, store
+from claude_vm.control.service.starter import Grants
+
+NAME = "control.stand-in.ts.net"
+RELEASE = "3.1.0"
+IDENTITY = "f" * 40
+OTHER = "f" * 39 + "e"
+ANOTHER = "e" * 40
+WAITS = 20.0
+STEP = 0.01
+HELD = {
+    "id": "b" * 32,
+    "identity": IDENTITY,
+    "machine": "alpha",
+    "state": "waiting",
+    "page": "https://claude.ai/oauth/authorize?z-" + "c" * 43,
+    "full_page": "",
+    "port": None,
+    "again": False,
+    "unit": "aw-signin-" + "a" * 32 + ".service",
+    "invocation": "0f" * 16,
+    "began": 12.5,
+    "login": [1, 2, 3, 4],
+}
+OPERATIONS = sorted(
+    {
+        "health",
+        "hello",
+        jobs.FOLLOW,
+        jobs.CANCEL,
+        schedule.KICK,
+        approvals.GET,
+        approvals.APPROVE,
+        approvals.READ,
+        signins.START,
+        signins.COMPLETE,
+        *names.JOB_KINDS,
+    }
+)
+CALLER = api.Caller(frozenset(OPERATIONS), role=Role.SERVICE)
+
+
+@pytest.fixture
+def short() -> Iterator[Path]:
+    """A folder short enough for the key holder stand-in's socket."""
+    with tempfile.TemporaryDirectory(prefix="l46-", dir="/tmp") as folder:
+        yield Path(folder)
+
+
+class Fleet:
+    """The controller's fleet, stood in: one host, lab, the machine alpha, the machines the App mints for, each status
+    read's settings as asked, and a change said by its event, each wait for one counted."""
+
+    def __init__(self) -> None:
+        self.listed: list[str] | None = ["lab"]
+        self.minting: list[str] | None = [IDENTITY]
+        self.asked = 0
+        self.change = asyncio.Event()
+        self.waited = 0
+
+    async def hosts(self) -> Sequence[str] | None:
+        return self.listed
+
+    async def fresh(self) -> Mapping[str, Mapping[str, object]]:
+        self.asked += 1
+        return {}
+
+    async def machines(self, verb: str, arguments: Mapping[str, object]) -> Sequence[approvals.Machine]:
+        named = arguments.get("names")
+        return [approvals.Machine("alpha", IDENTITY, 100)] if named == ["alpha"] else []
+
+    async def approving(self) -> approvals.Fleet:
+        return approvals.Fleet(False, frozenset({"alpha"}))
+
+    async def agents_cap(self) -> int:
+        return 5
+
+    async def minted(self) -> Sequence[str] | None:
+        return self.minting
+
+    def seeded(self, host: str) -> bool:
+        return host == "lab"
+
+    def editors(self, device: str) -> Sequence[str]:
+        return ()
+
+    async def changed(self) -> None:
+        self.waited += 1
+        await self.change.wait()
+        self.change.clear()
+
+
+class Reach:
+    """The one reach, stood in: each ask kept, by the kind that asked; a machine answered as another machine, the
+    opt-in as on, the scopes as one, and the rest with a refusal that names it."""
+
+    def __init__(self) -> None:
+        self.asked: list[tuple[str, ...]] = []
+
+    async def machine(self, ctx: job.Context, identity: str, name: str | None = None) -> object:
+        self.asked.append((ctx.method, "machine", identity, str(name)))
+        return SimpleNamespace(machine=ANOTHER)
+
+    async def opted(self, ctx: job.Context) -> bool:
+        self.asked.append((ctx.method, "opted"))
+        return True
+
+    async def running(self, ctx: job.Context) -> Sequence[object]:
+        return self._refused(ctx, "running", None)
+
+    async def scopes(self, ctx: job.Context) -> Sequence[str]:
+        self.asked.append((ctx.method, "scopes"))
+        return ["repo"]
+
+    async def hosts(self, ctx: job.Context, host: str | None) -> Sequence[images.Opened]:
+        return self._refused(ctx, "hosts", host)
+
+    def _refused(self, ctx: job.Context, what: str, name: str | None) -> object:
+        self.asked.append((ctx.method, what, str(name)))
+        raise job.Refused(f"the stand-in reaches no {what}")
+
+
+class Keyholder:
+    """The key holder, stood in on one socket: the devices taken, its seal open, each grant the units stand-in opened
+    redeemed by its job, and each job's inputs as the service put them, taken once."""
+
+    def __init__(self) -> None:
+        self.grants: dict[str, tuple[str, str, str]] = {}
+        self.shelf: dict[tuple[str, str], str] = {}
+
+    async def connected(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        """One connection served to its end; a peer that resets it ends it, as a stop ends the service's."""
+        with contextlib.suppress(ConnectionError):
+            await self._served(reader, writer)
+        writer.close()
+
+    async def _served(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        redeemed: tuple[str, str, str] | None = None
+        while line := await reader.readline():
+            request = json.loads(line)
+            method, params = request["method"], request.get("params", {})
+            said: dict[str, object] = {"error": {"data": {"code": "input.none"}}}
+            if method in (keys.DEVICES_SET, keys.STATUS):
+                said = {"result": {"sealed": False}}
+            elif method == keys.INPUT_PUT:
+                self.shelf[params["job_id"], params["name"]] = params["value"]
+                said = {"result": {}}
+            elif method == "grant.redeem" and params["grant"] in self.grants:
+                redeemed = self.grants[params["grant"]]
+                said = {"result": dict(zip(("job_id", "kind", "target"), redeemed, strict=True))}
+            elif method == "input.take" and redeemed and (redeemed[0], params["name"]) in self.shelf:
+                said = {"result": {"value": self.shelf.pop((redeemed[0], params["name"]))}}
+            writer.write(json.dumps({"jsonrpc": "2.0", "id": request["id"], **said}).encode() + b"\n")
+            await writer.drain()
+
+
+class Units:
+    """The jobs' units, stood in: each job job/main.py's own Job, given the table work, in a task of this process,
+    handed its folder as the starter hands it, then the grant grants names, which the key holder stand-in redeems."""
+
+    def __init__(self, short: Path, held: Keyholder, work: Mapping[str, job.Work]) -> None:
+        self.short = short
+        self.held = held
+        self.work = work
+        self.grants: Grants = _ungranted
+        self.opened: list[tuple[str, tuple[str, str] | None]] = []
+        self.units: dict[str, tuple[asyncio.Task[int], asyncio.StreamWriter]] = {}
+
+    def made(self, grants: Grants) -> Units:
+        self.grants = grants
+        return self
+
+    async def start(self, ident: str, folder: Path, method: str, arguments: Mapping[str, object]) -> None:
+        asked = self.grants(method, arguments)
+        self.opened.append((method, asked))
+        assert asked is not None, method
+        service, connection = _handed()
+        runtime = self.short / ident
+        runtime.mkdir()
+        made = job.Job(
+            connection, f"aw-job@{ident}.service", invocation="0f" * 16, runtime=runtime, account=os.getuid() + 1,
+            keys=self.short / "keys.sock", work=self.work, control=str(runtime / "cp"), home=str(runtime / "home"),
+            environ={},
+        )  # fmt: skip
+        running = asyncio.create_task(made.run())
+        handle = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            socket.send_fds(service, [job.framed({"id": ident})], [handle])
+        finally:
+            os.close(handle)
+        _, handed = await asyncio.to_thread(job.received, service, job.HANDED)
+        job.close_all(handed)
+        reader, writer = await asyncio.open_unix_connection(sock=service)
+        grant = secrets.token_hex(8)
+        self.held.grants[grant] = (ident, *asked)
+        writer.write(job.framed({"grant": grant}))
+        await writer.drain()
+        assert json.loads(await reader.readline()) == {"redeemed": True}
+        self.units[ident] = (running, writer)
+
+    async def alive(self, ident: str) -> bool:
+        return ident in self.units and not self.units[ident][0].done()
+
+    async def aclose(self) -> None:
+        for running, writer in self.units.values():
+            with contextlib.suppress(Exception):
+                await asyncio.wait_for(running, WAITS)
+            writer.close()
+
+
+def _ungranted(method: str, arguments: Mapping[str, object]) -> tuple[str, str] | None:
+    return None
+
+
+@contextlib.asynccontextmanager
+async def _service(
+    tmp_path: Path,
+    short: Path,
+    units: Units,
+    fleet: Fleet,
+    monkeypatch: pytest.MonkeyPatch,
+    sent: list[keyfiles.Files] | None = None,
+) -> AsyncIterator[main.Parts]:
+    """The service's parts as its unit makes them, over a store and a jobs folder of the test's own, its key holder
+    the stand-in's socket and the key files kept in sent; ended as its unit's stop ends them."""
+    monkeypatch.setattr(admission, "accounts", lambda: {})
+    monkeypatch.setattr(main, "PAUSE", STEP)
+    folder = tmp_path / "jobs"
+    folder.mkdir(exist_ok=True)
+    kept_files = [] if sent is None else sent
+
+    async def send(files: keyfiles.Files) -> None:
+        kept_files.append(files)
+
+    async with await store.Store.open(tmp_path / "s.sqlite") as kept:
+        trail = await audit.Trail.open(kept, path=str(tmp_path / "no-journal"))
+        made = main.parts(kept, trail, NAME, RELEASE, fleet, units.made, units.work, folder, send)
+        made.keys.path = short / "keys.sock"
+        try:
+            yield made
+        finally:
+            await main.stopped(made)
+
+
+async def _ended(made: main.Parts, ident: str) -> str:
+    for _ in range(int(WAITS / STEP)):
+        state = await made.jobs.state(ident)
+        if state in ("succeeded", "failed", "cancelled", "lost"):
+            return state
+        await asyncio.sleep(STEP)
+    raise AssertionError(f"{ident} never ended: {await made.jobs.state(ident)}")
+
+
+async def _why(made: main.Parts, ident: str) -> str:
+    events = [notice.event async for notice in made.jobs.follow(ident)]
+    return " ".join(str(event.get("text", "")) for event in events if event.get("kind") == "end")
+
+
+# ------------------------------------------------------------------ the service's start ----
+
+
+def test_a_kind_missing_from_the_job_s_table_or_its_grants_is_refused_when_the_service_starts_and_each_is_granted(
+    tmp_path: Path, short: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """parts refuses an operation whose kind the job's table or the grants lack, naming it, before anything is started;
+    with both whole every kind's operation is there, the job's table, the grants and the kinds are one list, each kind's
+    grant is its own for its target, the opt-in reaches the renewal and the mint, and with no reach each kind refuses
+    before anything is read."""
+
+    async def made(work: Mapping[str, job.Work]) -> main.Parts | str:
+        units = Units(short, Keyholder(), work)
+        try:
+            async with _service(tmp_path, short, units, Fleet(), monkeypatch) as parts:
+                return parts
+        except main.Refused as refused:
+            return str(refused)
+
+    lacking = {kind: work for kind, work in job.WORK.items() if kind != names.MINT_GITHUB}
+    said = asyncio.run(made(lacking))
+    assert said == f"The job's table has no work for {names.MINT_GITHUB}, which an operation starts.", said
+    granting = main.granting
+    with monkeypatch.context() as patched:
+        patched.setattr(main, "granting", lambda: {k: v for k, v in granting().items() if k != names.MINT_GITHUB})
+        ungranted = asyncio.run(made(job.WORK))
+    assert ungranted == f"No grant is given for {names.MINT_GITHUB}, which an operation starts.", ungranted
+    whole = asyncio.run(made(job.WORK))
+    assert isinstance(whole, main.Parts)
+    assert sorted(whole.api.operations) == OPERATIONS
+    assert asyncio.run(whole.approvals.fleet()) == approvals.Fleet(False, frozenset({"alpha"}))
+    assert sorted(whole.jobs.plans) == sorted(job.WORK) == sorted(main.granting()) == sorted(names.JOB_KINDS)
+    assert set(keys.GRANTS) == set(names.JOB_KINDS)
+    given = {
+        signins.START: {signins.MACHINE: "alpha", signins.IDENTITY: IDENTITY},
+        signins.COMPLETE: {signins.MACHINE: "alpha", signins.IDENTITY: IDENTITY, signins.ATTEMPT: "b" * 32},
+        names.READ_STATUS: {},
+        names.RENEW_GITHUB: {},
+        names.MINT_GITHUB: {"machine": IDENTITY},
+        names.MAKE_GITHUB_APP: {},
+        names.BUILD_IMAGES: {images.HOST: "lab"},
+        names.COLLECT_IMAGES: {},
+    }
+    targets = {kind: main.grants(kind, given[kind]) for kind in names.JOB_KINDS}
+    assert targets == {
+        signins.START: (signins.START, "alpha"),
+        signins.COMPLETE: (signins.COMPLETE, "alpha"),
+        names.READ_STATUS: (names.READ_STATUS, status_read.TARGET),
+        names.RENEW_GITHUB: (names.RENEW_GITHUB, github.CONTROLLER),
+        names.MINT_GITHUB: (names.MINT_GITHUB, IDENTITY),
+        names.MAKE_GITHUB_APP: (names.MAKE_GITHUB_APP, github.CONTROLLER),
+        names.BUILD_IMAGES: (names.BUILD_IMAGES, "lab"),
+        names.COLLECT_IMAGES: (names.COLLECT_IMAGES, images.CONTROLLER),
+    }
+    assert main.grants("deploy", {"names": ["alpha"]}) is None and main.grants(signins.START, {}) is None
+    signed = {kind for kind, allowed in keys.GRANTS.items() if allowed.agent}
+    assert signed == {signins.START, signins.COMPLETE, names.RENEW_GITHUB, names.MINT_GITHUB, names.BUILD_IMAGES}
+    reach = Reach()
+    reaching = job.works(reach)
+    opted = [getattr(reaching[kind], "opted", None) for kind in (names.RENEW_GITHUB, names.MINT_GITHUB)]
+    assert opted == [reach.opted, reach.opted]
+    with pytest.raises(job.Refused, match="No machine is reached from a job yet"):
+        asyncio.run(job.unreached(Ctx(signins.START), IDENTITY, "alpha"))  # type: ignore[arg-type]
+
+
+class Ctx:
+    def __init__(self, method: str) -> None:
+        self.method = method
+
+
+# ------------------------------------------------------------------ a job of each kind ----
+
+
+@pytest.mark.anyio
+async def test_the_service_runs_a_job_of_each_kind_to_its_end_each_granted_and_reaching_through_the_one_reach(
+    tmp_path: Path, short: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each operation that starts a job, asked of the service's API, starts it under its own grant through the units,
+    and the job's table runs its kind's work, which reaches through the one reach: a sign-in its machine by the
+    identity resolved at admission and the name asked, a code taken from the key holder first, a renewal the running
+    machines after the fleet's scopes, a mint its machine by identity once opted in, a build its own host and a
+    collection every host; a machine reached that is another fails the job; the App's making, of the controller, fails
+    as its own work says until the fleet's settings reach a job. A status read is given the settings the
+    fleet works out at the ask; the attention list's mark of an item gone is forgotten only after a read that succeeded
+    with every host landed. Each ends with what its work says over the stand-ins."""
+    held, reach, fleet = Keyholder(), Reach(), Fleet()
+    outcomes = iter([("succeeded", True), ("failed", False), ("succeeded", False)])
+
+    async def read(ctx: job.Context) -> str:
+        outcome, unread = next(outcomes)
+        if unread:
+            ctx.emit(status_read.NOT_LANDED, None, "not read", host="lab", document=status_read.document("lab"))
+        return outcome if status_read.SETTINGS in ctx.arguments else "failed"
+
+    units = Units(short, held, {**job.works(reach), names.READ_STATUS: read})
+    ended: dict[str, str] = {}
+    async with (
+        _serving(short / "keys.sock", held.connected),
+        _service(tmp_path, short, units, fleet, monkeypatch) as made,
+    ):
+        made.signins.put = lambda ident, name, value: _put(held, ident, name, value)
+        await made.store.write(
+            lambda connection: connection.execute("INSERT INTO attention_marks VALUES ('template.repair', 'gone', 1)")
+        )
+        asked = (
+            (signins.START, {signins.MACHINE: "alpha", jobs.REQUEST_ID: "r-start"}),
+            (signins.COMPLETE, {signins.CODE: "a-code", jobs.REQUEST_ID: "r-complete"}),
+            *((names.READ_STATUS, {jobs.REQUEST_ID: f"r-read-{each}"}) for each in range(3)),
+            (names.RENEW_GITHUB, {"signin": True, jobs.REQUEST_ID: "r-renew"}),
+            (names.MINT_GITHUB, {"machine": IDENTITY, jobs.REQUEST_ID: "r-mint"}),
+            (names.MAKE_GITHUB_APP, {jobs.REQUEST_ID: "r-app"}),
+            (names.BUILD_IMAGES, {images.HOST: "lab", jobs.REQUEST_ID: "r-build"}),
+            (names.COLLECT_IMAGES, {jobs.REQUEST_ID: "r-collect"}),
+        )
+        attempt, marked = "", list[int]()
+        for method, params in asked:
+            sent = {**params, signins.ATTEMPT: attempt} if method == signins.COMPLETE else dict(params)
+            reply = await made.api.dispatch(api.Request(method, sent), CALLER)
+            result = reply.get("result")
+            assert isinstance(result, dict), (method, reply)
+            ident = str(result.get(signins.JOB, result.get("id")))
+            ended[method] = f"{await _ended(made, ident)}: {await _why(made, ident)}"
+            if method == names.READ_STATUS:
+                marked.append(await _marks_after(made))
+            if method == signins.START:
+                attempt = str(result[signins.ATTEMPT])
+                await _waiting_again(made, attempt)
+        given = await made.store.read(
+            lambda connection: connection.execute(
+                "SELECT arguments FROM jobs WHERE kind = ?", (names.READ_STATUS,)
+            ).fetchall()
+        )
+    await units.aclose()
+    assert fleet.asked == 3 and marked == [1, 1, 0]
+    read_settings = {"hosts": {}, "deadline": status_read.DEADLINE}
+    assert [json.loads(json.loads(arguments)[status_read.SETTINGS]) for (arguments,) in given] == [read_settings] * 3
+    assert units.opened == [
+        (signins.START, (signins.START, "alpha")),
+        (signins.COMPLETE, (signins.COMPLETE, "alpha")),
+        *[(names.READ_STATUS, (names.READ_STATUS, status_read.TARGET))] * 3,
+        (names.RENEW_GITHUB, (names.RENEW_GITHUB, github.CONTROLLER)),
+        (names.MINT_GITHUB, (names.MINT_GITHUB, IDENTITY)),
+        (names.MAKE_GITHUB_APP, (names.MAKE_GITHUB_APP, github.CONTROLLER)),
+        (names.BUILD_IMAGES, (names.BUILD_IMAGES, "lab")),
+        (names.COLLECT_IMAGES, (names.COLLECT_IMAGES, images.CONTROLLER)),
+    ]
+    assert reach.asked == [
+        (signins.START, "machine", IDENTITY, "alpha"),
+        (signins.COMPLETE, "machine", IDENTITY, "alpha"),
+        (names.RENEW_GITHUB, "scopes"),
+        (names.RENEW_GITHUB, "running", "None"),
+        (names.MINT_GITHUB, "opted"),
+        (names.MINT_GITHUB, "machine", IDENTITY, "None"),
+        (names.BUILD_IMAGES, "hosts", "lab"),
+        (names.COLLECT_IMAGES, "hosts", "None"),
+    ]
+    assert held.shelf == {}
+    assert ended.pop(names.READ_STATUS).startswith("succeeded")
+    another = {signins.START, signins.COMPLETE, names.MINT_GITHUB}
+    said = {method: ("is not the one" if method in another else "the stand-in reaches no") for method in ended}
+    said[names.MAKE_GITHUB_APP] = "the fleet's settings do not reach a job yet"
+    assert all(why.startswith("failed:") and said[method] in why for method, why in ended.items()), ended
+
+
+async def _marks_after(made: main.Parts) -> int:
+    """How many attention marks are kept once every status read's watch has ended."""
+    for _ in range(int(WAITS / STEP)):
+        if not made.watching:
+            break
+        await asyncio.sleep(STEP)
+    return await _marks(made)
+
+
+async def _marks(made: main.Parts) -> int:
+    found = await made.store.read(
+        lambda connection: connection.execute("SELECT count(*) FROM attention_marks").fetchone()
+    )
+    return int(found[0])
+
+
+async def _waiting_again(made: main.Parts, attempt: str) -> None:
+    """The attempt its start's job ended, made waiting as a start that reached claude leaves it, for its complete."""
+    for _ in range(int(WAITS / STEP)):
+        if (await made.signins.read(attempt) or {}).get("state") in signins.ENDED:
+            break
+        await asyncio.sleep(STEP)
+    await made.store.write(
+        lambda connection: connection.execute(
+            "UPDATE signins SET state = 'waiting', held = ?, ended_at = NULL, expires_at = NULL WHERE id = ?",
+            (json.dumps({**HELD, "id": attempt}), attempt),
+        )
+    )
+
+
+async def _put(held: Keyholder, ident: str, name: str, value: object) -> None:
+    held.shelf[ident, name] = value.reveal()  # type: ignore[attr-defined]
+
+
+# ------------------------------------------------------------------ the next start ----
+
+
+@pytest.mark.anyio
+async def test_an_attempt_a_stopped_service_left_starting_is_heard_by_recover_at_the_next_start(
+    tmp_path: Path, short: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A sign-in's start whose service stops while its job runs leaves the attempt starting; the next service's start
+    watches it again, and the job's waiting event, said after, moves it to waiting."""
+    held = Keyholder()
+    gate = asyncio.Event()
+
+    async def start(ctx: job.Context) -> str:
+        await gate.wait()
+        ctx.emit(signins.EVENT, "alpha", "", attempt=ctx.arguments[signins.ATTEMPT], lasts=60, held=HELD)
+        return "succeeded"
+
+    units = Units(short, held, {**job.WORK, signins.START: start})
+    async with _serving(short / "keys.sock", held.connected):
+        async with _service(tmp_path, short, units, Fleet(), monkeypatch) as first:
+            await main.started(first)
+            reply = await first.api.dispatch(
+                api.Request(signins.START, {signins.MACHINE: "alpha", jobs.REQUEST_ID: "r1"}), CALLER
+            )
+            attempt = str(reply["result"][signins.ATTEMPT])  # type: ignore[index]
+            assert (await first.signins.read(attempt) or {})["state"] == "starting"
+        async with _service(tmp_path, short, units, Fleet(), monkeypatch) as second:
+            await main.started(second)
+            gate.set()
+            for _ in range(int(WAITS / STEP)):
+                if (await second.signins.read(attempt) or {}).get("state") == "waiting":
+                    break
+                await asyncio.sleep(STEP)
+            assert (await second.signins.read(attempt) or {}).get("state") == "waiting"
+        await units.aclose()
+
+
+# ------------------------------------------------------------------ the rows and the list ----
+
+
+@pytest.mark.anyio
+async def test_the_start_sends_the_key_files_forgets_gone_marks_and_puts_the_rows_again_at_each_change_of_the_fleet(
+    tmp_path: Path, short: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The start sends both key files made from the store, a device's part left out said in an audit row, the writer
+    the one admission rewrites by; it forgets a gone mark, and puts the rows of the fleet it reads: an empty fleet the
+    renewal's alone, and each minted machine's, two machines alike but for their last letter each its own. At each
+    change of the fleet after: a host's status read, build and collection rows put, due now, their due times kept where
+    nothing changed; the minted machines unread change none; a machine gone from the opt-in loses its row; an empty
+    fleet again drops the hosts' rows. The repair the newest build of a host said is on the attention list."""
+    fleet, sent = Fleet(), list[keyfiles.Files]()
+    fleet.listed, fleet.minting = [], [IDENTITY, OTHER]
+    units = Units(short, Keyholder(), job.WORK)
+    async with _service(tmp_path, short, units, fleet, monkeypatch, sent) as made:
+        pasted = test_control_keyfiles.PASTED
+        await made.store.write(lambda connection: test_control_keyfiles._put([pasted], connection))
+        await made.store.write(
+            lambda connection: connection.execute("INSERT INTO attention_marks VALUES ('template.repair', 'gone', 1)")
+        )
+        await main.started(made)
+        left = await made.store.read(
+            lambda connection: connection.execute(
+                "SELECT operation, subject, outcome FROM audit WHERE operation = ?", (keyfiles.REQUEST,)
+            ).fetchall()
+        )
+        marks = await _marks(made)
+        empty = await _schedules(made)
+        fleet.listed = ["lab"]
+        await _changed(fleet)
+        first = await _schedules(made)
+        again = await main.rows(made)
+        fleet.minting = None
+        await _changed(fleet)
+        named = await _schedules(made)
+        ident = "0000000000000001"
+        due = made.scheduler.clock()
+        request = schedule.request_id(images.build_row("lab"), due)
+        await made.store.write(
+            lambda connection: connection.execute(
+                "INSERT INTO jobs (id, kind, state, request_id, arguments, created_at, ended_at) "
+                "VALUES (?, ?, 'succeeded', ?, '{\"host\":\"lab\"}', ?, ?)",
+                (ident, names.BUILD_IMAGES, request, due, due),
+            )
+        )
+        repair = {"kind": images.REPAIR, "machine": "lab", "text": "the template waits", "data": {"command": "aw x"}}
+        (tmp_path / "jobs" / ident).mkdir()
+        (tmp_path / "jobs" / ident / jobs.EVENTS).write_text(json.dumps({"seq": 1, **repair}) + "\n")
+        listed = await made.attention.items()
+        fleet.minting = []
+        await _changed(fleet)
+        kept = await _schedules(made)
+        fleet.listed = []
+        await _changed(fleet)
+        emptied = await _schedules(made)
+    assert sent == [{names.AUTHORIZED_KEYS: (), names.JUMP_AUTHORIZED_KEYS: ()}]
+    assert left == [(keyfiles.REQUEST, test_control_keyfiles.PASTED[0], main.LEFT)]
+    assert made.admission.rewrite is made.keyfiles
+    assert marks == 0 and again == []
+    mint, other = main.mint_row(IDENTITY), main.mint_row(OTHER)
+    minted = [
+        (row, names.MINT_GITHUB, f'{{"machine":"{one}"}}', github_app.PERIOD)
+        for row, one in ((mint, IDENTITY), (other, OTHER))
+    ]
+    renewal = (github.ROW, names.RENEW_GITHUB, "{}", github.PERIOD)
+    hosts = [
+        (status_read.ROW, names.READ_STATUS, "{}", status_read.PERIOD),
+        renewal,
+        (images.build_row("lab"), names.BUILD_IMAGES, '{"host":"lab"}', images.DAY),
+        (images.COLLECT_ROW, names.COLLECT_IMAGES, "{}", images.HOUR),
+    ]
+    assert sorted(empty) == sorted([renewal, *minted])
+    assert sorted(first) == sorted(named) == sorted([*hosts, *minted])
+    assert sorted(kept) == sorted(hosts) and emptied == [renewal]
+    assert len(mint) <= 32 and mint.startswith(main.MINT_ROW) and mint != other
+    repairs = [(item.machine, item.line["command"]) for item in listed if item.kind == images.REPAIR]
+    assert repairs == [("lab", "aw x")]
+
+
+class Restless(Fleet):
+    """A fleet whose first change raises and each after is said at once, each call counted."""
+
+    async def changed(self) -> None:
+        self.waited += 1
+        if self.waited == 1:
+            raise OSError("the fleet is unread")
+
+
+@pytest.mark.anyio
+async def test_the_start_outlives_a_send_refused_keeps_an_unread_host_s_dismissals_and_its_watch_a_restless_fleet(
+    tmp_path: Path, short: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A send of the key files the updater refuses is said and the start goes on to put the rows; a gone mark is kept
+    where the newest read that succeeded left a host unread. The watch outlives a change that raises, puts the rows
+    PAUSE apart where each change is said at once, and is cancelled at the stop; Unopened's change never comes."""
+    fleet, ident = Restless(), "0000000000000002"
+    units = Units(short, Keyholder(), job.WORK)
+
+    async def refused(files: keyfiles.Files) -> None:
+        raise keyfiles.Unwritten(keyfiles.OUT_OF_FORM)
+
+    def read(connection: sqlite3.Connection) -> None:
+        connection.execute(
+            "INSERT INTO jobs (id, kind, state, request_id, arguments, created_at, ended_at) "
+            "VALUES (?, ?, 'succeeded', ?, '{}', 1, 1)",
+            (ident, names.READ_STATUS, schedule.request_id(status_read.ROW, 1)),
+        )
+        connection.execute("INSERT INTO attention_marks VALUES ('template.repair', 'gone', 1)")
+
+    async with _service(tmp_path, short, units, fleet, monkeypatch) as made:
+        made.keyfiles.send = refused
+        monkeypatch.setattr(main, "PAUSE", 0.1)
+        await made.store.write(read)
+        (tmp_path / "jobs" / ident).mkdir()
+        unread = {"seq": 1, "kind": status_read.NOT_LANDED, "machine": None, "text": "lab is unread", "data": {}}
+        (tmp_path / "jobs" / ident / jobs.EVENTS).write_text(json.dumps(unread) + "\n")
+        await main.started(made)
+        watches = set(made.watching)
+        await asyncio.sleep(0.45)
+        calls, put, marks = fleet.waited, await _schedules(made), await _marks(made)
+    with pytest.raises(TimeoutError):
+        await asyncio.wait_for(main.Unopened().changed(), STEP)
+    said = capsys.readouterr().err.splitlines()
+    assert f"{names.SERVICE}: {keyfiles.REQUEST}: Unwritten" in said and f"{names.SERVICE}: rows: OSError" in said
+    assert len(put) == 5 and marks == 1 and 2 <= calls <= 6, (put, marks, calls)
+    assert len(watches) == 1 and made.watching == set() and all(task.cancelled() for task in watches)
+
+
+async def _changed(fleet: Fleet) -> None:
+    """The fleet's change said, and waited for until the service has put its rows and waits for the next."""
+    waited = fleet.waited
+    fleet.change.set()
+    for _ in range(int(WAITS / STEP)):
+        if fleet.waited > waited:
+            return
+        await asyncio.sleep(STEP)
+    raise AssertionError("the service never put its rows again")
+
+
+async def _schedules(made: main.Parts) -> list[tuple[str, str, str, int]]:
+    return await made.store.read(
+        lambda connection: connection.execute("SELECT name, operation, arguments, period FROM schedules").fetchall()
+    )
+
+
+# ------------------------------------------------------------------ the job's program ----
+
+
+def test_the_job_s_program_run_as_its_unit_runs_it_answers_a_service_gone_with_its_one_refusal(tmp_path: Path) -> None:
+    """The unit's own program, its module run as __main__ as `-m` runs it, its connection handed as descriptor 3 as
+    systemd hands it, the service's end closed: it says its one refusal and exits 1, every line of its module run
+    before its main."""
+    service, connection = socket.socketpair()
+    service.close()
+    lib = str(Path(main.__file__).parents[3])
+    run = f"import sys, runpy; sys.path.insert(0, {lib!r}); runpy.run_module({job_units.MAIN!r}, run_name='__main__')"
+    command = [sys.executable, "-I", "-c", run, "--unit", "aw-job@0000000000000001.service"]
+    environ = {"PATH": os.environ.get("PATH", ""), "LISTEN_FDS": "1", "INVOCATION_ID": "0f" * 16}
+    with connection:
+        done = subprocess.run(
+            ["sh", "-c", 'exec 3<&0 0</dev/null; LISTEN_PID=$$ exec "$@"', "sh", *command],
+            stdin=connection,
+            capture_output=True,
+            text=True,
+            timeout=WAITS,
+            env={**environ, "RUNTIME_DIRECTORY": str(tmp_path)},
+            check=False,
+        )
+    assert (done.returncode, done.stderr) == (1, f"{names.JOB}: The service named no job.\n"), done
+
+
+def test_each_module_run_as_a_program_runs_its_main_after_every_other_line() -> None:
+    """A module of control/ that runs as a program has its __main__ block as its last statement, so nothing it defines
+    is missing when main runs."""
+    control = Path(main.__file__).parents[1]
+    found = {}
+    for path in sorted(control.rglob("*.py")):
+        body = ast.parse(path.read_text(encoding="utf-8")).body
+        last = [at for at, node in enumerate(body) if isinstance(node, ast.If) and "__main__" in ast.unparse(node.test)]
+        if last:
+            found[str(path.relative_to(control))] = last == [len(body) - 1]
+    assert {"job/main.py", "service/main.py"} <= set(found) and all(found.values()), found

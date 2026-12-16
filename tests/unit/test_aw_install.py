@@ -15,7 +15,8 @@ release and the interpreter as the stand-in uv knows it, with no run, so while a
 --rollback goes back to the newest release kept older, checked as kept, refused across a format the older release
 does not read, as --version back is, and a run cancelled while the older release answers switches nothing; step 6
 asks uv for the newest patch, its refusal no failed install; uv is never asked to uninstall; aw --version says the
-release or the checkout, and the interpreter. After every case nothing is
+release or the checkout, and the interpreter; no start of the installed program writes a file, handed a
+job's marker or not. After every case nothing is
 written outside the test's homes, and the data folder's vault-key, beside releases/, is byte for byte what it was
 (review/trim-rulings.md, V2-2).
 """
@@ -31,8 +32,10 @@ import re
 import shlex
 import shutil
 import signal
+import stat
 import subprocess
 import sys
+import sysconfig
 import time
 import types
 import uuid
@@ -46,7 +49,7 @@ import pytest
 from aw_kit import LAUNCHER, environment, on_path, run_launcher
 from harness import GIT_ENV, REPO
 from test_aw_cli_help import THIS_CHECKOUT, TODAYS_FILES
-from test_aw_install_checkout import compile_error, uncompiled
+from test_aw_install_checkout import NO_VIRTUALENV, compile_error, uncompiled
 
 from claude_vm import proc
 from claude_vm.cli import help as helps
@@ -63,8 +66,8 @@ PRINCIPAL = "releases@agent-warehouse"
 SYNC = ["sync", "--locked", "--managed-python", "--python", "3.14", "--no-default-groups"]
 TOOLS = ("env-run", "aw", "git-hook", "stale_scripts.py", "bytecode.py")
 QUIET_SOURCE = (("receive.autogc", "false"), ("maintenance.auto", "false"), ("gc.auto", "0"))
-# What the stand-in uv lists of CPython 3.14 (X20a's JSON): 3.14.9 known by its download, and 3.14.7 installed, whose
-# path _uv fills in; a free-threaded build, which is no patch of the default variant.
+# What the stand-in uv lists of CPython 3.14's downloads (X20a's JSON): 3.14.9, and 3.14.7, the patch it has
+# installed; a free-threaded build, which is no patch of the default variant.
 KNOWN_PATCH = {
     "key": "cpython-3.14.9-linux-x86_64-gnu",
     "version": "3.14.9",
@@ -74,17 +77,27 @@ KNOWN_PATCH = {
     "implementation": "cpython",
     "variant": "default",
 }
-INSTALLED_PATCH = {**KNOWN_PATCH, "key": "cpython-3.14.7-linux-x86_64-gnu", "version": "3.14.7", "url": None}
+INSTALLED_PATCH = {
+    **KNOWN_PATCH,
+    "key": "cpython-3.14.7-linux-x86_64-gnu",
+    "version": "3.14.7",
+    "url": "https://releases.astral.sh/github/python-build-standalone/releases/download/20260929/"
+    "cpython-3.14.7%2B20260929-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz",
+}
 THREADED_PATCH = {
     **KNOWN_PATCH,
     "key": "cpython-3.14.10+freethreaded-linux-x86_64-gnu",
     "version": "3.14.10",
     "variant": "freethreaded",
 }
-# A patch installed elsewhere, which uv python find does not name.
-OTHER_PATCH = {**INSTALLED_PATCH, "key": "cpython-3.14.6-linux-x86_64-gnu", "version": "3.14.6", "path": "/elsewhere"}
 PATCH_KNOWN = "Python 3.14.7, built 2026-09-29; this uv knows 3.14.9, built 2026-10-21: aw install upgrades it."
 PATCH_NEWEST = "Python 3.14.7, built 2026-09-29: the newest this uv knows; a newer uv may know a newer patch."
+# --newer's reads of uv, in their order.
+READS = [
+    ["python", "find", "--managed-python", "--system", "3.14"],
+    ["python", "find", "--managed-python", "--system", "--show-version", "3.14"],
+    ["python", "list", "3.14", "--only-downloads", "--output-format", "json"],
+]
 
 
 @dataclass
@@ -135,13 +148,24 @@ def _release(world: World, tag: str, key: Path, signers: Path, news: str = "") -
 
 
 def _uv(where: Path) -> Path:
-    """A uv that records its words, the variables it is given and where it ran, and its PATH and GIT_DIR apart; makes
-    the environment it is given a wrapper of the suite's Python, so that the release runs, which records the path and
+    """A uv that records its words, the variables it is given and where it ran, its PATH and GIT_DIR apart, and apart
+    again VIRTUAL_ENV, CONDA_PREFIX and UV_INTERNAL__PARENT_INTERPRETER; runs, as real uv 0.13.5 does on a sync, a find
+    and a list but its --only-downloads (H53's probes), the Python UV_INTERNAL__PARENT_INTERPRETER names and conda's
+    base, CONDA_PREFIX where CONDA_DEFAULT_ENV is base, root or another name than its folder's, or _CONDA_ROOT names
+    it; makes the environment it is given a wrapper of the suite's Python (with UV_STAND_IN_NO_MCP set and no --group
+    mcp, a virtualenv whose mcp cannot be imported), so that the release runs, which records the path and
     the words it was started with in python.started, and passes over the compile of lib/claude_vm, its path kept in
     compiled.by, unless the file compiles is in this folder; with UV_STAND_IN_SLEEP set, writes its pid and sleeps
-    first; with UV_STAND_IN_FAIL set, exits 2. Its python words, recorded apart, read a
-    stand-in of uv's folder (find, UV_STAND_IN_FIND; list, the file UV_STAND_IN_LIST) or answer as UV_STAND_IN_UPGRADE
-    says (upgrade: "waits" writes its pid in upgrade.pid and sleeps). Its folder, for first_on_path."""
+    first; with UV_STAND_IN_FAIL set, exits 2. Its python words, recorded apart with VIRTUAL_ENV, CONDA_PREFIX,
+    UV_INTERNAL__PARENT_INTERPRETER and PATH, and with the working folder in uv.python.where, read a stand-in of uv's
+    folder, running each Python it looks at as uv does: find, uv's own 3.14.7 (UV_STAND_IN_FIND names another path),
+    its path or, with --show-version, its version, but without --system the virtualenv VIRTUAL_ENV names, the conda
+    environment CONDA_PREFIX names or a .venv in the working folder or one above it up to where, and with
+    UV_STAND_IN_NO_PYTHON none of uv's own before an install, then without --managed-python the first python3 on PATH;
+    install, which fails with UV_STAND_IN_INSTALL_FAILS; list, the file UV_STAND_IN_LIST or the downloads it knows,
+    each python3 on PATH run but with --only-downloads, and refused with --system, which uv's list has not; or upgrade,
+    which runs none, as UV_STAND_IN_UPGRADE says ("waits" writes its pid in upgrade.pid and sleeps). Its folder, for
+    first_on_path."""
     folder = where / "uv-bin"
     folder.mkdir()
     wrapper = (
@@ -153,20 +177,59 @@ def _uv(where: Path) -> Path:
         f'exec "{sys.executable}" "$@"\n'
     )
     (folder / "python").write_text(wrapper)
+    # A real virtualenv of the suite's base Python that reads the suite's packages, but an mcp that cannot be imported.
+    (folder / "without-mcp").write_text(
+        "#!/bin/sh\n"
+        f'"{Path(sys.base_prefix) / "bin" / "python3"}" -m venv --without-pip "$1" || exit 1\n'
+        'site=$(echo "$1"/lib/python*/site-packages)\n'
+        f'echo \'import site; site.addsitedir("{sysconfig.get_paths()["purelib"]}")\' > "$site/suite.pth"\n'
+        'mkdir "$site/mcp"\n'
+        'echo \'raise ModuleNotFoundError("No module named mcp")\' > "$site/mcp/__init__.py"\n'
+    )
     patch = folder / "uv-python" / "cpython-3.14.7-linux-x86_64-gnu"
     (patch / "bin").mkdir(parents=True)
     (patch / "bin" / "python3.14").write_text("")
     (patch / "BUILD").write_text("20260929\n")
     (patch.parent / "cpython-3.14-linux-x86_64-gnu").symlink_to(patch.name)
     found = patch.parent / "cpython-3.14-linux-x86_64-gnu" / "bin" / "python3.14"
-    (folder / "list.json").write_text(json.dumps([KNOWN_PATCH, {**INSTALLED_PATCH, "path": str(found)}]))
+    (folder / "list.json").write_text(json.dumps([KNOWN_PATCH, INSTALLED_PATCH]))
     (folder / "uv").write_text(
         "#!/bin/sh\n"
+        "queried() {\n"
+        '  p=${UV_INTERNAL__PARENT_INTERPRETER:-}; [ -n "$p" ] && "$p" </dev/null >/dev/null 2>&1\n'
+        "  c=${CONDA_PREFIX:-}; case ${CONDA_DEFAULT_ENV:-} in base | root) ;;\n"
+        '    "") [ "${_CONDA_ROOT:-}" = "$c" ] || c= ;; "${c##*/}") c= ;; esac\n'
+        '  [ -n "$c" ] && "$c/bin/python" </dev/null >/dev/null 2>&1\n'
+        "  :\n"
+        "}\n"
         'if [ "$1" = python ]; then\n'
-        f'  echo "$*" >> "{folder}/uv.python"\n'
+        f'  mine="${{UV_STAND_IN_FIND:-{found}}}"\n'
+        f'  echo "$*" >> "{folder}/uv.python"; echo "$PWD" >> "{folder}/uv.python.where"\n'
+        '  echo "VIRTUAL_ENV=${VIRTUAL_ENV-unset} CONDA_PREFIX=${CONDA_PREFIX-unset}" \\\n'
+        '    "UV_INTERNAL__PARENT_INTERPRETER=${UV_INTERNAL__PARENT_INTERPRETER-unset} PATH=$PATH" \\\n'
+        f'    >> "{folder}/uv.python.env"\n'
+        '  ask() { "$1" </dev/null >/dev/null 2>&1; echo "$1"; }\n'
+        "  on_path() { kept=$IFS; IFS=:; for dir in $PATH; do IFS=$kept\n"
+        '    [ -x "$dir/python3" ] && { ask "$dir/python3"; [ "$1" = first ] && exit 0; }; done >&3; IFS=$kept; }\n'
         '  case "$2" in\n'
-        f'    find) echo "${{UV_STAND_IN_FIND:-{found}}}" ;;\n'
-        f'    list) cat "${{UV_STAND_IN_LIST:-{folder}/list.json}}" ;;\n'
+        '    find) queried; case " $* " in *" --system "*) ;; *)\n'
+        '      [ -n "${VIRTUAL_ENV:-}" ] && { ask "$VIRTUAL_ENV/bin/python"; exit 0; }\n'
+        '      [ -n "${CONDA_PREFIX:-}" ] && { ask "$CONDA_PREFIX/bin/python"; exit 0; }\n'
+        f'      above=$PWD; while case $above in "{where}" | "{where}"/*) ;; *) false ;; esac; do\n'
+        '        [ -x "$above/.venv/bin/python" ] && { ask "$above/.venv/bin/python"; exit 0; }; above=${above%/*}\n'
+        "      done ;; esac\n"
+        '      case " $* " in *" --show-version "*) found=3.14.7 ;; *) found=$mine ;; esac\n'
+        f'      if [ -z "${{UV_STAND_IN_NO_PYTHON:-}}" ] || [ -e "{folder}/python-installed" ]; then\n'
+        '        echo "$found"; exit 0; fi\n'
+        '      case " $* " in *" --managed-python "*) ;; *) on_path first 3>&1 ;; esac\n'
+        '      echo "error: No interpreter found for Python 3.14 in managed installations" >&2; exit 2 ;;\n'
+        '    install) [ -z "${UV_STAND_IN_INSTALL_FAILS:-}" ] || {\n'
+        '      echo "error: Failed to install cpython-3.14.9-linux-x86_64-gnu" >&2; exit 2; }\n'
+        f'      touch "{folder}/python-installed"; echo "Installed Python 3.14.9 in 886ms" >&2 ;;\n'
+        '    list) case " $* " in *" --system "*)\n'
+        "      echo \"error: unexpected argument '--system' found\" >&2; exit 2 ;; esac\n"
+        '      case " $* " in *" --only-downloads "*) ;; *) queried; on_path every 3>/dev/null ;; esac\n'
+        f'      /bin/cat "${{UV_STAND_IN_LIST:-{folder}/list.json}}" ;;\n'
         '    upgrade) case "${UV_STAND_IN_UPGRADE:-}" in\n'
         '      installed) echo "Installed Python 3.14.9 in 886ms" >&2 ;;\n'
         '      offline) echo "error: Failed to install cpython-3.14.9-linux-x86_64-gnu" >&2; exit 1 ;;\n'
@@ -181,11 +244,19 @@ def _uv(where: Path) -> Path:
         f'echo "UV_PYTHON_DOWNLOADS=${{UV_PYTHON_DOWNLOADS:-}}" >> "{folder}/uv.env"\n'
         f'echo "PWD=$(pwd -P)" >> "{folder}/uv.env"\n'
         f'echo "UV_COMPILE_BYTECODE=${{UV_COMPILE_BYTECODE:-}}" >> "{folder}/uv.env"\n'
+        '{ echo "VIRTUAL_ENV=${VIRTUAL_ENV-unset} CONDA_PREFIX=${CONDA_PREFIX-unset}" \\\n'
+        f'  "UV_INTERNAL__PARENT_INTERPRETER=${{UV_INTERNAL__PARENT_INTERPRETER-unset}}"; }} >> "{folder}/uv.unset"\n'
+        "queried\n"
         f'echo "PATH=$PATH" >> "{folder}/uv.more"\n'
         f'echo "GIT_DIR=${{GIT_DIR-unset}}" >> "{folder}/uv.more"\n'
         'if [ -n "${UV_STAND_IN_FAIL:-}" ]; then exit 2; fi\n'
         f'if [ -n "${{UV_STAND_IN_SLEEP:-}}" ]; then echo "$$" > "{folder}/uv.pid"; sleep 60; fi\n'
+        'case " $* " in *" --group mcp "*) ;; *) if [ -n "${UV_STAND_IN_NO_MCP:-}" ]; then\n'
+        f'  rm -rf "$UV_PROJECT_ENVIRONMENT"; /bin/sh "{folder}/without-mcp" "$UV_PROJECT_ENVIRONMENT" || exit 1\n'
+        '  echo "uv stand-in: $1"; exit 0\n'
+        "fi ;; esac\n"
         'mkdir -p "$UV_PROJECT_ENVIRONMENT/bin"\n'
+        'rm -f "$UV_PROJECT_ENVIRONMENT/bin/python"\n'
         f'cp "{folder}/python" "$UV_PROJECT_ENVIRONMENT/bin/python"\n'
         'chmod 755 "$UV_PROJECT_ENVIRONMENT/bin/python"\n'
         'echo "uv stand-in: $1"\n'
@@ -270,7 +341,7 @@ def _outside(world: World) -> dict[str, tuple[int, int, int]]:
                 seen = os.lstat(Path(root, each))
             except FileNotFoundError:
                 continue
-            kept = (0, 0) if each in dirs else (seen.st_size, seen.st_mtime_ns)
+            kept = (0, 0) if stat.S_ISDIR(seen.st_mode) else (seen.st_size, seen.st_mtime_ns)
             found[str(Path(root, each))] = (seen.st_mode, *kept)
     return found
 
@@ -283,15 +354,25 @@ def _unchanged_outside(world: World, before: dict[str, tuple[int, int, int]]) ->
     assert not differ, [(path, before.get(path), after.get(path)) for path in differ]
 
 
-def _first(world: World, *words: str, tag: str = "v1.0.0") -> subprocess.CompletedProcess[str]:
+def _first(
+    world: World, *words: str, tag: str = "v1.0.0", first: tuple[Path, ...] = (), env: dict[str, str] | None = None
+) -> subprocess.CompletedProcess[str]:
     """A first install: a clone of tag (clone/, or clone-<tag>/ for another), the person's own, and its own aw install
-    --from . with words."""
+    --from . with words, the folders first first on PATH and env's variables."""
     clone = world.top / ("clone" if tag == "v1.0.0" else f"clone-{tag}")
     if not clone.exists():
         _git(world.top, "clone", "-q", "--branch", tag, str(world.source), str(clone))
     before = _outside(world)
     result = run_launcher(
-        "install", "--from", ".", *words, home=world.home, launcher=clone / "aw", cwd=clone, first_on_path=(world.uv,)
+        "install",
+        "--from",
+        ".",
+        *words,
+        home=world.home,
+        launcher=clone / "aw",
+        cwd=clone,
+        env=env,
+        first_on_path=(*first, world.uv),
     )
     _unchanged_outside(world, before)
     return result
@@ -355,7 +436,7 @@ def _installed_first(world: World) -> None:
     launcher = world.home / ".local" / "bin" / "aw"
     assert launcher.read_text() == install.launcher_text(world.data) and os.access(launcher, os.X_OK)
     assert len(launcher.read_text().splitlines()) == 3
-    assert (folder / ".venv" / install.STAMP).read_text() == "v1.0.0\n"
+    assert (folder / ".venv" / install.STAMP).read_text() == "v1.0.0\ngroups: mcp\n"
     assert _uv_runs(world) == [[*SYNC, "--group", "mcp"]]
     given = [f"UV_PROJECT_ENVIRONMENT={real}/.venv", "UV_PYTHON_DOWNLOADS=automatic", f"PWD={real}"]
     assert _uv_env(world) == [[*given, "UV_COMPILE_BYTECODE=1"]]
@@ -377,6 +458,141 @@ def test_a_first_install_from_a_clone_of_a_tag_makes_the_release_its_environment
     # The person's clone is left a checkout, with no release.json: the release is a fresh clone under releases/.
     assert not (world.top / "clone" / "release.json").exists()
     assert paths.kind(world.top / "clone") == "checkout"
+
+
+@pytest.mark.parametrize("road", ["activated", "first on PATH", "conda"])
+def test_a_first_install_from_a_clone_with_no_environment_makes_neither_the_clone_s_environment_nor_its_hook(
+    world, road
+) -> None:
+    """X47's finding 1 (card H47): from a clone with no environment of its own, PYTHON unset, the launcher made the
+    clone's whole checkout environment, dev and docs among it, and its git hook, before the release's. A first install
+    runs on uv's own Python 3.14, which the launcher asks uv for, installed first where uv has none, and syncs the
+    release's environment alone, with the mcp group or without it; the release then runs. Never a virtualenv's, whose
+    .pth would run: one activated or first on PATH, a .venv above the clone, or CONDA_PREFIX's (reviews 440 and 443)."""
+    without, installed = (("--without", "mcp"), False) if road == "first on PATH" else ((), True)
+    uvs_own = Path(sys.base_prefix) / "bin" / "python3"
+    ours = world.top / "ours"
+    subprocess.run([uvs_own, "-m", "venv", "--without-pip", ours], check=True)
+    [site] = ours.glob("lib/python*/site-packages")
+    (site / "mark.pth").write_text(f"import pathlib; pathlib.Path({str(world.top / 'pth-ran')!r}).touch()\n")
+    above = world.top / ".venv" / "bin"
+    above.mkdir(parents=True)
+    (above / "python").write_text(f'#!/bin/sh\ntouch "{world.top}/.venv/ran"\nexit 1\n')
+    (above / "python").chmod(0o755)
+    clone = world.top / "clone"
+    _git(world.top, "clone", "-q", "--branch", "v1.0.0", str(world.source), str(clone))
+    no_virtualenv = world.top / "no-virtualenv"
+    no_virtualenv.mkdir()
+    (no_virtualenv / "python3").write_text(NO_VIRTUALENV)
+    (no_virtualenv / "python3").chmod(0o755)
+    data = subprocess.check_output([clone / "tools" / "env-run", "--data"], env=environment(world.home), text=True)
+    env = {"PYTHON": "", "UV_STAND_IN_FIND": str(uvs_own), **({} if installed else {"UV_STAND_IN_NO_PYTHON": "1"})}
+    first_on_path = (world.uv, ours / "bin") if road != "conda" else (world.uv, no_virtualenv)
+    # Another project's uv configuration, where the person started aw: uv never runs there (review 444, B1).
+    start, source = clone, "."
+    if road == "first on PATH":
+        start, source = world.top / "project", str(clone)
+        start.mkdir()
+        (start / "uv.toml").write_text('python-downloads-json-url = "file:///their-pythons.json"\n')
+        (start / "pyproject.toml").write_text('[tool.uv]\npython-downloads-json-url = "file:///their-pythons.json"\n')
+    if road == "activated":
+        env["VIRTUAL_ENV"] = str(ours)
+    elif road == "conda":
+        (ours / "conda-meta").mkdir()
+        env["CONDA_PREFIX"], env["CONDA_DEFAULT_ENV"] = str(ours), "base"
+    before = _outside(world)
+    result = run_launcher(
+        "install",
+        "--from",
+        source,
+        *without,
+        home=world.home,
+        launcher=clone / "aw",
+        cwd=start,
+        env=env,
+        first_on_path=first_on_path,
+    )
+    # The clone's hook, or the mark of a .pth, would show here, under clone/.git/hooks or world.top.
+    _unchanged_outside(world, before)
+    assert result.returncode == EXITS["done"], result.stderr
+    assert "no Python environment yet" not in result.stderr, result.stderr
+    assert not (Path(data.strip()) / "venv").exists()
+    assert _uv_runs(world) == [[*SYNC, *([] if without else ["--group", "mcp"])]]
+    find = ["python", "find", "--managed-python", "--system", "3.14"]
+    first = [] if installed else [find, ["python", "install", "--no-bin", "3.14"]]
+    assert _uv_python(world) == [*first, find, ["python", "upgrade", "3.14"]]
+    launched = (world.uv / "uv.python.where").read_text().splitlines()[: len(first) + 1]
+    assert {os.path.realpath(each) for each in launched} == {os.path.realpath(clone)}, launched
+    assert not (world.top / ".venv" / "ran").exists() and not (world.top / "pth-ran").exists()
+    assert _current(world) == "releases/v1.0.0"
+    version = _installed(world, "--version")
+    assert version.stdout.startswith("aw v1.0.0, installed in "), version.stderr
+    logs = _installed(world, "logs")
+    assert logs.returncode == EXITS["done"], logs.stderr
+
+
+def test_a_first_install_whose_python_install_fails_ends_with_uv_s_own_error_and_exit(world) -> None:
+    """Review 444's B2 (card H47): where uv has no Python 3.14 and cannot install one (offline, say), the launcher ends
+    with uv's own error and its exit status, never the shell's words for a failed exec of no Python."""
+    clone = world.top / "clone"
+    _git(world.top, "clone", "-q", "--branch", "v1.0.0", str(world.source), str(clone))
+    env = {"PYTHON": "", "UV_STAND_IN_NO_PYTHON": "1", "UV_STAND_IN_INSTALL_FAILS": "1"}
+    before = _outside(world)
+    result = run_launcher(
+        "install", "--from", ".", home=world.home, launcher=clone / "aw", cwd=clone, env=env, first_on_path=(world.uv,)
+    )
+    _unchanged_outside(world, before)
+    assert result.returncode == 2, result.stderr
+    assert result.stderr.splitlines()[-1] == "error: Failed to install cpython-3.14.9-linux-x86_64-gnu", result.stderr
+    assert "exec" not in result.stderr and _uv_runs(world) == [] and not (world.data / "releases").exists()
+
+
+@pytest.mark.parametrize("under", ["checkout", "start"])
+def test_a_relative_uv_is_found_where_a_first_install_runs_it(world, under) -> None:
+    """Review 448's L1 (card H47): a first install runs uv in the checkout's folder, so a relative UV is looked for
+    there, never in the folder aw was started in: one the checkout holds runs, one the start alone holds is no uv."""
+    clone, start = world.top / "clone", world.top / "project"
+    _git(world.top, "clone", "-q", "--branch", "v1.0.0", str(world.source), str(clone))
+    start.mkdir()
+    (clone if under == "checkout" else start).joinpath("bin").mkdir()
+    (clone if under == "checkout" else start).joinpath("bin", "uv").symlink_to(world.uv / "uv")
+    env = {"PYTHON": "", "UV": "./bin/uv", "UV_STAND_IN_FIND": str(Path(sys.base_prefix) / "bin" / "python3")}
+    words = ("install", "--from", str(clone))
+    result = run_launcher(*words, home=world.home, launcher=clone / "aw", cwd=start, env=env, first_on_path=(world.uv,))
+    if under == "checkout":
+        assert result.returncode == EXITS["done"], result.stderr
+        assert _uv_python(world)[0] == ["python", "find", "--managed-python", "--system", "3.14"]
+    else:
+        assert (result.returncode, _uv_python(world)) == (1, []), result.stderr
+        assert result.stderr == (
+            "error: no ./bin/uv: install uv (https://docs.astral.sh/uv/getting-started/installation/), or name it with"
+            " UV=\n"
+        )
+
+
+def test_a_first_install_from_a_checkout_with_its_own_environment_runs_on_it(world) -> None:
+    """Review 444's low (card H47): install --from in a checkout that has its own environment runs on that one, as
+    before H47, and asks uv for no Python of its own."""
+    clone = world.top / "clone"
+    _git(world.top, "clone", "-q", "--branch", "v1.0.0", str(world.source), str(clone))
+    data = subprocess.check_output([clone / "tools" / "env-run", "--data"], env=environment(world.home), text=True)
+    own = Path(data.strip()) / "venv" / "bin" / "python"
+    own.parent.mkdir(parents=True)
+    own.write_text(f'#!/bin/sh\necho "$@" > "{world.top}/own-ran"\n')
+    own.chmod(0o755)
+    result = run_launcher(
+        "install",
+        "--from",
+        ".",
+        home=world.home,
+        launcher=clone / "aw",
+        cwd=clone,
+        env={"PYTHON": ""},
+        first_on_path=(world.uv,),
+    )
+    assert result.returncode == 0, result.stderr
+    assert (world.top / "own-ran").read_text() == f"-I {os.path.realpath(clone)}/tools/aw install --from .\n"
+    assert _uv_python(world) == []
 
 
 @pytest.mark.parametrize("words", [(), ("init",), ("install",), ("settings",), ("logs",), ("mcp",)])
@@ -401,8 +617,13 @@ def test_aw_help_says_the_same_words_in_the_installed_program_and_in_a_checkout_
 
 def test_the_installed_program_goes_to_the_newest_release_or_another_and_keeps_the_one_before(world) -> None:
     _installed_first(world)
-    newer = _installed(world, "install", "--without", "mcp")
+    # Three variables that name a Python uv runs to read it (review 444, Later 2): the sync is given none of them.
+    named = {each: str(world.top / "elsewhere" / each) for each in ("VIRTUAL_ENV", "CONDA_PREFIX")}
+    named["UV_INTERNAL__PARENT_INTERPRETER"] = str(world.top / "elsewhere" / "bin" / "python")
+    newer = _installed(world, "install", "--without", "mcp", env=named)
     assert newer.returncode == EXITS["done"], newer.stderr
+    unset = "VIRTUAL_ENV=unset CONDA_PREFIX=unset UV_INTERNAL__PARENT_INTERPRETER=unset"
+    assert harness._lines(world.uv / "uv.unset")[-1] == unset
     assert _current(world) == "releases/v1.1.0"
     assert (world.data / "releases" / "v1.0.0" / "release.json").is_file()
     said = newer.stdout.splitlines()
@@ -431,13 +652,23 @@ def test_the_installed_program_goes_to_the_newest_release_or_another_and_keeps_t
 def test_a_tag_the_running_release_does_not_allow_leaves_no_folder_and_the_link_and_launcher_as_they_were(
     world,
 ) -> None:
-    """The newest tag signed by a key the running release's signers file does not name, though its own names it."""
+    """The newest tag signed by a key the running release's signers file does not name, though its own names it. X47's
+    finding 5 (card H49): the refusal named the staging folder, removed, and the signers' copy in the temporary
+    folder, gone; it names the repository and the running release's release_signers, and no path under TMPDIR, a
+    folder of the test's own, as macOS's /var/folders is."""
     _installed_first(world)
     _release(world, "v1.2.0", world.stranger, world.stranger)
     launcher = (world.home / ".local" / "bin" / "aw").read_bytes()
-    result = _installed(world, "install")
+    tmpdir = world.home / "tmpdir"
+    tmpdir.mkdir()
+    result = _installed(world, "install", env={"TMPDIR": str(tmpdir)})
     assert result.returncode == EXITS["failed"], result.stderr
-    assert "No principal matched" in result.stderr, result.stderr
+    signers = Path(os.path.realpath(world.data / "releases" / "v1.0.0")) / "release_signers"
+    refused = f"error: The tag v1.2.0 of {world.source} is no release signed by a key {signers} allows: git verify-tag"
+    assert refused in result.stderr and "No principal matched" in result.stderr, result.stderr
+    words = result.stdout + result.stderr
+    assert str(tmpdir) not in words, words
+    assert "aw-signers-" not in words and "/.v1.2.0." not in words, words
     assert not (world.data / "releases" / "v1.2.0").exists()
     assert _current(world) == "releases/v1.0.0"
     assert (world.home / ".local" / "bin" / "aw").read_bytes() == launcher
@@ -446,6 +677,223 @@ def test_a_tag_the_running_release_does_not_allow_leaves_no_folder_and_the_link_
     taken = _installed(world, "install", "--version", "v1.1.0")
     assert taken.returncode == EXITS["done"], taken.stderr
     assert _current(world) == "releases/v1.1.0"
+
+
+def test_git_s_warning_that_the_annotated_tag_is_no_commit_is_not_said(world) -> None:
+    """X47's finding 4 (card H49): git clone --branch of an annotated tag says, on git 2.39 to 2.53, that the tag is not
+    a commit, which reached the person on every install that fetched. A git first on PATH says it before the real git
+    runs, as those do; the run says it nowhere."""
+    real = shutil.which("git")
+    folder = world.top / "warning-git"
+    folder.mkdir()
+    (folder / "git").write_text(
+        "#!/bin/sh\n"
+        'case " $* " in *" clone "*)\n'
+        f'  touch "{world.home}/git-warned"\n'
+        '  for word; do [ "${prev:-}" = --branch ] &&'
+        ' echo "warning: refs/tags/$word $(printf %040d 7) is not a commit!" >&2; prev=$word; done ;;\n'
+        "esac\n"
+        f'exec "{real}" "$@"\n'
+    )
+    (folder / "git").chmod(0o755)
+    result = _first(world, first=(folder,))
+    assert result.returncode == EXITS["done"], result.stderr
+    assert (world.home / "git-warned").exists()
+    assert "is not a commit!" not in result.stdout + result.stderr, result.stderr
+
+
+def test_the_line_dropped_is_git_s_warning_of_the_tag_cloned_alone() -> None:
+    dropped = install.not_a_commit("v1.0.0")
+    oid = "0" * 40
+    assert dropped(f"warning: refs/tags/v1.0.0 {oid} is not a commit!")
+    assert not dropped(f"warning: refs/tags/v1.1.0 {oid} is not a commit!")
+    assert not dropped("warning: refs/tags/v1.0.0  is not a commit!")
+    assert not dropped(f"warning: refs/tags/v1.0.0 {oid} is not a commit! (and more)")
+    assert not dropped("warning: refs/tags/v1.0.0 is not a commit!")
+    assert not dropped(f"fatal: refs/tags/v1.0.0 {oid} is not a commit!")
+
+
+def test_aw_ends_quietly_with_its_status_when_its_standard_output_is_closed(world) -> None:
+    """X47's finding 6 (card H49): `aw install | head -1` printed Python's BrokenPipeError once the reader closed. With
+    its standard output a pipe no one reads, aw says nothing on standard error and keeps its status."""
+    _installed_first(world)
+    read, write = os.pipe()
+    os.close(read)
+    try:
+        result = _installed(world, "install", "--version", "v1.0.0", out=write)
+    finally:
+        os.close(write)
+    said = [each for each in result.stderr.splitlines() if not each.startswith("aw drives the fleet in ")]
+    assert (result.returncode, said) == (EXITS["done"], []), result.stderr
+    assert [each.read()["outcome"] for each in _jobs()] == ["succeeded"] * 2
+
+
+def test_a_verb_s_failed_status_is_kept_when_standard_output_is_closed(monkeypatch, capsys) -> None:
+    """Review 440's Later 4 (card H49): the status kept on a closed output is the verb's own, a failure's too, never 0
+    for every closed output; nothing said on standard error."""
+    read, write = os.pipe()
+    os.close(read)
+    closed = open(write, "w")
+    monkeypatch.setattr(sys, "stdout", closed)
+    monkeypatch.setattr(main, "_main", lambda argv: print("words no one reads") or 3)
+    try:
+        assert main.main(["aw", "status"]) == 3
+    finally:
+        monkeypatch.undo()
+        closed.close()
+    assert capsys.readouterr().err == ""
+
+
+def _account_s_shell(monkeypatch, where: Path, name: str) -> None:
+    """The account database's login shell, a program named name in where, as pwd.getpwuid answers it."""
+    shell = where / "shells" / name
+    shell.parent.mkdir(exist_ok=True)
+    shell.write_text("#!/bin/sh\n")
+    shell.chmod(0o755)
+    monkeypatch.setattr("pwd.getpwuid", lambda uid: types.SimpleNamespace(pw_shell=str(shell)))
+
+
+def test_on_macos_the_launcher_s_sentence_gives_the_login_shell_s_line_where_its_folder_is_off_path(
+    monkeypatch, tmp_path
+) -> None:
+    """X47's case P5 (card H51): on macOS nothing puts ~/.local/bin on PATH, and the install said only to have it
+    there. Where the folder is off the run's PATH, the sentence gives the line for the account's login shell, as the
+    account database names it and never as SHELL does (each row's SHELL is another shell); for another shell, with the
+    folder on PATH, and on Linux, the sentence as it was."""
+    path = tmp_path / "home" / ".local" / "bin" / "aw"
+    folder = path.parent
+    off, on = "/usr/bin:/bin", f"/usr/bin:{folder}:/bin"
+    plain = f"Wrote {path}, which runs the installed program: have {folder} on your PATH."
+    rows = [
+        ("darwin", "zsh", off, "/bin/bash", ".zprofile"),
+        ("darwin", "bash", off, "/bin/zsh", ".bash_profile"),
+        ("darwin", "fish", off, "/bin/zsh", None),
+        ("darwin", "zsh", on, "/bin/bash", None),
+        ("linux", "zsh", off, "/bin/bash", None),
+    ]
+    for platform, shell, path_env, shell_env, profile in rows:
+        _account_s_shell(monkeypatch, tmp_path, shell)
+        monkeypatch.setattr(sys, "platform", platform)
+        said = install.path_said(path, {"PATH": path_env, "SHELL": shell_env})
+        monkeypatch.undo()
+        line = f"""echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/{profile}"""
+        wanted = plain if profile is None else install.OFF_PATH.format(path=path, folder=folder, shell=shell, line=line)
+        assert said == wanted, (platform, shell, path_env)
+
+
+def test_the_line_said_for_zsh_and_bash_puts_the_launcher_s_folder_first_on_that_shell_s_path(home) -> None:
+    """Card H51: each line, run by its own shell (sh where this computer has none: only macOS shows zsh's own), writes
+    its profile, which that shell's login then reads with ~/.local/bin first on PATH. The line K32's page gives."""
+    page = (REPO / "docs" / "getting-started" / "install.md").read_text()
+    for shell, profile in install.PROFILES.items():
+        line = install.EXPORT.format(profile=profile)
+        assert f"```bash\n{line}\n```" in page, line
+        program = shutil.which(shell) or "/bin/sh"
+        subprocess.run([program, "-c", line], cwd=home, check=True, timeout=60)
+        assert (home / profile).read_text() == 'export PATH="$HOME/.local/bin:$PATH"\n'
+        read = [program, "-c", f'. ~/{profile}; printf %s "$PATH"']
+        first = subprocess.run(read, cwd=home, check=True, capture_output=True, text=True, timeout=60).stdout
+        assert first.split(os.pathsep)[0] == f"{home}/.local/bin", (shell, first)
+
+
+def test_the_launcher_written_on_macos_off_path_writes_nothing_else_under_the_home(monkeypatch, tmp_path) -> None:
+    """Card H51: the line is said, never run: under the stand-in home the launcher is the one file written, and no
+    shell's file is read or written; nor is the MCP server's package imported for it (review 440, Later 6)."""
+    user, data = tmp_path / "home", tmp_path / "data"
+    user.mkdir()
+    for name in [each for each in sys.modules if each == "claude_vm.mcp" or each.startswith("claude_vm.mcp.")]:
+        monkeypatch.delitem(sys.modules, name)
+    _account_s_shell(monkeypatch, tmp_path, "zsh")
+    monkeypatch.setattr(sys, "platform", "darwin")
+    said: list[str] = []
+    ctx = types.SimpleNamespace(emit=lambda kind, step, text: said.append(text))
+    install._Steps(ctx, True, {"PATH": "/usr/bin:/bin", "SHELL": "/bin/bash"}).launcher(user, data)
+    imported = sorted(each for each in sys.modules if each.startswith("claude_vm.mcp"))
+    monkeypatch.undo()
+    assert imported == [], imported
+    written = sorted(str(each.relative_to(user)) for each in user.rglob("*"))
+    assert written == [".local", ".local/bin", ".local/bin/aw"], written
+    assert len(said) == 1 and said[0].endswith(">> ~/.zprofile and open a new terminal."), said
+
+
+def test_a_release_installed_without_mcp_takes_the_group_back_by_the_line_aw_mcp_names(world) -> None:
+    """X47's finding 2 (card H48): on a release installed --without mcp, aw mcp named aw install, which had nothing to
+    install. It names the line that installs the running release again by its tag, which the parser takes, and which
+    syncs the release's environment again with the group, so that aw mcp then runs; asked --without mcp, the group
+    goes again."""
+    claude = world.top / "claude-bin"
+    claude.mkdir()
+    (claude / "claude").write_text('#!/bin/sh\n[ "$1" = --version ] && echo "2.1.400 (Claude Code)"\n')
+    (claude / "claude").chmod(0o755)
+    no_mcp = {"UV_STAND_IN_NO_MCP": "1"}
+    assert _first(world, "--without", "mcp", env=no_mcp).returncode == EXITS["done"]
+    folder = world.data / "releases" / "v1.0.0"
+    assert install.synced_groups(folder) == []
+    refused = _installed(world, "mcp", "--show", env=no_mcp, first=(claude,))
+    assert refused.returncode == EXITS["refused"], refused.stderr
+    [line] = [each for each in refused.stderr.splitlines() if " has no MCP SDK. Run: " in each]
+    words = shlex.split(line.split(" Run: ", 1)[1])
+    assert words == ["aw", "install", "--version", "v1.0.0"], line
+    reading = parse.read(words[1:])
+    assert (reading.verb, reading.values) == ("install", {"version": "v1.0.0"})
+    taken = _installed(world, *words[1:], env=no_mcp)
+    assert taken.returncode == EXITS["done"], taken.stderr
+    assert "v1.0.0 is the release installed now" in taken.stdout and ", with the group mcp." in taken.stdout
+    assert install.synced_groups(folder) == ["mcp"] and _uv_runs(world)[-1] == [*SYNC, "--group", "mcp"]
+    shown = _installed(world, "mcp", "--show", env=no_mcp, first=(claude,))
+    assert shown.returncode == EXITS["done"] and shown.stdout.startswith("claude mcp add"), shown.stderr
+    # Asked without it, the group goes; asked as it is held, nothing is synced.
+    assert _installed(world, *words[1:], "--without", "mcp", env=no_mcp).returncode == EXITS["done"]
+    assert install.synced_groups(folder) == [] and _uv_runs(world)[-1] == SYNC
+    again = _installed(world, *words[1:], "--without", "mcp", env=no_mcp)
+    assert "nothing to install" in again.stdout and len(_uv_runs(world)) == 3, again.stdout
+
+
+def test_a_stamp_of_one_line_reads_as_unknown_and_any_version_of_the_running_release_syncs_it_once(world) -> None:
+    """Review 440's Later 2 (card H48): a program before H48 wrote the stamp as the tag alone, which read as no group,
+    so --without mcp kept mcp and said nothing to install. Such a stamp is unknown: --version of the running release
+    syncs it once, as asked, and says no group changed; asked again, nothing is synced; kept, the same."""
+    _installed_first(world)
+    folder = world.data / "releases" / "v1.0.0"
+    (folder / ".venv" / install.STAMP).write_text("v1.0.0\n")
+    assert install.synced_groups(folder) is None
+    synced = _installed(world, "install", "--version", "v1.0.0", "--without", "mcp")
+    assert synced.returncode == EXITS["done"], synced.stderr
+    assert "its environment is synced again." in synced.stdout and _uv_runs(world)[-1] == SYNC, synced.stdout
+    assert install.synced_groups(folder) == []
+    again = _installed(world, "install", "--version", "v1.0.0", "--without", "mcp")
+    assert "nothing to install" in again.stdout and len(_uv_runs(world)) == 2, again.stdout
+    # Kept, where current names another: synced again, and no group said changed (review 443's Later 3).
+    assert _installed(world, "install").returncode == EXITS["done"]
+    (folder / ".venv" / install.STAMP).write_text("v1.0.0\n")
+    back = _installed(world, "install", "--version", "v1.0.0")
+    said = f"{os.path.realpath(folder)}/.venv is synced again: its stamp does not say its groups."
+    assert said in back.stdout.splitlines() and install.synced_groups(folder) == ["mcp"], back.stdout
+
+
+def test_a_kept_release_installed_without_mcp_takes_the_group_back_where_current_names_another(world) -> None:
+    """Review 440's Later 3 (card H48): aw mcp's line names the running program's release, which current need not
+    name; going back to a kept release compared no groups, switched, and brought no mcp. It syncs the kept release
+    again where its groups are not those asked, once it is checked: never one whose tracked files changed."""
+    no_mcp = {"UV_STAND_IN_NO_MCP": "1"}
+    assert _first(world, "--without", "mcp", env=no_mcp).returncode == EXITS["done"]
+    assert _installed(world, "install", env=no_mcp).returncode == EXITS["done"]
+    assert _current(world) == "releases/v1.1.0"
+    old = world.data / "releases" / "v1.0.0"
+    # Checked before its groups are synced: a tracked file changed is refused, nothing synced (review 443's Later 2).
+    news = (old / "NEWS").read_text()
+    (old / "NEWS").write_text("changed\n")
+    changed = _installed(world, "install", "--version", "v1.0.0", env=no_mcp)
+    assert changed.returncode == EXITS["refused"], changed.stderr
+    assert f"error: {old} has files changed from its tag v1.0.0: M NEWS" in changed.stderr.splitlines()
+    assert install.synced_groups(old) == [] and len(_uv_runs(world)) == 2
+    (old / "NEWS").write_text(news)
+    back = _installed(world, "install", "--version", "v1.0.0", env=no_mcp)
+    assert back.returncode == EXITS["done"], back.stderr
+    said = f"{os.path.realpath(old)}/.venv is synced again, with the group mcp."
+    assert said in back.stdout.splitlines(), back.stdout
+    assert install.synced_groups(old) == ["mcp"] and _uv_runs(world)[-1] == [*SYNC, "--group", "mcp"]
+    assert _current(world) == "releases/v1.0.0" and len(_uv_runs(world)) == 3
 
 
 def test_a_run_killed_between_the_clone_and_the_rename_leaves_the_old_release_running(world) -> None:
@@ -720,6 +1168,40 @@ def test_a_file_at_the_launcher_s_place_is_left_as_it_is_and_said(world, there) 
     assert (
         f"error: {world.data / 'current'} names v1.1.0, and {clone} is at v1.0.0, which is not newer: nothing installed"
     ) in older.stderr.splitlines(), older.stderr
+
+
+def test_no_start_of_the_installed_program_writes_a_file_handed_a_marker_or_not(world) -> None:
+    """Review 460, finding 1: the installed program, started through v3.0.0's ~/.local/bin/aw, which unsets no marker,
+    writes nothing at its start, a read, a refusal and --version among them, whether it was handed a job's marker and
+    the launcher's word or not: the program drops them itself (main.py), and the launcher stays v3.0.0's text."""
+    _installed_first(world)
+    place = world.home / ".local" / "bin" / "aw"
+    named = shlex.quote(str(world.data / "current"))
+    v3_0_0 = (
+        f"#!/bin/sh\nrelease=$(cd -P -- {named} && pwd -P) || exit 1\n"
+        'exec "$release/.venv/bin/python" -I "$release/tools/aw" "$@"\n'
+    )
+    place.write_text(v3_0_0)
+
+    def home() -> dict[str, tuple[int, int, int]]:
+        found = {}
+        for root, dirs, files in os.walk(world.home):
+            dirs[:] = [each for each in dirs if each != "__pycache__"]
+            for each in (*dirs, *files):
+                seen = os.lstat(Path(root, each))
+                kept = (0, 0) if stat.S_ISDIR(seen.st_mode) else (seen.st_size, seen.st_mtime_ns)
+                found[str(Path(root, each))] = (seen.st_mode, *kept)
+        return found
+
+    before = home()
+    marked = {"AGENT_WAREHOUSE_JOB": "0123456789abcdef", "AGENT_WAREHOUSE_ENV_MADE": "/x"}
+    for env in (marked, None):
+        for words in (("--version",), ("status",), ("no-such-verb",)):
+            result = _installed(world, *words, env=env)
+            assert "Rewrote" not in result.stderr and "Traceback" not in result.stderr, (words, result.stderr)
+            after = home()
+            assert after == before, (words, sorted(set(after.items()) ^ set(before.items())))
+    assert place.read_text() == v3_0_0 == install.launcher_text(world.data)
 
 
 def test_a_clone_whose_head_is_not_the_tag_s_commit_is_refused_and_removed(world) -> None:
@@ -1189,7 +1671,7 @@ def _homes(world: World) -> dict[str, tuple[int, int, int]]:
             dirs[:] = [each for each in dirs if each != "__pycache__"]
             for each in (*dirs, *files):
                 seen = os.lstat(Path(root, each))
-                kept = (0, 0) if each in dirs else (seen.st_size, seen.st_mtime_ns)
+                kept = (0, 0) if stat.S_ISDIR(seen.st_mode) else (seen.st_size, seen.st_mtime_ns)
                 found[str(Path(root, each))] = (seen.st_mode, *kept)
     return found
 
@@ -1211,8 +1693,7 @@ def test_newer_answers_with_no_run_while_one_holds_the_fleet_and_changes_nothing
         PATCH_KNOWN,
     ], said.stdout
     assert [path for path in before.keys() | after.keys() if before.get(path) != after.get(path)] == []
-    reads = [["python", "find", "3.14"], ["python", "list", "3.14", "--output-format", "json"]]
-    assert _uv_python(world)[asked:] == reads
+    assert _uv_python(world)[asked:] == READS
     world.source.rename(world.top / "gone.git")
     unread = _installed(world, "install", "--newer")
     assert unread.returncode == EXITS["refused"], unread.stderr
@@ -1238,17 +1719,15 @@ def test_the_release_line_says_the_newest_release_above_the_running_one_or_none(
 
 
 def test_the_interpreter_s_line_says_what_this_uv_knows_or_that_uv_cannot_be_asked(home, tmp_path) -> None:
-    """uv's answers through the stand-in, a path listed from the working folder read as uv prints it; uv absent, a
-    sentence. Then the line from answers that do not agree, in this process."""
+    """uv's answers through the stand-in; uv absent, a sentence. Then, in this process, the line where the patch
+    installed is above every download or none is listed, and from answers that are no patch of 3.14 or no list."""
     folder = _uv(tmp_path)
     found = folder / "uv-python" / "cpython-3.14-linux-x86_64-gnu" / "bin" / "python3.14"
-    (folder / "newest.json").write_text(
-        json.dumps([THREADED_PATCH, OTHER_PATCH, {**INSTALLED_PATCH, "path": str(found.relative_to(folder))}])
-    )
+    (folder / "newest.json").write_text(json.dumps([THREADED_PATCH, INSTALLED_PATCH]))
     empty = tmp_path / "no-uv"
     empty.mkdir()
     on_path = f"{folder}{os.pathsep}{os.defpath}"
-    absent = "error: uv python find 3.14 did not start (No such file or directory)."
+    absent = "error: uv python find --managed-python --system 3.14 did not start (No such file or directory)."
     rows = {
         "a newer patch known": ({"PATH": on_path}, (True, PATCH_KNOWN)),
         "none": ({"PATH": on_path, "UV_STAND_IN_LIST": str(folder / "newest.json")}, (True, PATCH_NEWEST)),
@@ -1256,10 +1735,78 @@ def test_the_interpreter_s_line_says_what_this_uv_knows_or_that_uv_cannot_be_ask
     }
     for row, (env, line) in rows.items():
         assert reading.interpreter(env, folder) == line, row
-    unlisted = json.dumps([KNOWN_PATCH])
-    for listed, why in ((unlisted, "which is none of those uv python list 3.14 lists"), ("{}", "answered no list")):
+    # A download older than the patch installed is never one aw install upgrades to (review 451, Later 1).
+    for listed in (json.dumps([{**KNOWN_PATCH, "version": "3.14.5"}]), "[]"):
+        assert install.interpreter_line(str(found), "3.14.7", listed, folder) == PATCH_NEWEST, listed
+    for version, listed, why in (("3.14", "[]", "names 3.14, which is no patch of 3.14"), ("3.14.7", "{}", "no list")):
         with pytest.raises(ValueError, match=why):
-            install.interpreter_line(str(found), listed, folder)
+            install.interpreter_line(str(found), version, listed, folder)
+
+
+def test_newer_s_reads_take_and_run_no_python_but_uv_s_own_on_any_road(home, tmp_path) -> None:
+    """uv takes, and runs to read it (its .pth files with it), the virtualenv VIRTUAL_ENV names, the conda environment
+    CONDA_PREFIX names or a .venv above the folder unless find is given --system; conda's base and the Python
+    UV_INTERNAL__PARENT_INTERPRETER names on a find; each python3 on PATH, an activated virtualenv's among them, on
+    a list but its --only-downloads; and, with no 3.14 of its own, the first python3 on PATH unless find is given
+    --managed-python (reviews 443, 447 and 451; H53's probes of uv 0.13.5). On each road --newer runs none but uv's
+    own 3.14, and says it."""
+    folder = _uv(tmp_path)
+    ran = tmp_path / "ran"
+    venvs = ("anc/.venv/bin/python", "anc/.venv/bin/python3", "conda/bin/python", "conda/bin/python3")
+    for each in (*venvs, "parent/bin/python", "alone/python3"):
+        python = tmp_path / each
+        python.parent.mkdir(parents=True, exist_ok=True)
+        python.write_text(f'#!/bin/sh\necho "{each}" >> "{ran}"\n')
+        python.chmod(0o755)
+    below = tmp_path / "anc" / "data"
+    below.mkdir()
+    venv, conda, shim = tmp_path / "anc" / ".venv", tmp_path / "conda", tmp_path / "shim"
+    for installed_in in (venv, conda):
+        (installed_in / "bin" / "uv").symlink_to(folder / "uv")
+    shim.mkdir()
+    (shim / "uv").write_text(f'#!/usr/bin/env bash\nexec "{folder / "uv"}" "$@"\n')
+    (shim / "uv").chmod(0o755)
+    on_path = f"{folder}{os.pathsep}{os.defpath}"
+    none = "error: uv python find --managed-python --system 3.14 said: error: No interpreter found for Python 3.14 in"
+    rows = {
+        # --system
+        "a .venv above": ({"PATH": on_path}, below, PATCH_KNOWN),
+        # UV_INTERNAL__PARENT_INTERPRETER in UNSET
+        "the parent interpreter": (
+            {"PATH": on_path, "UV_INTERNAL__PARENT_INTERPRETER": str(tmp_path / "parent" / "bin" / "python")},
+            folder,
+            PATCH_KNOWN,
+        ),
+        # CONDA_PREFIX in UNSET; and --only-downloads, where uv is installed in conda's base (review 447 B1)
+        "conda's base, uv in it": (
+            {"PATH": f"{conda / 'bin'}{os.pathsep}{on_path}", "CONDA_PREFIX": str(conda), "CONDA_DEFAULT_ENV": "base"},
+            folder,
+            PATCH_KNOWN,
+        ),
+        # VIRTUAL_ENV in UNSET; and --only-downloads, where uv is installed in the virtualenv (review 447 B1)
+        "activated, uv in it": (
+            {"PATH": f"{venv / 'bin'}{os.pathsep}{on_path}", "VIRTUAL_ENV": str(venv)},
+            folder,
+            PATCH_KNOWN,
+        ),
+        # PATH whole, which a uv that is a script needs (review 447 B2)
+        "uv a shim": ({"PATH": f"{shim}{os.pathsep}{on_path}"}, folder, PATCH_KNOWN),
+        # --managed-python
+        "no 3.14 of uv's own": (
+            {"PATH": f"{tmp_path / 'alone'}{os.pathsep}{on_path}", "UV_STAND_IN_NO_PYTHON": "1"},
+            folder,
+            none,
+        ),
+    }
+    unset = "VIRTUAL_ENV=unset CONDA_PREFIX=unset UV_INTERNAL__PARENT_INTERPRETER=unset"
+    for row, (env, cwd, line) in rows.items():
+        asked = len(harness._lines(folder / "uv.python"))
+        read, said = reading.interpreter(env, cwd)
+        assert (read, said[: len(line)]) == (line == PATCH_KNOWN, line), (row, said)
+        assert not ran.exists(), (row, ran.read_text())
+        reads = READS if read else READS[:1]
+        assert [each.split() for each in harness._lines(folder / "uv.python")][asked:] == reads, row
+        assert harness._lines(folder / "uv.python.env")[asked:] == [f"{unset} PATH={env['PATH']}"] * len(reads), row
 
 
 def test_step_6_s_sentence_says_what_uv_changed_and_a_refusal_fails_no_install(world) -> None:
@@ -1306,21 +1853,21 @@ def _fleet_record(vault: int) -> None:
 
 
 def _raised_kept(world: World, *, jobs: bool = False) -> None:
-    """v1.2.0 published, whose fleet/record.py reads the vault up to format 3, where v1.0.0's and v1.1.0's read 2; with
+    """v1.2.0 published, whose fleet/record.py reads the vault up to format 4, where v1.0.0's and v1.1.0's read 3; with
     jobs, it writes its jobs in format 2 as well."""
     found = world.work / "lib" / "claude_vm" / "fleet" / "record.py"
     text = found.read_text()
-    assert text.count('MappingProxyType({"vault": 2,') == 1 and text.count('"jobs": 1})') == 1
-    text = text.replace('MappingProxyType({"vault": 2,', 'MappingProxyType({"vault": 3,')
+    assert text.count('MappingProxyType({"vault": 3,') == 1 and text.count('"jobs": 1})') == 1
+    text = text.replace('MappingProxyType({"vault": 3,', 'MappingProxyType({"vault": 4,')
     found.write_text(text.replace('"jobs": 1})', '"jobs": 2})') if jobs else text)
     _release(world, "v1.2.0", world.owner, world.owner)
 
 
 def test_rollback_goes_back_to_the_release_kept_checked_and_never_across_a_format_it_does_not_read(world) -> None:
     """--rollback after a first install alone is refused. Then v1.2.0, whose record.py reads more than v1.0.0's: a
-    rollback to v1.0.0 with its files changed is refused as any kept release is; with the vault in format 3, which
+    rollback to v1.0.0 with its files changed is refused as any kept release is; with the vault in format 4, which
     only v1.2.0 reads, it is refused, and so are --version back and a rollback with current gone, each by asking v1.0.0;
-    in format 2 it switches as kept, with no network, no sync and no step 6, and names the line back."""
+    in format 3 it switches as kept, with no network, no sync and no step 6, and names the line back."""
     _installed_first(world)
     releases, kept = world.data / "releases", world.data / "releases" / "v1.0.0"
     alone = _installed(world, "install", "--rollback")
@@ -1339,9 +1886,9 @@ def test_rollback_goes_back_to_the_release_kept_checked_and_never_across_a_forma
     assert f"{kept} is kept as it is, and nothing is switched." in changed.stdout.splitlines(), changed.stdout
     assert _current(world) == "releases/v1.2.0"
     (kept / "NEWS").write_text("v1.0.0\n")
-    _fleet_record(3)
+    _fleet_record(4)
     raised = (
-        "error: this fleet keeps its vault in format 3, where v1.0.0 reads 2 at most: going back to v1.0.0 is refused,"
+        "error: this fleet keeps its vault in format 4, where v1.0.0 reads 3 at most: going back to v1.0.0 is refused,"
         " and v1.2.0 stays installed"
     )
     for words in (("--rollback",), ("--version", "1.0.0")):
@@ -1361,7 +1908,7 @@ def test_rollback_goes_back_to_the_release_kept_checked_and_never_across_a_forma
     assert gone.stderr.splitlines()[-1] == raised, gone.stderr
     assert not (world.data / "current").is_symlink()
     (world.data / "current.aside").rename(world.data / "current")
-    _fleet_record(2)
+    _fleet_record(3)
     world.source.rename(world.top / "gone.git")
     back = _installed(world, "install", "--rollback")
     assert back.returncode == EXITS["done"], back.stderr
@@ -1375,7 +1922,7 @@ def test_rollback_goes_back_to_the_release_kept_checked_and_never_across_a_forma
 
 def test_a_newer_release_s_first_command_goes_back_and_leaves_a_lower_record_as_it_was(world) -> None:
     """install neither checks nor raises the fleet's record (§16.9): with a fleet in format 1, v1.2.0 installed over
-    it, whose record.py reads the vault and writes its jobs in format 2, goes back to v1.0.0 with --rollback as its
+    it, whose record.py reads the vault in format 4 and its jobs in format 2, goes back to v1.0.0 with --rollback as its
     first command, and fleet.json is byte for byte as it was. Review 282, 1: v1.2.0 writes no job into the jobs the
     record numbers 1, which v1.0.0 would read as its own."""
     _installed_first(world)

@@ -74,6 +74,91 @@ REFUSALS: dict[str, tuple[list[str], int, str]] = {
         " aw init --token-secret-file <file>, or export AGENT_WAREHOUSE_TOKEN_SECRET from wherever your"
         " secrets live - a CI secret, or read -rs at a prompt",
     ),
+    "init.2-1": (
+        ["init", "--recipient", "age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p"],
+        1,
+        "error: --recipient names the key that aw init --export <file> seals its file to: give it beside --export",
+    ),
+    "init.3-1": (
+        ["init", "--export", "fleet.age", "--address", "pve.lan", "--check"],
+        1,
+        "error: aw init --export <file> writes the fleet's export here and now, and nothing else: it takes no"
+        " --address, --check",
+    ),
+    "init.2-2": (
+        ["init", "--recipient", ""],
+        1,
+        "error: --recipient names the key that aw init --export <file> seals its file to: give it beside --export",
+    ),
+    "init.3-3": (
+        ["init", "--export", "", "--address", "pve.lan"],
+        1,
+        "error: aw init --export <file> writes the fleet's export here and now, and nothing else: it takes no"
+        " --address",
+    ),
+    "init.3-2": (
+        ["init", "--export", "fleet.age", "--detach"],
+        1,
+        "error: aw init --export <file> writes the fleet's export here and now, and nothing else: it takes no --detach",
+    ),
+    "init.5-1": (
+        ["init", "--confirm", "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b"],
+        1,
+        "error: aw init --import <file> is what takes --confirm: give --import, or leave it out",
+    ),
+    "init.5-2": (
+        ["init", "--confirm", "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b", "--list"],
+        1,
+        "error: aw init --import <file> is what takes --confirm and --list: give --import, or leave them out",
+    ),
+    "init.6-1": (
+        ["init", "--import", "fleet.age", "--address", "pve.lan", "--check"],
+        1,
+        "error: aw init --import <file> writes this computer's folder of a fleet from its export, and nothing else: it"
+        " takes no --address, --check",
+    ),
+    "init.6-2": (
+        ["init", "--import", "fleet.age", "--pool", "dev-vms", "--detach", "--list"],
+        1,
+        "error: aw init --import <file> writes this computer's folder of a fleet from its export, and nothing else: it"
+        " takes no --pool, --detach",
+    ),
+    "init.7-1": (
+        ["init", "--machines", "--address", "pve.lan"],
+        1,
+        "error: aw init --machines sets up a fleet of the machines machines.yml lists, with no Proxmox host: it takes"
+        " no --address, which each set up a Proxmox host",
+    ),
+    "init.7-2": (
+        ["init", "--machines", "--token-id", "tools", "--print-commands", "--github-user", "octocat"],
+        1,
+        "error: aw init --machines sets up a fleet of the machines machines.yml lists, with no Proxmox host: it takes"
+        " no --token-id, --print-commands, which each set up a Proxmox host",
+    ),
+    "init.8-1": (
+        ["init", "--rekey", "alpha,beta", "--address", "pve.lan", "--no-prompt"],
+        1,
+        "error: aw init --rekey <names> puts this computer's key on the VMs named, of the current host or --host's, and"
+        " nothing else: it takes no --address, --no-prompt",
+    ),
+    "init.8-2": (
+        ["init", "--rekey", "alpha", "--host", "lab2", "--pool", "dev-vms", "--detach"],
+        1,
+        "error: aw init --rekey <names> puts this computer's key on the VMs named, of the current host or --host's, and"
+        " nothing else: it takes no --pool, --detach",
+    ),
+    "init.9-1": (
+        ["init", "--api-login", "--no-prompt"],
+        1,
+        "error: aw init --api-login makes what init needs on the Proxmox host as an administrator whose login it asks"
+        " at a terminal: it takes no --no-prompt",
+    ),
+    "init.9-2": (
+        ["init", "--api-login", "--print-commands", "--check", "--machines"],
+        1,
+        "error: aw init --api-login makes what init needs on the Proxmox host as an administrator whose login it asks"
+        " at a terminal: it takes no --print-commands, --check, --machines",
+    ),
     "deploy.1-1": (
         ["deploy", "configure"],
         1,
@@ -142,6 +227,12 @@ REFUSALS: dict[str, tuple[list[str], int, str]] = {
         "error: --repos gives a VM its list as it is provisioned, which only aw deploy and aw deploy --only provision"
         " do",
     ),
+    "deploy.17-1": (
+        ["deploy", "alpha", "--check", "--push=on"],
+        1,
+        "error: --push is kept in a VM's record as the run provisions it, which only aw deploy and aw deploy --only"
+        " provision do",
+    ),
     "deploy.14-1": (
         ["deploy", "alpha", "--only=provision", "--project=demo"],
         1,
@@ -160,6 +251,12 @@ REFUSALS: dict[str, tuple[list[str], int, str]] = {
         "error: --project is the folder the editor's window opens, and a deploy for several VMs opens none: name one"
         " VM, as aw deploy alpha --project demo",
     ),
+    "deploy.16-1": (
+        ["deploy", "--only=provision", "--adopt", "pi"],
+        1,
+        "error: --adopt writes the marker of each machine named and then configures it, in a deploy that names them and"
+        " configures: aw deploy --adopt <name>...",
+    ),
     "deploy.15-2": (
         ["deploy", "alpha", "beta", "--only=provision", "--project=demo", "--host=lab"],
         1,
@@ -168,6 +265,8 @@ REFUSALS: dict[str, tuple[list[str], int, str]] = {
     ),
     "code.1-1": (["code"], 1, "error: code opens one VM: aw code <name>"),
     "code.2-1": (["code", "alpha", "beta"], 1, "error: code opens one VM at a time, not [alpha beta]"),
+    "release.1-1": (["release"], 1, "error: release lets go of one adopted machine: aw release <machine>"),
+    "release.2-1": (["release", "pi", "nas"], 1, "error: release lets go of one machine at a time, not [pi nas]"),
     "settings.1-1": (
         ["settings", "vm_cores", "vm_memory_mb"],
         1,
@@ -412,12 +511,21 @@ def _secrets(verb: str) -> dict[str, object]:
     return typed
 
 
+ABSENT = {
+    "init.2": {"export": "init.2 refuses --recipient without --export, whose path is free text: given, it is no case"},
+    "init.5": {
+        "import_": "init.5 refuses --confirm and --list without --import, whose path is free text: given, it is no case"
+    },
+}
+
+
 @pytest.mark.parametrize("code", [code for code in REFUSALS if _rule_of(code) in rules.RULES])
 def test_no_rule_says_back_a_value_that_may_be_a_secret(monkeypatch, code) -> None:
     # Over every case of a rule, not the rules a test names (review/code/H28.md 3): the case's values, with every value
     # of free text its verb takes given as a secret, are still refused by the rule its code names, which says no secret.
     verb, values = _parsed(monkeypatch, REFUSALS[code][0])
-    sentence = rules.RULES[_rule_of(code)].check({**values, **_secrets(verb)})
+    typed = {field: value for field, value in _secrets(verb).items() if field not in ABSENT.get(_rule_of(code), {})}
+    sentence = rules.RULES[_rule_of(code)].check({**values, **typed})
     assert sentence and TYPED not in sentence, (code, sentence)
 
 
@@ -929,13 +1037,16 @@ def test_repos_may_be_2000_characters_and_not_one_more() -> None:
 # The verbs whose words are VMs' names, which the names habit splits at their commas: code's are refused a comma first,
 # by its rule code.2.
 SPLIT = [
-    name for name, verb in VERBS.items() if verb.words and verb.words.pattern == habits.VM_NAMES and name != "code"
+    name
+    for name, verb in VERBS.items()
+    if verb.words and verb.words.pattern == habits.VM_NAMES and name not in ("code", "release")
 ]
 
 
 def test_the_verbs_whose_names_the_habit_splits_are_those_named() -> None:
     assert SPLIT == ["deploy", "login", "status", "destroy"]
     assert checks.check("code", {"name": "alpha,-b"}) == rules.RULES["code.2"].check({"name": "alpha,-b"})
+    assert checks.check("release", {"name": "alpha,-b"}) == rules.RULES["release.2"].check({"name": "alpha,-b"})
 
 
 @pytest.mark.parametrize("verb", SPLIT)

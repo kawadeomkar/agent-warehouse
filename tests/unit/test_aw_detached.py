@@ -227,6 +227,7 @@ CHANGING = {
     "login": ["alpha"],
     "code": ["alpha"],
     "destroy": ["alpha"],
+    "release": ["alpha"],
     "init": [],
     "install": [],
 }

@@ -19,8 +19,17 @@ from typing import Any
 
 from ..text import one_line, plain_text
 
+REKEY_WAY = (
+    "run {deploy} at a terminal, which shows both keys and, on your y, puts the new one in place of the old here and in"
+    " the fleet's vault"
+)
+
 # What a line is said from, as found.py and layer 2 make it; each line reads the facts it names.
 type Facts = Mapping[str, Any]
+# The kind of controller job that mints a GitHub App's token for a machine (claude_vm.names' MINT_GITHUB).
+MINT = "credentials.mint"
+# The files sshd reads by default, which the probe reads where sshd did not answer (guest/helper/status_probe.py's).
+KEY_FILES = (".ssh/authorized_keys", ".ssh/authorized_keys2")
 
 
 def github_too_old_said(auth: object) -> str:
@@ -35,6 +44,14 @@ def github_too_old_said(auth: object) -> str:
     return f"`gh auth status --json` needs gh 2.81.0 or newer. {fix}"
 
 
+def _shell(facts: Facts) -> str:
+    """The words a person's ssh to the VM takes before a command at a terminal: a listed machine's alias where facts
+    name one (card J12a), else the account at the host through via."""
+    if facts.get("alias"):
+        return f"ssh -t {facts['alias']}"
+    return f"ssh{' ' + facts['via'] if facts.get('via') else ''} -t {facts['user']}@{facts['host']}"
+
+
 def github_login_report(facts: Facts) -> dict[str, object]:
     """How gh is signed in, as {"line", "left"}: the line login_report.yml says, and whether NEXT STEPS records it - a
     gh too old to say where gh is the role's business, a device-flow login without the workflow scope, a sign-out that
@@ -46,9 +63,11 @@ def github_login_report(facts: Facts) -> dict[str, object]:
         else "with a personal access token of your own",
         "oauth": "through a device-flow login",
         "env": "through a GH_TOKEN or GITHUB_TOKEN in its environment, which this role leaves alone",
+        "app": "with the GitHub App's hourly token, which the controller mints",
         "other": "in a way this role does not manage",
     }
     out = "not signed in to GitHub, so only public repositories are cloned and git push fails there."
+    workflow = facts["lacks_workflow"] and not facts.get("app")
     both = facts["token_wanted"] and facts["token_set"]
     token = facts.get("token_name") or "vault_github_token"
     if not facts["gh_found"]:
@@ -62,11 +81,10 @@ def github_login_report(facts: Facts) -> dict[str, object]:
             f"{'signed in' if facts['login_done'] else 'already signed in'} to GitHub as {facts['account'] or '?'}"
             f" {how[facts['kind']]}."
         )
-        if facts["lacks_workflow"]:
+        if workflow:
             line += (
                 " Its token lacks the workflow scope, so a push that changes .github/workflows/ is refused; add it"
-                f" with: ssh{' ' + facts['via'] if facts.get('via') else ''} -t {facts['user']}@{facts['host']} gh"
-                " auth refresh -h github.com -s workflow"
+                f" with: {_shell(facts)} gh auth refresh -h github.com -s workflow"
             )
     elif not auth:
         line = "not signed in to GitHub, and this project leaves gh alone there (github_auth: false)."
@@ -79,22 +97,120 @@ def github_login_report(facts: Facts) -> dict[str, object]:
         )
     elif facts["auth_method"] == "token":
         line = f"{out} github_auth_method is token, so set {token}, then run {facts['configure_command']}"
+    elif facts.get("app") and facts.get("refused"):
+        line = own_refused(facts["account"] or "?", facts["configure_command"])
+    elif facts.get("app"):
+        line = f"{out} {GITHUB_APP_MINTS}"
     else:
         line = (
             f"{out} Run {facts['login_command']} to sign in by the device flow; that run clones the private"
             " repositories too."
         )
+    if facts.get("app_waits") and auth:
+        line = f"{APP_WAITS} {line}"
     left = facts["gh_found"] and (
         (facts["status_rc"] != 0 and auth)
-        or facts["lacks_workflow"]
+        or workflow
         or (not facts["signed_in"] and auth and not (both and facts["role_follows"]))
     )
     return {"line": line, "left": bool(left)}
 
 
+# §16.10
+GITHUB_APP_MINTS = (
+    f"Under the GitHub App opt-in the controller's mint signs it in with the App's token: a mint now ({MINT})"
+)
+OWN_LEFT = (
+    "Under the GitHub App opt-in it is left as it is, and no mint signs in over it: to sign gh in with a token instead,"
+    " set github_token and github_auth_method: token, then run {configure}"
+)
+APP_WAITS = (
+    "github_app is on, but the fleet's record names no controller, whose mint it waits on, so gh is signed in as with"
+    " it off:"
+)
+
+
+NO_CONTROLLER = "none"
+
+
+def github_app_on(value: object, controller: str | None) -> bool:
+    """Whether the GitHub App's opt-in takes effect: github_app on, and the fleet's record naming a controller (its ID;
+    None for no record, NO_CONTROLLER, fleet/record.py's NONE, for none), whose mint it waits on. With none, every road
+    is as with it off (§16.10)."""
+    return value is True and controller is not None and controller != NO_CONTROLLER
+
+
+def own_refused(account: str, configure_command: str) -> str:
+    """The line of a login gh holds, not the GitHub App's, whose token GitHub refused, under the GitHub App's opt-in:
+    left as it is, no mint over it, and the token's way on, which needs no device flow (OWN_LEFT). A command that ends
+    the line has no full stop after it."""
+    said = f"gh holds a login to GitHub as {account}, not the GitHub App's, whose token GitHub refused."
+    return f"{said} {OWN_LEFT.format(configure=configure_command)}"
+
+
+def checkouts_unnamed(configure_command: str) -> str:
+    """The line of a machine whose checkouts and derived git identity are passed over, github_username naming no
+    GitHub account: the setting, how it is set, and configure_command, which then clones them. A command that ends the
+    line has no full stop."""
+    return (
+        "no repository is cloned and no git identity is derived, as github_username names no GitHub account: name the"
+        " account whose repositories are cloned with aw settings github_username --value followed by its name, then run"
+        f" {configure_command}"
+    )
+
+
+def unlisted_keys(found: list[Mapping[str, str]], remove_command: str, more: int = 0, defaults: bool = False) -> str:
+    """The one line of a machine whose account's files hold key lines that vm_ssh_public_keys does not list, found,
+    each by its fingerprint and file, and more not named: that each is the person's to read, which to list, and
+    remove_command, the form of the line that takes one off; defaults, where sshd did not answer as the probe was not
+    root and KEY_FILES were read. A command that ends the line has no full stop."""
+    count = len(found) + more
+    named = ", ".join(f"{each['fingerprint']} in {each['file']}" for each in found)
+    named += f", and {more} more" if more else ""
+    lines, verb = ("a key line", "logs") if count == 1 else (f"{count} key lines", "log")
+    read = " and ".join(KEY_FILES)
+    only = f"; only {read} were read, as sshd tells root alone which files it reads" if defaults else ""
+    return (
+        f"{lines} of its account that no list names {verb} in ({named}){only}: add each of yours to"
+        f" vm_ssh_public_keys, and take any other off with {remove_command}"
+    )
+
+
+def sshd_unasked(said: str) -> str:
+    """The one line of a machine whose root asked sshd -T which files it reads for the account and had no answer, said,
+    why in the probe's whole words: that KEY_FILES alone were read for its key lines, whatever else they held."""
+    return (
+        f"the files sshd reads for its account could not be asked, as {said}: only"
+        f" {' and '.join(KEY_FILES)} were read for its key lines"
+    )
+
+
+def listed_unnamed(listed: str) -> str:
+    """The refusal of listed, a list of repositories to clone, where github_username names no GitHub account to compare
+    its names with: the deploy's at its start and the clones step's."""
+    return (
+        f"{listed} names repositories to clone, but github_username names no GitHub account to compare them with, so"
+        " none is cloned: set github_username to the account that owns them"
+    )
+
+
 # gh's check of a login refused by GitHub, as gh's state error says it, a 401 alone; any other error, a 403 among
 # them, is a login gh could not check with GitHub: layer 2's sign-in and aw status read it alike.
 REFUSED = re.compile(r"HTTP 401")
+
+
+def github_app_refused(account: str, error: str) -> str:
+    """The line of gh's login as a GitHub App's bot whose token GitHub refused, its hour out, and the mint as its next
+    step: layer 2's sign-in and aw status say it alike. A command that ends the line has no full stop."""
+    return (
+        f"gh holds a login to GitHub as {account}, the GitHub App's, whose token GitHub refused ({error}). Its hour is"
+        f" out: a mint now ({MINT}) signs gh in with the GitHub App's next token"
+    )
+
+
+# The account gh records for a GitHub App installation's token, the App's bot (experiment X78): gh's own word for that
+# kind of login, which layer 2's sign-in and aw status read alike.
+APP_ACCOUNT = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]*\[bot\]")
 
 # The cases that leave something to do whatever else holds.
 TAILSCALE_OPEN = frozenset(
@@ -191,11 +307,18 @@ def _vault(facts: Facts, program: str) -> str:
 
 def _tailscale_needs_login(facts: Facts, program: str) -> str:
     """The NeedsLogin line. key_wanted is whether a key is filed under auto and key (never the key itself): the key is
-    named as joining the VM only where one is filed and the VM never joined."""
+    named as joining the VM only where one is filed and the VM never joined, and never on a listed machine
+    (key_not_allowed, which 2.x never sets), which no key joins (§16.10)."""
     configure, login, method = facts["configure_command"], facts["login_command"], facts["auth_method"]
     filed, key = facts["key_wanted"], _key(facts)
     if facts["sign_in_follows"] and method != "key":
         return f"Tailscale is installed; {program} deploy signs it in next, in this run."
+    if method == "key" and facts.get("key_not_allowed"):
+        return (
+            f"Tailscale is installed but not signed in, and tailscale_auth_method is key, but {key} is never sent to a"
+            " machine machines.yml lists, so no key joins it; set tailscale_auth_method to auto or web, and"
+            f" {login} signs it in from your browser."
+        )
     if method == "key" and facts["key_held_back"]:
         return (
             f"Tailscale is installed but not signed in, and {key} is not sent again to a VM that"

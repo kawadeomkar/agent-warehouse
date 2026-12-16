@@ -11,9 +11,7 @@ agent-warehouse  deploy alpha beta gamma · started 09:30
  ✓ template                                                                                   0.7 s
  ✓ provision     alpha ✓ · beta ✓ · gamma ✓                                                    58 s
  ⠴ configure     alpha ⠴ · beta ○ · gamma ⠴                                                    0:20
-     ✓ start              alpha ✓ · beta ○ · gamma ✓                                          3.3 s
      ✓ reach              alpha ✓ · beta ○ · gamma ✓                                          4.2 s
-     ✓ key taken off      alpha ✓ · beta ○ · gamma ✓                                          3.2 s
      ⠴ system layer       alpha ⠴ · beta ○ · gamma ⠴                                           0:18
          ⠴ Install baseline packages                                         alpha  0:17
          ⠴ Refresh apt cache                                                 gamma  0:14
@@ -38,13 +36,19 @@ agent-warehouse  deploy alpha beta gamma · started 09:30
   fit. A stage that has steps draws them under it while it runs, each VM's mark on each: provision's (the clone, its
   settings, the disk, the start, the address, the host key), configure's (from reaching the VM through the system
   layer, Claude Code, the checkouts and Tailscale to its SSH alias), the sign-ins (Claude, GitHub, Tailscale) and the
-  editor's (finding the VM, reaching it, the sessions, the folder, the window). `--only provision` or
-  `--only configure` runs one stage, drawn as its steps.
+  editor's (finding the VM, reaching it, the sessions, the folder, the window). A step the run will not run is never
+  drawn as one to come: one its options leave out (configure's start without `--start`, the key without
+  `--remove-key`, the parts `--tags` leaves out) is not drawn at all, and one a VM does not need (the clone of a VM
+  there already, the start of a running one) is drawn `–` once the run knows, and left out of the summary.
+  `--only provision` or `--only configure` runs one stage, drawn as its steps.
 - **The work under way**: each VM's latest line of work under the stage or step it is in - a task of the system layer,
   a step of a sign-in - with the time since it began. A VM that waits for another run (the template being built, the
   next free VM ID) says so there, with what it waits for.
 - **Above it, for good**: what the run reports, whole, under the VM it is about - each VM's address, a page to
-  approve, a warning, a failure with where it happened, why, and where the log has the rest.
+  approve, a warning, a failure with where it happened, why, and where the log has the rest - and each time it starts
+  to wait for you, what it waits for, whole, with the page on a line of its own (GitHub's sign-in says its code there
+  too). The region's line for the wait says what to do in a few words, GitHub's code among them, the VM and the
+  clock.
 - **The footer**: the run's clock, the stage it is at, `waiting for you` while it waits for you, `stopping` once you
   stopped it, and the run's log.
 - **The tab's title** says where the run is (`deploy alpha · waiting for you`, and at the end done, failed, stopped or
@@ -62,10 +66,10 @@ STAGES          TIME
  ✓ template    0.7 s
  ✓ provision    56 s    clone 18 s · settings 0.4 s · resize 0.6 s · start 2.1 s · address 31 s
                         host key 4.2 s
- ✓ configure    1:10    start 0.3 s · reach 1.2 s · key taken off 0.2 s · system layer 40 s
-                        Claude Code 12 s · Claude Code's settings 0.8 s · Remote Control 1.5 s
-                        GitHub's sign-in 0.5 s · checkouts 4.0 s · Tailscale's package 6.0 s
-                        Tailscale 3.0 s · home 0.4 s · SSH alias 0.2 s
+ ✓ configure    1:10    reach 1.2 s · system layer 40 s · Claude Code 12 s
+                        Claude Code's settings 0.8 s · Remote Control 1.5 s · GitHub's sign-in 0.5 s
+                        checkouts 4.0 s · Tailscale's package 6.0 s · Tailscale 3.0 s · home 0.4 s
+                        SSH alias 0.2 s
  ✓ sign in      13 s    Claude 13 s
  ✓ editor      5.0 s    find the VM 1.0 s · reach it 3.0 s
 
@@ -107,7 +111,7 @@ waits for it the stage's row says what it waits for and since when, the footer s
 rings:
 
 ```
- ⏸ sign in      Claude: Approve the sign-in in your browser · alpha · 0:28
+ ⏸ sign in      Approve the sign-in in your browser · alpha · 0:28
      ⏸ Claude                                                                                  0:30
 ```
 

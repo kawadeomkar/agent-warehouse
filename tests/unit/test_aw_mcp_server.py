@@ -47,9 +47,9 @@ from claude_vm.schema.patterns import PATTERNS
 SERVER = REPO / "tools" / "mcp"
 LIB = REPO / "lib"
 READS = {"status", "settings", "hosts", "logs", "log"}
-# The tools that change something, and those that follow and stop a job (cli/mcp_runs.py, test_aw_mcp_jobs.py), destroy
-# and settings_set behind their dialog (test_aw_mcp_confirm.py).
-RUNS = {"deploy", "login", "code", "install", "init", "destroy", "settings_set", "cancel"}
+# The tools that change something, and those that follow and stop a job (cli/mcp_runs.py, test_aw_mcp_jobs.py),
+# destroy, release and settings_set behind their dialog (test_aw_mcp_confirm.py).
+RUNS = {"deploy", "login", "code", "install", "init", "destroy", "release", "settings_set", "cancel"}
 SERVED = READS | RUNS | {"jobs", "job"}
 # test_mcp_server.py's report, with a line a VM could have written.
 REPORT = {
@@ -515,8 +515,9 @@ def test_the_server_never_exits_early_and_answers_each_call_with_why(world, tmp_
         "vault password": _args(world, vault_password_file="/nonexistent/pass"),
     }
     started = time.monotonic()
-    # Review 159, 3: and the two gated tools, whose words are checked only once the registration is.
-    gated = ("destroy", {"names": ["alpha"]}), ("settings_set", {"name": "vm_cores", "value": "3"})
+    # Review 159, 3: and the gated tools with a dialog, whose words are checked only once the registration is.
+    gated = ("destroy", {"names": ["alpha"]}), ("release", {"name": "pi"})
+    gated += (("settings_set", {"name": "vm_cores", "value": "3"}),)
     talked = _talk(lines[which], _env(world), ("status", {}), ("logs", {}), ("log", {"job": JOB}), *gated)
     assert set(talked["tools"]) == SERVED
     for result in talked["results"]:
@@ -714,7 +715,8 @@ def test_each_tool_takes_its_schema_s_properties_and_refuses_any_other_argument(
     from mcp.server.mcpserver import Resolve
 
     for tool in mcp_serve.tools(server):
-        # destroy's and settings_set's answer is the dialog's, resolved before the body: no argument of the call's.
+        # destroy's, release's and settings_set's answer is the dialog's, resolved before the body: no argument of the
+        # call's.
         parameters = inspect.signature(tool.fn).parameters.values()
         resolved = {each.name for each in parameters if any(isinstance(meta, Resolve) for meta in _metadata(each))}
         taken = set(inspect.signature(tool.fn).parameters) - {tool.context_kwarg} - resolved
@@ -730,6 +732,7 @@ def test_each_tool_takes_its_schema_s_properties_and_refuses_any_other_argument(
         # Review 159, 2: destroy's confirm is the server's to give, yet the sentence is the table's, not the server's.
         ("destroy", {"names": ["alpha"], "confirm": "alpha"}),
         ("destroy", {"names": ["alpha"], "bogus": 1}),
+        ("release", {"name": "pi", "confirm": "pi"}),
     ]
     results = _talk(_args(world), _env(world), *calls)["results"]
     for (name, arguments), result in zip(calls, results, strict=True):
@@ -740,6 +743,70 @@ def test_each_tool_takes_its_schema_s_properties_and_refuses_any_other_argument(
         assert "TypeError" not in _text(result) and "where the table asks for" not in _text(result), _text(result)
     assert _runs(world) == []
     _never_reached(world)
+
+
+def test_a_release_s_tools_aw_is_run_by_the_registered_python_each_path_read_once_through_its_links(
+    world, tmp_path, monkeypatch
+):
+    """I11: a release's program is its tools/aw, which a run starts on --python, isolated, as ~/.local/bin/aw runs it;
+    the launcher is run by itself. The checkout is read once at the start, --python and --program re-based on it and a
+    virtualenv's python kept by its name, so that current switched then or later changes no run's words."""
+    tree, other = world["checkout"], tmp_path / "v3.0.1"
+    for each in (tree, other):
+        (each / "tools").mkdir(parents=True)
+        (each / "tools" / "aw").write_text("")
+        (each / "tools" / "aw").chmod(0o755)
+        (each / ".venv" / "bin").mkdir(parents=True)
+        (each / ".venv" / "bin" / "python").symlink_to(sys.executable)
+    current = tmp_path / "current"
+    current.symlink_to(tree)
+    named = {**world, "checkout": current, "program": current.joinpath(*mcp_serve.RELEASE_PROGRAM)}
+    words = [word for word in _args(named) if not word.startswith("--python=")]
+    registered, config, refusal = mcp_serve.configured([*words, f"--python={current / '.venv' / 'bin' / 'python'}"])
+    assert refusal == "" and registered is not None and config is not None
+    python = str(tree / ".venv" / "bin" / "python")
+    assert registered.starts() == [python, "-I", str(tree / "tools" / "aw")] and (config.checkout, config.python) == (
+        tree,
+        python,
+    )
+    registered, _, refusal = mcp_serve.configured(_args(world))
+    assert registered is not None and registered.starts() == [str(world["program"])], refusal
+    for given in ("python3", str(tmp_path / "no-python")):
+        _, config, refusal = mcp_serve.configured([*words, f"--python={given}"])
+        assert config is None and f"--python={given} is no program this account can run" in refusal, refusal
+    # current switched to another release as soon as the server has read it once: --program and --python stay on the
+    # release read, so a run is never another release's program, nor started without its Python and -I.
+    real = os.path.realpath
+
+    def switching(path, **kwargs):
+        found = real(path, **kwargs)
+        (tmp_path / "staged").symlink_to(other)
+        os.replace(tmp_path / "staged", current)
+        return found
+
+    monkeypatch.setattr(os.path, "realpath", switching)
+    registered, config, refusal = mcp_serve.configured([*words, f"--python={current / '.venv' / 'bin' / 'python'}"])
+    assert registered is not None and config is not None, refusal
+    assert registered.starts() == [f"{config.checkout}/.venv/bin/python", "-I", f"{config.checkout}/tools/aw"]
+
+
+def test_the_server_reads_its_own_modules_by_their_real_paths_before_it_builds(monkeypatch, tmp_path) -> None:
+    """I11: the server started through a release's current imports the rest of its packages from the release it
+    started on, whatever current names later: sys.path's folders are resolved before anything is built."""
+    real = tmp_path / "v3.0.0" / "site-packages"
+    real.mkdir(parents=True)
+    (tmp_path / "current").symlink_to(tmp_path / "v3.0.0")
+    monkeypatch.setattr(sys, "path", [str(tmp_path / "current" / "site-packages")])
+    seen = []
+
+    def build(argv: list[str], environ: dict[str, str], found: tuple) -> None:
+        seen.append(list(sys.path))
+        raise SystemExit(0)
+
+    monkeypatch.setattr(mcp_serve, "build", build)
+    with pytest.raises(SystemExit):
+        mcp_serve.main([])
+    assert seen == [[str(real)]]
 
 
 def made_properties(name: str) -> set[str]:

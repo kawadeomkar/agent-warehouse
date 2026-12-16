@@ -1,0 +1,18 @@
+---
+# The service's and the jobs' accounts, the jobs' folder at its mode, this checkout's interpreter and its lib/, and the
+# card's units made on the container by driver.py, the task changed exactly when any of them differed from what was
+# there, so that the idempotence stage holds the second converge to none.
+- name: Make the job unit's machine on the container
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Make the accounts, the jobs' folder and the units
+      ansible.builtin.command:
+        argv:
+          - "{{ ansible_playbook_python }}"
+          - -I
+          - "{{ playbook_dir }}/driver.py"
+          - setup
+          - "{{ groups['claude_vms'] | first }}"
+      register: job_converged
+      changed_when: (job_converged.stdout_lines | last | from_json).changed

@@ -22,7 +22,7 @@ OLDEST = (2, 1, 309)
 SDK = "import mcp.server.mcpserver"
 READS = ("status", "settings", "logs", "log", "jobs", "job", "hosts")
 ASKED = ("deploy", "login", "code", "cancel")
-BY_HAND = ("destroy", "settings")
+BY_HAND = ("destroy", "release", "settings")
 
 
 class Refused(Exception):
@@ -116,13 +116,28 @@ def register(
     if asked.remove:
         assert claude is not None
         return _said(_run([claude, "mcp", "remove", "--scope", scope, NAME], where, environ), out, err)
+    base, python = _named(root, python)
     _checks(asked, root, python, claude, environ)
-    command = [python, "-I", str(root / "tools" / "mcp"), *_arguments(asked, root, python, environ)]
+    command = [python, "-I", str(base / "tools" / "mcp"), *_arguments(asked, root, base, python, environ)]
     if asked.show:
         _show(scope, command, out)
         return EXITS["done"]
     assert claude is not None
-    return _add(claude, scope, where, root, command, environ, out, err)
+    shown = str(root) if base == root else f"the release {base} names, now {root}"
+    return _add(claude, scope, where, shown, command, environ, out, err)
+
+
+def _named(root: Path, python: str) -> tuple[Path, str]:
+    """The folder a registration names for root, and its python there: for the release the link current names, that
+    link, python inside root named through it too; else root and python as they are (§16.4)."""
+    from claude_vm.fleet import paths
+
+    data = paths.sitting(root)
+    current = None if data is None else data / paths.CURRENT
+    if current is None or not (current.is_symlink() and paths.inside(current, root) and paths.inside(root, current)):
+        return root, python
+    inner = Path(python)
+    return current, str(current / inner.relative_to(root)) if inner.is_relative_to(root) else python
 
 
 def _said(done: Any, out: TextIO, err: TextIO) -> int:
@@ -133,10 +148,14 @@ def _said(done: Any, out: TextIO, err: TextIO) -> int:
 
 def _checks(asked: Asked, root: Path, python: str, claude: str | None, environ: Mapping[str, str]) -> None:
     if _run([python, "-I", "-c", SDK], root, environ).returncode != 0:
+        from claude_vm.fleet import paths
+
+        installed = paths.kind(root, environ) == "installed"
+        again = Line("install", {"version": root.name}) if installed else Line("install")
         raise Refused(
             said(
                 "error: the environment in {bin} has no MCP SDK. Run: {install}",
-                {"bin": str(Path(python).parent), "install": Line("install")},
+                {"bin": str(Path(python).parent), "install": again},
             )
         )
     if claude is not None:
@@ -224,13 +243,14 @@ def _vault(asked: Asked, root: Path, environ: Mapping[str, str]) -> None:
         ) from None
 
 
-def _arguments(asked: Asked, root: Path, python: str, environ: Mapping[str, str]) -> list[str]:
+def _arguments(asked: Asked, root: Path, base: Path, python: str, environ: Mapping[str, str]) -> list[str]:
     from claude_vm.fleet import paths
 
     path = environ.get("PATH", "")
     home = paths.home(root, _without_export(asked, environ))
+    program = base / "tools" / "aw" if paths.kind(root, environ) == "installed" else root / "aw"
     words = [
-        f"--checkout={root}",
+        f"--checkout={base}",
         f"--python={python}",
         f"--path={path}",
         f"--home={environ.get('HOME', '')}",
@@ -243,7 +263,7 @@ def _arguments(asked: Asked, root: Path, python: str, environ: Mapping[str, str]
     words += [f"--{name}={value}" for name, value in given if value]
     words += ["--any-branch"] if asked.any_branch else []
     words += [f"--browser={asked.browser}"] if asked.browser else []
-    words += [f"--program={root / 'aw'}", f"--fleet-home={home.root}", f"--state={home.state}"]
+    words += [f"--program={program}", f"--fleet-home={home.root}", f"--state={home.state}"]
     own = (("vault-key-file", asked.vault_key_file), *_folders(environ))
     return words + [f"--{name}={value}" for name, value in own if value]
 
@@ -270,7 +290,7 @@ def _add(
     claude: str,
     scope: str,
     where: Path,
-    root: Path,
+    shown: str,
     command: list[str],
     environ: Mapping[str, str],
     out: TextIO,
@@ -293,7 +313,7 @@ def _add(
     instead = ", in place of the one registered before" if replaced else ""
     projects = "every project" if scope == "user" else str(where)
     print(
-        f"The {NAME} MCP server runs {root}{instead}, for {projects}. Sessions started from now on have it; /mcp in"
+        f"The {NAME} MCP server runs {shown}{instead}, for {projects}. Sessions started from now on have it; /mcp in"
         " one shows it.",
         file=out,
     )
@@ -304,12 +324,12 @@ def _add(
 def _rules() -> str:
     reads = [f'"mcp__{NAME}__{name}"' for name in READS]
     asked = [f'"mcp__{NAME}__{name}"' for name in ASKED]
-    by_hand = {"destroy": printer.as_aw(Line("destroy", host_flag="")), "settings": printer.as_aw(Line("settings"))}
+    by_hand = {verb: printer.as_aw(Line(verb, host_flag="")) for verb in BY_HAND}
     bash = [f'"Bash({by_hand[verb]}:*)"' for verb in BY_HAND]
     intro = said(
         "\nClaude Code's permission rules decide what runs unasked: without an ask rule, auto mode alone decides\n"
         "whether an agent deploys, signs in or opens a VM. These let the tools that only read run, ask before the\n"
-        "rest, and ask before an agent runs {destroy} or {settings} itself through Bash; add them to"
+        "rest, and ask before an agent runs {destroy}, {release} or {settings} itself through Bash; add them to"
         " ~/.claude/settings.json:\n",
         by_hand,
     )

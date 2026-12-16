@@ -4,7 +4,8 @@ Proxmox checks it on, as Proxmox checks it (docs/architecture/engine/5-pve.md §
 init grants from it (needed: E1 makes the engine's role of it), the permission check names what the token lacks of it
 (E6), and the fake Proxmox (tests/molecule/fake_pve_api.py) enforces it when a test turns that on (for_request), so
 that a test proves what the engine's token can and cannot do from the same table init grants. Experiment 6 corrected
-it on a Proxmox VE 9.2.21 host, 2026-11-22 (E14). Proxmox VE 9's names only: the engine speaks to no older host (O9).
+it on a Proxmox VE 9.2.21 host, 2026-11-22 (E14), and experiment 6a its pool read on 9.2.27, 2026-12-14 (B39). Proxmox
+VE 9's names only: the engine speaks to no older host (O9).
 
 Each row is one privilege of one call: a call that needs several has a row for each, and needs every one. A row's kind
 says where Proxmox checks it:
@@ -18,11 +19,27 @@ says where Proxmox checks it:
 - bridge, /sdn/zones/localnetwork/<bridge>, a bridge of the node's own network;
 - node, /nodes/<node>.
 
+The administrator's calls (ACCESS_CALLS, card B14) are rows of their own, on kinds of their own (ACCESS_KINDS: /access,
+a realm, a user, a pool by its poolid, an entry's own path), apart from CALLS: needed() reads none of them, and no row
+of theirs is one init grants.
+
 Where Proxmox takes either of two privileges, or either of two paths, the row says so: its privilege, or its kind, is
 then a tuple of the alternatives, any of which suffices (a node's storages take Datastore.Audit or
 Datastore.AllocateSpace, a node's bridges SDN.Use or SDN.Audit, a clone's VM.Allocate the pool's path or the new
 VM's). The first of them is the one init grants and the permission check asks for: needed() takes it alone, so a
 second way Proxmox lets a token through widens no role.
+
+The storage calls of the seed route (STORAGE_CALLS, card B15) are rows of their own too, apart from CALLS, so that
+needed() reads none of them: the person grants them on one storage, in a line of init's plan of their own (E17):
+SEED_ROUTE, by the kind of path, the storage the files go on, the node and the pool, never Datastore.Allocate; and
+experiment 8 read them on Proxmox VE 9.2.27, 2026-12-14. Their one kind of their own (STORAGE_KINDS) is source, the
+storage a create imports a disk from or names a CD-ROM's ISO on, which Proxmox checks apart from the storage its disk
+is made on. A create's keys are checked as a configuration's write's are, below, on the pool or the new VM
+(qemu-server's create_vm, read from its source; no host has shown it yet): its rows carry them, and its own
+parameters, vmid, pool and tags (which Proxmox checks in the create's task, X8), are a row's of no privilege. Under
+enforcement the fake holds the engine's token to ENGINE_ROWS, CALLS and these. download_url's second way through,
+Sys.Audit and Sys.Modify together on /, has no row, on purpose: Sys.Modify on / reaches the whole host, and nothing of
+the project's is granted on /.
 
 A configuration's write is checked first for any of CONFIG_ANY on its VM, by a row of no keys, then key by key, each
 key with the privilege of its group (qemu-server's check_vm_modify_config_perm): its other rows each carry the keys
@@ -30,19 +47,19 @@ they cover, and a row with keys is checked only for a request that sends one of 
 its call covers is one the engine does not send (keys(), which the client holds every write to), and the fake refuses
 it.
 
-A row with no privilege needs none (the version, a pool read by its poolid, the next free VMID, the token's own
-tasks and permissions). Where the call's path names the object a row is checked on, for_request gives the concrete ACL
-path; where it does not, the call names it in its parameters (a clone's pool, its new VM and its storage) or its VM's
+A row with no privilege needs none (the version, the next free VMID, the token's own tasks and permissions). Where
+the call's path names the object a row is checked on, for_request gives the concrete ACL path; where it does not, the
+call names it in its parameters (a pool read's poolid; a clone's pool, its new VM and its storage) or its VM's
 configuration does (a clone's bridges, its source's network cards'; the storage of the disk a resize grows), or the
 call lists such objects, each listed only where the row's privilege is held on it (GET /cluster/resources, a node's
 storages and bridges, a storage's disks, each by its VM): Proxmox's own code says
 which, and so does the fake's, which refuses a row it can place in none of these ways and records each row it decides a
 request by, so that a test holds every row to a check the fake makes (tests/unit/test_aw_pve_writes.py).
 
-No call writes a pool, so of Pool.* the table names Pool.Audit alone: a new VM joins the fleet's pool through its
-clone's pool, which needs VM.Allocate on the pool and nothing of Pool.*. A token whose role is on its pool alone could
-add no guest it did not already hold, and Pool.Allocate would let it rewrite its pool's comment, the fleet's mark, and
-delete the pool once empty.
+No call of CALLS writes a pool, so of Pool.* the engine's rows name Pool.Audit alone: a new VM joins the fleet's pool
+through its clone's pool, which needs VM.Allocate on the pool and nothing of Pool.*. A token whose role is on its pool
+alone could add no guest it did not already hold, and Pool.Allocate would let it rewrite its pool's comment, the
+fleet's mark, and delete the pool once empty.
 
 Standard library only: the fake imports this module with nothing but the checkout's lib/ on its path.
 """
@@ -51,7 +68,22 @@ from __future__ import annotations
 
 import dataclasses
 
-__all__ = ["CALLS", "CONFIG_ANY", "KINDS", "Call", "for_request", "keys", "needed"]
+__all__ = [
+    "ACCESS_CALLS",
+    "ACCESS_KINDS",
+    "CALLS",
+    "CONFIG_ANY",
+    "ENGINE_ROWS",
+    "KINDS",
+    "ROWS",
+    "SEED_ROUTE",
+    "STORAGE_CALLS",
+    "STORAGE_KINDS",
+    "Call",
+    "for_request",
+    "keys",
+    "needed",
+]
 
 # Where a row of each kind is checked, by the name its object has in a call's route or its parameters.
 KINDS = {
@@ -120,9 +152,10 @@ CALLS = (
     Call("resources", "GET", "/cluster/resources", "Pool.Audit", "pool"),
     Call("resources", "GET", "/cluster/resources", "Sys.Audit", "node"),
     # §16.5
-    Call("pool", "GET", "/pools", None, None),
+    Call("pool", "GET", "/pools", "Pool.Audit", "pool"),
     Call("config", "GET", CONFIG, "VM.Audit", "vm"),
     Call("current", "GET", "/nodes/{node}/qemu/{vmid}/status/current", "VM.Audit", "vm"),
+    Call("cloudinit", "GET", "/nodes/{node}/qemu/{vmid}/cloudinit", "VM.Audit", "vm"),
     Call("next_id", "GET", "/cluster/nextid", None, None),
     Call("node_status", "GET", "/nodes/{node}/status", "Sys.Audit", "node"),
     Call("task_status", "GET", "/nodes/{node}/tasks/{upid}/status", "Sys.Audit", "node"),
@@ -169,11 +202,82 @@ CALLS = (
     Call("resize", "PUT", "/nodes/{node}/qemu/{vmid}/resize", "Datastore.AllocateSpace", "storage"),
     Call("start", "POST", "/nodes/{node}/qemu/{vmid}/status/start", "VM.PowerMgmt", "vm"),
     Call("shutdown", "POST", "/nodes/{node}/qemu/{vmid}/status/shutdown", "VM.PowerMgmt", "vm"),
+    Call("reboot", "POST", "/nodes/{node}/qemu/{vmid}/status/reboot", "VM.PowerMgmt", "vm"),
     Call("stop", "POST", "/nodes/{node}/qemu/{vmid}/status/stop", "VM.PowerMgmt", "vm"),
     Call("to_template", "POST", "/nodes/{node}/qemu/{vmid}/template", "VM.Allocate", "vm"),
     Call("delete", "DELETE", "/nodes/{node}/qemu/{vmid}", "VM.Allocate", "vm"),
     Call("agent_interfaces", "GET", "/nodes/{node}/qemu/{vmid}/agent/network-get-interfaces", AGENT, "vm"),
 )
+
+
+# §16.5
+ACCESS_KINDS = {
+    "access": (None, "/access"),
+    "realm": ("realm", "/access/realm/{realm}"),
+    "user": ("userid", "/access/users/{userid}"),
+    "poolid": ("poolid", "/pool/{poolid}"),
+    "acl": ("path", "{path}"),
+}
+TOKEN = "/access/users/{userid}/token/{tokenid}"
+
+# §16.5
+ACCESS_CALLS = (
+    Call("ticket", "POST", "/access/ticket", None, None),
+    Call("roles", "GET", "/access/roles", None, None),
+    Call("users", "GET", "/access/users", None, None),
+    Call("acl", "GET", "/access/acl", None, None),
+    Call("pool_make", "POST", "/pools", "Pool.Allocate", "poolid"),
+    Call("pool_comment", "PUT", "/pools", "Pool.Allocate", "poolid"),
+    Call("role_make", "POST", "/access/roles", "Sys.Modify", "access"),
+    Call("role_append", "PUT", "/access/roles/{roleid}", "Sys.Modify", "access"),
+    Call("user_make", "POST", "/access/users", "Realm.AllocateUser", "realm"),
+    Call("acl_set", "PUT", "/access/acl", "Permissions.Modify", "acl"),
+    Call("token_make", "POST", TOKEN, "User.Modify", "user"),
+    Call("token_regenerate", "PUT", TOKEN, "User.Modify", "user"),
+    Call("token_delete", "DELETE", TOKEN, "User.Modify", "user"),
+)
+
+# §16.5
+STORAGE_KINDS = {"source": ("source", "/storage/{source}")}
+FILE = "/nodes/{node}/storage/{storage}"
+CREATE = "/nodes/{node}/qemu"
+MADE = ("pool", "new")
+
+# §16.5
+STORAGE_CALLS = (
+    Call("download_url", "POST", f"{FILE}/download-url", "Datastore.AllocateTemplate", "storage"),
+    Call("download_url", "POST", f"{FILE}/download-url", "Sys.AccessNetwork", "node"),
+    Call("upload", "POST", f"{FILE}/upload", "Datastore.AllocateTemplate", "storage"),
+    Call("create_from_import", "POST", CREATE, None, None, ("vmid", "pool", "tags")),
+    Call("create_from_import", "POST", CREATE, "VM.Allocate", MADE),
+    Call("create_from_import", "POST", CREATE, "Datastore.AllocateSpace", "storage", ("scsi0",)),
+    Call(
+        "create_from_import",
+        "POST",
+        CREATE,
+        ("Datastore.AllocateSpace", "Datastore.Audit"),
+        "source",
+        ("scsi0", "ide2"),
+    ),
+    Call("create_from_import", "POST", CREATE, "SDN.Use", "bridge", ("net0",)),
+    Call("create_from_import", "POST", CREATE, "VM.Config.Options", MADE, ("name", "ostype", "agent", "description")),
+    Call("create_from_import", "POST", CREATE, "VM.Config.CPU", MADE, ("cores", "cpu")),
+    Call("create_from_import", "POST", CREATE, "VM.Config.Memory", MADE, ("memory",)),
+    Call("create_from_import", "POST", CREATE, "VM.Config.Network", MADE, ("net0",)),
+    Call("create_from_import", "POST", CREATE, "VM.Config.HWType", MADE, ("scsihw", "vga", "serial0")),
+    Call("create_from_import", "POST", CREATE, "VM.Config.Disk", MADE, ("boot",)),
+    Call("cloud_init_drive", "PUT", CONFIG, "VM.Config.CDROM", "vm", ("ide2",)),
+    Call("cloud_init_drive", "PUT", CONFIG, "VM.Config.Cloudinit", "vm", ("ide2", "ipconfig0")),
+    Call("remove", "DELETE", f"{FILE}/content/{{volume}}", "Datastore.Allocate", "storage"),
+)
+# §16.5
+SEED_ROUTE = (
+    ("storage", ("Datastore.AllocateTemplate", "Datastore.Audit")),
+    ("node", ("Sys.AccessNetwork",)),
+    ("pool", ("VM.Config.CDROM", "VM.Config.HWType", "VM.Config.Network")),
+)
+ENGINE_ROWS = (*CALLS, *STORAGE_CALLS)
+ROWS = (*CALLS, *ACCESS_CALLS, *STORAGE_CALLS)
 
 
 def _parts(route: str) -> list[str]:
@@ -201,12 +305,15 @@ def _matches(route: str, path: str) -> dict[str, str] | None:
     return named
 
 
-def for_request(method: str, path: str) -> tuple[tuple[Call, tuple[str | None, ...]], ...]:
+def for_request(
+    method: str, path: str, rows: tuple[Call, ...] = CALLS
+) -> tuple[tuple[Call, tuple[str | None, ...]], ...]:
     """The rows of the call a request is, each with, for each kind of ACL path it may be checked on (its kinds, in
     order), the concrete path the request's own path names, else None (the call names it in its parameters, or lists
-    such objects); () where no row names the call. path is below /api2/json, with no query."""
+    such objects); () where no row names the call. path is below /api2/json, with no query; rows ROWS, or ENGINE_ROWS,
+    for the fake."""
     found = []
-    for call in CALLS:
+    for call in rows:
         if call.method != method:
             continue
         named = _matches(call.route, path)
@@ -214,8 +321,8 @@ def for_request(method: str, path: str) -> tuple[tuple[Call, tuple[str | None, .
             continue
         paths = []
         for kind in call.kinds:
-            key, template = KINDS[kind]
-            paths.append(template.format(**{key: named[key]}) if key in named else None)
+            key, template = {**KINDS, **ACCESS_KINDS, **STORAGE_KINDS}[kind]
+            paths.append(template if key is None else template.format(**{key: named[key]}) if key in named else None)
         found.append((call, tuple(paths)))
     return tuple(found)
 
@@ -231,7 +338,7 @@ def needed(on: str) -> frozenset[str]:
     return frozenset(call.privileges[0] for call in CALLS if call.kinds and call.kinds[0] in kinds)
 
 
-def keys(name: str) -> frozenset[str]:
+def keys(name: str, rows: tuple[Call, ...] = CALLS) -> frozenset[str]:
     """The configuration keys the rows of the call name cover, which are the keys its requests may send: a key outside
     them has no row, so init would grant nothing for it, and the client refuses it before anything is sent."""
-    return frozenset(key for call in CALLS if call.name == name for key in call.keys)
+    return frozenset(key for call in rows if call.name == name for key in call.keys)

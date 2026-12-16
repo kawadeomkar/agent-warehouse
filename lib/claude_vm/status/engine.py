@@ -16,7 +16,9 @@ nothing is drawn.
 Which of the listing's VMs are the fleet's is the reader's to say (`run`'s reader): aw status's reader of the pool
 (cli/status_pool.py's `Pool`), which reads the pool's members and each one's record (§16.3). `program` is the name
 the run's own messages give the program, aw; the commands a report names are printed whole under the settings'
-"lines" (aw status's, model.py's printed_line), which the drawing is given too.
+"lines" (aw status's, model.py's printed_line), which the drawing is given too. Beside the fleet's VMs, the reader may
+give machines to read over SSH alone (Reader.listed), each read by the probe a VM is read by, and the run may read no
+Proxmox at all (Reader.reads_proxmox) (§16.3).
 """
 
 from __future__ import annotations
@@ -328,7 +330,7 @@ def _hop_words(name: str, hop: Record, address: str, verdict: Part | None) -> tu
         return (
             f"the login to {label} for a forward of its own to {address} did not finish within"
             f" {routes.LIMITS['forward']} s",
-            f"{routes.hop_login_line(hop)} here shows why",
+            _own_hint(hop) or f"{routes.hop_login_line(hop)} here shows why",
         )
     if not verdict.get("banner"):
         return f"through {label}, {address} took the connection and closed it without a word", console
@@ -341,9 +343,22 @@ def _unfiled(said: object) -> str:
     return found[1] if found else ""
 
 
+def _own_hint(hop: Record) -> str:
+    """Where to look when a hop of its own files (known_hosts, a job's) failed, which no person's ssh shows: its
+    known-hosts file and the host's line for the key it signs with; "" for any other hop."""
+    if not hop.get("known_hosts"):
+        return ""
+    return (
+        f"this hop reads no ssh configuration and checks the host's key in {hop['known_hosts']} alone: file the host's"
+        " key there, and have the host's account take the read job's key for a forward"
+    )
+
+
 def _login_hint(hop: Record, said: object) -> str:
     """Where to look when the hop's login failed, by what ssh said: the host's key, which status never takes, or the
-    login itself, tried by hand with the hop's own port and key."""
+    login itself, tried by hand with the hop's own port and key; a hop of its own files, its own (_own_hint)."""
+    if _own_hint(hop):
+        return _own_hint(hop)
     tried = routes.hop_login_line(hop)
     if model.status_refusal(said) in ("changed", "unknown"):
         return f"{tried} by hand, or any run that configures, takes the host's key: status takes none"
@@ -393,6 +408,12 @@ class Reader(Protocol):
 
     def report(self, run: Run, report: Record) -> Record: ...
 
+    def reads_proxmox(self) -> bool: ...
+
+    def listed(self, run: Run) -> Sequence[Part]: ...
+
+    def machines(self, run: Run, fleet: Record) -> Record: ...
+
 
 def _aliases(fleet: Part) -> list[str] | None:
     text = ""
@@ -424,6 +445,7 @@ class Run:
         # The program Tailscale's line names where it names one of its own (lines.py's tailscale_report).
         self.settings["program"] = program
         self.over_ssh = model.status_needs_ssh(self.sections)
+        self.listed_read = model.status_listed_read(self.sections)
         self.cache = Path(opts.cache) if opts.cache else None
         self.known = (inputs.read_json(self.cache / "upgrades.json") or {}) if self.cache else {}
         self.kept: dict[str, Record] = {}
@@ -437,6 +459,10 @@ class Run:
         self.hop_lock = threading.Lock()
         self.hop_ok: bool | None = None
         self.unanswered: dict[str, tuple[Record, Part, bool, str]] = {}
+        # The reader's machines read over SSH alone (Reader.listed): started once, in a pool of their own.
+        self.listed_started = False
+        self.listed_pool: ThreadPoolExecutor | None = None
+        self.listed_jobs: list[Future[None]] = []
 
     # --- a read of one VM -----------------------------------------------------------------------------------------
     def password(self, name: str) -> object:
@@ -447,20 +473,30 @@ class Run:
                 self.passwords[name] = self.config["password"](name)
             return self.passwords[name]
 
-    def asked(self, vm_settings: Part, key: str) -> Record:
-        wanted = vm_found.parts_wanted(self.sections)
+    def asked(self, vm_settings: Part, key: str, sections: Collection[str] | None = None) -> Record:
+        wanted = vm_found.parts_wanted(self.sections if sections is None else sections)
         # The VM user's keys go with the access section: aw status's settings alone ask them (cli/status_inputs.py).
         wanted |= {"keys"} if "access" in self.sections else set()
-        asked = {k: v for k, v in vm_settings["asked"].items() if k in wanted or k in ("user", "limit")}
+        asked = {k: v for k, v in vm_settings["asked"].items() if k in wanted or k in ("user", "limit", "adopted")}
         if "system" in asked:
             asked["system"] = {**asked["system"], "known": self.known.get(key) or {}}
+            if "system" not in vm_found.parts_wanted(self.sections):
+                asked["system"]["upgrades"] = False
         return asked
 
-    def probe(self, name: str, how: Record, vm_settings: Part, joined_before: bool, key: str) -> None:
-        """A VM's reads: what is drawn as soon as only apt's simulation is left, then the whole of them. Merged into
-        what the VM has, beside its Proxmox part, whichever lands first."""
+    def machine_sections(self) -> list[str]:
+        """The sections a machine machines.yml lists is read for: the run's, and system's reads but apt's where vms is
+        asked, since its row's uptime and memory are its probe's (§16.3)."""
+        return [*self.sections, "system"] if "vms" in self.sections else list(self.sections)
+
+    def probe(
+        self, name: str, how: Record, vm_settings: Part, joined_before: bool, key: str, machine: bool = False
+    ) -> None:
+        """A VM's reads, or with machine a listed machine's (machine_sections): what is drawn as soon as only apt's
+        simulation is left, then the whole of them. Merged into what the VM has, beside its Proxmox part, whichever
+        lands first."""
         host = how["host"]
-        sections = self.sections
+        sections = self.machine_sections() if machine else self.sections
         via = how.get("via") or ""
         jump = how.get("jump") or ""
         # The words a person's own ssh needs for it through the hop, in every line that says ssh to it.
@@ -478,7 +514,7 @@ class Run:
                 return
 
         try:
-            read = reach.read(how, self.asked(vm_settings, key), early, lambda: self.password(name))
+            read = reach.read(how, self.asked(vm_settings, key, sections), early, lambda: self.password(name))
             land(read)
         except Exception as error:  # a failure, or what its root sent, is that VM's, said as not read
             read = {"failed": True, "msg": str(error) or type(error).__name__}
@@ -498,13 +534,21 @@ class Run:
                 }
 
     def unread_through(
-        self, name: str, how: Part, vm_settings: Part, joined_before: bool, said: str, hint: str = ""
+        self,
+        name: str,
+        how: Part,
+        vm_settings: Part,
+        joined_before: bool,
+        said: str,
+        hint: str = "",
+        kind: str = "hop",
     ) -> None:
-        """A VM not read for the hop's sake, said as the hop's, never with a VM's own words."""
+        """A VM not read for the hop's sake, said as the hop's, never with a VM's own words; kind "unkeyed", a listed
+        machine no key of which is filed here, said with what the deploy that files it asks (status/model.py)."""
         part = vm_found.ssh_found(
             {"unreachable": True, "msg": said}, vm_settings, name, how["host"], self.sections, joined_before
         )
-        part.update(refusal="hop", hop_hint=hint)
+        part.update(refusal=kind, hop_hint=hint)
         self.screen.land(name, self.clean({"ssh": part}), merge=True)
 
     # --- the route through the Proxmox host ------------------------------------------------------------------------
@@ -527,6 +571,7 @@ class Run:
                 control_dir=given.get("control_dir") or "~/.ansible/cp",
                 name=given.get("name") or "",
                 pinned=bool(given.get("pinned")),
+                known_hosts=given.get("known_hosts") or "",
             )
         except routes.HopRefused as refused:
             if setting == "auto" and routes.route_rule("auto", routes.addresses_of(given.get("host"))) == "direct":
@@ -576,7 +621,8 @@ class Run:
             hop_said=f"no SSH host key is filed under {wanted}, where ssh looks for the VMs' hop's, {hop['label']}"
             if wanted
             else f"ssh could not log in to {hop['label']}, the VMs' hop: {routes.ssh_said(held['said'], 80)}",
-            hop_hint=f"{routes.hop_login_line(hop)} by hand files it, once you have checked its fingerprint, as does"
+            hop_hint=_own_hint(hop)
+            or f"{routes.hop_login_line(hop)} by hand files it, once you have checked its fingerprint, as does"
             " any run that configures: status files none"
             if wanted
             else _login_hint(hop, held["said"]),
@@ -638,7 +684,31 @@ class Run:
             unread=unread,
             hosts=self.fleet["hosts"],
         )
-        self.screen.land("localhost", {"fleet": self.clean(fleet)})
+        self.landed(fleet)
+
+    def landed(self, fleet: Record) -> None:
+        """fleet landed as the report's, with the rows of the reader's machines (Reader.machines)."""
+        self.screen.land("localhost", {"fleet": self.clean(self.reader.machines(self, fleet))})
+
+    def start_listed(self) -> None:
+        """The reads of the reader's machines (Reader.listed), started once, where a section reads them
+        (model.status_listed_read)."""
+        if self.listed_started:
+            return
+        self.listed_started = True
+        listed = self.reader.listed(self) if self.listed_read else ()
+        if not listed:
+            return
+        self.listed_pool = self.probes(len(listed))
+        self.listed_jobs = [self.listed_pool.submit(self.read_listed, one) for one in listed]
+
+    def read_listed(self, one: Part) -> None:
+        """One machine of the reader's, read by the probe a VM is read by; or, where the reader refuses it, said."""
+        if one["refused"]:
+            kind = str(one.get("refusal") or "hop")
+            self.unread_through(one["name"], one["how"], one["vm"], False, one["refused"], one["way"], kind)
+            return
+        self.probe(one["name"], one["how"], one["vm"], False, one["key"], machine=True)
 
     def from_listing(self):
         api = Proxmox(self.reader.sends())
@@ -662,6 +732,7 @@ class Run:
             return
         data = _data(listing)
         tagged = self.reader.members(self, api, data, _waited)
+        self.start_listed()
         if tagged is None:
             return
         requested = [one for one in tagged if "name" in one and one["name"] in self.names] if self.names else tagged
@@ -680,7 +751,7 @@ class Run:
                 [],
             )
         )
-        self.screen.land("localhost", {"fleet": early})
+        self.landed(early)
         lists = [_waited(one) for one in first[1:]]
         based = model.base_template(data, self.settings)
         # A container at the base template's ID has no qemu config: pve/template.py's listed refuses it unread.
@@ -839,7 +910,8 @@ class Run:
         argv = reach.command(how, as_root=False)
         from .. import proc  # with subprocess: imported only where a program may be started
 
-        shown = routes.ssh_shown(argv[0], argv[1:-2], argv[-2], preexec_fn=proc.unheld)
+        destination = argv[-1] if how.get("reader") else argv[-2]
+        shown = routes.ssh_shown(argv[0], argv[1:-2], destination, preexec_fn=proc.unheld)
         assert self.route is not None, "a VM's line is held to the route only where one is settled"
         why = routes.vm_route_refusal(self.route, address, takes_hop, shown)
         if not why:
@@ -917,11 +989,28 @@ class Run:
                 results,
             )
         )
-        self.screen.land("localhost", {"fleet": whole})
+        self.landed(whole)
         return whole
 
     def go(self):
-        self.from_listing()
+        try:
+            if self.reader.reads_proxmox():
+                self.from_listing()
+            else:
+                hostless = model.status_fleet(
+                    [], aliases=_aliases(self.fleet), settings=self.settings, hosts=self.fleet["hosts"], hostless=True
+                )
+                self.landed(hostless)
+            self.start_listed()
+            for job in self.listed_jobs:
+                _waited(job)
+        except BaseException:
+            if self.listed_jobs:
+                reach.end_all()
+            raise
+        finally:
+            if self.listed_pool is not None:
+                self.listed_pool.shutdown(wait=False, cancel_futures=True)
         if self.kept and self.cache:
             inputs.write_json(self.cache / "upgrades.json", {**self.known, **self.kept})
 

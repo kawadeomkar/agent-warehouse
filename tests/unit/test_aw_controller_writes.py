@@ -43,8 +43,25 @@ WRITES = re.compile(
     r"|\bos\.makedirs\(|\btempfile\.mk|\bmkstemp\(|\bmkdtemp\(|\bos\.symlink\(|\.symlink_to\(|\bos\.rename\("
     r"|\bshutil\.(?:copy|move)|\bopen\([^)\n]*[\"'][wax]b?\+?[\"']"
 )
-# A file of the new engine that writes nothing on this computer though WRITES finds it, and why: none yet.
-NOT_HERE: dict[str, str] = {}
+# A file of the new engine that writes nothing on this computer though WRITES finds it, and why.
+NOT_HERE: dict[str, str] = {
+    "lib/claude_vm/control/service/store.py": "the service's store and its backups, on the control VM alone (L3)",
+    "lib/claude_vm/control/service/jobs.py": "a job's folder and its inputs, on the control VM alone (L5)",
+    "lib/claude_vm/control/updater/updater.py": "a release's folder, the link to it, the mark of an update under way,"
+    " the store put back from its copy and the key files sshd reads, by root on the control VM alone (L15, L34a)",
+    "lib/claude_vm/control/keys/service.py": "the key holder's release log and its count of wrong unlocks, and"
+    " through keys/store.py its store, on the control VM alone (L9)",
+    "lib/claude_vm/control/keys/slots.py": "the machine slot's record and the key holder's drop-in, by root on the"
+    " control VM alone (L12)",
+    "lib/claude_vm/control/job/main.py": "a job's events, its exit record, the file for its unit's result, its home and"
+    " its control directory, in its unit on the control VM alone (L13)",
+    "lib/claude_vm/control/job/github.py": "gh's hosts.yml and its state in the job's private HOME, removed as the"
+    " work ends, in its unit on the control VM alone (L28)",
+    "lib/claude_vm/control/job/exit.py": "systemd's result into the file its job made for it, after its unit's stop on"
+    " the control VM alone (L13)",
+    "lib/claude_vm/control/service/starter.py": "which unit runs a job, and its exit record and last event once that"
+    " unit is gone, in the job's folder on the control VM alone (L13)",
+}
 # The launcher at the checkout's top, which is shell: MADE_BY reads it, WRITES does not.
 LAUNCHER = REPO / "aw"
 HELPER = "lib/claude_vm/guest/helper/"
@@ -87,7 +104,7 @@ def test_every_row_says_where_what_who_when_and_what_takes_it_out() -> None:
     today += ["editor_records", "mcp", "sessions_dir"]
     assert ids[: len(today)] == today
     ours = ["fleet", "vault_key", "jobs", "computer", "logs", "locks", "run_dir", "settings_edit", "vault_edit"]
-    ours += ["control_dir", "releases", "launcher"]
+    ours += ["control_dir", "releases", "launcher", "export"]
     assert ids[len(today) :] == ours
     assert controller_writes.ALSO
 
@@ -179,7 +196,7 @@ def test_a_write_to_a_place_no_row_names_is_found() -> None:
     # A module of the engine that writes, with no row naming it, is what the scan exists for.
     texts = {**_engine(), "lib/claude_vm/engine/planted.py": "Path(where).write_text(text)\n"}
     named = {source for row in ROWS for source in row.sources}
-    assert _writers(texts) - named == {"lib/claude_vm/engine/planted.py"}
+    assert _writers(texts) - named - set(NOT_HERE) == {"lib/claude_vm/engine/planted.py"}
 
 
 def test_the_rows_name_the_aliases_files_as_the_aliases_write_them() -> None:

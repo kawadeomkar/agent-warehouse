@@ -52,7 +52,7 @@ MODULE = "claude_vm.schema.words"
 STATUS_ENGINE = Path(__file__).resolve().parents[2] / "lib" / "claude_vm" / "status" / "engine.py"
 STATUS_HOSTS = STATUS_ENGINE.with_name("hosts.py")
 # The verbs whose run is a job, with its own record, text log and locks.
-JOBS = {"deploy", "login", "code", "destroy", "init", "install"}
+JOBS = {"deploy", "login", "code", "destroy", "release", "init", "install"}
 # The tools of the agents' server that run each verb, and the verbs no tool runs.
 TOOLS_OF = {
     "init": ("init",),
@@ -63,6 +63,7 @@ TOOLS_OF = {
     "status": ("status",),
     "settings": ("settings", "settings_set"),
     "destroy": ("destroy",),
+    "release": ("release",),
     "host": ("hosts",),
     "logs": ("logs",),
     "cancel": ("cancel",),
@@ -77,7 +78,7 @@ ADD_ON = {
 SHARED: dict[tuple[str, int], tuple[set[str], str]] = {}
 # The verbs that need their one word, which a usage line shows without brackets, and those whose words are no word to
 # give, since they refuse any (words.py's Words.needed and Words.refused).
-NEEDED = {"code"}
+NEEDED = {"code", "release"}
 # The verbs whose words an agent's tool needs where the terminal does not: none would reach the default VM, or the one
 # job that runs (words.py's Words.agent_needed).
 AGENT_NEEDED = {"destroy", "cancel"}
@@ -95,6 +96,7 @@ LOCKS_OF = {
     "status": "none",
     "settings": "none",
     "destroy": "machines",
+    "release": "machines",
     "host": "words",
     "logs": "none",
     "cancel": "none",
@@ -102,7 +104,7 @@ LOCKS_OF = {
 }
 # The verbs that read the fleet's settings to do their work, which take --set; and those of them that run the system
 # layer, which take -v.
-SET = {"deploy", "login", "code", "destroy", "init", "status"}
+SET = {"deploy", "login", "code", "destroy", "release", "init", "status"}
 VERBOSE = SET - {"status"}
 # Options whose name speaks of a secret, a key or a token and whose value is none: a file's path, read by the verb, ends
 # its name in _file; these are names and fingerprints.
@@ -110,6 +112,7 @@ NOT_SECRETS = {
     "token_user": "the API token's user, a name",
     "token_id": "the API token's ID, a name",
     "remove_key": "a public key's fingerprint",
+    "rekey": "VMs' names, whose keys it changes",
 }
 # The options whose value is free text, in which a person may type a secret, each by its verb and the name the handler
 # receives it by, and the rule that holds it: the run layer types the value and refuses a secret's name or value there,
@@ -119,7 +122,7 @@ NOT_SECRETS = {
 SECRET_TEXT = {
     **{
         (verb, "set"): "the run layer refuses a secret's name or value for one run, and never says it back (D5)"
-        for verb in ("init", "deploy", "code", "login", "status", "destroy")
+        for verb in ("init", "deploy", "code", "login", "status", "destroy", "release")
     },
     ("settings", "value"): "settings --value is to refuse a secret's name or value, and never say it back, as today"
     " (D10)",
@@ -130,6 +133,8 @@ SECRET_TEXT = {
 # The other options whose value is free text, and what it is: a thing named, never a secret.
 NAMED_TEXT = {
     ("mcp", "browser"): "the program that opens the sign-in pages",
+    ("init", "export"): "the file init --export writes the fleet's export to, which it says back once written (D14)",
+    ("init", "import_"): "the export init --import reads, which it says back where it cannot be read (D15)",
 }
 # Patterns that take a line of any text.
 FREE_PATTERNS = {"text", "assignment", "secret_file"}
@@ -191,20 +196,19 @@ def test_the_table_has_no_word_for_a_migration_and_init_s_host_is_a_host_s_name(
     init = {option.long: option for option in VERBS["init"].options}
     assert KINDS == ("value", "flag", "repeatable", "counted")
     assert "migrate" not in init and "finish" not in init and not hasattr(words, "MIGRATE_REFUSED")
-    assert init["host"].pattern == "host_name" and VERBS["init"].rules == ("init.1",)
+    assert init["host"].pattern == "host_name"
+    assert VERBS["init"].rules == ("init.1", "init.2", "init.3", "init.5", "init.6", "init.7", "init.8", "init.9")
 
 
-# The words the trims took out of the base, by the verb ("" for every verb and before any, which is where an add-on's
-# word is absent: vault, which D11 and D13 build, is the likeliest home of an --export or a --rekey) and the option as a
-# person would type it, each with the ruling that took it out: none is a word of the table. Only init's --take-over and
-# --confirm are keyed to their verb, since destroy and deploy take a --confirm or a --take-over rightly.
+# The words the trims took out of the base, by the verb ("" for every verb and before any, but the verb ADD_ON_HOME
+# gives the add-on's word on base-next) and the option as a person would type it, each with the ruling that took it
+# out: none is a word of the table there. Only init's --take-over is keyed to its verb, since deploy takes a
+# --take-over rightly.
 TAKEN_OUT = {
     ("", "--export"): "the owner's word 3: export, import and rekey are the add-on's",
-    ("", "--import"): "the owner's word 3: export, import and rekey are the add-on's",
     ("", "--rekey"): "the owner's word 3: export, import and rekey are the add-on's",
     ("", "--recipient"): "the owner's word 3: an export's recipient is the add-on's",
     ("init", "--take-over"): "the owner's word 3: the take-over of an import is the add-on's",
-    ("init", "--confirm"): "the owner's word 3: an import's confirmation is the add-on's",
     ("", "--vault-key"): "the owner's word 2: the vault's key comes from a file or a command, chosen by a setting",
     ("", "--audit-token-id"): "T2: one token, kept to the pool, and no audit token",
     ("", "--audit-token-secret-file"): "T2: one token, kept to the pool, and no audit token",
@@ -212,13 +216,14 @@ TAKEN_OUT = {
 }
 # The verbs the owner's word 3 made the add-on's: no verb of the base's table has their names.
 ADD_ON_VERBS = ("export", "import", "rekey")
+ADD_ON_HOME = {"--export": "init", "--recipient": "init", "--import": "init", "--rekey": "init"}
 
 
 @pytest.mark.parametrize(("verb", "word"), list(TAKEN_OUT), ids=[" ".join(key).strip() for key in TAKEN_OUT])
 def test_a_word_the_trims_took_out_of_the_base_is_absent(verb: str, word: str) -> None:
     assert TAKEN_OUT[verb, word].strip()
     assert not verb or verb in VERBS
-    rows = [VERBS[verb]] if verb else list(VERBS.values())
+    rows = [VERBS[verb]] if verb else [row for name, row in VERBS.items() if name != ADD_ON_HOME.get(word)]
     spelled = {_spelled(option) for row in rows for option in row.options}
     if not verb:
         spelled |= {_spelled(option) for option in BEFORE}
@@ -250,6 +255,11 @@ PATTERN_OF: dict[str, dict[str, str]] = {
         "--certificate": "fingerprint",
         "--pool": "proxmox_id",
         "--set": "assignment",
+        "--export": "secret_file",
+        "--recipient": "age_recipient",
+        "--import": "secret_file",
+        "--rekey": "vm_names",
+        "--confirm": "fleet_id",
     },
     "install": {"--version": "release", "--without": "dependency_group", "--from": "release_tree"},
     "vault": {"<name>": "secret_name", "--host": "host_name", "--file": "secret_file"},
@@ -262,6 +272,7 @@ PATTERN_OF: dict[str, dict[str, str]] = {
         "--memory": "memory",
         "--disk": "disk",
         "--repos": "repos",
+        "--push": "on_off",
         "--project": "project",
         "--remove-key": "ssh_fingerprint",
         "--set": "assignment",
@@ -278,6 +289,7 @@ PATTERN_OF: dict[str, dict[str, str]] = {
     "status": {"<name>": "vm_name", "--host": "host_name", "--only": "sections", "--set": "assignment"},
     "settings": {"<name>": "setting_name", "--host": "host_name", "--value": "text"},
     "destroy": {"<name>": "vm_name", "--confirm": "vm_names", "--host": "host_name", "--set": "assignment"},
+    "release": {"<machine>": "vm_name", "--confirm": "vm_names", "--set": "assignment"},
     "host": {"<name>": "current_host", "--for": "vm_names", "--host": "host_name"},
     "logs": {"<job>": "job_id"},
     "cancel": {"<job>": "job_id"},
@@ -311,6 +323,11 @@ EXAMPLE_OF: dict[str, dict[str, str | None]] = {
         "--certificate": None,
         "--pool": "dev-vms",
         "--set": "vm_cores=8",
+        "--export": "~/fleet.age",
+        "--recipient": "age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p",
+        "--import": "~/fleet.age",
+        "--rekey": "alpha,beta",
+        "--confirm": None,
     },
     "install": {"--version": "v3.0.0", "--without": None, "--from": "."},
     "vault": {"<name>": "github_token", "--host": "lab2", "--file": "~/secrets/token"},
@@ -323,6 +340,7 @@ EXAMPLE_OF: dict[str, dict[str, str | None]] = {
         "--memory": "16G",
         "--disk": "128G",
         "--repos": "my-app,my-lib",
+        "--push": None,
         "--project": "my-app",
         "--remove-key": None,
         "--set": "vm_cores=8",
@@ -339,6 +357,7 @@ EXAMPLE_OF: dict[str, dict[str, str | None]] = {
     "status": {"<name>": "alpha", "--host": "lab2", "--only": None, "--set": "vm_cores=8"},
     "settings": {"<name>": "vm_cores", "--host": "lab2", "--value": None},
     "destroy": {"<name>": "alpha", "--confirm": "alpha,beta", "--host": "lab2", "--set": "vm_cores=8"},
+    "release": {"<machine>": "alpha", "--confirm": "alpha", "--set": "vm_cores=8"},
     "host": {"<name>": "lab2", "--for": "alpha,beta", "--host": "lab2"},
     "logs": {"<job>": "3f9a0c1e7b2d4a58"},
     "cancel": {"<job>": "3f9a0c1e7b2d4a58"},
@@ -349,9 +368,15 @@ EXAMPLE_OF: dict[str, dict[str, str | None]] = {
         "--vault-key-file": "~/keys/fleet.key",
     },
 }
+# What an adopted machine's name may be, in release's own words: one machine, never a VM's name nor several joined by
+# commas, which its patterns' words say (review/code/H29.md 2).
+MACHINE_WORDS = "an adopted machine's name: letters, digits and hyphens, starting with a letter or a digit"
 # The words of an option's own, or a verb's words' own, in place of its pattern's, by verb and spelling, as EXAMPLE_OF:
-# every item says its pattern's, since release's machine (J13) is 3.1's.
-WORDS_OF: dict[tuple[str, str], str] = {}
+# every other item says its pattern's.
+WORDS_OF: dict[tuple[str, str], str] = {
+    ("release", "<machine>"): MACHINE_WORDS,
+    ("release", "--confirm"): MACHINE_WORDS,
+}
 
 
 def _items() -> dict[tuple[str, str], Option | words.Words]:
@@ -385,6 +410,9 @@ def test_an_item_s_own_example_is_held_by_its_pattern_shown_and_not_its_pattern_
         ("init", "--token-id"),
         ("init", "--bridge"),
         ("init", "--pool"),
+        ("init", "--export"),
+        ("init", "--import"),
+        ("release", "--confirm"),
         ("mcp", "--vault-key-file"),
     }
     for key, item in own.items():
@@ -565,7 +593,16 @@ def test_every_fate_is_a_property_but_those_ruled() -> None:
         "set": words.SET_REFUSED,
         "remove-key": words.REMOVE_KEY_REFUSED,
         "take-over": words.TAKE_OVER_REFUSED,
+        "adopt": words.ADOPT_REFUSED,
+        "push": words.PUSH_REFUSED,
         "print-commands": words.PRINT_COMMANDS_REFUSED,
+        "export": words.EXPORT_REFUSED,
+        "recipient": words.EXPORT_REFUSED,
+        "import": words.IMPORT_REFUSED,
+        "confirm": words.IMPORT_REFUSED,
+        "list": words.IMPORT_REFUSED,
+        "rekey": words.REKEY_REFUSED,
+        "api-login": words.API_LOGIN_REFUSED,
         "version": words.INSTALLED_REFUSED,
         "newer": words.INSTALLED_REFUSED,
         "rollback": words.INSTALLED_REFUSED,
@@ -578,15 +615,16 @@ def test_every_fate_is_a_property_but_those_ruled() -> None:
         for option in verb.options:
             for tool in verb.tools:
                 given = fate(option.agent, tool)
-                if option.long in refused:
+                if option.long in refused and (option.long != "confirm" or name == "init"):
                     why = refused[option.long]
                     if option.long == "take-over" and name in ("destroy", "code", "login"):
                         why = words.TAKE_OVER_PAST_REFUSED
                     assert given == words.refused(why), (name, option.long)
                 if option.short == "v":
                     assert given == words.refused(words.VERBOSE_REFUSED), name
-                if option.long == "confirm":
-                    assert given == words.fixed(None, words.CONFIRMED), name
+                if option.long == "confirm" and name != "init":
+                    confirmed = words.CONFIRMED_NAME if name == "release" else words.CONFIRMED
+                    assert given == words.fixed(None, confirmed), name
     assert [fate(option.agent, "any") for option in BEFORE] == [
         words.ATTENDED,
         words.refused(words.DETACHED_RUN_REFUSED),

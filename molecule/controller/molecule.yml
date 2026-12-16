@@ -1,0 +1,23 @@
+---
+# The add-on's controller role (roles/controller/, card L17) converged on a container that boots systemd, standing in for
+# the control VM, from a release of this checkout that driver.py makes there (prepare.yml): its packages, accounts,
+# folders, the updater's tree, sshd's drop-in, the firewall and every unit, the idempotence stage holding a second
+# converge to no change, the side effect a run that stops part way finished by the next. verify.yml runs driver.py's
+# cases against what only a real systemd and sshd show (docs/architecture/testing.md §11.3).
+platforms:
+  - name: agent-warehouse-controller
+    groups: [controllers]
+    image: "${MOLECULE_IMAGE:-geerlingguy/docker-ubuntu2404-ansible@sha256:29e6f9d736c3401815d98f626a41c55a54a4ef1edb9d1d1223018746d3acba14}"
+    pre_build_image: true
+    command: ""
+    privileged: true
+    cgroupns_mode: host
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+    # /run a tmpfs, as on a machine: systemd removes a unit's runtime directory from no other file system
+    tmpfs:
+      - /run
+      - /run/lock
+provisioner:
+  env:
+    ANSIBLE_ROLES_PATH: ${MOLECULE_PROJECT_DIRECTORY}/roles

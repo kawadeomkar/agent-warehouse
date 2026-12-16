@@ -16,6 +16,7 @@ the same name, with the same options, as a program of its own: every rule and re
 | `code` | `aw code --detach` | opens a VM in your editor, with this machine's sessions copied there |
 | `install` | `aw install --detach` | in a checkout, syncs the environment every run and the server use; in the installed program, brings it to the newest signed release; Claude Code asks you first, every time |
 | `destroy` | `aw destroy <names> --confirm <names> --detach` | deletes the VMs named, once you confirmed twice (below) |
+| `release` | `aw release <name> --confirm <name> --detach` | lets go of an adopted machine: ends the logins this project made there, removes its alias and this fleet's marker, uninstalls nothing; once you confirmed twice |
 | `settings_set` | `aw settings <name> --value <value>`, or `--reset` | changes one setting of a short list, once you confirmed twice |
 | `init` | `aw init --no-prompt --detach` | sets this fleet up with the values given, never a secret; Claude Code asks you first |
 | `jobs`, `job` | - | the jobs; one followed to its next wait for you, or its end |
@@ -86,7 +87,8 @@ aw mcp
 `aw mcp` checks first, and refuses with what to do:
 
 - `claude` is on your `PATH`, and Claude Code is 2.1.309 or later, the oldest the server was tried with;
-- the environment has the MCP SDK, which `aw install` puts there;
+- the environment has the MCP SDK, which `aw install` puts there; an installed `aw` installed `--without mcp` gets
+  it back with `aw install --version` of the release it runs, the line the refusal gives;
 - in a checkout, it is on `main` with no tracked change, since the settings and the vault are its own (below);
 - a run with no terminal can open the vault: its key comes from the file `vault_key_file` names, or the command
   `vault_key_command` names, and one that waits for a terminal cannot answer a run the server starts. Where the key is
@@ -114,7 +116,10 @@ only `USER`, `LOGNAME`, `TMPDIR`, `LANG` and the `LC_` variables, `SSH_AUTH_SOCK
 | `--remove` | takes the server out again |
 
 Run `aw mcp` again when this checkout, its environment, your `PATH`, `XDG_DATA_HOME`, `CLAUDE_CONFIG_DIR` or the
-vault's key file moves. After a `git pull` or an edit that changes the server's own code, a running server answers
+vault's key file moves. From the installed program, `aw mcp` registers the release `~/.local/bin/aw` runs, through the
+link `~/.local/share/agent-warehouse/current`, and the server runs it as `~/.local/bin/aw` does, on the release's own
+environment: after an `aw install`, sessions started from then on run the new release with no new registration, and a
+session already running keeps the release it started with. After a `git pull` or an edit that changes the server's own code, a running server answers
 every call with "restart this server with /mcp" - but `jobs`, `job` and `cancel`, so a run under way can still be
 followed and stopped. It does not see its environment change, so after an `aw install` that moved a package it runs
 on - the MCP SDK, which Dependabot raises often - restart it yourself with `/mcp`.
@@ -124,7 +129,7 @@ on - the MCP SDK, which Dependabot raises often - restart it yourself with `/mcp
 Claude Code's permission rules decide what an agent runs without asking you; the project never writes your settings.
 In auto mode, without an `ask` rule, its classifier alone decides whether an agent deploys, signs in or opens a VM.
 `aw mcp` prints these to add to `~/.claude/settings.json`: the tools that only read run unasked, the rest ask, and
-an agent that reaches for Bash to run `aw destroy` or `aw settings` itself is asked about first.
+an agent that reaches for Bash to run `aw destroy`, `aw release` or `aw settings` itself is asked about first.
 `install` and `init` ask every time whatever the rules say, in Claude Code's own prompt, and run for no other client.
 
 ```json
@@ -133,23 +138,25 @@ an agent that reaches for Bash to run `aw destroy` or `aw settings` itself is as
             "mcp__agent-warehouse__log", "mcp__agent-warehouse__jobs", "mcp__agent-warehouse__job",
             "mcp__agent-warehouse__hosts"],
   "ask": ["mcp__agent-warehouse__deploy", "mcp__agent-warehouse__login", "mcp__agent-warehouse__code",
-          "mcp__agent-warehouse__cancel", "Bash(aw destroy:*)", "Bash(aw settings:*)"]
+          "mcp__agent-warehouse__cancel", "Bash(aw destroy:*)", "Bash(aw release:*)", "Bash(aw settings:*)"]
 }
 ```
 
 ## Confirmations
 
-`destroy` and `settings_set` run only after two steps an agent cannot take for you:
+`destroy`, `release` and `settings_set` run only after two steps an agent cannot take for you:
 
 1. **Claude Code's own prompt**, Yes or No, before every call whatever your permission rules say. A hook of the
    project the agent works in cannot answer it, and `claude -p` and the `dontAsk` mode refuse the tool outright, so
-   nothing headless deletes a VM or changes a setting.
+   nothing headless deletes a VM, releases a machine or changes a setting.
 2. **The server's dialog**, which shows what is at stake - for `destroy`, each VM's ID, node, state and size, and the
-   work on it that exists nowhere else; for `settings_set`, the setting's value now and the new one - and asks you to
+   work on it that exists nowhere else; for `release`, what a release ends (the logins this project made there, the
+   vault's API key in Claude Code's settings, the Tailscale device, Remote Control's units, the alias and this fleet's
+   marker) and that nothing is uninstalled; for `settings_set`, the setting's value now and the new one - and asks you to
    type a short code it shows, then the names. A decline, a cancel or anything else typed, and nothing runs; the
    answer names the line that does it at a terminal.
 
-`init` and `install` show the prompt alone. All four run only for Claude Code 2.1.309 or later, the one client whose
+`init` and `install` show the prompt alone. All five run only for Claude Code 2.1.309 or later, the one client whose
 prompt was seen; another client is told the command to run at a terminal. `settings_set` changes only the VMs' size,
 the default VM's name, the editor, which repositories are cloned, what a run carries to the VMs, a run's switches,
 the sign-ins' timing and starts, and the VMs' tools - Claude Code's version only as `stable`, `latest` or a version:
@@ -183,6 +190,29 @@ In a checkout, the settings and the vault are the checkout's own, in its `.aw/` 
 the checkout to another branch. Every result starts by naming the branch and commit the server found, as
 `on main at 51dacd1`, and a run starts only from `main` with no tracked change, unless `aw mcp --any-branch` allowed
 any. The installed program has no branch: the server runs its release.
+
+## With a control VM
+
+With a control VM, the controller holds what an agent may do, by who asks: an agent's device is a device of kind
+`agent`, and nothing it holds approves anything.
+
+- **A listed request waits for you.** A destroy, and a change to the whole fleet with no names (`deploy` with
+  `only="configure"` or `tags`, and no names), are refused `approval.required`, with the approval's ID, the link to
+  the page it is approved on, the operation and its digest, and the sentence that a person approves it on the page or
+  at a terminal and an agent cannot. You approve it with your passkey; the agent polls the approval by its ID and,
+  once you have, reads `approved` with the job's ID. A request that says it is approved (`approve`, `state`) waits all
+  the same: the controller drops those fields unread. A create, or a configure of VMs it names, starts at once; a
+  deploy that would create and names no VM is refused, as standalone: the default VM is never implied for an agent.
+- **The cap is the controller's, across the fleet.** It counts, from its own record of the jobs, the VMs agents'
+  devices asked it to make that the fleet still holds or that a run is making, every host's together, and refuses a
+  create past `agents_vm_cap` when it is asked, before you are asked to approve it, and again when you approve it. Your
+  own creates are not counted.
+- **No Claude Code session runs on or near a controller.** A claude.ai login is one small file. Copied to a second
+  computer, it signs that computer in as your whole account, and Claude Code there lists every Remote Control session
+  of the account, on every host, by title. Its command line could not steer another host's live session when this
+  was tried, but the account's web surface, claude.ai/code, is open wherever the login is and was not tried: treat it
+  as the way in. A controller holds the fleet's key and gives the approvals, so keep every Claude login and every
+  agent's session off it, and off any machine from which it is reached.
 
 ## What the agent reads
 

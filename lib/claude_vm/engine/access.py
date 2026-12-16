@@ -17,10 +17,14 @@ reads of single VMs stay within the pool and that template; under both, `Sys.Aud
 for the node's capacity, also reads the node's report, and that report holds every guest's configuration. The user's
 grants come before the token and the token's after it: an ACL entry can name only a token that exists, and the
 token's secret, which Proxmox shows once, is held for the least time a later step could fail with it unsaid
-(experiment 6).
+(experiment 6). On the seed route (`proxmox_template_route: api`) with `proxmox_template_file_storage` named, three
+roles more, each held exactly and granted on one path by pve/privileges.py's SEED_ROUTE: the files role on that
+storage, the fetch role on the node and the seed role on the pool (card E17); `Datastore.Allocate`, which deleting a
+file asks, never.
 
 The names are the engine's own (ruling B1, rule 1): the user `agent-warehouse@pve`, the token `aw`, the roles
-`AgentWarehouse`, `AgentWarehouseAudit` and `AgentWarehouseClone`, and the pool `aw-fleet` where neither
+`AgentWarehouse`, `AgentWarehouseAudit`, `AgentWarehouseClone`, and the seed route's `AgentWarehouseFiles`,
+`AgentWarehouseFetch` and `AgentWarehouseSeed`, and the pool `aw-fleet` where neither
 `proxmox_pool` nor `--pool` names one. `Host` holds each value of one host to the form Proxmox gives it before any
 object is made of it: a pool's name starts with a letter and holds no `/`, which on Proxmox VE 9.2 makes a nested pool.
 
@@ -58,7 +62,7 @@ from __future__ import annotations
 
 import re
 import shlex
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, fields, replace
 from types import MappingProxyType
 from typing import ClassVar
@@ -78,6 +82,8 @@ __all__ = [
     "ANOTHERS",
     "AUDIT_ROLE",
     "CLONE_ROLE",
+    "FETCH_ROLE",
+    "FILES_ROLE",
     "MISSING",
     "OWN",
     "POOL",
@@ -85,6 +91,8 @@ __all__ = [
     "POOL_RULE",
     "ROLE",
     "ROLES",
+    "SEED_ROLE",
+    "SEED_ROLES",
     "TOKEN",
     "USER",
     "Answer",
@@ -112,9 +120,15 @@ TOKEN = "aw"
 ROLE = "AgentWarehouse"
 AUDIT_ROLE = "AgentWarehouseAudit"
 CLONE_ROLE = "AgentWarehouseClone"
+# §16.4
+FILES_ROLE = "AgentWarehouseFiles"
+FETCH_ROLE = "AgentWarehouseFetch"
+SEED_ROLE = "AgentWarehouseSeed"
+SEED_ROLES = {"storage": FILES_ROLE, "node": FETCH_ROLE, "pool": SEED_ROLE}
+API_ROUTE = "api"
 # Every role a list of the engine's makes, under any scope or template: a grant of one to the list's user or token on a
 # path the list does not make is said, never taken away.
-ROLES = (ROLE, AUDIT_ROLE, CLONE_ROLE)
+ROLES = (ROLE, AUDIT_ROLE, CLONE_ROLE, FILES_ROLE, FETCH_ROLE, SEED_ROLE)
 POOL = "aw-fleet"
 # What the user's comment says in Proxmox's page: whose it is. The pool's and the token's are the
 # fleet's mark (card E8): one user serves every fleet on a host, each fleet's token its own.
@@ -167,10 +181,10 @@ class NotOwn(ValueError):
 @dataclass(frozen=True)
 class Host:
     """The values of one host the list is made for: the fleet's ID, which the pool's mark names; the node; the storage
-    for VM disks; each bridge a clone's source has a network card on, the base template's and a person's template's;
-    the pool, the token's user and its ID; what the token may read beyond its pool (one of SCOPES); and the ID of a
-    template of the person's own outside the pool, which proxmox_template_custom names, or None. Each is held as it is
-    made: Refused says which is not one Proxmox makes an object by."""
+    for VM disks; each bridge a clone's source has a network card on; the pool, the token's user and its ID; what the
+    token may read beyond its pool (SCOPES); the ID of the person's own template outside the pool, or None; and files,
+    the seed route's storage, "" for none. Each is held as it is made: Refused says which is not one Proxmox makes an
+    object by."""
 
     fleet: str
     node: str
@@ -181,6 +195,7 @@ class Host:
     token: str = TOKEN
     audit_scope: str = NODE_SCOPE
     custom_template: int | None = None
+    files: str = ""
 
     def __post_init__(self) -> None:
         if not isinstance(self.fleet, str) or not patterns.full("fleet_id", self.fleet):
@@ -202,6 +217,8 @@ class Host:
         for value, kind in ((self.node, "node"), (self.storage, "storage")):
             if not proxmox_name(value, kind):
                 raise Refused(f"the {kind}'s name is not one Proxmox gives a {kind}")
+        if not isinstance(self.files, str) or (self.files and not proxmox_name(self.files, "storage")):
+            raise Refused("the seed route's storage's name is not one Proxmox gives a storage")
         if not isinstance(self.bridges, tuple) or not self.bridges:
             raise Refused("a host's bridges are a tuple of one bridge's name at least")
         if not all(proxmox_name(bridge, "bridge") for bridge in self.bridges):
@@ -228,8 +245,10 @@ class Host:
         """The host settings describe, every row's value for it: its node, its storage, the base template's bridge
         (proxmox_template_bridge, else proxmox_bridge), its pool (POOL where proxmox_pool is empty) and its audit
         scope; with the fleet's ID, the token's user and ID, and, where proxmox_template_custom names a template of
-        the person's own outside the pool, its ID and the bridges of its network cards, read from its configuration."""
+        the person's own outside the pool, its ID and the bridges of its network cards, read from its configuration;
+        and, on the seed route, the storage proxmox_template_file_storage names for its grant."""
         bridges = (str(option(settings, "proxmox_template_bridge")), *custom_bridges)
+        seeded = settings.get("proxmox_template_route") == API_ROUTE
         return cls(
             fleet=fleet,
             node=str(settings["proxmox_node"]),
@@ -240,6 +259,7 @@ class Host:
             token=token,
             audit_scope=str(settings["proxmox_audit_scope"]),
             custom_template=custom_template,
+            files=str(settings.get("proxmox_template_file_storage") or "") if seeded else "",
         )
 
 
@@ -357,6 +377,11 @@ def objects(host: Host) -> tuple[Object, ...]:
     if host.custom_template is not None:
         roles.append(Role(CLONE_ROLE, tuple(sorted((AUDIT, CLONE))), exact=True))
         granted.append((_path("vm", str(host.custom_template)), CLONE_ROLE))
+    if host.files:
+        on = {"storage": host.files, "node": host.node, "pool": host.pool}
+        for kind, held in privileges.SEED_ROUTE:
+            roles.append(Role(SEED_ROLES[kind], tuple(sorted(held)), exact=True))
+            granted.append((_path(kind, on[kind]), SEED_ROLES[kind]))
     user = User(host.user, COMMENT)
     token = Token(host.user, host.token, pool.comment)
     return (
@@ -532,6 +557,14 @@ class Plan:
     said: tuple[str, ...]
 
 
+_OVER = {
+    CLONE_ROLE: "that template",
+    FILES_ROLE: "every file on that storage",
+    FETCH_ROLE: "that node",
+    SEED_ROLE: "every VM of the pool",
+}
+
+
 def _too_much(role: Role, beyond: tuple[str, ...], paths: Sequence[str], granted: Sequence[str]) -> str:
     """The sentence for a role that holds more than its privileges, with the line that keeps it to them: the engine's
     role, granted all the same (paths); a role held exactly, not granted, or granted already on some of its paths
@@ -545,7 +578,7 @@ def _too_much(role: Role, beyond: tuple[str, ...], paths: Sequence[str], granted
             f" the same, since init never takes a privilege away: there the token holds each of them. {fix} what the"
             " engine needs."
         )
-    over = "that template" if role.name == CLONE_ROLE else "every guest there"
+    over = _OVER.get(role.name, "every guest there")
     if granted:
         return (
             f"The role {role.name} holds {more} beyond {own} and is granted on {', '.join(granted)} already: there it"
@@ -627,7 +660,8 @@ def _granted_beyond(grant: Grant, line: str) -> str:
 # fleet's ID), and each placeholder is rendered as its variable. `each` is the bridge of the loop over the bridges.
 _POOL, _STORAGE, _BRIDGE, _SECOND_BRIDGE = "Z_pool_1", "Z_storage_1", "Z_bridge_1", "Z_bridge_2"
 _USER, _TOKEN = "Z_user_1@Z_realm_1", "Z_token_1"
-_PLACES = {_POOL: "pool", _STORAGE: "storage", _BRIDGE: "each", _USER: "user", _TOKEN: "token"}
+_FILES = "Z_files_1"
+_PLACES = {_POOL: "pool", _STORAGE: "storage", _BRIDGE: "each", _USER: "user", _TOKEN: "token", _FILES: "files"}
 # The sentences' own: the privileges a role holds beyond its own, its grants' paths and those granted already (the
 # arguments of the script's `sentence`), and the fleet or control VM a mark names.
 _MORE, _PATHS, _GRANTED = "Z_more_1", "Z_paths_1", "Z_granted_1"
@@ -643,15 +677,17 @@ _ROLE_ID = re.compile(r"[A-Za-z]+")
 @dataclass(frozen=True)
 class _Entry:
     """One call of the rendered list: the object, of the placeholders' host; the scopes it is made under; whether only
-    with a person's own template outside the pool; and whether once for each bridge."""
+    with a person's own template outside the pool; whether once for each bridge; and whether only with the seed
+    route's storage named."""
 
     obj: Object
     scopes: tuple[str, ...]
     custom: bool
     per_bridge: bool
+    seeded: bool = False
 
 
-def _placed(host: Host, scope: str, custom_id: int | None, bridges: tuple[str, ...]) -> Host:
+def _placed(host: Host, scope: str, custom_id: int | None, bridges: tuple[str, ...], files: str = "") -> Host:
     return Host(
         fleet=host.fleet,
         node=host.node,
@@ -662,6 +698,7 @@ def _placed(host: Host, scope: str, custom_id: int | None, bridges: tuple[str, .
         token=_TOKEN,
         audit_scope=scope,
         custom_template=custom_id,
+        files=files,
     )
 
 
@@ -680,31 +717,36 @@ def _shape(host: Host, custom_id: int) -> tuple[_Entry, ...]:
     itself under every scope, with and without the template, over one bridge and two: a list of another shape is
     refused, never rendered otherwise than it is."""
     one, two = (_BRIDGE,), (_BRIDGE, _SECOND_BRIDGE)
+    both = (True, False)
     listed = {
-        (scope, made): objects(_placed(host, scope, custom_id if made else None, one))
+        (scope, made, seeded): objects(_placed(host, scope, custom_id if made else None, one, _FILES if seeded else ""))
         for scope in SCOPES
-        for made in (True, False)
+        for made in both
+        for seeded in both
     }
     entries = tuple(
         _Entry(
             obj,
-            tuple(scope for scope in SCOPES if obj in listed[scope, True]),
-            any(obj in listed[scope, True] and obj not in listed[scope, False] for scope in SCOPES),
+            tuple(scope for scope in SCOPES if obj in listed[scope, True, True]),
+            any(obj in listed[scope, True, True] and obj not in listed[scope, False, True] for scope in SCOPES),
             any(_BRIDGE in text for text in _texts(obj)),
+            any(obj in listed[scope, True, True] and obj not in listed[scope, True, False] for scope in SCOPES),
         )
         for obj in max(listed.values(), key=len)
     )
     for scope in SCOPES:
-        for made in (True, False):
-            for bridges in (one, two):
-                rendered = tuple(
-                    _bridged(entry.obj, bridge)
-                    for entry in entries
-                    if scope in entry.scopes and (made or not entry.custom)
-                    for bridge in (bridges if entry.per_bridge else one)
-                )
-                if rendered != objects(_placed(host, scope, custom_id if made else None, bridges)):
-                    raise RuntimeError(f"the list under {scope} is not of a shape the script renders")
+        for made in both:
+            for seeded in both:
+                for bridges in (one, two):
+                    rendered = tuple(
+                        _bridged(entry.obj, bridge)
+                        for entry in entries
+                        if scope in entry.scopes and (made or not entry.custom) and (seeded or not entry.seeded)
+                        for bridge in (bridges if entry.per_bridge else one)
+                    )
+                    files = _FILES if seeded else ""
+                    if rendered != objects(_placed(host, scope, custom_id if made else None, bridges, files)):
+                        raise RuntimeError(f"the list under {scope} is not of a shape the script renders")
     return entries
 
 
@@ -753,6 +795,8 @@ def _objects_function(entries: Sequence[_Entry], places: Mapping[str, str]) -> s
             conditions.append(" || ".join(f'[ "$audit_scope" = {shlex.quote(scope)} ]' for scope in entry.scopes))
         if entry.custom:
             conditions.append('[ -n "$custom_id" ]')
+        if entry.seeded:
+            conditions.append('[ -n "$files" ]')
         body = [_call(entry.obj, tokens, places)]
         if entry.per_bridge:
             body = ["for each in $bridges; do", *(f"  {line}" for line in body), "done"]
@@ -796,6 +840,7 @@ def _sentence_function(host: Host, entries: Sequence[_Entry], *, host_flag: str)
             ("root", "user", lambda: replace(host, user="root@pam")),
             ("token", "token", lambda: replace(host, token="x")),
             ("storage", "storage", lambda: replace(host, storage="-")),
+            ("files", "files", lambda: replace(host, files="-")),
             ("bridge", "bridges", lambda: replace(host, bridges=("-",))),
             ("scope", "audit_scope", lambda: replace(host, audit_scope="-")),
         )
@@ -836,6 +881,7 @@ def _sentence_function(host: Host, entries: Sequence[_Entry], *, host_flag: str)
     return "\n".join([*lines, ""])
 
 
+_FROM_NODE = "none given: the node's only one, else give it"
 # The access script's first lines: what it is, how it is run, and its options with their values for this host. Said
 # through the printer, which writes init's two lines, the one that rendered it and the one that prints it, as Lines;
 # every other value is one the host's checks held to its plain form.
@@ -860,6 +906,10 @@ _HEAD = """#!/bin/sh
 #   --token <id>             the token's ID: {token}
 #   --pool <name>            the fleet's pool: {pool}
 #   --audit-scope {scopes}  what the token may read of single VMs beyond its pool: {scope}
+#   --files <id>             the seed route's storage, which takes iso and import: the token is granted
+#                            Datastore.AllocateTemplate and Datastore.Audit there, Sys.AccessNetwork on the node and
+#                            VM.Config.CDROM, VM.Config.HWType and VM.Config.Network on the pool, never what deletes a
+#                            file; '' grants none of them (init's plan asks it apart): {files}
 #   --take-unmarked          with --pool: take that pool, whose comment carries no mark, the mark added at its end
 #   --no-token               make no token: the token must be there, or nothing changes
 #   --regenerate             make the token's secret again where it is there, its comment this fleet's mark, so that
@@ -874,7 +924,7 @@ _HEAD = """#!/bin/sh
 """
 
 
-def as_script(host: Host, custom: str = "", *, host_flag: str) -> str:
+def as_script(host: Host, custom: str = "", *, host_flag: str, from_node: Collection[str] = ()) -> str:
     """The script that makes host's list on the host, run there as root as `sh -s`: rendered for host, whose values are
     its options' defaults, its one bridge the base template's (`--bridge`); custom is the name of a person's own
     template, which proxmox_template_custom names, looked up on the host with the bridges of its network cards, or ""
@@ -882,7 +932,8 @@ def as_script(host: Host, custom: str = "", *, host_flag: str) -> str:
     init's as the printer writes them, with host_flag as the printer takes it: a further host's name, "" with one host,
     never left out, which the token's sentence names too. Refused where custom is not a name Proxmox gives a guest; a
     host given a template's ID, or the bridges of one, is the caller's mistake: the script looks them up. ValueError
-    where the printer refuses host_flag."""
+    where the printer refuses host_flag. from_node names "storage" and "bridge" where none is given or set (card E21):
+    the script then takes the node's only one, said, else refuses naming its option; host's own is never rendered."""
     if not isinstance(host, Host):
         raise TypeError(f"the script is rendered for a Host, not a {type(host).__name__}")
     if host.custom_template is not None or len(host.bridges) != 1:
@@ -895,6 +946,8 @@ def as_script(host: Host, custom: str = "", *, host_flag: str) -> str:
             "proxmox_template_custom is not a name Proxmox gives a guest: letters, digits, . and -, from and to a"
             " letter or a digit, at most 63 characters"
         )
+    if not set(from_node) <= {"storage", "bridge"}:
+        raise ValueError("what the script takes from the node is the storage, the bridge or both")
     custom_id = next(each for each in range(999_999_001, 999_999_999) if str(each) not in host.fleet + host.node)
     entries = _shape(host, custom_id)
     if not {entry.obj.name for entry in entries if isinstance(entry.obj, Role)} <= set(ROLES):
@@ -907,25 +960,29 @@ def as_script(host: Host, custom: str = "", *, host_flag: str) -> str:
             "print_commands": Line("init", {"print_commands": True}, host_flag=host_flag),
             "node": host.node,
             "fleet": host.fleet,
-            "storage": host.storage,
-            "bridge": host.bridges[0],
+            "storage": _FROM_NODE if "storage" in from_node else host.storage,
+            "bridge": _FROM_NODE if "bridge" in from_node else host.bridges[0],
             "user": host.user,
             "token": host.token,
             "pool": host.pool,
             "scopes": "|".join(SCOPES),
             "scope": host.audit_scope,
             "custom": custom or "(none)",
+            "files": host.files or "''",
         },
     )
     values = [
         ("node", host.node),
         ("fleet", host.fleet),
-        ("storage", host.storage),
-        ("bridge", host.bridges[0]),
+        ("storage", "" if "storage" in from_node else host.storage),
+        ("bridge", "" if "bridge" in from_node else host.bridges[0]),
+        ("storage_from_node", str(int("storage" in from_node))),
+        ("bridge_from_node", str(int("bridge" in from_node))),
         ("pool", host.pool),
         ("user", host.user),
         ("token", host.token),
         ("audit_scope", host.audit_scope),
+        ("files", host.files),
         ("custom", custom),
         ("mark_line", mark.Mark(host.fleet, mark.NONE).line),
         ("said_most", str(SAID_MOST)),

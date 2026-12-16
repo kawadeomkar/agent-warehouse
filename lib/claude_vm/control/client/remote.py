@@ -1,0 +1,313 @@
+"""A verb at a controller's client (cli/dispatch.py hands it here where the fleet's record names a controller): a job's
+verb asked as its method with a fresh request_id and followed to its end, exiting as the same run would at the
+computer; cancel as job.cancel; logs <job> --follow as job.follow; any other verb refused in one sentence (§16.11)."""
+
+from __future__ import annotations
+
+import secrets
+import sys
+import time
+from collections.abc import Callable, Mapping
+from pathlib import Path
+from typing import IO, TYPE_CHECKING, Final
+
+from claude_vm.control.client import follow, state, transport
+from claude_vm.schema import check, printer
+from claude_vm.schema.words import EXITS, VERBS, Line, Verb
+
+if TYPE_CHECKING:
+    from claude_vm.cli.before import RunWords
+    from claude_vm.fleet.paths import Home
+    from claude_vm.fleet.record import FleetRecord
+
+REQUEST_ID: Final = "request_id"
+JOB: Final = VERBS["cancel"].words.field if VERBS["cancel"].words else ""
+JOBS: Final = frozenset({"deploy", "destroy", "login", "release"})
+EXIT_OF: Final = {
+    "succeeded": EXITS["done"],
+    "failed": EXITS["failed"],
+    "cancelled": EXITS["cancelled"],
+    "declined": EXITS["refused"],
+    "lost": EXITS["failed"],
+}
+NOT_YET: Final = "error: {command} is not built yet at a client of the controller {controller}: nothing was asked of it"
+UNKNOWN: Final = "error: the controller {controller}, release {release}, does not run {command}: nothing was run"
+REFUSED: Final = "error: the controller refused {command}: {message}"
+HELD: Final = "error: the controller refused {command}: {message} (job {holder} holds it)"
+DETACHED: Final = "Job {id} runs on the controller {controller}. Follow it: {follow}"
+STOPPED: Final = "Stopped following job {id}: it goes on. Follow it again: {follow}"
+UNASKED: Final = "Stopped before {command} was asked of the controller: nothing was asked of it"
+UNKNOWN_JOB: Final = (
+    "error: the connection to the controller ended after {command} was asked of it ({why}): it may run there, and its"
+    " job is not known here"
+)
+UNKNOWN_SKEWED: Final = (
+    "error: {command} was asked of the controller before its release changed, and may run there; its job is not known"
+    " here"
+)
+CANCEL_LOST: Final = (
+    "error: the connection to the controller ended while the stop of job {id} was asked ({why}): whether it was asked"
+    " is not known here. Follow it: {follow}"
+)
+UNKNOWN_STOPPED: Final = "Stopped: {command} was asked of the controller and may run there; its job is not known here"
+UNSAID: Final = "Stopped: what {command} asked of the controller is not known here"
+CANCELLED: Final = "Stopping job {id} on the controller."
+UNSENT: Final = "Job {id} is set to stop on the controller, but no stop has reached its run yet."
+AGAIN: Final = "Job {id} goes on on the controller. Follow it again: {follow}"
+LOST: Final = (
+    "error: the connection to the controller ended while following job {id} ({why}): it goes on. Follow it again:"
+    " {follow}"
+)
+
+Connect = Callable[[state.Controller, Path], transport.Session]
+
+
+def client(
+    where: Home,
+    record: FleetRecord,
+    verb: Verb,
+    run: RunWords,
+    values: Mapping[str, object],
+    *,
+    environ: Mapping[str, str],
+) -> int:
+    """The verb run at the client of the controller record names, as its state folder in where says to reach it."""
+    from claude_vm.fleet import paths
+
+    try:
+        controller = state.switch(where, record)
+    except state.Unenrolled as unenrolled:
+        print(unenrolled, file=sys.stderr)
+        return EXITS["refused"]
+    assert controller is not None
+    return asked(controller, paths.control_dir(environ), verb, run, values)
+
+
+def asked(
+    controller: state.Controller,
+    control_dir: Path,
+    verb: Verb,
+    run: RunWords,
+    values: Mapping[str, object],
+    *,
+    connect: Connect | None = None,
+    out: IO[str] | None = None,
+    err: IO[str] | None = None,
+) -> int:
+    """verb asked of controller, each line said on out or err: the exit status the same run has at a computer."""
+    out, err = out or sys.stdout, err or sys.stderr
+    command = Line(verb.name, host_flag="")
+    plain = {name: value for name, value in values.items() if value is not None}
+    fields = {option.field for option in check.options_of(verb)}
+    plain.update({name: value for name, value in _own(run).items() if value and name in fields})
+    job = plain.get(JOB)
+    following = verb.name == "logs" and isinstance(job, str) and plain.get("follow") is True and not plain.get("save")
+    if verb.name not in JOBS and not following and not (verb.name == "cancel" and isinstance(job, str)):
+        print(printer.said(NOT_YET, {"command": command, "controller": controller.controller}), file=err)
+        return EXITS["refused"]
+    made: list[transport.Session] = []
+
+    def reopen() -> transport.Session:
+        made.append((connect or transport.connect)(controller, control_dir))
+        return made[-1]
+
+    try:
+        session = reopen()
+    except (KeyboardInterrupt, transport.Skewed, transport.Lost) as cause:
+        return _unasked(cause, command, controller, err)
+    ended: follow.Followed | None = None
+    try:
+        if verb.name == "cancel" and isinstance(job, str):
+            return _stop(session, job, controller, out, err)
+        cancel = False
+        if not following:
+            job, session, cancel = _start(verb.name, {**plain, REQUEST_ID: secrets.token_hex(16)}, session, reopen)
+            if run.detach:
+                stopped = _stop(session, job, controller, err, err) if cancel else None
+                named = {"id": job, "controller": controller.controller, "follow": _again(job)}
+                print(printer.said(DETACHED, named), file=out)
+                if stopped is None:
+                    return EXITS["done"]
+                return EXITS["cancelled"] if stopped == EXITS["done"] else stopped
+        assert isinstance(job, str)
+        ended = follow.follow(job, _drawn(out), reopen, session, cancel=cancel, say=lambda line: print(line, file=err))
+    except Unasked as unasked:
+        return _unasked(unasked.cause, command, controller, err)
+    except Unknown as unknown:
+        if unknown.skewed:
+            print(unknown.why, file=err)
+            print(printer.said(UNKNOWN_SKEWED, {"command": command}), file=err)
+            return EXITS["failed"]
+        if unknown.why:
+            print(printer.said(UNKNOWN_JOB, {"command": command, "why": unknown.why}), file=err)
+            return EXITS["failed"]
+        print(printer.said(UNKNOWN_STOPPED, {"command": command}), file=err)
+        return EXITS["cancelled"]
+    except KeyboardInterrupt:
+        print(printer.said(UNSAID, {"command": command}), file=err)
+        return EXITS["cancelled"]
+    except transport.Answered as answered:
+        print(_refusal(answered, command, controller, session), file=err)
+        return EXITS["refused"]
+    except transport.Lost as lost:
+        print(printer.said(UNKNOWN_JOB, {"command": command, "why": lost.why}), file=err)
+        return EXITS["failed"]
+    finally:
+        for each in made:
+            if ended is not None and ended.stopped:
+                each.end()
+            else:
+                each.close()
+    assert ended is not None
+    if ended.stopped:
+        print(printer.said(STOPPED, {"id": job, "follow": _again(job)}), file=err)
+        return EXITS["cancelled"]
+    if ended.skewed:
+        print(ended.skewed, file=err)
+        print(printer.said(AGAIN, {"id": job, "follow": _again(job)}), file=err)
+        return EXITS["refused"]
+    if ended.lost:
+        print(printer.said(LOST, {"id": job, "why": ended.lost, "follow": _again(job)}), file=err)
+        return EXITS["failed"]
+    return EXIT_OF[ended.state] if ended.state in EXIT_OF else EXITS["failed"]
+
+
+class Unknown(Exception):
+    """A start asked of the controller whose job is not known here: why the connection ended (skewed: the sentence of
+    a reopen that met another schema), or empty where a second Ctrl-C stopped the asking."""
+
+    def __init__(self, why: str, *, skewed: bool = False) -> None:
+        super().__init__(why)
+        self.why = why
+        self.skewed = skewed
+
+
+class Unasked(Exception):
+    """A start no write of which reached ssh: what ended it (a Ctrl-C, Skewed or Lost), said as at the first connect."""
+
+    def __init__(self, cause: BaseException) -> None:
+        super().__init__(str(cause))
+        self.cause = cause
+
+
+def _start(
+    method: str,
+    params: Mapping[str, object],
+    session: transport.Session,
+    reopen: Callable[[], transport.Session],
+    tries: int = follow.TRIES,
+    sleep: Callable[[float], None] = time.sleep,
+) -> tuple[str, transport.Session, bool]:
+    """method asked on session, and again with the same request_id on a new one where the connection ended or a Ctrl-C
+    came before its answer (the service answers a repeat with the same job): the job's ID, the session it was answered
+    on, and whether a first Ctrl-C was pressed. Unasked while no write has reached ssh; once one has, Unknown once
+    TRIES reopens fail, at a reopen of another schema, or at a second Ctrl-C."""
+    current: transport.Session | None = session
+    interrupts, left, pause, written = 0, tries, 0.0, False
+    while True:
+        try:
+            if pause:
+                pause, waited = 0.0, pause
+                sleep(waited)
+            if current is None:
+                current = reopen()
+            sent = current.send(method, params)
+            written = True
+            answer = current.answer(sent)
+            job = answer.get("id") if isinstance(answer, dict) else None
+            if not isinstance(job, str):
+                raise transport.Lost(f"{method} was not answered with a job's ID")
+            return job, current, interrupts > 0
+        except KeyboardInterrupt as interrupt:
+            if current is not None:
+                current.end()
+            current = None
+            if not written:
+                raise Unasked(interrupt) from None
+            interrupts += 1
+            if interrupts > 1:
+                raise Unknown("") from None
+        except transport.Skewed as skewed:
+            if not written:
+                raise Unasked(skewed) from None
+            raise Unknown(str(skewed), skewed=True) from None
+        except transport.Lost as lost:
+            if current is not None:
+                current.end()
+            current = None
+            if left <= 0:
+                raise (Unknown(lost.why) if written else Unasked(lost)) from None
+            pause = follow.BACKOFF * 2 ** (tries - left)
+            left -= 1
+
+
+def _own(run: RunWords) -> dict[str, object]:
+    """The run's own words a verb's operation takes as its arguments: --set and -v."""
+    return {"set": list(run.set), "verbosity": run.verbosity}
+
+
+def _unasked(cause: BaseException, command: Line, controller: state.Controller, err: IO[str]) -> int:
+    """Said where nothing reached the controller: a Ctrl-C, another schema, or a connection that never opened."""
+    if isinstance(cause, transport.Skewed):
+        print(cause, file=err)
+        return EXITS["refused"]
+    if isinstance(cause, transport.Lost):
+        print(_unreached(controller, cause), file=err)
+        return EXITS["refused"]
+    print(printer.said(UNASKED, {"command": command}), file=err)
+    return EXITS["cancelled"]
+
+
+def _stop(session: transport.Session, job: str, controller: state.Controller, out: IO[str], err: IO[str]) -> int:
+    """job.cancel asked of job, said on out: whether the stop reached its run; a drop said as such, with the follow."""
+    try:
+        answer = session.call(follow.CANCEL, {"id": job})
+    except transport.Lost as lost:
+        print(printer.said(CANCEL_LOST, {"id": job, "why": lost.why, "follow": _again(job)}), file=err)
+        return EXITS["failed"]
+    except transport.Answered as answered:
+        print(_refusal(answered, Line("cancel", {JOB: job}), controller, session), file=err)
+        return EXITS["refused"]
+    sent = isinstance(answer, dict) and answer.get("sent") is True
+    print(printer.said(CANCELLED if sent else UNSENT, {"id": job}), file=out)
+    return EXITS["done"]
+
+
+def _unreached(controller: state.Controller, lost: transport.Lost) -> str:
+    return transport.UNREACHABLE.format(controller=controller.controller, address=controller.address, why=lost.why)
+
+
+def _again(job: str) -> Line:
+    return Line("logs", {JOB: job, "follow": True})
+
+
+def _refusal(
+    answered: transport.Answered, command: Line, controller: state.Controller, session: transport.Session
+) -> str:
+    if answered.code == "method.unknown":
+        named = {"controller": controller.controller, "release": session.hello.release, "command": command}
+        return printer.said(UNKNOWN, named)
+    holder = answered.facts.get("holder")
+    filled = {"command": command, "message": answered.message, "holder": holder}
+    return printer.said(HELD if holder else REFUSED, filled)
+
+
+def _drawn(out: IO[str]) -> Callable[[Mapping[str, object]], None]:
+    """Each event of the job said as one line, as a run with -v says it (runs/live.py's streamed)."""
+    from claude_vm.runs import job as jobs
+    from claude_vm.runs import live
+    from claude_vm.text import one_line
+
+    def draw(event: Mapping[str, object]) -> None:
+        when, kind, machine, text, data = (event.get(name) for name in ("time", "kind", "machine", "text", "data"))
+        if not isinstance(kind, str) or not isinstance(text, str) or not isinstance(data, dict):
+            return
+        if machine is not None and not isinstance(machine, str):
+            return
+        moment = float(when) if isinstance(when, (int, float)) and not isinstance(when, bool) else 0.0
+        named = None if machine is None else one_line(machine, None)
+        clean = {one_line(key, None): value for key, value in data.items()}
+        said = live.streamed(jobs.Event(moment, one_line(kind, None), named, text, clean))
+        print(said, file=out, flush=True)
+
+    return draw

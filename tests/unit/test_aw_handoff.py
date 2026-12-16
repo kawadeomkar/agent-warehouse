@@ -14,6 +14,7 @@ import ast
 import asyncio
 import contextlib
 import hashlib
+import io
 import json
 import os
 import shlex
@@ -22,6 +23,7 @@ import stat
 import subprocess
 import sys
 import time
+import types
 from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
@@ -31,7 +33,7 @@ from ansible.module_utils import agent_warehouse as shared
 from aw_machine import SSH_FOLDER, Machine, unbounded
 from conftest import run_main
 from fleet_fixture import Template
-from harness import REPO, load_module
+from harness import REPO, execed, load_module
 from pki import proxmox_pki
 from test_aw_code import Editors
 from test_aw_create import FIRST, Made, _making, _ok
@@ -52,6 +54,7 @@ TWICE = "178468f7-1b2c-4d3e-8f90-123456789abc"
 MARKER = "TRANSCRIPT-MARKER-6f1d2c"
 HELPER = REPO / "lib" / "claude_vm" / "guest" / "helper"
 VERSION = "2.1.308"
+STARTS = 200
 CLAUDE = """#!/bin/sh
 echo '2.1.400 (Claude Code)'
 """
@@ -310,6 +313,164 @@ def test_this_computer_s_claude_code_is_claude_config_dir_s_else_home_s() -> Non
     ]
 
 
+def _packed(verb: str) -> tuple[types.ModuleType, types.ModuleType]:
+    """verb's module and its basic.py, each defined as the helper's script defines them (bundle.script), with
+    sys.modules as it was after."""
+    sources = bundle.sources(verb)
+    names = (*bundle.PACKAGES, *sources)
+    saved = {name: sys.modules.get(name) for name in names}
+    made: dict[str, types.ModuleType] = {}
+    try:
+        for name in bundle.PACKAGES:
+            sys.modules[name] = types.ModuleType(name)
+        for name, source in sources.items():
+            made[name] = sys.modules[name] = types.ModuleType(name)
+            exec(compile(source, name, "exec"), made[name].__dict__)
+    finally:
+        for name, module in saved.items():
+            if module is None:
+                sys.modules.pop(name, None)
+            else:
+                sys.modules[name] = module
+    return made[verb], made[bundle.BASIC]
+
+
+THIRD = "c1d2e3f4-5a6b-4c7d-8e9f-0a1b2c3d4e5f"
+REFUSING_PS = """#!/bin/sh
+echo 'Unable to find /proc: mount -t proc proc /proc' >&2
+exit 1
+"""
+NOT_READ = (
+    "The running sessions were not read: this machine's processes cannot be read, from /proc or by ps, so each session"
+    " registered to a live process is taken as open."
+)
+
+
+def _main_run(module: types.ModuleType, basic: types.ModuleType, asked: dict) -> tuple[object, dict]:
+    """module's main run as the helper runs it (basic.py's run): its exit status and its one document."""
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out), pytest.raises(SystemExit) as ended:
+        basic.run(module.main, asked)
+    return ended.value.code, json.loads(out.getvalue())
+
+
+def test_with_no_proc_the_read_goes_on_and_says_when_the_running_sessions_were_not_read(
+    tmp_path, monkeypatch, engine_guard
+) -> None:
+    """X25's macOS half (card F48): with no /proc, a registered process's command line is read by ps; where ps fails
+    having read nothing (procps with no /proc mounted, review 313's finding 1) or there is no ps, the read says the
+    running sessions were not read and takes each registered to a live process as open, the rest of the machine's
+    asking (path, mirror, claude) read as ever. The seam is /proc itself (finding 4)."""
+    info, basic = _packed("claude_sessions_info")
+    assert info.PROC == "/proc"
+    monkeypatch.setattr(info, "PROC", str(tmp_path / "no-proc"))
+    claude = tmp_path / ".claude"
+    (claude / "projects" / "-x").mkdir(parents=True)
+    (claude / "projects" / "-x" / f"{ID}.jsonl").write_bytes(_transcript(ID, tmp_path, claude, "main"))
+    (tmp_path / "mirror" / "-x").mkdir(parents=True)
+    (tmp_path / "mirror" / "-x" / f"{OTHER}.jsonl").write_bytes(b"{}\n")
+    (tmp_path / "claude").write_text(CLAUDE)
+    (tmp_path / "claude").chmod(0o755)
+    stand_in = str(tmp_path / "claude")
+    asked = {"path": str(claude), "ids": [ID], "mirror": str(tmp_path / "mirror"), "claude": [stand_in]}
+    process = _claude()
+    try:
+        (claude / "sessions").mkdir()
+        for pid, sid in ((process.pid, ID), (os.getpid(), THIRD)):
+            (claude / "sessions" / f"{pid}.json").write_text(json.dumps({"pid": pid, "sessionId": sid}))
+        status, read = _main_run(info, basic, asked)
+        assert (status, read["registered"], read["warnings"]) == (0, {ID: process.pid}, [])
+        assert (read["sessions"][0]["open"], read["version"]) == (process.pid, "2.1.400")
+        assert list(read["mirrored"]) == [f"-x/{OTHER}.jsonl"]
+        (tmp_path / "refusing").mkdir()
+        (tmp_path / "refusing" / "ps").write_text(REFUSING_PS)
+        (tmp_path / "refusing" / "ps").chmod(0o755)
+        engine_guard.first_on_path(tmp_path / "refusing")
+        status, refused = _main_run(info, basic, asked)
+        taken = {ID: process.pid, THIRD: os.getpid()}
+        assert status == 0 and refused == {**read, "warnings": [NOT_READ], "registered": taken}
+        run = subprocess.run
+
+        def no_ps(args, *given, **named):
+            if args[0] == "ps":
+                raise FileNotFoundError(2, "No such file or directory", "ps")
+            return run(args, *given, **named)
+
+        monkeypatch.setattr(subprocess, "run", no_ps)
+        status, unread = _main_run(info, basic, asked)
+    finally:
+        process.kill()
+        process.wait()
+    assert (status, unread.pop("warnings"), read.pop("warnings")) == (0, [NOT_READ], [])
+    assert unread.pop("registered") == {ID: process.pid, THIRD: os.getpid()} and read.pop("registered")
+    assert unread == read
+
+
+PLANTED_UTILS = """import datetime
+
+
+def read(text):
+    return datetime.datetime.strptime(text, "%Y")
+"""
+PLANTED = f"""from ansible.module_utils.planted_utils import read
+
+
+def main():
+    return read("{MARKER} in a transcript")
+"""
+
+
+def test_an_exception_s_document_names_its_type_and_the_last_line_of_the_packed_sources_it_left(monkeypatch) -> None:
+    """Card F48: the line is the last frame in the module's own sources (its module_utils' here), never the standard
+    library's frame below it nor main's above it; and the exception's text, which may hold a secret, is not said."""
+    _, basic = _packed("claude_sessions_info")
+    for name, source in (("ansible.module_utils.planted_utils", PLANTED_UTILS), ("planted", PLANTED)):
+        monkeypatch.setitem(sys.modules, name, types.ModuleType(name))
+        exec(compile(source, name, "exec"), sys.modules[name].__dict__)
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out), pytest.raises(SystemExit) as ended:
+        basic.run(sys.modules["planted"].main, {})
+    assert ended.value.code == 1 and MARKER not in out.getvalue()
+    assert json.loads(out.getvalue()) == {
+        "failed": True,
+        "error": "ValueError",
+        "module": "ansible.module_utils.planted_utils",
+        "line": 5,
+        "warnings": [],
+    }
+
+
+@pytest.mark.parametrize(
+    ("module", "line", "said"),
+    [
+        ("claude_sessions_info", 284, " at line 284 of claude_sessions_info"),
+        ("ansible.module_utils.agent_warehouse", 1, " at line 1 of ansible.module_utils.agent_warehouse"),
+        ("claude_sessions_info\nTypeError", 284, ""),
+        ("a b", 284, ""),
+        ("x" * 101, 284, ""),
+        (".".join(["a"] * 10), 1, f" at line 1 of {'.'.join(['a'] * 10)}"),
+        (".".join(["a"] * 11), 1, ""),
+        ("a." + "x" * 100, 1, f" at line 1 of a.{'x' * 100}"),
+        ("a." + "x" * 101, 1, ""),
+        (".x", 284, ""),
+        (None, 284, ""),
+        ("claude_sessions_info", True, ""),
+        ("claude_sessions_info", 0, ""),
+        ("claude_sessions_info", 1_000_000, ""),
+        ("claude_sessions_info", "284", ""),
+        ("claude_sessions_info", None, ""),
+    ],
+)
+def test_the_failure_says_where_the_machine_says_it_raised_only_as_a_module_and_a_line(module, line, said) -> None:
+    """The machine's document is the machine's word: its module is said only as a dotted name, its line only as a
+    whole number of a source's size."""
+    document = {"failed": True, "error": "TypeError", "module": module, "line": line}
+    with pytest.raises(handoff.Stopped) as stopped:
+        handoff.Handoff._failed("claude_sessions_info", document, "one")
+    assert stopped.value.sentence == f"claude_sessions_info failed on one, raising TypeError{said}."
+    assert not stopped.value.refused
+
+
 # ---------------------------------------------------------------- through code, on the stand-in ----
 
 
@@ -499,9 +660,17 @@ def _refused(world: World, said: str) -> code.Failed:
     return ran.failed
 
 
-def _claude(cwd: Path) -> subprocess.Popen:
-    """A process whose argv is claude's, as /proc shows one, working in cwd."""
-    return subprocess.Popen(["claude", "600"], executable="/bin/sleep", cwd=cwd)
+def _claude(cwd: Path | None = None) -> subprocess.Popen:
+    """A process whose argv is claude's, as /proc and ps show one, working in cwd: handed over once its argv reads
+    so (test_a_claude_stand_in_reads_as_a_running_claude_once_it_is_handed_over)."""
+    process = subprocess.Popen(["claude", "600"], executable="/bin/sleep", cwd=cwd)
+    try:
+        execed(process.pid, shared.is_claude)
+    except BaseException:
+        process.kill()
+        process.wait()
+        raise
+    return process
 
 
 def _fetched(world: World) -> None:
@@ -659,7 +828,8 @@ def test_a_module_that_raises_says_the_exception_s_type_and_never_its_text(world
     monkeypatch.setattr(bundle, "sources", raising)
     ran = _code(world)
     assert ran.failed is not None and not ran.failed.refused
-    assert ran.failed.sentence.startswith(f"{verb} failed on {where}, raising PermissionError"), ran.failed.sentence
+    said = f"{verb} failed on {where}, raising PermissionError at line 2 of {verb}"
+    assert ran.failed.sentence.removeprefix(said)[:1] in (".", ","), ran.failed.sentence
     assert MARKER not in ran.failed.sentence
 
 
@@ -1371,10 +1541,24 @@ def test_memory_is_listed_by_the_folders_whose_memory_holds_a_file(tmp_path):
 @pytest.fixture
 def a_claude():
     """A process whose argv is claude's, as `ps` and /proc show one: its pid."""
-    process = subprocess.Popen(["claude", "600"], executable="/bin/sleep")
+    process = _claude()
     yield process.pid
     process.kill()
     process.wait()
+
+
+def test_a_claude_stand_in_reads_as_a_running_claude_once_it_is_handed_over():
+    """execve closes the descriptors marked close-on-exec, the pipe Popen waits on among them, before it sets where
+    the new argv lies: /proc/<pid>/cmdline reads empty meanwhile, so a stand-in read the moment Popen returned was no
+    running claude now and then, under the load of a whole shard (A61). Repeated, since each start is one chance at
+    that window."""
+    for _ in range(STARTS):
+        process = _claude()
+        try:
+            assert shared.running_claude(process.pid)
+        finally:
+            process.kill()
+            process.wait()
 
 
 def test_an_open_session_is_one_a_running_claude_registered(tmp_path, a_claude):
@@ -1428,6 +1612,25 @@ def test_a_claude_s_command_line_is_read_from_proc_where_there_is_one(tmp_path):
     (proc / "42" / "cmdline").write_bytes(b"/home/dev/.local/bin/claude\0--resume\0x\0")
     assert shared.process_argv(42, str(proc)) == ["/home/dev/.local/bin/claude", "--resume", "x"]
     assert shared.process_argv(43, str(proc)) == []
+
+
+PS_ANSWERS = [
+    ("echo /home/dev/.local/bin/claude --resume x", ["/home/dev/.local/bin/claude", "--resume", "x"]),
+    # procps where /proc is not mounted: it fails having read nothing, so the argv is unread, never [] (not claude).
+    ("echo 'Unable to find /proc: mount -t proc proc /proc' >&2; exit 1", None),
+    # A ps that fails having read something: what it read is the argv.
+    ("echo claude; exit 1", ["claude"]),
+]
+
+
+def test_with_no_proc_a_command_line_is_read_by_ps_and_a_ps_that_reads_nothing_is_unread(tmp_path, engine_guard):
+    for index, (script, argv) in enumerate(PS_ANSWERS):
+        folder = tmp_path / str(index)
+        folder.mkdir()
+        (folder / "ps").write_text(f"#!/bin/sh\n{script}\n")
+        (folder / "ps").chmod(0o755)
+        engine_guard.first_on_path(folder)
+        assert shared.process_argv(42, str(tmp_path / "no-proc")) == argv, script
 
 
 def test_the_registry_is_returned_whatever_the_transcripts(tmp_path, patch_module, a_claude):
@@ -2090,8 +2293,9 @@ EDITS_SOURCE = {
     # A subagent's transcript, edited as its session's but never given the session's own two entries (own=False); the
     # source as card K28a typed it, its syntax tree without the annotations and docstrings the same as before but for
     # one tuple assignment split in two (edit_transcript's out and bound). Recorded again by card K29a, whose change is
-    # the words of edit_transcript's two refusals alone, which write no byte of a copy.
-    2: "d310bc3363a36aedb1fba74a13a444dc189ad11417c5ebeff2a55ef4ee2f6495",
+    # the words of edit_transcript's two refusals alone, which write no byte of a copy; and by card A59, whose is a type
+    # checker's ignore taken out of edit_transcript, which ignored nothing.
+    2: "e8be36af9b7cef7f4e1c44b82767fbd6225482e0451b21b60910a43fdfa69038",
 }
 
 

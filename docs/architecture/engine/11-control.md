@@ -3,4 +3,973 @@
 `lib/claude_vm/control/` is where the add-on goes: everything that exists only with a control VM, its services and its
 page.
 The base, the command line alone, writes nothing here. It may import the rest of the new engine, and it is the one
-subpackage that may import pydantic. Nothing outside it imports it.
+subpackage that may import pydantic. Nothing outside it imports it. Its packages are the dependency group `control` of
+`pyproject.toml` (fido2, segno, Starlette and uvicorn; [§13](../toolchain.md)). No release's install brings fido2 and
+segno (a checkout's `just install` does), and every other subpackage imports without them; Starlette and uvicorn come
+with the `mcp` group too. No module outside `control/` and the add-on's own tests imports one of the four, or `control/`
+itself (`tests/unit/test_aw_guards.py`).
+
+Every name the add-on gives a controller is spelled once, in `lib/claude_vm/control/names.py`: the accounts of its five
+programs (the service, which holds the page, the API, the scheduler, the approvals and the notifications; the job; the
+key holder; the bridge; and the jump, with root for the updater), the two groups of the sockets more than one account
+connects to (the API's, for the bridge and the jobs; the key holder's, for the service, the jobs and the bridge), its
+units, its sockets, its directories and files, the roles a peer can have, and the kinds of job that renew GitHub's login
+and read the machines' status. A directory a unit makes is there also in the form its unit's line takes (relative to
+/run, /var/lib or /var/cache), a socket and a file also by its own name, and `in_unit` writes a path with systemd's
+specifier. Every account, group and unit begins with `aw-`, the prefix needrestart's override for the product's units is
+to match. The module imports the standard library alone, so that the bridge's programs and the updater read it with no
+package of a release installed. No other file of `control/`, and none of the controller's role, spells a name of it,
+whole, in a unit's form, by its prefix, or in a file's own name. A role's file named for a unit of `names.UNITS` is that
+unit's. And a name of it that is a piece of another (a root, a directory with a name under it, a socket's or file's own
+name, an account a unit begins with) is used only whole: nothing that holds a letter (a job's `%i` aside), and no other
+name, is joined to it, by `+`, `/`, `%`, `format`, an f-string or a path's join in code, or by `~`, `+`, a joining
+filter or text against `{{ }}` in a role's file, a loop's variable aside. The scan follows a name in code through an
+import, a variable assigned it whole, a parameter's default, a class's field and a loop over the module's collections;
+not through a dict or other container, a function's return or an argument, nor two variables glued in a template or
+Ansible's bare Jinja (`that:`, `when:`) (`tests/unit/test_control_names.py`).
+
+The service's API is `lib/claude_vm/control/service/api.py`: newline-delimited JSON-RPC 2.0 on the socket the service
+is handed, at most 262,144 bytes a line, a longer line answered and its connection closed, and the socket's path never
+removed, since systemd's socket unit holds it. A request's arguments are decoded strictly against its operation: an
+operation of the registry names the verb of the table of verbs and options ([§16.2](2-schema.md)) whose options and words are its
+arguments, and the one check holds them, with exact JSON types and no coercion; a member the operation does not take is
+refused even as null, and a VM's name given as JSON holds no comma,
+since the check takes `alpha,beta` whole and a list already holds several names.
+The base's table and check are used as they are; the registry, its coded refusals and the table of errors are the API's
+(pydantic is not used: the check on JSON is the one decode). `Api.dispatch` is the one way a request is served: the
+socket's server calls it for each line, and the page, in the same process, calls it for a form's request, so both meet
+one decode and one refusal. An error is a code of the API's one table, in the classes of JSON-RPC and the service's own
+(not JSON, not a request or a line too long, no such method or one not admitted, arguments refused by
+`operation.field:kind` or by a rule's code, refused from live state, locked with the holder, an approval required with
+its ID, its page, its method and its digest, the store sealed, the service's own fault), and its message is the table's for that code: the input is never
+copied into an error, so no refusal says back a value that may be a secret (`tests/unit/test_control_api.py`). `hello`
+answers with the release, the schema's version and the extensions, and is the one operation the API adds itself.
+What a client must keep: every request has an ID, an integer within plus or minus 2**53 or 1 to 64 of letters, digits
+and `._:-`, which the reply carries back, and a request without one is answered `request.invalid` with a null ID,
+where JSON-RPC 2.0 has a server not reply to a notification (every method of the service answers); a line holds one
+request, never a batch; and a member given twice, in the envelope or the arguments, is refused. A member of a verb's
+operation that names an approval or its state (`approve`, `approved`, `approval`, `state`), where the verb has no
+field of that name, is dropped by the decode and never read, so a request that carries `approve: true` waits as the
+same request without it does; any other member the operation does not take is refused.
+An operation may take arguments of its own beside its verb's, each a string held to its form, a flag or a count, held as
+strictly and refused by its own codes: a job-starting operation's `request_id` and `validate_only`, and `job.follow`'s
+job and sequence number. The service sends a client a notification, a message of no ID, only on a connection that asked
+to follow a job, each line whole between the replies, and none once that connection ends.
+
+Admission is `lib/claude_vm/control/service/admission.py`. A connection to the API's socket is admitted by the account
+of its peer, which the kernel recorded when it connected (`SO_PEERCRED` on Linux, `LOCAL_PEERCRED` on macOS, where the
+service never runs and its tests do), to the frozen set of methods of its role: root's, which is the updater's too,
+since no socket tells the updater from any other root process; a job's, only what a job sends about its own job; and
+the bridge's. A peer of any other account is admitted to nothing. The bridge's peer must first attach a device: its
+connection's first line, `bridge.attach` with no ID and exactly the device, the key's fingerprint, the client's address
+and the channel; the device must exist, not be revoked and own that fingerprint, and its kind (`computer`, `agent`,
+`editor`) narrows the bridge's set again. Any later line that names `bridge.attach`, and one from any other account,
+cuts its connection off with one refusal, and no operation may take that name, so a client cannot state a device. The
+page, in the service's own process, is admitted by its session's device, from the tailnet node the session was made
+from, to the page's set: every operation of a verb
+but the four kinds of thing the page may not call (what needs the administrator's credential, the first device's
+enrolment and an export's import, what carries a secret or a code, the computer's own features), written as data beside
+the table and refused by the one dispatch, so that a bug in the page's handling runs in the process that refuses it.
+The page holds no method of no verb but `hello`, `health`, `approval.get`, `approval.approve`, `job.follow` (its
+stream's, below) and `job.cancel`, and the bridge's
+computers and agents `hello`, `health`, `job.follow`, `job.cancel` and `approval.read`, a read of the device's own
+approval, so that no device of the bridge's, an agent least of all, ever
+gives an approval: one
+that a person sends is put into their sets by the card that adds it, and a job's, root's and an enrolment's never are.
+Each refusal of admission is answered `method.not_admitted` and given to the API's audit. A revoke marks the device,
+closes its open connections, a connection being its device's from before its attach reads the store (an attach whose
+connection closed meanwhile admits nothing), and only then has the bridge's key file rewritten without its line. From
+the close on, no line of such a connection reaches a handler, one read before it included; a request already in its
+handler runs on. A revoked device's next login fails at that rewrite, not at a look-up by `sshd`, and a row or an
+address out of form elsewhere cannot keep it (`tests/unit/test_control_admission.py`,
+`tests/unit/test_control_keyfiles.py`).
+
+The bridge is `lib/claude_vm/control/bridge/forced.py`, the program `sshd` forces each device's key to, with the
+device's name as its one argument. It takes the channel from the client's command, compared with a fixed set (`api`,
+which no command means too; `input`; `bulk` and a save's ID) and never evaluated, and anything else ends it before it
+connects anywhere; the key from the file `sshd` exposes, as its SHA256 fingerprint; and the client's address. It
+connects to the API's socket, or the key holder's for `input`, writes the `bridge.attach` line before it reads a byte
+of the client's, and then only copies bytes both ways at once, holding a bounded amount each way, so that a service
+answering while it is still sent to never waits on it. At the client's end it shuts its side for writing and copies the
+rest of the answer; it ends when the service closes, the client's input open or not, so a revoke's close ends a
+session; and where the service closes without reading all the client sent, it drops the rest and still delivers all
+the service wrote (a `request.too_long` answer). It runs as `python3 -I -S` with no package of the release installed,
+reading `names.py` from its own path (`tests/unit/test_control_bridge.py`). The key files `sshd` reads for the
+bridge's and the jump's accounts are made by `lib/claude_vm/control/service/keyfiles.py`: the bridge's a line for each
+device not revoked, its key forced to the bridge with the device's name and nothing else allowed; the jump's a line for
+each editor device, with a forward to port 22 of each of that device's own machines, in order, and no session. `sshd`
+takes the first line whose key matches, so an editor's machines are all on its one line, and an editor with no machine
+has none, since a line with no `permitopen` would forward anywhere. A machine's address is one IPv4 address, a string,
+that a machine can have: never a loopback, unspecified, broadcast, multicast, link-local or reserved one. A device
+whose name or key is outside its form, an address outside it, and an editor's jump line where its machines raise or
+give no list or tuple, are left out of the files and given to the writer's report, never the whole kept: an allow list
+fails closed by leaving a line out, so one bad row cannot keep a revoked device's lines. The writer makes both files
+whole from the store's devices at send time, under one lock, so a later rewrite never sends older files, and hands
+them to the updater, which writes them as root, since `sshd`'s `StrictModes` refuses a key file the service's account
+owns: the module's `written` is the service's call, the updater's request `keyfiles` on its socket, and raises the
+updater's refusal in its own words. Only then does the writer give the report the parts left out, so a report that
+fails never keeps the old files. The writer is not re-entrant: a `send` or a report that calls it again waits on
+itself. The check that holds a line to its one form is in the
+same module, which imports the standard library and `names.py` alone, so the updater reads it by its path and runs it
+again before it writes (`tests/unit/test_control_keyfiles.py`). The service's parts are given the writer, sending
+through `written`, and call its start before the sockets are served, which sends both files where either differs from
+the store; each part left out is said on its log and in an audit row of the device, never the part (L46,
+`tests/unit/test_control_wiring.py`). The cards to come do the rest: the enrolment refuses a name or key out of form where it enters and holds which machines each editor device
+opens (L35, the service's `Fleet` giving none until then), and the controller's role installs the bridge
+as a wrapper that runs it under `python3 -I -S` and `sshd`'s configuration (L17).
+
+The service's store is `lib/claude_vm/control/service/store.py`: one SQLite file in the service's state directory, on
+one connection that one worker thread owns, which the loop awaits, so every call to it is serial and a commit's fsync
+never stalls the loop. Before any transaction the connection enforces foreign keys, trusts no schema, keeps a rollback
+journal (not WAL: with one connection WAL buys nothing and adds two files that must travel with the database) and syncs
+at `EXTRA`. The file carries the service's `application_id` and its schema's version in `user_version`: a file of
+another program's, or one newer than the code, is refused from its first 100 bytes, read before SQLite opens it, so
+that neither the file nor a journal or WAL beside it is written, by SQLite's own recovery either; a damaged file is
+refused too. Migrations run in order, each in a
+transaction of its own, after a backup of the file as the last release left it. Every table is `STRICT`, which needs
+SQLite 3.37.0, so the interpreter's own SQLite is read at open and an older one refused; a JSON document is `TEXT`,
+never queried into. Every write is a function run in one `BEGIN IMMEDIATE`, all of it or none, and a read refuses
+writes. A backup is the connection's own copy into a scratch file, synced, checked by `quick_check` and only then
+renamed over the last, its folder synced after; a scratch copy a killed backup left, and its journal, are removed by
+the next. An open that is cancelled closes what it opened on the store's thread, the loop never waiting for it, and a
+close that is cancelled still closes the connection (`tests/unit/test_control_store.py`).
+
+Jobs are `lib/claude_vm/control/service/jobs.py`. A job-starting call names its whole lock set (a machine's identity
+exclusively, a host's template shared by a clone and exclusive for a rebuild), and one transaction of the store reads
+the asking device again and refuses it where it is revoked, answers the device's repeat of the call's `request_id` with
+the job already made and refuses one with other arguments (`request.reused`), refuses a conflict at once with the
+holder's job (`lock.held`), and writes the job, its lock rows and its audit row, all of them or none: so there is no
+lock order, no queue and no deadlock, and a partial unique index on a resource held exclusively refuses a second holder
+in the store itself. `validate_only` returns the locks, the refusals from live state and the stages, and writes nothing.
+A job's folder in the jobs' state directory is made its group's whatever the umask, and its inputs are written into it
+as a new file, never through a link, before it is started through a `Starter` (the job's unit). A job ends, its state
+set and its lock rows deleted in one transaction, only once its unit is gone, the program its stop runs included: from
+its exit record, the base's `job.json` ([§16.8](8-runs.md)), `lost` where it has none. Its outcome is never taken from
+its row alone, nor from a record while its unit lives, and at the service's start each job its last run left open is
+closed so, or watched while its unit lives; a look whose unit's check, store or audit fails is said and taken again, one
+job's apart from another's, and a hook that says it and fails is passed over. What a job writes is read through its
+folder's own descriptor, as a regular file alone, never through a link, the folder's or the file's, never waited on, and
+at a bounded size, off the service's loop. The record's answer is `Job.read`'s, but that one past its bound (1 MiB) or
+holding a number past a float's range is none: a record that cannot be opened, is no regular file or is a link is none,
+and a job whose unit is gone and whose record is none is `lost`. One follower reads a job's numbered event file from a
+sequence number, the job's row before the file, a line once its newline is written and passed over past its most, each
+event once and in order, until the job has ended and every event before its end is said. It serves the page's stream in
+the service's process, with no bounded wait over a socket, and a bridge's connection through `job.follow`, as notices
+(`job.event`, then `job.ended` however the relay ends), so a client that follows again from the last number it drew
+misses nothing and sees nothing twice. A connection follows a job once and a bounded number at once; a computer follows
+any job, an agent only the jobs its own device admitted (`tests/unit/test_control_jobs.py`). `job.cancel`, what a
+client's first Ctrl-C sends, admits a job as `job.follow` does, refuses one that has ended (`job.over`), sets the row
+`cancelling` with its audit row in one transaction and only then asks the job's unit to stop (the starter's `cancel`),
+naming the device that asked; `hello` lists it among the extensions, so a client one release older degrades by that
+list. A device of kind `agent` gives no argument its tool refuses (`--push`, `--adopt`, `--set`, `-v` and every other
+of `words.py`'s refusals, `api.refused_to_agents`), whatever the opt-in says: the one dispatch refuses it with
+`<method>.<argument>:agent` before any handler runs, the MCP's gate held again at the API
+(`tests/unit/test_control_api.py`). The cap on the VMs agents make, `agents_vm_cap` (0 for none), is held at admission,
+in the transaction that writes the job, from the job rows, which record the device that asked: a `deploy` a device of
+kind `agent` asks that names a VM the fleet does not hold records those names on its row (`creates`), and is refused
+`agents.cap`, audited and with nothing started, where they and the names agents' rows record that the fleet still
+holds, or whose job is open, are more than the setting: every host's VMs together, the fleet's cap. A listed create is
+held to it at the ask too, so none past it is put to a person, and again at its approval, which does not lift it; a
+person's own create is not counted, and a configure of a VM the fleet holds, a dry run and a repeat of an admitted
+request are not creates. A `deploy` of an agent's that may create (no `check`, `only` none or `provision`) and names no
+VM is refused `agents.unnamed` before the gate, in the words the MCP server refuses it with standalone: the default VM
+is never implied for an agent. The setting and the fleet's machines are read through the service's `Fleet` at the ask:
+until the controller's fleet is opened (L46) the setting is its default and every name an agent's deploy gives is
+counted as one it makes (`tests/unit/test_control_approvals.py`).
+
+**The command line as a client.** Where the fleet's record names a controller, `cli/dispatch.py` hands every verb but
+`init` and `install` to `lib/claude_vm/control/client/remote.py`, loaded by name as a verb's handler is, so nothing of
+the base imports `control/` and the client takes none of the add-on's group's packages. The client's state folder,
+`controller/` in the fleet's state folder (`client/state.py`), names the controller, its address and this computer's
+device beside the device's key and the controller's pinned host key, the account's alone, or the verb is refused in one
+sentence, as is one whose path holds a `%`, a double quote or a control character, which `ssh` cannot be given.
+`client/transport.py` reaches the bridge's account by `ssh` reading no config, the person's or the system's (`-F none`,
+as the base's hop with a known-hosts file of its own), with a fixed option list (no agent, the device's key alone, the
+pinned key under the controller's ID, each path quoted as one word, no forwards, `ServerAliveInterval=15` and
+`ServerAliveCountMax=3`, since with the server's keepalives alone a client whose controller vanished waits for ever:
+X10). Its master is one key's alone: a session on a master never authenticates and the bridge names the device by the
+master's key, so the socket in the shared control directory is named for the controller, its address, the state folder's
+real path, the device and a digest of its key, and no other device's session (an agent's beside the computer's, another
+checkout's) rides it. It is opened as the base opens the hop's (`route.hop_held`): the directory made 0700 and refused
+as `Unsafe` by `lib/claude_vm/ssh/connections.py`'s rule, `-O check` first, a socket nothing listens at removed, the
+open run by `route.py` with `ControlPersist=60`, and one that finds another program's master made meanwhile ended and
+that master taken; the open is held by the base's short lock on the socket in that state folder (`runs/locks.py`), so
+two calls at once share one master, and two state folders opening at once leave one connection each. One session a call
+speaks on the `api` channel, `hello` first: a schema other than this release's is refused, naming both, and a connection
+the service refuses at `hello` (`method.not_admitted`, of no request's) is the connection's own end, never a verb's
+refusal. A job's verb is asked as its method with a fresh `request_id`; once that request is written, a dropped
+connection or a first Ctrl-C before its answer opens a new session and asks again with the same `request_id`, which the
+service answers with the same job; while no write of it has reached `ssh`, a Ctrl-C or a connection that never opens
+says "Nothing was asked of it", and once one has, an end says the job may run there. `client/follow.py` follows the job
+by sequence number, opening the connection again three times since the last event drawn, backing off, from the last
+number drawn; a `job.ended` with a state still open is a relay that stopped, and is followed again. The first Ctrl-C
+sends `job.cancel` (again after a reopen, where the connection ended before its answer), says whether the stop was sent,
+and keeps following, wherever it lands (an answer given up on is passed over, a line whose parse it ended is read
+again); the second stops following, ends the session's `ssh` at once and exits 130. The run exits as it would at a
+computer by the job's end (`succeeded` 0, `failed` and `lost` 2, `cancelled` 130, `declined` 1); `--detach` says the job
+and how to follow it, a first Ctrl-C before the job is known sending its `job.cancel` first; `cancel <job>` is
+`job.cancel` and `logs <job> --follow` is `job.follow`. Every other verb is refused at a client until the controller
+serves it (`tests/unit/test_control_client.py`).
+
+A job runs in a unit of its own: `lib/claude_vm/control/job/units.py` holds the job socket, which the service's account
+alone may open and which makes one instance of the job's template a connection, and the template, run as the job's
+account with no state directory of its own, the jobs' state folder out of its reach by path (`InaccessiblePaths=`). A
+job's short-lived files never touch a disk: its runtime directory (`names.JOBS_RUN` and the instance, 0700, the job's
+account's), on `/run`'s tmpfs, made at the unit's start and removed at its end however the job ended, a SIGKILL
+included, is its home (`HOME`) and its temporary directory (`TMPDIR`), each of them every child `Context.start`
+starts too, and `tempfile`'s while its work runs, so a base run's directory, the layer-1 child's generated files and
+Ansible's `local_tmp`, is made there with no change to the base's `mkdtemp`; it holds the file for systemd's result
+too, and nothing that must outlive the job, which is in the job's folder (its record, its events). Its shared
+connections alone stay in its private `/tmp` (`/tmp/cp`, short enough for a 32-character VM user, never in the run's
+directory), which no other job sees. The controller's role refuses a machine whose `/run` lies on no tmpfs (`findmnt
+--target`), naming what it is. Nor does a job's memory reach a disk another way: its unit keeps no core of it or of
+its children (`LimitCORE=0`, and `CoredumpFilter=0` for a core handler that ignores the limit) and gives it no swap
+(`MemorySwapMax=0`); a cap on the jobs' slice, which bounds their share of `/run`, is L16's sizing. Every job runs as
+the one account, and `ProtectSystem=strict` leaves `/run` writable and `PrivateDevices=` the machine's `/dev/shm`, so
+`/run` is read-only in each unit (`ReadOnlyPaths=`) but for its own runtime directory; every other job's is out of its
+sight, an empty tmpfs over the jobs' runtime folder with its own bound back (`TemporaryFileSystem=`, `BindPaths=`),
+since the one account would read them; its `/dev/shm` is its own (`TemporaryFileSystem=`); and `PrivateUsers=yes` gives
+each unit a user namespace of its own, across which the kernel refuses one job's descriptors (`/proc/<pid>/fd/<n>`),
+`root` and `environ`, and those of its children, to another, its
+private `/tmp` and its masters there included. It does not refuse a signal: the kernel lets one through wherever the
+sender's uid is the target's, so one job can signal another, and a job stopped by another's SIGTERM reads as one systemd
+stopped. A uid a job (`DynamicUser=`) or `PrivatePIDs=`, from systemd 257, is L17's. Inside it every account but root
+and the job's own reads as the overflow uid, the service's too, so the job compares nothing with the service's uid: the
+socket admits the service alone. A watchdog that kills with SIGKILL so that no core holds a secret, and
+`KillMode=mixed`, so that a stop and the runtime limit reach the job alone and run its own ladder, with a stop's bound
+past the ladder's grace. The service's side is `lib/claude_vm/control/service/starter.py`, the jobs' `Starter`: it
+connects, names the job with a descriptor of the job's folder, and takes the answer, the instance's name and its
+invocation, as the unit that runs the job, kept in the job's folder and never parsed; a reset or an end before any
+answer is a start that did not happen. The job makes every write of its own (its record, its events) through that
+descriptor. A descriptor opened in the service's mount namespace is bound by no mount of the unit's, so `..` from it
+reaches the jobs' folder: that folder gives the jobs' group nothing (`aw-service:aw-job` 2700, setgid so each job's
+folder is still the group's, and the service in that group so that its chmod of a job's folder keeps the folder's setgid
+and what it makes there is the group's), and the starter hands no folder from a jobs' folder of another mode. So no job
+reaches another's folder, by path or through its descriptor; and since each job is undumpable from its first step, which
+makes its `/proc/<pid>/fd` root's, neither another job nor a child of its own lists its descriptors. Only then does the
+starter open the grant the job's admitted method and arguments ask (the `jobs` row's, never a file a job can write) at
+the key holder naming that unit, hand the grant's ID over, and close it where the job does not say it redeemed it; a
+unit that answered and then failed its start is stopped. A job's folder is sticky, and the service reads its own files
+there (`inputs.json`, `unit.json`) only as regular files of its own, off its loop, never waiting on a FIFO; what a job
+writes there (its record, its events) is that job's own word, held to its form, and the record is written by a scratch
+file renamed over it, never through a link. The job takes its folder and its inputs only where its own account does not
+own them. A job is alive while its unit is active with the invocation it answered with, read by `systemctl show`, never
+by the unit's `Result=`, which a collected unit always reads `success`. A cancel goes on the job's connection once the
+job has redeemed its grant, or, where the service has started again since or the start is under way, as a stop of its
+unit while that unit still runs the job's invocation, which reaches the job as SIGTERM; every call to the key holder is
+answered within a bound, and a connection a call failed on is closed. The job, `lib/claude_vm/control/job/main.py`, is
+one process: it makes itself undumpable, answers, handing the service its event file and the file for systemd's result,
+is told its grant and redeems it on a connection of its own, so that the key holder sees its unit, and only then may its
+kind's work ask for a secret, each struck from its events. Each child its work starts has the job's home for `HOME`, and
+none is `ssh`, whose children are the SSH runner's. Its events are numbered on from the last whole line of their file,
+each line written whole and read at once, a torn last line ended first. A stop, the service's cancel on the connection
+or systemd's SIGTERM, runs one ladder over the children its work started and those of each base run its work registered
+(`runs/children.py`): SIGINT to each Ansible child's group, the grace ended as soon as none lives and no window the work
+holds open (`Context.shielded`) is, or at 30 seconds, SIGTERM to the rest, the job's own masters closed with `-O exit`, then the exit record, the base's `job.json`, all well
+within the unit's stop bound. A line on the connection it cannot read ends the job as failed. The program the stop runs,
+`lib/claude_vm/control/job/exit.py`, holds no descriptor of the folder: it writes systemd's result into the file the job
+handed the service, and once the unit is gone the service writes it into that record as the unit's word, whatever the
+job wrote. The job could have written that file itself, so it decides nothing: a job that wrote no outcome is `failed`,
+with the unit's word in its why (that it left none, where the file reads no result) and an end event, and one that wrote
+an outcome keeps it, so a job its runtime limit stopped reads as cancelled by SIGTERM. A service started again since
+holds no such file and writes nothing, so a job killed across a service restart that wrote no outcome settles `lost`.
+The program removes no run file, since the runtime directory and the private `/tmp` go with the unit and the control
+group's end takes what the job left (`tests/unit/test_control_job.py`, and `molecule/job/`, where two jobs run in their
+units under a systemd of a container's).
+
+The job's first kind of work is `credentials.renew`, `lib/claude_vm/control/job/github.py`: GitHub brokered as the owner
+(decision 2 of the nine; X34). The login is gh's `hosts.yml` alone, kept in the key holder's store with the access token
+and the expiry gh recorded beside it; the kind's grant gets the login, the token, a refused login's digest and the record
+of deliveries, and puts those and the expiry. Under an exclusive lock on the login, a renewal writes it into the job's
+own home, every child's `HOME`, its unit's runtime directory (a tmpfs no other job sees), and runs the real `gh auth
+token` there, started through the job so that the ladder reaches it, with nothing
+of the job's environment: `GH_CONFIG_DIR` in that home and no `XDG_` variable, so that gh's state directory,
+`.local/state/gh` there, is the job's and writable for gh's `refresh.lock` (gh skips a refresh without it), and
+`GH_TELEMETRY=false` (else gh leaves a telemetry sender in the unit). gh's two folders are made there where they are
+not, and they alone are removed as the work ends, with their parents where nothing else is in them. gh refreshes only
+within ten minutes of its recorded expiry and rewrites `hosts.yml` in place, and GitHub has rotated the chain by then,
+so the login, the token and the expiry are put back, each by the store's rename, only where gh exits 0, and before the
+token is delivered; both refresh tokens are struck from the job's words as soon as they are read. That window, from
+gh's start to the last put, is shielded: a stop asked in it waits, within the ladder's grace (gh's own wait, 20
+seconds, is shorter), until the login is kept, and the job then ends cancelled, delivering nothing; a death in it
+leaves the store with a refresh token GitHub has spent, and the next renewal asks for a sign-in. A refresh ends the
+token every machine holds at once, so the same job then offers the new one to gh on each running machine by layer 2's
+`github-auth` step ([§16.10](10-guest.md)), as `github_token` under the method `auto` whatever the machine's own, so
+that a login of the machine's own is kept and the brokered one is never signed out; a machine whose `github_auth` is
+off is given nothing. Each machine's base run is registered with the job first, so that a stop's ladder reaches the
+step's children, and each machine's event says what it did: took the token, kept a login of its own, off, or failed,
+with its next step. The store keeps a record of the machines whose delivery of the current token ended (its SHA-256,
+then their keys), and every renewal offers the token to each running machine not in it, refreshed or not, so a machine
+missed by a refresh's delivery has it at the next run. The renewal reads the fleet's GitHub App opt-in (`github_app`,
+below) once, through its port `opted`, just before it delivers, never a machine's own settings: while it is on, no
+machine is offered the login's token, since each one's token is the App's narrowed mint and the login's would reach
+every repository the owner does, and the record forgets every machine, reached or not, so that once the opt-in is off
+the next renewal offers each the login's token again. Across a turn of it: once it is on, each machine keeps the
+login's token until its first mint, and a renewal that read it off just before can put the login's token over a
+mint made since, until the next mint (`PERIOD`, twenty minutes); once it is off, a mint under way reads it again
+just before it delivers and, finding it off, delivers nothing and fails saying so, so no minted token is left over
+the login's that the renewal's record holds as given. A
+refusal of the spent refresh token, after which gh deletes the
+credential from its copy, puts nothing of that copy back: the refused login's digest is kept, and every later renewal
+ends saying to sign in to GitHub again without presenting it; a gh that fails otherwise, its copy as it was, fails the
+job and keeps nothing as refused. A run with nothing to refresh and no machine to offer it to writes nothing and
+delivers nothing, unless asked to deliver. A machine's gh records no expiry for a delivered token, and its status JSON
+exits 0 on a dead one, so a machine's dead token is read from gh's `state`, and its line and attention item name a
+renewal that delivers, or under the opt-in a mint now (`mint_said`), never gh's own refresh, which starts a sign-in outside the controller. The first sign-in is gh's
+device flow on the controller, a renewal with `signin`, its code and GitHub's page events of an observed sign-in whose
+machine is the controller; it asks `read:public_key` on top of gh's own scopes, as X34's logins did, so that the
+brokered chain is another login than any the owner makes with gh by hand, and the fleet's `github_login_scopes`. What a
+delivered token reaches is that login's scopes over every repository the owner reaches, for at most eight hours. What
+calls this is the add-on's wiring (L14, L46): the scheduler's row, every five minutes (`PERIOD`, half gh's
+ten, so that a tick's lateness never lets the window pass; never hourly, which left every machine without GitHub for up
+to fifty minutes in eight hours), the starter's grant, the running machines and the fleet's scopes handed to the work,
+and status's lines and the attention list's items for a dead token; the running machines and the scopes are the job's
+`Reach`, and the dead token's lines are not built, so until a reach is given the kind refuses before anything is read
+(`tests/unit/test_control_github.py`).
+
+A job's work may write a file of its own into its folder, `Context.write(name, text)`, by the same atomic replace, a
+name of `main.WRITTEN`'s form and never the job's record, events, inputs or unit file; and may start a child whose
+standard input and output are pipes it holds (`start(..., piped=True)`).
+
+The status read job is `lib/claude_vm/control/job/status_read.py`, of kind `names.READ_STATUS` (card L14). Its row of
+the schedules is `ROW`, of no arguments, kept by `put` through the scheduler's `keep`: put only where it is missing or
+its period changed. No read compares against settings or digests older than the read: its operation (`operation(jobs,
+fresh)`) gives every read it starts, the row's at each due time and an asker's alike, one argument, `SETTINGS`, the JSON
+text of each host's settings as `fresh` works them out at that ask (the service's `Fleet` is to call
+`lib/claude_vm/cli/status_given.py`'s `settings` for each host, no secret and no function in them; until the
+controller's fleet is opened, `Unopened` refuses the read, `status.unopened`) and its deadline,
+and takes none from the row or the asker; the scheduler's contract is unchanged, since a row's start is a dispatch of
+that operation (a start made again after a tick that failed, its settings changed meanwhile, is refused
+`request.reused`, and the row records the first start's job all the same, found by its `request_id`). The work itself cannot work them out: it holds neither the vault's key nor the VM user's password a
+digest may need. Its plan holds one resource exclusive, so a second read is refused `lock.held` while one runs; and its
+grant
+(`grant`, starter's `grants`) is its kind whatever its arguments, which the key holder's table allows the probe key and
+each host's audit token alone. The work asks for those, adds the key to an `ssh-agent -D` that is its own child, its
+socket in the job's home, and reads each host at once through a child (`status_given`), undumpable, whose standard input
+carries that host's settings and token and whose stdout is the engine's `--emit`; each machine is reached as the read
+job's key (guest/reader.py, [§16.10](10-guest.md)), with no ssh configuration but the job's and its own control folder.
+Where a host's VMs may be reached through it (`vm_ssh_route` `host`, or `auto`, which the engine settles by the host's
+address as written, the hop's `ssh -G` reading no configuration where a person's run reads its own) and the run reads
+them, the child makes the service's hop the job's own (`status_given.own_hop`, card L14a):
+its socket in the job's control folder (`Context.control`, which the work hands the child beside the host's settings),
+no key file, so the hop signs with the probe key in the job's agent, the key the read's grant holds beside the audit
+tokens and no other (the host takes it for the hop alone by a line of its account's, which nothing on this base writes
+yet), and every line of it reading no ssh configuration (`-F none`) and checking the host's key in the known-hosts file
+the settings name alone (`route.hop_settings`' `known_hosts`, the service's own file where the host's key is filed);
+every connection to a VM is then a forward of that hop and never a dial of the VM, and a hop that cannot be used is the
+engine's one line about it with no VM dialled, as at a computer. A hop the job has no control folder for is refused in
+one line (`status_given.NO_CONTROL`), naming `aw status`. The hop's shared connection is the job's, ended with its unit.
+The child's `SHELL` is `/bin/sh` (`status_read.SHELL`), never the unit's: OpenSSH starts every ProxyCommand as
+`$SHELL -c`, and the job's account's shell may be `nologin`, which runs nothing; the MCP server's runs keep the
+account's own shell instead ([§7.12](../custom-code.md#712-libclaude_vmmcp--the-agents-servers-parts)), since a
+person's ssh configuration may name a ProxyCommand written for it.
+Each VM's `desired` digest is worked out on the
+service's side, by `settings`, for every VM of the host's pool, since a digest needs the vault; a pool the host's API
+did not list (any failure of the client, its transport's among them) leaves its names out, and one the child was not
+given is "not known", never a change to apply. A host's `end` line is written as `status-<host>.json`, said by a
+`status.landed` event. One host never fails another's read: a read past the deadline is killed with its whole session,
+and a host the child refused, or whose read ended with no report, is written as that host's document all the same, one
+unread line about its Proxmox host in status's shape (`unread`, with the command that reads it instead where there is
+one: `aw status`, for a host whose hop has no control folder), said by `status.unread`; the job succeeds where at least one host's
+read landed and fails only where none did, and the agent is ended and its socket removed whatever happened. `Documents` reads a job's
+documents for the attention list, each a regular file opened with no link followed, whole and of its host
+(`tests/unit/test_control_status_read.py`). The service's assembly puts the operation, the grant, the row and
+`Documents` together.
+
+The stricter choice, the GitHub App opt-in (X15), the fleet's `github_app`, off by default, is the kind
+`credentials.mint`,
+`lib/claude_vm/control/job/github_app.py`: a token of the App's installation, for an hour, narrowed to one machine's
+repositories, its own list (`--repos`) where it has one, else `github_projects`, less `github_projects_exclude` as
+layer 2's clones take it, and never minted for a machine left with none, so that the list bounds what the machine's
+credential reaches. Its grant gets the App's ID and may sign by the App's key, `github_app_key`, which it never gets:
+the key holder signs the JWT itself (`sign.jwt`, RS256, its life fixed there, its issuer the App's ID, which the job
+sends), and the job finds the App's installation on the account `github_username` names and exchanges the JWT for the
+token with GitHub's two calls ([§16.7](7-vendors.md)), the repositories named in the request and the answer refused
+unless it names exactly those. The permissions are narrowed too, and named in the request: `contents: read` and
+`metadata: read`, the repositories read alone, unless the machine's record in Proxmox says `push`, when `contents` is
+`write`; the answer is refused unless its permissions are exactly those asked. `push` is the owner's choice for each
+machine, written by `deploy --push on` and taken back by `--push off` ([§16.4](4-engine.md)), refused to an agent, and
+never a value the machine holds: `configure.settings_of` makes the record's `vm_push`, which reaches the mint once
+L46a's reach builds the machine's settings with it (until then every token reads), so a machine with no choice made
+pushes nothing (X15 found a `contents: read` token's push refused 403, its clone taken). A change of it reaches the
+machine's token at its next mint, as a list's does. Both calls go to the App's own API, `github_app_api_url`
+(github.com's by default), a setting no agent may change, never to `github_projects_api_url`, which only lists. With no
+App kept, the App not installed on that account, a repository the installation lacks, or, where push was asked, the
+`contents: write` it does not grant (the two 422s told apart by a read mint of the same list, whose token is dropped),
+the job fails saying which, with its next step; with the opt-in off, read through the same port `opted` before anything
+else, it mints nothing and fails saying so. It offers the token to gh on that machine by the renewal's step, under the
+method `auto` and marked as the App's minted token (`github_token_minted`, which nothing else sets), the machine's
+base run registered first, and a failed delivery's next step is a mint now; a machine whose
+`github_auth` is off is given nothing, and nothing is signed. The token and the JWT are struck from the job's words. A
+mint holds a lock of its own, `github-app:<machine>`, exclusive of another mint for that machine alone, never the
+machine's: the renewal's delivery takes no lock on a machine either, and a deploy or a sign-in that holds the machine
+would refuse the mint at admission and leave its token to die. A later change to the list reaches the machine's
+credential at its next mint, and the earlier token lives out its hour, since no revoke endpoint is ever called; under
+the opt-in that change waits for a person's approval (the approvals list, below). What calls the kind is the wiring's,
+as for the renewal (L46): the machine, a row for each machine under the opt-in every twenty minutes (`PERIOD`, a third
+of the token's hour, so that two refused or failed mints in a row still leave a live token), and the starter's grant;
+the machine is the job's `Reach` by its identity, so until a reach is given it refuses before anything is read
+(`tests/unit/test_control_github_app.py`).
+
+The App itself is made by GitHub's manifest flow at the controller (X15's case 1), the kind `credentials.app`,
+`lib/claude_vm/control/job/github_manifest.py`, so that nothing of it is put by hand. It reads the fleet's settings
+first and opens the client of the App's API before anything else, so that a setting it cannot use (`tls_ca_file`) ends
+the run before GitHub makes anything. With no App kept, the job serves a page on the controller's loopback, port 18915,
+at a path of its own said in a `github.app` event, as a sign-in's page is said: the owner opens it in a browser whose
+port reaches that loopback (an SSH forward), and its one form posts the App's manifest to GitHub with a state of the
+run's own, a private App with its webhook off, contents to write and metadata to read, whose redirect is the page. A
+request not read within 10 s is answered as unread. The owner makes the App at GitHub's page, and GitHub's redirect
+brings a one-time code back; a redirect of another state is refused, its code never converted, the first said and the
+rest counted when the run ends, and the job waits on, fifteen minutes at most. The code is converted at the App's API,
+`github_app_api_url` (GitHub's web address is github.com's for api.github.com, an Enterprise server's without its
+`/api/v3`, else the API's own), with no other credential, within 8 s, so that the conversion and the two puts after it
+end inside a stop's grace, shielded from it; the App's key, then its ID, go into the key holder on the job's grant,
+which gets the ID and puts the two and nothing else: the ID last, so that a mint finds no App until both are kept.
+Nothing else of GitHub's answer is kept but the account it names the App's owner (its client and webhook secrets are
+dropped), and neither the code nor the key is in an event, a file or a sentence; the browser is then sent to the App's
+install page, which the job says too, to install it on that account (or `github_username`'s where GitHub names none) on
+the repositories the machines list, saying so where the two differ, since a private App is installed on its own account
+alone. A run with an App kept makes none and says what replaces it: the key holder has no verb that unsets one, so the
+new App's ID and key are put through the service's `secret.put`. Once GitHub's redirect has come, every failure ends the
+run naming the App to delete at `<web>/settings/apps`, and the browser is answered so: a code GitHub refuses, a
+conversion that fails in any way, a key the key holder does not take; where it takes the key and refuses the ID, the key
+is left, never read without an ID, and the next make puts its own over it. A redirect that never comes ends the run
+naming the same page, where an App made after the fifteen minutes is left. One run at a time holds the lock
+`github-app`, which no mint takes. What starts the kind and hands it the fleet's settings is the wiring's, as for the
+mint; until then it refuses before anything is read, the key holder included.
+
+The audit trail is `lib/claude_vm/control/service/audit.py`. Every act the service admits or refuses, from the API or
+from the page, is one row of the store's `audit` table, written in the act's own transaction: a job admitted, refused or
+ended through the jobs' hook, a refusal of admission's in a transaction of its own through the API's. A row holds its
+sequence, its time, the asking device's row, the peer's account (the service's own for its own acts and the page's, a
+peer's uid where its account has no role), the method, what it acted on, the job, the approval, the outcome (admitted, a
+refusal's code, or the state the job ended in) and a detail of the service's own words: never a secret a request
+carries, text a machine printed, or an address. Three triggers of the store abort an update, a delete and an insert over a row
+that exists (a replace deletes with no delete trigger): they stop a bug of the service's code, not the account that
+owns the file. Each row's hash is SHA-256 of the row before's hash and its own fields as canonical JSON, so a change
+made outside the service's code, a raw edit of the file or a row cut by hand, leaves a chain that breaks where a row
+was removed or changed; `verify` names the first such row, and a row removed from the end by the sequence SQLite keeps.
+The chain is no evidence against the service's own account: the hash has no key, and that account can rewrite the
+table, its sequence and every hash, after which `verify` finds nothing. The one evidence against it is journald's copy,
+its `AW_SEQ` and `AW_HASH`, which L24 compares with the store (a `verify` anchored on the journal's last entry is L24's).
+Once an act's transaction has committed, each row not
+yet sent is sent, in order, as one datagram in journald's native format to its socket (`names.JOURNAL_SOCKET`), with
+exactly the fields `MESSAGE`, `PRIORITY` (5), `SYSLOG_IDENTIFIER` (`agent-warehouse-audit`), `MESSAGE_ID` (one fixed ID
+for an act admitted, one for a refusal and one for a job's end), `AW_SEQ`, `AW_HASH`, `AW_DEVICE` (the device's name),
+`AW_OPERATION`, `AW_SUBJECT`, `AW_JOB` and `AW_OUTCOME`, an empty value where the row has none. journald adds the
+sender's uid, pid and unit, which no client can set, and neither the service's account nor a job's can remove an entry.
+Any local account can send a datagram of the same fields, a job's included, so only the service's own entries are read,
+by the unit journald adds, the service's (`names.SERVICE_UNIT`):
+`journalctl _SYSTEMD_UNIT=<unit> SYSLOG_IDENTIFIER=agent-warehouse-audit AW_OPERATION=<method>` answers who did what
+even where the store is gone, and L24 compares those entries alone. A send journald does not take
+(while it restarts) stops no act: it is said to the service's log and tried again, from that row, at the next act's.
+A row written while the trail was closed, or committed in the moment before a crash, is never sent, which the journal
+shows as a gap in `AW_SEQ` (`tests/unit/test_control_audit.py`).
+
+The scheduler is `lib/claude_vm/control/service/schedule.py`. What is due is data: a row of the store's `schedules`
+names an operation of the API with its arguments, when it is due and its period, and the job its last start made, when
+that started and ended and how. One task ticks every minute, compares each row's time with the wall clock, so that a
+restart loses nothing and a suspended machine is late by a minute at most, and starts each row due as the service's own
+request through the one dispatch, then records it: the job its `request_id` made, whatever the answer, or else an
+operation served in process or refused as ended at once with its outcome or code; a start that raises or passes its
+deadline is left due. A row overdue by many periods runs once, and is due next at the first of its periods past then,
+and one due more than a period ahead, the clock stepped back, is due now; a period is a year at most; a row whose job is
+still open is not started again, however many periods pass, and once its job has ended its end is recorded and the row
+starts at the next tick. A start sends a `request_id` of the row's name and the time it was due
+(`schedule.<name>:<due>`), so a start of an operation that makes a job, made again after a tick that failed, is answered
+with the job the first one made, never a second; an operation served in process takes no `request_id`, and is served
+again. The seal is read at each tick and before each start: while the store is sealed, or while the seal cannot be read,
+the rows are held, and a row due meanwhile runs once when it is released. A row is put only between ticks. `put` makes a
+row due at the time it is given; `keep` puts it only where the schedules hold none of its name, or one of another
+operation, arguments or period, and else leaves it as it is, so that a kind's rows put at each start of the service
+never move their due times; `drop` deletes the rows whose names start with a prefix, a row's name up to a dot, but
+those kept (a gone host's). Each waits for a tick that runs, so no operation a row starts puts, keeps or drops a row: it
+would wait for the lock its own tick holds, and its start would pass its deadline at every tick. No module but the
+scheduler reads or writes a row of the `schedules` table. `scheduler.kick`, root's alone, which the hourly kick timer (`names.KICK_TIMER`) sends, wakes the loop at once
+(`tests/unit/test_control_schedule.py`).
+
+With a controller the golden image rides on no deploy: `lib/claude_vm/control/job/images.py` keeps its rows through
+the scheduler's `keep` and `drop`: `names.BUILD_IMAGES` each day for each host, the row named by a digest of the host's name, which is longer than a row's may be, and `names.COLLECT_IMAGES` each
+hour for every host, each a job of its own, granted the change token and nothing else, a build its own host's alone and
+a collection every host's, so the controller never holds root on the hypervisor; a put that is given no hosts changes
+no row, so a fleet that could not be read is never taken for every host gone. A build alone may sign through the relay
+(`Allowed.agent`), its bake's SSH to its build VM, which takes the fleet key beside the person's keys. A build works
+its own host alone: a host its hook opens that is not its argument fails the job, said, before anything is done. It
+holds its host's base template while it runs, exclusively where that host takes the seed route, on which it may
+rebuild it, and shared otherwise, as a clone holds it. It judges the template first by `engine/template.py`'s
+`judged`, `compare`'s GETs, which `foreseen` judges by too, on either route, never asking whether root SSH answers:
+one refused or unread, or usable with no cloud-init drive, fails the job. One to be built is built on the seed route by
+`engine/template.py`'s `ensure` with nobody there, through the token's storage grant alone, and a rebuild that failed
+fails the job; where the seed route lacks its grant or storage, and on the root SSH route, it is its repair, an event of
+kind `template.repair` whose sentence says why within status's line and whose command is `aw init` or `aw deploy --only
+template`, left to a computer and no failure. Then the golden of the key is built as the last link of a deploy builds it
+([§16.4](4-engine.md)), its lines the job's events, and a golden that fails fails the job. A collection deletes the
+goldens past their age and the build VMs runs left, by `engine/golden.py`'s `leftovers` and `collect`, and holds no
+lock: the images' ages and records keep it apart from a build and a clone, as they keep two computers' runs apart
+([§4.14](../lifecycle.md#414-the-golden-template-new-vms-clone)). An error on one host of a collection is that host's
+line, and the job goes on to the next and fails at its end. Until the controller's fleet is opened from a job, each
+kind ends with a sentence that says so; the build VM's host key, filed with the key holder before `agent.load`, comes
+with that wiring (`tests/unit/test_control_images.py`).
+
+The attention list is `lib/claude_vm/control/service/attention.py`, a view and never text kept: it is derived each time
+it is asked from the newest succeeded status read job's documents (a read that failed or still runs is not read), each
+host's report as `status --json` prints it, and from the store, which says the controller sealed, or its seal unread,
+and the newest job that ended of each row that started jobs, and else of each kind, where it failed or was lost, with
+the command that shows its log: the service's own items, which name no VM; and from the events of the newest image build
+that succeeded or failed of each host a row still names, that host's base template where its repair waits for a
+computer, with the repair's command. A build's failure and repair are listed only while its host's row is, so a host
+gone from the fleet takes them with it. `deploy` at a computer offers the repair first (`images.offered`) while `judged`
+still finds the template one a build is for, or cannot read it; where it refuses the template, as the repair's command
+would, `offered` gives why and offers nothing; at an agent or an editor it offers it never. An item of a document is
+status's own item, each string made one line at status's limits, so its line is what `status` prints for the same state;
+an item not of that shape is passed over. An item is known by its kind and its machine, a document's kind a digest of
+its host, its source, its level and its sentence with its numbers taken out, so that a dismissal, a row of
+`attention_marks`, holds through a change of a figure; a mark is forgotten once its item is gone, and a cause that comes
+back comes back undismissed. The health record is `lib/claude_vm/control/service/health.py`, the one method `health`,
+the page's, a computer's and an agent's: the release, the API's schema and the store's version, the interpreter's
+SQLite, uptime, the jobs by state and the oldest open one, the scheduler's held flag and last tick, the last backup's
+time and check, when the newest status read ended, sealed or not, free disk in the service's state directory, the
+addresses a socket listens on at `sshd`'s port by the kernel's tables, whether a restart is pending, and the key the
+machine slot rests on; a part that raises or cannot be read is null, and an agent's device is not told the oldest open
+job, which may be another device's.
+
+Approvals are `lib/claude_vm/control/service/approvals.py`. A request on the list waits for a person's approval, whoever
+asked: an agent asks exactly where the page or a terminal does, and can never give one. The list keys on the verb and
+its arguments: a destroy, a change to the whole fleet with no names (`deploy --only configure` or `--tags` with no
+name), the start of a stopped VM (`--start`), and, while the GitHub App opt-in is on, a change to the repositories a
+machine's token reaches: `deploy --repos` naming a machine the fleet holds, `-` and `_` alike as a run takes a name (a
+first list, for a machine it does not hold yet, is no change), or naming none, which reaches the default VM, whichever
+the fleet's `vm_default_name` or the request's own `--set` names, and is refused `approval.unnamed_list` at the ask,
+since no approval is made that names none; `deploy --push on` (the reason `push`), for any machine, held or not, since
+push is never a machine's default and every grant of it is the owner's, refused `approval.unnamed_list` naming none as a
+list is, where `--push off`, which narrows, is never listed; a nameless `deploy --start` that gives `--repos` or
+`--push on` is listed as a start, which names the default VM it reaches, so it waits for a person rather than being
+refused `approval.unnamed_list`; a change to `github_projects`, which widens every
+machine with no list of its own, or to `github_projects_exclude`, subtracted from every machine's list, its own
+included; a change to `github_username`, which moves every mint to another account's installation; a change to
+`github_app_api_url` or `tls_ca_file`, which decide whom the App's JWT is sent to, and a server that holds one mints
+for every installation of the App's (`network_proxy` is not listed: a proxy sees no more than the server's name, the
+TLS still checked against the trust anchors); the opt-in turned
+off, which hands every machine the controller's login; and the settings opened to edit. The list reads the opt-in and
+the fleet's machines through the `fleet` port at the ask, and only for the rows that use them (a deploy that gives
+`repos`, and `settings`, the setting by the word's field `name`), any other row given the fleet unread, never one
+whose opt-in is off: the machines are every VM the fleet's pools hold at that ask, a half-made one included, never
+a document read earlier, since an unlisted request is admitted on that answer while its job acts later; that a job
+refuses a first list's `--repos` for a VM that exists by the time it runs is the card's that makes `deploy` a job kind.
+Until the controller's fleet is opened (the service's `Fleet`, L46) the port takes the opt-in for on and every machine named for one the fleet
+holds, so such a request waits rather than passes. Each later operation on the list (releasing a machine, a credential, a device, a listed
+setting, the controller's upgrade or reboot) adds its row with the card that adds the operation. Jobs ask the list through their gate before they admit: the first
+ask writes the approval, an ID, the canonical operation (its method, verb and arguments, every machine's name, identity
+and VMID, and the device that asked, as canonical JSON), its SHA-256 digest, a 32-byte nonce and an expiry five minutes
+on, and is answered `approval.required` with the ID, the page it is approved on (`https://`, the relying party's ID,
+`/approvals/` and the ID), the method and the digest, in hexadecimal, and a message that a person approves it on the
+page or at a terminal and an agent cannot; a repeat of the request's `request_id` is answered with the same
+approval while it waits, compared on its whole arguments, `then` among them, and with its job once it is approved. A
+repeat that adds or drops `then` while the approval waits is answered `approval.then_differs`, with that approval: a
+sign-in follows the job only as the approval names it, never by a second approval or a chain the person did not see,
+and `signin.start` signs its machines in after. A request no person's device made, a schedule's, is
+refused `approval.unattended`, never run. The challenge, SHA-256 of the nonce and the digest, is never stored:
+`approval.get` gives the page the operation and fido2's options, the challenge made from the digest recomputed from the
+stored operation. `approval.approve` takes the assertion as it arrived, a string the page relays unread, and in one
+transaction of the store the check, given only that string and the approval's row, sweeps the approvals that expired
+unsigned (an approval that expires leaves nothing), refuses an approval consumed or unknown, recomputes the digest from
+the stored operation and refuses a row whose digest differs (else a row rewritten with its digest kept would admit the
+other operation), makes the challenge from that recomputed digest, and verifies the assertion with fido2 2.2.1's
+`Fido2Server` against the passkeys of the store's own computers not revoked, with user verification required and one
+exact origin, `https://` and the relying party's ID, compared whole (fido2's default `verify_origin` takes another port,
+a subdomain, `:443`, a trailing `/` and upper case); it refuses client data whose `crossOrigin` is not false, which
+fido2 never reads, and an assertion without both user presence and verification. A verified assertion is spent whatever
+follows: from there on the approval's nonce is replaced in the same transaction, so that where the approval stays
+pending the same bytes are refused for the challenge (the page asks `approval.get` again and the person touches again),
+never as `counter.not_rising`. fido2 does not compare the signature counter, so the check does, after the signature: it
+accepts a count that rises, or 0 where 0 is stored (a synced passkey keeps 0, and then the consumed approval and the
+nonce refuse a replay), and refuses any other as `counter.not_rising`, leaving the approval pending and the stored count
+as it was, with an audit row naming the passkey; the attention list shows that passkey, while it is not revoked, as one
+whose count did not rise (two approvals sent out of order or a restored key do that, and so does a copy that ran ahead,
+which shuts the original out): where neither of the first is so, revoke it and enrol it again. Then the counter is
+stored, the job admitted through jobs' own admission under the asking device, the approval consumed and its audit row
+written, all of it in the one transaction; a job that is not admitted (`lock.held`, say) is audited, its count stays
+stored and the approval stays pending under its new nonce. The job is given what the person approved: its `inputs.json`
+holds the approval's ID and the machines approved, by name, identity and VMID, beside the stored arguments, and an
+approved `vm.destroy` runs confirmed, the approved names its `confirm`; the identity and VMID are written for the job to
+hold each machine to, a check no code makes yet (L21c's, whose `destroy` job reads them). The device that asked
+reads its own approval by its ID with `approval.read`, an ordinary argument and no audit row: while it waits, its
+operation, digest, page and expiry; once given, `approved` with the job and its state; an ID never made, expired
+unsigned or another device's alike `approval.unknown`, which says nothing of which (an agent polls with it, as X22's
+Claude Code did, and never approves). A `vm.destroy` that names no VM is refused `approval.unnamed`
+at the ask, before any passkey is asked. `vm.destroy` carries `confirm`, the machines' names as a person typed them:
+with the request from a person's device, never from an agent's, whose approval asks the person for them; a name that
+differs is refused `confirm.differs`, which names none, since a name typed is the caller's word. `approval.get` and
+`approval.approve` answer a computer's page alone. A passkey is registered for a computer alone, resident and with user
+verification required, at the same exact origin, and once. The weaker point of item 8, approvals, in the design's
+review: the process that verifies is the one that serves the page, so a bug in the page's request handling could reach
+the check; the check computes nothing from the page but the string it relays and the names a person typed
+(`tests/unit/test_control_approvals.py`). fido2 comes with the group `control`, which `just install` syncs
+([§13](../toolchain.md)), so the cases that verify run wherever the add-on lands.
+
+Claude's sign-in is a resource of the service's, `lib/claude_vm/control/service/signins.py`, finished from any device.
+`signin.start` names a machine; in one transaction of the store, once the caller is checked, it refuses a name no
+machine has (`signin.no_machine`) and a machine whose attempt is still starting, waiting or completing (`signin.taken`,
+naming that attempt), each refusal audited, admits a job that holds the machine exclusively (`jobs.machine`, the lock
+a sign-in's jobs take, which a job of another kind takes too where it must not run beside a sign-in), and writes the
+attempt `starting`, all of it or none. While a job holds the machine, the complete's own while it ends among them, the
+start waits, `Signins.wait` seconds at most and then `lock.held`, as a code does. The
+job's work, `lib/claude_vm/control/job/signin.py`, leaves claude waiting on the machine through the keeper
+([§16.10](10-guest.md)), in its transient unit as root or on 2.x's pipe, and says each state the keeper enters as a
+`signin` event, never the code; the service follows that job's events alone, each held to its form (the page and the
+full page held whole to claude's `PAGE_PATTERN` and its `URL`, the unit, its invocation, the start's time and the login
+file's identity that a later end is judged by, under `held`), and moves the attempt only from the states that job acts
+in, so a late event of the start's job never moves an attempt its complete's job holds. The link every device shows,
+the phone's among them, is the page claude printed, which needs no port; the forward's port is the full page's, for a
+computer's forward alone. The attempt's state is the service's record and never systemd's, since a collected unit
+leaves only its journal: `waiting` with its expiry, the attempt's start by the service's own clock plus the keeper's
+limit on claude's whole life, rounded down, so never later than claude's own end, and `expired` once that clock passes
+it, read from nothing on the machine; `failed` with claude's words, or with its job's end where the job said nothing
+more; `signed_in` where the keeper said so: claude said it signed in (its exit 0 on the pipe, its words in the unit)
+and the probe found its login, or the unit ended unread and the login file changed since the start. `signin.complete` names a waiting attempt and carries its code. It waits, `Signins.wait` seconds at
+most and then `lock.held`, while a job holds the machine, the start's own while it ends among them; then one
+transaction admits the completing job and moves the attempt to `completing`, the service puts the code at the key
+holder as that job's input (`input.put`, on a connection of its own) and starts the job, which takes it once and hands
+it to the keeper's writer on standard input alone. A put that fails starts no job: the job is closed unstarted, the
+attempt waits again under its start's job, and the refusal, `signin.unsent`, says the code was not sent. The code is
+in no row, audit row, job argument, event or log of the service's, and the API's errors never say it back. A code
+claude refuses ends claude at once, and the attempt `failed` in claude's words with `signin.start` offered again; a
+code posted to an attempt that is not waiting is refused `signin.not_waiting` with its state, unsent, and no job waits
+on a person. A computer and the page start and complete an attempt; an agent starts one and never completes it.
+`Signins.then` wraps only a job-starting operation whose verb names machines (else `ValueError`): the operation takes
+`then: signin`, refused at once (`<method>.then:value`, an argument's error) where the request names no machine or an
+empty list, and once its job has succeeded starts an attempt for each machine it names, with nothing held between the
+two, a repeated request's chain watched once. `then` is what follows a job and never its argument (`jobs.owned`): the
+job's row, its inputs and a repeat's comparison with a job hold the arguments without it, while a request that waits
+for an approval keeps it in the operation the person approves, under its digest, and the job `approval.approve` starts
+is followed as the request's own would have been, an attempt started for its machines as the device that asked, never
+the one that approved. Once the job is approved, a repeat that adds `then` is answered with the job and starts the
+sign-in, as a direct create's repeat does: that grants nothing, since `signin.start` is on no approval list and every
+device that may ask a create may start a sign-in itself. Which
+machine a job reaches and how (its address, the fleet key, the sudo password) is the work's `reach`, which the cards
+that give the controller its fleet fill (`tests/unit/test_control_signins.py`).
+
+The service's entry is `lib/claude_vm/control/service/main.py`, one process started as `--name <the control VM's full
+name> --release <its release>`. It makes no socket of its own: it takes the API's and the page's from systemd by their
+socket units' names (`LISTEN_PID`, `LISTEN_FDS`, `LISTEN_FDNAMES`), each a stream socket of the file system and
+nothing else handed, since `uvicorn --uds` would make the page's socket and then set it to 0666. On one event loop
+it serves the API's JSON-RPC on the first and the page's application on the second through uvicorn, with h11 alone, no
+WebSocket, no lifespan, no proxy headers taken and its own signal handling left to the service, sends `READY=1` once
+both listen, and at SIGTERM says `STOPPING=1` and ends the page's streams as the stop begins, so a page left open
+costs the stop no grace, then closes both sockets without removing either path. A part that cannot start (a socket
+handed that is none, a store it cannot use, an account the controller's role did not make) is said in one line, and
+the service exits 1. One function composes the service's parts (the
+store, the audit trail, the key holder's side, the jobs and their units, the scheduler, the health record, the API and
+admission), which the cards that wire more into it extend. It also makes each kind's operation and joins each kind's
+grant, the sign-ins (start and complete, their attempts heard again by `recover` at each start), the approvals and
+the attention list, whose marks are forgotten after each status read that succeeded with every host landed, and at
+the start where the newest read that succeeded did, or none has, so a host unread keeps its machines' dismissals across
+a restart too (L46). It refuses to start where an operation starts a kind
+the job's table (`job/main.py`'s `WORK`) has no work for, or `granting` no grant, so a kind left out is said at the
+start, never by a job. The start puts the rows through the scheduler's `keep`, and again each time the `Fleet` says it
+may have changed (its `changed`, which suspends until then and raises nothing, awaited by a task of the service's
+own, never a tick's operation, each round a second long at least, so a change said at once or a fault neither ends
+the watch nor holds the loop): with the fleet's
+hosts read, the renewal's, and the status read's and each host's images' where there is a host, an empty fleet
+dropping them; with the machines the App's opt-in mints for read, one mint row each (`github.mint.` and twelve hex
+digits of the identity's SHA-256), and `drop` removes a machine gone, never with a list it could not read. Two ports are left to what opens the controller's fleet, which no card has
+built yet: the service's `Fleet` (its hosts, each host's settings for a status read worked out at the ask, the machines
+a request names, the opt-in and machines the approvals list reads at each ask, the identities the App mints for, the
+seed route, the machines an editor device opens, its changes), `Unopened` until then, which puts no row, refuses a
+status read (`status.unopened`), gives an editor no machine and reads the fleet as unread, so each request the
+approvals list names waits for a person; and the job's `Reach` (a machine by its identity, refused where the name
+asked is not its, as a layer-2 step context; the running machines; the fleet's scopes and `github_app`; the hosts
+opened), each kind's own refusal until then; what the production reach holds is card L46a's. The App's making
+(`credentials.app`) is wired as a job, its grant, work and plan, its settings its own `unsettled` until that reach
+gives them; how a browser reaches its page is L46a's too. Neither the vault nor a machine's
+identity is on the controller: a host's settings for the read and a machine's resolved settings come with that
+fleet (`tests/unit/test_control_wiring.py`). The key holder keeps the device table in memory only, so the
+service gives it the devices not revoked (`devices.set`; it reads a device absent as revoked, so the table never grows
+with the revoked) on every connection it makes to it, holds one connection open from its
+start and makes another after the key holder ends one, so a key holder started again is given the table at once; a
+revoke the key holder was not told within its bound is followed by the table on a connection of its own
+(`lib/claude_vm/control/service/holder.py`). A device may have no SSH key, a phone that only uses the page, and is then
+left out of the key files; a device that uses the page has its tailnet node's stable ID, which only a `computer` may
+have (a phone is one), unique among the devices not revoked, so a revoked phone's node can be enrolled again
+(`tests/unit/test_control_service.py`, `tests/unit/test_control_store.py`).
+
+The page's shell is `lib/claude_vm/control/service/page/`. The guard is plain ASGI middleware around the whole
+application: a request is admitted only where it holds one `X-Forwarded-For`, an address, and one `X-Forwarded-Host`,
+the control VM's name, as Serve sends them, and `tailscale whois --json` for that address, run as a child within a
+bound, names a node of a person's (a tagged node, `tagged-devices`, or one with no login is refused) whose stable ID
+is a device's not revoked, looked up at every request, so a revoke holds at once. Only a clear answer is kept 60
+seconds, a node or `peer not found`; any other failure is asked again at the next request. Every
+answer, a refusal too, carries the policy headers (a content security policy of the page's own origin with Trusted
+Types required, `nosniff`, no referrer, the opener and resource policies of the same origin, passkeys to the page
+alone, `no-store`). A session is a random token in a `__Host-` cookie (`Secure`, `HttpOnly`, `SameSite=Strict`,
+`Path=/`, twelve hours), stored by its SHA-256 with its device and the node it was made from, and a request is its
+session's only from that node, its device being that node's. A POST is taken only with the exact `Origin`, `https://`
+and the name, and `Sec-Fetch-Site: same-origin`, and its own content type; nothing changes on a GET; a body is at most
+64 KiB. Every method the page asks is served by `Api.dispatch` under the session's caller, so admission's refusals and
+their audit rows hold for the page as for the socket. A value posted for the key holder, a secret or a job's input, is
+handed to its `secret.put` or `input.put` only where the key holder's own table of methods by device kind gives the
+session's device that method (the service reaches the key holder under its own role, so the key holder's check by kind
+never runs for the page), and kept in no row, log line or audit row: the act's row names the secret, its value never;
+a refusal is answered in the API's error shape, and a failure's type name given to the service's fault line. A job's
+events stream as server-sent events written by hand from the follower in the same process, admitted as `job.follow`
+is: a retry, numbered frames, a heartbeat every 15 seconds as a real event, and the job's end with its state, resumed
+from the browser's `Last-Event-ID`, or else the query's `after`. A stream is held under its device as the bridge's
+connections are, so a revoke ends it at once; it asks for its session again at each heartbeat and ends, with no end of
+the job's, once the session no longer admits it (an expiry); and a device holds at most 8 at once, the next refused
+with 429, so one device's tabs never take uvicorn's 64 connections from the rest. One Jinja2 environment serves
+every template, autoescape on whatever a template's name and an undefined value an error, and no template marks a value
+safe or puts one in a script, a style, an event or style attribute or a URL (`tests/unit/test_control_page.py`). The
+page has no screen of its own yet: those are the cards after it.
+
+The updater is `lib/claude_vm/control/updater/updater.py`, root's one program the service may ask: systemd hands it each
+connection to the updater's socket (`names.UPDATER_SOCKET`), and it answers only a peer the kernel says runs as the
+service's account (`SO_PEERCRED`). From that connection it reads one JSON line, a request of five (`update` to a release
+by its tag, `reboot`, `restart` of the service, `report`, and `keyfiles`, below), and answers one, its refusals in words of
+its own that never copy the request. It runs on the distribution's `python3 -I -S`, never a release's environment, so a broken release
+cannot break the program that replaces it: it imports the standard library alone and reads `names.py` by its path, in
+the folder above its own; for `keyfiles` alone, through its check, also the package `claude_vm` (below). A release is checked as the base's `install` checks one ([§16.3](3-cli.md)): a fresh clone of
+the tag with no hook run and nothing checked out, its HEAD the tag's commit, and the tag an annotated one with an SSH
+signature, by a key the root-owned signers file (`names.SIGNERS`, the updater's own and writable by no other) allows
+under git's namespace, under the name it was signed with, since `git verify-tag` alone passes an older signed tag under
+a newer name; git's other verifiers are pinned to one that refuses. Only then is the tree checked out and renamed into a
+folder of its own under `names.RELEASES`. What root then runs the signature covers only through the release's
+`uv.lock`: `uv`, its wheel for the machine fetched over HTTPS and held to the lock's SHA-256; the Python 3.14 uv
+installs under `names.PYTHONS` and the group `control`'s packages, held by `--locked` to the lock's hashes; and the
+release's own Python, which says where its store is and at which format. So the releases' folder, a kept release, the
+Pythons' folder and uv's cache (`names.UV_CACHE`) must each be root's alone, writable by no other, or nothing of them is
+used. The release's record, release.json, is written last, so a folder with no record is no release. Before anything
+is switched, the release's own Python reads its `plan` (of its `install.py`, below), for the inputs the role keeps in
+`names.INPUTS` (every input of `plan` but the release, systemd's version and the file system `/run` lies on, the
+control VM's name among them), the systemd that runs and `/run`'s file system, which the updater reads from the
+kernel's table of mounts as the role reads it with `findmnt`; a plan that cannot be read, or names a unit, a file of
+the tree or a folder out of its form, refuses the update. So does a plan that differs from the one the running
+release's own Python makes for the same release from the same inputs in anything but what an update applies, the
+units' texts and the tree's and the restarts' lists (`updater.differs`): its files, folders, accounts, groups,
+packages, repositories (each vendored key by its SHA-256, which the role checks before it writes the key) or the
+units it starts, the `.pth`, the signers file, a unit's or a tree file's path or mode, or a unit it drops. Those are
+the role's alone, so the refusal names them and `aw control`, before the mark and with nothing changed, and an update
+never leaves a controller half on a release; a release this update fetched is removed. The running release must be
+root's alone too, as root runs it for its plan, and walked so before its Python runs: each release's Python lies in
+the release or in the Pythons' folder, each folder down to it root's alone. A version that is no release tag, the
+running one's included, is refused, as no order places it. The link `names.CURRENT` is switched by one rename, and the
+plan applied, once every folder written into and every file read is root's alone, each file root's and written beside
+the old one by one rename where it differs: the tree's files from the release's `lib/`, the `claude_vm.pth` in its
+environment, its signers file where the release is newer than the one before (a step back to a kept release trusts no
+key the newer one retired), then every unit, with a daemon-reload where
+systemd holds an older text of one. Then each unit that runs from the release, and OpenSSH's agent, whose process
+started before its unit was written is restarted by one `try-restart`, the agent first, by the role's own rule (below):
+one that was stopped stays so, and none is stopped, which would empty the key holder's descriptor store. A request
+waits, or is refused, while an instance of `names.JOB_UNIT` is in any state but inactive or failed, asked again before
+the switch, and one request runs at a time (a lock in the releases' folder). A version older than the one that runs is
+taken only where it is the release kept: two are kept, the one that runs and the one before. Going back to it, where the
+store has since moved to a format that release does not read, stops the service and both its sockets in one call, puts
+back the store's copy at that format, which the store made before it migrated, switches, applies the plan, then starts
+them again and restarts the rest. Each step leaves a release on a store it takes, its own or an older one, which it
+migrates forward at its start: never a release on a store newer than it reads. The store and its copy must be the
+service's account's, one link each, and its folder is that account's, so root does it by descriptors alone, never
+through a link: refused while the store's journal stands, a write cut short that only the store's own release rolls
+back; the folder and both files opened without following one, a copy an earlier crash left removed (a regular file of
+that form alone), the new file made 0600, given the store's owner and mode, filled and synced, then one rename. With no
+such copy it is refused, since writes made under the new format would be lost; where the stop, the put-back or the
+switch fails, the units are started again, the release that ran on its store, the mark removed where it is this run's
+and kept where a crash's, whose plan is not yet applied; where the plan fails they are started and the mark is kept, so
+the next update finishes it. The prune that follows a switch keeps the release switched to, the
+one before, and any release a unit file of the product's still names a folder of, so it never takes the folder a unit
+runs from. An update marks itself in the releases' folder before it stops or switches anything and removes the mark once
+started; `report` says whether a mark stands. A crash at any step leaves a release on a store it takes, but a service
+runs again to ask only once something starts the units: where the updater alone dies between its stop and its start,
+nothing of the updater's own does, only a reboot, which starts the sockets, or what L17's units add. The next `update`,
+of the release a crash left running or of the one it was going to, finishes the mark, never "nothing to do", and
+sweeps a copy a crash left either way (`tests/unit/test_control_updater.py`, the `controller` scenario's two updates).
+`keyfiles` takes the service's lines for
+the bridge's and the jump's key files, both and no other path, in one line of a mebibyte at most where the other four
+take 4096 bytes. Every line is held to its one form by `check` of `lib/claude_vm/control/service/keyfiles.py`, read by
+its path from the folder above the updater's as `names.py` is, and for this request alone, so a check that cannot be
+read stops no update. The check imports `claude_vm`, `claude_vm.control` and their `names.py` by `sys.path`, from the
+tree four folders above its own real path, so the installed tree is `claude_vm/control/` with `names.py`, `updater/`,
+`service/` and both `__init__.py` files: root reads it only once each folder from that tree's top down to the check's,
+and the check and the three files it imports, are root's alone, writable by no other, and then reads their source
+alone, as it reads `names.py`: no bytecode is read or written (`sys.pycache_prefix` at a path that cannot exist). One
+line out of form refuses the whole, nothing written. Each file whose text, owner, group or mode differs is then made
+beside it, the jump's first, in a folder root's alone, root's, the group of the account that logs in with it (the
+bridge's, the jump's) and 0640, set before one rename and never a temporary file's 0600; a file already so is left. A
+write that fails between the two leaves the bridge's file old, never the jump's, whose line has no second gate (admission
+refuses a revoked device's attach), and the answer names the files written. One write of the key files runs at a time, by a lock in their folder, never the
+releases': a second request at once is refused, never run twice, and an update under way holds no revoke's rewrite
+back. Each lock is a file of its folder that only root may open (0600, root's), never the folder itself, which any
+account that may read it could lock (`tests/unit/test_control_updater.py`).
+
+The controller's upkeep is `lib/claude_vm/control/upkeep.py`, the text of each file the controller's role writes for it,
+and the updater's `patch`. **The interpreter** is patched by a weekly timer (`names.PATCH_TIMER`, randomised by six
+hours, caught up after a boot) whose one-shot unit runs the updater with `patch`: once no job runs it takes the
+releases' lock and runs the running release's own `uv python upgrade 3.14`, so the environment, made against `3.14`'s
+minor link, follows the patch with no rebuild. A patch newer than that `uv` knows comes in uv's own downloads file,
+published as `python-downloads.json` at a tag `python-<date>` of the release's repository, signed and checked as a
+release is (a fresh clone, `git verify-tag` against `names.SIGNERS`, the tag's own name); the newest such tag is taken,
+each of its builds must name a SHA-256 of 64 hex digits and an HTTPS address, since uv installs a build with none
+unchecked, and the file is handed to that `uv` with `--python-downloads-json-url` in a second upgrade, run after the
+plain one. The file replaces uv's own list, and uv never moves down, so an old tag stops no patch the release's `uv`
+knows. The maintainer publishes such a tag on an orphan commit that holds the file alone, never on a commit of `main`
+(the file map would refuse the file there, and each controller's clone would fetch the whole tree), and the file names a
+build for every architecture a controller runs, since a controller whose build it lacks takes nothing from it. uv runs
+with `UV_PYTHON_INSTALL_BIN=0`, in the updater's environment too, so no link is written in root's home. A running
+service keeps its patch until it is restarted (the children it starts already run the new one), and needrestart does not
+see a patch: `report`'s `restart` names the product's active units whose main process, read from `/proc/<pid>/exe`, runs
+a patch under `names.PYTHONS` the minor link no longer points to, and those that `needrestart -b` lists
+(`NEEDRESTART-SVC`) as running a library an update replaced. A job's instance is never named there: a job runs its patch
+and its libraries until it ends, and its next start takes the new ones. **The system** patches itself by
+unattended-upgrades as Ubuntu ships it, from the security origins, with the periodic runs on and no automatic reboot
+(`names.UNATTENDED`); needrestart's one line (`names.NEEDRESTART_OVERRIDE`, in `names.NEEDRESTART`) leaves every unit of
+the product to the product, a job's instance among them, since its restart would end the job or seal the store. **The
+firewall** is one nftables table of the product's own (`names.TABLE`), in one file (`names.FIREWALL`) that declares,
+deletes and defines it in one transaction, so a second load replaces it; its unit (`names.FIREWALL_UNIT`), before the
+network, checks the file with `nft -c` before each load and on stop deletes that table alone. Nothing loads it through
+`nftables.service`, whose start and stop flush every table, Tailscale's chains too, which `tailscaled` does not put
+back. Input is dropped but for loopback; established and related traffic, which lets in ICMP's errors (unreachable, too
+big, time exceeded, parameter problem) for every flow the controller has; SSH and echo of both families on `tailscale0`
+and on the one interface the owner may name; IPv6's neighbour solicitations and advertisements on every interface, which
+conntrack does not track; and router advertisements, multicast listener queries and WireGuard's port on every interface
+but the agents' bridge. No other ICMP type is taken, so nothing answers on the bridge (no echo, no timestamp, no
+listener report) and no agent there gives the controller a route. Tailscale's own chains never touch the table, nor its
+restart, and Serve needs no rule, its traffic taken in `tailscaled`'s netstack before any kernel hook. `report` says
+whether the table is loaded, by nft's word, and `"none"` where no firewall is installed by design (no `names.FIREWALL`,
+on a machine not the product's own), so that a missing table is never taken for one; the health record carries that and
+the units to restart from the updater's report, asked on its socket (`tests/unit/test_control_upkeep.py`,
+`test_control_updater.py`).
+
+The controller's install is `lib/claude_vm/control/install.py`, plain data the controller's role, `roles/controller/`,
+applies through its one lookup: nothing of it is written in the role. It first reads the file system `/run` is on
+(`findmnt`), and the plan refuses, naming it, where that is no tmpfs, since a job's runtime directory is there. The
+packages (the TPM's three libraries,
+`nftables`, `needrestart`, `polkitd`, `openssh-server`, Tailscale and `gh` from their apt repositories, each with a
+vendored key the base's roles hold too); the five accounts and their groups as `names.py` gives them, each home `/`, the
+bridge's shell `/bin/sh`, which runs its forced command; every folder root's alone, but the jobs' folder,
+`aw-service:aw-job` 2700 as the starter asks; the tree the updater reads its check and `names.py` from, under
+`names.TREE`, root's alone, copied from the release, with the bridge's forced program, which a wrapper runs under
+`python3 -I -S`; a `claude_vm.pth` in the release's environment, which holds no package of its own (`package = false`);
+the signers file; `sshd`'s drop-in, with no `AuthorizedKeysCommand`, the bridge's and the jump's key files and blocks,
+checked by `sshd -t` and then asserted per account by `sshd -T -C user=...`, as `sshd` will apply it; the upkeep's
+files; the ARP setting on the agents' bridge; the polkit rule that lets the service stop a job's unit alone; and every
+unit of `names.UNITS`, each socket named for the program that takes it by `LISTEN_FDNAMES`. Each apply reads the
+machine, never what its run wrote, so a run that stops part way is finished by the next (review 523). The firewall's
+reload runs every time, loading its file into the table in one transaction, as a start does nothing to the active
+oneshot, and is reported changed where the loaded table changed; `sshd`'s runs every time too, reported changed where
+`sshd` last started or reloaded before its drop-in's write, as it shows no configuration it holds. Systemd's units are
+reloaded where it holds an older text of one (`NeedDaemonReload=yes`), and the ARP setting is applied where the bridge
+holds another. A service whose process started before its unit's write is restarted where it runs, never stopped:
+OpenSSH's agent first, then the service and the key holder, which run from the release, so the key holder's descriptor
+store is kept. The key holder is `PartOf=` the agent, so any restart of the agent, the role's, a crash's or one by
+hand, restarts it after and it loads the key again, and a stop of the agent stops it too. The agent's unit counts as
+started only once its socket exists, since the key holder loads into it at its own start. A changed socket unit, and a `ListenAddress` `controller_listen` adds, apply at the next boot: the role
+restarts no socket, which would drop the connections the service holds, and Ubuntu's `sshd-socket-generator` carries
+`ListenAddress` to `ssh.socket` only at a daemon-reload and a restart of the socket; the kick resets the service and its
+sockets before it starts them (X31); a job's unit takes `PrivatePIDs=yes` on systemd 257 and later. The role's variables
+are no fleet setting: `lib/claude_vm/fleet/passthrough.py` leaves the add-on's roles out of its table (`ADD_ON`), and
+its page is generated beside the base's. The role writes every input of the plan but the release, systemd's version
+and the file system `/run` lies on, which the role reads at install and the updater at each update, into
+`names.INPUTS`, from which the updater applies four parts of the plan after each switch (above): its units, the tree,
+the `.pth` and the signers file. The rest of the plan, its files, folders, accounts, groups, packages, repositories
+and the units it starts, is the role's alone, run by `control`, and the updater refuses a release that changes it, the
+form of an applied part, or drops a unit, before its mark. What the role's apt tasks write is the plan's too: the
+package that manages a repository, each repository's component and architecture, and its key's SHA-256
+(`tests/unit/test_control_install.py`, `tests/unit/test_control_updater.py`, the `controller` scenario).
+
+The key holder is `lib/claude_vm/control/keys/service.py`, one process behind the key holder's socket, framed as the API
+is (one JSON-RPC 2.0 request a line, at most 262,144 bytes), with an error table of its own that never says the input
+back. A verb is admitted by the peer's account, read when the connection is accepted: the service may unlock, put a
+secret, put an input, ask the state, lock, give the devices, revoke one, and open a grant for one job (its ID, its kind,
+its target and its unit) or end one; the bridge may unlock, put a secret and put an input; root may add and remove a
+slot and re-key; and none of the service's or the bridge's verbs answers with a value. The bridge's first line on the
+socket is its attach, as on the API but by the device's name alone (the bridge's account can read the key file, so its
+fingerprint would add nothing), never answered: the device it states must be one the service gave the key holder
+(`devices.set`, at the service's start, and `device.revoke`, from a hook admission's revoke calls before the key file is
+rewritten, the rewrite made whether or not the hook raises), known and not revoked, or the connection is closed, and
+nothing is read before it; the device's kind narrows the three verbs (a computer all three, an agent an input alone, an
+editor none), and a revoke, or a device left out, closes its connections; a put or an unlock checks its peer again once
+it holds the store, and an unlock once more after its passphrase opens the identity and before the identity is held, so
+nothing lands after a revoke. What a person types on a device, the bridge relays to the key holder, never through the
+service; a value posted to the service's own page reaches it through the service's `secret.put` and `input.put`. A job's
+account may only redeem a grant, and only from the unit `grant.open` named, an instance of the job's template as the
+system manager names a socket's per-connection instance (which instance runs which job is the service's to say): the
+peer's control group, found by its pid as the connection is accepted in the `cgroup.procs` of each unit under the jobs
+slice, never in `/proc/<pid>/cgroup`, which the key holder's `ProtectProc=invisible` hides from it (experiment X13), is
+compared whole with that unit's path under the jobs slice as the system manager makes it, so another job's unit, or a
+user manager's unit of the same name, is refused.
+A grant is redeemed once, on the job's own connection, never a socket the service opens and passes on, since a socket's
+peer is the account that connected; the service ends one never redeemed. On that connection the job gets the names its
+kind and target allow (the status read job's kind: the audit token of any host and the probe key, a table of data in the
+module), takes an input once, and, where its kind allows, puts a secret, has a JWT signed or takes the store's
+ciphertext. The grant ends with the connection, and what is left on the input shelf for its job (held in memory, each
+input with a life of ten minutes) is dropped. Every release, every refusal on a grant (an unknown verb too, logged
+without its name) and each grant's open, redeem and close is a line of the release log, an append-only file of JSON
+lines in the key holder's state directory, a regular file at 0600 opened without following a link (any other is refused,
+and nothing is released), with the time, a digest of the grant (never its ID, which is a capability until redeemed), the
+job, the kind, the name, the version and the verb, never a value. Wrong unlocks are counted per slot in a file, each
+doubling the wait from one second to fifteen minutes, so a restart keeps the wait; unlocks run one at a time, an unlock
+asked during the wait is refused without being tried, and a count of no form is the longest wait. The store is
+`lib/claude_vm/control/keys/store.py`: one JSON document, each secret its own age ciphertext of its name, version and
+value, sealed to the store's own recipient (the public half of a key of its own, never the vault's), kept in clear so a
+put works while sealed: the one module that keeps a public half, on the owner's answer of 2026-12-07
+(`tests/unit/test_aw_fleet_sealed.py`'s scan names it and counts its uses). The recipient is never printed, logged or
+sent in an answer, an export sending the document without it. A writer of the file, the key holder's account or root,
+which the key holder already trusts, could while it is sealed replace a value, put an older value or slot back (a
+rollback is a replace), or change the recipient so that the puts after are sealed to a key of its own; it reads no value
+put before, and the next unlock finds a changed recipient and says so as the store tampered with, never as a wrong
+passphrase, and counts nothing. A put that would take the document past 1 MiB is refused. A ciphertext moved to another
+name or version is never released; the identity is wrapped by each slot's secret in the same document, so a re-key,
+which seals every secret again and keeps the passphrase's slot alone, is one atomic write (refused while the machine
+slot exists, below). Its names are the vault's
+closed list and the add-on's own, the audit token and the probe key; age, the names' checks and the atomic write are the
+base's ([§16.9](9-fleet.md)) (`tests/unit/test_control_keys.py`).
+
+The machine slot, `lib/claude_vm/control/keys/slots.py`, lets the key holder open the store at its start with no person:
+a slot whose secret, 32 random bytes, systemd hands the key holder's unit as a credential. Root makes it while the store
+is unsealed: `systemd-creds encrypt` seals the secret to the host's key file and, wherever the kernel's TPM device
+(`/dev/tpmrm0`) is there and `has-tpm2` says `+driver` and `+libraries`, to the TPM too (`--with-key=host+tpm2
+--tpm2-pcrs=`: no PCR bound, where systemd 255 would bind PCR 7 by default). It is never `auto` and never judged by
+`has-tpm2`'s exit status: on a VM without UEFI firmware, as the control VM is, `has-tpm2` says `partial` and exits 1
+with a working TPM, and `auto` then seals to the host's key alone without a word (experiment X33). A TPM whose libraries
+are missing is refused, never sealed past; with no TPM the slot rests on the host's key file alone. The key is read back
+from the credential's header (its first 16 bytes name the key's type), and a credential on another key than the one
+named is refused. Then the slot goes into the store, the key is recorded in a root's file the health record reads
+(`none` where no slot is made) and, last, a drop-in of the key holder's unit names the credential in
+`ImportCredential=`, which finds it by name in systemd's credential store, so the drop-in exists only while the slot and
+the credential do; a removal takes the drop-in out first and the credential last. A make that fails takes out what it
+wrote, the slot included, and tells systemd again once the drop-in is out; one where a slot is there is refused. A
+credential that no longer decrypts (the VM's TPM state or the host's key lost) is passed over by `ImportCredential=` and
+the key holder starts sealed, for the passphrase, where `LoadCredentialEncrypted=` would fail the unit's start (status
+243): so it was in a user's manager on systemd 259; 255's user manager searches no credential store of the user's, and
+the system manager's case is the add-on's scenario. The key holder refuses a re-key while the machine slot exists
+(`slot.machine`), since a re-key keeps the passphrase's slot alone: root takes the slot out, re-keys and makes it again.
+At its start the key holder opens the store by the machine slot where the credential is in its credentials folder, and
+otherwise by the identity systemd hands back from the unit's descriptor store: under "ask me after every restart" (no
+machine slot) the key holder, once unsealed, keeps its identity there, a sealed memory file sent on the unit's notify
+socket, and takes it out at a lock or once a machine slot exists, so a restart of its own needs no person, and a unit
+that failed, whose store systemd empties, does. A lock that cannot take it out is answered with an error (`store.kept`),
+the store sealed but its identity still systemd's for the next start. Under the machine slot a lock lasts until the key
+holder's next start, which opens the store again by the slot (`tests/unit/test_control_slots.py`).
+
+The fleet key lives in OpenSSH's own agent, run under the key holder's account behind a socket no other account reaches,
+and a job reaches it only as signatures, through the relay, `lib/claude_vm/control/keys/relay.py`: the key holder's
+second listener, on the agent socket the job's unit names as its `SSH_AUTH_SOCK`. The relay holds no key and does no
+cryptography. It reads a length, capped at 256 KiB, and a type; forwards request identities, sign request and two
+extensions, the session bind `ssh` sends and `query`, to the agent, on a connection of its own for each caller; and
+answers anything else, an add, a remove or a lock above all, with failure. It forwards nothing while the store is
+sealed, whatever the agent still holds, and nothing but to a peer of the job's account from its own unit under the jobs
+slice, found as a redeem finds it, while that unit holds a redeemed grant of a kind that may sign (`Allowed.agent`; the
+status read job's may not, its probe key being its own agent's). Where the kernel gives the peer's pidfd
+(`SO_PEERPIDFD`, Linux 6.5), a peer whose process ended before its unit was read is no unit's, so a pid reused in
+between names none. Each signature and extension is a line of the release log with the unit, the grant, the key's
+fingerprint and, for a signature, the fingerprint of the host key its hostbound request names, written before the
+agent's answer is sent on: a log that cannot be written sends nothing on and is a fault. A refused connection is one
+line, its refused messages counted in it. The key, the store's `fleet_ssh_key`, goes to the agent on `ssh-add -q -`'s
+standard input, in a session of its own with no terminal: at an unlock, at a start that opens the store, at a put of the
+key while unsealed, and at the service's `agent.load`; an agent that holds another key is emptied first. It is held to
+one `-h` for each host filed in the key holder's own known-hosts file, `known_hosts` in its state directory, which no
+job's account can write, read without blocking or following a link and only as a regular file of the key holder's or
+root's (a wildcard loads nothing, and a second add replaces the first's hosts), and is not loaded while no host is
+filed. Nothing files a host there yet: L18's deploy files the host key its worker takes at first use through a verb of
+the key holder's, never a job's write, and asks `agent.load` before its first login to that VM. A lock empties the agent
+with `ssh-add -D` (SIGUSR1 kills OpenSSH 9.6's agent), and so does every start that comes up sealed, since the agent
+outlives a key holder that failed; a lock that cannot empty it still seals the store and answers `agent.kept`, and an
+unlock whose agent did not take the key answers `unlock.unloaded` (`tests/unit/test_control_relay.py`).

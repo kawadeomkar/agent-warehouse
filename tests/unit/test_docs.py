@@ -20,6 +20,8 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import html
+import ipaddress
 import os
 import re
 import shlex
@@ -46,6 +48,8 @@ ROOT_PAGES = ["README.md", "CONTRIBUTING.md", "SECURITY.md", "CLAUDE.md"]
 # Each area's rules beside CLAUDE.md, which Claude Code loads by their paths: globs (CLAUDE.md, "Each area's rules").
 RULE_FILES = sorted(str(path.relative_to(REPO)) for path in (REPO / ".claude" / "rules").rglob("*.md"))
 LINK = re.compile(r"(?<!!)\[[^\]]*\]\(([^)\s]+)\)")
+# A picture a page shows, ![alt](path): LINK leaves it out, and the root pages' are resolved as their links are.
+IMAGE = re.compile(r"!\[[^\]]*\]\(([^)\s]+)\)")
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 CODE_SPAN = re.compile(r"(`+)(.+?)\1", re.S)
 # A repository path as the wiki names one in a code span: no space, no placeholder, no glob.
@@ -106,8 +110,8 @@ def _prose(text: str) -> str:
     return re.sub(r"```.*?```", "", text, flags=re.S)
 
 
-def _links(page: Path) -> list[str]:
-    return [t for t in LINK.findall(_prose(page.read_text())) if not re.match(r"^[a-z][a-z0-9+.-]*:", t)]
+def _links(page: Path, pattern: re.Pattern[str] = LINK) -> list[str]:
+    return [t for t in pattern.findall(_prose(page.read_text())) if not re.match(r"^[a-z][a-z0-9+.-]*:", t)]
 
 
 @pytest.fixture(scope="module")
@@ -292,6 +296,7 @@ GUIDES_OF_3_0 = (
     "github.md",
     "hosts.md",
     "lost-computer.md",
+    "machines.md",
     "remote-access.md",
     "remote-control.md",
     "runs.md",
@@ -359,18 +364,17 @@ def test_no_page_says_what_3_0_does_against_today_or_the_cutover():
 
 
 FENCE = re.compile(r"^```[^\n]*\n(.*?)^```", re.M | re.S)
-SETTINGS_LINE = re.compile(r"\baw settings ([^\n`]*)")
 SETTING_SET = re.compile(r"--set ([a-z][a-z0-9_]*)=")
 SETTING_NAME = re.compile(r"[a-z][a-z0-9_]*")
 
 
-def _settings_named(code: str) -> list[str]:
-    """The name each `aw settings` of the code is given: its first word that is no option nor an option's value."""
+def _named(code: str, verb: str = "settings") -> list[str]:
+    """The name each `aw <verb>` of the code is given: its first word that is no option nor an option's value."""
     from claude_vm.schema.words import VERBS
 
-    valued = {each.long for each in VERBS["settings"].options if each.metavar is not None}
+    valued = {each.long for each in VERBS[verb].options if each.metavar is not None}
     named = []
-    for line in SETTINGS_LINE.findall(code):
+    for line in re.findall(rf"\baw {verb} ([^\n`]*)", code):
         words = iter(line.split())
         for word in words:
             if word.startswith("-"):
@@ -410,10 +414,106 @@ def test_every_setting_a_page_names_to_aw_settings_or_set_is_one():
         for path, text in pages
         if path.suffix == ".md"
         for code in _code(text)
-        for said, known in [*((name, shown) for name in _settings_named(code)), *_set_named(code, settings)]
+        for said, known in [*((name, shown) for name in _named(code)), *_set_named(code, settings)]
         if said not in known
     )
     assert unknown == []
+
+
+def test_every_secret_a_page_names_to_aw_vault_is_one():
+    """A name a page gives `aw vault` is one of the vault's closed list, after any of its options: a misspelt secret in
+    a command is caught here, not by the person who types it, whom aw would refuse."""
+    from claude_vm.fleet import secrets
+
+    pages = [*_texts("docs"), *((REPO / name, (REPO / name).read_text()) for name in [*ROOT_PAGES, *RULE_FILES])]
+    unknown = sorted(
+        f"{path.relative_to(REPO)}: {name}"
+        for path, text in pages
+        if path.suffix == ".md"
+        for code in _code(text)
+        for name in _named(code, "vault")
+        if name not in secrets.names()
+    )
+    assert unknown == []
+
+
+YAML_FENCE = re.compile(r"^```ya?ml\n(.*?)^```", re.M | re.S)
+GUIDE_FOLDERS = ("getting-started", "guides")
+
+
+def _yaml_named(example: object) -> tuple[str, list[str]]:
+    """What a guide's YAML example is and the names it gives: a machines.yml listing (every top value a mapping with
+    an address) and its fields, else settings, each top key and each key of a machine's mapping under machines."""
+    if not isinstance(example, dict):
+        return "settings", []
+    entries = list(example.values())
+    if entries and all(isinstance(each, dict) and "address" in each for each in entries):
+        return "listing", [field for each in entries for field in each]
+    named = []
+    for key, value in example.items():
+        if key == "machines" and isinstance(value, dict):
+            named += [name for each in value.values() if isinstance(each, dict) for name in each]
+        else:
+            named.append(key)
+    return "settings", named
+
+
+def _refusals(block: str) -> list[str]:
+    """Why each settings file aw reads (the fleet's settings.yml, a host's, client.yml) refuses block, as
+    fleet/overrides.py reads one; none where one of them takes it whole."""
+    from claude_vm.fleet import overrides
+
+    said = []
+    for kind in (overrides.FLEET, overrides.HOST, overrides.CLIENT):
+        try:
+            overrides._file(Path("example.yml"), block.encode(), kind, {})
+        except overrides.Refused as error:
+            said.append(f"{kind}: {error}")
+        else:
+            return []
+    return said
+
+
+def test_every_yaml_example_of_a_guide_is_a_file_aw_takes():
+    """A YAML example the person copies into a file aw reads: one of machines.yml writes its fields alone, and any
+    other is taken whole by the reader of the fleet's settings.yml, a host's or client.yml, which refuses a name that
+    is no setting and one where it does not go (a fleet setting under machines/<name>, a name straight under
+    machines:). Caught here, not by the person who copies it."""
+    from claude_vm.fleet import machines
+
+    fields = {*machines.REQUIRED, *machines.OPTIONAL}
+    examples = [
+        (path, block, *_yaml_named(yaml.safe_load(block)))
+        for path, text in _texts(*(f"docs/{folder}" for folder in GUIDE_FOLDERS))
+        if path.suffix == ".md"
+        for block in YAML_FENCE.findall(text)
+    ]
+    assert {"common_harden_ssh", "vm_ssh_options", "address", "repos"} <= {
+        name for *_, names in examples for name in names
+    }
+    refused = [
+        f"{path.relative_to(REPO)}: {said}"
+        for path, block, kind, names in examples
+        for said in ([name for name in names if name not in fields] if kind == "listing" else _refusals(block))
+    ]
+    assert refused == []
+
+
+def test_every_guide_in_the_nav_has_a_row_in_the_wiki_s_map():
+    """docs/README.md maps the wiki: a guide or a getting-started page in the nav with no row there is a page a
+    reader of the map never finds."""
+    nav = tomllib.loads((REPO / "zensical.toml").read_text())["project"]["nav"]
+
+    def entries(items):
+        for item in items:
+            values = [item] if isinstance(item, str) else item.values()
+            for value in values:
+                yield from entries(value) if isinstance(value, list) else [value]
+
+    readme = (DOCS / "README.md").read_text()
+    guides = [entry for entry in entries(nav) if entry.split("/")[0] in GUIDE_FOLDERS]
+    assert "guides/machines.md" in guides
+    assert [entry for entry in guides if f"]({entry})" not in readme] == []
 
 
 def test_the_agents_guide_shows_the_permission_rules_aw_mcp_prints():
@@ -504,7 +604,7 @@ def test_no_relative_link_leaves_docs():
 def test_links_from_the_root_files_resolve(name):
     page = REPO / name
     broken = []
-    for target in _links(page):
+    for target in [*_links(page), *_links(page, IMAGE)]:
         path, _, anchor = target.partition("#")
         dest = (page.parent / path).resolve() if path else page
         if not dest.exists():
@@ -512,6 +612,85 @@ def test_links_from_the_root_files_resolve(name):
         elif anchor and dest.suffix == ".md" and anchor not in _anchors(dest):
             broken.append(f"{target}: no such heading")
     assert broken == []
+
+
+# The README's pictures, drawn from a real fleet with every name in them replaced: what they may show of an address,
+# an e-mail, a tailnet or a home folder is one of these placeholders. The addresses RFC 5737 keeps for documentation,
+# and the pictures' two made-up tailnet addresses alone, never Tailscale's range (100.64.0.0/10), where every real
+# tailnet address is; the domains RFC 2606 reserves, and any name under them; the pictures' tailnet, and any machine's
+# name in it; the two home folders they show, a Mac's and a VM's.
+PICTURES = ".github/assets"
+PICTURE_PLACEHOLDERS = {
+    "address": ("192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24", "100.64.0.100/32", "100.64.10.100/32"),
+    "e-mail": ("example.com", "example.net", "example.org"),
+    "tailnet": ("tailnet-x.ts.net",),
+    "home": ("/Users/alice/", "/home/dev/"),
+}
+PICTURE_NAMES = {
+    "address": re.compile(r"(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?!\.?\d)"),
+    "e-mail": re.compile(r"[\w.%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+"),
+    "tailnet": re.compile(r"(?:[A-Za-z0-9-]+\.)+ts\.net\b", re.I),
+    "home": re.compile(r"(?<![\w.-])/(?:Users|home)/[^/\s<>\"'&()…]*"),
+}
+
+
+def _placeholder(kind: str, name: str) -> bool:
+    allowed = PICTURE_PLACEHOLDERS[kind]
+    if kind == "address":
+        octets = [int(part) for part in name.split(".")]
+        if max(octets) > 255:
+            return True  # four numbers no address can be; a leading zero is read as an address still
+        address = ipaddress.IPv4Address(bytes(octets))
+        return any(address in ipaddress.IPv4Network(net) for net in allowed)
+    if kind == "home":
+        return f"{name}/" in allowed
+    domain = name.rpartition("@")[2].lower()
+    return any(domain == ok or domain.endswith(f".{ok}") for ok in allowed)
+
+
+def _not_placeholders(pictures: list[Path]) -> dict[str, list[str]]:
+    """Each picture's addresses, e-mails, tailnet names and home folders that are no placeholder, by its name. A
+    picture is read whole, its markup, attributes and title too, a character reference as the character it stands
+    for. Its markup stays: a line's coloured spans are set apart by their positions, not by spaces, so text joined
+    across them would read one word into the next."""
+    shown = {}
+    for picture in pictures:
+        whole = html.unescape(picture.read_bytes().decode("utf-8", "replace"))
+        names = set()
+        for kind, pattern in PICTURE_NAMES.items():
+            names |= {name for name in pattern.findall(whole) if not _placeholder(kind, name)}
+        if names:
+            shown[picture.name] = sorted(names)
+    return shown
+
+
+def test_the_readme_s_pictures_show_placeholders_only():
+    """No real address, account, tailnet or home folder reaches the README's first screen with a redraw: gitleaks
+    looks for secrets, not for these. A file not yet added is read too."""
+    pictures = repo_files(PICTURES, untracked=True)
+    assert pictures, f"no picture in {PICTURES}"
+    assert _not_placeholders(pictures) == {}
+
+
+@pytest.mark.parametrize(
+    ("planted", "found"),
+    [
+        ("192.0.3.10", "192.0.3.10"),
+        ("192.0.3&#46;10", "192.0.3.10"),
+        ("010.1.2.3", "010.1.2.3"),
+        ("100.101.102.103", "100.101.102.103"),
+        ("100.64.0.101", "100.64.0.101"),
+        ("someone@example-mail.com", "someone@example-mail.com"),
+        ("alpha.tailnet-y.ts.net", "alpha.tailnet-y.ts.net"),
+        ("/home/alice/projects", "/home/alice"),
+    ],
+)
+def test_the_pictures_scan_finds_a_name_that_is_no_placeholder(tmp_path, planted, found):
+    """One near miss of each placeholder, alone in a copy of a picture: the scan names it, and nothing else."""
+    picture = tmp_path / "aw-status.svg"
+    text = (REPO / PICTURES / picture.name).read_text()
+    picture.write_text(text.replace("</text>", f"<tspan>{planted}</tspan></text>", 1))
+    assert _not_placeholders([picture]) == {picture.name: [found]}
 
 
 def test_every_docs_page_the_repository_names_exists():

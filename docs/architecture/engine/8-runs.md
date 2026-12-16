@@ -278,7 +278,10 @@ whatever environment it is handed; `unmarked(env)` takes it away, for the two ki
 which no end of the run reaches: a shared SSH master, which other runs may ride after this one ends, and a child meant
 to outlive its run. Only the process that made a job marks a child with it, and a run carries no marker of its own: one
 it inherited (a run started from an agent's job, or from a terminal of an editor a run opened) is unset by the launcher
-and taken out of the program's environment at its start (16.3), so the children a run starts outside `start` - the
+(`aw`, in a checkout or a release), and dropped by the program at its start however it was started (16.3): it runs
+itself again once without it, its pid kept, so that its own environment, as the system shows it and an end by marker
+reads it, holds none (the installed launcher, `~/.local/bin/aw`, unsets none), then takes it out of `os.environ`, so
+the children a run starts outside `start` - the
 `ssh` that `route.py` runs for the hop and `ssh -G`, the `ps` that `proc.py` runs for the tree - carry none.
 `start(job, argv, own, env, stdin, stdout, stderr, kind, *, pass_fds=(), cwd=None)` is the one way the engine starts a
 child that ends with its run, the SSH runner's `ssh` children among them, a coroutine over asyncio's own, in the folder
@@ -401,8 +404,10 @@ directory (`tempfile.gettempdir()`: the first of `TMPDIR`, `TEMP` and `TMP` that
 else `/tmp`, `/var/tmp` or `/usr/tmp`, and at last the folder the run started in), at mode 0700 whatever the umask,
 named `aw-run-`, the job's ID, a dash and mkdtemp's letters, and writes its path into the job's record as `directory`;
 where the record cannot take it, the job dropped, the directory is removed again. It is never made inside
-`XDG_RUNTIME_DIR`, compared by the real paths of both: systemd removes that directory at the person's last logout
-while a detached run may still live, so where the temporary directory lies inside it, the run's goes in `/tmp`. The ID
+`XDG_RUNTIME_DIR`, compared by the real paths of both: systemd removes that directory at the person's last logout,
+which a detached run outlives where no session of the person holds it (a run started in a session keeps that session
+closing, and the directory with it), so where the temporary directory lies inside it, the run's goes in `/tmp`; macOS
+has no such directory. The ID
 in the name tells which job left a directory, and is in the command line of every child that reads a file there.
 `made(job)` gives it back to the process that made it, and `path_for(job, name)` the path of one plain file name there,
 each writing nothing: the module makes and removes
@@ -426,7 +431,11 @@ ever released by hand and nothing is left to clear; no pid and no process's star
 on one rule: **a lock file is never removed**, nor `locks/`, nor the state folder that holds it, and every cleanup keeps
 `locks/`, a few empty files. A `flock` is held on the file, not on its name: once a file is unlinked under its holder,
 the next run makes a new one of the same name and takes the same lock beside the first, so two runs would act on one
-machine. Nothing in `runs/` removes one.
+machine. Nothing in `runs/` removes one of `locks/`. The one lock file outside `locks/` is a folder's (`folder_held`,
+its `FOLDER_LOCK` made in the folder, never through a link at either, for init --import's staging folder, which a sweep
+of the next import takes out only where none holds it): it goes with its folder, removed by its holder alone, the
+import's own removal or the ladder's of the run's `own_dir` (`runs.Draft`), and the folder's name `mkdtemp` never makes
+again while it is there, so no run takes a lock beside its holder's.
 
 | Lock file | Taken |
 |---|---|
@@ -550,7 +559,7 @@ the verb's row and returns its kind, from the verb's values as the dispatch hand
 
 | Verb | Kind |
 |---|---|
-| `code`, `destroy` | `machines` |
+| `code`, `destroy`, `release` | `machines` |
 | `init` (every mode), `install` | `fleet` |
 | `deploy` | `words`: `--check`, a dry run of configuration, takes `none`; any other run `machines`. So `deploy --only template`, which names no machine, takes the fleet's lock exclusively and is refused while any run lives, as 2.x's one lock refused it; a `deploy <name>` that finds while it runs that it must rebuild the template takes no more lock of a run for it, and waits in the template's section instead |
 | `host` | `words`: a host named, to switch to it or to remove it, `fleet`; the list, `none` |
@@ -631,14 +640,24 @@ the terminal has not written at one. A Ctrl-Z is no end of the ladder's: the ter
 is everything under the run's process, ended by `proc.end_under(pid, remembered, signum, marked=…)`, which signals
 every process under a process, what was remembered of it, by each one's start, and each process that carries the
 job's mark (`children.MARKER`), which finds a worker whose parent exited before the end, each with what is under it and
-their groups, and never the process, its group or the caller's: 2.x's `end` signalled the root too, which here is the
-run. The environments are read once an end, at its first read: from `/proc` beside the table on Linux, and on macOS in
+their groups, and never the process, its group or the caller's, nor the group of a process above the caller as the
+table lists it, so that the end never stops or kills itself or what started it: 2.x's `end` signalled the root too,
+which here is the run. The environments are read once an end, at its first read: from `/proc` just before the table
+on Linux, one in its exec read again a moment ([§16.10](10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2))
+and so in the table however young,
+and on macOS in
 the table's own `ps` (`-E`), so an end costs no `ps` more for the mark. An end with SIGKILL remembers nothing, since
 nothing it signals lives on for a later end to find: it stops what it found (SIGSTOP), reads the table again for what
 was forked or left meanwhile, until a read finds nothing new or one cannot be made, then kills, so a task worker
-forked between a read and the kill goes too; after `proc.ROUNDS` reads, what the last found is killed unstopped. The
-stop, the reads and the kill run on a thread of their own, started before anything is stopped, which runs no handler,
-so no handler's raise in the caller leaves a process stopped. Whichever of the two claims the end first ends it, once:
+forked between a read and the kill goes too; the stop goes to each process a read named, never to a group, since a
+group's stop also reaches a member no read named, which can leave the group as the stop goes out (a `setsid`) and stay
+stopped for good where no later read names it for the kill. So each read also names every member of a group the kill
+signals, by the group `ps` lists beside each process, with what is under it, each then stopped and killed by its own
+pid even where it leaves the group after the read (a root's children once it has exited above all, under it no more,
+which would otherwise run through the rounds and could `setsid` out of the kill); after `proc.ROUNDS` reads, what the
+last found is killed unstopped. The stop, the reads and the kill run on a thread of their own, started before
+anything is stopped, which runs no handler, so no handler's raise in the caller leaves a process stopped. Whichever
+of the two claims the end first ends it, once:
 where that thread cannot start (a task limit a fork storm reaches), or a raise in the caller comes before the thread
 has claimed it, nothing is stopped and the kill goes out from the caller; what the thread raises is raised in the
 caller after the kill. SIGQUIT is held off meanwhile, since its default would end the caller between the stop and the
@@ -868,7 +887,7 @@ controlling one, whose child of kind `ssh`, in a group of its own in the run's s
 starts no `ps`, counted by a stand-in first on its `PATH`.
 
 **A detached run: `detached.py`.** `--detach` is the parser's for every verb whose row says `changes` (16.3), `deploy`,
-`login`, `code`, `destroy`, `init` and `install`, and this module serves them all alike, with nothing of one
+`login`, `code`, `destroy`, `release`, `init` and `install`, and this module serves them all alike, with nothing of one
 verb's: a verb the table marks changing is detachable with no change here. There is no supervisor (T5): the run is the
 same program in a session of its own, which makes its own job, takes its own locks, writes its own record and keeps its
 own limit.
@@ -996,7 +1015,11 @@ writes the declaration: `Declared(title, stages)`, each `Stage` with a key, whic
 person reads, its `Step`s (each a key and a label), whether its work is each machine's (its rows mark each machine; the
 template's and the golden template's are the host's and mark none), and whether it is quiet (counted, and drawn only
 once something in it failed). Keys are lower-case words joined by hyphens; a stage declares every step its events may
-name, or none. Pure data. `stages.DEPLOY` is `deploy`'s, with 2.x's labels (`lib/claude_vm/run/recipes.py`): template,
+name, or none. Pure data. A run declares the steps it may run, as its options leave them (destroy's, login's and
+configure's `declared`), and a declared step a machine passes over by what the run reads of it ends skipped where the
+run decides it, with no begin, so that a step is drawn to come only while the run may still run it (card C60): a run
+never leaves a step it passed over drawn as one still to come. `stages.DEPLOY` is `deploy`'s, with 2.x's labels
+(`lib/claude_vm/run/recipes.py`): template,
 provision, configure, SSH aliases, sign in (Claude, GitHub, Tailscale), editor (the window's ten steps), a quiet
 finish, golden template.
 
@@ -1022,7 +1045,7 @@ makes it (a tab, a line break and Unicode's format characters stay, and a drawer
 | Event | What the model makes of it |
 |---|---|
 | `stage`, its text a stage's key | No `outcome`: the stage begins. `outcome` done, skipped or failed (with `why`): it ends, and so does whatever of its steps is still open for it |
-| `step`, its text a step's key, `stage` its stage | Begins or ends that step as a stage does; its start begins its stage where that had not begun for its machine, never one that has ended for it (its failure and its time kept) |
+| `step`, its text a step's key, `stage` its stage | Begins or ends that step as a stage does (one that ends skipped with no begin is passed over, `Part.passed`); its start begins its stage where that had not begun for its machine, never one that has ended for it (its failure and its time kept) |
 | `step` that names no stage | A line of a machine's work (each of layer 1's events): kept as that machine's latest line, beginning and ending nothing |
 | `report` | Kept whole, in order, to be printed above the region |
 | `waiting` | Opens the wait of its machine and its `section`, in place of one open; an empty text ends that wait alone |
@@ -1084,22 +1107,33 @@ row its mark, its label and its time at the right edge and, where the run has tw
 machine's, each machine's mark (`alpha ✓ · beta ⠴ · gamma ○`, or their count where they do not fit; a machine that has
 ended is to come, `○`, in a stage begun after its end); under the running
 stage its steps, and under the stage or step under way each machine's latest line of work (`latest`, where `tui/run.py`'s
-window of tasks stood) and each wait for another run's section, with the time since; a wait for you on the stage's row,
-with what the run waits for, whose and since when; folded to the height as `tui/run.py`'s (the steps to come, then the stages to
+window of tasks stood) and each wait for another run's section, with the time since; a wait for you on the stage's row
+(a run drawn as its steps, on its step's, the step's label first), with what to do in a few words, whose and since
+when, so that it fits 80 columns with one machine: the words the terminal's seam handed for that machine's next wait
+for you (`hand`), their first two (`enter <code>`) whole wherever the label and the clock leave room for them (the
+stage's label padded less where they need it, down to one space), else what the run waits for, its machine's name it
+leads with left out, cut; a long name is cut before those first two, and the clock never; folded to the height as `tui/run.py`'s (the steps to come, then the stages to
 come, on a line each); a run of one stage drawn as its steps; and a footer (the run's clock, the stage or step it is at,
 waiting for you, stopping once a person stopped it, the log). `title_text(now)` says where the run is, waiting for you, or
 how it ended (done, failed, stopped, declined), with no percentage, since nothing counts tasks. `ended_lines(now)` gives a line as
-each step and stage ends, and as each wait begins, for output that is no terminal, in its columns and the order they
+each step (but one passed over, `Progress.passed`: every part of it ended skipped with no begin) and stage ends, and
+as each wait begins, for output that is no terminal, in its columns and the order they
 happened: a stage of each machine's work is said once every machine of the run is through it or ended (or the run is
 over), so a fleet whose machines reach a stage one after another says it once; a wait is said once, with its stage and
 step, whose and what it waits for, a wait for you said so (`⏸ sign in / Claude ... waiting for you · alpha: Approve the
-sign-in in your browser`), a short section's in its own words. `above(cols, color)` gives what is said above the region
-since its last call, in the order said: each report whole, under its machine, wrapped and never cut, and each failure
-with where, whose, why and the log, the run's own among them. `summary(now, cols, color, next_steps)` gives how the run
+sign-in in your browser`), a short section's in its own words. `above(cols, color, waits=)` gives what is said above
+the region since its last call, in the order said: each report whole, under its machine, wrapped and never cut, each
+failure with where, whose, why and the log, the run's own among them, and with `waits` (where a region is drawn) each
+wait for you once, as it opens, whole, under its machine as a report is, its page on a line of its own where its
+event carried one; its end says nothing there, its outcome being the step's. The wait a question opens is not said
+(`asking`, which `Live.aside` sets): the question is on the screen. `hand(machine, line, doing, cols, color)` is the
+terminal's seam: the line said above now as a report is, and `doing` the words of that machine's next wait for you,
+which no event, record or log holds. `summary(now, cols, color, next_steps)` gives how the run
 ended (done; done with the machines that failed; failed, and where, with the run's own why in place of the clock where
 it failed of its own error; stopped, and where; or `declined · <time>`, a run the person declined, its head alone, as
 with no ✗ and no failed count), each stage's mark and time with each machine's mark and its steps' times and your time in
-them, what it never reached, each machine's reports a line each (the run's own under THIS MACHINE) but what NEXT STEPS
+them (but a step passed over, which did nothing: drawn `–` while the run went on, it is said in neither), what it
+never reached, each machine's reports a line each (the run's own under THIS MACHINE) but what NEXT STEPS
 says whole, and the totals; NEXT STEPS itself is the caller's to print after it, as a run of the repository's prints it. No line of a
 frame or a summary is wider than `cols - 1`. A machine is said by the name a person chose (the model's `name`), never by
 its identity, wherever a machine is said: the title, the marks, a line of work, a wait, a report's head, a failure's
@@ -1137,7 +1171,13 @@ mode made again and the region drawn below the shell's lines. A `Ctrl-\` while i
 where its default is in place instead, the hold does the same as at a Ctrl-Z before the quit. A Ctrl-Z or a `Ctrl-\`
 held off while the settings go back is raised at its default once they are back, what was typed unseen thrown away
 first (`uninterrupted`), as the region's `NOFLSH` kept it from the terminal's own key. What is
-said above (`View.above`: each report whole, each failure) printed above the region after each event; and while it
+said above (`View.above`: each report whole, each failure, each wait for you as it opens) printed above the region
+after each event; what a flow hands the terminal's seam (`live.hand(job, machine, line, doing)`: the line said above
+the region whole, kept while a question is up, and the region's words for that machine's next wait, the run's
+region alone, never an event; `False` where no region is drawn, and the caller says the line as it did, so lines and
+`-v` are as they were) - GitHub's device flow hands the line with its code, the page and the count, and `enter
+<code> at github.com/login/device` for the region's line (`guest/signin/github.py`'s `DOING`), which a frame, never
+the text log, shows; and while it
 draws, standard error said above the region too, a whole line at a time, so that the ladder's `stopping` line at a
 Ctrl-C, or a warning, never lands inside the region (`live.py`'s `_Above`, whose encoding is the real stream's, read
 when asked: a property where typeshed's `TextIOBase` declares an attribute, so the type gate's finding on it is

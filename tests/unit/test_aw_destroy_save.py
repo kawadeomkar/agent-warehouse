@@ -258,7 +258,11 @@ def test_a_destroy_saves_a_stand_in_s_two_sessions_as_they_were_then_deletes_it(
     assert "deleted, with its disks." in said
     assert _systemctl(alpha) == [("stop", UNITS[0], True), ("stop", UNITS[1], True)]
     assert (folder / "projects" / VM_FOLDER / "memory" / "MEMORY.md").is_file()
-    _fed(heard)
+    run = _fed(heard)
+    # Card C60: the start of a VM running already is passed over, and no step the run declared is left to come.
+    assert run.progress(destroy.SAVE, destroy.START_STEP).passed
+    declared = [(stage.key, each.key) for stage in run.declared.stages for each in stage.steps]
+    assert [key for key in declared if run.state(*key) == "to come"] == []
 
 
 @GNU

@@ -21,6 +21,10 @@ takes out of the environment at once, so nothing the run starts inherits it, and
 AGENT_WAREHOUSE_JOB, out of its environment as soon: a run is started by a marked process now and then (an agent's job,
 a terminal of an editor a run opened), and its own children are marked by the one way a run starts them
 (runs/children.py), so a child it starts any other way - route.py's ssh, proc.py's ps - would carry another job's ID.
+Before that, where it was handed that marker, or outside a checkout the launcher's word that it made an environment
+(AGENT_WAREHOUSE_ENV_MADE), the program runs itself again once without them (os.execve, its pid, words, -I and ignored
+signals kept), so that its environment as the system shows it, which an end by marker reads (proc.py's carrying),
+holds no other job's ID however it was started: ~/.local/bin/aw, tools/aw run directly, or a launcher of a script's.
 Standard library only, and the modules of cli/, schema/ and fleet/paths.py, and of tui/ to ask deploy's question.
 """
 
@@ -40,6 +44,8 @@ from claude_vm.schema.words import EXITS, VERBS
 STARTED_AS = printer.STARTED_AS
 # A job's marker, which a run never inherits: runs/children.py's MARKER, held equal by tests/unit/test_aw_children.py.
 MARKER = "AGENT_WAREHOUSE_JOB"
+MADE = "AGENT_WAREHOUSE_ENV_MADE"
+MARKERS = (MARKER, MADE)
 
 
 def checkout(program: str) -> Path:
@@ -59,9 +65,47 @@ def version(root: Path) -> str:
     return f"aw from the checkout {root}, on Python {python}"
 
 
+def _unmarked(program: str) -> None:
+    """This process, the program's own start (sys.argv[0] is program, never a caller's in its own process), run again
+    once in place without MARKERS where it was handed MARKER, or MADE outside a checkout, whose launcher alone sets it
+    for its install: os.execve of sys.executable, its first word too, keeps the pid, the virtualenv (§16.3), and past
+    sys.orig_argv's first the interpreter's options and the words. Where the exec fails, sys.executable is empty, or
+    PYTHONEXECUTABLE, which CPython makes sys.executable under -I too, is set, it goes on as it was."""
+    if not any(name in os.environ for name in MARKERS) or not sys.executable or not sys.argv:
+        return
+    if "PYTHONEXECUTABLE" in os.environ:
+        return
+    if Path(sys.argv[0]).resolve() != Path(program).resolve():
+        return
+    if MARKER not in os.environ:
+        from claude_vm.fleet import paths
+
+        if paths.kind(checkout(program)) == "checkout":
+            return
+    environ = {name: value for name, value in os.environ.items() if name not in MARKERS}
+    try:
+        os.execve(sys.executable, [sys.executable, *sys.orig_argv[1:]], environ)
+    except OSError:
+        return
+
+
 def main(argv: list[str]) -> int:
-    """argv as tools/aw hands it on: its own path, then the words typed. Returns the exit status."""
+    """argv as tools/aw hands it on: its own path, then the words typed. Returns the exit status, the verb's own where
+    standard output was closed under it: said quietly, standard output then /dev/null (§16.3)."""
+    status = EXITS["refused"]
+    try:
+        status = _main(argv)
+        sys.stdout.flush()
+    except BrokenPipeError:
+        devnull = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(devnull, sys.stdout.fileno(), inheritable=False)
+        os.close(devnull)
+    return status
+
+
+def _main(argv: list[str]) -> int:
     program, words = argv[0], argv[1:]
+    _unmarked(program)
     os.environ.pop(MARKER, None)
     printer.started_as(os.environ.pop(STARTED_AS, None))
     if words == ["--version"]:

@@ -23,7 +23,7 @@ E2's script, rendered for the host, run against the stand-in pveum (tests/molecu
 there made again in the fake Proxmox API, which holds the token to the one table: a create's calls and status's succeed
 with the token under either scope; under `pool` a read outside the pool is refused, and under `node` it succeeds where a
 write, a start and a deletion there are refused. Each with a case of its own: a clone refused without `SDN.Use` on its
-source's bridge, at the call, where a start is not; another fleet's pool read by its `poolid` with nothing held on it; a
+source's bridge, at the call, where a start is not; another fleet's pool refused by its `poolid` (experiment 6a); a
 storage's content listing the pool's guests' disks and no other VM's; a write of no key, from a token holding no
 `VM.Config.*` on the VM, the 403 before `no options specified`; and the role pinned whole, the fifteen privileges, each
 on the kind of path init grants it on.
@@ -374,6 +374,28 @@ def test_the_host_is_read_from_its_settings() -> None:
     assert (custom.bridges, custom.custom_template) == (("vmbr0", "vmbr2"), TEMPLATE)
 
 
+def test_the_seed_route_s_grant_is_three_exact_roles_each_on_its_one_path_and_never_deletes_a_file() -> None:
+    """Card E17: on the seed route with its storage named, privileges.SEED_ROUTE's sets, each an exact role of the
+    engine's own granted the user and the token on the storage, the node or the pool; read from the settings alone
+    under proxmox_template_route: api, and none without a storage named or under ssh."""
+    seeded, plain = _host(files="local"), _host()
+    added = [each for each in access.objects(seeded) if each not in access.objects(plain)]
+    on = {"storage": "/storage/local", "node": "/nodes/pve", "pool": f"/pool/{access.POOL}"}
+    roles = {each.name: each for each in added if isinstance(each, access.Role)}
+    grants = {(each.path, each.role, each.subject) for each in added if isinstance(each, access.Grant)}
+    assert set(roles) == set(access.SEED_ROLES.values()) and set(roles) <= set(access.ROLES)
+    for kind, held in privileges.SEED_ROUTE:
+        role = roles[access.SEED_ROLES[kind]]
+        assert (role.privileges, role.exact) == (tuple(sorted(held)), True)
+        subjects = (access.USER, f"{access.USER}!{access.TOKEN}")
+        assert {(on[kind], role.name, subject) for subject in subjects} <= grants
+    assert len(grants) == 6 and not any("Datastore.Allocate" in each.privileges for each in roles.values())
+    route = {"proxmox_template_route": "api", "proxmox_template_file_storage": "local"}
+    assert access.Host.of(_settings(**route), fleet=FLEET) == seeded
+    for changed in ({**route, "proxmox_template_route": "ssh"}, {**route, "proxmox_template_file_storage": ""}):
+        assert access.Host.of(_settings(**changed), fleet=FLEET) == plain
+
+
 REFUSED = [
     *(("pool", value, "the pool's name") for value in ("a/b", "1pool", "_pool", "my pool", "a:b", "unitpool\n", "")),
     ("pool", "p" * 65, "the pool's name"),
@@ -394,6 +416,7 @@ REFUSED = [
     ("audit_scope", "all", "proxmox_audit_scope is one of node, pool"),
     *(("custom_template", value, "a template's ID") for value in (99, 0, True, "9500", 10**9)),
     *(("fleet", value, "the fleet's ID") for value in (FLEET.upper(), "", FLEET + "\n")),
+    *(("files", value, "the seed route's storage's name") for value in ("local lvm", "-", None)),
 ]
 
 
@@ -1011,16 +1034,21 @@ def test_a_clone_without_sdn_use_on_its_source_s_bridge_is_refused_at_the_call_a
         client.follow(client.start(pool_scope.owned(client, STOPPED)))
 
 
-def test_another_fleet_s_pool_is_read_by_its_poolid_with_nothing_held_on_it(pool_scope) -> None:
-    """Experiment 6 (least/d-Pool.Audit, auth/pool-writes): its comment, the mark included, and every member, one the
-    token may not read among them; a pool that is not there, Proxmox's 500 for it, not a 403."""
+def test_another_fleet_s_pool_and_one_that_is_not_there_are_each_refused_the_token_by_its_poolid(pool_scope) -> None:
+    """Experiment 6a (Proxmox VE 9.2.27; card B39): the read by its poolid asks Pool.Audit on the pool, which the grants
+    give the token on its own pool alone: another fleet's, its mark with it, is the 403 on its path, and so is a pool
+    that is not there."""
     other = f"agent-warehouse fleet={OTHER} controller=none"
     _pve(pool_scope.base, "POST", "pools", poolid="aw-other", comment=other)
     _pve(pool_scope.base, "PUT", "pools", poolid="aw-other", vms=str(OUTSIDE))
     with pool_scope.client() as client:
-        read = client.pool("aw-other")
-        assert (read.comment, [member.vmid for member in read.members]) == (other, [OUTSIDE])
-    assert pool_scope.raw("GET", "pools?poolid=aw-none") == (500, "pool 'aw-none' does not exist")
+        assert "fleet=" in client.pool(pool_scope.host.pool).comment
+        with pytest.raises(Denied) as refused:
+            client.pool("aw-other")
+        assert refused.value.status == 403
+    for pool in ("aw-other", "aw-none"):
+        said = (403, f"Permission check failed (/pool/{pool}, Pool.Audit)")
+        assert pool_scope.raw("GET", f"pools?poolid={pool}") == said
 
 
 def test_a_storage_s_content_lists_the_pool_s_guests_disks_and_no_other_vm_s(granted) -> None:

@@ -198,15 +198,15 @@ def socket_path(target: runner.Target) -> Path:
     return target.control_dir / f"{runner._control_name(target)}-{target.account}-{target.port}"
 
 
-def first_use(job: Job, target: runner.Target) -> runner.Target:
+def first_use(job: Job, target: runner.Target, *, again: bool = False) -> runner.Target:
     """target as its run's first use where the known-hosts file it names, the product's, holds no key under its
-    identity (hostkeys.kept): its key then taken on a connection of its own into a fresh scratch file in the run's own
-    directory (rundir.made), never by its address; target as it is where a key is filed. What a changing verb's first
-    connection to a machine calls, and status, which takes no key, never. The caller files the key it took
-    (hostkeys.taken, then hostkeys.file), and only then makes sure of the machine's master (ensure)."""
+    identity (hostkeys.kept), or where again (a listed machine whose filed key ssh refused, deploy's question of both):
+    its key then taken on a connection of its own into a fresh scratch file in the run's own directory (rundir.made),
+    never by its address; else target as it is. What a changing verb's first connection to a machine calls, and status,
+    which takes no key, never. The caller files the key it took (hostkeys.taken, then hostkeys.file or replace)."""
     if not isinstance(target, runner.Target) or target.is_host or target.first_use or target.known_hosts is None:
         raise runner.Refused("a first use is decided for a machine's Target that checks the product's known-hosts file")
-    if hostkeys.kept(target.known_hosts, str(target.identity)):
+    if not again and hostkeys.kept(target.known_hosts, str(target.identity)):
         return target
     directory = rundir.made(job)
     if directory is None:

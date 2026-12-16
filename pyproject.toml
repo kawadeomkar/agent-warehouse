@@ -17,6 +17,10 @@ dependencies = [
     "pyrage==1.4.0",
     # The vendors' certificates: certifi's list, named by its path (lib/claude_vm/vendors/trust.py).
     "certifi==2026.11.20",
+    # The seed ISO of a base template built through the API (lib/claude_vm/engine/seed.py), the add-on's route: a
+    # pure-Python wheel with no dependencies, licensed LGPL-2.1-only and accepted for that route alone. Here, not in a
+    # group, so that every install that runs the engine has it whatever its groups (tests/unit/test_aw_guards.py).
+    "pycdlib==1.22.0",
 ]
 
 [dependency-groups]
@@ -24,7 +28,7 @@ dependencies = [
 # group by default.
 dev = [
     "ansible-lint==26.11.1",
-    "molecule==26.11.1",
+    "molecule==26.12.0",
     "molecule-plugins[docker]==26.11.0",
     # Required by the Docker driver for Molecule
     "docker==7.2.0",
@@ -37,10 +41,10 @@ dev = [
     "ruff==0.17.6",
     # just lint types: the one type checker, over the new engine's code ([tool.pyrefly] below). Pinned exactly, since it
     # releases often and a new release may find what the last did not.
-    "pyrefly==1.4.1",
+    "pyrefly==1.5.2",
     # The uv CI runs: .github/actions/setup installs the version uv.lock pins, so Dependabot
     # bumps it with everything else.
-    "uv==0.13.10",
+    "uv==0.13.13",
 ]
 # The wiki in docs/: docsible renders each role's reference page - its variables, tasks and a
 # flowchart of each task file - with tools/templates/role.md.j2 (just docs), and Zensical builds the
@@ -61,6 +65,17 @@ docs = [
 mcp = [
     "mcp==2.3.0",
 ]
+# The add-on's own (lib/claude_vm/control/): fido2 for approvals and the page's login, segno for the QR code, and
+# Starlette and uvicorn for its service, at the versions the MCP SDK, which brings them to every install with mcp, has.
+# Not one of default-groups: just install names it, a release's aw install never; no module outside control/
+# imports one of them, and every other subpackage imports without fido2 and segno (tests/unit/test_aw_guards.py).
+# fido2 2.2.1 holds the lock's cryptography below 52. Dependabot groups the four.
+control = [
+    "fido2==2.2.1",
+    "segno==1.6.6",
+    "starlette==1.10.0",
+    "uvicorn==0.55.0",
+]
 
 [tool.uv]
 # Not a Python package: uv installs the dependencies and never builds this project.
@@ -68,6 +83,11 @@ package = false
 # just install installs the docs and mcp groups too: just docs and the unit tests use the first, the MCP server the
 # second.
 default-groups = ["dev", "docs", "mcp"]
+# cryptography, which ansible-core brings, held at 50.0.2: 51 warns as ansible-core 2.22's _ssh_agent imports DSA, on
+# every start of ansible-playbook and in ansible-lint, which records every warning whatever a filter says
+# (tests/unit/test_justfile.py holds it). A constraint, not a dependency: no verb of the base needs it, and the add-on's
+# control/keys/service.py, which imports it, has it through fido2.
+constraint-dependencies = ["cryptography==50.0.2"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests/unit"]
@@ -78,7 +98,7 @@ addopts = "-ra -q"
 # Registered here too, so a run without xdist (-p no:xdist) knows the mark tests/unit/conftest.py sets.
 markers = [
   "xdist_group(name): run every test of the group on one xdist worker",
-  "engine: a test of the new engine, every test of a file tests/unit/test_aw_*.py, which just test engine runs alone",
+  "engine: a test of the new engine, every test of a file tests/unit/test_aw_*.py or test_control_*.py, which just test engine runs alone",
   "tree: a test outside the engine's that reads the tree (tests/unit/conftest.py's TREE), which just test --short runs",
 ]
 
@@ -132,10 +152,27 @@ project-includes = [
     "lib/claude_vm/run/next_steps.py",
     "lib/claude_vm/route.py",
     "lib/claude_vm/proxmox.py",
+    "lib/claude_vm/account.py",
 ]
 # The files that failed the preset when the gate came (A17): a list that only shrinks, a file leaving it in the change
 # that makes it pass. tests/unit/test_aw_types.py holds it.
 project-excludes = []
+
+# The kinds of finding Pyrefly 1.5 added, each either an error, every finding of it fixed so that none comes back, or
+# off for the reason beside it. An except clause that one before it already takes is dead code or a wrong order: fixed,
+# never turned off.
+[tool.pyrefly.errors]
+deprecated = "error"
+implicit-import = "error"
+redundant-cast = "error"
+redundant-condition = "error"
+unreachable-except-clause = "error"
+# A str(), int() or bool() of a value already typed so is how a value read from outside (the environment, a document,
+# a setting, a module's arguments) is held to the type its annotation only promises: the check cannot tell one from a
+# conversion that does nothing, and taking one away would change what a run does with a value of another type.
+unnecessary-type-conversion = false
+# PyYAML ships no types, and its stubs are a package of their own: what it gives is checked where it is read.
+untyped-import = false
 
 [tool.ruff]
 line-length = 120

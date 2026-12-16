@@ -291,8 +291,9 @@ def test_the_token_s_permissions_on_the_pool(fleet) -> None:
 
 def test_the_host_s_words_for_what_is_not_there_are_read_through_the_client(fleet, tmp_path, pki) -> None:
     """Experiment 6 (reads/*, auth/pool-writes, power/start-then-shutdown): Proxmox VE 9.2's words for what is not
-    there, which the workflows that say them read through the client's constants: a pool, to a token that holds nothing
-    on it or on /pool, 500 pool '<pool>' does not exist; a VM, for a token with VM.Audit on /vms, 500 Configuration file
+    there, which the workflows that say them read through the client's constants: a pool, to a token that holds
+    Pool.Audit on /pool, 500 pool '<pool>' does not exist, where a token without it is Denied from Proxmox VE 9.2.27
+    (experiment 6a; card B39); a VM, for a token with VM.Audit on /vms, 500 Configuration file
     '...<vmid>.conf' does not exist, where a token without it is Denied, as for a VM outside its pool, so that nothing
     takes a VM for gone from a Denied; a new VM's rrddata, 500 RRD error: ...: No such file or directory, no history
     yet; and a start of a running VM, taken at the call and failed in its task, VM <vmid> already running."""
@@ -306,6 +307,7 @@ def test_the_host_s_words_for_what_is_not_there_are_read_through_the_client(flee
     assert NO_HISTORY.fullmatch(said["RRD_MISSING"].format(vmid=9020))
     assert ALREADY_RUNNING.fullmatch(said["ALREADY_RUNNING"].format(vmid=9011))
     _members(fleet, 9010)
+    engine_grant(fleet.base, "/pool", "Pool.Audit")
     _pve(fleet.base, "PUT", "fake/rrd-missing", vmid=9010)
     with fleet.client() as client:
         with pytest.raises(Refused) as pool:
@@ -333,6 +335,9 @@ def test_the_host_s_words_for_what_is_not_there_are_read_through_the_client(flee
                 with pytest.raises(Denied) as denied:
                     client.config("pve", vmid)
                 assert denied.value.status == 403
+            with pytest.raises(Denied) as denied:
+                client.pool("x6-nopool")
+            assert denied.value.status == 403
 
 
 def test_any_other_read_status_adds_its_data_frozen(fleet) -> None:

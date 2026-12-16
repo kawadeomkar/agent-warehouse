@@ -31,3 +31,4 @@
     name: "{{ dev_tools_user }}"
     groups: docker
     append: true
+  when: dev_tools_docker_group | bool

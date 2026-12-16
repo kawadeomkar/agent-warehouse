@@ -15,7 +15,13 @@
 # install. It runs in three cases and no other: by itself, once, where the checkout's own
 # environment does not exist yet, which no run can be under way from (said on standard error, before the program, with
 # the folder it has one in where only XDG_DATA_HOME moved it), where for aw install the step syncs it no second time
-# (AGENT_WAREHOUSE_ENV_MADE, which the launcher alone sets);
+# (AGENT_WAREHOUSE_ENV_MADE, which the launcher alone sets), but for a first install (install --from) with PYTHON
+# unset, which makes none and runs on uv's own Python, decided before python3 is asked anything (first), so that no
+# virtualenv of yours, activated or first on PATH, runs it: uv python find --system (first_python), so that none
+# VIRTUAL_ENV names or a .venv above the folder holds is taken, CONDA_PREFIX unset, which uv would run to ask, and where
+# uv has none, uv python install --no-bin, so that nothing but the launcher is put in ~/.local/bin, each run in the
+# checkout's folder, so that no uv.toml or [tool.uv] of the folder aw was started in configures it; a start it cannot
+# read (unread) is refused as for any verb;
 # for aw install --lock, which writes uv.lock and needs no environment, handing uv lock the Python pick chose, else one
 # of uv's own, and its environment, so that uv never searches PATH for one nor takes one an exported variable of uv's
 # names; and for --install-env, the one word of the
@@ -32,8 +38,8 @@
 # run say it the same way, quoted as the program's printer quotes a word. Every line it says, a path or the program in
 # it, goes through printf '%s\n', never echo, whose backslashes dash and macOS's sh read as escapes: a folder named with
 # \n, \t or \c in it would be said as another path, or cut. It is never handed a job's marker it inherited:
-# AGENT_WAREHOUSE_JOB is unset before anything but --install-env, which reads it, so the program's own environment, as
-# the system shows it, carries none, and nor does anything it starts.
+# AGENT_WAREHOUSE_JOB is unset before anything but a checkout's --install-env, which reads it, so the program's own
+# environment, as the system shows it, carries none, and nor does anything it starts.
 set -eu
 
 # The Python version the checkout's own environment runs on, which CI's runs on too (.github/actions/setup):
@@ -56,6 +62,20 @@ uv=${UV:-uv}
 # words for a command not found.
 if ! [ -f "$checkout/tools/env-run" ] || ! [ -f "$checkout/tools/aw" ]; then
   printf '%s\n' "error: $launcher is a copy of aw outside its checkout, so it finds none of the checkout's tools: link to the aw at the top of your checkout with ln -s, never copy it" >&2
+  exit 1
+fi
+# A release aw install made, told as fleet/paths.py's kind tells one (its release.json, its real path
+# <data>/releases/<tag>, <data> named agent-warehouse), runs as ~/.local/bin/aw runs it: its own .venv, whole where its
+# stamp is, on its tools/aw, with no job's marker it inherited. It never makes a checkout's environment or writes git's
+# hook there (§16.3).
+releases=${checkout%/*}
+data=${releases%/*}
+if [ -f "$checkout/release.json" ] && [ "${releases##*/}" = releases ] && [ "${data##*/}" = agent-warehouse ]; then
+  unset AGENT_WAREHOUSE_JOB AGENT_WAREHOUSE_ENV_MADE
+  if [ -f "$checkout/.venv/aw-synced" ] && [ -x "$checkout/.venv/bin/python" ]; then
+    exec "$checkout/.venv/bin/python" -I "$checkout/tools/aw" "$@"
+  fi
+  printf '%s\n' "error: $checkout is a release aw install made, and its environment, $checkout/.venv, is not whole, so it is not run: run the installed program, ~/.local/bin/aw, whose aw install syncs the release it runs again" >&2
   exit 1
 fi
 
@@ -133,10 +153,14 @@ told() {
 # for a folder gone before it started - may be another repository's, so it is elsewhere here too: nothing on PATH
 # runs there. A tools/check that does not answer tells nothing (unknown).
 where=
+unread() {
+  ! start=$(pwd -P 2>/dev/null) || [ "${start#/}" = "$start" ] || ! (cd "$start") 2>/dev/null
+}
+
 elsewhere() {
   [ -z "${PYTHON:-}" ] || return 1
   if [ -z "$where" ]; then
-    if ! start=$(pwd -P 2>/dev/null) || [ "${start#/}" = "$start" ] || ! (cd "$start") 2>/dev/null; then
+    if unread; then
       where=unread
     else
       where=$( (cd "$checkout" && tools/check started "$start") 2>/dev/null) || where=unknown
@@ -146,6 +170,47 @@ elsewhere() {
   elsewhere | unread) return 0 ;;
   esac
   return 1
+}
+
+# §16.3
+first_install() {
+  verb=
+  from=
+  for word in "$@"; do
+    case $word in
+    --from | --from=*) from=1 ;;
+    -*) ;;
+    *) [ -n "$verb" ] || verb=$word ;;
+    esac
+  done
+  [ "$verb" = install ] && [ -n "$from" ]
+}
+
+# §16.3
+first_python() {
+  (cd "$checkout" && command -v "$uv") >/dev/null 2>&1 || {
+    printf '%s\n' "error: no $uv: install uv (https://docs.astral.sh/uv/getting-started/installation/), or name it with UV=" >&2
+    exit 1
+  }
+  unset UV_PYTHON UV_INTERNAL__PARENT_INTERPRETER CONDA_PREFIX
+  if ! python=$(cd "$checkout" && UV_PYTHON_DOWNLOADS=never "$uv" python find --managed-python --system "$managed_python" 2>/dev/null); then
+    (cd "$checkout" && UV_PYTHON_DOWNLOADS=automatic "$uv" python install --no-bin "$managed_python") >&2
+    python=$(cd "$checkout" && UV_PYTHON_DOWNLOADS=never "$uv" python find --managed-python --system "$managed_python")
+  fi
+}
+
+# §16.3
+first() {
+  [ -z "${PYTHON:-}" ] || return 1
+  first_install "$@" || return 1
+  which=$(cd "$checkout" && tools/env-run --started=elsewhere --which) || return 1
+  case $which in
+  "managed /"*) own=${which#managed } ;;
+  "managed "*) own=$checkout/${which#managed } ;;
+  *) return 1 ;;
+  esac
+  ! [ -x "$own" ] || return 1
+  ! unread
 }
 
 # Which environment the checkout runs, asked from the checkout's own folder - a version manager picks python3 by the
@@ -193,10 +258,10 @@ floor() {
 }
 
 # install's one home, from the checkout's top: with --lock uv.lock written again after a pin is edited, installing
-# nothing; else the locked packages into the environment tools/env-run finds - one of yours --inexact, with no
-# download, after tools/stale_scripts.py names the packages whose commands start another Python; the checkout's own
-# exactly the lock's, on a Python uv downloads - each with its bytecode; then git's pre-commit hook, and
-# last lib/claude_vm compiled.
+# nothing; else the locked packages, the add-on's group control too, into the environment tools/env-run finds - one
+# of yours --inexact, with no download, after tools/stale_scripts.py names the packages whose commands start another
+# Python; the checkout's own exactly the lock's, on a Python uv downloads - each with its bytecode; then git's
+# pre-commit hook, and last lib/claude_vm compiled. A release's install (lib/claude_vm/cli/install.py) never syncs it.
 install_env() {
   # Where aw was started, asked before it goes to the checkout's top, which would answer this.
   elsewhere || :
@@ -208,11 +273,12 @@ install_env() {
   # uv lock is handed its Python, the one pick chose or one of uv's own, and its environment, the one that Python is
   # or the checkout's own, since a uv lock left to find one starts each python3 on PATH it meets, another project's
   # virtualenv among them, wherever uv has none of its own, and one of uv's own words for a Python or an environment
-  # (UV_PYTHON, UV_INTERNAL__PARENT_INTERPRETER, UV_PROJECT_ENVIRONMENT, a .venv here) chooses or starts another
-  # (§16.3).
+  # (UV_PYTHON, UV_INTERNAL__PARENT_INTERPRETER, UV_PROJECT_ENVIRONMENT, a .venv here) chooses or starts another, as
+  # conda's base CONDA_PREFIX names is started (§16.3); the syncs below take UV_INTERNAL__PARENT_INTERPRETER and
+  # CONDA_PREFIX out too.
   if [ "${1:-}" = --lock ]; then
     pick
-    unset UV_PYTHON UV_INTERNAL__PARENT_INTERPRETER
+    unset UV_PYTHON UV_INTERNAL__PARENT_INTERPRETER CONDA_PREFIX
     if [ -n "$python" ] && [ -f "$python" ] && [ -x "$python" ]; then
       if [ "$kind" = own ]; then
         floor
@@ -243,6 +309,7 @@ install_env() {
     return
   fi
   pick
+  unset UV_INTERNAL__PARENT_INTERPRETER CONDA_PREFIX
   case $kind in
   own)
     floor
@@ -252,7 +319,7 @@ install_env() {
     reinstall=$("$python" -I tools/stale_scripts.py)
     # $reinstall is words: --reinstall-package <name>, for each.
     # shellcheck disable=SC2086
-    UV_COMPILE_BYTECODE=1 UV_PYTHON_DOWNLOADS=never UV_PROJECT_ENVIRONMENT="$prefix" "$uv" sync --locked --inexact --python "$python" $reinstall
+    UV_COMPILE_BYTECODE=1 UV_PYTHON_DOWNLOADS=never UV_PROJECT_ENVIRONMENT="$prefix" "$uv" sync --locked --inexact --python "$python" --group control $reinstall
     [ -z "$reinstall" ] || "$python" -I tools/stale_scripts.py --check
     ;;
   *)
@@ -265,7 +332,7 @@ install_env() {
       printf '%s\n' "Installing into this checkout's own environment, $venv: PYTHON is unset and python3 is no virtualenv."
     fi
     if [ "${made:-}" != "$python" ]; then
-      UV_COMPILE_BYTECODE=1 UV_PYTHON_DOWNLOADS=automatic UV_PROJECT_ENVIRONMENT="$venv" "$uv" sync --locked --managed-python --python "$managed_python"
+      UV_COMPILE_BYTECODE=1 UV_PYTHON_DOWNLOADS=automatic UV_PROJECT_ENVIRONMENT="$venv" "$uv" sync --locked --managed-python --python "$managed_python" --group control
     fi
     if ! [ -x "$python" ]; then
       printf '%s\n' "error: uv made no Python at $python: run $(program) install again, and read what it says" >&2
@@ -334,12 +401,22 @@ if [ "$#" -eq 2 ] && [ "$1" = install ] && [ "$2" = --lock ]; then
   exit 0
 fi
 
-pick
+if first "$@"; then
+  first_python
+  kind=first
+else
+  pick
+fi
 case $kind in
+first) ;;
 managed)
   # Started in another repository, the checkout's own is made only where it was asked for (aw install): python3 on PATH
   # may be that project's virtualenv, which a person may have meant, so PYTHON is named, as tools/env-run
   # --started=elsewhere --bin names it. Started in a folder it cannot read, none is made: aw install is refused there.
+  if ! [ -x "$python" ] && [ "$where" = unread ] && first_install "$@"; then
+    printf '%s\n' "error: this checkout has no Python environment yet, and aw was started in a folder it cannot read, which may be another project's: run the same command from a folder it can read" >&2
+    exit 1
+  fi
   if ! [ -x "$python" ] && [ "$where" = unread ]; then
     printf '%s\n' "error: this checkout has no Python environment yet, and aw was started in a folder it cannot read, which may be another project's, so python3 on PATH is not taken: set PYTHON to a virtualenv of this project's, or run $(program) install from a folder it can read, which makes this checkout's own" >&2
     exit 1

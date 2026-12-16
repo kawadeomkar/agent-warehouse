@@ -1,0 +1,134 @@
+"""The service's side of the key holder: the device table pushed on every connection the service makes to it, a revoke
+told within a bound and followed by a push where it fails, the seal read, and a value the page was posted handed on
+(docs/architecture/engine/11-control.md §16.11)."""
+
+from __future__ import annotations
+
+import contextlib
+import sqlite3
+from collections.abc import Callable, Mapping
+from pathlib import Path
+from typing import TYPE_CHECKING, Final
+
+from claude_vm.control import names
+from claude_vm.control.keys.service import DEVICE_REVOKE, DEVICES_SET, INPUT_PUT, PUT, STATUS
+from claude_vm.control.service.api import Refused
+
+if TYPE_CHECKING:
+    import asyncio
+
+    from claude_vm.control.keys.client import Keys
+    from claude_vm.control.service.store import Store
+
+WAIT: Final = 10.0
+STEP: Final = 5.0
+
+
+def devices(connection: sqlite3.Connection) -> list[dict[str, object]]:
+    """The store's devices not revoked, as devices.set takes them: the key holder reads a device absent as revoked."""
+    rows = connection.execute("SELECT name, kind FROM devices WHERE revoked_at IS NULL ORDER BY name")
+    return [{"device": name, "kind": kind, "revoked": False} for name, kind in rows]
+
+
+class Holder:
+    """The key holder at path, for store's devices: each call on a connection of its own, answered within wait seconds;
+    keep holds one connection open, pushing the devices on each, and makes another step seconds after one ends; fault
+    is given each exception keep or a push after a failed revoke goes on past."""
+
+    def __init__(
+        self,
+        store: Store,
+        path: str | Path = names.KEYS_SOCKET,
+        wait: float = WAIT,
+        step: float = STEP,
+        fault: Callable[[BaseException], None] | None = None,
+    ) -> None:
+        self.store = store
+        self.path = path
+        self.wait = wait
+        self.step = step
+        self.fault = fault
+        self._task: asyncio.Task[None] | None = None
+
+    async def _ask(self, method: str, params: Mapping[str, object]) -> Mapping[str, object]:
+        import asyncio
+
+        from claude_vm.control.keys.client import Keys
+
+        async with asyncio.timeout(self.wait):
+            keys = await Keys.connect(self.path, self.wait)
+            try:
+                return await self._pushed(keys, method, params)
+            finally:
+                await keys.aclose()
+
+    async def _pushed(self, keys: Keys, method: str, params: Mapping[str, object]) -> Mapping[str, object]:
+        await keys.ask(DEVICES_SET, {"devices": await self.store.read(devices)})
+        return await keys.ask(method, params) if method != DEVICES_SET else {}
+
+    async def push(self) -> None:
+        """The store's devices given to the key holder."""
+        await self._ask(DEVICES_SET, {})
+
+    async def revoked(self, device: str) -> None:
+        """Admission's revoke hook: the key holder told device is revoked, within wait seconds; where that fails, the
+        devices pushed again on a connection of its own, and the failure raised."""
+        try:
+            await self._ask(DEVICE_REVOKE, {"device": device})
+        except BaseException:
+            try:
+                await self.push()
+            except Exception as error:
+                self._said(error)
+            raise
+
+    async def sealed(self) -> bool:
+        """Whether the key holder's store is sealed, by its own word."""
+        return (await self._ask(STATUS, {})).get("sealed") is not False
+
+    async def put(self, name: str, value: str) -> None:
+        """A secret the page was posted, put into the key holder's store; Refused with the key holder's code."""
+        await self._ask(PUT, {"name": name, "value": value})
+
+    async def input(self, job: str, name: str, value: str) -> None:
+        """An input the page was posted, put on the key holder's shelf for job; Refused with the key holder's code."""
+        await self._ask(INPUT_PUT, {"job_id": job, "name": name, "value": value})
+
+    def keep(self) -> None:
+        """The connection kept, the devices pushed each time one is made, from the service's start."""
+        import asyncio
+
+        if self._task is None:
+            self._task = asyncio.create_task(self._kept())
+
+    async def _kept(self) -> None:
+        import asyncio
+
+        from claude_vm.control.keys.client import Keys
+
+        while True:
+            try:
+                async with asyncio.timeout(self.wait):
+                    keys = await Keys.connect(self.path, self.wait)
+                try:
+                    async with asyncio.timeout(self.wait):
+                        await self._pushed(keys, DEVICES_SET, {})
+                    await keys.reader.read()
+                finally:
+                    await keys.aclose()
+            except (OSError, Refused) as error:
+                self._said(error)
+            await asyncio.sleep(self.step)
+
+    async def aclose(self) -> None:
+        """keep ended."""
+        task, self._task = self._task, None
+        if task is not None:
+            task.cancel()
+            with contextlib.suppress(BaseException):
+                await task
+
+    def _said(self, error: BaseException) -> None:
+        if self.fault is not None:
+            with contextlib.suppress(Exception):
+                self.fault(error)

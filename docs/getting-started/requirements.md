@@ -51,10 +51,13 @@ the No-Subscription repository so the host keeps getting updates - see
 The installer creates `vmbr0`, bridged to your physical NIC. VMs attached to it sit on your LAN and
 get their addresses from whatever already serves it — normally your router. That is the arrangement
 this project expects, and it is the Proxmox default. The base template's NIC is attached to `proxmox_bridge`
-(`vmbr0` unless set) when it is built, and every clone inherits it - change `proxmox_bridge`, and the next
-`aw deploy` builds the template again on the new one. Before the template exists, `aw init` lists the node's
-bridges and settles which one the template is built on, asking you at a terminal where `vmbr0` is not among them,
-and its checks hold the token to `SDN.Use` on it.
+(`vmbr0` unless set), or to `proxmox_template_bridge` where the fleet sets it, when it is built, and every clone
+inherits it - change the setting, and the next `aw deploy` builds the template again on the new one. Before the
+template exists, `aw init` lists the node's bridges and never takes `vmbr0` unasked. At a terminal its offer takes
+the only one there, and says so, and of several asks which, `vmbr0` first and marked as the default. With nobody there
+its checks take `vmbr0` only where it is the one listed, and otherwise stop, saying what the node lists: give it as
+`aw init --bridge <name>`, which writes it into the host's settings. Where the fleet sets `proxmox_template_bridge`,
+that is the bridge, never asked nor written. Its checks hold the token to `SDN.Use` on it.
 
 Two things are worth checking before you create a fleet, and both live in your router, not in
 Proxmox:
@@ -82,8 +85,10 @@ See [Network Configuration](https://pve.proxmox.com/wiki/Network_Configuration).
 
 A default LVM install gives you two: `local` for ISOs and templates, and `local-lvm` for VM disks.
 **An install on ZFS has no `local-lvm`** — it has `local-zfs` instead. `aw init` lists the node's storages for
-VM disks and settles which one, asking you at a terminal where `local-lvm` is not among them; or give it as
-`aw init --storage local-zfs`, which writes it into the host's settings.
+VM disks and never takes the default unasked. At a terminal its offer takes the only one there, and says so, and of
+several asks which, `local-lvm` first and marked as the default. With nobody there its checks take `local-lvm` only
+where it is the one listed, and otherwise stop, saying what the node lists, `local-zfs` alone among them too: give it
+as `aw init --storage local-zfs`, which writes it into the host's settings.
 
 The same setting is how a storage of the project's own is handed to it: an admin who provisions a
 dedicated pool for these VMs (on a NAS, say) gives you its id, you give it to `aw init --storage <id>`, and the

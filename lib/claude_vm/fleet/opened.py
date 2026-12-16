@@ -24,11 +24,13 @@ from __future__ import annotations
 
 import dataclasses
 import os
+import threading
 from collections.abc import Mapping
 from types import MappingProxyType
+from typing import Any, NoReturn, override
 
-from ..hosts import model
 from ..pve import pin
+from ..pve.answers import ProxmoxError
 from ..pve.client import Proxmox, Token
 from ..schema.printer import said
 from ..schema.words import Line
@@ -39,10 +41,10 @@ from ..vendors.trust import Unusable
 from . import hosts, overrides, paths, sealed, secrets, vaultkey
 from . import record as fleet_record
 
-__all__ = ["LOCALHOST", "Host", "Refused", "client_for", "connect", "sentence"]
+__all__ = ["LOCALHOST", "Host", "NoHost", "Refused", "client_for", "connect", "machines_alone", "sentence"]
 
 # The name every computer reaches itself by: no VM takes it, as no host of the fleet's.
-LOCALHOST = "localhost"
+LOCALHOST = hosts.LOCALHOST
 
 
 class Refused(Exception):
@@ -92,6 +94,8 @@ class Host:
     )
     # test: tests/unit/test_aw_fleet_keys.py::test_a_host_s_repr_holds_nothing_of_the_vault_s_key
     vault_key: Secret | None = dataclasses.field(default=None, repr=False)
+    # §16.9
+    proxmox: bool = True
 
     def __enter__(self) -> Host:
         return self
@@ -104,8 +108,36 @@ class Host:
 
     @property
     def host_flag(self) -> str:
-        """The host's flag a line that names a command ends with: the host's name with more than one, "" with one."""
-        return self.name if self.layout.many() else ""
+        """The host's flag a line that names a command ends with: the host's name with more than one, "" with one, and
+        "" for the fleet opened with no Proxmox host (machines_alone), whose machines no line names with --host."""
+        return self.name if self.proxmox and self.layout.many() else ""
+
+
+class NoHost(Proxmox):
+    """The client of a run that reaches no Proxmox host (machines_alone): it sends nothing, and every request is the
+    client's ProxmoxError."""
+
+    def __init__(self) -> None:
+        self._said = "Proxmox(none)"
+        self._version = None
+        self._lock = threading.Lock()
+        self.agent_call_most = 0.0
+
+    @override
+    def close(self) -> None:
+        return None
+
+    @override
+    def _request(self, method: str, path: str, *args: Any, **more: Any) -> NoReturn:
+        raise ProxmoxError(f"this run reaches no Proxmox host, so nothing was sent ({method} {path})")
+
+    @override
+    def _deliver(self, method: str, path: str, *args: Any, **more: Any) -> NoReturn:
+        self._request(method, path)
+
+    @override
+    def clones_running(self, node: str, source: int) -> NoReturn:
+        self._request("GET", f"nodes/{node}/tasks")
 
 
 def sentence(error: BaseException | str) -> str:
@@ -174,14 +206,6 @@ def client_for(
         raise Refused(f"{name}'s API cannot be reached as its files say: {sentence(error)}") from None
 
 
-def _named_hosts(layout: hosts.Layout) -> tuple[tuple[str, ...], tuple[str, ...]]:
-    """The names no VM may take (localhost, and each host of the fleet's), and every name this computer reaches one of
-    them by: those, and each host's address."""
-    named = [LOCALHOST, *(name for name in layout.folders() if not model.name_refusal(name))]
-    addresses = [one.address for one in layout.every() if one.address]
-    return tuple(dict.fromkeys(named)), tuple(dict.fromkeys([*named, *addresses]))
-
-
 def connect(
     home: paths.Home,
     reached: hosts.Reached,
@@ -218,7 +242,7 @@ def connect(
         tokens = _tokens(vault)
         kept = _fleets(vault)
         password = vault.get(secrets.entry("vm_password"))
-        named, reached_by = _named_hosts(layout)
+        named, reached_by = layout.named_hosts()
     except (sealed.Refused, fleet_record.Refused, overrides.Refused, paths.Refused, hosts.Refused) as error:
         raise Refused(sentence(error)) from None
     pool = values["proxmox_pool"].value
@@ -251,4 +275,52 @@ def connect(
         password=password if isinstance(password, Secret) else None,
         secrets=MappingProxyType(kept),
         vault_key=vault_key,
+    )
+
+
+def machines_alone(
+    home: paths.Home,
+    values: Mapping[str, overrides.Value],
+    *,
+    environ: Mapping[str, str],
+    vault: Mapping[str, Secret],
+    vault_key: Secret | None,
+) -> Host:
+    """The fleet opened for a run whose every target is a listed machine (§16.9): fleet.json's record, the fleet's
+    settings (values, resolved for overrides.ADOPTED), the vault's map and key as the caller opened them, and no Proxmox
+    host, its client NoHost. Refused, in one sentence, where the fleet has no record. Sends nothing."""
+    layout = hosts.Layout(home, environ)
+    try:
+        fleet = fleet_record.read(home)
+        named, reached_by = layout.named_hosts()
+    except (fleet_record.Refused, paths.Refused, hosts.Refused) as error:
+        raise Refused(sentence(error)) from None
+    if fleet is None:
+        raise Refused(
+            said("the fleet has no record of its own (fleet.json) yet: {init} writes it", {"init": Line("init")})
+        )
+    nic, user, default_name = values["proxmox_nic"].value, values["vm_user"].value, values["vm_default_name"].value
+    assert isinstance(nic, str) and isinstance(user, str) and isinstance(default_name, str)
+    password = vault.get(secrets.entry("vm_password"))
+    return Host(
+        name=overrides.ADOPTED,
+        client=NoHost(),
+        pool="",
+        nic=nic,
+        user=user,
+        default_name=default_name,
+        aliases=values["claude_ssh_config"].value is not False,
+        fleet=fleet,
+        layout=layout,
+        environ=environ,
+        hosts_named=named,
+        reached_by=reached_by,
+        home=home,
+        fields=hosts.HostFile(address="", token_user="", token_id=""),
+        values=MappingProxyType(dict(values)),
+        tokens=MappingProxyType({}),
+        password=password if isinstance(password, Secret) else None,
+        secrets=MappingProxyType(_fleets(vault)),
+        vault_key=vault_key,
+        proxmox=False,
     )

@@ -54,6 +54,12 @@ from claude_vm.schema.words import EXITS, Line
 
 # git that reads no config of the developer's.
 NO_GIT_CONFIG = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+# Conda's base activated, and a parent interpreter, as a person's shell may hand aw them.
+CONDA_AND_PARENT = {
+    "CONDA_PREFIX": "/elsewhere/conda",
+    "CONDA_DEFAULT_ENV": "base",
+    "UV_INTERNAL__PARENT_INTERPRETER": "/elsewhere/parent/bin/python",
+}
 # A tools/aw that says which checkout it is and with which Python, for the launcher's own cases.
 PROGRAM = """#!/usr/bin/env python3
 import json
@@ -113,8 +119,9 @@ def _checkout(where: Path, name: str, *, program: str = "real") -> Path:
 
 
 def _uv(where: Path) -> dict[str, str]:
-    """A uv that records each run - its words, the variables it is given and where it ran - says one line on each
-    stream, and ends with UV_STAND_IN_EXIT's status (0 where it is not set): the variable that names it, for env."""
+    """A uv that records each run - its words, the variables it is given and where it ran, and apart CONDA_PREFIX and
+    UV_INTERNAL__PARENT_INTERPRETER, whose Python real uv runs on a sync - says one line on each stream, and ends with
+    UV_STAND_IN_EXIT's status (0 where it is not set): the variable that names it, for env."""
     uv = where / "uv-bin" / "uv"
     uv.parent.mkdir(parents=True)
     uv.write_text(
@@ -125,6 +132,8 @@ def _uv(where: Path) -> dict[str, str]:
         f'echo "AGENT_WAREHOUSE_JOB=${{AGENT_WAREHOUSE_JOB:-}}" >> "{where}/uv.env"\n'
         f'echo "PWD=$(pwd -P)" >> "{where}/uv.env"\n'
         f'echo "UV_COMPILE_BYTECODE=${{UV_COMPILE_BYTECODE:-}}" >> "{where}/uv.env"\n'
+        'echo "CONDA_PREFIX=${CONDA_PREFIX-unset}" \\\n'
+        f'  "UV_INTERNAL__PARENT_INTERPRETER=${{UV_INTERNAL__PARENT_INTERPRETER-unset}}" >> "{where}/uv.unset"\n'
         'echo "uv stand-in: $1"\n'
         'echo "uv stand-in says on stderr: $1" >&2\n'
         'exit "${UV_STAND_IN_EXIT:-0}"\n'
@@ -228,7 +237,7 @@ def _ended(job: jobs.Job, within: float = 60) -> dict:
 @pytest.mark.parametrize("kind", ["your virtualenv", "the checkout's own", "the checkout's own, from another project"])
 def test_install_runs_the_launcher_s_step_once_as_a_job_that_succeeds(home, tmp_path, kind) -> None:
     checkout = _checkout(tmp_path, "co")
-    env = {**_uv(tmp_path), **NO_GIT_CONFIG}
+    env = {**_uv(tmp_path), **NO_GIT_CONFIG, **CONDA_AND_PARENT}
     first_on_path: tuple[Path, ...] = ()
     start = tmp_path
     if kind == "your virtualenv":
@@ -252,15 +261,17 @@ def test_install_runs_the_launcher_s_step_once_as_a_job_that_succeeds(home, tmp_
     [ran] = _uv_runs(tmp_path)
     [made] = _jobs(home)
     if kind == "your virtualenv":
-        assert ran[:5] == ["sync", "--locked", "--inexact", "--python", sys.executable]
+        assert ran[:7] == ["sync", "--locked", "--inexact", "--python", sys.executable, "--group", "control"]
         given = [f"UV_PROJECT_ENVIRONMENT={sys.prefix}", "UV_PYTHON_DOWNLOADS=never"]
     else:
-        assert ran == ["sync", "--locked", "--managed-python", "--python", MANAGED]
+        assert ran == ["sync", "--locked", "--managed-python", "--python", MANAGED, "--group", "control"]
         given = [f"UV_PROJECT_ENVIRONMENT={venv}", "UV_PYTHON_DOWNLOADS=automatic"]
     # The child carries the job's marker (runs/children.py), as the launcher's --install-env asks; uv writes the
     # environment's bytecode, and the checkout's own code is compiled by the environment's Python.
     marked = f"AGENT_WAREHOUSE_JOB={made.id}"
     assert _uv_env(tmp_path) == [*given, marked, f"PWD={checkout}", "UV_COMPILE_BYTECODE=1"]
+    # Neither sync is handed conda's base or the parent interpreter, whose Python uv would run (review 447 B4).
+    assert harness._lines(tmp_path / "uv.unset") == ["CONDA_PREFIX=unset UV_INTERNAL__PARENT_INTERPRETER=unset"]
     assert uncompiled(checkout / "lib" / "claude_vm") == []
     hook = checkout / ".git" / "hooks" / "pre-commit"
     assert hook.read_bytes() == (REPO / "tools" / "git-hook").read_bytes() and os.access(hook, os.X_OK)
@@ -783,6 +794,48 @@ def test_a_copy_of_the_launcher_outside_its_checkout_says_so_in_one_sentence(hom
         assert result.stderr == COPIED.format(launcher=folder.resolve() / "aw") + "\n"
 
 
+RELEASE_NOT_WHOLE = (
+    "error: {release} is a release aw install made, and its environment, {release}/.venv, is not whole, so it is not"
+    " run: run the installed program, ~/.local/bin/aw, whose aw install syncs the release it runs again"
+)
+
+
+def test_the_launcher_in_a_release_runs_its_own_environment_and_never_makes_a_checkout_s_or_a_hook(home, tmp_path):
+    """I11, from K23a: the agents' server ran a release's launcher, which made a checkout's environment under the data
+    folder's checkouts/ and wrote git's hook into the release. Started in a release, the launcher runs the release's own
+    .venv on its tools/aw, isolated, as ~/.local/bin/aw does, where install.py's stamp says it is whole, and refuses
+    otherwise, naming ~/.local/bin/aw; neither starts uv nor writes a hook."""
+    data = Path(environment(home)["XDG_DATA_HOME"]) / paths.NAME
+    release = _checkout(data / paths.RELEASES, "v3.0.0", program="stand-in")
+    (release / install.RELEASE_FILE).write_text("{}\n")
+    assert paths.kind(release) == "installed"
+    venv = release / install.ENVIRONMENT
+    (venv / "bin").mkdir(parents=True)
+    (venv / "bin" / "python").write_text(
+        '#!/bin/sh\nprintf "%s\\n" "${AGENT_WAREHOUSE_JOB-unset} ${AGENT_WAREHOUSE_ENV_MADE-unset}" "$@"'
+        f' > "{tmp_path}/ran"\necho "the release\'s own python"\n'
+    )
+    (venv / "bin" / "python").chmod(0o755)
+    env = {"PYTHON": "", **_uv(tmp_path), **NO_GIT_CONFIG}
+    no_virtualenv = (_no_virtualenv(tmp_path),)
+    hook = release / ".git" / "hooks" / "pre-commit"
+    # Not whole: no stamp, so a sync that ended early is never run.
+    result = run_launcher("status", home=home, launcher=release / "aw", env=env, first_on_path=no_virtualenv)
+    assert (result.returncode, result.stdout) == (1, ""), result.stderr
+    assert result.stderr == RELEASE_NOT_WHOLE.format(release=release) + "\n"
+    assert not (tmp_path / "ran").exists()
+    (venv / install.STAMP).write_text("")
+    # status holds the release told before pick; --install-env and install --lock, each a branch the launcher takes
+    # before pick, hold it before them too: a check placed after either would sync and write the hook there. An
+    # inherited job's marker, and an environment said made, reach none of them (§16.8).
+    marked = {**env, "AGENT_WAREHOUSE_JOB": "0123456789abcdef", "AGENT_WAREHOUSE_ENV_MADE": "1"}
+    for words in (("status", "--json"), ("--install-env",), ("install", "--lock")):
+        result = run_launcher(*words, home=home, launcher=release / "aw", env=marked, first_on_path=no_virtualenv)
+        assert (result.returncode, result.stdout) == (0, "the release's own python\n"), result.stderr
+        assert harness._lines(tmp_path / "ran") == ["unset unset", "-I", str(release / "tools" / "aw"), *words]
+    assert _uv_runs(tmp_path) == [] and not hook.exists() and not (data / paths.CHECKOUTS).exists()
+
+
 # ---------------------------------------------------------------- the bytecode ----
 
 
@@ -916,6 +969,58 @@ def test_stale_scripts_looks_at_what_uv_lock_pins_by_uv_s_spelling() -> None:
     ]
 
 
+LOCK_GROUPS = """
+[[package]]
+name = "project"
+version = "0"
+source = {{ virtual = "." }}
+{default}
+dependencies = [{{ name = "a" }}]
+
+[package.dev-dependencies]
+dev = [{{ name = "b", extra = ["x"] }}]
+other = [{{ name = "c" }}]
+
+[[package]]
+name = "a"
+dependencies = [{{ name = "d" }}]
+
+[[package]]
+name = "b"
+
+[package.optional-dependencies]
+x = [{{ name = "e" }}]
+
+[[package]]
+name = "c"
+
+[[package]]
+name = "d"
+
+[[package]]
+name = "e"
+"""
+
+
+def test_stale_scripts_looks_only_at_the_default_groups(tmp_path: Path) -> None:
+    # A package only the add-on's group control brings (segno, with a command), which just install names apart from
+    # the default groups, is not read: a stale command of it in a virtualenv of yours stays, and nothing runs it.
+    module = _stale_scripts()
+    names = module.locked(REPO / "uv.lock")
+    assert {"fido2", "segno"}.isdisjoint(names)
+    assert {"ansible-core", "pytest", "zensical", "mcp", "starlette", "uvicorn", "cryptography"} <= names
+    lock = tmp_path / "uv.lock"
+    expected = {
+        'default-groups = ["dev"]': {"a", "b", "d", "e"},
+        "": {"a", "b", "d", "e"},
+        'default-groups = ["other"]': {"a", "c", "d"},
+        'default-groups = "all"': {"a", "b", "c", "d", "e"},
+    }
+    for default, reached in expected.items():
+        lock.write_text(LOCK_GROUPS.format(default=default))
+        assert module.locked(lock) == reached, default
+
+
 def _environment_naming_its_link(tmp_path: Path) -> tuple[Path, Path, Path]:
     """A real virtualenv whose pytest - a package uv.lock pins - starts its Python by a link to the environment, as
     make venv left them; returns its python, that command, and the link."""
@@ -965,7 +1070,7 @@ def test_install_reinstalls_a_package_whose_commands_start_another_python(home, 
     assert f"  {link}/bin/python: pytest" in result.stderr
     first_run = record.read_text().splitlines()
     assert len(first_run) == 1, first_run
-    assert first_run[0].endswith(f"--python {python} --reinstall-package pytest"), first_run
+    assert first_run[0].endswith(f"--python {python} --group control --reinstall-package pytest"), first_run
     assert command.read_text().startswith(f"#!{python.parent}/python\n")
     # Fixed, so the next install reinstalls nothing.
     again = _install_env(home, checkout, python, uv)

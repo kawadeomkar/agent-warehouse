@@ -17,7 +17,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING
 
-from claude_vm.guest import system, wiring
+from claude_vm.guest import bundle, system, wiring
 from claude_vm.secret import Secret
 
 if TYPE_CHECKING:
@@ -37,6 +37,7 @@ CODE = (
     "lib/claude_vm/__init__.py",
     "lib/claude_vm/text.py",
     "lib/claude_vm/checks.py",
+    *bundle.installed_from(),
 )
 ANSIBLE = "ansible_core-*.dist-info"
 SKIPPED_FOLDERS = frozenset({"molecule", "__pycache__"})
@@ -56,15 +57,16 @@ MOVED = "a state layer 1 keeps changed since it last converged"
 @dataclasses.dataclass(frozen=True)
 class Read:
     """One row: the globs read (paths), those that must match (needs), the packages and units, whether the account and
-    the hostname, npm's packages by an option; what makes it due (dues, lists' most age); read only where its option
-    (when) is true; the option's value (child) under which only the child does it; and the sha256 of its task file,
-    then of the vars files a literal path of it copies (held), as the row was last read against them."""
+    the hostname, the other accounts by an option (accounts), npm's packages by an option; what makes it due (dues,
+    lists' most age); read only where its option (when) is true; the option's value (child) under which only the child
+    does it; and the sha256 of its task file, then of the vars files a literal path of it copies (held)."""
 
     paths: tuple[str, ...] = ()
     needs: tuple[str, ...] = ()
     packages: tuple[str, ...] = ()
     units: tuple[str, ...] = ()
     account: bool = False
+    accounts: tuple[str, ...] = ()
     npm: str = ""
     dues: tuple[str, ...] = ()
     lists: str | int = 0
@@ -77,9 +79,11 @@ class Read:
 TABLE: Mapping[str, Read] = MappingProxyType(
     {
         "playbooks/system.yml": Read(
-            sha256="f884d961dbcc8f5366869122d375e97b8cb06d70da5c558d99f5d1e444ccd3f8",
+            sha256="2130f00af8c1040a0fc7067f11d7a9631cf86689fce34fcade02ad818b0f75ce",
             paths=(
                 "{aw_page_writer}",
+                "/usr/local/lib/agent-warehouse",
+                "{aw_helper}",
                 "/etc/cloud/cloud.cfg.d",
                 "/etc/cloud/cloud.cfg.d/99-agent-warehouse-instance.cfg",
             ),
@@ -88,12 +92,12 @@ TABLE: Mapping[str, Read] = MappingProxyType(
             sha256="07abdbdac4ab97662c7054ebecb143db82849a5f3cb4072efe499e5a72e8dc8c"
         ),
         "roles/common/tasks/main.yml": Read(
-            sha256="1f12776db22ebe004578e1b62afebc803a65d3cab3429494e5b768c6ec333783",
+            sha256="cc3171b860e2951608d940a9f49129c16238b26cadca44d24a0e37f8ef9ffd73",
             paths=("/etc/hostname",),
             account=True,
         ),
         "roles/common/tasks/apt.yml": Read(
-            sha256="eb92de0201cd7b3c56927d9be81d7cd8149683033619c9641fd29a9dfcbac6d3",
+            sha256="6b7557aafc520d1fc3e340daba7cabc123b671f20dc0194e041f26f60735a862",
             paths=("{common_apt_downloads}",),
             packages=("{common_packages}", "{common_extra_packages}"),
             dues=("lists", "upgrades", "downloads"),
@@ -104,16 +108,23 @@ TABLE: Mapping[str, Read] = MappingProxyType(
             paths=("/etc/localtime", "/etc/timezone"),
         ),
         "roles/common/tasks/user.yml": Read(
-            sha256="be5060ec46c7ccc8b3d8e24c1d15e4ddc8268ed41f5faa09c19afa7d1ef0ec43", account=True
+            sha256="c8cfbf44d4eca252aee8a917c264b4904c904c222a45a54eac36ba88a1ef9b54",
+            account=True,
+            accounts=("{common_automation_user}",),
         ),
         "roles/common/tasks/sudo.yml": Read(
-            sha256="771c3f1c4015ada87f5b253e72b3520fa38745e391e42ad5d7e1500364242c21",
+            sha256="c18260a35932da2774dc1cb04996cf2278a255ee3b39baa8c1a48b2cd0fa2abe",
             paths=("/etc/sudoers", "/etc/sudoers.d/*", "/etc/cloud/cloud.cfg.d/*"),
             child=(PASSWORDLESS, False),
         ),
         "roles/common/tasks/keys.yml": Read(
-            sha256="b4d811352f65b1536f962c511eb371e4015413556da6208c5edf7d60d7a666b2",
-            paths=("~/.ssh", "~/.ssh/authorized_keys"),
+            sha256="aa7e6d735d96edb49a2147e3ac177c46ce3e0293c4cf012791540ef4821e0c82",
+            paths=(
+                "~/.ssh",
+                "~/.ssh/authorized_keys",
+                "~{common_automation_user}/.ssh",
+                "~{common_automation_user}/.ssh/authorized_keys",
+            ),
         ),
         "roles/common/tasks/sshd.yml": Read(
             sha256="f0b845d6cafcca92995acc728d8185b66d1469878671299d517e4b596eb81958", paths=SSHD
@@ -131,7 +142,7 @@ TABLE: Mapping[str, Read] = MappingProxyType(
             sha256="2701269e327b89c49153513534f9848249044b43220e7b2a9b17e4e704006fdc", paths=("/etc/tmux.conf",)
         ),
         "roles/common/tasks/services.yml": Read(
-            sha256="8f31303c28818a42c3ad4f1db6902f93ccc4c782c8304474bd6fab14704857b1",
+            sha256="ec7e50324312c68dac355d380b0914ada38bbdf0f6e1afbadfd301f35a61476e",
             paths=("{common_guest_agent_port}",),
             units=("{common_enabled_services}",),
         ),
@@ -146,7 +157,7 @@ TABLE: Mapping[str, Read] = MappingProxyType(
             packages=("bash", "tar"),
         ),
         "roles/dev_tools/tasks/main.yml": Read(
-            sha256="f5ecf0e94c938d8f0de173e7f3eb356040d5c679dd93ad726bce91be415ef293",
+            sha256="d1d7876336aeba364a64ce2c6588f6ab241675015d88a93be1829f5400e6b2e8",
             packages=("{dev_tools_apt_packages}",),
             account=True,
             dues=("lists",),
@@ -160,7 +171,7 @@ TABLE: Mapping[str, Read] = MappingProxyType(
             when="dev_tools_install_node",
         ),
         "roles/dev_tools/tasks/docker.yml": Read(
-            sha256="233b73f2c1d3ec4f006edea6ae964920b8e2801da80de604832a89f53407ecab",
+            sha256="303ca25ea6d39fcf9440dcc00d39946f46448abbc56d96edaa826f7af7b99755",
             paths=("/etc/apt/sources.list.d/docker.sources",),
             packages=("{dev_tools_docker_packages}",),
             units=("docker.service",),
@@ -218,8 +229,10 @@ TABLE: Mapping[str, Read] = MappingProxyType(
 # §16.10
 HELD: Mapping[str, str] = MappingProxyType(
     {
-        "settings": "wiring.role_variables of every part of the play, the play's own wait left out",
-        "code": "version(): every file of the play's roles, the play, its tasks, the plugins, ansible-core's version",
+        "settings": "wiring.role_variables of every part of the play under the machine's profile, the play's own wait"
+        " left out",
+        "code": "version(): every file of the play's roles, the play, its tasks, the plugins, the helper it installs,"
+        " ansible-core's version",
         "choices": "the machine's name, and the VMs' password keyed by the host's token where sudo asks for it",
     }
 )
@@ -313,12 +326,18 @@ def version(repo: Path = REPO) -> str:
     return digest.hexdigest()
 
 
-def digest(settings: Mapping[str, Value], choices: Choices, version: str) -> str:
-    """What the machine should be: the play's variables for every part but the play's own, its choices and version.
-    wiring.Refused where the settings are not what the variables are made from."""
+def digest(
+    settings: Mapping[str, Value],
+    choices: Choices,
+    version: str,
+    profile: Mapping[str, object] = MappingProxyType({}),
+) -> str:
+    """What the machine should be: the play's variables for every part but the play's own, under its kind's profile
+    (wiring.profile, as its converge lays it), its choices and version. wiring.Refused where the settings are not what
+    the variables are made from."""
     if not isinstance(choices, Choices) or not isinstance(version, str) or not version:
         raise Refused("a digest is made from the settings, a Choices and the code's version")
-    document = wiring.role_variables(settings, choices.name, system.PARTS)
+    document = wiring.role_variables(settings, choices.name, system.PARTS, profile)
     held = {name: value for name, value in document.items() if name not in wiring.PLAY}
     text = json.dumps(
         {"choices": dataclasses.asdict(choices), "variables": held, "version": version},
@@ -397,6 +416,7 @@ def _part(rows: Sequence[Read], given: Mapping[str, object], due: dict[str, obje
     lists: dict[str, list[str]] = {"paths": [], "needs": [], "packages": [], "units": []}
     npm: list[list[str]] = []
     account = False
+    accounts: list[str] = []
     for row in rows:
         if row.child and given.get(row.child[0]) == row.child[1]:
             return f"{row.child[0]} is {json.dumps(row.child[1])}"
@@ -413,9 +433,17 @@ def _part(rows: Sequence[Read], given: Mapping[str, object], due: dict[str, obje
                 return NOT_READ.format(what=f"what {row.npm} names")
             npm += found
         account = account or row.account
+        others = _all(row.accounts, given)
+        if others is None:
+            return NOT_READ.format(what="the accounts its options name")
+        accounts += [each for each in others if each]
         for word in row.dues:
             _due(word, row, given, due)
-    return {**{field: sorted(set(held)) for field, held in lists.items()}, "npm": npm, "account": account}
+    part: dict[str, object] = {field: sorted(set(held)) for field, held in lists.items()}
+    part.update(npm=npm, account=account)
+    if accounts:
+        part["accounts"] = sorted(set(accounts))
+    return part
 
 
 def _due(word: str, row: Read, given: Mapping[str, object], due: dict[str, object]) -> None:
@@ -436,7 +464,7 @@ def ask(document: Mapping[str, object], *, wait: bool, repo: Path = REPO) -> Ask
     the play runs has no row."""
     from claude_vm.guest.signin import claude
 
-    given = {**options(document, repo), "aw_page_writer": claude.PAGE_WRITER_PATH}
+    given = {**options(document, repo), "aw_page_writer": claude.PAGE_WRITER_PATH, "aw_helper": bundle.INSTALLED}
     due: dict[str, object] = {"cloud_init": wait}
     parts: dict[str, Mapping[str, object]] = {}
     play = [path for path in TABLE if path.startswith("playbooks/")]

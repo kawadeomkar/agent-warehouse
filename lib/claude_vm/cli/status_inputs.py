@@ -27,17 +27,20 @@ login's marker on a VM is guest/states.py's and the ssh program the SSH runner's
 
 from __future__ import annotations
 
+import dataclasses
 import shlex
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Final
 
+from claude_vm import checks
 from claude_vm.editors.registry import editor_servers
 from claude_vm.fleet import hosts, overrides, paths, registry, sealed, secrets, vaultkey
+from claude_vm.fleet import machines as machines_file
 from claude_vm.fleet import opened as opened_hosts
 from claude_vm.fleet import record as fleet_record
 from claude_vm.guest import keys as guest_keys
-from claude_vm.guest import states
+from claude_vm.guest import marker, states
 from claude_vm.guest.layer2 import claude_settings, remote_control
 from claude_vm.hosts import model
 from claude_vm.pve import template
@@ -47,6 +50,8 @@ from claude_vm.schema.printer import said
 from claude_vm.schema.words import Line
 from claude_vm.secret import Secret
 from claude_vm.ssh import runner
+from claude_vm.status import model as status_model
+from claude_vm.status.lines import checkouts_unnamed, github_app_on
 
 # The name what is known of one VM is worked out for, which the engine replaces with each VM's own (for_vm):
 # status/inputs.py's PLACEHOLDER.
@@ -84,6 +89,8 @@ OWN_SSH: Final = "-o StrictHostKeyChecking=yes -o UpdateHostKeys=no"
 ASKED_LIMIT: Final = 25
 # The program every line a report says names, aw from the new engine (the owner's word 1).
 PROGRAM: Final = "aw"
+# §16.3
+LISTED: Final = overrides.ADOPTED
 SYSTEM_ROOT: Final = "/"
 SYSTEM_TIMEOUT: Final = 5
 # Claude Code's method, the role's option passed through, its own default where none is set: layer 2's steps read the
@@ -170,6 +177,7 @@ LINES: Final[dict[str, tuple[str, Mapping[str, object]]]] = {
     "repair": ("deploy", {"names": [PLACEHOLDER], "only": "provision", "set": ["proxmox_vm_force_update=true"]}),
     "ssh_config": ("deploy", {"only": "ssh-config"}),
     "configure": ("deploy", {"names": [PLACEHOLDER], "only": "configure"}),
+    "remove_key": ("deploy", {"names": [PLACEHOLDER], "only": "configure", "remove_key": printer.PLACEHOLDER}),
     "claude_code": ("deploy", {"names": [PLACEHOLDER], "tags": "claude_code"}),
     "tailscale": ("deploy", {"names": [PLACEHOLDER], "tags": "tailscale"}),
     "template": ("deploy", {"only": "template"}),
@@ -193,15 +201,10 @@ def lines(host: str) -> dict[str, str]:
 
 def ways(name: str, host: str) -> dict[str, str]:
     """What status/model.py says to do where its own words name a file or a setting of an inventory's, said of the
-    fleet's, by the key its printed_line reads each under: name is the run's host, and host as lines takes it. The VM a
-    sentence names is LINES' placeholder."""
-    of_host = {
-        "file": f"{hosts.HOSTS_REL}/{name}/{hosts.HOST_FILE}",
-        "init": Line("init", {"host": name}),
-        "checks": Line("init", {"host": name, "check": True}),
-        "vault": Line("vault", {"name": "token", "host": name}),
-    }
-    return {
+    fleet's, by the key its printed_line reads each under: name is the run's host, and host as lines takes it; with no
+    host ("", a read of the listed machines alone) none of a Proxmox host's. The VM a sentence names is LINES'
+    placeholder."""
+    own = {
         "keys": said(
             "check vm_ssh_public_keys against the key this machine offers: {keys} shows them",
             {"keys": Line("settings", {"name": "vm_ssh_public_keys", **({"host": host} if host else {})})},
@@ -215,6 +218,17 @@ def ways(name: str, host: str) -> dict[str, str]:
             {"client": paths.CLIENT},
         ),
         "tailscale_key": "Tailscale is not signed in; tailscale_auth_key joins it",
+    }
+    if not name:
+        return own
+    of_host = {
+        "file": f"{hosts.HOSTS_REL}/{name}/{hosts.HOST_FILE}",
+        "init": Line("init", {"host": name}),
+        "checks": Line("init", {"host": name, "check": True}),
+        "vault": Line("vault", {"name": "token", "host": name}),
+    }
+    return {
+        **own,
         "proxmox_address": said(
             "check the address in {file}, and that the Proxmox host is up: {checks} says what answers there", of_host
         ),
@@ -250,20 +264,22 @@ def ways(name: str, host: str) -> dict[str, str]:
     }
 
 
-def _commands(name: str, host: str) -> dict[str, str]:
+def _commands(name: str, host: str, *, listed: bool = False) -> dict[str, str]:
     """The lines a VM's report says to run, in aw's words: each the printer's whole line,
-    ending --host <host> where the fleet has more than one host (host "" where it has one)."""
+    ending --host <host> where the fleet has more than one host (host "" where it has one); listed, of a machine
+    machines.yml lists, whose configure is its whole one, never one role's (§16.3)."""
 
     def line(verb: str, values: Mapping[str, object]) -> str:
         return printer.line(verb, {"names": [name], **values}, refused=False, host_flag=host)
 
+    configure = line("deploy", {"only": "configure"})
     return {
         "claude_login": line("login", {"only": "claude"}),
         "github_login": line("login", {"only": "github"}),
-        "github_configure": line("deploy", {"tags": "github_projects"}),
+        "github_configure": configure if listed else line("deploy", {"tags": "github_projects"}),
         "tailscale_login": line("login", {"only": "tailscale"}),
-        "tailscale_configure": line("deploy", {"tags": "tailscale"}),
-        "reconfigure": line("deploy", {"only": "configure"}),
+        "tailscale_configure": configure if listed else line("deploy", {"tags": "tailscale"}),
+        "reconfigure": configure,
     }
 
 
@@ -278,6 +294,14 @@ def _keys(value: object) -> list[str]:
     return [f"{key.type} {key.data}" for key in found if key is not None]
 
 
+def _controllers(ours: fleet_record.FleetRecord | None) -> list[str]:
+    """The keys of the active controllers the fleet's record names, `<type> <base64>`, which status names no line of:
+    a retired one's line left on a machine is named, with what takes it out (J13a, review 530's L4)."""
+    if ours is None:
+        return []
+    return [each.key for each in ours.controllers if each.state == fleet_record.ACTIVE]
+
+
 def _count(value: object) -> int:
     assert isinstance(value, int)
     return int(value)
@@ -289,11 +313,19 @@ def _vm(
     hostname: str,
     host: str,
     found: Mapping[tuple[str, str | None], Secret],
+    *,
+    listed: bool = False,
+    alias: str = "",
+    controller: str | None = None,
+    controllers: Sequence[str] = (),
 ) -> dict[str, object]:
     """What is known of the VM called name, whose tailnet name is hostname: status's VM block, made of the settings and
-    whether each secret is set, never a secret itself; its lines end --host <host> where host is not ""."""
+    whether each secret is set, never a secret itself; its lines end --host <host> where host is not ""; listed, of a
+    machine machines.yml lists, which no Tailscale key joins (§16.10), alias its alias where it has one (§16.3);
+    controller, the one the fleet's record names (None: no record), on which the GitHub App's opt-in waits;
+    controllers, the record's controllers' keys (J13a)."""
     value = {key: one.value for key, one in values.items()}
-    lines = _commands(name, host)
+    lines = _commands(name, host, listed=listed)
     api_key = _set(found, "anthropic_api_key")
     token_set = _set(found, "github_token")
     key = found.get(("tailscale_auth_key", None))
@@ -322,7 +354,7 @@ def _vm(
             "balloon": _count(value["vm_memory_min_mb"]),
             "onboot": True,
             "disk": value["vm_disk_size"],
-            "ciuser": user,
+            "ciuser": value.get("vm_automation_user") or user,
             "ipconfig0": value["vm_ipconfig"],
             "nameserver": _listed(value["vm_nameservers"]),
             "searchdomain": value["vm_searchdomain"],
@@ -344,6 +376,10 @@ def _vm(
             "configure_command": lines["github_configure"],
             "login_command": lines["github_login"],
             "workflow_asked": "workflow" in _listed(value["github_login_scopes"]),
+            "unnamed": "" if value["github_username"] else checkouts_unnamed(lines["github_configure"]),
+            "app": github_app_on(value.get("github_app"), controller),
+            "app_waits": value.get("github_app") is True and not github_app_on(True, controller),
+            **({"alias": alias} if alias else {}),
         },
         "tailscale": {
             "wanted": tailscale,
@@ -356,6 +392,7 @@ def _vm(
             "auth_method": value["tailscale_auth_method"],
             "key_wanted": key_wanted,
             "key_refused_locally": key_wanted and client and not tags,
+            **({"key_not_allowed": True} if listed else {}),
             "admin_page": "your control server" if value["tailscale_login_server"] else TAILSCALE_ADMIN,
             "configure_command": lines["tailscale_configure"],
             "login_command": lines["tailscale_login"],
@@ -379,13 +416,17 @@ def _vm(
             "claude": {"unit": str(unit), **({"npm": True} if claude_method == "npm" else {})},
             "github": {"marker": GH_MARKER},
             "work": {"dir": projects},
-            "keys": {"listed": _keys(value["vm_ssh_public_keys"])},
+            "keys": {
+                "listed": _keys(value["vm_ssh_public_keys"]),
+                **({"controllers": list(controllers)} if controllers else {}),
+            },
             "tailscale": {
                 "wanted": tailscale,
                 "foreign": list(TAILSCALE_FOREIGN),
                 "marker": f"{TAILSCALE_DIR}/tailscale-installed",
                 "joined": f"{TAILSCALE_DIR}/tailscale-joined",
             },
+            **({"adopted": marker.PATH} if listed else {}),
         },
     }
 
@@ -428,15 +469,17 @@ def _reach(values: Mapping[str, overrides.Value], known_hosts: str, control_dir:
 
 def _fleet(
     layout: hosts.Layout,
-    reached: hosts.Reached,
+    reached: hosts.Reached | None,
     values: Mapping[str, overrides.Value],
     host_flag: str,
     known_hosts: str,
 ) -> dict[str, object]:
     """What the fleet is read by, and the report's own settings: status's FLEET block. Its API block is the client's
-    (_pool's), which alone knows the token and the certificate the host keeps."""
+    (_pool's), which alone knows the token and the certificate the host keeps. reached None: a read of the listed
+    machines alone, which names no host."""
     value = {key: one.value for key, one in values.items()}
-    name, fields = reached.host.name, reached.fields
+    name = reached.host.name if reached else ""
+    others = [other.name for other in reached.others] if reached else []
     label = str(value["vm_label"])
     custom = str(value["proxmox_template_custom"] or "")
     base = custom or str(value["proxmox_template_name"])
@@ -449,13 +492,13 @@ def _fleet(
         "nic": value["proxmox_nic"],
         "ssh_config": value["claude_ssh_config"] is True,
         "ssh_config_file": str(aliases),
-        "hosts": list(dict.fromkeys([LOCALHOST, name, *(other.name for other in reached.others)])),
+        "hosts": list(dict.fromkeys([LOCALHOST, *([name] if name else []), *others])),
         "forks": _count(value["run_forks"]),
         "route": value["vm_ssh_route"],
         "settings": {
             "tag": label,
-            "api_user": fields.token_user,
-            "api_token": fields.token_id,
+            "api_user": reached.fields.token_user if reached else "",
+            "api_token": reached.fields.token_id if reached else "",
             "template_name": base,
             "template_custom": bool(custom),
             "template_vmid": None if custom else value["proxmox_template_vmid"],
@@ -473,8 +516,8 @@ def _fleet(
             "editor_names": {key: str(row.get("name", "")) for key, row in EDITORS.items()},
             "host_flag": host_flag,
             # Every command the report and its drawing name, printed whole for this host (status/model.py's _line).
-            "lines": lines(reached.host.name if reached.others else ""),
-            "ways": ways(name, reached.host.name if reached.others else ""),
+            "lines": lines(name if others else ""),
+            "ways": ways(name, name if others else ""),
         },
     }
 
@@ -503,6 +546,160 @@ def _machines(home: paths.Home, host: str, environ: Mapping[str, str]) -> list[s
     layers = overrides.read(home, host, environ=environ)
     keys = [*layers.fleet.machines, *layers.client.machines]
     return sorted({key.split("/", 1)[1] for key in keys if key.startswith(f"{host}/")})
+
+
+def _known_hosts(environ: Mapping[str, str]) -> str:
+    """The product's own known-hosts file, every machine's key under its identity."""
+    return str(paths.user_home(environ).joinpath(*hosts.ALIASES).parent / KNOWN_HOSTS)
+
+
+def _aliased(environ: Mapping[str, str], fleet_id: str) -> list[str]:
+    """The machines whose alias the managed SSH config holds for the fleet fleet_id (status/model.py's
+    status_listed_aliases); none where the file is not there or cannot be read."""
+    try:
+        text = paths.user_home(environ).joinpath(*hosts.ALIASES).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return []
+    return status_model.status_listed_aliases(text, fleet_id)
+
+
+def listed(
+    fleet: paths.Home,
+    run: Mapping[str, object],
+    names: Sequence[str],
+    *,
+    environ: Mapping[str, str],
+    fleet_id: str = "",
+    controller: str | None = None,
+    controllers: Sequence[str] = (),
+) -> dict[str, Any]:
+    """What aw status reads the machines machines.yml lists by (cli/status_pool.py's Listed): each one, of names alone
+    where names are given (in any case), known as a VM is, reached at its own address, port and account with its host
+    key checked under its identity alone, with its alias of the fleet fleet_id, if any, its marker read for that fleet
+    and the record's controller and controllers' keys (_vm's) handed in; or machines.yml's refusal in their place. No
+    secret is held against one."""
+    known_hosts, control_dir = _known_hosts(environ), str(paths.control_dir(environ))
+    given: dict[str, Any] = {"home": fleet, "known_hosts": known_hosts, "machines": [], "refused": ""}
+    try:
+        found = machines_file.load(fleet, vms=())
+    except machines_file.Refused as error:
+        return {**given, "refused": _words(error)}
+    asked = {name.lower() for name in names}
+    aliased = _aliased(environ, fleet_id) if found and fleet_id else []
+    rows = []
+    for machine in found:
+        if asked and machine.name.lower() not in asked:
+            continue
+        try:
+            own = overrides.resolve(fleet, overrides.ADOPTED, run, machine=machine.name, environ=environ)
+        except (overrides.Refused, paths.Refused) as error:
+            raise Refused(_words(error)) from None
+        own = {**own, "vm_user": dataclasses.replace(own["vm_user"], value=machine.user)}
+        identity = runner.listed_identity(machine.name)
+        hostname = own["tailscale_hostname"].value or registry.tailnet_label(machine=machine.name)
+        reach = _reach(own, known_hosts, control_dir)
+        held = f"{checks.vm_ssh_args('', known_hosts)} -o HostKeyAlias={identity}"
+        alias = machine.name in aliased if own["claude_ssh_config"].value is True else None
+        named = machine.name if alias else ""
+        vm = _vm(
+            own,
+            machine.name,
+            str(hostname),
+            "",
+            {},
+            listed=True,
+            alias=named,
+            controller=controller,
+            controllers=controllers,
+        )
+        vm = {**vm, "fleet_id": fleet_id}
+        rows.append(
+            {
+                "name": machine.name,
+                "identity": identity,
+                "address": machine.address,
+                "user": machine.user,
+                "port": machine.port or 22,
+                "repos": list(machine.repos) if machine.repos is not None else None,
+                "alias": alias,
+                "vm": vm,
+                "reach": {
+                    **reach,
+                    "user": machine.user,
+                    "port": machine.port or "",
+                    "host": machine.address,
+                    "ssh_args": f"{reach['ssh_args']} {held}",
+                    "control_name": checks.vm_control_name("", f"{identity} {machine.address}"),
+                },
+            }
+        )
+    return {**given, "machines": rows}
+
+
+def lists(fleet: paths.Home) -> bool:
+    """Whether the fleet's machines.yml lists a machine, or is refused, which a read of every host reads (or says) once,
+    apart."""
+    try:
+        return bool(machines_file.load(fleet, vms=()))
+    except machines_file.Refused:
+        return True
+
+
+def alone(fleet: paths.Home, opts: Opts, *, environ: Mapping[str, str]) -> bool:
+    """Whether a run reads the listed machines alone: the fleet has no Proxmox host and a machines.yml, or every name
+    given is a machine machines.yml lists."""
+    if not lists(fleet):
+        return False
+    names = _names(opts)
+    try:
+        if not names:
+            return not hosts.Layout(fleet, environ).folders()
+        found = {machine.name.lower() for machine in machines_file.load(fleet, vms=())}
+    except (hosts.Refused, machines_file.Refused):
+        return False
+    return all(name.lower() in found for name in names)
+
+
+def hostless(fleet: paths.Home, opts: Opts, *, environ: Mapping[str, str]) -> dict[str, object]:
+    """load's dict for a read of the listed machines alone, which names no host: no Proxmox, no vault, no password, and
+    under "listed" what listed gives. Refused as load refuses, before anything is read."""
+    run = _run_values(opts, (), environ)
+    try:
+        values = overrides.resolve(fleet, overrides.ADOPTED, run, environ=environ)
+    except (overrides.Refused, paths.Refused) as error:
+        raise Refused(_words(error)) from None
+    known_hosts = _known_hosts(environ)
+    try:
+        ours = fleet_record.read(fleet)
+    except fleet_record.Refused as error:
+        raise Refused(_words(error)) from None
+    controller, held = (ours.controller if ours else None), _controllers(ours)
+    return {
+        "fleet": _fleet(hosts.Layout(fleet, environ), None, values, "", known_hosts),
+        "vm": _vm(
+            values,
+            PLACEHOLDER,
+            registry.tailnet_label(machine=PLACEHOLDER),
+            "",
+            {},
+            controller=controller,
+            controllers=held,
+        ),
+        "reach": _reach(values, known_hosts, str(paths.control_dir(environ))),
+        "per_vm": {},
+        "inventory": {},
+        "run": {"names": list(_names(opts)), "only": opts.only},
+        "password": lambda _machine="": "",
+        "listed": listed(
+            fleet,
+            run,
+            _names(opts),
+            environ=environ,
+            fleet_id=ours.fleet if ours else "",
+            controller=controller,
+            controllers=held,
+        ),
+    }
 
 
 # ------------------------------------------------------------------------------------------------- loading ----
@@ -584,7 +781,7 @@ def load(
         opened = sealed.read(fleet, key) or {}
         vault_keys = frozenset(sealed.host_keys(fleet, key))
         control_dir = str(paths.control_dir(environ))
-        known_hosts = str(paths.user_home(environ).joinpath(*hosts.ALIASES).parent / KNOWN_HOSTS)
+        known_hosts = _known_hosts(environ)
         ours = fleet_record.read(fleet)
     except (overrides.Refused, paths.Refused, sealed.Refused, hosts.Refused, fleet_record.Refused) as error:
         raise Refused(_words(error)) from None
@@ -598,7 +795,7 @@ def load(
     except opened_hosts.Refused as error:
         raise Refused(_words(error)) from None
     host_flag = f" --host {name}" if reached.others else ""
-    host_named = name if reached.others else ""
+    host_named, held = name if reached.others else "", _controllers(ours)
     pool = values["proxmox_pool"].value
     if not pool:
         # As fleet/opened.py's connect refuses it: the fleet's VMs are its pool's members, so nothing can be read.
@@ -609,6 +806,7 @@ def load(
             )
         )
     per_vm = {}
+    controller = ours.controller if ours else None
     for machine in machines:
         try:
             own = overrides.resolve(fleet, name, run, machine=machine, environ=environ)
@@ -616,24 +814,38 @@ def load(
             raise Refused(_words(error)) from None
         hostname = own["tailscale_hostname"].value or registry.tailnet_label(machine=machine)
         per_vm[machine] = {
-            "vm": _vm(own, machine, str(hostname), host_named, found),
+            "vm": _vm(own, machine, str(hostname), host_named, found, controller=controller, controllers=held),
             "reach": _reach(own, known_hosts, control_dir),
         }
     password = found.get(("vm_password", None))
+    given = listed(
+        fleet, run, names, environ=environ, fleet_id=ours.fleet if ours else "", controller=controller, controllers=held
+    )
+    machines_listed = {str(one["name"]) for one in given["machines"]}
 
     def password_of(machine: str = "") -> str:
-        """The VM user's password on machine, for a sudo that asks for one: read only then."""
-        return "" if password is None else password.reveal()
+        """The VM user's password on machine, for a sudo that asks for one: read only then, and never a listed
+        machine's."""
+        return "" if password is None or machine in machines_listed else password.reveal()
 
     return {
         "fleet": _fleet(layout, reached, values, host_flag, known_hosts),
-        "vm": _vm(values, PLACEHOLDER, registry.tailnet_label(machine=PLACEHOLDER), host_named, found),
+        "vm": _vm(
+            values,
+            PLACEHOLDER,
+            registry.tailnet_label(machine=PLACEHOLDER),
+            host_named,
+            found,
+            controller=controller,
+            controllers=held,
+        ),
         "reach": _reach(values, known_hosts, control_dir),
         "hop": _hop(reached, values, control_dir),
         "per_vm": per_vm,
         "inventory": {},
         "run": {"names": list(names), "only": opts.only},
         "password": password_of,
+        "listed": given,
         "pool": {
             **_pool(fleet, name, host_named, values, known_hosts, client),
             "fleet": ours,

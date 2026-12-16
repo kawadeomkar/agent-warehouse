@@ -377,8 +377,8 @@ lock. Every step finds what is there and goes on, so a run that stops anywhere i
 3. **The offer**, at a terminal alone, between the token's ID and its secret: what `init` would make on the host is one
    list in code (`lib/claude_vm/engine/access.py`), rendered each time as one script and never written into the
    checkout. Over root SSH the node is read first (`hostname -s`) where the settings name none; where no storage or
-   bridge is given or set, the script's `--list` is read, and the one in effect taken where the node lists it, else the
-   person asked which from what it lists; then its dry run is read, and where something is missing, the plan (each
+   bridge is given or set, the script's `--list` is read, and the only one it lists taken and said, else the person
+   asked which, the default in effect first and marked so, never taken unasked; then its dry run is read, and where something is missing, the plan (each
    object with its privileges, and whether it is there) and the commands are shown with "Set it up now? y or n", no
    first. On a `y` the script runs on the host as root, `sh -s` reading it from standard input: the pool `aw-fleet` (or
    `proxmox_pool`), its comment the fleet's mark; the role `AgentWarehouse`, whose privileges are what the one table of
@@ -584,10 +584,10 @@ refused per call, naming `aw mcp`.
   `job` follows it and `cancel` stops it (§4.16). A `deploy` that would create a VM is refused past `agents_vm_cap`
   VMs that an agent's run made. A GitHub device flow's code reaches the agent through a pipe the server holds, never
   the job's record.
-- **Its gated tools**, `install`, `init`, `destroy` and `settings_set`, are marked for Claude Code's own prompt
-  (`requiresUserInteraction`), and any client but a verified Claude Code is refused them. `destroy` and
-  `settings_set`, the two gates, run besides only after a dialog that shows what is at stake and wants a code with the
-  names; a decline changes nothing.
+- **Its gated tools**, `install`, `init`, `destroy`, `release` and `settings_set`, are marked for Claude Code's own
+  prompt (`requiresUserInteraction`), and any client but a verified Claude Code is refused them. `destroy`, `release`
+  and `settings_set`, the two gates, run besides only after a dialog that shows what is at stake and wants a code with
+  the names; a decline changes nothing.
 
 Detail: [§16.3](engine/3-cli.md) ("The agents' server over the program", "The run tools", "The two gates") and
 [§16.4](engine/4-engine.md) ("The agents' server registered").

@@ -329,10 +329,10 @@ def test_a_wait_for_the_browser_is_said_on_its_stage_in_the_footer_and_the_title
     theirs = today.run.frame(now, 120, 40, "⠋", color=False)
     view = _fed(TO_THE_SIGN_IN)
     ours = view.frame(now, 120, 40, "⠋", color=False)
-    # The stage's row: the step, what the run waits for, whose and since when - today's says the browser in its own
-    # words, and how long it may still take, which the wait here does not carry.
+    # The stage's row: what the run waits for, whose and since when, the step's row under it saying the step (C59) -
+    # today's says the browser in its own words, and how long it may still take, which the wait here does not carry.
     stage = next(line for line in ours if line.startswith(" ⏸ "))
-    assert stage == f" ⏸ {'sign in':<13}Claude: {SIGN_IN} · alpha · 1:05"
+    assert stage == f" ⏸ {'sign in':<13}{SIGN_IN} · alpha · 1:05"
     assert " ⏸ sign in      Claude: waiting for you in the browser · alpha · 1:05 of up to 10:00" in theirs
     # The step's row and the footer, as today's.
     for lines in (ours, theirs):
@@ -382,6 +382,76 @@ def test_a_run_of_one_stage_is_drawn_as_its_steps_as_todays() -> None:
     summary = view.summary(2.0, 100, color=False)
     assert summary[2].startswith("STEPS ") and summary[3].startswith(" ✓ common ")
     assert view.ended_lines(2.0) == [f"✓ {'configure / common':<28} {'':<36} 2.0 s"]
+
+
+# A run of one stage that passes over a step it declared (card C60), as configure does a running VM's start.
+PASSING = Declared(
+    "deploy",
+    (
+        Stage(
+            "configure",
+            "configure",
+            steps=(
+                Step("start", "start"),
+                Step("reach", "reach"),
+                Step("system", "system layer"),
+                Step("home", "home"),
+            ),
+        ),
+    ),
+)
+PASSES_THE_START = [
+    (0.0, _event("stage", "alpha", "configure")),
+    (0.0, _event("step", "alpha", "start", stage="configure", outcome="skipped")),
+    (0.5, _event("step", "alpha", "reach", stage="configure")),
+]
+
+
+def test_a_step_passed_over_is_drawn_passed_never_to_come_and_said_neither_off_a_terminal_nor_in_the_summary() -> None:
+    # Card C60: a step a run declared and ended skipped with no begin is passed over. Drawn so from then on, never to
+    # come, it did nothing: off a terminal and in the summary it is said nowhere, where a step begun and then skipped
+    # (the system layer, left out) is said as before.
+    said: list[str] = []
+    view = _fed(PASSES_THE_START, declared=PASSING, said=said)
+    run = view.run
+    assert run.state("configure", "start") == "skipped" and run.progress("configure", "start").passed
+    for rows in (30, 4):
+        frame = _plain(view.frame(0.5, 100, rows, "⠋", color=False))
+        assert not any(re.search(r"○ (then .*)?\bstart\b", line) for line in frame), frame
+    assert any(line.startswith(" – start ") for line in _plain(view.frame(0.5, 100, 30, "⠋", color=False)))
+    for now, event in [
+        (1.0, _event("step", "alpha", "reach", stage="configure", outcome="done")),
+        (1.0, _event("step", "alpha", "system", stage="configure")),
+        (1.0, _event("step", "alpha", "system", stage="configure", outcome="skipped")),
+        (1.5, _event("step", "alpha", "home", stage="configure")),
+        (2.0, _event("step", "alpha", "home", stage="configure", outcome="done")),
+        (2.0, _event("stage", "alpha", "configure", outcome="done")),
+        (2.0, _event("end", None, "", outcome="succeeded", exit=0)),
+    ]:
+        run.feed(jobs.Event(now, *event), now)
+        said += view.ended_lines(now)
+    assert not run.progress("configure", "system").passed
+    assert [line.split()[:3] for line in said] == [
+        ["✓", "configure", "/"],
+        ["–", "configure", "/"],
+        ["✓", "configure", "/"],
+    ], said
+    assert not any("start" in line for line in said), said
+    summary = _plain(view.summary(2.0, 100, color=False))
+    rows = [line.split()[1] for line in summary[3:] if line.startswith(" ") and line[1] in "✓–"]
+    assert rows == ["reach", "system", "home"], summary
+    # A step one machine passes over and another runs is no step passed over: it is said, with its time.
+    fleet = _fed(
+        [
+            *PASSES_THE_START[:2],
+            (0.0, _event("stage", "beta", "configure")),
+            (0.0, _event("step", "beta", "start", stage="configure")),
+            (0.5, _event("step", "beta", "start", stage="configure", outcome="done")),
+        ],
+        machines=("alpha", "beta"),
+        declared=PASSING,
+    )
+    assert fleet.run.state("configure", "start") == "done" and not fleet.run.progress("configure", "start").passed
 
 
 # Moments of every canned run, each drawn at a time of its own.
@@ -554,6 +624,94 @@ def test_a_failure_is_said_above_with_where_whose_and_why_in_todays_form() -> No
         f"    the whole output: {LOG}",
         "",
     ]
+
+
+GITHUB_WAIT = (
+    "alpha: GitHub's device flow waits for the code this run's terminal shows to be entered at"
+    " https://github.com/login/device. This is GitHub CLI sign-in 1 of the ten GitHub keeps: this run counted no"
+    " device-flow login with no other running machine of the fleet read."
+)
+GITHUB_PAGE = "https://github.com/login/device"
+TAILSCALE = "https://login.tailscale.com/a/1f2e"
+DOING = "enter ABCD-EFGH at github.com/login/device"
+LOGIN = Declared("login", tuple(stage for stage in DEPLOY.stages if stage.key == "sign-in"))
+
+
+def _at_github(machines=("alpha",), name="alpha") -> View:
+    """A view at GitHub's device flow of alpha (or of name, in its place), the region's words handed by the terminal's
+    seam first."""
+    events = [(now, (kind, name if who == "alpha" else who, *rest)) for now, (kind, who, *rest) in TO_THE_SIGN_IN[:-1]]
+    view = _fed(events, tuple(name if each == "alpha" else each for each in machines))
+    view.above(80, color=False, waits=True)
+    assert view.hand(name, "", DOING, 80, color=False) == []
+    for now, kind, text, data in (
+        (122.0, "step", "claude", {"stage": "sign-in", "outcome": "done"}),
+        (122.0, "step", "github", {"stage": "sign-in"}),
+        (123.0, "waiting", GITHUB_WAIT, {"page": GITHUB_PAGE}),
+    ):
+        view.run.feed(jobs.Event(now, kind, name, text, data), now)
+    return view
+
+
+def test_a_wait_for_you_is_said_above_once_whole_under_its_machine_its_page_on_a_line_of_its_own() -> None:
+    view = _at_github()
+    plain = [line for _, line in view.above(80, color=False, waits=True)]
+    assert plain[0].startswith("  alpha  GitHub's device flow waits for the code"), plain
+    assert " ".join(" ".join(plain[:-1]).split()) == " ".join(f"alpha {GITHUB_WAIT.removeprefix('alpha: ')}".split())
+    assert plain[-1] == f"         {GITHUB_PAGE}" and all(len(line) <= 79 for line in plain), plain
+    assert view.above(80, color=False, waits=True) == []
+    view.run.feed(jobs.Event(130.0, "waiting", "alpha", "", {}), 130.0)
+    assert view.above(80, color=False, waits=True) == []
+    lines = _fed(TO_THE_SIGN_IN)
+    assert [line for _, line in lines.above(80, color=False)] == ["  alpha is up at 192.0.2.61"]
+    section = _fed([(1.0, _event("stage", None, "template")), (2.0, _event("waiting", None, "x", section=SECTION))])
+    assert section.above(80, color=False, waits=True) == []
+
+
+def test_the_question_s_own_wait_is_not_said_above_and_a_wait_opened_meanwhile_is() -> None:
+    view = _fed(TO_THE_SIGN_IN[:-1], ("alpha", "beta"))
+    view.above(80, color=False, waits=True)
+    view.asking("Sign alpha in to GitHub?")
+    for now, machine, text, data in (
+        (122.0, "alpha", "Sign alpha in to GitHub?", {}),
+        (123.0, "beta", "beta: sign in to Tailscale at https://login.tailscale.com/a/1f2e", {"page": TAILSCALE}),
+    ):
+        view.run.feed(jobs.Event(now, "waiting", machine, text, data), now)
+    plain = [line for _, line in view.above(80, color=False, waits=True)]
+    view.asking(None)
+    assert plain == [
+        "  beta  sign in to Tailscale at https://login.tailscale.com/a/1f2e",
+        f"        {TAILSCALE}",
+    ]
+
+
+def test_the_region_s_line_of_a_wait_fits_80_columns_with_the_seam_s_words_its_machine_and_clock() -> None:
+    frame = _at_github().frame(126.0, 80, 40, "⠋", color=False)
+    assert f" ⏸ {'sign in':<13}{DOING} · alpha · 0:03" in frame, frame
+    assert re.search(r"^     ⏸ GitHub +0:04$", "\n".join(frame), re.M), frame
+    flat = _fed([(1.0, _event("step", "alpha", "github", stage="sign-in"))], declared=LOGIN)
+    flat.hand("alpha", "", DOING, 80, color=False)
+    flat.run.feed(jobs.Event(2.0, "waiting", "alpha", GITHUB_WAIT, {"page": GITHUB_PAGE}), 2.0)
+    assert f" ⏸ GitHub: {DOING} · alpha · 0:01" in flat.frame(3.0, 80, 40, "⠋", color=False)
+    waiting = [*TO_THE_SIGN_IN[:-1], (121.1, _event("waiting", "alpha", GITHUB_WAIT))]
+    cut = _fed(waiting).frame(124.1, 80, 40, "⠋", color=False)
+    line = next(each for each in cut if each.startswith(" ⏸ "))
+    assert line == f" ⏸ {'sign in':<13}GitHub's device flow waits for the code this ru… · alpha · 0:03", line
+
+
+def test_the_region_s_line_keeps_the_code_and_the_clock_and_cuts_a_long_name_first() -> None:
+    long = "dev-workstation-for-the-billing-projects"
+    assert len(long) == 40
+    for cols, name, now, said in (
+        (80, long, 126.0, f"{'sign in':<13}enter ABCD-EFGH… · {long[:36]}… · 0:03"),
+        (60, "alpha", 126.0, f"{'sign in':<13}enter ABCD-EFGH at github.c… · alpha · 0:03"),
+        (60, long, 126.0, f"{'sign in':<13}enter ABCD-EFGH… · {long[:16]}… · 0:03"),
+        (80, long, 723.0, f"{'sign in':<13}enter ABCD-EFGH… · {long[:35]}… · 10:00"),
+        (40, long, 723.0, f"{'sign in':<12}enter ABCD-EFGH… · 10:00"),
+    ):
+        frame = _at_github(name=name).frame(now, cols, 40, "⠋", color=False)
+        line = next(each for each in frame if each.startswith(" ⏸ "))
+        assert line == f" ⏸ {said}" and len(line) == cols - 1, (cols, line)
 
 
 # ---------------------------------------------------------------- the summary ----

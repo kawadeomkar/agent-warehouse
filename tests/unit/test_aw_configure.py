@@ -50,10 +50,20 @@ from types import SimpleNamespace
 
 import pytest
 from aw_kit import Layer1, aw_at_a_terminal, run_aw
-from aw_machine import LOOPBACK, SSH_FOLDER, Machine, _made_up_key, hop, hop_modes, layer1_host, ssh_stand_in
+from aw_machine import (
+    LOOPBACK,
+    SSH_FOLDER,
+    Machine,
+    _made_up_key,
+    also_takes,
+    hop,
+    hop_modes,
+    layer1_host,
+    ssh_stand_in,
+)
 from fleet_fixture import ROUTE, Template
 from harness import REPO, _pve
-from live_kit import ESCAPES
+from live_kit import ESCAPES, SYNC_ON
 from pki import proxmox_pki
 from test_aw_claims import _theirs
 from test_aw_create import FIRST, SECOND, Made, _making, _ok, _open
@@ -65,7 +75,7 @@ from claude_vm.cli import parse
 from claude_vm.engine import claims, configure, deploy, fleet, routes
 from claude_vm.engine.record import Record
 from claude_vm.fleet import hosts, overrides, paths, sealed, secrets, vaultkey
-from claude_vm.guest import desired, layer1, remote, system
+from claude_vm.guest import desired, keylines, layer1, remote, system
 from claude_vm.hosts.model import Request
 from claude_vm.pve import record as block
 from claude_vm.runs import job as jobs
@@ -292,6 +302,10 @@ def test_a_configure_that_names_no_vm_holds_the_fleet_s_lock_whole_and_one_that_
 TOUCHED = "ran-{part}"
 
 
+# A key's fingerprint --remove-key names, which no line of the stand-in holds.
+REMOVED = "SHA256:VuCrzCgeFJdAXFzVbn7iuTlLv6paTsaO8S1mXyLsHQA"
+
+
 def _tasks() -> list[dict]:
     return [
         {
@@ -376,10 +390,17 @@ def swapped(monkeypatch, tmp_path, made, engine_guard) -> Swapped:
 
 
 def _configured(
-    names: tuple[str, ...], plan: configure.Plan, job: jobs.Job, short: Path | None = None, kept: list | None = None
+    names: tuple[str, ...],
+    plan: configure.Plan,
+    job: jobs.Job,
+    short: Path | None = None,
+    kept: list | None = None,
+    *,
+    aliased: bool = True,
 ) -> tuple[configure.Configured, ...]:
     """The frame run in this process, against the fleet's host as a run opens it: its environment's HOME short where
-    given, short enough for a shared connection's socket in its .ansible/cp; its context put in kept, where given."""
+    given, short enough for a shared connection's socket in its .ansible/cp; its context put in kept, where given; its
+    aliases off where aliased is false, as claude_ssh_config: false has them."""
     where = paths.home(REPO)
 
     async def body() -> tuple[configure.Configured, ...]:
@@ -390,7 +411,7 @@ def _configured(
             kept.append(ctx)
         with fleet.connect(where, hosts.reach(hosts.Layout(where), Request())) as opened:
             environ = opened.environ if short is None else {**opened.environ, "HOME": str(short)}
-            host = dataclasses.replace(opened, environ=environ)
+            host = dataclasses.replace(opened, environ=environ, aliases=opened.aliases and aliased)
             return await configure.configure(ctx, host, names, plan)
 
     return asyncio.run(body())
@@ -463,6 +484,121 @@ def test_a_vm_left_by_provision_runs_its_three_parts_and_with_layer_2_s_steps_no
     assert ("delta" in fed.name(machine.identity)) and _ends(heard) == [
         (machine.identity, "configured, finished", "succeeded")
     ]
+
+
+def _logins(machine: Machine, since: int) -> list[tuple[str, str]]:
+    """Each connection the stand-in ssh was asked for since that many calls: the account it named and its words."""
+    found = []
+    for call in machine.calls()[since:]:
+        argv = call["argv"]
+        assert not str(call["outcome"]).startswith("refused"), call
+        if "-l" in argv:
+            found.append((argv[argv.index("-l") + 1], " ".join(argv)))
+    return found
+
+
+def test_an_automation_account_is_cloud_init_s_and_layer_1_s_login_and_the_person_s_the_rest_s(
+    made, job, heard, swapped, monkeypatch
+) -> None:
+    """Card F23: with vm_automation_user set, the create sends it as ciuser, takes the host key logged in as it, and
+    records it; a run whose setting names another account than the record is refused, naming both (review 357's H2);
+    configure's layer 1 logs in as it, and layer 2's steps, the VPN's join, the home and the alias as vm_user (H5); and
+    --remove-key reads each account, the person's first, and takes the key off each that holds it, a VM neither of
+    whose accounts holds it going on, said with what its listing says (K14c; review 502's L1); and a removal refused
+    at the second account fails the VM, saying what was taken from the first and the line to run again (review 502's
+    L2 and M1)."""
+    where = paths.home(REPO)
+    digest = overrides.set(where, "vm_automation_user", "aw", None, overrides.read(where, None).fleet.digest)
+    machine = made.stand_in("m0", FIRST)
+    also_takes(made.root, machine, "aw")
+    _ok(made.deploy("delta"))
+    assert (made.config(FIRST)["ciuser"], made.record(FIRST).automation) == ("aw", "aw")
+    assert {who for who, _ in _logins(machine, 0)} == {"aw"}
+    swapped.machines[machine.identity] = machine
+    ran: list[tuple[str, tuple[str, ...]]] = []
+    aliased: list[str] = []
+    holders: set[str] = set()
+    taken: list[str] = []
+    refusing: set[str] = set()
+    nothing = (
+        "this computer's ssh offers delta the identities ssh -G names for it, so this run cannot tell that no key to"
+        " remove is its own: nothing was removed"
+    )
+
+    async def steps(self, reached, done) -> None:
+        ran.append((reached.account, tuple(each.name for each in done)))
+
+    async def alias(self, reached) -> None:
+        aliased.append(reached.account)
+
+    async def holding(job, target, fingerprint, **given):
+        taken.append(target.account)
+        word = ".ssh/authorized_keys"
+        line = keylines.KeyLine(word, 1, fingerprint, False, None, None, False)
+        lines = (line,) if target.account in holders else ()
+        listed = keylines.Listed((keylines.File(word, "read"),), lines, keylines.DEFAULTED, (), command=True)
+        return keylines.Holding(fingerprint, listed)
+
+    async def remove(job, target, *, given, **more):
+        if target.account in refusing:
+            raise keylines.Refused(nothing)
+        return keylines.Removed((keylines.File(".ssh/authorized_keys", "removed", count=1),), keylines.SSHD)
+
+    monkeypatch.setattr(configure.Configuring, "_steps", steps)
+    monkeypatch.setattr(configure.Configuring, "_alias", alias)
+    monkeypatch.setattr(keylines, "holding", holding)
+    monkeypatch.setattr(keylines, "remove", remove)
+    plan = _plan_of(["deploy", "delta", "--only", "configure", "--remove-key", REMOVED])
+    # The setting unset after the VM was made with aw: the create and configure refuse it, reaching nothing.
+    digest = overrides.unset(where, "vm_automation_user", None, digest)
+    calls = len(machine.calls())
+    moved = "delta was made with the automation account aw, and vm_automation_user names none"
+    again = made.deploy("delta")
+    assert again.returncode != 0 and moved in " ".join(again.stdout.split()), again.stdout
+    [done] = _configured(("delta",), plan, job)
+    assert done.outcome == "failed" and moved in _ends(heard)[-1][1] and len(machine.calls()) == calls
+    overrides.set(where, "vm_automation_user", "aw", None, digest)
+    # Neither account holds the key: both asked, the person's first, and the VM goes on, said (K14c).
+    [done] = _configured(("delta",), plan, job)
+    assert done.outcome == "succeeded" and taken == ["dev", "aw"], _reports(heard)
+    assert any(f"holds the key {REMOVED}: there was nothing to take off" in text for text in _reports(heard))
+    defaulted = keylines.DEFAULTS_ONLY.format(files=" and ".join(keylines.DEFAULT), name="delta")
+    for sentence in (defaulted, keylines.COMMAND.format(name="delta")):
+        assert f"delta: {sentence}." in _reports(heard), _reports(heard)
+    holders.add("aw")
+    calls, played = len(machine.calls()), len(swapped.calls)
+    ran.clear()
+    aliased.clear()
+    [done] = _configured(("delta",), plan, job)
+    assert done.outcome == "succeeded", _reports(heard)
+    [call] = swapped.calls[played:]
+    assert call["target"].account == "aw" and taken == ["dev", "aw", "dev", "aw"]
+    # Layer 2's two parts, then the VPN's join, each as the person; and the alias.
+    assert [who for who, _ in ran] == ["dev", "dev", "dev"] and aliased == ["dev"]
+    logins = _logins(machine, calls)
+    assert {who for who, words in logins if "getent passwd dev" in words} == {"dev"}
+    # A fourth configure, for the one fault only it catches: a Refused at the second account's removal leaving the
+    # loop unsaid after the first account's line was taken (review 502's L2, probe P2).
+    holders.add("dev")
+    refusing.add("aw")
+    heard.clear()
+    [done] = _configured(("delta",), plan, job)
+    assert done.outcome == "failed" and taken[-2:] == ["dev", "aw"], _ends(heard)
+    assert any(f"the key {REMOVED} was taken off its accounts (1 line" in text for text in _reports(heard))
+    stayed = f"the key lines of aw were not changed ({nothing})"
+    assert stayed in _ends(heard)[-1][1] and f"--remove-key {REMOVED} tries it again" in _ends(heard)[-1][1]
+
+
+def test_no_sentence_of_configure_s_shares_a_name_with_another_of_deploy_s() -> None:
+    """deploy.py imports configure, so a sentence name both define reads as one sentence where it is two: configure's
+    key line left is KEY_STAYED, never J8's KEY_LEFT (review 502's L3)."""
+
+    def sentences(module) -> dict[str, str]:
+        found = vars(module).items()
+        return {name: value for name, value in found if name.isupper() and isinstance(value, str) and " " in value}
+
+    ours, theirs = sentences(configure), sentences(deploy)
+    assert not [name for name in ours.keys() & theirs.keys() if ours[name] != theirs[name]]
 
 
 def _vm_password(value: str, name: str = "vm_password") -> None:
@@ -907,6 +1043,113 @@ def test_a_stopped_vm_is_started_first_where_the_plan_says(made, job, heard, swa
     written = [entry["path"].rsplit("/", 2)[-2:] for entry in made.writes(sent)]
     # The start, after the run's line on it, and the record written, then cleared (card G22).
     assert written == [[str(vmid), "config"], ["status", "start"], [str(vmid), "config"], [str(vmid), "config"]]
+
+
+@pytest.mark.parametrize("aliased", [True, False], ids=["an alias written", "no alias written"])
+def test_a_running_vm_s_start_is_passed_over_before_it_is_reached_and_no_declared_step_is_left_to_come(
+    made, job, heard, swapped, aliased
+) -> None:
+    # Card C60: the chain's --start on a VM that runs: its start, declared, ends skipped with no begin before the VM
+    # is reached, and stays so; every event the run emits is one the model takes of what it declares. Tailscale's
+    # package, declared, is passed over where vpn is not tailscale, and the alias where the run writes none (review
+    # 460, finding 2). Layer 2 runs nothing here (Swapped), so its steps alone are left to come.
+    [(vmid, machine)] = _provisioned(made, "delta").values()
+    swapped.machines[machine.identity] = machine
+    plan = configure.Plan.read(None, True)
+    [done] = _configured(("delta",), plan, job, aliased=aliased)
+    assert done.outcome == "succeeded" and made.status(vmid) == "running"
+    run = model.Run(configure.declared(plan), 0.0)
+    declared = [step.key for step in run.declared.stages[0].steps]
+    assert "start" in declared and "key" not in declared
+    reached = 0
+    for event in heard:
+        if event.kind == "step" and event.text == "reach" and "outcome" not in event.data:
+            reached += 1
+            assert run.state(configure.STAGE, "start") == "skipped", event
+            assert run.progress(configure.STAGE, "start").passed
+        run.feed(event, 1.0)
+    assert reached == 1 and run.state(configure.STAGE, "start") == "skipped"
+    assert [key for key in ("reach", "system", "home") if run.state(configure.STAGE, key) != "done"] == []
+    layer_2 = {key for keys in configure.PART_STEPS.values() for key in keys}
+    assert {"tailscale", "alias"} <= set(declared)
+    assert [key for key in declared if key not in layer_2 and run.state(configure.STAGE, key) == "to come"] == []
+    assert run.progress(configure.STAGE, "tailscale").passed
+    assert run.progress(configure.STAGE, "alias").passed is not aliased
+
+
+# A terminal the live view draws its region at (live_region.can_draw): not dumb, and UTF-8 for its glyphs.
+DRAWN = {"TERM": "xterm-256color", "PYTHONUTF8": "1"}
+
+
+def _frames_after(said: str, step: str) -> str:
+    """What a run at a terminal drew from the first frame on which step was under way or over, its region's escapes
+    gone (each redraw one synchronized write, SYNC_ON): a frame draws a step to come ○, and under way or over with any
+    other mark."""
+    begun = re.search(rf"[^\s○] {step}\b", said)
+    assert begun is not None, f"no frame drew {step} begun:\n{said}"
+    return said[begun.start() :]
+
+
+def test_a_configure_of_a_running_vm_draws_no_frame_after_its_reach_with_its_start_or_key_to_come(
+    made, tmp_path
+) -> None:
+    # Card C60: deploy --only configure of a running VM, without --remove-key, at a terminal: the run declares neither
+    # its start (no --start) nor the key (no --remove-key), so no frame from its reach on draws either to come, on its
+    # own row or among those folded (○ then ...). Review 459 saw both drawn so to the stage's end.
+    [(_, machine)] = _provisioned(made, "delta").values()
+    play = tmp_path / "play" / "system.yml"
+    play.parent.mkdir()
+    task = {
+        "name": "Converge common",
+        "ansible.builtin.file": {"path": "/dev/null", "state": "file"},
+        "tags": ["common"],
+    }
+    play.write_text(json.dumps([{"hosts": "all", "gather_facts": False, "tasks": [task]}]))
+    for size in ((160, 50), (100, 12)):
+        rc, output = aw_at_a_terminal(
+            "deploy",
+            "delta",
+            "--only",
+            "configure",
+            "--tags",
+            "common",
+            home=made.home,
+            env=DRAWN,
+            first_on_path=(made.root / SSH_FOLDER,),
+            layer1=Layer1(play, {machine.identity: layer1_host(machine)}),
+            size=size,
+            timeout=180,
+        )
+        said = ESCAPES.sub("", output.decode(errors="replace")).replace("\r", "")
+        assert rc == EXITS["done"] and SYNC_ON in output, said
+        after = _frames_after(said, "reach")
+        assert not re.search(r"○ (then [^\n]*)?\b(start|key taken off)\b", after), after
+        # Nor a part --tags leaves out, which the run declares no step of either.
+        assert not re.search(r"○ (then [^\n]*)?\b(Claude Code|GitHub's sign-in|checkouts|Tailscale)\b", after), after
+
+
+def test_a_provision_of_a_vm_there_and_running_draws_no_frame_after_its_address_with_a_step_it_passed_to_come(
+    made,
+) -> None:
+    # Card C60: deploy --only provision of a VM there already and running: its clone, its settings, its resize and its
+    # start are passed over where the run decides it, so no frame from its address on draws one to come.
+    _provisioned(made, "delta")
+    rc, output = aw_at_a_terminal(
+        "deploy",
+        "delta",
+        "--only",
+        "provision",
+        home=made.home,
+        env=DRAWN,
+        first_on_path=(made.root / SSH_FOLDER,),
+        size=(160, 50),
+        timeout=180,
+    )
+    said = ESCAPES.sub("", output.decode(errors="replace")).replace("\r", "")
+    assert rc == EXITS["done"] and SYNC_ON in output, said
+    after = _frames_after(said, "address")
+    assert not re.search(r"○ (then [^\n]*)?\b(clone|settings|resize|start)\b", after), after
+    assert re.search(r"– clone\b", after) and re.search(r"– start\b", after), after
 
 
 def test_a_stop_during_the_agent_s_wait_of_a_vm_it_starts_ends_that_vm_stopped(made, job, heard, swapped) -> None:

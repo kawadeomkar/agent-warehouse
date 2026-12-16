@@ -36,6 +36,10 @@ def _is_new(path: Path) -> bool:
     return str(rel).startswith("tools/aw") or str(rel) == "tools/comments"
 
 
+def _is_python(path: Path, text: str) -> bool:
+    return path.suffix == ".py" or (text.startswith("#!") and "python" in text.split("\n", 1)[0])
+
+
 def _package(path: Path) -> str | None:
     """The package a file's relative imports start from, for a module of lib/; None for any other file."""
     if not path.is_relative_to(LIB):

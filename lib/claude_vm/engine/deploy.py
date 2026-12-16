@@ -1,26 +1,44 @@
-"""deploy's handler (cards G3, E13, G4, G8, G9 and G10; §16.4): a bare deploy walks the
-whole chain, the template, the provision, the configure, the sign-ins, the editor and the finish, and each `--only`
-value runs its one link and nothing after it; `--tags` beside VM names is `--only configure`. `--check` is dry_run.py's
-(G20). Exits 0 where every VM came through, 2 (EXITS' failed) where one failed or the work after a sign-in did, 1 for a
-refusal before anything was made, and 130 for a run a person cancelled."""
+"""deploy's handler (cards G3, E13, G4, G8, G9, G10, J7, J9; §16.4): a bare deploy walks the whole chain, template,
+provision, configure, sign-ins, editor and finish; each `--only` value runs its one link; `--tags` beside names is
+`--only configure`; `--check` is dry_run.py's (G20), a listed machine's an adoption's (`checking`); a listed machine is
+decided at its start (`adopting`). Exits 0 where every machine came through, 2 (EXITS' failed) where one failed or a
+sign-in's after-work did, 3 where a marker refused a listed machine, 1 for a refusal before anything, 130 cancelled."""
 
 from __future__ import annotations
 
 import dataclasses
 import os
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Awaitable, Mapping, Sequence
 from pathlib import Path
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
 from ..fleet import hosts, overrides, paths, sealed
-from ..guest import keys
+from ..guest import keys, marker
 from ..hosts import model
 from ..runs.stages import DEPLOY, Declared
 from ..schema.printer import line, said
-from ..schema.words import EXITS, Line
+from ..schema.words import EXITS, PLACEHOLDER, Line
+from ..ssh import hostkeys, runner
+from ..status.lines import listed_unnamed
 from ..text import one_line
-from . import aliases, claims, code, configure, create, dry_run, fleet, golden, login, report, routes, template
+from . import (
+    adoption,
+    aliases,
+    claims,
+    code,
+    configure,
+    create,
+    dry_run,
+    fleet,
+    fleet_keys,
+    golden,
+    login,
+    report,
+    routes,
+    template,
+)
 
 if TYPE_CHECKING:
     from ..runs import job as jobs
@@ -56,6 +74,118 @@ SIGN_INS = "claude"
 UNBUILT = "No golden template is built: {why}"
 UNTENDED = "The golden templates could not be looked after, which changes none of this deploy's VMs: {why}"
 SKIPPED = "The sign-ins were skipped, since {why}; to sign in later: {line}"
+NOTHING_TO_CREATE = "{name}: nothing to create: it is a machine machines.yml lists."
+ADOPT = (
+    "{name} carries no marker, so it is not adopted into this fleet. Adopting it writes {path} on it, and its configure"
+    " then changes, under its profile:\n{changes}\nNothing else of it is changed, and nothing is removed.\n{key}Adopt"
+    " {name} into this fleet? [y/N]"
+)
+YES = ("y", "yes")
+NO = "n"
+TAKE = (
+    "{held}\n{takes} Taking it writes {path} on it with this fleet's ID and controller none, and its configure then"
+    " changes, under its profile:\n{changes}\nNothing else of it is changed, and nothing else is removed.\n{key}Type"
+    " {name} to take it, or press Enter to leave it"
+)
+TAKES = {
+    adoption.State.OTHER: "A machine is in one fleet at a time: taking it takes it from fleet {fleet}, whose runs"
+    " refuse {name} from then on, but for its name typed at a terminal or a run with --adopt, either of which takes it"
+    " back.",
+    adoption.State.CONTROLLER: "Taking it takes it from that control VM, which refuses {name} from then on.",
+    adoption.State.UNREADABLE: "Taking it replaces what stands at its marker's name.",
+}
+ADOPTED = adoption.Outcome.ADOPT
+OFFER = (
+    "{name}'s marker named a control VM, and its account holds {count} key line(s) of the key(s) of a control VM this"
+    " fleet does not name, each a login to it with sudo; a y takes out every line of those keys, these:\n{lines}\nTake"
+    " them out of every file its sshd reads for the account? [y/N]"
+)
+LINES_KEPT = (
+    "{name}: kept the key line(s) of control VM {controllers}, which still log in to it with sudo: {line} takes one out"
+    " by its fingerprint."
+)
+LINES_TAKEN = "{name}: the key line(s) of control VM {controllers} taken out ({taken})."
+LINES_LEFT = (
+    "{name}: the key line(s) of control VM {controllers} were not taken out ({why}), so they still log in to it with"
+    " sudo: {line} takes one out by its fingerprint."
+)
+LINES_UNREAD = (
+    "{name}: its key lines could not be read ({why}), so a line of the control VM its marker named may still log in to"
+    " it with sudo: {line} takes one out by its fingerprint."
+)
+NOT_REACHED = "{name}: not reached, so nothing was changed on it: {why}"
+NOT_WRITTEN = (
+    "{name}: its marker could not be written, so it was not taken into this fleet and nothing was changed on it: {why}"
+)
+STALE = "{name}: its marker changed while the question was asked, so the answer takes nothing; it is decided again."
+WHOLE_FIRST = (
+    "{name}: --tags configures only the parts it names, and a machine's first configure in this fleet is whole, so it"
+    " was not taken into this fleet and nothing was changed on it. {line} adopts it and configures it whole; --tags"
+    " then configures a part of it again."
+)
+UNFINISHED = (
+    "{name}: --tags configures only the parts it names, and no whole configure of it has yet succeeded in this fleet,"
+    " so nothing was changed on it. {line} configures it whole; --tags then configures a part of it again."
+)
+CHECK_UNFINISHED = (
+    "{name}: the run checked would be refused (3), changing nothing on it: --tags configures only the parts it names,"
+    " and no whole configure of it has yet succeeded in this fleet. {line} configures it whole."
+)
+KEY = (
+    "Its SSH host key, as it answered this run, is {kind} {fingerprint}{own}. A yes files that key under {identity} in"
+    " {path}, and every later connection to it is checked against it.\n"
+)
+OWN_SAME = ", the key your own {path} holds for {address}"
+OWN_OTHER = (
+    ", and your own {path} holds another key of that type for {address}, {fingerprints}: compare both with what the"
+    " machine itself says of its key before you answer"
+)
+OWN_ELSE = (
+    ", and your own {path} holds for {address} a key of another type alone, {kinds}, which this run was not offered"
+)
+KEY_ONLY = "{name}: no SSH host key of it is filed here.\n{key}File this key for {name} and go on? [y/N]"
+REKEY = (
+    "{name}: its SSH host key is not the one kept for it: {path} holds {old} under {identity}, and the key it answered"
+    " this run with is {kind} {fingerprint}{own}. A machine's key changes when it is installed again, or when something"
+    " else answers at its address: compare the new key with what the machine itself says of it before you answer. A yes"
+    " puts it in place of the old in {path} and in the fleet's vault, and every later connection to it is checked"
+    " against it.\nReplace the SSH host key of {name} and go on? [y/N]"
+)
+REKEY_LEFT = "{name}: its SSH host key was not replaced, so nothing was changed on it, and the key kept for it stays."
+NOT_REPLACED = "{name}: its SSH host key was not replaced, so nothing was changed on it: {why}"
+KEY_LEFT = "{name}: its SSH host key was not filed, so nothing was changed on it."
+NOT_FILED = "{name}: its SSH host key was not filed, so nothing was changed on it: {why}"
+UNKEYED = (
+    "{name}: no SSH host key of it is filed here, and this run files none, since it asks nobody to check the key's"
+    " fingerprint: nothing was sent to it. Run {line} at a terminal, which shows the fingerprint and files the key on"
+    " your y."
+)
+CHANGED = (
+    "{name}: not reached, so nothing was changed on it: {said}. A shared connection to it made before its key changed"
+    " hides the change from every run until that connection ends."
+)
+BASE_REFUSED = "{why}. Nothing was changed on it."
+CHECK_ASKS = (
+    "{name}: check mode asks nothing, and files and writes nothing, here or on it; {deploy} at a terminal would ask:\n"
+    "{question}"
+)
+CHECK_ASKS_NOTHING = (
+    "{name}: adopted into this fleet, so {deploy} asks nothing of it and configures it; check mode reads no further of"
+    " a listed machine"
+)
+CHECK_ADOPTS = (
+    '{name}: {deploy} adopts it unasked: it writes this fleet\'s marker on it, says "{taken}" and configures it; check'
+    " mode writes none and reads no further of a listed machine"
+)
+CHECK_VAULT = "{name}: the fleet's vault keeps the host key it answered with, which {deploy} files here unasked."
+CHECK_VAULT_TYPE = (
+    "{name}: the fleet's vault keeps a host key of it of another type, {kept}, which {deploy} files here unasked and"
+    " holds the connection to; this check was answered with its {kind} key, so it compared none."
+)
+CHECK_VAULT_OTHER = (
+    "{name}: it answered with the SSH host key {kind} {fingerprint}, and the fleet's vault keeps another for it,"
+    " {kept}: {deploy} at a terminal shows both and asks before it puts the new one in place of the old"
+)
 NO_WINDOW = (
     "error: --project is the folder the editor's window opens at the end of the deploy, and deploy_code is false, so"
     " this deploy opens none. Leave --project out, or open the folder afterwards with {code}."
@@ -66,8 +196,9 @@ NO_WINDOW = (
 class Asked:
     """What a deploy asks, read before its run: the stage (None: the chain), the VMs chosen, provision's and
     configure's plans, whether a person is at the terminal or the agents' server says one is at the screen, --take-over,
-    the settings --set gave by name, --check, --project's folder for the window, and the folder a repository sync
-    carries from and its word (cli/started.py's source)."""
+    the settings --set gave by name, --check, --project's folder for the window, the folder a repository sync carries
+    from and its word (cli/started.py's source), the chosen machines.yml lists, --adopt, an agent's run, and what its
+    start decided of them (adopting)."""
 
     stage: str | None
     chosen: tuple[str, ...]
@@ -80,6 +211,10 @@ class Asked:
     check: bool = False
     project: str = ""
     source: tuple[str, str] | None = None
+    machines: tuple[str, ...] = ()
+    adopt: bool = False
+    agent: bool = False
+    decided: adoption.Decided | None = None
 
 
 def _refused(sentence: str) -> int:
@@ -101,9 +236,24 @@ def refusal(values: Mapping[str, object]) -> str | None:
     only = stage_of(values)
     if values.get("remove_key") not in (None, "") and only != configure.STAGE:
         return said(
-            "error: --remove-key takes a key off each VM's account in a configure alone: {configure}",
+            "error: --remove-key takes a key off each machine's account in a configure alone: {configure}",
             {"configure": Line("deploy", {"only": configure.STAGE}, host_flag="")},
         )
+    return None
+
+
+def unnamed(stage: str | None, parts: Sequence[str], repos: Sequence[str], settings: Mapping[str, Any]) -> str | None:
+    """The sentence that refuses, before anything is made, a list of repositories to clone while github_username names
+    no GitHub account: --repos, or github_projects where the run configures its part; None where nothing is refused. The
+    clones step refuses the same again on each VM, its own list among them."""
+    user = settings.get("github_username")
+    if user is None or user.value:
+        return None
+    if repos:
+        return f"error: {listed_unnamed('--repos')}."
+    listed = settings.get("github_projects")
+    if stage in (None, configure.STAGE) and "github_projects" in parts and listed is not None and listed.value:
+        return f"error: {listed_unnamed('github_projects')}."
     return None
 
 
@@ -120,9 +270,12 @@ def signing(settings: Mapping[str, object], asked: Asked) -> bool:
     return settings.get("deploy_sign_in") is True and (asked.terminal or asked.attended)
 
 
+PAGES = ("Claude", "GitHub", "Tailscale")
+
+
 def pages(settings: Mapping[str, object], secrets: Mapping[str, object]) -> tuple[str, ...]:
-    """The sign-ins that open a page in the browser, by the settings and the vault's secrets alone, in their order:
-    Claude's with no API key, GitHub's device flow, Tailscale's web login (§16.4)."""
+    """The sign-ins that open a page in the browser, by a machine's settings and the vault's secrets it is handed
+    alone, in their order: Claude's with no API key, GitHub's device flow, Tailscale's web login (§16.4)."""
     github = settings.get("github_auth_method") == "web" or (
         settings.get("github_auth_method") == "auto" and "github_token" not in secrets
     )
@@ -140,6 +293,13 @@ def pages(settings: Mapping[str, object], secrets: Mapping[str, object]) -> tupl
     )
 
 
+def _own_pages(host: fleet.Host, target: fleet.Target) -> tuple[str, ...]:
+    """The pages a listed machine's sign-ins open, by its own settings (configure.listed_settings) and the secrets it is
+    handed (configure.own_secrets), which hold no Tailscale key (§16.4)."""
+    values = {name: value.value for name, value in configure.listed_settings(host, target).items()}
+    return pages(values, configure.own_secrets(host, target))
+
+
 def _listed(words: Sequence[str]) -> str:
     return words[0] if len(words) == 1 else f"{', '.join(words[:-1])} and {words[-1]}"
 
@@ -150,20 +310,24 @@ def opening(
     secrets: Mapping[str, object],
     sign_in: bool,
     project: str = "",
+    machines: Mapping[str, Sequence[str]] = MappingProxyType({}),
 ) -> str:
-    """What the chain says once its template is settled, before the minutes of configuring (§16.4): the VMs, the
-    sign-ins that open a page where it signs in, the editor where it opens one VM, on project where one is given, and
-    that it waits there."""
-    asked = pages(settings, secrets) if sign_in else ()
-    text = f"Then provisioning and configuring {_listed(names)}, which takes several minutes"
+    """What the chain says once its template is settled, before the minutes of configuring (§16.4): the VMs, the listed
+    machines it configures alone (machines, each with the pages its own settings open), the sign-ins that open a page
+    where it signs in, the editor where it opens one VM, on project where one is given, and that it waits there."""
+    found = {*(pages(settings, secrets) if names else ()), *(name for each in machines.values() for name in each)}
+    asked = tuple(name for name in PAGES if name in found) if sign_in else ()
+    doing = [f"provisioning and configuring {_listed(names)}"] if names else []
+    doing += [f"configuring {_listed(list(machines))}"] if machines else []
+    text = f"Then {' and '.join(doing)}, which takes several minutes"
     if asked:
         text += f", then signing in to {_listed(asked)}"
     editor = code.EDITORS.get(str(settings.get("editor") or ""), {}).get("name")
-    if settings.get("deploy_code") is True and len(names) == 1 and editor:
+    if settings.get("deploy_code") is True and len(names) == 1 and not machines and editor:
         text += f", and opening {f'{project} on ' if project else ''}{names[0]} in {editor}"
     if not asked:
         return f"{text}."
-    each = "Each sign-in" if len(asked) * len(names) > 1 else "The sign-in"
+    each = "Each sign-in" if len(asked) * (len(names) + len(machines)) > 1 else "The sign-in"
     return f"{text}. {each} {WAITS}"
 
 
@@ -200,23 +364,30 @@ def _windows(ctx: Context, host: fleet.Host, ready: Sequence[configure.Configure
 async def _signed_in(
     ctx: Context, host: fleet.Host, route: routes.Route, ready: Sequence[configure.Configured], asked: Asked
 ) -> dict[str, list[str]]:
-    """The sign-in queue over the VMs ready, inside deploy: the work after a sign-in that failed, by key. A fleet
-    that refuses the read skips the sign-ins, said with the login line, and the deploy goes on (§16.4)."""
+    """The sign-in queue over the VMs and listed machines ready, inside deploy: the work after a sign-in that failed, by
+    key. A fleet that refuses the read skips the sign-ins, said with the login line, the VMs' with the host's flag and
+    each listed machine's with none, under its own key, and the deploy goes on (§16.4)."""
     import asyncio
 
     names = [each.name for each in ready]
     try:
         requested = await asyncio.to_thread(fleet.requested, host, tuple(names), change=True)
+        targets = adoption.kept(asked.decided, requested.targets)
     except fleet.Refused as refused:
-        later = Line("login", {"names": names}, host_flag=host.host_flag)
-        text = said(SKIPPED, {"why": getattr(refused, "sentence", None) or str(refused), "line": later})
-        left = line(later.verb, later.values, refused=False, host_flag=later.host_flag)
-        report.say(ctx, None, SIGN_INS, text, left)
+        why = getattr(refused, "sentence", None) or str(refused)
+        listed = {name.lower() for name in asked.machines}
+        vms = [each.name for each in ready if each.name.lower() not in listed]
+        later = [(None, Line("login", {"names": vms}, host_flag=host.host_flag))] if vms else []
+        mine = [each for each in ready if each.name.lower() in listed]
+        later += [(each.identity, Line("login", {"names": [each.name]}, host_flag="")) for each in mine]
+        for key, again in later:
+            left = line(again.verb, again.values, refused=False, host_flag=again.host_flag)
+            report.say(ctx, key, SIGN_INS, said(SKIPPED, {"why": why, "line": again}), left)
         return {}
-    for target in requested.targets:
+    for target in targets:
         ctx.emit("stage", target.identity, login.STAGE, name=target.name)
     signing_in = await login.queue(
-        ctx, host, route, requested.targets, None, answers=True, attended=asked.attended, in_deploy=True
+        ctx, host, route, targets, None, answers=True, attended=asked.attended, in_deploy=True
     )
     return signing_in.raised()
 
@@ -233,11 +404,16 @@ class Kept:
             self.said[event.machine] = event.text
 
 
-def declared(stage: str | None, images: bool) -> Declared:
-    """What a run of the stage declares: the chain's golden template only where golden images are on (images)."""
+def declared(stage: str | None, images: bool, plan: configure.Plan, *, check: bool = False) -> Declared:
+    """What a run of the stage declares: the chain's golden template only where golden images are on (images), and
+    configure's steps those its plan may run (configure.declared, a dry run's where check)."""
+    configuring = configure.declared(plan, check=check)
+    if stage == configure.STAGE:
+        return configuring
     if stage is not None:
         return DECLARED.get(stage, create.DECLARED)
-    return CHAIN if images else Declared(CHAIN.title, tuple(each for each in CHAIN.stages if each.key != GOLDEN))
+    stages = (configuring.stages[0] if each.key == configure.STAGE else each for each in CHAIN.stages)
+    return Declared(CHAIN.title, tuple(each for each in stages if images or each.key != GOLDEN))
 
 
 async def _golden(ctx: Context, host: fleet.Host, route: routes.Route, choices: Sequence[golden.Choice]) -> None:
@@ -271,38 +447,48 @@ async def _golden(ctx: Context, host: fleet.Host, route: routes.Route, choices: 
         report.say(ctx, None, "vm", text, "")
 
 
-async def chain(ctx: Context, host: fleet.Host, asked: Asked) -> int:
-    """A bare deploy's links in order (LINKS[None]), each VM going on only where the link before it went well; the
-    exit status (§16.4)."""
+async def chain(ctx: Context, host: fleet.Host, asked: Asked, route: routes.Route | None = None) -> int:
+    """A bare deploy's links in order (LINKS[None]), each VM going on only where the link before it went well, and each
+    listed machine the run's start kept (asked.decided) configured with nothing to create; the exit status (§16.4).
+    route: the run's, where its start settled it."""
     import asyncio
 
-    await asyncio.to_thread(fleet.requested, host, asked.chosen, create=True, change=True, addresses=False)
-    route = await routes.settle(ctx, host)
-    status = await _template(ctx, host, asked.terminal)
-    if status != EXITS["done"]:
-        return status
+    found = await asyncio.to_thread(fleet.requested, host, asked.chosen, create=True, change=True, addresses=False)
+    machines = [target for target in adoption.kept(asked.decided, found.targets) if target.kind == fleet.MACHINE]
+    adopted = [target.name for target in machines]
+    vms = [name for name in asked.chosen if name.lower() not in {each.lower() for each in asked.machines}]
+    route = route if route is not None else await routes.settle(ctx, host, vms=bool(vms))
+    if vms:
+        status = await _template(ctx, host, asked.terminal)
+        if status != EXITS["done"]:
+            return status
     settings = {name: value.value for name, value in host.values.items()}
     sign_in = signing(settings, asked)
     kept = Kept()
     ctx.job.listen(kept)
-    report.say(ctx, None, "vm", opening(asked.chosen, settings, host.secrets, sign_in, asked.project), "")
+    own = {each.name: _own_pages(host, each) if sign_in else () for each in machines}
+    said_first = opening(vms, settings, host.secrets, sign_in, asked.project, machines=own)
+    report.say(ctx, None, "vm", said_first, "")
     choices: list[golden.Choice] = []
-    made = await create.provisioned(ctx, host, asked.chosen, asked.plan, route=route, choices=choices)
-    going = [name for name, ended in made.items() if ended == create.PROVISIONED]
+    made = await create.provisioned(ctx, host, vms, asked.plan, route=route, choices=choices) if vms else {}
+    for name in adopted:
+        report.say(ctx, None, "vm", NOTHING_TO_CREATE.format(name=name), "")
+    going = [name for name, ended in made.items() if ended == create.PROVISIONED] + adopted
     configured: tuple[configure.Configured, ...] = ()
     if going and not ctx.cancelled.is_set():
-        plan = dataclasses.replace(asked.configuring, follows=sign_in)
+        plan = dataclasses.replace(asked.configuring, follows=sign_in, decided=asked.decided)
         configured = await configure.configure(ctx, host, going, plan, route=route)
-    ready = [each for each in configured if each.outcome == "succeeded"]
+    ready = [each for each in configured if each.outcome == "succeeded" and each.name not in adopted]
     late = {each.identity: [each.late] for each in configured if each.late and each.ok}
-    if sign_in and ready and not ctx.cancelled.is_set():
-        for key, sentences in (await _signed_in(ctx, host, route, ready, asked)).items():
+    signs = [each for each in configured if each.outcome == "succeeded"]
+    if sign_in and signs and not ctx.cancelled.is_set():
+        for key, sentences in (await _signed_in(ctx, host, route, signs, asked)).items():
             late.setdefault(key, []).extend(sentences)
     if ctx.cancelled.is_set():
         return EXITS["cancelled"]
     editor = code.EDITORS.get(str(settings.get("editor") or ""), {}).get("name")
     opened = [name for name, ended in made.items() if ended != create.FAILED and name not in going]
-    opened += [each.name for each in configured if each.ok]
+    opened += [each.name for each in configured if each.ok and each.name not in adopted]
     if settings.get("deploy_code") is True and len(asked.chosen) == 1 and opened:
         window = code.Asked(
             name=opened[0], project=asked.project, take_over=asked.take_over, given=asked.given, source=asked.source
@@ -321,23 +507,578 @@ async def chain(ctx: Context, host: fleet.Host, asked: Asked) -> int:
     if not ctx.cancelled.is_set():
         ctx.done(status)
         done = {each.name for each in ready}
-        await _golden(ctx, host, route, [each for each in choices if each.vm in done])
+        if vms:
+            await _golden(ctx, host, route, [each for each in choices if each.vm in done])
     return status
 
 
+@dataclasses.dataclass(frozen=True)
+class Adopting:
+    """What a run's start decided of the machines machines.yml lists that it names: the decision kept for the run's
+    later reads (adoption.kept), each machine's decision, how many failed (not reached, or a marker not written), and
+    the run's route, settled once."""
+
+    decided: adoption.Decided
+    decisions: tuple[adoption.Decision, ...]
+    failed: int
+    route: routes.Route
+
+
+def _asked(asked: Asked) -> adoption.Asked:
+    if asked.agent:
+        return adoption.Asked.AGENT
+    return adoption.Asked.ADOPT if asked.adopt else adoption.Asked.PLAIN
+
+
+async def adopting(ctx: Context, host: fleet.Host, asked: Asked) -> Adopting | None:
+    """Each listed machine the run names read for its marker and decided (adoption.decide) before anything changes on
+    any, one with no key filed, or a key ssh refused (_rekeyed), by a first use at a terminal alone (_first), whose key
+    a question shows and a yes files; layer 1's base read first; at a terminal no as Enter's answer, or the name's
+    (_typed); a y, --adopt or the name writes its marker, but beside a --tags of fewer than the six parts (WHOLE_FIRST),
+    refusing an unfinished one too (UNFINISHED); one not reached is named and skipped; None for none listed (§16.4)."""
+    import asyncio
+    import datetime
+
+    from ..guest import remote
+    from ..runs import ask
+
+    if not asked.machines:
+        return None
+    found = await asyncio.to_thread(fleet.requested, host, asked.machines, change=False, addresses=False)
+    identities = [target.identity for target in found.targets]
+    if why := await asyncio.to_thread(fleet_keys.taken, host, identities):
+        report.say(ctx, None, "vm", why, "")
+    route = await routes.settle(ctx, host, vms=len(asked.machines) < len(asked.chosen))
+    reached = await route.targets(found.targets)
+    env, fleet_id, way = dict(host.environ), host.fleet.fleet, _asked(asked)
+    reads: dict[str, marker.Absent | marker.Fields | marker.Unreadable] = {}
+    how: dict[str, adoption.Asked] = {}
+    decisions: list[adoption.Decision] = []
+    failed = 0
+    for target, at in zip(found.targets, reached, strict=True):
+        again = line("deploy", {"names": [target.name]}, refused=False, host_flag="")
+        reaching = await _first(route, at, asked)
+        if reaching is None:
+            unkeyed = {"name": target.name, "line": Line("deploy", {"names": [target.name]}, host_flag="")}
+            _stopped(ctx, target.identity, said(UNKEYED, unkeyed))
+            failed += 1
+            continue
+        first, fresh = reaching
+        read = await marker.read(ctx.job, first, env=env)
+        if isinstance(read, marker.NotReached) and not fresh and runner.key_changed(read.why):
+            if stop := await _rekeyed(ctx, host, route, (target, at), asked, read.why):
+                _stopped(ctx, target.identity, stop)
+                failed += 1
+                continue
+            read = await marker.read(ctx.job, at, env=env)
+        if isinstance(read, marker.NotReached):
+            _stopped(ctx, target.identity, unreached(target.name, first, read.why, strict=not fresh))
+            failed += 1
+            continue
+        key: hostkeys.Key | None = None
+        if fresh:
+            assert first.known_hosts is not None
+            try:
+                key = hostkeys.taken(first.known_hosts, target.identity)
+            except hostkeys.Refused as refused:
+                _stopped(ctx, target.identity, NOT_FILED.format(name=target.name, why=one_line(str(refused), None)))
+                failed += 1
+                continue
+        first_decision, given = adoption.decide(fleet_id, read, way, machine=target.name), way
+        asking = (
+            first_decision.outcome is adoption.Outcome.REFUSE and asked.terminal and way is not adoption.Asked.AGENT
+        )
+        question = asking and first_decision.question in (adoption.Question.YES, adoption.Question.NAME)
+        changing = first_decision.outcome is not adoption.Outcome.REFUSE
+        if (question or first_decision.outcome is adoption.Outcome.ADOPT) and (
+            why := await _base(ctx, first, target.name, env, strict=not fresh)
+        ):
+            _stopped(ctx, target.identity, why)
+            failed += 1
+            continue
+        shown = _shown(target, at, key)
+        token, answered = adoption.token_of(read), False
+        if question:
+            changes = "\n".join(
+                f"  - {each}" for each in configure.changes(host, target, asked.configuring.system_parts)
+            )
+            if first_decision.question is adoption.Question.NAME:
+                given = await _typed(ctx, fleet_id, read, target, way, changes, shown)
+            else:
+                text = ADOPT.format(name=target.name, path=marker.PATH, changes=changes, key=shown)
+                answer = await ask.ask(ctx, text, NO, machine=target.identity)
+                given = adoption.Asked.YES if str(answer).strip().casefold() in YES else way
+            answered = given in (adoption.Asked.TYPED, adoption.Asked.YES)
+        elif key is not None and changing:
+            text = KEY_ONLY.format(name=target.name, key=shown)
+            answered = str(await ask.ask(ctx, text, NO, machine=target.identity)).strip().casefold() in YES
+            if not answered:
+                _stopped(ctx, target.identity, KEY_LEFT.format(name=target.name))
+                failed += 1
+                continue
+        if key is not None and answered:
+            if why := await _filed(ctx, host, target, at, key):
+                _stopped(ctx, target.identity, NOT_FILED.format(name=target.name, why=why))
+                failed += 1
+                continue
+            key = None
+        if answered:
+            now = await marker.read(ctx.job, at, env=env)
+            if isinstance(now, marker.NotReached):
+                _stopped(ctx, target.identity, unreached(target.name, at, now.why, strict=True))
+                failed += 1
+                continue
+            if adoption.token_of(now) != token:
+                report.say(ctx, target.identity, "vm", STALE.format(name=target.name), "")
+                read, given = now, way
+        decision = adoption.decide(fleet_id, read, given, machine=target.name)
+        unfinished = decision.outcome is adoption.Outcome.CHANGE and marker.unfinished(fleet_id, read)
+        if (decision.outcome is ADOPTED or unfinished) and asked.configuring.parts != configure.CONFIGURE_ROLES:
+            whole = {"names": [target.name], **({} if unfinished else {"adopt": True})}
+            sentence = UNFINISHED if unfinished else WHOLE_FIRST
+            filled = said(sentence, {"name": target.name, "line": Line("deploy", whole, host_flag="")})
+            text = claims.given_again(filled, asked.configuring.asked)
+            report.say(ctx, target.identity, "vm", text, line("deploy", whole, refused=False, host_flag=""))
+            ctx.emit("end", target.identity, text, outcome="failed")
+            refused = adoption.Outcome.REFUSE, adoption.Question.REFUSED, text, EXITS["machine_refused"]
+            decisions.append(adoption.Decision(decision.state, *refused))
+            continue
+        if decision.sentence:
+            report.say(ctx, target.identity, "vm", decision.sentence, "" if decision.outcome is ADOPTED else again)
+        if decision.outcome is adoption.Outcome.ADOPT:
+            data = marker.render(target.name, datetime.datetime.now().date(), fleet_id)
+            password = remote.Password(lambda: host.password)
+            written = await marker.write(ctx.job, at, data, env=env, password=password)
+            if not isinstance(written, marker.Done):
+                why = getattr(written, "reason", "") or getattr(written, "said", "") or getattr(written, "why", "")
+                _stopped(ctx, target.identity, NOT_WRITTEN.format(name=target.name, why=why))
+                failed += 1
+                continue
+            if given is adoption.Asked.TYPED:
+                failed += await _retired(ctx, host, target, at, read)
+            if given is adoption.Asked.TYPED and isinstance(read, marker.Fields) and read.controller != marker.NONE:
+                await _strangers(ctx, host, target, at)
+        if decision.outcome is adoption.Outcome.REFUSE:
+            ctx.emit("end", target.identity, decision.sentence, outcome="failed")
+        reads[target.name], how[target.name] = read, given
+        decisions.append(decision)
+    return Adopting(adoption.Decided(fleet_id, reads, how), tuple(decisions), failed, route)
+
+
+def _file_said(word: str) -> str:
+    return word if word.startswith("/") or "%" in word else f"~/{word}"
+
+
+def _form(held: Any) -> str:
+    """How a key line a take's y takes reads (guest/keylines.py's KeyLine): the two IDs of the product's form, else
+    with options under them, else another comment."""
+    if held.form:
+        return f"fleet {held.fleet}, controller {held.controller}"
+    if held.fleet is not None:
+        return f"fleet {held.fleet}, controller {held.controller}, with options (not this project's form)"
+    return "the same key under another comment (not this project's form)"
+
+
+async def _strangers(ctx: Context, host: fleet.Host, target: fleet.Target, at: runner.Target) -> None:
+    """After a take by typed name of a marker that named a controller: the keys of the account's lines in the
+    product's form naming a controller this fleet's record does not (adoption.strangers of keylines.list), never one
+    vm_ssh_public_keys lists or a named controller's (keys.refusal's rule); every line of those keys listed, as a y
+    takes them all (keylines.remove, by key with the name typed), default no; kept and said otherwise (point 22)."""
+    from ..guest import keylines, remote
+    from ..runs import ask
+
+    env, password, name = dict(host.environ), remote.Password(lambda: host.password), target.name
+    way = {"line": Line("deploy", {"names": [name], "only": "configure", "remove_key": PLACEHOLDER}, host_flag="")}
+    try:
+        settings = configure.listed_settings(host, target)
+    except (overrides.Refused, paths.Refused) as error:
+        unread = {"name": name, "why": one_line(str(error), None).rstrip("."), **way}
+        report.say(ctx, target.identity, "vm", said(LINES_UNREAD, unread), "")
+        return
+    given = settings["vm_ssh_public_keys"].value or ()
+    assert isinstance(given, (list, tuple))
+    held = [*(each for each in given if isinstance(each, str)), *(each.key for each in host.fleet.controllers)]
+    kept = frozenset(key.fingerprint for key in map(keys.parsed, held) if key is not None)
+    listed = await keylines.list(ctx.job, at, env=env, password=password)
+    if isinstance(listed, keylines.NotReached):
+        unread = {"name": name, "why": one_line(listed.why, None).rstrip("."), **way}
+        report.say(ctx, target.identity, "vm", said(LINES_UNREAD, unread), "")
+        return
+    found = adoption.strangers((each.controller for each in host.fleet.controllers), listed.lines, kept)
+    if not found:
+        return
+    printed = frozenset(each.fingerprint for each in found)
+    taking = [each for each in listed.lines if each.fingerprint in printed]
+    named = {"name": name, "controllers": ", ".join(dict.fromkeys(str(each.controller) for each in found)), **way}
+    shown = "\n".join(
+        f"  - {_file_said(each.file)}, line {each.line}: {each.fingerprint}, {_form(each)}" for each in taking
+    )
+    text = OFFER.format(name=name, count=len(taking), lines=shown)
+    if str(await ask.ask(ctx, text, NO, machine=target.identity)).strip().casefold() not in YES:
+        report.say(ctx, target.identity, "vm", said(LINES_KEPT, named), "")
+        return
+    typed = keylines.Typed(name, tuple(sorted(printed)))
+    removing = keylines.remove(ctx.job, at, typed=typed, listed=listed, name=name, env=env, password=password)
+    await _taken_out(ctx, target, named, removing)
+
+
+async def _taken_out(ctx: Context, target: fleet.Target, named: Mapping[str, object], removing: Awaitable[Any]) -> bool:
+    """A removal of key lines (guest/keylines.py's remove) awaited and said: each file's count taken (LINES_TAKEN), what
+    stayed or a removal that gave no answer with --remove-key's line (LINES_LEFT); whether a line was left."""
+    from ..guest import keylines
+
+    name = target.name
+    try:
+        removed = await removing
+    except keylines.Refused as refused:
+        removed = keylines.NotReached(str(refused))
+    if isinstance(removed, keylines.NotReached):
+        left = {**named, "why": one_line(removed.why, None).rstrip(".")}
+        report.say(ctx, target.identity, "vm", said(LINES_LEFT, left), "")
+        return True
+    taken = [f"{each.count} of {_file_said(each.file)}" for each in removed.files if each.state == "removed"]
+    stayed = [each.said(name) for each in removed.files if each.state in ("refused", "failed")]
+    if stayed:
+        report.say(ctx, target.identity, "vm", said(LINES_LEFT, {**named, "why": "; ".join(stayed)}), "")
+    if taken:
+        report.say(ctx, target.identity, "vm", LINES_TAKEN.format(**named, taken=", ".join(taken)), "")
+    for each in removed.said(name):
+        if each not in stayed:
+            report.say(ctx, target.identity, "vm", f"{name}: {each}.", "")
+    return bool(stayed)
+
+
+async def _retired(ctx: Context, host: fleet.Host, target: fleet.Target, at: runner.Target, read: Any) -> int:
+    """After a take by typed name (card J16): the key lines of each control VM the record keeps as retired that read,
+    the marker taken, named or whose retire lists the machine, whatever its marker held, by the record's own keys,
+    taken out of every file sshd reads for the account (keylines.remove), unasked, each file's count said; 1 where a
+    line was left, else 0."""
+    from ..fleet import record
+    from ..guest import keylines, remote
+
+    name, retire = target.name, host.fleet.retiring
+    ids = {read.controller} if isinstance(read, marker.Fields) else set()
+    if retire is not None and name.casefold() in {each.casefold() for each in retire.machines}:
+        ids.add(retire.controller)
+    held = [each for each in host.fleet.controllers if each.state == record.RETIRED and each.controller in ids]
+    found = [key for key in map(keys.parsed, (each.key for each in held)) if key is not None]
+    if not found:
+        return 0
+    env, password = dict(host.environ), remote.Password(lambda: host.password)
+    way = Line("deploy", {"names": [name], "only": "configure", "remove_key": PLACEHOLDER}, host_flag="")
+    named = {"name": name, "controllers": ", ".join(each.controller for each in held), "line": way}
+    removing = keylines.remove(ctx.job, at, found, name=name, env=env, password=password)
+    return int(await _taken_out(ctx, target, named, removing))
+
+
+async def _first(
+    route: routes.Route, at: runner.Target, asked: Asked, *, again: bool = False
+) -> tuple[runner.Target, bool] | None:
+    """at as the run first reaches it, and whether that is a first use: itself where a key is filed under its identity
+    and not again; else, at a terminal a person holds, a first use of its own (route.first_use), whose key a question
+    shows before anything files it; else None, since nobody would see the key's fingerprint (§16.4)."""
+    import asyncio
+
+    assert at.known_hosts is not None
+    if not again and await asyncio.to_thread(hostkeys.kept, at.known_hosts, str(at.identity)):
+        return at, False
+    if not asked.terminal or asked.agent:
+        return None
+    return await route.first_use(at, again=again), True
+
+
+async def _rekeyed(
+    ctx: Context,
+    host: fleet.Host,
+    route: routes.Route,
+    machine: tuple[fleet.Target, runner.Target],
+    asked: Asked,
+    why: str,
+) -> str:
+    """The line that ends machine, its old key kept (CHANGED's where nobody is asked); else "": a person at the
+    terminal, shown the key it answers a first use with beside the one kept (REKEY), said y, and that key was put in
+    place of the old here and in the fleet's vault (hostkeys.replace, fleet_keys.replace): the run goes on strict
+    (§16.4)."""
+    import asyncio
+
+    from ..runs import ask
+
+    target, at = machine
+    reaching = await _first(route, at, asked, again=True)
+    if reaching is None:
+        return unreached(target.name, at, why, strict=True)
+    first = reaching[0]
+    read = await marker.read(ctx.job, first, env=dict(host.environ))
+    if isinstance(read, marker.NotReached):
+        return unreached(target.name, first, read.why, strict=False)
+    assert first.known_hosts is not None and at.known_hosts is not None
+    try:
+        key = hostkeys.taken(first.known_hosts, target.identity)
+        old = await asyncio.to_thread(hostkeys.kept, at.known_hosts, target.identity)
+    except hostkeys.Refused as refused:
+        return NOT_REPLACED.format(name=target.name, why=one_line(str(refused), None))
+    if key in old:
+        return ""
+    olds = ", ".join(f"{each.type} {each.fingerprint}" for each in old)
+    text = REKEY.format(
+        name=target.name,
+        path=at.known_hosts,
+        old=olds,
+        identity=target.identity,
+        kind=key.type,
+        fingerprint=key.fingerprint,
+        own=_mine(at, key),
+    )
+    if str(await ask.ask(ctx, text, NO, machine=target.identity)).strip().casefold() not in YES:
+        return REKEY_LEFT.format(name=target.name)
+    try:
+        await asyncio.to_thread(hostkeys.replace, at.known_hosts, target.identity, old, key, paths.state(host.home))
+    except hostkeys.Refused as refused:
+        return NOT_REPLACED.format(name=target.name, why=one_line(str(refused), None))
+    if kept := await asyncio.to_thread(fleet_keys.replace, host, target.identity, old, key):
+        report.say(ctx, target.identity, "vm", create.KEPT_HERE.format(name=target.name, why=kept), "")
+    return ""
+
+
+def unreached(name: str, at: runner.Target, why: str, *, strict: bool) -> str:
+    """NOT_REACHED's line for name, reached as at; CHANGED's, hostkeys.met's sentence, where ssh refused over a
+    strict connection another key than the one filed (runner.key_changed)."""
+    if runner.key_changed(why) and at.known_hosts is not None and strict:
+        way = configure.rekey_way(name)
+        return CHANGED.format(name=name, said=hostkeys.met(at.known_hosts, str(at.identity), why, way))
+    return NOT_REACHED.format(name=name, why=one_line(why, None))
+
+
+async def _base(ctx: Context, at: runner.Target, name: str, env: Mapping[str, str], *, strict: bool) -> str:
+    """Why configure can never run on name, read over at by base-read before a question or a marker's write
+    (marker.base_refusal), with BASE_REFUSED's words; "" where it can."""
+    found = await marker.base(ctx.job, at, env=env)
+    if isinstance(found, marker.NotReached):
+        return unreached(name, at, found.why, strict=strict)
+    refused = marker.base_refusal(name, found)
+    return BASE_REFUSED.format(why=refused) if refused else ""
+
+
+def _own(at: runner.Target) -> tuple[hostkeys.Key, ...]:
+    """The keys the person's own known-hosts files hold for at's address, `[address]:port` off port 22, as ssh finds a
+    name there, hashed too: read, never written, and the one read of them a machine's run makes (§16.4)."""
+    name = at.address if at.port == 22 else f"[{at.address}]:{at.port}"
+    found: list[hostkeys.Key] = []
+    for path in runner.PERSONS_KNOWN_HOSTS:
+        try:
+            data = path.expanduser().read_bytes()
+        except OSError:
+            continue
+        found += [key for key in hostkeys.keys_in(data, name) if key not in found]
+    return tuple(found)
+
+
+def _mine(at: runner.Target, key: hostkeys.Key) -> str:
+    """key, taken at a first use over at, compared with what the person's own known-hosts files hold for its address
+    (_own): the same key, another of its type, or of another type alone; "" where they hold none."""
+    own = _own(at)
+    same = [other for other in own if other.type == key.type]
+    persons = runner.PERSONS_KNOWN_HOSTS[0]
+    if key in own:
+        return OWN_SAME.format(path=persons, address=at.address)
+    if same:
+        fingerprints = ", ".join(other.fingerprint for other in same)
+        return OWN_OTHER.format(path=persons, address=at.address, fingerprints=fingerprints)
+    if own:
+        kinds = ", ".join(sorted({other.type for other in own}))
+        return OWN_ELSE.format(path=persons, address=at.address, kinds=kinds)
+    return ""
+
+
+def _shown(target: fleet.Target, at: runner.Target, key: hostkeys.Key | None) -> str:
+    """KEY for target's key, taken at a first use over at, beside the person's own files' (_mine); "" where a key was
+    filed already."""
+    if key is None:
+        return ""
+    assert at.known_hosts is not None
+    return KEY.format(
+        kind=key.type, fingerprint=key.fingerprint, own=_mine(at, key), identity=target.identity, path=at.known_hosts
+    )
+
+
+async def _filed(ctx: Context, host: fleet.Host, target: fleet.Target, at: runner.Target, key: hostkeys.Key) -> str:
+    """key filed under target's identity in the product's known-hosts file, then kept in the fleet's vault where it
+    holds none (fleet_keys.keep, its why said beside): "", or why it was not filed, one line (hostkeys.Changed's)."""
+    import asyncio
+
+    assert at.known_hosts is not None
+    try:
+        await asyncio.to_thread(hostkeys.file, at.known_hosts, target.identity, key, paths.state(host.home))
+    except (hostkeys.Refused, hostkeys.Changed) as refused:
+        return one_line(str(refused), None)
+    if why := await asyncio.to_thread(fleet_keys.keep, host, target.identity):
+        report.say(ctx, target.identity, "vm", create.KEPT_HERE.format(name=target.name, why=why), "")
+    return ""
+
+
+async def _typed(
+    ctx: Context,
+    fleet_id: str,
+    read: marker.Absent | marker.Fields | marker.Unreadable,
+    target: fleet.Target,
+    way: adoption.Asked,
+    changes: str,
+    key: str = "",
+) -> adoption.Asked:
+    """How the person at the terminal answered TAKE, which lists changes and shows key (KEY, "" where one is filed), for
+    target, whose marker the typed name's question takes: typed for its name alone, spaces and tabs around it, yes for
+    a y (which takes nothing), else way (§16.4)."""
+    from ..runs import ask
+
+    question = _take(fleet_id, read, target, changes, key)
+    answer = str(await ask.ask(ctx, question, "", machine=target.identity)).strip(" \t")
+    if answer == target.name:
+        return adoption.Asked.TYPED
+    return adoption.Asked.YES if answer.casefold() in YES else way
+
+
+def _take(
+    fleet_id: str, read: marker.Absent | marker.Fields | marker.Unreadable, target: fleet.Target, changes: str, key: str
+) -> str:
+    """TAKE for target, whose marker read gives its line and what taking it takes, listing changes and showing key."""
+    takes = TAKES[adoption.state_of(fleet_id, read)].format(fleet=getattr(read, "fleet", ""), name=target.name)
+    held = adoption.status_line(fleet_id, read, machine=target.name)
+    return TAKE.format(held=held, takes=takes, path=marker.PATH, changes=changes, name=target.name, key=key)
+
+
+async def checking(ctx: Context, host: fleet.Host, asked: Asked) -> None:
+    """deploy --check of the listed machines asked names, the dry run of an adoption: each reached as adopting reaches
+    it, a first use where no key is filed here (none in an agent's run), its marker and layer 1's base read, and what a
+    deploy at a terminal would ask of it said whole, the key's fingerprint in it (_checked); nothing filed, here or in
+    the vault, and nothing written on it (§16.4)."""
+    import asyncio
+
+    found = await asyncio.to_thread(fleet.requested, host, asked.machines, change=False, addresses=False)
+    route = await routes.settle(ctx, host, vms=False)
+    reached = await route.targets(found.targets)
+    vault = await asyncio.to_thread(_vaulted, host)
+    for target, at in zip(found.targets, reached, strict=True):
+        if ctx.cancelled.is_set():
+            return
+        text, checked = await _checked(ctx, host, route, (target, at), asked, vault)
+        report.say(ctx, target.identity, "vm", text, "")
+        ctx.emit("end", target.identity, text, outcome="succeeded" if checked else "failed")
+
+
+def _vaulted(host: fleet.Host) -> Mapping[str, Sequence[hostkeys.Key]]:
+    """The host keys the fleet's vault keeps, by identity, read and never written; none with no vault's key, or one
+    that is not read (fleet_keys.taken says why in the real run)."""
+    if host.vault_key is None:
+        return {}
+    try:
+        kept = sealed.host_keys(host.home, host.vault_key)
+        return {identity: tuple(map(hostkeys.parse, texts)) for identity, texts in kept.items()}
+    except (sealed.Refused, hostkeys.Refused, OSError):
+        return {}
+
+
+async def _checked(
+    ctx: Context,
+    host: fleet.Host,
+    route: routes.Route,
+    machine: tuple[fleet.Target, runner.Target],
+    asked: Asked,
+    vault: Mapping[str, Sequence[hostkeys.Key]],
+) -> tuple[str, bool]:
+    """What checking says of machine and whether it was read: the question a deploy at a terminal would ask
+    (CHECK_ASKS), the real run's own line where it asks none, its refusal of an unfinished one beside --tags
+    (CHECK_UNFINISHED), or why it was not read."""
+    target, at = machine
+    env, fleet_id, way = dict(host.environ), host.fleet.fleet, _asked(asked)
+    deploy = Line("deploy", {"names": [target.name], **({"adopt": True} if asked.adopt else {})}, host_flag="")
+    reaching = await _first(route, at, dataclasses.replace(asked, terminal=True))
+    if reaching is None:
+        return said(UNKEYED, {"name": target.name, "line": deploy}), False
+    first, fresh = reaching
+    read = await marker.read(ctx.job, first, env=env)
+    if isinstance(read, marker.NotReached):
+        return unreached(target.name, first, read.why, strict=not fresh), False
+    shown, before = "", ""
+    if fresh:
+        assert first.known_hosts is not None
+        try:
+            key = hostkeys.taken(first.known_hosts, target.identity)
+        except hostkeys.Refused as refused:
+            return NOT_FILED.format(name=target.name, why=one_line(str(refused), None)), False
+        kept = tuple(vault.get(target.identity, ()))
+        same = tuple(each for each in kept if each.type == key.type)
+        olds = ", ".join(f"{each.type} {each.fingerprint}" for each in same or kept)
+        fields = {"name": target.name, "deploy": deploy, "kind": key.type, "fingerprint": key.fingerprint, "kept": olds}
+        if same and key not in same:
+            return said(CHECK_VAULT_OTHER, fields), True
+        shown = "" if kept else _shown(target, at, key)
+        before = said(CHECK_VAULT if same else CHECK_VAULT_TYPE, fields) + "\n" if kept else ""
+    decision = adoption.decide(fleet_id, read, way, machine=target.name)
+    unfinished = decision.outcome is adoption.Outcome.CHANGE and marker.unfinished(fleet_id, read)
+    if unfinished and asked.configuring.parts != configure.CONFIGURE_ROLES:
+        whole = Line("deploy", {"names": [target.name]}, host_flag="")
+        text = claims.given_again(said(CHECK_UNFINISHED, {"name": target.name, "line": whole}), asked.configuring.asked)
+        return before + text, True
+    refused = decision.outcome is adoption.Outcome.REFUSE
+    question = refused and way is not adoption.Asked.AGENT
+    question = question and decision.question in (adoption.Question.YES, adoption.Question.NAME)
+    adopts = decision.outcome is adoption.Outcome.ADOPT
+    if (question or adopts) and (why := await _base(ctx, first, target.name, env, strict=not fresh)):
+        return before + why, False
+    if question:
+        listed = configure.changes(host, target, configure.SYSTEM_PARTS)
+        changes = "\n".join(f"  - {each}" for each in listed)
+        if decision.question is adoption.Question.NAME:
+            text = _take(fleet_id, read, target, changes, shown)
+        else:
+            text = ADOPT.format(name=target.name, path=marker.PATH, changes=changes, key=shown)
+    elif refused:
+        return before + decision.sentence, True
+    else:
+        if adopts:
+            before += said(CHECK_ADOPTS, {"name": target.name, "deploy": deploy, "taken": decision.sentence})
+            before += "\n" if shown else ""
+        if not shown:
+            nothing = "" if adopts else said(CHECK_ASKS_NOTHING, {"name": target.name, "deploy": deploy})
+            return before + nothing, True
+        text = KEY_ONLY.format(name=target.name, key=shown)
+    return before + said(CHECK_ASKS, {"name": target.name, "deploy": deploy, "question": text}), True
+
+
+def _stopped(ctx: Context, machine: str, text: str) -> None:
+    report.say(ctx, machine, "vm", text, "")
+    ctx.emit("end", machine, text, outcome="failed")
+
+
 async def walk(ctx: Context, host: fleet.Host, asked: Asked) -> int:
-    """The links asked.stage runs (LINKS) on host, opened for the run: the exit status."""
+    """The links asked.stage runs (LINKS) on host, opened for the run, a listed machine's adopting first: the exit
+    status, the worse of the links' and the machines' (adoption.run_exit)."""
     if asked.stage == template.STAGE:
         return await _template(ctx, host, asked.terminal)
+    started: Adopting | None = None
     try:
         if asked.check:
-            return await dry_run.check(
-                ctx, host, asked.chosen, asked.configuring, chain=asked.stage is None, terminal=asked.terminal
-            )
+            listed = {name.lower() for name in asked.machines}
+            vms = tuple(name for name in asked.chosen if name.lower() not in listed)
+            if asked.machines:
+                await checking(ctx, host, asked)
+            if vms or not asked.machines:
+                return await dry_run.check(
+                    ctx, host, vms, asked.configuring, chain=asked.stage is None, terminal=asked.terminal
+                )
+            return EXITS["cancelled"] if ctx.cancelled.is_set() else EXITS["done"]
+        started = await adopting(ctx, host, asked) if asked.stage != ALIASES else None
+        if started is not None:
+            asked = dataclasses.replace(asked, decided=started.decided)
+            going = adoption.kept(started.decided, [_Named(name) for name in asked.machines])
+            if not going and len(asked.machines) == len(asked.chosen):
+                return adoption.run_exit(started.decisions, failed=started.failed)
+        route = started.route if started is not None else None
         if asked.stage is None:
-            return await chain(ctx, host, asked)
+            return _worst(await chain(ctx, host, asked, route), started)
         if asked.stage == configure.STAGE:
-            ended = await configure.configure(ctx, host, asked.chosen, asked.configuring)
+            plan = dataclasses.replace(asked.configuring, decided=asked.decided)
+            ended = await configure.configure(ctx, host, asked.chosen, plan, route=route)
             done = all(each.ok and not each.late for each in ended)
         elif asked.stage == ALIASES:
             done = await aliases.refresh(ctx, host, asked.chosen)
@@ -352,7 +1093,22 @@ async def walk(ctx: Context, host: fleet.Host, asked: Asked) -> int:
         for each in _leaves(stops) if stops is not None else ():
             print(f"error: {one_line(getattr(each, 'sentence', None) or str(each), None)}", file=sys.stderr)
         return EXITS["failed"]
-    return EXITS["done"] if done else EXITS["failed"]
+    return _worst(EXITS["done"] if done else EXITS["failed"], started)
+
+
+@dataclasses.dataclass(frozen=True)
+class _Named:
+    """A listed machine by its name alone, for adoption.kept."""
+
+    name: str
+    kind: str = fleet.MACHINE
+
+
+def _worst(status: int, started: Adopting | None) -> int:
+    """status, or where it is done, what the listed machines' decisions make of the run (adoption.run_exit)."""
+    if started is None or status != EXITS["done"]:
+        return status
+    return adoption.run_exit(started.decisions, failed=started.failed)
 
 
 def deploy(run: Any, **values: object) -> int:
@@ -379,25 +1135,30 @@ def deploy(run: Any, **values: object) -> int:
         home = paths.home(PROGRAM_ROOT, environ)
         request = model.Request(host=str(values.get("host") or ""), names=names)
         layout = hosts.Layout(home, environ)
-        reached = hosts.reach(layout, request)
-        many = layout.many()
-        for note in reached.notes:
+        machines = fleet.listed_refusal("deploy", values, fleet.listed(home, names), proxmox=bool(layout.folders()))
+        if machines is not None:
+            return _refused(machines)
+        aliases_alone = stage == ALIASES and not names and not layout.folders()
+        alone = stage != template.STAGE and (fleet.every_listed(home, names) or aliases_alone)
+        reached = None if alone else hosts.reach(layout, request)
+        many = reached is not None and layout.many()
+        for note in reached.notes if reached is not None else ():
             print(f"warning: {note.text}" if note.level == "warning" else note.text, file=sys.stderr)
+        host_name = fleet.LISTED if reached is None else reached.host.name
         given = overrides.run_values(words, secrets=(), environ=environ)
-        settings = overrides.resolve(home, reached.host.name, given, environ=environ)
+        settings = overrides.resolve(home, host_name, given, environ=environ)
         if configuring.remove_key:
             listed = settings["vm_ssh_public_keys"].value or ()
             assert isinstance(listed, (list, tuple))
             why = keys.refusal(configuring.remove_key, listed, environ)
             if why is not None:
                 raise keys.Refused(why)
-    except (hosts.Refused, overrides.Refused, paths.Refused, ValueError) as error:
+    except (hosts.Refused, overrides.Refused, paths.Refused, fleet.Refused, ValueError) as error:
         return _refused(f"error: {one_line(str(error), None).removeprefix('error: ')}")
 
     from .. import runs
-    from ..runs import ask, detached, locks, textlog
+    from ..runs import detached, locks, textlog
 
-    host_name = reached.host.name
     # §16.4
     if stage == template.STAGE:
         chosen: tuple[str, ...] = ()
@@ -405,17 +1166,28 @@ def deploy(run: Any, **values: object) -> int:
         chosen = names
     else:
         chosen = names or (str(settings["vm_default_name"].value),)
+    try:
+        machine = fleet.chosen_refusal("deploy", values, home, chosen)
+        listed = fleet.listed_names(home, chosen)
+    except fleet.Refused as error:
+        return _refused(f"error: {error.sentence}")
+    if machine is not None:
+        return _refused(machine)
     project = str(values.get("project") or "")
     if project and settings["deploy_code"].value is not True:
         host = {"host": values["host"]} if values.get("host") else {}
         flag = None if host else host_name if many else ""
         opens = Line("code", {"name": chosen[0], "project": project, **host}, host_flag=flag)
         return _refused(said(NO_WINDOW, {"code": opens}))
+    nameless = unnamed(stage, configuring.parts, repos, settings)
+    if nameless is not None:
+        return _refused(nameless)
     away = getattr(run, "detached_run", False) is True
     starter = detached.starter() if away else {"kind": "terminal"}
     plan = create.Plan(
         size=size,
         repos=repos,
+        push={"on": True, "off": False}.get(str(values.get("push") or "")),
         start=values.get("start") is True,
         made_by_agent=starter["kind"] == "mcp",
         take_over=values.get("take_over") is True,
@@ -426,14 +1198,21 @@ def deploy(run: Any, **values: object) -> int:
         chosen,
         plan,
         configuring,
-        terminal=stage in (template.STAGE, None) and ask.terminal() is not None,
+        terminal=asks(stage),
         attended=getattr(run, "attended", False) is True,
         take_over=values.get("take_over") is True,
         given=claims.given({"set": list(words)}),
         check=check,
         project=project,
         source=getattr(run, "source", None),
+        machines=listed,
+        adopt=values.get("adopt") is True,
+        agent=starter["kind"] == "mcp",
     )
+    spelled = {name.lower(): name for name in listed}
+    locked = [
+        (fleet.LISTED, spelled[name.lower()]) if name.lower() in spelled else (host_name, name) for name in chosen
+    ]
     verbosity = getattr(run, "verbosity", 0)
     title = line("deploy", values, refused=True, host_flag=None if values.get("host") else host_name if many else "")
 
@@ -444,7 +1223,9 @@ def deploy(run: Any, **values: object) -> int:
 
         view = live.Live(
             ctx.job,
-            declared(configure.STAGE if check else stage, settings[golden.SETTING].value is True),
+            declared(
+                configure.STAGE if check else stage, settings[golden.SETTING].value is True, configuring, check=check
+            ),
             verbosity=verbosity if isinstance(verbosity, int) else 0,
             cancelled=ctx.cancelled,
             title=title,
@@ -452,7 +1233,10 @@ def deploy(run: Any, **values: object) -> int:
             check=check,
         )
         try:
-            host = await asyncio.to_thread(fleet.open_for_run, home, reached, words, environ, aside=view.aside)
+            if reached is None:
+                host = await asyncio.to_thread(fleet.open_machines, home, words, environ, aside=view.aside)
+            else:
+                host = await asyncio.to_thread(fleet.open_for_run, home, reached, words, environ, aside=view.aside)
         except (fleet.Refused, overrides.Refused, sealed.Refused, paths.Refused) as error:
             return _refused(f"error: {one_line(str(error), None).removeprefix('error: ')}")
         with host:
@@ -468,13 +1252,21 @@ def deploy(run: Any, **values: object) -> int:
         True,
         inputs=inputs(values, chosen),
         values=values,
-        lock_machines=[(host_name, name) for name in chosen],
+        lock_machines=locked,
         lock_policy=locks.policy_of(str(settings["run_lock"].value)),
         logs=textlog.logs(home, run, part=_log_part(values)),
         detached_limit=detached.limit_of(settings["run_detached_limit"].value),
         ready=fleet.key_ready(home, settings, environ),
     )
     return runs.run(draft, body)
+
+
+def asks(stage: str | None) -> bool:
+    """Whether a deploy of stage asks its questions, a listed machine's among them: the chain's and the template's at a
+    terminal; --only configure and the rest never (§16.4)."""
+    from ..runs import ask
+
+    return stage in (template.STAGE, None) and ask.terminal() is not None
 
 
 def _log_part(values: Mapping[str, object]) -> str | None:

@@ -1365,6 +1365,23 @@ def _env_run(*args: str, python: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run([str(ENV_RUN), *args], env=env, capture_output=True, text=True, check=False, timeout=60)
 
 
+def test_ansible_playbook_starts_without_cryptography_s_dsa_warning() -> None:
+    """cryptography 51 warns as ansible-core 2.22's _ssh_agent imports DSA, on every start of ansible-playbook and in
+    ansible-lint, which records every warning whatever a filter says: pyproject.toml holds cryptography at 50.0.2 until
+    a release of either takes the warning away, and a bump before then fails here."""
+    checked = subprocess.run(
+        [str(ENV_RUN), "ansible-playbook", "--syntax-check", "playbooks/generalize.yml"],
+        cwd=REPO,
+        env=_env({"PYTHON": sys.executable}),
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=120,
+    )
+    assert checked.returncode == 0, _output(checked)
+    assert "DSA is deprecated" not in checked.stdout + checked.stderr, _output(checked)
+
+
 def test_env_run_runs_a_tool_of_python_s_environment() -> None:
     result = _env_run("python", "-c", "import sys; print(sys.prefix)", python=sys.executable)
     assert result.returncode == 0, result.stderr
@@ -1782,6 +1799,10 @@ def _molecule(tmp_path: Path) -> dict[str, list]:
     return {
         "role": [Path(d).name for d, run in zip(dirs, runs, strict=True) if run == ["test"]],
         "system": [run for run in runs if run == ["test", "-s", "system"]],
+        "marker": [run for run in runs if run == ["test", "-s", "marker"]],
+        "keeper": [run for run in runs if run == ["test", "-s", "keeper"]],
+        "job": [run for run in runs if run == ["test", "-s", "job"]],
+        "controller": [run for run in runs if run == ["test", "-s", "controller"]],
     }
 
 
@@ -1828,6 +1849,53 @@ def test_a_part_that_fails_fails_test(tmp_path: Path, args: list[str], tool: str
     assert len(_runs(tmp_path, tool)) == 1, _runs(tmp_path, tool)
 
 
+# The marker scenario (card J5): in every Molecule scenario's run, never in another part's, and alone by its own (the
+# gate's run lists it among its stages: test_test_live.py).
+@pytest.mark.parametrize(("args", "marker"), [(["molecule"], True), (["system"], False), (["marker"], True)])
+def test_test_runs_the_marker_scenario_in_molecule_and_alone(tmp_path: Path, args: list[str], marker: bool) -> None:
+    result = _just("test", *args, settings=_testing(tmp_path))
+    assert result.returncode == 0, _output(result)
+    molecule = _molecule(tmp_path)
+    assert bool(molecule["marker"]) == marker, molecule
+    if args == ["marker"]:
+        assert [part for part, runs in molecule.items() if runs] == ["marker"], molecule
+
+
+# The keeper scenario (card F26, the add-on's): as the marker's, in every Molecule scenario's run, never in another
+# part's, and alone by its own (the gate's run lists it among its stages: test_test_live.py).
+@pytest.mark.parametrize(("args", "keeper"), [(["molecule"], True), (["marker"], False), (["keeper"], True)])
+def test_test_runs_the_keeper_scenario_in_molecule_and_alone(tmp_path: Path, args: list[str], keeper: bool) -> None:
+    result = _just("test", *args, settings=_testing(tmp_path))
+    assert result.returncode == 0, _output(result)
+    molecule = _molecule(tmp_path)
+    assert bool(molecule["keeper"]) == keeper, molecule
+    if args == ["keeper"]:
+        assert [part for part, runs in molecule.items() if runs] == ["keeper"], molecule
+
+
+# The job scenario (card L13, the add-on's): as the marker's, in every Molecule scenario's run, never in another part's,
+# and alone by its own (the gate's run lists it among its stages: test_test_live.py).
+@pytest.mark.parametrize(("args", "job"), [(["molecule"], True), (["marker"], False), (["job"], True)])
+def test_test_runs_the_job_scenario_in_molecule_and_alone(tmp_path: Path, args: list[str], job: bool) -> None:
+    result = _just("test", *args, settings=_testing(tmp_path))
+    assert result.returncode == 0, _output(result)
+    molecule = _molecule(tmp_path)
+    assert bool(molecule["job"]) == job, molecule
+    if args == ["job"]:
+        assert [part for part, runs in molecule.items() if runs] == ["job"], molecule
+
+
+# The controller scenario (card L17, the add-on's): as the job's.
+@pytest.mark.parametrize(("args", "ran"), [(["molecule"], True), (["job"], False), (["controller"], True)])
+def test_test_runs_the_controller_scenario_in_molecule_and_alone(tmp_path: Path, args: list[str], ran: bool) -> None:
+    result = _just("test", *args, settings=_testing(tmp_path))
+    assert result.returncode == 0, _output(result)
+    molecule = _molecule(tmp_path)
+    assert bool(molecule["controller"]) == ran, molecule
+    if args == ["controller"]:
+        assert [part for part, runs in molecule.items() if runs] == ["controller"], molecule
+
+
 def test_every_role_scenario_runs_one_after_another(tmp_path: Path) -> None:
     result = _just("test", "role", settings=_testing(tmp_path))
     assert result.returncode == 0, _output(result)
@@ -1871,14 +1939,15 @@ def _lanes_ran(tmp_path: Path) -> dict[str, str]:
 
 def test_molecule_order_names_every_scenario_once() -> None:
     order = _evaluate("molecule_order").split()
-    assert sorted(order) == sorted([*_evaluate("scenario_roles").split(), "system"]), order
-    assert order[0] == "system", order
+    scenarios = [*_evaluate("scenario_roles").split(), "system", "marker", "keeper", "job", "controller"]
+    assert sorted(order) == sorted(scenarios), order
+    assert order[:2] == ["system", "marker"], order
 
 
 def test_jobs_runs_the_scenarios_side_by_side_each_in_a_log_of_its_own(tmp_path: Path) -> None:
     result = _just("test", "molecule", "--jobs", "3", settings=[*_lanes(tmp_path), "stamp=20261106-120000"])
     assert result.returncode == 0, _output(result)
-    scenarios = [*_evaluate("scenario_roles").split(), "system"]
+    scenarios = [*_evaluate("scenario_roles").split(), "system", "marker", "keeper", "job", "controller"]
     ran = _lanes_ran(tmp_path)
     assert sorted(ran) == sorted(scenarios), ran
     # Each with neither the run's log nor colour: every scenario's Ansible would write into that one file.
@@ -1889,7 +1958,7 @@ def test_jobs_runs_the_scenarios_side_by_side_each_in_a_log_of_its_own(tmp_path:
     for scenario in scenarios:
         assert re.search(rf"^{scenario} passed in \d+ s$", said, flags=re.M), (scenario, said)
         log = tmp_path / "logs" / f"20261106-120000-test-{scenario}.log"
-        folder = scenario if scenario != "system" else REPO.name
+        folder = scenario if scenario not in ("system", "marker", "keeper", "job", "controller") else REPO.name
         assert log.read_text() == f"molecule ran in {folder}\n", scenario
     # Never one after another as well.
     assert "===== molecule:" not in said
@@ -2037,6 +2106,8 @@ def _change(work: Path, env: dict[str, str], change: str) -> None:
         (work / "lib" / "more.py").write_text("new\n")
     elif change == "a new engine test":
         (work / "tests" / "unit" / "test_aw_more.py").write_text("new\n")
+    elif change == "a new test of the add-on's":
+        (work / "tests" / "unit" / "test_control_more.py").write_text("new\n")
     elif change == "CLAUDE.md and the pages":
         (work / "CLAUDE.md").write_text("changed\n")
         (work / "docs" / "README.md").write_text("changed\n")
@@ -2091,6 +2162,8 @@ def _change(work: Path, env: dict[str, str], change: str) -> None:
         ("an edit of base-first's own", 1),
         ("a new module", 1),
         ("a new engine test", 1),
+        # The only case of the add-on's form: tools/check refusing test_control_*.py, which -m engine runs.
+        ("a new test of the add-on's", 1),
         ("a new helper of the tests", 1),
         ("CLAUDE.md and the pages", 3),
         ("an area's rules, and a new one", 2),
@@ -2113,7 +2186,9 @@ def test_the_short_set_takes_a_change_that_touches_no_file_of_main_s_but_claude_
 
 
 MAIN_HAS = "which main has"
-NOT_RUN = "a test the short set does not run: a test of the new engine is a file tests/unit/test_aw_*.py"
+NOT_RUN = (
+    "a test the short set does not run: a test of the new engine is a file tests/unit/test_aw_*.py or test_control_*.py"
+)
 
 
 @pytest.mark.parametrize(

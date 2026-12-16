@@ -43,7 +43,7 @@ task's vars, a fact (a templated name refused), a register, a loop's variable, a
 include of variables (the play's own check sees every source of a host's variables but these, which it cannot). And
 nothing the play reaches runs or writes on this computer: no delegate_to, local_action or connection keyword on a play,
 a role entry, a block, a task or an include's apply, no fetch, no play over any host but all, no with_ loop, no
-group_by or add_host (a group joined after the play's check of the connection), and no lookup but the five LOOKUPS
+group_by or add_host (a group joined after the play's check of the connection), and no lookup but those LOOKUPS
 lists (lookup, query or q as a word, which Jinja calls wherever it is named), read in every string of every file the
 walk read (a role's argument specs among them, which Ansible templates here as its check's arguments) and in the
 templates.
@@ -476,6 +476,11 @@ LOOKUPS = {
         "{{ lookup('aw_secret', 'become') if system_asked_by else '' }}",
     ): "the run's answer, asked of the run over its own socket where the inventory names the lookup, for the check of"
     " the connection (F24)",
+    (
+        "playbooks/system.yml",
+        "{{ lookup('ansible.builtin.file', system_helper, rstrip=false) }}",
+    ): "the helper the engine wrote beside the play's variables (guest/system.py's variables), its text whole, for the"
+    " copy that installs it (F9): never its text in the variables, whose writer refuses one a secret is a word of",
     (
         "playbooks/tasks/remote_tmp.yml",
         "{{ lookup('ansible.builtin.config', 'remote_tmp', plugin_type='shell', plugin_name='sh') }}",
@@ -1255,6 +1260,7 @@ def test_the_walk_reaches_what_the_play_runs() -> None:
         "roles/common/vars/main.yml",
         "roles/vscode_server/defaults/main.yml",
         "roles/dev_tools/defaults/main.yml",
+        "roles/dev_tools/vars/main.yml",
         "roles/tailscale/defaults/main.yml",
         "roles/tailscale/vars/main.yml",
     }

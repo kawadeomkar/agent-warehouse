@@ -40,9 +40,10 @@ visible: a tab, a line break and Unicode's format characters stay here):
   any): the failure wins.
 - `step`, its text a step's key and `stage` the key of the stage that declares it: it begins or ends as a stage does,
   and its start begins its stage where that had not begun for its machine (one that has ended for it is not begun
-  again, its failure and its time kept). A `step` that names no stage is a line of a machine's work, such as each of
-  layer 1's events (guest/events.py, its text a task's name): kept as that machine's latest line, it begins and ends
-  nothing.
+  again, its failure and its time kept). One that ends skipped with no begin is passed over (Part.passed): a step the
+  run declared and will never run, which a drawer draws as passed and says nowhere else. A `step` that names no stage
+  is a line of a machine's work, such as each of layer 1's events (guest/events.py, its text a task's name): kept as
+  that machine's latest line, it begins and ends nothing.
 - `report`: kept whole, in the order said, to be printed above the region.
 - `waiting`, its text what the run waits for: it opens the wait of its machine and its `section` (a short section's
   wait is another run's, runs/locks.py; one with no section is the person's), in place of one that was open; an empty
@@ -131,13 +132,15 @@ class _Book:
 @dataclass
 class Part:
     """One machine's time in a stage or a step, or every machine's (the part of machine None): when it began, and once
-    it has ended, when, how (one of ENDS, or stopped) and why; order, the number of the event that made it."""
+    it has ended, when, how (one of ENDS, or stopped) and why; order, the number of the event that made it; passed,
+    that it ended skipped with nothing of it begun: passed over, as a run says of a step it will never run."""
 
     began: float
     ended: float | None = None
     outcome: str | None = None
     why: str = ""
     order: int = 0
+    passed: bool = False
 
     @property
     def state(self) -> str:
@@ -203,7 +206,8 @@ class Progress:
             if None in self.parts:
                 return closed
             began = min((part.began for part in self.parts.values()), default=now)
-            self.parts[None] = Part(began, now, outcome, why, order=self.book.order)
+            passed = outcome == "skipped" and not self.parts
+            self.parts[None] = Part(began, now, outcome, why, order=self.book.order, passed=passed)
             return True
         own = self.parts.get(machine)
         if own is not None:
@@ -213,7 +217,8 @@ class Progress:
             return True
         every = self.parts.get(None)
         began = every.began if every is not None else now
-        self.parts[machine] = Part(began, now, outcome, why, order=self.book.order)
+        passed = outcome == "skipped" and every is None
+        self.parts[machine] = Part(began, now, outcome, why, order=self.book.order, passed=passed)
         return True
 
     @property
@@ -230,6 +235,11 @@ class Progress:
             if each in states:
                 return each
         return "skipped" if states == {"skipped"} else "done"
+
+    @property
+    def passed(self) -> bool:
+        """Whether every part of it was passed over (Part.passed): ended skipped, none of it begun."""
+        return bool(self.parts) and all(part.passed for part in self.parts.values())
 
     def began(self) -> float | None:
         return min((part.began for part in self.parts.values()), default=None)

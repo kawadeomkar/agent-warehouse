@@ -124,6 +124,12 @@ def pem_fingerprint(pem: object) -> str:
     return _fingerprint(ders[0]) if ders else ""
 
 
+def pem_fingerprints(pem: object) -> list[str]:
+    """The SHA-256 fingerprint of each certificate of ``pem`` that a context made from it loads, parsed as
+    anchored_context parses them, in their order, as openssl x509 -fingerprint -sha256 says each."""
+    return [_fingerprint(der) for der in _ders(pem)]
+
+
 def _store_files() -> list[str | None]:
     """What "this machine's trust store" is to the run's clients: the bundle REQUESTS_CA_BUNDLE names, which the
     inventory hands Ansible's uri too; else both the standard library's store, which uri uses, and certifi's, which
@@ -198,7 +204,7 @@ def _probe(
             _hello(url, _context(pem, cafile, check_hostname), timeout, http)
         except ssl.SSLCertVerificationError as error:
             return str(error.verify_message or error)
-        except (OSError, ssl.SSLError, ValueError) as error:
+        except (OSError, ValueError) as error:
             return str(error) or type(error).__name__
     return ""
 
@@ -254,7 +260,7 @@ def proxmox_trust_shown(url: object, timeout: float | str = 10) -> Shown:
     host's own."""
     try:
         presented = _presented(str(url), float(timeout))
-    except (OSError, ssl.SSLError, ValueError) as error:
+    except (OSError, ValueError) as error:
         return {"pem": "", "fingerprint": "", "why": str(error) or type(error).__name__}
     if not presented:
         return {"pem": "", "fingerprint": "", "why": "it presented no certificate"}
@@ -272,7 +278,7 @@ def proxmox_trust_presented(
     handshake: what answers sees which request carries no token, and may say nothing to it."""
     try:
         presented = _presented(str(url), float(timeout))
-    except (OSError, ssl.SSLError, ValueError) as error:
+    except (OSError, ValueError) as error:
         return {"fingerprint": "", "host": False, "why": str(error) or type(error).__name__}
     if not presented:
         return {"fingerprint": "", "host": False, "why": "it presented no certificate"}

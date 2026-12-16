@@ -14,7 +14,7 @@ from ..schema.printer import said
 from ..schema.words import EXITS, Line
 from ..ssh import hostkeys, runner
 from ..vendors.transport import TransportError
-from . import claims, configure, create, fleet, report, routes, template
+from . import adoption, claims, configure, create, fleet, report, routes, template
 
 if TYPE_CHECKING:
     from ..guest.layer2 import step as steps
@@ -159,6 +159,8 @@ class Checking(configure.Configuring):
         if configure.TAILSCALE in self.plan.parts and self.values.get("vpn") == configure.TAILSCALE:
             parts = (*parts, configure.TAILSCALE)
         if not parts:
+            if configure.TAILSCALE in self.plan.parts:
+                self.step("system", "skipped")
             return []
         self.step("system")
         checked = await self._play(layer1.check, reached, parts, "system")
@@ -270,17 +272,18 @@ async def check(
     from ..runs import fleet_run
 
     requested = await asyncio.to_thread(fleet.requested, host, tuple(names), create=chain, change=True)
+    targets = adoption.kept(None, requested.targets)
     for line in requested.said:
         report.say(ctx, None, "fleet", line, "")
     route = await routes.settle(ctx, host)
     rooms = await _made(ctx, host, requested, plan, terminal) if chain else None
-    if requested.targets:
+    if targets:
         failures = configure.Failures()
         ctx.job.listen(failures)
         mine = await asyncio.to_thread(claims.this, ctx.job)
         checkings = {
             target.identity: Checking(ctx, host, route, plan, target, failures, mine=mine, chain=chain, rooms=rooms)
-            for target in requested.targets
+            for target in targets
         }
         await route.ready()
         await fleet_run.each(ctx, list(checkings), lambda key: checkings[key].run(), fleet.forks(host))

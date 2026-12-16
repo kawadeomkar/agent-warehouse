@@ -1241,9 +1241,10 @@ def test_a_vm_is_configured_with_the_very_options_its_image_was_built_with(lab) 
 
 
 def test_the_chain_alone_builds_and_collects_and_golden_images_are_on_in_these_tests_alone() -> None:
-    """No --only form and no create reaches a build: deploy.py's _golden alone calls build, collect and leftovers, and
-    the chain alone calls it. And no other test turns golden images on by golden.SETTING, as
-    tests/unit/test_golden.py holds of the setting's own name."""
+    """No --only form and no create reaches a build: of the engine's modules, deploy.py's _golden alone calls build,
+    collect and leftovers, and the chain alone calls it; beside deploy, only the controller's jobs of
+    lib/claude_vm/control/job/images.py call them, which this scan of engine/ does not read. And no other test turns
+    golden images on by golden.SETTING, as tests/unit/test_golden.py holds of the setting's own name."""
     engine = REPO / "lib" / "claude_vm" / "engine"
     trees = {path.name: ast.parse(path.read_text()) for path in sorted(engine.glob("*.py")) if path.name != "golden.py"}
     calling = set()
@@ -1263,7 +1264,7 @@ def test_the_chain_alone_builds_and_collects_and_golden_images_are_on_in_these_t
     links = {("deploy.py", "_golden", called) for called in ("build", "collect", "leftovers")}
     assert calling == {*links, ("deploy.py", "chain", "_golden")}
     on = {path.name for path in (REPO / "tests").rglob("*.py") if "golden.SETTING" in path.read_text()}
-    assert on == {"test_aw_engine_golden.py", "test_aw_deploy.py", "test_aw_fleet_deploy.py"}
+    assert on == {"test_aw_engine_golden.py", "test_aw_deploy.py", "test_aw_fleet_deploy.py", "test_control_images.py"}
 
 
 def test_an_aged_owned_is_stopped_only_on_the_way_to_its_deletion() -> None:
