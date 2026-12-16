@@ -42,6 +42,7 @@ from claude_vm.control.service import (
     api,
     approvals,
     audit,
+    controller,
     jobs,
     keyfiles,
     main,
@@ -88,6 +89,10 @@ OPERATIONS = sorted(
         status_read.SHOWN,
         passkeys.LINK,
         passkeys.REVOKE,
+        controller.UPDATE,
+        controller.REBOOT,
+        controller.ADD,
+        controller.ENROL,
         *names.JOB_KINDS,
     }
 )
@@ -254,6 +259,9 @@ class Units:
         await writer.drain()
         assert json.loads(await reader.readline()) == {"redeemed": True}
         self.units[ident] = (running, writer)
+
+    def busy(self) -> bool:
+        return False
 
     async def alive(self, ident: str) -> bool:
         return ident in self.units and not self.units[ident][0].done()

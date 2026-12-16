@@ -2,7 +2,7 @@
 store's versions, SQLite's, uptime, the jobs by state and the oldest open one, the scheduler's held flag and last tick,
 the last backup, the newest status read, the seal and the key the machine slot rests on, free disk, the addresses sshd
 listens on, a restart pending, and from the updater's report whether the firewall's table is loaded ("none" by
-design) and the product's units left to restart (§16.11)."""
+design), the product's units left to restart and whether an update was cut short (§16.11)."""
 
 from __future__ import annotations
 
@@ -145,7 +145,7 @@ class Health:
         version, states, oldest, newest = stored or (None, None, None, None)
         sealed = await _part(self.sealed)
         report = await _part(self.report) or {}
-        restart, firewall = report.get("restart"), report.get("firewall")
+        restart, firewall, pending = report.get("restart"), report.get("firewall"), report.get("pending")
         return {
             "release": self.release,
             "schema": api.SCHEMA,
@@ -164,6 +164,7 @@ class Health:
             "restart_pending": await _part(functools.partial(asyncio.to_thread, self.reboot.exists)),
             "firewall": firewall if isinstance(firewall, bool) or firewall == NO_FIREWALL else None,
             "restart": restart if isinstance(restart, list) and all(isinstance(at, str) for at in restart) else None,
+            "update_pending": pending if isinstance(pending, bool) else None,
         }
 
     async def _asked(self, arguments: Mapping[str, object], caller: api.Caller) -> object:

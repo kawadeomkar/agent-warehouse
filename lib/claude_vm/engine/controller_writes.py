@@ -335,6 +335,22 @@ ROWS: tuple[Row, ...] = (
         removed_by="you: the file is yours, a second computer's way in and the fleet's backup",
         sources=(f"{FLEET}export.py",),
     ),
+    Row(
+        id="controller_devices",
+        path="a controller's client's state folder, `controller/` in the fleet's state folder: an agent device's own"
+        " folder, `agents/<device>/`, and the editor device's key, `editor_key`",
+        what=(
+            "a device the client enrolled at the controller by its single-use link: an agent's key, its"
+            " `controller.json` and the controller's pinned host key, each 0600 in a folder 0700; or the editor"
+            " device's key, 0600"
+        ),
+        writer=(
+            "the control verb's `--add-device agent` or `--add-device editor` at a client (control/client/control.py)"
+        ),
+        when="each such enrolment; nothing is kept where the controller refuses it",
+        removed_by="you, once the device is revoked at the controller",
+        sources=("lib/claude_vm/control/client/control.py",),
+    ),
 )
 
 # What else the computer holds of a run's, which no row is: other programs' own folders.

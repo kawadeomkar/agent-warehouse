@@ -312,6 +312,7 @@ USAGE_WORDS = {
     "host": ["[<name>]"],
     "logs": ["[<job>]"],
     "cancel": ["[<job>]"],
+    "control": ["[<word>]"],
     "mcp": [],
 }
 
@@ -607,10 +608,9 @@ def test_the_launcher_prints_help_of_deploy(home) -> None:
     assert (result.returncode, result.stdout, result.stderr) == (EXITS["done"], helps.of("deploy"), "")
 
 
-@pytest.mark.parametrize("word", ["lint", "swordfish", "control"])
+@pytest.mark.parametrize("word", ["lint", "swordfish"])
 def test_a_word_that_is_no_verb_is_refused_unsaid(home, word) -> None:
-    # lint is a recipe of the repository's own, which stays just's: no verb of aw's. control is the add-on's, whose row
-    # the add-on adds (H22): none of the base's.
+    # lint is a recipe of the repository's own, which stays just's: no verb of aw's.
     result = run_aw("help", word, home=home)
     expected = (EXITS["refused"], "", checks.no_such_command() + "\n")
     assert (result.returncode, result.stdout, result.stderr) == expected

@@ -45,6 +45,7 @@ KINDS_OF = {
     "release": "machines",
     "logs": "none",
     "cancel": "none",
+    "control": "fleet",
     "mcp": "none",
 }
 # The verbs whose kind is worked out from their words, each with the words that matter and the kind they come to.
@@ -147,15 +148,15 @@ def test_a_verb_added_with_words_and_no_function_fails_and_a_function_that_comes
     monkeypatch.setitem(lock_sets.BY_WORDS, "probe", lambda values: "everything")
     with pytest.raises(ValueError, match="no kind of lock"):
         lock_sets.locks_for("probe", {})
-    for wrong in ("control", "list", ""):
+    for wrong in ("swordfish", "list", ""):
         with pytest.raises(ValueError, match="no verb of the table"):
             lock_sets.locks_for(wrong, {})
 
 
-def test_the_table_holds_no_control_and_no_word_makes_a_run_take_no_lock() -> None:
-    # control is the add-on's (H22), which adds its row with the fleet's lock; --no-lock is gone (the clean slate's
+def test_control_takes_the_fleet_s_lock_and_no_word_makes_a_run_take_no_lock() -> None:
+    # control is the add-on's (H22), its row added with the fleet's lock; --no-lock is gone (the clean slate's
     # decision 8): with the kernel's locks nothing is left stale, and a run under it was invisible to clean.
-    assert "control" not in VERBS
+    assert VERBS["control"].locks == "fleet"
     assert [option.long for option in BEFORE if option.long and "lock" in option.long] == []
     assert "no_lock" not in {field.name for field in dataclasses.fields(before.RunWords)}
     assert "none" not in locks.POLICIES

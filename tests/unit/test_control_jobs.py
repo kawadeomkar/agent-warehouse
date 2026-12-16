@@ -53,7 +53,7 @@ REBUILD = jobs.Plan(lambda arguments: {TEMPLATE: jobs.Mode.EXCLUSIVE}, lambda ar
 class StandIn:
     """The job's unit, stood in: a task of this process that does what the test sends it, appending bytes to the job's
     event file, writing the base's record with an outcome and ending, or ending with no record; a look at a job in
-    failing raises, once."""
+    failing raises, once; busy while stopped is set."""
 
     def __init__(self) -> None:
         self.started: list[str] = []
@@ -61,11 +61,15 @@ class StandIn:
         self.sent: dict[str, asyncio.Queue[tuple[str, bytes]]] = {}
         self.failing: set[str] = set()
         self.cancelled: list[tuple[str, str]] = []
+        self.stopped = False
 
     async def start(self, job: str, folder: Path, method: str, arguments: Mapping[str, object]) -> None:
         self.started.append(job)
         self.sent[job] = asyncio.Queue()
         self.units[job] = asyncio.create_task(self._unit(folder, self.sent[job]))
+
+    def busy(self) -> bool:
+        return self.stopped
 
     async def alive(self, job: str) -> bool:
         if job in self.failing:
@@ -224,6 +228,30 @@ async def test_a_repeat_of_a_request_id_is_the_job_already_made_and_one_with_oth
     inputs, agent_s_inputs = (json.loads((service.folder / each / jobs.INPUTS).read_text()) for each in (job, agent_s))
     assert inputs == {"method": "deploy", "arguments": {"names": ["alpha"]}}
     assert agent_s_inputs == {"method": "deploy", "arguments": {"names": ["beta"]}, jobs.AGENT: True}
+
+
+@pytest.mark.anyio
+async def test_a_start_while_the_job_socket_is_stopped_is_refused_busy_before_its_admission_binding_nothing(
+    tmp_path: Path,
+) -> None:
+    """Review 551's M1: while the updater's switch has the job socket stopped, a job-starting request is refused
+    controller.busy before its admission, its refusal audited alone: no job row, no lock row, its request_id bound to
+    nothing, so the same request asked once the socket is back starts its job; a repeat of one admitted before is still
+    that job."""
+    async with _service(tmp_path) as service:
+        job = await service.started(request_id="r0", names=["beta"])
+        service.unit.stopped = True
+        refused = await service.ask("deploy", request_id="r1", names=["alpha"])
+        again = await service.ask("deploy", request_id="r0", names=["beta"])
+        held = (await service.rows("SELECT count(*) FROM jobs"), await service.rows("SELECT count(*) FROM job_locks"))
+        service.unit.stopped = False
+        started = await service.started(request_id="r1", names=["alpha"])
+        acts = await service.rows("SELECT job, outcome FROM audit ORDER BY seq")
+    error = refused["error"]
+    assert isinstance(error, dict) and (_code(refused), error["message"]) == (api.BUSY, api.ERRORS[api.BUSY].message)
+    assert again == {"result": {"id": job, "state": "running"}} and held == ([(1,)], [(2,)])
+    assert service.unit.started == [job, started]
+    assert acts == [(job, "admitted"), (None, api.BUSY), (started, "admitted")]
 
 
 @pytest.mark.anyio

@@ -2,19 +2,21 @@
 
 Against releases that are tags of a bare repository the test makes, signed with an Ed25519 key the test makes, and
 folders of the test's own in place of /opt, /etc and systemd: a newer signed release is cloned afresh, checked, built by
-the uv its lock holds to a SHA-256, and switched to by one link with the release before kept, two at most; going back
-switches to the kept release with nothing fetched, and puts back the store's copy at the format that release reads where
-the store's format changed since, by descriptor and never through a link, the service and its sockets stopped first. A
-tag signed by another key, an older signed tag under a newer name, an older release not kept, a kept release changed or
-not root's alone, a job starting, running or stopping (unless told to wait, and asked again before the switch), a second
-request at once, a signers file another may write, a uv whose bytes are not the lock's and a store changed with no copy
-kept are each refused, nothing switched; an update a crash cut short is finished by the next. A request is held to its
-one form and never said back, and taken from the service's account alone. The updater runs on the distribution's python3
--I -S with the standard library alone, reads names.py by its path, and names a release and orders releases as the base's
-install does. The key files sshd reads are written from the service's lines, each line held to its one form by the
-check read by its path first from a tree root's alone and from its source alone, each file root's, its account's
-group's and 0640 before one rename, the jump's first, an equal file left; a second such request at once is refused, and
-an update under way holds none. Each lock is a file only root may open, never a folder another may read.
+the uv its lock holds to a SHA-256, whole by its own walk once uv's lock of its environment is gone, and switched to by
+one link with the release before kept, two at most; going back switches to the kept release with nothing fetched, and
+puts back the store's copy at the format that release reads where the store's format changed since, by descriptor and
+never through a link, the service and its sockets stopped first. A tag signed by another key, an older signed tag under
+a newer name, an older release not kept, a kept release changed or not root's alone, a job starting, running or stopping
+(unless told to wait, and asked again before the switch, with the job socket stopped until the units' reload, so a job
+started at the switch is refused as a busy controller), a second request at once, a signers file another may write, a uv
+whose bytes are not the lock's and a store changed with no copy kept are each refused, nothing switched; an update a
+crash cut short is finished by the next. A request is held to its one form and never said back, and taken from the
+service's account alone. The updater runs on the distribution's python3 -I -S with the standard library alone, reads
+names.py by its path, and names a release and orders releases as the base's install does. The key files sshd reads are
+written from the service's lines, each line held to its one form by the check read by its path first from a tree root's
+alone and from its source alone, each file root's, its account's group's and 0640 before one rename, the jump's first,
+an equal file left; a second such request at once is refused, and an update under way holds none. Each lock is a file
+only root may open, never a folder another may read.
 """
 
 from __future__ import annotations
@@ -53,7 +55,7 @@ from harness import GIT_ENV, REPO
 
 from claude_vm.cli import install
 from claude_vm.control import names
-from claude_vm.control.service import keyfiles
+from claude_vm.control.service import api, keyfiles, starter
 from claude_vm.control.service import store as service_store
 from claude_vm.control.updater import updater
 from claude_vm.schema import patterns
@@ -80,6 +82,7 @@ PLANNED = {
 LOADED = (*updater.LOADED, *(unit for unit in PLANNED if "@." not in unit))
 SHOWN = tuple(("show", unit, *updater.STARTED) for unit in RESTARTED)
 STARTED = ("start", *UNITS)
+CLOSED, OPENED = ("stop", names.JOB_SOCKET_UNIT), ("start", names.JOB_SOCKET_UNIT)
 TREE = ("claude_vm/__init__.py", "claude_vm/control/__init__.py", "claude_vm/control/updater/updater.py")
 INSTALL = (
     "from pathlib import Path\n"
@@ -309,6 +312,7 @@ def forge(host: Host, monkeypatch: pytest.MonkeyPatch) -> Forge:
         f'ln -sf "$UV_PYTHON_INSTALL_DIR/forge/bin/python" "$E/bin/python"\n'
         f'printf "home = %s\\n" {shlex.quote(os.path.dirname(os.path.realpath(sys.executable)))} > "$E/pyvenv.cfg"\n'
         'printf \'%s\\n\' "$*" > "$UV_PROJECT_ENVIRONMENT/synced"\n'
+        ': > "$E/.lock"\nchmod 666 "$E/.lock"\n'
     )
     wheel = host.root / f"uv-0.0.0-py3-none-manylinux_2_17_{platform.machine()}.whl"
     with zipfile.ZipFile(wheel, "w") as packed:
@@ -373,7 +377,8 @@ def test_a_release_is_installed_beside_the_last_switched_to_by_its_link_and_gone
     ]
     record = json.loads((releases / "v1.1.0" / updater.RECORD).read_text())
     assert record == {"version": "v1.1.0", "repository": str(forge.bare), "store": str(forge.store), "format": 2}
-    assert host.calls == [LISTING, VERSION, LISTING, LOADED, RELOAD, *SHOWN, ("try-restart", *RESTARTED)]
+    restarted = ("try-restart", *RESTARTED)
+    assert host.calls == [OPENED, LISTING, VERSION, CLOSED, LISTING, LOADED, RELOAD, *SHOWN, restarted, OPENED]
     _on(host, "v1.1.0")
 
     _migrated(forge.store, 2)
@@ -401,7 +406,8 @@ def test_a_release_is_installed_beside_the_last_switched_to_by_its_link_and_gone
     assert (releases / "v1.0.0").stat().st_ino == kept
     assert updater.store_format(forge.store) == 1
     restarting = ("try-restart", names.KEYS_UNIT)
-    assert host.calls == [LISTING, VERSION, LISTING, ("stop", *UNITS), LOADED, RELOAD, STARTED, *SHOWN, restarting]
+    stopped = (CLOSED, LISTING, ("stop", *UNITS))
+    assert host.calls == [OPENED, LISTING, VERSION, *stopped, LOADED, RELOAD, STARTED, *SHOWN, restarting, OPENED]
     _on(host, "v1.0.0", signed="v1.1.0")
 
     assert host.ask(request="update", version="v1.2.0")["ok"] is True
@@ -409,12 +415,181 @@ def test_a_release_is_installed_beside_the_last_switched_to_by_its_link_and_gone
     _on(host, "v1.2.0")
 
 
+def test_a_job_started_at_the_switch_is_refused_as_a_busy_controller_and_the_job_socket_is_open_after(
+    forge: Forge, short: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """X21's finding 2: a job the service starts between the last job check and the units' reload would run the older
+    release and then the newer one's ExecStopPost. The job socket is stopped across that window, so the service's own
+    start, asked the moment the link moves, finds no socket and is refused controller.busy, its job alive no longer;
+    the socket listens again once the update has ended."""
+    host = forge.host
+    forge.release("v1.0.0", 1)
+    forge.release("v1.1.0", 1)
+    forge.install("v1.0.0")
+    path, jobs = short / "job.sock", short / "jobs"
+    (jobs / "j1").mkdir(parents=True)
+    jobs.chmod(starter.JOBS_MODE)
+    listening: list[socket.socket] = []
+
+    def listen() -> None:
+        if listening:
+            return
+        listener = socket.socket(socket.AF_UNIX)
+        listener.bind(str(path))
+        listener.listen()
+        listening.append(listener)
+
+    def closed() -> None:
+        listening.pop().close()
+        path.unlink()
+
+    told = host.place.systemctl
+
+    def systemctl(*words: str) -> tuple[int, str]:
+        {CLOSED: closed, OPENED: listen}.get(words, lambda: None)()
+        return told(*words)
+
+    units = starter.Units(folder=jobs, path=path, keys=short / "keys.sock", wait=0.05)
+    switch, said = updater.switch, []
+
+    def switched(*words: object) -> None:
+        switch(*words)
+        try:
+            asyncio.run(units.start("j1", jobs / "j1", "status", {}))
+        except (api.Refused, starter.NotStarted) as refused:
+            said.append(str(refused))
+        said.append(str(asyncio.run(units.alive("j1"))))
+
+    listen()
+    host.place = dataclasses.replace(host.place, systemctl=systemctl)
+    monkeypatch.setattr(updater, "switch", switched)
+    assert host.ask(request="update", version="v1.1.0")["ok"] is True
+    assert said == [api.BUSY, "False"]
+    assert len(listening) == 1 and path.is_socket()
+    listening.pop().close()
+
+
+def test_a_job_that_runs_at_the_last_listing_is_waited_for_with_the_job_socket_open_a_start_meanwhile_admitted(
+    forge: Forge, short: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review 551's M2: the job socket is stopped for the last listing alone. Where a job still runs then, the socket
+    is started again and the jobs waited for with it open, so a start the service asks meanwhile reaches it, busy never
+    (admitted, its unit's answer the test's to stand in for), then stopped and listed again: the switch follows a
+    listing made with it stopped that finds none."""
+    host = forge.host
+    forge.release("v1.0.0", 1)
+    forge.release("v1.1.0", 1)
+    forge.install("v1.0.0")
+    monkeypatch.setattr(updater, "POLL", 0.0)
+    path, jobs = short / "job.sock", short / "jobs"
+    (jobs / "j1").mkdir(parents=True)
+    jobs.chmod(starter.JOBS_MODE)
+    units = starter.Units(folder=jobs, path=path, keys=short / "keys.sock", wait=0.05)
+    listening: list[socket.socket] = []
+    busy: list[bool] = []
+    asked: list[str] = []
+
+    def listen() -> None:
+        if listening:
+            return
+        listener = socket.socket(socket.AF_UNIX)
+        listener.bind(str(path))
+        listener.listen()
+        listening.append(listener)
+
+    def closed() -> None:
+        listening.pop().close()
+        path.unlink()
+
+    def started() -> None:
+        try:
+            asyncio.run(units.start("j1", jobs / "j1", "status", {}))
+        except (api.Refused, starter.NotStarted) as refused:
+            asked.append(type(refused).__name__)
+
+    told = host.place.systemctl
+
+    def systemctl(*words: str) -> tuple[int, str]:
+        {CLOSED: closed, OPENED: listen}.get(words, lambda: None)()
+        if words == LISTING:
+            busy.append(units.busy())
+            if len(busy) == 3:
+                started()
+        return told(*words)
+
+    listen()
+    host.place = dataclasses.replace(host.place, systemctl=systemctl)
+    host.listed[:] = [[], [(JOB, "active")], [(JOB, "active")], []]
+    host.calls.clear()
+    assert host.ask(request="update", version="v1.1.0", wait=True)["ok"] is True
+    waited = (CLOSED, LISTING, OPENED, LISTING, LISTING, CLOSED, LISTING)
+    restarted = ("try-restart", *RESTARTED)
+    assert host.calls == [OPENED, LISTING, VERSION, *waited, LOADED, RELOAD, *SHOWN, restarted, OPENED]
+    assert busy == [False, True, False, False, True] and asked == ["NotStarted"]
+    assert len(listening) == 1 and path.is_socket()
+    listening.pop().close()
+
+
+def test_a_job_still_running_at_wait_s_end_refuses_the_update_with_the_job_socket_open_and_nothing_marked(
+    forge: Forge, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review 551's M2, all within WAIT: a job found at each listing made with the socket stopped, though none at the
+    waits between, refuses the update once WAIT has passed, the socket started again and the mark removed, nothing
+    switched; never a wait past WAIT that goes on for as long as jobs come and go."""
+    host = forge.host
+    forge.release("v1.0.0", 1)
+    forge.release("v1.1.0", 1)
+    forge.install("v1.0.0")
+    monkeypatch.setattr(updater, "WAIT", 0.0)
+    monkeypatch.setattr(updater, "POLL", 0.0)
+    host.listed[:] = [[], *([[(JOB, "active")], []] * 50)]
+    host.calls.clear()
+    said = host.ask(request="update", version="v1.1.0", wait=True)
+    assert said == {"ok": False, "said": "A job still runs after 0 s of waiting: nothing was done."}
+    assert host.calls == [OPENED, LISTING, VERSION, CLOSED, LISTING, OPENED]
+    assert host.place.current.resolve().name == "v1.0.0" and not (host.place.releases / updater.PENDING).exists()
+
+
+def test_a_job_socket_that_does_not_start_again_is_said_beside_the_update_s_own_failure_and_after_its_success(
+    forge: Forge, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review 551's L6: where the job socket does not start again, a failed update says its own failure first and the
+    socket's after it, never in its place; a switch that succeeded says the socket's alone after it, its mark removed,
+    never a failed update; and the updater's next request starts the socket first (review 551's L2)."""
+    host = forge.host
+    forge.release("v1.0.0", 1)
+    forge.release("v1.1.0", 1)
+    forge.install("v1.0.0")
+    unstarted = (
+        f"systemctl start {names.JOB_SOCKET_UNIT} ended with exit 1: it failed. No job starts until the updater's next "
+        "request starts it first."
+    )
+    switch = updater.switch
+
+    def full(*_: object) -> None:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(updater, "switch", full)
+    host.failing[:] = [OPENED, OPENED]
+    said = host.ask(request="update", version="v1.1.0")
+    assert said == {"ok": False, "said": f"The updater failed: [Errno 28] No space left on device. {unstarted}"}
+    monkeypatch.setattr(updater, "switch", switch)
+    host.failing[:] = [OPENED, OPENED]
+    host.calls.clear()
+    said = host.ask(request="update", version="v1.1.0")
+    assert said == {"ok": True, "said": f"v1.1.0 runs; v1.0.0 is kept to go back to. {unstarted}"}
+    assert host.calls[-1] == OPENED and updater.report(host.place)["pending"] is False
+    host.calls.clear()
+    assert host.ask(request="restart")["ok"] is True and host.calls[0] == OPENED
+
+
 def test_a_job_that_starts_a_crash_and_a_put_back_that_fails_each_leave_a_release_that_reads_its_store(
     forge: Forge, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The windows between steps: a job started during the fetch holds the switch; an update cut short after its switch
-    is finished by the next, never "nothing to do"; a stop that fails, and a put-back refused at a link planted where
-    its copy is made, each start again the release that reads the store, which keeps its format."""
+    is finished by the next, never "nothing to do"; a stop that fails, a put-back refused at a link planted where its
+    copy is made, and a switch that fails, each start again the release that reads the store, which keeps its format,
+    and the job socket last."""
     host, releases = forge.host, forge.host.place.releases
     forge.release("v1.0.0", 1)
     forge.release("v1.1.0", 2)
@@ -423,8 +598,8 @@ def test_a_job_that_starts_a_crash_and_a_put_back_that_fails_each_leave_a_releas
     host.calls.clear()
     host.listed[:] = [[], [(JOB, "activating")]]
     assert str(host.ask(request="update", version="v1.1.0")["said"]).startswith(f"A job runs ({JOB})")
-    assert host.place.current.resolve().name == "v1.0.0"
-    assert host.calls == [LISTING, VERSION, LISTING]
+    assert host.place.current.resolve().name == "v1.0.0" and not (releases / updater.PENDING).exists()
+    assert host.calls == [OPENED, LISTING, VERSION, CLOSED, LISTING, OPENED]
 
     host.listed[:] = [[]]
     host.failing.append(("try-restart", *RESTARTED))
@@ -436,7 +611,8 @@ def test_a_job_that_starts_a_crash_and_a_put_back_that_fails_each_leave_a_releas
         "said": "v1.1.0 runs; v1.0.0 is kept to go back to.",
     }
     restarting = ("try-restart", names.SSH_AGENT_UNIT, names.KEYS_UNIT)
-    assert host.calls == [LISTING, VERSION, LISTING, ("stop", *UNITS), LOADED, STARTED, *SHOWN, restarting]
+    stopped = (CLOSED, LISTING, ("stop", *UNITS))
+    assert host.calls == [OPENED, LISTING, VERSION, *stopped, LOADED, STARTED, *SHOWN, restarting, OPENED]
     assert host.ask(request="update", version="v1.1.0")["said"] == "v1.1.0 is the release that runs: nothing to do."
 
     _migrated(forge.store, 2)
@@ -444,7 +620,7 @@ def test_a_job_that_starts_a_crash_and_a_put_back_that_fails_each_leave_a_releas
     host.calls.clear()
     assert str(host.ask(request="update", version="v1.0.0")["said"]).startswith("systemctl stop")
     assert host.place.current.resolve().name == "v1.1.0" and updater.store_format(forge.store) == 2
-    assert host.calls == [LISTING, VERSION, LISTING, ("stop", *UNITS), ("start", *UNITS)]
+    assert host.calls == [OPENED, LISTING, VERSION, CLOSED, LISTING, ("stop", *UNITS), ("start", *UNITS), OPENED]
     planted = forge.store.with_name(f".{forge.store.name}.{os.getpid()}")
     planted.symlink_to(host.root / "made-by-the-updater")
     host.calls.clear()
@@ -455,7 +631,7 @@ def test_a_job_that_starts_a_crash_and_a_put_back_that_fails_each_leave_a_releas
     }
     assert host.place.current.resolve().name == "v1.1.0"
     assert updater.store_format(forge.store) == 2 and not (host.root / "made-by-the-updater").exists()
-    assert host.calls == [LISTING, VERSION, LISTING, ("stop", *UNITS), ("start", *UNITS)]
+    assert host.calls == [OPENED, LISTING, VERSION, CLOSED, LISTING, ("stop", *UNITS), ("start", *UNITS), OPENED]
     assert not (releases / updater.PENDING).exists()
 
     planted.unlink()
@@ -466,7 +642,7 @@ def test_a_job_that_starts_a_crash_and_a_put_back_that_fails_each_leave_a_releas
     monkeypatch.setattr(updater, "switch", full)
     host.calls.clear()
     assert host.ask(request="update", version="v1.0.0")["ok"] is False
-    assert host.calls == [LISTING, VERSION, LISTING, ("stop", *UNITS), ("start", *UNITS)]
+    assert host.calls == [OPENED, LISTING, VERSION, CLOSED, LISTING, ("stop", *UNITS), ("start", *UNITS), OPENED]
 
 
 class Killed(BaseException):
@@ -511,11 +687,14 @@ def test_a_crash_at_any_step_of_the_way_back_leaves_a_release_on_a_store_it_take
             kill(patched)
             with pytest.raises(Killed):
                 host.ask(request="update", version="v1.0.0")
+        assert host.calls[-1] != OPENED, step
         current = host.place.current.resolve().name
         assert updater.store_format(forge.store) <= formats[current], step
         _migrated(forge.store, formats[current])
         assert updater.report(host.place)["pending"] is True, step
+        host.calls.clear()
         assert host.ask(request="update", version="v1.0.0")["ok"] is True, step
+        assert host.calls[0] == host.calls[-1] == OPENED, step
         assert host.place.current.resolve().name == "v1.0.0" and updater.store_format(forge.store) == 1, step
         assert updater.report(host.place)["pending"] is False, step
         assert sorted(each.name for each in forge.store.parent.iterdir()) == ["store.sqlite", "store.v1.sqlite"], step
@@ -548,7 +727,7 @@ def test_the_prune_keeps_a_release_a_unit_still_runs_from_and_a_plan_unread_swit
     said = f"{host.place.inputs} cannot be read (No such file or directory): no release's plan is applied."
     assert host.ask(request="update", version="v1.1.0") == {"ok": False, "said": said}
     assert host.place.current.resolve().name == "v1.2.0" and not (releases / updater.PENDING).exists()
-    assert host.calls == [LISTING]
+    assert host.calls == [OPENED, LISTING]
 
 
 def _unit(name: object, content: object = "") -> dict[str, object]:
@@ -623,7 +802,7 @@ def test_a_finishing_run_whose_stop_fails_keeps_the_crash_s_mark_for_the_next_to
     host.failing.append(("stop", *UNITS))
     host.calls.clear()
     assert str(host.ask(request="update", version="v1.1.0")["said"]).startswith("systemctl stop")
-    assert host.calls[-1] == STARTED and updater.report(host.place)["pending"] is True
+    assert host.calls[-2:] == [STARTED, OPENED] and updater.report(host.place)["pending"] is True
     assert host.ask(request="update", version="v1.1.0") == {
         "ok": True,
         "said": "v1.1.0 runs; v1.0.0 is kept to go back to.",
@@ -646,7 +825,7 @@ def test_a_plan_that_fails_on_the_stopped_road_starts_every_unit_and_keeps_the_m
         patched.setattr(updater, "_applied", full)
         host.calls.clear()
         assert host.ask(request="update", version="v1.1.0")["ok"] is False
-    assert host.calls[-1] == STARTED and updater.report(host.place)["pending"] is True
+    assert host.calls[-2:] == [STARTED, OPENED] and updater.report(host.place)["pending"] is True
     assert host.ask(request="update", version="v1.1.0")["ok"] is True
     _on(host, "v1.1.0")
 
@@ -750,7 +929,7 @@ def test_a_release_whose_install_differs_beyond_what_an_update_applies_is_refuse
     )
     assert host.ask(request="update", version="v1.1.0") == {"ok": False, "said": told}
     assert host.place.current.resolve().name == "v1.0.0" and not (releases / updater.PENDING).exists()
-    assert host.calls == [LISTING, VERSION] and list(host.place.units.iterdir()) == []
+    assert host.calls == [OPENED, LISTING, VERSION] and list(host.place.units.iterdir()) == []
     assert sorted(each.name for each in releases.iterdir()) == [updater.LOCK, "v1.0.0"]
     said = host.ask(request="update", version="v1.2.0")["said"]
     tree = "v1.2.0's install differs from v1.0.0's in the forms of its tree, which an update does not apply: nothing"
@@ -824,6 +1003,51 @@ def test_run_s_file_system_is_read_from_the_kernel_s_table_as_findmnt_reads_it(
         updater._run(host.place)
 
 
+def test_a_release_uv_builds_with_a_file_another_may_write_is_refused_before_root_runs_it_for_its_record(
+    forge: Forge, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """X21's finding 1, beyond uv's own lock: the release the updater builds is walked as a kept one is before root runs
+    anything of it for its record (uv's --compile-bytecode has run its interpreter, review 551's L4), so one its sync
+    left a file of another's in is refused at its fetch and removed, never at the next update."""
+    host = forge.host
+    forge.release("v1.0.0", 1)
+    out, steps = updater._out, []
+
+    def synced(argv: list[str], cwd: Path | str, step: str, *rest: object) -> str:
+        steps.append(step)
+        said = out(argv, cwd, step, *rest)  # type: ignore[arg-type]
+        if step == "uv sync":
+            left = Path(cwd) / updater.ENVIRONMENT / "left"
+            left.write_text("")
+            left.chmod(0o666)
+        return said
+
+    monkeypatch.setattr(updater, "_out", synced)
+    with pytest.raises(updater.Refused, match="is not root's alone, writable by no other"):
+        forge.install("v1.0.0")
+    assert steps[-1] == "uv sync" and not (host.place.releases / "v1.0.0").exists()
+
+
+@pytest.mark.skipif(sys.platform != "linux" or not shutil.which("uv"), reason="the scenario's Python is Linux's")
+def test_the_controller_scenario_lays_its_python_under_the_key_uv_finds_a_managed_one_by(tmp_path: Path) -> None:
+    """Review 551's M3: uv takes a Python it manages by its folder's name alone, uv's key for it, so the controller
+    scenario lays this checkout's interpreter among the Pythons under the key it builds, which uv finds there (its
+    entries linked: uv passes over a folder that is itself a link)."""
+    loaded = importlib.util.spec_from_file_location("controller_driver", REPO / "molecule" / "controller" / "driver.py")
+    assert loaded is not None and loaded.loader is not None
+    driver = importlib.util.module_from_spec(loaded)
+    loaded.loader.exec_module(driver)
+    laid = tmp_path / driver._managed()
+    laid.mkdir()
+    for each in Path(sys.base_prefix).resolve().iterdir():
+        (laid / each.name).symlink_to(each)
+    env = {"PATH": os.environ["PATH"], "HOME": str(tmp_path), "UV_PYTHON_INSTALL_DIR": str(tmp_path)}
+    version = f"{sys.version_info.major}.{sys.version_info.minor}"
+    argv = ["uv", "python", "find", "--no-config", "--managed-python", "--no-python-downloads", version]
+    found = subprocess.run(argv, env=env, capture_output=True, text=True, timeout=60, check=False)
+    assert found.returncode == 0, found
+
+
 def test_a_running_release_no_order_places_is_refused_before_anything_is_fetched(host: Host) -> None:
     """The coordinator's word on L17a: a release whose version is no tag cannot be told older or newer, so an update
     from it is refused, never taken for newer, nothing fetched or switched."""
@@ -862,10 +1086,10 @@ def test_a_running_job_refuses_a_request_unless_told_to_wait(host: Host, monkeyp
             "ok": False,
             "said": f"A job runs ({JOB}): ask again with wait, or once it has ended.",
         }
-    assert {call[0] for call in host.calls} == {"list-units"}
+    assert host.calls == [OPENED, LISTING] * 3
     host.listed[:] = [[(JOB, "active")], [(JOB, "deactivating")], [(names.SERVICE_UNIT, "active")]]
     assert host.ask(request="reboot", wait=True) == {"ok": True, "said": "The controller reboots."}
-    assert host.calls[-1] == ("reboot",) and len(host.calls) == 3 + 4
+    assert host.calls[-1] == ("reboot",) and len(host.calls) == 6 + 5
     monkeypatch.setattr(updater, "WAIT", 0.05)
     host.listed[:] = [[(JOB, "activating")]]
     assert host.ask(request="restart", wait=True)["said"] == STILL

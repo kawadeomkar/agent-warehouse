@@ -47,6 +47,7 @@ _MEMBERS = frozenset({"jsonrpc", "id", "method", "params"})
 _NEEDED = frozenset({"jsonrpc", "id", "method"})
 _TYPES = {"value": "a string", "flag": "true or false", "repeatable": "a list of strings", "counted": "a whole number"}
 DROPPED: Final = frozenset({"approve", "approved", "approval", "state"})
+BUSY: Final = "controller.busy"
 
 
 @dataclass(frozen=True)
@@ -83,6 +84,12 @@ ERRORS: Final[Mapping[str, Error]] = {
         "deploy creates the VMs named, and none were: name them. The default VM is never implied for an agent's device:"
         " a person makes it at a terminal. Without names, only='configure' or 'ssh-config' and check reach every VM"
         " this project created, and only='template' builds the template",
+    ),
+    BUSY: Error(
+        LIVE,
+        "the controller is busy switching to another release, and starts no job until it has: nothing was started;"
+        " ask again in a minute. Where it lasts, an update was cut short (health's update_pending): ask for that"
+        " update again, which starts jobs again first",
     ),
     "store.sealed": Error(SEALED, "the store is sealed"),
     "internal": Error(INTERNAL, "the service failed to answer"),

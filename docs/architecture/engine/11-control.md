@@ -73,8 +73,8 @@ the table and refused by the one dispatch, so that a bug in the page's handling 
 The page holds no method of no verb but `hello`, `health`, `approval.get`, `approval.approve`, `job.follow` (its
 stream's, below) and `job.cancel`, and the bridge's
 computers and agents `hello`, `health`, `job.follow`, `job.cancel` and `approval.read`, a read of the device's own
-approval, so that no device of the bridge's, an agent least of all, ever
-gives an approval: one
+approval, so that no device of the bridge's, an agent least of all, ever gives an approval; a computer's alone also asks
+the controller's own acts, `controller.update`, `controller.reboot`, `device.add` and `device.enrol` (below): one
 that a person sends is put into their sets by the card that adds it, and a job's, root's and an enrolment's never are.
 Each refusal of admission is answered `method.not_admitted` and given to the API's audit. A revoke marks the device,
 closes its open connections, a connection being its device's from before its attach reads the store (an attach whose
@@ -328,6 +328,55 @@ followed with the run's `stopping`, which leaves it stopped and not deleted, and
 in its shield, past the grace, then said. Its locks are the base's (`machines`): the host's VMs shared beside each VM
 it names, exclusively (`tests/unit/test_control_destroy.py`).
 
+**`control`'s later words at a client.** `remote.py` hands `control` to `client/control.py`, one word at a time; the
+verb's row (`schema/words.py`, with the fleet's lock) gives `unlock` and the fields `add_device`, `update` and `reboot`,
+and at a computer whose fleet's record names no controller it is refused with nothing asked (L18 adds the bare
+`control`, the bootstrap). `unlock` reads the passphrase at standard input's terminal with its echo off
+(`fleet/vault_verb.py`'s read), refuses with nothing sent where there is no terminal or nothing was typed, and hands it
+to the key holder's `unlock` of the slot `passphrase` on the bridge's `input` channel, on the client's master: the
+passphrase is only ever on `ssh`'s standard input, never in an argument, a line said, an event or a file
+(`tests/unit/test_control_words.py`). `--update <version>`, `--reboot` and `--add-device <kind>` are the service's
+`controller.update`, `controller.reboot` and `device.add` (`lib/claude_vm/control/service/controller.py`), seated for a
+computer's device through the bridge alone. Each is an act of the service's own on the approvals' list (`Approvals.act`,
+the verb `control`, no job), the one way such an act is made: `approvals.RUNS` says by its reason when it runs, at the
+approval (`approval`, a device revoked from the page, L35's, whose approval runs it and answers the approver) or at its
+asker's repeat (`asker`, these three, whose answer the asking computer needs), and neither road runs the other's
+(`tests/unit/test_control_controller.py`): the first ask writes its approval and answers `approval.required`; the client
+says the approval once and reads it with `approval.read` every 3 s, which writes no audit row, until a passkey approves
+it on the page, which marks it `approved` for a fresh approval's time; then it asks again with the same `request_id`,
+which consumes it and runs the act once, and a later repeat is `request.reused`. Where the approval expires, or the
+repeat names another, the client stops, saying nothing was done (exit 1), and never waits on a new approval. A Ctrl-C
+between asks exits 130 and leaves the approval to expire unsigned, or unrun once approved; one while a request is
+unanswered, or after the passphrase is sent, says it may still be done. The service then sends the updater its one
+request (`update` with the version, or `reboot`, each with `wait`), relaying its sentence, its refusal in the updater's
+words (`controller.refused`, said so at the client), an updater never reached (`controller.unreached`) or one whose
+answer was lost after the request was sent (`controller.unanswered`); an update restarts the service before it answers,
+so the client opens its connection again, for up to 300 s, and holds the run to the release `hello` then says: another
+release says the update did not take or its updater still waits, the journal saying which. `device.add` takes a kind
+(`passkey`, `computer`, `agent`, `editor`); a passkey's is refused unasked where the asking computer has no tailnet
+node, since its link opens from that node alone. It names the device (the asking computer's own for a passkey, else the
+kind and eight hex digits, of both the client's and the key files' forms) and answers a single-use link, `https://<the
+control VM's name>/enrol#<token>`, of 128 bits, with a comparison code, good for ten minutes and five tries: a row of
+`enrolments`, the one table of the page's first-passkey link (L35), whose page reads and spends a passkey's rows alone,
+keeping the token's SHA-256 alone, the device it is bound to (the passkey's own, or the computer that asked, which alone
+may spend a keyed link), the code, the tries, when it was made and when it ends, and of this card's the `kind` and, for
+a device still to make, its `name`; a row past its time or its tries is deleted, and a link spent is deleted.
+`device.enrol` takes that token and an SSH public key held to the key files' form (a key of another device refused, a
+try counted): it writes the device's row, has L8's writer rewrite both key files from the store and pushes the devices
+to the key holder, so the key reaches `sshd` only once the device is enrolled; where the writer fails the device stays
+enrolled and the answer says so (`enrolment.unwritten`), and a push that fails goes to the service's fault, the answer
+saying the key holder is not yet told (`pushed`). A passkey's link is said, with its code, to open in this computer's
+browser, from its own tailnet node (the passkey it makes may be a phone's, through the browser), and a computer's on
+that computer: a passkey's enrolment is the controller's page's (L35); a computer's link is taken by the controller's
+enrolment of a computer (L35a), never by the page, which reads a passkey's rows alone, and until it lands nothing takes
+it; `device.enrol` refuses both, counting no try for a passkey's token. An agent's and an editor's key is made at the
+client (ed25519, by `cryptography`) and enrolled by the link at once: an agent's in a state folder of its own,
+`controller/agents/<device>/`, of the client's three files, which `client/state.py` reads; the editor's as
+`controller/editor_key`. The client holds the answer to the kind asked and the device's name to both forms before it
+makes a path, and removes only what its run made, where the controller refuses the enrolment (`enrolment.*`); where its
+answer is lost or another's, it keeps the key and says where, and how to revoke it
+(`tests/unit/test_control_controller.py`).
+
 A job runs in a unit of its own: `lib/claude_vm/control/job/units.py` holds the job socket, which the service's account
 alone may open and which makes one instance of the job's template a connection, and the template, run as the job's
 account with no state directory of its own, the jobs' state folder out of its reach by path (`InaccessiblePaths=`). A
@@ -357,7 +406,13 @@ socket admits the service alone. A watchdog that kills with SIGKILL so that no c
 past the ladder's grace. The service's side is `lib/claude_vm/control/service/starter.py`, the jobs' `Starter`: it
 connects, names the job with a descriptor of the job's folder, and takes the answer, the instance's name and its
 invocation, as the unit that runs the job, kept in the job's folder and never parsed; a reset or an end before any
-answer is a start that did not happen. The job makes every write of its own (its record, its events) through that
+answer is a start that did not happen. The job socket is stopped only for the updater's last listing of the jobs and
+its switch (below), its path then gone, which is the starter busy: admission refuses a job-starting request
+`controller.busy` before it writes anything of the job, its row, its locks or its `request_id`, auditing the refusal
+alone, so nothing is lost and the attention list names nothing; the refusal says to ask again in a minute and, where it
+lasts, that an update was cut short, which asking for it again ends. A connect refused after the admission (the socket
+stopped between the two) is a busy controller too: the job alive no longer at once, so it settles lost and its locks are
+free for the start asked again. The job makes every write of its own (its record, its events) through that
 descriptor. A descriptor opened in the service's mount namespace is bound by no mount of the unit's, so `..` from it
 reaches the jobs' folder: that folder gives the jobs' group nothing (`aw-service:aw-job` 2700, setgid so each job's
 folder is still the group's, and the service in that group so that its chmod of a job's folder keeps the folder's setgid
@@ -589,7 +644,8 @@ that started and ended and how. One task ticks every minute, compares each row's
 restart loses nothing and a suspended machine is late by a minute at most, and starts each row due as the service's own
 request through the one dispatch, then records it: the job its `request_id` made, whatever the answer, or else an
 operation served in process or refused as ended at once with its outcome or code; a start that raises or passes its
-deadline is left due. A row overdue by many periods runs once, and is due next at the first of its periods past then,
+deadline is left due, and so is one refused `controller.busy` with no job made, its due time unmoved, so that a switch
+skips no period of a row. A row overdue by many periods runs once, and is due next at the first of its periods past then,
 and one due more than a period ahead, the clock stepped back, is due now; a period is a year at most; a row whose job is
 still open is not started again, however many periods pass, and once its job has ended its end is recorded and the row
 starts at the next tick. A start sends a `request_id` of the row's name and the time it was due
@@ -646,8 +702,9 @@ back comes back undismissed. The health record is `lib/claude_vm/control/service
 the page's, a computer's and an agent's: the release, the API's schema and the store's version, the interpreter's
 SQLite, uptime, the jobs by state and the oldest open one, the scheduler's held flag and last tick, the last backup's
 time and check, when the newest status read ended, sealed or not, free disk in the service's state directory, the
-addresses a socket listens on at `sshd`'s port by the kernel's tables, whether a restart is pending, and the key the
-machine slot rests on; a part that raises or cannot be read is null, and an agent's device is not told the oldest open
+addresses a socket listens on at `sshd`'s port by the kernel's tables, whether a restart is pending, the key the
+machine slot rests on, and, from the updater's report, whether an update was cut short (`update_pending`), which may
+have left the job socket stopped until the updater's next request; a part that raises or cannot be read is null, and an agent's device is not told the oldest open
 job, which may be another device's.
 
 Approvals are `lib/claude_vm/control/service/approvals.py`. A request on the list waits for a person's approval, whoever
@@ -705,13 +762,16 @@ as it was, with an audit row naming the passkey; the attention list shows that p
 whose count did not rise (two approvals sent out of order or a restored key do that, and so does a copy that ran ahead,
 which shuts the original out): where neither of the first is so, revoke it and enrol it again. Then the counter is
 stored, the job admitted through jobs' own admission under the asking device, the approval consumed and its audit row
-written, all of it in the one transaction; a job that is not admitted (`lock.held`, say) is audited, its count stays
-stored and the approval stays pending under its new nonce. The job is given what the person approved: its `inputs.json`
+written, all of it in the one transaction; a job that is not admitted (`lock.held`, say, or `controller.busy`) is
+audited, its count stays stored and the approval stays pending under its new nonce. A start refused busy after the
+admission spends the approval, which is bound to the release it was given on: the person approving is refused
+`approval.spent`, which says so and asks for the request again, and an audit row of that outcome names it. The job is given what the person approved: its `inputs.json`
 holds the approval's ID and the machines approved, by name, identity and VMID, beside the stored arguments, and an
 approved `destroy` runs confirmed, the approved names its `confirm`; the identity and VMID are written for the job to
 hold each machine to, which the destroy job does (**The base's verbs as jobs**). The device that asked reads its own
 approval by its ID with `approval.read`, an ordinary argument and no audit row: while it waits, its operation, digest,
-page and expiry; once given, `approved` with the job and its state; an ID never made, expired unsigned or another
+page and expiry; once given, `approved` with the job and its state, and `refused`, `approval.spent`, where the audit
+row says its start spent it; an ID never made, expired unsigned or another
 device's alike `approval.unknown`, which says nothing of which (an agent polls with it, as X22's Claude Code did, and
 never approves). A `destroy` that names no VM is refused `approval.unnamed` at the ask, before any passkey is asked.
 `destroy` carries `confirm`, the machines' names as a person typed them: with the request from a person's device, never
@@ -898,7 +958,12 @@ a newer name; git's other verifiers are pinned to one that refuses. Only then is
 folder of its own under `names.RELEASES`. What root then runs the signature covers only through the release's
 `uv.lock`: `uv`, its wheel for the machine fetched over HTTPS and held to the lock's SHA-256; the Python 3.14 uv
 installs under `names.PYTHONS` and the group `control`'s packages, held by `--locked` to the lock's hashes; and the
-release's own Python, which says where its store is and at which format. So the releases' folder, a kept release, the
+release's own Python, which says where its store is and at which format. uv leaves its lock of the environment
+(`.venv/.lock`) writable by every account (X21, uv 0.13.13), which would refuse the next update at its walk of the
+running release (below): so the updater removes it once the sync is done, and walks the release it built as it walks a
+kept one before root runs anything of it for its record (uv's `--compile-bytecode` has run its interpreter, which
+reads nothing another may write). uv leaves the Pythons' folder's and its cache's locks so too, which
+root runs nothing of and no walk reads. So the releases' folder, a kept release, the
 Pythons' folder and uv's cache (`names.UV_CACHE`) must each be root's alone, writable by no other, or nothing of them is
 used. The release's record, release.json, is written last, so a folder with no record is no release. Before anything
 is switched, the release's own Python reads its `plan` (of its `install.py`, below), for the inputs the role keeps in
@@ -923,7 +988,17 @@ systemd holds an older text of one. Then each unit that runs from the release, a
 started before its unit was written is restarted by one `try-restart`, the agent first, by the role's own rule (below):
 one that was stopped stays so, and none is stopped, which would empty the key holder's descriptor store. A request
 waits, or is refused, while an instance of `names.JOB_UNIT` is in any state but inactive or failed, asked again before
-the switch, and one request runs at a time (a lock in the releases' folder). A version older than the one that runs is
+the switch with the job socket (`names.JOB_SOCKET_UNIT`) stopped for that last listing alone: where a job still runs
+then, the socket is started again and the jobs waited for with it open, a start meanwhile admitted, then stopped and
+listed again, all within `WAIT`, which an update that never drains ends at, refused with the socket started and nothing
+marked. Found idle, it stays stopped until the plan's units are reloaded and restarted, and is started again however the
+update ends, a failure too: a job started between that last listing and the reload would run the older release's code
+and then, after its stop, the newer one's `ExecStopPost` (X21). A job that runs is untouched by the socket's stop; a
+start meanwhile is refused as a busy controller (above), never for longer than the switch. A start that fails is said
+after the update's own failure, never in its place, and after a switch that succeeded as the socket's alone, its mark
+removed first. The socket is stopped after the mark, so a crash before its start leaves a mark, which health shows,
+and every request the updater carries out under its lock starts the socket first, so the next one ends that. One
+request runs at a time (a lock in the releases' folder). A version older than the one that runs is
 taken only where it is the release kept: two are kept, the one that runs and the one before. Going back to it, where the
 store has since moved to a format that release does not read, stops the service and both its sockets in one call, puts
 back the store's copy at that format, which the store made before it migrated, switches, applies the plan, then starts
@@ -996,8 +1071,8 @@ but the agents' bridge. No other ICMP type is taken, so nothing answers on the b
 listener report) and no agent there gives the controller a route. Tailscale's own chains never touch the table, nor its
 restart, and Serve needs no rule, its traffic taken in `tailscaled`'s netstack before any kernel hook. `report` says
 whether the table is loaded, by nft's word, and `"none"` where no firewall is installed by design (no `names.FIREWALL`,
-on a machine not the product's own), so that a missing table is never taken for one; the health record carries that and
-the units to restart from the updater's report, asked on its socket (`tests/unit/test_control_upkeep.py`,
+on a machine not the product's own), so that a missing table is never taken for one; the health record carries that,
+the units to restart and whether an update was cut short from the updater's report, asked on its socket (`tests/unit/test_control_upkeep.py`,
 `test_control_updater.py`).
 
 The controller's install is `lib/claude_vm/control/install.py`, plain data the controller's role, `roles/controller/`,

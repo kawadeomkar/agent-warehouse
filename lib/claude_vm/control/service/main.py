@@ -329,6 +329,7 @@ def parts(
         admission,
         approvals,
         attention,
+        controller,
         health,
         holder,
         jobs,
@@ -391,6 +392,8 @@ def parts(
     ungranted = sorted(set(made.plans) - set(granting()))
     if ungranted:
         raise Refused(f"No grant is given for {', '.join(ungranted)}, which an operation starts.")
+    writer = keyfiles.Keyfiles(opened, send or keyfiles.written, read.editors, functools.partial(_left, trail))
+    acting = controller.Controller(opened, approving, trail.job, writer, keys.push, name, fault=_fault("key holder"))
     operations = (
         made.follower(),
         made.canceller(cancel),
@@ -400,9 +403,9 @@ def parts(
         *kinds,
         *approving.operations(made),
         *ceremonies.operations(),
+        *acting.operations(),
     )
     served = api.Api(release, operations, _fault("operation"), trail.refused)
-    writer = keyfiles.Keyfiles(opened, send or keyfiles.written, read.editors, functools.partial(_left, trail))
     admitted = admission.Admission(served, opened, roles, writer, revoked=keys.revoked)
     page = page_app.Page(
         name,

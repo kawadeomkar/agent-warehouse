@@ -233,6 +233,7 @@ def placeholder(item: Option | Words) -> str:
 NO_TOOL_HELP = "the tools' own descriptions say what {help} says"
 NO_TOOL_VAULT = "the vault is edited at a terminal, by the person: no tool takes or returns a secret"
 NO_TOOL_MCP = "it registers this server: the person's command"
+NO_TOOL_CONTROL = "the controller's own acts are the person's, at a terminal, each behind a passkey's approval"
 
 # Why a tool does not take an option, as 2.x's agents' server said it (its recipes' LEFT_OUT).
 LOCK_LEFT_OUT = "it rewrites uv.lock after a pin is edited: a contributor's, at a terminal"
@@ -1030,6 +1031,43 @@ _VERBS: tuple[Verb, ...] = (
         tools=("cancel",),
     ),
     Verb(
+        name="control",
+        group="use",
+        doc="Unlock the controller after a reboot, add a device to it, or update or reboot it, each behind an approval",
+        words=Words(
+            "word",
+            False,
+            "word",
+            "control_word",
+            "unlock: the controller's passphrase, typed hidden here, to its key holder after a reboot",
+            refused(NO_TOOL_CONTROL),
+        ),
+        options=(
+            _value(
+                "add-device",
+                "device_kind",
+                "kind",
+                "A single-use link for a new device of that kind; an agent's or an editor's key is made here and "
+                "enrolled by it",
+                refused(NO_TOOL_CONTROL),
+            ),
+            _value(
+                "update",
+                "release",
+                "version",
+                "Update the controller to that release, once a person approves it",
+                refused(NO_TOOL_CONTROL),
+            ),
+            _flag("reboot", "Reboot the controller, once a person approves it", refused(NO_TOOL_CONTROL)),
+        ),
+        rules=(),
+        handler="control.client.control:computer",
+        card="L22",
+        locks="fleet",
+        changes=False,
+        tools=NO_TOOL_CONTROL,
+    ),
+    Verb(
         name="mcp",
         group="use",
         doc="Let Claude Code sessions in any project run these commands, through an MCP server",
@@ -1095,8 +1133,8 @@ _VERBS: tuple[Verb, ...] = (
     ),
 )
 
-# Every verb, by its name, in the order help lists them: the base's alone. The add-on's verb, control, is no row
-# here: the add-on adds its row, with the fleet's lock, when it is built.
+# Every verb, by its name, in the order help lists them: the add-on's verb, control, among them, its row added by the
+# card that builds it with the fleet's lock.
 VERBS: dict[str, Verb] = {verb.name: verb for verb in _VERBS}
 
 

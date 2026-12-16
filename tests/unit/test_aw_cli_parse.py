@@ -93,6 +93,8 @@ SAMPLES = {
     "secret_name": "github_token",
     "ssh_fingerprint": "SHA256:" + "A" * 43,
     "release": "v3.0.0",
+    "control_word": "unlock",
+    "device_kind": "agent",
     "dependency_group": "mcp",
     "release_tree": ".",
     "fleet_id": "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b",
@@ -276,15 +278,12 @@ def test_each_refusal_says_what_was_wrong() -> None:
     assert checks.no_option("", "--bogus").endswith("has no --bogus option before its command (aw help lists them)")
 
 
-def test_control_is_an_unknown_verb_since_the_add_on_s_verbs_are_not_the_base_s(capsys) -> None:
-    # The owner's answer 3 of 2026-11-20: control is the add-on's, and aw control is refused as a word that is no
-    # command is, before anything runs and whatever follows it: never "not built yet", which would name a card.
-    for words in (["control"], ["control", "--detach"], ["control", TYPED], ["--attended=1", "control"]):
-        assert _refused(words) == checks.no_such_command(), words
-    assert checks.check("control", {}) == checks.no_such_command()
-    assert main([str(REPO / "tools" / "aw"), "control"]) == EXITS["refused"]
-    said = capsys.readouterr()
-    assert (said.out, said.err) == ("", checks.no_such_command() + "\n")
+def test_control_is_the_add_on_s_verb_its_word_and_kinds_held_to_their_patterns() -> None:
+    # The owner's answer 3 of 2026-11-20: control is the add-on's, its row added by L22 with its four words.
+    assert checks.check("control", {"word": "unlock"}) is None
+    assert checks.check("control", {"add_device": "agent"}) is None
+    for values in ({"word": "sync"}, {"add_device": "phone"}, {"update": "main"}):
+        assert checks.check("control", values) not in (None, checks.no_such_command()), values
 
 
 def test_a_word_that_starts_with_a_dash_is_given_with_equals() -> None:

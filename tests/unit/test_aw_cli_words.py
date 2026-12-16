@@ -68,11 +68,11 @@ TOOLS_OF = {
     "logs": ("logs",),
     "cancel": ("cancel",),
 }
-NO_TOOL = {"help", "vault", "mcp"}
+NO_TOOL = {"help", "vault", "mcp", "control"}
 # The add-on's verbs, which the base's table never has, and why: the add-on adds each row when it is built.
 ADD_ON = {
-    "control": "the owner's answer 3 of 2026-11-20 (the plan's log): control is the add-on's, out of the base's table; "
-    "the add-on's card that builds it (L18) adds its row, with the fleet's lock",
+    "control": "the owner's answer 3 of 2026-11-20 (the plan's log): control is the add-on's; the card that builds its "
+    "words at a client (L22) adds its row, with the fleet's lock",
 }
 # The one number of a mapping of exit statuses that has two meanings, with why.
 SHARED: dict[tuple[str, int], tuple[set[str], str]] = {}
@@ -100,6 +100,7 @@ LOCKS_OF = {
     "host": "words",
     "logs": "none",
     "cancel": "none",
+    "control": "fleet",
     "mcp": "none",
 }
 # The verbs that read the fleet's settings to do their work, which take --set; and those of them that run the system
@@ -293,6 +294,7 @@ PATTERN_OF: dict[str, dict[str, str]] = {
     "host": {"<name>": "current_host", "--for": "vm_names", "--host": "host_name"},
     "logs": {"<job>": "job_id"},
     "cancel": {"<job>": "job_id"},
+    "control": {"<word>": "control_word", "--add-device": "device_kind", "--update": "release"},
     "mcp": {
         "--attended": "attended",
         "--browser": "text",
@@ -361,6 +363,7 @@ EXAMPLE_OF: dict[str, dict[str, str | None]] = {
     "host": {"<name>": "lab2", "--for": "alpha,beta", "--host": "lab2"},
     "logs": {"<job>": "3f9a0c1e7b2d4a58"},
     "cancel": {"<job>": "3f9a0c1e7b2d4a58"},
+    "control": {"<word>": None, "--add-device": None, "--update": "v3.0.0"},
     "mcp": {
         "--attended": None,
         "--browser": None,
@@ -522,11 +525,10 @@ def test_the_verbs_that_need_their_word_and_those_that_refuse_any_are_those_name
     assert {name for name, held in taking.items() if held.pattern is None} == REFUSED
 
 
-def test_no_verb_of_the_add_on_is_a_verb_of_the_base_s_table() -> None:
+def test_the_add_on_s_verbs_alone_are_its_cards_and_each_takes_the_fleet_s_lock() -> None:
     assert all(why.strip() for why in ADD_ON.values())
-    assert sorted(set(ADD_ON) & set(VERBS)) == []
-    # Nor any verb's card the add-on's own, a row that would wait in the base for the add-on: L is its workstream.
-    assert [name for name, verb in VERBS.items() if verb.card.startswith("L")] == []
+    assert sorted(name for name, verb in VERBS.items() if verb.card.startswith("L")) == sorted(ADD_ON)
+    assert all(VERBS[name].locks == "fleet" and VERBS[name].handler is not None for name in ADD_ON)
 
 
 def test_each_verb_takes_the_locks_ruled() -> None:
@@ -548,6 +550,7 @@ NO_TOOL_SAID = {
     "help": "the tools' own descriptions say what {program} help says",
     "vault": "the vault is edited at a terminal, by the person: no tool takes or returns a secret",
     "mcp": "it registers this server: the person's command",
+    "control": "the controller's own acts are the person's, at a terminal, each behind a passkey's approval",
 }
 
 

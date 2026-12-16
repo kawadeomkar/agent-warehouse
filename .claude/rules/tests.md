@@ -11,8 +11,8 @@ too.
 Scenarios are slow and disk-hungry. Run the ones your change touches, one at a time, rather than
 `just test`, until you are ready to finish; `--jobs N` runs them N at a time on a machine with the room.
 
-`common`, `vscode_server`, `dev_tools`, `tailscale` and the `configure` and `system` scenarios install packages inside
-the container and need working Docker DNS. `proxmox_vm`, `proxmox_template` and the `provision` scenario talk only to
+`common`, `vscode_server`, `dev_tools`, `tailscale`, `controller` and the `configure` and `system` scenarios install
+packages inside the container and need working Docker DNS. `proxmox_vm`, `proxmox_template` and the `provision` scenario talk only to
 local fakes, so they still run when the network is down — if apt fails to resolve a mirror, that is the machine, not the
 change.
 
