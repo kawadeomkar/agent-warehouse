@@ -64,6 +64,7 @@ from ..pve.answers import ProxmoxError
 from ..runs.stages import Declared, Stage
 from ..schema.printer import line, said
 from ..schema.words import Line
+from ..ssh import runner
 from ..ssh.resolved import resolved
 from ..ssh.runner import LISTED_IDENTITY, SSH_PROGRAM
 from ..text import one_line
@@ -73,7 +74,6 @@ from . import fleet, report, routes
 if TYPE_CHECKING:
     from ..runs.attached import Context
     from ..runs.job import Job
-    from ..ssh import runner
 
 # deploy --only ssh-config's one stage, as runs/stages.py's DEPLOY labels it: the host's work.
 STAGE = "aliases"
@@ -413,6 +413,11 @@ def _held(aliases: Sequence[Alias], rules: Rules, user_text: str) -> None:
         raise Refused(
             f"vm_ssh_options sets {one_line(', '.join(own), 400)}, which the alias block writes itself or which is not"
             " one line of ssh's: take that out of the machine's vm_ssh_options in client.yml."
+        )
+    if not all(isinstance(key, str) and runner._OPTION.fullmatch(key) for key in rules.options):
+        raise Refused(
+            "claude_ssh_options names each option as ssh does: a letter, then letters and digits, with no space or ="
+            " in it, which ssh would read as the option's end and the rest as its value. Give the value as the value."
         )
     pinned = [str(key) for key in rules.options if str(key).lower() in PINNED]
     loose = [str(value) for key, value in rules.options.items() if str(key).lower() == STRICT]

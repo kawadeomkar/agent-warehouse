@@ -286,6 +286,10 @@ def test_a_host_match_or_include_in_the_options_is_refused_and_nothing_is_writte
     for options in ({"Host": "*", "ProxyCommand": "nc 192.0.2.9 %p"}, {"match": "all"}, {"Include": "/dev/null"}):
         with pytest.raises(engine_aliases.Refused, match="would start a block of ssh's own"):
             _write(job, files, [ALPHA], _rules(ssh, home, options=options))
+    # Review 509's low 1: ssh ends a keyword at a space or =, so each of these is still a Host, Match or ProxyCommand.
+    for key in ("Host *", "Host=*", "Match=all", "ProxyCommand=nc", "ProxyCommand "):
+        with pytest.raises(engine_aliases.Refused, match="names each option as ssh does"):
+            _write(job, files, [ALPHA], _rules(ssh, home, options={key: "192.0.2.9 %p"}))
     assert not files.config.exists()
 
 
