@@ -195,7 +195,6 @@ launcher.
 | &emsp;`--nameserver <address>` | The control VM's name server, an IP address: its gateway where not given [a host's name or an IP address: letters, digits, dots, colons and hyphens, e.g. 192.0.2.1], held to `[A-Za-z0-9.:-]*` |
 | &emsp;`--name <name>` | The control VM's name on Proxmox, when it is not aw-control [a VM's name: letters, digits, dots, underscores and hyphens, starting with a letter or a digit, e.g. aw-control], held to `[A-Za-z0-9][A-Za-z0-9._,-]*` |
 | &emsp;`--no-tpm` | Give the control VM no virtual TPM: its store opens by the passphrase alone, asked after every restart |
-| &emsp;`--detach` | Start the run in a session of its own and say its job's ID once it is under way: it goes on after this ends |
 
 ### Before the command
 

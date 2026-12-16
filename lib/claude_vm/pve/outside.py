@@ -1,46 +1,33 @@
 """The administrator's calls on the control VM, which the fleet's pool never holds (card L18; §16.5): a clone
-into no pool, its configuration written with its digest, its start, and its guest agent's ping and one file read.
-Each is sent once, through the administrator's client, and decides nothing; privileges.CONTROL_CALLS holds the rows."""
+into no pool with notes of its own, its configuration written and its disk grown with the digest they were read at, its
+start, and one file read through its guest agent. Each is sent once, by the client's own sending (Exists, Locked and
+DigestMismatch told as every write's are), and decides nothing; privileges.CONTROL_CALLS holds the rows."""
 
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any, Final
+from typing import Final
 
 from . import answers
 from .access import Administrator
 from .answers import Malformed, Task
-from .client import VM_NAME, Denied, Refused, _node, _vmid
+from .client import DISK, SIZE, VM_NAME, _node, _vmid
 
 QEMU: Final = "nodes/{node}/qemu/{vmid}"
 FILE_MOST: Final = 16384
-
-
-def _sent(
-    admin: Administrator,
-    method: str,
-    path: str,
-    *,
-    query: Mapping[str, Any] | None = None,
-    form: Mapping[str, Any] | None = None,
-) -> Any:
-    admin.version()
-    asked = f"{method} {path}"
-    answer = admin._request(method, path, query=query, form=form)
-    if answer.status in (401, 403):
-        raise Denied(answer.status, asked)
-    if answer.status != 200:
-        raise Refused(answer.status, admin._words(answer.reason, 200), asked)
-    return answers.data(answer.body, asked)
+NOTES: Final = (
+    "agent-warehouse's control VM, made by its bootstrap outside the fleet's pool: never one of its machines."
+)
 
 
 def clone(admin: Administrator, node: str, source: int, newid: int, name: str) -> Task:
-    """POST a full clone of the template source on node onto newid, named name, in no pool: the Task."""
+    """POST a full clone of the template source on node onto newid, named name, with NOTES, in no pool: the Task.
+    Exists where newid is taken, at the call or in its task (follow)."""
     node, source, newid = _node(node), _vmid(source), _vmid(newid)
     if not isinstance(name, str) or not VM_NAME.fullmatch(name):
         raise ValueError("a VM's name is one Proxmox takes: letters, digits, dots and dashes")
-    form = {"newid": newid, "name": name, "full": 1}
-    upid = _sent(admin, "POST", f"{QEMU.format(node=node, vmid=source)}/clone", form=form)
+    form = {"newid": newid, "name": name, "full": 1, "description": NOTES}
+    upid = admin._send("POST", f"{QEMU.format(node=node, vmid=source)}/clone", source, form=form, newid=newid)
     return answers.task(upid, node, "clone", newid, source)
 
 
@@ -49,34 +36,35 @@ def configure(admin: Administrator, node: str, vmid: int, changes: Mapping[str, 
     node, vmid = _node(node), _vmid(vmid)
     if not changes or not all(isinstance(value, str) for value in changes.values()):
         raise ValueError("a configuration's write sends one value or more, each a str")
-    _sent(admin, "PUT", f"{QEMU.format(node=node, vmid=vmid)}/config", form={**changes, "digest": digest})
+    admin._send("PUT", f"{QEMU.format(node=node, vmid=vmid)}/config", vmid, form={**changes, "digest": digest})
+
+
+def resize(admin: Administrator, node: str, vmid: int, disk: str, size: str, digest: str) -> Task:
+    """PUT the VM's disk grown to size (16G), sent with the digest its configuration was read at: the Task."""
+    node, vmid = _node(node), _vmid(vmid)
+    if not (isinstance(disk, str) and DISK.fullmatch(disk) and isinstance(size, str) and SIZE.fullmatch(size)):
+        raise ValueError("a resize names a disk (scsi0, virtio0, sata0, ide0, ...) and a size (16G)")
+    form = {"disk": disk, "size": size, "digest": digest}
+    upid = admin._send("PUT", f"{QEMU.format(node=node, vmid=vmid)}/resize", vmid, form=form)
+    return answers.task(upid, node, "resize", vmid)
 
 
 def start(admin: Administrator, node: str, vmid: int) -> Task:
     """POST the VM's start: the Task."""
     node, vmid = _node(node), _vmid(vmid)
-    upid = _sent(admin, "POST", f"{QEMU.format(node=node, vmid=vmid)}/status/start")
+    upid = admin._send("POST", f"{QEMU.format(node=node, vmid=vmid)}/status/start", vmid)
     return answers.task(upid, node, "start", vmid)
 
 
-def ping(admin: Administrator, node: str, vmid: int) -> bool:
-    """POST the guest agent's ping: whether it answered; a refusal of Proxmox's (no agent yet) is False."""
-    node, vmid = _node(node), _vmid(vmid)
-    try:
-        _sent(admin, "POST", f"{QEMU.format(node=node, vmid=vmid)}/agent/ping")
-    except Refused:
-        return False
-    return True
-
-
 def read_file(admin: Administrator, node: str, vmid: int, path: str) -> str:
-    """GET one file of the guest's through its agent, by its absolute path: its text, at most FILE_MOST characters;
-    Malformed where the answer holds no such text or the agent cut it."""
+    """GET one file of the guest's through its agent, on the agent's transport, by its absolute path: its text, at most
+    FILE_MOST characters; Refused while the agent does not answer or the file is not there, Malformed where the answer
+    holds no such text or the agent cut it."""
     node, vmid = _node(node), _vmid(vmid)
     if not isinstance(path, str) or not path.startswith("/") or any(ord(ch) < 32 for ch in path):
         raise ValueError("a guest's file is read by its absolute path")
     asked = f"{QEMU.format(node=node, vmid=vmid)}/agent/file-read"
-    said = _sent(admin, "GET", asked, query={"file": path})
+    said = admin._get(asked, {"file": path}, agent=True)
     content = said.get("content") if isinstance(said, dict) else None
     if not isinstance(content, str) or len(content) > FILE_MOST or (isinstance(said, dict) and said.get("truncated")):
         raise Malformed(f"Proxmox answered GET {asked} with no whole file")

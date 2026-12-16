@@ -230,7 +230,6 @@ CHANGING = {
     "release": ["alpha"],
     "init": [],
     "install": [],
-    "control": ["--address", "192.0.2.20/24", "--gateway", "192.0.2.1"],
 }
 # What a process that leaves its group starts, as ansible-core's task worker does: a grandchild in a session of its own,
 # both pids written to the file it is given, then a sleep that never says it is under way.
@@ -700,7 +699,7 @@ def test_the_two_lines_the_starter_prints_are_the_printer_s_and_parse_back_to_th
 
 @pytest.mark.parametrize("verb", sorted(CHANGING))
 def test_each_verb_whose_run_is_a_job_runs_detached(standin, verb) -> None:
-    assert set(CHANGING) == {each.name for each in VERBS.values() if each.changes}
+    assert set(CHANGING) == {each.name for each in VERBS.values() if each.changes and each.detach}
     _, job = standin.detached(verb, *CHANGING[verb])
     record = _ended(job)
     assert (record["verb"], record["starter"], record["attached"]) == (verb, {"kind": "detach"}, False)
