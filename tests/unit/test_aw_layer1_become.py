@@ -32,7 +32,7 @@ from pathlib import Path
 import pytest
 from aw_kit import searched_for
 from aw_machine import layer1_host, machine, target
-from harness import REPO
+from harness import ANSIBLE_PLAYBOOK, REPO, execed
 from test_aw_layer1 import _filed, _play, _written
 from test_aw_layer1_play import CHECK, SYSTEM, _results
 
@@ -156,10 +156,8 @@ def test_a_play_with_become_reaches_root_by_the_password_the_run_answers_and_fin
     seen: dict[str, object] = {}
 
     def started(child) -> None:
-        proc = Path(f"/proc/{child.pid}")
-        if proc.is_dir():
-            seen["words"] = (proc / "cmdline").read_bytes()
-            seen["environment"] = (proc / "environ").read_bytes()
+        if Path(f"/proc/{child.pid}").is_dir():
+            seen["words"], seen["environment"] = execed(child.pid, lambda words: str(ANSIBLE_PLAYBOOK) in words)
         seen["sockets"] = _sockets(made)
 
     heard, log = _heard(made, tmp_path / "logs")

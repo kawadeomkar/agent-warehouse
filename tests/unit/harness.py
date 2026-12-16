@@ -73,6 +73,7 @@ ANSIBLE_PLAYBOOK = Path(sys.executable).with_name("ansible-playbook")
 ANSIBLE_CFG = "[defaults]\ninject_facts_as_vars = false\n"
 # What ansible-core 2.22 prints in place of a secret it registered: a vaulted value, a no_log argument's.
 MASKED = "$REDACTED$"
+EXECED = 10.0
 
 
 def ansible_config(directory: Path, extra: str = "") -> str:
@@ -415,6 +416,21 @@ def _end(process: subprocess.Popen) -> None:
         process.pid, signum=signal.SIGKILL, blind=lambda said: warnings.warn(said, RuntimeWarning, stacklevel=3)
     )
     process.wait()
+
+
+def execed(pid: int, own: Callable[[list[str]], bool]) -> tuple[bytes, bytes]:
+    """A just-started child's /proc/<pid>/cmdline and environ, read once its exec has set both: its words, which own
+    takes for its program's, and its environment, which is none only for a child given none (it fails then); a failure
+    past EXECED seconds (tests/unit/test_processes.py::test_a_child_is_read_once_its_exec_has_set_its_words)."""
+    folder = Path(f"/proc/{pid}")
+    deadline = time.monotonic() + EXECED
+    while True:
+        words, environment = (folder / "cmdline").read_bytes(), (folder / "environ").read_bytes()
+        if environment and own(words.decode(errors="replace").split("\0")[:-1]):
+            return words, environment
+        if time.monotonic() > deadline:
+            pytest.fail(f"pid {pid}'s words and environment did not read as its program's within {EXECED} s")
+        time.sleep(0.001)
 
 
 def _run(
