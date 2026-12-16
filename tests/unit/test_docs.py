@@ -442,26 +442,45 @@ def _yaml_named(example: object) -> tuple[str, list[str]]:
     return "settings", named
 
 
-def test_every_name_a_guide_s_yaml_example_writes_is_a_setting_or_a_field_of_machines_yml():
-    """A YAML example the person copies into settings.yml or client.yml writes settings (a role's option passed
-    through among them, under machines/<name> for one machine), and one of machines.yml writes its fields: a misspelt
-    name there is a file aw refuses, caught here, not by the person who copies it."""
-    from claude_vm.fleet import machines, passthrough, registry
+def _refusals(block: str) -> list[str]:
+    """Why each settings file aw reads (the fleet's settings.yml, a host's, client.yml) refuses block, as
+    fleet/overrides.py reads one; none where one of them takes it whole."""
+    from claude_vm.fleet import overrides
 
-    settings = {each.name for each in registry.rows()} | {
-        each.name for each in passthrough.options() if each.refused is None
-    }
-    known = {"settings": settings, "listing": {*machines.REQUIRED, *machines.OPTIONAL}}
-    named = [
-        (path, kind, name)
+    said = []
+    for kind in (overrides.FLEET, overrides.HOST, overrides.CLIENT):
+        try:
+            overrides._file(Path("example.yml"), block.encode(), kind, {})
+        except overrides.Refused as error:
+            said.append(f"{kind}: {error}")
+        else:
+            return []
+    return said
+
+
+def test_every_yaml_example_of_a_guide_is_a_file_aw_takes():
+    """A YAML example the person copies into a file aw reads: one of machines.yml writes its fields alone, and any
+    other is taken whole by the reader of the fleet's settings.yml, a host's or client.yml, which refuses a name that
+    is no setting and one where it does not go (a fleet setting under machines/<name>, a name straight under
+    machines:). Caught here, not by the person who copies it."""
+    from claude_vm.fleet import machines
+
+    fields = {*machines.REQUIRED, *machines.OPTIONAL}
+    examples = [
+        (path, block, *_yaml_named(yaml.safe_load(block)))
         for path, text in _texts(*(f"docs/{folder}" for folder in GUIDE_FOLDERS))
         if path.suffix == ".md"
         for block in YAML_FENCE.findall(text)
-        for kind, names in [_yaml_named(yaml.safe_load(block))]
-        for name in names
     ]
-    assert {"common_harden_ssh", "vm_ssh_options", "address", "repos"} <= {name for _, _, name in named}
-    assert sorted(f"{path.relative_to(REPO)}: {name}" for path, kind, name in named if name not in known[kind]) == []
+    assert {"common_harden_ssh", "vm_ssh_options", "address", "repos"} <= {
+        name for *_, names in examples for name in names
+    }
+    refused = [
+        f"{path.relative_to(REPO)}: {said}"
+        for path, block, kind, names in examples
+        for said in ([name for name in names if name not in fields] if kind == "listing" else _refusals(block))
+    ]
+    assert refused == []
 
 
 def test_every_guide_in_the_nav_has_a_row_in_the_wiki_s_map():

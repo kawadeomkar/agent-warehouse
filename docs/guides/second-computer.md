@@ -126,8 +126,9 @@ What to back up is the same two things, kept apart: the fleet's folder, and the 
 nothing, and the two together open every secret of the fleet. Keep the key where the folder's copies are not: a
 password manager, or a drive kept elsewhere.
 
-Copy the folder again after anything that changes it: a VM made (its host key), a setting or a secret changed, a
-host added, `aw vault --rotate`. A backup older than that lacks a VM's host key, or holds a token's secret Proxmox no
+Copy the folder again after anything that changes it: a VM made (its host key), a machine listed or adopted (its
+entry in `machines.yml` and its host key), a setting or a secret changed, a host added, `aw vault --rotate`. A backup
+older than that lacks a VM's or a machine's host key, or a machine's entry, or holds a token's secret Proxmox no
 longer takes. After `aw vault --rotate` the old key opens the vault no more, and the backup's vault opens with the old
 key alone: back up the new key, as the command says, and the folder with it.
 
