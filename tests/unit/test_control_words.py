@@ -9,7 +9,6 @@ the bridge where a test runs ssh; elsewhere a session is stood in, in this proce
 
 from __future__ import annotations
 
-import dataclasses
 import hashlib
 import io
 import json
@@ -18,13 +17,14 @@ import shutil
 import stat
 import sys
 import tempfile
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 
 import pytest
 from aw_kit import Guard
 from cryptography.hazmat.primitives import serialization
 
+from claude_vm.cli import parse
 from claude_vm.control.client import control, remote, state, transport
 from claude_vm.control.keys import service as keys_service
 from claude_vm.control.keys import store as keys_store
@@ -39,6 +39,9 @@ APPROVAL = "a" * 32
 DEVICE = "agent0a1b2c3d"
 LINK = "https://ctl.example/enrol#" + "T" * 22
 REQUIRED = transport.Answered(approvals.REQUIRED, "the request waits for a person's approval", {"approval": APPROVAL})
+PENDING = {"approval": APPROVAL, "state": approvals.PENDING}
+SIGNED = {"approval": APPROVAL, "state": approvals.APPROVED}
+GONE = transport.Answered("approval.unknown", "no pending approval of that ID", {})
 
 
 def _keyed(folder: Path) -> state.Controller:
@@ -107,6 +110,12 @@ def test_the_words_literals_are_the_key_holder_s_and_the_service_s() -> None:
         control.UNLOADED in keys_service.ERRORS and passkeys.LINK_LIFE == 600 and "within ten minutes" in control.LINK
     )
     assert control.NAME.pattern == "[a-z0-9]{1,40}"
+    assert (control.READ, control.APPROVAL, control.APPROVED) == (
+        approvals.READ,
+        approvals.APPROVAL,
+        approvals.APPROVED,
+    )
+    assert control.UNKNOWN_APPROVAL in approvals.REFUSALS
     for name in ("a", "agent0a1b2c3d", "9" * 40):
         assert state.DEVICE.fullmatch(name) and keyfiles.DEVICE.fullmatch(name)
 
@@ -117,13 +126,13 @@ def test_control_at_a_computer_whose_record_names_no_controller_is_refused(capsy
     assert VERBS["control"].handler == "control.client.control:computer"
 
 
-def test_one_word_at_a_time_and_a_word_not_built_is_refused_with_nothing_asked(tmp_path: Path) -> None:
+def test_one_word_at_a_time_is_refused_with_nothing_asked(tmp_path: Path) -> None:
     controller = _keyed(tmp_path / "controller")
     both = _ask(controller, {"reboot": True, "update": "3.2.0"}, Fake({}))
     none = _ask(controller, {"reboot": False}, Fake({}))
-    sync = _ask(controller, {"word": "sync"}, Fake({}))
-    assert both[0] == none[0] == sync[0] == EXITS["refused"] and both[3] == none[3] == sync[3] == 0
-    assert "one of unlock" in both[2] and "not built yet" in sync[2]
+    empty = _ask(controller, {"word": ""}, Fake({}))
+    assert both[0] == none[0] == empty[0] == EXITS["refused"] and both[3] == none[3] == empty[3] == 0
+    assert both[2] == none[2] == empty[2] == control.ONE + "\n"
 
 
 def test_unlock_is_refused_before_anything_is_asked_where_no_passphrase_is_typed_and_says_each_refusal(
@@ -206,12 +215,16 @@ for line in sys.stdin:
             refuse(ident, "unlock.refused")
     elif method == "hello":
         say({"id": ident, "result": {"release": kept("release", "3.1.0"), "schema": 1, "extensions": []}})
+    elif method == "approval.read":
+        reads = int(kept("reads", "0")) + 1
+        open(os.path.join(here, "reads"), "w").write(str(reads))
+        say({"id": ident, "result": {"approval": params["approval"], "state": "approved" if reads > 1 else "pending"}})
     elif method == "controller.update":
         asks = int(kept("asks", "0")) + 1
         open(os.path.join(here, "asks"), "w").write(str(asks))
-        if asks <= 2:
+        if asks == 1:
             refuse(ident, "approval.required", approval="%(approval)s")
-        elif asks == 3:
+        elif asks == 2:
             if kept("mode") == "took":
                 open(os.path.join(here, "release"), "w").write(params["version"])
             sys.stderr.write("Connection closed by remote host\\n")
@@ -282,34 +295,59 @@ def test_through_ssh_an_update_waits_for_its_approval_and_is_checked_by_the_rele
     status = control.asked(controller, control_dir, {"update": "3.2.0"}, out=out, err=err)
     calls = [json.loads(line) for line in (bin_ / "calls").read_text().splitlines()]
     sessions = [call for call in calls if "-O" not in call and "-N" not in call]
-    assert (bin_ / "asks").read_text() == "4" and len(sessions) == 2
+    assert (bin_ / "asks").read_text() == "3" and (bin_ / "reads").read_text() == "2" and len(sessions) == 2
     assert err.getvalue().count(control.WAITS.format(approval=APPROVAL, controller=CONTROLLER)) == 1
     if mode == "took":
         assert status == EXITS["done"]
         assert out.getvalue() == control.UPDATED.format(controller=CONTROLLER, release="3.2.0") + "\n"
     else:
-        assert status == EXITS["failed"] and "runs release 3.1.0, not 3.2.0" in err.getvalue()
+        stale = control.NOT_UPDATED.format(controller=CONTROLLER, release="3.1.0", version="3.2.0")
+        assert status == EXITS["failed"] and err.getvalue().endswith(stale + "\n") and "still waits" in stale
 
 
 def _interrupted(seconds: float) -> None:
     raise KeyboardInterrupt
 
 
-def test_a_reboot_is_asked_again_until_approved_and_a_ctrl_c_says_whether_it_may_run(tmp_path: Path) -> None:
+def _interrupted_after(times: int) -> Callable[[float], None]:
+    slept = [0]
+
+    def sleep(seconds: float) -> None:
+        slept[0] += 1
+        if slept[0] > times:
+            raise KeyboardInterrupt
+
+    return sleep
+
+
+def test_a_reboot_waits_reading_its_approval_and_a_ctrl_c_says_whether_it_may_run(tmp_path: Path) -> None:
     controller = _keyed(tmp_path / "controller")
     said = {"approval": APPROVAL, "said": "The controller reboots."}
-    rebooted = Fake({acts.REBOOT: [REQUIRED, REQUIRED, said]})
+    rebooted = Fake({acts.REBOOT: [REQUIRED, said], approvals.READ: [PENDING, PENDING, SIGNED]})
     done = _ask(controller, {"reboot": True}, rebooted)
     stopped = _ask(controller, {"reboot": True}, Fake({acts.REBOOT: [REQUIRED]}), _interrupted)
-    running = _ask(controller, {"reboot": True}, Fake({acts.REBOOT: [REQUIRED, KeyboardInterrupt()]}))
+    signed = _ask(
+        controller, {"reboot": True}, Fake({acts.REBOOT: [REQUIRED], approvals.READ: [SIGNED]}), _interrupted_after(1)
+    )
+    running = _ask(
+        controller, {"reboot": True}, Fake({acts.REBOOT: [REQUIRED, KeyboardInterrupt()], approvals.READ: [SIGNED]})
+    )
     sent = Fake({control.UNLOCK: [KeyboardInterrupt()]})
     unlocking = _ask(controller, {"word": "unlock"}, sent)
-    lost = Fake({acts.REBOOT: [REQUIRED, transport.Lost("closed"), transport.Answered("request.reused", "x", {})]})
+    lost = Fake(
+        {
+            acts.REBOOT: [REQUIRED, transport.Lost("closed"), transport.Answered("request.reused", "x", {})],
+            approvals.READ: [SIGNED],
+        }
+    )
     unknown = _ask(controller, {"reboot": True}, lost)
-    ids = {params[control.REQUEST_ID] for _, params in rebooted.calls}
+    ids = {params[control.REQUEST_ID] for method, params in rebooted.calls if method == acts.REBOOT}
+    reads = [params for method, params in rebooted.calls if method == approvals.READ]
     assert done[:3] == (EXITS["done"], f"The controller {CONTROLLER}: The controller reboots.\n", done[2])
-    assert done[2].count(APPROVAL) == 1 and len(ids) == 1 and len(rebooted.calls) == 3
+    assert done[2].count(APPROVAL) == 1 and len(ids) == 1 and reads == [{"approval": APPROVAL}] * 3
+    assert [method for method, _ in rebooted.calls] == [acts.REBOOT, *[approvals.READ] * 3, acts.REBOOT]
     assert stopped[0] == EXITS["cancelled"] and control.LEFT.format(approval=APPROVAL) in stopped[2]
+    assert signed[0] == EXITS["cancelled"] and signed[2].endswith(control.LEFT_SIGNED.format(approval=APPROVAL) + "\n")
     assert running[0] == EXITS["cancelled"] and running[2].endswith(
         control.MAY_RUN.format(controller=CONTROLLER, act=acts.REBOOT) + "\n"
     )
@@ -317,12 +355,25 @@ def test_a_reboot_is_asked_again_until_approved_and_a_ctrl_c_says_whether_it_may
     assert unknown[0] == EXITS["failed"] and "what it did is not known here" in unknown[2]
 
 
+@pytest.mark.parametrize(
+    "after", [[GONE], [PENDING, GONE], [SIGNED]], ids=["expired", "expired after a while", "another named"]
+)
+def test_a_wait_ends_with_its_approval_and_never_waits_on_another(tmp_path: Path, after: list[object]) -> None:
+    controller = _keyed(tmp_path / "controller")
+    other = transport.Answered(approvals.REQUIRED, "waits", {"approval": "b" * 32})
+    fake = Fake({acts.UPDATE: [REQUIRED, other], approvals.READ: list(after)})
+    status, out, err, _ = _ask(controller, {"update": "3.2.0"}, fake)
+    assert (status, out) == (EXITS["refused"], "")
+    assert err.endswith(control.EXPIRED.format(approval=APPROVAL, controller=CONTROLLER) + "\n")
+    assert err.count("Approval ") == 1 and "b" * 32 not in err
+
+
 def test_the_updater_s_refusal_is_said_in_its_own_words_and_its_lost_answer_as_not_known(tmp_path: Path) -> None:
     controller = _keyed(tmp_path / "controller")
     words = "install v3.2.0 with aw control: its plan changes more than an update applies"
     refused = transport.Answered(acts.REFUSED, "the controller's updater refused the request", {"said": words})
     lost = transport.Answered(acts.UNANSWERED, "the controller's updater was asked, and its answer was lost", {})
-    update = _ask(controller, {"update": "3.2.0"}, Fake({acts.UPDATE: [REQUIRED, refused]}))
+    update = _ask(controller, {"update": "3.2.0"}, Fake({acts.UPDATE: [REQUIRED, refused], approvals.READ: [SIGNED]}))
     reboot = _ask(controller, {"reboot": True}, Fake({acts.REBOOT: [lost]}))
     assert update[0] == EXITS["refused"]
     assert update[2].endswith(control.UPDATER_REFUSED.format(controller=CONTROLLER, said=words) + "\n")
@@ -339,7 +390,8 @@ def _added(kind: str, enrolled: object = None) -> Fake:
     }
     if kind == "editor":
         minted["device"] = "editor0a1b2c3d"
-    return Fake({acts.ADD: [REQUIRED, minted], acts.ENROL: [enrolled or {"device": minted["device"]}]})
+    enrol = [enrolled or {"device": minted["device"]}]
+    return Fake({acts.ADD: [REQUIRED, minted], acts.ENROL: enrol, approvals.READ: [SIGNED]})
 
 
 def _public(path: Path) -> str:
@@ -418,7 +470,7 @@ def test_an_answer_out_of_form_writes_and_removes_nothing(tmp_path: Path, asked:
     (tmp_path / "home" / "vault.key").write_bytes(b"the vault's key")
     before = sorted((path, path.read_bytes() if path.is_file() else b"") for path in tmp_path.rglob("*"))
     minted = {"device": device, "kind": kind, "link": LINK, "token": "T" * 22, "code": "ACD EFG"}
-    fake = Fake({acts.ADD: [REQUIRED, minted]})
+    fake = Fake({acts.ADD: [REQUIRED, minted], approvals.READ: [SIGNED]})
     status, out, err, _ = _ask(controller, {"add_device": asked}, fake)
     assert status == EXITS["failed"] and "out of form" in err and out == ""
     assert sorted((path, path.read_bytes() if path.is_file() else b"") for path in tmp_path.rglob("*")) == before
@@ -433,10 +485,14 @@ def test_an_editor_key_another_run_writes_during_the_wait_is_kept_and_nothing_en
         path.write_bytes(b"another run's key")
         return minted
 
-    fake = Fake({acts.ADD: [REQUIRED, written]})
+    fake = Fake({acts.ADD: [REQUIRED, written], approvals.READ: [SIGNED]})
     status, _, err, _ = _ask(controller, {"add_device": "editor"}, fake)
     assert status == EXITS["failed"] and str(path) in err and "nothing more was asked" in err
-    assert path.read_bytes() == b"another run's key" and [call[0] for call in fake.calls] == [acts.ADD] * 2
+    assert path.read_bytes() == b"another run's key" and [call[0] for call in fake.calls] == [
+        acts.ADD,
+        approvals.READ,
+        acts.ADD,
+    ]
 
 
 def test_a_passkey_s_or_a_computer_s_link_is_said_and_nothing_is_written(tmp_path: Path) -> None:
@@ -448,15 +504,16 @@ def test_a_passkey_s_or_a_computer_s_link_is_said_and_nothing_is_written(tmp_pat
     where = control.WHERE["passkey"].format(device="laptop1")
     assert passkey[1] == control.LINK.format(where=where, code="ACD EFG", link=LINK) + "\n"
     assert "in this computer's browser (its tailnet node)" in passkey[1] and "approves for laptop1" in passkey[1]
-    assert DEVICE in computer[1] and "page" in computer[1]
+    assert DEVICE in computer[1] and "enrolment of a computer, not its passkey page" in computer[1]
 
 
 def test_a_client_hands_control_to_its_words(tmp_path: Path) -> None:
     controller = _keyed(tmp_path / "controller")
-    row = dataclasses.replace(VERBS["cancel"], name="control", options=(), words=None)
     fake = Fake({acts.REBOOT: [{"approval": APPROVAL, "said": "The controller reboots."}]})
     out, err = io.StringIO(), io.StringIO()
     run = type("Run", (), {"detach": False, "set": (), "verbosity": 0})()
     connect = lambda at, where: fake  # noqa: E731
-    status = remote.asked(controller, tmp_path, row, run, {"reboot": True}, connect=connect, out=out, err=err)  # type: ignore[arg-type]
+    reading = parse.read(["control", "--reboot"])
+    row = VERBS[reading.verb]
+    status = remote.asked(controller, tmp_path, row, run, reading.values, connect=connect, out=out, err=err)  # type: ignore[arg-type]
     assert status == EXITS["done"] and fake.calls[0][0] == acts.REBOOT

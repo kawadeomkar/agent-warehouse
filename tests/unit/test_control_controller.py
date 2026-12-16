@@ -39,6 +39,7 @@ PHONE = api.Caller(ACTS, 1000, Role.BRIDGE, "phone1")
 PAGE = api.Caller(frozenset({approvals.GET, approvals.APPROVE}), None, Role.SERVICE, "laptop1")
 REVOKE = "device.revoke"
 REVOKER = api.Caller(ACTS | {REVOKE}, 1000, Role.BRIDGE, "laptop1")
+READER = api.Caller(ACTS | {approvals.READ}, 1000, Role.BRIDGE, "laptop1")
 
 
 class Unit:
@@ -288,6 +289,10 @@ async def test_a_device_s_link_is_minted_once_approved_and_single_use_and_its_en
         row = await acts.rows("SELECT kind, public_key, fingerprint FROM devices WHERE name = ?", device)
         nodeless = await acts.ask(controller.ADD, kind="passkey", request_id="p0")
         await acts.store.write(lambda connection: connection.execute("UPDATE devices SET node = 'n1' WHERE id = 1"))
+        live = _approval(await acts.ask(controller.ADD, kind="agent", request_id="a2"))
+        await acts.approve(live)
+        agent = (await acts.ask(controller.ADD, kind="agent", request_id="a2"))["result"]
+        assert isinstance(agent, dict)
         passkey = _approval(await acts.ask(controller.ADD, kind="passkey", request_id="p1"))
         await acts.approve(passkey)
         phone = (await acts.ask(controller.ADD, kind="passkey", request_id="p1"))["result"]
@@ -296,8 +301,19 @@ async def test_a_device_s_link_is_minted_once_approved_and_single_use_and_its_en
         newer = (await acts.ask(controller.ADD, kind="passkey", request_id="p2"))["result"]
         assert isinstance(phone, dict) and isinstance(newer, dict)
         links = await acts.rows("SELECT kind, name, device FROM enrolments WHERE kind = 'passkey'")
+        beside = await acts.rows("SELECT kind FROM enrolments ORDER BY kind")
+        agent_held = controller._digest(str(agent["token"]))
+        differs = await acts.store.write(lambda c: passkeys._ended(agent_held, "n1", NOW, c))
+        kept_beside = await acts.rows("SELECT kind FROM enrolments ORDER BY kind")
         replaced = await acts.ask(controller.ENROL, token=str(phone["token"]), key=OTHER)
         by_page = await acts.ask(controller.ENROL, token=str(newer["token"]), key=OTHER)
+        page_tries = await acts.rows("SELECT attempts FROM enrolments WHERE kind = 'passkey'")
+        computer = _approval(await acts.ask(controller.ADD, kind="computer", request_id="c1"))
+        await acts.approve(computer)
+        machine = (await acts.ask(controller.ADD, kind="computer", request_id="c1"))["result"]
+        assert isinstance(machine, dict)
+        taken = await acts.ask(controller.ENROL, token=str(machine["token"]), key=OTHER)
+        machines = await acts.rows("SELECT name FROM devices WHERE name = ?", machine["device"])
         late = _approval(await acts.ask(controller.ADD, kind="editor", request_id="e1"))
         await acts.approve(late)
         editor = (await acts.ask(controller.ADD, kind="editor", request_id="e1"))["result"]
@@ -327,7 +343,9 @@ async def test_a_device_s_link_is_minted_once_approved_and_single_use_and_its_en
     assert acts.pushed == [1]
     assert _code(nodeless) == controller.NODELESS
     assert phone["device"] == "laptop1" and links == [("passkey", None, 1)] and _code(replaced) == controller.UNKNOWN
-    assert _code(by_page) == controller.BY_PAGE
+    assert _code(by_page) == controller.BY_PAGE and page_tries == [(0,)]
+    assert beside == kept_beside == [("agent",), ("passkey",)] and differs is False
+    assert machine["kind"] == "computer" and _code(taken) == controller.BY_PAGE and machines == []
     assert [_code(each) for each in tries] == [controller.BAD_KEY] * passkeys.ATTEMPTS + [controller.UNKNOWN]
     assert _code(expired) == controller.UNKNOWN
     assert ("device.enrol", "admitted", f"device:{device}") in audit_rows
@@ -367,6 +385,17 @@ async def test_an_act_s_reason_says_its_road_and_each_road_refuses_the_other_s(t
         unasked = list(acts.asked)
         again = await acts.ask(approvals.GET, PAGE, approval=update)
         spent = await acts.ask(controller.UPDATE, version="v3.2.0", request_id="u1")
+        polled = _approval(await acts.ask(controller.UPDATE, version="v3.2.1", request_id="u2"))
+        reads = [await acts.ask(approvals.READ, READER, approval=polled) for _ in range(3)]
+        acts.clock[0] += approvals.TTL - 10
+        await acts.approve(polled)
+        acts.clock[0] += 20
+        signed = await acts.ask(approvals.READ, READER, approval=polled)
+        fresh = await acts.ask(controller.UPDATE, version="v3.2.1", request_id="u2")
+        required = await acts.rows("SELECT approval FROM audit WHERE outcome = ?", approvals.REQUIRED)
+    states = [read["result"]["state"] for read in (*reads, signed)]  # type: ignore[index]
+    assert states == [approvals.PENDING] * 3 + [approvals.APPROVED] and required.count((polled,)) == 1
+    assert fresh["result"] == {"approval": polled, "said": "Done."}
     assert ran["result"] == {"approval": revoke, "device": "phone1", "revoked": True} and acts.revoked == ["phone1"]
     assert _code(repeat) == "request.reused"
     assert marked["result"] == {"approval": update, "state": approvals.APPROVED} and unasked == []

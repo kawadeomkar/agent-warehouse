@@ -250,7 +250,9 @@ class Controller:
 
         def refused(code: str, subject: str | None = None) -> api.Refused:
             if subject is not None:
-                connection.execute("UPDATE enrolments SET attempts = attempts + 1 WHERE digest = ?", (digest,))
+                connection.execute(
+                    "UPDATE enrolments SET attempts = attempts + 1 WHERE digest = ? AND kind != 'passkey'", (digest,)
+                )
             self.audit(connection, jobs.Act(device, role, ENROL, None, code, None, subject))
             return api.Refused(code)
 
