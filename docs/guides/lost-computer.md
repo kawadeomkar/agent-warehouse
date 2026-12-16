@@ -145,8 +145,8 @@ them as the account, never as root. Where sshd cannot be asked (sudo asks a pass
 Where sshd also takes keys from a program (`AuthorizedKeysCommand`), the run says so: that program may still give the
 key, and is yours to change. A file it cannot read or change, one root owns among them, fails that VM or machine,
 named, and its line to run again keeps `--remove-key`. It refuses, before it starts, a key
-the list still holds, and one this computer's own ssh offers the VMs (run it from a computer that never held the lost
-key). A VM that never had the key is passed over, the run saying that no line there holds it, with nothing changed there
+the list still holds, and one this computer's own ssh offers the VMs, a certificate authority whose certificate it
+offers among them, named (run it from a computer that never held the lost key). A VM that never had the key is passed over, the run saying that no line there holds it, with nothing changed there
 and nothing else run for it. A session that logged in with the key before keeps working until it ends. A stopped
 VM keeps the key, and the run names it with its line: start it in Proxmox, then run that line,
 `aw deploy beta --only configure --remove-key <fingerprint>` for a VM named beta.
@@ -155,7 +155,12 @@ A key `aw status` names that is none of yours was added from the lost computer, 
 same way, one fingerprint a run; one that is yours, add to `vm_ssh_public_keys`. Status reads every file sshd reads for
 the account, asking sshd as root which; on a machine whose sudo asks a password, which status never gives, it reads
 the two files sshd reads by default alone, and its line says so: a file `sshd_config` names elsewhere there, the
-configure reads, as the account, when it takes a key off. The lost
+configure reads, as the account, when it takes a key off. Where sshd cannot say which files it reads, status reads
+those two alone too and says so in a line of its own with sshd's words: an `sshd_config` with a `Match LocalPort`
+block is one, and there the configure reads those two alone too and says so: look in the files `sshd_config` names
+yourself.
+Status reads no `Match` block for an address or `RDomain`, no `AuthorizedKeysCommand`, and a file whose name holds a
+blank as two other files. The lost
 computer was root on the VM, so other accounts' files and more could
 have been changed: where you cannot tell, build the VM again ([Tearing down](destroy.md)).
 

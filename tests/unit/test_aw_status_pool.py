@@ -565,8 +565,10 @@ def test_a_listed_key_missing_from_the_vm_user_s_account_is_said_with_its_config
     """Card G50: the probe reads the account's authorized_keys and compares each listed key by its type and base64;
     one there behind options and under another comment is there, one missing is said by its fingerprint, with the
     configure that puts it there. Card J19: a key line of the files sshd reads that no list names, one added by hand,
-    one in authorized_keys2 and (card J19a) one alone in a third file its sshd -T names, asked as root, each named by
-    its fingerprint and file in one line, with deploy --remove-key's form; every file as it was."""
+    one in authorized_keys2 and (card J19a) one alone in a third file its sshd -T names, each named by its fingerprint
+    and file in one line, with deploy --remove-key's form; every file as it was. The stand-in sshd answers where its
+    stand-in sudo set SUDO_USER, as real sshd answers root alone; that the root parent asks it, for the VM user's
+    account, is test_aw_guest_helper.py's (review 508's H1)."""
     held, gone, own, second, third = (_made_up_key() for _ in range(5))
     alpha = machine(tmp_path / "machines", "alpha")
     (alpha.directory / "authorized-keys-file").write_text(".ssh/authorized_keys .ssh/authorized_keys2 %h/.ssh/third\n")
@@ -597,7 +599,7 @@ def test_a_listed_key_missing_from_the_vm_user_s_account_is_said_with_its_config
     every = f"({by_hand} in .ssh/authorized_keys, {unlisted} in .ssh/authorized_keys2, {alone} in %h/.ssh/third):"
     assert item["level"] == "todo" and f"3 key lines of its account that no list names log in {every}" in item["text"]
     assert "aw deploy alpha --only configure --remove-key <" in item["text"], item
-    # sshd -T asked once, as root (its sudo's), for the account's sessions from the loopback.
+    # sshd -T asked once, under the stand-in sudo, for the account's sessions from the loopback.
     asked = (alpha.directory / "sshd.log").read_text().splitlines()
     assert asked[:2] == ["-T", "-C"] and asked[2].endswith(",host=127.0.0.1,addr=127.0.0.1") and len(asked) == 3
     after = {path.name: (path.read_bytes(), path.stat().st_mtime_ns) for path in (alpha.home / ".ssh").iterdir()}
@@ -609,6 +611,9 @@ def test_the_keys_read_is_said_as_the_account_s_keys_or_as_not_read_and_today_s_
     settings = {"vpn": ""}
     most = [{"file": ".ssh/authorized_keys2", "fingerprint": fingerprint}] * found.UNLISTED_MOST
     not_one = {"unread": "its answer could not be read: its count of key lines past those named is not one"}
+    not_a_line = {
+        "unread": "its answer could not be read: its words of sshd are not a line where the default files were read"
+    }
     for user, keys in (
         (
             {"keys": {"missing": [], "unlisted": most, "unlisted_more": 3}},
@@ -629,6 +634,30 @@ def test_the_keys_read_is_said_as_the_account_s_keys_or_as_not_read_and_today_s_
             {"unread": "its answer could not be read: its key lines are not a list of files and fingerprints"},
         ),
         ({"keys": {"missing": [], "defaults": True}}, {"missing": [], "defaults": True}),
+        (
+            {"keys": {"missing": [], "unlisted": [{"file": "%h/.ssh/clés", "fingerprint": fingerprint}]}},
+            {"missing": [], "unlisted": [{"file": "%h/.ssh/clés", "fingerprint": fingerprint}]},
+        ),
+        (
+            {"keys": {"missing": [], "unlisted": [{"file": "%h/\x1b[2Jkeys", "fingerprint": fingerprint}]}},
+            {"unread": "its answer could not be read: its key lines are not a list of files and fingerprints"},
+        ),
+        (
+            {"keys": {"missing": [], "defaults": True, "sshd_said": "\x1b[31mMatch LocalPort\tstops it\n" + "x" * 200}},
+            {"missing": [], "defaults": True, "sshd_said": "Match LocalPort stops it " + "x" * 94 + "…"},
+        ),
+        (
+            {"keys": {"missing": [], "defaults": True, "sshd_said": ""}},
+            {"missing": [], "defaults": True, "sshd_said": "it said nothing"},
+        ),
+        (
+            {"keys": {"missing": [], "sshd_said": "it named no file"}},
+            not_a_line,
+        ),
+        (
+            {"keys": {"missing": [], "defaults": True, "sshd_said": ["two", "lines"]}},
+            not_a_line,
+        ),
         (
             {"keys": {"missing": [], "defaults": "yes"}},
             {"unread": "its answer could not be read: its mark of the default files is not true or false"},
@@ -656,6 +685,19 @@ def test_the_keys_read_is_said_as_the_account_s_keys_or_as_not_read_and_today_s_
     [said] = [each for each in _said(road, alone) if "no list names" in each]
     only = "; only .ssh/authorized_keys and .ssh/authorized_keys2 were read, as sshd tells root alone which files it"
     assert f"authorized_keys2){only} reads: add each of yours" in said, said
+    # Review 508's M1: where root asked and sshd -T did not answer, a line of its own says so with sshd's words,
+    # whether or not a key line was named, and the line naming one gives no reason of root's.
+    stopped = "'Match LocalPort' in configuration but 'lport' not in connection test specification."
+    unasked = (
+        f"the files sshd reads for its account could not be asked, as sshd -T said {stopped}: only .ssh/authorized_keys"
+        " and .ssh/authorized_keys2 were read for its key lines"
+    )
+    for shown in ({}, {"unlisted": most[:1]}):
+        failed = {"ssh": {"reached": True, "keys": {"missing": [], **shown, "defaults": True, "sshd_said": stopped}}}
+        said = _said(road, failed)
+        assert [each for each in said if each.startswith(unasked)], said
+        assert len([each for each in said if "no list names" in each]) == len(shown), said
+        assert not [each for each in said if "tells root alone" in each], said
     many = {"ssh": {"reached": True, "keys": {"missing": [], "unlisted": most, "unlisted_more": 3}}}
     [said] = [each for each in _said(road, many) if "no list names" in each]
     assert said.startswith("67 key lines of its account that no list names log in (") and ", and 3 more):" in said

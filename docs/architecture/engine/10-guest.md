@@ -308,14 +308,22 @@ aw status's probe (card J19a) asks
 `/usr/sbin/sshd -T -C user=<account>,host=127.0.0.1,addr=127.0.0.1`, one of its programs (`ALLOWED`), which files sshd
 reads for the account (`key_files`, before the fork, in the root parent where there is one), from the loopback as
 `keylines-files` asks with no connection, and reads its answer by the verb's own `said_files` in `lib/claude_vm/guest/helper/keylines_read.py`.
-sshd tells root alone (as anyone else it has no host key to read), so where the probe runs as the account (sudo
+sshd tells root alone (as anyone else it has no host key to read), so where sshd did not answer the two default
+files are read (`KEY_FILES`) and the answer says so (`defaults`), and why: where the probe runs as the account (sudo
 refused it, as on a listed machine whose sudo asks the password status never gives one, or the read job's gate on an
-adopted machine) or sshd names no `AuthorizedKeysFile`, the two default files are read (`KEY_FILES`) and the answer
-says so (`defaults`). A `Match` block for the person's own address is not read, nor an `AuthorizedKeysCommand`. It
-lists, as the VM user in its child, the key lines of those files, and names each line whose key `vm_ssh_public_keys`
+adopted machine), the line naming a key line says sshd tells root alone; where root asked and `sshd -T` failed (a
+`Match LocalPort` block, which `sshd -T` refuses without the `lport` the probe does not give; a configuration it
+rejects; no answer within `SSHD_SECONDS`; no `/usr/sbin/sshd`) or named no `AuthorizedKeysFile`, the answer carries
+sshd's first line (`sshd_said`, `found.py` making it one plain line) and the machine has an `unread` line of its own,
+`status/lines.py`'s `sshd_unasked`, whether or not a key line was named (review 508's M1,
+`tests/unit/test_aw_guest_helper.py`, `tests/unit/test_aw_status_pool.py`). The loopback's `-C` is no session's: a
+`Match Address` or `Host` block for the person's own address, a `Match LocalAddress` or `RDomain` block (sshd -T then
+gives the global value) and an `AuthorizedKeysCommand` are not read. `sshd -T` prints a quoted word of
+`AuthorizedKeysFile` without its quotes, so a file whose name holds a blank is read as two words, two other files, by
+status and `--remove-key` alike (review 508's L2). It lists, as the VM user in its child, the key lines of those files, and names each line whose key `vm_ssh_public_keys`
 does not list by its file, sshd's word for it, and fingerprint (`unlisted`, 64 at most, and `unlisted_more`, how many
 more, counted in one pass); `status/lines.py`'s `unlisted_keys` says them in one line with `--remove-key`'s form, on a
-VM and a listed machine alike, and where the default files were read, that only those two were
+VM and a listed machine alike, and where the probe was not root and read the default files, that only those two were
 (`tests/unit/test_aw_status_pool.py`, `tests/unit/test_aw_status_machines.py`). J13a's `controllers` record, which would name a
 controller's own key line as listed, is not built yet: until it is, a controller's line is named like any other.
 
@@ -1410,8 +1418,9 @@ machine (`runner.shown`, `ssh -G` with the machine's whole line: the product's o
 own `~/.ssh/config`): the agent its `identityagent` names (a path, `${VAR}` or ssh's older `$VAR`, else the run's
 `SSH_AUTH_SOCK`), asked for its keys, and each `identityfile`'s public half; and the authority that signed each
 certificate ssh offers (an `identityfile`'s `-cert.pub`, a `certificatefile`, one the agent holds; `keys.py`'s
-`signer`), since a `cert-authority` line of that key lets this computer in (J17's review 374, finding 9; card J19a); an identity file that is there whose public
-half cannot be read, one named with a token `keys.py` does not expand, a `pkcs11provider`, whose token's keys it cannot
+`signer`), since a `cert-authority` line of that key lets this computer in (J17's review 374, finding 9; card J19a),
+the refusal naming the certificate; an identity file that is there whose public half cannot be read, a certificate
+that is there and cannot be read (review 508's L5), one named with a token `keys.py` does not expand, a `pkcs11provider`, whose token's keys it cannot
 list, or an agent that is there and does not list its keys within `AGENT_SECONDS` (silent, a failure, an answer short,
 malformed or too large, or any socket error but nothing listening, which ssh would mostly take for no agent, though it
 waits on a full backlog and then uses the agent), refuses the key

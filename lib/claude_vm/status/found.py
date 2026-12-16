@@ -17,7 +17,7 @@ import re
 from collections.abc import Callable, Collection
 
 from ..proxmox import tailnet_ipv4
-from ..text import plain_text
+from ..text import one_line, plain_text
 from . import model
 from .lines import REFUSED, github_login_report, tailscale_report
 
@@ -280,9 +280,13 @@ def _part(
 
 
 FINGERPRINT = re.compile(r"SHA256:[A-Za-z0-9+/]{43}\Z")
-# A word of AuthorizedKeysFile as sshd names one (guest/helper/status_probe.py's key_files), and the most it names.
-KEY_FILE = re.compile(r"[!-~]{1,1024}\Z")
 UNLISTED_MOST = 64
+
+
+def _key_file(word: object) -> bool:
+    """Whether word is one word of AuthorizedKeysFile as sshd names one (guest/helper/status_probe.py's key_files):
+    printable, no blank, 1024 characters at most; one_line cleans it again where a line says it."""
+    return isinstance(word, str) and 0 < len(word) <= 1024 and word.isprintable() and " " not in word
 
 
 def _unlisted(given: object) -> list[dict[str, str]]:
@@ -290,8 +294,7 @@ def _unlisted(given: object) -> list[dict[str, str]]:
     if not shape or not all(
         isinstance(one, dict)
         and set(one) == {"file", "fingerprint"}
-        and isinstance(one["file"], str)
-        and KEY_FILE.match(one["file"])
+        and _key_file(one["file"])
         and isinstance(one["fingerprint"], str)
         and FINGERPRINT.match(one["fingerprint"])
         for one in given
@@ -303,8 +306,8 @@ def _unlisted(given: object) -> list[dict[str, str]]:
 def keys_found(part: model.Part) -> model.Record:
     """The probe's keys read (aw status's): the fingerprints of the listed keys the VM user's authorized_keys does not
     hold, and, where any, each key line of the files sshd reads that no list names, by its file and fingerprint, with
-    how many more past UNLISTED_MOST (unlisted_more); defaults where sshd did not name them and
-    lines.KEY_FILES were read."""
+    how many more past UNLISTED_MOST (unlisted_more); defaults where sshd did not answer and lines.KEY_FILES were read,
+    with sshd_said, the first line sshd gave, as one plain line, where the probe was root."""
     missing = part["missing"]
     if not isinstance(missing, list) or not all(isinstance(one, str) and FINGERPRINT.match(one) for one in missing):
         raise ValueError("its keys are not a list of fingerprints")
@@ -315,8 +318,12 @@ def keys_found(part: model.Part) -> model.Record:
     defaults = part.get("defaults", False)
     if type(defaults) is not bool:
         raise ValueError("its mark of the default files is not true or false")
+    said = part.get("sshd_said")
+    if said is not None and (not isinstance(said, str) or not defaults):
+        raise ValueError("its words of sshd are not a line where the default files were read")
     shown = {"unlisted": unlisted, **({"unlisted_more": more} if more else {})} if unlisted else {}
-    return {"missing": list(missing), **shown, **({"defaults": True} if defaults else {})}
+    unasked = {"sshd_said": one_line(said) or "it said nothing"} if said is not None else {}
+    return {"missing": list(missing), **shown, **({"defaults": True} if defaults else {}), **unasked}
 
 
 def ssh_found(

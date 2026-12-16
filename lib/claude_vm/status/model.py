@@ -32,7 +32,7 @@ from ..proxmox import (
 from ..proxmox import proxmox_read_grant as grant
 from ..refs import NAME
 from ..text import and_list, one_line, plural
-from .lines import unlisted_keys
+from .lines import sshd_unasked, unlisted_keys
 
 # What status reads and makes has JSON's shape, not a record's: Proxmox's answers and a VM's (whose root chooses every
 # byte), the settings, what each host found (a host's child sends it back as JSON) and the report --json prints. A value
@@ -1049,6 +1049,9 @@ def _ssh_items(vm: Part, settings: Part, live: bool, now: float) -> list[Record]
         return items
     # The VM user's keys against vm_ssh_public_keys: aw status's alone (found.py's keys_found).
     keys = ssh.get("keys")
+    said = keys.get("sshd_said") if isinstance(keys, dict) else None
+    if said:
+        add("unread", sshd_unasked(str(said)))
     if isinstance(keys, dict) and keys.get("unread"):
         add("unread", f"its account's authorized keys were not read: {keys['unread']}")
     elif isinstance(keys, dict) and keys.get("missing"):
@@ -1062,7 +1065,7 @@ def _ssh_items(vm: Part, settings: Part, live: bool, now: float) -> list[Record]
     if isinstance(keys, dict) and unlisted:
         form = f"aw deploy {name} --only configure --remove-key <fingerprint>{on}"
         line = printed_line(settings, "remove_key", form, name)
-        more, defaults = int(keys.get("unlisted_more") or 0), bool(keys.get("defaults"))
+        more, defaults = int(keys.get("unlisted_more") or 0), bool(keys.get("defaults")) and not said
         add("todo", unlisted_keys(list(unlisted), line, more, defaults))
     unread = ssh.get("unread") or {}
     for part, said in (

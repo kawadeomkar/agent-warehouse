@@ -21,7 +21,7 @@ from ..text import one_line, plain_text
 
 # What a line is said from, as found.py and layer 2 make it; each line reads the facts it names.
 type Facts = Mapping[str, Any]
-# The files sshd reads by default, which the probe reads where sshd names none (guest/helper/status_probe.py's).
+# The files sshd reads by default, which the probe reads where sshd did not answer (guest/helper/status_probe.py's).
 KEY_FILES = (".ssh/authorized_keys", ".ssh/authorized_keys2")
 
 
@@ -108,8 +108,8 @@ def checkouts_unnamed(configure_command: str) -> str:
 def unlisted_keys(found: list[Mapping[str, str]], remove_command: str, more: int = 0, defaults: bool = False) -> str:
     """The one line of a machine whose account's files hold key lines that vm_ssh_public_keys does not list, found,
     each by its fingerprint and file, and more not named: that each is the person's to read, which to list, and
-    remove_command, the form of the line that takes one off; defaults, where sshd named no files and KEY_FILES were
-    read. A command that ends the line has no full stop."""
+    remove_command, the form of the line that takes one off; defaults, where sshd did not answer as the probe was not
+    root and KEY_FILES were read. A command that ends the line has no full stop."""
     count = len(found) + more
     named = ", ".join(f"{each['fingerprint']} in {each['file']}" for each in found)
     named += f", and {more} more" if more else ""
@@ -119,6 +119,15 @@ def unlisted_keys(found: list[Mapping[str, str]], remove_command: str, more: int
     return (
         f"{lines} of its account that no list names {verb} in ({named}){only}: add each of yours to"
         f" vm_ssh_public_keys, and take any other off with {remove_command}"
+    )
+
+
+def sshd_unasked(said: str) -> str:
+    """The one line of a machine whose root asked sshd -T which files it reads for the account and had no answer, said,
+    sshd's first line: that KEY_FILES alone were read for its key lines, whatever else they held."""
+    return (
+        f"the files sshd reads for its account could not be asked, as sshd -T said {said}: only"
+        f" {' and '.join(KEY_FILES)} were read for its key lines"
     )
 
 

@@ -41,6 +41,7 @@ APT_GET = "/usr/bin/apt-get"
 # §16.10
 KEY_FILES = (".ssh/authorized_keys", ".ssh/authorized_keys2")
 UNLISTED_MOST = 64
+SAID_MOST = 512
 INST = re.compile(r"^Inst (\S+) .*\(([^)]*)\)")
 # §7.7
 SECURE_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/snap/bin"
@@ -500,20 +501,25 @@ def _key_of(line: str) -> tuple[str, str] | None:
     return rest[0], rest[1]
 
 
-def key_files(account: str) -> dict[str, Any]:
+def key_files(account: str, root: bool) -> dict[str, Any]:
     """The words of AuthorizedKeysFile sshd -T says for the account's sessions from the loopback, asked as whoever
-    the probe is, since sshd tells root alone; where it said none, KEY_FILES, with defaults true."""
+    the probe is, since sshd tells root alone; where sshd did not answer, KEY_FILES, with defaults true, and, where
+    root asked, sshd_said, the first line it gave."""
     said = run([SSHD, "-T", "-C", spec_for(account, None)], timeout=SSHD_SECONDS)
     words = said_files(said["stdout"]).get("files") if said["rc"] == 0 else None
-    return {"files": list(words)} if isinstance(words, list) else {"files": list(KEY_FILES), "defaults": True}
+    if isinstance(words, list):
+        return {"files": list(words)}
+    lines = [line for line in said["stderr"].splitlines() if line.strip()] if said["rc"] else ["it named no file"]
+    first = lines[0][:SAID_MOST] if lines else f"it ended with exit {said['rc']} and said nothing"
+    return {"files": list(KEY_FILES), "defaults": True, **({"sshd_said": first} if root else {})}
 
 
 def authorized(asked: dict[str, Any], home: str) -> dict[str, Any]:
     """The keys of asked's list, "<type> <base64>" each, that no line of the user's authorized_keys lets in as sshd
     reads it (_key_of), by their SHA256 fingerprints, compared by type and base64 alone: a file that is not there holds
-    none; and each key line of the files asked's sshd names (key_files'; KEY_FILES, defaults, where none) whose key the
-    list does not hold, by its file and fingerprint, UNLISTED_MOST at most, with how many more (unlisted_more) where
-    there are, and defaults where only KEY_FILES were read. Only aw status asks it."""
+    none; and each key line of the files asked's sshd names (key_files') whose key the list does not hold, by its file
+    and fingerprint, UNLISTED_MOST at most, with how many more (unlisted_more) where there are, and defaults and
+    sshd_said as key_files gives them where sshd did not answer. Only aw status asks it."""
     try:
         with open(os.path.join(home, ".ssh", "authorized_keys"), "rb") as handle:
             text = handle.read(1 << 20).decode("utf-8", "replace")
@@ -550,6 +556,7 @@ def authorized(asked: dict[str, Any], home: str) -> dict[str, Any]:
         "unlisted": entries[:UNLISTED_MOST],
         **({"unlisted_more": more} if more > 0 else {}),
         **({"defaults": True} if sshd.get("defaults") else {}),
+        **({"sshd_said": sshd["sshd_said"]} if "sshd_said" in sshd else {}),
     }
 
 
@@ -673,7 +680,7 @@ def probe(asked: dict[str, Any], say: Callable[[dict[str, Any]], None] | None = 
     entry = pwd.getpwnam(asked["user"]) if root else None
     if "keys" in asked:
         account = entry.pw_name if entry is not None else pwd.getpwuid(os.getuid()).pw_name
-        asked = {**asked, "keys": {**asked["keys"], "sshd": key_files(account)}}
+        asked = {**asked, "keys": {**asked["keys"], "sshd": key_files(account, root)}}
     if entry is not None and entry.pw_uid != 0:
         read_end, write_end = os.pipe()
         pid = os.fork()

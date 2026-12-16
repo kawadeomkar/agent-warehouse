@@ -261,36 +261,64 @@ def test_the_keys_offered_are_the_agent_s_the_identity_file_s_and_the_default_fi
         assert keys.agent_keys(str(short / "work.pub")) is None
 
 
-def _certificate(seed: int, authority: int) -> str:
-    """An ed25519 certificate's line of the key of seed, signed by the key of authority as PROTOCOL.certkeys lays one
-    out, its signature made up."""
-    kind = b"ssh-ed25519-cert-v01@openssh.com"
-    blob = _string(kind) + _string(bytes(32)) + _blob(seed)[len(_string(b"ssh-ed25519")) :]
+# Each certificate type's fields between its nonce and its serial, by their names in PROTOCOL.certkeys.
+LAYOUTS = {
+    "ssh-ed25519-cert-v01@openssh.com": ("pk",),
+    "ssh-rsa-cert-v01@openssh.com": ("e", "n"),
+    "ssh-dss-cert-v01@openssh.com": ("p", "q", "g", "y"),
+    "ecdsa-sha2-nistp256-cert-v01@openssh.com": ("curve", "public_key"),
+    "ecdsa-sha2-nistp384-cert-v01@openssh.com": ("curve", "public_key"),
+    "ecdsa-sha2-nistp521-cert-v01@openssh.com": ("curve", "public_key"),
+    "sk-ecdsa-sha2-nistp256-cert-v01@openssh.com": ("curve", "public_key", "application"),
+    "sk-ssh-ed25519-cert-v01@openssh.com": ("pk", "application"),
+}
+
+
+def _certificate(seed: int, authority: int, kind: str = "ssh-ed25519-cert-v01@openssh.com") -> str:
+    """A certificate's line of kind, its key's fields made from seed, signed by the key of authority as
+    PROTOCOL.certkeys lays one out, its signature made up."""
+    fields = b"".join(_string(bytes((seed + at) % 256 for at in range(32)) + name.encode()) for name in LAYOUTS[kind])
+    blob = _string(kind.encode()) + _string(bytes(32)) + fields
     blob += struct.pack(">QI", 1, 1) + _string(b"id") + _string(_string(b"dev")) + struct.pack(">QQ", 0, 2**64 - 1)
     blob += _string(b"") * 3 + _string(_blob(authority)) + _string(b"signature")
-    return f"{kind.decode()} {base64.b64encode(blob).decode()}"
+    return f"{kind} {base64.b64encode(blob).decode()}"
 
 
 def test_a_certificate_s_authority_is_this_computer_s_own_key(tmp_path, monkeypatch) -> None:
     """J17's review 374, finding 9 (card J19a): a cert-authority line lets this computer in by a certificate its ssh
-    offers, so the authority's key is this computer's own, refused as one it offers: the certificate an identity's
-    -cert.pub, a certificatefile ssh -G names or the agent's; a key that is no certificate, or one cut short, names
-    none."""
+    offers, so the authority's key is this computer's own, refused as one it offers, the certificate named: an
+    identity's -cert.pub, a certificatefile ssh -G names or the agent's; each type's layout read (review 508's L4); a
+    key that is no certificate, or one cut short, names none; one there that cannot be read, or named by a token not
+    expanded, refuses as an unread identity does (review 508's L5)."""
     home = tmp_path / "person"
     (home / ".ssh").mkdir(parents=True)
-    (home / ".ssh" / "id_ed25519-cert.pub").write_text(_certificate(A, B) + " me\n")
+    own = home / ".ssh" / "id_ed25519-cert.pub"
+    own.write_text(_certificate(A, B) + " me\n")
     named = tmp_path / "work-cert.pub"
     named.write_text(_certificate(A, C) + "\n")
-    blob = base64.b64decode(_certificate(A, B).split()[1])
-    assert keys.signer(blob) == _fingerprint(B)
+    for kind in LAYOUTS:
+        blob = base64.b64decode(_certificate(A, B, kind).split()[1])
+        assert keys.signer(blob) == _fingerprint(B), kind
     assert keys.signer(_blob(A)) is None and keys.signer(blob[:-20]) is None
     env = {"HOME": str(home)}
     assert keys.offered(env) == {_fingerprint(B)}
     assert keys.offered(env, shown={"certificatefile": [str(named)]}) == {_fingerprint(C)}
+    refused = keys.refusal(_fingerprint(B), [], env)
+    assert refused is not None and f"each machine (it signed the certificate {own}, which ssh offers)" in refused
     monkeypatch.setattr(keys, "agent_keys", lambda _path: (base64.b64decode(_certificate(A, 9).split()[1]),))
     assert keys.fingerprint_of(_blob(9)) in keys.offered({"SSH_AUTH_SOCK": "agent"})
+    refused = keys.refusal(keys.fingerprint_of(_blob(9)), [], {"SSH_AUTH_SOCK": "agent"})
+    assert refused is not None and "(it signed a certificate the agent $SSH_AUTH_SOCK names holds," in refused
+    monkeypatch.setattr(keys, "agent_keys", lambda _path: None)
+    own.unlink()
+    own.mkdir()
+    found = keys.offered_by(env, {"identityfile": ["~/.ssh/id_ed25519"], "certificatefile": ["~/.ssh/%C-cert.pub"]})
+    assert found.unread == (
+        "the certificate file ~/.ssh/%C-cert.pub",
+        f"the certificate {own}, which could not be read",
+    )
     refused = keys.refusal(_fingerprint(B), [], env)
-    assert refused is not None and "or it signed a certificate of either)" in refused, refused
+    assert refused is not None and f"{own}, which could not be read" in refused, refused
 
 
 def test_the_keys_offered_are_the_ones_ssh_shows_it_uses(tmp_path) -> None:
