@@ -449,7 +449,7 @@ def test_cancel_and_a_followed_log_are_the_job_s_own_calls_and_every_other_verb_
     logged = Fake([_event(1), _ended("succeeded")])
     assert _asked(tmp_path, "logs", {"job": JOB, "follow": True, "save": False}, logged)[0] == EXITS["done"]
     assert logged.calls == [(follow.FOLLOW, {"id": JOB, "after": 0})]
-    for verb, values in (("status", {}), ("logs", {"job": JOB}), ("cancel", {}), ("settings", {}), ("code", {})):
+    for verb, values in (("release", {}), ("logs", {"job": JOB}), ("cancel", {}), ("settings", {}), ("code", {})):
         got, _, err, opened = _asked(tmp_path, verb, values, Fake([]))
         command = f"aw {verb}"
         assert (got, opened) == (EXITS["refused"], [])
@@ -467,8 +467,8 @@ def test_a_refusal_an_unreachable_or_skewed_controller_a_stop_and_a_lost_follow_
         f" (job {JOB} holds it)\n"
     )
     unknown = transport.Answered("method.unknown", "no such method", {})
-    got, _, err, _ = _asked(tmp_path, "release", {}, Fake([], answers={"release": unknown}))
-    assert err == f"error: the controller {CONTROLLER}, release 3.1.0, does not run aw release: nothing was run\n"
+    got, _, err, _ = _asked(tmp_path, "login", {}, Fake([], answers={"login": unknown}))
+    assert err == f"error: the controller {CONTROLLER}, release 3.1.0, does not run aw login: nothing was run\n"
     got, _, err, _ = _asked(tmp_path, "login", {}, transport.Lost("Connection refused"))
     facts = {"controller": CONTROLLER, "address": ADDRESS, "why": "Connection refused"}
     assert (got, err) == (EXITS["refused"], transport.UNREACHABLE.format(**facts) + "\n")
@@ -857,7 +857,9 @@ def test_the_client_imports_nothing_the_add_on_s_group_brings() -> None:
         f"sys.path.insert(0, {str(REPO / 'lib')!r})\n"
         "for name in ('fido2', 'segno', 'starlette', 'uvicorn', 'pydantic'):\n"
         "    sys.modules[name] = None\n"
-        "import claude_vm.control.client.remote, claude_vm.control.client.follow\n"
+        "import claude_vm.control.client.remote, claude_vm.control.client.follow, claude_vm.control.client.status\n"
+        "import claude_vm.status.model, claude_vm.status.hosts, claude_vm.status.engine, claude_vm.tui.status\n"
+        "import claude_vm.cli.status_inputs\n"
     )
     done = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True, check=False)
     assert done.returncode == 0, done.stderr

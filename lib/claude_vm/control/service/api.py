@@ -81,7 +81,7 @@ ERRORS: Final[Mapping[str, Error]] = {
     "agents.unnamed": Error(
         ARGUMENTS,
         "deploy creates the VMs named, and none were: name them. The default VM is never implied for an agent's device:"
-        " at a terminal, aw deploy makes it. Without names, only='configure' or 'ssh-config' and check reach every VM"
+        " a person makes it at a terminal. Without names, only='configure' or 'ssh-config' and check reach every VM"
         " this project created, and only='template' builds the template",
     ),
     "store.sealed": Error(SEALED, "the store is sealed"),

@@ -73,6 +73,7 @@ OPERATIONS = sorted(
         approvals.READ,
         signins.START,
         signins.COMPLETE,
+        status_read.SHOWN,
         *names.JOB_KINDS,
     }
 )
