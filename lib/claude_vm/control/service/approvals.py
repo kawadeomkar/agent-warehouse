@@ -98,6 +98,7 @@ class Reason(enum.StrEnum):
     START = "start"
     REPOSITORIES = "repositories"
     PUSH = "push"
+    DEVICE = "device"
 
 
 @dataclass(frozen=True)
@@ -191,6 +192,46 @@ class Machine:
 
 Machines = Callable[[str, Mapping[str, object]], Awaitable[Sequence[Machine]]]
 Read = Callable[[], Awaitable[Fleet]]
+ACTS: Final = "control"
+
+
+@dataclass(frozen=True)
+class Act:
+    """An act of the service's own on the list, run once its approval is given: check, in the approval's
+    transaction, the refusal's code that stops it, None where it may run; run, after that transaction, its answer."""
+
+    check: Callable[[Mapping[str, object], sqlite3.Connection], str | None]
+    run: Callable[[Mapping[str, object], api.Caller], Awaitable[Mapping[str, object]]]
+
+
+@dataclass(frozen=True)
+class Asserted:
+    """A passkey's assertion that fido2 verified: the passkey's ID, the counter it gives and the one stored, and its
+    user presence and verification and backup flags."""
+
+    passkey: bytes
+    counter: int
+    last: int
+    verified: bool
+    backed_up: bool
+
+
+def counted(asserted: Asserted) -> tuple[str, str | None] | None:
+    """The refusal of an assertion verified, its code and detail: presence and verification both required, then a
+    counter that rises, or 0 where 0 is stored; None where it passes."""
+    if not asserted.verified:
+        return "assertion.invalid", "user presence and verification are both required"
+    if not (asserted.counter == 0 and asserted.last == 0) and asserted.counter <= asserted.last:
+        return COUNTER, f"stored {asserted.last}, assertion {asserted.counter}"
+    return None
+
+
+def keep_counter(asserted: Asserted, connection: sqlite3.Connection) -> None:
+    """The passkey's counter and backup flag stored as the assertion gives them."""
+    connection.execute(
+        "UPDATE passkeys SET counter = ?, backed_up = ? WHERE id = ?",
+        (asserted.counter, int(asserted.backed_up), asserted.passkey),
+    )
 
 
 def listed(verb: str | None, arguments: Mapping[str, object], fleet: Fleet) -> Reason | None:
@@ -250,7 +291,9 @@ def _sweep(now: int, connection: sqlite3.Connection) -> None:
     connection.execute("DELETE FROM approvals WHERE state = ? AND expires_at <= ?", (PENDING, now))
 
 
-def _usable(connection: sqlite3.Connection) -> list[tuple[bytes, bytes, int, int]]:
+def usable(connection: sqlite3.Connection) -> list[tuple[bytes, bytes, int, int]]:
+    """The passkeys that may sign, each ID, credential, counter and device's row: a computer's not revoked, of a
+    device not revoked."""
     return [
         (bytes(row[0]), bytes(row[1]), row[2], row[3])
         for row in connection.execute(
@@ -314,6 +357,7 @@ class Approvals:
         self.clock = clock
         self.ttl = ttl
         self.fleet = fleet
+        self.acts: dict[str, Act] = {}
         self._registrations: dict[str, tuple[str, Mapping[str, object], int]] = {}
 
     @functools.cached_property
@@ -342,6 +386,20 @@ class Approvals:
         """The page an approval is approved on, by its ID."""
         return f"{self.origin}{PAGE}{approval}"
 
+    def act(
+        self, method: str, act: Act, own: Mapping[str, api.Own], refusals: Mapping[str, api.Error]
+    ) -> api.Operation:
+        """The operation of an act on the list: its arguments own and a request_id, each ask answered as gate answers
+        a listed job's, and run by approval.approve once its approval is given."""
+        self.acts[method] = act
+
+        async def asked(arguments: Mapping[str, object], caller: api.Caller) -> object:
+            given = {name: value for name, value in arguments.items() if name != jobs.REQUEST_ID}
+            return await self._ask(method, ACTS, given, str(arguments[jobs.REQUEST_ID]), caller, Reason.DEVICE)
+
+        taken = {**own, jobs.REQUEST_ID: api.Own("value", api._ID.fullmatch, True)}
+        return api.Operation(method, None, asked, refusals, taken)
+
     async def gate(
         self, method: str, verb: str | None, given: Mapping[str, object], request: str, caller: api.Caller
     ) -> Mapping[str, object] | None:
@@ -350,7 +408,18 @@ class Approvals:
         reason = listed(verb, given, await self.fleet() if reads(verb, given) else UNREAD)
         if reason is None or verb is None:
             return None
-        machines = tuple(await self.machines(verb, given))
+        return await self._ask(method, verb, given, request, caller, reason)
+
+    async def _ask(
+        self,
+        method: str,
+        verb: str,
+        given: Mapping[str, object],
+        request: str,
+        caller: api.Caller,
+        reason: Reason,
+    ) -> Mapping[str, object]:
+        machines = () if reason is Reason.DEVICE else tuple(await self.machines(verb, given))
         asked = _Asked(method, verb, dict(given), request, caller, machines, reason)
         approval, nonce = secrets.token_hex(16), secrets.token_bytes(NONCE)
         answer = await self.store.write(functools.partial(self._requested, asked, approval, nonce, self.clock()))
@@ -367,7 +436,7 @@ class Approvals:
             UserVerificationRequirement,
         )
 
-        row, held = await self.store.read(lambda connection: (_device(device, connection), _usable(connection)))
+        row, held = await self.store.read(lambda connection: (_device(device, connection), usable(connection)))
         if row is None or row[2] is not None or row[1] != APPROVER:
             raise ValueError("no computer of that name to hold a passkey")
         user = PublicKeyCredentialUserEntity(name=device, id=secrets.token_bytes(USER_ID), display_name=device)
@@ -383,10 +452,16 @@ class Approvals:
         self._registrations[registration] = (device, state, now + self.ttl)
         return registration, dict(options)["publicKey"]
 
-    async def enrolled(self, registration: str, response: str) -> bytes:
+    async def enrolled(
+        self,
+        registration: str,
+        response: str,
+        within: Callable[[str, sqlite3.Connection], str | None] | None = None,
+    ) -> bytes:
         """The passkey of a registration's response, as it arrived, stored with its device, counter and backup flags:
         its credential ID; ValueError where the registration is unknown or expired, the response is not verified or
-        says crossOrigin, the passkey is enrolled already, or the device may no longer hold one."""
+        says crossOrigin, the passkey is enrolled already, the device may no longer hold one, or within, given the
+        device in the storing transaction, says why not."""
         from fido2.webauthn import RegistrationResponse
 
         device, state, expires = self._registrations.pop(registration, ("", {}, 0))
@@ -401,7 +476,7 @@ class Approvals:
             raise ValueError("no credential in the registration")
         row = (bytes(credential.credential_id), bytes(credential), data.counter)
         flags = (int(data.is_backup_eligible()), int(data.is_backed_up()))
-        refused = await self.store.write(functools.partial(_stored, device, row, flags, self.clock()))
+        refused = await self.store.write(functools.partial(_stored, device, row, flags, self.clock(), within))
         if refused is not None:
             raise ValueError(refused)
         return row[0]
@@ -450,8 +525,35 @@ class Approvals:
         answer = await self.store.write(check)
         if isinstance(answer, api.Refused):
             raise answer
+        act = self.acts.get(answer.method)
+        if act is not None:
+            return {APPROVAL: approval, **await act.run(answer.given, answer.caller)}
         launched = await made.launch(job, answer.method, answer.given, answer.approved)
         return {APPROVAL: approval, **made.followed(launched, answer.asked, answer.caller)}
+
+    def asserted(
+        self, response: str, challenge: bytes, held: Mapping[bytes, tuple[bytes, int]]
+    ) -> Asserted | tuple[str, str]:
+        """The assertion of response, as it arrived, verified by fido2 for challenge against held (each passkey's
+        credential and stored counter), user verification required and crossOrigin refused; else the refusal's
+        code and detail."""
+        from fido2.utils import websafe_encode
+        from fido2.webauthn import AuthenticationResponse, UserVerificationRequirement
+
+        try:
+            given = AuthenticationResponse.from_dict(_parsed(response))
+        except Exception:
+            return "assertion.invalid", "the response is not a WebAuthn assertion"
+        if given.response.client_data.cross_origin is not False:
+            return "assertion.invalid", "the assertion was made in a frame of another site"
+        fido = {"challenge": websafe_encode(challenge), "user_verification": UserVerificationRequirement.REQUIRED}
+        try:
+            found = self.server.authenticate_complete(fido, [_credential(one) for one, _ in held.values()], given)
+        except ValueError as error:
+            return "assertion.invalid", str(error)
+        flags, passkey = given.response.authenticator_data, bytes(found.credential_id)
+        present = flags.is_user_present() and flags.is_user_verified()
+        return Asserted(passkey, flags.counter, held[passkey][1], present, flags.is_backed_up())
 
     def _requested(
         self, asked: _Asked, approval: str, nonce: bytes, now: int, connection: sqlite3.Connection
@@ -523,9 +625,6 @@ class Approvals:
         connection: sqlite3.Connection,
         capped: jobs.Capped | None = None,
     ) -> _Admitted | api.Refused:
-        from fido2.utils import websafe_encode
-        from fido2.webauthn import AuthenticationResponse, UserVerificationRequirement
-
         _sweep(now, connection)
         role = None if caller.role is None else str(caller.role)
         approver = _device(caller.device, connection)
@@ -556,43 +655,34 @@ class Approvals:
         wrong = _typed(kept, typed)
         if wrong is not None:
             return refused(wrong)
-        held = {passkey: (credential, counter) for passkey, credential, counter, _ in _usable(connection)}
-        try:
-            given = AuthenticationResponse.from_dict(_parsed(response))
-        except Exception:
-            return refused("assertion.invalid", "the response is not a WebAuthn assertion")
-        if given.response.client_data.cross_origin is not False:
-            return refused("assertion.invalid", "the assertion was made in a frame of another site")
-        fido = {
-            "challenge": websafe_encode(challenge_of(bytes(nonce), digest)),
-            "user_verification": UserVerificationRequirement.REQUIRED,
-        }
-        try:
-            found = self.server.authenticate_complete(fido, [_credential(one) for one, _ in held.values()], given)
-        except ValueError as error:
-            return refused("assertion.invalid", str(error))
+        held = {passkey: (credential, counter) for passkey, credential, counter, _ in usable(connection)}
+        verified = self.asserted(response, challenge_of(bytes(nonce), digest), held)
+        if not isinstance(verified, Asserted):
+            return refused(*verified)
         connection.execute("UPDATE approvals SET nonce = ? WHERE id = ?", (fresh, approval))
-        flags = given.response.authenticator_data
-        if not (flags.is_user_present() and flags.is_user_verified()):
-            return refused("assertion.invalid", "user presence and verification are both required")
-        passkey = bytes(found.credential_id)
-        new, last = flags.counter, held[passkey][1]
-        if not (new == 0 and last == 0) and new <= last:
-            return refused(COUNTER, f"stored {last}, assertion {new}", passkey)
-        connection.execute(
-            "UPDATE passkeys SET counter = ?, backed_up = ? WHERE id = ?", (new, int(flags.is_backed_up()), passkey)
-        )
+        wrong = counted(verified)
+        if wrong is not None:
+            return refused(*wrong, verified.passkey if wrong[0] == COUNTER else None)
+        keep_counter(verified, connection)
+        passkey, new, last = verified.passkey, verified.counter, verified.last
         asking = api.Caller(frozenset(), None, Role(asker), name)
         own = jobs.owned(kept["arguments"])
-        refusal = made.admitted(job, kept["method"], own, request, asking, approval, connection, capped)
-        if refusal is not None:
-            return refusal
+        act = self.acts.get(kept["method"])
+        if act is not None:
+            stopped = act.check(own, connection)
+            if stopped is not None:
+                return refused(stopped)
+        else:
+            refusal = made.admitted(job, kept["method"], own, request, asking, approval, connection, capped)
+            if refusal is not None:
+                return refusal
         connection.execute(
             "UPDATE approvals SET state = ?, consumed_at = ?, passkey = ? WHERE id = ?",
             (CONSUMED, now, passkey, approval),
         )
         detail = f"counter {last} to {new}"
-        self.audit(connection, jobs.Act(device, role, APPROVE, job, APPROVED, approval, subject(passkey), detail))
+        made_job = None if act is not None else job
+        self.audit(connection, jobs.Act(device, role, APPROVE, made_job, APPROVED, approval, subject(passkey), detail))
         given_job = dict(own)
         if kept["verb"] in TYPED:
             given_job[CONFIRM] = ",".join(one["name"] for one in kept["machines"])
@@ -628,7 +718,7 @@ def _shown(
         (approval, PENDING, now),
     ).fetchone()
     kept = None if row is None else (row[0], bytes(row[1]), bytes(row[2]), row[3])
-    return _device(device, connection), kept, _usable(connection)
+    return _device(device, connection), kept, usable(connection)
 
 
 def _operation(approval: str, connection: sqlite3.Connection) -> tuple[str] | None:
@@ -649,11 +739,19 @@ def _own(
 
 
 def _stored(
-    device: str, row: tuple[bytes, bytes, int], flags: tuple[int, int], now: int, connection: sqlite3.Connection
+    device: str,
+    row: tuple[bytes, bytes, int],
+    flags: tuple[int, int],
+    now: int,
+    within: Callable[[str, sqlite3.Connection], str | None] | None,
+    connection: sqlite3.Connection,
 ) -> str | None:
     found = _device(device, connection)
     if found is None or found[2] is not None or found[1] != APPROVER:
         return "no computer of that name to hold a passkey"
+    stopped = None if within is None else within(device, connection)
+    if stopped is not None:
+        return stopped
     if connection.execute("SELECT 1 FROM passkeys WHERE id = ?", (row[0],)).fetchone() is not None:
         return "a passkey enrolled already"
     connection.execute(

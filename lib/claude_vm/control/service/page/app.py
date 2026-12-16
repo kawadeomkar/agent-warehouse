@@ -16,7 +16,7 @@ from claude_vm.control.keys.service import DEVICE_METHODS, ERRORS, INPUT_PUT, PU
 from claude_vm.control.service import api
 from claude_vm.control.service.audit import ADMITTED
 from claude_vm.control.service.jobs import FOLLOW, UNKNOWN
-from claude_vm.control.service.page import guard, session, stream
+from claude_vm.control.service.page import ceremony, guard, session, stream
 
 if TYPE_CHECKING:
     import jinja2
@@ -25,6 +25,7 @@ if TYPE_CHECKING:
 
     from claude_vm.control.service.admission import Admission
     from claude_vm.control.service.jobs import Jobs
+    from claude_vm.control.service.passkeys import Passkeys
 
 TEMPLATES: Final = Path(__file__).parent / "templates"
 BODY_MOST: Final = 1 << 16
@@ -51,7 +52,7 @@ class Keys(Protocol):
 class Page:
     """What the page serves from: the control VM's full name, the API, admission, the jobs, the key holder, the audit
     trail's act for what the page serves itself, whois, the stream's heartbeat in seconds, the fault hook given each
-    failure behind a value handed on, and the streams open."""
+    failure behind a value handed on, the streams open, and the passkeys' ceremonies, none served where None."""
 
     name: str
     api: api.Api
@@ -63,6 +64,7 @@ class Page:
     heartbeat: float = stream.HEARTBEAT
     fault: Callable[[str, BaseException], None] | None = None
     streams: stream.Streams = field(default_factory=stream.Streams)
+    passkeys: Passkeys | None = None
 
 
 def refusal(code: str) -> dict[str, object]:
@@ -205,6 +207,8 @@ def application(page: Page) -> guard.App:
         ),
         Route("/jobs/{job_id}/events", events, methods=["GET"]),
     ]
+    if page.passkeys is not None:
+        routes.extend(ceremony.routes(page, page.passkeys, caller_of, posted))
     app = Starlette(routes=routes, max_body_size=BODY_MOST)
     app.state.templates = Jinja2Templates(env=environment())
     return guard.Guard(app, page.name, page.whois, page.admission.node)

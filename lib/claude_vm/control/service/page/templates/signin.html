@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block main %}
+<div class="card center">
+  <h1>Sign in to your fleet</h1>
+  <p class="muted">Use this device's passkey.</p>
+  <button class="btn primary wide" type="button" id="go"{% if not holds %} disabled{% endif %}>Sign in with passkey</button>
+  <p class="small muted">This device: {{ device }}, reached over your tailnet.</p>
+  <p class="warnline bad" id="said" role="alert" hidden></p>
+</div>
+{% if not holds %}
+<p class="note">No passkey on this device yet? Add it from the Controller page of a signed-in device, or at your computer.</p>
+<div class="cline"><code>aw control --add-device</code><button class="copy" type="button" data-copy="aw control --add-device">Copy</button></div>
+{% endif %}
+{% endblock %}
