@@ -33,6 +33,7 @@ from aw_kit import Guard
 
 from claude_vm.cli import dispatch
 from claude_vm.control.client import follow, remote, state, transport
+from claude_vm.control.service import api
 from claude_vm.fleet import paths, record
 from claude_vm.runs import locks
 from claude_vm.schema.words import EXITS, VERBS
@@ -466,6 +467,10 @@ def test_a_refusal_an_unreachable_or_skewed_controller_a_stop_and_a_lost_follow_
     assert err == "error: the controller refused aw destroy: a lock the request takes is held by another run" + (
         f" (job {JOB} holds it)\n"
     )
+    busy = transport.Answered(api.BUSY, api.ERRORS[api.BUSY].message, {})
+    got, _, err, _ = _asked(tmp_path, "deploy", {"names": ["a"]}, Fake([], answers={"deploy": busy}))
+    assert (got, err) == (EXITS["refused"], f"error: the controller refused aw deploy: {busy.message}\n")
+    assert busy.message.startswith("the controller is busy switching to another release")
     unknown = transport.Answered("method.unknown", "no such method", {})
     got, _, err, _ = _asked(tmp_path, "login", {}, Fake([], answers={"login": unknown}))
     assert err == f"error: the controller {CONTROLLER}, release 3.1.0, does not run aw login: nothing was run\n"

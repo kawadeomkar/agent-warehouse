@@ -52,7 +52,7 @@ from claude_vm.control.job import exit as after
 from claude_vm.control.job import main, units
 from claude_vm.control.keys.client import Keys
 from claude_vm.control.service import jobs, starter
-from claude_vm.control.service.api import Refused
+from claude_vm.control.service.api import BUSY, Refused
 from claude_vm.runs import children, rundir
 from claude_vm.runs import job as runs
 from claude_vm.runs.attached import STOP_GRACE
@@ -779,6 +779,24 @@ async def test_the_service_hands_no_folder_from_a_jobs_folder_its_group_can_reac
             await units_.start(JOB, state / JOB, KIND, {})
     state.chmod(starter.JOBS_MODE)
     assert stat.S_IMODE(state.stat().st_mode) == starter.JOBS_MODE
+
+
+@pytest.mark.anyio
+async def test_a_stopped_job_socket_refuses_the_start_as_a_busy_controller_and_holds_the_job_no_longer(
+    tmp_path: Path, short: Path
+) -> None:
+    """X21's finding 2: the updater stops the job socket across its switch, its file then gone (RemoveOnStop=yes) or,
+    where one is left, refusing; either connect is the controller busy, never a start that may have happened, so the
+    job is alive no longer at once and its locks free for the start asked again."""
+    state, _ = _state(tmp_path)
+    state.chmod(starter.JOBS_MODE)
+    with socket.socket(socket.AF_UNIX) as left:
+        left.bind(str(short / "left.sock"))
+        for path in (short / "gone.sock", short / "left.sock"):
+            units_ = starter.Units(folder=state, path=path, keys=short / "keys.sock")
+            with pytest.raises(Refused) as refused:
+                await units_.start(JOB, state / JOB, KIND, {})
+            assert refused.value.code == BUSY and not await units_.alive(JOB), path.name
 
 
 @pytest.mark.anyio

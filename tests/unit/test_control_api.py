@@ -336,6 +336,7 @@ CLASSES = {
     "approval.required": api.APPROVAL,
     "agents.cap": api.LIVE,
     "agents.unnamed": api.ARGUMENTS,
+    "controller.busy": api.LIVE,
     "store.sealed": api.SEALED,
     "internal": api.INTERNAL,
 }

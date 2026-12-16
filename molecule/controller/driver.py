@@ -5,8 +5,9 @@ prepare.yml runs `driver.py release <container>`: a release of this checkout amo
 alone (its lib/, its signers file, and an environment of this checkout's interpreter with the packages the add-on's
 programs import), and the agents' bridge. side_effect.yml runs `driver.py stop` and `driver.py resume` around a run
 that stops. verify.yml runs `driver.py verify <container>`: one line of JSON, the cases that failed among it, and exit 0
-only where none did. Its last case updates twice, each time to a release it signs and keeps there, then once to one
-whose install adds a file, which the updater refuses.
+only where none did. Its last case updates twice, each time to a release it signs in a repository there, which the
+updater fetches and builds itself (uv's own from PyPI, the interpreter this checkout's), a job started at the first
+switch refused as a busy controller, then once to one whose install adds a file, which the updater refuses.
 """
 
 from __future__ import annotations
@@ -28,7 +29,7 @@ from claude_vm.control import install, names
 from claude_vm.control.client import jump as client_jump
 from claude_vm.control.client import state as client_state
 from claude_vm.control.keys.service import STATUS
-from claude_vm.control.service import keyfiles
+from claude_vm.control.service import api, keyfiles
 from claude_vm.control.service import store as service_store
 from claude_vm.control.updater import updater
 
@@ -125,12 +126,12 @@ ASK = (
     "import json, socket, sys\n"
     "path, line = sys.argv[1], sys.argv[2]\n"
     "s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)\n"
-    "s.settimeout(120)\n"
+    "s.settimeout(1200)\n"
     "s.connect(path)\n"
     "s.sendall(line.encode() + b'\\n')\n"
     "print(s.makefile('rb').readline(1 << 20).decode().strip())\n"
 )
-# L17a: two releases after the first, each signed here by SIGNING under PRINCIPAL and kept beside it
+# L17a, L15a: two releases after the first, signed here by SIGNING under PRINCIPAL in ORIGIN, for the updater to fetch
 LATER = ("0.0.1-scenario", "0.0.2-scenario")
 REFUSED = "0.0.3-scenario"
 ADDING = "/root/scenario-install-added.py"
@@ -141,6 +142,29 @@ ADDED = (
     f"    return (*_files(*given, **named), _file({ADDED_FILE!r}, 'added\\n'))\n"
 )
 SIGNING = "/root/scenario-release"
+ORIGIN = "/root/scenario-origin.git"
+WORK = "/root/scenario-work"
+WATCH = (
+    "import asyncio, json, os, sys, time\n"
+    "from pathlib import Path\n"
+    "from claude_vm.control import names\n"
+    "from claude_vm.control.service import api, jobs, starter\n"
+    "job, stop = sys.argv[1], sys.argv[2]\n"
+    "folder = Path(names.JOBS_STATE) / job\n"
+    "jobs._made(folder, json.dumps({'method': 'scenario.switch', 'arguments': {}}).encode())\n"
+    "before = os.readlink(names.CURRENT)\n"
+    "while os.readlink(names.CURRENT) == before:\n"
+    "    if os.path.exists(stop):\n"
+    "        sys.exit(print('never switched'))\n"
+    "    time.sleep(0.002)\n"
+    "try:\n"
+    "    asyncio.run(starter.Units().start(job, folder, 'scenario.switch', {}))\n"
+    "    print('started')\n"
+    "except (api.Refused, starter.NotStarted) as refused:\n"
+    "    print(refused)\n"
+)
+SWITCH_JOB = "5c3a7e00d1f00d5c3a7e00d1f00d5c3a"
+WATCHED = "/run/scenario-watched"
 PRINCIPAL = "releases@scenario.invalid"
 IDENTITY = "-c user.name=scenario -c user.email=scenario@scenario.invalid"
 SSH = (
@@ -149,10 +173,12 @@ SSH = (
 )
 
 
-def docker(container: str, *argv: str, user: str = "root", given: bytes | None = None, check: bool = True) -> str:
+def docker(
+    container: str, *argv: str, user: str = "root", given: bytes | None = None, check: bool = True, seconds: int = 600
+) -> str:
     """argv run on container as user, given on its standard input: what it printed, stripped."""
     asked = ["docker", "exec", *(["-i"] if given is not None else []), "-u", user, container, *argv]
-    done = subprocess.run(asked, input=given, capture_output=True, timeout=600, check=False)
+    done = subprocess.run(asked, input=given, capture_output=True, timeout=seconds, check=False)
     if check and done.returncode != 0:
         raise SystemExit(f"{' '.join(argv)} ended with {done.returncode}: {done.stderr.decode(errors='replace')}")
     return done.stdout.decode(errors="replace").strip()
@@ -220,7 +246,8 @@ def _stat(container: str, path: str) -> str:
 
 
 def _ask(container: str, path: str, request: dict[str, object], user: str) -> dict[str, object]:
-    said = docker(container, "python3", "-I", "-c", ASK, path, json.dumps(request), user=user, check=False)
+    asked = ("python3", "-I", "-c", ASK, path, json.dumps(request))
+    said = docker(container, *asked, user=user, check=False, seconds=1300)
     try:
         answer = json.loads(said.splitlines()[-1]) if said else {}
     except ValueError:
@@ -585,30 +612,43 @@ def services(container: str, failed: list[str]) -> dict[str, object]:
 
 
 def _recorded(container: str, tag: str) -> None:
-    """tag's release record, as the updater writes one last: its store's path and format, this checkout's."""
-    record = {"version": tag, "repository": "/nonexistent", "store": str(service_store.PATH)}
+    """tag's release record, as the updater writes one last: ORIGIN its repository, its store's path and format this
+    checkout's."""
+    record = {"version": tag, "repository": ORIGIN, "store": str(service_store.PATH)}
     given = json.dumps({**record, "format": len(service_store.MIGRATIONS)}).encode()
     docker(container, "sh", "-c", f"cat > {install.release_folder(tag)}/{updater.RECORD}", given=given)
 
 
-def _kept(container: str, tag: str, public: str, added: str = "", base: str = RELEASE) -> None:
-    """tag made beside base from its lib/ and environment, its tree's control/__init__.py and its signers file each
-    naming it, added put at the end of its install.py, committed and tagged, the tag signed by SIGNING, and recorded: a
-    release the updater keeps."""
-    folder, first = install.release_folder(tag), install.release_folder(base)
+def _origin(container: str) -> None:
+    """ORIGIN, a bare repository of root's, and WORK, its work tree: this checkout's pyproject.toml and uv.lock, which
+    the updater's uv syncs from, and the first release's lib/; and names.PYTHONS holding this checkout's interpreter
+    under uv's name for it, so that uv's sync finds its Python there and downloads none."""
+    docker(container, "sh", "-c", f"rm -rf {ORIGIN} {WORK}; git init -q --bare {ORIGIN}; git init -q -b main {WORK}")
+    copied(container, REPO, WORK, ["pyproject.toml", "uv.lock"])
+    first = install.release_folder(RELEASE)
+    cached = f"find {WORK}/lib -name __pycache__ -prune -exec rm -rf {{}} +"
+    docker(container, "sh", "-c", f"cp -a {first}/lib {WORK}/; {cached}")
+    interpreter = Path(sys.base_prefix).resolve()
+    target = f"{names.PYTHONS}/{interpreter.name}"
+    copied(container, interpreter, target, ["."])
+    docker(container, "chmod", "-R", "go-w", names.PYTHONS)
+
+
+def _tagged(container: str, tag: str, public: str, added: str = "") -> None:
+    """tag committed in WORK, its tree's control/__init__.py and its signers file each naming it, added put at the end
+    of its install.py, the tag signed by SIGNING and pushed to ORIGIN."""
     signing = f"-c gpg.format=ssh -c user.signingkey={SIGNING}"
     docker(container, "sh", "-c", f"cat > {ADDING}", given=added.encode())
     script = (
-        f"set -e; rm -rf {folder}; mkdir {folder}; cp -a {first}/lib {first}/{updater.ENVIRONMENT} {folder}/; "
-        f"find {folder}/lib -name __pycache__ -prune -exec rm -rf {{}} +; "
-        f"echo '# {tag}' >> {folder}/lib/claude_vm/control/__init__.py; "
-        f"cat {ADDING} >> {folder}/lib/claude_vm/control/install.py; "
-        f"printf '%s\\n' '{PRINCIPAL} namespaces=\"git\" {public}' '# {tag}' > {folder}/{names.SIGNERS_NAME}; "
-        f"cd {folder}; git init -q -b main; git add lib {names.SIGNERS_NAME}; git {IDENTITY} commit -q -m {tag}; "
-        f"git {IDENTITY} {signing} tag -s -m 'release {tag}' {tag}; chmod -R go-w {folder}"
+        f"set -e; cd {WORK}; "
+        f"echo '# {tag}' >> lib/claude_vm/control/__init__.py; "
+        f"cat {ADDING} >> lib/claude_vm/control/install.py; "
+        f"printf '%s\\n' '{PRINCIPAL} namespaces=\"git\" {public}' '# {tag}' > {names.SIGNERS_NAME}; "
+        f"git add lib pyproject.toml uv.lock {names.SIGNERS_NAME}; git {IDENTITY} commit -q -m {tag}; "
+        f"git {IDENTITY} {signing} tag -s -m 'release {tag}' {tag}; "
+        f"git push -q {ORIGIN} HEAD:refs/heads/main refs/tags/{tag}"
     )
     docker(container, "sh", "-c", script)
-    _recorded(container, tag)
 
 
 def _same(container: str, one: str, other: str) -> bool:
@@ -641,31 +681,56 @@ def _runs_from(container: str, tag: str, failed: list[str]) -> None:
             failed.append(f"after the update to {tag}, {unit} is {state} and runs {command}")
 
 
+def _watched(container: str) -> subprocess.Popen[bytes]:
+    """WATCH started on container as the service's account by the running release's Python: X21's T3c, a job the
+    service's starter asks for the moment the link moves."""
+    sh(container, f"rm -rf {WATCHED} {names.JOBS_STATE}/{SWITCH_JOB}")
+    asked = [*("docker", "exec", "-u", names.SERVICE, container, install.python(RELEASE), "-I", "-c", WATCH)]
+    return subprocess.Popen([*asked, SWITCH_JOB, WATCHED], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+
+
 def updates(container: str, failed: list[str]) -> dict[str, object]:
-    """L17a: two updates in a row, the first by the updater's switch and the second by its stopped road (a mark an
-    update cut short left), each to a release kept here whose tree and signers file differ from the one before: after
-    each, every unit that runs from a release runs from the newest, and the second prune takes the first alone. L17b: a
-    third, whose install adds a file, refused naming control, nothing marked, switched or written."""
+    """L17a, L15a: two updates in a row, each to a release the updater fetches from ORIGIN and builds itself, the first
+    by the updater's switch, a job the service starts the moment the link moves refused as a busy controller, the
+    second by its stopped road (a mark an update cut short left), from the release the first fetched: after each, every
+    unit that runs from a release runs from the newest, the job socket listens again, and the second prune takes the
+    first alone. L17b: a third, whose install adds a file, refused naming control, nothing marked, switched or written,
+    and the release it fetched removed."""
     sh(container, f"[ -e {SIGNING} ] || ssh-keygen -q -t ed25519 -N '' -C scenario -f {SIGNING}")
     public = " ".join(docker(container, "cat", f"{SIGNING}.pub").split()[:2])
     allowed = f'{PRINCIPAL} namespaces="git" {public}\n'.encode()
     docker(container, "sh", "-c", f"cat > {names.SIGNERS}", given=allowed)
     _recorded(container, RELEASE)
+    _origin(container)
     said: dict[str, object] = {}
     before = RELEASE
     for tag in LATER:
-        _kept(container, tag, public)
-        if before != RELEASE:
+        _tagged(container, tag, public)
+        watching = None
+        if before == RELEASE:
+            watching = _watched(container)
+        else:
             mark = json.dumps({"from": before, "to": tag}).encode()
             docker(container, "sh", "-c", f"cat > {names.RELEASES}/{updater.PENDING}", given=mark)
         said[tag] = _ask(container, names.UPDATER_SOCKET, {"request": "update", "version": tag}, names.SERVICE)
         if said[tag] != {"ok": True, "said": f"{tag} runs; {before} is kept to go back to."}:
             failed.append(f"the update to {tag}: {said[tag]}")
+        if watching is not None:
+            sh(container, f"touch {WATCHED}")
+            said["switch"] = watching.communicate(timeout=120)[0].decode(errors="replace").strip()
+            if said["switch"] != api.BUSY:
+                failed.append(f"a job started at the switch to {tag}: {said['switch']}")
+            sh(container, f"rm -rf {WATCHED} {names.JOBS_STATE}/{SWITCH_JOB}")
+        if (listening := sh(container, f"systemctl is-active {names.JOB_SOCKET_UNIT}")) != "active":
+            failed.append(f"after the update to {tag}, {names.JOB_SOCKET_UNIT} is {listening}")
         _runs_from(container, tag, failed)
         before = tag
     if (left := sh(container, f"ls {names.RELEASES}").split()) != sorted(LATER):
         failed.append(f"the releases the prune left: {left}")
-    _kept(container, REFUSED, public, ADDED, before)
+    pythons = sh(container, f"find {names.PYTHONS} -mindepth 1 -maxdepth 1 -type d -name 'cpython-*' -printf '%f\\n'")
+    if pythons.split() != [Path(sys.base_prefix).resolve().name]:
+        failed.append(f"uv's sync downloaded a Python: {names.PYTHONS} holds {pythons.split()}")
+    _tagged(container, REFUSED, public, ADDED)
     said[REFUSED] = _ask(container, names.UPDATER_SOCKET, {"request": "update", "version": REFUSED}, names.SERVICE)
     told = (
         f"{REFUSED}'s install differs from {before}'s in files, which an update does not apply: nothing is changed; "
@@ -673,7 +738,7 @@ def updates(container: str, failed: list[str]) -> dict[str, object]:
     )
     if said[REFUSED] != {"ok": False, "said": told}:
         failed.append(f"the update to {REFUSED}, whose install adds a file: {said[REFUSED]}")
-    if (left := sorted(sh(container, f"ls -A {names.RELEASES}").split())) != sorted([updater.LOCK, *LATER, REFUSED]):
+    if (left := sorted(sh(container, f"ls -A {names.RELEASES}").split())) != sorted([updater.LOCK, *LATER]):
         failed.append(f"after the refused update to {REFUSED}, the releases' folder holds {left}")
     if sh(container, f"test -e {ADDED_FILE} && echo there") == "there":
         failed.append(f"the refused update to {REFUSED} wrote {ADDED_FILE}")

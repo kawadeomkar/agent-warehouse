@@ -75,6 +75,7 @@ INSTALLED = 0o644
 TREE_FILE = re.compile(r"claude_vm(/[a-z0-9_]+)+\.py\Z")
 SYSTEMD = re.compile(r"systemd ([0-9]{1,9})\b")
 UV = ".uv"
+UV_LOCK = ".lock"
 PYTHON = "3.14"
 GROUP = "control"
 PENDING = ".switching"
@@ -695,7 +696,8 @@ def update(place: Place, version: str, wait: bool = False) -> str:
     """version switched to, from the release kept or a fresh clone of its tag, its plan applied and its units restarted
     onto it, the store put back where it reads an earlier format, and no release a unit runs from pruned; Refused where
     it is older than the release that runs and not kept, or fails a check, a release it fetched removed where its plan
-    is refused. An update cut short is PENDING, and the next one finishes it."""
+    is refused. The job socket is stopped across the last job check and the units' reload, and started however it
+    ends. An update cut short is PENDING, and the next one finishes it."""
     running = _record(place.current)
     if running is None:
         raise Refused(f"{place.current} names no release the updater installed: install the first one with control.")
@@ -723,14 +725,24 @@ def update(place: Place, version: str, wait: bool = False) -> str:
         if not kept:
             _removed(folder)
         raise
-    _idle(place, wait)
     _marked(place, before, version)
-    if restoring or pending is not None:
-        _stopped_through(place, version, target, plan, (restoring, forward, pending is not None))
-    else:
-        switch(place, version)
-        _applied(place, folder, plan, forward)
-        _restarted(place, plan)
+    drained = False
+    try:
+        _act(place, "stop", names.JOB_SOCKET_UNIT)
+        _idle(place, wait)
+        drained = True
+        if restoring or pending is not None:
+            _stopped_through(place, version, target, plan, (restoring, forward, pending is not None))
+        else:
+            switch(place, version)
+            _applied(place, folder, plan, forward)
+            _restarted(place, plan)
+    except Exception:
+        if not drained and pending is None:
+            (place.releases / PENDING).unlink(missing_ok=True)
+        _act(place, "start", names.JOB_SOCKET_UNIT)
+        raise
+    _act(place, "start", names.JOB_SOCKET_UNIT)
     (place.releases / PENDING).unlink(missing_ok=True)
     if before == version:
         return f"{version} runs."
@@ -1108,14 +1120,17 @@ def _named(payload: str) -> str:
 
 
 def _synced(place: Place, folder: Path, tag: str, repository: str) -> None:
-    """folder's environment built by the uv its lock holds, from its lock, and its record written last: its version, its
-    repository, and its store's path and format as its own Python answers READS."""
+    """folder's environment built by the uv its lock holds, from its lock, uv's UV_LOCK of it removed and folder then
+    whole by _whole before its Python runs, and its record written last: its version, its repository, and its store's
+    path and format as its own Python answers READS."""
     _made(place, place.pythons)
     _made(place, place.cache)
     uv = fetched_uv(folder)
     env = {**_uv(place), "UV_PROJECT_ENVIRONMENT": str(folder / ENVIRONMENT)}
     argv = [str(uv), "sync", "--locked", "--no-default-groups", "--group", GROUP, "--compile-bytecode"]
     _out([*argv, "--managed-python", "--python", PYTHON, "--project", str(folder)], folder, "uv sync", env, SYNC)
+    (folder / ENVIRONMENT / UV_LOCK).unlink(missing_ok=True)
+    _whole(place, folder)
     python = folder / ENVIRONMENT / "bin" / "python"
     said = _out([str(python), "-I", "-c", READS, str(folder / "lib")], folder, f"What {tag} keeps")
     try:
