@@ -107,20 +107,25 @@ HOP_LINES = (
     ("User", ""),
     ("Port", "22"),
     ("ProxyJump", "none"),
+    ("CanonicalizeHostname", "no"),
     ("HostKeyAlias", ""),
     ("UserKnownHostsFile", ""),
     ("GlobalKnownHostsFile", "none"),
     ("CheckHostIP", "no"),
     ("UpdateHostKeys", "no"),
     ("StrictHostKeyChecking", "yes"),
+    ("KnownHostsCommand", "none"),
+    ("VerifyHostKeyDNS", "no"),
     ("IdentityFile", ""),
     ("IdentitiesOnly", "yes"),
     ("IdentityAgent", "none"),
+    ("PKCS11Provider", "none"),
     ("BatchMode", "yes"),
     ("ControlPath", "none"),
     ("ForwardAgent", "no"),
     ("ForwardX11", "no"),
     ("PermitLocalCommand", "no"),
+    ("RemoteCommand", "none"),
     ("ClearAllForwardings", "yes"),
     ("ServerAliveInterval", "15"),
     ("ServerAliveCountMax", "3"),
@@ -192,7 +197,7 @@ class Alias:
 @dataclasses.dataclass(frozen=True)
 class Hop:
     """A jump the aliases go through by its own block (a controller's, §16.11): its name, its address, the account, the
-    ID its host key is filed under in its own known-hosts file, and the one key it is offered."""
+    ID its host key is filed under in its own known-hosts file, and the key it offers first."""
 
     name: str
     address: str
@@ -380,6 +385,16 @@ def _spellings(files: Files, environ: Mapping[str, str]) -> list[str]:
     return spelled
 
 
+def first(text: str, files: Files, environ: Mapping[str, str]) -> bool:
+    """Whether text's first line that is no blank or comment names the managed file in a spelling ssh reads, so that
+    every value of its blocks comes before any of the person's (§16.11)."""
+    names = "|".join(re.escape(each) for each in _spellings(files, environ))
+    for each in text.splitlines():
+        if each.strip() and not each.strip().startswith("#"):
+            return re.fullmatch(rf"\s*include\s+({names})\s*", each, flags=re.I) is not None
+    return False
+
+
 def ahead(text: str, wanted: str) -> bool:
     """Whether wanted is a line of text before its first Host or Match line, where ssh reads it for every host."""
     for each in text.splitlines():
@@ -546,16 +561,28 @@ def _held(aliases: Sequence[Alias], rules: Rules, user_text: str) -> None:
         )
 
 
-def _hops_held(hops: Sequence[Hop], aliases: Sequence[Alias], user_text: str) -> None:
+def _hops_held(
+    hops: Sequence[Hop], aliases: Sequence[Alias], user_text: str, kept: Sequence[Mapping[str, str]] = ()
+) -> None:
     """Every refusal of a hop's block, as _held's of an alias: Refused for the first that holds."""
     taken = {each.name for each in aliases} | set(user_hosts(user_text))
     for hop in hops:
-        plain = all(WORD.fullmatch(each) for each in (hop.name, hop.address, hop.user))
+        plain = all(WORD.fullmatch(each) for each in (hop.name, hop.user))
         if not plain or checks.ssh_alias_refusal(hop.name) or not patterns.full("fleet_id", hop.identity):
             raise Refused(
-                f"Not writing the jump {one_line(hop.name, 200)}: its name, account, address or ID is not one plain"
-                " word, which ssh would read as options of its own, or its name is one ssh would take for another"
-                " host."
+                f"Not writing the jump {one_line(hop.name, 200)}: its name, account or ID is not one plain word, which"
+                " ssh would read as options of its own, or its name is one ssh would take for another host."
+            )
+        if not WORD.fullmatch(hop.address):
+            raise Refused(
+                f"Not writing the jump {hop.name}: the controller's address {one_line(hop.address, 200)!r} is no name"
+                " or IPv4 address, which is all its block takes, and ssh would read the rest as options of its own."
+            )
+        recorded = [block["origin"] for block in kept if block["name"] == hop.name and block["origin"] != hop.identity]
+        if recorded:
+            raise Refused(
+                f"Not writing the jump {hop.name}: its name's block in the managed SSH config records {recorded[0]},"
+                " and a name belongs to one host. Remove that block if its host is gone."
             )
         if hop.name in taken:
             raise Refused(
@@ -631,12 +658,13 @@ async def write(job: Job, files: Files, aliases: Sequence[Alias], rules: Rules, 
 
     for _ in range(TRIES):
         before = await asyncio.to_thread(read, files.config)
-        chosen, left_out, theirs = _decided(aliases, rules, kept_blocks(before or ""))
+        kept = kept_blocks(before or "")
+        chosen, left_out, theirs = _decided(aliases, rules, kept)
         if not chosen:
             return Written((), tuple(left_out), tuple(theirs))
         user_text = await asyncio.to_thread(read, files.user, exact=True) or ""
         _held(chosen, rules, user_text)
-        _hops_held(hops, aliases, user_text)
+        _hops_held(hops, aliases, user_text, kept)
         after = before or ""
         for hop in hops:
             after = put(after, hop.name, hop_body(hop))
@@ -646,14 +674,14 @@ async def write(job: Job, files: Files, aliases: Sequence[Alias], rules: Rules, 
             await _validated(job, rules, after, [*(hop.name for hop in hops), *(each.name for each in chosen)])
             if not await asyncio.to_thread(swap, files.config, before, after, state=files.state):
                 continue
-        include = await _include(job, files, rules, chosen[0])
+        include = await _include(job, files, rules, chosen[0], hopped=bool(hops))
         return Written(tuple(each.name for each in chosen), tuple(left_out), tuple(theirs), include)
     raise Refused(f"{files.config} changed under every one of {TRIES} writes, so the aliases were not written")
 
 
-async def _include(job: Job, files: Files, rules: Rules, first: Alias) -> str:
+async def _include(job: Job, files: Files, rules: Rules, alias: Alias, *, hopped: bool = False) -> str:
     """The Include at the top of the person's config, where ssh says it does not reach the managed file yet and the line
-    is not there already: added, there, or off."""
+    is not there already, or with a hop (hopped) wherever it is not the config's first: added, there, or off."""
     import asyncio
 
     if not rules.include:
@@ -661,11 +689,14 @@ async def _include(job: Job, files: Files, rules: Rules, first: Alias) -> str:
     wanted = f"Include {files.config}"
     for _ in range(TRIES):
         text = await asyncio.to_thread(read, files.user, exact=True)
-        if text is not None:
+        if text is not None and hopped:
+            if first(text, files, rules.environ):
+                return "there"
+        elif text is not None:
             if ahead(text, wanted):
                 return "there"
-            _, out, _ = await shown(job, rules, files.user, first.name)
-            if included(text, files, rules.environ, out, hostname(first, rules)):
+            _, out, _ = await shown(job, rules, files.user, alias.name)
+            if included(text, files, rules.environ, out, hostname(alias, rules)):
                 return "there"
         # The line ends as the file's first line does, so a CRLF file stays one.
         end = "\r\n" if (text or "").partition("\n")[0].endswith("\r") else "\n"
