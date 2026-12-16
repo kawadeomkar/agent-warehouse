@@ -710,15 +710,15 @@ def update(place: Place, version: str, wait: bool = False) -> str:
     target = _record(folder)
     if target is None:
         raise Refused(f"{folder} holds no whole release.")
-    restoring = _restoring(target)
+    restoring, forward = _restoring(target), _newer(version, before)
     plan = _planned(place, folder, version)
     _idle(place, wait)
     _marked(place, before, version)
     if restoring or pending is not None:
-        _stopped_through(place, version, target, restoring, plan)
+        _stopped_through(place, version, target, plan, (restoring, forward, pending is not None))
     else:
         switch(place, version)
-        _applied(place, folder, plan)
+        _applied(place, folder, plan, forward)
         _restarted(place, plan)
     (place.releases / PENDING).unlink(missing_ok=True)
     if before == version:
@@ -730,13 +730,15 @@ def update(place: Place, version: str, wait: bool = False) -> str:
     return f"{version} runs; {before} is kept to go back to."
 
 
-def _stopped_through(place: Place, version: str, target: dict[str, Any], restoring: bool, plan: Plan) -> None:
+def _stopped_through(
+    place: Place, version: str, target: dict[str, Any], plan: Plan, road: tuple[bool, bool, bool]
+) -> None:
     """The service and both its sockets stopped, the store put back at target's format where restoring (else what a
-    crash left beside it swept), version switched to and its plan applied, then all started and the rest restarted: a
-    crash at any step leaves a release on a store it reads. Where a step before the switch fails, all are started and
-    the mark removed; where the plan fails, all are started and the mark kept, for the next update to finish."""
+    crash left swept), version switched to and its plan applied, then all started and the rest restarted; road is
+    restoring, forward and pending. Where a step before the switch fails, all are started and the mark removed unless a
+    crash's; where the plan fails, all are started and the mark kept, for the next update to finish."""
     units = (names.API_SOCKET_UNIT, names.PAGE_SOCKET_UNIT, names.SERVICE_UNIT)
-    store = Path(target["store"])
+    store, (restoring, forward, pending) = Path(target["store"]), road
     try:
         _act(place, "stop", *units)
         if restoring:
@@ -746,11 +748,12 @@ def _stopped_through(place: Place, version: str, target: dict[str, Any], restori
         switch(place, version)
     except (Refused, OSError):
         _act(place, "start", *units)
-        (place.releases / PENDING).unlink(missing_ok=True)
+        if not pending:
+            (place.releases / PENDING).unlink(missing_ok=True)
         raise
     folder = place.releases / version
     try:
-        _applied(place, folder, plan)
+        _applied(place, folder, plan, forward)
     except (Refused, OSError):
         _act(place, "start", *units)
         raise
@@ -772,6 +775,8 @@ def plan_of(said: str, folder: Path, version: str) -> Plan:
     is not of its form, or its purelib is not in folder's environment."""
     try:
         found = json.loads(said)
+        if not isinstance(found["units"], dict):
+            raise TypeError(found["units"])
         units, tree, restarted = dict(found["units"]), tuple(found["tree"]), tuple(found["restarted"])
         plan = Plan(units, tree, restarted, Path(found["purelib"]))
     except (ValueError, KeyError, TypeError):
@@ -781,7 +786,7 @@ def plan_of(said: str, folder: Path, version: str) -> Plan:
         isinstance(unit, str) and names.is_unit(unit) and isinstance(text, str) for unit, text in units.items()
     )
     formed &= all(isinstance(each, str) and TREE_FILE.fullmatch(each) for each in tree)
-    formed &= all(isinstance(each, str) and each in units for each in restarted)
+    formed &= all(isinstance(each, str) and each in units and "@." not in each for each in restarted)
     if not formed or not os.path.realpath(plan.purelib).startswith(environment + os.sep):
         raise Refused(f"{version}'s plan names a unit, a file or a folder out of its form: nothing is installed.")
     return plan
@@ -808,19 +813,24 @@ def _systemd(place: Place) -> int:
     return int(found.group(1))
 
 
-def _applied(place: Place, folder: Path, plan: Plan) -> None:
-    """plan applied for the release in folder, each file root's and INSTALLED where it differs, by one rename: the
-    tree's files from its lib/, the .pth that puts its lib/ on its environment's path, its signers file, then each unit,
-    systemd reloaded where it holds an older text of one (a template's instances load its file as it is then)."""
+def _applied(place: Place, folder: Path, plan: Plan, forward: bool) -> None:
+    """plan applied for the release in folder, each file root's and INSTALLED where it differs, by one rename, once
+    every source and folder is root's alone: the tree's files from its lib/, the .pth that puts its lib/ on its path,
+    its signers file where forward (a step back trusts no key the newer release retired), then each unit, systemd
+    reloaded where it holds an older text of one (a template's instances load its file as it is then)."""
     _alone(place, place.tree)
     for relative in plan.tree:
         for parent in reversed(Path(relative).parents[:-1]):
             _made(place, place.tree / parent)
-        _installed(place, place.tree / relative, _source(place, folder / "lib" / relative))
-    _installed(place, plan.purelib / LIB_PATH, f"{folder}/lib\n".encode())
-    _installed(place, place.signers, _source(place, folder / names.SIGNERS_NAME))
-    for unit, text in plan.units.items():
-        _installed(place, place.units / unit, text.encode())
+    writes = [(place.tree / each, _source(place, folder / "lib" / each)) for each in plan.tree]
+    writes.append((plan.purelib / LIB_PATH, f"{folder}/lib\n".encode()))
+    if forward:
+        writes.append((place.signers, _source(place, folder / names.SIGNERS_NAME)))
+    writes += [(place.units / unit, text.encode()) for unit, text in plan.units.items()]
+    for parent in dict.fromkeys(path.parent for path, _ in writes):
+        _alone(place, parent)
+    for path, body in writes:
+        _installed(place, path, body)
     status, said = place.systemctl(*LOADED, *(unit for unit in plan.units if "@." not in unit))
     if status:
         raise Refused(f"systemctl show ended with exit {status}, so whether systemd holds an older unit is unknown.")
@@ -835,8 +845,7 @@ def _source(place: Place, path: Path) -> bytes:
 
 
 def _installed(place: Place, path: Path, body: bytes) -> bool:
-    """Whether path was written with body, root's and INSTALLED, in its folder, which must be root's alone."""
-    _alone(place, path.parent)
+    """Whether path was written with body, root's and INSTALLED, in its folder, opened without following a link."""
     folder = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
     try:
         return _replaced(folder, path.name, body, (place.owner, place.group, INSTALLED))

@@ -7,7 +7,8 @@ argument_specs:
         drop-in, the firewall's table, the upkeep's files and every unit of the add-on, each named in
         lib/claude_vm/control/names.py and written as lib/claude_vm/control/install.py's plan has it, and starts its
         sockets and timers. Run from the person's computer by control; after each switch to a release the updater
-        applies the part of its plan that release changes, its units, the tree, the .pth and the signers file.
+        applies four parts of its plan, its units, the tree, the .pth and the signers file, and the rest is this
+        role's alone.
     options:
       controller_release:
         type: str

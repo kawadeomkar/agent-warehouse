@@ -669,8 +669,10 @@ used. The release's record, release.json, is written last, so a folder with no r
 is switched, the release's own Python reads its plan (`updated` of its `install.py`, below) for the control VM's name,
 which the role keeps in `names.INPUTS`, and the systemd that runs; a plan that cannot be read, or names a unit, a file
 of the tree or a folder out of its form, refuses the update. The link `names.CURRENT` is switched by one rename, and the
-plan applied, each file root's and written beside the old one by one rename where it differs: the tree's files from the
-release's `lib/`, the `claude_vm.pth` in its environment, its signers file, then every unit, with a daemon-reload where
+plan applied, once every folder written into and every file read is root's alone, each file root's and written beside
+the old one by one rename where it differs: the tree's files from the release's `lib/`, the `claude_vm.pth` in its
+environment, its signers file where the release is newer than the one before (a step back to a kept release trusts no
+key the newer one retired), then every unit, with a daemon-reload where
 systemd holds an older text of one. Then each unit that runs from the release, and OpenSSH's agent, whose process
 started before its unit was written is restarted by one `try-restart`, the agent first, by the role's own rule (below):
 one that was stopped stays so, and none is stopped, which would empty the key holder's descriptor store. A request
@@ -686,8 +688,9 @@ through a link: refused while the store's journal stands, a write cut short that
 back; the folder and both files opened without following one, a copy an earlier crash left removed (a regular file of
 that form alone), the new file made 0600, given the store's owner and mode, filled and synced, then one rename. With no
 such copy it is refused, since writes made under the new format would be lost; where the stop, the put-back or the
-switch fails, the units are started again, the release that ran on its store, and where the plan fails they are started
-and the mark is kept, so the next update finishes it. The prune that follows a switch keeps the release switched to, the
+switch fails, the units are started again, the release that ran on its store, the mark removed where it is this run's
+and kept where a crash's, whose plan is not yet applied; where the plan fails they are started and the mark is kept, so
+the next update finishes it. The prune that follows a switch keeps the release switched to, the
 one before, and any release a unit file of the product's still names a folder of, so it never takes the folder a unit
 runs from. An update marks itself in the releases' folder before it stops or switches anything and removes the mark once
 started; `report` says whether a mark stands. A crash at any step leaves a release on a store it takes, but a service
@@ -778,7 +781,9 @@ restarts no socket, which would drop the connections the service holds, and Ubun
 sockets before it starts them (X31); a job's unit takes `PrivatePIDs=yes` on systemd 257 and later. The role's variables
 are no fleet setting: `lib/claude_vm/fleet/passthrough.py` leaves the add-on's roles out of its table (`ADD_ON`), and
 its page is generated beside the base's. The role writes the control VM's name into `names.INPUTS`, from which the
-updater applies `updated`, the part of the plan a release changes, after each switch (above)
+updater applies `updated` after each switch (above): four parts of the plan, its units, the tree, the `.pth` and the
+signers file. The rest of the plan, its files, folders, accounts, groups, packages and the units it starts, is the
+role's alone, run by `control`; L17b has the updater refuse a release that changes it
 (`tests/unit/test_control_install.py`, the `controller` scenario).
 
 The key holder is `lib/claude_vm/control/keys/service.py`, one process behind the key holder's socket, framed as the API

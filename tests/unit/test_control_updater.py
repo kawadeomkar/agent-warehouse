@@ -305,16 +305,16 @@ def forge(host: Host, monkeypatch: pytest.MonkeyPatch) -> Forge:
     return Forge(host, key, work, bare, wheel, host.root / "state" / "store.sqlite", signers)
 
 
-def _on(host: Host, tag: str) -> None:
+def _on(host: Host, tag: str, signed: str = "") -> None:
     """Every unit of tag's plan runs from tag's folder, the tree's files are tag's, its environment's .pth puts its lib/
-    on its path, and the signers file is tag's, each root's and 0644, and the prune left that folder."""
+    on its path, and the signers file is signed's (tag's by default), each root's and 0644, and the prune left it."""
     folder = host.place.releases / tag
     given = {"run": f"{folder}/.venv/bin/python", "name": NAME, "release": tag, "systemd": 255}
     units = {each.name: each.read_text() for each in host.place.units.iterdir()}
     assert units == {unit: text.format(**given) for unit, text in PLANNED.items()}, tag
     purelib = folder / updater.ENVIRONMENT / "lib" / PYTHON / "site-packages"
     pairs = [(host.place.tree / each, folder / "lib" / each) for each in TREE]
-    pairs.append((host.place.signers, folder / names.SIGNERS_NAME))
+    pairs.append((host.place.signers, host.place.releases / (signed or tag) / names.SIGNERS_NAME))
     assert all(made.read_bytes() == source.read_bytes() for made, source in pairs), tag
     assert (purelib / updater.LIB_PATH).read_text() == f"{folder}/lib\n"
     made = [*(made for made, _ in pairs), purelib / updater.LIB_PATH, *host.place.units.iterdir()]
@@ -388,7 +388,7 @@ def test_a_release_is_installed_beside_the_last_switched_to_by_its_link_and_gone
     assert updater.store_format(forge.store) == 1
     restarting = ("try-restart", names.KEYS_UNIT)
     assert host.calls == [LISTING, VERSION, LISTING, ("stop", *UNITS), LOADED, RELOAD, STARTED, *SHOWN, restarting]
-    _on(host, "v1.0.0")
+    _on(host, "v1.0.0", signed="v1.1.0")
 
     assert host.ask(request="update", version="v1.2.0")["ok"] is True
     assert sorted(each.name for each in releases.iterdir()) == [updater.LOCK, "v1.0.0", "v1.2.0"]
@@ -551,9 +551,11 @@ def _plan(**changed: object) -> str:
         _plan(tree=["claude_vm/../../etc/passwd.py"]),
         _plan(tree=["/etc/passwd.py"]),
         _plan(restarted=[names.KEYS_UNIT]),
+        _plan(units={names.JOB_UNIT: ""}, restarted=[names.JOB_UNIT]),
         _plan(purelib="/usr/lib/python3/dist-packages"),
         _plan(purelib="{environment}/../lib"),
-        _plan(units=[]),
+        _plan(units=[], restarted=[]),
+        _plan(units=[[names.SERVICE_UNIT, ""]], restarted=[]),
         "[]",
         "not JSON",
     ],
@@ -566,6 +568,94 @@ def test_a_plan_out_of_its_form_is_refused_before_anything_is_installed(tmp_path
     assert good.purelib == environment / "lib" / "python3.14" / "site-packages"
     with pytest.raises(updater.Refused, match="v1.0.0's plan"):
         updater.plan_of(said.replace("{environment}", str(environment)), tmp_path, "v1.0.0")
+
+
+def _crashed_after_the_switch(forge: Forge, monkeypatch: pytest.MonkeyPatch) -> Host:
+    """v1.0.0 installed, then an update to v1.1.0 killed after its switch: current names v1.1.0, the units v1.0.0."""
+    for tag in ("v1.0.0", "v1.1.0"):
+        forge.release(tag, 1)
+    forge.install("v1.0.0")
+    switch: Callable[..., None] = updater.switch
+
+    def killed(*words: object) -> None:
+        switch(*words)
+        raise Killed("switch")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(updater, "switch", killed)
+        with pytest.raises(Killed):
+            forge.host.ask(request="update", version="v1.1.0")
+    return forge.host
+
+
+def test_a_finishing_run_whose_stop_fails_keeps_the_crash_s_mark_for_the_next_to_apply_the_plan(
+    forge: Forge, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review 532's M2 (P1): the mark a crash after the switch left means the plan is not yet applied, so a run that
+    finishes it and fails at its stop starts the units again and keeps the mark; the next update applies the plan."""
+    host = _crashed_after_the_switch(forge, monkeypatch)
+    host.failing.append(("stop", *UNITS))
+    host.calls.clear()
+    assert str(host.ask(request="update", version="v1.1.0")["said"]).startswith("systemctl stop")
+    assert host.calls[-1] == STARTED and updater.report(host.place)["pending"] is True
+    assert host.ask(request="update", version="v1.1.0") == {
+        "ok": True,
+        "said": "v1.1.0 runs; v1.0.0 is kept to go back to.",
+    }
+    _on(host, "v1.1.0")
+    assert updater.report(host.place)["pending"] is False
+
+
+def test_a_plan_that_fails_on_the_stopped_road_starts_every_unit_and_keeps_the_mark(
+    forge: Forge, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review 532's M2 (F1, F2): where the plan fails after the stopped road's switch, the service and its sockets are
+    started again and the mark stands, for the next update to finish."""
+    host = _crashed_after_the_switch(forge, monkeypatch)
+
+    def full(*_: object) -> None:
+        raise OSError(28, "No space left on device")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(updater, "_applied", full)
+        host.calls.clear()
+        assert host.ask(request="update", version="v1.1.0")["ok"] is False
+    assert host.calls[-1] == STARTED and updater.report(host.place)["pending"] is True
+    assert host.ask(request="update", version="v1.1.0")["ok"] is True
+    _on(host, "v1.1.0")
+
+
+@pytest.mark.parametrize(
+    "spoiled",
+    ["units' folder", "tree's folder", "environment's site-packages", "tree a link", "release's file"],
+)
+def test_the_plan_is_applied_only_where_every_folder_and_source_is_root_s_alone(host: Host, spoiled: str) -> None:
+    """Review 532's L3: a folder written into, the tree's top, or a file read from the release that its group can write
+    or that is a link refuses the plan before its first write."""
+    folder = host.root / "release"
+    purelib = folder / updater.ENVIRONMENT / "lib" / PYTHON / "site-packages"
+    for each in TREE:
+        (folder / "lib" / each).parent.mkdir(parents=True, exist_ok=True)
+        (folder / "lib" / each).write_text("# the release's\n")
+    purelib.mkdir(parents=True)
+    (folder / names.SIGNERS_NAME).write_text("# the release's\n")
+    plan = updater.Plan({names.SERVICE_UNIT: "[Service]\n"}, TREE, (names.SERVICE_UNIT,), purelib)
+    spoil = {
+        "units' folder": host.place.units,
+        "tree's folder": host.place.tree / "claude_vm",
+        "environment's site-packages": purelib,
+        "release's file": folder / "lib" / TREE[1],
+    }
+    if spoiled == "tree a link":
+        host.place.tree.rename(host.root / "elsewhere")
+        host.place.tree.symlink_to(host.root / "elsewhere")
+    else:
+        spoil[spoiled].chmod(spoil[spoiled].stat().st_mode | 0o020)
+    with pytest.raises(updater.Refused, match="root's alone|no other may write"):
+        updater._applied(host.place, folder, plan, True)
+    written = [*host.place.units.iterdir(), *purelib.iterdir(), *host.place.signers.parent.glob(names.SIGNERS_NAME)]
+    assert written == [] and host.calls == []
+    assert [each for each in host.place.tree.rglob("*.py") if each.read_text() == "# the release's\n"] == []
 
 
 @pytest.mark.parametrize(
