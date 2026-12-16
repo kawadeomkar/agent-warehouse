@@ -390,10 +390,9 @@ def _named(listed: object) -> bool:
 
 
 def _finishing(listed: object) -> bool:
-    if not isinstance(listed, frozenset) or not all(isinstance(name, str) for name in listed):
-        return False
-    held = all("," not in name and patterns.full("vm_name", name) for name in listed)
-    return held and len({name.lower() for name in listed}) == len(listed)
+    from ..fleet import machines
+
+    return isinstance(listed, frozenset) and machines.finishing(listed)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -433,8 +432,10 @@ class Party:
             why = "machines are still to hand over only during a hand-over"
         elif self.kind is Kind.CLIENT and self.handing_over != marker.NONE and not self.to_hand_over:
             why = "a client keeps a hand-over only with a machine still to hand over"
-        elif self.retiring != marker.NONE and not (_id(self.retiring) and self.retiring != self.controller):
-            why = "a retire names a controller's ID, never the party's own controller"
+        elif self.retiring != marker.NONE and not (
+            _id(self.retiring) and self.retiring not in (self.controller, self.handing_over)
+        ):
+            why = "a retire names a controller's ID, never the party's own controller or the one it hands over to"
         elif not _finishing(self.to_finish) or (self.retiring == marker.NONE) != (not self.to_finish):
             why = "a retire lists the machines still to finish by their names, at least one, and only a retire does"
         if why:
@@ -636,7 +637,7 @@ RETIRING_REFUSED = {
 }
 FINISHED = (
     "{m}: taken back from control VM {mc}, which this fleet retired (its name typed), into this fleet, {rf}, controller"
-    " none: that control VM's key lines are taken out of it."
+    " none: that control VM's key lines are taken out of it. Run {retire} again to close the retire."
 )
 
 
@@ -645,7 +646,8 @@ def finishing(party: Party, read: marker.Absent | marker.Fields | marker.Unreada
     this fleet's naming the controller it retires. Raises as state_of."""
     state_of(party.fleet, read)
     retired = party.retiring != marker.NONE and read == marker.Fields(party.fleet, party.retiring)
-    return party.kind is Kind.COMPUTER and retired and machine in party.to_finish
+    listed = machine.casefold() in {name.casefold() for name in party.to_finish}
+    return party.kind is Kind.COMPUTER and retired and listed
 
 
 def _token(outcome: Outcome, read: marker.Absent | marker.Fields | marker.Unreadable, asked: Asked) -> str:

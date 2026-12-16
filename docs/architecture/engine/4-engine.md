@@ -870,10 +870,10 @@ of the controller still changes a machine the hand-over did not reach: nothing i
 carries the record's retire under way too (card J16): the controller it retires (`retiring`) and the machines still to
 finish (`to_finish`). A machine a computer's retire has still to finish (`finishing`: on its list, its marker this
 fleet's naming that controller) is taken by its typed name alone, an adopt whose sentence says the retired controller's
-key lines go with it; a `y`, `--adopt`, a plain run and an agent's tool refuse it with both values, its question the
-typed name, and its way out the retire run again (`RETIRE`, through the printer as `CONTROL` is) or the typed name
-(point 18); every other cell is J6's, a machine on the list whose marker already says `none` changed and one off it
-that names the retired controller the stale computer's typed name.
+key lines go with it and the retire run again closes it; a `y`, `--adopt`, a plain run and an agent's tool refuse it
+with both values, its question the typed name, and its way out the retire run again (`RETIRE`, through the printer as
+`CONTROL` is) or the typed name (point 18); every other cell is J6's, a machine on the list whose marker already says
+`none` changed and one off it that names the retired controller the stale computer's typed name.
 A marker's row for a party is its `Relation`, experiment M-3's
 (`names-controller`, `names-none`, `names-other`, `other-fleet-controller` and the rest); a client's outcome is a
 computer's rule (`COVERS`), a stale party's way out of a marker that names a controller its record does not is the
@@ -978,13 +978,15 @@ default no. A `y` takes them out of every file `sshd` reads for the account (`ke
 with the name typed, through the listing's files), each file's count said; anything else keeps them, said with the
 login with `sudo` that controller keeps and `--remove-key`'s line. A listing that fails is said the same way; neither
 fails the run, whose take stands.
-`tests/unit/test_aw_controller_lines.py` holds it, with the release's own lines. Before that offer, where the marker
-named a controller the record keeps as retired (a machine its retire had still to finish, card J16), `_retired` takes
-that controller's lines out unasked: the record's own key, by J17's `keylines.remove` from every file `sshd` reads for
-the account, each file's count said, and a line left (a file of root's, no answer) said with `--remove-key`'s line and
-counted as the run's failure. Its taking off the retire's list is the add-on's (16.9). Until `FORMAT` rises, `adopting`
-decides by J6's `decide`, whose sentences a retiring machine then gets; the routing through `decide_party` gives it
-J16's. `tests/unit/test_aw_retiring.py` holds it, with the release's refusal.
+`tests/unit/test_aw_controller_lines.py` holds it, with the release's own lines. Before that offer, on every take by
+typed name, `_retired` (card J16) takes out unasked the lines of each controller the record keeps as retired that the
+marker named (a machine its retire had still to finish among them), or whose retire lists the machine whatever its
+marker now holds (experiment M-5's case 1c: its root wrote another fleet's there): the record's own keys alone, never
+an active controller's, by J17's `keylines.remove` from every file `sshd` reads for the account, each file's count
+said, and a line left (a file it refuses, no answer) said with `--remove-key`'s line and counted as the run's failure.
+Taking the machine off the retire's list is the retire run again's (16.9), which `FINISHED` says to run. Until `FORMAT`
+rises, `adopting` decides by J6's `decide`, whose sentences a retiring machine then gets; the routing through
+`decide_party` gives it J16's. `tests/unit/test_aw_retiring.py` holds it, with the release's refusal.
 
 **A machine's first use, before the yes: `deploy.py`'s `_first`** (card J8, from X23). The fleet's vault gives first
 each key it keeps of a machine this computer files none of (`fleet_keys.taken`). A machine whose identity still has no

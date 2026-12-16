@@ -654,8 +654,9 @@ async def adopting(ctx: Context, host: fleet.Host, asked: Asked) -> Adopting | N
                 _stopped(ctx, target.identity, NOT_WRITTEN.format(name=target.name, why=why))
                 failed += 1
                 continue
+            if given is adoption.Asked.TYPED:
+                failed += await _retired(ctx, host, target, at, read)
             if given is adoption.Asked.TYPED and isinstance(read, marker.Fields) and read.controller != marker.NONE:
-                failed += await _retired(ctx, host, target, at, read.controller)
                 await _strangers(ctx, host, target, at)
         if decision.outcome is adoption.Outcome.REFUSE:
             ctx.emit("end", target.identity, decision.sentence, outcome="failed")
@@ -747,21 +748,25 @@ async def _taken_out(ctx: Context, target: fleet.Target, named: Mapping[str, obj
     return bool(stayed)
 
 
-async def _retired(ctx: Context, host: fleet.Host, target: fleet.Target, at: runner.Target, controller: str) -> int:
-    """After a take by typed name of a marker naming a control VM this fleet's record keeps as retired, a machine its
-    retire had still to finish (card J16): that control VM's key lines, the record's own key, taken out of every file
-    sshd reads for the account (keylines.remove), unasked, each file's count said; 1 where a line was left, else 0."""
+async def _retired(ctx: Context, host: fleet.Host, target: fleet.Target, at: runner.Target, read: Any) -> int:
+    """After a take by typed name (card J16): the key lines of each control VM the record keeps as retired that read,
+    the marker taken, named or whose retire lists the machine, whatever its marker held, by the record's own keys,
+    taken out of every file sshd reads for the account (keylines.remove), unasked, each file's count said; 1 where a
+    line was left, else 0."""
     from ..fleet import record
     from ..guest import keylines, remote
 
-    retired = (controller, record.RETIRED)
-    ours = [each.key for each in host.fleet.controllers if (each.controller, each.state) == retired]
-    found = [key for key in map(keys.parsed, ours) if key is not None]
+    name, retire = target.name, host.fleet.retiring
+    ids = {read.controller} if isinstance(read, marker.Fields) else set()
+    if retire is not None and name.casefold() in {each.casefold() for each in retire.machines}:
+        ids.add(retire.controller)
+    held = [each for each in host.fleet.controllers if each.state == record.RETIRED and each.controller in ids]
+    found = [key for key in map(keys.parsed, (each.key for each in held)) if key is not None]
     if not found:
         return 0
-    env, password, name = dict(host.environ), remote.Password(lambda: host.password), target.name
+    env, password = dict(host.environ), remote.Password(lambda: host.password)
     way = Line("deploy", {"names": [name], "only": "configure", "remove_key": PLACEHOLDER}, host_flag="")
-    named = {"name": name, "controllers": controller, "line": way}
+    named = {"name": name, "controllers": ", ".join(each.controller for each in held), "line": way}
     removing = keylines.remove(ctx.job, at, found, name=name, env=env, password=password)
     return int(await _taken_out(ctx, target, named, removing))
 

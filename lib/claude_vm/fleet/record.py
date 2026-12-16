@@ -131,20 +131,15 @@ class Retiring:
     def __post_init__(self) -> None:
         if not isinstance(self.controller, str) or not patterns.full("fleet_id", self.controller):
             raise ValueError("a retire names the retired controller's ID, a lowercase UUID")
-        names = self.machines
-        if not isinstance(names, tuple) or not names or not all(map(_finishing, names)):
-            raise ValueError("a retire lists the machines still to finish by their names, at least one")
-        if len({name.lower() for name in names}) != len(names):
-            raise ValueError("a retire lists each machine still to finish once")
+        from claude_vm.fleet import machines
+
+        if not isinstance(self.machines, tuple) or not self.machines or not machines.finishing(self.machines):
+            raise ValueError("a retire lists the machines still to finish by their names, each once, at least one")
 
     def finished(self, name: str) -> Retiring | None:
-        """This retire with name off its list (§16.9): None once none is left to finish."""
-        left = tuple(each for each in self.machines if each != name)
+        """This retire with name, in any case, off its list (§16.9): None once none is left to finish."""
+        left = tuple(each for each in self.machines if each.casefold() != name.casefold())
         return Retiring(self.controller, left) if left else None
-
-
-def _finishing(name: object) -> bool:
-    return isinstance(name, str) and "," not in name and bool(patterns.full("vm_name", name))
 
 
 @dataclass(frozen=True)
@@ -232,11 +227,14 @@ def _named(record: FleetRecord) -> None:
         raise ValueError(f"a fleet's record lists the controllers it has named from format {CONTROLLED}")
     if len({each.controller for each in named}) != len(named):
         raise ValueError("a fleet's record lists each controller it has named once")
+    retired = {each.key for each in named if each.state == RETIRED}
+    if any(each.key in retired for each in named if each.state == ACTIVE):
+        raise ValueError("a fleet's record keeps no key under a retired controller and an active one")
 
 
 def _retired(record: FleetRecord) -> None:
     """ValueError where record's retire is not one: none below CONTROLLED; of a controller the record keeps as retired,
-    with its key line, and is not its controller (§16.9)."""
+    with its key line, neither its controller nor the one a hand-over goes to (§16.9)."""
     retiring = record.retiring
     if retiring is None:
         return
@@ -248,6 +246,8 @@ def _retired(record: FleetRecord) -> None:
         raise ValueError("a retire names a controller the record keeps as retired, with its key line")
     if retiring.controller == record.controller:
         raise ValueError("a retire names a controller other than the record's own")
+    if record.handing_over is not None and record.handing_over.controller == retiring.controller:
+        raise ValueError("a retire names a controller other than the one a hand-over goes to")
 
 
 def _store_name(name: str) -> bool:

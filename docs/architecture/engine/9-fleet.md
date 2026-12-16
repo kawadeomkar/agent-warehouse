@@ -375,13 +375,14 @@ active one's (16.10).
 
 Its `retiring` (`Retiring`, card J16) is a retire under way: the retired controller, which `controllers` keeps as
 `retired` with its key line, so that the lines to take out are the record's own and nothing of a machine's is written
-into it (N-23 section 13, condition 2), and the machines still to finish, each once in any case, at least one: a
-listed machine's name, or in a fleet with a pool a VM's (any name of `vm_name`'s pattern but a comma), whose keys the
-add-on's retire (card L25) has still to put back, so that a mixed fleet has one list; the base decides only for a
-listed machine, which never carries a VM's name. The record holds its shape: a retire names a controller the record
-keeps as retired and not its own controller, and below `CONTROLLED` none. Nothing of the base writes it: the add-on's
-`control --retire` (cards L25 and L26) will write it first, with the controller held and its secrets in hand, before
-any machine (point 17), and take a machine off the list once its marker and its files read back without the
+into it (N-23 section 13, condition 2), and the machines still to finish, each once in any case (and so compared), at
+least one, held by `machines.finishing`: a listed machine's name, or in a fleet with a pool a VM's (any name of
+`vm_name`'s pattern but a comma), whose keys the add-on's retire (card L25) has still to put back, so that a mixed fleet
+has one list; the base decides only for a listed machine, which never carries a VM's name. The record holds its shape: a
+retire names a controller the record keeps as retired, neither its own controller nor the one a hand-over goes to, no
+key stands under a retired controller and an active one, and below `CONTROLLED` none. Nothing of the base writes it: the
+add-on's `control --retire` (cards L25 and L26) will write it first, with the controller held and its secrets in hand,
+before any machine (point 17), and take a machine off the list once its marker and its files read back without the
 controller (`Retiring.finished`, the field gone with the last), so a retire is done when the list is empty, never
 when a loop ends; a typed name that finishes a machine (16.4) takes the controller's lines out but writes no record,
 since no code path from a marker's read reaches a write of `fleet.json` (J6's scan), and the retire run again reads it

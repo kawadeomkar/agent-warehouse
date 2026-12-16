@@ -21,6 +21,7 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import json
+import os
 import threading
 from itertools import product
 from types import SimpleNamespace
@@ -58,8 +59,9 @@ from claude_vm.ssh import runner
 __all__ = ["job", "made", "pki"]
 EACH_WORKER = {"worker_fleet"}
 NONE = marker.NONE
-# The retired control VM's key, the owner's two, and the stand-in VM's name a listed machine can never carry.
-GONE, OWNERS, OWNERS_TOO = 31, 32, 33
+# The retired control VM's key, the owner's two, Z's (an active control VM's), and the stand-in VM's name a listed
+# machine can never carry.
+GONE, OWNERS, OWNERS_TOO, ACTIVE = 31, 32, 33, 34
 VM = "dev.lab"
 RETIRE = f"{LINE.split()[0]} control --retire"
 WAY = f"run {RETIRE} again to finish it, or run {LINE} at a terminal and type {M} when it asks."
@@ -75,7 +77,7 @@ WHY_NOT = {
 }
 FINISHED = (
     f"{M}: taken back from control VM {C}, which this fleet retired (its name typed), into this fleet, {F}, controller"
-    " none: that control VM's key lines are taken out of it."
+    f" none: that control VM's key lines are taken out of it. Run {RETIRE} again to close the retire."
 )
 
 
@@ -91,10 +93,11 @@ def _control_s_row(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _retired(fleet_id: str, *names: str) -> record.FleetRecord:
-    """The record a retire of C writes first (L26): controller none, C kept as retired with its key, names to finish."""
-    gone = record.Controller(C, _key(GONE), record.RETIRED)
+    """The record a retire of C writes first (L26): controller none, C kept as retired with its key, names to finish,
+    and Z, another control VM, kept active with its own."""
+    named = (record.Controller(C, _key(GONE), record.RETIRED), record.Controller(Z, _key(ACTIVE)))
     retiring = record.Retiring(C, names)
-    return record.FleetRecord(record.CONTROLLED, fleet_id, record.KNOWN, NONE, None, (gone,), retiring)
+    return record.FleetRecord(record.CONTROLLED, fleet_id, record.KNOWN, NONE, None, named, retiring)
 
 
 # ---------------------------------------------------------------- the record ----
@@ -124,7 +127,7 @@ def test_the_record_carries_a_retire_written_exported_and_read_back_equal_and_no
     party = adoption.party_of(written)
     assert (party.kind, party.retiring, party.to_finish) == (Kind.COMPUTER, C, frozenset({"pi", VM}))
     assert written.retiring is not None and written.retiring.finished("pi") == record.Retiring(C, (VM,))
-    assert record.Retiring(C, (VM,)).finished(VM) is None
+    assert record.Retiring(C, (VM,)).finished(VM) is None and record.Retiring(C, ("Pi",)).finished("pi") is None
     base = {"format": 2, "fleet": fleet_id, "stores": dict(record.KNOWN), "controller": NONE,
             "controllers": [{"controller": C, "key": _key(GONE), "state": "retired"}]}  # fmt: skip
     for given in (
@@ -144,7 +147,9 @@ def test_the_record_carries_a_retire_written_exported_and_read_back_equal_and_no
         with pytest.raises(record.Unreadable, match="is not a fleet's record"):
             record.read(where)
     active = {**base, "controllers": [{"controller": C, "key": _key(GONE), "state": "active"}]}
-    for held in (active, {**base, "controller": C}):
+    shared = {**base, "controllers": [*base["controllers"], {"controller": Z, "key": _key(GONE), "state": "active"}]}
+    handing = {**base, "handing_over": {"controller": C, "machines": ["nas"]}}
+    for held in (active, {**base, "controller": C}, shared, handing):
         found.write_text(json.dumps({**held, "retiring": {"controller": C, "machines": ["pi"]}}))
         with pytest.raises(record.Unreadable, match="is not a fleet's record"):
             record.read(where)
@@ -168,6 +173,8 @@ def test_the_record_carries_a_retire_written_exported_and_read_back_equal_and_no
         controller = NONE if kind is Kind.COMPUTER else C
         with pytest.raises(adoption.Fault, match="a fault in this party's own files"):
             Party(kind, F, controller, retiring=retiring, to_finish=to_finish)  # type: ignore[arg-type]
+    with pytest.raises(adoption.Fault, match="a fault in this party's own files"):
+        Party(Kind.COMPUTER, F, NONE, C, frozenset({"nas"}), retiring=C, to_finish=frozenset({"pi"}))
 
 
 # ---------------------------------------------------------------- the rows ----
@@ -201,6 +208,8 @@ def test_a_machine_still_to_finish_is_taken_by_its_typed_name_alone_and_refused_
     targets = [SimpleNamespace(kind="vm", name=VM), SimpleNamespace(kind=adoption.KIND, name="nas")]
     decided = adoption.Decided(F, {"nas": read}, {"nas": Asked.PLAIN})
     assert machines_yml.name_refusal(VM) and adoption.kept(decided, targets) == (targets[0],)
+    # The list's names are compared in any case, as the runs take them.
+    assert adoption.finishing(dataclasses.replace(RETIRING, to_finish=frozenset({"Pi"})), read, machine=M)
     client = Party(Kind.CLIENT, F, Z, retiring=C, to_finish=frozenset({M}))
     assert not adoption.finishing(client, read, machine=M)
     assert adoption.decide_party(client, read, Asked.TYPED, machine=M).relation is Relation.NAMES_OTHER
@@ -247,37 +256,47 @@ def test_a_marker_changed_after_its_question_never_matches_and_a_stale_export_is
 
 
 def _finishing_files(fleet_id: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
-    """authorized_keys with the owner's line, a comment, the retired control VM's line in the product's form and a blank
-    line; authorized_keys2 with a copy of it under options and another comment, and the owner's other, last with no
-    newline."""
+    """authorized_keys with the owner's line, a comment, the retired control VM's line and the active one's in the
+    product's form, and a blank line; authorized_keys2 with a copy of the retired one's under options and another
+    comment, and the owner's other, last with no newline."""
     first = (
         _key(OWNERS, "owner@laptop") + "\n",
         "# kept\n",
         _key(GONE, _product(fleet_id, C)) + "\n",
+        _key(ACTIVE, _product(fleet_id, Z)) + "\n",
         "\n",
     )
     return first, (_key(GONE, "a copy", 'from="10.0.0.0/8"') + "\n", _key(OWNERS_TOO, "last, no newline"))
 
 
-def _naming(name: str, fleet_id: str) -> bytes:
-    return f"adopted as {name} on 2026-12-01\nfleet={fleet_id}\ncontroller={C}\n".encode()
+def _naming(name: str, fleet_id: str, controller: str = C) -> bytes:
+    return f"adopted as {name} on 2026-12-01\nfleet={fleet_id}\ncontroller={controller}\n".encode()
 
 
-def test_at_a_terminal_a_deploy_finishes_a_machine_by_its_typed_name_alone(
-    made, job, engine_guard, monkeypatch, tmp_path
-) -> None:
-    """typed (its name typed): its marker this fleet's with controller none, the retired control VM's lines gone from
-    both files, every other line as it was; answered (a y): refused, nothing changed; moved (its marker rewritten by
-    another party while it was asked): refused, that marker kept, nothing else changed."""
-    machines = _adopt_listed(made, "typed", "answered", "moved")
+@dataclasses.dataclass(frozen=True)
+class Taken:
+    started: deploy.Adopting | None
+    said: str
+    machines: dict
+    files: dict[str, tuple[str, str]]
+    first: tuple[str, ...]
+    second: tuple[str, ...]
+
+
+def _taking(made, job, engine_guard, monkeypatch, tmp_path, markers, listed, *, linked=()) -> Taken:
+    """deploy.adopting in this process at a terminal for markers' machines, each with its marker and _finishing_files,
+    the record retiring C with listed still to finish (Z active); answered gives a y, moved has its marker rewritten
+    to another fleet's while asked, every other its name typed; linked's authorized_keys2 a hard link (J17 refuses)."""
+    machines = _adopt_listed(made, *markers)
     engine_guard.first_on_path(made.root / SSH_FOLDER)
     _adopt_stood(monkeypatch, machines)
     _keylines_stood(monkeypatch, _sshd(tmp_path, SSHD)[0])
     fleet_id, where = _fleet_id(), paths.home(REPO)
-    _planted(machines, **{name: _naming(name, fleet_id) for name in machines})
+    _planted(machines, **{name: data(fleet_id) for name, data in markers.items()})
     first, second = _finishing_files(fleet_id)
     kept = {name: _files(one, first, second) for name, one in machines.items()}
-    moved = f"adopted as moved on 2026-12-01\nfleet={G}\ncontroller=none\n".encode()
+    for name in linked:
+        os.link(kept[name][1], kept[name][1].with_name("authorized_keys2.linked"))
     heard: list[jobs.Event] = []
     job.listen(heard.append)
     names = {runner.listed_identity(name): name for name in machines}
@@ -285,7 +304,7 @@ def test_at_a_terminal_a_deploy_finishes_a_machine_by_its_typed_name_alone(
     async def answered(ctx, question, default, *_, machine=None, **__):
         name = names[machine]
         if name == "moved":
-            _marker(machines["moved"]).write_bytes(moved)
+            _marker(machines["moved"]).write_bytes(_naming("moved", G, NONE))
         return "y" if name == "answered" else name
 
     monkeypatch.setattr(ask, "ask", answered)
@@ -294,25 +313,59 @@ def test_at_a_terminal_a_deploy_finishes_a_machine_by_its_typed_name_alone(
         ctx = SimpleNamespace(job=job, cancelled=asyncio.Event(), stopping=threading.Event(), emit=job.emit,
                               shield=_open)  # fmt: skip
         with fleet.connect(where, hosts.reach(hosts.Layout(where), Request())) as opened:
-            ours = dataclasses.replace(_retired(fleet_id, *machines), stores=opened.fleet.stores)
+            ours = dataclasses.replace(_retired(fleet_id, *listed), stores=opened.fleet.stores)
             plan = deploy.Asked(None, tuple(machines), create.Plan(), configure.Plan(), machines=tuple(machines),
                                 terminal=True)  # fmt: skip
             return await deploy.adopting(ctx, dataclasses.replace(opened, fleet=ours), plan)
 
     started = asyncio.run(body())
-    said = _reports(heard)
-    assert started is not None and started.failed == 0, said[-3000:]
-    assert [each.outcome for each in started.decisions] == [Outcome.ADOPT, Outcome.REFUSE, Outcome.REFUSE], said
-    assert _marker(machines["typed"]).read_bytes() == _three("typed", fleet_id)
-    assert (_marker(machines["answered"]).read_bytes(), _marker(machines["moved"]).read_bytes()) == (
-        _naming("answered", fleet_id),
-        moved,
-    )
     files_now = {name: (keys.read_text(), keys2.read_text()) for name, (keys, keys2) in kept.items()}
-    assert files_now["typed"] == (_without(first, 2), _without(second, 0)), files_now["typed"]
-    assert files_now["answered"] == files_now["moved"] == (_without(first), _without(second))
-    assert f"typed: the key line(s) of control VM {C} taken out" in said, said
-    assert "moved: its marker changed while the question was asked" in said, said
+    return Taken(started, _reports(heard), machines, files_now, first, second)
+
+
+def test_at_a_terminal_a_deploy_finishes_a_machine_by_its_typed_name_alone(
+    made, job, engine_guard, monkeypatch, tmp_path
+) -> None:
+    """typed (its name typed): its marker this fleet's with controller none, the retired control VM's lines gone from
+    both files, every other line as it was, the active one's among them; answered (a y): refused, nothing changed;
+    moved (its marker rewritten by another party while it was asked): refused, that marker kept, nothing else changed;
+    held (off the list, its marker naming Z, the active control VM): taken by its name typed, every line kept."""
+    naming = {name: (lambda fleet_id, name=name: _naming(name, fleet_id)) for name in ("typed", "answered", "moved")}
+    markers = {**naming, "held": lambda fleet_id: _naming("held", fleet_id, Z)}
+    run = _taking(made, job, engine_guard, monkeypatch, tmp_path, markers, ("typed", "answered", "moved"))
+    fleet_id, first, second = _fleet_id(), run.first, run.second
+    assert run.started is not None and run.started.failed == 0, run.said[-3000:]
+    outcomes = [each.outcome for each in run.started.decisions]
+    assert outcomes == [Outcome.ADOPT, Outcome.REFUSE, Outcome.REFUSE, Outcome.ADOPT], run.said
+    taken = {name: _marker(run.machines[name]).read_bytes() for name in run.machines}
+    assert taken == {"typed": _three("typed", fleet_id), "answered": _naming("answered", fleet_id),
+                     "moved": _naming("moved", G, NONE), "held": _three("held", fleet_id)}  # fmt: skip
+    assert run.files["typed"] == (_without(first, 2), _without(second, 0)), run.files["typed"]
+    # held alone catches _retired without its state filter (review 537's H1): Z's lines would go with it.
+    assert run.files["answered"] == run.files["moved"] == run.files["held"] == (_without(first), _without(second))
+    assert f"typed: the key line(s) of control VM {C} taken out" in run.said, run.said
+    assert "moved: its marker changed while the question was asked" in run.said, run.said
+    assert "held: the key line(s)" not in run.said, run.said
+
+
+def test_a_typed_take_of_a_machine_on_the_list_takes_the_retired_lines_out_whatever_its_marker_and_a_line_left_fails(
+    made, job, engine_guard, monkeypatch, tmp_path
+) -> None:
+    """foreign (on the list, its marker another fleet's, experiment M-5's case 1c): taken by its name typed, the
+    retired control VM's lines gone from both files and said, Z's kept; linked (on the list, its marker naming C, its
+    authorized_keys2 a hard link): taken, its authorized_keys' line out, the other left and said with --remove-key's
+    line, and the run failed."""
+    markers = {"foreign": lambda _: _naming("foreign", G, NONE), "linked": lambda fleet_id: _naming("linked", fleet_id)}
+    run = _taking(made, job, engine_guard, monkeypatch, tmp_path, markers, tuple(markers), linked=("linked",))
+    fleet_id, first, second = _fleet_id(), run.first, run.second
+    assert run.started is not None and run.started.failed == 1, run.said[-3000:]
+    assert [each.outcome for each in run.started.decisions] == [Outcome.ADOPT, Outcome.ADOPT], run.said
+    assert all(_marker(one).read_bytes() == _three(name, fleet_id) for name, one in run.machines.items())
+    assert run.files == {"foreign": (_without(first, 2), _without(second, 0)),
+                         "linked": (_without(first, 2), _without(second))}, run.files  # fmt: skip
+    assert f"foreign: the key line(s) of control VM {C} taken out (1 of ~/.ssh/authorized_keys" in run.said, run.said
+    left = f"linked: the key line(s) of control VM {C} were not taken out ("
+    assert left in run.said and "--remove-key" in run.said.split(left)[1].split("\n")[0], run.said
 
 
 def _releasing(job: jobs.Job, name: str, fleet_id: str, *, terminal: bool) -> int:
@@ -336,8 +389,8 @@ def test_a_release_refuses_a_machine_still_to_finish_and_takes_out_only_the_reco
     made, job, engine_guard, monkeypatch, tmp_path
 ) -> None:
     """left (at a terminal): nothing asked, refused with both values and the retire's ways, nothing of it changed;
-    plain (--confirm, no terminal): refused, the retired control VM's lines alone taken out (J13a's), its marker
-    kept naming that control VM, its logins left, exit 3."""
+    plain (--confirm, no terminal): refused, the record's controllers' lines alone taken out (J13a's), its marker
+    kept naming the retired control VM, its logins left, exit 3."""
     machines = _listed(made, left={}, plain={"login": True})
     engine_guard.first_on_path(made.root / SSH_FOLDER)
     _stood(monkeypatch, machines)
@@ -365,7 +418,7 @@ def test_a_release_refuses_a_machine_still_to_finish_and_takes_out_only_the_reco
     assert asked == [], asked
     changed = {name: _changed(before[name], _tree(one)) for name, one in machines.items()}
     assert changed == {"left": set(), "plain": {"home/.ssh/authorized_keys", "home/.ssh/authorized_keys2"}}, changed
-    assert (kept["plain"][0].read_text(), kept["plain"][1].read_text()) == (_without(first, 2), _without(second, 0))
+    assert (kept["plain"][0].read_text(), kept["plain"][1].read_text()) == (_without(first, 2, 3), _without(second, 0))
     assert all(_marker(one).read_bytes() == _naming(name, fleet_id) for name, one in machines.items())
     refusal = (
         f"left: its marker says fleet {fleet_id}, controller {C}, the control VM this fleet retired, and its retire has"

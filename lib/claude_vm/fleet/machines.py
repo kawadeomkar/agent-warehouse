@@ -108,6 +108,15 @@ def _apart(home: paths.Home, path: Path) -> tuple[set[str], set[str]]:
     return {each.lower() for each in named}, {each.lower() for each in reached_by}
 
 
+def finishing(names: Iterable[object]) -> bool:
+    """Whether names may stand as a retire's machines still to finish (§16.9): each a name of vm_name's pattern without
+    a comma, a listed machine's or a VM's, each once in any case."""
+    listed = list(names)
+    if not all(isinstance(name, str) and "," not in name and patterns.full("vm_name", name) for name in listed):
+        return False
+    return len({str(name).casefold() for name in listed}) == len(listed)
+
+
 def name_refusal(name: str) -> str:
     """Why name is no machine's name, whatever else the fleet holds; "" where it is one."""
     if "," in name or len(name) > NAME_MOST or not patterns.full("vm_name", name):
