@@ -6,6 +6,7 @@ signed in."""
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Mapping, Sequence
 
 from ..guest import states
@@ -48,15 +49,21 @@ def _plain(value: object) -> str:
 
 
 async def mark(ctx: step.Context) -> None:
-    """The marker of a login this product made on ctx's machine, the account `claude auth status` names after it ("?"
-    where it names none), written as the machine's account, mode 0600 (§16.10). Failed where it was not."""
+    """The marker of a login this product made on ctx's machine, account's digest of what `claude auth status` names
+    after it, written as the machine's account, mode 0600 (§16.10); none where it names no account. Failed where it
+    was not written."""
     _, status = await remote_control.auth(ctx)
-    await claude_settings.write_file(ctx, MARKER, MARKER_MODE, f"{account(status)}\n")
+    if made := account(status):
+        await claude_settings.write_file(ctx, MARKER, MARKER_MODE, f"{made}\n")
 
 
 def account(status: Mapping[str, object]) -> str:
-    """The account `claude auth status` names, as the product's marker of a login records it ("?" for none)."""
-    return _plain(status.get("email"))
+    """The SHA-256 of the account `claude auth status` names and its organization, as the product's marker of a login
+    records it, "" where it names no e-mail: a sign-in by hand to the same account matches it too (§16.4)."""
+    email, org = status.get("email"), status.get("orgId")
+    if not isinstance(email, str) or not email.strip():
+        return ""
+    return hashlib.sha256(f"{email.strip()}\n{org if isinstance(org, str) else ''}".encode()).hexdigest()
 
 
 def _line(line: Line) -> str:

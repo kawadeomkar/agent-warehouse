@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import hashlib
 import json
 import os
 import stat
@@ -450,7 +451,8 @@ def test_aw_login_walks_a_listed_machine_through_the_three_sign_ins_marking_each
     assert asyncio.run(body()) == EXITS["machine_refused"]
     shown = [event.text for event in heard if event.kind == "report"]
     claude_login = pi.home / ".config" / "agent-warehouse" / "claude-login"
-    assert claude_login.read_text() == "dev@example.com\n" and stat.S_IMODE(claude_login.stat().st_mode) == 0o600
+    made = hashlib.sha256(b"dev@example.com\n").hexdigest()
+    assert claude_login.read_text() == f"{made}\n" and stat.S_IMODE(claude_login.stat().st_mode) == 0o600
     assert CANARY not in revealed
     assert (pi.home / ".config" / "agent-warehouse" / "gh-device-login").exists(), shown
     assert _joined(pi) not in (None, "pending\n"), shown

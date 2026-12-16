@@ -1,7 +1,7 @@
 """Card J13: `aw release <machine>` ends the logins this project made on a listed machine, takes off Remote Control's
-units, removes its alias (this fleet's block alone) and this fleet's marker, and uninstalls nothing; engine/release.py's
-`letting`, `run_machine` and `run`, guest/layer2/remote_control.py's `take_off`, engine/aliases.py's `unlist`;
-docs/architecture/engine/4-engine.md §16.4.
+units and the vault's API key, removes its alias (this fleet's block alone) and this fleet's marker, and uninstalls
+nothing; engine/release.py's `letting`, `run_machine` and `run`, guest/layer2/remote_control.py's `take_off`,
+engine/aliases.py's `unlist`, engine/signin_claude.py's `account`; docs/architecture/engine/4-engine.md §16.4.
 
 In this process, nothing started: the decision by the marker read for each state and each way the run was asked; the
 words that refuse a release before its run (a VM, two names, --confirm naming another, no terminal and no --confirm);
@@ -9,13 +9,15 @@ and the sentence of what stays installed, held to the paths layer 1 changes (gue
 
 In this process, against F30's stand-in machines listed in machines.yml (test_aw_adopt.py's), each marker read and
 removed by J5's helper in the folder that stands for /: pi, adopted by this fleet with Remote Control's units and a
-login of the product's for each vendor, each recorded by its marker, and nas, adopted too, with the owner's own logins:
-pi's three end and their markers go, nas's are left and said; each alias of this fleet's removed and another fleet's
-kept; every file of either machine unchanged by digest but for the marker, the product's logins, their markers and the
-units; a machine with no marker released with nothing of a marker to remove, exit 0; one with no key filed has its
-alias alone removed. At a terminal: another fleet's marker released by its name typed, an unreadable one refused by
-Enter, and Enter on this fleet's declined. Through `aw release` with no terminal: pi released by --confirm and a second
-deploy asking the plain y again; another fleet's machine refused with both values.
+login of the product's for each vendor and the vault's API key, each recorded by its marker, and nas, adopted too, with
+the owner's own: pi's end in X23's order and their markers go, nas's are left and said, its tailscaled never started;
+each alias of this fleet's removed and another fleet's kept; every file of either machine unchanged by digest but for
+the marker, the product's logins, their markers and the units; a machine with no marker released with nothing of a
+marker to remove, exit 0; a product login left fails the run and keeps the marker, and over its tailnet Tailscale goes
+last; one with no key filed has its alias alone removed. At a terminal: another fleet's marker released by its name
+typed, an unreadable one refused by Enter, Enter on this fleet's declined and --confirm asking nothing, a marker changed
+at the question decided again. Through `aw release` with no terminal: pi released by --confirm and a second deploy
+asking the plain y again; another fleet's machine refused with both values.
 """
 
 from __future__ import annotations
@@ -23,6 +25,7 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import hashlib
+import json
 import os
 import re
 import threading
@@ -37,8 +40,9 @@ from harness import REPO
 from test_aw_adopt import KNOWN, OTHER, OWNER, _fleet_id, _marker, _planted, _play, _slash, _three, job, made, pki
 from test_aw_create import _open
 from test_aw_destroy_save import _remote_control
+from test_status_vms import RUNNING
 
-from claude_vm.engine import adoption, fleet, release
+from claude_vm.engine import adoption, fleet, release, signin_claude
 from claude_vm.fleet import hosts, overrides, paths
 from claude_vm.guest import desired, marker
 from claude_vm.hosts.model import Request
@@ -52,6 +56,8 @@ __all__ = ["job", "made", "pki"]
 EACH_WORKER = {"worker_fleet"}
 EMAIL = "dev@example.com"
 TOKEN = "gho_unittestreleasemachine000"
+VAULT_TOKEN = "github_pat_unittestreleasevault000"
+KEY = "sk-ant-api03-unittestreleasemachine"
 
 
 @pytest.fixture(scope="module")
@@ -66,7 +72,8 @@ ASKED = adoption.Asked
 
 def _listed(made, **given: dict) -> dict[str, Machine]:
     """Stand-in machines of the states given, listed in machines.yml, each key filed but a state's unkeyed one, and
-    the folder that stands for / made on each (test_aw_adopt.py's _listed, with a state for each)."""
+    the folder that stands for / and tailscaled's unit file made on each (test_aw_adopt.py's _listed, with a state for
+    each)."""
     found = {name: machine(made.root, name, **{k: v for k, v in state.items() if k != "unkeyed"})
              for name, state in given.items()}  # fmt: skip
     ssh_stand_in(made.root, found.values())
@@ -79,6 +86,7 @@ def _listed(made, **given: dict) -> dict[str, Machine]:
     for one in found.values():
         _slash(one)
         (one.root_home / ".tailscale-fake").symlink_to(one.home / ".tailscale-fake")
+        (one.directory / "tailscaled.service").touch()
     return found
 
 
@@ -98,16 +106,38 @@ def _stood(monkeypatch, machines: dict[str, Machine]) -> None:
 
 
 def _seams(monkeypatch, one: Machine) -> None:
-    """release's sudo the stand-in's, its units and Tailscale's markers in one's folders, tailscaled's unit absent."""
+    """release's sudo the stand-in's, its units and Tailscale's markers in one's folders, tailscaled's unit present
+    (H1 of review 521): its state the stand-in systemctl's, stopped unless home/units/tailscaled says otherwise."""
     monkeypatch.setattr(release, "SUDO", "sudo")
     monkeypatch.setattr(release, "UNITS", str(one.system / "etc" / "systemd" / "system"))
     monkeypatch.setattr(release, "MARKERS", str(one.home / "markers"))
-    monkeypatch.setattr(release, "UNIT", str(one.directory / "no-tailscaled.service"))
+    monkeypatch.setattr(release, "UNIT", str(one.directory / "tailscaled.service"))
 
 
-def _releasing(job: jobs.Job, name: str, *, terminal: bool = False, fleet_id: str = "") -> tuple[int, list[str]]:
-    """run_machine in this process for name, confirmed by --confirm unless at a terminal, Claude Code installed by
-    npm so that the stand-in's is found: its exit status and each decline."""
+def _started(heard: list[jobs.Event], one: Machine) -> list[str]:
+    """Each step of one's release begun, in its order (X23's, L1 of review 521)."""
+    return [each.text for each in heard if each.kind == "step" and each.machine == runner.listed_identity(one.name)
+            and "outcome" not in each.data]  # fmt: skip
+
+
+def _settings(one: Machine, key: str, *, marked: bool) -> dict:
+    """one's ~/.claude/settings.json holding key as claude-settings writes it, beside a setting of the owner's; marked,
+    with claude-settings' marker of it (§16.10): what it holds."""
+    held = {"env": {"ANTHROPIC_API_KEY": key, "OWNERS_OWN": "1"}, "model": "opus"}
+    (one.home / ".claude").mkdir(parents=True, exist_ok=True)
+    (one.home / ".claude" / "settings.json").write_text(json.dumps(held, indent=2, sort_keys=True) + "\n")
+    if marked:
+        ours = one.home / ".config" / "agent-warehouse"
+        ours.mkdir(parents=True, exist_ok=True)
+        (ours / "claude-api-key").write_text(hashlib.sha256(key.encode()).hexdigest() + "\n")
+    return held
+
+
+def _releasing(
+    job: jobs.Job, name: str, *, terminal: bool = False, fleet_id: str = "", confirmed: bool | None = None
+) -> tuple[int, list[str]]:
+    """run_machine in this process for name, confirmed by --confirm unless at a terminal (or as confirmed says),
+    Claude Code installed by npm so that the stand-in's is found: its exit status and each decline."""
     declined: list[str] = []
 
     async def body() -> int:
@@ -118,7 +148,8 @@ def _releasing(job: jobs.Job, name: str, *, terminal: bool = False, fleet_id: st
             npm = overrides.Value("claude_code_install_method", "npm", overrides.RUN)
             mine = dataclasses.replace(opened.fleet, fleet=fleet_id) if fleet_id else opened.fleet
             host = dataclasses.replace(opened, fleet=mine, values={**opened.values, npm.name: npm})
-            return await release.run_machine(ctx, host, release.Asking(name, not terminal, terminal, False))
+            sure = not terminal if confirmed is None else confirmed
+            return await release.run_machine(ctx, host, release.Asking(name, sure, terminal, False))
 
     return asyncio.run(body()), declined
 
@@ -187,6 +218,14 @@ def test_the_marker_decides_a_release_and_another_s_goes_on_by_its_typed_name_al
         assert decided.sentence == release.NO_MARKER.format(m="pi")
 
 
+def test_claude_s_marker_is_a_digest_of_the_account_and_none_names_no_account() -> None:
+    # L7 of review 521: what claude-login records, never the e-mail itself, and nothing where no account is named.
+    plain = signin_claude.account({"loggedIn": True, "email": EMAIL})
+    assert plain == hashlib.sha256(f"{EMAIL}\n".encode()).hexdigest() and EMAIL not in plain
+    assert signin_claude.account({"loggedIn": True, "email": EMAIL, "orgId": "org-1"}) not in ("", plain)
+    assert signin_claude.account({"loggedIn": True}) == signin_claude.account({"email": " "}) == ""
+
+
 def test_a_vm_two_names_another_confirm_and_no_terminal_are_refused_before_any_run(made, capsys) -> None:
     (paths.fleet_dir(paths.home(REPO)) / "machines.yml").write_text("pi:\n  address: 192.0.2.9\n  user: dev\n")
     made_before = [repr(each) for each in jobs.listed(paths.jobs_dir(paths.home(REPO)))]
@@ -219,6 +258,8 @@ def test_what_stays_installed_names_every_place_layer_1_changes() -> None:
         if each.startswith(("/etc/", "/usr/local/", "/var/lib/agent"))
     }
     said = release.LEFT_INSTALLED
+    stays = ("docker group", "~/.claude/settings.json", "~/.claude/CLAUDE.md", "~/.ansible")
+    assert all(each in said for each in stays), said
     missing = [each for each in sorted(places) if each not in said and each.rsplit("/", 1)[0] + "/" not in said]
     assert missing == [], missing
     assert "/var/lib/agent-warehouse/" in said and "uninstalls nothing" in said and "Docker and containerd" in said
@@ -227,28 +268,42 @@ def test_what_stays_installed_names_every_place_layer_1_changes() -> None:
 def test_only_the_product_s_logins_end_and_nothing_else_of_either_machine_changes(
     made, job, engine_guard, monkeypatch
 ) -> None:
-    """pi: Remote Control's units, and a login of the product's for each vendor, each recorded by its marker (J10's
-    claude-login, gh-device-login, tailscale-joined); nas: the owner's own logins, recorded by none. Each released:
-    pi's three end, their markers and the units go, its alias goes; nas's three are left and said, another fleet's
-    alias of its name kept; each adoption marker removed; every other file of either, accounts, sudo, the package list
-    and the checkouts among them, unchanged by digest. box, with no marker, has nothing of a marker removed (exit 0)."""
+    """pi: Remote Control's units, a login of the product's for each vendor recorded by its marker (J10's claude-login
+    digest, gh-device-login, tailscale-joined, tailscaled running) and the vault's API key by claude-api-key; nas: the
+    owner's own logins and key, its product markers stale. pi's end in X23's order, their markers, the key and the
+    units go, gh signed out by --user where it holds two accounts; nas's are left and said, their markers removed; each
+    adoption marker removed; every other file unchanged by digest. box, with no marker, has its vault-token gh login
+    (gh-login) signed out, tailscaled's unit present and stopped neither started nor read (H1 of review 521), and
+    nothing of a marker removed (exit 0)."""
     digest = hashlib.sha256(TOKEN.encode()).hexdigest()
     seeded = {"nodekey": "a1" * 16, "state": "Running", "node-id": "nPI1", "prefs-hostname": "pi"}
     owners = {"nodekey": "b2" * 16, "state": "Running", "node-id": "nNAS2", "prefs-hostname": "nas"}
     machines = _listed(
         made,
-        pi={"login": True, "gh": {"fake-token": TOKEN}, "ts": seeded, "marker": "a1" * 16, "projects": True},
-        nas={"login": True, "gh": {"fake-token": TOKEN}, "ts": owners, "projects": True},
-        box={},
-    )
-    pi, nas = machines["pi"], machines["nas"]
+        pi={"login": True, "gh": {"fake-token": TOKEN, "fake-two-accounts": ""}, "ts": seeded, "marker": "a1" * 16,
+            "projects": True},
+        nas={"login": True, "gh": {"fake-token": TOKEN}, "ts": owners, "marker": "d4" * 16, "projects": True},
+        box={"gh": {"fake-token": VAULT_TOKEN}},
+    )  # fmt: skip
+    pi, nas, box = machines["pi"], machines["nas"], machines["box"]
     engine_guard.first_on_path(made.root / SSH_FOLDER)
     _stood(monkeypatch, machines)
     units = _remote_control(pi)
+    (pi.home / "units" / "tailscaled").write_text(RUNNING)
+    (nas.home / "units" / "tailscaled").write_text(RUNNING)
     ours = pi.home / ".config" / "agent-warehouse"
-    ours.mkdir(parents=True)
-    (ours / "claude-login").write_text(f"{EMAIL}\n")
+    ours.mkdir(parents=True, exist_ok=True)
+    (ours / "claude-login").write_text(hashlib.sha256(f"{EMAIL}\n".encode()).hexdigest() + "\n")
     (ours / "gh-device-login").write_text(f"{digest}\n")
+    (box.home / ".config" / "agent-warehouse").mkdir(parents=True, exist_ok=True)
+    vault = hashlib.sha256(VAULT_TOKEN.encode()).hexdigest()
+    (box.home / ".config" / "agent-warehouse" / "gh-login").write_text(f"{vault}\n")
+    kept = _settings(pi, KEY, marked=True)
+    _settings(nas, "sk-ant-owners-own-key", marked=False)
+    stale = nas.home / ".config" / "agent-warehouse"
+    stale.mkdir(parents=True, exist_ok=True)
+    (stale / "claude-login").write_text(hashlib.sha256(b"someone-else@example.com\n").hexdigest() + "\n")
+    (stale / "gh-login").write_text(hashlib.sha256(b"a token since replaced").hexdigest() + "\n")
     mine = _fleet_id()
     _planted(machines, pi=_three("pi", mine), nas=_three("nas", mine))
     _aliases(made).parent.mkdir(parents=True, exist_ok=True)
@@ -257,40 +312,54 @@ def test_only_the_product_s_logins_end_and_nothing_else_of_either_machine_change
     heard: list[jobs.Event] = []
     job.listen(heard.append)
 
-    _seams(monkeypatch, pi)
-    assert _releasing(job, "pi") == (EXITS["done"], []), _reports(heard)[-3000:]
-    _seams(monkeypatch, nas)
-    assert _releasing(job, "nas") == (EXITS["done"], []), _reports(heard)[-3000:]
-    _seams(monkeypatch, machines["box"])
-    assert _releasing(job, "box") == (EXITS["done"], []), _reports(heard)[-3000:]
+    for one in machines.values():
+        _seams(monkeypatch, one)
+        assert _releasing(job, one.name) == (EXITS["done"], []), _reports(heard)[-3000:]
 
     said = _reports(heard)
     assert "Remote Control: its units stopped and removed (claude-remote-control.path, claude-remote-control.service)" \
         in said and "Claude Code: signed out of the login this project made" in said, said  # fmt: skip
+    assert f"Claude Code's API key: {release.KEY_TAKEN}" in said, said
     assert "gh signed out; the token this project signed it in with stays valid" in said and "so release does" in said
+    assert "GitHub: gh signed out (github_token is the fleet's, so it is not revoked)" in said, said
     assert "Tailscale: logged out; its device stays in your tailnet" in said, said
+    assert "or the machine, should it join again, joins as pi-1" in said and "a VM built again" not in said, said
     owned = "is not one this project made (no marker of its records it), so it is left"
-    assert f"Claude Code: its login {owned}; GitHub: the token gh holds {owned}; Tailscale: its node's login {owned}" \
-        in said, said  # fmt: skip
+    assert f"Claude Code: its login {owned}; Claude Code's API key: {release.KEY_OWNERS}; GitHub: the token gh holds" \
+        f" {owned}; Tailscale: its node's login {owned}" in said, said  # fmt: skip
+    assert f"Tailscale: {release.UNTOUCHED}" in said, said
     assert "Removed the SSH alias pi." in said and "Kept the SSH alias nas: it is a machine another fleet's" in said
     assert said.count(release.UNMARKED.format(path=marker.PATH)) == 2 and release.NO_MARKER.format(m="box") in said
     assert said.count("Left on ") == 3 and "uninstalls nothing" in said
+    steps = ["find", "marker", "remote-control", "claude", "claude-key", "github", "tailscale", "alias", "unmark"]
+    assert _started(heard, pi) == steps, _started(heard, pi)
     assert _aliases(made).read_text() == _block("nas", OTHER)
     assert not any(_marker(one).exists() for one in machines.values())
     assert (
         not (units / "claude-remote-control.path").exists() and not (units / "claude-remote-control.service").exists()
     )
+    del kept["env"]["ANTHROPIC_API_KEY"]
+    assert json.loads((pi.home / ".claude" / "settings.json").read_text()) == kept
     changed = {name: _changed(before[name], _tree(one)) for name, one in machines.items()}
     held = str(_marker(pi).relative_to(pi.directory))
-    assert changed["nas"] == {held} and changed["box"] == set(), changed
-    allowed = (held, "home/.claude/.credentials.json", "home/.config/agent-warehouse/", "home/.config/gh/",
-               "home/.tailscale-fake/", "home/markers/tailscale-joined", "home/units/", "home/systemd-loaded.json",
-               "system/etc/systemd/system/claude-remote-control.")  # fmt: skip
+    stales = ("home/markers/tailscale-joined", "home/.config/agent-warehouse/claude-login",
+              "home/.config/agent-warehouse/gh-login")  # fmt: skip
+    assert changed["nas"] == {held, *stales}, changed
+    assert not any(stale.iterdir()), changed
+    assert changed["box"] == {"home/.config/agent-warehouse/gh-login", "home/.config/gh/fake-token"}, changed
+    allowed = (held, "home/.claude/.credentials.json", "home/.claude/settings.json", "home/.config/agent-warehouse/",
+               "home/.config/gh/", "home/.tailscale-fake/", "home/markers/tailscale-joined", "home/units/",
+               "home/systemd-loaded.json", "system/etc/systemd/system/claude-remote-control.")  # fmt: skip
     assert {path for path in changed["pi"] if not path.startswith(allowed)} == set(), changed["pi"]
     gone = {held, "home/.claude/.credentials.json", "home/.config/agent-warehouse/claude-login",
-            "home/.config/agent-warehouse/gh-device-login", "home/markers/tailscale-joined"}  # fmt: skip
+            "home/.config/agent-warehouse/claude-api-key", "home/.config/agent-warehouse/gh-device-login",
+            "home/markers/tailscale-joined"}  # fmt: skip
     assert gone <= changed["pi"] and not any((pi.directory / path).exists() for path in gone), changed["pi"]
+    assert "auth logout --hostname github.com --user molecule" in (pi.home / ".config" / "gh" / "calls.log").read_text()
+    assert not (box.home / ".tailscale-fake" / "calls.log").exists()
+    assert "start" not in (box.home / "systemctl.log").read_text().split()
     assert "logout" not in (nas.home / ".tailscale-fake" / "calls.log").read_text().split()
+    assert "start" not in [json.loads(each)["args"][0] for each in (pi.home / "systemctl.log").read_text().splitlines()]
     assert "auth logout" not in (nas.home / ".claude" / "fake" / "calls.log").read_text()
     ends = [(event.machine, event.data.get("outcome")) for event in heard if event.kind == "end"]
     assert [outcome for _, outcome in ends] == ["succeeded"] * 3, ends
@@ -300,18 +369,24 @@ def test_at_a_terminal_the_typed_name_alone_releases_another_s_and_enter_refuses
     made, job, engine_guard, monkeypatch
 ) -> None:
     # Another fleet's marker released by its name typed, said with both values; an unreadable marker left by Enter
-    # (3); Enter at this fleet's machine declined (1, C38's end). Neither left machine is changed.
-    machines = _listed(made, box={}, old={}, pi={})
+    # (3); Enter at this fleet's machine declined (1, C38's end), then --confirm there asks nothing (F4 of review 521);
+    # a marker that changes while its name is typed read again and decided again (F3). No left machine is changed.
+    machines = _listed(made, box={}, old={}, pi={}, moved={})
     engine_guard.first_on_path(made.root / SSH_FOLDER)
     _stood(monkeypatch, machines)
     mine = _fleet_id()
-    _planted(machines, box=_three("box", OTHER), old=b"adopted as old, by a newer release\n", pi=_three("pi", mine))
-    answers = {"box": " box\t", "old": "", "pi": ""}
+    _planted(machines, box=_three("box", OTHER), old=b"adopted as old, by a newer release\n", pi=_three("pi", mine),
+             moved=_three("moved", OTHER))  # fmt: skip
+    answers = {"box": " box\t", "old": "", "pi": "", "moved": "moved"}
     asked: list[str] = []
+    third = _three("moved", "5c6d7e8f-9012-4345-a678-90abcdef1234")
 
     async def answered(ctx, question, default, *rest, machine=None, **more):
         asked.append(question)
-        return answers[next(name for name in answers if f"Type {name} to release it" in question)]
+        name = next(name for name in answers if f"Type {name} to release it" in question)
+        if name == "moved":
+            _planted(machines, moved=third)
+        return answers[name]
 
     monkeypatch.setattr(ask, "ask", answered)
     heard: list[jobs.Event] = []
@@ -324,6 +399,7 @@ def test_at_a_terminal_the_typed_name_alone_releases_another_s_and_enter_refuses
         "box": (EXITS["done"], []),
         "old": (EXITS["machine_refused"], []),
         "pi": (EXITS["refused"], [release.DECLINED]),
+        "moved": (EXITS["machine_refused"], []),
     }, _reports(heard)[-3000:]
     said = _reports(heard)
     assert f"box: its marker says fleet {OTHER}, controller none, another fleet's; this fleet is {mine}. Released by" \
@@ -332,6 +408,47 @@ def test_at_a_terminal_the_typed_name_alone_releases_another_s_and_enter_refuses
     assert "old: its marker cannot be read (content)" in said and "Nothing was released." in said, said
     assert not _marker(machines["box"]).exists() and _marker(machines["old"]).exists()
     assert _marker(machines["pi"]).read_bytes() == _three("pi", mine)
+    assert release.STALE.format(name="moved") in said and _marker(machines["moved"]).read_bytes() == third, said
+    asking = len(asked)
+    _seams(monkeypatch, machines["pi"])
+    assert _releasing(job, "pi", terminal=True, confirmed=True) == (EXITS["done"], []), _reports(heard)[-3000:]
+    assert len(asked) == asking and not _marker(machines["pi"]).exists(), asked[asking:]
+
+
+def test_a_product_login_left_fails_and_keeps_the_marker_and_over_its_tailnet_tailscale_goes_last(
+    made, job, engine_guard, monkeypatch
+) -> None:
+    """edge: the product's Tailscale login (tailscale-joined), tailscaled stopped: never started, the run failed (2),
+    its adoption marker kept and said (M1 of review 521); then running, and reached over that tailnet: the release goes
+    on from the marker and logs the node out last, after the marker is removed (M2), both markers gone."""
+    over = release.over_tailnet
+    addresses = ("100.101.102.103", "fd7a:115c:a1e0::1", "edge.tail1234.ts.net.", "192.0.2.9", "edge.lan")
+    assert [over(each) for each in addresses] == [True, True, True, False, False]
+    seeded = {"nodekey": "c3" * 16, "state": "Running", "node-id": "nEDGE3", "prefs-hostname": "edge"}
+    machines = _listed(made, edge={"ts": seeded, "marker": "c3" * 16})
+    edge = machines["edge"]
+    engine_guard.first_on_path(made.root / SSH_FOLDER)
+    _stood(monkeypatch, machines)
+    _planted(machines, edge=_three("edge", _fleet_id()))
+    joined = edge.home / "markers" / "tailscale-joined"
+    heard: list[jobs.Event] = []
+    job.listen(heard.append)
+    _seams(monkeypatch, edge)
+
+    assert _releasing(job, "edge") == (EXITS["failed"], []), _reports(heard)[-3000:]
+    said = _reports(heard)
+    assert "Tailscale: tailscaled is stopped, so its node, the login this project made, was not logged out" in said
+    assert re.search(r"its adoption marker, \S+, stays, since the release failed for Tailscale: \S*aw release edge"
+                     r" goes on from it\.", said), said  # fmt: skip
+    assert _marker(edge).exists() and joined.exists()
+    assert "start" not in (edge.home / "systemctl.log").read_text().split()
+    (edge.home / "units" / "tailscaled").write_text(RUNNING)
+    monkeypatch.setattr(release, "over_tailnet", lambda address: True)
+    heard.clear()
+    assert _releasing(job, "edge") == (EXITS["done"], []), _reports(heard)[-3000:]
+    steps = ["find", "marker", "remote-control", "claude", "claude-key", "github", "alias", "unmark", "tailscale"]
+    assert _started(heard, edge) == steps, _started(heard, edge)
+    assert "Tailscale: logged out" in _reports(heard) and not _marker(edge).exists() and not joined.exists()
 
 
 def test_a_machine_with_no_key_filed_is_said_and_only_its_alias_is_removed(made, job, engine_guard, monkeypatch):

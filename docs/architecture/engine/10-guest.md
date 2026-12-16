@@ -1283,8 +1283,9 @@ writer gives only through Linux's `/proc`, are skipped elsewhere.
 **The markers of the logins the product made** (card J10). Beside gh's `gh-login` (the store's token) and
 `gh-device-login` (the device flow) and Tailscale's `tailscale-joined` (the node key), a Claude sign-in the queue
 made writes `~/.config/agent-warehouse/claude-login` (`guest/states.py`'s `CLAUDE_MARKER`), mode 0600, as the
-machine's account: the account `claude auth status` names after it, so that a release ends only a login the product
-made (`engine/signin_claude.py`'s `mark`); a marker not written fails that sign-in, saying so. On a listed machine
+machine's account: the SHA-256 of the account and organization `claude auth status` names after it (none where it
+names no account), so that a release ends only a login the product made (`engine/signin_claude.py`'s `mark` and
+`account`); a marker not written fails that sign-in, saying so. On a listed machine
 (`claude_code_key_marked`, which configure sets, true for one alone, and which a run that hands none fails by name
 before the machine is read) `claude-settings` takes an `ANTHROPIC_API_KEY` in
 settings.json as the product's only where `~/.config/agent-warehouse/claude-api-key` holds its SHA-256 or it is the

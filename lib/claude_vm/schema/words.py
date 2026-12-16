@@ -301,9 +301,7 @@ DETACH = "Start the run in a session of its own and say its job's ID once it is 
 DETACH_AGENT = fixed(True, "the server starts every run that is a job detached, and follows the job")
 
 # §16.2
-_MACHINE = (
-    "an adopted machine's name: letters, digits, dots, underscores and hyphens, starting with a letter or a digit"
-)
+_MACHINE = "an adopted machine's name: letters, digits and hyphens, starting with a letter or a digit"
 
 # ---------------------------------------------------------------- the words several verbs share ----
 

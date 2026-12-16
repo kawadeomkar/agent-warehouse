@@ -1740,13 +1740,25 @@ terminal the typed name is asked unless `--confirm` confirmed this fleet's marke
 (1), and a marker changed while the question waits is decided again as unattended. A machine not reached is said, and
 its alias alone is removed. Then, each step caught and said in one `Released - ...` line: Remote Control's units, taken
 off as the step's not-wanted branch takes them (`RemoteControl.take_off`: stopped, disabled, removed, systemd
-reloaded); the three logins, each only where its marker records the login (`claude-login`'s account,
-`gh-login`'s and `gh-device-login`'s digest, the node key in `tailscale-joined`), its marker removed once it ended, any
-other login left and said as not this project's; no session is saved and no token revoked. Then the alias
+reloaded); Claude Code's login, where `claude-login` holds the digest `signin_claude.account` makes of the account and
+organization `claude auth status` names (Claude Code gives no handle a sign-in by hand changes, so a sign-in by hand to
+the same account is ended too; a login naming no account is never marked, and is left with any marker it has, said);
+the vault's `ANTHROPIC_API_KEY`, taken out of `~/.claude/settings.json` through `claude_settings`' own read and write
+only where its marker `claude-api-key` holds the key's digest, an `env` left empty dropped and the marker removed, and
+a key it does not record left and said; gh, signed out of its active account (`--user`) only where `gh-login`'s or
+`gh-device-login`'s digest is the token's, no token revoked; Tailscale only where `tailscale-joined` records a login:
+never read nor started where none does, never started where `tailscaled` is stopped (its login is left, the step
+failed), and logged out where the node key is the marker's. A marker whose login is gone (another signed in) is
+removed; any other login is left and said as not this project's; no session is saved. Then the alias
 (`aliases.unlist`: this fleet's block alone, another fleet's or a host's VM's of the name kept and said), then the
-marker (J5's remove), then what stays installed (`LEFT_INSTALLED`: the packages, Docker and containerd running among
-them, the apt sources with their keys, the sshd drop-ins and the sysctl, `/usr/local/bin`'s files, `~/.gitconfig`, the
-checkouts, and `/var/lib/agent-warehouse/`, which keeps `tailscale-installed`). Its reports are matter `release`. The
+marker (J5's remove), kept where a step failed, so that a product login that could not be read or ended fails the run
+(2) and a later release goes on from the marker. On a machine whose address is the tailnet's (`release.TAILNETS`, a
+`.ts.net` name), Tailscale goes last, after the marker, since its logout ends the run's own way in; `tailscale-joined`
+still records the login for a later run where it fails. Then what stays installed (`LEFT_INSTALLED`: the packages,
+Docker and containerd running among them, the apt sources with their keys, the sshd drop-ins and the sysctl,
+`/usr/local/bin`'s files, the docker group, the settings `claude_settings` manages and `~/.claude/CLAUDE.md`,
+`~/.gitconfig`, `~/.ansible/tmp`, the checkouts, and `/var/lib/agent-warehouse/`, which keeps `tailscale-installed`).
+Its reports are matter `release`. The
 verb has no tool until I7. `tests/unit/test_aw_release_machine.py` holds it.
 
 **One VM's window: `code.py`.** `aw code <name>` (card G17) opens one VM in the editor over its alias: the window step

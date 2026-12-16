@@ -369,9 +369,7 @@ EXAMPLE_OF: dict[str, dict[str, str | None]] = {
 }
 # What an adopted machine's name may be, in release's own words: one machine, never a VM's name nor several joined by
 # commas, which its patterns' words say (review/code/H29.md 2).
-MACHINE_WORDS = (
-    "an adopted machine's name: letters, digits, dots, underscores and hyphens, starting with a letter or a digit"
-)
+MACHINE_WORDS = "an adopted machine's name: letters, digits and hyphens, starting with a letter or a digit"
 # The words of an option's own, or a verb's words' own, in place of its pattern's, by verb and spelling, as EXAMPLE_OF:
 # every other item says its pattern's.
 WORDS_OF: dict[tuple[str, str], str] = {
