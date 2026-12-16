@@ -88,7 +88,8 @@ ERRORS: Final[Mapping[str, Error]] = {
     BUSY: Error(
         LIVE,
         "the controller is busy switching to another release, and starts no job until it has: nothing was started;"
-        " ask again in a minute",
+        " ask again in a minute. Where it lasts, an update was cut short (health's update_pending): ask for that"
+        " update again, which starts jobs again first",
     ),
     "store.sealed": Error(SEALED, "the store is sealed"),
     "internal": Error(INTERNAL, "the service failed to answer"),

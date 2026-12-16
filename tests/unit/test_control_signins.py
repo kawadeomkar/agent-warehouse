@@ -163,6 +163,9 @@ class Units:
         assert json.loads(await reader.readline()) == {"redeemed": True}
         self.units[job] = (running, writer)
 
+    def busy(self) -> bool:
+        return False
+
     async def alive(self, job: str) -> bool:
         return job in self.units and not self.units[job][0].done()
 

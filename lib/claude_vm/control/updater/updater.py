@@ -322,6 +322,7 @@ def serve(request: dict[str, Any], place: Place) -> dict[str, Any]:
     if request["request"] == KEYS:
         return keys(place, request["files"])
     with _held(place):
+        _listening(place)
         wait = request.get("wait", False)
         _idle(place, wait)
         if request["request"] == "update":
@@ -675,15 +676,60 @@ def _template(unit: str) -> str:
     return f"{head}@.{rest.rpartition('.')[2]}" if at else unit
 
 
-def _idle(place: Place, wait: bool) -> None:
-    """Nothing, once no job runs; Refused where one does and wait is false, or still does after WAIT seconds."""
-    deadline = time.monotonic() + WAIT
+def _idle(place: Place, wait: bool, deadline: float | None = None) -> None:
+    """Nothing, once no job runs; Refused where one does and wait is false, or still does at deadline, WAIT seconds
+    from now where none is given."""
+    deadline = time.monotonic() + WAIT if deadline is None else deadline
     while running := _jobs(place):
-        if not wait:
-            raise Refused(f"A job runs ({_plain(', '.join(running))}): ask again with wait, or once it has ended.")
-        if time.monotonic() >= deadline:
-            raise Refused(f"A job still runs after {WAIT:g} s of waiting: nothing was done.")
+        _waits(running, wait, deadline)
         time.sleep(POLL)
+
+
+def _waits(running: list[str], wait: bool, deadline: float) -> None:
+    """Nothing where the updater may wait for running; Refused where wait is false, or deadline has passed."""
+    if not wait:
+        raise Refused(f"A job runs ({_plain(', '.join(running))}): ask again with wait, or once it has ended.")
+    if time.monotonic() >= deadline:
+        raise Refused(f"A job still runs after {WAIT:g} s of waiting: nothing was done.")
+
+
+def _drained(place: Place, wait: bool) -> None:
+    """Nothing, once a listing made with the job socket stopped finds no job, the socket left stopped; while one runs,
+    the socket started again and the jobs waited for with it open, then stopped and listed again, all within WAIT.
+    Refused where one runs and wait is false, or still does at WAIT, the socket started again first."""
+    deadline, stopped = time.monotonic() + WAIT, True
+    try:
+        _act(place, "stop", names.JOB_SOCKET_UNIT)
+        while running := _jobs(place):
+            _waits(running, wait, deadline)
+            stopped = False
+            _act(place, "start", names.JOB_SOCKET_UNIT)
+            _idle(place, wait, deadline)
+            stopped = True
+            _act(place, "stop", names.JOB_SOCKET_UNIT)
+    except Exception as error:
+        if stopped and (told := _reopened(place, error)) is not None:
+            raise told from error
+        raise
+
+
+def _listening(place: Place) -> str | None:
+    """The job socket started; None where it is, else the sentence that says it is not."""
+    try:
+        _act(place, "start", names.JOB_SOCKET_UNIT)
+    except (Refused, OSError) as failed:
+        return f"{_plain(str(failed))} No job starts until the updater's next request starts it first."
+    return None
+
+
+def _reopened(place: Place, error: Exception) -> Refused | None:
+    """The job socket started again after error; None where it started or error is none the updater answers, else
+    error's sentence with the start's after it, never in its place."""
+    unopened = _listening(place)
+    if unopened is None or not isinstance(error, (Refused, OSError)):
+        return None
+    said = str(error) if isinstance(error, Refused) else f"The updater failed: {_plain(str(error))}."
+    return Refused(f"{said} {unopened}")
 
 
 def _act(place: Place, *words: str) -> None:
@@ -696,8 +742,8 @@ def update(place: Place, version: str, wait: bool = False) -> str:
     """version switched to, from the release kept or a fresh clone of its tag, its plan applied and its units restarted
     onto it, the store put back where it reads an earlier format, and no release a unit runs from pruned; Refused where
     it is older than the release that runs and not kept, or fails a check, a release it fetched removed where its plan
-    is refused. The job socket is stopped across the last job check and the units' reload, and started however it
-    ends. An update cut short is PENDING, and the next one finishes it."""
+    is refused. The job socket is stopped for the last job check (_drained) until the units' reload, and started however
+    it ends. An update cut short is PENDING, and the next one finishes it."""
     running = _record(place.current)
     if running is None:
         raise Refused(f"{place.current} names no release the updater installed: install the first one with control.")
@@ -726,31 +772,32 @@ def update(place: Place, version: str, wait: bool = False) -> str:
             _removed(folder)
         raise
     _marked(place, before, version)
-    drained = False
     try:
-        _act(place, "stop", names.JOB_SOCKET_UNIT)
-        _idle(place, wait)
-        drained = True
+        _drained(place, wait)
+    except Exception:
+        if pending is None:
+            (place.releases / PENDING).unlink(missing_ok=True)
+        raise
+    try:
         if restoring or pending is not None:
             _stopped_through(place, version, target, plan, (restoring, forward, pending is not None))
         else:
             switch(place, version)
             _applied(place, folder, plan, forward)
             _restarted(place, plan)
-    except Exception:
-        if not drained and pending is None:
-            (place.releases / PENDING).unlink(missing_ok=True)
-        _act(place, "start", names.JOB_SOCKET_UNIT)
+    except Exception as error:
+        if (told := _reopened(place, error)) is not None:
+            raise told from error
         raise
-    _act(place, "start", names.JOB_SOCKET_UNIT)
     (place.releases / PENDING).unlink(missing_ok=True)
-    if before == version:
-        return f"{version} runs."
-    running = {version, before, LOCK, *_run_from(place)}
-    for each in _listed(place.releases):
-        if each.name not in running:
-            _removed(each)
-    return f"{version} runs; {before} is kept to go back to."
+    unopened, said = _listening(place), f"{version} runs."
+    if before != version:
+        running = {version, before, LOCK, *_run_from(place)}
+        for each in _listed(place.releases):
+            if each.name not in running:
+                _removed(each)
+        said = f"{version} runs; {before} is kept to go back to."
+    return said if unopened is None else f"{said} {unopened}"
 
 
 def _stopped_through(
@@ -1121,8 +1168,8 @@ def _named(payload: str) -> str:
 
 def _synced(place: Place, folder: Path, tag: str, repository: str) -> None:
     """folder's environment built by the uv its lock holds, from its lock, uv's UV_LOCK of it removed and folder then
-    whole by _whole before its Python runs, and its record written last: its version, its repository, and its store's
-    path and format as its own Python answers READS."""
+    whole by _whole before root runs anything of it for its record, written last: its version, its repository, and its
+    store's path and format as its own Python answers READS."""
     _made(place, place.pythons)
     _made(place, place.cache)
     uv = fetched_uv(folder)

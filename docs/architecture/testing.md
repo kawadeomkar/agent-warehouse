@@ -763,7 +763,8 @@ check from a tree its group can write; the key holder answers `status` to the se
 past its start limit until both sockets are failed, is brought back by the kick alone (X31). Last, the updater updates
 twice in a row, each time to a release the driver signs in a repository in the container, its tree and signers file
 its own, which the updater fetches and builds itself, its uv from PyPI as the lock holds it and the packages through
-it, the interpreter this checkout's, laid among the Pythons so that uv downloads none; the second from the release the
+it, the interpreter this checkout's, laid among the Pythons under uv's key for it, the one name uv finds a managed
+Python by, so that uv downloads none; the second from the release the
 first built, by the road a mark an update cut short leaves. A job the service's own starter asks for the moment the
 first update's link moves is refused as a busy controller (X21). After each, every unit is the new release's plan, the
 tree's files, the `.pth` and the signers file are its, the service and the key holder run from its folder, the job
@@ -1014,7 +1015,7 @@ runs next. `test_justfile.py` holds both.
 
 ## 11.6 Which scenarios need the network
 
-`common`, `vscode_server`, `dev_tools`, `tailscale` and the `system`
+`common`, `vscode_server`, `dev_tools`, `tailscale`, `controller` (its updates' uv from PyPI) and the `system`
 scenario install packages inside the container and need working Docker DNS. `proxmox_vm` and `proxmox_template`
 talk only to local fakes and still run offline.
 

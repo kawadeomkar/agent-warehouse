@@ -68,16 +68,26 @@ async def _machines(verb: str, arguments: Mapping[str, object]) -> Sequence[appr
 
 
 class Unit:
-    """The job's unit, stood in: started, and alive until the test ends."""
+    """The job's unit, stood in: started, and alive until the test ends; busy while stopped is set, and a start refused
+    busy, its job alive no longer, where refusing is set (the job socket stopped after its admission)."""
 
     def __init__(self) -> None:
         self.started: list[str] = []
+        self.stopped = False
+        self.refusing = False
+        self.refused: set[str] = set()
 
     async def start(self, job: str, folder: Path, method: str, arguments: Mapping[str, object]) -> None:
+        if self.refusing:
+            self.refused.add(job)
+            raise api.Refused(api.BUSY)
         self.started.append(job)
 
+    def busy(self) -> bool:
+        return self.stopped
+
     async def alive(self, job: str) -> bool:
-        return True
+        return job not in self.refused
 
 
 def _put(connection: sqlite3.Connection) -> None:
@@ -935,6 +945,38 @@ async def test_the_person_s_approval_moves_it_to_approved_and_the_agent_s_poll_r
     assert inputs["arguments"]["confirm"] == "alpha" and inputs["machines"] == shown["operation"]["machines"]
     assert _code(not_its_own) == _code(unknown) == _code(expired) == "approval.unknown"
     assert isinstance(their_own["result"], dict) and their_own["result"]["state"] == approvals.PENDING
+
+
+@pytest.mark.anyio
+async def test_an_approval_given_while_the_job_socket_is_stopped_stays_pending_and_one_a_busy_start_spent_says_so(
+    tmp_path: Path,
+) -> None:
+    """Review 551's M1 and L1 on the approve road: while the updater's switch has the job socket stopped, a verified
+    approval is refused controller.busy at its job's admission, no job made, and stays pending for the next touch; a
+    start refused busy after its admission (the socket stopped between the two) spends it, bound to the release it was
+    given on, and says so to the person approving and to the device that asked, whose read names it beside its job."""
+    async with _service(tmp_path) as service:
+        soft = Soft()
+        await _enrolled(service, soft)
+        approval = await _destroy(service, "r1")
+        service.unit.stopped = True
+        busy = await _approve(service, approval, soft.asserted(await _challenge(service, approval), 0))
+        pending = await service.ask(approvals.READ, LAPTOP_SEAT, approval=approval)
+        made = await service.rows("SELECT id FROM jobs")
+        service.unit.stopped, service.unit.refusing = False, True
+        spent = await _approve(service, approval, soft.asserted(await _challenge(service, approval), 0))
+        [(job,)] = await service.rows("SELECT id FROM jobs")
+        for _ in range(500):
+            read = await service.ask(approvals.READ, LAPTOP_SEAT, approval=approval)
+            if isinstance(read["result"], dict) and read["result"]["job_state"] == "lost":
+                break
+            await asyncio.sleep(0.01)
+    assert (_code(busy), made) == (api.BUSY, [])
+    assert isinstance(pending["result"], dict) and pending["result"]["state"] == approvals.PENDING
+    assert _code(spent) == approvals.SPENT and spent["error"]["message"] == approvals.REFUSALS[approvals.SPENT].message
+    shown = read["result"]
+    assert isinstance(shown, dict) and (shown["state"], shown[approvals.JOB]) == (approvals.APPROVED, job)
+    assert (shown["job_state"], shown["refused"]) == ("lost", approvals.SPENT)
 
 
 @pytest.mark.anyio

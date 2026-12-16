@@ -44,6 +44,7 @@ UNATTENDED: Final = "approval.unattended"
 UNNAMED: Final = "approval.unnamed"
 UNNAMED_LIST: Final = "approval.unnamed_list"
 THEN_DIFFERS: Final = "approval.then_differs"
+SPENT: Final = "approval.spent"
 APPROVED: Final = "approved"
 COUNTER: Final = "counter.not_rising"
 PENDING: Final = "pending"
@@ -83,6 +84,11 @@ REFUSALS: Final = MappingProxyType(
             "the request waits for its approval, asked with another then: a sign-in follows its job only as that"
             f" approval names it; to sign its machines in after, {names.START_SIGNIN} each once the job has succeeded",
             (APPROVAL,),
+        ),
+        SPENT: api.Error(
+            api.LIVE,
+            "the controller began switching to another release as the approved job started: nothing was started, and"
+            " the approval, bound to the release it left, is spent with it: ask for the request again",
         ),
     }
 )
@@ -510,11 +516,11 @@ class Approvals:
         found = await self.store.read(functools.partial(_own, approval, caller.device, self.clock()))
         if found is None:
             raise api.Refused("approval.unknown")
-        operation, digest, state, expires, job, ended = found
+        operation, digest, state, expires, job, ended, spent = found
         said: dict[str, object] = {APPROVAL: approval, "operation": json.loads(operation), "digest": digest.hex()}
         if state == PENDING:
             return {**said, "state": PENDING, "link": self.link(approval), "expires_at": expires}
-        return {**said, "state": APPROVED, JOB: job, "job_state": ended}
+        return {**said, "state": APPROVED, JOB: job, "job_state": ended, **({"refused": SPENT} if spent else {})}
 
     async def _approve(self, made: jobs.Jobs, arguments: Mapping[str, object], caller: api.Caller) -> object:
         approval, response, given = str(arguments[APPROVAL]), str(arguments[RESPONSE]), arguments.get(CONFIRM)
@@ -531,7 +537,14 @@ class Approvals:
         act = self.acts.get(answer.method)
         if act is not None:
             return {APPROVAL: approval, **await act.run(answer.given, answer.caller)}
-        launched = await made.launch(job, answer.method, answer.given, answer.approved)
+        try:
+            launched = await made.launch(job, answer.method, answer.given, answer.approved)
+        except api.Refused as refused:
+            if refused.code != api.BUSY:
+                raise
+            spent = jobs.Act(None, None, APPROVE, job, SPENT, approval)
+            await self.store.write(lambda connection: self.audit(connection, spent))
+            raise api.Refused(SPENT) from None
         return {APPROVAL: approval, **made.followed(launched, answer.asked, answer.caller)}
 
     def asserted(
@@ -730,15 +743,16 @@ def _operation(approval: str, connection: sqlite3.Connection) -> tuple[str] | No
 
 def _own(
     approval: str, device: str | None, now: int, connection: sqlite3.Connection
-) -> tuple[str, bytes, str, int, str | None, str | None] | None:
+) -> tuple[str, bytes, str, int, str | None, str | None, bool] | None:
     row = connection.execute(
-        "SELECT approvals.operation, approvals.digest, approvals.state, approvals.expires_at, jobs.id, jobs.state "
+        "SELECT approvals.operation, approvals.digest, approvals.state, approvals.expires_at, jobs.id, jobs.state, "
+        "EXISTS (SELECT 1 FROM audit WHERE audit.approval = approvals.id AND audit.outcome = ?) "
         "FROM approvals JOIN devices ON devices.id = approvals.device LEFT JOIN jobs ON jobs.approval = approvals.id "
         "WHERE approvals.id = ? AND devices.name = ? AND devices.revoked_at IS NULL "
         "AND (approvals.state = ? OR approvals.expires_at > ?)",
-        (approval, device, CONSUMED, now),
+        (SPENT, approval, device, CONSUMED, now),
     ).fetchone()
-    return None if row is None else (row[0], bytes(row[1]), row[2], row[3], row[4], row[5])
+    return None if row is None else (row[0], bytes(row[1]), row[2], row[3], row[4], row[5], bool(row[6]))
 
 
 def _stored(

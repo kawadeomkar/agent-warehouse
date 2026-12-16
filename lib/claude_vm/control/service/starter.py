@@ -181,6 +181,10 @@ class Units:
                 await self._close(grant)
             raise
 
+    def busy(self) -> bool:
+        """True while the job socket's path is missing: its unit stopped, as across the updater's switch."""
+        return not os.path.lexists(self.path)
+
     async def alive(self, job: str) -> bool:
         """True while the job's unit runs the invocation it answered with, the program its stop runs included; for a
         job whose unit never answered, until pending seconds after its start."""
