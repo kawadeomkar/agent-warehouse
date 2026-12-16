@@ -652,7 +652,8 @@ def uptime_said(seconds: object) -> str:
     return f"{s} s"
 
 
-def _ago(seconds: object) -> str:
+def ago(seconds: object) -> str:
+    """How long ago seconds back was, as the report says a time past; "" for no time or one to come."""
     if not isinstance(seconds, (int, float)) or seconds < 0:
         return ""
     s = int(seconds)
@@ -1074,7 +1075,7 @@ def _when(stamp: object, now: float) -> str:
         return ""
     if str(stamp).split()[-1] not in ("UTC", "GMT"):
         return ""
-    return _ago(now - moment.replace(tzinfo=UTC).timestamp()).replace(" ago", "")
+    return ago(now - moment.replace(tzinfo=UTC).timestamp()).replace(" ago", "")
 
 
 def remote_control(claude: Part, now: float) -> tuple[str, str]:
@@ -1368,7 +1369,7 @@ def status_report(
     ssh_wanted = status_needs_ssh(sections)
     template = dict(fleet.get("template") or {})
     if template.get("built"):
-        template["built_ago"] = _ago(now - template["built"])
+        template["built_ago"] = ago(now - template["built"])
     vms = []
     for listed in fleet.get("vms") or []:
         vm = dict(listed)
@@ -1390,7 +1391,7 @@ def status_report(
         created = vm.get("created")
         if created and template.get("ctime") and created == template.get("ctime"):
             created = None
-        vm["created_ago"] = _ago(now - created) if created else ""
+        vm["created_ago"] = ago(now - created) if created else ""
         balloon = vm.get("config", {}).get("balloon")
         memory = vm.get("config", {}).get("memory")
         vm["min_mem"] = (

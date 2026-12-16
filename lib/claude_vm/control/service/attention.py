@@ -94,11 +94,23 @@ def _now() -> int:
 
 def newest_read(connection: sqlite3.Connection) -> tuple[str, int] | None:
     """The status read job that ended last of those that succeeded, and when it ended; None where none has."""
-    row = connection.execute(
-        "SELECT id, ended_at FROM jobs WHERE kind = ? AND state = 'succeeded' ORDER BY ended_at DESC, id DESC LIMIT 1",
-        (names.READ_STATUS,),
-    ).fetchone()
-    return None if row is None else (row[0], row[1])
+    found = read_jobs(connection)
+    return None if not found else (found[0][0], found[0][1])
+
+
+def read_jobs(
+    connection: sqlite3.Connection, state: str = "succeeded", most: int = 1, after: int | None = None
+) -> list[tuple[str, int, str]]:
+    """The status read jobs in state, the last ended first, at most most of them, each ended after after where it is
+    given: each one's ID, its end and its arguments."""
+    since = "" if after is None else " AND ended_at > ?"
+    query = (
+        f"SELECT id, ended_at, arguments FROM jobs WHERE kind = ? AND state = ?{since} ORDER BY ended_at DESC, id DESC"
+    )
+    given = (names.READ_STATUS, state, *(() if after is None else (after,)), most)
+    return [
+        (str(job), int(ended or 0), str(said)) for job, ended, said in connection.execute(f"{query} LIMIT ?", given)
+    ]
 
 
 def line(level: str, text: str, command: str = "") -> dict[str, str | None]:

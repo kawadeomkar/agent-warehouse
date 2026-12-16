@@ -152,7 +152,7 @@ def asked(
         print(printer.said(UNSAID, {"command": command}), file=err)
         return EXITS["cancelled"]
     except transport.Answered as answered:
-        print(_refusal(answered, command, controller, session), file=err)
+        print(refusal(answered, command, controller, session), file=err)
         return EXITS["refused"]
     except transport.Lost as lost:
         print(printer.said(UNKNOWN_JOB, {"command": command, "why": lost.why}), file=err)
@@ -271,7 +271,7 @@ def _stop(session: transport.Session, job: str, controller: state.Controller, ou
         print(printer.said(CANCEL_LOST, {"id": job, "why": lost.why, "follow": _again(job)}), file=err)
         return EXITS["failed"]
     except transport.Answered as answered:
-        print(_refusal(answered, Line("cancel", {JOB: job}), controller, session), file=err)
+        print(refusal(answered, Line("cancel", {JOB: job}), controller, session), file=err)
         return EXITS["refused"]
     sent = isinstance(answer, dict) and answer.get("sent") is True
     print(printer.said(CANCELLED if sent else UNSENT, {"id": job}), file=out)
@@ -286,14 +286,19 @@ def _again(job: str) -> Line:
     return Line("logs", {JOB: job, "follow": True})
 
 
-def _refusal(
+def refusal(
     answered: transport.Answered, command: Line, controller: state.Controller, session: transport.Session
 ) -> str:
+    """The one line a refusal of command is said in, the controller's words in it each one line of plain text; a
+    method the controller does not know said as its release not running the verb."""
+    from claude_vm.text import one_line
+
     if answered.code == "method.unknown":
         named = {"controller": controller.controller, "release": session.hello.release, "command": command}
         return printer.said(UNKNOWN, named)
     holder = answered.facts.get("holder")
-    filled = {"command": command, "message": answered.message, "holder": holder}
+    message = one_line(answered.message, 400)
+    filled = {"command": command, "message": message, "holder": one_line(holder, 64) if holder else holder}
     return printer.said(HELD if holder else REFUSED, filled)
 
 

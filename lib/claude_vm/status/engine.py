@@ -87,7 +87,8 @@ class Display:
     do_var_prompt = prompt_until
 
 
-def _color_on() -> bool:
+def color_on() -> bool:
+    """Whether colour is on: neither NO_COLOR nor ANSIBLE_NOCOLOR says no."""
     return not (
         os.environ.get("NO_COLOR") or os.environ.get("ANSIBLE_NOCOLOR", "").lower() in ("1", "true", "yes", "on")
     )
@@ -110,7 +111,7 @@ class Screen:
         self.done_at: dict[str, float] = {}
         drawing = live.can_draw() and not quiet
         more = "⋮ {} more lines, shown when the run ends"
-        self.out = live.Output(self.display, frame=self.frame, live=drawing, color=_color_on(), more=more)
+        self.out = live.Output(self.display, frame=self.frame, live=drawing, color=color_on(), more=more)
         self.color = self.out.color
         if drawing:
             self.out.start()
