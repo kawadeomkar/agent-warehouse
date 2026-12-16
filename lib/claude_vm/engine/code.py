@@ -28,10 +28,11 @@ row's commands on PATH (each asked `--version` where the row says what it must a
 for the family that reads them (`SETTINGS_FAMILY`) the extension it lacks installed through its own command line (the
 one write here beyond the alias) and its settings read, never written, so that the plan says whether
 `task.allowAutomaticTasks` will ask; for a plan that writes a task file, its first line read for the marker - and the
-plan made, and refused where it refuses; GitHub's step of the window's Claude terminal, where the VM's gh is signed out
-(read on its connection): this run's own mark of its count (`helpers/github-counting-<ID>`, 0600, the run's ID; its
-path and the go's looked at first, code's own directory made where new) written, then the fleet counted as aw login
-counts it, which reads the pool again and every other running machine of it and lists the other hosts' pools
+plan made, and refused where it refuses; GitHub's step of the window's Claude terminal, where the VM's gh holds no
+login GitHub checked (read on its connection), a gh too old to say and the GitHub App's opt-in given a line alone and
+nothing written or counted (§16.4), else: this run's own mark of its count (`helpers/github-counting-<ID>`, 0600, the
+run's ID; its path and the go's looked at first, code's own directory made where new) written, then the fleet counted as
+aw login counts it, which reads the pool again and every other running machine of it and lists the other hosts' pools
 (guest/signin/github.py's `count`), then the go (`helpers/github-go`) written where it passed, or the plan made again
 where it is held, and the mark removed, by its ID, on every way out; then the writes on the VM, as its account, every
 one in `code`'s own directory:
@@ -50,7 +51,7 @@ Claude Code's security question, or writes a setting of an editor's.
 
 Every command run on the VM is one of `READS` or `WRITES`, by name, each a fixed script or program given its values as
 arguments (tests/unit/test_aw_code.py holds it, from what the stand-in machine was sent), but GitHub's step's read of
-the VM's own gh, the count's probe (guest/signin/github.py's `signed_in`); every command run here is one of `HERE`'s,
+the VM's own gh, the count's probe (guest/signin/github.py's `held`); every command run here is one of `HERE`'s,
 the window's aside; the handoff's and the carry's are their own.
 
 **Inside `deploy`** (`window(..., in_deploy=True)`, which card G10 composes into the chain) every failure of the window
@@ -89,10 +90,11 @@ from ..schema import printer
 from ..schema.printer import said
 from ..schema.words import EXITS, Line
 from ..ssh import hostkeys, runner
+from ..status.lines import MINT, github_app_on, github_too_old_said
 from ..text import one_line, plain_text
 from ..vendors.transport import TransportError
 from . import aliases, carry, claims, controller_writes, fleet, fleet_keys, handoff, report, repository, routes
-from .configure import home_of
+from .configure import GITHUB_APP, home_of
 
 if TYPE_CHECKING:
     from ..runs.attached import Context
@@ -176,6 +178,12 @@ GITHUB_MINT = (
     "Not signed in to GitHub. Under the GitHub App opt-in no GitHub sign-in starts here: the controller's mint signs gh"
     " in with the App's token, a mint now ({mint})"
 )
+GITHUB_OWN = (
+    "GitHub left as it is: gh holds a login that is not the GitHub App's, which GitHub refused or did not answer for."
+    " Under the GitHub App opt-in no GitHub sign-in starts here and no mint signs in over it: to sign gh in with a"
+    " token instead, set github_token and github_auth_method: token, then run {configure}"
+)
+GITHUB_TOO_OLD = "GitHub left as it is: gh on the machine could not report its login state. {old}"
 
 # ---------------------------------------------------------------- the commands, each by name ----
 
@@ -419,6 +427,8 @@ class Opening:
         self.ctx, self.host, self.asked, self.key, self.route = ctx, host, asked, key, route
         self.editor = EDITORS[key]
         self.settings = _values(host.values)
+        if self.settings.get(GITHUB_APP) is True:
+            self.settings[GITHUB_APP] = github_app_on(True, host.fleet.controller)
         self.machine: str | None = None
         self.step_open = ""
         self.target: fleet.Target | None = None
@@ -902,11 +912,11 @@ class Opening:
     async def github_decided(
         self, target: fleet.Target, settled: Mapping[str, Any], where: str, route: routes.Route
     ) -> None:
-        """GitHub's step of a Claude terminal the window starts under github_signs_in, where the VM's gh is not signed
-        in (read first): the GitHub App's mint's line held (github_held) under its opt-in, else this run's mark of a
-        count under way written, the fleet counted once as aw login counts it, target left out; under ten the go
-        written (github_go True), else github_held; the mark removed on every way out."""
-        from ..guest.layer2 import github
+        """GitHub's step of a Claude terminal the window starts under github_signs_in, where the VM's gh holds no login
+        GitHub checked (device.held, read first): a gh too old to say held (github_held); under the GitHub App's opt-in
+        the mint's line held, or for a login not the App's, its own; else this run's mark of a count written, the fleet
+        counted once as aw login counts it, target left out; under ten the go written (github_go True), else
+        github_held; the mark removed on every way out."""
         from ..guest.signin import github as device
         from . import signin_github
 
@@ -918,10 +928,18 @@ class Opening:
         login = Line("login", {"names": [target.name], "only": signin_github.NAME}, host_flag=self.host.host_flag)
         marked, counting = False, self.helper(settled, device.COUNTING + self.ctx.job.id)
         try:
-            if await device.signed_in(self.ctx.job, self.reached, env):
+            state = await device.held(self.ctx.job, self.reached, env)
+            if state == device.SIGNED_IN:
+                return
+            if state == device.TOO_OLD:
+                self.github_held, self.github_go = GITHUB_TOO_OLD.format(old=github_too_old_said(True)), False
                 return
             if not self.github_web():
-                self.github_held, self.github_go = GITHUB_MINT.format(mint=github.MINT), False
+                configure = Line(
+                    "deploy", {"names": [target.name], "tags": "github_projects"}, host_flag=self.host.host_flag
+                )
+                own = said(GITHUB_OWN, {"configure": configure}) if state == device.OWN else ""
+                self.github_held, self.github_go = own or GITHUB_MINT.format(mint=MINT), False
                 return
             await self.no_links([posixpath.dirname(counting), counting, self.helper(settled, device.GO)], where)
             marked = True

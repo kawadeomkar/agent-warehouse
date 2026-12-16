@@ -235,13 +235,18 @@ class _Ctx:
         self.events.append((kind, machine, text, data))
 
 
-def _host(**values: object) -> SimpleNamespace:
+# The controller the fleet's record names, on which the GitHub App's opt-in waits; "none" for a fleet with none.
+CONTROLLER = "0b0e3a8c-5d2f-4e61-9a7b-3c4d5e6f7a8b"
+
+
+def _host(fleet_controller: str = CONTROLLER, **values: object) -> SimpleNamespace:
     settings = _settings(**values)
     return SimpleNamespace(
         name="pve",
         host_flag="",
         environ={},
         values={name: SimpleNamespace(value=value) for name, value in settings.items()},
+        fleet=SimpleNamespace(controller=fleet_controller),
     )
 
 
@@ -302,11 +307,31 @@ NINE = {f"m{number}": "it runs with no address yet" for number in range(9)}
 HELD_PAST_TEN = "Not signed in to GitHub. A sign-in here would be GitHub CLI sign-in 11 of the ten"
 
 
-def _github(monkeypatch, pool: object, *, signed_in: bool = False, host_flag: str = "", **values: object):
+def _gh(entry: dict | None, rc: int = 0) -> dict[str, object]:
+    """The probe's document of delta's gh (guest/helper/status_probe.py's github): its status as JSON with entry, the
+    active github.com account (None: none), rc its exit, 1 for a gh too old for --json, which writes no JSON."""
+    said = json.dumps({"hosts": {"github.com": [{"active": True, **entry}] if entry else []}}) if rc == 0 else ""
+    status = {"rc": rc, "stdout": said, "stderr": "" if rc == 0 else "unknown flag: --json"}
+    return {"user": {"github": {"found": True, "status": status, "kind": "", "marked": False}}}
+
+
+SIGNED_IN_ENTRY = {"state": "success", "login": "octocat", "host": "github.com", "gitProtocol": "https"}
+
+
+def _github(
+    monkeypatch,
+    pool: object,
+    *,
+    signed_in: bool = False,
+    gh: dict | None = None,
+    rc: int = 0,
+    host_flag: str = "",
+    **values: object,
+):
     """delta's VS Code window planned by editor_here with GitHub's count over pool (an exception: raised; a
-    RuntimeError or a cancel, out of editor_here too), delta's gh signed in or not: the Opening, the Claude task's
-    GitHub arguments ($5 to $7), the hosts whose pool was asked for, the go paths the count was given, the plan's
-    report, and the marks' and the go's look, writes and the count in their order (events)."""
+    RuntimeError or a cancel, out of editor_here too), delta's gh signed in, or its active entry gh and status rc, read
+    by the real read over the probe's document: the Opening, the Claude task's GitHub arguments ($5 to $7), the hosts
+    whose pool was asked for, the go paths the count was given, the plan's report, and the events in their order."""
     asked: list[str] = []
     gone: list[str] = []
     events: list[tuple] = []
@@ -333,8 +358,9 @@ def _github(monkeypatch, pool: object, *, signed_in: bool = False, host_flag: st
         events.append((name, list(words)))
         return runner.Done(0, ("removed",), "")
 
-    async def own(job, target, env) -> bool:
-        return signed_in
+    async def document(job, target, asked, *, env, limits) -> dict[str, object]:
+        assert target.account == "dev" and asked["user"] == "dev"
+        return _gh(SIGNED_IN_ENTRY if signed_in else gh, rc)
 
     async def probe(settled: object, where: str) -> dict[str, object]:
         return {"which": ["/usr/bin/code"], "settings_file": "", "settings_exists": False, "settings_text": ""}
@@ -344,10 +370,10 @@ def _github(monkeypatch, pool: object, *, signed_in: bool = False, host_flag: st
 
     monkeypatch.setattr(signin_github.GitHub, "counted", counted)
     monkeypatch.setattr(signin_device, "count", counting)
-    monkeypatch.setattr(signin_device, "signed_in", own)
+    monkeypatch.setattr(signin_device.states, "document", document)
     opening = _opening(code.Asked("delta"), {"folder": ["dir"]}, key="vscode", **values)
     opening.host.host_flag = host_flag
-    opening.reached = SimpleNamespace()  # type: ignore[assignment]
+    opening.reached = SimpleNamespace(account="dev")  # type: ignore[assignment]
     opening.probe, opening.here = probe, here  # type: ignore[method-assign]
     opening.write, opening.no_links, opening.on_machine = write, no_links, on_machine  # type: ignore[method-assign]
     settled = _folder(opening)
@@ -410,24 +436,52 @@ def test_the_claude_terminal_starts_github_s_device_flow_only_under_github_s_ten
     assert ran.asked == [] and ran.args[1] == "https" and ran.opening.github_go is None
 
 
+# The terminal's GitHub line under the GitHub App opt-in, by gh's active entry as GitHub checked it (card L29e).
+MINT = (
+    "Not signed in to GitHub. Under the GitHub App opt-in no GitHub sign-in starts here: the controller's mint"
+    " signs gh in with the App's token, a mint now (credentials.mint)"
+)
+OWN = (
+    "GitHub left as it is: gh holds a login that is not the GitHub App's, which GitHub refused or did not answer for."
+    " Under the GitHub App opt-in no GitHub sign-in starts here and no mint signs in over it: to sign gh in with a"
+    " token instead, set github_token and github_auth_method: token, then run aw deploy delta --tags github_projects"
+)
+TOO_OLD = (
+    "GitHub left as it is: gh on the machine could not report its login state. `gh auth status --json` needs gh"
+    " 2.81.0 or newer. Install gh from GitHub's apt repository (dev_tools_install_gh: true), or set github_auth: false"
+    " to leave gh alone."
+)
+REFUSED = {"state": "error", "error": "HTTP 401: Bad credentials (https://api.github.com/)", "host": "github.com"}
+HELD_BACK = (
+    ({"gh": None}, MINT),
+    ({"gh": {**REFUSED, "login": "aw-app[bot]"}}, MINT),
+    ({"gh": {**REFUSED, "login": "octocat"}}, OWN),
+    ({"gh": {"state": "timeout", "error": "context deadline exceeded", "login": "octocat"}}, OWN),
+    ({"rc": 1}, TOO_OLD),
+    ({"rc": 1, "github_app": False}, TOO_OLD),
+)
+
+
 def test_under_the_github_app_s_opt_in_the_claude_terminal_counts_nothing_and_says_the_mint_s_line(
     monkeypatch,
 ) -> None:
-    """Review 525's M2 (card L29e): under the opt-in the controller's mint signs gh in, so the terminal starts no device
-    flow: where gh is not signed in nothing is counted, no go written, the protocol empty and the mint's line GitHub's
-    line and the report's; where it is, no GitHub line at all, so that the terminal leaves gh alone."""
-    mint = (
-        "Not signed in to GitHub. Under the GitHub App opt-in no GitHub sign-in starts here: the controller's mint"
-        " signs gh in with the App's token, a mint now (credentials.mint)"
-    )
-    ran = _github(monkeypatch, routes.Unusable("not asked"), github_app=True)
-    assert ran.args == [mint, "", ""] and ran.asked == [] and ran.go == [] and ran.events == []
-    assert ran.opening.github_go is False and mint in ran.report and "and to GitHub" not in ran.report
+    """Review 525's M2 and 531's M1, L1 and L3 (card L29e): under the opt-in nothing is counted and no go written; the
+    protocol empty, the terminal is handed the mint's line where gh holds no login or the App's refused, and a login
+    not the App's, refused or unanswered, is left as it is, told of no mint; signed in, no line. A gh too old for
+    --json is never signed out, opt-in or not. With no controller named, the opt-in waits: as with it off."""
+    for given, line in HELD_BACK:
+        ran = _github(monkeypatch, routes.Unusable("not asked"), **{"github_app": True, **given})
+        assert ran.args == [line, "", ""] and ran.asked == [] and ran.go == [] and ran.events == [], given
+        assert ran.opening.github_go is False and line in ran.report and "and to GitHub" not in ran.report, given
     ran = _github(monkeypatch, routes.Unusable("not asked"), signed_in=True, github_app=True)
     assert ran.args == ["", "https", ""] and ran.asked == [] and ran.events == [] and ran.opening.github_go is None
     assert "signing in to Claude first" in ran.report
-    # The notes are marked under the opt-in, so their helper says the mint (test_aw_session_notes.py).
+    ran = _github(monkeypatch, {**NINE, "delta": "itself"}, github_app=True, fleet_controller="none")
+    assert ran.args[0].startswith(SIGNED_IN) and ran.args[1:] == ["https", ""] and ran.opening.github_go is True
+    # The notes are marked under the opt-in, so their helper says the mint (test_aw_session_notes.py), and not where
+    # it waits on a controller.
     assert _plan(github_app=True)[1]["github_app"] is True and _plan()[1]["github_app"] is False
+    assert _plan(github_app=True, fleet_controller="none")[1]["github_app"] is False
 
 
 def test_the_count_s_mark_is_written_before_it_the_go_only_after_it_passed_and_the_mark_removed_on_every_way_out(

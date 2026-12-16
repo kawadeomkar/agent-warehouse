@@ -88,6 +88,7 @@ from ..schema.rules import CONFIGURE_ROLES
 from ..schema.words import Line
 from ..secret import Secret
 from ..ssh import runner
+from ..status.lines import github_app_on
 from ..text import one_line
 from ..vendors.transport import TransportError
 from . import adoption, aliases, claims, fleet, record, report, routes
@@ -529,14 +530,17 @@ def own_secrets(host: fleet.Host, target: fleet.Target) -> Mapping[str, Secret]:
     return {name: value for name, value in host.secrets.items() if name != vpn_join.SECRET}
 
 
+GITHUB_APP = "github_app"
+
+
 def settings_of(
     host: fleet.Host, target: fleet.Target, values: Mapping[str, overrides.Value] | None = None
 ) -> dict[str, object]:
     """What layer 2's steps and the sign-ins read of target, a VM of host: the host's settings (values, a listed
     machine's own, where given), a row's default made for the machine, the vault's secrets, and the VM's own name, host
     flag and record's fields (the module's step 6); the store's Tailscale key handed and allowed only to a VM, whose
-    record in Proxmox keeps whether it joined, and an API key removed on a listed machine only where this product's
-    marker records it (§16.10)."""
+    record in Proxmox keeps whether it joined, an API key removed on a listed machine only where this product's marker
+    records it, and the GitHub App's opt-in on only where the fleet's record names a controller (§16.10)."""
     import inspect
 
     values = host.values if values is None else values
@@ -549,6 +553,8 @@ def settings_of(
         if value is not None and value.layer == overrides.DEFAULT and value.value is None:
             found[row.name] = default(machine=target.name)
     found.update(own_secrets(host, target))
+    if found.get(GITHUB_APP) is True:
+        found[GITHUB_APP] = github_app_on(True, host.fleet.controller)
     held = target.record
     found.update(
         vm_name=target.name,

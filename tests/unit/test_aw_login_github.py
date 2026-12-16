@@ -510,17 +510,24 @@ def test_under_the_github_app_s_opt_in_deploy_and_login_start_no_device_flow_and
 ) -> None:
     """Review 525's M2 (card L29e): under the opt-in, on a machine whose gh is signed out and one whose App login is
     past its hour, deploy's queue and aw login's start no device flow and show no code: each machine is not wanted, and
-    says layer 2's line, a mint next, left to do. The opt-in off, gh signed out wants the flow, as before."""
+    says layer 2's line, a mint next, left to do. The opt-in off, gh signed out wants the flow, as before, and so it
+    does where the fleet's record names no controller, on which the opt-in waits (review 531's L3: settings_of)."""
     out, old = stood("out"), stood("old", **{"fake-token": "ghs_424242_eyJh.eyJ_old-00.sig\n", "fake-refused": ""})
     run, shown = _run(job), []
 
     async def ready():
         return None
 
-    def targets(app: bool) -> list[login.Target]:
+    def targets(app: bool, controller: str = "0b0e3a8c-5d2f-4e61-9a7b-3c4d5e6f7a8b") -> list[login.Target]:
         made = []
         for each in (out, old):
-            settings = clone_settings("http://127.0.0.1:9", vm_name=each.name, login_desktop=False, github_app=app)
+            given = clone_settings("http://127.0.0.1:9", vm_name=each.name, login_desktop=False, github_app=app)
+            values = {name: SimpleNamespace(value=value, layer="fleet") for name, value in given.items()}
+            record = SimpleNamespace(controller=controller)
+            host = SimpleNamespace(values=values, secrets={}, host_flag="", fleet=record)
+            vm = fleet.Target("vm", each.name, "id", "pve", "pve", 4013, "dev")
+            settings = {**configure.settings_of(host, vm), "host_flag": ""}  # type: ignore[arg-type]
+            assert settings["github_app"] is (app and controller != "none"), settings["github_app"]
             ctx = step.Context(job, target(each), each.identity, settings, dict(os.environ), run.cancelled)
             vm = SimpleNamespace(name=each.name, kind="vm")
             made.append(login.Target(each.name, each.identity, ctx, run, "", vm))
@@ -538,6 +545,7 @@ def test_under_the_github_app_s_opt_in_deploy_and_login_start_no_device_flow_and
         assert why in said[0][0] and "a mint now (credentials.mint)" in said[0][0], said
         assert "aw login" not in said[0][0] and "device flow" not in said[0][0], said
     assert asyncio.run(signin_github.GitHub().state(targets(False)[0])).wanted
+    assert asyncio.run(signin_github.GitHub().state(targets(True, controller="none")[0])).wanted
 
 
 # ------------------------------------------------------------------ aw login, against the fake ----

@@ -25,6 +25,7 @@ from claude_vm.schema import printer
 from claude_vm.schema.words import Line
 from claude_vm.secret import Secret
 from claude_vm.ssh import runner
+from claude_vm.status.lines import APP_ACCOUNT
 
 if TYPE_CHECKING:
     import asyncio
@@ -67,6 +68,7 @@ DOCUMENTED = (
 )
 YES, NO = "y", "n"
 UNCHECKED = "unchecked"
+SIGNED_IN, OWN, TOO_OLD = "signed-in", "own", "too-old"
 # §16.4
 GO = "github-go"
 COUNTING = "github-counting-"
@@ -170,10 +172,23 @@ async def _going(job: Job, target: runner.Target, env: Mapping[str, str], go: st
     return PENDING if any(line.strip() for line in result.lines) else "none"
 
 
-async def signed_in(job: Job, target: runner.Target, env: Mapping[str, str]) -> bool:
-    """Whether gh on target holds a login, as the count reads it: not where it is signed out, has no gh, could not be
-    read or holds a login it could not check with GitHub."""
-    return await _kind(job, target, env, marks=False) not in (None, UNCHECKED, "none")
+async def held(job: Job, target: runner.Target, env: Mapping[str, str]) -> str | None:
+    """gh's login on target as aw code's terminal reads it, the probe's document alone: SIGNED_IN where GitHub checked
+    it, OWN where it is not the App's bot and GitHub refused it or did not answer, TOO_OLD where gh could not report its
+    state, "none" where it holds none or the App's refused, None where gh is not there or could not be read."""
+    asked = {"user": target.account, "github": {"marker": COUNT_MARKER}}
+    found = await states.document(job, target, asked, env=env, limits=github.QUICK)
+    user = found.get("user")
+    part = user.get("github") if isinstance(user, dict) else None
+    status = part.get("status") if isinstance(part, dict) else None
+    if not isinstance(part, dict) or part.get("found") is not True or not isinstance(status, dict):
+        return None
+    if status.get("rc") != 0:
+        return TOO_OLD
+    active = github.active(tuple(str(status.get("stdout") or "").splitlines()))
+    if active.get("state") == "success":
+        return SIGNED_IN
+    return "none" if not active or APP_ACCOUNT.fullmatch(str(active.get("login") or "")) else OWN
 
 
 async def _kind(

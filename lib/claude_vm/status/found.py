@@ -146,6 +146,9 @@ def github_found(part: model.Part, settings: model.Part, host: str) -> model.Rec
             "role_follows": False,
             "configure_command": settings["configure_command"],
             "login_command": settings["login_command"],
+            "app": settings.get("app") is True,
+            "app_waits": settings.get("app_waits") is True,
+            "refused": state == "error" and not unchecked,
         }
     )
     return {

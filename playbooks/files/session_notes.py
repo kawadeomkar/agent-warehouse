@@ -128,7 +128,7 @@ def github_row(answer):
         if app and BOT.fullmatch(str(active.get("login") or "")):
             return f"`{login}`, the GitHub App's, its hour out: a mint now ({MINT}) signs gh in with its next token"
         if app:
-            return f"`{login}`, but its token is refused: a login of your own, left as it is"
+            return f"`{login}`, which GitHub refused or did not answer for: a login of your own, left as it is"
         return f"`{login}`, but its token is refused: {PROGRAM} login {vm} --only github{on}"
     return f"`{clean(active.get('login') or '?')}` · git over {clean(active.get('gitProtocol') or '?')}"
 

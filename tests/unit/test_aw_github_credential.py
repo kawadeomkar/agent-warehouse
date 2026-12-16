@@ -708,10 +708,10 @@ def test_the_app_s_login_is_said_as_its_bot_with_no_scope_lacking_and_a_mint_is_
     assert [line for line in lines for own in GH_S_OWN if own in line] == []
     unchecked = github.reported(_app_login(state="error", error="dial tcp: no such host"), _wanted(), "")
     assert unchecked[1] == "" and f"as {APP_BOT} by this product's token" in unchecked[0]
-    # A person's own login GitHub refused, under the opt-in: no mint signs in over it, so none is said.
+    # A person's own login GitHub refused, under the opt-in: no mint signs in over it, so none is promised (L29e).
     own = github.reported(_app_login(**{**OWN_DEVICE, "state": "error", "error": REFUSED_SAID}), _wanted(), "")
     assert own[0] == own[1] and "a login of your own, whose token GitHub refused" in own[0], own
-    assert "mint" not in own[0] and github.MINT not in own[0], own
+    assert "no mint signs in over it" in own[0] and github.MINT not in own[0], own
     assert [line for line in own for gh_s in GH_S_OWN if gh_s in line] == [], own
 
 
@@ -724,11 +724,14 @@ def _refusal(found: github.Found, want: github.Wanted) -> str:
 def test_under_the_github_app_s_opt_in_no_line_advises_the_device_flow_and_off_each_does_as_before():
     """Review 525's M2 (card L29e): every line that names gh's device flow as a way on with the opt-in off names none
     under it: a person's own login GitHub refused, a token short of a scope, a token gh refused, the method token with
-    no token, the product's login under a name no account has."""
+    no token, the product's login under a name no account has, a device-flow login short of workflow (review 531's
+    L5: gh auth refresh is the device flow too); the own refused one keeps the token's way on (531's L2)."""
     own_refused = _app_login(**{**OWN_DEVICE, "state": "error", "error": REFUSED_SAID})
     shortcode = _app_login(account="octo_shortcode")
+    short_of_workflow = _app_login(**{**OWN_DEVICE, "scopes": "repo, read:org"})
     lines = {
         "refused": lambda want: github.reported(own_refused, want, "")[0],
+        "workflow": lambda want: github.reported(short_of_workflow, want, "")[0],
         "short": lambda want: github.reported(github.Found(True), want, "", short="missing required scope")[0],
         "gh refused": lambda want: github.login_failed(want, "HTTP 401: Bad credentials"),
         "no token": lambda want: _refusal(github.Found(True), dataclasses.replace(want, method="token")),
@@ -736,10 +739,14 @@ def test_under_the_github_app_s_opt_in_no_line_advises_the_device_flow_and_off_e
     }
     for name, line in lines.items():
         off, under = line(_wanted(app=False)), line(_wanted())
-        assert "device flow" in off or "aw login alpha --only github" in off, (name, off)
+        assert [way for way in ("device flow", "aw login alpha", "gh auth refresh") if way in off], (name, off)
         assert "device flow" not in under.replace("no device flow", ""), (name, under)
         advice = under.removeprefix("gh auth login on alpha with github_token failed")
-        assert [gh_s for gh_s in GH_S_OWN if gh_s in advice] == [], (name, under)
+        assert [gh_s for gh_s in (*GH_S_OWN, "gh auth refresh") if gh_s in advice] == [], (name, under)
+    under = lines["refused"](_wanted())
+    assert "left as it is" in under and "set github_token and github_auth_method: token, then run aw deploy" in under
+    ours = github.reported(_app_login(account=USERNAME, state="error", error=REFUSED_SAID), _wanted(), "")[0]
+    assert "the controller's mint signs gh in over it" in ours and "left as it is" not in ours, ours
 
 
 def test_a_login_of_the_product_s_under_a_name_no_account_has_is_left_with_a_way_on_never_gh_s_sign_out():
@@ -754,11 +761,12 @@ def test_a_login_of_the_product_s_under_a_name_no_account_has_is_left_with_a_way
 
 def test_no_step_report_or_test_of_gh_s_sign_in_runs_or_quotes_gh_s_status_but_as_json():
     """gh 2.81.0's status in text prints most of an installation's token (experiment X78): every string and argument
-    list of the engine, the files it ships (scripts and templates among them), the wiki and these tests names gh's
-    status with --json alone, the editor's terminal's sign-in check and the session notes' among them (card L29e)."""
+    list of the engine, every file it ships (layer 1's play and roles, scripts and templates among them), the wiki and
+    the tests of gh's sign-in, the window's and the notes' names gh's status with --json alone (card L29e, 531's L4)."""
     needle = re.compile(r"(?<![\w-])gh\s+auth\s+status\b")
-    tests = ("tests/unit/test_*github*.py", "tests/unit/test_aw_clones.py")
-    files = repo_texts("lib/claude_vm", "playbooks/files", "docs", "CLAUDE.md", *tests, untracked=True)
+    tests = ("tests/unit/test_*github*.py", "tests/unit/test_aw_clones.py", "tests/unit/test_aw_session_notes.py")
+    files = repo_texts("lib/claude_vm", "playbooks", "roles", "docs", "CLAUDE.md", *tests, untracked=True)
+    files += repo_texts("tests/unit/test_aw_code.py", "tests/unit/test_aw_status_inputs.py")
     plain = []
     for path, said in files:
         strings = [said] if path.suffix != ".py" else []
@@ -774,4 +782,5 @@ def test_no_step_report_or_test_of_gh_s_sign_in_runs_or_quotes_gh_s_status_but_a
             plain += [f"{path.name}: {one[m.start() : m.end() + 60]!r}" for m in needle.finditer(one)]
             plain = [line for line in plain if "--json" not in line]
     assert plain == []
-    assert len(files) > 300 and {path.suffix for path, _ in files} >= {".py", ".md", ".sh", ".j2"}
+    assert len(files) > 300 and {path.suffix for path, _ in files} >= {".py", ".md", ".sh", ".j2", ".yml"}
+    assert {"system.yml", "test_aw_session_notes.py", "test_aw_code.py"} <= {path.name for path, _ in files}

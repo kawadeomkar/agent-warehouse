@@ -718,10 +718,6 @@ GITHUB_HELD = (
 )
 
 
-# What aw code hands the terminal under the GitHub App opt-in where gh is not signed in (card L29e).
-GITHUB_MINT = code.GITHUB_MINT.format(mint=lines.MINT)
-
-
 GITHUB_CODE = "FAKE-C0DE"
 
 
@@ -1127,7 +1123,7 @@ TERMINAL_CASES = [
         {"status_rc": 0, "gh_status_rc": 1, "gh_status_any_rc": 0},
         SIGNED_OUT_OF_GITHUB,
         GITHUB_FLOW + "Logged in as octo\n" + GITHUB_SIGNED_IN + "\n",
-        id="gh-signed-in-only-to-another-host-is-signed-in-to-github-com",
+        id="a-second-github-account-signed-in-beside-a-refused-active-one-starts-the-device-flow",
     ),
     pytest.param(
         {"status_rc": 0, "gh_installed": False},
@@ -1148,13 +1144,6 @@ TERMINAL_CASES = [
         ["claude auth status", GITHUB_STATUS, "claude --continue"],
         GITHUB_HELD + "\n",
         id="a-device-flow-aw-code-held-back-is-never-started-and-its-line-is-said",
-    ),
-    # Under the GitHub App opt-in (card L29e): the line aw code hands the terminal, the protocol empty.
-    pytest.param(
-        {"status_rc": 0, "gh_status_rc": 1, "github_signed_in": GITHUB_MINT, "protocol": "", "scopes": ""},
-        ["claude auth status", GITHUB_STATUS, "claude --continue"],
-        GITHUB_MINT + "\n",
-        id="under-the-github-app-s-opt-in-no-device-flow-starts-and-the-mint-s-line-is-said",
     ),
     # A window reopened past its go's fifteen minutes (card K14b, review 404): no flow, the login line with --host.
     pytest.param(
@@ -1709,6 +1698,7 @@ GITHUB_ROW = "| `aw login alpha --only github` | sign `gh` in, then clone the pr
 
 # gh's status as JSON, its active account (login, state) or none at all, and the GitHub row under the opt-in or not.
 MINT_ROW = "under the GitHub App opt-in the controller's mint signs gh in, a mint now (credentials.mint)"
+OWN_ROW = "which GitHub refused or did not answer for: a login of your own, left as it is"
 APP_ROWS = (
     (None, False, "not signed in: aw login alpha --only github on your machine"),
     (("octocat", "error"), False, "`octocat`, but its token is refused: aw login alpha --only github"),
@@ -1718,15 +1708,17 @@ APP_ROWS = (
         True,
         "`aw-app[bot]`, the GitHub App's, its hour out: a mint now (credentials.mint) signs gh in with its next token",
     ),
-    (("octocat", "error"), True, "`octocat`, but its token is refused: a login of your own, left as it is"),
+    (("octocat", "error"), True, f"`octocat`, {OWN_ROW}"),
+    (("octocat", "timeout"), True, f"`octocat`, {OWN_ROW}"),
     (("aw-app[bot]", "success"), True, "`aw-app[bot]` · git over https"),
 )
 
 
 def test_under_the_github_app_s_opt_in_the_notes_say_the_mint_and_list_no_device_flow(tmp_path):
     """Review 525's M2 (card L29e): under the opt-in aw code marks the notes, whose GitHub row then says the mint for
-    gh signed out or the App's login past its hour, and nothing for a person's own refused login, never aw login's
-    device flow; the notes' table lists no aw login --only github. The opt-in off, as before."""
+    gh signed out or the App's login past its hour, a person's own login GitHub refused or did not answer for left as
+    it is, never aw login's device flow; the notes' table lists no aw login --only github. The opt-in off, as
+    before."""
     marker = "\n<!-- agent-warehouse:github-app -->\n"
     app, off = _aw("default", github_app=True), _aw("default")
     assert marker in app and marker not in off and app.replace(marker, "\n") == off.replace(GITHUB_ROW, "")

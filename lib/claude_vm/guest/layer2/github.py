@@ -76,6 +76,7 @@ from claude_vm.ssh import runner
 from claude_vm.status.lines import (
     APP_ACCOUNT,
     MINT,
+    OWN_LEFT,
     REFUSED,
     github_app_refused,
     github_login_report,
@@ -480,8 +481,13 @@ def _unchecked(found: Found, want: Wanted) -> tuple[str, str]:
         return said + " This project leaves gh alone there (github_auth: false).", ""
     if want.token_wanted and want.token is not None and found.stored == want.digest:
         said += f" It is github_token: set a token GitHub takes, then run {want.configure_command}"
+    elif want.app and found.ours:
+        said += (
+            " Under the GitHub App opt-in the controller's mint signs gh in over it with the App's token: a mint now"
+            f" ({MINT})"
+        )
     elif want.app:
-        said += " Under the GitHub App opt-in no device flow signs gh in again here."
+        said += f" {OWN_LEFT.format(configure=want.configure_command)}"
     elif want.token_wanted and want.method != "token":
         said += (
             f" This run leaves it: sign gh in again with {want.login_command}, or set github_auth_method: token and"
@@ -557,6 +563,7 @@ def reported(found: Found, want: Wanted, case: str, *, login_done: bool = False,
         "role_follows": False,
         "configure_command": want.configure_command,
         "login_command": want.login_command,
+        "app": want.app,
     }
     made = github_login_report(facts)
     said = f"{name}: {made['line']}"

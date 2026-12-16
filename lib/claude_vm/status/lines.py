@@ -26,6 +26,8 @@ REKEY_WAY = (
 
 # What a line is said from, as found.py and layer 2 make it; each line reads the facts it names.
 type Facts = Mapping[str, Any]
+# The kind of controller job that mints a GitHub App's token for a machine (claude_vm.names' MINT_GITHUB).
+MINT = "credentials.mint"
 # The files sshd reads by default, which the probe reads where sshd did not answer (guest/helper/status_probe.py's).
 KEY_FILES = (".ssh/authorized_keys", ".ssh/authorized_keys2")
 
@@ -65,6 +67,7 @@ def github_login_report(facts: Facts) -> dict[str, object]:
         "other": "in a way this role does not manage",
     }
     out = "not signed in to GitHub, so only public repositories are cloned and git push fails there."
+    workflow = facts["lacks_workflow"] and not facts.get("app")
     both = facts["token_wanted"] and facts["token_set"]
     token = facts.get("token_name") or "vault_github_token"
     if not facts["gh_found"]:
@@ -78,7 +81,7 @@ def github_login_report(facts: Facts) -> dict[str, object]:
             f"{'signed in' if facts['login_done'] else 'already signed in'} to GitHub as {facts['account'] or '?'}"
             f" {how[facts['kind']]}."
         )
-        if facts["lacks_workflow"]:
+        if workflow:
             line += (
                 " Its token lacks the workflow scope, so a push that changes .github/workflows/ is refused; add it"
                 f" with: {_shell(facts)} gh auth refresh -h github.com -s workflow"
@@ -94,17 +97,55 @@ def github_login_report(facts: Facts) -> dict[str, object]:
         )
     elif facts["auth_method"] == "token":
         line = f"{out} github_auth_method is token, so set {token}, then run {facts['configure_command']}"
+    elif facts.get("app") and facts.get("refused"):
+        line = own_refused(facts["account"] or "?", facts["configure_command"])
+    elif facts.get("app"):
+        line = f"{out} {GITHUB_APP_MINTS}"
     else:
         line = (
             f"{out} Run {facts['login_command']} to sign in by the device flow; that run clones the private"
             " repositories too."
         )
+    if facts.get("app_waits") and auth:
+        line = f"{APP_WAITS} {line}"
     left = facts["gh_found"] and (
         (facts["status_rc"] != 0 and auth)
-        or facts["lacks_workflow"]
+        or workflow
         or (not facts["signed_in"] and auth and not (both and facts["role_follows"]))
     )
     return {"line": line, "left": bool(left)}
+
+
+# §16.10
+GITHUB_APP_MINTS = (
+    f"Under the GitHub App opt-in the controller's mint signs it in with the App's token: a mint now ({MINT})"
+)
+OWN_LEFT = (
+    "Under the GitHub App opt-in it is left as it is, and no mint signs in over it: to sign gh in with a token instead,"
+    " set github_token and github_auth_method: token, then run {configure}"
+)
+APP_WAITS = (
+    "github_app is on, but the fleet's record names no controller, whose mint it waits on, so gh is signed in as with"
+    " it off:"
+)
+
+
+NO_CONTROLLER = "none"
+
+
+def github_app_on(value: object, controller: str | None) -> bool:
+    """Whether the GitHub App's opt-in takes effect: github_app on, and the fleet's record naming a controller (its ID;
+    None for no record, NO_CONTROLLER, fleet/record.py's NONE, for none), whose mint it waits on. With none, every road
+    is as with it off (§16.10)."""
+    return value is True and controller is not None and controller != NO_CONTROLLER
+
+
+def own_refused(account: str, configure_command: str) -> str:
+    """The line of a login gh holds, not the GitHub App's, whose token GitHub refused, under the GitHub App's opt-in:
+    left as it is, no mint over it, and the token's way on, which needs no device flow (OWN_LEFT). A command that ends
+    the line has no full stop after it."""
+    said = f"gh holds a login to GitHub as {account}, not the GitHub App's, whose token GitHub refused."
+    return f"{said} {OWN_LEFT.format(configure=configure_command)}"
 
 
 def checkouts_unnamed(configure_command: str) -> str:
@@ -156,8 +197,6 @@ def listed_unnamed(listed: str) -> str:
 # gh's check of a login refused by GitHub, as gh's state error says it, a 401 alone; any other error, a 403 among
 # them, is a login gh could not check with GitHub: layer 2's sign-in and aw status read it alike.
 REFUSED = re.compile(r"HTTP 401")
-# The kind of controller job that mints a GitHub App's token for a machine (claude_vm.names' MINT_GITHUB).
-MINT = "credentials.mint"
 
 
 def github_app_refused(account: str, error: str) -> str:
