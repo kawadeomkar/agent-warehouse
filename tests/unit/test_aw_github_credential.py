@@ -35,7 +35,7 @@ from pathlib import Path
 
 import pytest
 from aw_machine import Machine, filed, machine, ssh_stand_in, target
-from harness import GH_CALLS, REPO, _lines
+from harness import GH_CALLS, REPO, _lines, repo_texts
 
 from claude_vm.fleet import passthrough, paths, registry, secrets
 from claude_vm.guest.layer2 import github, step
@@ -616,6 +616,15 @@ def test_the_settings_read_are_the_rows_the_secret_and_what_the_run_sets():
 APP_BOT = "agent-warehouse-fake[bot]"
 FIRST, NEXT = "ghs_424242_eyJh.eyJ_first-0.sig", "ghs_424242_eyJh.eyJ_next-00.sig"
 REFUSED_SAID = "HTTP 401: Bad credentials (https://api.github.com/)"
+# A person's own logins, no marker of this product's: a token they pasted, and a device-flow login.
+OWN_PASTED = {"account": USERNAME, "marked": False, "kind": "pat", "stored": _digest(TOKENS["old"])}
+OWN_DEVICE = {"account": USERNAME, "marked": False, "kind": "oauth", "stored": _digest(DEVICE_TOKEN)}
+# gh's plain status where card L29e's files still have it: the editor's terminal's sign-in check, its output dropped,
+# and the session notes' line for a gh too old for --json.
+KNOWN_PLAIN = {
+    "claude-terminal.sh": "--hostname github.com --active >/dev/null",
+    "session_notes.py": "gave no status; it needs gh 2.81.0",
+}
 # What gh asks for itself, never this product's advice: a web login, and a sign-out.
 GH_S_OWN = ("gh auth login", "gh auth logout", "aw login")
 # gh's status as an argument list, made so that this file holds none of its own.
@@ -675,6 +684,11 @@ APP_DECIDED = (
     ({}, {"app": False}, (False, None, "")),
     # gh's word, never the token's prefix: an installation's token under a person's account is no App's login.
     ({"account": USERNAME}, {}, (False, USERNAME, "")),
+    # A mint never signs in over a person's own login, pasted or by the device flow: the token stays beside it.
+    (OWN_PASTED, {"token": NEXT, "minted": True}, (False, None, "beside")),
+    (OWN_DEVICE, {"token": NEXT, "minted": True}, (False, None, "beside")),
+    # Under the opt-in gh signed out takes the store's token where one is held: only the App's login waits for a mint.
+    ({"account": "", "state": "", "stored": "", "marked": False}, {"token": TOKENS["vault"]}, (True, None, "")),
 )
 
 
@@ -700,19 +714,32 @@ def test_the_app_s_login_is_said_as_its_bot_with_no_scope_lacking_and_a_mint_is_
     assert [line for line in lines for own in GH_S_OWN if own in line] == []
     unchecked = github.reported(_app_login(state="error", error="dial tcp: no such host"), _wanted(), "")
     assert unchecked[1] == "" and f"as {APP_BOT} by this product's token" in unchecked[0]
+    # A person's own login GitHub refused, under the opt-in: no mint signs in over it, so none is said.
+    own = github.reported(_app_login(**{**OWN_DEVICE, "state": "error", "error": REFUSED_SAID}), _wanted(), "")
+    assert own[0] == own[1] and "a login of your own, whose token GitHub refused" in own[0], own
+    assert "mint" not in own[0] and github.MINT not in own[0], own
+
+
+def test_a_login_of_the_product_s_under_a_name_no_account_has_is_left_with_a_way_on_never_gh_s_sign_out():
+    """An Enterprise Managed User's name_shortcode login, the product's, the method taking no token: the run leaves it
+    and says how to keep it or replace it, never gh's own sign-out, which revokes the token it holds."""
+    with pytest.raises(github.Failed) as failed:
+        github.decide(_app_login(account="octo_shortcode"), _wanted(app=False, method="web"))
+    said = str(failed.value)
+    assert "aw deploy alpha --tags github_projects" in said and "aw login alpha --only github" in said, said
+    assert "gh auth logout" not in said and "leaves it signed in" in said, said
 
 
 def test_no_step_report_or_test_of_gh_s_sign_in_runs_or_quotes_gh_s_status_but_as_json():
     """gh 2.81.0's status in text prints most of an installation's token (experiment X78): every string and argument
-    list of the engine, the wiki and these tests names gh's status with --json alone."""
+    list of the engine, the files it ships (scripts and templates among them), the wiki and these tests names gh's
+    status with --json alone, but KNOWN_PLAIN's lines, card L29e's, each met once."""
     needle = re.compile(r"(?<![\w-])gh\s+auth\s+status\b")
-    files = [*sorted((REPO / "lib" / "claude_vm").rglob("*.py")), *sorted((REPO / "docs").rglob("*.md"))]
-    files += sorted(path for path in (REPO / "tests" / "unit").glob("test_*github*.py"))
-    files += [REPO / "tests" / "unit" / "test_aw_clones.py", REPO / "CLAUDE.md"]
+    tests = ("tests/unit/test_*github*.py", "tests/unit/test_aw_clones.py")
+    files = repo_texts("lib/claude_vm", "playbooks/files", "docs", "CLAUDE.md", *tests, untracked=True)
     plain = []
-    for path in files:
-        said = path.read_text()
-        strings = [said] if path.suffix == ".md" else []
+    for path, said in files:
+        strings = [said] if path.suffix != ".py" else []
         if path.suffix == ".py":
             for node in ast.walk(ast.parse(said)):
                 if isinstance(node, ast.Constant) and isinstance(node.value, str):
@@ -724,5 +751,9 @@ def test_no_step_report_or_test_of_gh_s_sign_in_runs_or_quotes_gh_s_status_but_a
         for one in strings:
             plain += [f"{path.name}: {one[m.start() : m.end() + 60]!r}" for m in needle.finditer(one)]
             plain = [line for line in plain if "--json" not in line]
-    assert plain == []
-    assert len(files) > 300
+    known = [
+        line for line in plain for name, mark in KNOWN_PLAIN.items() if line.startswith(f"{name}: ") and mark in line
+    ]
+    assert sorted(line.split(":")[0] for line in known) == sorted(KNOWN_PLAIN), known
+    assert [line for line in plain if line not in known] == []
+    assert len(files) > 300 and {path.suffix for path, _ in files} >= {".py", ".md", ".sh", ".j2"}

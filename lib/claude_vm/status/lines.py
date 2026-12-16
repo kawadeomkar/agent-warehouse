@@ -149,6 +149,19 @@ def listed_unnamed(listed: str) -> str:
 # gh's check of a login refused by GitHub, as gh's state error says it, a 401 alone; any other error, a 403 among
 # them, is a login gh could not check with GitHub: layer 2's sign-in and aw status read it alike.
 REFUSED = re.compile(r"HTTP 401")
+# The kind of controller job that mints a GitHub App's token for a machine (claude_vm.names' MINT_GITHUB).
+MINT = "credentials.mint"
+
+
+def github_app_refused(account: str, error: str) -> str:
+    """The line of gh's login as a GitHub App's bot whose token GitHub refused, its hour out, and the mint as its next
+    step: layer 2's sign-in and aw status say it alike. A command that ends the line has no full stop."""
+    return (
+        f"gh holds a login to GitHub as {account}, the GitHub App's, whose token GitHub refused ({error}). Its hour is"
+        f" out: a mint now ({MINT}) signs gh in with the GitHub App's next token"
+    )
+
+
 # The account gh records for a GitHub App installation's token, the App's bot (experiment X78): gh's own word for that
 # kind of login, which layer 2's sign-in and aw status read alike.
 APP_ACCOUNT = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]*\[bot\]")

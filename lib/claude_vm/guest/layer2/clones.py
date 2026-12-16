@@ -16,7 +16,10 @@ gh's token never leaves the machine and this computer makes no call to GitHub wi
 github_repos.py did: the token's own account first, and the account's every repository, private included, where the
 token is that account's, else its public ones; each page's next link followed only to the API's own scheme and host;
 a redirect never followed; a repository GitHub sizes at 0 asked for its branches, only where the selection would keep
-it by kind; and the account a git identity is derived from, asked without a token only where one is to be derived. It
+it by kind; and the account a git identity is derived from, asked without a token only where one is to be derived.
+Where gh's login is a GitHub App installation's and the store holds no token or the opt-in is on, gh's token alone
+lists, and nothing asks the token's own account (`/user`, which GitHub refuses such a token): the installation's
+repositories, every page, and the identity's account by its name, with that token, only where one is to be derived. It
 prints a line for each repository, then the count, the account and whether a token listed. A token goes over plain
 http to loopback alone.
 
@@ -473,12 +476,13 @@ class _Done(TypedDict):
 class Listing:
     """What the machine's listing said: each repository with the fields the selection reads and whether it has no
     branch, the count GitHub gave before any filter, the account a git identity is derived from ({} for none), and
-    whether a token listed (the store's, or gh's)."""
+    whether a token listed (the store's, or gh's), and whether the listing was a GitHub App installation's."""
 
     repos: tuple[Mapping[str, object], ...]
     total: int
     user: Mapping[str, object]
     token: bool
+    installation: bool = False
 
 
 def _failure(result: object) -> str:
@@ -542,6 +546,7 @@ async def listing(ctx: Context, want: Wanted, python: str, account: bool, instal
         end["total"],
         {field: user.get(field) for field in USER_FIELDS} if user else {},
         end["token"],
+        installation,
     )
 
 
@@ -1021,7 +1026,13 @@ def reported(state: State, done: _Done) -> tuple[str, str]:
         f"{name}: {len(selection.selected)} of {len(selection.listed)} repositories selected for {state.folder}"
         f" (skipped as empty: {skipped}).{unlisted}"
     ]
-    if selection.own_missing:
+    if selection.own_missing and state.listing.installation:
+        said.append(
+            f"{name}: not cloned from its own list of repositories, as the GitHub App's token reaches none by that"
+            f" name: {', '.join(_shown(list(selection.own_missing)))}. A name added to the list since the last mint"
+            f" is reached at the next ({github.MINT}); one the App's installation lacks fails that mint, saying so."
+        )
+    elif selection.own_missing:
         said.append(
             f"{name}: not cloned from its own list of repositories, as {want.username} has none listed by that name:"
             f" {', '.join(_shown(list(selection.own_missing)))}.{unlisted}"

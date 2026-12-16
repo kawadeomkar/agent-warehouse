@@ -20,7 +20,7 @@ from ..guest.keys import file_word
 from ..proxmox import tailnet_ipv4
 from ..text import one_line, plain_text
 from . import model
-from .lines import APP_ACCOUNT, REFUSED, github_login_report, tailscale_report
+from .lines import APP_ACCOUNT, REFUSED, github_app_refused, github_login_report, tailscale_report
 
 UNIT_KEYS = ("LoadState", "ActiveState", "SubState", "NRestarts", "Result", "StateChangeTimestamp")
 PATH_KEYS = ("LoadState", "ActiveState", "SubState")
@@ -153,10 +153,27 @@ def github_found(part: model.Part, settings: model.Part, host: str) -> model.Rec
         "account": str(account.get("login") or "") if signed_in else "",
         "kind": kind,
         "managed": settings["auth"],
-        "line": report["line"],
-        "left": report["left"] and not unchecked,
+        **_app_refused(found, rc, state, error, account, settings, report, unchecked),
         **({"unnamed": str(settings["unnamed"])} if settings.get("unnamed") else {}),
     }
+
+
+def _app_refused(
+    found: bool,
+    rc: object,
+    state: object,
+    error: str,
+    account: model.Part,
+    settings: model.Part,
+    report: dict[str, object],
+    unchecked: bool,
+) -> dict[str, object]:
+    """The line and whether it is left: a login gh holds as a GitHub App's bot whose token GitHub refused is said as
+    the App's, past its hour, with the mint its next step, as layer 2 says it; any other, the report's."""
+    login = str(account.get("login") or "")
+    if found and rc == 0 and state == "error" and not unchecked and settings["auth"] and APP_ACCOUNT.fullmatch(login):
+        return {"line": github_app_refused(login, plain_text(error).strip()), "left": True}
+    return {"line": report["line"], "left": report["left"] and not unchecked}
 
 
 def _set_flags(prefs: model.Part, settings: model.Part) -> list[str]:

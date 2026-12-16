@@ -17,8 +17,8 @@ of a login this product made; and, where gh holds a login, git's credential help
 or signs out by, so that a device-flow login is never signed out here.
 
 **The decisions** are `decide(found, wanted)`, one function over that state and the settings, as auth.yml and
-vars/main.yml decide them, by digests alone: never by a token's prefix, which tells a token the person pasted into gh
-from none (the kind is the report's alone).
+vars/main.yml decide them, by digests and by gh's account alone: never by a token's prefix, which tells a token the
+person pasted into gh from none (the kind is the report's alone).
 
 - It fails where gh could not report its state (a gh older than 2.81.0, which has no `--json`) and the run manages gh,
   and where the method is token and no token is set.
@@ -32,6 +32,10 @@ from none (the kind is the report's alone).
   (`--user`), so that a second account stays; then, once gh holds no login at all, the marker goes. A marker whose
   digest is not the stored token's (the person's own login replaced this product's) is left where it is, and so is
   that login.
+- **The GitHub App's login**, gh's account the App's bot (`APP_ACCOUNT`): under the opt-in (`github_app`) only the
+  mint's delivery (`github_token_minted`) signs in over it, the marker held or not, and a run that is no mint's leaves
+  it, the store's token beside; with the opt-in off the store's token signs in over it as over any login of the
+  product's. It is never signed out, and a login that is not the App's is never signed in over by a mint.
 - **The marker** is written, mode 0600 in a folder of 0700, wherever the login is the token's, not only straight after
   a sign-in, so that one gone missing comes back; only where its content or mode differs.
 - **git's helper**: `gh auth setup-git --hostname github.com` where the run manages gh, gh is signed in and git has no
@@ -69,7 +73,14 @@ from claude_vm.guest.layer2.step import Context, Difference, Failed
 from claude_vm.schema import printer
 from claude_vm.secret import Secret
 from claude_vm.ssh import runner
-from claude_vm.status.lines import APP_ACCOUNT, REFUSED, github_login_report, github_too_old_said
+from claude_vm.status.lines import (
+    APP_ACCOUNT,
+    MINT,
+    REFUSED,
+    github_app_refused,
+    github_login_report,
+    github_too_old_said,
+)
 
 # The settings this step reads, by name: the rows, the store's secret, and what the run sets for itself, each with its
 # value where it sets none (the machine's name is required).
@@ -81,7 +92,6 @@ MINTED = "github_token_minted"
 RUN_SET = {"vm_name": None, "host_flag": "", "github_projects_sign_in_follows": False, "github_token_minted": False}
 # §16.11
 OPTIONS = {APP: False}
-MINT = "credentials.mint"
 METHODS = ("auto", "web", "token")
 # The marker of a login this product made, under the account's home, and its mode.
 MARKER = states.GITHUB_MARKER.removeprefix("~/")
@@ -394,7 +404,8 @@ class Acts:
 
 
 def decide(found: Found, want: Wanted) -> Acts:
-    """What auth.yml does in this state, by digests alone: see the module's docstring. Failed where it fails."""
+    """What auth.yml does in this state, by digests and gh's account alone: see the module's docstring. Failed where
+    it fails."""
     if want.auth and found.gh and found.status != 0:
         raise Failed(
             f"gh on {want.name} could not report its login state: {_said(found.status_said) or 'no output'}."
@@ -424,7 +435,8 @@ def decide(found: Found, want: Wanted) -> Acts:
         if found.account and not ACCOUNT.fullmatch(found.account):
             raise Failed(
                 f"gh on {want.name} is signed in by this product's token under a name that is no GitHub account's, so"
-                " this run leaves it signed in"
+                f" this run leaves it signed in: set github_token to that token again and run {want.configure_command}"
+                f" to keep it, or sign gh in to the account you mean with {want.login_command}"
             )
         logout = found.account
     # Only where gh holds no login: a login whose check failed is still the one the marker may be of.
@@ -451,6 +463,9 @@ def _unchecked(found: Found, want: Wanted) -> tuple[str, str]:
     GitHub refused is left to do where the run manages gh; one whose check got no answer is not, as aw status says it
     was not checked (status/found.py)."""
     name, error = want.name, _said(found.error) or "no answer"
+    if found.refused and want.auth and want.app and found.app:
+        said = f"{name}: {github_app_refused(_account(found), error)}"
+        return said, said
     whose = "this product's token" if found.ours else "a login of your own"
     if not found.refused:
         said = (
@@ -461,9 +476,6 @@ def _unchecked(found: Found, want: Wanted) -> tuple[str, str]:
     said = f"{name}: gh holds a login to GitHub as {_account(found)} by {whose}, whose token GitHub refused ({error})."
     if not want.auth:
         return said + " This project leaves gh alone there (github_auth: false).", ""
-    if want.app and found.app:
-        said += f" Its hour is out: a mint now ({MINT}) signs gh in with the GitHub App's next token"
-        return said, said
     if want.token_wanted and want.token is not None and found.stored == want.digest:
         said += f" It is github_token: set a token GitHub takes, then run {want.configure_command}"
     elif want.token_wanted and want.method != "token":

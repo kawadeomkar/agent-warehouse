@@ -997,13 +997,21 @@ against `tests/molecule/fake_gh.sh` on stand-in machines, greps every event, fil
 `ssh` for every canned token, and holds that no sign-out is decided from a token's prefix.
 Under the GitHub App opt-in (`github_app`, [§16.11](11-control.md)) gh's login is the App's where gh says so: gh records
 an installation token's login as the App's bot, `<app>[bot]` (`status/lines.py`'s `APP_ACCOUNT`, which `aw status`
-reads too), never told by the token's prefix (experiment X78). Only a token the App minted for the machine
-(`github_token_minted`, set by the mint's delivery alone) signs in over that login, by the same `gh auth login
---with-token` on standard input, so a re-mint replaces the token under the same account; a run that is no mint's leaves
-it, and nothing signs it out: its hour ends it. Its report says the App's hourly token, with no `scopes` key read as no
-scope lacking; one GitHub refused, or gh signed out under the opt-in, says a mint is next (`credentials.mint`), never
-gh's own advice to log in or out. gh 2.81.0 prints most of an installation token in its status's text, so no step,
-report or test reads gh's status but as `--json hosts` (`tests/unit/test_aw_github_credential.py`).
+reads too), never told by the token's prefix (experiment X78). The fleet's bot would be told by its slug where the
+settings held it; none holds it yet, so any `[bot]` is taken for the App's, and a login a person made by hand with an
+App of their own is signed in over by the next mint and said as the controller's (it lasts its hour alone). Only a
+token the App minted for the machine (`github_token_minted`, set by the mint's delivery alone) signs in over that
+login, by the same `gh auth login --with-token` on standard input, so a re-mint replaces the token under the same
+account; a run that is no mint's leaves it, the store's token beside, and nothing signs it out: its hour ends it. A
+mint never signs in over a login that is not the App's: a person's own, pasted or by the device flow, stays, the token
+beside it. gh signed out takes the store's `github_token` where one is held, under the opt-in too: only the App's login
+waits for a mint. Its report says the App's hourly token, with no `scopes` key read as no scope lacking; one GitHub
+refused, said alike by layer 2 and by `aw status` (`github_app_refused`), or gh signed out under the opt-in with no
+store token, says a mint is next (`credentials.mint`), never gh's own advice to log in or out. gh 2.81.0 prints most of
+an installation token in its status's text, so no step, report, test or file the engine ships (its scripts and
+templates among them) reads gh's status but as `--json hosts` (`tests/unit/test_aw_github_credential.py`), but for the
+editor's terminal's sign-in check, whose output is dropped, and the session notes' line for a gh too old for
+`--json`, both card L29e's.
 
 **The listing and the clones.** `lib/claude_vm/guest/layer2/clones.py`'s step `clones` is 2.x's
 `clone.yml` of the role `github_projects` and the two modules it ran, `github_repos.py` and `git_clone_many.py`, in
@@ -1017,7 +1025,8 @@ loopback alone), and prints a line a repository, then the count, the account and
 login is a GitHub App installation's, and the store holds no token or the opt-in is on, the listing is the
 installation's, with gh's token alone: `/installation/repositories`, every page, exactly the repositories the token was
 minted for, never `/user` or `/user/repos`, which GitHub answers 403 for such a token, and the account a git identity is
-derived from asked by its name, `/users/<github_username>`. The selection
+derived from asked by its name, `/users/<github_username>`; a name of the machine's own list the token does not
+reach is said to wait for the next mint, which fails naming it where the installation lacks it. The selection
 is in the engine: `filter_repos`, `github_repos.py`'s copied whole (a test hands both the same listings), then
 `select`, the role's `vars/main.yml`: forks and archived ones out but where the machine's own list names them, empty
 ones out, a name with a leading dot never cloned and named, the exclude list out, and in, the machine's own list where

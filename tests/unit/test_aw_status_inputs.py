@@ -34,7 +34,7 @@ from claude_vm.fleet import hosts, overrides, paths, registry, sealed, vaultkey
 from claude_vm.secret import Secret
 from claude_vm.status import engine, found, model
 from claude_vm.status import inputs as engine_inputs
-from claude_vm.status.lines import checkouts_unnamed
+from claude_vm.status.lines import checkouts_unnamed, github_app_refused
 
 # The secrets the "set" fleet's vault holds, each by its row, with the name 2.x's inventory gave it.
 SECRETS = {
@@ -489,13 +489,22 @@ def test_gh_s_line_names_the_token_as_aw_s_vault_keeps_it(made) -> None:
 
 def test_gh_s_login_as_a_github_app_s_bot_is_said_as_the_app_s_with_no_scope_lacking(made) -> None:
     """gh records an installation token's login as the App's bot, and no scopes key (experiment X78): aw status says
-    the App's hourly token, with nothing left to do."""
+    the App's hourly token, with nothing left to do; past its hour, GitHub refusing it, the mint is next, as layer 2
+    says it, never the device flow; a person's own refused login is not the App's."""
     block = status_inputs.load(paths.home(REPO), None, status_inputs.Opts(), environ=os.environ)["vm"]["github"]
     bot = {"state": "success", "active": True, "host": "github.com", "login": "agent-warehouse-fake[bot]"}
     stdout = json.dumps({"hosts": {"github.com": [{**bot, "tokenSource": "hosts.yml", "gitProtocol": "https"}]}})
     said = found.github_found({"found": True, "status": {"rc": 0, "stdout": stdout}, "kind": "other"}, block, "alpha")
     assert (said["kind"], said["account"], said["left"]) == ("app", "agent-warehouse-fake[bot]", False), said
     assert "as agent-warehouse-fake[bot] with the GitHub App's hourly token" in str(said["line"]), said
+    refused = {"state": "error", "error": "HTTP 401: Bad credentials (https://api.github.com/)"}
+    for login, app in (("agent-warehouse-fake[bot]", True), ("molecule", False)):
+        held = {**bot, **refused, "login": login, "tokenSource": "hosts.yml", "gitProtocol": "https"}
+        stdout = json.dumps({"hosts": {"github.com": [held]}})
+        said = found.github_found({"found": True, "status": {"rc": 0, "stdout": stdout}, "kind": "oauth"}, block, "a")
+        line = str(said["line"])
+        assert said["left"] is True and (line == github_app_refused(login, refused["error"])) is app, said
+        assert ("device flow" in line) is not app and ("credentials.mint" in line) is app, said
 
 
 def test_with_no_github_user_status_says_the_run_s_line_of_the_checkouts_and_with_one_none(made) -> None:

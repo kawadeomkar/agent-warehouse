@@ -61,6 +61,7 @@ from claude_vm.guest.layer2.clones import Clones
 from claude_vm.mcp import confirm
 from claude_vm.runs import job as runs
 from claude_vm.secret import MARK, Secret
+from claude_vm.ssh import runner
 from claude_vm.vendors import github as vendor
 from claude_vm.vendors.github import Denied, GitHub, Made, Refused, made, narrowed
 from claude_vm.vendors.transport import Transport
@@ -367,7 +368,9 @@ async def test_a_mint_then_a_base_run_clones_the_machine_s_list_as_the_app_s_bot
     """A mint, then a base run under the opt-in: gh is signed in as the App's bot, the store's token neither signs in
     over it nor lists, the listing is the installation's, and the machine clones its own list and nothing else; a
     re-mint over the live login, after the list changed, replaces its token, and the next base run clones the new name,
-    removing nothing. No call asks /user."""
+    removing nothing; a name the list gained before that mint is said to wait for it. git on the machine clones through
+    the fake's smart HTTP with gh's helper and the 390-character token as its password, which reaches no repository it
+    was not minted for. No call asks /user."""
     _bare_repos(tmp_path / "git", SPECS)
     with (alpha.home / ".bashrc").open("a") as profile:
         profile.write(f'export SSL_CERT_FILE="{fake.ca}"\n')
@@ -387,18 +390,32 @@ async def test_a_mint_then_a_base_run_clones_the_machine_s_list_as_the_app_s_bot
         "vm_projects_dir": "",
     }
     tokens = []
-    for listed in (["alpha", "secret"], ["Zeta"]):
+    for listed, based in ((["alpha", "secret"], ["alpha", "secret", "Zeta"]), (["Zeta"], ["Zeta"])):
         reached = _machine(run_job, alpha, fake, vm_repos=listed, **base)
         async with _context(tmp_path, keys, machine=alpha.identity) as ctx:
             assert await github_app.Mint(opted=_opted(True), machine=_reaching(reached))(ctx) == "succeeded"
         tokens.append(_held(alpha))
-        ran = await step.run_steps(reached, [layer2.GitHubAuth(), Clones(python="python3")])
+        steps = [layer2.GitHubAuth(), Clones(python="python3")]
+        ran = await step.run_steps(_machine(run_job, alpha, fake, vm_repos=based, **base), steps)
         assert ran.outcome == "succeeded", ran
     assert tokens[0] != tokens[1] and fake.reached(tokens[1]) == ["Zeta"]
     assert sorted(path.name for path in (alpha.home / "projects").iterdir()) == ["Zeta", "alpha", "secret"]
     reports = [event.text for event in heard if event.kind == "report"]
     signed = "already signed in to GitHub as agent-warehouse-fake[bot] with the GitHub App's hourly token"
     assert sum(signed in said for said in reports) == 2, reports
+    waits = "the GitHub App's token reaches none by that name: Zeta. A name added to the list since the last mint"
+    assert sum(waits in said for said in reports) == 1, reports
+    port = fake.base.rsplit(":", 1)[1]
+    helper, url = f"credential.https://127.0.0.1:{port}.helper", f"https://127.0.0.1:{port}/{OWNER}/Zeta.git"
+    git = ["env", "GIT_TERMINAL_PROMPT=0", "git", "-c", f"http.sslCAInfo={fake.ca}"]
+    git += ["-c", f"{helper}=!gh auth git-credential"]
+    limits = runner.Limits(seconds=60.0, silent=None)
+    cloned = await reached.run([*git, "clone", "-q", url, str(tmp_path / "over-https")], limits=limits)
+    assert isinstance(cloned, runner.Done) and cloned.status == 0, cloned
+    assert len(tokens[1]) == 390 and (tmp_path / "over-https" / ".git").is_dir()
+    # The token git sent is the minted one, whole: a repository it was not minted for is not found.
+    beyond = await reached.run([*git, "clone", "-q", url.replace("Zeta", "alpha"), str(tmp_path / "no")], limits=limits)
+    assert isinstance(beyond, runner.Done) and beyond.status != 0 and "not found" in beyond.said, beyond
     said = fake.asked("fake/asked", "")[1]
     assert isinstance(said, list)
     asked = [urllib.parse.urlsplit(str(one["path"])).path for one in said]
