@@ -46,6 +46,11 @@ that a handler that raises anywhere in the hold leaves none of them blocked in t
 after. A loop stays out of the `try` itself: CPython 3.14's exception table leaves out the backward jump an `if` with no
 `else` ends a loop's body with, where a handler's raise passes the `finally` by.
 
+On Linux a process in its exec reads its environment empty while the kernel lays it out (§16.10), so `carrying`
+reads again each process that reads it empty while it has a program, every ENVIRON_STEP for ENVIRON_WAIT at most a
+read: a zombie and a kernel thread, which have none, are read once, and a read that finds no empty one waits for
+nothing.
+
 A mask is a thread's own: a signal sent to the process goes to any thread that does not block it, and Python then runs
 its handler in the main thread wherever that is, inside the hold too. So in a process whose main thread takes this hold
 every thread starts with HELD blocked and keeps it - a pool's by its initializer (`held`), any other started inside the
@@ -68,6 +73,7 @@ import os
 import signal
 import subprocess
 import threading
+import time
 from collections.abc import Callable, Iterable
 
 # Held off while a tree is read and signalled: one of them arriving then would abandon the end half way.
@@ -76,6 +82,10 @@ HELD = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 # Each start in C's locale, five words (lstart), so that one read with a command after it splits as one without.
 OWN_PS = 'echo "$$" && LC_ALL=C exec ps -axo pid=,ppid=,pgid=,lstart='
 ENVIRON = "/proc/{pid}/environ"
+# The most an end waits, once, for a running process whose environment reads empty to read it, and how often it reads
+# again meanwhile: one in its exec reads it empty while the kernel lays out its new environment (§16.10).
+ENVIRON_WAIT = 0.1
+ENVIRON_STEP = 0.002
 SHOWN_PS = "exec ps -axEww -o pid=,command="
 # The table and, after each start, the command with its environment (macOS's ps -E): an end's one read of both.
 SHOWN_TABLE_PS = 'echo "$$" && LC_ALL=C exec ps -axEww -o pid=,ppid=,pgid=,lstart=,command='
@@ -165,8 +175,9 @@ def snapshot(pid: int, *, leaving: Iterable[int] = ()) -> dict[int, str]:
 
 def carrying(name: str, value: str) -> dict[int, str] | None:
     """Every process whose environment, as at its exec, holds name=value, with its start as snapshot keeps it: what a
-    child left behind, found by the mark it carries, for end_left. Read from /proc/<pid>/environ (Linux), else from
-    ps -E (macOS); None where neither shows it (a ps that takes no -E); Blind when ps cannot be read."""
+    child left behind, found by the mark it carries, for end_left. Read from /proc/<pid>/environ (Linux), one in its
+    exec read again a moment (_carry), else from ps -E (macOS); None where neither shows it (a ps that takes no -E);
+    Blind when ps cannot be read."""
     found = _carrying(name, value)
     if found is None:
         return None
@@ -177,8 +188,7 @@ def carrying(name: str, value: str) -> dict[int, str] | None:
 def _carrying(name: str, value: str) -> list[int] | None:
     """The pids whose environment holds name=value (carrying), None where this system shows no environment."""
     if os.path.isfile(ENVIRON.format(pid="self")):
-        mark = f"{name}={value}".encode()
-        return [int(each) for each in os.listdir("/proc") if each.isdigit() and _carries(int(each), mark)]
+        return _carry([int(each) for each in os.listdir("/proc") if each.isdigit()], f"{name}={value}".encode())
     return _shown(f"{name}={value}")
 
 
@@ -199,12 +209,46 @@ def _shown(mark: str) -> list[int] | None:
     return found
 
 
-def _carries(pid: int, mark: bytes) -> bool:
+def _carry(pids: list[int], mark: bytes) -> list[int]:
+    """Of pids, those whose environment holds mark as a whole variable; one that reads empty while it runs a program
+    (_runs), in its exec, read again every ENVIRON_STEP till it reads one, ENVIRON_WAIT at most after the first read
+    of them all; a zombie's or a kernel thread's, empty for good, never read again."""
+    found: list[int] = []
+    deadline: float | None = None
+    while True:
+        empty: list[int] = []
+        for each in pids:
+            environment = _environ(each)
+            if environment == b"":
+                if _runs(each):
+                    empty.append(each)
+            elif environment is not None and mark in environment.split(b"\0"):
+                found.append(each)
+        if not empty:
+            return found
+        deadline = time.monotonic() + ENVIRON_WAIT if deadline is None else deadline
+        if time.monotonic() >= deadline:
+            return found
+        time.sleep(ENVIRON_STEP)
+        pids = empty
+
+
+def _environ(pid: int) -> bytes | None:
+    """/proc/<pid>/environ as it reads now; None where it cannot be read (gone, or another's)."""
     try:
         with open(ENVIRON.format(pid=pid), "rb") as environ:
-            return mark in environ.read().split(b"\0")
+            return environ.read()
+    except OSError:
+        return None
+
+
+def _runs(pid: int) -> bool:
+    """Whether pid has a program (/proc/<pid>/exe), which a zombie and a kernel thread have not."""
+    try:
+        os.readlink(f"/proc/{pid}/exe")
     except OSError:
         return False
+    return True
 
 
 def _signal(pids: list[int], groups: set[int], signum: int, spared: frozenset[int] = frozenset()) -> None:

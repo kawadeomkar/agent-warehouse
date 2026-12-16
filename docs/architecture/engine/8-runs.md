@@ -643,7 +643,8 @@ job's mark (`children.MARKER`), which finds a worker whose parent exited before 
 their groups, and never the process, its group or the caller's, nor the group of a process above the caller as the
 table lists it, so that the end never stops or kills itself or what started it: 2.x's `end` signalled the root too,
 which here is the run. The environments are read once an end, at its first read: from `/proc` beside the table on
-Linux, and on macOS in
+Linux, one in its exec read again a moment ([§16.10](10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)),
+and on macOS in
 the table's own `ps` (`-E`), so an end costs no `ps` more for the mark. An end with SIGKILL remembers nothing, since
 nothing it signals lives on for a later end to find: it stops what it found (SIGSTOP), reads the table again for what
 was forked or left meanwhile, until a read finds nothing new or one cannot be made, then kills, so a task worker

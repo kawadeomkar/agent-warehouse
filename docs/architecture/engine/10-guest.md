@@ -421,7 +421,9 @@ a mark of its own in its environment (`CHILD_MARKER`, a random value), which its
 and what they start through exec. Where a signal ended the child (killed with its task's worker, it leaves the events
 pipe at its end and the task's programs running), or the pipe is still held once `EVENTS_GRACE` is over, every process
 that carries that mark is ended and the mark is read again, until a read finds none (`ENDS` times at most): `proc.carrying` reads each process's environment as at its exec, from `/proc/<pid>/environ`
-on Linux and from `ps -E` on macOS (the environment after the command, word by word), the mark matched as a whole word,
+on Linux, where one that reads it empty while it has a program, in its exec, is read again every `proc.ENVIRON_STEP` for
+`proc.ENVIRON_WAIT` at most (`tests/unit/test_processes_in_exec.py`), and from `ps -E` on macOS
+(the environment after the command, word by word), the mark matched as a whole word,
 each with its start from `proc`'s own table, and `proc.end_left` signals each still at that start. Something may still
 run where no read found none (one that showed no environment among them), or the pipe is held a grace after that. The
 run reports either, whether the play went well or not, for every caller (`LEFT_ENDED`, `LEFT_RUNNING`). A call that ends
