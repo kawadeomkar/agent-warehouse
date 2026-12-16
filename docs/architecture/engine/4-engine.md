@@ -912,8 +912,11 @@ what (its name typed, or `--adopt`), a refusal's with its line; then a yes, `--a
 the VMs' password; a write that fails is named, the machine said not taken, and skipped. A machine's first configure
 in this fleet is whole (card J7d, review 526): an adoption or a take beside `--tags` naming fewer than the six parts,
 which only `--adopt` can be since `--tags` makes the run a configure that asks nothing, is refused (3) before its
-write, naming `aw deploy <name> --adopt`, so no marker is written by a run that leaves out layer 1; a machine whose
-marker names this fleet runs the parts `--tags` names, as a VM does. A machine the start stops
+write, naming `aw deploy <name> --adopt` and saying that the line leaves out the run's `--set` values
+(`claims.given_again`, review 528), so no marker is written by a run that leaves out a part of its first configure; a
+machine whose marker names this fleet runs the parts `--tags` names, as a VM does. A machine whose marker names a
+control VM, or cannot be read, is refused before that, as `--adopt` refuses it anywhere. `--check` beside `--tags`
+lists, in the question it says a terminal would ask, what the whole configure changes, the only one that adopts. A machine the start stops
 (refused, not reached, or its write failed) has its end, failed, so that the run's summary counts it. What was decided
 (`Decided`: the fleet, each marker as read, how each was asked) goes with the run, and every later changing read keeps
 only what it changes or adopts (`adoption.kept`, which keeps every VM): the decision is made once, at the start, so a
@@ -932,8 +935,8 @@ though the rest went on.
 ends 143 with its lock free, Enter refuses, `y` adopts and configures in one command, and for another fleet's machine
 the same stop, Enter and a `y` leave it, its name piped asks nothing, and its name typed takes and configures it; with no
 terminal a piped `y` is none, `--adopt` adopts, a second deploy asks nothing, `--adopt` beside `--tags` is refused
-and an adopted machine's `--tags` runs that part alone; and in its process `--adopt` beside `--tags` on each marker, `--adopt`'s four
-markers, two fleets taking one machine in turn, each answer to the typed name's question and a marker changed while
+and an adopted machine's `--tags` runs that part alone; and in its process `--adopt` beside `--tags` on no marker,
+another fleet's and this fleet's, with five parts and with six, and `--check` beside it, `--adopt`'s four markers, two fleets taking one machine in turn, each answer to the typed name's question and a marker changed while
 either question waits, an agent's run and `--adopt`
 refused what only the name takes, and a second account's fleet told that taking the machine takes it from the first.
 

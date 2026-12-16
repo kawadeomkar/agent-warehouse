@@ -64,7 +64,7 @@ from test_aw_create import _making, _open
 from test_aw_hostkeys import RSA
 from vt import VT
 
-from claude_vm.engine import adoption, configure, create, deploy, fleet, login, routes, template
+from claude_vm.engine import adoption, claims, configure, create, deploy, fleet, login, routes, template
 from claude_vm.fleet import hosts, overrides, paths, sealed
 from claude_vm.fleet import record as fleet_record
 from claude_vm.guest import marker, system
@@ -281,8 +281,11 @@ def _adopting(
     return asyncio.run(body())
 
 
-def _checking(job: jobs.Job, fleet_id: str, *names: str, **asked: bool) -> None:
-    """deploy.py's checking in this process, deploy --check of names, the fleet's ID fleet_id, asked as given."""
+def _checking(
+    job: jobs.Job, fleet_id: str, *names: str, configuring: configure.Plan | None = None, **asked: bool
+) -> None:
+    """deploy.py's checking in this process, deploy --check of names, the fleet's ID fleet_id, configuring the
+    configure's plan (every part by default), asked as given."""
 
     async def body() -> None:
         ctx = SimpleNamespace(
@@ -291,7 +294,8 @@ def _checking(job: jobs.Job, fleet_id: str, *names: str, **asked: bool) -> None:
         where = paths.home(REPO)
         with fleet.connect(where, hosts.reach(hosts.Layout(where), Request())) as opened:
             host = dataclasses.replace(opened, fleet=dataclasses.replace(opened.fleet, fleet=fleet_id))
-            plan = deploy.Asked(None, names, create.Plan(), configure.Plan(), check=True, machines=names, **asked)
+            parts = configuring or configure.Plan()
+            plan = deploy.Asked(None, names, create.Plan(), parts, check=True, machines=names, **asked)
             await deploy.checking(ctx, host, plan)
 
     asyncio.run(body())
@@ -394,16 +398,26 @@ def test_adopt_beside_tags_takes_no_machine_whose_first_configure_it_would_cut_a
     made, job, engine_guard, monkeypatch
 ) -> None:
     # Card J7d (review 526): --tags beside --adopt adopts no machine and takes none from another fleet, since its first
-    # configure in this fleet is whole; each is refused (3) naming the line that adopts it, its marker untouched and
-    # nothing written; a machine this fleet's marker names goes on; --tags naming all six parts is a whole configure.
+    # configure in this fleet is whole; each is refused (3) naming the line that adopts it, and that the run's --set
+    # values are not in it (review 528's L2), its marker untouched and nothing written; a machine this fleet's marker
+    # names goes on; five parts, all but tailscale, are refused too (L1); all six are a whole configure. Review 528's
+    # L3: --check beside --tags lists what the whole configure changes, a switch kept for pi among it.
     machines = _listed(made, "pi", "nas", "box")
     engine_guard.first_on_path(made.root / SSH_FOLDER)
     _stood(monkeypatch, machines)
     mine = _fleet_id()
     _planted(machines, nas=_three("nas", OTHER), box=_three("box", mine))
+    kept = paths.fleet_dir(paths.home(REPO)) / "settings.yml"
+    prior = kept.read_text() if kept.exists() else ""
+    assert "machines:" not in prior, prior
+    kept.write_text(f"{prior}machines:\n  {fleet.LISTED}/pi:\n    common_harden_ssh: true\n")
     heard: list[jobs.Event] = []
     job.listen(heard.append)
-    tags = configure.Plan.read("common")
+    _checking(job, mine, "pi", configuring=configure.Plan.read("claude_code"))
+    [checked] = [event.text for event in heard if event.kind == "end"]
+    assert configure.SWITCHED["common_harden_ssh"] in checked and "Adopt pi into this fleet?" in checked, checked
+    heard[:] = []
+    tags = dataclasses.replace(configure.Plan.read("common"), asked={"set": ["common_apt_upgrade=true"]})
     started = _adopting(job, mine, "pi", "nas", "box", configuring=tags, adopt=True)
     outcomes = [(decision.state, decision.outcome) for decision in started.decisions]
     assert outcomes == [
@@ -420,8 +434,14 @@ def test_adopt_beside_tags_takes_no_machine_whose_first_configure_it_would_cut_a
     for name in ("pi", "nas"):
         before, after = (re.escape(part) for part in deploy.WHOLE_FIRST.format(name=name, line="\0").split("\0"))
         adopts = re.escape(f"deploy {name} --adopt")
-        refused = re.compile(rf"{before}\S*aw {adopts}{after}")
+        again = re.escape(claims.SET_AGAIN.format(settings="common_apt_upgrade"))
+        refused = re.compile(rf"{before}\S*aw {adopts}{after}{again}")
         assert [bool(refused.fullmatch(text)) for text in said if text.startswith(f"{name}:")] == [True], said
+    assert configure.CONFIGURE_ROLES[-1] == "tailscale"
+    five = configure.Plan.read(",".join(configure.CONFIGURE_ROLES[:-1]))
+    cut = _adopting(job, mine, "pi", configuring=five, adopt=True)
+    assert [each.outcome for each in cut.decisions] == [adoption.Outcome.REFUSE], cut.decisions
+    assert not _marker(machines["pi"]).exists() and _writes(machines["pi"]) == 0
     whole = configure.Plan.read(",".join(configure.CONFIGURE_ROLES))
     again = _adopting(job, mine, "pi", configuring=whole, adopt=True)
     assert [each.outcome for each in again.decisions] == [adoption.Outcome.ADOPT]
@@ -1100,9 +1120,10 @@ def test_with_no_terminal_adopt_beside_tags_is_refused_whole_and_an_adopted_mach
     # once this fleet's marker names it, --tags common runs that part alone, as for a VM, and writes nothing.
     pi = _listed(made, "pi")["pi"]
     given = _given({"pi": pi}, _play(tmp_path))
-    ran, said = _no_terminal(made, given, "--adopt", "pi", "--tags", "common")
+    ran, said = _no_terminal(made, given, "--adopt", "pi", "--tags", "common", "--set", "common_apt_upgrade=true")
     assert ran.returncode == EXITS["machine_refused"] and not _marker(pi).exists() and _writes(pi) == 0, said[-3000:]
     assert "a machine's first configure in this fleet is whole" in said and "deploy pi --adopt adopts it" in said, said
+    assert "leaves out this run's --set values: give them again (common_apt_upgrade)." in said, said[-3000:]
     assert not any(_touched(pi, part) for part in system.PARTS) and _ends("pi") == [{"pi": "failed"}], said[-3000:]
     _planted({"pi": pi}, pi=_three("pi", _fleet_id()))
     ran, said = _no_terminal(made, given, "pi", "--tags", "common")

@@ -508,8 +508,8 @@ async def adopting(ctx: Context, host: fleet.Host, asked: Asked) -> Adopting | N
     """Each listed machine the run names read for its marker and decided (adoption.decide) before anything changes on
     any, one with no key filed, or a key ssh refused (_rekeyed), by a first use at a terminal alone (_first), whose key
     a question shows and a yes files; layer 1's base read before a question or a write; at a terminal no as Enter's
-    answer, or the typed name's (_typed); a y, --adopt or the name says its line and writes its marker, but beside
-    --tags (WHOLE_FIRST); one not reached is named and skipped. None where the run names no listed machine (§16.4)."""
+    answer, or the name's (_typed); a y, --adopt or the name says its line and writes its marker, but beside a --tags
+    of fewer than the six parts (WHOLE_FIRST); one not reached is named and skipped; None for none listed (§16.4)."""
     import asyncio
     import datetime
 
@@ -609,6 +609,7 @@ async def adopting(ctx: Context, host: fleet.Host, asked: Asked) -> Adopting | N
         if decision.outcome is ADOPTED and asked.configuring.parts != configure.CONFIGURE_ROLES:
             whole = {"names": [target.name], "adopt": True}
             text = said(WHOLE_FIRST, {"name": target.name, "line": Line("deploy", whole, host_flag="")})
+            text = claims.given_again(text, asked.configuring.asked)
             report.say(ctx, target.identity, "vm", text, line("deploy", whole, refused=False, host_flag=""))
             ctx.emit("end", target.identity, text, outcome="failed")
             refused = adoption.Outcome.REFUSE, adoption.Question.REFUSED, text, EXITS["machine_refused"]
@@ -881,7 +882,7 @@ async def _checked(
     if (question or adopts) and (why := await _base(ctx, first, target.name, env, strict=not fresh)):
         return before + why, False
     if question:
-        listed = configure.changes(host, target, asked.configuring.system_parts)
+        listed = configure.changes(host, target, configure.SYSTEM_PARTS)
         changes = "\n".join(f"  - {each}" for each in listed)
         if decision.question is adoption.Question.NAME:
             text = _take(fleet_id, read, target, changes, shown)
