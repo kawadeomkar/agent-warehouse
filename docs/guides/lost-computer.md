@@ -296,12 +296,15 @@ in the lost computer's browser, so that the reboot started Remote Control with i
 
 ```bash
 aw status --only sign-ins                    # "not signed in" for each VM step 8 signed out
-ssh alpha .local/bin/claude auth status      # "loggedIn": false (under npm: ssh alpha claude auth status)
+ssh alpha .local/bin/claude auth status      # its "loggedIn" and "authMethod" (npm: ssh alpha claude auth status)
 ```
 
-`aw status` says that line only where the vault holds no API key; the second reads the login either way. Where a VM
-is signed in again, a session undid step 8 before the reboot, and Remote Control has run since: stop its units and
-sign it out again as step 8 does, and build the VM again ([Tearing down](destroy.md)). The lost computer was root on
+`aw status` says that line only where the vault holds no API key; the second reads the login either way, by its
+`authMethod`. A VM step 8 signed out answers `"loggedIn": false`, or, where the vault holds an API key,
+`"authMethod": "api_key"`: Claude Code uses the key, which is no login. Any other answer, a `"claude.ai"` login above
+all, even beside the key, is a login put back: a session undid step 8 before the reboot, and where the vault holds no
+API key, Remote Control has run since. Stop its units and sign it out again as step 8 does, and build the VM again
+([Tearing down](destroy.md)). The lost computer was root on
 each VM, so other accounts' files and more could have been changed too: where you cannot tell, build the VM again.
 
 ### 12. The other secrets, and the sign-ins made again
@@ -447,10 +450,21 @@ taken back at steps 2 and 4 above, before any key comes off.
    `ssh -t pi sudo tailscale logout`, then delete its device in the admin console's Machines page. Step 12 signs it in
    again.
     - Where `machines.yml` reaches the machine at its tailnet address, the logout cuts this computer's way to it, and
-      the session that ran it. Give it there an address it answers on off the tailnet until step 12, or, where it
-      answers on none, take step 10 at its console, then read its Claude Code login there as step 11 does
-      (`.local/bin/claude auth status`, as its account) before you sign it in again, `sudo tailscale up`: the runs of
-      steps 11 and 12 reach it once it is back.
+      the session that ran it. Give it there an address it answers on off the tailnet until step 12, then
+      `aw deploy pi --only ssh-config`, so that `ssh pi` follows it, held to the same host key, before steps 10 and 11.
+    - Where it answers on no other address, take step 10 at its console, then read its Claude Code login there as step
+      11 does (`.local/bin/claude auth status`, as its account), before you sign it in again there with the flags
+      layer 2 joins it with, every one said, from a reset:
+      `sudo tailscale up --reset --hostname=<name> --ssh=<on> --accept-routes=<on> --accept-dns=<on>`. The name is
+      the machine's in `machines.yml` unless `tailscale_hostname` is set; each `<on>` is `true` or `false`, as
+      `aw settings tailscale_ssh`, `aw settings tailscale_accept_routes` and `aw settings tailscale_accept_dns` show;
+      add `--advertise-tags=<tags>` and `--login-server=<url>` where `tailscale_advertise_tags` and
+      `tailscale_login_server` are set, and `tailscale_up_args` last. Put the address `tailscale ip -4` then prints
+      into `machines.yml`, and run `aw deploy pi --only ssh-config`: the runs of steps 11 and 12 reach it. The
+      product counts that login as your own, as it does any it did not make: a configure leaves its settings,
+      `aw status` says it was signed in outside this project, step 12's `aw login pi --only tailscale` passes over
+      it and `aw release` leaves it, until the role's own join writes its marker again, or the machine is installed
+      again.
     - That a copied node key joins as the machine, and that the logout and the deletion end it, is Tailscale's, not
       tried here.
 10. **Every session the lost computer may still hold, ended on each machine.** Taking a key off, changing a password,
@@ -478,9 +492,12 @@ taken back at steps 2 and 4 above, before any key comes off.
     - Claude Code's login, which a session open until step 10 could have put back, a copy of its file or a new sign-in
       in the lost computer's browser, so that the reboot started Remote Control with it: `aw status --only sign-ins`
       says "not signed in" for each machine step 8 signed out, where the vault holds no API key, and
-      `ssh pi .local/bin/claude auth status` says `"loggedIn": false` either way (under npm,
-      `ssh pi claude auth status`). Where a machine is signed in again, a session undid step 8 before the reboot, and
-      Remote Control has run since: stop its units and sign it out again as step 8 does, and install the machine again.
+      `ssh pi .local/bin/claude auth status` reads the login either way, by its `authMethod` (under npm,
+      `ssh pi claude auth status`). A machine step 8 signed out answers `"loggedIn": false`, or, where the vault holds
+      an API key, `"authMethod": "api_key"`: Claude Code uses the key, which is no login. Any other answer, a
+      `"claude.ai"` login above all, even beside the key, is a login put back: a session undid step 8 before the
+      reboot, and where the vault holds no API key, Remote Control has run since. Stop its units and sign it out again
+      as step 8 does, and install the machine again.
     - Where the lost computer could become root (sudo with no password, the old password of step 6, or Tailscale SSH
       as root where your tailnet's policy allowed it), what root may have left there, another account's keys or a
       unit, no step here sees: only installing the machine again rules it out.
@@ -495,7 +512,8 @@ taken back at steps 2 and 4 above, before any key comes off.
     held, made again, each with `--only`: `aw login` with no `--only` signs Claude Code in too, which is step 13's.
     - **Tailscale**, on each machine step 9 logged out: `aw login pi --only tailscale`, Tailscale's web login, since
       the vault's auth key is never handed to a machine. Where step 9 gave a machine another address in
-      `machines.yml`, give it back its tailnet one after.
+      `machines.yml`, give it back the tailnet address the machine has now (`tailscale ip -4` on it, or the admin
+      console's Machines page), then `aw deploy pi --only ssh-config`.
     - **gh**, on each machine whose gh GitHub's device flow signed in (`aw login --only github`, or the Claude terminal
       of `aw code`): its token is in the account's `~/.config/gh/hosts.yml`, which the lost key could read. On
       GitHub, revoke GitHub CLI under Settings, Applications ([Releasing a VM](destroy.md#releasing-a-vm)). That ends
