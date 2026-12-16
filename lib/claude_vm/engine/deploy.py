@@ -96,9 +96,9 @@ TAKES = {
 }
 ADOPTED = adoption.Outcome.ADOPT
 OFFER = (
-    "{name}'s marker named a control VM, and its account holds {count} key line(s) in this project's form of a control"
-    " VM this fleet does not name, each a login to it with sudo:\n{lines}\nTake them out of every file its sshd reads"
-    " for the account? [y/N]"
+    "{name}'s marker named a control VM, and its account holds {count} key line(s) of the key(s) of a control VM this"
+    " fleet does not name, each a login to it with sudo; a y takes out every line of those keys, these:\n{lines}\nTake"
+    " them out of every file its sshd reads for the account? [y/N]"
 )
 LINES_KEPT = (
     "{name}: kept the key line(s) of control VM {controllers}, which still log in to it with sudo: {line} takes one out"
@@ -667,35 +667,55 @@ def _file_said(word: str) -> str:
     return word if word.startswith("/") or "%" in word else f"~/{word}"
 
 
+def _form(held: Any) -> str:
+    """How a key line a take's y takes reads (guest/keylines.py's KeyLine): the two IDs of the product's form, else
+    with options under them, else another comment."""
+    if held.form:
+        return f"fleet {held.fleet}, controller {held.controller}"
+    if held.fleet is not None:
+        return f"fleet {held.fleet}, controller {held.controller}, with options (not this project's form)"
+    return "the same key under another comment (not this project's form)"
+
+
 async def _strangers(ctx: Context, host: fleet.Host, target: fleet.Target, at: runner.Target) -> None:
-    """After a take by typed name of a marker that named a controller: the account's key lines in the product's form
-    naming a controller this fleet's record does not (adoption.strangers of keylines.list), listed and offered for
-    removal, default no; taken out on a y alone (keylines.remove, by the fingerprints with the name typed), else kept
-    and said with the login they keep (point 22)."""
+    """After a take by typed name of a marker that named a controller: the keys of the account's lines in the
+    product's form naming a controller this fleet's record does not (adoption.strangers of keylines.list), never one
+    vm_ssh_public_keys lists or a named controller's (keys.refusal's rule); every line of those keys listed, as a y
+    takes them all (keylines.remove, by key with the name typed), default no; kept and said otherwise (point 22)."""
     from ..guest import keylines, remote
     from ..runs import ask
 
     env, password, name = dict(host.environ), remote.Password(lambda: host.password), target.name
     way = {"line": Line("deploy", {"names": [name], "only": "configure", "remove_key": PLACEHOLDER}, host_flag="")}
+    try:
+        settings = configure.listed_settings(host, target)
+    except (overrides.Refused, paths.Refused) as error:
+        unread = {"name": name, "why": one_line(str(error), None).rstrip("."), **way}
+        report.say(ctx, target.identity, "vm", said(LINES_UNREAD, unread), "")
+        return
+    given = settings["vm_ssh_public_keys"].value or ()
+    assert isinstance(given, (list, tuple))
+    held = [*(each for each in given if isinstance(each, str)), *(each.key for each in host.fleet.controllers)]
+    kept = frozenset(key.fingerprint for key in map(keys.parsed, held) if key is not None)
     listed = await keylines.list(ctx.job, at, env=env, password=password)
     if isinstance(listed, keylines.NotReached):
         unread = {"name": name, "why": one_line(listed.why, None).rstrip("."), **way}
         report.say(ctx, target.identity, "vm", said(LINES_UNREAD, unread), "")
         return
-    found = adoption.strangers((each.controller for each in host.fleet.controllers), listed.lines)
+    found = adoption.strangers((each.controller for each in host.fleet.controllers), listed.lines, kept)
     if not found:
         return
+    printed = frozenset(each.fingerprint for each in found)
+    taking = [each for each in listed.lines if each.fingerprint in printed]
     named = {"name": name, "controllers": ", ".join(dict.fromkeys(str(each.controller) for each in found)), **way}
     shown = "\n".join(
-        f"  - {_file_said(each.file)}, line {each.line}: {each.fingerprint}, fleet {each.fleet}, controller"
-        f" {each.controller}"
-        for each in found
+        f"  - {_file_said(each.file)}, line {each.line}: {each.fingerprint}, {_form(each)}" for each in taking
     )
-    text = OFFER.format(name=name, count=len(found), lines=shown)
+    text = OFFER.format(name=name, count=len(taking), lines=shown)
     if str(await ask.ask(ctx, text, NO, machine=target.identity)).strip().casefold() not in YES:
         report.say(ctx, target.identity, "vm", said(LINES_KEPT, named), "")
         return
-    typed = keylines.Typed(name, tuple(dict.fromkeys(each.fingerprint for each in found)))
+    typed = keylines.Typed(name, tuple(sorted(printed)))
     try:
         removed = await keylines.remove(ctx.job, at, typed=typed, listed=listed, name=name, env=env, password=password)
     except keylines.Refused as refused:

@@ -961,12 +961,15 @@ refused what only the name takes, and a second account's fleet told that taking 
 
 **A take's offer of another controller's key lines** (card J13a). Where the marker the typed name took named a
 controller (another fleet's, or this fleet's that its record does not know), `deploy.py`'s `_strangers` lists, once the
-marker is written, the account's key lines (J17's `keylines.list`) in the product's form whose controller this fleet's
-record does not name and whose key is not this computer's (`adoption.strangers`), each by its file, line, fingerprint
-and the two IDs its comment names, and asks to take them out, default no. A `y` takes them out of every file `sshd`
-reads for the account (`keylines.remove`, by those fingerprints with the name typed, through the listing's files), each
-file's count said; anything else keeps them, said with the login with `sudo` that controller keeps and `--remove-key`'s
-line. A listing that fails is said the same way; neither fails the run, whose take stands.
+marker is written, the account's key lines (J17's `keylines.list`) and chooses the keys of those in the product's form
+whose controller this fleet's record does not name (`adoption.strangers`), never this computer's key, one
+`vm_ssh_public_keys` lists or one of a controller the record names (`keys.refusal`'s rule, review 530's M1). Since a
+removal goes by key alone, it lists every line of those keys, in any form and file, each by its file, line,
+fingerprint and the two IDs its comment names (or how it is not the product's form), and asks to take them out,
+default no. A `y` takes them out of every file `sshd` reads for the account (`keylines.remove`, by those fingerprints
+with the name typed, through the listing's files), each file's count said; anything else keeps them, said with the
+login with `sudo` that controller keeps and `--remove-key`'s line. A listing that fails is said the same way; neither
+fails the run, whose take stands.
 `tests/unit/test_aw_controller_lines.py` holds it, with the release's own lines.
 
 **A machine's first use, before the yes: `deploy.py`'s `_first`** (card J8, from X23). The fleet's vault gives first

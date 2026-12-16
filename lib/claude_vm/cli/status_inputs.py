@@ -295,8 +295,11 @@ def _keys(value: object) -> list[str]:
 
 
 def _controllers(ours: fleet_record.FleetRecord | None) -> list[str]:
-    """The keys of the controllers the fleet's record names, `<type> <base64>`, which status names no line of (J13a)."""
-    return [each.key for each in ours.controllers] if ours is not None else []
+    """The keys of the active controllers the fleet's record names, `<type> <base64>`, which status names no line of:
+    a retired one's line left on a machine is named, with what takes it out (J13a, review 530's L4)."""
+    if ours is None:
+        return []
+    return [each.key for each in ours.controllers if each.state == fleet_record.ACTIVE]
 
 
 def _count(value: object) -> int:
@@ -568,20 +571,18 @@ def listed(
     environ: Mapping[str, str],
     fleet_id: str = "",
     controller: str | None = None,
+    controllers: Sequence[str] = (),
 ) -> dict[str, Any]:
     """What aw status reads the machines machines.yml lists by (cli/status_pool.py's Listed): each one, of names alone
     where names are given (in any case), known as a VM is, reached at its own address, port and account with its host
-    key checked under its identity alone, with its alias of the fleet fleet_id, if any, and its marker read for that
-    fleet; or machines.yml's refusal in their place. No secret is held against one; controller, the record's (_vm's)."""
+    key checked under its identity alone, with its alias of the fleet fleet_id, if any, its marker read for that fleet
+    and the record's controller and controllers' keys (_vm's) handed in; or machines.yml's refusal in their place. No
+    secret is held against one."""
     known_hosts, control_dir = _known_hosts(environ), str(paths.control_dir(environ))
     given: dict[str, Any] = {"home": fleet, "known_hosts": known_hosts, "machines": [], "refused": ""}
     try:
         found = machines_file.load(fleet, vms=())
     except machines_file.Refused as error:
-        return {**given, "refused": _words(error)}
-    try:
-        controllers = _controllers(fleet_record.read(fleet))
-    except fleet_record.Refused as error:
         return {**given, "refused": _words(error)}
     asked = {name.lower() for name in names}
     aliased = _aliased(environ, fleet_id) if found and fleet_id else []
@@ -672,17 +673,31 @@ def hostless(fleet: paths.Home, opts: Opts, *, environ: Mapping[str, str]) -> di
         ours = fleet_record.read(fleet)
     except fleet_record.Refused as error:
         raise Refused(_words(error)) from None
-    controller = ours.controller if ours else None
+    controller, held = (ours.controller if ours else None), _controllers(ours)
     return {
         "fleet": _fleet(hosts.Layout(fleet, environ), None, values, "", known_hosts),
-        "vm": _vm(values, PLACEHOLDER, registry.tailnet_label(machine=PLACEHOLDER), "", {}, controller=controller),
+        "vm": _vm(
+            values,
+            PLACEHOLDER,
+            registry.tailnet_label(machine=PLACEHOLDER),
+            "",
+            {},
+            controller=controller,
+            controllers=held,
+        ),
         "reach": _reach(values, known_hosts, str(paths.control_dir(environ))),
         "per_vm": {},
         "inventory": {},
         "run": {"names": list(_names(opts)), "only": opts.only},
         "password": lambda _machine="": "",
         "listed": listed(
-            fleet, run, _names(opts), environ=environ, fleet_id=ours.fleet if ours else "", controller=controller
+            fleet,
+            run,
+            _names(opts),
+            environ=environ,
+            fleet_id=ours.fleet if ours else "",
+            controller=controller,
+            controllers=held,
         ),
     }
 
@@ -803,7 +818,9 @@ def load(
             "reach": _reach(own, known_hosts, control_dir),
         }
     password = found.get(("vm_password", None))
-    given = listed(fleet, run, names, environ=environ, fleet_id=ours.fleet if ours else "", controller=controller)
+    given = listed(
+        fleet, run, names, environ=environ, fleet_id=ours.fleet if ours else "", controller=controller, controllers=held
+    )
     machines_listed = {str(one["name"]) for one in given["machines"]}
 
     def password_of(machine: str = "") -> str:

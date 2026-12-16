@@ -31,7 +31,7 @@ from types import SimpleNamespace
 import pytest
 from aw_kit import run_aw
 from aw_machine import SSH_FOLDER, Machine, reached_over
-from fleet_fixture import Template
+from fleet_fixture import HOST, Template
 from harness import REPO
 from pyrage import x25519
 from test_aw_adopt import OTHER, _fleet_id, _marker, _planted, _three, job, made, pki
@@ -41,11 +41,12 @@ from test_aw_create import _open
 from test_aw_fleet_export import _made, _no_ask
 from test_aw_keylines import _fp, _key, _sshd
 from test_aw_keys import _stood as _keylines_stood
-from test_aw_release_machine import _changed, _listed, _reports, _seams, _started, _stood, _tree
+from test_aw_release_machine import _changed, _listed, _logged_out, _reports, _seams, _started, _stood, _tree
+from test_status_vms import RUNNING
 
 from claude_vm.cli import status_inputs
 from claude_vm.engine import adoption, configure, create, deploy, fleet, release
-from claude_vm.fleet import export, files, hosts, overrides, paths, record
+from claude_vm.fleet import export, files, hosts, overrides, paths, record, registry
 from claude_vm.guest.helper import status_probe
 from claude_vm.hosts.model import Request
 from claude_vm.runs import ask
@@ -53,15 +54,16 @@ from claude_vm.runs import job as jobs
 from claude_vm.schema.words import EXITS
 from claude_vm.secret import Secret
 from claude_vm.ssh import runner
+from claude_vm.status import lines as status_lines
 
 __all__ = ["job", "made", "pki"]
 EACH_WORKER = {"worker_fleet"}
 C1 = "1c1c1c1c-0000-4000-8000-000000000001"
 C2 = "2c2c2c2c-0000-4000-8000-000000000002"
 C3 = "3c3c3c3c-0000-4000-8000-000000000003"
-# The keys: this fleet's active controller's, its retired one's, another fleet's controller's, the owner's two, and
-# this computer's own.
-ACTIVE, RETIRED, THEIRS, OWNERS, OWNERS_TOO, PERSON = 21, 22, 23, 24, 25, 26
+# The keys: this fleet's active controller's, its retired one's, another fleet's controller's, the owner's two, this
+# computer's own, and one more under another's comment.
+ACTIVE, RETIRED, THEIRS, OWNERS, OWNERS_TOO, PERSON, LONE = 21, 22, 23, 24, 25, 26, 27
 NAMED = (record.Controller(C1, _key(ACTIVE)), record.Controller(C2, _key(RETIRED), record.RETIRED))
 SSHD = "authorizedkeysfile .ssh/authorized_keys .ssh/authorized_keys2"
 
@@ -176,11 +178,13 @@ def test_the_record_keeps_each_controller_it_named_written_exported_and_read_bac
             record.FleetRecord(fields[0], fleet_id, record.KNOWN, record.NONE, None, fields[1])  # type: ignore[arg-type]
 
 
-def test_status_names_no_line_of_a_controller_the_record_names_and_hands_their_keys_to_its_probe(
+def test_status_names_no_line_of_an_active_controller_and_hands_their_keys_to_its_probe_for_vms_and_machines(
     made, tmp_path, monkeypatch
 ) -> None:
-    # The line no list names (status/lines.py's unlisted_keys) leaves the record's controllers' lines out: the probe is
-    # handed their keys beside vm_ssh_public_keys', and none of theirs is "missing" (J19's note, 2026-12-15).
+    # The line no list names (status/lines.py's unlisted_keys) leaves the record's active controllers' lines out, none
+    # of them "missing" (J19's note, 2026-12-15); a retired one's line left is named, with --remove-key's form (the
+    # coordinator's ruling on review 530's L4). Both of status's roads hand the keys: a host's VMs (load) and the
+    # machines machines.yml lists (hostless), from the record each caller holds (L2).
     account = tmp_path / "account"
     (account / ".ssh").mkdir(parents=True)
     listed, theirs = _key(OWNERS), _key(THEIRS)
@@ -188,26 +192,40 @@ def test_status_names_no_line_of_a_controller_the_record_names_and_hands_their_k
     (account / ".ssh" / "authorized_keys").write_text("".join(line + "\n" for line in lines))
     (account / ".ssh" / "authorized_keys").chmod(0o600)
     asked = {"listed": [listed], "sshd": {"files": [".ssh/authorized_keys"]}}
-    named = status_probe.authorized({**asked, "controllers": [_key(ACTIVE), _key(RETIRED)]}, str(account))
+    named = status_probe.authorized({**asked, "controllers": [_key(ACTIVE)]}, str(account))
     alone = status_probe.authorized(asked, str(account))
-    assert [each["fingerprint"] for each in named["unlisted"]] == [_fp(THEIRS)] and named["missing"] == []
+    assert [each["fingerprint"] for each in named["unlisted"]] == [_fp(RETIRED), _fp(THEIRS)] and named["missing"] == []
     assert [each["fingerprint"] for each in alone["unlisted"]] == [_fp(ACTIVE), _fp(RETIRED), _fp(THEIRS)]
+    remove = "aw deploy pi --only configure --remove-key <fingerprint>"
+    assert f"{_fp(RETIRED)} in .ssh/authorized_keys" in status_lines.unlisted_keys(named["unlisted"], remove)
     where = paths.home(REPO)
     (paths.fleet_dir(where) / "machines.yml").write_text("pi:\n  address: 192.0.2.9\n  user: dev\n")
-    before = status_inputs.listed(where, {}, (), environ=dict(os.environ))
-    assert "controllers" not in before["machines"][0]["vm"]["asked"]["keys"]
+    layers = overrides.read(where, HOST)
+    digest = getattr(layers, registry.row("tailscale_hostname").home).digest
+    overrides.set(where, "tailscale_hostname", "alpha-box", HOST, digest, machine="alpha")
+
+    def handed() -> list[object]:
+        vms = status_inputs.load(where, None, status_inputs.Opts(), environ=os.environ)
+        [row] = status_inputs.hostless(where, status_inputs.Opts(), environ=os.environ)["listed"]["machines"]
+        keys = (vms["per_vm"]["alpha"]["vm"]["asked"]["keys"], vms["vm"]["asked"]["keys"], row["vm"]["asked"]["keys"])
+        return [each.get("controllers") for each in keys]
+
+    assert handed() == [None, None, None]
     monkeypatch.setattr(record, "FORMAT", record.CONTROLLED)
     held = record.read(where)
     assert held is not None
     record.write(where, dataclasses.replace(held, format=record.CONTROLLED, controllers=NAMED))
-    [row] = status_inputs.listed(where, {}, (), environ=dict(os.environ))["machines"]
-    assert row["vm"]["asked"]["keys"]["controllers"] == [_key(ACTIVE), _key(RETIRED)]
+    assert handed() == [[_key(ACTIVE)]] * 3
 
 
-def _released(made, job, engine_guard, monkeypatch, tmp_path, **states: dict) -> SimpleNamespace:
+def _released(
+    made, job, engine_guard, monkeypatch, tmp_path, *, owners: tuple[str, ...] = (), linked: tuple[str, ...] = (),
+    **states: tuple[dict, str | None],
+) -> SimpleNamespace:  # fmt: skip
     """The machines of states released in this process, each a state and its marker's fleet (None this fleet's, ""
-    no marker), Enter pressed at a terminal for "left" and --confirm given elsewhere, both files of each holding
-    _ours': what each exited, what changed of each, each one's steps begun, what was said and asked, the files."""
+    no marker), Enter pressed at a terminal for "left", --confirm given elsewhere, both files of each holding _ours'
+    (owners': the owner's lines alone; linked's authorized_keys2 a hard link, as J17 refuses): what each exited and
+    said, its files, what changed of it and its steps begun; what was asked."""
     machines = _listed(made, **{name: state for name, (state, _) in states.items()})
     engine_guard.first_on_path(made.root / SSH_FOLDER)
     _stood(monkeypatch, machines)
@@ -215,9 +233,17 @@ def _released(made, job, engine_guard, monkeypatch, tmp_path, **states: dict) ->
     fleet_id = _fleet_id()
     _planted(machines, **{name: _three(name, held or fleet_id) for name, (_, held) in states.items() if held != ""})
     first, second = _ours(fleet_id)
-    kept = {name: _files(one, first, second) for name, one in machines.items()}
+    alone = (first[0], second[1])
+    kept = {name: _files(one, *((alone[:1], alone[1:]) if name in owners else (first, second))) for name, one in
+            machines.items()}  # fmt: skip
+    for name in linked:
+        os.link(kept[name][1], kept[name][1].with_name("authorized_keys2.linked"))
+        if name in owners:
+            kept[name][1].write_text(_key(RETIRED, "a copy") + "\n")
     if "gone" in machines:
         reached_over(machines["gone"], "100.101.102.110")
+    for name in (name for name, (state, _) in states.items() if "ts" in state):
+        (machines[name].home / "units" / "tailscaled").write_text(RUNNING)
     before = {name: _tree(one) for name, one in machines.items()}
     heard: list[jobs.Event] = []
     job.listen(heard.append)
@@ -282,27 +308,62 @@ def test_this_fleet_s_marker_has_its_controllers_lines_taken_out_last_and_enter_
     assert "and then the key lines of this fleet's 2 control VM(s) from every file its sshd reads" in question, question
 
 
-def test_after_a_take_another_controller_s_lines_are_listed_kept_on_n_and_taken_out_on_y(
+def test_a_key_lines_step_that_fails_fails_the_release_and_keeps_tailscale_signed_in_over_its_tailnet(
+    made, job, engine_guard, monkeypatch, tmp_path
+) -> None:
+    """Review 530's M2 and L3, authorized_keys2 a hard link (J17 refuses it): gone (no marker, over its tailnet, its
+    Tailscale login the product's) exits 2, authorized_keys' lines taken out, Tailscale left signed in and said so;
+    other (another fleet's marker, unattended, its one line in that file) exits 2 with none taken out; bare (another
+    fleet's, no line of theirs) exits 3, none on it. Each refused one says what stands, never that lines were taken."""
+    login = {"ts": {"nodekey": "c3" * 16, "state": "Running", "node-id": "nGONE", "prefs-hostname": "gone"},
+             "marker": "c3" * 16}  # fmt: skip
+    run = _released(made, job, engine_guard, monkeypatch, tmp_path, owners=("other", "bare"), linked=("gone", "other"),
+                    gone=(login, ""), other=({}, OTHER), bare=({}, OTHER))  # fmt: skip
+    failed, refused = EXITS["failed"], EXITS["machine_refused"]
+    assert run.outcomes == {"gone": failed, "other": failed, "bare": refused}, run.said[-3000:]
+    assert run.files["gone"] == (_without(run.first, 1, 4), _without(run.second)), run.files
+    assert run.changed == {"gone": {"home/.ssh/authorized_keys"}, "other": set(), "bare": set()}, run.changed
+    assert run.steps == {"gone": [*STEPS, "alias", "unmark", "key-lines", "tailscale"],
+                         "other": ["find", "marker", "key-lines"], "bare": ["find", "marker", "key-lines"]}  # fmt: skip
+    assert not _logged_out(run.machines["gone"]), run.said
+    unread = ".ssh/authorized_keys2 on {} was not changed (hard-links): any line of the key there still logs in"
+    taken = f"{release.CONTROLLERS}: taken out (2 lines of ~/.ssh/authorized_keys); {unread.format('gone')}"
+    assert taken in run.said and "Tailscale: left signed in, since a step above failed" in run.said, run.said
+    alone = release.OWN_ONLY.split("{clause}")[0]
+    assert f"{alone.format(name='other')}none taken out; {unread.format('other')}" in run.said, run.said
+    assert f"{alone.format(name='bare')}none was on it." in run.said and "were taken out" not in run.said, run.said
+
+
+def test_after_a_take_every_line_of_another_controller_s_keys_is_listed_kept_on_n_and_taken_out_on_y(
     made, job, engine_guard, monkeypatch, tmp_path, home
 ) -> None:
-    """kept and taken, each marker naming another fleet's controller (C3), taken by the name typed: C3's lines listed by
-    file, line and fingerprint, never C1's (the record names it) nor this computer's own key under C3's comment; kept on
-    n, said with the login with sudo they keep; taken out of both files on y; every other line byte for byte."""
+    """kept and taken, each marker naming another fleet's controller (C3), taken by the name typed: C3's key chosen by
+    its line in the product's form, and every line of it listed, as a y takes them all (a copy under options and
+    another comment, one with options under C3's comment); never chosen: a key vm_ssh_public_keys lists or one of a
+    controller the record names under C3's comment (review 530's M1, P1), this computer's own, a key under C3's
+    comment with options alone (L1), another key under C1's. Kept on n; taken out on y; every other line as it was."""
     machines = _adopt_listed(made, "kept", "taken")
     engine_guard.first_on_path(made.root / SSH_FOLDER)
     _adopt_stood(monkeypatch, machines)
     _keylines_stood(monkeypatch, _sshd(tmp_path, SSHD)[0])
-    fleet_id = _fleet_id()
+    fleet_id, where, c3 = _fleet_id(), paths.home(REPO), _product(OTHER, C3)
+    overrides.set(where, "vm_ssh_public_keys", [_key(OWNERS, "listed")], None, overrides.read(where, None).fleet.digest)
     (home / ".ssh").mkdir(mode=0o700, exist_ok=True)
     (home / ".ssh" / "id_ed25519").write_text("")
     (home / ".ssh" / "id_ed25519.pub").write_text(_key(PERSON, "this computer's") + "\n")
     first = (
         _key(OWNERS, "owner@laptop") + "\n",
-        _key(THEIRS, _product(OTHER, C3)) + "\n",
+        _key(THEIRS, c3) + "\n",
         _key(ACTIVE, _product(fleet_id, C1)) + "\n",
-        _key(PERSON, _product(OTHER, C3)) + "\n",
+        _key(PERSON, c3) + "\n",
+        _key(OWNERS, c3) + "\n",
+        _key(THEIRS, "the owner's own copy", 'from="10.0.0.0/8"') + "\n",
+        _key(LONE, c3, "restrict") + "\n",
+        _key(ACTIVE, c3) + "\n",
+        _key(THEIRS, c3, "restrict") + "\n",
+        _key(OWNERS_TOO, _product(fleet_id, C1)) + "\n",
     )
-    second = (_key(THEIRS, _product(OTHER, C3)),)
+    second = (_key(THEIRS, c3),)
     _planted(machines, **{name: f"adopted as {name} on 2026-12-01\nfleet={OTHER}\ncontroller={C3}\n".encode()
                           for name in machines})  # fmt: skip
     keys = {name: _files(one, first, second) for name, one in machines.items()}
@@ -324,7 +385,6 @@ def test_after_a_take_another_controller_s_lines_are_listed_kept_on_n_and_taken_
     async def body() -> deploy.Adopting | None:
         ctx = SimpleNamespace(job=job, cancelled=asyncio.Event(), stopping=threading.Event(), emit=job.emit,
                               shield=_open)  # fmt: skip
-        where = paths.home(REPO)
         with fleet.connect(where, hosts.reach(hosts.Layout(where), Request())) as opened:
             ours = dataclasses.replace(opened.fleet, format=record.CONTROLLED, controllers=NAMED)
             names = tuple(machines)
@@ -336,16 +396,22 @@ def test_after_a_take_another_controller_s_lines_are_listed_kept_on_n_and_taken_
     assert [each.outcome for each in started.decisions] == [adoption.Outcome.ADOPT] * 2
     assert all(_marker(one).read_bytes() == _three(name, fleet_id) for name, one in machines.items())
     assert sorted(offers) == ["kept", "taken"], offers
+    shown = (
+        f"  - ~/.ssh/authorized_keys, line 2: {_fp(THEIRS)}, fleet {OTHER}, controller {C3}\n",
+        f"  - ~/.ssh/authorized_keys, line 6: {_fp(THEIRS)}, the same key under another comment (not this project's",
+        f"  - ~/.ssh/authorized_keys, line 9: {_fp(THEIRS)}, fleet {OTHER}, controller {C3}, with options (not",
+        f"  - ~/.ssh/authorized_keys2, line 1: {_fp(THEIRS)}, fleet {OTHER}, controller {C3}\n",
+    )
     for question in offers.values():
-        assert "  - ~/.ssh/authorized_keys, line 2: " + _fp(THEIRS) + f", fleet {OTHER}, controller {C3}" in question
-        assert "  - ~/.ssh/authorized_keys2, line 1: " + _fp(THEIRS) in question and question.count("  - ") == 2
-        assert _fp(ACTIVE) not in question and _fp(PERSON) not in question, question
+        assert all(each in question for each in shown) and question.count("  - ") == 4, question
+        assert "holds 4 key line(s)" in question and "a y takes out every line of those keys" in question, question
+        assert not any(_fp(each) in question for each in (OWNERS, ACTIVE, PERSON, LONE, OWNERS_TOO)), question
     assert (keys["kept"][0].read_text(), keys["kept"][1].read_text()) == (_without(first), _without(second))
-    assert (keys["taken"][0].read_text(), keys["taken"][1].read_text()) == (_without(first, 1), "")
+    assert (keys["taken"][0].read_text(), keys["taken"][1].read_text()) == (_without(first, 1, 5, 8), "")
     said = _reports(heard)
     assert f"kept: kept the key line(s) of control VM {C3}, which still log in to it with sudo:" in said, said
     assert "--remove-key" in said and f"taken: the key line(s) of control VM {C3} taken out" in said, said
-    assert "(1 of ~/.ssh/authorized_keys, 1 of ~/.ssh/authorized_keys2)" in said, said
+    assert "(3 of ~/.ssh/authorized_keys, 1 of ~/.ssh/authorized_keys2)" in said, said
 
 
 def test_aw_release_at_a_client_is_refused_by_the_record_s_format_and_nothing_on_the_machine_changes(made) -> None:

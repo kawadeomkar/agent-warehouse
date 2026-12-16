@@ -294,13 +294,21 @@ class Keyed(Protocol):
     @property
     def own(self) -> bool: ...
 
+    @property
+    def fingerprint(self) -> str: ...
 
-def strangers[T: Keyed](named: Iterable[str], lines: Iterable[T]) -> tuple[T, ...]:
+
+def strangers[T: Keyed](named: Iterable[str], lines: Iterable[T], kept: Iterable[str] = ()) -> tuple[T, ...]:
     """Each of lines (guest/keylines.py's KeyLine) in the product's form whose controller is none of named, the
-    controllers this fleet's record names, and whose key is not this computer's: what a take by typed name of a marker
-    that named a controller offers to remove, default no (point 22)."""
-    ours = frozenset(named)
-    return tuple(line for line in lines if line.form and line.controller not in (None, *ours) and not line.own)
+    controllers this fleet's record names, and whose key is neither this computer's nor of kept's fingerprints (those
+    vm_ssh_public_keys lists and named's): whose keys a take by typed name of a marker that named a controller offers
+    to remove, default no (point 22; review 530's M1)."""
+    ours, keep = frozenset(named), frozenset(kept)
+    return tuple(
+        line
+        for line in lines
+        if line.form and line.controller not in (None, *ours) and not line.own and line.fingerprint not in keep
+    )
 
 
 class Kind(enum.StrEnum):

@@ -360,17 +360,18 @@ controller: the pool's mark says that, and only `mode.py`'s copy puts the mark i
 names the fleet's controller, `none` or an ID (card J6a), and `handing_over` a hand-over to a controller under way
 (`HandingOver`, card J15): the controller's ID and the machines still to hand over, each once in any case, by a name
 `machines.py`'s `name_refusal` takes. The record holds its shape: a record that names a controller keeps a hand-over
-only to it and with a machine still to hand over, and below `CONTROLLED` none. Its `controllers` (`Controller`, card
-J13a) are each controller the record has named, once by its ID, with the public key of the key line L20 wrote for it
-(its type and base64 alone) and its state, `active` or `retired`, kept after a retire so that a later typed name or
-`release` still removes its lines; the add-on's `control` and `control --retire` write it, never anything read from a
-machine, and `release` takes their lines out (16.4). Nothing of the base writes it: the
-add-on's `control` (card L20) will write it from the yes, with every machine to hand over, take a machine off the list
+only to it and with a machine still to hand over, and below `CONTROLLED` none. Nothing of the base writes
+`handing_over`: the add-on's `control` (card L20) will write it from the yes, with every machine to hand over, take a machine off the list
 once its marker names the controller, and name the controller in the record last, keeping the machines still to hand
 over, through `mode.py`'s copy of the pool's mark in a mixed fleet, which keeps it; so the field is absent on a computer
 that is not handing over, and a hand-over will be finished when the record names the controller with no list, never when
-a loop ends (N-23 section 13, point 14). An export carries it whole with
-`fleet.json`. `raised` keeps all three; this program writes `FORMAT` 1, so it refuses the add-on's record by name, as any
+a loop ends (N-23 section 13, point 14).
+
+Its `controllers` (`Controller`, card J13a) are each controller the record has named, once by its ID, with the public
+key of the key line L20 wrote for it (its type and base64 alone) and its state, `active` or `retired`, kept after a
+retire so that a later typed name or `release` still removes its lines; the add-on's `control` and `control --retire`
+write it, never anything read from a machine; `release` takes their lines out (16.4), and status names no line of an
+active one's (16.10). An export carries the record whole with `fleet.json`. `raised` keeps all three; this program writes `FORMAT` 1, so it refuses the add-on's record by name, as any
 newer one. `read(where)` returns the record of the fleet at a home, or none before `init`;
 anything there that is no record is `Unreadable`, said by its path and what is wrong, never by what it holds, and a
 `fleet.json` in a format newer than this program reads is `Newer`, refused by name. `refuse_newer(record, known)` is

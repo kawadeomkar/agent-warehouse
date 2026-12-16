@@ -546,8 +546,8 @@ ASK_LINES = (
     ", and then the key lines of this fleet's {count} control VM(s) from every file its sshd reads for the account"
 )
 OWN_ONLY = (
-    "{name}: only this fleet's control VMs' key lines were taken out of it, as a release takes them whatever its marker"
-    " says; no login was ended and its marker stays: {clause}."
+    "{name}: no login was ended and its marker stays, since a release takes only this fleet's control VMs' key lines"
+    " whatever its marker says; this fleet's control VMs' key lines: {clause}."
 )
 DECLINED = "Nothing was released: the release was not confirmed."
 UNASKED = "Nothing was released: the release was not confirmed. With no terminal to ask at, {line} answers it."
@@ -784,7 +784,7 @@ async def own_lines(machine: Machine, controllers: Sequence[record.Controller]) 
         if each.state == "removed"
     ]
     stayed = any(each.state in ("refused", "failed") for each in removed.files)
-    clause = f"taken out ({', '.join(taken)})" if taken else "none was on it"
+    clause = f"taken out ({', '.join(taken)})" if taken else "none taken out" if stayed else "none was on it"
     return Released(CONTROLLERS, "; ".join((clause, *removed.said(machine.name))), stayed, stayed)
 
 
