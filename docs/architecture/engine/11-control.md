@@ -401,24 +401,32 @@ answer is lost or another's, it keeps the key and says where, and how to revoke 
 
 **The control VM made: `bootstrap.py`** (card L18, its first part). `aw control --address <ip>/<prefix> --gateway <ip>`,
 at a computer whose fleet names no controller, makes the control VM (`names.CONTROL_VM` unless `--name`) on the current
-host's `proxmox_node`, a full clone of the base template (`proxmox_template_vmid`, refused unless it is a template), in
-no pool, so that no verb of the fleet's ever counts, changes or destroys it (`pve/outside.py`'s calls, [§16.5](5-pve.md#165-pve--the-typed-proxmox-client-and-the-one-table-of-privileges)). Its
+host's `proxmox_node`, a full clone of the base template (`proxmox_template_vmid`, refused before the `yes` unless it
+is a template), in no pool, so that no verb of the fleet's ever counts, changes or destroys it (`pve/outside.py`'s calls, [§16.5](5-pve.md#165-pve--the-typed-proxmox-client-and-the-one-table-of-privileges)). Its
 values are held to their forms before anything is asked (an IPv4 address, a name Proxmox takes); a run without a
 terminal asks nothing, and `control` offers no `--detach`. Under the fleet's lock the administrator logs in as `init`
 asks one (`engine/init_api.py`'s `signed_in`, its refusal said), its privileges are checked on `/` against
 `CONTROL_CALLS`, the plan is said with the VMID it takes, and only a `yes` goes on. Each step reads what is there
 first, so a run that stopped anywhere is run again, and each is said as it is done: after the `yes` and before the
-clone, the VMID and the plan (its name, node, address, gateway, name server and TPM) are filed in the client's state
-folder (`bootstrap.json`, 0600, in `controller/`, 0700), and a run again giving another plan is refused before anything
-is written. A run again judges the VM at that VMID by its own configuration, never the listing's lagging name: a
-clone's lock is a clone under way, waited out as `create` waits ([§16.4](4-engine.md#164-engine--the-workflows-one-module-a-verb)), and a VM there that is
-another, a template or a pool's member is refused, the record kept. The configuration is written only where it lacks
+clone, the VMID and the plan (its host, name, node, address, gateway, name server and TPM) are filed in the client's
+state folder (`bootstrap.json`, 0600, in `controller/`, 0700) with a random mark the clone's `POST` writes into its
+notes, as `create` ties a clone to its job ([§16.4](4-engine.md#164-engine--the-workflows-one-module-a-verb)), and a
+run again giving another plan, at another host too, is refused before anything is written. A run again judges the
+guest at that VMID by its own configuration, never the listing's lagging name: a clone's lock is a clone under way,
+waited out as `create` waits, 600 s at most, the run's stop heeded and the listing's lag of 15 s waited after the
+clone's `Exists`. A VM whose notes carry the mark is the control VM, whatever its name; any guest at a VMID this run
+filed itself, a container, and a VM with neither the mark nor the plan's name are another's: nothing of it is changed,
+the record is given up and said so, and the next run plans a free VMID. One named as the plan but on another node, in
+a pool, a template or unmarked, and one whose node does not give its configuration, is refused, the record kept. The
+configuration is written only where it lacks
 the plan's (the static `ipconfig0`, so no DHCP answer re-points it, `nameserver`, the bootstrap account
 `names.BOOTSTRAP` with a key made here, `onboot`, `protection`, the guest agent, `backup=0` on every disk, since a
 backup would carry the store, a `tpmstate0` volume on `proxmox_storage` unless `--no-tpm`, and `SIZE`'s cores and
 memory, X17's trial size of 2 cores and 4 GiB, where it has fewer); its disk `proxmox_vm_disk` is grown to `SIZE`'s
 16 GiB before its first start; it is started where it does not run; cloud-init's
-`/var/lib/cloud/instance/boot-finished` is read through the agent every 2 s for 300 s at most; and only then is its
+`/var/lib/cloud/instance/boot-finished` is read through the agent every 2 s for 300 s at most, as `pve/agent.py` waits
+(Proxmox's refusal, a read out of time and a connection refused or reset are "not yet", a VM not running is not
+waited on); and only then is its
 ed25519 host key read through the agent (`/etc/ssh/ssh_host_ed25519_key.pub`) and pinned in the state folder's
 `known_hosts` by its address, another key there
 refused. The administrator's credential - the password, the one-time code, the ticket and its CSRF value - is held in

@@ -3,13 +3,15 @@ to their forms, the configuration the control VM lacks, the record, the plan it 
 runs, the host key pinned once, the privileges checked; against the fake Proxmox (tests/molecule/fake_pve_api.py) as an
 administrator, the control VM cloned into no pool, configured, grown, started and, once its first boot is done, its host
 key read through its agent; a run again changing nothing, a stop at each step and a clone under way finished by running
-again, a VMID that holds another VM, a template or a pool's member refused, and no credential of the administrator's
-reaching the control VM; and its handler, in this process: the login, its refusal, the yes and the record before the
-clone."""
+again, a VMID that holds another's guest given up and one named as the plan but not it refused, the waits' bounds and
+the run's stop, and no credential of the administrator's reaching the control VM; and its handler, in this process: the
+login, its refusal, the yes, the template and the record before the clone, and a run again after a lost answer."""
 
 from __future__ import annotations
 
 import dataclasses
+import shutil
+import threading
 import types
 import urllib.parse
 from pathlib import Path
@@ -22,12 +24,13 @@ from pki import proxmox_pki
 from claude_vm.control import bootstrap as control
 from claude_vm.control import names
 from claude_vm.fleet import paths
-from claude_vm.pve import access, outside, pin, privileges
+from claude_vm.pve import access, client, outside, pin, privileges
 from claude_vm.pve.answers import Malformed, ProxmoxError
 from claude_vm.runs import ask
 from claude_vm.schema import check
 from claude_vm.schema.words import VERBS
 from claude_vm.secret import Secret
+from claude_vm.vendors.transport import TimedOut, Unreachable
 
 EACH_WORKER = {"pki", "host"}
 ADMIN = "admin@pve"
@@ -46,7 +49,7 @@ SETTINGS = {
 
 
 def _plan(name: str, tpm: bool = True, address: str = "192.0.2.20/24") -> control.Plan:
-    return control.Plan(NODE, TEMPLATE, POOL, STORAGE, "scsi0", name, address, "192.0.2.1", "192.0.2.1", tpm)
+    return control.Plan("pve", NODE, TEMPLATE, POOL, STORAGE, "scsi0", name, address, "192.0.2.1", "192.0.2.1", tpm)
 
 
 def _filed(folder: Path, plan: control.Plan, admin: access.Administrator) -> int:
@@ -55,6 +58,18 @@ def _filed(folder: Path, plan: control.Plan, admin: access.Administrator) -> int
     vmid = admin.next_id()
     control._record(folder, plan, vmid)
     return vmid
+
+
+def _made(admin: access.Administrator, plan: control.Plan, folder: Path, vmid: int, **kwargs) -> control.Made:
+    """made as control's handler calls it, with the mark folder's record keeps."""
+    kwargs.setdefault("waits", WAITS)
+    return control.made(admin, plan, folder, vmid, public=PUBLIC, mark=control.recorded(folder)["mark"], **kwargs)
+
+
+def _lagging(monkeypatch, admin, reads: int) -> None:
+    """admin's listing names no guest for its next reads reads, as a listing behind a clone's lock names none."""
+    listed, lagging = admin.resources, [()] * reads
+    monkeypatch.setattr(admin, "resources", lambda kind: lagging.pop() if lagging else listed(kind))
 
 
 @pytest.fixture(scope="module")
@@ -150,17 +165,29 @@ def test_what_the_configuration_lacks_is_written_and_nothing_it_holds() -> None:
 
 def test_the_record_keeps_the_plan_and_the_bootstrap_key_is_kept_across_runs(tmp_path: Path) -> None:
     folder = tmp_path / "controller"
+    folder.mkdir(mode=0o755)
+    folder.chmod(0o755)
     plan = _plan("c", tpm=False)
     assert control.prepared(folder, plan) is None and not (folder / control.RECORD).exists()
-    control._record(folder, plan, 201)
-    assert control.prepared(folder, plan) == 201
+    assert folder.stat().st_mode & 0o777 == 0o700
+    folder.chmod(0o755)
+    kept = control._record(folder, plan, 201)
+    assert control.prepared(folder, plan) == kept and kept["vmid"] == 201 and kept["mark"].isalnum()
     assert (folder.stat().st_mode & 0o777, (folder / control.RECORD).stat().st_mode & 0o777) == (0o700, 0o600)
+    assert control._record(tmp_path, plan, 201)["mark"] != kept["mark"]
     before = (folder / control.RECORD).read_text()
-    for other in (_plan("other", tpm=False), _plan("c"), _plan("c", tpm=False, address="192.0.2.21/24")):
+    others = (
+        _plan("other", tpm=False),
+        _plan("c"),
+        _plan("c", tpm=False, address="192.0.2.21/24"),
+        dataclasses.replace(plan, node="pve2"),
+        dataclasses.replace(plan, host="another-host"),
+    )
+    for other in others:
         with pytest.raises(control.Refused, match="keeps control's plan for VMID 201") as refused:
             control.prepared(folder, other)
         said = str(refused.value)
-        assert "c on pve at 192.0.2.20/24" in said and "with no virtual TPM" in said
+        assert "c on pve of the host pve at 192.0.2.20/24" in said and "with no virtual TPM" in said
         assert said.endswith("aw control --address 192.0.2.20/24 --gateway 192.0.2.1 --name c --no-tpm")
     assert (folder / control.RECORD).read_text() == before
     public = control.bootstrap_key(folder)
@@ -186,6 +213,9 @@ def test_the_privileges_the_calls_ask_are_checked_on_the_root() -> None:
         "VM.PowerMgmt",
     ]
     assert control.lacking(admin(every - {"VM.Config.Network"})) == []
+    assert control.lacking(admin(every - {"VM.GuestAgent.FileRead"})) == []
+    unread = every - {"VM.GuestAgent.FileRead", "VM.GuestAgent.Unrestricted", "SDN.Use"}
+    assert control.lacking(admin(unread)) == ["SDN.Use", "VM.GuestAgent.FileRead"]
 
 
 def test_the_host_key_is_pinned_once_and_another_is_refused(tmp_path: Path) -> None:
@@ -205,17 +235,27 @@ def test_the_host_key_is_pinned_once_and_another_is_refused(tmp_path: Path) -> N
 
 
 def test_the_control_vm_is_made_outside_the_pool_and_a_run_again_changes_nothing(host, pki, tmp_path: Path) -> None:
-    """Cloned from the base template into no pool with notes of its own, its configuration written, its disk grown,
-    started, its host key read through its agent once its first boot is done, and pinned; each step said; a second run
-    reads each and does nothing."""
-    base, _ = host
-    plan, folder, said = _plan("control-whole"), tmp_path / "controller", []
+    """Cloned from the base template into no pool with notes of its own and the record's mark, its configuration
+    written, its disk grown, both with the digest read, started, each task followed with the run's stop, its host key
+    read through its agent once its first boot is done, and pinned; each step said; a second run does nothing."""
+    base, directory = host
+    plan, folder, said, stop = _plan("control-whole"), tmp_path / "controller", [], threading.Event()
     with _admin(host, pki) as admin:
         vmid = _filed(folder, plan, admin)
-        first = control.made(admin, plan, folder, vmid, public=PUBLIC, fresh=True, say=said.append, waits=WAITS)
-        again = control.made(admin, plan, folder, vmid, public=PUBLIC, waits=WAITS)
+        followed, follow = [], admin.follow
+
+        def heeded(task, deadline=None, stop=None):
+            followed.append(stop)
+            return follow(task, deadline, stop)
+
+        admin.follow = heeded
+        first = _made(
+            admin, plan, folder, vmid, fresh=True, say=said.append, waits=dataclasses.replace(WAITS, stop=stop)
+        )
+        again = _made(admin, plan, folder, vmid)
         [entry] = [entry for entry in admin.resources("vm") if entry.vmid == vmid]
     assert first.did == ("cloned", "configured", "resized", "started") and again.did == ()
+    assert followed == [stop, stop, stop]
     assert [line.split()[0] for line in said] == ["Cloning", "Writing", "Growing", "Starting", "Waiting", "Its"]
     assert first.fingerprint == again.fingerprint and entry.pool == "" and entry.status == "running"
     config = _config(base, vmid)
@@ -223,7 +263,9 @@ def test_the_control_vm_is_made_outside_the_pool_and_a_run_again_changes_nothing
     assert str(config["protection"]) == str(config["onboot"]) == "1" and "backup=0" in config["scsi0"].split(",")
     assert (int(config["cores"]), int(config["memory"]), "size=16G" in config["scsi0"].split(",")) == (2, 4096, True)
     assert config["tpmstate0"].startswith(f"{STORAGE}:") and "version=v2.0" in config["tpmstate0"]
-    assert config["description"] == outside.NOTES
+    assert config["description"] == outside.notes(control.recorded(folder)["mark"])
+    sent = [call for call in _pve_requests(directory) if call.get("path", "").endswith(f"/qemu/{vmid}/resize")]
+    assert len(sent) == 1 and len(sent[0]["params"].get("digest") or "") >= 40
     assert (folder / "known_hosts").read_text().startswith("192.0.2.20 ssh-ed25519 ")
 
 
@@ -241,8 +283,8 @@ def test_a_stop_at_each_step_is_finished_by_running_again(host, pki, tmp_path: P
     with _admin(host, pki) as admin:
         vmid = _filed(folder, plan, admin)
         with pytest.raises(ProxmoxError, match=f"stopped at {step}"):
-            control.made(admin, plan, folder, vmid, public=PUBLIC, fresh=True, waits=WAITS)
-        done = control.made(admin, plan, folder, vmid, public=PUBLIC, waits=WAITS)
+            _made(admin, plan, folder, vmid, fresh=True)
+        done = _made(admin, plan, folder, vmid)
     steps = ("cloned", "configured", "resized", "started")
     before = {"clone": 0, "configure": 1, "resize": 2, "start": 3}.get(step, 4)
     assert done.did == steps[before:] and (folder / "known_hosts").is_file()
@@ -268,7 +310,7 @@ def test_a_clone_under_way_is_waited_out_and_never_cloned_again(host, pki, tmp_p
             with monkeypatch.context() as patched:
                 patched.setattr(admin, "follow", stopped)
                 with pytest.raises(ProxmoxError, match="stopped while its clone ran"):
-                    control.made(admin, plan, folder, vmid, public=PUBLIC, fresh=True, waits=WAITS)
+                    _made(admin, plan, folder, vmid, fresh=True)
             _pve(base, "PUT", "fake/task-polls", polls=0)
             assert _config(base, vmid).get("lock") == "clone"
 
@@ -277,11 +319,10 @@ def test_a_clone_under_way_is_waited_out_and_never_cloned_again(host, pki, tmp_p
 
             waits = dataclasses.replace(WAITS, sleep=polled)
         else:
-            admin.follow(outside.clone(admin, NODE, TEMPLATE, vmid, plan.name))
-            listed, lagging = admin.resources, [()]
-            monkeypatch.setattr(admin, "resources", lambda kind: lagging.pop() if lagging else listed(kind))
+            admin.follow(outside.clone(admin, NODE, TEMPLATE, vmid, plan.name, control.recorded(folder)["mark"]))
+            _lagging(monkeypatch, admin, 2)
             waits = WAITS
-        done = control.made(admin, plan, folder, vmid, public=PUBLIC, say=said.append, waits=waits)
+        done = _made(admin, plan, folder, vmid, say=said.append, waits=waits)
     assert done.did == ("configured", "resized", "started") and (folder / control.RECORD).is_file()
     assert ("under way" in said[0]) is (road == "its-task-still-runs") and not [
         line for line in said if "remove" in line
@@ -298,7 +339,11 @@ def test_a_vmid_taken_after_the_yes_is_given_up_and_the_record_with_it(host, pki
         listed, lagging = admin.resources, [()]
         monkeypatch.setattr(admin, "resources", lambda kind: lagging.pop() if lagging else listed(kind))
         with pytest.raises(control.Refused, match="VMID 9010 was taken by another VM after the plan was said"):
-            control.made(admin, plan, folder, 9010, public=PUBLIC, fresh=True, waits=WAITS)
+            _made(admin, plan, folder, 9010, fresh=True)
+        assert not (folder / control.RECORD).exists() and _config(base, 9010) == before
+        control._record(folder, plan, 9010)
+        with pytest.raises(control.Refused, match="VMID 9010 was taken by another VM after the plan was said"):
+            _made(admin, plan, folder, 9010, fresh=True)
     assert not (folder / control.RECORD).exists() and _config(base, 9010) == before
 
 
@@ -320,35 +365,157 @@ def test_its_host_key_is_read_only_once_its_first_boot_is_done(host, pki, tmp_pa
             _pve(base, "PUT", knob[0], **knob[1])
             try:
                 with pytest.raises(control.Refused, match="did not finish its first boot within 3 s"):
-                    control.made(admin, plan, folder, vmid, public=PUBLIC, waits=waits)
+                    _made(admin, plan, folder, vmid, waits=waits)
             finally:
                 _pve(base, "PUT", undo[0], **undo[1])
             assert not (folder / "known_hosts").exists()
-        control.made(admin, plan, folder, vmid, public=PUBLIC, waits=WAITS)
+        _made(admin, plan, folder, vmid)
     assert (folder / "known_hosts").is_file()
 
 
-def test_a_vmid_that_holds_another_vm_a_template_or_a_pool_s_member_is_refused(host, pki, tmp_path: Path) -> None:
-    """Judged by the VM's own configuration and its pool: refused with nothing changed, the record kept, and no
-    sentence telling the person to remove it."""
+def test_a_guest_at_the_vmid_that_is_another_s_gives_the_record_up_and_one_named_as_the_plan_is_refused(
+    host, pki, tmp_path: Path
+) -> None:
+    """Judged by the record's mark in the VM's notes, its name, node and pool: a guest with neither the mark nor the
+    plan's name, a container among them, gives the record up; one named as the plan but on another node, in a pool, a
+    template or unmarked is refused with the record kept. Nothing of either is changed, and no sentence says remove."""
     base, _ = host
-    folder = tmp_path / "controller"
     _pve(base, "POST", "pools", poolid="control-pool", comment="a pool the control VM is never in")
     _pve(base, "POST", f"nodes/{NODE}/qemu/{TEMPLATE}/clone", newid=9051, name="control-pooled", pool="control-pool")
-    template = _config(base, TEMPLATE)["name"]
+    _pve(base, "POST", f"nodes/{NODE}/qemu/{TEMPLATE}/clone", newid=9053, name="control-unmarked")
+    template, down = _config(base, TEMPLATE)["name"], "on-a-node-that-is-down"
     cases = [
-        ("control-other", 9010, "holds alpha, not it"),
-        (template, TEMPLATE, f"holds the template {template}, never the control VM"),
-        ("control-pooled", 9051, "holds control-pooled in the pool control-pool, and the control VM is in none"),
+        ("control-other", 9010, "VMID 9010 holds alpha on pve, not the control VM this computer planned", True, False),
+        (
+            "control-other",
+            TEMPLATE,
+            f"VMID {TEMPLATE} holds the template {template} on pve, not the control",
+            True,
+            False,
+        ),
+        ("control-other", 9003, "VMID 9003 holds the container ours-container, not the control VM", True, False),
+        ("control-other", 8000, f"VMID 8000 holds {down} on pve2, not the control VM", True, True),
+        (template, TEMPLATE, f"holds the template {template}, never the control VM", False, False),
+        (
+            "control-pooled",
+            9051,
+            "holds control-pooled in the pool control-pool, and the control VM is in none",
+            False,
+            False,
+        ),
+        (down, 8000, f"holds {down} on pve2, not on pve", False, True),
+        (
+            "control-other",
+            8000,
+            "holds a guest with no name on pve2, whose configuration that node does not give",
+            False,
+            False,
+        ),
+        (
+            "control-unmarked",
+            9053,
+            "holds control-unmarked, whose notes carry none of that record's mark",
+            False,
+            False,
+        ),
     ]
     with _admin(host, pki) as admin:
-        for name, vmid, said in cases:
-            before = _config(base, vmid)
-            with pytest.raises(control.Refused, match=said) as refused:
-                control.made(admin, _plan(name), folder, vmid, public=PUBLIC, waits=WAITS)
-            assert "remove" not in str(refused.value).lower() and _config(base, vmid) == before
+        for index, (name, vmid, said, given_up, online) in enumerate(cases):
+            folder, plan = tmp_path / str(index), _plan(name)
+            folder.mkdir(mode=0o700)
+            control._record(folder, plan, vmid)
+            _pve(base, "PUT", "fake/nodes/pve2", status="online" if online else "offline")
+            try:
+                before = _pve(base, "GET", "cluster/resources", type="vm")["data"]
+                with pytest.raises(control.Refused, match=said) as refusal:
+                    _made(admin, plan, folder, vmid)
+                assert _pve(base, "GET", "cluster/resources", type="vm")["data"] == before
+            finally:
+                _pve(base, "PUT", "fake/nodes/pve2", status="offline")
+            assert "remove" not in str(refusal.value).lower() and (folder / control.RECORD).exists() is not given_up
+            assert str(refusal.value).endswith("control run again plans the next free VMID") is given_up
         with pytest.raises(control.Refused, match="is no template"):
-            control.made(admin, dataclasses.replace(_plan("control-other"), template=9011), folder, 9010, public=PUBLIC)
+            _made(admin, dataclasses.replace(_plan("control-other"), template=9011), folder, 9010)
+
+
+def test_the_control_vm_is_found_by_its_mark_whatever_its_name(host, pki, tmp_path: Path) -> None:
+    base, _ = host
+    plan, folder = _plan("control-renamed"), tmp_path / "controller"
+    with _admin(host, pki) as admin:
+        vmid = _filed(folder, plan, admin)
+        _made(admin, plan, folder, vmid, fresh=True)
+        _pve(base, "PUT", f"nodes/{NODE}/qemu/{vmid}/config", name="renamed-by-hand")
+        assert _made(admin, plan, folder, vmid).did == ()
+    assert control.recorded(folder)["vmid"] == vmid
+
+
+def test_a_clone_s_lock_is_waited_for_at_most_clone_most_and_the_run_s_stop_ends_the_wait(host, pki, tmp_path) -> None:
+    base, _ = host
+    plan, folder = _plan("control-locked"), tmp_path / "controller"
+    with _admin(host, pki) as admin:
+        vmid = _filed(folder, plan, admin)
+        _pve(base, "PUT", "fake/task-polls", polls=3)
+        try:
+            task = outside.clone(admin, NODE, TEMPLATE, vmid, plan.name, control.recorded(folder)["mark"])
+        finally:
+            _pve(base, "PUT", "fake/task-polls", polls=0)
+        stop = threading.Event()
+        bounds = (
+            (dataclasses.replace(WAITS, clock=iter(range(0, 1500, 60)).__next__), "still under way at VMID"),
+            (
+                dataclasses.replace(WAITS, clock=iter(range(30)).__next__, stop=stop, sleep=lambda _: stop.set()),
+                "the run stopped: what was made stays",
+            ),
+        )
+        for waits, said in bounds:
+            with pytest.raises(control.Refused, match=said):
+                _made(admin, plan, folder, vmid, waits=waits)
+            assert _config(base, vmid).get("lock") == "clone" and control.recorded(folder)["vmid"] == vmid
+        while _pve(base, "GET", f"nodes/{NODE}/tasks/{task.upid}/status")["data"]["status"] == "running":
+            pass
+
+
+def test_a_disk_larger_than_the_size_is_left_as_it_is(host, pki, tmp_path: Path, monkeypatch) -> None:
+    plan, folder = _plan("control-large"), tmp_path / "controller"
+    kept = outside.configure
+    with _admin(host, pki) as admin:
+        vmid = _filed(folder, plan, admin)
+
+        def stops(*args, **kwargs):
+            monkeypatch.setattr(outside, "configure", kept)
+            raise ProxmoxError("the run stopped at configure")
+
+        monkeypatch.setattr(outside, "configure", stops)
+        with pytest.raises(ProxmoxError, match="stopped at configure"):
+            _made(admin, plan, folder, vmid, fresh=True)
+        admin.follow(outside.resize(admin, NODE, vmid, "scsi0", "32G", admin.config(NODE, vmid).digest))
+        assert _made(admin, plan, folder, vmid).did == ("configured", "started")
+    assert "size=32G" in _config(host[0], vmid)["scsi0"].split(",")
+
+
+def test_the_first_boot_is_waited_out_as_the_agent_s_reads_are_and_a_vm_not_running_is_not(monkeypatch) -> None:
+    """Proxmox's refusal (500), a read out of time and a connection refused or reset are "not yet", each read bound by
+    the client's agent_call_most; another refusal and a VM not running end the wait at once."""
+    admin, plan, asked = types.SimpleNamespace(agent_call_most=7.0), _plan("c"), []
+
+    def reads(*met):
+        def read(_admin, node, vmid, path, deadline=None):
+            asked.append(deadline)
+            if met[len(asked) - 1] is not None:
+                raise met[len(asked) - 1]
+            return "1.0\n"
+
+        monkeypatch.setattr(outside, "read_file", read)
+
+    reads(client.Refused(500, "QEMU guest agent is not running", "a"), TimedOut("cut"), Unreachable("reset"), None)
+    control._booted(admin, plan, 9001, WAITS)
+    assert asked == [7.0] * 4
+    for met in (client.Refused(403, "Permission check failed", "a"), client.NotRunning(9001)):
+        asked.clear()
+        reads(met, None)
+        with pytest.raises(type(met)):
+            control._booted(admin, plan, 9001, WAITS)
+        assert len(asked) == 1
 
 
 def test_no_credential_reaches_the_vm(host, pki, tmp_path: Path) -> None:
@@ -359,7 +526,7 @@ def test_no_credential_reaches_the_vm(host, pki, tmp_path: Path) -> None:
     with _admin(host, pki) as admin:
         session = admin._token
         vmid = _filed(folder, plan, admin)
-        control.made(admin, plan, folder, vmid, public=PUBLIC, fresh=True, waits=WAITS)
+        _made(admin, plan, folder, vmid, fresh=True)
     secrets = [PASSWORD, session.ticket.reveal(), session.csrf.reveal()]
     given = [repr(_config(base, vmid)), *(path.read_text() for path in folder.iterdir())]
     sent = [repr(call) for call in _pve_requests(directory) if f"/qemu/{vmid}/" in call.get("path", "")]
@@ -385,21 +552,29 @@ def test_the_row_and_its_calls() -> None:
     functions = {
         name for name, value in vars(outside).items() if callable(value) and value.__module__ == outside.__name__
     }
-    assert {call.name for call in privileges.CONTROL_CALLS} == functions
+    assert {call.name for call in privileges.CONTROL_CALLS} == functions - {"notes", "marked"}
 
 
 def test_a_file_is_read_on_the_agent_s_transport_and_only_whole() -> None:
     asked = []
 
     def admin(answer):
-        def get(path, query, *, agent=False):
-            asked.append((path, query, agent))
+        def get(path, query, *, deadline=None, agent=False):
+            asked.append((path, query, deadline, agent))
+            if isinstance(answer, Exception):
+                raise answer
             return answer
 
         return types.SimpleNamespace(_get=get)
 
-    assert outside.read_file(admin({"content": "boot\n"}), NODE, 9001, control.BOOT_FINISHED) == "boot\n"
-    assert asked == [(f"nodes/{NODE}/qemu/9001/agent/file-read", {"file": control.BOOT_FINISHED}, True)]
+    assert outside.read_file(admin({"content": "boot\n"}), NODE, 9001, control.BOOT_FINISHED, 5.0) == "boot\n"
+    assert asked == [(f"nodes/{NODE}/qemu/9001/agent/file-read", {"file": control.BOOT_FINISHED}, 5.0, True)]
+    for said, met in (
+        ("VM 9001 is not running", client.NotRunning),
+        ("No QEMU guest agent configured", client.NoAgent),
+    ):
+        with pytest.raises(met):
+            outside.read_file(admin(client.Refused(500, said, "a")), NODE, 9001, control.BOOT_FINISHED)
     for answer in ({"content": "cut", "truncated": True}, {"content": "x" * (outside.FILE_MOST + 1)}, {}):
         with pytest.raises(Malformed, match="no whole file"):
             outside.read_file(admin(answer), NODE, 9001, control.HOST_KEY)
@@ -446,9 +621,9 @@ def test_control_asks_the_yes_after_the_login_and_files_the_vmid_before_the_clon
     seen, folder = [], tmp_path / "yes" / "state" / "controller"
     cloned = outside.clone
 
-    def clone(admin, node, source, newid, name):
+    def clone(admin, node, source, newid, name, mark):
         seen.append(control.recorded(folder))
-        return cloned(admin, node, source, newid, name)
+        return cloned(admin, node, source, newid, name, mark)
 
     monkeypatch.setattr(outside, "clone", clone)
     status, asked = _control(
@@ -487,3 +662,64 @@ def test_a_login_proxmox_refuses_another_plan_and_a_privilege_lacking_are_said_a
     assert (
         status == 1 and err.startswith(f"error: the administrator {ADMIN} lacks VM.PowerMgmt on /") and len(asked) == 2
     )
+
+
+def test_a_run_again_after_the_clone_s_answer_was_lost_goes_on_from_its_clone(
+    host, pki, tmp_path: Path, monkeypatch, capsys
+) -> None:
+    """The first run's clone was sent and its answer lost; the second run, its listing lagging past its own clone's
+    Exists, waits for the listing and goes on from the VM its record's mark names: the record kept, one control VM."""
+    base, directory = host
+    login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes"}
+    given = {"address": "192.0.2.50/24", "gateway": "192.0.2.1", "name": "control-lost"}
+    cloned = outside.clone
+
+    def lost(*args):
+        cloned(*args)
+        raise ProxmoxError("the clone's answer was lost")
+
+    monkeypatch.setattr(outside, "clone", lost)
+    status, _ = _control(host, pki, tmp_path / "first", monkeypatch, login, **given)
+    assert status == control.EXITS["failed"] and "the clone's answer was lost" in capsys.readouterr().err
+    monkeypatch.setattr(outside, "clone", cloned)
+    folder = tmp_path / "again" / "state" / "controller"
+    shutil.copytree(tmp_path / "first" / "state" / "controller", folder)
+    kept = control.recorded(folder)
+    listed, lagging = access.Administrator.resources, [(), ()]
+    monkeypatch.setattr(
+        access.Administrator, "resources", lambda self, kind: lagging.pop() if lagging else listed(self, kind)
+    )
+    status, _ = _control(host, pki, tmp_path / "again", monkeypatch, login, **given)
+    assert (status, control.recorded(folder), lagging) == (0, kept, [])
+    named = [
+        entry
+        for entry in _pve(base, "GET", "cluster/resources", type="vm")["data"]
+        if entry.get("name") == "control-lost"
+    ]
+    assert [entry["vmid"] for entry in named] == [kept["vmid"]]
+    assert outside.marked(_config(base, kept["vmid"])["description"], kept["mark"])
+    capsys.readouterr()
+
+
+def test_a_state_folder_that_cannot_be_written_is_said_and_no_traceback(
+    host, pki, tmp_path: Path, monkeypatch, capsys
+) -> None:
+    login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes"}
+    folder = tmp_path / "state" / "controller"
+    (folder / control.KEY).mkdir(parents=True)
+    status, _ = _control(host, pki, tmp_path, monkeypatch, login, address="192.0.2.60/24", gateway="192.0.2.1")
+    err = capsys.readouterr().err
+    assert (
+        status == control.EXITS["failed"]
+        and err.startswith(f"error: {folder / control.KEY}")
+        and "Traceback" not in err
+    )
+    assert not (folder / control.RECORD).exists()
+
+
+def test_the_template_is_checked_before_the_yes(host, pki, tmp_path: Path, monkeypatch, capsys) -> None:
+    login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes"}
+    monkeypatch.setitem(SETTINGS, "proxmox_template_vmid", 9010)
+    status, asked = _control(host, pki, tmp_path, monkeypatch, login, address="192.0.2.61/24", gateway="192.0.2.1")
+    assert status == 1 and "VMID 9010 on pve is no template" in capsys.readouterr().err and len(asked) == 2
+    assert not (tmp_path / "state" / "controller" / control.RECORD).exists()

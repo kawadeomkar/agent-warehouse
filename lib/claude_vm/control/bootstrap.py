@@ -63,6 +63,10 @@ TAKEN: Final = (
 NOT_OURS: Final = (
     "error: VMID {vmid}, which {record} keeps for the control VM {name}, holds {what}: nothing was changed"
 )
+GIVEN_UP: Final = (
+    "error: VMID {vmid} holds {what}, not the control VM this computer planned: nothing of it was changed, control's"
+    " record of that VMID is given up, and control run again plans the next free VMID"
+)
 UNDER_WAY: Final = (
     "error: a clone of the control VM is still under way at VMID {vmid}: run control again once it has ended"
 )
@@ -92,10 +96,11 @@ class Refused(Exception):
 
 @dataclass(frozen=True)
 class Plan:
-    """What control makes: on node, from the base template, the VM name outside pool, its boot disk disk, at
+    """What control makes: on host's node, from the base template, the VM name outside pool, its boot disk disk, at
     address (an interface's, with its prefix) behind gateway, asking nameserver, with a TPM's state volume on storage
     where tpm."""
 
+    host: str
     node: str
     template: int
     pool: str
@@ -114,7 +119,7 @@ class Plan:
     @property
     def kept(self) -> dict[str, object]:
         """What the record keeps of the plan, beside its VMID."""
-        fields = ("node", "name", "address", "gateway", "nameserver", "tpm")
+        fields = ("host", "node", "name", "address", "gateway", "nameserver", "tpm")
         return {field: getattr(self, field) for field in fields}
 
 
@@ -200,8 +205,8 @@ def _made(private: Path, public: Path) -> None:
 
 
 def recorded(folder: Path) -> dict[str, Any] | None:
-    """The bootstrap's record in folder: the VMID it took and the plan it is for (Plan.kept); None where there is
-    none."""
+    """The bootstrap's record in folder: the VMID it took, the plan it is for (Plan.kept) and the mark its clone's
+    notes carry; None where there is none."""
     try:
         said = json.loads((folder / RECORD).read_text(encoding="utf-8"))
     except FileNotFoundError:
@@ -213,17 +218,25 @@ def recorded(folder: Path) -> dict[str, Any] | None:
         and said.get("format") == FORMAT
         and isinstance(said.get("vmid"), int)
         and isinstance(said.get("tpm"), bool)
-        and all(isinstance(said.get(field), str) for field in ("node", "name", "address", "gateway", "nameserver"))
+        and isinstance(said.get("mark"), str)
+        and said["mark"].isalnum()
+        and all(
+            isinstance(said.get(field), str) for field in ("host", "node", "name", "address", "gateway", "nameserver")
+        )
     ):
         raise Refused(f"error: {folder / RECORD} is no record of control's: remove it only once no VM is at its VMID")
     return said
 
 
-def _record(folder: Path, plan: Plan, vmid: int) -> None:
+def _record(folder: Path, plan: Plan, vmid: int) -> dict[str, Any]:
+    """The record of plan at vmid written, with a mark of its own made for its clone's notes: the record."""
+    import secrets
+
     from .. import store as atomic
 
-    said = {"format": FORMAT, **plan.kept, "vmid": vmid}
+    said = {"format": FORMAT, **plan.kept, "vmid": vmid, "mark": secrets.token_hex(8)}
     atomic.replace(folder / RECORD, json.dumps(said, indent=2) + "\n", 0o600)
+    return said
 
 
 def _line(kept: Mapping[str, Any]) -> Line:
@@ -238,9 +251,10 @@ def _line(kept: Mapping[str, Any]) -> Line:
     return Line("control", values, host_flag="")
 
 
-def prepared(folder: Path, plan: Plan) -> int | None:
-    """The VMID the record keeps for plan, None where there is no record yet: the folder made 0700 first. Refused,
-    with nothing written, where the record keeps another plan, naming it and the command that gives it again."""
+def prepared(folder: Path, plan: Plan) -> dict[str, Any] | None:
+    """The record kept for plan, None where there is none yet: the folder made 0700 first. Refused, with nothing
+    written, where the record keeps another plan (another host's among them), naming it and the command that gives it
+    again."""
     os.makedirs(folder, mode=0o700, exist_ok=True)
     os.chmod(folder, 0o700)
     said = recorded(folder)
@@ -250,12 +264,12 @@ def prepared(folder: Path, plan: Plan) -> int | None:
     if kept != plan.kept:
         tpm = "with a virtual TPM" if kept["tpm"] else "with no virtual TPM"
         what = (
-            f"{kept['name']} on {kept['node']} at {kept['address']}, its gateway {kept['gateway']} and its name server"
-            f" {kept['nameserver']}, {tpm}"
+            f"{kept['name']} on {kept['node']} of the host {kept['host']} at {kept['address']}, its gateway"
+            f" {kept['gateway']} and its name server {kept['nameserver']}, {tpm}"
         )
         filled = {"record": folder / RECORD, "vmid": said["vmid"], "kept": what, "line": _line(kept)}
         raise Refused(printer.said(DIFFERS, filled))
-    return int(said["vmid"])
+    return said
 
 
 def lacking(admin: Administrator) -> list[str]:
@@ -357,9 +371,11 @@ class _Waits:
 
 
 def _found(admin: Administrator, plan: Plan, vmid: int, lag: float, waits: _Waits, say: Callable[[str], None]) -> Any:
-    """The VM at vmid, its clone's lock waited out, as (configuration, pool, node); None where the listing names no VM
-    there within lag seconds."""
+    """The guest at vmid as (its listing's entry, its configuration), a clone's lock waited out; the configuration None
+    for a container, and for a VM on another node that does not answer; None where the listing names nothing there
+    within lag seconds."""
     from ..engine.fleet import CLONING
+    from ..pve.answers import ProxmoxError
 
     listed_by, until, told = waits.clock() + lag, waits.clock() + CLONE_MOST, False
     while True:
@@ -367,10 +383,17 @@ def _found(admin: Administrator, plan: Plan, vmid: int, lag: float, waits: _Wait
         if not listed:
             if waits.over(listed_by):
                 return None
+        elif listed[0].type != "qemu":
+            return listed[0], None
         else:
-            config = admin.config(listed[0].node, vmid)
+            try:
+                config = admin.config(listed[0].node, vmid)
+            except ProxmoxError:
+                if listed[0].node == plan.node:
+                    raise
+                return listed[0], None
             if config.lock != CLONING:
-                return config, listed[0].pool, listed[0].node
+                return listed[0], config
             if not told:
                 say(f"A clone of the control VM is under way at VMID {vmid}: waiting for it to end.")
                 told = True
@@ -379,66 +402,101 @@ def _found(admin: Administrator, plan: Plan, vmid: int, lag: float, waits: _Wait
         waits.sleep(EVERY)
 
 
-def _ours(plan: Plan, folder: Path, vmid: int, found: Any) -> Any:
-    """found's configuration where it is the control VM, by its own configuration and its pool; Refused otherwise."""
-    config, pool, node = found
-    what = ""
-    if config.template:
-        what = f"the template {config.name or vmid}, never the control VM"
-    elif config.name != plan.name:
-        what = f"{config.name or 'a VM with no name'}, not it"
-    elif pool:
-        what = f"{config.name} in the pool {pool}, and the control VM is in none"
-    elif node != plan.node:
-        what = f"{config.name} on {node}, not on {plan.node}"
-    if what:
+def _given_up(folder: Path, sentence: str) -> Refused:
+    """The record given up, as a VM that is none of its clone's holds its VMID: the refusal that says so."""
+    (folder / RECORD).unlink(missing_ok=True)
+    return Refused(sentence)
+
+
+def _judged(plan: Plan, folder: Path, vmid: int, found: Any, mark: str, fresh: bool) -> Any:
+    """found's configuration where it is the control VM, its notes carrying the record's mark, on the plan's node, in
+    no pool. Any guest at a VMID this run filed (fresh), a container, and a VM with neither the mark nor the plan's
+    name are another's: the record is given up. One with either but not as the plan says, and one whose configuration
+    cannot be read, is refused, the record kept."""
+    from ..pve import outside
+
+    entry, config = found
+    if fresh:
+        raise _given_up(folder, TAKEN.format(vmid=vmid))
+    name = (config.name if config is not None else entry.name) or "a guest with no name"
+    if entry.type != "qemu":
+        raise _given_up(folder, GIVEN_UP.format(vmid=vmid, what=f"the container {name}"))
+    if config is None:
+        what = f"{name} on {entry.node}, whose configuration that node does not give now"
         raise Refused(NOT_OURS.format(vmid=vmid, record=folder / RECORD, name=plan.name, what=what))
-    return config
+    ours = outside.marked(config.description, mark)
+    if not ours and name != plan.name:
+        kind = "the template " if config.template else ""
+        raise _given_up(folder, GIVEN_UP.format(vmid=vmid, what=f"{kind}{name} on {entry.node}"))
+    if entry.node != plan.node:
+        what = f"{name} on {entry.node}, not on {plan.node}"
+    elif config.template:
+        what = f"the template {name}, never the control VM"
+    elif entry.pool:
+        what = f"{name} in the pool {entry.pool}, and the control VM is in none"
+    elif ours:
+        return config
+    else:
+        what = f"{name}, whose notes carry none of that record's mark"
+    raise Refused(NOT_OURS.format(vmid=vmid, record=folder / RECORD, name=plan.name, what=what))
 
 
-def _cloned(admin: Administrator, plan: Plan, folder: Path, vmid: int, fresh: bool, waits: _Waits, say: Any) -> Any:
+def _cloned(
+    admin: Administrator, plan: Plan, folder: Path, vmid: int, mark: str, fresh: bool, waits: _Waits, say: Any
+) -> Any:
     """The VM at vmid as found, or cloned where none is; None where this run cloned it."""
     from ..pve import outside
     from ..pve.client import Exists
 
     found = _found(admin, plan, vmid, 0.0, waits, say)
     if found is not None:
-        return _ours(plan, folder, vmid, found)
+        return _judged(plan, folder, vmid, found, mark, fresh)
     say(f"Cloning the base template {plan.template} onto VMID {vmid} as {plan.name}, in no pool.")
     try:
-        admin.follow(outside.clone(admin, plan.node, plan.template, vmid, plan.name), stop=waits.stop)
+        admin.follow(outside.clone(admin, plan.node, plan.template, vmid, plan.name, mark), stop=waits.stop)
     except Exists:
         if fresh:
-            (folder / RECORD).unlink(missing_ok=True)
-            raise Refused(TAKEN.format(vmid=vmid)) from None
+            raise _given_up(folder, TAKEN.format(vmid=vmid)) from None
         found = _found(admin, plan, vmid, LISTING_LAG, waits, say)
         if found is None:
             raise Refused(UNDER_WAY.format(vmid=vmid)) from None
-        return _ours(plan, folder, vmid, found)
+        return _judged(plan, folder, vmid, found, mark, fresh)
     return None
 
 
 def _booted(admin: Administrator, plan: Plan, vmid: int, waits: _Waits) -> None:
-    """Waits until cloud-init's BOOT_FINISHED is there, read through the agent; Refused past waits.most."""
+    """Waits until cloud-init's BOOT_FINISHED is there, read through the agent as pve/agent.py waits: a refusal of
+    Proxmox's, a read out of time and a connection refused or reset are "not yet"; a VM not running is not waited on.
+    Refused past waits.most."""
     from ..pve import outside
     from ..pve.client import REFUSED_STATUS
     from ..pve.client import Refused as Unread
+    from ..vendors.transport import TimedOut, Unreachable
 
     until = waits.clock() + waits.most
     while True:
+        bound = min(max(until - waits.clock(), 1.0), admin.agent_call_most)
         try:
-            outside.read_file(admin, plan.node, vmid, BOOT_FINISHED)
+            outside.read_file(admin, plan.node, vmid, BOOT_FINISHED, deadline=bound)
             return
         except Unread as unread:
             if unread.status != REFUSED_STATUS:
                 raise
             last = unread.reason
+        except (TimedOut, Unreachable) as error:
+            last = one_line(str(error), 200)
         if waits.over(until):
             raise Refused(
                 f"error: the control VM {plan.name} did not finish its first boot within {waits.most:g} s (its agent"
                 f" said: {last}): what was made stays, and control run again goes on"
             )
         waits.sleep(EVERY)
+
+
+def based(admin: Administrator, plan: Plan) -> None:
+    """Refused where the plan's base template is no template."""
+    if not admin.config(plan.node, plan.template).template:
+        raise Refused(f"error: VMID {plan.template} on {plan.node} is no template: control clones the base template")
 
 
 def made(
@@ -448,27 +506,25 @@ def made(
     vmid: int,
     *,
     public: str,
+    mark: str,
     fresh: bool = False,
     say: Callable[[str], None] = _quiet,
     waits: _Waits | None = None,
 ) -> Made:
     """The control VM at vmid as plan says, each step after a read of what is there, and said: cloned where no VM is
     (a clone under way waited out), its configuration's missing keys written, its disk grown to SIZE's, started where
-    it is not running, its first boot waited out, and its host key read and pinned. Refused where vmid holds another
-    VM, a pool's member or a template; fresh: this run filed vmid, so no clone of ours can be there."""
+    it is not running, its first boot waited out, and its host key read and pinned. A clone carries mark in its notes,
+    which tells it from another's VM there (_judged); fresh: this run filed vmid, so no clone of ours can be there."""
     from ..proxmox import proxmox_disk_bytes
     from ..pve import outside
 
     waits = waits or _Waits()
     did: list[str] = []
-    base = admin.config(plan.node, plan.template)
-    if not base.template:
-        raise Refused(f"error: VMID {plan.template} on {plan.node} is no template: control clones the base template")
-    config = _cloned(admin, plan, folder, vmid, fresh, waits, say)
+    based(admin, plan)
+    config = _cloned(admin, plan, folder, vmid, mark, fresh, waits, say)
     if config is None:
         did.append("cloned")
         config = admin.config(plan.node, vmid)
-        _ours(plan, folder, vmid, (config, "", plan.node))
     changes = wanted(plan, config.values, public)
     if changes:
         say(f"Writing the control VM's {', '.join(sorted(changes))}.")
@@ -547,6 +603,7 @@ def control(run: Any, **values: object) -> int:
     except (paths.Refused, hosts.Refused, overrides.Refused, opened.Refused, ValueError) as error:
         return _refused(str(error))
     plan = Plan(
+        host=place.host,
         node=str(place.settings["proxmox_node"]),
         template=int(str(place.settings["proxmox_template_vmid"])),
         pool=str(place.settings["proxmox_pool"]),
@@ -591,20 +648,31 @@ def control(run: Any, **values: object) -> int:
                 return EXITS["refused"]
             try:
                 kept = await asyncio.to_thread(prepared, folder, plan)
+                await asyncio.to_thread(based, login.admin, plan)
             except Refused as refusal:
                 said.append(str(refusal))
                 return EXITS["refused"]
-            vmid = kept if kept is not None else await asyncio.to_thread(login.admin.next_id)
+            fresh = kept is None
+            vmid = int(kept["vmid"]) if kept is not None else await asyncio.to_thread(login.admin.next_id)
             question = "\n".join([*lines(plan, vmid), "Make it? (yes/no)"])
             if await ask.ask(ctx, question, "no", ("yes", "no")) != "yes":
                 said.append(LEFT)
                 return EXITS["refused"]
             public = await asyncio.to_thread(bootstrap_key, folder)
             if kept is None:
-                await asyncio.to_thread(_record, folder, plan, vmid)
+                kept = await asyncio.to_thread(_record, folder, plan, vmid)
             waits = _Waits(stop=ctx.stopping)
             done = await asyncio.to_thread(
-                made, login.admin, plan, folder, vmid, public=public, fresh=kept is None, say=say, waits=waits
+                made,
+                login.admin,
+                plan,
+                folder,
+                vmid,
+                public=public,
+                mark=kept["mark"],
+                fresh=fresh,
+                say=say,
+                waits=waits,
             )
         except Refused as refusal:
             said.append(str(refusal))
