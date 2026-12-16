@@ -109,6 +109,10 @@ UNFINISHED = (
     "{name}: --tags configures only the parts it names, and no whole configure of it has yet succeeded in this fleet,"
     " so nothing was changed on it. {line} configures it whole; --tags then configures a part of it again."
 )
+CHECK_UNFINISHED = (
+    "{name}: the run checked would be refused (3), changing nothing on it: --tags configures only the parts it names,"
+    " and no whole configure of it has yet succeeded in this fleet. {line} configures it whole."
+)
 KEY = (
     "Its SSH host key, as it answered this run, is {kind} {fingerprint}{own}. A yes files that key under {identity} in"
     " {path}, and every later connection to it is checked against it.\n"
@@ -854,7 +858,8 @@ async def _checked(
     vault: Mapping[str, Sequence[hostkeys.Key]],
 ) -> tuple[str, bool]:
     """What checking says of machine and whether it was read: the question a deploy at a terminal would ask
-    (CHECK_ASKS), the real run's own line where it asks none, or why it was not read."""
+    (CHECK_ASKS), the real run's own line where it asks none, its refusal of an unfinished one beside --tags
+    (CHECK_UNFINISHED), or why it was not read."""
     target, at = machine
     env, fleet_id, way = dict(host.environ), host.fleet.fleet, _asked(asked)
     deploy = Line("deploy", {"names": [target.name], **({"adopt": True} if asked.adopt else {})}, host_flag="")
@@ -881,6 +886,11 @@ async def _checked(
         shown = "" if kept else _shown(target, at, key)
         before = said(CHECK_VAULT if same else CHECK_VAULT_TYPE, fields) + "\n" if kept else ""
     decision = adoption.decide(fleet_id, read, way, machine=target.name)
+    unfinished = decision.outcome is adoption.Outcome.CHANGE and marker.unfinished(fleet_id, read)
+    if unfinished and asked.configuring.parts != configure.CONFIGURE_ROLES:
+        whole = Line("deploy", {"names": [target.name]}, host_flag="")
+        text = claims.given_again(said(CHECK_UNFINISHED, {"name": target.name, "line": whole}), asked.configuring.asked)
+        return before + text, True
     refused = decision.outcome is adoption.Outcome.REFUSE
     question = refused and way is not adoption.Asked.AGENT
     question = question and decision.question in (adoption.Question.YES, adoption.Question.NAME)

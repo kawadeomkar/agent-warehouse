@@ -477,6 +477,13 @@ def test_adopt_beside_tags_takes_no_machine_whose_first_configure_it_would_cut_a
     again = re.escape(claims.SET_AGAIN.format(settings="common_apt_upgrade"))
     unfinished = re.compile(rf"{before}\S*aw deploy old{after}{again}")
     assert [bool(unfinished.fullmatch(text)) for text in said if text.startswith("old:")] == [True], said
+    # Review 529's L1: --check beside the same --tags says that the run it checks refuses old, naming the whole line.
+    heard[:] = []
+    _checking(job, mine, "old", configuring=tags)
+    [checked] = [event.text for event in heard if event.kind == "end"]
+    before, after = (re.escape(part) for part in deploy.CHECK_UNFINISHED.format(name="old", line="\0").split("\0"))
+    assert re.fullmatch(rf"{before}\S*aw deploy old{after}{again}", checked), checked
+    assert _marker(machines["old"]).read_bytes() == _three("old", mine) and _writes(machines["old"]) == 0
     for name in ("pi", "nas"):
         before, after = (re.escape(part) for part in deploy.WHOLE_FIRST.format(name=name, line="\0").split("\0"))
         adopts = re.escape(f"deploy {name} --adopt")
@@ -521,6 +528,60 @@ def test_a_marker_written_by_a_run_whose_configure_never_came_is_unfinished_and_
 
 
 TAKE = "Type {name} to take it, or press Enter to leave it"
+
+
+def test_finished_writes_the_configured_line_after_six_parts_alone_and_a_read_or_write_that_fails_fails_the_machine(
+    monkeypatch,
+) -> None:
+    # Review 529's L2 and H1, Configuring._finished in this process, the marker's read and write stood in for: a
+    # configure of fewer than the six parts writes nothing; a start read of this fleet's finished marker reads nothing
+    # again; another fleet's finished marker at the start (a take) is finished here; a read again that fails (UNREAD)
+    # and a write refused (UNMARKED) each fail the machine, its own, naming aw deploy pi.
+    mine, day = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b", datetime.date(2026, 12, 1)
+    pi = fleet.Target(kind=fleet.MACHINE, name="pi", identity="", host=fleet.LISTED, node="", vmid=0, user="pi")
+    calls: list[str] = []
+    answers: dict[str, object] = {}
+
+    async def read(job: object, reached: object, *, env: object) -> object:
+        calls.append("read")
+        return answers["read"]
+
+    async def write(job: object, reached: object, data: bytes, *, env: object, password: object) -> object:
+        calls.append(data.decode())
+        return answers["write"]
+
+    monkeypatch.setattr(marker, "read", read)
+    monkeypatch.setattr(marker, "write", write)
+    ours = marker.Fields(mine, marker.NONE, adopted=day)
+
+    def finished(parts: tuple[str, ...], start: object, now: object = ours, wrote: object = None) -> list[str]:
+        made = object.__new__(configure.Configuring)
+        decided = adoption.Decided(mine, {"pi": start}, {"pi": adoption.Asked.ADOPT})  # type: ignore[dict-item]
+        plan = SimpleNamespace(decided=decided, parts=parts, asked={})
+        host = SimpleNamespace(environ={}, password=None)
+        for key, value in {"target": pi, "plan": plan, "host": host, "ctx": SimpleNamespace(job=None)}.items():
+            object.__setattr__(made, key, value)
+        answers.update(read=now, write=wrote or marker.Done(True))
+        del calls[:]
+        asyncio.run(made._finished(SimpleNamespace()))
+        return list(calls)
+
+    six, today = configure.CONFIGURE_ROLES, datetime.date.today().isoformat()
+    four = f"adopted as pi on 2026-12-01\nfleet={mine}\ncontroller=none\nconfigured={today}\n"
+    assert finished(six[:-1], marker.Absent()) == [] and finished(("common",), ours) == []
+    assert finished(six, marker.Absent()) == ["read", four]
+    assert finished(six, marker.Fields(mine, marker.NONE, configured=day)) == []
+    assert finished(six, marker.Fields(OTHER, marker.NONE, configured=day)) == ["read", four]
+    assert finished(six, marker.Absent(), now=marker.Fields(OTHER, marker.NONE)) == ["read"]
+    for now, wrote, sentence, why in (
+        (marker.NotReached("the machine did not answer"), None, configure.UNREAD, "the machine did not answer"),
+        (ours, marker.Refused(1, "not-root-only"), configure.UNMARKED, "not-root-only"),
+    ):
+        with pytest.raises(configure.Failed) as failed:
+            finished(six, marker.Absent(), now=now, wrote=wrote)
+        head, tail = sentence.format(name="pi", line="\0", why=why).split("\0")
+        text = failed.value.sentence
+        assert failed.value.own and text.startswith(head) and "aw deploy pi" in text and tail in text, text
 
 
 def test_at_a_terminal_the_typed_name_alone_takes_each_marker_it_is_asked_for_after_the_line_that_says_from_what(
@@ -1125,9 +1186,10 @@ def test_at_a_terminal_another_fleet_s_machine_is_taken_by_its_typed_name_alone(
     # SIGTERM while it is stopped, or its lock kept; the name piped, a run whose standard input is no terminal asked
     # the question and taken by what it reads there; the name typed, a take that the run's later changing reads
     # (`kept`) drop, so that pi is never configured. Enter and the y are the card's cases at a pseudo-terminal: no
-    # fault they alone catch, as the in-process test holds both.
+    # fault they alone catch, as the in-process test holds both. Review 529's H1: the other fleet's marker says its
+    # whole configure succeeded, and the take still ends finished in this fleet.
     pi = _listed(made, "pi")["pi"]
-    _planted({"pi": pi}, pi=_three("pi", OTHER))
+    _planted({"pi": pi}, pi=_four("pi", OTHER))
     given = _given({"pi": pi}, _play(tmp_path))
     shell = tmp_path / "shell"
     shell.mkdir()
@@ -1183,6 +1245,10 @@ def test_with_no_terminal_a_piped_yes_is_none_adopt_adopts_and_a_second_deploy_a
     ran, said = _no_terminal(made, given, "pi")
     assert ran.returncode == EXITS["done"] and _writes(pi) == writes and "adopted" not in said, said
     assert all((pi.home / TOUCHED.format(part=part)).exists() for part in configure.SYSTEM_PARTS), said
+    # Review 529's H1: --adopt takes pi from a fleet whose whole configure of it succeeded, and it is finished here.
+    _planted({"pi": pi}, pi=_four("pi", OTHER))
+    ran, said = _no_terminal(made, given, "--adopt", "pi")
+    assert ran.returncode == EXITS["done"] and _marker(pi).read_bytes() == _four("pi", _fleet_id()), said[-3000:]
 
 
 def test_with_no_terminal_adopt_beside_tags_is_refused_whole_and_an_adopted_machine_s_tags_configure_that_part(

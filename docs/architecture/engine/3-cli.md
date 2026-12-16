@@ -696,18 +696,21 @@ never `--tags`, which on a machine not adopted, or adopted and unfinished, is re
 `hostless`), so no STORAGE line says one; and the ACCESS table's LAN column is as wide as its longest address and two
 spaces, at most 17 (an IPv4 address and two), so a 15-character address never runs into the next and a row stays
 within the report's 100 columns: a longer host name is cut with `…`, two spaces still before the next column. The probe
-reads its adoption marker as its account (`lib/claude_vm/guest/helper/status_probe.py`'s `adopted`: a regular file at
-`/var/lib/agent-warehouse/adopted`, never through a link, its first 4097 bytes), asked of a listed machine alone;
-`status/found.py`'s `unfinished` parses them with `guest/marker.py`'s `parse` and `unfinished`, against this fleet's ID
-(`fleet_id`, from `fleet.json`), and a marker of this fleet that names no first whole configure (card J7e, 16.4) is one
-line to do, `MACHINE_LINES`' `unfinished` with its `aw deploy <name>`. The read decides nothing: deploy reads the marker
-again by J5's helper.
+reads its adoption marker as its account (`lib/claude_vm/guest/helper/status_probe.py`'s `adopted`:
+`/var/lib/agent-warehouse/adopted` opened as J5's read opens it, `O_NOFOLLOW`, `O_NONBLOCK`, and a regular file by
+`fstat`, read to `MARKER_MOST` bytes, which equals `guest/marker.py`'s `MOST`; a link at the name, anything not a
+regular file, or more bytes read as none), asked of a listed machine alone; `status/found.py`'s `unfinished` parses them
+with `guest/marker.py`'s `parse` and `unfinished`, against this fleet's ID (`fleet_id`, from `fleet.json`), and a marker
+of this fleet that names no first whole configure (card J7e, 16.4) is one line to do, `MACHINE_LINES`' `unfinished` with
+its `aw deploy <name>`. The read decides nothing: deploy reads the marker again by J5's helper.
 `tests/unit/test_aw_status_machines.py` holds it: the fleet's report
 with one machine added, aw's own with none listed but for the machine's row, a machine read under its identity, strict
 options first and no password though the vault holds one, beside one never dialled; one read with Proxmox's listing
 refused, and none where the pool lists its name; two hosts and one machine read once; no request to the fake where no
 host is read, exit 0, or 2 where a machine is unread, and nothing written but the status cache; an unfinished marker's
-line through the program; and each of a machine's own lines, the floor's and the unfinished marker's among them.
+line through the program; the probe's marker read giving none for a link, a FIFO, a folder and a marker past
+`MOST`, `MARKER_MOST` held equal to it; and each of a machine's own lines, the floor's and the unfinished marker's
+among them.
 
 **The agents' tools: `cli/mcp_backend.py`.** The backend of the agents' server
 ([§7.12](../custom-code.md#712-libclaude_vmmcp--the-agents-servers-parts)), whose 2.x backend over the recipes K27

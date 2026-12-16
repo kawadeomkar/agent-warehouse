@@ -1253,7 +1253,10 @@ def test_today_s_rule_holds_the_probe_s_literal_reads_and_git_s_by_subcommand() 
 
 
 # The flags each carried file's os.open is given, by the module: the key lines' reader's, none of them a writer's.
-OS_OPENS = {"ansible.module_utils.keylines_read": ("READING", "OPENING")}
+OS_OPENS = {
+    "ansible.module_utils.keylines_read": ("READING", "OPENING"),
+    "ansible.module_utils.status_probe": ("MARKER_READING",),
+}
 
 
 def test_each_carried_file_opens_every_file_to_read() -> None:

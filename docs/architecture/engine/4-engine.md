@@ -920,10 +920,12 @@ that, as `--adopt` refuses it anywhere. `--check` beside `--tags` lists, in the 
 what the whole configure changes, the only one that adopts. The marker is written first, so that a write refused
 changes nothing, and the run's whole configure can still fail after it (layer 1, a part, the template step of a run
 that names a VM too, or the run stopped between the write and the configure): `Configuring._finished`, once a
-configure ran every part on a machine the start read unfinished (`marker.unfinished`: this fleet's, `controller=none`,
-no `configured=` line), reads the marker again and, where `decide` still changes it, writes it again with
-`configured=<day>`, as a VM's record takes `finished` only from a configure that ran all six parts; a read or a write
-that fails there fails the machine, naming `aw deploy <name>`. A marker of this fleet without that line is an
+configure ran every part, unless the run's start read this fleet's own finished marker (a take of a machine another
+fleet finished is no such read: its start read is that fleet's marker), reads the marker again and, where it is this
+fleet's and unfinished (`marker.unfinished`: this fleet's, `controller=none`, no `configured=` line) and `decide`
+still changes it, writes it again with `configured=<day>`, as a VM's record takes `finished` only from a configure
+that ran all six parts; a read that fails there (`UNREAD`) or a write (`UNMARKED`) fails the machine, naming
+`aw deploy <name>`. `--check` beside such `--tags` says the run would be refused (`CHECK_UNFINISHED`). A marker of this fleet without that line is an
 unfinished adoption, whoever wrote it (a run before the line existed included: there is no migration), and `--tags`
 beside it is refused (3) as beside an adoption (`UNFINISHED`, naming `aw deploy <name>`, which configures it whole,
 through `claims.given_again` too), so no road runs part of a configure on a machine whose first whole configure has
@@ -949,8 +951,10 @@ terminal a piped `y` is none, `--adopt` adopts and its marker says it finished, 
 nothing, `--adopt` beside `--tags` is refused and an adopted machine's `--tags` runs that part alone; an adoption whose
 layer 1 fails stays marked and unfinished, `--tags` refused on it naming `aw deploy pi`, which finishes it; and in its
 process `--adopt` beside `--tags` on no marker, another fleet's and this fleet's, with five parts and with six, an
-unfinished marker refused, and `--check` beside it, a run whose template step fails and one stopped after the marker's
-write each leaving it unfinished, `--adopt`'s four markers, two fleets taking one machine in turn, each answer to the
+unfinished marker refused, and `--check` beside it (an unfinished one's saying the refusal), a run whose template step
+fails and one stopped after the marker's write each leaving it unfinished, `_finished`'s six-parts guard, its failed
+read and write, and a take of a marker another fleet finished ending finished here (as the typed take and a second
+`--adopt` through the program do), `--adopt`'s four markers, two fleets taking one machine in turn, each answer to the
 typed name's question and a marker changed while
 either question waits, an agent's run and `--adopt`
 refused what only the name takes, and a second account's fleet told that taking the machine takes it from the first.

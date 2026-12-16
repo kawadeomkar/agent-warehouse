@@ -29,7 +29,7 @@ import pytest
 from aw_kit import run_aw
 from aw_machine import _made_up_key, machine, ssh_stand_in
 from fleet_fixture import HOST, Template
-from harness import REPO, _pve, _pve_requests
+from harness import REPO, _pve, _pve_requests, load_module
 from pki import proxmox_pki
 from test_aw_status_hosts import OTHER, _current, two  # noqa: F401
 from test_aw_status_pool import API_ONLY, LISTED, _aw, _report, _tree, made  # noqa: F401
@@ -500,6 +500,28 @@ def test_a_machine_s_lines_name_its_own_account_and_port_never_proxmox_or_a_conf
     [said] = [item for item in report["attention"] if item["vm"] == "pi"]
     assert words in said["text"] and said["command"] == command, said
     assert not {"Proxmox", "configure", "dev@", "VM"} & set(f"{said['text']} {said['command']}".split()), said
+
+
+PROBE = load_module("lib/claude_vm/guest/helper/status_probe.py", "status_probe_of_machines", register=False)
+
+
+def test_the_probe_reads_the_marker_as_j5_does_and_nothing_at_a_link_a_non_file_or_past_its_bound(tmp_path) -> None:
+    # Review 529's L3: the probe's own read of a listed machine's marker opens it as J5's read does, so a link at its
+    # name, a FIFO (never waited on), a folder, a file past guest/marker.py's MOST and no file each read as none, and
+    # a marker of MOST bytes reads whole; MARKER_MOST is guest/marker.py's MOST, the bound parse holds.
+    assert PROBE.MARKER_MOST == marker.MOST
+    assert not PROBE.MARKER_READING & (os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND)
+    text = marker.render("pi", datetime.date.today(), "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b")
+    (tmp_path / "adopted").write_bytes(text)
+    (tmp_path / "edge").write_bytes(b"x" * marker.MOST)
+    (tmp_path / "big").write_bytes(b"x" * (marker.MOST + 1))
+    (tmp_path / "link").symlink_to(tmp_path / "adopted")
+    os.mkfifo(tmp_path / "fifo")
+    (tmp_path / "folder").mkdir()
+    read = {name: PROBE.adopted(str(tmp_path / name)) for name in ("adopted", "edge")}
+    assert [base64.b64decode(each) for each in read.values()] == [text, b"x" * marker.MOST]
+    none = ("link", "fifo", "folder", "big", "absent")
+    assert {name: PROBE.adopted(str(tmp_path / name)) for name in none} == dict.fromkeys(none)
 
 
 def test_a_listed_machine_s_marker_is_unfinished_only_where_it_is_this_fleet_s_and_names_no_whole_configure() -> None:

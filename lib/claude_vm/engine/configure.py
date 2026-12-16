@@ -198,6 +198,10 @@ UNMARKED = (
     "{name}: its configure ran whole, but its marker could not be written to say so, so --tags is refused on it until"
     " {line} runs whole again: {why}"
 )
+UNREAD = (
+    "{name}: its configure ran whole, but its marker could not be read again to say so, so --tags is refused on it"
+    " until {line} runs whole again: {why}"
+)
 KEY_TAKEN_OFF = "{name}: the key {fingerprint} was taken off its account{s} ({taken})."
 KEY_NOT_HELD = "{name}: no line of {files} holds the key {fingerprint}: there was nothing to take off."
 KEY_STAYED = "{name}: the key {fingerprint} was not taken out of every file sshd reads: {left}; {line} tries it again."
@@ -829,21 +833,22 @@ class Configuring:
         self.ended_as = "configured"
 
     async def _finished(self, reached: runner.Target) -> None:
-        """The marker's configured line written, once a whole configure ran on a machine the run's start read it of
-        none (marker.unfinished), where a read of it again is one decide still changes; Failed, the machine's own, where
-        that read or the write failed (§16.4)."""
+        """The marker's configured line written once a configure ran every part, unless the run's start read this
+        fleet's finished marker, where the marker read again is this fleet's and unfinished (marker.unfinished) and
+        decide still changes it; Failed, the machine's own, where that read (UNREAD) or the write (UNMARKED) failed
+        (§16.4)."""
         import datetime
 
         decided, name = self.plan.decided, self.target.name
         if decided is None or stage_after(self.plan.parts) != FINISHED:
             return
         start = decided.reads.get(name)
-        if isinstance(start, marker.Fields) and start.configured is not None:
+        if isinstance(start, marker.Fields) and start.fleet == decided.fleet and start.configured is not None:
             return
         env, again = dict(self.host.environ), Line("deploy", {"names": [name]}, host_flag="")
         now = await marker.read(self.ctx.job, reached, env=env)
         if isinstance(now, marker.NotReached):
-            raise Failed(self.again(UNMARKED, {"name": name, "line": again, "why": now.why}), own=True)
+            raise Failed(self.again(UNREAD, {"name": name, "line": again, "why": now.why}), own=True)
         decision = adoption.decide(decided.fleet, now, adoption.Asked.PLAIN, machine=name)
         if decision.outcome is not adoption.Outcome.CHANGE or not isinstance(now, marker.Fields):
             return

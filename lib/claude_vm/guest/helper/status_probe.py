@@ -14,6 +14,7 @@ import os
 import pwd
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import threading
@@ -43,6 +44,7 @@ KEY_FILES = (".ssh/authorized_keys", ".ssh/authorized_keys2")
 UNLISTED_MOST = 64
 # §16.10
 MARKER_MOST = 4096
+MARKER_READING = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_NOCTTY | os.O_CLOEXEC
 SAID_MOST = 512
 INST = re.compile(r"^Inst (\S+) .*\(([^)]*)\)")
 # §7.7
@@ -108,15 +110,23 @@ def _file(path: str) -> str | None:
 
 
 def adopted(path: str) -> str | None:
-    """The adoption marker at path, its first MARKER_MOST + 1 bytes in base64, where a regular file and no link stands
-    there (guest/marker.py parses them); None for anything else."""
+    """The adoption marker at path in base64, opened as J5's read opens it (no link at its name, never waiting, a
+    regular file by fstat) and read to MARKER_MOST + 1 bytes; None for anything else, or past MARKER_MOST."""
     try:
-        if os.path.islink(path) or not os.path.isfile(path):
-            return None
-        with open(path, "rb") as handle:
-            return base64.b64encode(handle.read(MARKER_MOST + 1)).decode("ascii")
+        descriptor = os.open(path, MARKER_READING)
     except OSError:
         return None
+    try:
+        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+            return None
+        data = b""
+        while len(data) <= MARKER_MOST and (more := os.read(descriptor, MARKER_MOST + 1 - len(data))):
+            data += more
+    except OSError:
+        return None
+    finally:
+        os.close(descriptor)
+    return base64.b64encode(data).decode("ascii") if len(data) <= MARKER_MOST else None
 
 
 def _exists(path: str) -> bool:
