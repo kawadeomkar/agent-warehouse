@@ -1,7 +1,7 @@
 """control's later words at a controller's client (§16.11): unlock hands the passphrase, read hidden, to the key
 holder through the bridge's input channel; --update and --reboot ask the service for the updater's two requests; and
 --add-device asks for a single-use link, then makes and enrols an agent's or an editor's key here. Each of the three
-waits for a person's approval, asked again by its request_id until it is given."""
+waits for a person's approval, read until it is given, then asked again by its request_id, or until it expires."""
 
 from __future__ import annotations
 
@@ -28,6 +28,10 @@ SLOT: Final = "passphrase"
 INPUT: Final = "input"
 REQUEST_ID: Final = "request_id"
 REQUIRED: Final = "approval.required"
+READ: Final = "approval.read"
+APPROVAL: Final = "approval"
+APPROVED: Final = "approved"
+UNKNOWN_APPROVAL: Final = "approval.unknown"
 REUSED: Final = "request.reused"
 UNWRITTEN: Final = "enrolment.unwritten"
 ENROLMENT: Final = "enrolment."
@@ -57,11 +61,10 @@ UPDATER_LOST: Final = (
     "error: the controller {controller} asked its updater, and its answer was lost: what it did is not known here"
 )
 ONE: Final = "error: control takes one of unlock, --add-device, --update and --reboot at a time: nothing was asked"
-NOT_YET: Final = (
-    "error: that word of control is not built yet at a client of the controller {controller}: nothing was asked"
-)
 WAITS: Final = "Approval {approval} waits for a person on the controller {controller}'s page. Ctrl-C stops waiting."
 LEFT: Final = "Stopped waiting: nothing was done, and approval {approval} expires unsigned."
+LEFT_SIGNED: Final = "Stopped waiting: nothing was done, and approval {approval} expires unrun."
+EXPIRED: Final = "error: approval {approval} expired on the controller {controller} before it ran: nothing was done"
 UNASKED: Final = "Stopped before anything was asked of the controller: nothing was asked of it"
 MAY_RUN: Final = (
     "Stopped before the controller {controller} answered {act}: it was asked, and what it does is not known here."
@@ -73,7 +76,8 @@ ANSWER_LOST: Final = (
 )
 UPDATED: Final = "The controller {controller} runs release {release}."
 NOT_UPDATED: Final = (
-    "error: the controller {controller} runs release {release}, not {version}: its updater's journal says why"
+    "error: the controller {controller} runs release {release}, not {version}: the update did not take, or its updater"
+    " still waits; its journal says which"
 )
 SAID: Final = "The controller {controller}: {said}"
 HELD: Final = (
@@ -86,7 +90,10 @@ WHERE: Final = {
         "in this computer's browser (its tailnet node); the passkey it makes, here or on a phone through the browser,"
         " approves for {device}"
     ),
-    "computer": "on the computer to enrol as the device {device}; its enrolment is the controller's page's",
+    "computer": (
+        "on the computer to enrol as the device {device}, by the controller's enrolment of a computer, not its passkey"
+        " page"
+    ),
 }
 ADDED: Final = "The {kind} device {device} is enrolled; its key is {path}."
 UNWRITTEN_SAID: Final = "error: the {kind} device {device} is enrolled, but the controller wrote no key file ({said})"
@@ -114,10 +121,17 @@ Read = Callable[[], str | None]
 
 
 class _Stopped(Exception):
-    def __init__(self, approval: str | None, unread: bool) -> None:
+    def __init__(self, approval: str | None, unread: bool, signed: bool) -> None:
         super().__init__(approval)
         self.approval = approval
         self.unread = unread
+        self.signed = signed
+
+
+class _Expired(Exception):
+    def __init__(self, approval: str) -> None:
+        super().__init__(approval)
+        self.approval = approval
 
 
 def asked(
@@ -136,12 +150,9 @@ def asked(
     """control's word in values asked of controller, each line said on out or err: its exit status."""
     out, err = out or sys.stdout, err or sys.stderr
     named = {"controller": controller.controller}
-    given = [name for name in FIELDS if values.get(name) not in (None, False)]
+    given = [name for name in FIELDS if values.get(name) not in (None, False, "")]
     if len(given) != 1:
         print(ONE.format(**named), file=err)
-        return EXITS["refused"]
-    if given == [WORD] and values[WORD] != UNLOCK:
-        print(NOT_YET.format(**named), file=err)
         return EXITS["refused"]
     if given == [WORD]:
         return _unlock(controller, control_dir, opened or _input, read or _hidden, out, err)
@@ -160,9 +171,14 @@ def asked(
     except _Stopped as stopped:
         if stopped.unread:
             print(MAY_RUN.format(act=METHODS[word], **named), file=err)
+        elif stopped.approval is None:
+            print(UNASKED, file=err)
         else:
-            print(UNASKED if stopped.approval is None else LEFT.format(approval=stopped.approval), file=err)
+            print((LEFT_SIGNED if stopped.signed else LEFT).format(approval=stopped.approval), file=err)
         return EXITS["cancelled"]
+    except _Expired as expired:
+        print(EXPIRED.format(approval=expired.approval, **named), file=err)
+        return EXITS["refused"]
     except transport.Skewed as skewed:
         print(skewed, file=err)
         return EXITS["refused"]
@@ -272,8 +288,8 @@ def _hidden() -> str | None:
 
 
 class _Acting:
-    """One act asked with its request_id: asked again while it waits for its approval, and on a new connection where
-    one ends, until RECONNECT passes with none."""
+    """One act asked with its request_id: while it waits, its approval read until approved, then the act asked again;
+    on a new connection where one ends, until RECONNECT passes with none."""
 
     def __init__(
         self,
@@ -307,37 +323,46 @@ class _Acting:
             self.sleep(POLL)
 
     def act(self, method: str, params: Mapping[str, object]) -> object:
-        """The act's answer; None where a connection ended once it was asked and its repeat is a request spent."""
+        """The act's answer; None where a connection ended once it was asked and its repeat is a request spent;
+        _Expired where the approval it waits for expires or another is named."""
         approval: str | None = None
-        lost = unread = False
+        lost = unread = signed = False
         try:
             session = self.open()
         except KeyboardInterrupt:
-            raise _Stopped(None, False) from None
+            raise _Stopped(None, False, False) from None
         while True:
+            asking = approval is None or signed
             try:
-                return session.call(method, params)
+                if asking:
+                    return session.call(method, params)
+                signed = _field(session.call(READ, {APPROVAL: approval}), "state") == APPROVED
             except transport.Answered as answered:
-                unread = False
                 if answered.code == REUSED and lost:
                     return None
-                if answered.code != REQUIRED:
+                if approval is not None and answered.code in (UNKNOWN_APPROVAL, REQUIRED):
+                    if answered.facts.get(APPROVAL) != approval:
+                        raise _Expired(approval) from None
+                    signed = False
+                elif answered.code != REQUIRED:
                     raise
-                if answered.facts.get("approval") != approval:
-                    approval = answered.facts.get("approval")
+                else:
+                    approval = answered.facts.get(APPROVAL)
                     print(WAITS.format(approval=approval, controller=self.controller.controller), file=self.err)
+                unread = False
             except transport.Lost:
-                lost = unread = True
+                if asking:
+                    lost = unread = True
                 self.drop()
             except KeyboardInterrupt:
                 self.drop()
-                raise _Stopped(approval, True) from None
+                raise _Stopped(approval, asking or unread, signed) from None
             try:
-                if not lost or self.session is not None:
+                if self.session is not None:
                     self.sleep(POLL)
                 session = self.open()
             except KeyboardInterrupt:
-                raise _Stopped(approval, unread) from None
+                raise _Stopped(approval, unread, signed) from None
 
     def drop(self) -> None:
         if self.session is not None:
