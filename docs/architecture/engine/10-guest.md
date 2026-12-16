@@ -195,13 +195,15 @@ folder, a `.bashrc` that prints, the states equal to `found.py`'s records of sta
 layer-2 step that asks whether Claude is signed in, in a Python of its own, with no Ansible loaded.
 
 **An adopted machine's marker** (card J5). A machine the person lists is adopted, never owned, and says so in one
-file, `/var/lib/agent-warehouse/adopted`: exactly three lines, each ending in a newline, `adopted as <name> on
-<YYYY-MM-DD>`, `fleet=<id>` and `controller=none` or `controller=<id>`, printable ASCII, at most 4096 bytes.
-`lib/claude_vm/guest/marker.py`'s `render(name, date, fleet)` makes it, `controller=none` always (the base's; the add-on
-writes a controller's ID); `parse(data)` reads it with `fullmatch` and `lib/claude_vm/schema/patterns.py`'s patterns -
-the name as a VM's (`vm_name`), the day (`date`), each ID a UUID in its lowercase canonical form (`fleet_id`) - and gives
-its two fields, `Fields(fleet, controller)`, the first line being information alone, or `Unreadable("content")` for any
-other bytes: the one line the branch `feat/machines` wrote, and a newer release's marker this one cannot parse, among
+file, `/var/lib/agent-warehouse/adopted`: three lines, each ending in a newline, `adopted as <name> on
+<YYYY-MM-DD>`, `fleet=<id>` and `controller=none` or `controller=<id>`, and a fourth, `configured=<YYYY-MM-DD>`, once
+its first whole configure in that fleet succeeded (card J7e, 16.4), printable ASCII, at most 4096 bytes.
+`lib/claude_vm/guest/marker.py`'s `render(name, date, fleet, configured)` makes it, `controller=none` always (the base's;
+the add-on writes a controller's ID); `parse(data)` reads it with `fullmatch` and `lib/claude_vm/schema/patterns.py`'s
+patterns - the name as a VM's (`vm_name`), the day (`date`), each ID a UUID in its lowercase canonical form (`fleet_id`),
+the fourth line's day a real one - and gives its two fields, `Fields(fleet, controller)`, with the days of its first
+and fourth lines beside them (`adopted`, `configured`; equality leaves them out), the first line being information
+alone, or `Unreadable("content")` for any other bytes: the one line the branch `feat/machines` wrote, and a newer release's marker this one cannot parse, among
 them. Either carries the SHA-256 of the bytes it was read from (`digest`, card J6a's), which its equality leaves out:
 the token a decision is made on (16.4), so that a marker changed after its question never matches it. It is read, written and removed by three verbs of the helper, `lib/claude_vm/guest/helper/marker.py`, sent by
 `remote.py`'s `helper` alone, with its bounds and its `sudo` rule, under a wall clock of 20 seconds (`LIMITS`); the

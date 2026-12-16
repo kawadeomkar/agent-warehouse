@@ -105,6 +105,10 @@ WHOLE_FIRST = (
     " was not taken into this fleet and nothing was changed on it. {line} adopts it and configures it whole; --tags"
     " then configures a part of it again."
 )
+UNFINISHED = (
+    "{name}: --tags configures only the parts it names, and no whole configure of it has yet succeeded in this fleet,"
+    " so nothing was changed on it. {line} configures it whole; --tags then configures a part of it again."
+)
 KEY = (
     "Its SSH host key, as it answered this run, is {kind} {fingerprint}{own}. A yes files that key under {identity} in"
     " {path}, and every later connection to it is checked against it.\n"
@@ -507,9 +511,9 @@ def _asked(asked: Asked) -> adoption.Asked:
 async def adopting(ctx: Context, host: fleet.Host, asked: Asked) -> Adopting | None:
     """Each listed machine the run names read for its marker and decided (adoption.decide) before anything changes on
     any, one with no key filed, or a key ssh refused (_rekeyed), by a first use at a terminal alone (_first), whose key
-    a question shows and a yes files; layer 1's base read before a question or a write; at a terminal no as Enter's
-    answer, or the name's (_typed); a y, --adopt or the name says its line and writes its marker, but beside a --tags
-    of fewer than the six parts (WHOLE_FIRST); one not reached is named and skipped; None for none listed (§16.4)."""
+    a question shows and a yes files; layer 1's base read first; at a terminal no as Enter's answer, or the name's
+    (_typed); a y, --adopt or the name writes its marker, but beside a --tags of fewer than the six parts (WHOLE_FIRST),
+    refusing an unfinished one too (UNFINISHED); one not reached is named and skipped; None for none listed (§16.4)."""
     import asyncio
     import datetime
 
@@ -606,10 +610,12 @@ async def adopting(ctx: Context, host: fleet.Host, asked: Asked) -> Adopting | N
                 report.say(ctx, target.identity, "vm", STALE.format(name=target.name), "")
                 read, given = now, way
         decision = adoption.decide(fleet_id, read, given, machine=target.name)
-        if decision.outcome is ADOPTED and asked.configuring.parts != configure.CONFIGURE_ROLES:
-            whole = {"names": [target.name], "adopt": True}
-            text = said(WHOLE_FIRST, {"name": target.name, "line": Line("deploy", whole, host_flag="")})
-            text = claims.given_again(text, asked.configuring.asked)
+        unfinished = decision.outcome is adoption.Outcome.CHANGE and marker.unfinished(fleet_id, read)
+        if (decision.outcome is ADOPTED or unfinished) and asked.configuring.parts != configure.CONFIGURE_ROLES:
+            whole = {"names": [target.name], **({} if unfinished else {"adopt": True})}
+            sentence = UNFINISHED if unfinished else WHOLE_FIRST
+            filled = said(sentence, {"name": target.name, "line": Line("deploy", whole, host_flag="")})
+            text = claims.given_again(filled, asked.configuring.asked)
             report.say(ctx, target.identity, "vm", text, line("deploy", whole, refused=False, host_flag=""))
             ctx.emit("end", target.identity, text, outcome="failed")
             refused = adoption.Outcome.REFUSE, adoption.Question.REFUSED, text, EXITS["machine_refused"]

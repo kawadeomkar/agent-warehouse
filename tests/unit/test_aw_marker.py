@@ -1,6 +1,6 @@
-"""The adoption marker: its three lines, and its read, write and remove by the helper's verbs marker-read, marker-write
-and marker-remove (lib/claude_vm/guest/marker.py and guest/helper/marker.py; docs/architecture/engine/10-guest.md
-§16.10).
+"""The adoption marker: its three lines, the fourth that says its first whole configure succeeded (card J7e), and its
+read, write and remove by the helper's verbs marker-read, marker-write and marker-remove (lib/claude_vm/guest/marker.py
+and guest/helper/marker.py; docs/architecture/engine/10-guest.md §16.10).
 
 The verbs run as the test's own account against a folder of the test's own that stands for `/`, the expected owner the
 account itself (marker.py's `stand_in`, which no code of the product passes): in this process where a table holds the
@@ -162,6 +162,35 @@ def test_parse_takes_the_three_lines_alone_and_anything_else_is_content() -> Non
         assert marker.parse(data) == marker.Unreadable(marker.CONTENT), data[:80]
     with pytest.raises(TypeError):
         marker.parse(MARKER.decode())  # type: ignore[arg-type]
+
+
+def test_a_fourth_line_says_the_first_whole_configure_and_a_marker_of_this_fleet_without_it_is_unfinished() -> None:
+    # Card J7e: render's configured day is the fourth line, parse gives both days beside the two fields, which alone
+    # are compared; any other fourth line, or a day off the calendar, is content; unfinished is this fleet's marker,
+    # controller=none, with no fourth line, whoever wrote it.
+    done = datetime.date(2026, 12, 9)
+    four = marker.render("alpha", DAY, FLEET, configured=done)
+    assert four == MARKER + b"configured=2026-12-09\n"
+    read = marker.parse(four)
+    assert read == marker.Fields(FLEET, marker.NONE) and (read.adopted, read.configured) == (DAY, done), read
+    assert marker.parse(MARKER).configured is None and marker.parse(MARKER).adopted == DAY
+    for data in (
+        MARKER + b"configured=2026-12-32\n",
+        MARKER + b"configured=2026-12-9\n",
+        MARKER + b"configured=\n",
+        MARKER + b"configured=2026-12-09 \n",
+        MARKER + b"finished=2026-12-09\n",
+        MARKER + b"configured=2026-12-09\nconfigured=2026-12-09\n",
+        MARKER[:-1] + b"\nconfigured=2026-12-09",
+    ):
+        assert marker.parse(data) == marker.Unreadable(marker.CONTENT), data
+    with pytest.raises(ValueError, match=r"\Aa marker "):
+        marker.render("alpha", DAY, FLEET, configured="2026-12-09")  # type: ignore[arg-type]
+    other = marker.render("alpha", DAY, OTHER_FLEET)
+    named = MARKER.replace(b"controller=none", f"controller={CONTROLLER}".encode())
+    cases = {MARKER: True, four: False, other: False, named: False, b"": False}
+    assert {data: marker.unfinished(FLEET, marker.parse(data)) for data in cases} == cases
+    assert not marker.unfinished(FLEET, marker.Absent()) and not marker.unfinished(FLEET, marker.NotReached("x"))
 
 
 # ---------------------------------------------------------------- the verbs, read ----

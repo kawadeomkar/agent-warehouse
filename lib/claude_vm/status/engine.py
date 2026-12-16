@@ -477,7 +477,7 @@ class Run:
         wanted = vm_found.parts_wanted(self.sections if sections is None else sections)
         # The VM user's keys go with the access section: aw status's settings alone ask them (cli/status_inputs.py).
         wanted |= {"keys"} if "access" in self.sections else set()
-        asked = {k: v for k, v in vm_settings["asked"].items() if k in wanted or k in ("user", "limit")}
+        asked = {k: v for k, v in vm_settings["asked"].items() if k in wanted or k in ("user", "limit", "adopted")}
         if "system" in asked:
             asked["system"] = {**asked["system"], "known": self.known.get(key) or {}}
             if "system" not in vm_found.parts_wanted(self.sections):

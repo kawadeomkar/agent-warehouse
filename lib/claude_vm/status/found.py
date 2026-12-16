@@ -11,11 +11,14 @@ Nothing here reads or writes anything.
 
 from __future__ import annotations
 
+import base64
+import binascii
 import json
 import os
 import re
 from collections.abc import Callable, Collection
 
+from ..guest import marker
 from ..guest.keys import file_word
 from ..proxmox import tailnet_ipv4
 from ..text import one_line, plain_text
@@ -410,4 +413,18 @@ def ssh_found(
     # aw status's alone (cli/status_inputs.py asks it).
     if "keys" in user:
         found["keys"] = _part(user, "keys", keys_found, unread) or {"unread": unread.pop("keys")}
+    if "adopted" in user:
+        found["unfinished"] = unfinished(user["adopted"], str(settings.get("fleet_id") or ""))
     return found
+
+
+def unfinished(encoded: object, fleet: str) -> bool:
+    """Whether the marker the probe read of a listed machine (its bytes in base64) is fleet's and names no first whole
+    configure (guest/marker.py's unfinished): false for none, and for anything it cannot be read as."""
+    if not isinstance(encoded, str) or not fleet:
+        return False
+    try:
+        data = base64.b64decode(encoded.encode("ascii"), validate=True)
+    except (UnicodeEncodeError, binascii.Error):
+        return False
+    return marker.unfinished(fleet, marker.parse(data))

@@ -736,10 +736,16 @@ def _drift_item(vm: Part, drift: Part, settings: Part) -> Record | None:
 
 def _vm_items(vm: Part, settings: Part, live: bool) -> list[Record]:
     """The attention items of one VM, from what was read of it; of a machine read over SSH alone, which has no Proxmox
-    half, its alias's alone (_unaliased)."""
+    half, its alias's (_unaliased) and that its marker names no whole configure yet (status/found.py's unfinished)."""
     items: list[Record] = []
     if vm.get("kind") == "machine":
-        return _unaliased(vm, settings)
+        items = _unaliased(vm, settings)
+        if vm.get("unfinished"):
+            from ..schema import printer
+
+            deploy = printer.line("deploy", {"names": [str(vm.get("name"))]}, refused=False, host_flag="")
+            _add(items, str(vm.get("name")), "todo", _for_machine("unfinished"), deploy)
+        return items
     name = vm.get("name") or f"VMID {vm.get('vmid')}"
     # With more than one host, what ends each aw line, so that pasted later it reaches this host's VM.
     on = _host_flag(settings)
@@ -922,6 +928,7 @@ MACHINE_LINES: dict[str, str] = {
     "changed_way": "find out which first. If {name}'s host keys are new: {way}",
     "restart": "restart it",
     "restart_busy": "restart it once they are done",
+    "unfinished": "no deploy of it in this fleet has yet run every part, so a deploy with --tags refuses it",
 }
 
 
@@ -1330,6 +1337,7 @@ def _listed_machine(vm: Record, parts: Part, ssh_wanted: bool, live: bool) -> Re
         mem_used=memory["total"] - memory["available"] if counted else None,
         mem_total=memory["total"] if counted else None,
         mem_source="guest",
+        unfinished=bool((ssh or {}).get("unfinished")),
     )
     return vm
 

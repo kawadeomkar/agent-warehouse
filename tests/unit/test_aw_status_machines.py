@@ -14,6 +14,7 @@ is 0, or 2 where a machine is unread, and nothing is written but the status cach
 from __future__ import annotations
 
 import base64
+import datetime
 import json
 import os
 import re
@@ -39,6 +40,7 @@ from claude_vm.engine import configure
 from claude_vm.fleet import hosts, paths, sealed, vaultkey
 from claude_vm.fleet import record as fleet_record
 from claude_vm.guest import keys as guest_keys
+from claude_vm.guest import marker
 from claude_vm.runs import children
 from claude_vm.secret import Secret
 from claude_vm.ssh import runner
@@ -202,7 +204,8 @@ def test_a_machine_is_read_by_the_probe_under_its_identity_and_one_not_keyed_is_
     key is filed. The run's exit is the report's: nas unread. Card J19: a key line of pi's authorized_keys2 that no list
     names is said by its fingerprint and file, in one line with deploy --remove-key's form, every file as it was. Card
     J19a: read as its account alone, pi's sshd does not say which files it reads, so the third its sshd_config names is
-    not read, and the line says only the two default files were."""
+    not read, and the line says only the two default files were. Card J7e: pi's marker, this fleet's with no configured
+    line, is read by the probe as its account and said unfinished, with aw deploy pi."""
     pi = machine(tmp_path / "machines", "pi", account="me", sudo_password=PASSWORD)
     nas = machine(tmp_path / "machines", "nas")
     _listed(pi, nas, ports={"pi": 2222})
@@ -215,6 +218,11 @@ def test_a_machine_is_read_by_the_probe_under_its_identity_and_one_not_keyed_is_
     (pi.home / ".ssh" / "third").write_text(f"{_made_up_key()} unseen\n")
     before = {path.name: (path.read_bytes(), path.stat().st_mtime_ns) for path in (pi.home / ".ssh").iterdir()}
     where = paths.home(REPO)
+    ours = fleet_record.read(where)
+    assert ours is not None
+    adopted = pi.directory / "slash" / marker.PATH.lstrip("/")
+    adopted.parent.mkdir(parents=True)
+    adopted.write_bytes(marker.render("pi", datetime.date(2026, 12, 16), ours.fleet))
     sealed.put(where, vaultkey.open(where, key_file="", key_command=()), "vm_password", Secret(PASSWORD))
     first = ssh_stand_in(tmp_path / "ssh", [pi, nas])
     ran = _aw(made, home, tmp_path, "--json", "--only", "access,sign-ins,system,work", first=first)
@@ -264,6 +272,9 @@ def test_a_machine_is_read_by_the_probe_under_its_identity_and_one_not_keyed_is_
         and "deploy pi --only configure --remove-key <" in (named["text"])
     ), named
     assert (pi.directory / "sshd.log").read_text().splitlines()[:2] == ["-T", "-C"]
+    [left] = [item for item in report["attention"] if item["vm"] == "pi" and "every part" in item["text"]]
+    assert left["level"] == "todo" and left["command"].endswith("/aw deploy pi") and read["unfinished"] is True, left
+    assert rows["nas"]["unfinished"] is False, rows["nas"]
     after = {path.name: (path.read_bytes(), path.stat().st_mtime_ns) for path in (pi.home / ".ssh").iterdir()}
     assert after == before
 
@@ -468,6 +479,11 @@ LINES = {
         "waits for a reboot",
         "restart it once they are done",
     ),
+    "unfinished": (
+        {"reached": True, "unfinished": True},
+        "no deploy of it in this fleet has yet run every part, so a deploy with --tags refuses it",
+        "aw deploy pi",
+    ),
     "security": (
         {"reached": True, "system": {"security": 2}},
         "2 security upgrades",
@@ -484,6 +500,31 @@ def test_a_machine_s_lines_name_its_own_account_and_port_never_proxmox_or_a_conf
     [said] = [item for item in report["attention"] if item["vm"] == "pi"]
     assert words in said["text"] and said["command"] == command, said
     assert not {"Proxmox", "configure", "dev@", "VM"} & set(f"{said['text']} {said['command']}".split()), said
+
+
+def test_a_listed_machine_s_marker_is_unfinished_only_where_it_is_this_fleet_s_and_names_no_whole_configure() -> None:
+    # Card J7e: what the probe read of the marker (its bytes in base64, or None) against this fleet's ID, through
+    # found.py's unfinished, which ssh_found hands a listed machine's part; a VM's settings name no fleet_id.
+    mine, other = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b", "0b9e8d7c-6f5a-4b3c-9d2e-1f0a9b8c7d6e"
+    day = datetime.date.today()
+    three = marker.render("pi", day, mine)
+
+    def coded(data: bytes) -> str:
+        return base64.b64encode(data).decode("ascii")
+
+    cases = [
+        (coded(three), mine, True),
+        (coded(marker.render("pi", day, mine, configured=day)), mine, False),
+        (coded(marker.render("pi", day, other)), mine, False),
+        (coded(three), "", False),
+        (coded(b"adopted"), mine, False),
+        ("not base64!", mine, False),
+        (None, mine, False),
+    ]
+    assert [found.unfinished(encoded, fleet) for encoded, fleet, _ in cases] == [each for *_, each in cases]
+    settings = {"fleet_id": mine, "claude": {}, "github": {}, "tailscale": {}, "projects_dir": "", "vpn": "off"}
+    part = found.ssh_found({"user": {"adopted": coded(three)}, "root": {}}, settings, "pi", "pi", (), False)
+    assert part["unfinished"] is True, part
 
 
 def test_a_machine_s_keys_lines_name_its_configure_as_a_vm_s_do() -> None:

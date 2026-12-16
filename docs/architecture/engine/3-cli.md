@@ -690,17 +690,24 @@ SSH config that records the listed machines' origin and this fleet's ID, as `eng
 the lines that say ssh to the machine name it (`ssh -t pi ...`, its gh line too), since it carries the identity, its key
 file and the computer's own route, which `<account>@<address>` does not; the ACCESS row names it as a VM's; and one
 reached with none, the aliases on, is said with its own aliases' line, `deploy <machine> --only ssh-config`, which
-opens no host and says why where it cannot write the block. Status reads no adoption marker, so a machine's role
-lines name its whole configure (`deploy <machine> --only configure`), never `--tags`, which on a machine not adopted
-would adopt it and run one role alone. A read with no Proxmox host lands a fleet with no template (`status_fleet`'s
+opens no host and says why where it cannot write the block. Status's read of the adoption marker (below) says only
+whether it is unfinished, so a machine's role lines name its whole configure (`deploy <machine> --only configure`),
+never `--tags`, which on a machine not adopted, or adopted and unfinished, is refused. A read with no Proxmox host lands a fleet with no template (`status_fleet`'s
 `hostless`), so no STORAGE line says one; and the ACCESS table's LAN column is as wide as its longest address and two
 spaces, at most 17 (an IPv4 address and two), so a 15-character address never runs into the next and a row stays
-within the report's 100 columns: a longer host name is cut with `…`, two spaces still before the next column. `tests/unit/test_aw_status_machines.py` holds it: the fleet's report
+within the report's 100 columns: a longer host name is cut with `…`, two spaces still before the next column. The probe
+reads its adoption marker as its account (`lib/claude_vm/guest/helper/status_probe.py`'s `adopted`: a regular file at
+`/var/lib/agent-warehouse/adopted`, never through a link, its first 4097 bytes), asked of a listed machine alone;
+`status/found.py`'s `unfinished` parses them with `guest/marker.py`'s `parse` and `unfinished`, against this fleet's ID
+(`fleet_id`, from `fleet.json`), and a marker of this fleet that names no first whole configure (card J7e, 16.4) is one
+line to do, `MACHINE_LINES`' `unfinished` with its `aw deploy <name>`. The read decides nothing: deploy reads the marker
+again by J5's helper.
+`tests/unit/test_aw_status_machines.py` holds it: the fleet's report
 with one machine added, aw's own with none listed but for the machine's row, a machine read under its identity, strict
 options first and no password though the vault holds one, beside one never dialled; one read with Proxmox's listing
 refused, and none where the pool lists its name; two hosts and one machine read once; no request to the fake where no
-host is read, exit 0, or 2 where a machine is unread, and nothing written but the status cache; and each of a machine's
-own lines, the floor's among them.
+host is read, exit 0, or 2 where a machine is unread, and nothing written but the status cache; an unfinished marker's
+line through the program; and each of a machine's own lines, the floor's and the unfinished marker's among them.
 
 **The agents' tools: `cli/mcp_backend.py`.** The backend of the agents' server
 ([§7.12](../custom-code.md#712-libclaude_vmmcp--the-agents-servers-parts)), whose 2.x backend over the recipes K27

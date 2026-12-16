@@ -37,10 +37,10 @@ from aw_kit import imports_of, run_aw
 from aw_machine import SSH_FOLDER
 from fleet_fixture import ENGINE_POOL, mark_pool, refusing_ssh, with_port
 from harness import REPO, _pve
+from test_aw_adopt import _four, _play, made, worker_fleet  # noqa: F401
 from test_aw_adopt import _given as _adopt_given
 from test_aw_adopt import _listed as _adopt_listed
 from test_aw_adopt import _no_terminal as _adopt_deploy
-from test_aw_adopt import _play, _three, made, worker_fleet  # noqa: F401
 from test_aw_engine_init import _due, _given, _home, _init, fake, pki, secret_file, short_home  # noqa: F401
 from test_aw_fleet_import import _imported, _snapshot, lab  # noqa: F401
 from test_aw_status_pool import FLEET as STATUS_FLEET
@@ -393,5 +393,5 @@ def test_a_comment_changed_by_hand_is_said_by_status_and_init_check_and_a_machin
     ran, said = _adopt_deploy(made, _adopt_given({"pi": pi}, _play(tmp_path)), "--adopt", "pi")
     assert ran.returncode == EXITS["done"], said[-3000:]
     assert len(harness._pve_requests(made.directory)) == sent
-    assert (pi.directory / "slash" / marker.PATH.lstrip("/")).read_bytes() == _three("pi", fleet.fleet)
+    assert (pi.directory / "slash" / marker.PATH.lstrip("/")).read_bytes() == _four("pi", fleet.fleet)
     assert record.path(where).read_bytes() == kept

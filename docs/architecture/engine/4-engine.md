@@ -914,9 +914,20 @@ in this fleet is whole (card J7d, review 526): an adoption or a take beside `--t
 which only `--adopt` can be since `--tags` makes the run a configure that asks nothing, is refused (3) before its
 write, naming `aw deploy <name> --adopt` and saying that the line leaves out the run's `--set` values
 (`claims.given_again`, review 528), so no marker is written by a run that leaves out a part of its first configure; a
-machine whose marker names this fleet runs the parts `--tags` names, as a VM does. A machine whose marker names a
-control VM, or cannot be read, is refused before that, as `--adopt` refuses it anywhere. `--check` beside `--tags`
-lists, in the question it says a terminal would ask, what the whole configure changes, the only one that adopts. A machine the start stops
+machine whose marker names this fleet runs the parts `--tags` names, as a VM does, once its marker says a whole
+configure of it succeeded (card J7e). A machine whose marker names a control VM, or cannot be read, is refused before
+that, as `--adopt` refuses it anywhere. `--check` beside `--tags` lists, in the question it says a terminal would ask,
+what the whole configure changes, the only one that adopts. The marker is written first, so that a write refused
+changes nothing, and the run's whole configure can still fail after it (layer 1, a part, the template step of a run
+that names a VM too, or the run stopped between the write and the configure): `Configuring._finished`, once a
+configure ran every part on a machine the start read unfinished (`marker.unfinished`: this fleet's, `controller=none`,
+no `configured=` line), reads the marker again and, where `decide` still changes it, writes it again with
+`configured=<day>`, as a VM's record takes `finished` only from a configure that ran all six parts; a read or a write
+that fails there fails the machine, naming `aw deploy <name>`. A marker of this fleet without that line is an
+unfinished adoption, whoever wrote it (a run before the line existed included: there is no migration), and `--tags`
+beside it is refused (3) as beside an adoption (`UNFINISHED`, naming `aw deploy <name>`, which configures it whole,
+through `claims.given_again` too), so no road runs part of a configure on a machine whose first whole configure has
+not succeeded; status says it (16.3). A machine the start stops
 (refused, not reached, or its write failed) has its end, failed, so that the run's summary counts it. What was decided
 (`Decided`: the fleet, each marker as read, how each was asked) goes with the run, and every later changing read keeps
 only what it changes or adopts (`adoption.kept`, which keeps every VM): the decision is made once, at the start, so a
@@ -934,9 +945,13 @@ though the rest went on.
 `tests/unit/test_aw_adopt.py` holds it on F30's stand-in machine, listed: from a shell, a question stopped and killed
 ends 143 with its lock free, Enter refuses, `y` adopts and configures in one command, and for another fleet's machine
 the same stop, Enter and a `y` leave it, its name piped asks nothing, and its name typed takes and configures it; with no
-terminal a piped `y` is none, `--adopt` adopts, a second deploy asks nothing, `--adopt` beside `--tags` is refused
-and an adopted machine's `--tags` runs that part alone; and in its process `--adopt` beside `--tags` on no marker,
-another fleet's and this fleet's, with five parts and with six, and `--check` beside it, `--adopt`'s four markers, two fleets taking one machine in turn, each answer to the typed name's question and a marker changed while
+terminal a piped `y` is none, `--adopt` adopts and its marker says it finished, a second deploy asks nothing and writes
+nothing, `--adopt` beside `--tags` is refused and an adopted machine's `--tags` runs that part alone; an adoption whose
+layer 1 fails stays marked and unfinished, `--tags` refused on it naming `aw deploy pi`, which finishes it; and in its
+process `--adopt` beside `--tags` on no marker, another fleet's and this fleet's, with five parts and with six, an
+unfinished marker refused, and `--check` beside it, a run whose template step fails and one stopped after the marker's
+write each leaving it unfinished, `--adopt`'s four markers, two fleets taking one machine in turn, each answer to the
+typed name's question and a marker changed while
 either question waits, an agent's run and `--adopt`
 refused what only the name takes, and a second account's fleet told that taking the machine takes it from the first.
 

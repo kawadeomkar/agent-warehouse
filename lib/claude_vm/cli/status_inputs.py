@@ -40,7 +40,7 @@ from claude_vm.fleet import machines as machines_file
 from claude_vm.fleet import opened as opened_hosts
 from claude_vm.fleet import record as fleet_record
 from claude_vm.guest import keys as guest_keys
-from claude_vm.guest import states
+from claude_vm.guest import marker, states
 from claude_vm.guest.layer2 import claude_settings, remote_control
 from claude_vm.hosts import model
 from claude_vm.pve import template
@@ -409,6 +409,7 @@ def _vm(
                 "marker": f"{TAILSCALE_DIR}/tailscale-installed",
                 "joined": f"{TAILSCALE_DIR}/tailscale-joined",
             },
+            **({"adopted": marker.PATH} if listed else {}),
         },
     }
 
@@ -555,8 +556,8 @@ def listed(
 ) -> dict[str, Any]:
     """What aw status reads the machines machines.yml lists by (cli/status_pool.py's Listed): each one, of names alone
     where names are given (in any case), known as a VM is, reached at its own address, port and account with its host
-    key checked under its identity alone, with its alias of the fleet fleet_id, if any; or machines.yml's refusal in
-    their place. No secret is held against one."""
+    key checked under its identity alone, with its alias of the fleet fleet_id, if any, and its marker read for that
+    fleet; or machines.yml's refusal in their place. No secret is held against one."""
     known_hosts, control_dir = _known_hosts(environ), str(paths.control_dir(environ))
     given: dict[str, Any] = {"home": fleet, "known_hosts": known_hosts, "machines": [], "refused": ""}
     try:
@@ -580,6 +581,7 @@ def listed(
         held = f"{checks.vm_ssh_args('', known_hosts)} -o HostKeyAlias={identity}"
         alias = machine.name in aliased if own["claude_ssh_config"].value is True else None
         vm = _vm(own, machine.name, str(hostname), "", {}, listed=True, alias=machine.name if alias else "")
+        vm = {**vm, "fleet_id": fleet_id}
         rows.append(
             {
                 "name": machine.name,

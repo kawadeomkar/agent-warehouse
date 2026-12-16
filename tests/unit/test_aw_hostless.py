@@ -30,7 +30,7 @@ import pytest
 from aw_kit import AW, SWAPPED, _run, environment, nested_aw, run_aw
 from aw_machine import SSH_FOLDER, Machine, layer1_host, machine, ssh_stand_in
 from live_kit import ESCAPES
-from test_aw_adopt import OWNER, _play, _three, made, worker_fleet  # noqa: F401
+from test_aw_adopt import OWNER, _four, _play, made, worker_fleet  # noqa: F401
 from test_aw_adopt import _given as _adopt_given
 from test_aw_adopt import _listed as _adopt_listed
 from test_aw_adopt import _no_terminal as _adopt_deploy
@@ -306,7 +306,7 @@ def test_one_machine_and_no_host_pass_init_check_and_a_deploy_of_the_machine(fak
     assert "ok pi: answers, its host key the one filed here ok pi: sudo asks nothing note pi: it carries no" in said
     ran, said = _swapped(given, first, "deploy", "--adopt", "pi")
     assert ran.returncode == EXITS["done"], said[-3000:]
-    assert (pi.directory / "slash" / marker.PATH.lstrip("/")).read_bytes() == _three("pi", fleet_id)
+    assert (pi.directory / "slash" / marker.PATH.lstrip("/")).read_bytes() == _four("pi", fleet_id)
     assert all((pi.home / TOUCHED.format(part=part)).exists() for part in configure.SYSTEM_PARTS), said
     assert len(fake.calls()) == sent
 
@@ -347,7 +347,7 @@ def test_a_fleet_with_a_host_refuses_machines_and_a_machine_s_runs_send_proxmox_
     assert {path: path.read_bytes() for path in kept} == kept
     ran, said = _adopt_deploy(made, _adopt_given({"pi": pi}, _play(tmp_path)), "--adopt", "pi")
     assert ran.returncode == EXITS["done"], said[-3000:]
-    assert (pi.directory / "slash" / marker.PATH.lstrip("/")).read_bytes() == _three("pi", _fleet_id(where))
+    assert (pi.directory / "slash" / marker.PATH.lstrip("/")).read_bytes() == _four("pi", _fleet_id(where))
     ran = run_aw("status", "pi", "--json", "--only", "system", home=made.home, first_on_path=first, timeout=180)
     report = json.loads(ran.stdout)
     assert ran.returncode == report["exit"] == 0 and [vm["name"] for vm in report["vms"]] == ["pi"], ran.stderr

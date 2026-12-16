@@ -454,6 +454,7 @@ def test_a_fuzzed_marker_parses_as_fields_only_where_it_renders_back_to_its_own_
         parsed += 1
         words = data.split(b"\n", 1)[0].decode("ascii").split(" ")
         again = f"adopted as {words[2]} on {words[4]}\nfleet={read.fleet}\ncontroller={read.controller}\n".encode()
+        again += f"configured={read.configured.isoformat()}\n".encode() if read.configured else b""
         assert again == data
     assert parsed >= 8
 

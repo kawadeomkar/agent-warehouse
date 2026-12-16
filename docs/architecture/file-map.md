@@ -291,7 +291,7 @@ lib/claude_vm/guest/              inside a machine: the helper, the system layer
                                   reader.py, the add-on's: the read job's key on a machine, an adopted machine's gate
                                   and a VM's held probe through sudo -n, their lines and sudoers rule, and what a read
                                   sends to either (L14);
-                                  marker.py, a machine's adoption marker: its three lines, and its read, write and
+                                  marker.py, a machine's adoption marker: its lines, and its read, write and
                                   remove by the helper's verbs in helper/marker.py; keylines.py, an account's key
                                   lines on a machine, listed by fingerprint and removed by key, by the helper's
                                   verbs in helper/keylines.py and helper/keylines_read.py, its reading half;

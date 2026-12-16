@@ -25,17 +25,19 @@ the name piped asks nothing, and the name typed takes and configures it. With no
 input is no yes, nothing changes and the machine has its end; --adopt adopts and configures; a second deploy asks
 nothing and writes no marker; and a marker write that fails and a machine not reached are each named, ended and not
 configured, each locked as a listed machine. Card J7d: --adopt beside --tags adopts and takes nothing, in this process
-and once through the program, and an adopted machine's --tags runs that part alone. In this process at a terminal (J8):
-a machine with no key filed is reached by a first use whose key's fingerprint each question shows beside the person's
-own known_hosts, and a y alone files it (and the vault keeps it, which a second computer's run takes); a no and a failed
-read file nothing; this fleet's marker, and --adopt, ask for the key alone; layer 1's base refuses before any question.
-A changed key is asked at a terminal with both keys shown, a y alone putting the new one in place of the old in the file
-and the vault; every other road keeps the old and says one line, the configure step's reach too. With no terminal, an
-unkeyed machine is never dialled. Through `aw deploy pi`, the fingerprint is shown and filed on the y; the key-only
-question and a changed key's, stopped and killed, end 143 (a run that does not fails at once), and the changed key's y
-replaces it and configures pi. deploy --check of a listed name (J8a), in this process and once through the program, is
-an adoption's dry run: each question a terminal would be asked, said whole with its key's fingerprint, and nothing filed
-or written.
+and once through the program, and an adopted machine's --tags runs that part alone. Card J7e: a whole configure writes
+the marker's configured line; an adoption whose layer 1 fails, whose template step fails or that is stopped after its
+write is left unfinished, and --tags is refused on it until a whole deploy finishes it. In this process at a terminal
+(J8): a machine with no key filed is reached by a first use whose key's fingerprint each question shows beside the
+person's own known_hosts, and a y alone files it (and the vault keeps it, which a second computer's run takes); a no and
+a failed read file nothing; this fleet's marker, and --adopt, ask for the key alone; layer 1's base refuses before any
+question. A changed key is asked at a terminal with both keys shown, a y alone putting the new one in place of the old
+in the file and the vault; every other road keeps the old and says one line, the configure step's reach too. With no
+terminal, an unkeyed machine is never dialled. Through `aw deploy pi`, the fingerprint is shown and filed on the y; the
+key-only question and a changed key's, stopped and killed, end 143 (a run that does not fails at once), and the changed
+key's y replaces it and configures pi. deploy --check of a listed name (J8a), in this process and once through the
+program, is an adoption's dry run: each question a terminal would be asked, said whole with its key's fingerprint, and
+nothing filed or written.
 """
 
 from __future__ import annotations
@@ -211,6 +213,11 @@ def _three(name: str, fleet_id: str) -> bytes:
     return f"adopted as {name} on {datetime.date.today().isoformat()}\nfleet={fleet_id}\ncontroller=none\n".encode()
 
 
+def _four(name: str, fleet_id: str) -> bytes:
+    """The marker of a machine whose first whole configure in fleet_id succeeded today (card J7e)."""
+    return _three(name, fleet_id) + f"configured={datetime.date.today().isoformat()}\n".encode()
+
+
 def _touched(one: Machine, part: str) -> bool:
     return (one.home / TOUCHED.format(part=part)).exists()
 
@@ -279,6 +286,37 @@ def _adopting(
             return started
 
     return asyncio.run(body())
+
+
+def _walked(
+    job: jobs.Job, fleet_id: str, *names: str, machines: tuple[str, ...], stop: bool = False, **asked: bool
+) -> int:
+    """deploy.py's walk in this process, a bare deploy of names, machines the listed ones, the fleet's ID fleet_id,
+    asked as given, and where stop, stopped as a Ctrl-C stops it once a marker was written: its exit status."""
+    written = marker.write
+
+    async def body() -> int:
+        ctx = SimpleNamespace(
+            job=job, cancelled=asyncio.Event(), stopping=threading.Event(), emit=job.emit, shield=_open
+        )
+
+        async def stopped(*args: object, **more: object) -> marker.Changed:
+            found = await written(*args, **more)  # type: ignore[arg-type]
+            ctx.cancelled.set()
+            return found
+
+        if stop:
+            marker.write = stopped  # type: ignore[assignment]
+        where = paths.home(REPO)
+        with fleet.connect(where, hosts.reach(hosts.Layout(where), Request())) as opened:
+            host = dataclasses.replace(opened, fleet=dataclasses.replace(opened.fleet, fleet=fleet_id))
+            plan = deploy.Asked(None, names, create.Plan(), configure.Plan(), machines=machines, **asked)
+            return await deploy.walk(ctx, host, plan)
+
+    try:
+        return asyncio.run(body())
+    finally:
+        marker.write = written  # type: ignore[assignment]
 
 
 def _checking(
@@ -401,12 +439,14 @@ def test_adopt_beside_tags_takes_no_machine_whose_first_configure_it_would_cut_a
     # configure in this fleet is whole; each is refused (3) naming the line that adopts it, and that the run's --set
     # values are not in it (review 528's L2), its marker untouched and nothing written; a machine this fleet's marker
     # names goes on; five parts, all but tailscale, are refused too (L1); all six are a whole configure. Review 528's
-    # L3: --check beside --tags lists what the whole configure changes, a switch kept for pi among it.
-    machines = _listed(made, "pi", "nas", "box")
+    # L3: --check beside --tags lists what the whole configure changes, a switch kept for pi among it. Card J7e: old,
+    # this fleet's marker with no configured line, is an unfinished adoption, refused as an adoption is, naming the
+    # plain deploy that configures it whole; box's says its first whole configure succeeded.
+    machines = _listed(made, "pi", "nas", "box", "old")
     engine_guard.first_on_path(made.root / SSH_FOLDER)
     _stood(monkeypatch, machines)
     mine = _fleet_id()
-    _planted(machines, nas=_three("nas", OTHER), box=_three("box", mine))
+    _planted(machines, nas=_three("nas", OTHER), box=_four("box", mine), old=_three("old", mine))
     kept = paths.fleet_dir(paths.home(REPO)) / "settings.yml"
     prior = kept.read_text() if kept.exists() else ""
     assert "machines:" not in prior, prior
@@ -418,19 +458,25 @@ def test_adopt_beside_tags_takes_no_machine_whose_first_configure_it_would_cut_a
     assert configure.SWITCHED["common_harden_ssh"] in checked and "Adopt pi into this fleet?" in checked, checked
     heard[:] = []
     tags = dataclasses.replace(configure.Plan.read("common"), asked={"set": ["common_apt_upgrade=true"]})
-    started = _adopting(job, mine, "pi", "nas", "box", configuring=tags, adopt=True)
+    started = _adopting(job, mine, "pi", "nas", "box", "old", configuring=tags, adopt=True)
     outcomes = [(decision.state, decision.outcome) for decision in started.decisions]
     assert outcomes == [
         (adoption.State.ABSENT, adoption.Outcome.REFUSE),
         (adoption.State.OTHER, adoption.Outcome.REFUSE),
         (adoption.State.THIS, adoption.Outcome.CHANGE),
+        (adoption.State.THIS, adoption.Outcome.REFUSE),
     ], [decision.sentence for decision in started.decisions]
     assert adoption.run_exit(started.decisions, failed=started.failed) == EXITS["machine_refused"]
     named = [SimpleNamespace(name=name, kind=fleet.MACHINE) for name in machines]
     assert [each.name for each in adoption.kept(started.decided, named)] == ["box"]
     assert not _marker(machines["pi"]).exists() and _marker(machines["nas"]).read_bytes() == _three("nas", OTHER)
-    assert [_writes(one) for one in machines.values()] == [0, 0, 0]
+    assert _marker(machines["old"]).read_bytes() == _three("old", mine)
+    assert [_writes(one) for one in machines.values()] == [0, 0, 0, 0]
     said = _reports(heard)
+    before, after = (re.escape(part) for part in deploy.UNFINISHED.format(name="old", line="\0").split("\0"))
+    again = re.escape(claims.SET_AGAIN.format(settings="common_apt_upgrade"))
+    unfinished = re.compile(rf"{before}\S*aw deploy old{after}{again}")
+    assert [bool(unfinished.fullmatch(text)) for text in said if text.startswith("old:")] == [True], said
     for name in ("pi", "nas"):
         before, after = (re.escape(part) for part in deploy.WHOLE_FIRST.format(name=name, line="\0").split("\0"))
         adopts = re.escape(f"deploy {name} --adopt")
@@ -446,6 +492,32 @@ def test_adopt_beside_tags_takes_no_machine_whose_first_configure_it_would_cut_a
     again = _adopting(job, mine, "pi", configuring=whole, adopt=True)
     assert [each.outcome for each in again.decisions] == [adoption.Outcome.ADOPT]
     assert _marker(machines["pi"]).read_bytes() == _three("pi", mine)
+
+
+def test_a_marker_written_by_a_run_whose_configure_never_came_is_unfinished_and_tags_is_refused_on_it(
+    made, job, engine_guard, monkeypatch
+) -> None:
+    # Card J7e, review 528's two roads, in this process: a bare deploy of a VM and pi whose template step fails, and one
+    # of pi stopped right after its marker's write, each leave pi this fleet's marker with no configured line and no
+    # part run; --tags common beside it is then refused (3) as an adoption's is, naming aw deploy pi.
+    machines = _listed(made, "pi", "nas")
+    engine_guard.first_on_path(made.root / SSH_FOLDER)
+    _stood(monkeypatch, machines)
+    mine = _fleet_id()
+
+    async def unbuilt(ctx, host, terminal):
+        return EXITS["failed"]
+
+    monkeypatch.setattr(deploy, "_template", unbuilt)
+    assert _walked(job, mine, "zeta", "pi", machines=("pi",), adopt=True) == EXITS["failed"]
+    assert _walked(job, mine, "nas", machines=("nas",), stop=True, adopt=True) == EXITS["cancelled"]
+    for name, one in machines.items():
+        assert _marker(one).read_bytes() == _three(name, mine), name
+        assert not any(_touched(one, part) for part in system.PARTS), name
+    tags = configure.Plan.read("common")
+    refused = _adopting(job, mine, "pi", "nas", configuring=tags)
+    assert [decision.outcome for decision in refused.decisions] == [adoption.Outcome.REFUSE] * 2
+    assert all("no whole configure of it has yet succeeded" in each.sentence for each in refused.decisions)
 
 
 TAKE = "Type {name} to take it, or press Enter to leave it"
@@ -988,7 +1060,7 @@ def test_at_a_terminal_a_stopped_question_ends_143_enter_refuses_and_y_adopts_an
     assert "Docker's apt repository" in said and "Claude Code and its settings in dev's home" in said, said
     assert f"pi: adopted into this fleet, {_fleet_id()}: it carried no marker." in said, said
     assert "nothing to create" in said, said
-    assert _marker(pi).read_bytes() == _three("pi", _fleet_id())
+    assert _marker(pi).read_bytes() == _four("pi", _fleet_id())
     ran = [part for part in system.PARTS if (pi.home / TOUCHED.format(part=part)).exists()]
     assert ran == list(configure.SYSTEM_PARTS), said
     fingerprint = hostkeys.parse(pi.key).fingerprint
@@ -1083,7 +1155,7 @@ def test_at_a_terminal_another_fleet_s_machine_is_taken_by_its_typed_name_alone(
     assert f"pi: its marker says fleet {OTHER}, controller none, another fleet's; this fleet is {mine}." in said, said
     assert "A y does not take it: a machine is in one fleet at a time" in said, said
     assert f"pi: taken from fleet {OTHER}, no controller (its name typed), into this fleet, {mine}." in said, said
-    assert _marker(pi).read_bytes() == _three("pi", mine)
+    assert _marker(pi).read_bytes() == _four("pi", mine)
     ran = [part for part in system.PARTS if _touched(pi, part)]
     assert ran == list(configure.SYSTEM_PARTS), said
 
@@ -1101,8 +1173,9 @@ def test_with_no_terminal_a_piped_yes_is_none_adopt_adopts_and_a_second_deploy_a
     assert ran.returncode == EXITS["done"] and "would ask: pi carries no marker" in said, said[-3000:]
     assert "Adopt pi into this fleet? [y/N]" in said and not _marker(pi).exists() and _writes(pi) == 0, said
     assert not any(_touched(pi, part) for part in configure.SYSTEM_PARTS), said
+    # Card J7e: an adoption whose whole configure succeeds is finished at once, by a second write after it.
     ran, said = _no_terminal(made, given, "--adopt", "pi")
-    assert ran.returncode == EXITS["done"] and _marker(pi).read_bytes() == _three("pi", _fleet_id()), said[-3000:]
+    assert ran.returncode == EXITS["done"] and _marker(pi).read_bytes() == _four("pi", _fleet_id()), said[-3000:]
     writes = _writes(pi)
     for part in configure.SYSTEM_PARTS:
         (pi.home / TOUCHED.format(part=part)).unlink()
@@ -1125,10 +1198,39 @@ def test_with_no_terminal_adopt_beside_tags_is_refused_whole_and_an_adopted_mach
     assert "a machine's first configure in this fleet is whole" in said and "deploy pi --adopt adopts it" in said, said
     assert "leaves out this run's --set values: give them again (common_apt_upgrade)." in said, said[-3000:]
     assert not any(_touched(pi, part) for part in system.PARTS) and _ends("pi") == [{"pi": "failed"}], said[-3000:]
-    _planted({"pi": pi}, pi=_three("pi", _fleet_id()))
+    _planted({"pi": pi}, pi=_four("pi", _fleet_id()))
     ran, said = _no_terminal(made, given, "pi", "--tags", "common")
     assert ran.returncode == EXITS["done"] and _writes(pi) == 0 and "adopted" not in said, said[-3000:]
     assert [part for part in system.PARTS if _touched(pi, part)] == ["common"], said[-3000:]
+
+
+def test_an_adoption_whose_layer_1_fails_stays_unfinished_tags_is_refused_on_it_and_a_whole_deploy_finishes_it(
+    made, tmp_path
+) -> None:
+    # Card J7e, through the program, one run for each exit: --adopt pi whose layer 1 fails ends 2, its marker written
+    # first and naming no whole configure; --tags common is then refused (3), naming aw deploy pi, with no part run and
+    # no write; aw deploy pi, layer 1 whole again, configures it and writes the configured line.
+    pi = _listed(made, "pi")["pi"]
+    play = _play(tmp_path)
+    failing = [*_tasks(), {"name": "Fail", "ansible.builtin.fail": {"msg": "layer 1 failed"}, "tags": ["common"]}]
+    whole = play.read_text()
+    play.write_text(json.dumps([{"hosts": "all", "gather_facts": False, "tasks": failing}]))
+    given = _given({"pi": pi}, play)
+    ran, said = _no_terminal(made, given, "--adopt", "pi")
+    mine = _fleet_id()
+    assert ran.returncode == EXITS["failed"] and _marker(pi).read_bytes() == _three("pi", mine), said[-3000:]
+    assert _writes(pi) == 1 and _ends("pi") == [{"pi": "failed"}], said[-3000:]
+    for part in system.PARTS:
+        (pi.home / TOUCHED.format(part=part)).unlink(missing_ok=True)
+    play.write_text(whole)
+    ran, said = _no_terminal(made, given, "pi", "--tags", "common")
+    assert ran.returncode == EXITS["machine_refused"] and _writes(pi) == 1, said[-3000:]
+    assert "no whole configure of it has yet succeeded in this fleet" in said, said[-3000:]
+    assert "deploy pi configures it" in said, said[-3000:]
+    assert not any(_touched(pi, part) for part in system.PARTS) and _marker(pi).read_bytes() == _three("pi", mine)
+    ran, said = _no_terminal(made, given, "pi")
+    assert ran.returncode == EXITS["done"] and _marker(pi).read_bytes() == _four("pi", mine), said[-3000:]
+    assert all(_touched(pi, part) for part in configure.SYSTEM_PARTS) and _writes(pi) == 2, said[-3000:]
 
 
 def test_with_no_terminal_a_write_that_fails_and_a_machine_not_reached_are_named_and_neither_is_configured(

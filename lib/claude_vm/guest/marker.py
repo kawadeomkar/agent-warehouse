@@ -1,8 +1,8 @@
-"""A machine's adoption marker: its three lines (`render`, `parse`), read, written and removed by the helper's verbs
-marker-read, marker-write and marker-remove through guest/remote.py's helper alone, and its base read by base-read
-(docs/architecture/engine/10-guest.md §16.10). A read is Absent, Fields, Unreadable or NotReached; a change Done,
-Refused, SudoRefused or NotReached: an ID held to its pattern, a fixed word, sudo's words, remote.py's sentence, or
-ssh's or the machine's words in one line."""
+"""A machine's adoption marker: its three lines, and the fourth once its first whole configure succeeded (`render`,
+`parse`, `unfinished`), read, written and removed by the helper's verbs marker-read, marker-write and marker-remove
+through guest/remote.py's helper alone, and its base read by base-read (docs/architecture/engine/10-guest.md §16.10).
+A read is Absent, Fields, Unreadable or NotReached; a change Done, Refused, SudoRefused or NotReached: an ID held to
+its pattern, a fixed word, sudo's words, remote.py's sentence, or ssh's or the machine's words in one line."""
 
 from __future__ import annotations
 
@@ -47,6 +47,7 @@ REASONS = frozenset(
     }
 )
 CONTENT = "content"
+CONFIGURED = "configured="
 IN_THE_WAY = frozenset(
     {"directory", "link", "not-a-directory", "fifo", "char-device", "block-device", "socket", "not-a-regular-file"}
 )
@@ -70,12 +71,15 @@ class Absent:
 
 @dataclasses.dataclass(frozen=True)
 class Fields:
-    """A well-formed marker's two fields, each held to its pattern: the fleet's ID, and none or a controller's ID; and
-    the SHA-256 of the bytes they were read from (parse's), which equality leaves out."""
+    """A well-formed marker's two fields, each held to its pattern: the fleet's ID, and none or a controller's ID; and,
+    which equality leaves out, the SHA-256 of the bytes they were read from (parse's), the day its first line says it
+    was adopted on, and the day its fourth says its first whole configure succeeded on, None for none."""
 
     fleet: str
     controller: str
     digest: str | None = dataclasses.field(default=None, compare=False)
+    adopted: datetime.date | None = dataclasses.field(default=None, compare=False)
+    configured: datetime.date | None = dataclasses.field(default=None, compare=False)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -129,23 +133,43 @@ Read = Absent | Fields | Unreadable | NotReached
 Changed = Done | Refused | SudoRefused | NotReached
 
 
-def render(name: str, date: datetime.date, fleet: str) -> bytes:
-    """The marker's bytes for a machine adopted as name on date into fleet, controller=none. ValueError where a value
-    is not its pattern's, or the whole is past MOST."""
+def _date(text: str) -> datetime.date | None:
+    if not patterns.full("date", text):
+        return None
+    try:
+        return datetime.date.fromisoformat(text)
+    except ValueError:
+        return None
+
+
+def _day(date: object) -> str | None:
     day = date.isoformat() if isinstance(date, datetime.date) else None
-    if not isinstance(name, str) or not patterns.full("vm_name", name) or day is None or not patterns.full("date", day):
+    return day if day is not None and patterns.full("date", day) else None
+
+
+def render(name: str, date: datetime.date, fleet: str, configured: datetime.date | None = None) -> bytes:
+    """The marker's bytes for a machine adopted as name on date into fleet, controller=none, and configured=<day> where
+    configured names the day its first whole configure succeeded. ValueError where a value is not its pattern's, or the
+    whole is past MOST."""
+    day = _day(date)
+    if not isinstance(name, str) or not patterns.full("vm_name", name) or day is None:
         raise ValueError("a marker carries a machine's name and the day it was adopted on")
     if not isinstance(fleet, str) or not patterns.full("fleet_id", fleet):
         raise ValueError("a marker carries a fleet's ID")
-    data = f"adopted as {name} on {day}\nfleet={fleet}\ncontroller={NONE}\n".encode("ascii")
+    finished = _day(configured)
+    if configured is not None and finished is None:
+        raise ValueError("a marker carries the day its machine's first whole configure succeeded on")
+    last = f"{CONFIGURED}{finished}\n" if finished else ""
+    data = f"adopted as {name} on {day}\nfleet={fleet}\ncontroller={NONE}\n{last}".encode("ascii")
     if len(data) > MOST:
         raise ValueError(f"a marker is at most {MOST} bytes")
     return data
 
 
 def parse(data: bytes) -> Fields | Unreadable:
-    """data as a marker: its Fields where it is exactly the three lines render writes (any controller's ID too),
-    otherwise Unreadable(CONTENT); either with data's SHA-256. TypeError where data is not bytes."""
+    """data as a marker: its Fields where it is exactly the three lines render writes, or those and its configured line
+    (any controller's ID too), otherwise Unreadable(CONTENT); either with data's SHA-256. TypeError where data is not
+    bytes."""
     if not isinstance(data, bytes):
         raise TypeError("a marker is bytes")
     digest = hashlib.sha256(data).hexdigest()
@@ -153,9 +177,12 @@ def parse(data: bytes) -> Fields | Unreadable:
     if len(data) > MOST or not data.endswith(b"\n") or not set(data) <= PRINTABLE:
         return unreadable
     lines = data.decode("ascii")[:-1].split("\n")
-    if len(lines) != 3:
+    if len(lines) not in (3, 4):
         return unreadable
-    first, fleet, controller = lines
+    first, fleet, controller, *last = lines
+    finished = [_date(each.removeprefix(CONFIGURED)) if each.startswith(CONFIGURED) else None for each in last]
+    if None in finished:
+        return unreadable
     words = first.split(" ")
     if len(words) != 5 or words[:2] != ["adopted", "as"] or words[3] != "on":
         return unreadable
@@ -166,7 +193,12 @@ def parse(data: bytes) -> Fields | Unreadable:
         return unreadable
     if controller_id == controller or not (controller_id == NONE or patterns.full("fleet_id", controller_id)):
         return unreadable
-    return Fields(fleet_id, controller_id, digest)
+    return Fields(fleet_id, controller_id, digest, _date(words[4]), finished[0] if finished else None)
+
+
+def unfinished(fleet: str, read: Read) -> bool:
+    """Whether read is fleet's marker, controller=none, that names no first whole configure (§16.4)."""
+    return isinstance(read, Fields) and read.fleet == fleet and read.controller == NONE and read.configured is None
 
 
 def _one(outcome: remote.Outcome) -> tuple[int, dict[str, object]] | NotReached:
@@ -353,7 +385,7 @@ async def write(
     (runner's) before anything starts where data is not a well-formed marker that names no controller."""
     parsed = parse(data) if isinstance(data, bytes) else None
     if not isinstance(parsed, Fields) or parsed.controller != NONE:
-        raise runner.Refused("a marker written is one render made: three lines, controller=none")
+        raise runner.Refused("a marker written is one render made: its lines, controller=none")
     return await _changed(WRITE, job, target, data, env, password, python, become_exe, limits, started, stand_in)
 
 

@@ -78,7 +78,7 @@ from typing import TYPE_CHECKING
 
 from .. import sessions
 from ..fleet import overrides, registry
-from ..guest import keylines, keys, layer1, remote, system, wiring
+from ..guest import keylines, keys, layer1, marker, remote, system, wiring
 from ..guest.layer2 import tailscale as vpn_join
 from ..pve.client import DigestMismatch, ProxmoxError
 from ..runs.stages import Declared, Stage, Step
@@ -194,6 +194,10 @@ NO_RECAP = (
     " again."
 )
 NO_HOME = "{name}: the home of its user {user} could not be read: {why}"
+UNMARKED = (
+    "{name}: its configure ran whole, but its marker could not be written to say so, so --tags is refused on it until"
+    " {line} runs whole again: {why}"
+)
 KEY_TAKEN_OFF = "{name}: the key {fingerprint} was taken off its account{s} ({taken})."
 KEY_NOT_HELD = "{name}: no line of {files} holds the key {fingerprint}: there was nothing to take off."
 KEY_STAYED = "{name}: the key {fingerprint} was not taken out of every file sshd reads: {left}; {line} tries it again."
@@ -804,8 +808,8 @@ class Configuring:
     async def _machine(self) -> None:
         """A listed machine's configure, its marker this fleet's or written by the run's start (deploy.py), over the key
         that start read the marker by: reached as its own account, its system layer under its profile, layer 2's parts
-        Tailscale last, never sent the store's key, its home, and its alias (card J12). No record, no claim, no Proxmox
-        (§16.4)."""
+        Tailscale last, never sent the store's key, its home, its marker's configured line (_finished), and its alias
+        (card J12). No record, no claim, no Proxmox (§16.4)."""
         if self.rules is None:
             self.step("alias", "skipped")
         reached = await self._reach()
@@ -818,10 +822,39 @@ class Configuring:
             await self._tailscale(reached)
         try:
             await self._home(reached)
+            await self._finished(reached)
             await self._alias(reached)
         finally:
             self._say_late()
         self.ended_as = "configured"
+
+    async def _finished(self, reached: runner.Target) -> None:
+        """The marker's configured line written, once a whole configure ran on a machine the run's start read it of
+        none (marker.unfinished), where a read of it again is one decide still changes; Failed, the machine's own, where
+        that read or the write failed (§16.4)."""
+        import datetime
+
+        decided, name = self.plan.decided, self.target.name
+        if decided is None or stage_after(self.plan.parts) != FINISHED:
+            return
+        start = decided.reads.get(name)
+        if isinstance(start, marker.Fields) and start.configured is not None:
+            return
+        env, again = dict(self.host.environ), Line("deploy", {"names": [name]}, host_flag="")
+        now = await marker.read(self.ctx.job, reached, env=env)
+        if isinstance(now, marker.NotReached):
+            raise Failed(self.again(UNMARKED, {"name": name, "line": again, "why": now.why}), own=True)
+        decision = adoption.decide(decided.fleet, now, adoption.Asked.PLAIN, machine=name)
+        if decision.outcome is not adoption.Outcome.CHANGE or not isinstance(now, marker.Fields):
+            return
+        if not marker.unfinished(decided.fleet, now):
+            return
+        day = datetime.datetime.now().date()
+        data = marker.render(name, now.adopted or day, decided.fleet, configured=day)
+        written = await marker.write(self.ctx.job, reached, data, env=env, password=self.password())
+        if not isinstance(written, marker.Done):
+            why = getattr(written, "reason", "") or getattr(written, "said", "") or getattr(written, "why", "")
+            raise Failed(self.again(UNMARKED, {"name": name, "line": again, "why": why}), own=True)
 
     async def _claim(self) -> None:
         """The run's line written on the VM by machine_claims' rule (claims.take), and another computer's line met said;

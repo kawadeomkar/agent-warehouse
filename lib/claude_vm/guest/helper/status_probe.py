@@ -41,6 +41,8 @@ APT_GET = "/usr/bin/apt-get"
 # §16.10
 KEY_FILES = (".ssh/authorized_keys", ".ssh/authorized_keys2")
 UNLISTED_MOST = 64
+# §16.10
+MARKER_MOST = 4096
 SAID_MOST = 512
 INST = re.compile(r"^Inst (\S+) .*\(([^)]*)\)")
 # §7.7
@@ -101,6 +103,18 @@ def _file(path: str) -> str | None:
     try:
         with open(os.path.expanduser(path), "rb") as handle:
             return handle.read(1 << 16).decode("utf-8", "replace").strip()
+    except OSError:
+        return None
+
+
+def adopted(path: str) -> str | None:
+    """The adoption marker at path, its first MARKER_MOST + 1 bytes in base64, where a regular file and no link stands
+    there (guest/marker.py parses them); None for anything else."""
+    try:
+        if os.path.islink(path) or not os.path.isfile(path):
+            return None
+        with open(path, "rb") as handle:
+            return base64.b64encode(handle.read(MARKER_MOST + 1)).decode("ascii")
     except OSError:
         return None
 
@@ -585,6 +599,8 @@ def user_reads(
         reads["cloud_init"] = cloud_init
     if "keys" in asked:
         reads["keys"] = lambda: authorized(asked["keys"], home)
+    if "adopted" in asked:
+        reads["adopted"] = lambda: adopted(str(asked["adopted"]))
     box: dict[str, Any] = {}
     simulation: threading.Thread | None = None
     key, known = "", False
