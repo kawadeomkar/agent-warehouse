@@ -57,7 +57,8 @@ LISTS: Final = "{command} lists every VM this project created"
 READ: Final = "read {ago}"
 READING: Final = "read {ago} by the controller's status read, job {read_job}"
 READINGS: Final = "read by the controller's status reads, the newest job {read_job}"
-INTERRUPTED: Final = "aw status: interrupted"
+INTERRUPTED: Final = "{command}: interrupted"
+UNKNOWN: Final = "{command}: {error}"
 
 Connect = Callable[[state.Controller, Path], Any]
 
@@ -78,7 +79,7 @@ def asked(
     try:
         session = (connect or transport.connect)(controller, control_dir)
     except KeyboardInterrupt:
-        print(INTERRUPTED, file=err)
+        print(printer.said(INTERRUPTED, {"command": command}), file=err)
         return STATUS_EXITS["cancelled"]
     except transport.Skewed as skewed:
         print(skewed, file=err)
@@ -87,11 +88,12 @@ def asked(
         named = {"controller": controller.controller, "address": controller.address, "why": lost.why}
         print(transport.UNREACHABLE.format(**named), file=err)
         return STATUS_EXITS["failed"]
+    sent = {name: values[name] for name in SENT if values.get(name)}
     try:
-        answer = session.call(SHOWN, {name: values[name] for name in SENT if values.get(name)})
+        answer = session.call(SHOWN, sent)
     except KeyboardInterrupt:
         session.end()
-        print(INTERRUPTED, file=err)
+        print(printer.said(INTERRUPTED, {"command": command}), file=err)
         return STATUS_EXITS["cancelled"]
     except transport.Answered as answered:
         session.close()
@@ -129,11 +131,11 @@ def drawn(answer: object, values: Mapping[str, object], controller: str, out: IO
     try:
         sections = model.status_sections(str(values.get("only") or ""))
     except ValueError as error:
-        print(f"aw status: {error}", file=err)
+        print(printer.said(UNKNOWN, {"command": command, "error": error}), file=err)
         return STATUS_EXITS["failed"]
     named = values.get("names")
     names = [str(name) for name in named] if isinstance(named, (list, tuple)) else []
-    reports = {name: aged(report(entry), now - at, sections, names) for name, (at, entry) in hosts.items()}
+    reports = {name: fitted(report(entry), now - at, sections, names) for name, (at, entry) in hosts.items()}
     _unnamed(reports, names)
     whole = adapted(reports, {name: now - at for name, (at, _) in hosts.items()}, controller, str(job or ""), now)
     if values.get("json") is True:
@@ -182,7 +184,7 @@ def report(entry: Mapping[str, object]) -> dict[str, Any]:
     return {**json.loads(json.dumps(dict(DEFAULTS))), **said, "counts": {"unread": 1, "problem": 0, "todo": 0}}
 
 
-def aged(made: dict[str, Any], age: float, sections: Sequence[str], names: Sequence[str]) -> dict[str, Any]:
+def fitted(made: dict[str, Any], age: float, sections: Sequence[str], names: Sequence[str]) -> dict[str, Any]:
     """made as values ask it: its sections those asked, its VMs and their items those named (where any is), its counts
     and exit counted again, and AGE on it and on each of its rows."""
     seconds = max(int(age), 0)
