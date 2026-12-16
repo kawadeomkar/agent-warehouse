@@ -1,7 +1,7 @@
 """aw status at a controller's client (§16.11): the controller's status operation (control/job/status_read.py's SHOWN)
 asked once, starting no read, and what it answers drawn as aw status draws a report, each host's with how long ago it
-was read; with --json, today's document with each host's and each row's AGE, through DEFAULTS, whose keys a release
-never removes."""
+was read; with --json, status/hosts.py's document with each host's and each row's AGE, through DEFAULTS, whose keys a
+release never removes."""
 
 from __future__ import annotations
 
@@ -55,8 +55,8 @@ NOT_STATUS: Final = "not read: the controller sent a document of this host that 
 UNNAMED: Final = "no VM tagged {tag} is named {name}"
 LISTS: Final = "{command} lists every VM this project created"
 READ: Final = "read {ago}"
-READING: Final = "read {ago} by the controller's status read, job {job}"
-READINGS: Final = "read by the controller's status reads, the newest job {job}"
+READING: Final = "read {ago} by the controller's status read, job {read_job}"
+READINGS: Final = "read by the controller's status reads, the newest job {read_job}"
 INTERRUPTED: Final = "aw status: interrupted"
 
 Connect = Callable[[state.Controller, Path], Any]
@@ -212,7 +212,7 @@ def adapted(
     whole = {**json.loads(json.dumps(dict(DEFAULTS))), **hosts.combined(reports, current, {})}
     for row in whole[HOSTS]:
         row[AGE] = max(int(ages[row["name"]]), 0)
-    whole[CONTROLLER] = {"name": controller, "job": job, "now": now}
+    whole[CONTROLLER] = {"name": controller, "read_job": job, "now": now}
     whole[AGE] = max((row[AGE] for row in whole[HOSTS]), default=0)
     return whole
 
@@ -227,7 +227,7 @@ def text(
     from claude_vm.status import model
     from claude_vm.tui import status as status_view
 
-    said = {"controller": controller, "job": job}
+    said = {"controller": controller, "read_job": job}
     if len(reports) == 1:
         [(name, made)] = reports.items()
         when = printer.said(READ, {"ago": ago(ages[name])})
@@ -251,7 +251,7 @@ def _read(answer: object) -> tuple[float, str | None, dict[str, tuple[float, Map
     """answer's time, newest job and each host's (when it was read, its entry); None where it is not SHOWN's form."""
     if not isinstance(answer, Mapping):
         return None
-    now, job, given = answer.get("now"), answer.get("job"), answer.get(HOSTS)
+    now, job, given = answer.get("now"), answer.get("read_job"), answer.get(HOSTS)
     if not isinstance(now, (int, float)) or not _number(now) or not isinstance(given, Mapping):
         return None
     if not (job is None or isinstance(job, str)):

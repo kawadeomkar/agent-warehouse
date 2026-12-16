@@ -1,8 +1,8 @@
 """aw status at a controller's client (docs/architecture/engine/11-control.md §16.11, card L21b): the controller's own
 operation, control/job/status_read.py's SHOWN, answers from the newest status read jobs' documents, each host's newest
 that landed a read with when it was read, starting no read; the client, control/client/status.py, draws what it answers
-as aw status draws a report, each host's saying how long ago it was read, and with --json gives today's document with
-each row's age, its keys ones a release never removes.
+as aw status draws a report, each host's saying how long ago it was read, and with --json gives status/hosts.py's
+document with each row's age, its keys ones a release never removes.
 """
 
 from __future__ import annotations
@@ -114,13 +114,13 @@ async def test_the_controller_answers_each_host_s_newest_landed_document_with_wh
         after = await opened.read(lambda connection: connection.execute("SELECT * FROM jobs").fetchall())
         monkeypatch.setattr(status_read, "SHOWN_MOST", 64)
         small = await served.dispatch(api.Request(status_read.SHOWN, {}), ASKER)
-    assert empty == {"result": {"now": 1200.0, "job": None, "hosts": {}}}
+    assert empty == {"result": {"now": 1200.0, "read_job": None, "hosts": {}}}
     assert reply["result"] == {
         "now": 1200.0,
-        "job": NEWEST,
+        "read_job": NEWEST,
         "hosts": {
-            "far": {"job": OLDER, "read_at": 990.0, "report": json.loads(json.dumps(far))},
-            "lab": {"job": NEWEST, "read_at": 1090.0, "report": json.loads(json.dumps(lab_new))},
+            "far": {"read_job": OLDER, "read_at": 990.0, "report": json.loads(json.dumps(far))},
+            "lab": {"read_job": NEWEST, "read_at": 1090.0, "report": json.loads(json.dumps(lab_new))},
         },
     }
     assert before == after and _code(refused) == status_read.UNSET
@@ -131,10 +131,10 @@ async def test_the_controller_answers_each_host_s_newest_landed_document_with_wh
 
 def _answer(**hosts: tuple[float, Mapping[str, object]]) -> dict[str, object]:
     said = {
-        host: {"job": NEWEST, "read_at": at, "report": json.loads(json.dumps(report))}
+        host: {"read_job": NEWEST, "read_at": at, "report": json.loads(json.dumps(report))}
         for host, (at, report) in hosts.items()
     }
-    return {"now": 1300.0, "job": NEWEST, "hosts": said}
+    return {"now": 1300.0, "read_job": NEWEST, "hosts": said}
 
 
 def _drawn(answer: object, **values: object) -> tuple[int, str, str]:
@@ -145,7 +145,8 @@ def _drawn(answer: object, **values: object) -> tuple[int, str, str]:
 
 def test_one_host_s_documents_are_drawn_as_aw_status_draws_its_report_with_how_long_ago_it_was_read() -> None:
     """The report's every line as aw status prints it at a computer, its title saying how long ago it was read and its
-    reading line which read it is; the same exit; with --json today's document, each key KEPT there, each row's age."""
+    reading line which read it is; the same exit; with --json status/hosts.py's document, each key KEPT there, each
+    row's age."""
     report = _report(1000.0)
     got, out, err = _drawn(_answer(lab=(1000.0, report)))
     computer = status_view.status_text(report, False, lines=status_inputs.lines("")).splitlines()
@@ -162,7 +163,7 @@ def test_one_host_s_documents_are_drawn_as_aw_status_draws_its_report_with_how_l
     assert whole["vms"] and whole["attention"]
     for key in client.ROWS:
         assert all(set(KEPT_ROWS) <= set(row) and row["age_seconds"] == 300 for row in whole[key])
-    assert whole["controller"] == {"name": CONTROLLER, "job": NEWEST, "now": 1300.0}
+    assert whole["controller"] == {"name": CONTROLLER, "read_job": NEWEST, "now": 1300.0}
     assert whole["hosts"][0]["report"]["vms"] == [{**vm, "age_seconds": 300} for vm in report["vms"]]
 
 
@@ -196,7 +197,7 @@ def test_several_hosts_each_say_their_age_and_names_only_and_host_choose_as_at_a
         "",
         "error: the controller's newest status read holds no host far: aw status shows each host it reads\n",
     )
-    assert _drawn({"now": 1300.0, "job": None, "hosts": {}})[::2] == (
+    assert _drawn({"now": 1300.0, "read_job": None, "hosts": {}})[::2] == (
         STATUS_EXITS["unread"],
         f"error: the controller {CONTROLLER} holds no status read yet: its read job reads every host on its schedule,"
         " and aw status shows the newest once one has\n",

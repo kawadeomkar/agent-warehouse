@@ -308,10 +308,10 @@ class Documents:
                     continue
                 at = body["report"].get("now")
                 when = at if read and isinstance(at, (int, float)) and not isinstance(at, bool) else ended
-                hosts[host] = {"job": job, "read_at": when, "report": body["report"]}
+                hosts[host] = {"read_job": job, "read_at": when, "report": body["report"]}
                 if read:
                     landed.add(host)
-        return {"now": now, "job": reads[0][0] if reads else None, "hosts": _sized(hosts)}
+        return {"now": now, "read_job": reads[0][0] if reads else None, "hosts": _sized(hosts)}
 
 
 def _sized(hosts: dict[str, dict[str, object]]) -> dict[str, dict[str, object]]:
