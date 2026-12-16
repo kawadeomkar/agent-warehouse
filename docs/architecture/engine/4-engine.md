@@ -1745,16 +1745,21 @@ organization `claude auth status` names (Claude Code gives no handle a sign-in b
 the same account is ended too; a login naming no account is never marked, and is left with any marker it has, said);
 the vault's `ANTHROPIC_API_KEY`, taken out of `~/.claude/settings.json` through `claude_settings`' own read and write
 only where its marker `claude-api-key` holds the key's digest, an `env` left empty dropped and the marker removed, and
-a key it does not record left and said; gh, signed out of its active account (`--user`) only where `gh-login`'s or
+a key it does not record left and said (its stale marker removed), a file it cannot read as JSON that names the key
+failing the step with its marker kept; gh, signed out of its active account (`--user`) only where `gh-login`'s or
 `gh-device-login`'s digest is the token's, no token revoked; Tailscale only where `tailscale-joined` records a login:
 never read nor started where none does, never started where `tailscaled` is stopped (its login is left, the step
-failed), and logged out where the node key is the marker's. A marker whose login is gone (another signed in) is
-removed; any other login is left and said as not this project's; no session is saved. Then the alias
+failed, as where `tailscale` does not answer), and logged out where the node key is the marker's. A marker whose
+login is gone (another signed in) is removed; a marker whose binary is gone fails the step and stays; any other login
+is left and said as not this project's; no session is saved. Then the alias
 (`aliases.unlist`: this fleet's block alone, another fleet's or a host's VM's of the name kept and said), then the
 marker (J5's remove), kept where a step failed, so that a product login that could not be read or ended fails the run
-(2) and a later release goes on from the marker. On a machine whose address is the tailnet's (`release.TAILNETS`, a
-`.ts.net` name), Tailscale goes last, after the marker, since its logout ends the run's own way in; `tailscale-joined`
-still records the login for a later run where it fails. Then what stays installed (`LEFT_INSTALLED`: the packages,
+(2) and a later release goes on from the marker; an alias that could not be removed fails it too. Where the run came
+in over the tailnet (the machine's own `$SSH_CONNECTION` reached an address of `release.TAILNETS`), Tailscale goes
+last, after the marker, and only where no step failed (else its login is left, said, so that the line given reaches
+the machine again); there the joined marker is removed and the logout started detached (`DETACHED`: `systemd-run`'s
+timer as root), so that the run has its answer before the logout ends its connection, and the device is deleted here
+by the node ID read before. Then what stays installed (`LEFT_INSTALLED`: the packages,
 Docker and containerd running among them, the apt sources with their keys, the sshd drop-ins and the sysctl,
 `/usr/local/bin`'s files, the docker group, the settings `claude_settings` manages and `~/.claude/CLAUDE.md`,
 `~/.gitconfig`, `~/.ansible/tmp`, the checkouts, and `/var/lib/agent-warehouse/`, which keeps `tailscale-installed`).

@@ -970,8 +970,8 @@ async def _prune(
 async def unlist(ctx: Context, host: fleet.Host, target: fleet.Target, matter: str) -> str:
     """A released machine's alias removed (release, card J13): its block only where it records this fleet's listed
     machine (ours), read again under the write's lock; another fleet's, or a host's VM's of its name, kept and said
-    under matter. Its host key stays filed. The stage's outcome: done, or skipped where there is none to remove or it
-    could not be removed, which is said with what removes it."""
+    under matter. Its host key stays filed. The stage's outcome: done, skipped where there is none to remove, or failed
+    where it could not be removed, which is said with what removes it."""
     if not host.aliases:
         return "skipped"
     files = Files.of(host.environ, paths.state(host.home))
@@ -982,7 +982,7 @@ async def unlist(ctx: Context, host: fleet.Host, target: fleet.Target, matter: s
         why = one_line(getattr(error, "sentence", None) or str(error), 300).rstrip(".")
         text = f"Its SSH alias was not removed ({why}): remove its block from {files.config} by hand."
         report.say(ctx, target.identity, matter, text, "")
-        return "skipped"
+        return "failed"
     if block is None:
         return "skipped"
     if removed:

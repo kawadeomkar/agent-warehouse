@@ -268,11 +268,17 @@ async def _settled(machine: Machine):
 
 
 async def tailscale(
-    machine: Machine, api: Api, others: Sequence[str], marked: str | None = None, daemon: str = ""
+    machine: Machine,
+    api: Api,
+    others: Sequence[str],
+    marked: str | None = None,
+    daemon: str = "",
+    logout: Sequence[str] = LOGOUT,
 ) -> Released:
     """The node logged out on the machine, a sign-in under way ended with it, then its device deleted here (device);
-    marked, a listed machine's (card J13): its joined marker's first line, a login it does not record left and said;
-    daemon, tailscaled's unit as a listed machine's release found it (present and running, or absent), never started."""
+    marked, a listed machine's (card J13): its joined marker's first line, a login it does not record left and said,
+    one it records failed where tailscale does not answer; daemon, tailscaled's unit as its release found it, never
+    started; logout, its command as root (LOGOUT, or detached: LATER)."""
     import asyncio
 
     if not daemon:
@@ -285,7 +291,7 @@ async def tailscale(
     if state is None:
         if not isinstance(result, runner.Done) or result.status == 0:
             return Released(TAILSCALE, UNREAD.format(why=_unread(result, "it gave no JSON"), where=api.where), True)
-        if daemon == "present":
+        if daemon == "present" or marked:
             return Released(TAILSCALE, DAEMON_DOWN.format(where=api.where), True)
         return Released(TAILSCALE, "")
     joined = state.get("HaveNodeKey") is True
@@ -296,7 +302,8 @@ async def tailscale(
         return Released(TAILSCALE, "")
     if marked is not None and not _made(marked, joined, pending, str(me.get("PublicKey") or "")):
         return Released(TAILSCALE, OWNERS.format(what="its node's login"))
-    out = await machine.run(LOGOUT, as_root=True)
+    out = await machine.run(logout, as_root=True)
+    later = tuple(logout) != LOGOUT
     if not joined:
         if _done(out):
             return Released(TAILSCALE, "its sign-in under way was ended")
@@ -306,15 +313,19 @@ async def tailscale(
         return Released(TAILSCALE, f"its node could not be logged out ({why}): delete its device {api.where}", True)
     if api.credential == "none":
         again = "a VM built again under its name" if machine.kind == "VM" else "the machine, should it join again,"
-        return Released(
-            TAILSCALE,
+        clause = (
             f"logged out; its device stays in your tailnet until you delete it {api.where}, or {again} joins as"
-            f" {machine.hostname}-1",
-            True,
+            f" {machine.hostname}-1"
         )
+        return Released(TAILSCALE, _later(clause) if later else clause, True)
     siblings = tailscale_sibling_labels(list(others), machine.hostname, machine.name)
     clause, kept = await asyncio.to_thread(device, api, node, machine.hostname, siblings, machine.kind)
-    return Released(TAILSCALE, clause, kept)
+    return Released(TAILSCALE, _later(clause) if later else clause, kept)
+
+
+def _later(clause: str) -> str:
+    """A logout's clause where the logout was started detached (LATER), its device's part kept."""
+    return f"{LATER}; {re.sub(r'^logged out(, but|;) ', '', clause)}"
 
 
 def _made(marked: str, joined: bool, pending: bool, key: str) -> bool:
@@ -465,6 +476,34 @@ GITHUB_MARKERS = tuple(each.removeprefix("~/") for each in (states.GITHUB_MARKER
 FORGET = 'rm -f -- "$HOME/$1"'
 FORGET_ROOT = 'rm -f -- "$1/$2"'
 READ_ROOT = 'cat -- "$1/$2" 2>/dev/null || true'
+CONNECTION = 'printf "%s\\n" "${SSH_CONNECTION:-}"'
+DETACHED = (
+    'rm -f -- "$1/$2" || exit 1; ts=$(command -v tailscale) || exit 1; if [ "$(id -u)" = 0 ] && command -v systemd-run'
+    ' >/dev/null 2>&1; then exec systemd-run --quiet --collect --on-active="$3" "$ts" logout; fi; setsid sh -c'
+    ' \'sleep "$1"; exec "$2" logout\' sh "$3" "$ts" </dev/null >/dev/null 2>&1 &'
+)
+LOGOUT_AFTER = 2
+LATER = (
+    "its logout was started to run once this run has its answer, since it ends the connection over the tailnet this"
+    " run came in by"
+)
+HELD = (
+    "left signed in, since a step above failed and this run came in over its tailnet: {line} reaches it again, then"
+    " logs it out"
+)
+UNPARSED = (
+    "~/.claude/settings.json names ANTHROPIC_API_KEY but could not be read as JSON, so it may still hold the vault's"
+    " key: its marker stays; fix the file, then release it again"
+)
+CLAUDE_GONE = (
+    "no claude was found to end the login its marker records (claude_code_install_method {method}): its login stays"
+    " in ~/.claude, and the marker with it; install Claude Code again or remove ~/.claude/.credentials.json by hand,"
+    " then release it again"
+)
+GH_GONE = (
+    "no gh was found to end the login its marker records: the token stays in ~/.config/gh, and the marker with it;"
+    " install gh again or run gh auth logout by hand, then release it again"
+)
 DAEMON_STATE = (
     '[ -e "$1" ] || { echo absent; exit 0; }; systemctl show tailscaled --property=ActiveState 2>/dev/null'
     ' | sed -n "s/^ActiveState=//p"'
@@ -581,7 +620,7 @@ async def claude_made(machine: Machine, method: str) -> Released:
     lines = found.lines if isinstance(found, runner.Done) else ()
     recorded = _first(await machine.run(_sh(READ, CLAUDE_MARKER)), f"~/{CLAUDE_MARKER}")
     if lines == ("absent",) and _done(found):
-        return Released(CLAUDE, "")
+        return Released(CLAUDE, CLAUDE_GONE.format(method=method), True, True) if recorded else Released(CLAUDE, "")
     try:
         status = json.loads("\n".join(lines)) if lines and lines[0].startswith("{") else None
     except ValueError:
@@ -608,7 +647,7 @@ async def claude_made(machine: Machine, method: str) -> Released:
 async def key_made(context: layer.Context) -> Released:
     """The vault's ANTHROPIC_API_KEY taken out of ~/.claude/settings.json only where claude_settings' marker records
     it, through that step's own read and write, an env left empty dropped, and the marker removed; a key it does not
-    record left and said; a marker whose key is gone removed."""
+    record left and said; a marker whose key is gone removed; one beside a key it cannot read kept, the step failed."""
     from ..guest.layer2 import claude_settings as settings
 
     held = await settings.read_file(context, settings.SETTINGS, settings.SETTINGS_MODE)
@@ -618,9 +657,11 @@ async def key_made(context: layer.Context) -> Released:
     marked = await settings.read_file(context, settings.KEY_MARKER, settings.KEY_MARKER_MODE)
     mine = marked.there and bool(found) and marked.content.strip() == settings.digest(found or "")
     clause = ""
+    if marked.there and not found and held.there and (settings.KEY in held.content or not held.content.strip()):
+        return Released(API_KEY, UNPARSED, True, True)
     if found and not mine:
-        return Released(API_KEY, KEY_OWNERS)
-    if found:
+        clause = KEY_OWNERS
+    elif found:
         whole = json.loads(held.content)
         whole["env"] = {name: value for name, value in whole["env"].items() if name != settings.KEY}
         kept = {name: value for name, value in whole.items() if name != "env" or value}
@@ -643,7 +684,7 @@ async def github_made(machine: Machine) -> Released:
         raise ValueError(f"gh could not be looked for on the machine: {_failure(found)}")
     marks = [_first(await machine.run(_sh(READ, path)), f"~/{path}") for path in GITHUB_MARKERS]
     if found.lines == ("absent",):
-        return Released(GITHUB, "")
+        return Released(GITHUB, GH_GONE, True, True) if any(marks) else Released(GITHUB, "")
     held = await machine.run(_sh(gh_step.STORED))
     words = dict(each.split(" ", 1) for each in getattr(held, "lines", ()) if " " in each) if _done(held) else {}
     stored = words.get("digest", "")
@@ -668,11 +709,14 @@ async def github_made(machine: Machine) -> Released:
     return Released(GITHUB, clause, device)
 
 
-async def tailscale_made(machine: Machine, api: Api, others: Sequence[str], folder: str) -> Released:
+async def tailscale_made(
+    machine: Machine, api: Api, others: Sequence[str], folder: str, detached: bool = False
+) -> Released:
     """Tailscale touched only where the joined marker in folder records a login (H1 of review 521): its node logged
     out and its device deleted (tailscale) where its login is that one, tailscaled never started, the marker removed
     as root once it is logged out or where the node has none to end; any other login left and said. Failed where the
-    product's login was not ended."""
+    product's login was not ended; detached, over the tailnet, its logout started to run once this run has its answer,
+    the marker removed before it."""
     marked = _first(await machine.run(_sh(READ_ROOT, folder, ts_step.JOINED)), f"{folder}/{ts_step.JOINED}")
     if not marked:
         return Released(TAILSCALE, UNTOUCHED)
@@ -680,23 +724,26 @@ async def tailscale_made(machine: Machine, api: Api, others: Sequence[str], fold
     running = _first(state, "tailscaled's state")
     if running not in ("absent", "active", "reloading"):
         return Released(TAILSCALE, TS_STOPPED.format(where=api.where), True, True)
-    released = await tailscale(machine, api, others, marked, "absent" if running == "absent" else "present")
-    ended = not released.left or released.said.startswith("logged out")
-    if ended:
+    daemon = "absent" if running == "absent" else "present"
+    logout = _sh(DETACHED, folder, ts_step.JOINED, str(LOGOUT_AFTER)) if detached else LOGOUT
+    released = await tailscale(machine, api, others, marked, daemon, logout)
+    ended = not released.left or released.said.startswith(("logged out", LATER))
+    if ended and not (detached and released.said.startswith(LATER)):
         gone = await machine.run(_sh(FORGET_ROOT, folder, ts_step.JOINED), as_root=True)
         if not _done(gone):
             raise ValueError(f"{folder}/{ts_step.JOINED} could not be removed on the machine: {_failure(gone)}")
     return dataclasses.replace(released, failed=not ended)
 
 
-def over_tailnet(address: str) -> bool:
-    """Whether a machine's address is one Tailscale gives (TAILNETS, or a MagicDNS name): a release that logs its node
-    out ends its own way in, so Tailscale goes last there (M2 of review 521)."""
+def over_tailnet(connection: str) -> bool:
+    """Whether the connection the run came in by ($SSH_CONNECTION on the machine) reached an address Tailscale gives
+    (TAILNETS): a logout there ends the run's own way in (M1 of review 524)."""
+    words = connection.split()
     try:
-        found = ipaddress.ip_address(address)
+        found = ipaddress.ip_address(words[2].split("%")[0]) if len(words) == 4 else None
     except ValueError:
-        return address.lower().rstrip(".").endswith(".ts.net")
-    return any(found in network for network in TAILNETS)
+        found = None
+    return found is not None and any(found in network for network in TAILNETS)
 
 
 PROGRAM_ROOT = Path(__file__).resolve().parents[3]
@@ -856,18 +903,20 @@ async def run_machine(ctx: Context, host: fleet.Host, asking: Asking) -> int:
     _step(ctx, key, MARKER_READ, "done")
     password = remote.Password(lambda: host.password)
     machine = Machine(ctx.job, at, env, name, hostname_of(host, name), password, SUDO, "machine")
-    last = (TAILSCALE_STEP, TAILSCALE, lambda: tailscale_made(machine, api_of(host), (), MARKERS))
+    reached = await machine.run(_sh(CONNECTION))
+    cut_off = over_tailnet(" ".join(reached.lines) if _done(reached) else "")
+    last = (TAILSCALE_STEP, TAILSCALE, lambda: tailscale_made(machine, api_of(host), (), MARKERS, cut_off))
     steps = [
         (UNITS_STEP, REMOTE_CONTROL, lambda: _units(ctx, host, at, password)),
         (CLAUDE_STEP, CLAUDE, lambda: claude_made(machine, method_of(host))),
         (KEY_STEP, API_KEY, lambda: key_made(_context(ctx, host, at, password))),
         (GITHUB_STEP, GITHUB, lambda: github_made(machine)),
     ]
-    cut_off = over_tailnet(target.address)
     done = await _stepped(ctx, key, steps if cut_off else [*steps, last])
     _step(ctx, key, ALIAS_STEP)
-    _step(ctx, key, ALIAS_STEP, await aliases.unlist(ctx, host, target, MATTER))
-    failed = [each.part for each in done if each.failed]
+    alias = await aliases.unlist(ctx, host, target, MATTER)
+    _step(ctx, key, ALIAS_STEP, alias)
+    failed = [each.part for each in done if each.failed] + (["its SSH alias"] if alias == "failed" else [])
     _step(ctx, key, UNMARK)
     if failed and not isinstance(read, marker.Absent):
         values = {"name": name, "path": marker.PATH, "parts": " and ".join(failed), "line": again}
@@ -881,7 +930,11 @@ async def run_machine(ctx: Context, host: fleet.Host, asking: Asking) -> int:
             report.say(ctx, key, MATTER, UNMARK_FAILED.format(name=name, path=marker.PATH, why=why), "")
             failed.append("its adoption marker")
     _step(ctx, key, UNMARK, "failed" if failed else "done")
-    if cut_off:
+    if cut_off and failed:
+        _step(ctx, key, TAILSCALE_STEP)
+        done.append(Released(TAILSCALE, filled(HELD, {"line": again}), True))
+        _step(ctx, key, TAILSCALE_STEP, "done")
+    elif cut_off:
         done += await _stepped(ctx, key, [last])
         failed += [each.part for each in done[-1:] if each.failed]
     sentence, kept = said(done)

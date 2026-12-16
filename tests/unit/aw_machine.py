@@ -34,7 +34,8 @@
   folder (aw_kit.SESSIONS), where `left(machine)` finds what still runs and engine_guard ends it once the test ends
   (aw_kit.end_sessions). -O check and -O stop answer as a live master would; a forward (-L) is recorded and never
   opened, but one with ExitOnForwardFailure=yes whose bind address `forward_held(machine, address)` named fails at
-  once, 255, as ssh fails at a port held there. A ProxyCommand other than none, the first given, is run as ssh runs one
+  once, 255, as ssh fails at a port held there; a command's SSH_CONNECTION is the one `reached_over(machine, address)`
+  names, and none is set otherwise. A ProxyCommand other than none, the first given, is run as ssh runs one
   before the key is checked, its %-tokens expanded, its standard error ssh's own, and the connection goes on only where
   it answers as an SSH server first does. ssh -G is answered by
   this computer's own ssh, by its path, given the test's own configuration (-F with HOME's .ssh/config, or /dev/null,
@@ -902,6 +903,9 @@ if valued.get("L") and os.path.exists(forward_held) and (first(options, "exitonf
                  f" listen to port: {taken_port}\r\nCould not request local forwarding.", 255)
 log(calls, "forward, never opened" if valued.get("L") else "ran")
 env = {"HOME": machine["home"], "PATH": machine["path"], "STAND_IN": machine["home"]}
+if os.path.exists(os.path.join(machine["directory"], "connection")):
+    with open(os.path.join(machine["directory"], "connection")) as reached:
+        env["SSH_CONNECTION"] = reached.read().strip()
 # The home's .bashrc read first, where it has one, as Debian's and Ubuntu's bash reads it for a command sshd runs: what
 # it prints comes before anything of the command's.
 if os.path.isfile(os.path.join(machine["home"], ".bashrc")):
@@ -1355,6 +1359,11 @@ def forward_held(made: Machine, address: str) -> None:
     if address not in ("127.0.0.1", "::1"):
         pytest.fail(f"a forward binds 127.0.0.1 or ::1 here: {address!r}")
     (made.directory / "forward-held").write_text(address)
+
+
+def reached_over(made: Machine, address: str) -> None:
+    """made's sshd reached at address, as the SSH_CONNECTION its commands are given says: a tailnet's, say."""
+    (made.directory / "connection").write_text(f"192.0.2.250 50022 {address} 22\n")
 
 
 def hop_modes(
