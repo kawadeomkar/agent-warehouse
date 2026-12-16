@@ -12,6 +12,7 @@ import urllib.parse
 from pathlib import Path
 
 import pytest
+from cryptography.hazmat.primitives import serialization
 from harness import _pve, _pve_requests, fake_fleet
 from pki import proxmox_pki
 
@@ -121,18 +122,13 @@ def test_the_record_and_the_bootstrap_key_are_kept_across_runs(tmp_path: Path) -
     assert (folder.stat().st_mode & 0o777, (folder / control.RECORD).stat().st_mode & 0o777) == (0o700, 0o600)
     with pytest.raises(control.Refused, match="not other on pve"):
         control.prepared(folder, _plan("other"), lambda: next(ids))
-    made: list[list[str]] = []
-
-    def keygen(argv: list[str]) -> None:
-        made.append(argv)
-        Path(argv[-1]).write_text("private\n")
-        Path(f"{argv[-1]}.pub").write_text(PUBLIC + "\n")
-
-    assert control.bootstrap_key(folder, keygen) == PUBLIC == control.bootstrap_key(folder, keygen)
-    assert len(made) == 1 and made[0][:6] == ["ssh-keygen", "-q", "-t", "ed25519", "-N", ""]
+    public = control.bootstrap_key(folder)
+    assert public == control.bootstrap_key(folder) and public.startswith("ssh-ed25519 ")
+    assert public.endswith(f" {names.BOOTSTRAP}") and (folder / control.KEY).stat().st_mode & 0o777 == 0o600
+    kept = serialization.load_ssh_private_key((folder / control.KEY).read_bytes(), None).public_key()
+    assert kept.public_bytes(serialization.Encoding.OpenSSH, serialization.PublicFormat.OpenSSH).decode() in public
     (folder / f"{control.KEY}.pub").unlink()
-    control.bootstrap_key(folder, keygen)
-    assert len(made) == 2
+    assert control.bootstrap_key(folder) != public
 
 
 def test_the_host_key_is_pinned_once_and_another_is_refused(tmp_path: Path) -> None:
@@ -246,8 +242,6 @@ def test_the_row_and_its_calls() -> None:
     assert {call.name for call in privileges.CONTROL_CALLS} == functions - {"_sent"}
 
 
-def test_with_no_terminal_control_asks_nothing_and_retire_is_not_built(capsys) -> None:
+def test_with_no_terminal_control_asks_nothing(capsys) -> None:
     status = control.control(None, address="192.0.2.20/24", gateway="192.0.2.1")
     assert (status, capsys.readouterr().err.strip()) == (1, control.NO_TERMINAL)
-    status = control.control(None, retire=True)
-    assert (status, capsys.readouterr().err.strip()) == (1, control.UNBUILT)

@@ -1000,6 +1000,8 @@ SSHKEYS = {
     "lib/claude_vm/pve/privileges.py": "the privilege a settings call needs, in the one table",
     "lib/claude_vm/engine/rekey.py": "_one and planned: init --rekey's write of one VM's keys, with its digest, after"
     " reading them (card D16)",
+    "lib/claude_vm/control/bootstrap.py": "wanted: control's write of the control VM's bootstrap key, after reading"
+    " its configuration (card L18): never a VM of the fleet's",
     "lib/claude_vm/cli/status_inputs.py": "status's own read of what a VM should hold, compared and never written",
     "lib/claude_vm/engine/golden.py": "the build VM's settings call, and the keys a golden is stripped of before it is"
     " a template (card E18): never a VM of the fleet's",

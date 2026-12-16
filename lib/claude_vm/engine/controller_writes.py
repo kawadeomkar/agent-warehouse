@@ -333,7 +333,7 @@ ROWS: tuple[Row, ...] = (
             "what `aw control` makes the control VM with: the VMID it took, the key its bootstrap account takes, and"
             " the control VM's host key, pinned; at 0600 in a folder of the account's alone"
         ),
-        writer="`aw control` at a computer whose fleet names no controller (control/bootstrap.py), the key by OpenSSH",
+        writer="`aw control` at a computer whose fleet names no controller (control/bootstrap.py)",
         when="each `aw control` before its hand-over, each file where it is not there",
         removed_by="nothing yet: the hand-over, not built yet, takes the bootstrap key off the control VM (card L18)",
         sources=("lib/claude_vm/control/bootstrap.py",),
