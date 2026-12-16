@@ -11,9 +11,9 @@ platforms:
     pre_build_image: true
     command: ""
     privileged: true
-    cgroupns_mode: host
-    volumes:
-      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+    # a cgroup namespace of its own, as a control VM's: under the host's, a job's group starts with the container's
+    # scope and the key holder refuses its grant (X30; driver.py's job case redeems one)
+    cgroupns_mode: private
     # /run a tmpfs, as on a machine: systemd removes a unit's runtime directory from no other file system
     tmpfs:
       - /run

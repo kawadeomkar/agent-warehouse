@@ -14,13 +14,13 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import dataclasses
+import errno
 import functools
 import json
 import os
 import socket
 import sqlite3
 import stat
-import sys
 import tempfile
 from collections.abc import AsyncIterator, Callable, Mapping
 from dataclasses import dataclass, field, replace
@@ -619,20 +619,45 @@ async def test_a_failed_look_at_a_job_is_said_and_its_watch_and_a_restart_go_on(
     assert restarted == [(later[0], "the unit's manager did not answer")]
 
 
+def _restricted(monkeypatch: pytest.MonkeyPatch) -> None:
+    """os's calls that make or set a mode refused EPERM where the mode is setuid or setgid, as systemd's
+    RestrictSUIDSGID= seccomp filter refuses them under the service's unit (X30's B0)."""
+
+    def refusing(call: Callable[..., object], at: int) -> Callable[..., object]:
+        def called(*given: object, **named: object) -> object:
+            mode = named.get("mode", given[at] if len(given) > at else 0)
+            if isinstance(mode, int) and mode & (stat.S_ISUID | stat.S_ISGID):
+                raise PermissionError(errno.EPERM, "Operation not permitted")
+            return call(*given, **named)
+
+        return called
+
+    for name, at in (("chmod", 1), ("fchmod", 1), ("lchmod", 1), ("mkdir", 1), ("open", 2), ("mknod", 1)):
+        if hasattr(os, name):
+            monkeypatch.setattr(os, name, refusing(getattr(os, name), at))
+
+
 @pytest.mark.anyio
 async def test_a_job_s_folder_is_its_group_s_whatever_the_umask_and_nothing_in_it_is_followed_or_waited_on(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    (tmp_path / "jobs").mkdir(mode=0o700)
-    os.chmod(tmp_path / "jobs", 0o2770)
+    """Under the unit's RestrictSUIDSGID= no write of the service's asks a setuid or setgid mode: the job's folder
+    takes the jobs' folder's group from its setgid at mkdir, and inputs.json is given that group, never by a chmod that
+    keeps a setgid bit, which the filter refuses and every job is lost at its launch (X30's B0, card L17c)."""
+    jobs_folder = tmp_path / "jobs"
+    jobs_folder.mkdir(mode=0o700)
+    group = next((each for each in os.getgroups() if each != os.getegid()), os.getegid())
+    os.chown(jobs_folder, -1, group)
+    os.chmod(jobs_folder, 0o2770)
+    _restricted(monkeypatch)
     kept = os.umask(0o022)
     try:
         async with _service(tmp_path) as service:
             job = await service.started(request_id="r1", names=["alpha"])
     finally:
         os.umask(kept)
-    folder = tmp_path / "jobs" / job
-    inherited = stat.S_ISGID if sys.platform == "linux" else 0
+    folder = jobs_folder / job
+    assert (folder.stat().st_gid, (folder / jobs.INPUTS).stat().st_gid) == (group, group)
     outside = tmp_path / "outside"
     outside.write_text(json.dumps({"seq": 1, "outcome": "succeeded"}) + "\n")
     linked, piped = tmp_path / "linked", tmp_path / "piped"
@@ -648,7 +673,7 @@ async def test_a_job_s_folder_is_its_group_s_whatever_the_umask_and_nothing_in_i
     finally:
         os.close(handle)
     # the sticky bit: a job, every one the same account, replaces no file of the service's here (review 470 H2)
-    assert stat.S_IMODE(folder.stat().st_mode) == jobs.FOLDER_MODE | stat.S_ISVTX | inherited
+    assert stat.S_IMODE(folder.stat().st_mode) == jobs.FOLDER_MODE | stat.S_ISVTX
     assert stat.S_IMODE((folder / jobs.INPUTS).stat().st_mode) == jobs.INPUTS_MODE
     elsewhere, swapped, shut, padded = (tmp_path / name for name in ("elsewhere", "swapped", "shut", "padded"))
     for made in (elsewhere, shut, padded):
