@@ -421,12 +421,17 @@ def _end(process: subprocess.Popen) -> None:
 def execed(pid: int, own: Callable[[list[str]], bool]) -> tuple[bytes, bytes]:
     """A just-started child's /proc/<pid>/cmdline and environ, read once its exec has set both: its words, which own
     takes for its program's, and its environment, which is none only for a child given none (it fails then); a failure
-    past EXECED seconds (tests/unit/test_processes.py::test_a_child_is_read_once_its_exec_has_set_its_words)."""
-    folder = Path(f"/proc/{pid}")
+    past EXECED seconds (tests/unit/test_processes.py::test_a_child_is_read_once_its_exec_has_set_its_words). Where no
+    /proc is (macOS): its words as ps shows them, split at spaces, and no environment."""
+    folder, proc = Path(f"/proc/{pid}"), Path("/proc/self").is_dir()
     deadline = time.monotonic() + EXECED
     while True:
-        words, environment = (folder / "cmdline").read_bytes(), (folder / "environ").read_bytes()
-        if environment and own(words.decode(errors="replace").split("\0")[:-1]):
+        if proc:
+            words, environment = (folder / "cmdline").read_bytes(), (folder / "environ").read_bytes()
+        else:
+            shown = subprocess.run(["ps", "-o", "command=", "-p", str(pid)], capture_output=True, text=True).stdout
+            words, environment = "".join(f"{word}\0" for word in shown.split()).encode(), b""
+        if (environment or not proc) and own(words.decode(errors="replace").split("\0")[:-1]):
             return words, environment
         if time.monotonic() > deadline:
             pytest.fail(f"pid {pid}'s words and environment did not read as its program's within {EXECED} s")

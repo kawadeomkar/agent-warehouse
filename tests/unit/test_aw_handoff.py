@@ -33,7 +33,7 @@ from ansible.module_utils import agent_warehouse as shared
 from aw_machine import SSH_FOLDER, Machine, unbounded
 from conftest import run_main
 from fleet_fixture import Template
-from harness import REPO, load_module
+from harness import REPO, execed, load_module
 from pki import proxmox_pki
 from test_aw_code import Editors
 from test_aw_create import FIRST, Made, _making, _ok
@@ -54,7 +54,6 @@ TWICE = "178468f7-1b2c-4d3e-8f90-123456789abc"
 MARKER = "TRANSCRIPT-MARKER-6f1d2c"
 HELPER = REPO / "lib" / "claude_vm" / "guest" / "helper"
 VERSION = "2.1.308"
-STARTED = 10
 STARTS = 200
 CLAUDE = """#!/bin/sh
 echo '2.1.400 (Claude Code)'
@@ -665,13 +664,12 @@ def _claude(cwd: Path | None = None) -> subprocess.Popen:
     """A process whose argv is claude's, as /proc and ps show one, working in cwd: handed over once its argv reads
     so (test_a_claude_stand_in_reads_as_a_running_claude_once_it_is_handed_over)."""
     process = subprocess.Popen(["claude", "600"], executable="/bin/sleep", cwd=cwd)
-    deadline = time.monotonic() + STARTED
-    while not shared.is_claude(shared.process_argv(process.pid) or []):
-        if time.monotonic() > deadline:
-            process.kill()
-            process.wait()
-            pytest.fail(f"the stand-in claude's argv did not read as claude's within {STARTED} s")
-        time.sleep(0.001)
+    try:
+        execed(process.pid, shared.is_claude)
+    except BaseException:
+        process.kill()
+        process.wait()
+        raise
     return process
 
 
