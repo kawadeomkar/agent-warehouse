@@ -959,6 +959,16 @@ typed name's question and a marker changed while
 either question waits, an agent's run and `--adopt`
 refused what only the name takes, and a second account's fleet told that taking the machine takes it from the first.
 
+**A take's offer of another controller's key lines** (card J13a). Where the marker the typed name took named a
+controller (another fleet's, or this fleet's that its record does not know), `deploy.py`'s `_strangers` lists, once the
+marker is written, the account's key lines (J17's `keylines.list`) in the product's form whose controller this fleet's
+record does not name and whose key is not this computer's (`adoption.strangers`), each by its file, line, fingerprint
+and the two IDs its comment names, and asks to take them out, default no. A `y` takes them out of every file `sshd`
+reads for the account (`keylines.remove`, by those fingerprints with the name typed, through the listing's files), each
+file's count said; anything else keeps them, said with the login with `sudo` that controller keeps and `--remove-key`'s
+line. A listing that fails is said the same way; neither fails the run, whose take stands.
+`tests/unit/test_aw_controller_lines.py` holds it, with the release's own lines.
+
 **A machine's first use, before the yes: `deploy.py`'s `_first`** (card J8, from X23). The fleet's vault gives first
 each key it keeps of a machine this computer files none of (`fleet_keys.taken`). A machine whose identity still has no
 key filed here is dialled only at a terminal a person holds, and never by an agent's run: with nobody to see its
@@ -1781,9 +1791,18 @@ login is gone (another signed in) is removed; a marker whose binary is gone fail
 is left and said as not this project's; no session is saved. Then the alias
 (`aliases.unlist`: this fleet's block alone, another fleet's or a host's VM's of the name kept and said), then the
 marker (J5's remove), kept where a step failed, so that a product login that could not be read or ended fails the run
-(2) and a later release goes on from the marker; an alias that could not be removed fails it too. Where the run came
+(2) and a later release goes on from the marker; an alias that could not be removed fails it too. Then, where this
+fleet's record names controllers (`FleetRecord.controllers`, card J13a: active and retired alike, a format this program
+does not yet write), their key lines (`own_lines`): each controller's key taken out by J17's `keylines.remove` from
+every file `sshd` reads for the account, from a machine whose marker was this fleet's, is gone or names another fleet,
+since removing one's own lines is no change of the machine (N-23 section 13, point 22); each file's count said, and a
+file left holding one, a removal refused or a machine that gave no answer fails the run. A release refused for its
+marker unattended or by an agent's tool still takes them out, and nothing else: it ends no login, removes no marker,
+says both values and exits 3 (2 where the removal failed); at a terminal, Enter leaves the machine as it is. With no
+controller named the step is not run, so a release needs none. Where the run came
 in over the tailnet (the machine's own `$SSH_CONNECTION` reached an address of `release.TAILNETS`), Tailscale goes
-last, after the marker, and only where no step failed (else its login is left, said, so that the line given reaches
+last, after the marker and the key lines, which would never reach the machine after its logout, and only where no step
+failed (else its login is left, said, so that the line given reaches
 the machine again); there the joined marker is removed and the logout started detached (`DETACHED`: `systemd-run`'s
 timer as root), so that the run has its answer before the logout ends its connection, and the device is deleted here
 by the node ID read before. Then what stays installed (`LEFT_INSTALLED`: the packages,

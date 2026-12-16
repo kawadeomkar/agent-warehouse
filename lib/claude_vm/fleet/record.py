@@ -6,8 +6,9 @@ ID, a UUID in its lowercase canonical form held to `schema/patterns.py`'s `fleet
 and an adopted machine's marker share; and `stores`, the format number of each store this computer keeps of the fleet
 (`STORES`: the vault, the settings, the hosts, and the jobs, whose `job.json` carries no number of its own). `KNOWN`
 is the format of each that this program reads and writes, and `FORMAT` that of `fleet.json`. From the add-on's format,
-`CONTROLLED`, it names the fleet's controller too (`controller`, none or an ID: card J6a), and a hand-over to one
-under way (`handing_over`: card J15); below it, neither.
+`CONTROLLED`, it names the fleet's controller too (`controller`, none or an ID: card J6a), a hand-over to one under
+way (`handing_over`: card J15), and each controller it has named with its key line's key and its state (`controllers`:
+card J13a); below it, none of them.
 
 **A newer format is refused by name.** An older program reads no store whose number is above what it reads:
 `refuse_newer(record, known)` returns the one sentence it says, naming each such store, for the stores a caller reads
@@ -29,8 +30,8 @@ a raise that cannot be written is Refused, naming `fleet.json`. `held(where, sto
 its own short lock, at the one store it writes, refused in `refuse_newer`'s sentence where a raise came in between.
 
 Standard library only, with `files`, `paths`, the patterns, runs/locks.py's short lock, the printer of a command
-for the refusal's way out, and machines.py's rule of a machine's name. Nothing here reads
-Proxmox: the pool's mark is mark.py's, and its copy into a record mode.py's.
+for the refusal's way out, machines.py's rule of a machine's name, and guest/keys.py's reading of a public key.
+Nothing here reads Proxmox: the pool's mark is mark.py's, and its copy into a record mode.py's.
 """
 
 from __future__ import annotations
@@ -39,7 +40,7 @@ import json
 import os
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from types import MappingProxyType
 
@@ -62,6 +63,7 @@ KNOWN: Mapping[str, int] = MappingProxyType({"vault": 3, "settings": 1, "hosts":
 # §16.9
 CONTROLLED = 2
 NONE = "none"
+ACTIVE, RETIRED = "active", "retired"
 # A store's name, as the record keeps it: a later release's store, which this program reads nothing of, among them.
 STORE_NAME = r"[a-z][a-z0-9_]{0,31}"
 # The most of fleet.json that is read: a record is a few lines.
@@ -118,16 +120,39 @@ class HandingOver:
 
 
 @dataclass(frozen=True)
+class Controller:
+    """A controller the record has named (card J13a): its ID, the public key of the key line L20 wrote for it ("<type>
+    <base64>", the line's key alone) and its state, ACTIVE or RETIRED, kept after a retire so that a later release or
+    typed name still removes its lines. ValueError for any other shape."""
+
+    controller: str
+    key: str
+    state: str = ACTIVE
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.controller, str) or not patterns.full("fleet_id", self.controller):
+            raise ValueError("a controller the record names is a controller's ID, a lowercase UUID")
+        if self.state not in (ACTIVE, RETIRED):
+            raise ValueError(f"a controller the record names is {ACTIVE} or {RETIRED}")
+        from claude_vm.guest import keys
+
+        found = keys.parsed(self.key) if isinstance(self.key, str) else None
+        if found is None or f"{found.type} {found.data}" != self.key:
+            raise ValueError("a controller the record names keeps its key line's public key, its type and base64 alone")
+
+
+@dataclass(frozen=True)
 class FleetRecord:
-    """The record of one fleet: the format of fleet.json, the fleet's ID, each store's format number, its controller
-    and a hand-over under way, none of either below CONTROLLED. Every field is held as it is made: a ValueError says
-    which."""
+    """The record of one fleet: the format of fleet.json, the fleet's ID, each store's format number, its controller,
+    a hand-over under way and each controller it has named, none of them below CONTROLLED. Every field is held as it
+    is made: a ValueError says which."""
 
     format: int
     fleet: str
     stores: Mapping[str, int]
     controller: str = NONE
     handing_over: HandingOver | None = None
+    controllers: tuple[Controller, ...] = ()
 
     def __post_init__(self) -> None:
         if not _number(self.format):
@@ -140,6 +165,7 @@ class FleetRecord:
         if self.controller != NONE and self.format < CONTROLLED:
             raise ValueError(f"a fleet's record names a controller from format {CONTROLLED}")
         _held_over(self)
+        _named(self)
         if not isinstance(self.stores, Mapping):
             raise ValueError("a fleet's record maps each store to its format number")
         stores = dict(self.stores)
@@ -164,6 +190,18 @@ def _held_over(record: FleetRecord) -> None:
         raise ValueError(f"a fleet's record carries a hand-over from format {CONTROLLED}")
     if record.controller != NONE and (handing.controller != record.controller or not handing.machines):
         raise ValueError("a record that names its controller keeps a hand-over to it with a machine still to hand over")
+
+
+def _named(record: FleetRecord) -> None:
+    """ValueError where record's controllers are not each a Controller, once by its ID, none below CONTROLLED
+    (§16.9)."""
+    named = record.controllers
+    if not isinstance(named, tuple) or not all(isinstance(each, Controller) for each in named):
+        raise ValueError("a fleet's record lists each controller it has named as a Controller")
+    if named and record.format < CONTROLLED:
+        raise ValueError(f"a fleet's record lists the controllers it has named from format {CONTROLLED}")
+    if len({each.controller for each in named}) != len(named):
+        raise ValueError("a fleet's record lists each controller it has named once")
 
 
 def _store_name(name: str) -> bool:
@@ -240,7 +278,7 @@ def _parsed(where: Path, text: str) -> FleetRecord:
         raise Unreadable(f"error: {said} is not a fleet's record: it has no format number{BACK}")
     if data["format"] > FORMAT:
         raise Newer(_newer([(f"its record ({FILE})", data["format"], FORMAT)]))
-    later = ["controller", "handing_over"] if data["format"] >= CONTROLLED else []
+    later = ["controller", "handing_over", "controllers"] if data["format"] >= CONTROLLED else []
     fields = {"format", "fleet", "stores", *later}
     extra = sorted(set(data) - fields)
     if extra:
@@ -259,9 +297,16 @@ def _parsed(where: Path, text: str) -> FleetRecord:
     shaped = isinstance(handing, dict) and set(handing) == {"controller", "machines"}
     if "handing_over" in data and not (shaped and isinstance(handing["machines"], list)):
         raise Unreadable(f"error: {said} is not a fleet's record: its hand-over names no controller and machines{BACK}")
+    named = data.get("controllers")
+    fields = ("controller", "key", "state")
+    listed = isinstance(named, list) and all(isinstance(one, dict) and set(one) == set(fields) for one in named)
+    if "controllers" in data and not (listed and named):
+        why = "its controllers are no list of each one's ID, key and state"
+        raise Unreadable(f"error: {said} is not a fleet's record: {why}{BACK}")
     try:
         over = None if handing is None else HandingOver(handing["controller"], tuple(handing["machines"]))
-        return FleetRecord(data["format"], fleet, stores, controller, over)
+        each = tuple(Controller(*(one[field] for field in fields)) for one in named or ())
+        return FleetRecord(data["format"], fleet, stores, controller, over, each)
     except ValueError as error:
         raise Unreadable(f"error: {said} is not a fleet's record: {error}{BACK}") from None
 
@@ -300,6 +345,8 @@ def _text(record: FleetRecord) -> str:
     if record.handing_over is not None:
         over = record.handing_over
         named["handing_over"] = {"controller": over.controller, "machines": list(over.machines)}
+    if record.controllers:
+        named["controllers"] = [asdict(each) for each in record.controllers]
     fields = {"format": record.format, "fleet": record.fleet, "stores": dict(record.stores), **named}
     return json.dumps(fields, indent=2) + "\n"
 
@@ -385,4 +432,4 @@ def _raising(there: FleetRecord | None, most: Mapping[str, int]) -> FleetRecord 
     stores = {**there.stores, **{name: max(there.stores[name], number) for name, number in most.items()}}
     if there.format == FORMAT and stores == dict(there.stores):
         return None
-    return FleetRecord(FORMAT, there.fleet, stores, there.controller, there.handing_over)
+    return FleetRecord(FORMAT, there.fleet, stores, there.controller, there.handing_over, there.controllers)

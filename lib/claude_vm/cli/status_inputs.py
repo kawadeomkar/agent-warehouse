@@ -294,6 +294,11 @@ def _keys(value: object) -> list[str]:
     return [f"{key.type} {key.data}" for key in found if key is not None]
 
 
+def _controllers(ours: fleet_record.FleetRecord | None) -> list[str]:
+    """The keys of the controllers the fleet's record names, `<type> <base64>`, which status names no line of (J13a)."""
+    return [each.key for each in ours.controllers] if ours is not None else []
+
+
 def _count(value: object) -> int:
     assert isinstance(value, int)
     return int(value)
@@ -309,11 +314,13 @@ def _vm(
     listed: bool = False,
     alias: str = "",
     controller: str | None = None,
+    controllers: Sequence[str] = (),
 ) -> dict[str, object]:
     """What is known of the VM called name, whose tailnet name is hostname: status's VM block, made of the settings and
     whether each secret is set, never a secret itself; its lines end --host <host> where host is not ""; listed, of a
     machine machines.yml lists, which no Tailscale key joins (§16.10), alias its alias where it has one (§16.3);
-    controller, the one the fleet's record names (None: no record), on which the GitHub App's opt-in waits."""
+    controller, the one the fleet's record names (None: no record), on which the GitHub App's opt-in waits;
+    controllers, the record's controllers' keys (J13a)."""
     value = {key: one.value for key, one in values.items()}
     lines = _commands(name, host, listed=listed)
     api_key = _set(found, "anthropic_api_key")
@@ -406,7 +413,10 @@ def _vm(
             "claude": {"unit": str(unit), **({"npm": True} if claude_method == "npm" else {})},
             "github": {"marker": GH_MARKER},
             "work": {"dir": projects},
-            "keys": {"listed": _keys(value["vm_ssh_public_keys"])},
+            "keys": {
+                "listed": _keys(value["vm_ssh_public_keys"]),
+                **({"controllers": list(controllers)} if controllers else {}),
+            },
             "tailscale": {
                 "wanted": tailscale,
                 "foreign": list(TAILSCALE_FOREIGN),
@@ -569,6 +579,10 @@ def listed(
         found = machines_file.load(fleet, vms=())
     except machines_file.Refused as error:
         return {**given, "refused": _words(error)}
+    try:
+        controllers = _controllers(fleet_record.read(fleet))
+    except fleet_record.Refused as error:
+        return {**given, "refused": _words(error)}
     asked = {name.lower() for name in names}
     aliased = _aliased(environ, fleet_id) if found and fleet_id else []
     rows = []
@@ -586,7 +600,17 @@ def listed(
         held = f"{checks.vm_ssh_args('', known_hosts)} -o HostKeyAlias={identity}"
         alias = machine.name in aliased if own["claude_ssh_config"].value is True else None
         named = machine.name if alias else ""
-        vm = _vm(own, machine.name, str(hostname), "", {}, listed=True, alias=named, controller=controller)
+        vm = _vm(
+            own,
+            machine.name,
+            str(hostname),
+            "",
+            {},
+            listed=True,
+            alias=named,
+            controller=controller,
+            controllers=controllers,
+        )
         vm = {**vm, "fleet_id": fleet_id}
         rows.append(
             {
@@ -756,7 +780,7 @@ def load(
     except opened_hosts.Refused as error:
         raise Refused(_words(error)) from None
     host_flag = f" --host {name}" if reached.others else ""
-    host_named = name if reached.others else ""
+    host_named, held = name if reached.others else "", _controllers(ours)
     pool = values["proxmox_pool"].value
     if not pool:
         # As fleet/opened.py's connect refuses it: the fleet's VMs are its pool's members, so nothing can be read.
@@ -775,7 +799,7 @@ def load(
             raise Refused(_words(error)) from None
         hostname = own["tailscale_hostname"].value or registry.tailnet_label(machine=machine)
         per_vm[machine] = {
-            "vm": _vm(own, machine, str(hostname), host_named, found, controller=controller),
+            "vm": _vm(own, machine, str(hostname), host_named, found, controller=controller, controllers=held),
             "reach": _reach(own, known_hosts, control_dir),
         }
     password = found.get(("vm_password", None))
@@ -790,7 +814,13 @@ def load(
     return {
         "fleet": _fleet(layout, reached, values, host_flag, known_hosts),
         "vm": _vm(
-            values, PLACEHOLDER, registry.tailnet_label(machine=PLACEHOLDER), host_named, found, controller=controller
+            values,
+            PLACEHOLDER,
+            registry.tailnet_label(machine=PLACEHOLDER),
+            host_named,
+            found,
+            controller=controller,
+            controllers=held,
         ),
         "reach": _reach(values, known_hosts, control_dir),
         "hop": _hop(reached, values, control_dir),

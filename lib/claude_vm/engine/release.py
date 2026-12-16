@@ -1,7 +1,8 @@
 """A machine released from Claude Code, gh and Tailscale: a VM before destroy deletes it (card G14), each step caught
 and said, none stopping the deletion, its Tailscale device deleted here by the node ID held to NODE_ID under its own
 name alone; and a listed machine by `aw release` (card J13, run_machine), its marker decided first, then only the logins
-its markers record, Remote Control's units, its alias and the marker, nothing uninstalled (§16.4)."""
+its markers record, Remote Control's units, its alias and the marker, nothing uninstalled, and the key lines of the
+controllers this fleet's record names, whatever its marker says (card J13a; §16.4)."""
 
 from __future__ import annotations
 
@@ -16,7 +17,8 @@ from typing import TYPE_CHECKING, Any, TypeGuard
 
 from .. import text
 from ..fleet import overrides, registry
-from ..guest import marker, remote, states
+from ..guest import keylines, marker, remote, states
+from ..guest import keys as ssh_keys
 from ..guest.layer2 import github as gh_step
 from ..guest.layer2 import step as layer
 from ..guest.layer2 import tailscale as ts_step
@@ -33,6 +35,7 @@ from ..vpn.tailscale import tailscale_sibling_labels
 from . import adoption, aliases, confirm, fleet, fleet_keys, report, routes
 
 if TYPE_CHECKING:
+    from ..fleet import record
     from ..runs.attached import Context
 
 CLAUDE, GITHUB, TAILSCALE = "Claude Code", "GitHub", "Tailscale"
@@ -467,6 +470,8 @@ MATTER = "release"
 STAGE = "release"
 FIND, MARKER_READ, UNITS_STEP, ALIAS_STEP, UNMARK = "find", "marker", "remote-control", "alias", "unmark"
 CLAUDE_STEP, KEY_STEP, GITHUB_STEP, TAILSCALE_STEP = "claude", "claude-key", "github", "tailscale"
+LINES_STEP = "key-lines"
+CONTROLLERS = "This fleet's control VMs' key lines"
 API_KEY = "Claude Code's API key"
 SUDO = remote.SUDO
 UNITS = "/etc/systemd/system"
@@ -534,8 +539,15 @@ TERMINAL_WAY = " Only a person releases it from that marker: run {line} at a ter
 AGENT_WAY = " An agent's tool never releases it from that marker: run {line} at a terminal and type {m} when it asks."
 ASK = (
     "{held}Releasing {name} ends the logins this project made on it (each one its marker records), takes off Remote"
-    " Control's units, and removes its SSH alias and its adoption marker, {path}: nothing is uninstalled.\nType {name}"
-    " to release it, or press Enter to leave it:"
+    " Control's units, and removes its SSH alias and its adoption marker, {path}{lines}: nothing is uninstalled.\nType"
+    " {name} to release it, or press Enter to leave it:"
+)
+ASK_LINES = (
+    ", and then the key lines of this fleet's {count} control VM(s) from every file its sshd reads for the account"
+)
+OWN_ONLY = (
+    "{name}: only this fleet's control VMs' key lines were taken out of it, as a release takes them whatever its marker"
+    " says; no login was ended and its marker stays: {clause}."
 )
 DECLINED = "Nothing was released: the release was not confirmed."
 UNASKED = "Nothing was released: the release was not confirmed. With no terminal to ask at, {line} answers it."
@@ -746,6 +758,36 @@ def over_tailnet(connection: str) -> bool:
     return found is not None and any(found in network for network in TAILNETS)
 
 
+async def own_lines(machine: Machine, controllers: Sequence[record.Controller]) -> Released:
+    """The key lines of the controllers this fleet's record names (active and retired) taken out of every file sshd
+    reads for the account (keylines.remove, card J17), whatever its marker says (point 22): each file's count said.
+    Failed where the machine gave no answer, the removal was refused, or a file was left holding one."""
+    keys = [key for key in (ssh_keys.parsed(each.key) for each in controllers) if key is not None]
+    try:
+        removed = await keylines.remove(
+            machine.job,
+            machine.target,
+            keys,
+            name=machine.name,
+            env=machine.env,
+            password=machine.password,
+            become_exe=machine.become_exe,
+        )
+    except keylines.Refused as refused:
+        return Released(CONTROLLERS, f"not taken out ({text.one_line(str(refused), 300).rstrip('.')})", True, True)
+    if isinstance(removed, keylines.NotReached):
+        return Released(CONTROLLERS, f"not taken out ({text.one_line(removed.why, 300).rstrip('.')})", True, True)
+    taken = [
+        f"{each.count} {'line' if each.count == 1 else 'lines'} of"
+        f" {each.file if each.file.startswith('/') or '%' in each.file else '~/' + each.file}"
+        for each in removed.files
+        if each.state == "removed"
+    ]
+    stayed = any(each.state in ("refused", "failed") for each in removed.files)
+    clause = f"taken out ({', '.join(taken)})" if taken else "none was on it"
+    return Released(CONTROLLERS, "; ".join((clause, *removed.said(machine.name))), stayed, stayed)
+
+
 PROGRAM_ROOT = Path(__file__).resolve().parents[3]
 REMOTE_CONTROL = "Remote Control"
 DECLARED = Declared(
@@ -764,6 +806,7 @@ DECLARED = Declared(
                 Step(TAILSCALE_STEP, "Tailscale"),
                 Step(ALIAS_STEP, "SSH alias"),
                 Step(UNMARK, "marker removed"),
+                Step(LINES_STEP, "control VMs' key lines"),
             ),
         ),
     ),
@@ -844,9 +887,9 @@ async def _units(ctx: Context, host: fleet.Host, at: runner.Target, password: re
 async def run_machine(ctx: Context, host: fleet.Host, asking: Asking) -> int:
     """The listed machine asking names released (§16.4): its marker read and decided first (letting), at a terminal
     the typed name asked for unless --confirm confirmed this fleet's; then Remote Control's units, the logins and the
-    API key their markers record, its alias (this fleet's block alone) and its marker, kept where a step failed;
-    Tailscale last where its address is the tailnet's; what stays said. Not reached: its alias alone removed. The exit
-    status: done, refused (declined), machine_refused or failed."""
+    API key their markers record, its alias, its marker (kept where a step failed) and this fleet's controllers' key
+    lines (own_lines, alone where refused unattended); Tailscale last over its tailnet; what stays said. Not reached:
+    its alias alone removed. The exit status: done, refused (declined), machine_refused or failed."""
     import asyncio
 
     from ..runs import ask
@@ -868,6 +911,7 @@ async def run_machine(ctx: Context, host: fleet.Host, asking: Asking) -> int:
     [at] = await route.targets([target])
     _step(ctx, key, FIND, "done")
     env, fleet_id, again = dict(host.environ), host.fleet.fleet, Line("release", {"name": name}, host_flag="")
+    mine = host.fleet.controllers
     _step(ctx, key, MARKER_READ)
     read = await marker.read(ctx.job, at, env=env)
     if isinstance(read, marker.NotReached):
@@ -876,7 +920,8 @@ async def run_machine(ctx: Context, host: fleet.Host, asking: Asking) -> int:
     way = adoption.Asked.AGENT if asking.agent else adoption.Asked.PLAIN
     first, given = letting(fleet_id, read, way, machine=name), way
     if asking.terminal and not asking.agent and not (asking.confirmed and first.go):
-        question = ASK.format(held=_held(fleet_id, read, name), name=name, path=marker.PATH)
+        lines = ASK_LINES.format(count=len(mine)) if mine else ""
+        question = ASK.format(held=_held(fleet_id, read, name), name=name, path=marker.PATH, lines=lines)
         answer = str(await ask.ask(ctx, question, "", machine=key)).strip(" \t")
         if answer and not confirm.names(answer, [name]):
             now = await marker.read(ctx.job, at, env=env)
@@ -896,13 +941,20 @@ async def run_machine(ctx: Context, host: fleet.Host, asking: Asking) -> int:
     decided = letting(fleet_id, read, given, machine=name)
     if decided.sentence:
         report.say(ctx, key, MATTER, decided.sentence, "" if decided.go else str(again))
+    password = remote.Password(lambda: host.password)
+    machine = Machine(ctx.job, at, env, name, hostname_of(host, name), password, SUDO, "machine")
+    lines_step = (LINES_STEP, CONTROLLERS, lambda: own_lines(machine, mine))
     if not decided.go:
         _step(ctx, key, MARKER_READ, "failed", decided.sentence)
+        if mine and (asking.agent or not asking.terminal):
+            [taken] = await _stepped(ctx, key, [lines_step])
+            report.say(ctx, key, MATTER, OWN_ONLY.format(name=name, clause=taken.said), "")
+            if taken.failed:
+                _ended(ctx, key, f"{decided.sentence} {CONTROLLERS}: {taken.said}", False)
+                return EXITS["failed"]
         _ended(ctx, key, decided.sentence, False)
         return decided.exit
     _step(ctx, key, MARKER_READ, "done")
-    password = remote.Password(lambda: host.password)
-    machine = Machine(ctx.job, at, env, name, hostname_of(host, name), password, SUDO, "machine")
     reached = await machine.run(_sh(CONNECTION))
     cut_off = over_tailnet(" ".join(reached.lines) if _done(reached) else "")
     last = (TAILSCALE_STEP, TAILSCALE, lambda: tailscale_made(machine, api_of(host), (), MARKERS, cut_off))
@@ -930,6 +982,9 @@ async def run_machine(ctx: Context, host: fleet.Host, asking: Asking) -> int:
             report.say(ctx, key, MATTER, UNMARK_FAILED.format(name=name, path=marker.PATH, why=why), "")
             failed.append("its adoption marker")
     _step(ctx, key, UNMARK, "failed" if failed else "done")
+    if mine:
+        done += await _stepped(ctx, key, [lines_step])
+        failed += [each.part for each in done[-1:] if each.failed]
     if cut_off and failed:
         _step(ctx, key, TAILSCALE_STEP)
         done.append(Released(TAILSCALE, filled(HELD, {"line": again}), True))
@@ -995,7 +1050,7 @@ def run(given: Any, **values: object) -> int:
 
     terminal = ask.terminal() is not None
     if not confirmed and not terminal:
-        asked = ASK.format(held="", name=name, path=marker.PATH).splitlines()[-1].rstrip(":")
+        asked = ASK.format(held="", name=name, path=marker.PATH, lines="").splitlines()[-1].rstrip(":")
         print(ask.NOT_ASKED.format(question=asked, answer="no"), file=sys.stderr)
         way = Line("release", {"name": name, "confirm": name}, host_flag="")
         print(filled(UNASKED, {"line": way}), file=sys.stderr)

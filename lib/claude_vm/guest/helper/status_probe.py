@@ -540,12 +540,22 @@ def key_files(account: str, root: bool) -> dict[str, Any]:
     return {"files": list(KEY_FILES), "defaults": True, **({"sshd_said": why} if root else {})}
 
 
+def _fingerprint(key: object) -> str | None:
+    """The SHA256 fingerprint of a key given as "<type> <base64>", or None where its base64 is none."""
+    words = str(key).split()
+    try:
+        blob = base64.b64decode(words[1], validate=True) if len(words) >= 2 else None
+    except (binascii.Error, ValueError):
+        return None
+    return None if blob is None else "SHA256:" + base64.b64encode(hashlib.sha256(blob).digest()).decode().rstrip("=")
+
+
 def authorized(asked: dict[str, Any], home: str) -> dict[str, Any]:
     """The keys of asked's list, "<type> <base64>" each, that no line of the user's authorized_keys lets in as sshd
     reads it (_key_of), by their SHA256 fingerprints, compared by type and base64 alone: a file that is not there holds
-    none; and each key line of the files asked's sshd names (key_files') whose key the list does not hold, by its file
-    and fingerprint, UNLISTED_MOST at most, with how many more (unlisted_more) where there are, and defaults and
-    sshd_said as key_files gives them where sshd did not answer. Only aw status asks it."""
+    none; and each key line of the files asked's sshd names (key_files') whose key neither the list nor asked's
+    controllers (card J13a) hold, by file and fingerprint, UNLISTED_MOST at most, with how many more (unlisted_more),
+    and defaults and sshd_said as key_files gives them where sshd did not answer. Only aw status asks it."""
     try:
         with open(os.path.join(home, ".ssh", "authorized_keys"), "rb") as handle:
             text = handle.read(1 << 20).decode("utf-8", "replace")
@@ -556,17 +566,13 @@ def authorized(asked: dict[str, Any], home: str) -> dict[str, Any]:
     missing: list[str] = []
     named: set[str] = set()
     for key in asked.get("listed") or ():
-        words = str(key).split()
-        if len(words) < 2:
+        printed = _fingerprint(key)
+        if printed is None:
             continue
-        try:
-            blob = base64.b64decode(words[1], validate=True)
-        except (binascii.Error, ValueError):
-            continue
-        digest = base64.b64encode(hashlib.sha256(blob).digest()).decode().rstrip("=")
-        named.add(f"SHA256:{digest}")
-        if (words[0], words[1]) not in held:
-            missing.append(f"SHA256:{digest}")
+        named.add(printed)
+        if tuple(str(key).split()[:2]) not in held:
+            missing.append(printed)
+    named.update(printed for printed in map(_fingerprint, asked.get("controllers") or ()) if printed)
     account = pwd.getpwuid(os.getuid()).pw_name
     sshd = asked.get("sshd") or {"files": list(KEY_FILES), "defaults": True}
     unlisted: dict[tuple[str, str], None] = {}

@@ -19,7 +19,7 @@ from ..guest import keys, marker
 from ..hosts import model
 from ..runs.stages import DEPLOY, Declared
 from ..schema.printer import line, said
-from ..schema.words import EXITS, Line
+from ..schema.words import EXITS, PLACEHOLDER, Line
 from ..ssh import hostkeys, runner
 from ..status.lines import listed_unnamed
 from ..text import one_line
@@ -95,6 +95,24 @@ TAKES = {
     adoption.State.UNREADABLE: "Taking it replaces what stands at its marker's name.",
 }
 ADOPTED = adoption.Outcome.ADOPT
+OFFER = (
+    "{name}'s marker named a control VM, and its account holds {count} key line(s) in this project's form of a control"
+    " VM this fleet does not name, each a login to it with sudo:\n{lines}\nTake them out of every file its sshd reads"
+    " for the account? [y/N]"
+)
+LINES_KEPT = (
+    "{name}: kept the key line(s) of control VM {controllers}, which still log in to it with sudo: {line} takes one out"
+    " by its fingerprint."
+)
+LINES_TAKEN = "{name}: the key line(s) of control VM {controllers} taken out ({taken})."
+LINES_LEFT = (
+    "{name}: the key line(s) of control VM {controllers} were not taken out ({why}), so they still log in to it with"
+    " sudo: {line} takes one out by its fingerprint."
+)
+LINES_UNREAD = (
+    "{name}: its key lines could not be read ({why}), so a line of the control VM its marker named may still log in to"
+    " it with sudo: {line} takes one out by its fingerprint."
+)
 NOT_REACHED = "{name}: not reached, so nothing was changed on it: {why}"
 NOT_WRITTEN = (
     "{name}: its marker could not be written, so it was not taken into this fleet and nothing was changed on it: {why}"
@@ -636,11 +654,65 @@ async def adopting(ctx: Context, host: fleet.Host, asked: Asked) -> Adopting | N
                 _stopped(ctx, target.identity, NOT_WRITTEN.format(name=target.name, why=why))
                 failed += 1
                 continue
+            if given is adoption.Asked.TYPED and isinstance(read, marker.Fields) and read.controller != marker.NONE:
+                await _strangers(ctx, host, target, at)
         if decision.outcome is adoption.Outcome.REFUSE:
             ctx.emit("end", target.identity, decision.sentence, outcome="failed")
         reads[target.name], how[target.name] = read, given
         decisions.append(decision)
     return Adopting(adoption.Decided(fleet_id, reads, how), tuple(decisions), failed, route)
+
+
+def _file_said(word: str) -> str:
+    return word if word.startswith("/") or "%" in word else f"~/{word}"
+
+
+async def _strangers(ctx: Context, host: fleet.Host, target: fleet.Target, at: runner.Target) -> None:
+    """After a take by typed name of a marker that named a controller: the account's key lines in the product's form
+    naming a controller this fleet's record does not (adoption.strangers of keylines.list), listed and offered for
+    removal, default no; taken out on a y alone (keylines.remove, by the fingerprints with the name typed), else kept
+    and said with the login they keep (point 22)."""
+    from ..guest import keylines, remote
+    from ..runs import ask
+
+    env, password, name = dict(host.environ), remote.Password(lambda: host.password), target.name
+    way = {"line": Line("deploy", {"names": [name], "only": "configure", "remove_key": PLACEHOLDER}, host_flag="")}
+    listed = await keylines.list(ctx.job, at, env=env, password=password)
+    if isinstance(listed, keylines.NotReached):
+        unread = {"name": name, "why": one_line(listed.why, None).rstrip("."), **way}
+        report.say(ctx, target.identity, "vm", said(LINES_UNREAD, unread), "")
+        return
+    found = adoption.strangers((each.controller for each in host.fleet.controllers), listed.lines)
+    if not found:
+        return
+    named = {"name": name, "controllers": ", ".join(dict.fromkeys(str(each.controller) for each in found)), **way}
+    shown = "\n".join(
+        f"  - {_file_said(each.file)}, line {each.line}: {each.fingerprint}, fleet {each.fleet}, controller"
+        f" {each.controller}"
+        for each in found
+    )
+    text = OFFER.format(name=name, count=len(found), lines=shown)
+    if str(await ask.ask(ctx, text, NO, machine=target.identity)).strip().casefold() not in YES:
+        report.say(ctx, target.identity, "vm", said(LINES_KEPT, named), "")
+        return
+    typed = keylines.Typed(name, tuple(dict.fromkeys(each.fingerprint for each in found)))
+    try:
+        removed = await keylines.remove(ctx.job, at, typed=typed, listed=listed, name=name, env=env, password=password)
+    except keylines.Refused as refused:
+        removed = keylines.NotReached(str(refused))
+    if isinstance(removed, keylines.NotReached):
+        left = {**named, "why": one_line(removed.why, None).rstrip(".")}
+        report.say(ctx, target.identity, "vm", said(LINES_LEFT, left), "")
+        return
+    taken = [f"{each.count} of {_file_said(each.file)}" for each in removed.files if each.state == "removed"]
+    stayed = [each.said(name) for each in removed.files if each.state in ("refused", "failed")]
+    if stayed:
+        report.say(ctx, target.identity, "vm", said(LINES_LEFT, {**named, "why": "; ".join(stayed)}), "")
+    if taken:
+        report.say(ctx, target.identity, "vm", LINES_TAKEN.format(**named, taken=", ".join(taken)), "")
+    for each in removed.said(name):
+        if each not in stayed:
+            report.say(ctx, target.identity, "vm", f"{name}: {each}.", "")
 
 
 async def _first(

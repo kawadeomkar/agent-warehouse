@@ -1,8 +1,8 @@
-"""A listed machine's one decision before any change (cards J6, J6a, J7 and J9; §16.4): `decide` of this fleet's ID,
+"""A listed machine's one decision before any change (cards J6, J6a, J7, J9, J13a; §16.4): `decide` of this fleet's ID,
 its marker as guest/marker.py read it and how the run was asked gives change, adopt or refuse, the question and the
 sentence; `decide_party` the same for a party `party_of` gives, with who carries it out and the read's token; `kept` a
 changing read's targets by what the run decided at its start (`Decided`); `run_exit` a run's exit status (EXITS) of its
-decisions; `status_line` what status says of the marker."""
+decisions; `status_line` what status says of the marker; `strangers` the key lines a take by typed name offers."""
 
 from __future__ import annotations
 
@@ -282,6 +282,25 @@ def kept[T: Listed](decided: Decided | None, targets: Sequence[T]) -> tuple[T, .
             if decision.outcome is not Outcome.REFUSE:
                 going.add(target.name)
     return tuple(target for target in targets if target.kind != KIND or target.name in going)
+
+
+class Keyed(Protocol):
+    @property
+    def form(self) -> bool: ...
+
+    @property
+    def controller(self) -> str | None: ...
+
+    @property
+    def own(self) -> bool: ...
+
+
+def strangers[T: Keyed](named: Iterable[str], lines: Iterable[T]) -> tuple[T, ...]:
+    """Each of lines (guest/keylines.py's KeyLine) in the product's form whose controller is none of named, the
+    controllers this fleet's record names, and whose key is not this computer's: what a take by typed name of a marker
+    that named a controller offers to remove, default no (point 22)."""
+    ours = frozenset(named)
+    return tuple(line for line in lines if line.form and line.controller not in (None, *ours) and not line.own)
 
 
 class Kind(enum.StrEnum):
