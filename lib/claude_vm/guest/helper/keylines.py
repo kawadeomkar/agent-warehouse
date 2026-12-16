@@ -20,22 +20,23 @@ from collections.abc import Callable, Mapping
 from ansible.module_utils.keylines_read import (  # pyrefly: ignore[missing-import]
     KINDS,
     OTHER,
+    SSHD,
+    SSHD_PATH,
+    SSHD_SECONDS,
     fingerprint,
     lines_of,
     listed,
     opened,
     parsed,
     read,
+    said_files,
+    spec_for,
 )
 
-SSHD = "/usr/sbin/sshd"
-SSHD_PATH = "/usr/sbin:/usr/bin:/sbin:/bin"
-LOOPBACK = "127.0.0.1"
 FILES_MOST = 16
 NAME_MOST = 1024
 KEYS_MOST = 1024
 DEADLINE = 5.0
-SSHD_SECONDS = 4.0
 DONE, BAD, LATE = 0, 6, 9
 WRITING = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
 NOT_THE_ACCOUNTS = "not-the-account-s"
@@ -173,14 +174,6 @@ def connection(value: str | None) -> dict[str, object]:
     return {"connection": held_connection({"addr": words[0], "laddr": words[2], "lport": words[3]})}
 
 
-def spec_for(account: str, given: Mapping[str, str] | None) -> str:
-    """sshd -T -C's words for the account's sessions over the connection given, held; the loopback where none."""
-    if given is None:
-        return f"user={account},host={LOOPBACK},addr={LOOPBACK}"
-    addr, laddr, lport = given["addr"], given["laddr"], given["lport"]
-    return f"user={account},host={addr},addr={addr},laddr={laddr},lport={lport}"
-
-
 def files(account: str, sshd: str = SSHD, given: Mapping[str, str] | None = None) -> dict[str, object]:
     """AuthorizedKeysFile's words as sshd -T says them for the account's sessions over the connection given, run as
     root: an empty list for none, and command true where it names an AuthorizedKeysCommand; an error where sshd did
@@ -201,15 +194,7 @@ def files(account: str, sshd: str = SSHD, given: Mapping[str, str] | None = None
         return {"error": "sshd"}
     if ran.returncode != 0:
         return {"error": "sshd"}
-    said: dict[str, list[str]] = {}
-    for line in ran.stdout.decode("utf-8", "replace").splitlines():
-        name, _, value = line.partition(" ")
-        said.setdefault(name.lower(), value.split())
-    words = said.get("authorizedkeysfile")
-    if words is None:
-        return {"error": "sshd"}
-    command = said.get("authorizedkeyscommand", ["none"]) not in (["none"], [])
-    return {"files": [] if words == ["none"] else words, **({"command": True} if command else {})}
+    return said_files(ran.stdout.decode("utf-8", "replace"))
 
 
 def _held(given: object, pattern: re.Pattern[str], most: int) -> list[str] | None:

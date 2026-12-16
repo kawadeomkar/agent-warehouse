@@ -1,6 +1,7 @@
 """The reading half of the key lines' verbs (keylines.py), which aw status's probe carries too: a line of
-authorized_keys read as sshd reads it, its key's fingerprint, a word of AuthorizedKeysFile expanded as sshd expands it,
-and a file's key lines listed by their fingerprints, opened read-only and never written (§16.10). Python 3.10.
+authorized_keys read as sshd reads it, its key's fingerprint, the words of AuthorizedKeysFile in what sshd -T says and
+each expanded as sshd expands it, and a file's key lines listed by their fingerprints, opened read-only and never
+written (§16.10). Python 3.10.
 """
 
 from __future__ import annotations
@@ -13,9 +14,13 @@ import os
 import re
 import stat
 import struct
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 
 MOST = 1 << 20
+SSHD = "/usr/sbin/sshd"
+SSHD_PATH = "/usr/sbin:/usr/bin:/sbin:/bin"
+SSHD_SECONDS = 4.0
+LOOPBACK = "127.0.0.1"
 READING = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_NOCTTY | os.O_CLOEXEC
 OPENING = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
 KINDS = {
@@ -77,6 +82,28 @@ def lines_of(data: bytes) -> list[bytes]:
     parts = data.split(b"\n")
     cut = [part + b"\n" for part in parts[:-1]]
     return [*cut, parts[-1]] if parts[-1] else cut
+
+
+def spec_for(account: str, given: Mapping[str, str] | None) -> str:
+    """sshd -T -C's words for the account's sessions over the connection given, held; the loopback where none."""
+    if given is None:
+        return f"user={account},host={LOOPBACK},addr={LOOPBACK}"
+    addr, laddr, lport = given["addr"], given["laddr"], given["lport"]
+    return f"user={account},host={addr},addr={addr},laddr={laddr},lport={lport}"
+
+
+def said_files(text: str) -> dict[str, object]:
+    """AuthorizedKeysFile's words in what sshd -T printed: an empty list for none, and command true where it names an
+    AuthorizedKeysCommand; an error where it names no AuthorizedKeysFile."""
+    said: dict[str, list[str]] = {}
+    for line in text.splitlines():
+        name, _, value = line.partition(" ")
+        said.setdefault(name.lower(), value.split())
+    words = said.get("authorizedkeysfile")
+    if words is None:
+        return {"error": "sshd"}
+    command = said.get("authorizedkeyscommand", ["none"]) not in (["none"], [])
+    return {"files": [] if words == ["none"] else words, **({"command": True} if command else {})}
 
 
 def expanded(word: str, home: str, account: str, uid: int) -> str | None:

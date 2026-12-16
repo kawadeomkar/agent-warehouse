@@ -152,8 +152,10 @@ VM keeps the key, and the run names it with its line: start it in Proxmox, then 
 `aw deploy beta --only configure --remove-key <fingerprint>` for a VM named beta.
 
 A key `aw status` names that is none of yours was added from the lost computer, or by someone with it: take it off the
-same way, one fingerprint a run; one that is yours, add to `vm_ssh_public_keys`. Status reads the two files sshd reads
-by default; a file `sshd_config` names elsewhere, the configure reads, as the account, when it takes a key off. The lost
+same way, one fingerprint a run; one that is yours, add to `vm_ssh_public_keys`. Status reads every file sshd reads for
+the account, asking sshd as root which; on a machine whose sudo asks a password, which status never gives, it reads
+the two files sshd reads by default alone, and its line says so: a file `sshd_config` names elsewhere there, the
+configure reads, as the account, when it takes a key off. The lost
 computer was root on the VM, so other accounts' files and more could
 have been changed: where you cannot tell, build the VM again ([Tearing down](destroy.md)).
 

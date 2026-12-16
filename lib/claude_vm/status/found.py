@@ -280,8 +280,8 @@ def _part(
 
 
 FINGERPRINT = re.compile(r"SHA256:[A-Za-z0-9+/]{43}\Z")
-# The files the probe lists key lines of (guest/helper/status_probe.py's KEY_FILES), and the most it names.
-KEY_FILES = (".ssh/authorized_keys", ".ssh/authorized_keys2")
+# A word of AuthorizedKeysFile as sshd names one (guest/helper/status_probe.py's key_files), and the most it names.
+KEY_FILE = re.compile(r"[!-~]{1,1024}\Z")
 UNLISTED_MOST = 64
 
 
@@ -290,7 +290,8 @@ def _unlisted(given: object) -> list[dict[str, str]]:
     if not shape or not all(
         isinstance(one, dict)
         and set(one) == {"file", "fingerprint"}
-        and one["file"] in KEY_FILES
+        and isinstance(one["file"], str)
+        and KEY_FILE.match(one["file"])
         and isinstance(one["fingerprint"], str)
         and FINGERPRINT.match(one["fingerprint"])
         for one in given
@@ -300,9 +301,10 @@ def _unlisted(given: object) -> list[dict[str, str]]:
 
 
 def keys_found(part: model.Part) -> model.Record:
-    """The probe's keys read (aw status's): the fingerprints of the listed keys the
-    VM user's authorized_keys does not hold, and, where any, each key line of the files sshd reads by default that no
-    list names, by its file and fingerprint, with how many more past UNLISTED_MOST (unlisted_more)."""
+    """The probe's keys read (aw status's): the fingerprints of the listed keys the VM user's authorized_keys does not
+    hold, and, where any, each key line of the files sshd reads that no list names, by its file and fingerprint, with
+    how many more past UNLISTED_MOST (unlisted_more); defaults where sshd did not name them and
+    lines.KEY_FILES were read."""
     missing = part["missing"]
     if not isinstance(missing, list) or not all(isinstance(one, str) and FINGERPRINT.match(one) for one in missing):
         raise ValueError("its keys are not a list of fingerprints")
@@ -310,8 +312,11 @@ def keys_found(part: model.Part) -> model.Record:
     more = part.get("unlisted_more", 0)
     if type(more) is not int or more < 0 or (more and len(unlisted) < UNLISTED_MOST):
         raise ValueError("its count of key lines past those named is not one")
+    defaults = part.get("defaults", False)
+    if type(defaults) is not bool:
+        raise ValueError("its mark of the default files is not true or false")
     shown = {"unlisted": unlisted, **({"unlisted_more": more} if more else {})} if unlisted else {}
-    return {"missing": list(missing), **shown}
+    return {"missing": list(missing), **shown, **({"defaults": True} if defaults else {})}
 
 
 def ssh_found(

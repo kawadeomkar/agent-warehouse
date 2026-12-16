@@ -564,11 +564,12 @@ def test_a_vm_s_cloud_init_keys_are_no_drift_on_aw_s_road(made, home, tmp_path, 
 def test_a_listed_key_missing_from_the_vm_user_s_account_is_said_with_its_configure_line(made, home, tmp_path) -> None:
     """Card G50: the probe reads the account's authorized_keys and compares each listed key by its type and base64;
     one there behind options and under another comment is there, one missing is said by its fingerprint, with the
-    configure that puts it there. Card J19: a key line of the files sshd reads by default that no list names, one
-    added by hand and one in authorized_keys2, each named by its fingerprint and file in one line, with deploy
-    --remove-key's form; every file as it was."""
-    held, gone, own, second = _made_up_key(), _made_up_key(), _made_up_key(), _made_up_key()
+    configure that puts it there. Card J19: a key line of the files sshd reads that no list names, one added by hand,
+    one in authorized_keys2 and (card J19a) one alone in a third file its sshd -T names, asked as root, each named by
+    its fingerprint and file in one line, with deploy --remove-key's form; every file as it was."""
+    held, gone, own, second, third = (_made_up_key() for _ in range(5))
     alpha = machine(tmp_path / "machines", "alpha")
+    (alpha.directory / "authorized-keys-file").write_text(".ssh/authorized_keys .ssh/authorized_keys2 %h/.ssh/third\n")
     planted(made.base, 9010, alpha)
     recorded(made.base, (9010,))
     filed(alpha, home.joinpath(*hosts.ALIASES).parent / status_inputs.KNOWN_HOSTS)
@@ -577,23 +578,28 @@ def test_a_listed_key_missing_from_the_vm_user_s_account_is_said_with_its_config
         f'no-pty,from="10.0.0.1" {held} other@comment\n{own} by-hand\n'
     )
     (alpha.home / ".ssh" / "authorized_keys2").write_text(f"{held} listed\n\n{second} in-the-second\r\n")
+    (alpha.home / ".ssh" / "third").write_text(f"{third} only-here\n")
     before = {path.name: (path.read_bytes(), path.stat().st_mtime_ns) for path in (alpha.home / ".ssh").iterdir()}
     listed = [f"{held} dev@mac", f"{gone} dev@laptop"]
     words = ("alpha", "--json", "--only", "access", "--set", f"vm_ssh_public_keys={json.dumps(listed)}")
     report = _report(_aw(made, home, tmp_path, *words, first=ssh_stand_in(tmp_path / "ssh", [alpha])))
-    missing, by_hand, unlisted = (guest_keys.parsed(one).fingerprint for one in (gone, own, second))
+    missing, by_hand, unlisted, alone = (guest_keys.parsed(one).fingerprint for one in (gone, own, second, third))
     named = [
         {"file": ".ssh/authorized_keys", "fingerprint": by_hand},
         {"file": ".ssh/authorized_keys2", "fingerprint": unlisted},
+        {"file": "%h/.ssh/third", "fingerprint": alone},
     ]
     assert report["vms"][0]["ssh"]["keys"] == {"missing": [missing], "unlisted": named}, report["vms"][0]["ssh"]
     [item] = [item for item in report["attention"] if "a key of vm_ssh_public_keys" in item["text"]]
     assert item["level"] == "todo" and f"a key of vm_ssh_public_keys is not on its account ({missing})" in item["text"]
     assert item["command"].endswith("aw deploy alpha --only configure"), item
     [item] = [item for item in report["attention"] if "no list names" in item["text"]]
-    both = f"({by_hand} in .ssh/authorized_keys, {unlisted} in .ssh/authorized_keys2)"
-    assert item["level"] == "todo" and f"2 key lines of its account that no list names log in {both}" in item["text"]
+    every = f"({by_hand} in .ssh/authorized_keys, {unlisted} in .ssh/authorized_keys2, {alone} in %h/.ssh/third):"
+    assert item["level"] == "todo" and f"3 key lines of its account that no list names log in {every}" in item["text"]
     assert "aw deploy alpha --only configure --remove-key <" in item["text"], item
+    # sshd -T asked once, as root (its sudo's), for the account's sessions from the loopback.
+    asked = (alpha.directory / "sshd.log").read_text().splitlines()
+    assert asked[:2] == ["-T", "-C"] and asked[2].endswith(",host=127.0.0.1,addr=127.0.0.1") and len(asked) == 3
     after = {path.name: (path.read_bytes(), path.stat().st_mtime_ns) for path in (alpha.home / ".ssh").iterdir()}
     assert after == before
 
@@ -619,8 +625,13 @@ def test_the_keys_read_is_said_as_the_account_s_keys_or_as_not_read_and_today_s_
             {"missing": [], "unlisted": [{"file": ".ssh/authorized_keys2", "fingerprint": fingerprint}]},
         ),
         (
-            {"keys": {"missing": [], "unlisted": [{"file": "/etc/shadow", "fingerprint": fingerprint}]}},
+            {"keys": {"missing": [], "unlisted": [{"file": "%h/keys file", "fingerprint": fingerprint}]}},
             {"unread": "its answer could not be read: its key lines are not a list of files and fingerprints"},
+        ),
+        ({"keys": {"missing": [], "defaults": True}}, {"missing": [], "defaults": True}),
+        (
+            {"keys": {"missing": [], "defaults": "yes"}},
+            {"unread": "its answer could not be read: its mark of the default files is not true or false"},
         ),
         (
             {"keys": {"missing": ["SHA256:short"]}},
@@ -639,6 +650,12 @@ def test_the_keys_read_is_said_as_the_account_s_keys_or_as_not_read_and_today_s_
     one = {"ssh": {"reached": True, "keys": {"missing": [], "unlisted": most[:1]}}}
     [said] = [each for each in _said(road, one) if "no list names" in each]
     assert said.startswith(f"a key line of its account that no list names logs in ({fingerprint} in .ssh/"), said
+    assert "were read" not in said
+    # Card J19a: where sshd named no files (asked as the account alone), the line says only the default two were read.
+    alone = {"ssh": {"reached": True, "keys": {"missing": [], "unlisted": most[:1], "defaults": True}}}
+    [said] = [each for each in _said(road, alone) if "no list names" in each]
+    only = "; only .ssh/authorized_keys and .ssh/authorized_keys2 were read, as sshd tells root alone which files it"
+    assert f"authorized_keys2){only} reads: add each of yours" in said, said
     many = {"ssh": {"reached": True, "keys": {"missing": [], "unlisted": most, "unlisted_more": 3}}}
     [said] = [each for each in _said(road, many) if "no list names" in each]
     assert said.startswith("67 key lines of its account that no list names log in (") and ", and 3 more):" in said

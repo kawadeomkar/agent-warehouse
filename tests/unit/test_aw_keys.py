@@ -261,6 +261,38 @@ def test_the_keys_offered_are_the_agent_s_the_identity_file_s_and_the_default_fi
         assert keys.agent_keys(str(short / "work.pub")) is None
 
 
+def _certificate(seed: int, authority: int) -> str:
+    """An ed25519 certificate's line of the key of seed, signed by the key of authority as PROTOCOL.certkeys lays one
+    out, its signature made up."""
+    kind = b"ssh-ed25519-cert-v01@openssh.com"
+    blob = _string(kind) + _string(bytes(32)) + _blob(seed)[len(_string(b"ssh-ed25519")) :]
+    blob += struct.pack(">QI", 1, 1) + _string(b"id") + _string(_string(b"dev")) + struct.pack(">QQ", 0, 2**64 - 1)
+    blob += _string(b"") * 3 + _string(_blob(authority)) + _string(b"signature")
+    return f"{kind.decode()} {base64.b64encode(blob).decode()}"
+
+
+def test_a_certificate_s_authority_is_this_computer_s_own_key(tmp_path, monkeypatch) -> None:
+    """J17's review 374, finding 9 (card J19a): a cert-authority line lets this computer in by a certificate its ssh
+    offers, so the authority's key is this computer's own, refused as one it offers: the certificate an identity's
+    -cert.pub, a certificatefile ssh -G names or the agent's; a key that is no certificate, or one cut short, names
+    none."""
+    home = tmp_path / "person"
+    (home / ".ssh").mkdir(parents=True)
+    (home / ".ssh" / "id_ed25519-cert.pub").write_text(_certificate(A, B) + " me\n")
+    named = tmp_path / "work-cert.pub"
+    named.write_text(_certificate(A, C) + "\n")
+    blob = base64.b64decode(_certificate(A, B).split()[1])
+    assert keys.signer(blob) == _fingerprint(B)
+    assert keys.signer(_blob(A)) is None and keys.signer(blob[:-20]) is None
+    env = {"HOME": str(home)}
+    assert keys.offered(env) == {_fingerprint(B)}
+    assert keys.offered(env, shown={"certificatefile": [str(named)]}) == {_fingerprint(C)}
+    monkeypatch.setattr(keys, "agent_keys", lambda _path: (base64.b64decode(_certificate(A, 9).split()[1]),))
+    assert keys.fingerprint_of(_blob(9)) in keys.offered({"SSH_AUTH_SOCK": "agent"})
+    refused = keys.refusal(_fingerprint(B), [], env)
+    assert refused is not None and "or it signed a certificate of either)" in refused, refused
+
+
 def test_the_keys_offered_are_the_ones_ssh_shows_it_uses(tmp_path) -> None:
     """With ssh -G's options: the agent its identityagent names, and each identityfile's public half, ~, %d and the
     tokens of the machine made what ssh makes them; an identity that is there but cannot be read said as unread."""

@@ -9,9 +9,12 @@
   systemctl, dpkg-query and getent, tests/molecule's fake tailscale, a claude and a gh whose sign-ins behave as Claude
   Code 2.1.333's and gh 2.106.0's do over a held child and whose every other call is tests/molecule's fake's
   (tests/unit/aw_signins.py), a python3 that is the test's own Python, coreutils' timeout as the runner's far end uses
-  it, and a sudo of its own. That sudo runs the command as the same user, with root/ as its HOME and its secure_path
-  as its PATH, and records each call's -n and -S in the machine's `sudo.log`; made with `sudo_password=`, it refuses
-  -n for want of one and on -S reads a line an attempt, up to sudo's three, each kept as a digest only.
+  it, an sshd whose -T answers under that sudo alone, as root alone is answered (the machine's
+  `authorized-keys-file` its AuthorizedKeysFile, sshd's two default files where there is none, each call's arguments
+  appended to its `sshd.log`), and a sudo of its own. That sudo runs the command as the same user, with root/ as its
+  HOME and its secure_path as its PATH, and records each call's -n and -S in the machine's `sudo.log`; made with
+  `sudo_password=`, it refuses -n for want of one and on -S reads a line an attempt, up to sudo's three, each kept as
+  a digest only.
 - `ssh_stand_in(root, machines)` gives the folder of an `ssh` for the first place on a run's PATH
   (`engine_guard.first_on_path`, or `first_on_path=` for a run of the kit's). It reads B3's words as ssh reads them;
   refuses with status 255 an address no machine has, and words whose first StrictHostKeyChecking is neither yes nor
@@ -128,7 +131,7 @@ CONTROL = Path("/aw-machines/cp")
 SYSTEM_PATH = ("/usr/bin", "/bin", "/usr/sbin", "/sbin")
 # The stand-ins of a machine's bin/, by name: each a program of the machines' shared folder (PROGRAMS), linked, as
 # today's harness keeps one copy of each, since macOS scans each program it has not run before.
-TOOLS = ("systemctl", "dpkg-query", "getent", "gh", "tailscale", "claude", "sudo", "python3", "timeout")
+TOOLS = ("systemctl", "dpkg-query", "getent", "gh", "tailscale", "claude", "sudo", "python3", "timeout", "sshd")
 PROGRAMS = ".programs"
 SSH_FOLDER = ".ssh-stand-in"
 
@@ -205,7 +208,8 @@ sys.exit(status)
 
 # aw status's probe on a machine: the script on its standard input given to the bootstrap the line carried, argv[2],
 # what it is asked pointed at the machine's directory, argv[1], as test_status_vms.py's _vms points its probe's, and
-# apt's simulation, which would be this computer's, answered with nothing to install.
+# apt's simulation, which would be this computer's, answered with nothing to install, and sshd -T asked of the machine's
+# stand-in sshd in place of this computer's.
 STATUS_PROBE = r"""
 import io, json, os, sys
 
@@ -221,8 +225,25 @@ if "tailscale" in asked:
     for key in ("marker", "joined"):
         each[key] = os.path.join(machine, "home", "markers", os.path.basename(each[key]))
 apt = "_last.apt_key = lambda: 'none'\n_last.upgrades = lambda timeout: {'upgrades': 0, 'security': 0}\n"
-sys.stdin = io.StringIO(f"{program}{apt}_last.main(json.loads({json.dumps(json.dumps(asked))}))\n")
+sshd = f"_last.SSHD = {json.dumps(os.path.join(machine, 'bin', 'sshd'))}\n"
+sys.stdin = io.StringIO(f"{program}{apt}{sshd}_last.main(json.loads({json.dumps(json.dumps(asked))}))\n")
 exec(bootstrap, {"__name__": "__main__"})
+"""
+
+# The stand-in sshd: -T answered where the stand-in sudo ran it (SUDO_USER), as sshd answers root alone and says it has
+# no host key to anyone else, its AuthorizedKeysFile the machine's authorized-keys-file, or sshd's two default files.
+SSHD = r"""#!/bin/sh
+machine="$(dirname "$(dirname "$0")")"
+printf '%s\n' "$@" >> "$machine/sshd.log"
+if [ -z "${SUDO_USER-}" ]; then
+    echo "sshd: no hostkeys available -- exiting." >&2
+    exit 1
+fi
+words=".ssh/authorized_keys .ssh/authorized_keys2"
+if [ -f "$machine/authorized-keys-file" ]; then
+    words="$(cat "$machine/authorized-keys-file")"
+fi
+printf 'port 22\nauthorizedkeysfile %s\nauthorizedkeyscommand none\n' "$words"
 """
 
 SUDO = r"""
@@ -1056,6 +1077,7 @@ def _programs(root: Path) -> Path:
         **aw_signins.programs(folder, sys.executable),
         "tailscale": (FAKES / "fake_tailscale.sh").read_text(),
         "python": STAND_INS["python"],
+        "sshd": SSHD,
         # The test's own Python, as a machine's python3: one Python on every system, never macOS's own 3.9. Plain, as
         # a machine's is: today's python wrapper would take its HOME from its own folder, bin/.
         "python3": f'#!/bin/sh\nexec "{sys.executable}" "$@"\n',

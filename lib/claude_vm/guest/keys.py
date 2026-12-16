@@ -64,6 +64,17 @@ AGENT_REQUEST = 11
 AGENT_ANSWER = 12
 AGENT_FAILURE = 5
 NO_AGENT = frozenset({errno.ENOENT, errno.ENOTDIR, errno.ECONNREFUSED, errno.ENOTSOCK})
+# §16.10
+CERTIFICATE_FIELDS = {
+    "ssh-rsa-cert-v01@openssh.com": 2,
+    "ssh-dss-cert-v01@openssh.com": 4,
+    "ssh-ed25519-cert-v01@openssh.com": 1,
+    "ecdsa-sha2-nistp256-cert-v01@openssh.com": 2,
+    "ecdsa-sha2-nistp384-cert-v01@openssh.com": 2,
+    "ecdsa-sha2-nistp521-cert-v01@openssh.com": 2,
+    "sk-ecdsa-sha2-nistp256-cert-v01@openssh.com": 3,
+    "sk-ssh-ed25519-cert-v01@openssh.com": 2,
+}
 
 # A key's type and its base64, as authorized_keys gives them (common_ssh_key_pattern's two groups); sshd also reads an
 # RSA key's blob after the names of its two SHA-2 signatures (RSA_SHA2).
@@ -169,6 +180,22 @@ def _strings(body: bytes, at: int, count: int) -> tuple[list[bytes], int]:
     return found, at
 
 
+def signer(blob: bytes) -> str | None:
+    """The fingerprint of the certificate authority whose key signed blob, an OpenSSH certificate (PROTOCOL.certkeys);
+    None where blob is no certificate of a type CERTIFICATE_FIELDS knows, or ends early."""
+    try:
+        (kind,), at = _strings(blob, 0, 1)
+        fields = CERTIFICATE_FIELDS.get(kind.decode("ascii", "replace"))
+        if fields is None:
+            return None
+        _, at = _strings(blob, at, 1 + fields)
+        _, at = _strings(blob, at + 12, 2)
+        (_, _, _, authority), _ = _strings(blob, at + 16, 4)
+    except ValueError:
+        return None
+    return fingerprint_of(authority)
+
+
 class Unanswered(Exception):
     """An agent that is there and did not list its keys (agent_keys): its one argument says what it did, never a byte
     it sent."""
@@ -245,6 +272,18 @@ def _public_half(path: Path) -> Key | None:
     return None
 
 
+def _authority(path: Path) -> str | None:
+    """The fingerprint of the certificate authority that signed the certificate a file holds on its first line, or
+    None: no such file, or no certificate."""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as found:
+            lines = found.read(PUBLIC_MOST).splitlines()
+    except OSError:
+        return None
+    key = parsed(lines[0]) if lines else None
+    return signer(base64.b64decode(key.data)) if key is not None else None
+
+
 _TOKEN = re.compile(r"%(.)|\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
 
 
@@ -304,11 +343,11 @@ class Offered:
 def offered_by(
     env: Mapping[str, str], shown: Mapping[str, Sequence[str]] | None = None, identity_file: Path | str | None = None
 ) -> Offered:
-    """What this computer's ssh offers a machine. With ssh -G's options for it (shown_options): the agent its
-    identityagent names (none for `none`, the run's SSH_AUTH_SOCK for `SSH_AUTH_SOCK` or where none is shown) and each
-    identityfile's public half; without them, the agent at SSH_AUTH_SOCK, the identity file a target names and ssh's
-    default identity files under HOME. Unread: an identity file there whose .pub cannot be read, one or an agent named
-    by a token not expanded, and an agent there that did not list its keys (agent_keys): its name and what it did."""
+    """What this computer's ssh offers a machine, each certificate's authority too: with ssh -G's options for it
+    (shown_options), the agent its identityagent names (none for `none`, SSH_AUTH_SOCK's for `SSH_AUTH_SOCK` or none
+    shown), each identityfile's public half and -cert.pub, and each certificatefile; without them, SSH_AUTH_SOCK's
+    agent, the identity file a target names and ssh's default ones under HOME. Unread: an identity file whose .pub
+    cannot be read, one or an agent named by a token not expanded, an agent that did not list its keys (agent_keys)."""
     home = env.get("HOME") or ""
     unread: list[str] = []
     said_as, without = "$SSH_AUTH_SOCK", "run with SSH_AUTH_SOCK unset"
@@ -345,10 +384,16 @@ def offered_by(
                 unread.append(f"the identity file {raw}")
             else:
                 files.append(Path(path))
-    found: set[str] = set()
+    certificates = [path.with_name(f"{path.name}-cert.pub") for path in files]
+    for raw in (shown or {}).get("certificatefile") or ():
+        path = _resolved(raw.strip('"'), env, shown or {})
+        certificates += [Path(path)] if path is not None else []
+    found: set[str] = {authority for path in certificates if (authority := _authority(path))}
     ways: list[str] = []
     try:
-        found.update(fingerprint_of(blob) for blob in agent_keys(agent) or ())
+        blobs = agent_keys(agent) or ()
+        found.update(fingerprint_of(blob) for blob in blobs)
+        found.update(authority for blob in blobs if (authority := signer(blob)))
     except Unanswered as error:
         unread.append(f"the agent {said_as} names, which {error}")
         ways += ["unlock that agent", f"{without} where the key is in no agent"]
@@ -388,9 +433,9 @@ def refusal(
     found = offered_by(env, shown, identity_file)
     if fingerprint in found.fingerprints:
         return (
-            f"the key {fingerprint} is one this computer's ssh offers each machine (its agent holds it, or it is an"
-            " identity file's), so this run may be the one using it, and taking it off could leave this computer no"
-            " way in: take it off from another computer"
+            f"the key {fingerprint} is one this computer's ssh offers each machine (its agent holds it, it is an"
+            " identity file's, or it signed a certificate of either), so this run may be the one using it, and taking"
+            " it off could leave this computer no way in: take it off from another computer"
         )
     if found.unread:
         ways = [*found.ways, "take the key off from another computer"]

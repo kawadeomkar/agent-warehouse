@@ -23,7 +23,7 @@ from pathlib import Path
 
 import pytest
 from aw_kit import run_aw
-from aw_machine import machine, ssh_stand_in
+from aw_machine import _made_up_key, machine, ssh_stand_in
 from fleet_fixture import HOST, Template
 from harness import REPO, _pve, _pve_requests
 from pki import proxmox_pki
@@ -170,7 +170,9 @@ def test_a_machine_is_read_by_the_probe_under_its_identity_and_one_not_keyed_is_
     options first, its key checked under its identity in the product's file; the vault holds the VMs' password and
     pi's sudo asks one, yet it is asked with -n alone and given none. nas, not keyed, is never dialled and says how its
     key is filed. The run's exit is the report's: nas unread. Card J19: a key line of pi's authorized_keys2 that no list
-    names is said by its fingerprint and file, in one line with deploy --remove-key's form, every file as it was."""
+    names is said by its fingerprint and file, in one line with deploy --remove-key's form, every file as it was. Card
+    J19a: read as its account alone, pi's sshd does not say which files it reads, so the third its sshd_config names is
+    not read, and the line says only the two default files were."""
     pi = machine(tmp_path / "machines", "pi", account="me", sudo_password=PASSWORD)
     nas = machine(tmp_path / "machines", "nas")
     _listed(pi, nas, ports={"pi": 2222})
@@ -179,6 +181,8 @@ def test_a_machine_is_read_by_the_probe_under_its_identity_and_one_not_keyed_is_
     stray = f"ssh-ed25519 {base64.b64encode(blob).decode()}"
     (pi.home / ".ssh").mkdir(mode=0o700, exist_ok=True)
     (pi.home / ".ssh" / "authorized_keys2").write_text(f"# the owner's\n{stray} left behind\n")
+    (pi.directory / "authorized-keys-file").write_text(".ssh/authorized_keys .ssh/authorized_keys2 .ssh/third\n")
+    (pi.home / ".ssh" / "third").write_text(f"{_made_up_key()} unseen\n")
     before = {path.name: (path.read_bytes(), path.stat().st_mtime_ns) for path in (pi.home / ".ssh").iterdir()}
     where = paths.home(REPO)
     sealed.put(where, vaultkey.open(where, key_file="", key_command=()), "vm_password", Secret(PASSWORD))
@@ -211,12 +215,17 @@ def test_a_machine_is_read_by_the_probe_under_its_identity_and_one_not_keyed_is_
     assert said["level"] == "unread" and "no host key of nas is filed here" in said["text"], said
     assert said["command"].endswith("deploy nas"), said
     fingerprint = guest_keys.parsed(stray).fingerprint
-    assert {"file": ".ssh/authorized_keys2", "fingerprint": fingerprint} in read["ssh"]["keys"]["unlisted"], read["ssh"]
+    keys = read["ssh"]["keys"]
+    assert keys["unlisted"] == [{"file": ".ssh/authorized_keys2", "fingerprint": fingerprint}] and keys["defaults"], (
+        keys
+    )
     [named] = [item for item in report["attention"] if item["vm"] == "pi" and "no list names" in item["text"]]
     assert (
-        f"{fingerprint} in .ssh/authorized_keys2" in named["text"]
+        f"{fingerprint} in .ssh/authorized_keys2); only .ssh/authorized_keys and .ssh/authorized_keys2 were read"
+        in named["text"]
         and "deploy pi --only configure --remove-key <" in (named["text"])
     ), named
+    assert (pi.directory / "sshd.log").read_text().splitlines()[:2] == ["-T", "-C"]
     after = {path.name: (path.read_bytes(), path.stat().st_mtime_ns) for path in (pi.home / ".ssh").iterdir()}
     assert after == before
 

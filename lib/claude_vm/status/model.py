@@ -1062,7 +1062,8 @@ def _ssh_items(vm: Part, settings: Part, live: bool, now: float) -> list[Record]
     if isinstance(keys, dict) and unlisted:
         form = f"aw deploy {name} --only configure --remove-key <fingerprint>{on}"
         line = printed_line(settings, "remove_key", form, name)
-        add("todo", unlisted_keys(list(unlisted), line, int(keys.get("unlisted_more") or 0)))
+        more, defaults = int(keys.get("unlisted_more") or 0), bool(keys.get("defaults"))
+        add("todo", unlisted_keys(list(unlisted), line, more, defaults))
     unread = ssh.get("unread") or {}
     for part, said in (
         ("system", "its system"),

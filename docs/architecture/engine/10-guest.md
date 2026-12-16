@@ -304,12 +304,19 @@ out of which file (`~/.ssh/authorized_keys2` or a file sshd names elsewhere), th
 could not be asked, `COMMAND` where sshd -T names an `AuthorizedKeysCommand`, whose program may still give the key
 and which no verb reads, and `STILL_OPEN`; a file of the listing left holding a line (another account's, one that
 could not be written) fails the machine, said, after what was taken, its line to run again keeping `--remove-key`.
-aw status's probe lists, as
-the VM user in its child, the key lines of the two default files alone (`KEY_FILES`), never `sshd -T`, which is not one
-of its programs (`ALLOWED`) and needs root, and names each line whose key `vm_ssh_public_keys` does not list by its
-file and fingerprint (`unlisted`, 64 at most, and `unlisted_more`, how many more, counted in one pass);
-`status/lines.py`'s `unlisted_keys` says them in one line with
-`--remove-key`'s form, on a VM and a listed machine alike. J13a's `controllers` record, which would name a
+aw status's probe (card J19a) asks
+`/usr/sbin/sshd -T -C user=<account>,host=127.0.0.1,addr=127.0.0.1`, one of its programs (`ALLOWED`), which files sshd
+reads for the account (`key_files`, before the fork, in the root parent where there is one), from the loopback as
+`keylines-files` asks with no connection, and reads its answer by the verb's own `said_files` in `lib/claude_vm/guest/helper/keylines_read.py`.
+sshd tells root alone (as anyone else it has no host key to read), so where the probe runs as the account (sudo
+refused it, as on a listed machine whose sudo asks the password status never gives one, or the read job's gate on an
+adopted machine) or sshd names no `AuthorizedKeysFile`, the two default files are read (`KEY_FILES`) and the answer
+says so (`defaults`). A `Match` block for the person's own address is not read, nor an `AuthorizedKeysCommand`. It
+lists, as the VM user in its child, the key lines of those files, and names each line whose key `vm_ssh_public_keys`
+does not list by its file, sshd's word for it, and fingerprint (`unlisted`, 64 at most, and `unlisted_more`, how many
+more, counted in one pass); `status/lines.py`'s `unlisted_keys` says them in one line with `--remove-key`'s form, on a
+VM and a listed machine alike, and where the default files were read, that only those two were
+(`tests/unit/test_aw_status_pool.py`, `tests/unit/test_aw_status_machines.py`). J13a's `controllers` record, which would name a
 controller's own key line as listed, is not built yet: until it is, a controller's line is named like any other.
 
 **A save of a machine's sessions.** `lib/claude_vm/guest/export.py`'s `save(job, target, folder, vm=, manifest=, ...)`
@@ -1401,7 +1408,9 @@ names, which the next configure would put back; and a key this computer's ssh of
 using. What ssh offers is asked of ssh for each
 machine (`runner.shown`, `ssh -G` with the machine's whole line: the product's options, `vm_ssh_options`, the person's
 own `~/.ssh/config`): the agent its `identityagent` names (a path, `${VAR}` or ssh's older `$VAR`, else the run's
-`SSH_AUTH_SOCK`), asked for its keys, and each `identityfile`'s public half; an identity file that is there whose public
+`SSH_AUTH_SOCK`), asked for its keys, and each `identityfile`'s public half; and the authority that signed each
+certificate ssh offers (an `identityfile`'s `-cert.pub`, a `certificatefile`, one the agent holds; `keys.py`'s
+`signer`), since a `cert-authority` line of that key lets this computer in (J17's review 374, finding 9; card J19a); an identity file that is there whose public
 half cannot be read, one named with a token `keys.py` does not expand, a `pkcs11provider`, whose token's keys it cannot
 list, or an agent that is there and does not list its keys within `AGENT_SECONDS` (silent, a failure, an answer short,
 malformed or too large, or any socket error but nothing listening, which ssh would mostly take for no agent, though it

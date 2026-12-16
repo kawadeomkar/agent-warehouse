@@ -597,8 +597,9 @@ copy of the keys (`sshkeys`), which configure never changes (card G50, from X42,
 differed): the probe reads the VM user's `authorized_keys` instead (its `keys` read, sent with the access section by
 `Run.asked`), and each key of `vm_ssh_public_keys` the account lacks, compared by its
 type and base64 alone, is a line naming its fingerprint, with the configure line that puts it there; no repair line is
-given for keys. Each key line of the account's `.ssh/authorized_keys` and `.ssh/authorized_keys2` whose key the list
-does not name (card J19) is named by its fingerprint and file in one line of its own, 64 at most and how many more,
+given for keys. Each key line of the files sshd reads for the account, as `sshd -T` tells the probe's root (card J19a;
+`.ssh/authorized_keys` and `.ssh/authorized_keys2` alone where it does not, which the line then says), whose key the
+list does not name (card J19) is named by its fingerprint and file in one line of its own, 64 at most and how many more,
 with `deploy --only configure --remove-key <fingerprint>`'s form, a VM's or a listed machine's alike; nothing is changed
 ([§16.10](10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2), "A machine's key lines"). A line lets a key in as `sshd` reads it: lines end at a newline alone, its options are read quote by
 quote, and a key behind `cert-authority`, `principals`, an option `sshd` does not know or a past `expiry-time` (ASCII

@@ -29,6 +29,12 @@ from ansible.module_utils.agent_warehouse import (  # pyrefly: ignore[missing-im
     version_key,
 )
 from ansible.module_utils.git_checkouts import read as read_checkout  # pyrefly: ignore[missing-import]
+from ansible.module_utils.keylines_read import (  # pyrefly: ignore[missing-import]
+    SSHD,
+    SSHD_SECONDS,
+    said_files,
+    spec_for,
+)
 from ansible.module_utils.keylines_read import listed as key_lines  # pyrefly: ignore[missing-import]
 
 APT_GET = "/usr/bin/apt-get"
@@ -52,6 +58,7 @@ ALLOWED = (
     ("tailscale", "status", "--json"),
     ("tailscale", "debug", "prefs"),
     ("cloud-init", "status", "--format", "json"),
+    (SSHD, "-T", "-C", None),
 )
 
 
@@ -493,11 +500,20 @@ def _key_of(line: str) -> tuple[str, str] | None:
     return rest[0], rest[1]
 
 
+def key_files(account: str) -> dict[str, Any]:
+    """The words of AuthorizedKeysFile sshd -T says for the account's sessions from the loopback, asked as whoever
+    the probe is, since sshd tells root alone; where it said none, KEY_FILES, with defaults true."""
+    said = run([SSHD, "-T", "-C", spec_for(account, None)], timeout=SSHD_SECONDS)
+    words = said_files(said["stdout"]).get("files") if said["rc"] == 0 else None
+    return {"files": list(words)} if isinstance(words, list) else {"files": list(KEY_FILES), "defaults": True}
+
+
 def authorized(asked: dict[str, Any], home: str) -> dict[str, Any]:
     """The keys of asked's list, "<type> <base64>" each, that no line of the user's authorized_keys lets in as sshd
     reads it (_key_of), by their SHA256 fingerprints, compared by type and base64 alone: a file that is not there holds
-    none; and each key line of KEY_FILES (keylines_read's listed) whose key the list does not hold, by its file and
-    fingerprint, UNLISTED_MOST at most, with how many more (unlisted_more) where there are. Only aw status asks it."""
+    none; and each key line of the files asked's sshd names (key_files'; KEY_FILES, defaults, where none) whose key the
+    list does not hold, by its file and fingerprint, UNLISTED_MOST at most, with how many more (unlisted_more) where
+    there are, and defaults where only KEY_FILES were read. Only aw status asks it."""
     try:
         with open(os.path.join(home, ".ssh", "authorized_keys"), "rb") as handle:
             text = handle.read(1 << 20).decode("utf-8", "replace")
@@ -520,15 +536,21 @@ def authorized(asked: dict[str, Any], home: str) -> dict[str, Any]:
         if (words[0], words[1]) not in held:
             missing.append(f"SHA256:{digest}")
     account = pwd.getpwuid(os.getuid()).pw_name
+    sshd = asked.get("sshd") or {"files": list(KEY_FILES), "defaults": True}
     unlisted: dict[tuple[str, str], None] = {}
-    for word in KEY_FILES:
+    for word in sshd["files"]:
         found = key_lines(word, home, account)
         for line in found.get("lines", []) if found.get("state") == "read" else []:
             if line["fingerprint"] not in named:
                 unlisted[(word, line["fingerprint"])] = None
     entries = [{"file": word, "fingerprint": printed} for word, printed in unlisted]
     more = len(entries) - UNLISTED_MOST
-    return {"missing": missing, "unlisted": entries[:UNLISTED_MOST], **({"unlisted_more": more} if more > 0 else {})}
+    return {
+        "missing": missing,
+        "unlisted": entries[:UNLISTED_MOST],
+        **({"unlisted_more": more} if more > 0 else {}),
+        **({"defaults": True} if sshd.get("defaults") else {}),
+    }
 
 
 def user_reads(
@@ -649,6 +671,9 @@ def probe(asked: dict[str, Any], say: Callable[[dict[str, Any]], None] | None = 
     the moment only apt's simulation is still running."""
     root = os.geteuid() == 0
     entry = pwd.getpwnam(asked["user"]) if root else None
+    if "keys" in asked:
+        account = entry.pw_name if entry is not None else pwd.getpwuid(os.getuid()).pw_name
+        asked = {**asked, "keys": {**asked["keys"], "sshd": key_files(account)}}
     if entry is not None and entry.pw_uid != 0:
         read_end, write_end = os.pipe()
         pid = os.fork()

@@ -51,7 +51,7 @@ from pathlib import Path
 import pytest
 import tomllib
 from aw_machine import filed, machine, ssh_stand_in, target, unbounded
-from harness import REPO, _json_lines
+from harness import REPO, _executable, _json_lines
 from test_status_vms import CASES, EDITORS, _calls, _files, _vms
 
 from claude_vm.fleet import paths
@@ -956,16 +956,49 @@ def test_the_keys_read_names_each_listed_key_the_account_lacks_by_type_and_base6
 
 def test_the_keys_read_names_each_unlisted_key_line_once_and_counts_those_past_its_most(tmp_path) -> None:
     """Card J19, review 497's L4: each key line of the two default files whose key no list names, once a file and
-    fingerprint, the first UNLISTED_MOST by name and how many more; a listed key's lines none of them."""
+    fingerprint, the first UNLISTED_MOST by name and how many more; a listed key's lines none of them. Card J19a: with
+    no word of sshd's, the two default files, said (defaults); with sshd's words, those files alone."""
     probe = _carried_probe()
     lines = [_ed25519(fill) for fill in range(probe.UNLISTED_MOST + 3)]
     (tmp_path / ".ssh").mkdir()
     (tmp_path / ".ssh" / "authorized_keys").write_text("".join(f"{line}\n{line} again\n" for line in lines))
     (tmp_path / ".ssh" / "authorized_keys2").write_text(f"{lines[0]}\n")
+    (tmp_path / ".ssh" / "third").write_text(f"{lines[2]}\n")
     found = probe.authorized({"listed": [lines[1]]}, str(tmp_path))
     named = [{"file": ".ssh/authorized_keys", "fingerprint": _fingerprint(line)} for line in lines if line != lines[1]]
     named.append({"file": ".ssh/authorized_keys2", "fingerprint": _fingerprint(lines[0])})
-    assert found == {"missing": [], "unlisted": named[: probe.UNLISTED_MOST], "unlisted_more": 3}, found
+    most = {"missing": [], "unlisted": named[: probe.UNLISTED_MOST], "unlisted_more": 3}
+    assert found == {**most, "defaults": True}, found
+    told = {"files": [".ssh/authorized_keys2", "%h/.ssh/third"]}
+    found = probe.authorized({"listed": [lines[1]], "sshd": told}, str(tmp_path))
+    third = [{"file": ".ssh/authorized_keys2", "fingerprint": _fingerprint(lines[0])}]
+    third.append({"file": "%h/.ssh/third", "fingerprint": _fingerprint(lines[2])})
+    assert found == {"missing": [], "unlisted": third}, found
+
+
+def test_the_key_files_are_sshd_s_words_for_the_account_or_the_two_default_files_said(tmp_path) -> None:
+    """Card J19a: the probe asks sshd -T which files it reads for the account's sessions from the loopback; where sshd
+    refuses (it tells root alone) or names no AuthorizedKeysFile, the two default files, defaults true. What sshd said
+    is read by keylines_read's said_files, the keylines-files verb's own reading."""
+    probe = _carried_probe()
+    defaults = {"files": [".ssh/authorized_keys", ".ssh/authorized_keys2"], "defaults": True}
+    for text, files in (
+        ("Port 22\nAuthorizedKeysFile .ssh/a %h/b\n", {"files": [".ssh/a", "%h/b"]}),
+        ("authorizedkeysfile none\nauthorizedkeyscommand /bin/keys\n", {"files": [], "command": True}),
+        ("port 22\n", {"error": "sshd"}),
+    ):
+        assert keylines_read.said_files(text) == files, text
+    log, said = tmp_path / "args", tmp_path / "said"
+    said.write_text("port 22\nauthorizedkeysfile .ssh/authorized_keys %h/.ssh/third\nauthorizedkeyscommand none\n")
+    for answer, files in (
+        (f"cat '{said}'", {"files": [".ssh/authorized_keys", "%h/.ssh/third"]}),
+        ("echo 'sshd: no hostkeys available -- exiting.' >&2; exit 1", defaults),
+    ):
+        probe.SSHD = str(_executable(tmp_path / "sshd", f"#!/bin/sh\nprintf '%s\\n' \"$@\" > '{log}'\n{answer}\n"))
+        assert probe.key_files("dev") == files, answer
+        assert log.read_text().splitlines() == ["-T", "-C", "user=dev,host=127.0.0.1,addr=127.0.0.1"]
+    probe.SSHD = str(tmp_path / "gone")
+    assert probe.key_files("dev") == defaults
 
 
 def test_the_cloud_init_read_runs_its_one_allowed_read_once_and_hands_back_what_it_said(tmp_path) -> None:
@@ -1135,6 +1168,7 @@ def test_today_s_rule_holds_the_probe_s_literal_reads_and_git_s_by_subcommand() 
     assert set(built) == {
         "[APT_GET, '-s', '-q', '-o', 'Debug::NoLocking=1', 'dist-upgrade']",
         "['systemctl', 'show', name, '-p', ','.join(UNIT_KEYS)]",
+        "[SSHD, '-T', '-C', spec_for(account, None)]",
         "args",
         "argv",
     }, built
