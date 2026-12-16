@@ -4,15 +4,15 @@ a machine or Proxmox supplied one line of plain text (docs/architecture/engine/1
 
 from __future__ import annotations
 
-import math
 import shlex
 import time
 import urllib.parse
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, Final, Protocol
+from typing import TYPE_CHECKING, Final, Protocol, cast
 
-from claude_vm.control.job.status_read import DEADLINE_MOST, PERIOD
+from claude_vm.control.client import status as told
+from claude_vm.control.job.status_read import DEADLINE_MOST, PERIOD, SHOWN
 from claude_vm.control.service import api, attention, schedule
 from claude_vm.schema import patterns, printer
 from claude_vm.schema.words import VERBS, Line
@@ -28,7 +28,7 @@ if TYPE_CHECKING:
     from claude_vm.control.service.attention import Item
     from claude_vm.control.service.page.app import Page
 
-STATUS: Final = "status"
+STATUS: Final = SHOWN
 REMOTE_CONTROL: Final = "https://claude.ai/code"
 OLD: Final = PERIOD + schedule.STEP + DEADLINE_MOST
 SKEW: Final = 60
@@ -176,15 +176,8 @@ def _linked(host: str, name: str) -> bool:
     return patterns.full("current_host", host) and patterns.full("vm_name", name)
 
 
-def ago(seconds: float) -> str:
-    """How long ago seconds back was, as status says it; a time to come is now."""
-    return model.ago(max(seconds, 0))
-
-
 def _number(value: object) -> float | None:
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
-        return None
-    return float(value)
+    return float(cast("float", value)) if told.number(value) else None
 
 
 def _text(value: object, most: int = FIELD_MOST) -> str:
@@ -219,7 +212,7 @@ def _age(at: object, now: float, job: object, tried: bool) -> Age:
     word = "Tried" if tried else "Read"
     if when - now > SKEW:
         return Age(AHEAD.format(word=word), True, job, iso, clock)
-    return Age(f"{word} {ago(now - when)}", now - when > OLD, job, iso, clock)
+    return Age(f"{word} {told.ago(now - when)}", now - when > OLD, job, iso, clock)
 
 
 def _size(vm: Mapping[str, object]) -> str:
@@ -364,7 +357,7 @@ def fleet(answer: Mapping[str, object], now: float, listed: Sequence[Item] = ())
     ]
     if isinstance(failed, Mapping):
         ended = _number(failed.get("ended_at"))
-        when = "at a time it does not say" if ended is None else ago(now - ended)
+        when = "at a time it does not say" if ended is None else told.ago(now - ended)
         logs = _line("logs", job)
         notices.append(Said("problem", (FAILED if groups else TRIED).format(job=job, ago=when), logs, shown=logs))
         tried: Mapping[str, object] = {} if groups else _mapping(failed.get("hosts"))
