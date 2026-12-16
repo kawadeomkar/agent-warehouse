@@ -6,17 +6,18 @@ key holder handed on and kept nowhere, a job's events streamed, and one template
 from __future__ import annotations
 
 import functools
+import time
 import urllib.parse
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Final, Protocol
+from typing import TYPE_CHECKING, Final, Protocol, cast
 
 from claude_vm.control.keys.service import DEVICE_METHODS, ERRORS, INPUT_PUT, PUT
 from claude_vm.control.service import api
 from claude_vm.control.service.audit import ADMITTED
 from claude_vm.control.service.jobs import FOLLOW, UNKNOWN
-from claude_vm.control.service.page import ceremony, guard, session, stream
+from claude_vm.control.service.page import ceremony, guard, screens, session, stream
 
 if TYPE_CHECKING:
     import jinja2
@@ -52,7 +53,8 @@ class Keys(Protocol):
 class Page:
     """What the page serves from: the control VM's full name, the API, admission, the jobs, the key holder, the audit
     trail's act for what the page serves itself, whois, the stream's heartbeat in seconds, the fault hook given each
-    failure behind a value handed on, the streams open, and the passkeys' ceremonies, none served where None."""
+    failure behind a value handed on, the streams open, the passkeys' ceremonies, none served where None, and the
+    attention list the fleet's screens read, none read where None."""
 
     name: str
     api: api.Api
@@ -65,6 +67,7 @@ class Page:
     fault: Callable[[str, BaseException], None] | None = None
     streams: stream.Streams = field(default_factory=stream.Streams)
     passkeys: Passkeys | None = None
+    attention: screens.Listed | None = None
 
 
 def refusal(code: str) -> dict[str, object]:
@@ -76,16 +79,18 @@ def refusal(code: str) -> dict[str, object]:
 
 
 def environment(folder: Path = TEMPLATES) -> jinja2.Environment:
-    """The one template environment: autoescape on for every template, whatever its name, and an undefined value an
-    error."""
+    """The one template environment: autoescape on for every template, whatever its name, an undefined value an
+    error, and machine_path, the one way a template names a path of the page's that holds a value."""
     import jinja2
 
-    return jinja2.Environment(
+    made = jinja2.Environment(
         loader=jinja2.FileSystemLoader(str(folder)),
         autoescape=True,
         undefined=jinja2.StrictUndefined,
         auto_reload=False,
     )
+    cast("dict[str, object]", made.globals)["machine_path"] = screens.path
+    return made
 
 
 def form(body: bytes, wanted: tuple[str, ...]) -> dict[str, str] | None:
@@ -209,6 +214,7 @@ def application(page: Page) -> guard.App:
     ]
     if page.passkeys is not None:
         routes.extend(ceremony.routes(page, page.passkeys, caller_of, posted))
+    routes.extend(screens.routes(page, caller_of, time.time))
     app = Starlette(routes=routes, max_body_size=BODY_MOST)
     app.state.templates = Jinja2Templates(env=environment())
     inner = app if page.passkeys is None else ceremony.Gated(app, page.passkeys)

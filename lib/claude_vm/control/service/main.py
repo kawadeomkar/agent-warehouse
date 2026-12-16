@@ -405,7 +405,16 @@ def parts(
     writer = keyfiles.Keyfiles(opened, send or keyfiles.written, read.editors, functools.partial(_left, trail))
     admitted = admission.Admission(served, opened, roles, writer, revoked=keys.revoked)
     page = page_app.Page(
-        name, served, admitted, made, keys, trail.act, guard.Whois(), fault=_fault("page"), passkeys=ceremonies
+        name,
+        served,
+        admitted,
+        made,
+        keys,
+        trail.act,
+        guard.Whois(),
+        fault=_fault("page"),
+        passkeys=ceremonies,
+        attention=listed,
     )
     parted = (served, admitted, page, held, approving, listed, read, writer, watching)
     return Parts(opened, trail, keys, made, scheduler, record, *parted)
