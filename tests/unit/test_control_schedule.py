@@ -20,6 +20,7 @@ import tempfile
 from collections.abc import AsyncIterator, Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import cast
 
 import pytest
 
@@ -312,6 +313,37 @@ async def test_a_row_put_while_a_tick_starts_it_waits_for_that_tick(tmp_path: Pa
 
 
 @pytest.mark.anyio
+@pytest.mark.parametrize("change", ["keep", "drop"])
+async def test_a_row_kept_or_dropped_while_a_tick_starts_it_waits_for_that_tick(tmp_path: Path, change: str) -> None:
+    """A keep of a changed row, or a drop of a row, whose start the tick awaits waits for the tick as a put does, so
+    that the start's job is recorded on the row before it is put due again or deleted (review 507's 1)."""
+    async with _service(tmp_path) as service:
+        scheduler = service.scheduler
+        await scheduler.put("build.a", names.READ_STATUS, due_at=900, period=60)
+        service.units.gate = asyncio.Event()
+        ticking = asyncio.create_task(scheduler.tick(service.api))
+        await asyncio.wait_for(service.units.entered.wait(), 10)
+
+        async def changed() -> object:
+            if change == "keep":
+                return await scheduler.keep("build.a", names.READ_STATUS, due_at=1000, period=120)
+            return await scheduler.drop("build.", ())
+
+        changing = asyncio.create_task(changed())
+        await asyncio.sleep(10 * STEP)
+        waited = changing.done()
+        service.units.gate.set()
+        assert (waited, await ticking) == (False, ["build.a"])
+        (made,) = await service.rows("SELECT id FROM jobs")
+        if change == "keep":
+            assert await changing is True
+            assert await service.row("build.a") == (made[0], 1000, None, None, 1000)
+        else:
+            assert await changing == ["build.a"]
+            assert await service.store.read(schedule.named) == set()
+
+
+@pytest.mark.anyio
 async def test_a_seal_that_falls_during_a_tick_holds_the_rows_after_it(tmp_path: Path) -> None:
     """A row's start seals the store, or leaves its seal unreadable: the seal is read before each start, so the tick
     holds every row after it, and they start once the store is unsealed."""
@@ -407,8 +439,9 @@ async def test_keep_puts_a_row_only_where_it_is_missing_or_changed_and_drop_remo
 ) -> None:
     """keep puts a row missing; an equal row, its arguments in any order, is left with its due time and its last start,
     since a put makes it due again and a restart would move it; another operation, argument or period puts it again,
-    due at the time given; it is held to put's form. drop deletes a prefix's rows but those kept, and refuses an empty
-    prefix, which names every row. One method each, which every kind's put calls (L14's, L32's)."""
+    due at the time given; it is held to put's form, arguments JSON cannot hold a ValueError. drop deletes a prefix's
+    rows but those kept, and refuses a prefix that does not end at a dot, which reaches another kind's rows (L28's
+    `github`), and a str for kept, which would be its letters (review 507's 2 and 4)."""
     base = ("expire", {"host": "a", "n": 1}, 100)
     async with _service(tmp_path, at=1950) as service:
         keep, put = service.scheduler.keep, service.scheduler.put
@@ -431,22 +464,44 @@ async def test_keep_puts_a_row_only_where_it_is_missing_or_changed_and_drop_remo
             await keep("Build", "expire", due_at=0)
         with pytest.raises(ValueError, match="a year"):
             await keep("build.a", "expire", due_at=0, period=schedule.YEAR + 1)
+        for unheld in ({"a": object()}, cast("Mapping[str, object]", {1: "a", "b": 2})):
+            with pytest.raises(ValueError, match="JSON"):
+                await keep("build.a", "expire", unheld, due_at=0)
         for name in ("build.b", "build.c", "builder", "collect"):
             await put(name, "expire", due_at=5000)
         assert await service.scheduler.drop("build.", {"build.a", "build.z"}) == ["build.b", "build.c"]
         assert await service.store.read(schedule.named) == {"build.a", "builder", "collect"}
-        with pytest.raises(ValueError, match="prefix"):
-            await service.scheduler.drop("", ())
+        for prefix, kept in (("", ()), ("build", ()), ("build.", "build.a")):
+            with pytest.raises(ValueError, match="prefix|kept"):
+                await service.scheduler.drop(prefix, kept)
         assert await service.store.read(schedule.named) == {"build.a", "builder", "collect"}
+
+
+SQL_ON_SCHEDULES = (
+    "DELETE FROM schedules WHERE name = ?",
+    "delete from schedules where name = ?",
+    '"SELECT name, due_at FROM "\n    "schedules WHERE name = ?"',
+    'SELECT name FROM "schedules"',
+    "SELECT name FROM main.schedules",
+)
 
 
 def test_no_module_but_the_scheduler_and_the_store_s_schema_names_the_schedules_table() -> None:
     """A kind's put calls the scheduler's keep and drop, never SQL of its own on the schedules, so the rule of when a
-    row is put again is written once (review 501's C)."""
+    row is put again is written once (review 501's C). The scan sees SQL_ON_SCHEDULES: any case, the name after a
+    break between string literals, quoted, or qualified (review 507's 3)."""
     lib = Path(schedule.__file__).parents[2]
-    sql = re.compile(r"\b(?:FROM|INTO|UPDATE|TABLE|JOIN)\s+schedules\b")
+    sql = re.compile(r"\b(?:FROM|INTO|UPDATE|TABLE|JOIN)[\s\"']+(?:\w+\.)?schedules\b", re.IGNORECASE)
+    assert [spelling for spelling in SQL_ON_SCHEDULES if not sql.search(spelling)] == []
     named = {str(path.relative_to(lib)) for path in lib.rglob("*.py") if sql.search(path.read_text(encoding="utf-8"))}
     assert named == {"control/service/schedule.py", "control/service/store.py"}
+
+
+def test_no_function_of_the_scheduler_s_module_shares_a_name_with_a_method_of_the_scheduler() -> None:
+    """A bare call and a method's call are never confused: a function of the module is named apart from each of the
+    scheduler's own methods (review 507's 5)."""
+    methods = {name for name in vars(schedule.Scheduler) if not name.startswith("__")}
+    assert methods & set(vars(schedule)) == set()
 
 
 @pytest.mark.anyio

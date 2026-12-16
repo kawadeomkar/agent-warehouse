@@ -134,7 +134,7 @@ class Scheduler:
         due_at comes, and each period after where one is given; it waits for a tick that runs. ValueError for a name or
         an operation out of its form, a due time SQLite cannot hold, a period past a year, or arguments JSON cannot
         hold."""
-        said = _said(name, operation, arguments, due_at, period)
+        said = _checked(name, operation, arguments, due_at, period)
         async with self._lock:
             await self.store.write(functools.partial(_put, name, operation, said, due_at, period))
 
@@ -149,16 +149,18 @@ class Scheduler:
     ) -> bool:
         """The row put as put puts it where the schedules hold none of its name, or one of another operation, arguments
         or period; else left as it is, its due time kept, since a put makes it due again: whether it was put. ValueError
-        as put's."""
-        said = _said(name, operation, arguments, due_at, period)
+        as put's. Never called from an operation a tick starts: it waits for the lock that tick holds (§16.11)."""
+        said = _checked(name, operation, arguments, due_at, period)
         async with self._lock:
             return await self.store.write(functools.partial(_kept, name, operation, said, due_at, period))
 
     async def drop(self, prefix: str, kept: Collection[str]) -> list[str]:
         """Each row whose name starts with prefix and is none of kept deleted: the names deleted, in order. ValueError
-        for an empty prefix, which would name every row."""
-        if not prefix:
-            raise ValueError("a prefix of the rows' names is needed: an empty one names every row")
+        for a prefix that is not a row's name up to a dot, which would reach another kind's rows, or a str for kept."""
+        if not prefix.endswith("."):
+            raise ValueError(f"a prefix is a row's name up to a dot, which reaches no other kind's rows: {prefix!r}")
+        if isinstance(kept, str):
+            raise ValueError(f"kept is a collection of the rows' names, never one name: {kept!r}")
         async with self._lock:
             return await self.store.write(functools.partial(_dropped, prefix, frozenset(kept)))
 
@@ -251,14 +253,17 @@ class Scheduler:
                 self.fault(name, error)
 
 
-def _said(name: str, operation: str, arguments: Mapping[str, object] | None, due_at: int, period: int | None) -> str:
+def _checked(name: str, operation: str, arguments: Mapping[str, object] | None, due_at: int, period: int | None) -> str:
     if not _NAME.fullmatch(name) or not api._METHOD.fullmatch(operation) or operation == KICK:
         raise ValueError(f"no row of the schedules: {name!r} for {operation!r}")
     if period is not None and not 0 < period <= YEAR:
         raise ValueError(f"a period is a positive number of seconds, a year at most: {period!r}")
     if not 0 <= due_at <= LATEST:
         raise ValueError(f"a due time is a number of seconds SQLite holds: {due_at!r}")
-    return json.dumps(dict(arguments or {}), sort_keys=True, separators=(",", ":"), allow_nan=False)
+    try:
+        return json.dumps(dict(arguments or {}), sort_keys=True, separators=(",", ":"), allow_nan=False)
+    except TypeError as error:
+        raise ValueError(f"arguments JSON cannot hold: {error}") from error
 
 
 def _kept(

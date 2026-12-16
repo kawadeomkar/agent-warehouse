@@ -353,8 +353,10 @@ again. The seal is read at each tick and before each start: while the store is s
 the rows are held, and a row due meanwhile runs once when it is released. A row is put only between ticks. `put` makes a
 row due at the time it is given; `keep` puts it only where the schedules hold none of its name, or one of another
 operation, arguments or period, and else leaves it as it is, so that a kind's rows put at each start of the service
-never move their due times; `drop` deletes the rows whose names start with a prefix but those kept (a gone host's). No
-module but the scheduler reads or writes a row of the `schedules` table. `scheduler.kick`, root's alone, which the hourly kick timer (`names.KICK_TIMER`) sends, wakes the loop at once
+never move their due times; `drop` deletes the rows whose names start with a prefix, a row's name up to a dot, but
+those kept (a gone host's). Each waits for a tick that runs, so no operation a row starts puts, keeps or drops a row: it
+would wait for the lock its own tick holds, and its start would pass its deadline at every tick. No module but the
+scheduler reads or writes a row of the `schedules` table. `scheduler.kick`, root's alone, which the hourly kick timer (`names.KICK_TIMER`) sends, wakes the loop at once
 (`tests/unit/test_control_schedule.py`).
 
 With a controller the golden image rides on no deploy: `lib/claude_vm/control/job/images.py` keeps its rows through
