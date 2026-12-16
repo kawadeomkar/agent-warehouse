@@ -15,6 +15,7 @@ import socket
 import stat
 import sys
 import tempfile
+import threading
 import time
 from collections.abc import Awaitable, Callable, Generator, Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -23,8 +24,8 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Final, Protocol
 
 from claude_vm.control import names
-from claude_vm.control.job import github, github_app, github_manifest, images, signin, status_read, units
-from claude_vm.control.service.jobs import EVENTS, INPUTS, RECORD_MOST
+from claude_vm.control.job import github, github_app, github_manifest, images, signin, status_read, units, verbs
+from claude_vm.control.service.jobs import AGENT, EVENTS, INPUTS, RECORD_MOST
 from claude_vm.runs import children
 from claude_vm.runs import job as runs
 from claude_vm.schema import patterns
@@ -59,6 +60,15 @@ NOT_HANDED: Final = ("NOTIFY_SOCKET", "LISTEN_FDS", "LISTEN_PID", "LISTEN_FDNAME
 Work = Callable[["Context"], Awaitable[str]]
 
 
+@dataclass(frozen=True)
+class Approved:
+    """A machine the approval that admitted a job named: its name, identity and VMID."""
+
+    name: str
+    identity: str
+    vmid: int
+
+
 class Refused(Exception):
     """What the job does not take, said in one sentence."""
 
@@ -75,6 +85,7 @@ class Events:
         self.handle = handle
         self.seq, self.torn = _numbered(handle)
         self.secrets: list[Secret] = []
+        self.lock = threading.Lock()
 
     @classmethod
     def opened(cls, folder: int) -> Events:
@@ -85,17 +96,19 @@ class Events:
         return events
 
     def add(self, kind: str, machine: str | None = None, text: str = "", **data: object) -> int:
-        """One event written, its number given back: every string made plain and struck of the job's secrets."""
+        """One event written, its number given back: every string made plain and struck of the job's secrets; one writer
+        at a time, whichever thread writes."""
         said = _said({"kind": kind, "machine": machine, "text": text, "data": data}, self.secrets)
         assert isinstance(said, dict)
-        line = json.dumps({"seq": self.seq + 1, "time": time.time(), **said}, separators=(",", ":")) + "\n"
-        left = memoryview((("\n" if self.torn else "") + line).encode())
-        self.torn = True
-        while left:
-            left = left[os.write(self.handle, left) :]
-        self.torn = False
-        self.seq += 1
-        return self.seq
+        with self.lock:
+            line = json.dumps({"seq": self.seq + 1, "time": time.time(), **said}, separators=(",", ":")) + "\n"
+            left = memoryview((("\n" if self.torn else "") + line).encode())
+            self.torn = True
+            while left:
+                left = left[os.write(self.handle, left) :]
+            self.torn = False
+            self.seq += 1
+            return self.seq
 
     def heard(self, event: runs.Event) -> None:
         """A base run's event (runs.job.Listener), added as it was emitted."""
@@ -131,6 +144,22 @@ class Context:
     @property
     def arguments(self) -> Mapping[str, object]:
         return self._job.arguments
+
+    @property
+    def approved(self) -> tuple[str, ...]:
+        """The names of the machines the approval that admitted the job named; none where no approval did."""
+        return self._job.approved
+
+    @property
+    def machines(self) -> tuple[Approved, ...]:
+        """The machines the approval that admitted the job named, each whole (name, identity and VMID); none where no
+        approval did."""
+        return self._job.machines
+
+    @property
+    def agent(self) -> bool:
+        """Whether an agent's device asked for the job (the service's AGENT in its inputs)."""
+        return self._job.agent
 
     @property
     def home(self) -> str:
@@ -215,6 +244,16 @@ class Context:
         finally:
             self._job.shielded -= 1
 
+    @contextlib.contextmanager
+    def outlasted(self, holding: Callable[[], bool]) -> Generator[None]:
+        """A window past a stop's grace: while holding() says so (a base run's shield, a clone or a deletion under way),
+        the ladder waits on, as a computer's grace waits for a shield; the unit's own limits bound it."""
+        self._job.outlasting.append(holding)
+        try:
+            yield
+        finally:
+            self._job.outlasting.remove(holding)
+
     def register(self, run: runs.Job) -> None:
         """run, a base run the work's workflow runs under: its children (runs/children.py) end on the job's ladder as
         the job's own, its Ansible children's groups interrupted first."""
@@ -285,10 +324,14 @@ class Job:
         self.id = ""
         self.method = ""
         self.arguments: Mapping[str, object] = {}
+        self.approved: tuple[str, ...] = ()
+        self.machines: tuple[Approved, ...] = ()
+        self.agent = False
         self.record: dict[str, object] = {}
         self.children: list[Child] = []
         self.runs: list[runs.Job] = []
         self.shielded = 0
+        self.outlasting: list[Callable[[], bool]] = []
         self.fault: str | None = None
         self.keys: Keys | None = None
 
@@ -374,6 +417,11 @@ class Job:
         if not isinstance(method, str) or not isinstance(arguments, dict):
             raise Refused(f"Job {job}'s inputs name no method and its arguments.")
         self.id, self.method, self.arguments = job, method, arguments
+        machines = inputs.get("machines")
+        listed = machines if isinstance(machines, list) else []
+        self.approved = tuple(str(one["name"]) for one in listed if isinstance(one, dict) and "name" in one)
+        self.machines = _whole(listed)
+        self.agent = inputs.get(AGENT) is True
 
     def _result(self) -> int:
         flags = os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
@@ -439,7 +487,7 @@ class Job:
         self.events.add("job.stop", None, "", by=by, interrupted=len(interrupted))
         deadline = asyncio.get_running_loop().time() + self.grace
         while not task.done() and (self.shielded or set(interrupted) & set(self._running(ansible=True))):
-            if asyncio.get_running_loop().time() >= deadline:
+            if asyncio.get_running_loop().time() >= deadline and not any(holds() for holds in self.outlasting):
                 break
             await asyncio.wait({task}, timeout=POLL)
         _signalled(self._running(), signal.SIGTERM)
@@ -651,6 +699,18 @@ def replace(folder: int, name: str, text: str, mode: int = MODE) -> None:
     os.fsync(folder)
 
 
+def _whole(listed: Sequence[object]) -> tuple[Approved, ...]:
+    """Each machine of an approval's list that is given whole: a name and an identity, strings, and a VMID, a number."""
+    return tuple(
+        Approved(one["name"], one["identity"], one["vmid"])
+        for one in listed
+        if isinstance(one, dict)
+        and isinstance(one.get("name"), str)
+        and isinstance(one.get("identity"), str)
+        and type(one.get("vmid")) is int
+    )
+
+
 def close_all(handles: Iterable[int]) -> None:
     """Each of handles closed."""
     for handle in handles:
@@ -753,8 +813,8 @@ def _private(path: str) -> None:
 class Reach(Protocol):
     """One reach for every kind of job that reaches a machine or a host (§16.11): a machine by its identity, refused
     where name is given and is not that machine's, as a layer-2 step context for the job and a base run of its own; the
-    running machines; the fleet's github_login_scopes and github_app; and the hosts a job of the images opens, its own
-    (host) or every one (None)."""
+    running machines; the fleet's github_login_scopes and github_app; the hosts a job of the images opens, its own
+    (host) or every one (None); and the host a verb's run opens."""
 
     async def machine(self, ctx: Context, identity: str, name: str | None = None) -> Step: ...
 
@@ -765,6 +825,12 @@ class Reach(Protocol):
     async def opted(self, ctx: Context) -> bool: ...
 
     async def hosts(self, ctx: Context, host: str | None) -> Sequence[images.Opened]: ...
+
+    async def opened(self, ctx: Context, host: str, words: Sequence[str]) -> images.Opened:
+        """host opened for one run of a verb (control/job/verbs.py), as a computer opens it for a run with the run's
+        --set words (words), its secrets the job's grant's, and the engine's run it works under, whose events the kind
+        listens to itself."""
+        ...
 
 
 async def unreached(ctx: Context, identity: str, name: str | None = None) -> Step:
@@ -785,6 +851,8 @@ def works(reach: Reach | None = None) -> Mapping[str, Work]:
                 names.READ_STATUS: status_read.work(),
                 names.BUILD_IMAGES: images.Build(),
                 names.COLLECT_IMAGES: images.Collect(),
+                names.DEPLOY: verbs.Deploy(),
+                names.DESTROY: verbs.Destroy(),
             }
         )
 
@@ -800,6 +868,8 @@ def works(reach: Reach | None = None) -> Mapping[str, Work]:
             names.READ_STATUS: status_read.work(),
             names.BUILD_IMAGES: images.Build(hosts=reach.hosts),
             names.COLLECT_IMAGES: images.Collect(hosts=reach.hosts),
+            names.DEPLOY: verbs.Deploy(opened=reach.opened, opted=reach.opted),
+            names.DESTROY: verbs.Destroy(opened=reach.opened),
         }
     )
 

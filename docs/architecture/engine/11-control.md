@@ -138,9 +138,10 @@ Jobs are `lib/claude_vm/control/service/jobs.py`. A job-starting call names its 
 exclusively, a host's template shared by a clone and exclusive for a rebuild), and one transaction of the store reads
 the asking device again and refuses it where it is revoked, answers the device's repeat of the call's `request_id` with
 the job already made and refuses one with other arguments (`request.reused`), refuses a conflict at once with the
-holder's job (`lock.held`), and writes the job, its lock rows and its audit row, all of them or none: so there is no
-lock order, no queue and no deadlock, and a partial unique index on a resource held exclusively refuses a second holder
-in the store itself. `validate_only` returns the locks, the refusals from live state and the stages, and writes nothing.
+holder's job, its kind and the resource it holds (`lock.held`), and writes the job, its lock rows and its audit row, all of them
+or none: so there is no lock order, no queue and no deadlock, and a partial unique index on a resource held exclusively
+refuses a second holder in the store itself. `validate_only` returns the locks, the refusals from live state and the
+stages, and writes nothing.
 A job's folder in the jobs' state directory is made its group's whatever the umask, and its inputs are written into it
 as a new file, never through a link, before it is started through a `Starter` (the job's unit). A job ends, its state
 set and its lock rows deleted in one transaction, only once its unit is gone, the program its stop runs included: from
@@ -232,6 +233,100 @@ kept whole under `--only`. `release` is
 refused at a client: the controller holds no command that writes or removes a marker, and a release is carried out at
 the person's computer. Every other verb is refused at a client until
 the controller serves it (`tests/unit/test_control_client.py`).
+
+**The editor's road to a machine at a client.** `lib/claude_vm/control/client/jump.py` gives a machine its alias in the
+managed SSH config as `lib/claude_vm/engine/aliases.py` writes every alias, under its rules (one plain word, `ssh -G`
+before the write, a `Host` of the person's refused): at its tailnet name where it has one, and otherwise at its address
+with `ProxyJump` through the controller's jump account. The jump's own block (`aliases.Hop`, named
+`aw-jump-<controller's ID>` and recording that ID as its origin, refused where a block of that name records another
+host) offers the editor device's key first (`editor_key` in the client's state folder, the account's alone, or nothing
+is written), checks the controller's host key under its ID in the state folder's `known_hosts`, and pins what a `Host *`
+of the person's would otherwise give it (port 22, no jump of its own, no canonical name, no other known-hosts file,
+`KnownHostsCommand` or DNS record, no shared connection, no agent or token, no forwards or remote command, `BatchMode`,
+the client's keepalives), since a `ProxyJump` carries no key and the editors' own `ssh` reads the person's config. ssh
+takes an option's first value, so these pins hold only where the managed file is read before anything of the person's:
+with a jump, its `Include` must be the first line of `~/.ssh/config` that is no comment, and is added there otherwise,
+even where a line further down includes it. `IdentityFile` and `CertificateFile` add up, so a key of the person's may
+still be offered after the editor's. The controller's address is a name or an IPv4 address; one recorded as IPv6 is
+refused in so many words. The machine is offered the editor device's key too, and checked under its identity in the
+product's known-hosts file, where `jump.write` files the host key the controller's store holds for it
+(`ssh/hostkeys.py`'s `file`), never under an address and never taken at a first connection: a machine with another key
+filed there refuses the write, and one the controller gives no address and no tailnet name, or no key, is left out and
+said, its alias kept as it was. The jump's account takes a session from no key (`MaxSessions 0`), and each editor
+device's one line in its key file forwards to port 22 of that device's machines alone (`keyfiles.jump_line`), so at the
+jump the editor's key opens nothing else; the same key logs in at the bridge as its device. That line holds the
+machine's address when it was written: an address that changes (a DHCP lease) is refused at the jump until a rewrite of
+the key files (an enrolment, a revoke, the service's start) writes the new one, and nothing rewrites it on such a change
+alone; the alias goes stale with it until the client writes it again. `tests/unit/test_control_jump.py` holds the
+blocks; the `controller` scenario runs `jump.write` as a client account, then VS Code's and Zed's own `ssh` lines
+(experiment X67's) reaching a machine through the alias while the client's own connections to it are refused, the jump
+refusing a session, another port of the machine and another host, and forwarding to the machine's port 22. Who calls the
+writer (`code` at a client, with the machine's address, identity, host key and tailnet name from the controller) and who
+enrols the editor device and keeps its machines are later cards'.
+
+**The base's verbs as jobs.** `deploy` is a kind of job (`names.DEPLOY`, `lib/claude_vm/control/job/verbs.py`) that runs
+the base's own engine, never a copy of it: `engine/deploy.py`'s `parsed`, `asked_of` and `walk`, the reading and the
+links a computer runs, on the host the job's reach opens for the run with the run's `--set` words (`Reach.opened`), the
+engine's run it works under registered with the job. A stop asked of the job is the run's first Ctrl-C: its
+`cancelled` and `stopping` set, as `runs/attached.py`'s ladder sets them, so a workflow sees it between its steps and a
+blocking call in a thread is woken; the job's ladder leaves the walk to its own end within its grace, and past the
+grace waits on while the run holds a shield (`Context.shield`: a clone or a deletion already sent), as a computer's
+grace does, the unit's own limits bounding it. An agent's job (the service writes `agent` into its inputs, beside an
+approval's) runs as an agents' server's run does (starter `mcp`), so a VM it makes is marked as an agent's. The service
+names the host at the ask (`hosted`): the one `--host` gives, else the fleet's one host, refused `deploy.unhosted` where
+it holds several and `deploy.unopened` where it holds none, and says `many` where the fleet holds several, so the run's
+header and summary name the host as at a computer. The job takes the base's locks (`runs/lock_sets.py`) under names of
+the host's: its VMs (`vms:<host>`) exclusively where it names none and for `--only template`, else shared beside each
+VM it names, exclusively (`vm:<host>/<name>`, case, `-` and `_` alike); the host's base template, shared as a clone
+holds it and exclusive for `--only template`; and a `--check`, as the base's dry run, nothing. Its grant is that host's:
+its change token and every value of the vault a deploy reads, never the Tailscale API's credentials, which only a
+release reads; nothing else of the key holder's. A job takes by `--set` only the settings of its verb's allow-list
+(`verbs.py`'s `SETTABLE`, by verb: what neither runs a program, chooses where a secret goes, nor loosens a check), and an
+agent's job only those of them an agent may change (`mcp/confirm.py`'s `ALLOWED`); every other setting is refused
+with its reason (`REFUSED`, by verb too: a program, a file or ssh's options on the controller, where the vault sends a secret
+(`ROUTED`), the repositories, the host and its template, who reaches the VMs, what runs on them, and the guards).
+`deploy --only ssh-config` is refused: its whole effect is this computer's aliases, which a job would write into its
+own home on the controller. A machine machines.yml lists is refused as a computer refuses it
+(`fleet.listed_refusal`, read in the opened host's home before anything is declared), and any one left after that,
+which a job reaches none of. A job writes and removes no machine's marker, which at a fleet with a controller the person's
+computer alone writes: `--adopt` is refused before the host is opened, and the walk, asked with `marking` false
+(`deploy.py`'s `Asked`), refuses at its start a machine it would adopt (the write at `adopting`) or whose unfinished
+adoption a whole configure would finish (`configure.py`'s `_finished`), changing nothing on it; a deploy reaches no
+removal (`release.py`'s alone). Its first event, `run.declared`, carries the run's declared stages, title, host, check
+and start (`control/job/drawn.py`); each line the run says on standard output or error is a `run.said` event of its
+stream, and the run's own events follow, its end with its exit status, each event numbered one writer at a time
+whichever thread writes it. The client draws them with `runs/live.py`'s view
+as the run is drawn at a computer and exits with that status, drawing nothing after it, so a deploy says, draws and
+exits at a client what `deploy` does at a computer with no terminal, its refusals before the run among them (a refused
+opening of the host said as one, though before any view, where a computer has drawn its summary); a job that declares
+nothing is drawn as `-v` draws a run, a line an event. A `lock.held` on a host's base template is said as the golden
+image's build on that host holding it, which ends by itself, where the holder is one, and else as a run of the holder's
+kind. Under the GitHub App's opt-in, a job asked with `--repos` refuses a VM the fleet holds by the time
+it runs, unless the approval that admitted it named that VM (the job's `approved` machines, from its inputs), since a
+first list was admitted on a fleet read at the ask. Until the controller's fleet opens a host for a job (L46a) the kind
+fails saying no host is opened (`tests/unit/test_control_verbs.py`).
+
+`destroy` is a kind of job on the same frame (`names.DESTROY`, `verbs.py`'s `Destroy`): `engine/destroy.py`'s own
+reading (`listed_of`, `confirm_refusal`, `how_of`, `title_of`, split out of `destroy()`, which calls the same) and
+`delete` on the host its reach opens, the host named at the ask as a deploy's is (refused `destroy.unopened`,
+`destroy.unhosted`, `destroy.host_unknown`). Every destroy waits for a person's approval, so the job runs only on what
+one approved: it refuses, before it opens anything, a job that names no VM, whose inputs give no approved machine whole
+(name, identity and VMID: `Context.machines`), that carries no typed names, whose typed names (`confirm`, the approved
+names) differ from the VMs given - in the base's own words - or that names a VM no approval named. In the opened host's
+home and before anything is declared, a machine machines.yml lists is refused as a computer refuses it
+(`listed_of`), the VMs named beside it kept; so a destroy reaches no machine's marker, whose removal is `release.py`'s
+alone. Then `delete` reads each VM as at a computer and holds it to the identity and VMID approved under its name
+(`How.held`, `held_refusal`; names taken with case, `-` and `_` alike): a VM renamed or made again since the ask is
+refused by name and nothing is deleted, and the base's second look holds each VM to that read until its deletion. The
+release, a name two VMs carry and the interlock are the base's run, under the job's grant: that host's change token,
+`vm_password`, `github_token` and the Tailscale API's credentials, which a release reads, nothing else of the vault. A
+destroy saves no sessions at a controller yet (L23 brings them to the computer that asked): with
+`destroy_save_sessions` on the job refuses before its run, nothing deleted, as a failed save keeps a VM. Its `--set`
+allow-list is `destroy_release`, `destroy_save_sessions` and `destroy_allow_unrecorded`, the last never an agent's;
+every other setting is refused with its reason. A stop is the run's first Ctrl-C, as a deploy's: a VM's stop is
+followed with the run's `stopping`, which leaves it stopped and not deleted, and a deletion already sent is waited out
+in its shield, past the grace, then said. Its locks are the base's (`machines`): the host's VMs shared beside each VM
+it names, exclusively (`tests/unit/test_control_destroy.py`).
 
 A job runs in a unit of its own: `lib/claude_vm/control/job/units.py` holds the job socket, which the service's account
 alone may open and which makes one instance of the job's template a connection, and the template, run as the job's
@@ -576,8 +671,8 @@ off, which hands every machine the controller's login; and the settings opened t
 the fleet's machines through the `fleet` port at the ask, and only for the rows that use them (a deploy that gives
 `repos`, and `settings`, the setting by the word's field `name`), any other row given the fleet unread, never one
 whose opt-in is off: the machines are every VM the fleet's pools hold at that ask, a half-made one included, never
-a document read earlier, since an unlisted request is admitted on that answer while its job acts later; that a job
-refuses a first list's `--repos` for a VM that exists by the time it runs is the card's that makes `deploy` a job kind.
+a document read earlier, since an unlisted request is admitted on that answer while its job acts later, and the
+job refuses a first list's `--repos` for a VM that exists by the time it runs (**The base's verbs as jobs**).
 Until the controller's fleet is opened (the service's `Fleet`, L46) the port takes the opt-in for on and every machine named for one the fleet
 holds, so such a request waits rather than passes. Each later operation on the list (releasing a machine, a credential, a device, a listed
 setting, the controller's upgrade or reboot) adds its row with the card that adds the operation. Jobs ask the list through their gate before they admit: the first
@@ -613,20 +708,20 @@ stored, the job admitted through jobs' own admission under the asking device, th
 written, all of it in the one transaction; a job that is not admitted (`lock.held`, say) is audited, its count stays
 stored and the approval stays pending under its new nonce. The job is given what the person approved: its `inputs.json`
 holds the approval's ID and the machines approved, by name, identity and VMID, beside the stored arguments, and an
-approved `vm.destroy` runs confirmed, the approved names its `confirm`; the identity and VMID are written for the job to
-hold each machine to, a check no code makes yet (L21c's, whose `destroy` job reads them). The device that asked
-reads its own approval by its ID with `approval.read`, an ordinary argument and no audit row: while it waits, its
-operation, digest, page and expiry; once given, `approved` with the job and its state; an ID never made, expired
-unsigned or another device's alike `approval.unknown`, which says nothing of which (an agent polls with it, as X22's
-Claude Code did, and never approves). A `vm.destroy` that names no VM is refused `approval.unnamed`
-at the ask, before any passkey is asked. `vm.destroy` carries `confirm`, the machines' names as a person typed them:
-with the request from a person's device, never from an agent's, whose approval asks the person for them; a name that
-differs is refused `confirm.differs`, which names none, since a name typed is the caller's word. `approval.get` and
-`approval.approve` answer a computer's page alone. A passkey is registered for a computer alone, resident and with user
-verification required, at the same exact origin, and once. The weaker point of item 8, approvals, in the design's
-review: the process that verifies is the one that serves the page, so a bug in the page's request handling could reach
-the check; the check computes nothing from the page but the string it relays and the names a person typed
-(`tests/unit/test_control_approvals.py`). fido2 comes with the group `control`, which `just install` syncs
+approved `destroy` runs confirmed, the approved names its `confirm`; the identity and VMID are written for the job to
+hold each machine to, which the destroy job does (**The base's verbs as jobs**). The device that asked reads its own
+approval by its ID with `approval.read`, an ordinary argument and no audit row: while it waits, its operation, digest,
+page and expiry; once given, `approved` with the job and its state; an ID never made, expired unsigned or another
+device's alike `approval.unknown`, which says nothing of which (an agent polls with it, as X22's Claude Code did, and
+never approves). A `destroy` that names no VM is refused `approval.unnamed` at the ask, before any passkey is asked.
+`destroy` carries `confirm`, the machines' names as a person typed them: with the request from a person's device, never
+from an agent's, whose approval asks the person for them; a name that differs is refused `confirm.differs`, which names
+none, since a name typed is the caller's word. `approval.get` and `approval.approve` answer a computer's page alone. A
+passkey is registered for a computer alone, resident and with user verification required, at the same exact origin, and
+once. The weaker point of item 8, approvals, in the design's review: the process that verifies is the one that serves
+the page, so a bug in the page's request handling could reach the check; the check computes nothing from the page but
+the string it relays and the names a person typed (`tests/unit/test_control_approvals.py`). fido2 comes with the group
+`control`, which `just install` syncs
 ([§13](../toolchain.md)), so the cases that verify run wherever the add-on lands.
 
 Claude's sign-in is a resource of the service's, `lib/claude_vm/control/service/signins.py`, finished from any device.

@@ -46,6 +46,7 @@ VALIDATE_ONLY: Final = "validate_only"
 THEN: Final = "then"
 EVENTS: Final = "events.jsonl"
 INPUTS: Final = "inputs.json"
+AGENT: Final = "agent"
 FOLDER_MODE: Final = 0o770
 INPUTS_MODE: Final = 0o640
 STEP: Final = 0.25
@@ -344,15 +345,22 @@ class Jobs:
         return None if taken.made else api.Refused("request.reused")
 
     async def launch(
-        self, job: str, method: str, given: Mapping[str, object], approved: Mapping[str, object] | None = None
+        self,
+        job: str,
+        method: str,
+        given: Mapping[str, object],
+        approved: Mapping[str, object] | None = None,
+        agent: bool = False,
     ) -> dict[str, object]:
         """The job admitted started through the starter, its inputs in its folder (with approved, the approval's ID and
-        the machines approved, by name, identity and VMID, where one admitted it), and watched: its ID and state."""
+        the machines approved, by name, identity and VMID, where one admitted it; AGENT where an agent asked), and
+        watched: its ID and state."""
         import asyncio
 
         try:
             folder = self.folder / job
-            inputs = json.dumps({"method": method, "arguments": given, **(approved or {})}, sort_keys=True, indent=2)
+            asked = {"method": method, "arguments": given, **(approved or {}), **({AGENT: True} if agent else {})}
+            inputs = json.dumps(asked, sort_keys=True, indent=2)
             await asyncio.to_thread(_made, folder, f"{inputs}\n".encode())
             await self.starter.start(job, folder, method, given)
         except Exception:
@@ -394,7 +402,7 @@ class Jobs:
             raise api.Refused(taken.code, **taken.facts)
         if not taken.made:
             return self.followed({"id": taken.job, "state": taken.state}, given, caller)
-        return self.followed(await self.launch(job, method, own), given, caller)
+        return self.followed(await self.launch(job, method, own, agent=caller.agent), given, caller)
 
     def followed(
         self, answer: Mapping[str, object], given: Mapping[str, object], caller: api.Caller
@@ -620,20 +628,26 @@ def _cancelling(audit: Audit, job: str, caller: api.Caller, connection: sqlite3.
     return None
 
 
-def _holders(locks: Locks, connection: sqlite3.Connection) -> list[str]:
-    held: list[str] = []
+def _holders(locks: Locks, connection: sqlite3.Connection) -> list[tuple[str, str, str]]:
+    """Each job that holds a resource of locks against its mode, with that resource and the job's kind."""
+    held: list[tuple[str, str, str]] = []
     for resource, mode in sorted(locks.items()):
-        query = "SELECT job FROM job_locks WHERE resource = ?"
+        query = "SELECT job_locks.job, jobs.kind FROM job_locks LEFT JOIN jobs ON jobs.id = job_locks.job"
+        query += " WHERE job_locks.resource = ?"
         if mode is not Mode.EXCLUSIVE:
-            query += " AND mode = 'exclusive'"
-        held += [row[0] for row in connection.execute(f"{query} ORDER BY job LIMIT 1", (resource,))]
+            query += " AND job_locks.mode = 'exclusive'"
+        found = connection.execute(f"{query} ORDER BY job_locks.job LIMIT 1", (resource,))
+        held += [(row[0], resource, str(row[1] or "")) for row in found]
     return held
 
 
 def _checked(caller: api.Caller, locks: Locks, connection: sqlite3.Connection) -> list[dict[str, str]] | _Refusal:
     if not _asker(caller, connection)[1]:
         return _Refusal("method.not_admitted", {})
-    return [{"code": "lock.held", "holder": holder} for holder in dict.fromkeys(_holders(locks, connection))]
+    held = dict.fromkeys(_holders(locks, connection))
+    return [
+        {"code": "lock.held", "holder": holder, "resource": resource, "kind": kind} for holder, resource, kind in held
+    ]
 
 
 def _taken(name: str) -> str:
@@ -705,7 +719,7 @@ def _admit(
         return refused(CAP)
     held = _holders(locks, connection)
     if held:
-        return refused("lock.held", holder=held[0])
+        return refused("lock.held", holder=held[0][0], resource=held[0][1], kind=held[0][2])
     connection.execute(
         "INSERT INTO jobs (id, kind, state, device, request_id, arguments, approval, creates, created_at) "
         "VALUES (?, ?, 'admitted', ?, ?, ?, ?, ?, ?)",

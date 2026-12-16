@@ -1,7 +1,8 @@
 """A verb at a controller's client (cli/dispatch.py hands it here where the fleet's record names a controller): a job's
-verb asked as its method with a fresh request_id and followed to its end, exiting as the same run would at the
-computer; cancel as job.cancel; logs <job> --follow as job.follow; status as control/client/status.py draws it; release,
-which the person's computer carries out at a client, and any other verb refused in one sentence (§16.11)."""
+verb asked as its method with a fresh request_id and followed to its end, its run drawn by runs/live.py's view as at the
+computer where the job declares it (control/job/drawn.py), exiting as the same run would at the computer; cancel as
+job.cancel; logs <job> --follow as job.follow; status as control/client/status.py draws it; release, which the person's
+computer carries out at a client, and any other verb refused in one sentence (§16.11)."""
 
 from __future__ import annotations
 
@@ -10,9 +11,10 @@ import sys
 import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import IO, TYPE_CHECKING, Final
+from typing import IO, TYPE_CHECKING, Final, cast
 
 from claude_vm.control.client import follow, state, transport
+from claude_vm.control.job import drawn
 from claude_vm.schema import check, printer
 from claude_vm.schema.words import EXITS, VERBS, Line, Verb
 
@@ -22,6 +24,8 @@ if TYPE_CHECKING:
     from claude_vm.fleet.record import FleetRecord
 
 REQUEST_ID: Final = "request_id"
+JOB_OWN: Final = "job."
+DECLARING: Final = frozenset({"deploy", "destroy"})
 JOB: Final = VERBS["cancel"].words.field if VERBS["cancel"].words else ""
 JOBS: Final = frozenset({"deploy", "destroy", "login"})
 EXIT_OF: Final = {
@@ -35,6 +39,14 @@ NOT_YET: Final = "error: {command} is not built yet at a client of the controlle
 UNKNOWN: Final = "error: the controller {controller}, release {release}, does not run {command}: nothing was run"
 REFUSED: Final = "error: the controller refused {command}: {message}"
 HELD: Final = "error: the controller refused {command}: {message} (job {holder} holds it)"
+TEMPLATE_BUILT: Final = (
+    "error: the controller refused {command}: job {holder}, the golden image's build on {host}, holds that host's base"
+    " template while it may build it again; it ends by itself, and {command} runs once it has"
+)
+TEMPLATE_HELD: Final = (
+    "error: the controller refused {command}: job {holder}, a run of {kind}, holds the base template of {host}; ask"
+    " again once it has ended: {follow}"
+)
 DETACHED: Final = "Job {id} runs on the controller {controller}. Follow it: {follow}"
 STOPPED: Final = "Stopped following job {id}: it goes on. Follow it again: {follow}"
 UNASKED: Final = "Stopped before {command} was asked of the controller: nothing was asked of it"
@@ -121,6 +133,7 @@ def asked(
     except (KeyboardInterrupt, transport.Skewed, transport.Lost) as cause:
         return _unasked(cause, command, controller, err)
     ended: follow.Followed | None = None
+    drawer = Drawer(out, err, run.verbosity, declaring=verb.name in DECLARING)
     try:
         if verb.name == "cancel" and isinstance(job, str):
             return _stop(session, job, controller, out, err)
@@ -135,7 +148,8 @@ def asked(
                     return EXITS["done"]
                 return EXITS["cancelled"] if stopped == EXITS["done"] else stopped
         assert isinstance(job, str)
-        ended = follow.follow(job, _drawn(out), reopen, session, cancel=cancel, say=lambda line: print(line, file=err))
+        drawer.named = job
+        ended = follow.follow(job, drawer.draw, reopen, session, cancel=cancel, say=lambda line: print(line, file=err))
     except Unasked as unasked:
         return _unasked(unasked.cause, command, controller, err)
     except Unknown as unknown:
@@ -158,6 +172,7 @@ def asked(
         print(printer.said(UNKNOWN_JOB, {"command": command, "why": lost.why}), file=err)
         return EXITS["failed"]
     finally:
+        drawer.close()
         for each in made:
             if ended is not None and ended.stopped:
                 each.end()
@@ -174,6 +189,8 @@ def asked(
     if ended.lost:
         print(printer.said(LOST, {"id": job, "why": ended.lost, "follow": _again(job)}), file=err)
         return EXITS["failed"]
+    if drawer.exit is not None and ended.state in EXIT_OF and ended.state != "lost":
+        return drawer.exit
     return EXIT_OF[ended.state] if ended.state in EXIT_OF else EXITS["failed"]
 
 
@@ -296,28 +313,127 @@ def refusal(
     if answered.code == "method.unknown":
         named = {"controller": controller.controller, "release": session.hello.release, "command": command}
         return printer.said(UNKNOWN, named)
-    holder = answered.facts.get("holder")
+    from claude_vm.control import names
+    from claude_vm.control.job import images
+
+    holder, resource, kind = (answered.facts.get(name) for name in ("holder", "resource", "kind"))
     message = one_line(answered.message, 400)
     filled = {"command": command, "message": message, "holder": one_line(holder, 64) if holder else holder}
+    head, _, host = str(resource or "").partition(":")
+    if holder and host and images.TEMPLATE.format(host=host) == resource and head:
+        if kind == names.BUILD_IMAGES:
+            return printer.said(TEMPLATE_BUILT, {**filled, "host": one_line(host, 64)})
+        known = one_line(str(kind), 64) if kind else "another kind"
+        held = {"host": one_line(host, 64), "kind": known, "follow": _again(one_line(str(holder), 64))}
+        return printer.said(TEMPLATE_HELD, {**filled, **held})
     return printer.said(HELD if holder else REFUSED, filled)
 
 
-def _drawn(out: IO[str]) -> Callable[[Mapping[str, object]], None]:
-    """Each event of the job said as one line, as a run with -v says it (runs/live.py's streamed)."""
-    from claude_vm.runs import job as jobs
-    from claude_vm.runs import live
-    from claude_vm.text import one_line
+class _Replayed:
+    """A job's run as the client's view reads it (runs/live.py's Live): its folder a name no other view has, its record
+    when its run began, and its listener, handed each of the run's events as the client draws it."""
 
-    def draw(event: Mapping[str, object]) -> None:
+    def __init__(self, job: str, started: float) -> None:
+        self.id, self.folder, self.started = job, f"/{job}.controller", started
+        self.listeners: list[Callable[[object], None]] = []
+
+    def read(self) -> dict[str, object]:
+        return {"started": self.started}
+
+    def listen(self, listener: Callable[[object], None]) -> None:
+        self.listeners.append(listener)
+
+
+class Drawer:
+    """A followed job's events drawn on out and err: once the job declares its run, by runs/live.py's view as at the
+    computer; each line the run said on its stream; its exit status kept from its end, after which nothing is drawn;
+    before, or for a job that declares none, each event as a run with -v says it (runs/live.py's streamed), but the
+    job's own (JOB_OWN) for a verb that declares its run (declaring)."""
+
+    def __init__(
+        self,
+        out: IO[str],
+        err: IO[str],
+        verbosity: int = 0,
+        clock: Callable[[], float] = time.monotonic,
+        *,
+        declaring: bool = False,
+    ) -> None:
+        self.out, self.err, self.verbosity, self.clock, self.declaring = out, err, verbosity, clock, declaring
+        self.named = ""
+        self.view: object | None = None
+        self.job: _Replayed | None = None
+        self.exit: int | None = None
+
+    def draw(self, event: Mapping[str, object]) -> None:
+        from claude_vm.runs import job as jobs
+        from claude_vm.runs import live
+        from claude_vm.text import one_line
+
         when, kind, machine, text, data = (event.get(name) for name in ("time", "kind", "machine", "text", "data"))
         if not isinstance(kind, str) or not isinstance(text, str) or not isinstance(data, dict):
             return
         if machine is not None and not isinstance(machine, str):
             return
         moment = float(when) if isinstance(when, (int, float)) and not isinstance(when, bool) else 0.0
-        named = None if machine is None else one_line(machine, None)
-        clean = {one_line(key, None): value for key, value in data.items()}
-        said = live.streamed(jobs.Event(moment, one_line(kind, None), named, text, clean))
-        print(said, file=out, flush=True)
+        given = {str(key): value for key, value in data.items()}
+        if self.exit is not None:
+            return
+        if kind == drawn.DECLARED and self.view is None:
+            self._declared(moment, given)
+            return
+        if self.declaring and kind.startswith(JOB_OWN):
+            return
+        if kind == drawn.SAID and given.get("stream") in drawn.STREAMS:
+            stream = self.out if given["stream"] == drawn.STREAMS[0] else self._errors()
+            print(text, file=stream, flush=True)
+            return
+        if kind == "end" and machine is None and type(given.get("exit")) is int and self.exit is None:
+            self.exit = int(given["exit"])  # type: ignore[arg-type]
+            if self.job is None:
+                return
+        if self.job is None:
+            named = None if machine is None else one_line(machine, None)
+            clean = {one_line(key, None): value for key, value in given.items()}
+            said = live.streamed(jobs.Event(moment, one_line(kind, None), named, text, clean))
+            print(said, file=self.out, flush=True)
+            return
+        if kind not in jobs.KINDS:
+            return
+        for listener in self.job.listeners:
+            listener(jobs.Event(moment, kind, machine, text, given))
 
-    return draw
+    def close(self) -> None:
+        """The view's region gone where the follow ended before the run did."""
+        from claude_vm.runs import live
+
+        if isinstance(self.view, live.Live) and not self.view.ended:
+            self.view.close()
+
+    def _declared(self, moment: float, given: Mapping[str, object]) -> None:
+        from claude_vm.runs import job as jobs
+        from claude_vm.runs import live
+
+        drawing = drawn.read(given)
+        if drawing is None:
+            return
+        self.job = _Replayed(self.named, moment if drawing.started is None else drawing.started)
+        self.view = live.Live(
+            cast("jobs.Job", self.job),
+            drawing.declared,
+            self.out,
+            verbosity=self.verbosity,
+            title=drawing.title,
+            host=drawing.host,
+            check=drawing.check,
+            clock=self.clock,
+        )
+
+    def _errors(self) -> IO[str]:
+        import sys
+
+        from claude_vm.runs import live
+
+        if isinstance(self.view, live.Live) and self.view.mode == live.LIVE:
+            return sys.stderr
+        return self.err

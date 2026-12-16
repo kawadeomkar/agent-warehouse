@@ -14,20 +14,21 @@ markers). In this process, `adopting` with --adopt and no terminal: a machine wi
 holds with no controller taken, one a controller holds and one unreadable refused (3); then two fleets take one machine
 from each other in turn, each saying its line (M-9 section 3.4). In this process at a terminal (J9), each answer to the
 typed name's question: the name takes another fleet's marker, an unreadable one and this fleet's that names a
-controller, each line said before the write; Enter, a y, the name in capitals or with a control key leave one; a
-marker changed while the name's or J7's y question waits is decided again; a directory at the name asks nothing. With no
+controller, each line said before the write; Enter, a y, the name in capitals or with a control key leave one; a marker
+changed while the name's or J7's y question waits is decided again; a directory at the name asks nothing. With no
 terminal, an agent's run is refused each of those markers with no --adopt in its words, --adopt a controller's and an
-unreadable one, and a fleet that reaches the machine as a second account is told that taking it takes it from the
-first (point 24). Through `aw deploy pi` from an interactive shell: a question stopped (Ctrl-Z) and killed ends 143
-with its lock free; Enter refuses and changes nothing; `y` writes the three lines with this fleet's ID and configures
-the machine in the same command; and for another fleet's machine (J9) the same stop and kill, Enter and a y leave it,
-the name piped asks nothing, and the name typed takes and configures it. With no terminal: a y piped on standard
-input is no yes, nothing changes and the machine has its end; --adopt adopts and configures; a second deploy asks
-nothing and writes no marker; and a marker write that fails and a machine not reached are each named, ended and not
-configured, each locked as a listed machine. Card J7d: --adopt beside --tags adopts and takes nothing, in this process
-and once through the program, and an adopted machine's --tags runs that part alone. Card J7e: a whole configure writes
-the marker's configured line; an adoption whose layer 1 fails, whose template step fails or that is stopped after its
-write is left unfinished, and --tags is refused on it until a whole deploy finishes it. In this process at a terminal
+unreadable one, and a fleet that reaches the machine as a second account is told that taking it takes it from the first
+(point 24). Through `aw deploy pi` from an interactive shell: a question stopped (Ctrl-Z) and killed ends 143 with its
+lock free; Enter refuses and changes nothing; `y` writes the three lines with this fleet's ID and configures the machine
+in the same command; and for another fleet's machine (J9) the same stop and kill, Enter and a y leave it, the name piped
+asks nothing, and the name typed takes and configures it. With no terminal: a y piped on standard input is no yes,
+nothing changes and the machine has its end; --adopt adopts and configures; a second deploy asks nothing and writes no
+marker; and a marker write that fails and a machine not reached are each named, ended and not configured, each locked as
+a listed machine. Card J7d: --adopt beside --tags adopts and takes nothing, in this process and once through the
+program, and an adopted machine's --tags runs that part alone. Card J7e: a whole configure writes the marker's
+configured line; an adoption whose layer 1 fails, whose template step fails or that is stopped after its write is left
+unfinished, and --tags is refused on it until a whole deploy finishes it. Card L21a: a run that may write no marker (a
+controller's job) refuses an adoption and an unfinished one and changes an adopted one. In this process at a terminal
 (J8): a machine with no key filed is reached by a first use whose key's fingerprint each question shows beside the
 person's own known_hosts, and a y alone files it (and the vault keeps it, which a second computer's run takes); a no and
 a failed read file nothing; this fleet's marker, and --adopt, ask for the key alone; layer 1's base refuses before any
@@ -499,6 +500,34 @@ def test_adopt_beside_tags_takes_no_machine_whose_first_configure_it_would_cut_a
     again = _adopting(job, mine, "pi", configuring=whole, adopt=True)
     assert [each.outcome for each in again.decisions] == [adoption.Outcome.ADOPT]
     assert _marker(machines["pi"]).read_bytes() == _three("pi", mine)
+
+
+def test_a_run_that_may_write_no_marker_refuses_an_adoption_and_an_unfinished_one_and_changes_an_adopted_one(
+    made, job, engine_guard, monkeypatch
+) -> None:
+    # Card L21a (review 543's round, ruling F7): a controller's job (deploy.Asked.marking false) never writes a
+    # marker: pi, with none, refused though --adopt asks (deploy.py's write at its adoption); old, this fleet's with
+    # no configured line, refused before its whole configure (configure.py's _finished write); box goes on.
+    machines = _listed(made, "pi", "box", "old")
+    engine_guard.first_on_path(made.root / SSH_FOLDER)
+    _stood(monkeypatch, machines)
+    mine = _fleet_id()
+    _planted(machines, box=_four("box", mine), old=_three("old", mine))
+    heard: list[jobs.Event] = []
+    job.listen(heard.append)
+    started = _adopting(job, mine, "pi", "box", "old", adopt=True, marking=False)
+    outcomes = [(decision.state, decision.outcome) for decision in started.decisions]
+    assert outcomes == [
+        (adoption.State.ABSENT, adoption.Outcome.REFUSE),
+        (adoption.State.THIS, adoption.Outcome.CHANGE),
+        (adoption.State.THIS, adoption.Outcome.REFUSE),
+    ], [decision.sentence for decision in started.decisions]
+    named = [SimpleNamespace(name=name, kind=fleet.MACHINE) for name in machines]
+    assert [each.name for each in adoption.kept(started.decided, named)] == ["box"]
+    assert not _marker(machines["pi"]).exists() and _marker(machines["old"]).read_bytes() == _three("old", mine)
+    assert [_writes(one) for one in machines.values()] == [0, 0, 0]
+    said = [text for text in _reports(heard) if text.startswith(("pi:", "old:"))]
+    assert said == [deploy.MARKED_AT_THE_COMPUTER.format(name=name) for name in ("pi", "old")], said
 
 
 def test_a_marker_written_by_a_run_whose_configure_never_came_is_unfinished_and_tags_is_refused_on_it(

@@ -25,6 +25,8 @@ REPO = HERE.parents[1]
 sys.path.insert(0, str(REPO / "lib"))
 
 from claude_vm.control import install, names
+from claude_vm.control.client import jump as client_jump
+from claude_vm.control.client import state as client_state
 from claude_vm.control.keys.service import STATUS
 from claude_vm.control.service import keyfiles
 from claude_vm.control.service import store as service_store
@@ -364,6 +366,155 @@ def bridge(container: str, failed: list[str]) -> dict[str, object]:
     return {"admitted": admitted, "revoked": after}
 
 
+# L31: a machine in a network namespace of its own behind a veth, reached through the jump by the editors' own ssh
+CONTROLLER = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b"
+MACHINE_IDENTITY = "agent-warehouse-4f1c0000-0000-4000-8000-0000000000aa"
+MACHINE = client_jump.Machine("scenario-vm", "192.0.2.20", "scenario", MACHINE_IDENTITY, "")
+HOP = f"{client_jump.PREFIX}{CONTROLLER}"
+NAMESPACE = "scenario-machine"
+CLIENT = "scenario-client"
+CLIENT_HOME = f"/home/{CLIENT}"
+MACHINE_SSHD = (
+    f"ListenAddress {MACHINE.address}:22\nHostKey /etc/ssh/scenario-machine-host\nPidFile /run/scenario-machine.pid\n"
+    "AuthorizedKeysFile /etc/ssh/scenario-machine-keys\nPasswordAuthentication no\nKbdInteractiveAuthentication no\n"
+)
+# the client's own connections to the machine refused, so only the jump's sshd, as aw-jump, reaches it
+UNDIALLED = (
+    "table inet scenario_machine {\n  chain output {\n    type filter hook output priority filter; policy accept;\n"
+    f'    meta skuid "{CLIENT}" ip daddr {MACHINE.address} tcp dport 22 reject with tcp reset\n  }}\n}}\n'
+)
+CLIENT_STATE = f"{CLIENT_HOME}/state"
+WRITE = """
+import asyncio, json, sys
+from pathlib import Path
+from claude_vm.control.client import jump, state
+from claude_vm.engine import aliases
+from claude_vm.runs import job as jobs
+from claude_vm.runs import rundir
+
+given = json.loads(sys.argv[1])
+home, folder = Path(given["home"]), Path(given["state"])
+held = state.Controller(*given["controller"], folder / state.FOLDER)
+files = aliases.Files.of({"HOME": str(home)}, folder)
+(folder / "jobs").mkdir(mode=0o700, exist_ok=True)
+made = jobs.create(folder / "jobs", "deploy", "deploy", "scenario", [], {"kind": "terminal"}, True)
+rundir.make(made)
+try:
+    rules = aliases.Rules(origin="scenario", environ={"HOME": str(home), "PATH": "/usr/bin:/bin"})
+    done = asyncio.run(jump.write(made, files, held, [jump.Machine(*given["machine"])], rules))
+finally:
+    rundir.remove(made)
+    jobs.drop(made)
+read = {"config": files.config, "user": files.user, "known_hosts": files.known_hosts}
+print(json.dumps({"written": done.written, "include": done.include, **{k: v.read_text() for k, v in read.items()}}))
+"""
+REACHED = "echo reached $(id -un) $SSH_CONNECTION"
+SOCKET = "/tmp/scenario-zed-socket"
+EDITORS = {
+    "vscode": f"printf '%s\\n' '{REACHED}' | timeout 60 ssh -T -D 41001 {MACHINE.name} bash",
+    "vscode-local-server": (
+        f"printf '%s\\n' '{REACHED}' | timeout 60 ssh -v -T -D 41002 -o ConnectTimeout=15 {MACHINE.name}"
+    ),
+    "zed": (
+        f"timeout 30 ssh -G {MACHINE.name} >/dev/null && {{ timeout 60 ssh -N -o ControlPersist=no -o ControlMaster=yes"
+        f" -o ControlPath={SOCKET} -o ConnectTimeout=10 {MACHINE.name} & master=$!;"
+        f" for i in $(seq 100); do [ -S {SOCKET} ] && break; sleep 0.2; done;"
+        f" timeout 60 ssh -o ControlMaster=no -o ControlPath={SOCKET} -T -o LogLevel=ERROR {MACHINE.name} '{REACHED}';"
+        f" timeout 30 ssh -o ControlPath={SOCKET} -O check {MACHINE.name} 2>&1; kill $master; }}"
+    ),
+}
+
+
+def _machine(container: str, public: str) -> None:
+    """The machine: its own network namespace behind a veth, its sshd at MACHINE's address taking the editor's key for
+    its account, the client's account beside it."""
+    for account in (MACHINE.user, CLIENT):
+        sh(container, f"id {account} >/dev/null 2>&1 || useradd -m -p '*' -s /bin/bash {account}")
+    if sh(container, f"ip netns list | grep -qw {NAMESPACE} && echo there") != "there":
+        for line in (
+            f"ip netns add {NAMESPACE}",
+            f"ip link add mach0 type veth peer name mach1 && ip link set mach1 netns {NAMESPACE}",
+            "ip addr add 192.0.2.1/24 dev mach0 && ip link set mach0 up",
+            f"ip netns exec {NAMESPACE} sh -c 'ip addr add {MACHINE.address}/24 dev mach1 && ip link set mach1 up'",
+        ):
+            docker(container, "sh", "-c", line)
+    docker(container, "nft", "-f", "-", given=UNDIALLED.encode())
+    docker(container, "sh", "-c", "cat > /etc/ssh/scenario-machine.conf", given=MACHINE_SSHD.encode())
+    docker(container, "sh", "-c", "cat > /etc/ssh/scenario-machine-keys", given=f"{public}\n".encode())
+    host = "/etc/ssh/scenario-machine-host"
+    sh(container, f"[ -e {host} ] || ssh-keygen -q -t ed25519 -N '' -f {host}")
+    sh(container, "mkdir -p /run/sshd; [ -e /run/scenario-machine.pid ] && kill $(cat /run/scenario-machine.pid)")
+    docker(container, "ip", "netns", "exec", NAMESPACE, "/usr/sbin/sshd", "-f", "/etc/ssh/scenario-machine.conf")
+
+
+def _client(container: str, key: str) -> dict[str, object]:
+    """The client's state folder, then jump.write run in it as the client by the release's own python, with the machine
+    as the controller tells of it: what it wrote."""
+    held = client_state.Controller(CONTROLLER, "127.0.0.1", "scenario_laptop", Path(CLIENT_STATE) / client_state.FOLDER)
+    controller_key = " ".join(docker(container, "cat", "/etc/ssh/ssh_host_ed25519_key.pub").split()[:2])
+    machine_key = " ".join(docker(container, "cat", "/etc/ssh/scenario-machine-host.pub").split()[:2])
+    sh(container, f"rm -rf {CLIENT_HOME}/.ssh {CLIENT_STATE}", CLIENT)
+    for path, body in ((held.editor_key, docker(container, "cat", key) + "\n"),
+                       (held.known_hosts, f"{CONTROLLER} {controller_key}\n")):  # fmt: skip
+        sh(container, f"mkdir -p -m 700 {path.parent}", CLIENT)
+        docker(container, "sh", "-c", f"cat > {path} && chmod 600 {path}", given=body.encode(), user=CLIENT)
+    given = {
+        "home": CLIENT_HOME,
+        "state": CLIENT_STATE,
+        "controller": [held.controller, held.address, held.device],
+        "machine": list(MACHINE._replace(host_key=machine_key)),
+    }
+    said = docker(container, install.python(RELEASE), "-I", "-c", WRITE, json.dumps(given), user=CLIENT)
+    return {**json.loads(said), "machine_key": machine_key}
+
+
+def jump(container: str, failed: list[str]) -> dict[str, object]:
+    """L31: the jump's key line written by the updater; VS Code's and Zed's own ssh reaching the machine through the
+    alias the client writes; the jump refusing a session and every other destination."""
+    key = "/root/scenario-editor"
+    sh(container, f"[ -e {key} ] || ssh-keygen -q -t ed25519 -N '' -f {key}")
+    public = " ".join(docker(container, "cat", f"{key}.pub").split()[:2])
+    _machine(container, public)
+    wrote = _client(container, key)
+    filed = f"{MACHINE.identity} {wrote['machine_key']}\n"
+    if wrote["written"] != [MACHINE.name] or wrote["include"] != "added" or wrote["known_hosts"] != filed:
+        failed.append(f"jump.write at the client: {wrote}")
+    lines = {names.JUMP_AUTHORIZED_KEYS: [keyfiles.jump_line(public, [MACHINE.address])], names.AUTHORIZED_KEYS: []}
+    written = _ask(container, names.UPDATER_SOCKET, {"request": updater.KEYS, "files": lines}, names.SERVICE)
+    if written.get("ok") is not True:
+        failed.append(f"the updater's key-files answer for the jump: {written}")
+    said: dict[str, object] = {"config": str(wrote["config"]).splitlines(), "user": wrote["user"]}
+    home = f"export HOME={CLIENT_HOME}; cd; "
+    for editor, line in EDITORS.items():
+        found = sh(container, f"{home}{line} 2>/tmp/scenario-{editor}.err; echo exit=$?", CLIENT)
+        said[editor] = found.splitlines()
+        reached = f"reached {MACHINE.user} 192.0.2.1 " in found and f" {MACHINE.address} 22" in found
+        if not reached or (editor == "zed" and "Master running" not in found):
+            failed.append(f"{editor}'s own ssh did not reach the machine through the jump: {found}")
+    refused = {
+        "the machine dialled": f"timeout 30 ssh -o ProxyJump=none {MACHINE.name} 'echo session' </dev/null",
+        "a session": f"timeout 30 ssh {HOP} 'echo session' </dev/null",
+        "another port": f"timeout 30 ssh -W {MACHINE.address}:80 {HOP} </dev/null",
+        "another host": f"timeout 30 ssh -W 127.0.0.1:22 {HOP} </dev/null",
+    }
+    for what, line in refused.items():
+        found = sh(container, f"{home}{line} 2>&1; echo exit=$?", CLIENT)
+        said[what] = found.splitlines()
+        if "exit=0" in found.splitlines() or "session" in found.splitlines() or "SSH-2.0" in found:
+            failed.append(f"the jump let {what} through: {found}")
+        elif what == "the machine dialled" and "Connection refused" not in found:
+            failed.append(f"the client's own connection to the machine was not refused by its rule: {found}")
+        elif what != "the machine dialled" and "open failed" not in found and "prohibited" not in found:
+            failed.append(f"the jump's refusal of {what} was not the server's: {found}")
+    forward = f"timeout 30 ssh -W {MACHINE.address}:22 {HOP} </dev/null 2>/dev/null | head -c 8"
+    opened = sh(container, f"{home}{forward}", CLIENT)
+    if opened != "SSH-2.0-":
+        failed.append(f"the jump did not forward to the machine's port 22: {opened}")
+    emptied = {path: [] for path in lines}
+    _ask(container, names.UPDATER_SOCKET, {"request": updater.KEYS, "files": emptied}, names.SERVICE)
+    return said
+
+
 def _rpc(line: str) -> bool:
     try:
         said = json.loads(line)
@@ -538,6 +689,7 @@ def verify(container: str) -> dict[str, object]:
     current(container, failed)
     sshd(container, failed)
     said = bridge(container, failed)
+    said |= {"jump": jump(container, failed)}
     refusals(container, failed)
     said |= services(container, failed)
     said |= updates(container, failed)

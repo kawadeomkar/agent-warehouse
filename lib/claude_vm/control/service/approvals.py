@@ -110,7 +110,7 @@ class Fleet:
     machines: frozenset[str] | None
 
     def holds(self, name: object) -> bool:
-        """Whether the fleet holds a machine of that name, - and _ alike, as a run takes a name."""
+        """Whether the fleet holds a machine of that name, - and _ and case alike, as a run takes a name."""
         if self.machines is None:
             return True
         return _taken(str(name)) in {_taken(each) for each in self.machines}
@@ -140,7 +140,7 @@ async def unread() -> Fleet:
 
 
 def _taken(name: str) -> str:
-    return name.replace("_", "-")
+    return name.lower().replace("_", "-")
 
 
 def reads(verb: str | None, arguments: Mapping[str, object]) -> bool:
@@ -540,13 +540,13 @@ class Approvals:
             return refused("method.not_admitted")
         row = connection.execute(
             "SELECT approvals.role, approvals.request_id, approvals.operation, approvals.digest, approvals.nonce, "
-            "approvals.state, devices.name FROM approvals JOIN devices ON devices.id = approvals.device "
+            "approvals.state, devices.name, devices.kind FROM approvals JOIN devices ON devices.id = approvals.device "
             "WHERE approvals.id = ?",
             (approval,),
         ).fetchone()
         if row is None:
             return refused("approval.unknown")
-        asker, request, operation, stored, nonce, state, name = row
+        asker, request, operation, stored, nonce, state, name, kind = row
         if state != PENDING:
             return refused("approval.used")
         digest = digest_of(operation)
@@ -596,7 +596,7 @@ class Approvals:
         given_job = dict(own)
         if kept["verb"] in TYPED:
             given_job[CONFIRM] = ",".join(one["name"] for one in kept["machines"])
-        approved = {APPROVAL: approval, "machines": kept["machines"]}
+        approved = {APPROVAL: approval, "machines": kept["machines"], **({jobs.AGENT: True} if kind == "agent" else {})}
         return _Admitted(kept["method"], given_job, approved, kept["arguments"], asking)
 
 

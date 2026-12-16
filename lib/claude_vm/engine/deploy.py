@@ -9,7 +9,7 @@ from __future__ import annotations
 import dataclasses
 import os
 import sys
-from collections.abc import Awaitable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
@@ -127,6 +127,11 @@ UNFINISHED = (
     "{name}: --tags configures only the parts it names, and no whole configure of it has yet succeeded in this fleet,"
     " so nothing was changed on it. {line} configures it whole; --tags then configures a part of it again."
 )
+MARKED_AT_THE_COMPUTER = (
+    "{name}: this run would write its marker, which at a fleet with a controller the person's computer alone writes,"
+    " so nothing was changed on it. A deploy at your computer that adopts a machine and hands it over in one command"
+    " is not built yet."
+)
 CHECK_UNFINISHED = (
     "{name}: the run checked would be refused (3), changing nothing on it: --tags configures only the parts it names,"
     " and no whole configure of it has yet succeeded in this fleet. {line} configures it whole."
@@ -197,8 +202,8 @@ class Asked:
     """What a deploy asks, read before its run: the stage (None: the chain), the VMs chosen, provision's and
     configure's plans, whether a person is at the terminal or the agents' server says one is at the screen, --take-over,
     the settings --set gave by name, --check, --project's folder for the window, the folder a repository sync carries
-    from and its word (cli/started.py's source), the chosen machines.yml lists, --adopt, an agent's run, and what its
-    start decided of them (adopting)."""
+    from and its word (cli/started.py's source), the chosen machines.yml lists, --adopt, an agent's run, whether the
+    run may write a machine's marker (false for a controller's job, §16.11), and what its start decided of them."""
 
     stage: str | None
     chosen: tuple[str, ...]
@@ -214,6 +219,7 @@ class Asked:
     machines: tuple[str, ...] = ()
     adopt: bool = False
     agent: bool = False
+    marking: bool = True
     decided: adoption.Decided | None = None
 
 
@@ -534,8 +540,8 @@ async def adopting(ctx: Context, host: fleet.Host, asked: Asked) -> Adopting | N
     """Each listed machine the run names read for its marker and decided (adoption.decide) before anything changes on
     any, one with no key filed, or a key ssh refused (_rekeyed), by a first use at a terminal alone (_first), whose key
     a question shows and a yes files; layer 1's base read first; at a terminal no as Enter's answer, or the name's
-    (_typed); a y, --adopt or the name writes its marker, but beside a --tags of fewer than the six parts (WHOLE_FIRST),
-    refusing an unfinished one too (UNFINISHED); one not reached is named and skipped; None for none listed (§16.4)."""
+    (_typed); a y, --adopt or the name writes its marker, not beside a short --tags, nor an unfinished one, nor where
+    not asked.marking (WHOLE_FIRST, UNFINISHED, MARKED_AT_THE_COMPUTER); one unreached is skipped (§16.4, §16.11)."""
     import asyncio
     import datetime
 
@@ -633,6 +639,13 @@ async def adopting(ctx: Context, host: fleet.Host, asked: Asked) -> Adopting | N
                 read, given = now, way
         decision = adoption.decide(fleet_id, read, given, machine=target.name)
         unfinished = decision.outcome is adoption.Outcome.CHANGE and marker.unfinished(fleet_id, read)
+        if not asked.marking and (decision.outcome is ADOPTED or unfinished):
+            text = said(MARKED_AT_THE_COMPUTER, {"name": target.name})
+            report.say(ctx, target.identity, "vm", text, "")
+            ctx.emit("end", target.identity, text, outcome="failed")
+            refused = adoption.Outcome.REFUSE, adoption.Question.REFUSED, text, EXITS["machine_refused"]
+            decisions.append(adoption.Decision(decision.state, *refused))
+            continue
         if (decision.outcome is ADOPTED or unfinished) and asked.configuring.parts != configure.CONFIGURE_ROLES:
             whole = {"names": [target.name], **({} if unfinished else {"adopt": True})}
             sentence = UNFINISHED if unfinished else WHOLE_FIRST
@@ -1111,6 +1124,129 @@ def _worst(status: int, started: Adopting | None) -> int:
     return adoption.run_exit(started.decisions, failed=started.failed)
 
 
+@dataclasses.dataclass(frozen=True)
+class Parsed:
+    """What a deploy's values say before any setting is read: its stage, --check, the names, the run's --set words,
+    the sizes, configure's plan and the repositories to clone."""
+
+    stage: str | None
+    check: bool
+    names: tuple[str, ...]
+    words: tuple[str, ...]
+    size: create.Size
+    configuring: configure.Plan
+    repos: tuple[str, ...]
+
+
+class Unread(Exception):
+    """A deploy refused before its run: the sentence said, whole."""
+
+    def __init__(self, sentence: str) -> None:
+        super().__init__(sentence)
+        self.sentence = sentence
+
+
+def parsed(values: Mapping[str, object], words: Sequence[str]) -> Parsed:
+    """values read as a deploy reads them, at a computer and at a controller's job alike; ValueError for a size or a
+    configure's words out of their form."""
+    stage, check = stage_of(values), values.get("check") is True
+    asked_names = values.get("names") or ()
+    assert isinstance(asked_names, (list, tuple))
+    names = tuple(str(name) for name in asked_names)
+    words = tuple(str(word) for word in words)
+    size = create.Size.read(values.get("cores"), values.get("memory"), values.get("disk"))
+    configuring = configure.Plan.read(
+        values.get("tags"), values.get("start"), values.get("remove_key"), values.get("take_over")
+    )
+    real = {"check": False, **({} if names else {"only": stage})} if check else {}
+    configuring = dataclasses.replace(configuring, asked={**values, "set": list(words), **real})
+    repos = tuple(name for name in str(values.get("repos") or "").split(",") if name)
+    return Parsed(stage, check, names, words, size, configuring, repos)
+
+
+Listing = Callable[[tuple[str, ...]], tuple[str, ...]]
+
+
+def asked_of(
+    values: Mapping[str, object],
+    read: Parsed,
+    settings: Mapping[str, Any],
+    environ: Mapping[str, str],
+    *,
+    listing: Listing,
+    many: bool,
+    host_name: str,
+    starter: str = "terminal",
+    terminal: bool = False,
+    attended: bool = False,
+    source: tuple[str, str] | None = None,
+) -> Asked:
+    """What a deploy of values asks (read), the host's settings resolved, at a computer or a controller's job alike:
+    the VMs chosen, listing giving the machines.yml lists among them (and refusing as the fleet refuses them); Unread,
+    its sentence whole, for each refusal before the run. starter is the run's starter's kind (mcp for an agent's)."""
+    stage = read.stage
+    if read.configuring.remove_key:
+        listed_keys = settings["vm_ssh_public_keys"].value or ()
+        assert isinstance(listed_keys, (list, tuple))
+        why = keys.refusal(read.configuring.remove_key, listed_keys, environ)
+        if why is not None:
+            raise Unread(f"error: {one_line(why, None).removeprefix('error: ')}")
+    # §16.4
+    if stage == template.STAGE:
+        chosen: tuple[str, ...] = ()
+    elif stage in (configure.STAGE, ALIASES):
+        chosen = read.names
+    else:
+        chosen = read.names or (str(settings["vm_default_name"].value),)
+    listed = listing(chosen)
+    project = str(values.get("project") or "")
+    if project and settings["deploy_code"].value is not True:
+        host = {"host": values["host"]} if values.get("host") else {}
+        flag = None if host else host_name if many else ""
+        opens = Line("code", {"name": chosen[0], "project": project, **host}, host_flag=flag)
+        raise Unread(said(NO_WINDOW, {"code": opens}))
+    nameless = unnamed(stage, read.configuring.parts, read.repos, settings)
+    if nameless is not None:
+        raise Unread(nameless)
+    plan = create.Plan(
+        size=read.size,
+        repos=read.repos,
+        push={"on": True, "off": False}.get(str(values.get("push") or "")),
+        start=values.get("start") is True,
+        made_by_agent=starter == "mcp",
+        take_over=values.get("take_over") is True,
+        asked={**values, "set": list(read.words)},
+    )
+    return Asked(
+        stage,
+        chosen,
+        plan,
+        read.configuring,
+        terminal=terminal,
+        attended=attended,
+        take_over=values.get("take_over") is True,
+        given=claims.given({"set": list(read.words)}),
+        check=read.check,
+        project=project,
+        source=source,
+        machines=listed,
+        adopt=values.get("adopt") is True,
+        agent=starter == "mcp",
+    )
+
+
+def drawn(asked: Asked, settings: Mapping[str, Any]) -> Declared:
+    """What a run of asked declares, its live view's stages, the host's settings resolved: at a computer and at a
+    controller's client alike."""
+    stage = configure.STAGE if asked.check else asked.stage
+    return declared(stage, settings[golden.SETTING].value is True, asked.configuring, check=asked.check)
+
+
+def title_of(values: Mapping[str, object], host_name: str, many: bool) -> str:
+    """The run's title, its line as a person would type it: the host named where several are and --host is not."""
+    return line("deploy", values, refused=True, host_flag=None if values.get("host") else host_name if many else "")
+
+
 def deploy(run: Any, **values: object) -> int:
     """deploy's handler (words.py's row): --remove-key refused outside a configure, then the links the form asks (walk),
     under each VM's lock, or, for --only template and for a configure or an --only ssh-config that names none, the
@@ -1119,19 +1255,9 @@ def deploy(run: Any, **values: object) -> int:
     if refused is not None:
         return _refused(refused)
     environ = dict(os.environ)
-    stage, check = stage_of(values), values.get("check") is True
-    asked_names = values.get("names") or ()
-    assert isinstance(asked_names, (list, tuple))
-    names = tuple(str(name) for name in asked_names)
-    words = tuple(str(word) for word in getattr(run, "set", ()) or ())
     try:
-        size = create.Size.read(values.get("cores"), values.get("memory"), values.get("disk"))
-        configuring = configure.Plan.read(
-            values.get("tags"), values.get("start"), values.get("remove_key"), values.get("take_over")
-        )
-        real = {"check": False, **({} if names else {"only": stage})} if check else {}
-        configuring = dataclasses.replace(configuring, asked={**values, "set": list(words), **real})
-        repos = tuple(name for name in str(values.get("repos") or "").split(",") if name)
+        read = parsed(values, getattr(run, "set", ()) or ())
+        stage, names, words = read.stage, read.names, read.words
         home = paths.home(PROGRAM_ROOT, environ)
         request = model.Request(host=str(values.get("host") or ""), names=names)
         layout = hosts.Layout(home, environ)
@@ -1147,74 +1273,37 @@ def deploy(run: Any, **values: object) -> int:
         host_name = fleet.LISTED if reached is None else reached.host.name
         given = overrides.run_values(words, secrets=(), environ=environ)
         settings = overrides.resolve(home, host_name, given, environ=environ)
-        if configuring.remove_key:
-            listed = settings["vm_ssh_public_keys"].value or ()
-            assert isinstance(listed, (list, tuple))
-            why = keys.refusal(configuring.remove_key, listed, environ)
-            if why is not None:
-                raise keys.Refused(why)
     except (hosts.Refused, overrides.Refused, paths.Refused, fleet.Refused, ValueError) as error:
         return _refused(f"error: {one_line(str(error), None).removeprefix('error: ')}")
 
     from .. import runs
     from ..runs import detached, locks, textlog
 
-    # §16.4
-    if stage == template.STAGE:
-        chosen: tuple[str, ...] = ()
-    elif stage in (configure.STAGE, ALIASES):
-        chosen = names
-    else:
-        chosen = names or (str(settings["vm_default_name"].value),)
-    try:
-        machine = fleet.chosen_refusal("deploy", values, home, chosen)
-        listed = fleet.listed_names(home, chosen)
-    except fleet.Refused as error:
-        return _refused(f"error: {error.sentence}")
-    if machine is not None:
-        return _refused(machine)
-    project = str(values.get("project") or "")
-    if project and settings["deploy_code"].value is not True:
-        host = {"host": values["host"]} if values.get("host") else {}
-        flag = None if host else host_name if many else ""
-        opens = Line("code", {"name": chosen[0], "project": project, **host}, host_flag=flag)
-        return _refused(said(NO_WINDOW, {"code": opens}))
-    nameless = unnamed(stage, configuring.parts, repos, settings)
-    if nameless is not None:
-        return _refused(nameless)
     away = getattr(run, "detached_run", False) is True
     starter = detached.starter() if away else {"kind": "terminal"}
-    plan = create.Plan(
-        size=size,
-        repos=repos,
-        push={"on": True, "off": False}.get(str(values.get("push") or "")),
-        start=values.get("start") is True,
-        made_by_agent=starter["kind"] == "mcp",
-        take_over=values.get("take_over") is True,
-        asked={**values, "set": list(words)},
-    )
-    asked = Asked(
-        stage,
-        chosen,
-        plan,
-        configuring,
-        terminal=asks(stage),
-        attended=getattr(run, "attended", False) is True,
-        take_over=values.get("take_over") is True,
-        given=claims.given({"set": list(words)}),
-        check=check,
-        project=project,
-        source=getattr(run, "source", None),
-        machines=listed,
-        adopt=values.get("adopt") is True,
-        agent=starter["kind"] == "mcp",
-    )
+    try:
+        asked = asked_of(
+            values,
+            read,
+            settings,
+            environ,
+            listing=lambda chosen: _listing(values, home, chosen),
+            many=many,
+            host_name=host_name,
+            starter=str(starter["kind"]),
+            terminal=asks(stage),
+            attended=getattr(run, "attended", False) is True,
+            source=getattr(run, "source", None),
+        )
+    except Unread as unread:
+        return _refused(unread.sentence)
+    chosen, listed, check = asked.chosen, asked.machines, asked.check
     spelled = {name.lower(): name for name in listed}
     locked = [
         (fleet.LISTED, spelled[name.lower()]) if name.lower() in spelled else (host_name, name) for name in chosen
     ]
     verbosity = getattr(run, "verbosity", 0)
-    title = line("deploy", values, refused=True, host_flag=None if values.get("host") else host_name if many else "")
+    title = title_of(values, host_name, many)
 
     async def body(ctx: Context) -> int:
         import asyncio
@@ -1223,9 +1312,7 @@ def deploy(run: Any, **values: object) -> int:
 
         view = live.Live(
             ctx.job,
-            declared(
-                configure.STAGE if check else stage, settings[golden.SETTING].value is True, configuring, check=check
-            ),
+            drawn(asked, settings),
             verbosity=verbosity if isinstance(verbosity, int) else 0,
             cancelled=ctx.cancelled,
             title=title,
@@ -1259,6 +1346,18 @@ def deploy(run: Any, **values: object) -> int:
         ready=fleet.key_ready(home, settings, environ),
     )
     return runs.run(draft, body)
+
+
+def _listing(values: Mapping[str, object], home: paths.Home, chosen: tuple[str, ...]) -> tuple[str, ...]:
+    """The machines.yml lists among chosen at a computer, as the fleet refuses them (fleet.chosen_refusal): Unread."""
+    try:
+        machine = fleet.chosen_refusal("deploy", values, home, chosen)
+        listed = fleet.listed_names(home, chosen)
+    except fleet.Refused as error:
+        raise Unread(f"error: {error.sentence}") from None
+    if machine is not None:
+        raise Unread(machine)
+    return listed
 
 
 def asks(stage: str | None) -> bool:

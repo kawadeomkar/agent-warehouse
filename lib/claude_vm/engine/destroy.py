@@ -192,6 +192,11 @@ PAUSE_CUT = "its pause outlasted the run's stop by {seconds:g} s, so what it sto
 ENDED = "the run was ended before it"
 STOP_UNKNOWN = "its stop's end could not be read, so whether it still runs is not known"
 START_UNKNOWN = "its start may have been sent and its answer was not read, so it may run once that start ends"
+UNAPPROVED = "{vm} is not among the VMs whose deletion was approved: nothing was deleted"
+MOVED = (
+    "{vm} is not the VM whose deletion was approved, {name} of VMID {vmid} and identity {identity}: it was renamed or"
+    " made again since it was asked, so nothing was deleted. Ask for its deletion again"
+)
 
 
 class Failed(Exception):
@@ -252,10 +257,10 @@ class Started:
 @dataclasses.dataclass(frozen=True)
 class How:
     """What a run's deletion was asked: --confirm's names, what the question takes, destroy_allow_unrecorded, the host
-    the question names ("" where the fleet has one), the save: whether (destroy_save_sessions), into which folder
-    (sessions) and how much at most (destroy_sessions_max_size in bytes); whether each VM is released (release); and
-    machine_claims' rule, --take-over, the line that takes over and the settings --set gave, which it leaves out
-    (claims.stand_back, claims.given), and all of them (named), which a VM's own line run again leaves out."""
+    the question names ("" with one), the save: whether, into which folder and how much at most; whether each VM is
+    released; machine_claims' rule, --take-over, the line that takes over and the settings --set gave, which it leaves
+    out (claims.stand_back, claims.given), and all of them (named), which a VM's own line run again leaves out; and at a
+    controller's job the identity and VMID approved under each VM's name (held; None at a computer)."""
 
     confirmed: str = ""
     takes: str = "yes"
@@ -270,6 +275,7 @@ class How:
     over: Line | None = None
     given: tuple[str, ...] = ()
     named: tuple[str, ...] = ()
+    held: Mapping[str, tuple[str, int]] | None = None
 
 
 def declared(how: How) -> Declared:
@@ -342,19 +348,82 @@ def _saving(settings: Mapping[str, overrides.Value], environ: Mapping[str, str])
     return (Path(folder) if folder else sessions_root(PROGRAM_ROOT, environ)), most
 
 
+def chosen_of(values: Mapping[str, object], settings: Mapping[str, overrides.Value]) -> tuple[str, ...]:
+    """The VMs a destroy of values deletes: the names given, else vm_default_name's."""
+    return _named(values) or (str(settings["vm_default_name"].value),)
+
+
+def _named(values: Mapping[str, object]) -> tuple[str, ...]:
+    asked_names = values.get("names") or ()
+    assert isinstance(asked_names, (list, tuple))
+    return tuple(str(name) for name in asked_names)
+
+
+def confirm_refusal(values: Mapping[str, object]) -> str | None:
+    """The sentence that refuses a destroy whose --confirm names other VMs than those given; None where it names the
+    same, or is not given."""
+    confirmed, names = str(values.get("confirm") or ""), _named(values)
+    if not confirmed:
+        return None
+    differs = confirm.names(confirmed, names) if names else "no VM is given beside it"
+    if not differs:
+        return None
+    given = ",".join(names)
+    return f"error: --confirm names {confirmed}, but the VMs given are {given} ({differs}): nothing was deleted"
+
+
+def listed_of(values: Mapping[str, object], home: paths.Home) -> str | None:
+    """The sentence that refuses a destroy naming a machine machines.yml lists (fleet.listed_refusal), at a computer
+    and at a controller's job alike; None for none. Refused as fleet.listed is."""
+    return fleet.listed_refusal("destroy", values, fleet.listed(home, _named(values)))
+
+
+def how_of(
+    values: Mapping[str, object],
+    settings: Mapping[str, overrides.Value],
+    words: Sequence[str],
+    host_name: str,
+    many: bool,
+    environ: Mapping[str, str],
+) -> How:
+    """What a destroy of values asks with the run's --set words, the host's settings resolved, at a computer and at a
+    controller's job alike; ValueError, the sentence that refuses the run, for the save's folder or size."""
+    save = settings["destroy_save_sessions"].value is not False
+    folder, most = _saving(settings, environ) if save else (None, 0)
+    given = claims.given({"set": list(words)})
+    return How(
+        confirmed=str(values.get("confirm") or ""),
+        takes=str(settings["destroy_confirm"].value),
+        unrecorded=settings["destroy_allow_unrecorded"].value is True,
+        host=host_name if many else "",
+        save=save,
+        sessions=folder,
+        most=most,
+        release=settings["destroy_release"].value is not False,
+        rule=str(settings["machine_claims"].value),
+        take_over=values.get("take_over") is True,
+        over=claims.again("destroy", values, host_name if many else "", names=list(chosen_of(values, settings))),
+        given=given,
+        named=claims.given({"set": list(words)}, over=False),
+    )
+
+
+def title_of(values: Mapping[str, object], host_name: str, many: bool) -> str:
+    """The run's title, its line as a person would type it: the host named where several are and --host is not."""
+    return line("destroy", values, refused=True, host_flag=None if values.get("host") else host_name if many else "")
+
+
 def destroy(run: Any, **values: object) -> int:
     """destroy's handler (words.py's row): refused before the run as the module says, then the deletion as its run,
     under each VM's lock. The exit status."""
     environ = dict(os.environ)
-    asked_names = values.get("names") or ()
-    assert isinstance(asked_names, (list, tuple))
-    names = tuple(str(name) for name in asked_names)
+    names = _named(values)
     words = tuple(str(word) for word in getattr(run, "set", ()) or ())
     confirmed = str(values.get("confirm") or "")
     try:
         home = paths.home(PROGRAM_ROOT, environ)
         layout = hosts.Layout(home, environ)
-        machines = fleet.listed_refusal("destroy", values, fleet.listed(home, names))
+        machines = listed_of(values, home)
         if machines is not None:
             return _refused(machines)
         reached = hosts.reach(layout, model.Request(host=str(values.get("host") or ""), names=names))
@@ -367,7 +436,7 @@ def destroy(run: Any, **values: object) -> int:
         return _refused(_error(error))
 
     host_name = reached.host.name
-    chosen = names or (str(settings["vm_default_name"].value),)
+    chosen = chosen_of(values, settings)
     try:
         machine = fleet.chosen_refusal("destroy", values, home, chosen)
     except fleet.Refused as error:
@@ -375,40 +444,19 @@ def destroy(run: Any, **values: object) -> int:
     if machine is not None:
         return _refused(machine)
     host_flag = None if values.get("host") else host_name if many else ""
-    if confirmed:
-        differs = confirm.names(confirmed, names) if names else "no VM is given beside it"
-        if differs:
-            return _refused(
-                f"error: --confirm names {confirmed}, but the VMs given are {','.join(names)} ({differs}): nothing"
-                " was deleted"
-            )
-    save = settings["destroy_save_sessions"].value is not False
+    differs = confirm_refusal(values)
+    if differs is not None:
+        return _refused(differs)
     try:
-        folder, most = _saving(settings, environ) if save else (None, 0)
+        how = how_of(values, settings, words, host_name, many, environ)
     except ValueError as error:
         return _refused(f"error: {error}")
-    takes = str(settings["destroy_confirm"].value)
-    how = How(
-        confirmed=confirmed,
-        takes=takes,
-        unrecorded=settings["destroy_allow_unrecorded"].value is True,
-        host=host_name if many else "",
-        save=save,
-        sessions=folder,
-        most=most,
-        release=settings["destroy_release"].value is not False,
-        rule=str(settings["machine_claims"].value),
-        take_over=values.get("take_over") is True,
-        over=claims.again("destroy", values, host_name if many else "", names=list(chosen)),
-        given=claims.given({"set": list(words)}),
-        named=claims.given({"set": list(words)}, over=False),
-    )
 
     from .. import runs
     from ..runs import ask, detached, locks, textlog
 
     if not confirmed and ask.terminal() is None:
-        asked = question(chosen, how.host, takes).splitlines()[-1].rstrip(":")
+        asked = question(chosen, how.host, how.takes).splitlines()[-1].rstrip(":")
         print(ask.NOT_ASKED.format(question=asked, answer="no"), file=sys.stderr)
         way = Line("destroy", {"names": list(chosen), "confirm": ",".join(chosen)}, host_flag=host_flag)
         print(said(UNASKED, {"line": way}), file=sys.stderr)
@@ -417,8 +465,7 @@ def destroy(run: Any, **values: object) -> int:
     away = getattr(run, "detached_run", False) is True
     starter = {"kind": "detach" if away else "terminal"}
     verbosity = getattr(run, "verbosity", 0)
-    # The host the run reaches, named on its line where the fleet has more than one and --host did not name it.
-    title = line("destroy", values, refused=True, host_flag=host_flag)
+    title = title_of(values, host_name, many)
 
     async def body(ctx: Context) -> int:
         import asyncio
@@ -496,6 +543,9 @@ async def delete(ctx: Context, host: fleet.Host, names: Sequence[str], how: How)
 
     ctx.emit("stage", None, CHECK)
     found = await _call(_read, host, names, how)
+    moved = None if how.held is None else held_refusal(found.targets, how.held)
+    if moved is not None:
+        raise fleet.Refused(moved)
     for said_line in found.said:
         report.say(ctx, None, MATTER, said_line, "")
     targets = found.targets
@@ -544,6 +594,24 @@ async def delete(ctx: Context, host: fleet.Host, names: Sequence[str], how: How)
     if ctx.cancelled.is_set():
         return EXITS["cancelled"]
     return EXITS["done"] if all(end == "deleted" for end in ends) else EXITS["failed"]
+
+
+def held_refusal(targets: Sequence[fleet.Target], held: Mapping[str, tuple[str, int]]) -> str | None:
+    """The sentence that refuses a deletion where a VM read is not the one held under its name (its identity and VMID,
+    names taken as a run takes them, - and _ and case alike); None where each is."""
+    kept = {_taken(name): each for name, each in held.items()}
+    for target in targets:
+        approved = kept.get(_taken(target.name))
+        if approved is None:
+            return UNAPPROVED.format(vm=target.said)
+        if approved != (target.identity, target.vmid):
+            identity, vmid = approved
+            return MOVED.format(vm=target.said, name=target.name, vmid=vmid, identity=identity)
+    return None
+
+
+def _taken(name: str) -> str:
+    return name.lower().replace("_", "-")
 
 
 def _stood_back(

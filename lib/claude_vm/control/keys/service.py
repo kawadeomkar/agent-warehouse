@@ -36,7 +36,7 @@ from claude_vm.control.service import admission, api
 from claude_vm.control.service.admission import Kind
 from claude_vm.control.service.api import ARGUMENTS, LIVE, Error, Refused
 from claude_vm.fleet import files
-from claude_vm.fleet.secrets import AT, KINDS
+from claude_vm.fleet.secrets import AT, KINDS, ROWS
 from claude_vm.schema import patterns
 from claude_vm.secret import Secret
 
@@ -179,6 +179,7 @@ class Allowed:
     agent: bool = False
 
 
+TAILSCALE_API: Final = frozenset({"tailscale_api_token", "tailscale_oauth_client_id", "tailscale_oauth_client_secret"})
 GRANTS: Final[Mapping[str, Allowed]] = MappingProxyType(
     {
         names.READ_STATUS: Allowed(frozenset({store.AUDIT_TOKEN, store.PROBE_KEY}), every_host=True),
@@ -205,6 +206,10 @@ GRANTS: Final[Mapping[str, Allowed]] = MappingProxyType(
         ),
         names.BUILD_IMAGES: Allowed(frozenset({store.CHANGE_TOKEN}), agent=True),
         names.COLLECT_IMAGES: Allowed(frozenset({store.CHANGE_TOKEN}), every_host=True),
+        names.DEPLOY: Allowed(frozenset(row.name for row in ROWS) - TAILSCALE_API, agent=True),
+        names.DESTROY: Allowed(
+            frozenset({store.CHANGE_TOKEN, "vm_password", "github_token"}) | TAILSCALE_API, agent=True
+        ),
     }
 )
 

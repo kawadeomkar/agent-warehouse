@@ -171,6 +171,35 @@ GRANTS = {
         "every_host": False,
         "agent": False,
     },
+    "deploy": {
+        "get": [
+            "anthropic_api_key",
+            "github_token",
+            "tailscale_auth_key",
+            "token",
+            "vm_password",
+        ],
+        "put": [],
+        "sign": [],
+        "export": False,
+        "every_host": False,
+        "agent": True,
+    },
+    "destroy": {
+        "get": [
+            "github_token",
+            "tailscale_api_token",
+            "tailscale_oauth_client_id",
+            "tailscale_oauth_client_secret",
+            "token",
+            "vm_password",
+        ],
+        "put": [],
+        "sign": [],
+        "export": False,
+        "every_host": False,
+        "agent": True,
+    },
 }
 LOG_MEMBERS = {"time", "grant", "job_id", "kind", "name", "version", "verb"}
 

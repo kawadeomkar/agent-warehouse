@@ -268,6 +268,7 @@ APP_LISTED = [
     ("deploy", {"names": [], "only": "configure"}, HELD, approvals.Reason.FLEET),
     ("deploy", {"names": ["al_pha"], "repos": "a"}, approvals.Fleet(True, frozenset({"al-pha"})), REPOSITORIES),
     ("deploy", {"names": ["al-pha"], "repos": "a"}, approvals.Fleet(True, frozenset({"al_pha"})), REPOSITORIES),
+    ("deploy", {"names": ["Al_Pha"], "repos": "a"}, approvals.Fleet(True, frozenset({"al-pha"})), REPOSITORIES),
     ("deploy", {"names": ["alpha"], "repos": "a", "check": True}, HELD, None),
     ("settings", {"name": "github_projects", "value": "a,b"}, HELD, REPOSITORIES),
     ("settings", {"name": "github_projects", "value": "a,b"}, UNOPTED, None),
@@ -676,7 +677,8 @@ async def test_a_verified_assertion_whose_job_is_not_admitted_is_spent_its_count
 @pytest.mark.anyio
 async def test_the_job_is_given_what_the_person_approved(tmp_path: Path) -> None:
     """inputs.json holds the approval's ID and the machines approved, by name, identity and VMID, beside the arguments
-    stored, and an approved destroy runs confirmed, the approved names its confirm: an agent's too, which carried none;
+    stored, and an approved destroy runs confirmed, the approved names its confirm: an agent's too, which carried none,
+    its inputs saying an agent asked (jobs.AGENT);
     the job's own row keeps the arguments as asked, which a repeat of the request is held to."""
     async with _service(tmp_path) as service:
         soft = Soft()
@@ -696,6 +698,7 @@ async def test_the_job_is_given_what_the_person_approved(tmp_path: Path) -> None
         "arguments": {"names": ["beta", "alpha"], "confirm": "beta,alpha"},
         "approval": approval,
         "machines": machines,
+        jobs.AGENT: True,
     }
     assert json.loads(str(stored)) == {"names": ["beta", "alpha"]}
 
