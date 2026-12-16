@@ -984,7 +984,8 @@ def route_settle(
     signalled_settles: bool = True,
 ) -> Settled:
     """The run's route: ``{route, addresses, dialled}``. Under ``auto``, where ssh would dial for the Proxmox host
-    decides: its host as ``ssh -G`` resolves it - a HostName of the user's counts - or as written where that fails,
+    decides: its host as ``ssh -G`` resolves it - a HostName of the user's counts, none for a hop given ``known_hosts``,
+    whose ``ssh -G`` reads no configuration - or as written where that fails,
     then that name's addresses here, now. The ``ssh -G`` is started as _run starts its ssh, so that end_all ends it
     (_asked). ``process_group`` and ``preexec_fn`` are _run's, for the ``ssh -G``. With ``signalled_settles`` false, the
     new engine's, an ``ssh -G`` that gave no answer settles nothing - one a signal ended, one past its limit (whose kill
@@ -999,6 +1000,7 @@ def route_settle(
     if named != "auto":
         return {"route": route_rule(named, []), "addresses": [], "dialled": ""}
     # The user's own ssh config is read here, as the hop's ssh reads it: its HostName for the host is where ssh dials.
+    # A hop given a known-hosts file reads none (-F none): the address as written decides.
     argv = [hop["ssh"], *_unconfigured(hop), *_place(hop), "-G", _destination(hop)]
     within = limit or LIMITS["config"]
     unanswered = ""

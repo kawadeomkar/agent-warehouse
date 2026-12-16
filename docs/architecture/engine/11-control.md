@@ -280,7 +280,7 @@ each host's audit token alone. The work asks for those, adds the key to an `ssh-
 socket in the job's home, and reads each host at once through a child (`status_given`), undumpable, whose standard input
 carries that host's settings and token and whose stdout is the engine's `--emit`; each machine is reached as the read
 job's key (guest/reader.py, [§16.10](10-guest.md)), with no ssh configuration but the job's and its own control folder.
-Where a host's VMs may be reached through it (`vm_ssh_route` `host`, or `auto`, which the engine settles as a person's
+Where a host's VMs may be reached through it (`vm_ssh_route` `host`, or `auto`, which the engine settles by the host's address as written, the hop's `ssh -G` reading no configuration, where a person's
 run does) and the run reads them, the child makes the service's hop the job's own (`status_given.own_hop`, card L14a):
 its socket in the job's control folder (`Context.control`, which the work hands the child beside the host's settings),
 no key file, so the hop signs with the probe key in the job's agent, the key the read's grant holds beside the audit

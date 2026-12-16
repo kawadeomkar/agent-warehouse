@@ -725,7 +725,10 @@ if proxy is not None and proxy.lower() != "none":
     sys.stderr.flush()
     try:
         through = subprocess.run(
-            ["/bin/sh", "-c", expanded], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, timeout=60
+            [os.environ.get("SHELL") or "/bin/sh", "-c", "exec " + expanded],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            timeout=60,
         )
     except subprocess.TimeoutExpired:
         log(calls, "refused: its proxy said nothing")

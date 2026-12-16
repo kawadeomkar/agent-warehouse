@@ -56,6 +56,7 @@ REFUSED: Final = "refused"
 COMMAND: Final = "command"
 REFUSED_MOST: Final = 400
 JOB_CONTROL: Final = "control"
+SHELL: Final = "/bin/sh"
 JOB_CONTROL_REFUSED: Final = "control_refused"
 UNREAD: Final = "unread"
 PROXMOX: Final = "proxmox"
@@ -180,7 +181,8 @@ async def _read(
     import asyncio
 
     said = {**settings, **({"token": token} if token is not None else {}), **_control(ctx, settings)}
-    process = await ctx.start(list(child), piped=True, env={**os.environ, "SSH_AUTH_SOCK": ctx.home + "/" + AGENT})
+    env = {**os.environ, "SSH_AUTH_SOCK": ctx.home + "/" + AGENT, "SHELL": SHELL}
+    process = await ctx.start(list(child), piped=True, env=env)
     assert process.stdin is not None and process.stdout is not None
     stdin, stdout = process.stdin, process.stdout
 

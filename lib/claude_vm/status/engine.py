@@ -330,7 +330,7 @@ def _hop_words(name: str, hop: Record, address: str, verdict: Part | None) -> tu
         return (
             f"the login to {label} for a forward of its own to {address} did not finish within"
             f" {routes.LIMITS['forward']} s",
-            f"{routes.hop_login_line(hop)} here shows why",
+            _own_hint(hop) or f"{routes.hop_login_line(hop)} here shows why",
         )
     if not verdict.get("banner"):
         return f"through {label}, {address} took the connection and closed it without a word", console
@@ -343,9 +343,22 @@ def _unfiled(said: object) -> str:
     return found[1] if found else ""
 
 
+def _own_hint(hop: Record) -> str:
+    """Where to look when a hop of its own files (known_hosts, a job's) failed, which no person's ssh shows: its
+    known-hosts file and the host's line for the key it signs with; "" for any other hop."""
+    if not hop.get("known_hosts"):
+        return ""
+    return (
+        f"this hop reads no ssh configuration and checks the host's key in {hop['known_hosts']} alone: file the host's"
+        " key there, and have the host's account take the read job's key for a forward"
+    )
+
+
 def _login_hint(hop: Record, said: object) -> str:
     """Where to look when the hop's login failed, by what ssh said: the host's key, which status never takes, or the
-    login itself, tried by hand with the hop's own port and key."""
+    login itself, tried by hand with the hop's own port and key; a hop of its own files, its own (_own_hint)."""
+    if _own_hint(hop):
+        return _own_hint(hop)
     tried = routes.hop_login_line(hop)
     if model.status_refusal(said) in ("changed", "unknown"):
         return f"{tried} by hand, or any run that configures, takes the host's key: status takes none"
@@ -597,7 +610,8 @@ class Run:
             hop_said=f"no SSH host key is filed under {wanted}, where ssh looks for the VMs' hop's, {hop['label']}"
             if wanted
             else f"ssh could not log in to {hop['label']}, the VMs' hop: {routes.ssh_said(held['said'], 80)}",
-            hop_hint=f"{routes.hop_login_line(hop)} by hand files it, once you have checked its fingerprint, as does"
+            hop_hint=_own_hint(hop)
+            or f"{routes.hop_login_line(hop)} by hand files it, once you have checked its fingerprint, as does"
             " any run that configures: status files none"
             if wanted
             else _login_hint(hop, held["said"]),

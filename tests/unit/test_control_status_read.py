@@ -61,6 +61,7 @@ from claude_vm.vendors import transport
 JOB = "0123456789abcdef"
 LIB = str(REPO / "lib")
 STAND_IN = "stand_in"
+NOLOGIN = "/usr/sbin/nologin"
 READER = api.Caller(frozenset({names.READ_STATUS}), role=Role.ROOT)
 
 
@@ -236,6 +237,9 @@ async def test_a_fleet_routed_through_its_host_is_read_by_the_job_s_own_hop_and_
     with known.open("a") as file:
         file.write(f"{LOOPBACK} {pve.key}\n")
     engine_guard.first_on_path(ssh_stand_in(tmp_path / "ssh", [pve, alpha]))
+    # The job's account's login shell, as its unit hands it on (User=): ssh starts a ProxyCommand with $SHELL.
+    assert os.access(NOLOGIN, os.X_OK)
+    engine_guard.patch.setenv("SHELL", NOLOGIN)
     settings = status_given.settings(where, held.host, environ=os.environ, key=key)
     settings["fleet"]["route"] = "host"
     settings["opts"] = status_given.opts(str(tmp_path / "cache"), only="sign-ins,system", names="alpha")
@@ -274,6 +278,8 @@ async def test_a_fleet_routed_through_its_host_is_read_by_the_job_s_own_hop_and_
     assert isinstance(report, dict)
     [line] = [item for item in report["attention"] if item["vm"] == "proxmox"]
     assert line["level"] == "problem" and "the VMs' hop" in line["text"], report["attention"]
+    # The job's hop's own hint: its known-hosts file and its key, never a person's ssh to try by hand.
+    assert str(known) in line["command"] and "ssh root@" not in line["command"], line
     [unread] = [item for item in report["attention"] if item["vm"] == "alpha" and item["level"] == "unread"]
     assert "(said under PROXMOX)" in unread["text"], report["attention"]
     assert len(alpha.calls()) == dialled
@@ -355,12 +361,20 @@ def test_the_child_makes_the_hop_its_job_s_own_and_says_a_vm_given_no_digest_is_
         config = {"fleet": {"route": setting}, "hop": dict(given)}
         status_given.own_hop(config, every, "/tmp/cp")
         assert config["hop"] == {**given, "key": "", "control_dir": "/tmp/cp", "known_hosts": "/h"}
-        for control, unkept, why in [("", given, "off Linux"), ("/tmp/cp", {**given, "known_hosts": ""}, "")]:
+        # Either reason in one sentence that fits it: no control folder, or no known-hosts file.
+        for control, unkept, why, words in [
+            ("", given, "off Linux", "off Linux"),
+            ("", given, "", "no control folder was given"),
+            ("/tmp/cp", {**given, "known_hosts": ""}, "", "its settings name no known-hosts file"),
+        ]:
             config = {"fleet": {"route": setting}, "hop": unkept}
             with pytest.raises(status_given.Refused) as refused:
                 status_given.own_hop(config, every, control, why)
-            said = status_given.NO_CONTROL.format(host="lab", route=setting, why=why or "its settings name no")
-            assert str(refused.value).startswith(said) and refused.value.command == "aw status"
+            said = (
+                f"not read: lab's VMs may be reached through it (vm_ssh_route: {setting}), and the read job cannot make"
+                f" the hop its own: {words}"
+            )
+            assert (str(refused.value), refused.value.command) == (said, "aw status")
     for setting, opts in [("direct", every), ("host", api_only)]:
         config = {"fleet": {"route": setting}, "hop": dict(given)}
         status_given.own_hop(config, opts, "")

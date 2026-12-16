@@ -34,8 +34,8 @@ REFUSED: Final = 3
 SAID: Final = "refused"
 COMMAND: Final = "command"
 NO_CONTROL: Final = (
-    "not read: {host}'s VMs may be reached through it (vm_ssh_route: {route}), and the read job has no control folder"
-    " for the hop: {why}"
+    "not read: {host}'s VMs may be reached through it (vm_ssh_route: {route}), and the read job cannot make the hop"
+    " its own: {why}"
 )
 
 
@@ -205,7 +205,7 @@ def own_hop(config: dict[str, Any], opts: status_inputs.Opts, control: str, refu
         return
     name = str(hop.get("name") or "the Proxmox host")
     if not control or not hop.get("known_hosts"):
-        why = refused or ("the job gave none" if not control else "its settings name no known-hosts file for it")
+        why = refused or ("no control folder was given" if not control else "its settings name no known-hosts file")
         flag = str((config.get("pool") or {}).get("host_flag") or "")
         command = said("{status}", {"status": Line("status", {}, host_flag=flag)})
         raise Refused(NO_CONTROL.format(host=name, route=setting, why=why), command)
