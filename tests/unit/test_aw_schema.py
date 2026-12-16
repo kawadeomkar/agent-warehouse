@@ -226,6 +226,10 @@ CASES: dict[str, tuple[list[str], list[str]]] = {
     "attended": (["", "0", "1"], ["2", "yes", "01"]),
     # GIVEN, the secret file's tests, init --host's pve.lan, nuc and the empty value; OUTSIDE_INIT_S.
     "address": (["pve.lan", "pve.example", "nuc", ""], OUTSIDE_INIT_S),
+    "ip_prefix": (
+        ["192.0.2.20/24", "2001:db8::20/64", "192.0.2.20", ""],
+        ["pve.lan/24", "192.0.2.20/", "192.0.2.20 /24"],
+    ),
     "proxmox_id": (["local-zfs", "vmbr1", "claude", ""], OUTSIDE_INIT_S),
     "token_user": (["deploy@pam", ""], OUTSIDE_INIT_S),
     "github_user": (["octo-cat", ""], OUTSIDE_INIT_S),
@@ -459,6 +463,7 @@ NEAR_MISSES: dict[str, dict[str, str]] = {
     "path": {"~/projects/app": "projects/app", "/srv/aw": "srv/aw"},
     "attended": {"1": "yes"},
     "address": {"pve.example": "https://pve.example", "192.0.2.10": "192.0.2.10/24"},
+    "ip_prefix": {"192.0.2.20/24": "192.0.2.20/2400"},
     "proxmox_id": {"local-lvm": "local lvm"},
     "token_user": {"ansible@pve": "ansible@pve!ansible"},
     "github_user": {"octocat": "octo_cat"},
