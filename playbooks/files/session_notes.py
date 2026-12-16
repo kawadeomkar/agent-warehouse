@@ -28,6 +28,12 @@ START_1X, END_1X = "<!-- claude-on-proxmox:live -->", "<!-- /claude-on-proxmox:l
 # with it, as the notes' own lines do. A host's name, and nothing else.
 ON = re.compile(r"^<!-- agent-warehouse:on --host ([a-z0-9][a-z0-9-]{0,30}) -->$", re.M)
 on = ""
+# Under the GitHub App opt-in, which code marks in the notes, the controller's mint signs gh in, never a device flow:
+# the GitHub row says the mint for a login of the App's bot (status/lines.py's APP_ACCOUNT) or none, by its job's name.
+APP = re.compile(r"^<!-- agent-warehouse:github-app -->$", re.M)
+app = False
+BOT = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]*\[bot\]")
+MINT = "credentials.mint"
 # The program every command here starts with.
 PROGRAM = "aw"
 # What plain_text removes (lib/claude_vm/text.py): whole escape sequences, then every control character.
@@ -110,13 +116,19 @@ def github_row(answer):
     report = parsed(answer)
     hosts = report.get("hosts") if isinstance(report, dict) else None
     if not isinstance(hosts, dict):
-        return "unknown (gh auth status gave no status; it needs gh 2.81.0 or newer)"
+        return "unknown (gh gave no status as JSON; it needs gh 2.81.0 or newer)"
     accounts = hosts.get("github.com") or []
     active = next((account for account in accounts if isinstance(account, dict) and account.get("active")), None)
+    if active is None and app:
+        return f"not signed in: under the GitHub App opt-in the controller's mint signs gh in, a mint now ({MINT})"
     if active is None:
         return f"not signed in: {PROGRAM} login {vm} --only github{on} on your machine"
     if active.get("state") != "success":
         login = clean(active.get("login") or "?")
+        if app and BOT.fullmatch(str(active.get("login") or "")):
+            return f"`{login}`, the GitHub App's, its hour out: a mint now ({MINT}) signs gh in with its next token"
+        if app:
+            return f"`{login}`, but its token is refused: a login of your own, left as it is"
         return f"`{login}`, but its token is refused: {PROGRAM} login {vm} --only github{on}"
     return f"`{clean(active.get('login') or '?')}` · git over {clean(active.get('gitProtocol') or '?')}"
 
@@ -158,9 +170,10 @@ def main():
         start, end, end_marker = text.find(START_1X), text.find(END_1X), END_1X
     if start < 0 or end < start:
         return
-    global on
+    global on, app
     named = ON.search(text)
     on = f" --host {named.group(1)}" if named else ""
+    app = APP.search(text) is not None
     user = pwd.getpwuid(os.getuid()).pw_name
     with ThreadPoolExecutor(max_workers=4) as pool:
         claude = pool.submit(run, "claude", "auth", "status")

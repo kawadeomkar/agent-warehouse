@@ -337,6 +337,19 @@ def test_the_identity_is_the_account_s_unless_set_here_and_one_set_by_hand_is_ke
     assert (_git(made, "user.name"), _git(made, "user.email")) == expected
 
 
+def test_under_the_github_app_s_opt_in_an_organisation_s_line_asks_the_identity_s_settings_alone():
+    """Review 525's M2 (card L29e): with the opt-in off the line signs gh in to the person's own account by the
+    device flow; under it, where the App's mint signs gh in, only the identity's settings and the run that writes
+    them."""
+    login, configure = "aw login alpha --only github", "aw deploy alpha --tags github_projects"
+    gh = github.Wanted(True, "auto", None, "", (), False, "alpha", "dev", login, configure)
+    head = "alpha: acme-org is an organisation, so no git identity is derived from it, and a commit on the machine"
+    off = clones.organisation_left("alpha", "acme-org", gh)
+    under = clones.organisation_left("alpha", "acme-org", dataclasses.replace(gh, app=True))
+    assert off.startswith(head) and off.endswith(f"whose identity that run derives: {login}"), off
+    assert under == f"{head} fails until one is set. Set git_user_name and git_user_email, then run {configure}"
+
+
 def test_an_organisation_gives_no_identity_and_says_so(job, reach, api):
     made, heard = reach(), _heard(job)
     settings = _settings(api(*REPOS), github_username="acme-org")

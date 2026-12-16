@@ -619,12 +619,6 @@ REFUSED_SAID = "HTTP 401: Bad credentials (https://api.github.com/)"
 # A person's own logins, no marker of this product's: a token they pasted, and a device-flow login.
 OWN_PASTED = {"account": USERNAME, "marked": False, "kind": "pat", "stored": _digest(TOKENS["old"])}
 OWN_DEVICE = {"account": USERNAME, "marked": False, "kind": "oauth", "stored": _digest(DEVICE_TOKEN)}
-# gh's plain status where card L29e's files still have it: the editor's terminal's sign-in check, its output dropped,
-# and the session notes' line for a gh too old for --json.
-KNOWN_PLAIN = {
-    "claude-terminal.sh": "--hostname github.com --active >/dev/null",
-    "session_notes.py": "gave no status; it needs gh 2.81.0",
-}
 # What gh asks for itself, never this product's advice: a web login, and a sign-out.
 GH_S_OWN = ("gh auth login", "gh auth logout", "aw login")
 # gh's status as an argument list, made so that this file holds none of its own.
@@ -718,6 +712,34 @@ def test_the_app_s_login_is_said_as_its_bot_with_no_scope_lacking_and_a_mint_is_
     own = github.reported(_app_login(**{**OWN_DEVICE, "state": "error", "error": REFUSED_SAID}), _wanted(), "")
     assert own[0] == own[1] and "a login of your own, whose token GitHub refused" in own[0], own
     assert "mint" not in own[0] and github.MINT not in own[0], own
+    assert [line for line in own for gh_s in GH_S_OWN if gh_s in line] == [], own
+
+
+def _refusal(found: github.Found, want: github.Wanted) -> str:
+    with pytest.raises(github.Failed) as failed:
+        github.decide(found, want)
+    return str(failed.value)
+
+
+def test_under_the_github_app_s_opt_in_no_line_advises_the_device_flow_and_off_each_does_as_before():
+    """Review 525's M2 (card L29e): every line that names gh's device flow as a way on with the opt-in off names none
+    under it: a person's own login GitHub refused, a token short of a scope, a token gh refused, the method token with
+    no token, the product's login under a name no account has."""
+    own_refused = _app_login(**{**OWN_DEVICE, "state": "error", "error": REFUSED_SAID})
+    shortcode = _app_login(account="octo_shortcode")
+    lines = {
+        "refused": lambda want: github.reported(own_refused, want, "")[0],
+        "short": lambda want: github.reported(github.Found(True), want, "", short="missing required scope")[0],
+        "gh refused": lambda want: github.login_failed(want, "HTTP 401: Bad credentials"),
+        "no token": lambda want: _refusal(github.Found(True), dataclasses.replace(want, method="token")),
+        "shortcode": lambda want: _refusal(shortcode, dataclasses.replace(want, method="web")),
+    }
+    for name, line in lines.items():
+        off, under = line(_wanted(app=False)), line(_wanted())
+        assert "device flow" in off or "aw login alpha --only github" in off, (name, off)
+        assert "device flow" not in under.replace("no device flow", ""), (name, under)
+        advice = under.removeprefix("gh auth login on alpha with github_token failed")
+        assert [gh_s for gh_s in GH_S_OWN if gh_s in advice] == [], (name, under)
 
 
 def test_a_login_of_the_product_s_under_a_name_no_account_has_is_left_with_a_way_on_never_gh_s_sign_out():
@@ -733,7 +755,7 @@ def test_a_login_of_the_product_s_under_a_name_no_account_has_is_left_with_a_way
 def test_no_step_report_or_test_of_gh_s_sign_in_runs_or_quotes_gh_s_status_but_as_json():
     """gh 2.81.0's status in text prints most of an installation's token (experiment X78): every string and argument
     list of the engine, the files it ships (scripts and templates among them), the wiki and these tests names gh's
-    status with --json alone, but KNOWN_PLAIN's lines, card L29e's, each met once."""
+    status with --json alone, the editor's terminal's sign-in check and the session notes' among them (card L29e)."""
     needle = re.compile(r"(?<![\w-])gh\s+auth\s+status\b")
     tests = ("tests/unit/test_*github*.py", "tests/unit/test_aw_clones.py")
     files = repo_texts("lib/claude_vm", "playbooks/files", "docs", "CLAUDE.md", *tests, untracked=True)
@@ -751,9 +773,5 @@ def test_no_step_report_or_test_of_gh_s_sign_in_runs_or_quotes_gh_s_status_but_a
         for one in strings:
             plain += [f"{path.name}: {one[m.start() : m.end() + 60]!r}" for m in needle.finditer(one)]
             plain = [line for line in plain if "--json" not in line]
-    known = [
-        line for line in plain for name, mark in KNOWN_PLAIN.items() if line.startswith(f"{name}: ") and mark in line
-    ]
-    assert sorted(line.split(":")[0] for line in known) == sorted(KNOWN_PLAIN), known
-    assert [line for line in plain if line not in known] == []
+    assert plain == []
     assert len(files) > 300 and {path.suffix for path, _ in files} >= {".py", ".md", ".sh", ".j2"}

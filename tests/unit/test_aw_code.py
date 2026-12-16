@@ -410,6 +410,26 @@ def test_the_claude_terminal_starts_github_s_device_flow_only_under_github_s_ten
     assert ran.asked == [] and ran.args[1] == "https" and ran.opening.github_go is None
 
 
+def test_under_the_github_app_s_opt_in_the_claude_terminal_counts_nothing_and_says_the_mint_s_line(
+    monkeypatch,
+) -> None:
+    """Review 525's M2 (card L29e): under the opt-in the controller's mint signs gh in, so the terminal starts no device
+    flow: where gh is not signed in nothing is counted, no go written, the protocol empty and the mint's line GitHub's
+    line and the report's; where it is, no GitHub line at all, so that the terminal leaves gh alone."""
+    mint = (
+        "Not signed in to GitHub. Under the GitHub App opt-in no GitHub sign-in starts here: the controller's mint"
+        " signs gh in with the App's token, a mint now (credentials.mint)"
+    )
+    ran = _github(monkeypatch, routes.Unusable("not asked"), github_app=True)
+    assert ran.args == [mint, "", ""] and ran.asked == [] and ran.go == [] and ran.events == []
+    assert ran.opening.github_go is False and mint in ran.report and "and to GitHub" not in ran.report
+    ran = _github(monkeypatch, routes.Unusable("not asked"), signed_in=True, github_app=True)
+    assert ran.args == ["", "https", ""] and ran.asked == [] and ran.events == [] and ran.opening.github_go is None
+    assert "signing in to Claude first" in ran.report
+    # The notes are marked under the opt-in, so their helper says the mint (test_aw_session_notes.py).
+    assert _plan(github_app=True)[1]["github_app"] is True and _plan()[1]["github_app"] is False
+
+
 def test_the_count_s_mark_is_written_before_it_the_go_only_after_it_passed_and_the_mark_removed_on_every_way_out(
     monkeypatch,
 ) -> None:

@@ -171,6 +171,11 @@ GITHUB_UNCOUNTED = (
     "Not signed in to GitHub. The fleet's GitHub CLI sign-ins could not be counted against the ten GitHub keeps"
     " ({why}), so none is started here. From your machine, {login} counts them and asks first."
 )
+# §16.10
+GITHUB_MINT = (
+    "Not signed in to GitHub. Under the GitHub App opt-in no GitHub sign-in starts here: the controller's mint signs gh"
+    " in with the App's token, a mint now ({mint})"
+)
 
 # ---------------------------------------------------------------- the commands, each by name ----
 
@@ -886,21 +891,27 @@ class Opening:
         return lines[1] if lines[0] == "there" and len(lines) > 1 else ""
 
     def github_web(self) -> bool:
-        """Whether the settings have gh signed in by GitHub's device flow: github_auth on, its method not token."""
+        """Whether the settings have gh signed in by GitHub's device flow: github_auth on, its method not token, and the
+        GitHub App's opt-in off, under which its mint signs gh in instead (§16.10)."""
+        return self.github_signs_in() and self.settings.get("github_app") is not True
+
+    def github_signs_in(self) -> bool:
+        """Whether the settings have gh signed in where it is not: github_auth on, its method not token."""
         return self.settings.get("github_auth") is not False and self.settings.get("github_auth_method") != "token"
 
     async def github_decided(
         self, target: fleet.Target, settled: Mapping[str, Any], where: str, route: routes.Route
     ) -> None:
-        """GitHub's step of a Claude terminal the window starts under github_web, where the VM's gh is not signed in
-        (read first): this run's mark of a count under way written, the fleet counted once as aw login counts it,
-        target left out; under ten the go written (github_go True), else github_held; the mark removed on every way
-        out."""
+        """GitHub's step of a Claude terminal the window starts under github_signs_in, where the VM's gh is not signed
+        in (read first): the GitHub App's mint's line held (github_held) under its opt-in, else this run's mark of a
+        count under way written, the fleet counted once as aw login counts it, target left out; under ten the go
+        written (github_go True), else github_held; the mark removed on every way out."""
+        from ..guest.layer2 import github
         from ..guest.signin import github as device
         from . import signin_github
 
         self.github_held, self.github_go = "", None
-        if not (settled["terminal"] and self.editor.get("claude_terminal") == "started" and self.github_web()):
+        if not (settled["terminal"] and self.editor.get("claude_terminal") == "started" and self.github_signs_in()):
             return
         assert self.reached is not None
         env = dict(self.host.environ)
@@ -908,6 +919,9 @@ class Opening:
         marked, counting = False, self.helper(settled, device.COUNTING + self.ctx.job.id)
         try:
             if await device.signed_in(self.ctx.job, self.reached, env):
+                return
+            if not self.github_web():
+                self.github_held, self.github_go = GITHUB_MINT.format(mint=github.MINT), False
                 return
             await self.no_links([posixpath.dirname(counting), counting, self.helper(settled, device.GO)], where)
             marked = True
@@ -1139,6 +1153,7 @@ class Opening:
             "code_remote_control_unit": remote_control.unit(self.settings),
             "claude_code_remote_control": self.settings.get("claude_code_remote_control") is not False,
             "github_auth": self.settings.get("github_auth") is not False,
+            "github_app": self.settings.get("github_app") is True,
             "tailscale_wanted": self.settings.get("vpn") == "tailscale",
             "code_here_home": self.host.environ.get("HOME", ""),
             "claude_ssh_known_hosts_file": str(runner.KNOWN_HOSTS),

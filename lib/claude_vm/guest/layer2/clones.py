@@ -36,7 +36,7 @@ with it off, a token still lists.
 manages gh (github_auth): a value of git_user_name or git_user_email is written always; otherwise the account's,
 name and GitHub's noreply address, and only where the account's ~/.gitconfig has none, so that an identity set by hand
 is never replaced. An organisation gives none, which is said, with the line that signs gh in to the person's own
-account, and left to do.
+account (under the GitHub App's opt-in, the identity's settings alone), and left to do.
 
 **The checkouts** are the helper's verb `clones` (guest/helper/clones.py), sent by the bundler on standard input and
 run as the machine's account: asked first to change nothing, which is the probe's and the check's read of what is
@@ -1009,6 +1009,18 @@ def _shown(names: object) -> list[str]:
     return [text.one_line(str(name), 100) for name in names] if isinstance(names, list) else []
 
 
+def organisation_left(name: str, login: str, gh: github.Wanted) -> str:
+    """The line left where the identity's account is an organisation: the identity set here, or, the GitHub App's opt-in
+    off, gh signed in to the person's own account by the device flow (§16.10)."""
+    said = (
+        f"{name}: {login} is an organisation, so no git identity is derived from it, and a commit on the machine fails"
+        " until one is set. Set git_user_name and git_user_email"
+    )
+    if gh.app:
+        return f"{said}, then run {gh.configure_command}"
+    return f"{said}, or sign gh in to your own account, whose identity that run derives: {gh.login_command}"
+
+
 def reported(state: State, done: _Done) -> tuple[str, str]:
     """The step's report and its NEXT STEPS line under github_identity, as clone.yml's three messages say them, and
     the checkouts the pull left as they are (done, the verb's document), each with why."""
@@ -1044,10 +1056,6 @@ def reported(state: State, done: _Done) -> tuple[str, str]:
     left = ""
     if state.organisation:
         login = text.one_line(str(state.listing.user.get("login") or want.username), 100)
-        left = (
-            f"{name}: {login} is an organisation, so no git identity is derived from it, and a commit on the machine"
-            " fails until one is set. Set git_user_name and git_user_email, or sign gh in to your own account, whose"
-            f" identity that run derives: {want.gh.login_command}"
-        )
+        left = organisation_left(name, login, want.gh)
         said.append(left)
     return " ".join(said), left

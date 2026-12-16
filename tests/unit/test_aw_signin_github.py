@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import ast
 import asyncio
+import dataclasses
 import hashlib
 import io
 import json
@@ -550,6 +551,17 @@ def test_only_github_s_401_starts_the_device_flow_over_a_login_gh_holds():
     }
     for (state, error), flows in checks.items():
         assert signin.due(github.Found(True, account="molecule", state=state, error=error), want) is flows, state
+
+
+def test_under_the_github_app_s_opt_in_due_never_holds_its_mint_signs_gh_in():
+    """Review 525's M2 (card L29e): under the opt-in a device flow would sign gh in as the person, a login every later
+    mint then keeps beside, so due holds for none of the states that start a flow with the opt-in off."""
+    off = github.Wanted(True, "auto", None, "", (), False, "alpha", "dev", "aw login alpha", "aw deploy alpha")
+    refused = {"account": "agent-warehouse-fake[bot]", "state": "error", "error": "HTTP 401: Bad credentials"}
+    for found in (github.Found(True), github.Found(True, **refused)):
+        for method in ("auto", "web"):
+            want = dataclasses.replace(off, method=method)
+            assert signin.due(found, want) and not signin.due(found, dataclasses.replace(want, app=True)), found
 
 
 def test_a_login_gh_could_not_check_is_left_as_it_is_with_no_flow(job, reach):

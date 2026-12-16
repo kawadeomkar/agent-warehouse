@@ -30,6 +30,9 @@
 {% if on %}
 <!-- agent-warehouse:on{{ on }} -->
 {% endif %}
+{% if github_app | default(false) | bool %}
+<!-- agent-warehouse:github-app -->
+{% endif %}
 
 {% if code_notes_live %}
 {{ code_notes_live }}
@@ -97,7 +100,7 @@ Opening the window fills this in; "Tasks: Run Task", **Session notes** refreshes
 |---|---|
 | `{{ again }}` | open this window again |
 | `{{ program }} login {{ name }} --only claude{{ on }}` | sign Claude Code in |
-{% if github_auth | default(true) | bool %}
+{% if github_auth | default(true) | bool and not github_app | default(false) | bool %}
 | `{{ program }} login {{ name }} --only github{{ on }}` | sign `gh` in, then clone the private repositories |
 {% endif %}
 {% if tailscale_wanted | default(tailscale_enabled | default(true)) | bool %}

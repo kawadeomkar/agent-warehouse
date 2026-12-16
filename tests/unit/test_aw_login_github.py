@@ -505,6 +505,41 @@ def test_gh_s_state_wants_the_device_flow_only_where_it_signs_gh_in_its_line_the
     assert _flows(out) == [] and _flows(signed) == []
 
 
+def test_under_the_github_app_s_opt_in_deploy_and_login_start_no_device_flow_and_say_the_mint_s_line(
+    job, heard, stood
+) -> None:
+    """Review 525's M2 (card L29e): under the opt-in, on a machine whose gh is signed out and one whose App login is
+    past its hour, deploy's queue and aw login's start no device flow and show no code: each machine is not wanted, and
+    says layer 2's line, a mint next, left to do. The opt-in off, gh signed out wants the flow, as before."""
+    out, old = stood("out"), stood("old", **{"fake-token": "ghs_424242_eyJh.eyJ_old-00.sig\n", "fake-refused": ""})
+    run, shown = _run(job), []
+
+    async def ready():
+        return None
+
+    def targets(app: bool) -> list[login.Target]:
+        made = []
+        for each in (out, old):
+            settings = clone_settings("http://127.0.0.1:9", vm_name=each.name, login_desktop=False, github_app=app)
+            ctx = step.Context(job, target(each), each.identity, settings, dict(os.environ), run.cancelled)
+            vm = SimpleNamespace(name=each.name, kind="vm")
+            made.append(login.Target(each.name, each.identity, ctx, run, "", vm))
+        return made
+
+    for in_deploy in (True, False):
+        provider = signin_github.GitHub(show=shown.append)
+        queue = login.Queue(run, SimpleNamespace(ready=ready), (provider,), True, True, in_deploy=in_deploy)
+        asyncio.run(queue.sign_in(targets(True)))
+        assert [queue.facts[each.identity].ended["github"] for each in (out, old)] == [login.NOT_WANTED] * 2
+    assert _flows(out) == [] and _flows(old) == [] and shown == []
+    for each, why in ((out, "is not signed in"), (old, "Its hour is out")):
+        said = _said(heard, each.identity)
+        assert len(said) == 2 and all(text == left for text, left in said), said
+        assert why in said[0][0] and "a mint now (credentials.mint)" in said[0][0], said
+        assert "aw login" not in said[0][0] and "device flow" not in said[0][0], said
+    assert asyncio.run(signin_github.GitHub().state(targets(False)[0])).wanted
+
+
 # ------------------------------------------------------------------ aw login, against the fake ----
 
 

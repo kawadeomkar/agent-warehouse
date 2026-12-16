@@ -1009,11 +1009,16 @@ mint never signs in over a login that is not the App's: a person's own, pasted o
 beside it. gh signed out takes the store's `github_token` where one is held, under the opt-in too: only the App's login
 waits for a mint. Its report says the App's hourly token, with no `scopes` key read as no scope lacking; one GitHub
 refused, said alike by layer 2 and by `aw status` (`github_app_refused`), or gh signed out under the opt-in with no
-store token, says a mint is next (`credentials.mint`), never gh's own advice to log in or out. gh 2.81.0 prints most of
-an installation token in its status's text, so no step, report, test or file the engine ships (its scripts and
-templates among them) reads gh's status but as `--json hosts` (`tests/unit/test_aw_github_credential.py`), but for the
-editor's terminal's sign-in check, whose output is dropped, and the session notes' line for a gh too old for
-`--json`, both card L29e's.
+store token, says a mint is next (`credentials.mint`), never gh's own advice to log in or out. Under the opt-in no
+road starts gh's device flow or advises it: `due` (below) holds only with the opt-in off, so `aw deploy` and `aw login
+--only github` say layer 2's line and start nothing; `aw code` counts nothing and hands the Claude terminal the mint's
+line (`engine/code.py`'s `GITHUB_MINT`) where gh is not signed in, and nothing to do where it is; the session notes,
+which `aw code` marks under the opt-in, say the mint in their GitHub row, for the App's login or none, and list no `aw
+login --only github`; the organisation's line asks the identity's settings alone; and a person's own login made by
+hand stays as it is, told of no mint and no device flow (`test_aw_login_github.py`, `test_aw_code.py`,
+`test_aw_session_notes.py`). gh 2.81.0 prints most of an installation token in its status's text, so no step, report,
+test or file the engine ships (its scripts and templates among them) reads gh's status but as `--json hosts`, the
+editor's terminal's sign-in check and the session notes' among them (`tests/unit/test_aw_github_credential.py`).
 
 **The listing and the clones.** `lib/claude_vm/guest/layer2/clones.py`'s step `clones` is 2.x's
 `clone.yml` of the role `github_projects` and the two modules it ran, `github_repos.py` and `git_clone_many.py`, in
@@ -1133,7 +1138,7 @@ web-login cases against `tests/molecule/fake_tailscale.sh` on stand-in machines,
 `device_flow.yml` on one machine. It reads the settings as gh's step does (`layer2/github.py`'s `wanted`), with
 `github_projects_clone_protocol` and `login_desktop` (and `vm_projects_dir` and `editor_files_dir`, for the go's
 path: `ROWS`), and gh's state by that step's `read`, and starts a flow only where `due` holds: the run manages gh,
-the method takes the web (web, or auto with no token), gh reports its state, and it
+the method takes the web (web, or auto with no token), the GitHub App's opt-in is off, gh reports its state, and it
 holds no login but one GitHub refused; a machine it does not sign in gets that step's report, no flow and `None`. `due`
 departs from 2.x's `github_projects_login_due`, which signed in again over a login gh could not check with GitHub
 (GitHub out of reach, say): on a clean slate a login made by hand stays, and gh's step's report already says that the
