@@ -1,8 +1,9 @@
 """The controller's install, lib/claude_vm/control/install.py, which the controller's role applies through its lookup
 (docs/architecture/engine/11-control.md §16.11): every unit of names.UNITS written, each socket at its path and named
 for the program that takes it, the accounts in the groups names.py gives them, the folders' owners and modes, the tree
-the updater reads its check from, sshd's drop-in and the files; the kick's call and the key holder's entry; and the
-role reading each part of the plan. The real systemd and sshd are the controller scenario's (molecule/controller/)."""
+the updater reads its check from, sshd's drop-in and the files; the kick's call and the key holder's entry; the role
+reading each part of the plan, and the updater its part after a switch. The real systemd and sshd are the controller
+scenario's (molecule/controller/)."""
 
 from __future__ import annotations
 
@@ -12,6 +13,8 @@ import re
 import shlex
 import socket
 import subprocess
+import sys
+import sysconfig
 import tempfile
 import threading
 from pathlib import Path
@@ -255,6 +258,27 @@ def test_the_polkit_rule_lets_the_service_s_account_stop_a_job_s_unit_and_nothin
 
 def _tasks() -> dict[str, dict[str, Any]]:
     return {task["name"]: task for task in yaml.safe_load(TASKS.read_text())}
+
+
+def test_the_updater_applies_the_role_s_units_tree_and_restarts_read_by_the_release_s_own_python(
+    tmp_path: Path,
+) -> None:
+    """L17a: what the updater applies after its switch is the plan's units, tree and restarts, for the name the role
+    keeps for it, read through updater.PLANS; every unit that runs from the release is restarted onto it but a job's
+    template, which a job's start takes as it is, and the kick's one-shot, whose next start does."""
+    plan = install.plan(RELEASE, NAME, "vmbr1", systemd=255)
+    updated = install.updated(RELEASE, NAME, 255)
+    assert updated["units"] == {unit["name"]: unit["content"] for unit in plan["units"]}
+    assert [f"{names.TREE}/{each}" for each in updated["tree"]] == [each["path"] for each in plan["tree"]]
+    assert updated["restarted"] == plan["restarted"]
+    assert install.inputs(NAME) in plan["files"]
+    assert json.loads(install.inputs(NAME)["content"]) == {"name": NAME}
+    running = {unit for unit, text in UNITS.items() if f"{install.release_folder(RELEASE)}/" in text}
+    assert running - set(install.RESTARTED) == {names.JOB_UNIT, names.KICK_UNIT}
+    assert "Type=oneshot" in _lines(UNITS[names.KICK_UNIT])
+    argv = [sys.executable, "-I", "-B", "-c", updater.PLANS, str(REPO / "lib"), RELEASE, NAME, "255"]
+    said = subprocess.run(argv, capture_output=True, text=True, timeout=60, check=True, cwd=tmp_path).stdout
+    assert json.loads(said) == {**updated, "purelib": sysconfig.get_path("purelib")}
 
 
 def test_a_run_stopped_part_way_is_finished_by_the_next() -> None:

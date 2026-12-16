@@ -5,6 +5,7 @@ prepare.yml runs `driver.py release <container>`: a release of this checkout amo
 its signers file, and an environment of this checkout's interpreter with the packages the add-on's programs import) and
 the agents' bridge. side_effect.yml runs `driver.py stop` and `driver.py resume` around a run that stops. verify.yml
 runs `driver.py verify <container>`: one line of JSON, the cases that failed among it, and exit 0 only where none did.
+Its last case updates twice, each time to a release it signs and keeps there.
 """
 
 from __future__ import annotations
@@ -25,6 +26,7 @@ sys.path.insert(0, str(REPO / "lib"))
 from claude_vm.control import install, names
 from claude_vm.control.keys.service import STATUS
 from claude_vm.control.service import keyfiles
+from claude_vm.control.service import store as service_store
 from claude_vm.control.updater import updater
 
 RELEASE = "0.0.0-scenario"
@@ -76,6 +78,7 @@ STOPS = (
 DEVICE = "scenario_phone"
 KEY = "/root/scenario-key"
 IMPORTED = (
+    "claude_vm.control.install",
     "claude_vm.control.service.main",
     "claude_vm.control.service.page.app",
     "claude_vm.control.service.page.guard",
@@ -124,6 +127,11 @@ ASK = (
     "s.sendall(line.encode() + b'\\n')\n"
     "print(s.makefile('rb').readline(1 << 20).decode().strip())\n"
 )
+# L17a: two releases after the first, each signed here by SIGNING under PRINCIPAL and kept beside it
+LATER = ("0.0.1-scenario", "0.0.2-scenario")
+SIGNING = "/root/scenario-release"
+PRINCIPAL = "releases@scenario.invalid"
+IDENTITY = "-c user.name=scenario -c user.email=scenario@scenario.invalid"
 SSH = (
     "timeout 60 ssh -i {key} -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=no "
     '-o UserKnownHostsFile=/dev/null -o LogLevel=ERROR {account}@127.0.0.1 api </dev/null; echo "exit=$?"'
@@ -233,7 +241,7 @@ def owned(container: str, failed: list[str]) -> None:
         found = _stat(container, folder["path"])
         if found != f"{folder['owner']} {folder['group']} {int(folder['mode'], 8):o}":
             failed.append(f"the folder {folder['path']}: {found}")
-    for each in (*install.tree(RELEASE), *install.files(BRIDGE, OWNER)):
+    for each in (*install.tree(RELEASE), *install.files(BRIDGE, OWNER), install.inputs(NAME)):
         found = _stat(container, each["path"])
         if found != f"{names.ROOT} {names.ROOT} {int(each['mode'], 8):o}":
             failed.append(f"the file {each['path']}: {found}")
@@ -406,6 +414,86 @@ def services(container: str, failed: list[str]) -> dict[str, object]:
     return {"killed": killed, "limited": limited}
 
 
+def _recorded(container: str, tag: str) -> None:
+    """tag's release record, as the updater writes one last: its store's path and format, this checkout's."""
+    record = {"version": tag, "repository": "/nonexistent", "store": str(service_store.PATH)}
+    given = json.dumps({**record, "format": len(service_store.MIGRATIONS)}).encode()
+    docker(container, "sh", "-c", f"cat > {install.release_folder(tag)}/{updater.RECORD}", given=given)
+
+
+def _kept(container: str, tag: str, public: str) -> None:
+    """tag made beside the first release from its lib/ and environment, its tree's control/__init__.py and its signers
+    file each naming it, committed and tagged, the tag signed by SIGNING, and recorded: a release the updater keeps."""
+    folder, first = install.release_folder(tag), install.release_folder(RELEASE)
+    signing = f"-c gpg.format=ssh -c user.signingkey={SIGNING}"
+    script = (
+        f"set -e; rm -rf {folder}; mkdir {folder}; cp -a {first}/lib {first}/{updater.ENVIRONMENT} {folder}/; "
+        f"find {folder}/lib -name __pycache__ -prune -exec rm -rf {{}} +; "
+        f"echo '# {tag}' >> {folder}/lib/claude_vm/control/__init__.py; "
+        f"printf '%s\\n' '{PRINCIPAL} namespaces=\"git\" {public}' '# {tag}' > {folder}/{names.SIGNERS_NAME}; "
+        f"cd {folder}; git init -q -b main; git add lib {names.SIGNERS_NAME}; git {IDENTITY} commit -q -m {tag}; "
+        f"git {IDENTITY} {signing} tag -s -m 'release {tag}' {tag}; chmod -R go-w {folder}"
+    )
+    docker(container, "sh", "-c", script)
+    _recorded(container, tag)
+
+
+def _same(container: str, one: str, other: str) -> bool:
+    return sh(container, f"cmp -s {one} {other} && echo same") == "same"
+
+
+def _runs_from(container: str, tag: str, failed: list[str]) -> None:
+    """Every unit tag's plan writes, its tree's files, its environment's .pth and its signers file installed, and the
+    service and the key holder each running from tag's folder."""
+    folder = install.release_folder(tag)
+    if sh(container, f"readlink {names.CURRENT}") != folder:
+        failed.append(f"after the update to {tag}, {names.CURRENT} is not {folder}")
+    systemd = int(sh(container, "systemctl --version").split()[1])
+    for unit, text in install.units(tag, NAME, systemd).items():
+        if docker(container, "cat", f"{install.SYSTEM_UNITS}/{unit}", check=False) != text.strip():
+            failed.append(f"after the update to {tag}, the unit {unit} is not its plan's")
+    for each in install.tree(tag):
+        if not _same(container, each["src"], each["path"]):
+            failed.append(f"after the update to {tag}, the tree's {each['path']} is not its")
+    if not _same(container, f"{folder}/{names.SIGNERS_NAME}", names.SIGNERS):
+        failed.append(f"after the update to {tag}, {names.SIGNERS} is not its")
+    purelib = sh(container, f"{install.python(tag)} -I -c 'import sysconfig; print(sysconfig.get_path(\"purelib\"))'")
+    if docker(container, "cat", f"{purelib}/{install.LIB_PATH}", check=False) != f"{folder}/lib":
+        failed.append(f"after the update to {tag}, its environment's {install.LIB_PATH} does not name its lib/")
+    for unit in (names.SERVICE_UNIT, names.KEYS_UNIT):
+        state = _wait(container, f"systemctl is-active {unit}", "active")
+        pid = sh(container, f"systemctl show -p MainPID --value {unit}")
+        command = sh(container, f"tr '\\0' ' ' < /proc/{pid}/cmdline")
+        if state != "active" or not command.startswith(f"{folder}/"):
+            failed.append(f"after the update to {tag}, {unit} is {state} and runs {command}")
+
+
+def updates(container: str, failed: list[str]) -> dict[str, object]:
+    """L17a: two updates in a row, the first by the updater's switch and the second by its stopped road (a mark an
+    update cut short left), each to a release kept here whose tree and signers file differ from the one before: after
+    each, every unit that runs from a release runs from the newest, and the second prune takes the first alone."""
+    sh(container, f"[ -e {SIGNING} ] || ssh-keygen -q -t ed25519 -N '' -C scenario -f {SIGNING}")
+    public = " ".join(docker(container, "cat", f"{SIGNING}.pub").split()[:2])
+    allowed = f'{PRINCIPAL} namespaces="git" {public}\n'.encode()
+    docker(container, "sh", "-c", f"cat > {names.SIGNERS}", given=allowed)
+    _recorded(container, RELEASE)
+    said: dict[str, object] = {}
+    before = RELEASE
+    for tag in LATER:
+        _kept(container, tag, public)
+        if before != RELEASE:
+            mark = json.dumps({"from": before, "to": tag}).encode()
+            docker(container, "sh", "-c", f"cat > {names.RELEASES}/{updater.PENDING}", given=mark)
+        said[tag] = _ask(container, names.UPDATER_SOCKET, {"request": "update", "version": tag}, names.SERVICE)
+        if said[tag] != {"ok": True, "said": f"{tag} runs; {before} is kept to go back to."}:
+            failed.append(f"the update to {tag}: {said[tag]}")
+        _runs_from(container, tag, failed)
+        before = tag
+    if (left := sh(container, f"ls {names.RELEASES}").split()) != sorted(LATER):
+        failed.append(f"the releases the prune left: {left}")
+    return said
+
+
 def verify(container: str) -> dict[str, object]:
     failed: list[str] = []
     accounts(container, failed)
@@ -416,6 +504,7 @@ def verify(container: str) -> dict[str, object]:
     said = bridge(container, failed)
     refusals(container, failed)
     said |= services(container, failed)
+    said |= updates(container, failed)
     journal = ""
     if failed:
         journal = sh(container, "journalctl --no-pager -o cat -u 'aw-*' | tail -40")

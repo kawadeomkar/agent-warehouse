@@ -1,12 +1,13 @@
 """Every name the add-on gives a controller, spelled here once: its accounts and groups, its units, its sockets, its
 directories and files, its firewall's table, needrestart's one line, the roles a peer can have, and the job kinds the
 base's checks run as (§16.11). A directory a unit makes is also in the form its RuntimeDirectory=, StateDirectory= or
-CacheDirectory= takes, a socket and a file by its own name too; in_unit says a path as a unit's line writes it. The
-standard library alone, so that the bridge's programs and the updater read it with no release's package installed."""
+CacheDirectory= takes, a socket and a file by its own name too; in_unit says a path as a unit's line writes it, is_unit
+whether a unit's name is of the add-on's form. The standard library alone, for the bridge's programs and the updater."""
 
 from __future__ import annotations
 
 import enum
+import re
 from types import MappingProxyType
 from typing import Final
 
@@ -165,6 +166,7 @@ SOCKET_UNITS: Final = MappingProxyType(
 CURRENT_NAME: Final = "current"
 BRIDGE_COMMAND_NAME: Final = "bridge"
 SIGNERS_NAME: Final = "release_signers"
+INPUTS_NAME: Final = "install.json"
 AUTHORIZED_KEYS_NAME: Final = "authorized_keys"
 JUMP_AUTHORIZED_KEYS_NAME: Final = "jump_authorized_keys"
 DROP_IN_NAME: Final = f"50-{DIRECTORY}.conf"
@@ -176,6 +178,7 @@ SLOT_KEY_NAME: Final = "slot-key"
 CURRENT: Final = f"{INSTALL}/{CURRENT_NAME}"
 BRIDGE_COMMAND: Final = f"{PROGRAMS}/{BRIDGE_COMMAND_NAME}"
 SIGNERS: Final = f"{CONFIG}/{SIGNERS_NAME}"
+INPUTS: Final = f"{CONFIG}/{INPUTS_NAME}"
 AUTHORIZED_KEYS: Final = f"{CONFIG}/{AUTHORIZED_KEYS_NAME}"
 JUMP_AUTHORIZED_KEYS: Final = f"{CONFIG}/{JUMP_AUTHORIZED_KEYS_NAME}"
 SSHD_DROP_IN: Final = f"/etc/ssh/sshd_config.d/{DROP_IN_NAME}"
@@ -191,6 +194,7 @@ FILES: Final = (
     CURRENT,
     BRIDGE_COMMAND,
     SIGNERS,
+    INPUTS,
     AUTHORIZED_KEYS,
     JUMP_AUTHORIZED_KEYS,
     SSHD_DROP_IN,
@@ -208,6 +212,13 @@ TABLE: Final = "agent_warehouse"
 NEEDRESTART_OVERRIDE: Final = f"$nrconf{{override_rc}}{{qr(^{PREFIX})}} = 0;"
 
 SPECIFIERS: Final = MappingProxyType({"/run/": "%t/", "/var/lib/": "%S/", "/var/cache/": "%C/"})
+UNIT_FORM: Final = re.compile(rf"{re.escape(PREFIX)}[a-z0-9]+(-[a-z0-9]+)*@?\.(service|socket|timer|slice)\Z")
+
+
+def is_unit(name: str) -> bool:
+    """Whether name is a unit's of the add-on's form, its own or a later release's: PREFIX, words of letters and
+    digits joined by dashes, an @ for a template, and a service's, socket's, timer's or slice's type."""
+    return UNIT_FORM.match(name) is not None
 
 
 def in_unit(path: str) -> str:

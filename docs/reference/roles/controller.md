@@ -7,7 +7,7 @@
 
 **Install a control VM from one of its releases**
 
-Makes the add-on's five accounts and their groups, its folders, the tree the updater reads its check from, sshd's drop-in, the firewall's table, the upkeep's files and every unit of the add-on, each named in lib/claude_vm/control/names.py and written as lib/claude_vm/control/install.py's plan has it, and starts its sockets and timers. Run from the person's computer by control; card L17a will have the updater run it on the control VM after a switch.
+Makes the add-on's five accounts and their groups, its folders, the tree the updater reads its check from, sshd's drop-in, the firewall's table, the upkeep's files and every unit of the add-on, each named in lib/claude_vm/control/names.py and written as lib/claude_vm/control/install.py's plan has it, and starts its sockets and timers. Run from the person's computer by control; after each switch to a release the updater applies the part of its plan that release changes, its units, the tree, the .pth and the signers file.
 
 | Variable | Type | Default | Description |
 |---|---|---|---|

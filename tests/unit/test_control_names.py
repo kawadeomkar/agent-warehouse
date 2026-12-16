@@ -657,6 +657,17 @@ def test_every_socket_is_absolute_and_under_100_bytes() -> None:
     assert [path for path in names.SOCKETS if not os.path.isabs(path)] == []
 
 
+def test_a_unit_s_name_of_the_add_on_s_form_is_every_unit_and_no_other() -> None:
+    """L17a: the updater writes a unit a later release's plan names under /etc/systemd/system only where is_unit holds,
+    so a name that climbs out, is another program's or of another type is refused."""
+    assert all(names.is_unit(unit) for unit in names.UNITS)
+    later = names.SERVICE_UNIT.replace(".", "-later.")
+    assert names.is_unit(later)
+    refused = ["ssh.service", f"../{later}", f"{later}.conf", later.replace("-later", "-"), later.upper(), "", "/"]
+    refused += [later.replace(".service", ".mount"), later + "\n", later.replace("-", "--")]
+    assert [name for name in refused if names.is_unit(name)] == []
+
+
 def test_every_path_is_absolute_and_normal() -> None:
     paths = [*names.DIRECTORIES, *names.SOCKETS, *names.FILES]
     assert [path for path in paths if not (os.path.isabs(path) and os.path.normpath(path) == path)] == []

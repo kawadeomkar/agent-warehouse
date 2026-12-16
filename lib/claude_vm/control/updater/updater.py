@@ -1,8 +1,8 @@
-"""The updater (cards L15, L16, L34a; docs/architecture/engine/11-control.md §16.11): one JSON line on the connection
-systemd hands it from names.UPDATER_SOCKET asks root for one of five things, update to a release, reboot, restart the
-service, report, or write the key files sshd reads, and one JSON line answers; run with PATCH, it patches the release's
-Python. Run as `python3 -I -S` by the distribution's interpreter, it imports the standard library alone and reads
-names.py by its path; for the key files, their check by its path, which imports claude_vm from the tree above it."""
+"""The updater (cards L15, L16, L34a, L17a; docs/architecture/engine/11-control.md §16.11): one JSON line on the
+connection systemd hands it from names.UPDATER_SOCKET asks root for one of five things, update to a release and apply
+its plan, reboot, restart the service, report, or write the key files sshd reads, and one JSON line answers; with PATCH
+it patches the release's Python. Run as `python3 -I -S` by the distribution's interpreter, it imports the standard
+library alone and reads names.py by its path; for the key files, their check by its path, from the tree above it."""
 
 from __future__ import annotations
 
@@ -69,6 +69,11 @@ CHECK_IMPORTS = ("claude_vm/__init__.py", "claude_vm/control/__init__.py", "clau
 LOCK = ".updater.lock"
 RECORD = "release.json"
 ENVIRONMENT = ".venv"
+LIB_PATH = "claude_vm.pth"
+SYSTEM_UNITS = "/etc/systemd/system"
+INSTALLED = 0o644
+TREE_FILE = re.compile(r"claude_vm(/[a-z0-9_]+)+\.py\Z")
+SYSTEMD = re.compile(r"systemd ([0-9]{1,9})\b")
 UV = ".uv"
 PYTHON = "3.14"
 GROUP = "control"
@@ -108,6 +113,13 @@ READS = (
     "import json, sys\nsys.path.insert(0, sys.argv[1])\nfrom claude_vm.control.service import store\n"
     "print(json.dumps({'store': str(store.PATH), 'format': len(store.MIGRATIONS)}))"
 )
+LOADED = ("show", "--property=NeedDaemonReload", "--value")
+STARTED = ("--timestamp=unix", "--property=ActiveState", "--property=ExecMainStartTimestamp")
+PLANS = (
+    "import json, sys, sysconfig\nsys.path.insert(0, sys.argv[1])\nfrom claude_vm.control import install\n"
+    "plan = install.updated(sys.argv[2], sys.argv[3], int(sys.argv[4]))\n"
+    "print(json.dumps({**plan, 'purelib': sysconfig.get_path('purelib')}))"
+)
 
 
 class Refused(Exception):
@@ -146,8 +158,8 @@ def _systemctl(*words: str) -> tuple[int, str]:
 class Place:
     """Where the updater acts, names.py's paths on a controller; systemctl, its words to its status and output; nft,
     needrestart, proc and firewall, the programs, folder and file the report reads; keys, the key files' folder, check
-    their check's module and groups each file's group, its account's; and owner, the account a folder or file it uses
-    must be alone: root, as it runs."""
+    their check's module and groups each file's group, its account's; units, tree and inputs, where a release's plan is
+    applied and the file it is applied for; and owner and group, whose a folder or file it uses must be: root's."""
 
     releases: Path = Path(names.RELEASES)
     current: Path = Path(names.CURRENT)
@@ -167,6 +179,22 @@ class Place:
     groups: Mapping[str, int] = dataclasses.field(
         default_factory=lambda: {path: _gid(account) for path, account in KEY_FILES.items()}
     )
+    units: Path = Path(SYSTEM_UNITS)
+    tree: Path = Path(names.TREE)
+    inputs: Path = Path(names.INPUTS)
+    group: int = dataclasses.field(default_factory=os.getegid)
+
+
+@dataclasses.dataclass(frozen=True)
+class Plan:
+    """What a release's install.updated gives the updater to apply after its switch: each unit's text by its name, the
+    tree's files as paths under the release's lib/, the units it restarts in their order, and its environment's
+    purelib, where the .pth goes."""
+
+    units: Mapping[str, str]
+    tree: tuple[str, ...]
+    restarted: tuple[str, ...]
+    purelib: Path
 
 
 def _uid(account: str) -> int:
@@ -579,18 +607,22 @@ def _checks(place: Place) -> ModuleType:
 
 
 def _rewritten(place: Place, folder: int, path: str, body: bytes) -> bool:
-    """Whether path's file in folder was written: made beside it, its owner, group and KEY_MODE set before one rename,
+    """Whether path's key file in folder was written: root's, its account's group's and KEY_MODE, as `_replaced`."""
+    return _replaced(folder, Path(path).name, body, (place.owner, place.groups[path], KEY_MODE))
+
+
+def _replaced(folder: int, name: str, body: bytes, kept: tuple[int, int, int]) -> bool:
+    """Whether name's file in folder was written: made beside it, kept's owner, group and mode set before one rename,
     unless it holds body so already."""
-    name, group = Path(path).name, place.groups[path]
-    if _holds(folder, name, body, (place.owner, group, KEY_MODE)):
+    if _holds(folder, name, body, kept):
         return False
     staged = f".{name}.{os.getpid()}"
     with contextlib.suppress(FileNotFoundError):
         os.unlink(staged, dir_fd=folder)
     handle = os.open(staged, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600, dir_fd=folder)
     try:
-        os.fchown(handle, place.owner, group)
-        os.fchmod(handle, KEY_MODE)
+        os.fchown(handle, kept[0], kept[1])
+        os.fchmod(handle, kept[2])
         view = memoryview(body)
         while view:
             view = view[os.write(handle, view) :]
@@ -655,9 +687,10 @@ def _act(place: Place, *words: str) -> None:
 
 
 def update(place: Place, version: str, wait: bool = False) -> str:
-    """version switched to, from the release kept or a fresh clone of its tag, and the service restarted, the store put
-    back where the release reads an earlier format; Refused where it is older than the release that runs and not kept,
-    or fails a check. An update a crash cut short is PENDING, and the next one finishes it."""
+    """version switched to, from the release kept or a fresh clone of its tag, its plan applied and its units restarted
+    onto it, the store put back where it reads an earlier format, and no release a unit runs from pruned; Refused where
+    it is older than the release that runs and not kept, or fails a check. An update cut short is PENDING, and the next
+    one finishes it."""
     running = _record(place.current)
     if running is None:
         raise Refused(f"{place.current} names no release the updater installed: install the first one with control.")
@@ -678,26 +711,30 @@ def update(place: Place, version: str, wait: bool = False) -> str:
     if target is None:
         raise Refused(f"{folder} holds no whole release.")
     restoring = _restoring(target)
+    plan = _planned(place, folder, version)
     _idle(place, wait)
     _marked(place, before, version)
     if restoring or pending is not None:
-        _stopped_through(place, version, target, restoring)
+        _stopped_through(place, version, target, restoring, plan)
     else:
         switch(place, version)
-        _act(place, "restart", names.SERVICE_UNIT)
+        _applied(place, folder, plan)
+        _restarted(place, plan)
     (place.releases / PENDING).unlink(missing_ok=True)
     if before == version:
         return f"{version} runs."
+    running = {version, before, LOCK, *_run_from(place)}
     for each in _listed(place.releases):
-        if each.name not in (version, before, LOCK):
+        if each.name not in running:
             _removed(each)
     return f"{version} runs; {before} is kept to go back to."
 
 
-def _stopped_through(place: Place, version: str, target: dict[str, Any], restoring: bool) -> None:
+def _stopped_through(place: Place, version: str, target: dict[str, Any], restoring: bool, plan: Plan) -> None:
     """The service and both its sockets stopped, the store put back at target's format where restoring (else what a
-    crash left beside it swept), version switched to, then all started: a crash at any step leaves a release on a store
-    it reads, its own or an older one. Where a step before the start fails, all are started, the failure raised."""
+    crash left beside it swept), version switched to and its plan applied, then all started and the rest restarted: a
+    crash at any step leaves a release on a store it reads. Where a step before the switch fails, all are started and
+    the mark removed; where the plan fails, all are started and the mark kept, for the next update to finish."""
     units = (names.API_SOCKET_UNIT, names.PAGE_SOCKET_UNIT, names.SERVICE_UNIT)
     store = Path(target["store"])
     try:
@@ -711,7 +748,128 @@ def _stopped_through(place: Place, version: str, target: dict[str, Any], restori
         _act(place, "start", *units)
         (place.releases / PENDING).unlink(missing_ok=True)
         raise
+    folder = place.releases / version
+    try:
+        _applied(place, folder, plan)
+    except (Refused, OSError):
+        _act(place, "start", *units)
+        raise
     _act(place, "start", *units)
+    _restarted(place, plan)
+
+
+def _planned(place: Place, folder: Path, version: str) -> Plan:
+    """version's plan, as its own Python answers PLANS from its install.py, for the control VM's name place.inputs holds
+    and systemd's version; Refused where either cannot be read or the plan is not in its form, nothing changed."""
+    name, systemd = _inputs(place), _systemd(place)
+    python = folder / ENVIRONMENT / "bin" / "python"
+    argv = [str(python), "-I", "-B", "-c", PLANS, str(folder / "lib"), version, name, str(systemd)]
+    return plan_of(_out(argv, folder, f"{version}'s plan"), folder, version)
+
+
+def plan_of(said: str, folder: Path, version: str) -> Plan:
+    """The plan PLANS printed for the release in folder; Refused where a unit's name, a tree's path or a unit restarted
+    is not of its form, or its purelib is not in folder's environment."""
+    try:
+        found = json.loads(said)
+        units, tree, restarted = dict(found["units"]), tuple(found["tree"]), tuple(found["restarted"])
+        plan = Plan(units, tree, restarted, Path(found["purelib"]))
+    except (ValueError, KeyError, TypeError):
+        raise Refused(f"{version}'s plan is not one JSON object of its form: nothing is installed.") from None
+    environment = os.path.realpath(folder / ENVIRONMENT)
+    formed = all(
+        isinstance(unit, str) and names.is_unit(unit) and isinstance(text, str) for unit, text in units.items()
+    )
+    formed &= all(isinstance(each, str) and TREE_FILE.fullmatch(each) for each in tree)
+    formed &= all(isinstance(each, str) and each in units for each in restarted)
+    if not formed or not os.path.realpath(plan.purelib).startswith(environment + os.sep):
+        raise Refused(f"{version}'s plan names a unit, a file or a folder out of its form: nothing is installed.")
+    return plan
+
+
+def _inputs(place: Place) -> str:
+    """The control VM's full name, as the role last wrote it into place.inputs; Refused where that file is not root's
+    alone or names none."""
+    _file(place, place.inputs, "no release's plan is applied")
+    try:
+        name = json.loads(place.inputs.read_text(encoding="utf-8")).get("name")
+    except (OSError, ValueError, AttributeError):
+        name = None
+    if not isinstance(name, str):
+        raise Refused(f"{place.inputs} names no control VM: install the release that runs again with control.")
+    return name
+
+
+def _systemd(place: Place) -> int:
+    status, said = place.systemctl("--version")
+    found = SYSTEMD.match(said) if status == 0 else None
+    if found is None:
+        raise Refused("systemctl --version did not say which systemd runs, for which a release's units are written.")
+    return int(found.group(1))
+
+
+def _applied(place: Place, folder: Path, plan: Plan) -> None:
+    """plan applied for the release in folder, each file root's and INSTALLED where it differs, by one rename: the
+    tree's files from its lib/, the .pth that puts its lib/ on its environment's path, its signers file, then each unit,
+    systemd reloaded where it holds an older text of one (a template's instances load its file as it is then)."""
+    _alone(place, place.tree)
+    for relative in plan.tree:
+        for parent in reversed(Path(relative).parents[:-1]):
+            _made(place, place.tree / parent)
+        _installed(place, place.tree / relative, _source(place, folder / "lib" / relative))
+    _installed(place, plan.purelib / LIB_PATH, f"{folder}/lib\n".encode())
+    _installed(place, place.signers, _source(place, folder / names.SIGNERS_NAME))
+    for unit, text in plan.units.items():
+        _installed(place, place.units / unit, text.encode())
+    status, said = place.systemctl(*LOADED, *(unit for unit in plan.units if "@." not in unit))
+    if status:
+        raise Refused(f"systemctl show ended with exit {status}, so whether systemd holds an older unit is unknown.")
+    if "yes" in said.split():
+        _act(place, "daemon-reload")
+
+
+def _source(place: Place, path: Path) -> bytes:
+    _file(place, path, "nothing is installed")
+    with open(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC), "rb") as source:
+        return source.read()
+
+
+def _installed(place: Place, path: Path, body: bytes) -> bool:
+    """Whether path was written with body, root's and INSTALLED, in its folder, which must be root's alone."""
+    _alone(place, path.parent)
+    folder = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    try:
+        return _replaced(folder, path.name, body, (place.owner, place.group, INSTALLED))
+    finally:
+        os.close(folder)
+
+
+def _restarted(place: Place, plan: Plan) -> None:
+    """Each unit plan restarts that runs a process started before its unit was written, in plan's order, by one
+    try-restart, as the role does: none is stopped and started, which would empty the key holder's descriptors."""
+    stale = []
+    for unit in plan.restarted:
+        status, said = place.systemctl("show", unit, *STARTED)
+        if status:
+            raise Refused(f"systemctl show {unit} ended with exit {status}, so whether it runs its unit is unknown.")
+        shown = {key: value for key, _, value in (line.partition("=") for line in said.splitlines())}
+        started = shown.get("ExecMainStartTimestamp", "")
+        at = int(started[1:]) if re.fullmatch(r"@[0-9]{1,12}", started) else 0
+        if shown.get("ActiveState") == "active" and int(os.lstat(place.units / unit).st_mtime) > at:
+            stale.append(unit)
+    if stale:
+        _act(place, "try-restart", *stale)
+
+
+def _run_from(place: Place) -> set[str]:
+    """The releases a unit of the product's under place.units names a folder of, which the prune keeps."""
+    named = re.compile(rf"{re.escape(str(place.releases))}/([^/\s]+)/")
+    found: set[str] = set()
+    for each in _listed(place.units):
+        if names.is_unit(each.name) and each.is_file():
+            with contextlib.suppress(OSError, UnicodeDecodeError):
+                found.update(named.findall(each.read_text(encoding="utf-8")))
+    return found
 
 
 def _marked(place: Place, before: str, version: str) -> None:

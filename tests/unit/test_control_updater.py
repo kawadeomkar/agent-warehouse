@@ -42,6 +42,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
 import zipfile
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -62,7 +63,32 @@ LATER = "CREATE TABLE later (id INTEGER PRIMARY KEY) STRICT;"
 JOB = names.JOB_UNIT.replace("@", "@a1b2")
 LISTING = ("list-units", "--all", "--type=service", "--plain", "--no-legend")
 UNITS = (names.API_SOCKET_UNIT, names.PAGE_SOCKET_UNIT, names.SERVICE_UNIT)
+VERSION, RELOAD = ("--version",), ("daemon-reload",)
 STILL = "A job still runs after 0.05 s of waiting: nothing was done."
+NAME = "control.tailnet.ts.net"
+SYSTEMD = "systemd 255 (255.4-1ubuntu8)\n+PAM +AUDIT\n"
+RESTARTED = (names.SSH_AGENT_UNIT, names.SERVICE_UNIT, names.KEYS_UNIT)
+PYTHON = f"python{sys.version_info.major}.{sys.version_info.minor}"
+RUN_FROM = "ExecStart={run} -I -m claude_vm.control.service.main --name {name} --release {release} {systemd}\n"
+PLANNED = {
+    names.SSH_AGENT_UNIT: "ExecStart=/usr/bin/ssh-agent -D\n",
+    names.SERVICE_UNIT: RUN_FROM,
+    names.KEYS_UNIT: "ExecStart={run} -I -m claude_vm.control.keys.main\n",
+    names.JOB_UNIT: "ExecStart={run} -I -m claude_vm.control.job.main\n",
+}
+LOADED = (*updater.LOADED, *(unit for unit in PLANNED if "@." not in unit))
+SHOWN = tuple(("show", unit, *updater.STARTED) for unit in RESTARTED)
+STARTED = ("start", *UNITS)
+TREE = ("claude_vm/__init__.py", "claude_vm/control/__init__.py", "claude_vm/control/updater/updater.py")
+INSTALL = (
+    "from pathlib import Path\n"
+    f"UNITS, TREE, RESTARTED = {PLANNED!r}, {list(TREE)!r}, {list(RESTARTED)!r}\n"
+    "def updated(release, name, systemd):\n"
+    "    run = f'{Path(__file__).parents[3]}/.venv/bin/python'\n"
+    "    given = {'run': run, 'name': name, 'release': release, 'systemd': systemd}\n"
+    "    made = {unit: text.format(**given) for unit, text in UNITS.items()}\n"
+    "    return {'units': made, 'tree': TREE, 'restarted': RESTARTED}\n"
+)
 BRIDGE, JUMP = names.AUTHORIZED_KEYS, names.JUMP_AUTHORIZED_KEYS
 WRITING = "Another request writes the key files: ask again when it has ended."
 
@@ -127,8 +153,9 @@ def host(tmp_path: Path) -> Iterator[Host]:
     its one form with listed, each unit and its state (the last repeats), fails the calls failing names once, and is
     killed once at each call killing names, once done."""
     umask = os.umask(0o022)
-    for folder in ("opt/releases", "etc", "keys"):
+    for folder in ("opt/releases", "etc", "keys", "units"):
         (tmp_path / folder).mkdir(parents=True)
+    (tmp_path / "etc" / names.INPUTS_NAME).write_text(json.dumps({"name": NAME}))
     for each in (*updater.CHECK_IMPORTS, updater.CHECK_IN_TREE):
         (tmp_path / "tree" / each).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(REPO / "lib" / each, tmp_path / "tree" / each)
@@ -136,6 +163,14 @@ def host(tmp_path: Path) -> Iterator[Host]:
     listed: list[list[tuple[str, str]]] = []
     failing: list[tuple[str, ...]] = []
     killing: list[tuple[str, ...]] = []
+    started, loaded = dict.fromkeys(RESTARTED, 0.0), [0.0]
+
+    def written(unit: str) -> float:
+        return (tmp_path / "units" / unit).stat().st_mtime if (tmp_path / "units" / unit).exists() else 0.0
+
+    def shown(unit: str) -> str:
+        at = int(written(unit)) - 1 if started[unit] < written(unit) else int(started[unit])
+        return f"ActiveState={'active' if started[unit] >= 0 else 'inactive'}\nExecMainStartTimestamp=@{at}\n"
 
     def systemctl(*words: str) -> tuple[int, str]:
         calls.append(words)
@@ -145,6 +180,19 @@ def host(tmp_path: Path) -> Iterator[Host]:
         if words in failing:
             failing.remove(words)
             return 1, "it failed"
+        if words == ("--version",):
+            return 0, SYSTEMD
+        if words[:3] == updater.LOADED:
+            return 0, "".join("yes\n" if written(unit) > loaded[0] else "no\n" for unit in words[3:])
+        if words[0] == "show":
+            return 0, shown(words[1])
+        if words[0] == "daemon-reload":
+            loaded[0] = time.time()
+        for unit in set(words[1:]) & set(started):
+            if words[0] == "start" or (words[0] == "try-restart" and started[unit] >= 0):
+                started[unit] = time.time()
+            elif words[0] == "stop":
+                started[unit] = -1.0
         if words[0] != "list-units":
             return 0, ""
         assert words == LISTING
@@ -166,6 +214,10 @@ def host(tmp_path: Path) -> Iterator[Host]:
         keys=tmp_path / "keys",
         check=tmp_path / "tree" / updater.CHECK_IN_TREE,
         groups=dict.fromkeys(updater.KEY_FILES, os.getegid()),
+        units=tmp_path / "units",
+        tree=tmp_path / "tree",
+        inputs=tmp_path / "etc" / names.INPUTS_NAME,
+        group=os.getegid(),
     )
     try:
         yield Host(tmp_path, place, calls, listed, failing, killing)
@@ -183,9 +235,12 @@ class Forge:
     bare: Path
     wheel: Path
     store: Path
+    signers: str
 
     def release(self, tag: str, formats: int, key: Path | None = None) -> None:
-        """tag made in the work tree, signed by key (the forge's own by default), and pushed to the bare origin."""
+        """tag made in the work tree, signed by key (the forge's own by default), and pushed to the bare origin: its uv
+        lock, a store's code of formats, an install.py whose plan names its own folder, and a file of the tree and its
+        signers file, each naming the tag."""
         digest = hashlib.sha256(self.wheel.read_bytes()).hexdigest()
         lock = (
             f'version = 1\n\n[[package]]\nname = "uv"\nversion = "0.0.0"\n'
@@ -199,6 +254,9 @@ class Forge:
             "lib/claude_vm/control/service/store.py": (
                 f"from pathlib import Path\nPATH = Path({str(self.store)!r})\nMIGRATIONS = {('x',) * formats!r}\n"
             ),
+            "lib/claude_vm/control/install.py": INSTALL,
+            "lib/claude_vm/control/updater/updater.py": f"TAG = {tag!r}\n",
+            names.SIGNERS_NAME: f"{self.signers}# {tag}\n",
         }
         for path, text in files.items():
             (self.work / path).parent.mkdir(parents=True, exist_ok=True)
@@ -229,11 +287,13 @@ def forge(host: Host, monkeypatch: pytest.MonkeyPatch) -> Forge:
     monkeypatch.setattr(updater, "SCHEMES", ("https", "file"))
     key = _key(host.root, "release")
     public = (key.parent / f"{key.name}.pub").read_text().split()
-    host.place.signers.write_text(f'{PRINCIPAL} namespaces="git" {public[0]} {public[1]}\n')
+    signers = f'{PRINCIPAL} namespaces="git" {public[0]} {public[1]}\n'
+    host.place.signers.write_text(signers)
     host.place.signers.chmod(0o644)
     uv = (
-        '#!/bin/sh\nset -eu\nmkdir -p "$UV_PROJECT_ENVIRONMENT/bin"\n'
-        f'ln -sf {shlex.quote(sys.executable)} "$UV_PROJECT_ENVIRONMENT/bin/python"\n'
+        f'#!/bin/sh\nset -eu\nE="$UV_PROJECT_ENVIRONMENT"\nmkdir -p "$E/bin" "$E/lib/{PYTHON}/site-packages"\n'
+        f'ln -sf {shlex.quote(sys.executable)} "$E/bin/python"\n'
+        f'printf "home = %s\\n" {shlex.quote(os.path.dirname(os.path.realpath(sys.executable)))} > "$E/pyvenv.cfg"\n'
         'printf \'%s\\n\' "$*" > "$UV_PROJECT_ENVIRONMENT/synced"\n'
     )
     wheel = host.root / f"uv-0.0.0-py3-none-manylinux_2_17_{platform.machine()}.whl"
@@ -242,7 +302,24 @@ def forge(host: Host, monkeypatch: pytest.MonkeyPatch) -> Forge:
     bare, work = host.root / "origin.git", host.root / "work"
     _run(["git", "init", "-q", "--bare", str(bare)])
     _run(["git", "init", "-q", "-b", "main", str(work)])
-    return Forge(host, key, work, bare, wheel, host.root / "state" / "store.sqlite")
+    return Forge(host, key, work, bare, wheel, host.root / "state" / "store.sqlite", signers)
+
+
+def _on(host: Host, tag: str) -> None:
+    """Every unit of tag's plan runs from tag's folder, the tree's files are tag's, its environment's .pth puts its lib/
+    on its path, and the signers file is tag's, each root's and 0644, and the prune left that folder."""
+    folder = host.place.releases / tag
+    given = {"run": f"{folder}/.venv/bin/python", "name": NAME, "release": tag, "systemd": 255}
+    units = {each.name: each.read_text() for each in host.place.units.iterdir()}
+    assert units == {unit: text.format(**given) for unit, text in PLANNED.items()}, tag
+    purelib = folder / updater.ENVIRONMENT / "lib" / PYTHON / "site-packages"
+    pairs = [(host.place.tree / each, folder / "lib" / each) for each in TREE]
+    pairs.append((host.place.signers, folder / names.SIGNERS_NAME))
+    assert all(made.read_bytes() == source.read_bytes() for made, source in pairs), tag
+    assert (purelib / updater.LIB_PATH).read_text() == f"{folder}/lib\n"
+    made = [*(made for made, _ in pairs), purelib / updater.LIB_PATH, *host.place.units.iterdir()]
+    assert {stat.S_IMODE(each.stat().st_mode) for each in made} == {0o644}
+    assert host.place.current.resolve() == folder.resolve()
 
 
 def _migrated(path: Path, formats: int) -> None:
@@ -259,9 +336,9 @@ def _migrated(path: Path, formats: int) -> None:
 def test_a_release_is_installed_beside_the_last_switched_to_by_its_link_and_gone_back_from(
     forge: Forge, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The road whole: an update fetches, checks, builds and switches; going back fetches nothing, checks the kept
-    release again, and puts back the store's copy at the format it reads, the service and its sockets stopped first and
-    the switch made before; two releases are kept."""
+    """The road whole: an update fetches, checks, builds, switches and applies the release's plan, restarting each unit
+    that runs from it; going back fetches nothing, checks the kept release again, and puts back the store's copy at the
+    format it reads, the service and its sockets stopped first, the switch and the plan made before; two are kept."""
     host, releases = forge.host, forge.host.place.releases
     for tag, formats in (("v1.0.0", 1), ("v1.1.0", 2), ("v1.2.0", 2)):
         forge.release(tag, formats)
@@ -282,7 +359,8 @@ def test_a_release_is_installed_beside_the_last_switched_to_by_its_link_and_gone
     ]
     record = json.loads((releases / "v1.1.0" / updater.RECORD).read_text())
     assert record == {"version": "v1.1.0", "repository": str(forge.bare), "store": str(forge.store), "format": 2}
-    assert host.calls == [LISTING, LISTING, ("restart", names.SERVICE_UNIT)]
+    assert host.calls == [LISTING, VERSION, LISTING, LOADED, RELOAD, *SHOWN, ("try-restart", *RESTARTED)]
+    _on(host, "v1.1.0")
 
     _migrated(forge.store, 2)
     assert updater.aside(forge.store, 1).is_file()
@@ -308,10 +386,13 @@ def test_a_release_is_installed_beside_the_last_switched_to_by_its_link_and_gone
     assert host.place.current.resolve() == (releases / "v1.0.0").resolve()
     assert (releases / "v1.0.0").stat().st_ino == kept
     assert updater.store_format(forge.store) == 1
-    assert host.calls == [LISTING, LISTING, ("stop", *UNITS), ("start", *UNITS)]
+    restarting = ("try-restart", names.KEYS_UNIT)
+    assert host.calls == [LISTING, VERSION, LISTING, ("stop", *UNITS), LOADED, RELOAD, STARTED, *SHOWN, restarting]
+    _on(host, "v1.0.0")
 
     assert host.ask(request="update", version="v1.2.0")["ok"] is True
     assert sorted(each.name for each in releases.iterdir()) == [updater.LOCK, "v1.0.0", "v1.2.0"]
+    _on(host, "v1.2.0")
 
 
 def test_a_job_that_starts_a_crash_and_a_put_back_that_fails_each_leave_a_release_that_reads_its_store(
@@ -329,10 +410,10 @@ def test_a_job_that_starts_a_crash_and_a_put_back_that_fails_each_leave_a_releas
     host.listed[:] = [[], [(JOB, "activating")]]
     assert str(host.ask(request="update", version="v1.1.0")["said"]).startswith(f"A job runs ({JOB})")
     assert host.place.current.resolve().name == "v1.0.0"
-    assert host.calls == [LISTING, LISTING]
+    assert host.calls == [LISTING, VERSION, LISTING]
 
     host.listed[:] = [[]]
-    host.failing.append(("restart", names.SERVICE_UNIT))
+    host.failing.append(("try-restart", *RESTARTED))
     assert host.ask(request="update", version="v1.1.0")["ok"] is False
     assert host.place.current.resolve().name == "v1.1.0"
     host.calls.clear()
@@ -340,7 +421,8 @@ def test_a_job_that_starts_a_crash_and_a_put_back_that_fails_each_leave_a_releas
         "ok": True,
         "said": "v1.1.0 runs; v1.0.0 is kept to go back to.",
     }
-    assert host.calls == [LISTING, LISTING, ("stop", *UNITS), ("start", *UNITS)]
+    restarting = ("try-restart", names.SSH_AGENT_UNIT, names.KEYS_UNIT)
+    assert host.calls == [LISTING, VERSION, LISTING, ("stop", *UNITS), LOADED, STARTED, *SHOWN, restarting]
     assert host.ask(request="update", version="v1.1.0")["said"] == "v1.1.0 is the release that runs: nothing to do."
 
     _migrated(forge.store, 2)
@@ -348,7 +430,7 @@ def test_a_job_that_starts_a_crash_and_a_put_back_that_fails_each_leave_a_releas
     host.calls.clear()
     assert str(host.ask(request="update", version="v1.0.0")["said"]).startswith("systemctl stop")
     assert host.place.current.resolve().name == "v1.1.0" and updater.store_format(forge.store) == 2
-    assert host.calls == [LISTING, LISTING, ("stop", *UNITS), ("start", *UNITS)]
+    assert host.calls == [LISTING, VERSION, LISTING, ("stop", *UNITS), ("start", *UNITS)]
     planted = forge.store.with_name(f".{forge.store.name}.{os.getpid()}")
     planted.symlink_to(host.root / "made-by-the-updater")
     host.calls.clear()
@@ -359,7 +441,7 @@ def test_a_job_that_starts_a_crash_and_a_put_back_that_fails_each_leave_a_releas
     }
     assert host.place.current.resolve().name == "v1.1.0"
     assert updater.store_format(forge.store) == 2 and not (host.root / "made-by-the-updater").exists()
-    assert host.calls == [LISTING, LISTING, ("stop", *UNITS), ("start", *UNITS)]
+    assert host.calls == [LISTING, VERSION, LISTING, ("stop", *UNITS), ("start", *UNITS)]
     assert not (releases / updater.PENDING).exists()
 
     planted.unlink()
@@ -370,7 +452,7 @@ def test_a_job_that_starts_a_crash_and_a_put_back_that_fails_each_leave_a_releas
     monkeypatch.setattr(updater, "switch", full)
     host.calls.clear()
     assert host.ask(request="update", version="v1.0.0")["ok"] is False
-    assert host.calls == [LISTING, LISTING, ("stop", *UNITS), ("start", *UNITS)]
+    assert host.calls == [LISTING, VERSION, LISTING, ("stop", *UNITS), ("start", *UNITS)]
 
 
 class Killed(BaseException):
@@ -406,6 +488,7 @@ def test_a_crash_at_any_step_of_the_way_back_leaves_a_release_on_a_store_it_take
         ("staged", after("_staged")),
         ("put back", after("_restore")),
         ("switched", after("switch")),
+        ("applied", after("_applied")),
         ("started", lambda _: host.killing.append(("start", *UNITS))),
     ]
     for step, kill in steps:
@@ -431,6 +514,79 @@ def test_a_crash_at_any_step_of_the_way_back_leaves_a_release_on_a_store_it_take
             host.ask(request="update", version="v1.0.0")
     assert host.ask(request="update", version="v1.1.0") == {"ok": True, "said": "v1.1.0 runs."}
     assert sorted(each.name for each in forge.store.parent.iterdir()) == ["store.sqlite", "store.v1.sqlite"]
+
+
+def test_the_prune_keeps_a_release_a_unit_still_runs_from_and_a_plan_unread_switches_nothing(forge: Forge) -> None:
+    """A unit file of the product's the plan no longer writes (one a later release renamed) still names the first
+    release, which the prune after the second update keeps beside the two; with no control VM's name to read the plan
+    for, going back is refused before the switch, nothing marked."""
+    host, releases = forge.host, forge.host.place.releases
+    for tag in ("v1.0.0", "v1.1.0", "v1.2.0"):
+        forge.release(tag, 1)
+    forge.install("v1.0.0")
+    renamed = host.place.units / names.SERVICE_UNIT.replace(".", "-renamed.")
+    renamed.write_text(f"[Service]\nExecStart={releases}/v1.0.0/{updater.ENVIRONMENT}/bin/python -I -m x\n")
+    for tag in ("v1.1.0", "v1.2.0"):
+        assert host.ask(request="update", version=tag)["ok"] is True
+    assert sorted(each.name for each in releases.iterdir()) == [updater.LOCK, "v1.0.0", "v1.1.0", "v1.2.0"]
+    host.place.inputs.unlink()
+    host.calls.clear()
+    said = f"{host.place.inputs} cannot be read (No such file or directory): no release's plan is applied."
+    assert host.ask(request="update", version="v1.1.0") == {"ok": False, "said": said}
+    assert host.place.current.resolve().name == "v1.2.0" and not (releases / updater.PENDING).exists()
+    assert host.calls == [LISTING]
+
+
+def _plan(**changed: object) -> str:
+    planned = {"units": {names.SERVICE_UNIT: ""}, "tree": [TREE[0]], "restarted": [names.SERVICE_UNIT]}
+    return json.dumps({**planned, "purelib": "{environment}/lib/python3.14/site-packages", **changed})
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        _plan(units={"../../tmp/aw-x.service": ""}),
+        _plan(units={"ssh.service": ""}),
+        _plan(units={names.SERVICE_UNIT: 1}),
+        _plan(tree=["claude_vm/../../etc/passwd.py"]),
+        _plan(tree=["/etc/passwd.py"]),
+        _plan(restarted=[names.KEYS_UNIT]),
+        _plan(purelib="/usr/lib/python3/dist-packages"),
+        _plan(purelib="{environment}/../lib"),
+        _plan(units=[]),
+        "[]",
+        "not JSON",
+    ],
+)
+def test_a_plan_out_of_its_form_is_refused_before_anything_is_installed(tmp_path: Path, said: str) -> None:
+    """The updater writes as root where the plan says: a unit by a name of the product's form alone, a file of the tree
+    under claude_vm/ alone, a restart of a unit the plan writes, and the .pth inside the release's environment."""
+    environment = tmp_path / updater.ENVIRONMENT
+    good = updater.plan_of(_plan().replace("{environment}", str(environment)), tmp_path, "v1.0.0")
+    assert good.purelib == environment / "lib" / "python3.14" / "site-packages"
+    with pytest.raises(updater.Refused, match="v1.0.0's plan"):
+        updater.plan_of(said.replace("{environment}", str(environment)), tmp_path, "v1.0.0")
+
+
+@pytest.mark.parametrize(
+    ("inputs", "mode", "said"),
+    [
+        ('{"name": "control.tailnet.ts.net"}', 0o664, "is not a file of the updater's own that no other may write"),
+        ('{"other": 1}', 0o644, "names no control VM: install the release that runs again with control."),
+        ("[]", 0o644, "names no control VM"),
+    ],
+)
+def test_the_control_vm_s_name_is_read_from_root_s_file_alone(host: Host, inputs: str, mode: int, said: str) -> None:
+    host.place.inputs.write_text(inputs)
+    host.place.inputs.chmod(mode)
+    with pytest.raises(updater.Refused, match=re.escape(said)):
+        updater._inputs(host.place)
+    host.place.inputs.write_text(json.dumps({"name": NAME}))
+    host.place.inputs.chmod(0o644)
+    assert updater._inputs(host.place) == NAME
+    assert updater._systemd(host.place) == 255
+    with pytest.raises(updater.Refused, match="did not say which systemd runs"):
+        updater._systemd(dataclasses.replace(host.place, systemctl=lambda *_: (0, "255\n")))
 
 
 def _renamed(forge: Forge) -> None:

@@ -6,8 +6,9 @@
 # service's key-files request from its tree, sshd applying X10's F lists to each account, admitting the bridge's key
 # from the file written and its forced program answering, sshd refusing the key once the file is rewritten without it;
 # the polkit rule's one stop; a job's account writing neither the key holder's state nor the jobs' folder; the updater
-# refusing a tree its group can write; the service and the key holder answering; and the kick bringing back a service
-# killed past its start limit.
+# refusing a tree its group can write; the service and the key holder answering; the kick bringing back a service
+# killed past its start limit; and two updates in a row, after each every unit that runs from a release running from
+# the newest, the second prune taking the first.
 - name: Verify the control VM
   hosts: localhost
   gather_facts: false

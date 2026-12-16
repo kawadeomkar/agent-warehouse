@@ -1,10 +1,11 @@
 """The controller's install, as the controller's role applies it (§16.11): its packages, accounts and groups, the
 folders it makes, the tree root reads the updater and the key files' check from, its files and every unit of
 names.UNITS, each read from names.py and from the text the job's units and the upkeep write. plan is the whole of it,
-the one value the role's lookup returns."""
+the one value the role's lookup returns; updated, the part the updater applies after its switch to a release."""
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping, Sequence
 from types import ModuleType
 from typing import Any, Final
@@ -27,13 +28,13 @@ PACKAGES: Final = (
     "python3",
     "unattended-upgrades",
 )
-SYSTEM_UNITS: Final = "/etc/systemd/system"
+SYSTEM_UNITS: Final = updater.SYSTEM_UNITS
 PYTHON: Final = upkeep.PYTHON
 SHELL: Final = "/bin/sh"
 NOLOGIN: Final = "/usr/sbin/nologin"
 HOME: Final = "/"
 SSHD: Final = "/usr/sbin/sshd"
-LIB_PATH: Final = "claude_vm.pth"
+LIB_PATH: Final = updater.LIB_PATH
 SSHD_RUN: Final = "/run/sshd"
 FOLDER: Final = 0o755
 FILE: Final = 0o644
@@ -256,6 +257,11 @@ def files(bridge: str, owner: str | None = None, listen: Sequence[str] = ()) -> 
     )
 
 
+def inputs(name: str) -> dict[str, str]:
+    """names.INPUTS, root's: what the updater applies a release's plan for, the control VM's full name name."""
+    return _file(names.INPUTS, json.dumps({"name": name}) + "\n")
+
+
 def _socket(description: str, path: str, service: tuple[str, str], group: str | None) -> str:
     owned = f"SocketGroup={group}\nSocketMode={SOCKET:04o}\n" if group else f"SocketMode={OWN_SOCKET:04o}\n"
     return (
@@ -427,6 +433,12 @@ STARTED: Final = (
 RESTARTED: Final = (names.SSH_AGENT_UNIT, names.SERVICE_UNIT, names.KEYS_UNIT)
 
 
+def updated(release: str, name: str, systemd: int) -> dict[str, Any]:
+    """What the updater applies after its switch to release, as updater.PLANS asks for it: every unit by name, the
+    tree's files as paths under the release's lib/, and the units it restarts, in their order."""
+    return {"units": units(release, name, systemd), "tree": list(TREE_FILES), "restarted": list(RESTARTED)}
+
+
 def repositories(distribution: str, codename: str) -> list[dict[str, str]]:
     """The apt repositories of Tailscale's and GitHub's CLI for distribution's release codename, each with the name of
     the role's vendored key file."""
@@ -464,7 +476,7 @@ def plan(
         "tree": list(tree(release)),
         "lib": {"python": python(release), "name": LIB_PATH, "content": f"{release_folder(release)}/lib\n"},
         "signers": {"src": f"{release_folder(release)}/{names.SIGNERS_NAME}", "path": names.SIGNERS},
-        "files": list(files(agents, owner or None, listen)),
+        "files": [*files(agents, owner or None, listen), inputs(name)],
         "units": [
             {"name": unit, "path": f"{SYSTEM_UNITS}/{unit}", "content": text}
             for unit, text in units(release, name, systemd).items()
