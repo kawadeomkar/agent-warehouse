@@ -577,11 +577,14 @@ the service exits 1. One function composes the service's parts (the
 store, the audit trail, the key holder's side, the jobs and their units, the scheduler, the health record, the API and
 admission), which the cards that wire more into it extend. It also makes each kind's operation and joins each kind's
 grant, the sign-ins (start and complete, their attempts heard again by `recover` at each start), the approvals and
-the attention list, whose marks are forgotten at the start and after each status read that succeeded with every host
-landed, so a host unread keeps its machines' dismissals (L46). It refuses to start where an operation starts a kind
+the attention list, whose marks are forgotten after each status read that succeeded with every host landed, and at
+the start where the newest read that succeeded did, or none has, so a host unread keeps its machines' dismissals across
+a restart too (L46). It refuses to start where an operation starts a kind
 the job's table (`job/main.py`'s `WORK`) has no work for, or `granting` no grant, so a kind left out is said at the
 start, never by a job. The start puts the rows through the scheduler's `keep`, and again each time the `Fleet` says it
-may have changed (its `changed`, awaited by a task of the service's own, never a tick's operation): with the fleet's
+may have changed (its `changed`, which suspends until then and raises nothing, awaited by a task of the service's
+own, never a tick's operation, each round a second long at least, so a change said at once or a fault neither ends
+the watch nor holds the loop): with the fleet's
 hosts read, the renewal's, and the status read's and each host's images' where there is a host, an empty fleet
 dropping them; with the machines the App's opt-in mints for read, one mint row each (`github.mint.` and twelve hex
 digits of the identity's SHA-256), and `drop` removes a machine gone, never with a list it could not read. Two ports are left to what opens the controller's fleet, which no card has

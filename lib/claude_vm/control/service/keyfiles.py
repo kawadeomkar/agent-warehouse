@@ -218,7 +218,8 @@ def text(lines: Sequence[str]) -> str:
 
 async def written(files: Files, path: str = names.UPDATER_SOCKET, seconds: float = ASKED) -> None:
     """files given to the updater's request on its socket at path, which writes each file that differs as root, within
-    seconds; Unwritten where it refuses or answers out of form, OSError or TimeoutError where it cannot be asked."""
+    seconds; Unwritten where it refuses or answers out of form (a line past ANSWER_MOST too), OSError or TimeoutError
+    where it cannot be asked."""
     import asyncio
 
     asked = {"request": REQUEST, "files": {each: list(lines) for each, lines in files.items()}}
@@ -227,7 +228,10 @@ async def written(files: Files, path: str = names.UPDATER_SOCKET, seconds: float
         try:
             writer.write(json.dumps(asked).encode() + b"\n")
             await writer.drain()
-            line = await reader.readline()
+            try:
+                line = await reader.readline()
+            except ValueError:
+                line = b""
         finally:
             writer.close()
     try:

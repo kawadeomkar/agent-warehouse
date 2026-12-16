@@ -917,7 +917,7 @@ async def test_the_service_s_call_is_the_request_the_updater_takes_and_raises_wh
     host: Host, short: Path
 ) -> None:
     """keyfiles.written, the service's side: its line is the one form the updater takes, which writes both files; a
-    refusal is raised in the updater's own words, and an answer out of form as such."""
+    refusal is raised in the updater's own words, and an answer out of form, one past ANSWER_MOST too, as such."""
     stood_in: list[bytes] = []
 
     async def answering(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
@@ -936,9 +936,10 @@ async def test_the_service_s_call_is_the_request_the_updater_takes_and_raises_wh
         refused = f"A line for {BRIDGE} is not in its one form: nothing is written."
         with pytest.raises(keyfiles.Unwritten, match=f"^{re.escape(refused)}$"):
             await keyfiles.written({BRIDGE: [FILES[JUMP][0]], JUMP: []}, path, seconds=10)
-        stood_in.append(b'{"ok": "hunter2"}\n')
-        with pytest.raises(keyfiles.Unwritten, match=f"^{re.escape(keyfiles.OUT_OF_FORM)}$"):
-            await keyfiles.written(FILES, path, seconds=10)
+        for answer in (b'{"ok": "hunter2"}\n', b'{"ok": true, "said": "' + b"9" * keyfiles.ANSWER_MOST + b'"}\n'):
+            stood_in.append(answer)
+            with pytest.raises(keyfiles.Unwritten, match=f"^{re.escape(keyfiles.OUT_OF_FORM)}$"):
+                await keyfiles.written(FILES, path, seconds=10)
 
 
 ONE_FORM = "A request is one JSON object on one line, with no member twice."

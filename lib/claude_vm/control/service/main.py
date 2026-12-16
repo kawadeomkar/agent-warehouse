@@ -58,6 +58,7 @@ MACHINE: Final = "machine"
 UNOPENED: Final = "status.unopened"
 UNOPENED_ERROR: Final = api.Error(api.LIVE, "the controller holds no fleet yet, so no host's settings are read")
 LEFT: Final = "left"
+PAUSE: Final = 1.0
 
 
 class Refused(Exception):
@@ -173,8 +174,8 @@ class Fleet(Protocol):
     """The controller's fleet as the service reads it (§16.11): its hosts' names, None where it cannot read them; each
     host's settings for a status read, worked out at the ask; the machines a request names; the opt-in and machines the
     approvals list reads at each ask; the identities the GitHub App's opt-in mints for, None where unread; whether a
-    host takes the seed route; the addresses of the machines an editor device opens; and changed, which returns once the
-    fleet may have changed since it was last called."""
+    host takes the seed route; the addresses an editor device opens; and changed, which suspends until the fleet may
+    have changed since it was last called (its first call: since the Fleet's making) and raises nothing (§16.11)."""
 
     async def hosts(self) -> Sequence[str] | None: ...
 
@@ -475,18 +476,35 @@ async def started(made: Parts) -> None:
     task = asyncio.create_task(_rowed(made))
     made.watching.add(task)
     task.add_done_callback(made.watching.discard)
-    await made.attention.forget()
+    await _start_forgot(made)
     made.scheduler.start(made.api)
 
 
+async def _start_forgot(made: Parts) -> None:
+    """The gone marks forgotten as after a read: where no read succeeded, or the newest that did landed each host."""
+    from claude_vm.control.service import attention
+
+    newest = await made.store.read(attention.newest_read)
+    if newest is None:
+        await made.attention.forget()
+    else:
+        await _forgot(made.jobs, made.attention, newest[0])
+
+
 async def _rowed(made: Parts) -> None:
-    """The rows put again each time the fleet may have changed, outside any tick's operation."""
+    """The rows put again each time the fleet may have changed, outside any tick's operation; each round PAUSE long at
+    least, so that a change said at once or a fault neither ends the watch nor holds the loop."""
+    import asyncio
+
+    loop = asyncio.get_running_loop()
     while True:
-        await made.fleet.changed()
+        began = loop.time()
         try:
+            await made.fleet.changed()
             await rows(made)
         except Exception as error:
             _fault("rows")(error)
+        await asyncio.sleep(max(0.0, began + PAUSE - loop.time()))
 
 
 async def stopped(made: Parts) -> None:

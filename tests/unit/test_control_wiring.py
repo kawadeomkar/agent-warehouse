@@ -19,6 +19,7 @@ import json
 import os
 import secrets
 import socket
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -257,6 +258,7 @@ async def _service(
     """The service's parts as its unit makes them, over a store and a jobs folder of the test's own, its key holder
     the stand-in's socket and the key files kept in sent; ended as its unit's stop ends them."""
     monkeypatch.setattr(admission, "accounts", lambda: {})
+    monkeypatch.setattr(main, "PAUSE", STEP)
     folder = tmp_path / "jobs"
     folder.mkdir(exist_ok=True)
     kept_files = [] if sent is None else sent
@@ -596,6 +598,55 @@ async def test_the_start_sends_the_key_files_forgets_gone_marks_and_puts_the_row
     assert len(mint) <= 32 and mint.startswith(main.MINT_ROW) and mint != other
     repairs = [(item.machine, item.line["command"]) for item in listed if item.kind == images.REPAIR]
     assert repairs == [("lab", "aw x")]
+
+
+class Restless(Fleet):
+    """A fleet whose first change raises and each after is said at once, each call counted."""
+
+    async def changed(self) -> None:
+        self.waited += 1
+        if self.waited == 1:
+            raise OSError("the fleet is unread")
+
+
+@pytest.mark.anyio
+async def test_the_start_outlives_a_send_refused_keeps_an_unread_host_s_dismissals_and_its_watch_a_restless_fleet(
+    tmp_path: Path, short: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A send of the key files the updater refuses is said and the start goes on to put the rows; a gone mark is kept
+    where the newest read that succeeded left a host unread. The watch outlives a change that raises, puts the rows
+    PAUSE apart where each change is said at once, and is cancelled at the stop; Unopened's change never comes."""
+    fleet, ident = Restless(), "0000000000000002"
+    units = Units(short, Keyholder(), job.WORK)
+
+    async def refused(files: keyfiles.Files) -> None:
+        raise keyfiles.Unwritten(keyfiles.OUT_OF_FORM)
+
+    def read(connection: sqlite3.Connection) -> None:
+        connection.execute(
+            "INSERT INTO jobs (id, kind, state, request_id, arguments, created_at, ended_at) "
+            "VALUES (?, ?, 'succeeded', ?, '{}', 1, 1)",
+            (ident, names.READ_STATUS, schedule.request_id(status_read.ROW, 1)),
+        )
+        connection.execute("INSERT INTO attention_marks VALUES ('template.repair', 'gone', 1)")
+
+    async with _service(tmp_path, short, units, fleet, monkeypatch) as made:
+        made.keyfiles.send = refused
+        monkeypatch.setattr(main, "PAUSE", 0.1)
+        await made.store.write(read)
+        (tmp_path / "jobs" / ident).mkdir()
+        unread = {"seq": 1, "kind": status_read.NOT_LANDED, "machine": None, "text": "lab is unread", "data": {}}
+        (tmp_path / "jobs" / ident / jobs.EVENTS).write_text(json.dumps(unread) + "\n")
+        await main.started(made)
+        watches = set(made.watching)
+        await asyncio.sleep(0.45)
+        calls, put, marks = fleet.waited, await _schedules(made), await _marks(made)
+    with pytest.raises(TimeoutError):
+        await asyncio.wait_for(main.Unopened().changed(), STEP)
+    said = capsys.readouterr().err.splitlines()
+    assert f"{names.SERVICE}: {keyfiles.REQUEST}: Unwritten" in said and f"{names.SERVICE}: rows: OSError" in said
+    assert len(put) == 5 and marks == 1 and 2 <= calls <= 6, (put, marks, calls)
+    assert len(watches) == 1 and made.watching == set() and all(task.cancelled() for task in watches)
 
 
 async def _changed(fleet: Fleet) -> None:
