@@ -94,6 +94,9 @@ class Fleet:
         named = arguments.get("names")
         return [approvals.Machine("alpha", IDENTITY, 100)] if named == ["alpha"] else []
 
+    async def approving(self) -> approvals.Fleet:
+        return approvals.Fleet(False, frozenset({"alpha"}))
+
     async def minted(self) -> Sequence[str] | None:
         return self.minting
 
@@ -277,6 +280,7 @@ def test_a_kind_missing_from_the_job_s_table_is_refused_when_the_service_starts_
     whole = asyncio.run(made(job.WORK))
     assert isinstance(whole, main.Parts)
     assert sorted(whole.api.operations) == OPERATIONS
+    assert asyncio.run(whole.approvals.fleet()) == approvals.Fleet(False, frozenset({"alpha"}))
     assert sorted(whole.jobs.plans) == sorted(job.WORK) == sorted(names.JOB_KINDS)
     assert set(keys.GRANTS) == set(names.JOB_KINDS)
     given = {

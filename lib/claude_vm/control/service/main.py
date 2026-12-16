@@ -26,6 +26,7 @@ if TYPE_CHECKING:
     import uvicorn
 
     from claude_vm.control.job.main import Work
+    from claude_vm.control.service import approvals
     from claude_vm.control.service.admission import Admission, Device
     from claude_vm.control.service.approvals import Approvals, Machine
     from claude_vm.control.service.attention import Attention
@@ -169,14 +170,17 @@ async def _no_backup() -> None:
 
 class Fleet(Protocol):
     """The controller's fleet as the service reads it (§16.11): its hosts' names, None where it cannot read them; each
-    host's settings for a status read, worked out at the ask; the machines a request names; the identities of the
-    machines the GitHub App's opt-in mints for, None where unread; and whether a host takes the seed route."""
+    host's settings for a status read, worked out at the ask; the machines a request names; the opt-in and machines the
+    approvals list reads at each ask; the identities the GitHub App's opt-in mints for, None where unread; and whether a
+    host takes the seed route."""
 
     async def hosts(self) -> Sequence[str] | None: ...
 
     async def fresh(self) -> Mapping[str, Mapping[str, object]]: ...
 
     async def machines(self, verb: str, arguments: Mapping[str, object]) -> Sequence[Machine]: ...
+
+    async def approving(self) -> approvals.Fleet: ...
 
     async def minted(self) -> Sequence[str] | None: ...
 
@@ -185,7 +189,7 @@ class Fleet(Protocol):
 
 class Unopened:
     """No fleet on the controller: no host and no machine known, nothing minted, so no row is put; a status read asked
-    is refused (UNOPENED)."""
+    is refused (UNOPENED); the approvals list reads the fleet unread, so each request it lists waits for a person."""
 
     async def hosts(self) -> Sequence[str] | None:
         return None
@@ -195,6 +199,11 @@ class Unopened:
 
     async def machines(self, verb: str, arguments: Mapping[str, object]) -> Sequence[Machine]:
         return ()
+
+    async def approving(self) -> approvals.Fleet:
+        from claude_vm.control.service import approvals
+
+        return approvals.UNREAD
 
     async def minted(self) -> Sequence[str] | None:
         return None
@@ -277,7 +286,7 @@ def parts(
         raise Refused(f"The service's accounts are not as the controller's role makes them: {error}") from None
     read = Unopened() if fleet is None else fleet
     keys = holder.Holder(opened, fault=_fault("key holder"))
-    approving = approvals.Approvals(opened, trail.job, read.machines, name)
+    approving = approvals.Approvals(opened, trail.job, read.machines, name, fleet=read.approving)
     made = jobs.Jobs(opened, units(grants), trail.job, folder, fault=_fault("jobs"), gate=approving.gate)
     scheduler = schedule.Scheduler(opened, keys.sealed, fault=_fault("schedule"))
     record = health.Health(opened, scheduler, keys.sealed, release, _no_backup)

@@ -24,7 +24,7 @@ import pytest
 
 from claude_vm.control import names
 from claude_vm.control.names import Role
-from claude_vm.control.service import admission, api, audit, holder, jobs, main, starter, store
+from claude_vm.control.service import admission, api, approvals, audit, holder, jobs, main, starter, store
 from claude_vm.control.service.page import app as page_app
 from claude_vm.control.service.page import session
 
@@ -309,6 +309,7 @@ async def test_one_function_makes_and_joins_the_service_s_parts_on_one_store_and
     kinds = ["approval.approve", "approval.get", "health", "hello", "job.follow", "scheduler.kick", *names.JOB_KINDS]
     assert sorted(made.api.operations) == sorted(kinds)
     assert isinstance(made.fleet, main.Unopened) and made.watching == set()
+    assert await made.approvals.fleet() == approvals.UNREAD
     assert made.api.audit == trail.refused and made.admission.revoked == made.keys.revoked
     assert made.page.fault is not None
     assert isinstance(made.jobs.starter, starter.Units) and made.jobs.audit == trail.job

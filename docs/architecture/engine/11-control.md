@@ -583,8 +583,9 @@ hosts read, the status read's, the renewal's and each host's images'; with the m
 read, one mint row each (`github.mint.` and twelve hex digits of the identity's SHA-256), and `drop` removes a machine
 gone, never with a list it could not read. Two ports are left to what opens the controller's fleet, which no card has
 built yet: the service's `Fleet` (its hosts, each host's settings for a status read worked out at the ask, the machines
-a request names, the identities the App mints for, the seed route), `Unopened` until then, which puts no row and
-refuses a status read; and the job's `Reach` (a machine by name or identity as a layer-2 step context, the running
+a request names, the opt-in and machines the approvals list reads at each ask, the identities the App mints for, the
+seed route), `Unopened` until then, which puts no row, refuses a status read and reads the fleet as unread, so each
+request the approvals list names waits for a person; and the job's `Reach` (a machine by name or identity as a layer-2 step context, the running
 machines, the fleet's scopes, the hosts opened), each kind's own refusal until then. Neither the vault nor a machine's
 identity is on the controller: a host's settings for the read and a machine's resolved settings come with that
 fleet (`tests/unit/test_control_wiring.py`). The key holder keeps the device table in memory only, so the
