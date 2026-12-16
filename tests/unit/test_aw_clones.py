@@ -39,6 +39,7 @@ from __future__ import annotations
 
 import ast
 import asyncio
+import dataclasses
 import itertools
 import json
 import os
@@ -765,6 +766,46 @@ def test_the_listing_takes_the_token_s_own_account_and_another_s_public_ones():
     namespace, asked = _asking({f"{API}/users/a%2Fb": (200, {"login": "a/b", "type": "User"}, None)})
     url, account = namespace["resolve_listing"](API, "a/b", "", namespace["build_headers"](""), 100, True)
     assert url == f"{API}/users/a%2Fb/repos?type=owner&per_page=100" and account["login"] == "a/b"
+
+
+def test_an_installation_s_listing_is_its_own_repositories_page_by_page_and_never_asks_user():
+    """A GitHub App installation's token, of GitHub's shape now, which GitHub answers 403 at /user (experiment X78):
+    the listing is /installation/repositories, every page, and the account is asked by name alone, only where an
+    identity is derived."""
+    shaped = f"ghs_{424242}_eyJhbGciOiJSUzI1NiJ9.eyJpc3MiOiI0MjQyNDIifQ." + "_-" * 160
+    page1, page2 = f"{API}/installation/repositories?per_page=100", f"{API}/installation/repositories?page=2"
+    answers = {
+        page1: (200, {"total_count": 2, "repositories": [{"name": "one"}]}, f'<{page2}>; rel="next"'),
+        page2: (200, {"total_count": 2, "repositories": [{"name": "two"}]}, None),
+        f"{API}/users/octo": (200, {"login": "octo", "type": "User"}, None),
+        f"{API}/user": (403, {"message": "Resource not accessible by integration"}, None),
+    }
+    for account in (True, False):
+        namespace, asked = _asking(answers)
+        headers = namespace["build_headers"](shaped)
+        url, user = namespace["resolve_listing"](API, "octo", shaped, headers, 100, account, True)
+        assert (url, user.get("login")) == (page1, "octo" if account else None)
+        assert [repo["name"] for repo in namespace["fetch_all_pages"](url, headers, API, True)] == ["one", "two"]
+        assert [one for one, _ in asked] == [f"{API}/users/octo"] * account + [page1, page2]
+        assert all(said["Authorization"] == f"Bearer {shaped}" for _, said in asked)
+
+
+INSTALLATION = (
+    # gh's login the App's bot: the installation's listing, with gh's token, where the store holds none or the opt-in
+    # is on; a token of the store's lists as its own where the opt-in is off; a person's login is no installation's.
+    ({"account": "agent-warehouse-fake[bot]"}, {}, True),
+    ({"account": "agent-warehouse-fake[bot]"}, {"token": Secret("ghp_vault00000000")}, False),
+    ({"account": "agent-warehouse-fake[bot]"}, {"token": Secret("ghp_vault00000000"), "app": True}, True),
+    ({"account": "agent-warehouse-fake[bot]", "state": ""}, {"app": True}, False),
+    ({"account": USERNAME}, {"app": True}, False),
+)
+
+
+def test_the_listing_is_an_installation_s_by_gh_s_login_alone():
+    want = github.Wanted(True, "auto", None, "", (), False, "alpha", "dev", "aw login alpha", "aw deploy alpha")
+    for found, over, expected in INSTALLATION:
+        made = github.Found(True, **{"state": "success", **found})
+        assert clones.installation(made, dataclasses.replace(want, **over)) is expected, (found, over)
 
 
 def test_the_listing_refuses_a_bad_token_a_token_over_plain_http_and_another_scheme():

@@ -22,7 +22,10 @@
 # fake-unchecked the login's check never reached GitHub, and with fake-refused
 # GitHub refused its token: both state "error", the first with Go's transport
 # error and the second with GitHub's "HTTP 401", as gh 2.103.0 reports them
-# offline and for a revoked token. Every call is appended to calls.log there.
+# offline and for a revoked token. A GitHub App installation's token (ghs_)
+# is recorded as the App's bot, agent-warehouse-fake[bot], with no scopes key,
+# as gh 2.81.0 and 2.107.0 record one (experiment X78). Every call is appended
+# to calls.log there.
 #
 # Faithful where it matters: the status JSON carries no token field (gh
 # empties it without --show-token, and omits it), so the role has to read the
@@ -237,6 +240,10 @@ case "$*" in
       if [ -s "$state/fake-old" ]; then cat "$state/fake-old" >&2; else echo "unknown flag: --json" >&2; fi
       exit 1
     fi
+    scopes='"scopes":"gist, read:org, repo",'
+    case "$(head -n 1 "$token_file" 2>/dev/null || true)" in
+      ghs_*) login="agent-warehouse-fake[bot]"; scopes= ;;
+    esac
     refused=
     [ ! -e "$state/fake-refused" ] || refused=1
     if [ -n "$github" ] && [ -s "$token_file" ] && ! fake_github live "$(head -n 1 "$token_file")"; then
@@ -253,7 +260,7 @@ case "$*" in
     elif [ -s "$token_file" ]; then
       source=$(cat "$state/fake-source" 2>/dev/null || echo "$state/hosts.yml")
       printf '{"hosts":{"github.com":[{"state":"success","active":true,"host":"github.com","login":"%s",' "$login"
-      printf '"tokenSource":"%s","scopes":"gist, read:org, repo","gitProtocol":"https"}]}}\n' "$source"
+      printf '"tokenSource":"%s",%s"gitProtocol":"https"}]}}\n' "$source" "$scopes"
     else
       printf '{"hosts":{}}\n'
       echo "You are not logged into any GitHub hosts. To log in, run: gh auth login" >&2

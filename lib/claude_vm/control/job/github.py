@@ -349,13 +349,19 @@ def offered(state: State | None, ran: Ran) -> str:
 
 
 async def delivered(
-    ctx: Context, due: Sequence[Machine], token: Secret, said: Callable[[str], str] | None = None
+    ctx: Context,
+    due: Sequence[Machine],
+    token: Secret,
+    said: Callable[[str], str] | None = None,
+    *,
+    minted: bool = False,
 ) -> tuple[frozenset[str], list[str]]:
     """token offered to gh on each machine of due by layer 2's github-auth step, as github_token under the method auto
-    whatever the machine's own, never to one whose github_auth is off, each machine's base run registered with the job
-    first; the machines whose delivery ended, and those it failed on, each with its next step, said's or a renewal's."""
+    whatever the machine's own (minted: the GitHub App's, under its opt-in), never to one whose github_auth is off;
+    each machine's base run registered with the job first; the machines whose delivery ended, and those it failed on,
+    each with its next step, said's or a renewal's."""
     from claude_vm.guest.layer2 import step
-    from claude_vm.guest.layer2.github import METHOD, SECRET, GitHubAuth
+    from claude_vm.guest.layer2.github import APP, METHOD, MINTED, SECRET, GitHubAuth
 
     ended: set[str] = set()
     failed: list[str] = []
@@ -370,6 +376,7 @@ async def delivered(
             registered.append(machine.job)
         offer = _Offer(step.held(GitHubAuth()))
         settings = {**machine.settings, "github_auth": True, METHOD: "auto", SECRET: token}
+        settings.update({APP: True, MINTED: True} if minted else {})
         ran = await step.run_steps(replace(machine, settings=settings), [offer])
         did = offered(offer.state, ran)
         ctx.emit("github.delivered", machine.machine, OFFERED[did], outcome=did)

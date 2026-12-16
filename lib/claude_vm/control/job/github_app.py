@@ -135,7 +135,7 @@ class Mint:
         ctx.emit("github.minted", identity, said, repositories=listing, push=minted.push, expires=minted.expires)
         if not await self.opted(ctx):
             raise github.Failed(TURNED.format(machine=identity))
-        _, failed = await github.delivered(ctx, [reached], token, undelivered_said)
+        _, failed = await github.delivered(ctx, [reached], token, undelivered_said, minted=True)
         if failed:
             raise github.Failed(f"the token was not delivered to {', '.join(failed)}")
         return "succeeded"

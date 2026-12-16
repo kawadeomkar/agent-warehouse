@@ -995,6 +995,15 @@ sentences. The token joins the run's redaction list before anything is read, and
 difference carries it. `tests/unit/test_aw_github_credential.py` holds the sign-in
 against `tests/molecule/fake_gh.sh` on stand-in machines, greps every event, file of the run and call of the stand-in
 `ssh` for every canned token, and holds that no sign-out is decided from a token's prefix.
+Under the GitHub App opt-in (`github_app`, [§16.11](11-control.md)) gh's login is the App's where gh says so: gh records
+an installation token's login as the App's bot, `<app>[bot]` (`status/lines.py`'s `APP_ACCOUNT`, which `aw status`
+reads too), never told by the token's prefix (experiment X78). Only a token the App minted for the machine
+(`github_token_minted`, set by the mint's delivery alone) signs in over that login, by the same `gh auth login
+--with-token` on standard input, so a re-mint replaces the token under the same account; a run that is no mint's leaves
+it, and nothing signs it out: its hour ends it. Its report says the App's hourly token, with no `scopes` key read as no
+scope lacking; one GitHub refused, or gh signed out under the opt-in, says a mint is next (`credentials.mint`), never
+gh's own advice to log in or out. gh 2.81.0 prints most of an installation token in its status's text, so no step,
+report or test reads gh's status but as `--json hosts` (`tests/unit/test_aw_github_credential.py`).
 
 **The listing and the clones.** `lib/claude_vm/guest/layer2/clones.py`'s step `clones` is 2.x's
 `clone.yml` of the role `github_projects` and the two modules it ran, `github_repos.py` and `git_clone_many.py`, in
@@ -1004,7 +1013,11 @@ where one is held, else with the token gh stored there, which `gh auth token` pi
 token never leaves the machine and this computer makes no call to GitHub with one. It asks GitHub's API as
 `github_repos.py` did (the token's own account first; the account's every repository where the token is its, else its
 public ones; a next link followed only to the API's own scheme and host; no redirect followed; a token over plain http to
-loopback alone), and prints a line a repository, then the count, the account and whether a token listed. The selection
+loopback alone), and prints a line a repository, then the count, the account and whether a token listed. Where gh's
+login is a GitHub App installation's, and the store holds no token or the opt-in is on, the listing is the
+installation's, with gh's token alone: `/installation/repositories`, every page, exactly the repositories the token was
+minted for, never `/user` or `/user/repos`, which GitHub answers 403 for such a token, and the account a git identity is
+derived from asked by its name, `/users/<github_username>`. The selection
 is in the engine: `filter_repos`, `github_repos.py`'s copied whole (a test hands both the same listings), then
 `select`, the role's `vars/main.yml`: forks and archived ones out but where the machine's own list names them, empty
 ones out, a name with a leading dot never cloned and named, the exclude list out, and in, the machine's own list where

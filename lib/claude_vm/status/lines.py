@@ -53,6 +53,7 @@ def github_login_report(facts: Facts) -> dict[str, object]:
         else "with a personal access token of your own",
         "oauth": "through a device-flow login",
         "env": "through a GH_TOKEN or GITHUB_TOKEN in its environment, which this role leaves alone",
+        "app": "with the GitHub App's hourly token, which the controller mints",
         "other": "in a way this role does not manage",
     }
     out = "not signed in to GitHub, so only public repositories are cloned and git push fails there."
@@ -148,6 +149,9 @@ def listed_unnamed(listed: str) -> str:
 # gh's check of a login refused by GitHub, as gh's state error says it, a 401 alone; any other error, a 403 among
 # them, is a login gh could not check with GitHub: layer 2's sign-in and aw status read it alike.
 REFUSED = re.compile(r"HTTP 401")
+# The account gh records for a GitHub App installation's token, the App's bot (experiment X78): gh's own word for that
+# kind of login, which layer 2's sign-in and aw status read alike.
+APP_ACCOUNT = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]*\[bot\]")
 
 # The cases that leave something to do whatever else holds.
 TAILSCALE_OPEN = frozenset(

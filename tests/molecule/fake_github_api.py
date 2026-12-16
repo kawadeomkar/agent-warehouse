@@ -35,7 +35,9 @@ repository here, answering as GitHub did in experiment X15:
                          a token of the installation (ghs_), for an hour, narrowed to the
                          repositories named and to the permissions asked (the App's own,
                          contents: write and metadata: read, where none is asked); 422 for a
-                         name the installation does not hold, or a permission beyond the App's
+                         name the installation does not hold, or a permission beyond the App's.
+                         The token has GitHub's shape (experiment X78): ghs_, the App's ID, _,
+                         then a JWT's three parts, 390 characters with _, . and - in them
   /installation/repositories
                          the repositories a minted token reaches
   /<name>/<repo>.git/info/refs?service=git-<upload|receive>-pack, POST /<name>/<repo>.git/git-<...>-pack
@@ -109,6 +111,7 @@ LIMITS = {True: 5000, False: 60}
 RESET = 4102444800
 INSTALLATION = 7
 TOKEN_LIFE = 3600
+TOKEN_LENGTH = 390
 JWT_LIFE = 600
 NOT_HELD = "There is at least one repository that does not exist or is not accessible to the parent installation."
 SLUG = "agent-warehouse-fake"
@@ -176,6 +179,18 @@ def branches(name, private_too):
         if repo["name"] == name:
             return [] if repo["size"] == 0 else [{"name": "main", "protected": False}]
     return None
+
+
+def minted_token():
+    """A token of an installation as GitHub now mints one: ghs_<App ID>_<header>.<claims>.<signature>, 390 long."""
+
+    def part(value):
+        return base64.urlsafe_b64encode(json.dumps(value).encode()).rstrip(b"=").decode()
+
+    now = int(time.time())
+    claims = {"aud": "ghs", "exp": now + TOKEN_LIFE, "iat": now, "iss": APP[0], "jti": secrets.token_hex(8)}
+    made = f"ghs_{APP[0]}_{part({'alg': 'RS256', 'typ': 'JWT'})}.{part(claims)}."
+    return made + ("_-" + secrets.token_urlsafe(TOKEN_LENGTH))[: TOKEN_LENGTH - len(made)]
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -298,7 +313,7 @@ class Handler(BaseHTTPRequestHandler):
         ):
             self._send(422, {"message": NOT_GRANTED})
             return
-        token = "ghs_" + secrets.token_hex(18)
+        token = minted_token()
         expires = time.time() + TOKEN_LIFE
         names = list(held) if named is None else list(dict.fromkeys(named))
         MINTED[token] = {"names": set(names), "expires": expires, "permissions": dict(permissions)}

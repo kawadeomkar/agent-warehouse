@@ -62,7 +62,7 @@ CODE = re.compile(r"[A-Za-z0-9_-]{1,255}")
 SLUG = re.compile(r"[a-z0-9][a-z0-9-]{0,99}")
 PEM_ARMOR = "(?:RSA )?PRIVATE " + "KEY-----"
 PEM = re.compile(rf"-----BEGIN {PEM_ARMOR}\n[A-Za-z0-9+/=\n]{{1,16384}}-----END {PEM_ARMOR}\n?")
-TOKEN = re.compile(r"[!-~]{1,255}")
+TOKEN = re.compile(r"[!-~]{1,4096}")
 EXPIRES = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
 DOTS = (".", "..")
 READ = MappingProxyType({"contents": "read", "metadata": "read"})

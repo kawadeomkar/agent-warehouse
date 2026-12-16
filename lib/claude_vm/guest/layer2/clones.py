@@ -213,10 +213,14 @@ def get_json(url, headers):
         raise Refused(f"GitHub API request to {url} returned a non-JSON body: {body[:200]!r}") from None
 
 
-def resolve_listing(api_url, username, token, headers, per_page, account):
-    """The listing's URL and the account a git identity is derived from, or {} where none was read."""
+def resolve_listing(api_url, username, token, headers, per_page, account, installation=False):
+    """The listing's URL and the account a git identity is derived from, or {} where none was read: an installation's
+    token, which GitHub answers 403 at /user, lists its own repositories and asks the account by name alone."""
     login = quote(username, safe="")
     public = f"{api_url}/users/{login}/repos?type=owner&per_page={per_page}"
+    if installation:
+        user = get_json(f"{api_url}/users/{login}", headers)[0] if account else {}
+        return f"{api_url}/installation/repositories?per_page={per_page}", user if isinstance(user, dict) else {}
     if token:
         me, _link = get_json(f"{api_url}/user", headers)
         me = me if isinstance(me, dict) else {}
@@ -229,12 +233,15 @@ def resolve_listing(api_url, username, token, headers, per_page, account):
     return public, {}
 
 
-def fetch_all_pages(url, headers, api_url):
-    """Every page of a listing, following each answer's next link - only to api_url's own scheme and host."""
+def fetch_all_pages(url, headers, api_url, installation=False):
+    """Every page of a listing, following each answer's next link - only to api_url's own scheme and host; an
+    installation's pages each hold their repositories under "repositories"."""
     api = urlparse(api_url)
     repos = []
     while url:
         page, link = get_json(url, headers)
+        if installation and isinstance(page, dict):
+            page = page.get("repositories")
         if not isinstance(page, list) or not all(isinstance(repo, dict) for repo in page):
             raise Refused(f"Unexpected response from {url}: expected a list")
         repos.extend(page)
@@ -286,8 +293,11 @@ def main():
     try:
         check_api_url(api_url, token)
         headers = build_headers(token)
-        url, account = resolve_listing(api_url, asked["username"], token, headers, PER_PAGE, asked["account"])
-        repos = fetch_all_pages(url, headers, api_url)
+        installation = asked.get("installation") is True
+        url, account = resolve_listing(
+            api_url, asked["username"], token, headers, PER_PAGE, asked["account"], installation
+        )
+        repos = fetch_all_pages(url, headers, api_url, installation)
         forks, archived = asked["include_forks"], asked["include_archived"]
         marked = [mark(repo, forks, archived, lambda one: branchless(api_url, one, headers)) for repo in repos]
     except Refused as refused:
@@ -494,8 +504,9 @@ def _said(want: Wanted, words: str) -> str:
     return want.gh.token.struck(words) if want.gh.token is not None else words
 
 
-async def listing(ctx: Context, want: Wanted, python: str, account: bool) -> Listing:
-    """The account's repositories, listed on the machine with whatever token it holds: see the module's docstring."""
+async def listing(ctx: Context, want: Wanted, python: str, account: bool, installation: bool = False) -> Listing:
+    """The account's repositories, listed on the machine with whatever token it holds, or with gh's alone where gh's
+    login is a GitHub App installation's (installation): see the module's docstring."""
     asked = json.dumps(
         {
             "username": want.username,
@@ -504,9 +515,10 @@ async def listing(ctx: Context, want: Wanted, python: str, account: bool) -> Lis
             "include_forks": want.forks or want.own is not None,
             "include_archived": want.archived or want.own is not None,
             "account": account,
+            "installation": installation,
         }
     )
-    if want.gh.token is not None:
+    if want.gh.token is not None and not installation:
         result = await ctx.run([python, "-I", "-c", LISTING, asked], limits=LISTED, stdin=[want.gh.token, "\n"])
     else:
         result = await ctx.run(["sh", "-c", WITH_GH, "sh", python, LISTING, asked], limits=LISTED)
@@ -566,6 +578,12 @@ class Selection:
     private_reason: str
     dotted: tuple[str, ...]
     own_missing: tuple[str, ...]
+
+
+def installation(found: github.Found, want: github.Wanted) -> bool:
+    """Whether the listing is a GitHub App installation's, with gh's token: gh holds the App's login, and the store
+    holds no token of its own or the opt-in is on (§16.10)."""
+    return found.app and (want.token is None or want.app)
 
 
 def cloneable(protocol: str, found: github.Found, want: github.Wanted) -> bool:
@@ -706,7 +724,7 @@ class Clones:
         folder, under = await self._where(ctx, want)
         identity = await self._identity(ctx) if want.gh.auth else {}
         needed = identity_needed(want.gh.auth, frozenset(identity), want.name, want.email)
-        listed = await listing(ctx, want, self.python, needed)
+        listed = await listing(ctx, want, self.python, needed, installation(found, want.gh))
         own = want.own is not None
         selection = select(
             filter_repos(listed.repos, want.forks or own, want.archived or own, no_branch),

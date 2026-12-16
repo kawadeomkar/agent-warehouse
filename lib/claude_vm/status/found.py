@@ -20,7 +20,7 @@ from ..guest.keys import file_word
 from ..proxmox import tailnet_ipv4
 from ..text import one_line, plain_text
 from . import model
-from .lines import REFUSED, github_login_report, tailscale_report
+from .lines import APP_ACCOUNT, REFUSED, github_login_report, tailscale_report
 
 UNIT_KEYS = ("LoadState", "ActiveState", "SubState", "NRestarts", "Result", "StateChangeTimestamp")
 PATH_KEYS = ("LoadState", "ActiveState", "SubState")
@@ -113,6 +113,8 @@ def github_found(part: model.Part, settings: model.Part, host: str) -> model.Rec
         kind = "none"
     elif re.match(r".*_TOKEN\Z", str(account.get("tokenSource") or "")):
         kind = "env"
+    elif APP_ACCOUNT.fullmatch(str(account.get("login") or "")):
+        kind = "app"
     else:
         kind = part.get("kind") if part.get("kind") in ("pat", "oauth") else "other"
     is_ours = signed_in and bool(part.get("marked"))

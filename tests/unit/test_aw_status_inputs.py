@@ -487,6 +487,17 @@ def test_gh_s_line_names_the_token_as_aw_s_vault_keeps_it(made) -> None:
     assert "so set github_token, then run aw deploy alpha" in said.replace(status_inputs.PLACEHOLDER, "alpha"), said
 
 
+def test_gh_s_login_as_a_github_app_s_bot_is_said_as_the_app_s_with_no_scope_lacking(made) -> None:
+    """gh records an installation token's login as the App's bot, and no scopes key (experiment X78): aw status says
+    the App's hourly token, with nothing left to do."""
+    block = status_inputs.load(paths.home(REPO), None, status_inputs.Opts(), environ=os.environ)["vm"]["github"]
+    bot = {"state": "success", "active": True, "host": "github.com", "login": "agent-warehouse-fake[bot]"}
+    stdout = json.dumps({"hosts": {"github.com": [{**bot, "tokenSource": "hosts.yml", "gitProtocol": "https"}]}})
+    said = found.github_found({"found": True, "status": {"rc": 0, "stdout": stdout}, "kind": "other"}, block, "alpha")
+    assert (said["kind"], said["account"], said["left"]) == ("app", "agent-warehouse-fake[bot]", False), said
+    assert "as agent-warehouse-fake[bot] with the GitHub App's hourly token" in str(said["line"]), said
+
+
 def test_with_no_github_user_status_says_the_run_s_line_of_the_checkouts_and_with_one_none(made) -> None:
     read = {"found": True, "status": {"rc": 0, "stdout": "{}"}}
     unset = status_inputs.load(paths.home(REPO), None, status_inputs.Opts(), environ=os.environ)["vm"]["github"]

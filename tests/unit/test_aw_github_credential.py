@@ -600,8 +600,129 @@ def test_the_settings_read_are_the_rows_the_secret_and_what_the_run_sets():
         if isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value in every
     }
     # The step's part is a row's name too, github_projects (the repositories cloned), and the tag its lines name.
-    assert named - {GitHubAuth.part} == {*github.ROWS, *(name for name in github.RUN_SET if name in every)}
+    run_set = {name for name in github.RUN_SET if name in every}
+    assert named - {GitHubAuth.part} == {*github.ROWS, *github.OPTIONS, *run_set}
+    assert all(registry.row(name).default == default for name, default in github.OPTIONS.items())
     # What the run sets is no setting: no row, and no option of a role's.
     assert "github_projects_sign_in_follows" not in every
     assert secrets.row(github.SECRET) is not None
     assert registry.row("github_auth_method").choices == github.METHODS
+
+
+# ------------------------------------------------------------------ a GitHub App's login ----
+
+# The App's bot, as gh records an installation token's login (experiment X78), and two of the App's tokens: a mint and
+# the next one, each a ghs_ token whose JWT holds an _ and a -.
+APP_BOT = "agent-warehouse-fake[bot]"
+FIRST, NEXT = "ghs_424242_eyJh.eyJ_first-0.sig", "ghs_424242_eyJh.eyJ_next-00.sig"
+REFUSED_SAID = "HTTP 401: Bad credentials (https://api.github.com/)"
+# What gh asks for itself, never this product's advice: a web login, and a sign-out.
+GH_S_OWN = ("gh auth login", "gh auth logout", "aw login")
+# gh's status as an argument list, made so that this file holds none of its own.
+STATUS_WORDS = ("gh", "auth") + ("status",)
+
+
+def _app_login(*, marked: bool = True, **over: object) -> github.Found:
+    """gh signed in with FIRST as the App's bot, the product's marker of it where marked, gh git's helper."""
+    marker = _digest(FIRST) if marked else ""
+    fields: dict = {
+        "account": APP_BOT,
+        "state": "success",
+        "source": "/home/dev/.config/gh/hosts.yml",
+        "stored": _digest(FIRST),
+        "marker": marker,
+        "marker_file": f"{marker}\n" if marked else None,
+        "marker_mode_held": marked,
+        "helpers": ("", "!/usr/bin/gh auth git-credential"),
+    }
+    return github.Found(True, **{**fields, **over})
+
+
+def _wanted(token: str | None = None, **over: object) -> github.Wanted:
+    """The settings of alpha under the GitHub App opt-in, a run that is no mint's, its device flow asking workflow."""
+    held = None if token is None else Secret(token)
+    fields: dict = {
+        "auth": True,
+        "method": "auto",
+        "token": held,
+        "digest": "" if token is None else _digest(token),
+        "scopes": ("repo", "read:org", "workflow"),
+        "follows": False,
+        "name": "alpha",
+        "user": "dev",
+        "login_command": "aw login alpha --only github",
+        "configure_command": "aw deploy alpha --tags github_projects",
+        "app": True,
+        "minted": False,
+    }
+    return github.Wanted(**{**fields, **over})
+
+
+APP_DECIDED = (
+    # Under the opt-in, a run that is no mint's leaves the App's login: no token of the store's signs in over it, and
+    # nothing signs it out, live or past its hour.
+    ({}, {}, (False, None, "")),
+    ({}, {"token": TOKENS["vault"]}, (False, None, "")),
+    ({}, {"method": "web"}, (False, None, "")),
+    ({"state": "error", "error": REFUSED_SAID}, {}, (False, None, "")),
+    # The mint's delivery signs in over the live login, one past its hour, and one whose marker went missing.
+    ({}, {"token": NEXT, "minted": True}, (True, None, "")),
+    ({"state": "error", "error": REFUSED_SAID}, {"token": NEXT, "minted": True}, (True, None, "")),
+    ({"marked": False}, {"token": NEXT, "minted": True}, (True, None, "")),
+    # The opt-in off: the store's token signs in over it as over any login of the product's, and nothing signs the
+    # App's login out.
+    ({}, {"app": False, "token": TOKENS["vault"]}, (True, None, "")),
+    ({}, {"app": False}, (False, None, "")),
+    # gh's word, never the token's prefix: an installation's token under a person's account is no App's login.
+    ({"account": USERNAME}, {}, (False, USERNAME, "")),
+)
+
+
+@pytest.mark.parametrize(("found", "want", "expected"), APP_DECIDED)
+def test_an_app_s_login_by_gh_s_word_is_the_mint_s_to_sign_in_over_and_never_signed_out(found, want, expected):
+    acts = github.decide(_app_login(**found), _wanted(**want))
+    assert (acts.sign_in, acts.logout, acts.case) == expected, acts
+    assert not acts.forget
+
+
+def test_the_app_s_login_is_said_as_its_bot_with_no_scope_lacking_and_a_mint_is_its_next_step():
+    """The bot's account is read as the App's, with no scopes key read as none lacking; past its hour, or signed out
+    under the opt-in, the next step is a mint, never gh's own advice."""
+    said, left = github.reported(_app_login(scopes=""), _wanted(), "")
+    bot = f"alpha: already signed in to GitHub as {APP_BOT}"
+    assert (said, left) == (f"{bot} with the GitHub App's hourly token, which the controller mints.", "")
+    lines = [said]
+    for found in (_app_login(state="error", error=REFUSED_SAID), github.Found(True)):
+        said, left = github.reported(found, _wanted(), "")
+        assert said == left and f"a mint now ({github.MINT})" in said, said
+        lines.append(said)
+    assert "whose token GitHub refused" in lines[1] and "is not signed in" in lines[2]
+    assert [line for line in lines for own in GH_S_OWN if own in line] == []
+    unchecked = github.reported(_app_login(state="error", error="dial tcp: no such host"), _wanted(), "")
+    assert unchecked[1] == "" and f"as {APP_BOT} by this product's token" in unchecked[0]
+
+
+def test_no_step_report_or_test_of_gh_s_sign_in_runs_or_quotes_gh_s_status_but_as_json():
+    """gh 2.81.0's status in text prints most of an installation's token (experiment X78): every string and argument
+    list of the engine, the wiki and these tests names gh's status with --json alone."""
+    needle = re.compile(r"(?<![\w-])gh\s+auth\s+status\b")
+    files = [*sorted((REPO / "lib" / "claude_vm").rglob("*.py")), *sorted((REPO / "docs").rglob("*.md"))]
+    files += sorted(path for path in (REPO / "tests" / "unit").glob("test_*github*.py"))
+    files += [REPO / "tests" / "unit" / "test_aw_clones.py", REPO / "CLAUDE.md"]
+    plain = []
+    for path in files:
+        said = path.read_text()
+        strings = [said] if path.suffix == ".md" else []
+        if path.suffix == ".py":
+            for node in ast.walk(ast.parse(said)):
+                if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                    strings.append(node.value)
+                elif isinstance(node, (ast.Tuple, ast.List)):
+                    words = [one.value for one in node.elts if isinstance(one, ast.Constant)]
+                    if tuple(words[:3]) == STATUS_WORDS and "--json" not in words:
+                        plain.append(f"{path.name}: {words}")
+        for one in strings:
+            plain += [f"{path.name}: {one[m.start() : m.end() + 60]!r}" for m in needle.finditer(one)]
+            plain = [line for line in plain if "--json" not in line]
+    assert plain == []
+    assert len(files) > 300

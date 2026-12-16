@@ -55,7 +55,9 @@ from claude_vm.control.keys import service, store
 from claude_vm.control.service import api, jobs, schedule
 from claude_vm.engine import configure, fleet, record
 from claude_vm.fleet import paths, registry
+from claude_vm.guest.layer2 import github as layer2
 from claude_vm.guest.layer2 import step
+from claude_vm.guest.layer2.clones import Clones
 from claude_vm.mcp import confirm
 from claude_vm.runs import job as runs
 from claude_vm.secret import MARK, Secret
@@ -68,6 +70,8 @@ APP = "424242"
 OWNER = "dev"
 SPECS = ("alpha", "Zeta", "fresh:fresh", "secret:private", "forked:fork")
 CODE = "a1b2c3d4e5f6a7b8c9d0"
+# A token of the shape GitHub mints an installation's now (experiment X78): ghs_, the App's ID, _, a JWT's three parts.
+SHAPED = re.compile(rf"ghs_{APP}_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+")
 
 
 @dataclass
@@ -256,7 +260,9 @@ def test_the_fake_mints_as_github_did_in_x15(fake: Fake) -> None:
             with pytest.raises(Denied):
                 hub.installation(OWNER, refused)
     assert unheld.value.status == 422
-    assert minted.repositories == ("alpha",) and minted.token.reveal().startswith("ghs_")
+    assert minted.repositories == ("alpha",) and SHAPED.fullmatch(minted.token.reveal())
+    jwt_part = minted.token.reveal().split("_", 2)[2]
+    assert len(minted.token.reveal()) == 390 and "_" in jwt_part and "-" in jwt_part
     life = calendar.timegm(time.strptime(minted.expires, "%Y-%m-%dT%H:%M:%SZ")) - time.time()
     assert github_app.LIFE - 100 < life <= github_app.LIFE + 1
     token = minted.token.reveal()
@@ -352,6 +358,53 @@ async def test_a_mint_gives_its_machine_a_token_that_reaches_only_its_listed_rep
         assert await github_app.Mint(opted=_opted(True), machine=_reaching(later))(ctx) == "succeeded"
     assert _held(alpha) != first and fake.reached(_held(alpha)) == ["fresh"]
     assert (fake.pushes(_held(alpha), "fresh"), fake.pushes(_held(alpha), "alpha")) == (200, 404)
+
+
+@pytest.mark.anyio
+async def test_a_mint_then_a_base_run_clones_the_machine_s_list_as_the_app_s_bot_and_nothing_asks_user(
+    tmp_path: Path, fake: Fake, alpha: Machine, run_job: runs.Job
+) -> None:
+    """A mint, then a base run under the opt-in: gh is signed in as the App's bot, the store's token neither signs in
+    over it nor lists, the listing is the installation's, and the machine clones its own list and nothing else; a
+    re-mint over the live login, after the list changed, replaces its token, and the next base run clones the new name,
+    removing nothing. No call asks /user."""
+    _bare_repos(tmp_path / "git", SPECS)
+    with (alpha.home / ".bashrc").open("a") as profile:
+        profile.write(f'export SSL_CERT_FILE="{fake.ca}"\n')
+    keys, heard = Keys({store.GITHUB_APP_ID: APP, store.GITHUB_APP_KEY: fake.key}), list[runs.Event]()
+    run_job.listen(heard.append)
+    base = {
+        "github_app": True,
+        "github_auth_method": "auto",
+        "github_token": Secret("ghp_vault00000000"),
+        "github_projects_api_url": fake.base,
+        "github_projects_exclude": [],
+        "github_projects_include_forks": False,
+        "github_projects_include_archived": False,
+        "github_projects_clone_protocol": "https",
+        "git_user_name": "",
+        "git_user_email": "",
+        "vm_projects_dir": "",
+    }
+    tokens = []
+    for listed in (["alpha", "secret"], ["Zeta"]):
+        reached = _machine(run_job, alpha, fake, vm_repos=listed, **base)
+        async with _context(tmp_path, keys, machine=alpha.identity) as ctx:
+            assert await github_app.Mint(opted=_opted(True), machine=_reaching(reached))(ctx) == "succeeded"
+        tokens.append(_held(alpha))
+        ran = await step.run_steps(reached, [layer2.GitHubAuth(), Clones(python="python3")])
+        assert ran.outcome == "succeeded", ran
+    assert tokens[0] != tokens[1] and fake.reached(tokens[1]) == ["Zeta"]
+    assert sorted(path.name for path in (alpha.home / "projects").iterdir()) == ["Zeta", "alpha", "secret"]
+    reports = [event.text for event in heard if event.kind == "report"]
+    signed = "already signed in to GitHub as agent-warehouse-fake[bot] with the GitHub App's hourly token"
+    assert sum(signed in said for said in reports) == 2, reports
+    said = fake.asked("fake/asked", "")[1]
+    assert isinstance(said, list)
+    asked = [urllib.parse.urlsplit(str(one["path"])).path for one in said]
+    assert asked.count("/installation/repositories") == 2 and f"/users/{OWNER}" in asked
+    assert [path for path in asked if path in ("/user", "/user/repos")] == []
+    assert layer2.MINT == names.MINT_GITHUB
 
 
 @pytest.mark.anyio
@@ -596,6 +649,12 @@ def test_an_answer_not_narrowed_to_exactly_the_repositories_asked_is_no_token() 
     assert narrowed(ANSWER, ("alpha", "Zeta"), push=True) is None
     pushing = narrowed({**ANSWER, "permissions": WRITE}, ("alpha", "Zeta"), push=True)
     assert pushing is not None and pushing.push is True
+    # A token of GitHub's shape now, 390 characters, is kept whole; one past the cap is none.
+    head = f"ghs_{APP}_eyJhbGciOiJSUzI1NiJ9.eyJpc3MiOiI0MjQyNDIifQ."
+    whole = head + ("_-" * 200)[: 390 - len(head)]
+    shaped = narrowed({**ANSWER, "token": whole}, ("alpha", "Zeta"))
+    assert shaped is not None and shaped.token.reveal() == whole and SHAPED.fullmatch(whole) and len(whole) == 390
+    assert narrowed({**ANSWER, "token": "g" * 4097}, ("alpha", "Zeta")) is None
 
 
 def _settings(fake: Fake) -> github_manifest.Settings:

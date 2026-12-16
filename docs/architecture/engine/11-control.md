@@ -332,7 +332,8 @@ App kept, the App not installed on that account, a repository the installation l
 `contents: write` it does not grant (the two 422s told apart by a read mint of the same list, whose token is dropped),
 the job fails saying which, with its next step; with the opt-in off, read through the same port `opted` before anything
 else, it mints nothing and fails saying so. It offers the token to gh on that machine by the renewal's step, under the
-method `auto`, the machine's base run registered first, and a failed delivery's next step is a mint now; a machine whose
+method `auto` and marked as the App's minted token (`github_token_minted`, which nothing else sets), the machine's
+base run registered first, and a failed delivery's next step is a mint now; a machine whose
 `github_auth` is off is given nothing, and nothing is signed. The token and the JWT are struck from the job's words. A
 mint holds a lock of its own, `github-app:<machine>`, exclusive of another mint for that machine alone, never the
 machine's: the renewal's delivery takes no lock on a machine either, and a deploy or a sign-in that holds the machine

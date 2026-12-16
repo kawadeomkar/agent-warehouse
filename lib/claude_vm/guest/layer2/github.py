@@ -69,14 +69,19 @@ from claude_vm.guest.layer2.step import Context, Difference, Failed
 from claude_vm.schema import printer
 from claude_vm.secret import Secret
 from claude_vm.ssh import runner
-from claude_vm.status.lines import REFUSED, github_login_report, github_too_old_said
+from claude_vm.status.lines import APP_ACCOUNT, REFUSED, github_login_report, github_too_old_said
 
 # The settings this step reads, by name: the rows, the store's secret, and what the run sets for itself, each with its
 # value where it sets none (the machine's name is required).
 METHOD = "github_auth_method"
 ROWS = ("github_auth", METHOD, "github_login_scopes")
 SECRET = "github_token"
-RUN_SET = {"vm_name": None, "host_flag": "", "github_projects_sign_in_follows": False}
+APP = "github_app"
+MINTED = "github_token_minted"
+RUN_SET = {"vm_name": None, "host_flag": "", "github_projects_sign_in_follows": False, "github_token_minted": False}
+# §16.11
+OPTIONS = {APP: False}
+MINT = "credentials.mint"
 METHODS = ("auto", "web", "token")
 # The marker of a login this product made, under the account's home, and its mode.
 MARKER = states.GITHUB_MARKER.removeprefix("~/")
@@ -91,8 +96,8 @@ HELPERS = ("git", "config", "--global", "--get-all", f"credential.https://{HOST}
 QUICK = runner.Limits(seconds=30.0, silent=None)
 # A call that reaches GitHub: gh checks a token there before it stores it.
 GITHUB = runner.Limits(seconds=90.0, silent=None)
-# A GitHub account's name, the only one a logout names and a line says (schema/patterns.py's github_user, one or more).
-ACCOUNT = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]*")
+# A GitHub account's name (schema/patterns.py's github_user) or a GitHub App's bot's, which a line says.
+ACCOUNT = re.compile(rf"[A-Za-z0-9][A-Za-z0-9-]*|{APP_ACCOUNT.pattern}")
 # gh as git's helper, as gh writes its entry: its path, then its words.
 GH_HELPER = re.compile(r"!(?:[^ ]*/)?gh(?: |\Z)")
 # A token's source gh names where it came from the environment (GH_TOKEN, GITHUB_TOKEN).
@@ -161,6 +166,8 @@ class Wanted:
     user: str
     login_command: str
     configure_command: str
+    app: bool = False
+    minted: bool = False
 
     @property
     def token_wanted(self) -> bool:
@@ -181,6 +188,8 @@ def token(settings: Mapping[str, object]) -> Secret | None:
 def _setting(ctx: Context, name: str) -> object:
     if name in RUN_SET and RUN_SET[name] is not None:
         return ctx.settings.get(name, RUN_SET[name])
+    if name in OPTIONS:
+        return ctx.settings.get(name, OPTIONS[name])
     if name not in ctx.settings:
         raise Failed(f"the run's settings hold no {name}, which gh's sign-in reads")
     return ctx.settings[name]
@@ -199,6 +208,10 @@ def wanted(ctx: Context) -> Wanted:
     auth = _setting(ctx, "github_auth")
     if not isinstance(auth, bool):
         raise Failed("github_auth is true or false")
+    app = _setting(ctx, APP)
+    if not isinstance(app, bool):
+        raise Failed("github_app is true or false")
+    minted = _setting(ctx, MINTED) is True
     scopes = _setting(ctx, "github_login_scopes")
     scopes = () if scopes is None else scopes
     if not isinstance(scopes, (list, tuple)) or not all(isinstance(scope, str) for scope in scopes):
@@ -225,6 +238,8 @@ def wanted(ctx: Context) -> Wanted:
         ctx.target.account,
         login,
         configure,
+        app,
+        minted,
     )
 
 
@@ -270,6 +285,12 @@ class Found:
         return self.state == "error" and REFUSED.match(self.error) is not None
 
     @property
+    def app(self) -> bool:
+        """Whether the login gh holds is a GitHub App installation's, by gh's own word: the account it records is the
+        App's bot (§16.10), never the token's prefix."""
+        return self.held and APP_ACCOUNT.fullmatch(self.account) is not None
+
+    @property
     def ours(self) -> bool:
         """Whether the login gh holds is the one this product made: the stored token's digest is the marker's,
         whatever gh's check of it said."""
@@ -310,7 +331,7 @@ async def read(ctx: Context) -> Found:
         return Found(False)
     status = await ctx.run(list(STATUS), limits=QUICK)
     if not isinstance(status, runner.Done):
-        raise Failed(f"gh auth status could not be read on the machine: {_failure(status)}")
+        raise Failed(f"gh's login state could not be read on the machine: {_failure(status)}")
     account = active(status.lines) if status.status == 0 else {}
     read_state = {
         "status": status.status,
@@ -386,17 +407,24 @@ def decide(found: Found, want: Wanted) -> Acts:
         )
     managed = want.auth and found.gh
     holds_token = found.held and bool(want.digest) and found.stored == want.digest
+    # §16.10
+    minted_over = want.minted and found.app
+    kept_for_mint = want.app and found.app and not want.minted
     sign_in = (
-        managed and want.token_wanted and not holds_token and (not found.held or found.ours or want.method == "token")
+        managed
+        and want.token_wanted
+        and not holds_token
+        and not kept_for_mint
+        and (not found.held or found.ours or want.method == "token" or minted_over)
     )
     beside = managed and want.token_wanted and found.held and not holds_token and not found.ours
-    beside = beside and want.method != "token"
+    beside = beside and want.method != "token" and not kept_for_mint and not minted_over
     logout = None
-    if managed and not want.token_wanted and found.ours:
+    if managed and not want.token_wanted and found.ours and not found.app:
         if found.account and not ACCOUNT.fullmatch(found.account):
             raise Failed(
                 f"gh on {want.name} is signed in by this product's token under a name that is no GitHub account's, so"
-                " it is not signed out: sign it out there with gh auth logout"
+                " this run leaves it signed in"
             )
         logout = found.account
     # Only where gh holds no login: a login whose check failed is still the one the marker may be of.
@@ -433,6 +461,9 @@ def _unchecked(found: Found, want: Wanted) -> tuple[str, str]:
     said = f"{name}: gh holds a login to GitHub as {_account(found)} by {whose}, whose token GitHub refused ({error})."
     if not want.auth:
         return said + " This project leaves gh alone there (github_auth: false).", ""
+    if want.app and found.app:
+        said += f" Its hour is out: a mint now ({MINT}) signs gh in with the GitHub App's next token"
+        return said, said
     if want.token_wanted and want.token is not None and found.stored == want.digest:
         said += f" It is github_token: set a token GitHub takes, then run {want.configure_command}"
     elif want.token_wanted and want.method != "token":
@@ -449,6 +480,8 @@ def _kind(found: Found) -> str:
     """The kind of login as the report says it: from the environment by its source, else the stored token's."""
     if FROM_ENV.fullmatch(found.source):
         return "env"
+    if found.app:
+        return "app"
     return found.kind if found.kind in ("pat", "oauth") else "other"
 
 
@@ -473,6 +506,12 @@ def reported(found: Found, want: Wanted, case: str, *, login_done: bool = False,
             f" github_auth_method: token and run {want.configure_command}"
         )
         return said, ""
+    if want.app and want.auth and found.gh and found.status == 0 and not found.held and not want.token_wanted:
+        said = (
+            f"{name}: gh is not signed in to GitHub, so only public repositories are cloned and git push fails there."
+            f" Under the GitHub App opt-in the controller's mint signs it in with the App's token: a mint now ({MINT})"
+        )
+        return said, said
     if case == "follows":
         said = (
             f"{name}: gh is not signed in to GitHub, so only public repositories are listed and cloned, and git push"
