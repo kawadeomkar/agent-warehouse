@@ -1,9 +1,9 @@
-"""The job scenario's unit program: the card's own main.main, its kinds' work the scenario's three (driver.py installs
-it as the unit's ExecStart= by a drop-in). `hold` makes a file in its /dev/shm and a run's directory in its temporary
-directory, starts a child, says the child's pid, its temporary directory, its HOME and what a core of it or its child
-would keep in its `held` event and waits for its stop; `attack` tries the folder of the job named in its arguments by
-every road a job has to it, and that job's runtime directory, child, /dev/shm and /run/lock, each said in one `probe`
-event of its own folder, and then succeeds;
+"""The job scenario's unit program: the card's own main.main, its kinds' work the scenario's three and the add-on's own
+deploy (driver.py installs it as the unit's ExecStart= by a drop-in). `hold` makes a file in its /dev/shm and a run's
+directory in its temporary directory, starts a child, says the child's pid, its temporary directory, its HOME and what
+a core of it or its child would keep in its `held` event and waits for its stop; `attack` tries the folder of the job
+named in its arguments by every road a job has to it, and that job's runtime directory, child, /dev/shm and /run/lock,
+each said in one `probe` event of its own folder, and then succeeds;
 `killed` writes a file in its temporary directory and ends itself with SIGKILL (L45).
 """
 
@@ -146,4 +146,5 @@ def _through_proc(pid: int) -> None:
 
 
 if __name__ == "__main__":
-    sys.exit(main.main(work={"hold": hold, "attack": attack, "killed": killed}))
+    work = {"hold": hold, "attack": attack, "killed": killed, names.DEPLOY: main.WORK[names.DEPLOY]}
+    sys.exit(main.main(work=work))

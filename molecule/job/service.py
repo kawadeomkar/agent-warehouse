@@ -3,7 +3,7 @@ holds, reading its runtime directory's mode, owner and file system while it runs
 holder's pid, its child's and its runtime directory in the trier's arguments, cancelling the holder once the trier has
 ended, and waiting for both units to be gone, so that the starter writes each exit record; then a job that ends itself
 with SIGKILL, its runtime directory gone with its unit (L45); then a job whose inputs.json is its own account's, which
-must refuse. One line of JSON: each step's word, an error as its type and text.
+must refuse; then one deploy, run to its end. One line of JSON: each step's word, an error as its type and text.
 """
 
 from __future__ import annotations
@@ -21,6 +21,8 @@ from claude_vm.control.service import jobs, starter
 from claude_vm.runs import job as runs
 
 HOLDER, TRIER, OWN, KILLED = "0123456789abcdef", "fedcba9876543210", "00000000ffffffff", "0000ffff0000ffff"
+DEPLOYER = "1111111100000000"
+DEPLOYED = {"hosted": "lab", "names": ["alpha"]}
 WAIT = 60
 
 
@@ -102,6 +104,9 @@ async def run(said: dict[str, object]) -> None:
         said["own inputs"] = "started"
         await units.cancel(OWN, "the scenario")
         await gone(units, OWN)
+    jobs._made(state / DEPLOYER, json.dumps({"method": names.DEPLOY, "arguments": DEPLOYED}).encode())
+    await units.start(DEPLOYER, state / DEPLOYER, names.DEPLOY, DEPLOYED)
+    said["deploy gone"] = await gone(units, DEPLOYER)
 
 
 def main() -> None:

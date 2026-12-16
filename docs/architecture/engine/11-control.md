@@ -138,9 +138,10 @@ Jobs are `lib/claude_vm/control/service/jobs.py`. A job-starting call names its 
 exclusively, a host's template shared by a clone and exclusive for a rebuild), and one transaction of the store reads
 the asking device again and refuses it where it is revoked, answers the device's repeat of the call's `request_id` with
 the job already made and refuses one with other arguments (`request.reused`), refuses a conflict at once with the
-holder's job (`lock.held`), and writes the job, its lock rows and its audit row, all of them or none: so there is no
-lock order, no queue and no deadlock, and a partial unique index on a resource held exclusively refuses a second holder
-in the store itself. `validate_only` returns the locks, the refusals from live state and the stages, and writes nothing.
+holder's job and the resource it holds (`lock.held`), and writes the job, its lock rows and its audit row, all of them
+or none: so there is no lock order, no queue and no deadlock, and a partial unique index on a resource held exclusively
+refuses a second holder in the store itself. `validate_only` returns the locks, the refusals from live state and the
+stages, and writes nothing.
 A job's folder in the jobs' state directory is made its group's whatever the umask, and its inputs are written into it
 as a new file, never through a link, before it is started through a `Starter` (the job's unit). A job ends, its state
 set and its lock rows deleted in one transaction, only once its unit is gone, the program its stop runs included: from
@@ -262,6 +263,25 @@ blocks; the `controller` scenario runs `jump.write` as a client account, then VS
 refusing a session, another port of the machine and another host, and forwarding to the machine's port 22. Who calls the
 writer (`code` at a client, with the machine's address, identity, host key and tailnet name from the controller) and who
 enrols the editor device and keeps its machines are later cards'.
+
+**The base's verbs as jobs.** `deploy` is a kind of job (`names.DEPLOY`, `lib/claude_vm/control/job/verbs.py`) that runs
+the base's own engine, never a copy of it: `engine/deploy.py`'s `parsed`, `asked_of` and `walk`, the reading and the
+links a computer runs, on the host the job's reach opens for the run with the run's `--set` words (`Reach.opened`), the
+engine's run it works under registered with the job, so a stop asked of the job is the run's cancel. The service names
+the host at the ask (`hosted`): the one `--host` gives, else the fleet's one host, refused `deploy.unhosted` where it
+holds several and `deploy.unopened` where it holds none; the job holds that host's base template, shared as a clone
+holds it and exclusive for `--only template`, and each VM it names exclusively (`vm:<host>/<name>`, `-` and `_` alike),
+and its grant is that host's: its change token, every value of the vault a deploy reads, and the fleet key's signatures
+through the relay; nothing else of the key holder's. Its first event, `run.declared`, carries the run's declared stages,
+title and check (`control/job/drawn.py`); each line the run says on standard output or error is a `run.said` event of
+its stream, and the run's own events follow, its end with its exit status. The client draws them with `runs/live.py`'s
+view as the run is drawn at a computer and exits with that status, so a deploy says, draws and exits at a client what it
+does at a computer, its refusals before the run among them; a job that declares nothing is drawn as `-v` draws a run, a
+line an event. A `lock.held` on a host's base template is said as the golden image's build on that host holding it,
+which ends by itself. Under the GitHub App's opt-in, a job asked with `--repos` refuses a VM the fleet holds by the time
+it runs, unless the approval that admitted it named that VM (the job's `approved` machines, from its inputs), since a
+first list was admitted on a fleet read at the ask. Until the controller's fleet opens a host for a job (L46a) the kind
+fails saying no host is opened (`tests/unit/test_control_verbs.py`).
 
 A job runs in a unit of its own: `lib/claude_vm/control/job/units.py` holds the job socket, which the service's account
 alone may open and which makes one instance of the job's template a connection, and the template, run as the job's
@@ -606,8 +626,8 @@ off, which hands every machine the controller's login; and the settings opened t
 the fleet's machines through the `fleet` port at the ask, and only for the rows that use them (a deploy that gives
 `repos`, and `settings`, the setting by the word's field `name`), any other row given the fleet unread, never one
 whose opt-in is off: the machines are every VM the fleet's pools hold at that ask, a half-made one included, never
-a document read earlier, since an unlisted request is admitted on that answer while its job acts later; that a job
-refuses a first list's `--repos` for a VM that exists by the time it runs is the card's that makes `deploy` a job kind.
+a document read earlier, since an unlisted request is admitted on that answer while its job acts later, and the
+job refuses a first list's `--repos` for a VM that exists by the time it runs (**The base's verbs as jobs**).
 Until the controller's fleet is opened (the service's `Fleet`, L46) the port takes the opt-in for on and every machine named for one the fleet
 holds, so such a request waits rather than passes. Each later operation on the list (releasing a machine, a credential, a device, a listed
 setting, the controller's upgrade or reboot) adds its row with the card that adds the operation. Jobs ask the list through their gate before they admit: the first

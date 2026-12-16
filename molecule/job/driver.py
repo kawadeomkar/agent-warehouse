@@ -158,6 +158,7 @@ def verify(container: str) -> dict[str, object]:
     said = json.loads(docker(container, PYTHON, "-I", f"{OPT}/service.py", user=names.SERVICE).splitlines()[-1])
     steps = {"holder": "started", "trier": "started", "trier gone": True, "holder alive": True, "cancel": True}
     steps |= {"holder gone": True, "killed gone": True, "killed runtime gone": True, "own inputs": "refused"}
+    steps |= {"deploy gone": True}
     for step, wanted in (steps | {"holder runtime": f"700 {names.JOB} tmpfs"}).items():
         if said.get(step) != wanted:
             failed.append(f"the service's {step}: {said.get(step)!r} {said.get('error', '')}".strip())
@@ -166,7 +167,7 @@ def verify(container: str) -> dict[str, object]:
     mode = docker(container, "stat", "-c", "%a %U %G", state)
     if mode != f"{starter.JOBS_MODE:o} {names.SERVICE} {names.JOB}":
         failed.append(f"the jobs' folder: {mode}")
-    if _listed(container, state) != {service.HOLDER, service.TRIER, service.OWN, service.KILLED}:
+    if _listed(container, state) != {service.HOLDER, service.TRIER, service.OWN, service.KILLED, service.DEPLOYER}:
         failed.append(f"the jobs' folder holds {sorted(_listed(container, state))}")
     for name, folder in (("holder", holder), ("killed job", killed)):
         if _listed(container, folder) != FOLDER:
@@ -199,6 +200,9 @@ def verify(container: str) -> dict[str, object]:
         unit = found.get("systemd")
         if not isinstance(unit, dict) or not isinstance(unit.get("result"), str):
             failed.append(f"the {name}'s record has no result of its unit's: {found}")
+    deployed = _json(container, f"{state}/{service.DEPLOYER}/{runs.RECORD}")
+    if deployed.get("outcome") != "failed" or "no host is opened" not in str(deployed.get("why")):
+        failed.append(f"the deploy's record: {deployed}")
     probes = [event.get("data") for event in _events(container, trier) if event.get("kind") == "probe"]
     probe = probes[0] if len(probes) == 1 and isinstance(probes[0], dict) else {}
     if probe.get("own_write") != work.DONE:

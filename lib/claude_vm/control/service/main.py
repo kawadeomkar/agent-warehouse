@@ -244,7 +244,7 @@ Granting = Callable[[str, Mapping[str, object]], "tuple[str, str] | None"]
 def granting() -> Mapping[str, Granting]:
     """Each kind's grant by its method (starter.Grants for that method alone): the kind's own, a sign-in's for its
     machine by its name."""
-    from claude_vm.control.job import github, github_app, github_manifest, images, status_read
+    from claude_vm.control.job import github, github_app, github_manifest, images, status_read, verbs
 
     return {
         names.START_SIGNIN: _signin_grant,
@@ -255,6 +255,7 @@ def granting() -> Mapping[str, Granting]:
         names.MAKE_GITHUB_APP: github_manifest.grant,
         names.BUILD_IMAGES: images.grant,
         names.COLLECT_IMAGES: images.grant,
+        names.DEPLOY: verbs.grant,
     }
 
 
@@ -321,7 +322,7 @@ def parts(
     folder under folder, started by units(grants) and done by the job's table (work), and the key files sent by send
     (the updater's request where None); nothing is started. Refused where an operation starts a kind the job's table
     has no work for or no grant is given for."""
-    from claude_vm.control.job import github, github_app, github_manifest, images, status_read
+    from claude_vm.control.job import github, github_app, github_manifest, images, status_read, verbs
     from claude_vm.control.job import main as job
     from claude_vm.control.service import (
         admission,
@@ -374,6 +375,7 @@ def parts(
             made.operation(kind, None, images.plan(kind, read.seeded), images.ARGUMENTS[kind])
             for kind in (names.BUILD_IMAGES, names.COLLECT_IMAGES)
         ),
+        held.then(verbs.operation(made, read.hosts)),
     )
     missing = sorted(set(made.plans) - set(job.WORK if work is None else work))
     if missing:

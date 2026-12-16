@@ -30,6 +30,7 @@ from claude_vm.schema.words import VERBS, Option, fate
 SECRET = "zqcannedsecret"
 RELEASE = "3.1.0"
 HOLDER = "0123456789abcdef"
+RESOURCE = "machine:alpha"
 METHODS = frozenset({"hello", "deploy", "locked", "lying", "factless", "broken", "exits", "opaque", "nan"})
 EVERY = api.Caller(METHODS)
 
@@ -39,11 +40,11 @@ async def _echo(arguments: Mapping[str, object], caller: api.Caller) -> object:
 
 
 async def _locked(arguments: Mapping[str, object], caller: api.Caller) -> object:
-    raise api.Refused("lock.held", holder=HOLDER)
+    raise api.Refused("lock.held", holder=HOLDER, resource=RESOURCE)
 
 
 async def _lying(arguments: Mapping[str, object], caller: api.Caller) -> object:
-    raise api.Refused("lock.held", holder=HOLDER, said=SECRET)
+    raise api.Refused("lock.held", holder=HOLDER, resource=RESOURCE, said=SECRET)
 
 
 async def _factless(arguments: Mapping[str, object], caller: api.Caller) -> object:
@@ -155,7 +156,7 @@ async def test_each_refusal_is_a_code_of_the_table_said_by_the_table(line: bytes
     assert isinstance(error, dict)
     assert error["data"]["code"] == code
     assert code in served.errors
-    facts = {"holder": HOLDER} if code == "lock.held" else {}
+    facts = {"holder": HOLDER, "resource": RESOURCE} if code == "lock.held" else {}
     assert error == served.error(code, facts)
 
 

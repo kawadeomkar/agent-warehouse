@@ -36,7 +36,7 @@ from claude_vm.control.service import admission, api
 from claude_vm.control.service.admission import Kind
 from claude_vm.control.service.api import ARGUMENTS, LIVE, Error, Refused
 from claude_vm.fleet import files
-from claude_vm.fleet.secrets import AT, KINDS
+from claude_vm.fleet.secrets import AT, KINDS, ROWS
 from claude_vm.schema import patterns
 from claude_vm.secret import Secret
 
@@ -205,6 +205,7 @@ GRANTS: Final[Mapping[str, Allowed]] = MappingProxyType(
         ),
         names.BUILD_IMAGES: Allowed(frozenset({store.CHANGE_TOKEN}), agent=True),
         names.COLLECT_IMAGES: Allowed(frozenset({store.CHANGE_TOKEN}), every_host=True),
+        names.DEPLOY: Allowed(frozenset(row.name for row in ROWS), agent=True),
     }
 )
 

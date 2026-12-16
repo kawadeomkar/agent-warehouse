@@ -23,7 +23,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Final, Protocol
 
 from claude_vm.control import names
-from claude_vm.control.job import github, github_app, github_manifest, images, signin, status_read, units
+from claude_vm.control.job import github, github_app, github_manifest, images, signin, status_read, units, verbs
 from claude_vm.control.service.jobs import EVENTS, INPUTS, RECORD_MOST
 from claude_vm.runs import children
 from claude_vm.runs import job as runs
@@ -131,6 +131,11 @@ class Context:
     @property
     def arguments(self) -> Mapping[str, object]:
         return self._job.arguments
+
+    @property
+    def approved(self) -> tuple[str, ...]:
+        """The names of the machines the approval that admitted the job named; none where no approval did."""
+        return self._job.approved
 
     @property
     def home(self) -> str:
@@ -285,6 +290,7 @@ class Job:
         self.id = ""
         self.method = ""
         self.arguments: Mapping[str, object] = {}
+        self.approved: tuple[str, ...] = ()
         self.record: dict[str, object] = {}
         self.children: list[Child] = []
         self.runs: list[runs.Job] = []
@@ -374,6 +380,9 @@ class Job:
         if not isinstance(method, str) or not isinstance(arguments, dict):
             raise Refused(f"Job {job}'s inputs name no method and its arguments.")
         self.id, self.method, self.arguments = job, method, arguments
+        machines = inputs.get("machines")
+        listed = machines if isinstance(machines, list) else []
+        self.approved = tuple(str(one["name"]) for one in listed if isinstance(one, dict) and "name" in one)
 
     def _result(self) -> int:
         flags = os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
@@ -753,8 +762,8 @@ def _private(path: str) -> None:
 class Reach(Protocol):
     """One reach for every kind of job that reaches a machine or a host (§16.11): a machine by its identity, refused
     where name is given and is not that machine's, as a layer-2 step context for the job and a base run of its own; the
-    running machines; the fleet's github_login_scopes and github_app; and the hosts a job of the images opens, its own
-    (host) or every one (None)."""
+    running machines; the fleet's github_login_scopes and github_app; the hosts a job of the images opens, its own
+    (host) or every one (None); and the host a verb's run opens."""
 
     async def machine(self, ctx: Context, identity: str, name: str | None = None) -> Step: ...
 
@@ -765,6 +774,12 @@ class Reach(Protocol):
     async def opted(self, ctx: Context) -> bool: ...
 
     async def hosts(self, ctx: Context, host: str | None) -> Sequence[images.Opened]: ...
+
+    async def opened(self, ctx: Context, host: str, words: Sequence[str]) -> images.Opened:
+        """host opened for one run of a verb (control/job/verbs.py), as a computer opens it for a run with the run's
+        --set words (words), its secrets the job's grant's, and the engine's run it works under, whose events the kind
+        listens to itself."""
+        ...
 
 
 async def unreached(ctx: Context, identity: str, name: str | None = None) -> Step:
@@ -785,6 +800,7 @@ def works(reach: Reach | None = None) -> Mapping[str, Work]:
                 names.READ_STATUS: status_read.work(),
                 names.BUILD_IMAGES: images.Build(),
                 names.COLLECT_IMAGES: images.Collect(),
+                names.DEPLOY: verbs.Deploy(),
             }
         )
 
@@ -800,6 +816,7 @@ def works(reach: Reach | None = None) -> Mapping[str, Work]:
             names.READ_STATUS: status_read.work(),
             names.BUILD_IMAGES: images.Build(hosts=reach.hosts),
             names.COLLECT_IMAGES: images.Collect(hosts=reach.hosts),
+            names.DEPLOY: verbs.Deploy(opened=reach.opened, opted=reach.opted),
         }
     )
 
