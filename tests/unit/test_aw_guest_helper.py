@@ -55,7 +55,7 @@ from harness import REPO, _json_lines
 from test_status_vms import CASES, EDITORS, _calls, _files, _vms
 
 from claude_vm.fleet import paths
-from claude_vm.guest import bundle
+from claude_vm.guest import bundle, reader
 from claude_vm.runs import job as jobs
 from claude_vm.ssh import runner
 from claude_vm.status import reach
@@ -98,6 +98,11 @@ STARTERS = (
 # network. On a lane: docker pull python:3.10-slim.
 FLOOR = (3, 10)
 IMAGE = "python:3.10-slim"
+# The installed program run on the floor from its text on standard input, framed by its length, its entry after it.
+LOADED = (
+    "import sys; b = sys.stdin.buffer; n = int(b.readline()); "
+    "exec(compile(b.read(n), 'installed', 'exec'), {'__name__': '__main__'})"
+)
 VERBS_SAID = (
     "the verbs are base-read, claude_config_carry, claude_config_info, claude_sessions_copy, claude_sessions_info, "
     "clones, export, git_checkouts_info, git_sync_apply, git_sync_info, keylines-connection, keylines-files, "
@@ -730,6 +735,30 @@ def test_the_helper_runs_on_python_3_10(tmp_path) -> None:
     refused = _ran(on_floor, bundle.script(["nosuch"], {}).encode() + b"\nnever said = (\n", env)
     assert (refused.returncode, refused.stdout) == (2, STARTED)
     assert refused.stderr.decode() == f'helper: no verb "nosuch": {VERBS_SAID}\n'
+
+
+def test_the_held_probe_runs_on_python_3_10(tmp_path) -> None:
+    """Card L14: helper/held.py, which bundle.sources leaves out, run on the floor both ways a reader's key runs it:
+    the pinned script through an adopted machine's gate, and the installed program given the sudoers rule's words, its
+    text sent ahead of its entry (LOADED), since no file reaches the floor's container and it is past an argument's
+    length. Each takes one input whole and refuses one with nothing read: four starts, since a name past 3.10 in
+    held.py's read, its refusal, the gate's frame or the installed program's held road each fails only its own."""
+    floor, env = _floor_python(tmp_path / "empty")
+    account = "nobody" if env is None else pwd.getpwuid(os.getuid()).pw_name
+    words = [account, "/nonexistent/projects"]
+    gate = [*floor, "-I", "-B", "-c", reader.code([bundle.pinned_digest()]), *words]
+    program = [*floor, "-I", "-B", "-c", LOADED, "probe", *words]
+    text = bundle.installed().encode()
+    installed = f"{len(text)}\n".encode() + text
+    taken = {"upgrades": False, "timeout": 1}
+    for argv, ahead, first in ((gate, b"", []), (program, installed, [{"helper": "started"}])):
+        take, refuse = (reader.sent(asked, gate=argv is gate).encode() for asked in (taken, {"user": "root"}))
+        ran = _ran(argv, ahead + take, env)
+        assert ran.returncode == 0, ran.stderr.decode()[-3000:]
+        lines = [json.loads(line) for line in ran.stdout.decode().splitlines()]
+        assert lines[: len(first) + 1] == [*first, {"started": True}] and set(lines[-1]) == {"user", "root"}, lines
+        refused = _ran(argv, ahead + refuse, env)
+        assert (refused.returncode, refused.stderr.decode()) == (2, "helper: probe: refused: it takes no user\n")
 
 
 # The oldest Python ast.parse's feature_version holds: the script's own lines, read before any source is compiled, parse

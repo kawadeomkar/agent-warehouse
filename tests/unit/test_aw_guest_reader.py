@@ -81,6 +81,8 @@ def test_the_held_probe_s_fixed_table_is_status_s_own() -> None:
     # The whole run's bound is past the probe's longest read, apt's upgrades at four times the longest timeout.
     assert held.RUN_MOST > held.TIMEOUT[1] * 4 + 1
     assert (held.ACCOUNT.pattern, held.FOLDER.pattern) == (reader.WORD.pattern, reader.FOLDER.pattern)
+    # One limit, X23b's, for the gate's read, the installed program's and the held probe's: 0 would set no alarm.
+    assert 0 < bundle.INSTALLED_SECONDS == reader.SECONDS == held.SECONDS
 
 
 REFUSALS = [

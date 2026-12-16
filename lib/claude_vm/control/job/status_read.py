@@ -1,7 +1,7 @@
 """The status read job, names.READ_STATUS (card L14): granted each host's audit token and the probe key alone, its key
 in an ssh-agent that is its own child, each host read by a child (cli/status_given.py) whose standard input carries its
-settings and token, killed by its session at the deadline, each document written into the job's folder by atomic
-replace and said by an event; and the service's side of it: its row, its lock, its grant and its documents (§16.11).
+settings and token, killed by its session at the deadline, each host's document, or its unread line, written into the
+job's folder by atomic replace and said by an event; and the service's side: its row, its operation (§16.11).
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ import re
 import signal
 import stat
 import sys
-from collections.abc import Callable, Coroutine, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Coroutine, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
@@ -52,9 +52,14 @@ SETTINGS_MOST: Final = 1 << 22
 DOCUMENT: Final = re.compile(r"status-([a-z0-9][a-z0-9-]{0,30})\.json")
 DOCUMENT_MOST: Final = 1 << 24
 REFUSED: Final = "refused"
+COMMAND: Final = "command"
 REFUSED_MOST: Final = 400
+UNREAD: Final = "unread"
+PROXMOX: Final = "proxmox"
 CHILD: Final = (sys.executable, "-I", "-m", "claude_vm.cli.status_given")
 PLAN: Final = jobs.Plan(lambda _given: {RESOURCE: jobs.Mode.EXCLUSIVE}, lambda _given: STAGES)
+
+Fresh = Callable[[], Awaitable[Mapping[str, Mapping[str, object]]]]
 
 
 class Refused(Exception):
@@ -78,18 +83,18 @@ def arguments(hosts: Mapping[str, Mapping[str, object]], deadline: float = DEADL
     return {SETTINGS: json.dumps(said, sort_keys=True, separators=(",", ":"), allow_nan=False)}
 
 
-def operation(made: jobs.Jobs) -> api.Operation:
-    """names.READ_STATUS as the service serves it: made's job-starting operation under PLAN, taking SETTINGS too."""
+def operation(made: jobs.Jobs, fresh: Fresh, deadline: float = DEADLINE) -> api.Operation:
+    """names.READ_STATUS as the service serves it: made's job-starting operation under PLAN, each read it starts, the
+    scheduler's row's or an asker's, given SETTINGS of each host's settings as fresh works them out at that ask, never
+    a row's or an asker's."""
     served = made.operation(names.READ_STATUS, None, PLAN)
-    return dataclasses.replace(served, own={**served.own, SETTINGS: api.Own("value", _taken, True)})
 
+    async def asked(given: Mapping[str, object], caller: api.Caller) -> object:
+        if given.get(jobs.VALIDATE_ONLY) is True:
+            return await served.handler(given, caller)
+        return await served.handler({**given, **arguments(await fresh(), deadline)}, caller)
 
-def _taken(text: str) -> bool:
-    try:
-        _hosts({SETTINGS: text})
-    except Refused:
-        return False
-    return True
+    return dataclasses.replace(served, handler=asked)
 
 
 def _hosts(given: Mapping[str, object]) -> tuple[dict[str, Mapping[str, Any]], float]:
@@ -136,6 +141,21 @@ async def _ended(process: asyncio.subprocess.Process) -> None:
     await process.wait()
 
 
+def unread(text: str, command: str = "") -> dict[str, object]:
+    """A host's report in status --json's shape where it was not read: its one unread line about its Proxmox host, as
+    status says one whose API did not answer, with command, the one that reads it instead where there is one."""
+    item = {"level": UNREAD, "vm": PROXMOX, "source": "status", "subject": PROXMOX, "text": text, "command": command}
+    counts = {"unread": 1, "problem": 0, "todo": 0}
+    return {"exit": 2, "proxmox": {UNREAD: text}, "vms": [], "attention": [item], "counts": counts}
+
+
+def _unread(ctx: Context, host: str, why: str, command: str = "") -> bool:
+    body = {"format": FORMAT, "host": host, "read_at": None, "report": unread(why, command)}
+    ctx.write(document(host), json.dumps(body, sort_keys=True))
+    ctx.emit(NOT_LANDED, None, why, host=host, document=document(host), command=command)
+    return False
+
+
 async def _read(
     ctx: Context, child: Sequence[str], host: str, settings: Mapping[str, Any], token: str | None, deadline: float
 ) -> bool:
@@ -146,7 +166,7 @@ async def _read(
     assert process.stdin is not None and process.stdout is not None
     stdin, stdout = process.stdin, process.stdout
 
-    refused: list[str] = []
+    refused: list[tuple[str, str]] = []
 
     async def lines() -> dict[str, Any] | None:
         stdin.write(json.dumps(said).encode())
@@ -161,7 +181,9 @@ async def _read(
             if isinstance(found, dict) and isinstance(found.get("end"), dict):
                 end = found["end"]
             elif isinstance(found, dict) and isinstance(found.get(REFUSED), str):
-                refused.append(one_line(found[REFUSED], REFUSED_MOST))
+                command = found.get(COMMAND)
+                named = one_line(command, REFUSED_MOST) if isinstance(command, str) else ""
+                refused.append((one_line(found[REFUSED], REFUSED_MOST), named))
         await process.wait()
         return end
 
@@ -170,12 +192,11 @@ async def _read(
     except (TimeoutError, OSError, ValueError, asyncio.LimitOverrunError) as error:
         await _ended(process)
         why = f"it took longer than {deadline:g} s" if isinstance(error, TimeoutError) else type(error).__name__
-        ctx.emit(NOT_LANDED, None, why, host=host)
-        return False
+        return _unread(ctx, host, f"not read: {why}")
     if end is None or not isinstance(end.get("report"), dict):
-        why = refused[-1] if refused else f"its read ended with exit {process.returncode} and no report"
-        ctx.emit(NOT_LANDED, None, why, host=host)
-        return False
+        if refused:
+            return _unread(ctx, host, *refused[-1])
+        return _unread(ctx, host, f"not read: its read ended with exit {process.returncode} and no report")
     body = {"format": FORMAT, "host": host, "read_at": end.get("done_at"), "report": end["report"]}
     ctx.write(document(host), json.dumps(body, sort_keys=True))
     ctx.emit(LANDED, None, "", host=host, document=document(host))
@@ -183,7 +204,8 @@ async def _read(
 
 
 def work(child: Sequence[str] = CHILD) -> Callable[[Context], Coroutine[Any, Any, str]]:
-    """The read job's work, each host's read run by child: succeeded once every host's document landed."""
+    """The read job's work, each host's read run by child: succeeded where at least one host's read landed, a host not
+    read its unread line; failed where none did."""
 
     async def read(ctx: Context) -> str:
         import asyncio
@@ -208,21 +230,20 @@ def work(child: Sequence[str] = CHILD) -> Callable[[Context], Coroutine[Any, Any
             await _ended(agent)
             if os.path.lexists(socket):
                 os.unlink(socket)
-        return "succeeded" if all(landed) else "failed"
+        return "succeeded" if any(landed) else "failed"
 
     return read
 
 
-async def put(scheduler: Scheduler, given: Mapping[str, object], now: int, period: int = PERIOD) -> bool:
-    """The read job's row put where it is missing or its arguments or period changed, due now; else left as it is,
-    its due run kept: whether it was put."""
+async def put(scheduler: Scheduler, now: int, period: int = PERIOD) -> bool:
+    """The read job's row, of no arguments (its operation works the settings out at each run), put where it is missing
+    or its period changed, due now; else left as it is, its due run kept: whether it was put."""
     import functools
 
-    said = json.dumps(dict(given), sort_keys=True, separators=(",", ":"), allow_nan=False)
     found = await scheduler.store.read(functools.partial(_row, ROW))
-    if found == (names.READ_STATUS, said, period):
+    if found == (names.READ_STATUS, "{}", period):
         return False
-    await scheduler.put(ROW, names.READ_STATUS, given, due_at=now, period=period)
+    await scheduler.put(ROW, names.READ_STATUS, {}, due_at=now, period=period)
     return True
 
 

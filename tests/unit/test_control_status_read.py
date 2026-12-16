@@ -6,11 +6,13 @@ its own child and gone with its socket once the job ends, and reads each host th
 carries the host's settings and token: the child's document is status --json's report, read from the fake through GET
 alone, each VM's unapplied change and the attention list's todos as status --json says them, since each VM of the pool
 is given its desired digest and one given none is not known; a host whose VMs are reached through it is refused in a
-line of its own, the read job taking no hop; a read past its deadline is killed with its whole session and one that
-ends with no report lands nothing, each said by an event. Its work writes no file of the job's own. The service's
-side: the row put only where it is missing or changed, a second read job refused by its lock while one runs, its grant
-the read's kind whatever its arguments, and the documents read from the job's folder as regular files whose host is
-their name's.
+line of its own, the read job taking no hop; a read past its deadline is killed with its whole session, and a host
+refused, or read with no report, is its document's one unread line, each said by an event; the job succeeds where one
+host landed a read and fails where none did. Its work writes no file of the job's own. Each read compares against the
+settings as they are when it starts: its operation works them out afresh, never from its row or its asker, and a
+Proxmox API that does not answer leaves the pool's names out. The service's side: the row put only where it is missing
+or changed, a second read job refused by its lock while one runs, its grant the read's kind whatever its arguments, and
+the documents read from the job's folder as regular files whose host is their name's.
 """
 
 from __future__ import annotations
@@ -41,11 +43,14 @@ from claude_vm.control.job import main, status_read
 from claude_vm.control.keys import service as keys_service
 from claude_vm.control.keys import store
 from claude_vm.control.names import Role
-from claude_vm.control.service import api, starter
-from claude_vm.fleet import paths, vaultkey
+from claude_vm.control.service import api, attention, jobs, starter
+from claude_vm.fleet import overrides, paths, vaultkey
+from claude_vm.pve.client import Proxmox
 from claude_vm.runs import job as runs
 from claude_vm.schema import patterns
 from claude_vm.secret import Secret
+from claude_vm.status import model
+from claude_vm.vendors import transport
 
 JOB = "0123456789abcdef"
 LIB = str(REPO / "lib")
@@ -174,17 +179,22 @@ async def test_a_host_s_read_lands_status_json_s_report_through_get_alone_and_le
     holder = Holder({store.PROBE_KEY: (short / "probe").read_text(), f"audit_token@{held.host}": token.reveal()})
     given = status_read.arguments({held.host: settings, "routed": routed})
     job, ctx = _context(tmp_path / "jobs", short, given, holder)
-    assert await status_read.work(_child(short))(ctx) == "failed"
+    assert await status_read.work(_child(short))(ctx) == "succeeded"
     _ended(job, short)
     assert sorted(holder.asked) == sorted([store.PROBE_KEY, f"audit_token@{held.host}", "audit_token@routed"])
-    assert sorted((kind, text, data["host"]) for kind, text, data in job.said) == [
-        (status_read.LANDED, "", held.host),
-        (status_read.NOT_LANDED, status_given.hopped(held.host), "routed"),
+    refusal = status_given.hopped(held.host)
+    assert sorted((kind, text, data["host"], data.get("command")) for kind, text, data in job.said) == [
+        (status_read.LANDED, "", held.host, None),
+        (status_read.NOT_LANDED, str(refusal), "routed", refusal.command),
     ]
+    documents = await status_read.Documents(tmp_path / "jobs").read(JOB)
+    assert documents["routed"] == status_read.unread(str(refusal), refusal.command)
+    [item] = attention.documented({"routed": documents["routed"]})
+    assert (item.line["level"], item.line["text"], item.line["command"]) == ("unread", str(refusal), refusal.command)
     assert (short / "seen").read_text().split()[:2] == (short / "probe.pub").read_text().split()[:2]
     decided = [json.loads(line) for line in (tmp_path / "fake" / "pve" / "decided.log").read_text().splitlines()]
     assert decided and {entry["method"] for entry in decided} == {"GET"}
-    document = (await status_read.Documents(tmp_path / "jobs").read(JOB))[held.host]
+    document = documents[held.host]
     assert isinstance(document, dict)
     report = _report(_aw(held, home, tmp_path, "--json", "--only", API_ONLY))
     assert set(document) == set(report)
@@ -195,6 +205,74 @@ async def test_a_host_s_read_lands_status_json_s_report_through_get_alone_and_le
     assert changed == ["beta"]
 
 
+@pytest.mark.anyio
+async def test_each_read_compares_against_the_settings_as_they_are_when_it_starts_never_its_row_s(
+    held, home, tmp_path, short, monkeypatch
+) -> None:
+    """The row is put once, and alpha's inputs change after it: the scheduler's next read says alpha changed since it
+    converged, and the read after its deploy says no; each job's settings are worked out as it starts, the row holds
+    none, and no job's arguments hold the token. Where the API does not answer, the settings still come, the pool's
+    names left out."""
+    where = paths.home(REPO)
+    key = vaultkey.open(where, key_file="", key_command=())
+    alpha, _, _ = FLEET_VMS
+    token = status_given.token(where, held.host, key)
+    holder = Holder({store.PROBE_KEY: (short / "probe").read_text(), f"audit_token@{held.host}": token.reveal()})
+
+    def settings() -> dict[str, Any]:
+        return status_given.settings(where, held.host, environ=os.environ, key=key)
+
+    async def fresh() -> Mapping[str, Mapping[str, object]]:
+        return {held.host: {**settings(), "opts": status_given.opts(str(tmp_path / "cache"), only=API_ONLY)}}
+
+    async def started(service: Any, at: int) -> tuple[str, dict[str, Any]]:
+        service.clock.at = at
+        assert await service.scheduler.tick(service.api) == [status_read.ROW]
+        [(job, said)] = await service.rows("SELECT id, arguments FROM jobs ORDER BY created_at DESC LIMIT 1")
+        assert token.reveal() not in str(said)
+        return str(job), json.loads(str(said))
+
+    async def read(service: Any, at: int) -> str:
+        job, given = await started(service, at)
+        folder = tmp_path / f"read-{at}"
+        ran, ctx = _context(folder, short, given, holder)
+        assert await status_read.work(_child(short))(ctx) == "succeeded"
+        _ended(ran, short)
+        service.units.end(job, "succeeded")
+        await service.until(job, "succeeded")
+        report = (await status_read.Documents(folder).read(JOB))[held.host]
+        assert isinstance(report, dict)
+        changed = [vm for vm, text, _ in _todos(report) if text == status_pool.CHANGED_SINCE.format(name=vm)]
+        [vm] = [vm for vm in report["vms"] if vm["name"] == "alpha"]
+        return f"{vm['unapplied']} {changed}"
+
+    before = settings()["pool"]["desired"]["alpha"]
+    recorded(held.base, [alpha], converged=before)
+    async with scheduled._service(tmp_path) as service:
+        service.api = api.Api("3.1.0", (status_read.operation(service.jobs, fresh), service.scheduler.operation()))
+        assert await status_read.put(service.scheduler, now=1000)
+        [(row,)] = await service.rows("SELECT arguments FROM schedules WHERE name = ?", status_read.ROW)
+        assert row == "{}"
+        first, given = await started(service, 1000)
+        assert json.loads(given[status_read.SETTINGS])["hosts"][held.host]["pool"]["desired"]["alpha"] == before
+        service.units.end(first, "succeeded")
+        await service.until(first, "succeeded")
+        digest = overrides.read(where, None).fleet.digest
+        overrides.set(where, "vm_extra_packages", ["ripgrep"], None, digest)
+        after = settings()["pool"]["desired"]["alpha"]
+        assert after != before
+        assert await read(service, 1000 + status_read.PERIOD) == "yes ['alpha']"
+        recorded(held.base, [alpha], converged=after)
+        assert await read(service, 1000 + 2 * status_read.PERIOD) == "no []"
+
+    def unanswered(self: Proxmox, pool: str) -> object:
+        raise transport.Unreachable("the API did not answer")
+
+    monkeypatch.setattr(Proxmox, "pool", unanswered)
+    given = settings()
+    assert set(given["pool"]["desired"]) == set(given["per_vm"])
+
+
 def test_the_child_takes_no_hop_and_says_a_vm_given_no_digest_is_not_known(monkeypatch) -> None:
     monkeypatch.setattr(status_given, "_addresses", lambda name: [str(name)])
     every = status_inputs.Opts(emit=True, json=True)
@@ -203,7 +281,7 @@ def test_the_child_takes_no_hop_and_says_a_vm_given_no_digest_is_not_known(monke
         config = {"fleet": {"route": setting}, "hop": {"name": "lab", "host": address}}
         with pytest.raises(status_given.Refused) as refused:
             status_given.hopless(config, opts)
-        assert str(refused.value) == status_given.hopped("lab")
+        assert (str(refused.value), refused.value.command) == (status_given.HOPPED.format(host="lab"), "aw status")
     for setting, address, opts in [("auto", "192.0.2.10", every), ("direct", "100.100.1.1", every),
                                  ("host", "100.100.1.1", api_only)]:  # fmt: skip
         config = {"fleet": {"route": setting}, "hop": {"name": "lab", "host": address}}
@@ -213,24 +291,31 @@ def test_the_child_takes_no_hop_and_says_a_vm_given_no_digest_is_not_known(monke
     pool.said, pool.host_flag, pool.desired = [], "", status_given.known({"alpha": "a" * 64})
     assert pool._unapplied("alpha", "a" * 64) == "no"
     assert pool._unapplied("delta", "b" * 64) == status_pool.NOT_KNOWN and pool.said == []
-    assert status_read.REFUSED == status_given.SAID
+    assert (status_read.REFUSED, status_read.COMMAND) == (status_given.SAID, status_given.COMMAND)
+    # A host not read is one unread line, as status says a Proxmox host whose API did not answer.
+    said = status_read.unread("not read: why", "aw status")
+    assert said["attention"] == [model._item("unread", "proxmox", "not read: why", "aw status")]
+    assert said["proxmox"] == {"unread": "not read: why"} and said["exit"] == 2
 
 
 @pytest.mark.anyio
-async def test_a_read_past_its_deadline_is_killed_with_its_session_and_the_work_writes_no_file_of_the_job_s(
+async def test_a_read_past_its_deadline_is_killed_with_its_session_a_host_not_read_is_its_line_and_none_read_fails(
     tmp_path, short
 ) -> None:
-    hosts = {"hung": {"opts": {}, STAND_IN: "hang"}, "mute": {"opts": {}, STAND_IN: "mute"}}
+    routed = {"opts": {}, "reach": {"ssh_args": ""}, "per_vm": {}, "listed": {"machines": []},
+              "fleet": {"route": "host"}, "hop": {"name": "lab", "host": "192.0.2.10"}}  # fmt: skip
+    hosts = {"hung": {"opts": {}, STAND_IN: "hang"}, "mute": {"opts": {}, STAND_IN: "mute"}, "routed": routed}
     holder = Holder({store.PROBE_KEY: (short / "probe").read_text()})
     job, ctx = _context(tmp_path / "jobs", short, status_read.arguments(hosts, deadline=1), holder)
     started = time.monotonic()
     assert await status_read.work(_child(short))(ctx) == "failed"
     assert time.monotonic() - started < 10
     _ended(job, short)
-    assert holder.asked == [store.PROBE_KEY, "audit_token@hung", "audit_token@mute"]
+    assert holder.asked == [store.PROBE_KEY, "audit_token@hung", "audit_token@mute", "audit_token@routed"]
     assert sorted((kind, data["host"], text) for kind, text, data in job.said) == [
-        (status_read.NOT_LANDED, "hung", "it took longer than 1 s"),
-        (status_read.NOT_LANDED, "mute", "its read ended with exit 4 and no report"),
+        (status_read.NOT_LANDED, "hung", "not read: it took longer than 1 s"),
+        (status_read.NOT_LANDED, "mute", "not read: its read ended with exit 4 and no report"),
+        (status_read.NOT_LANDED, "routed", str(status_given.hopped("lab"))),
     ]
     assert sorted(child.process.returncode for child in job.children)[0] == -signal.SIGKILL
     sleeper = int((short / "seen.sleeper").read_text())
@@ -242,7 +327,10 @@ async def test_a_read_past_its_deadline_is_killed_with_its_session_and_the_work_
         time.sleep(0.01)
     else:
         pytest.fail("the hung read's sleeper outlived its session's kill")
-    assert os.listdir(tmp_path / "jobs" / JOB) == []
+    documents = sorted(status_read.document(host) for host in hosts)
+    assert sorted(os.listdir(tmp_path / "jobs" / JOB)) == documents
+    found = await status_read.Documents(tmp_path / "jobs").read(JOB)
+    assert found["hung"] == status_read.unread("not read: it took longer than 1 s")
     assert main.NOT_WRITTEN == starter.UNIT
     job.folder = os.open(tmp_path / "jobs" / JOB, os.O_RDONLY | os.O_DIRECTORY)
     try:
@@ -252,34 +340,39 @@ async def test_a_read_past_its_deadline_is_killed_with_its_session_and_the_work_
         ctx.write("status-a.json", "{}")
     finally:
         os.close(job.folder)
-    assert os.listdir(tmp_path / "jobs" / JOB) == ["status-a.json"]
+    assert sorted(os.listdir(tmp_path / "jobs" / JOB)) == sorted([*documents, "status-a.json"])
 
 
 @pytest.mark.anyio
 async def test_the_row_is_put_where_changed_a_second_read_is_refused_by_the_lock_and_only_whole_documents_are_read(
     tmp_path,
 ) -> None:
-    given = status_read.arguments({"lab": {"opts": {}}})
+    hosts = {"lab": {"opts": {}}}
+    worked: list[int] = []
+
+    async def fresh() -> Mapping[str, Mapping[str, object]]:
+        worked.append(len(worked))
+        return hosts
+
     async with scheduled._service(tmp_path) as service:
-        service.api = api.Api("3.1.0", (status_read.operation(service.jobs), service.scheduler.operation()))
-        refused = [
-            await service.api.dispatch(api.Request(names.READ_STATUS, {**said, "request_id": "r0"}), READER)
-            for said in ({}, {status_read.SETTINGS: "[]"}, status_read.arguments({"../x": {}}))
-        ]
+        service.api = api.Api("3.1.0", (status_read.operation(service.jobs, fresh), service.scheduler.operation()))
+        asked = {**status_read.arguments({"../x": {}}), "request_id": "r0"}
+        refused = await service.api.dispatch(api.Request(names.READ_STATUS, asked), READER)
+        checked = {"request_id": "r1", jobs.VALIDATE_ONLY: True}
+        validated = await service.api.dispatch(api.Request(names.READ_STATUS, checked), READER)
         put = [
-            await status_read.put(service.scheduler, given, now=1000),
-            await status_read.put(service.scheduler, given, now=1000),
-            await status_read.put(service.scheduler, given, now=1000, period=status_read.WATCHED),
+            await status_read.put(service.scheduler, now=1000),
+            await status_read.put(service.scheduler, now=1000),
+            await status_read.put(service.scheduler, now=1000, period=status_read.WATCHED),
         ]
         assert await service.scheduler.tick(service.api) == [status_read.ROW]
-        (first,) = [str(row[0]) for row in await service.rows("SELECT id FROM jobs")]
-        second = await service.api.dispatch(api.Request(names.READ_STATUS, {**given, "request_id": "r2"}), READER)
+        [(first, arguments)] = [(str(row[0]), row[1]) for row in await service.rows("SELECT id, arguments FROM jobs")]
+        [(row,)] = await service.rows("SELECT arguments FROM schedules WHERE name = ?", status_read.ROW)
+        second = await service.api.dispatch(api.Request(names.READ_STATUS, {"request_id": "r2"}), READER)
         folder = service.units.folders[first]
-    assert put == [True, False, True]
-    assert [_code(reply) for reply in refused] == [
-        f"{names.READ_STATUS}.{status_read.SETTINGS}:type",
-        *[f"{names.READ_STATUS}.{status_read.SETTINGS}:value"] * 2,
-    ]
+    assert put == [True, False, True] and row == "{}"
+    assert _code(refused) == f"{names.READ_STATUS}:unknown" and "error" not in validated
+    assert json.loads(str(arguments)) == status_read.arguments(hosts) and worked == [0, 1]
     assert (_code(second), _code(second, "holder")) == ("lock.held", first)
     assert status_read.grant(names.READ_STATUS, {"anything": 1}) == (names.READ_STATUS, status_read.TARGET)
     assert status_read.grant("deploy", {}) is None and patterns.full("vm_name", status_read.TARGET)

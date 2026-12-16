@@ -28,10 +28,19 @@ BASE: Final = ("proxmox_template_vmid", "proxmox_template_name", "proxmox_node",
 STDIN_MOST: Final = 1 << 22
 REFUSED: Final = 3
 SAID: Final = "refused"
+COMMAND: Final = "command"
+HOPPED: Final = (
+    "not read: {host}'s VMs are reached through it, and the background read does not reach VMs through a Proxmox host"
+    " yet"
+)
 
 
 class Refused(Exception):
-    """What the child does not take, in one sentence."""
+    """What the child does not take, in one sentence, with the command that reads it instead where there is one."""
+
+    def __init__(self, text: str, command: str = "") -> None:
+        super().__init__(text)
+        self.command = command
 
 
 def settings(fleet: paths.Home, host: str, *, environ: Mapping[str, str], key: Secret) -> dict[str, object]:
@@ -85,11 +94,12 @@ def settings(fleet: paths.Home, host: str, *, environ: Mapping[str, str], key: S
 
 def _members(client: Any, pool: str) -> set[str]:
     from claude_vm.pve.client import ProxmoxError
+    from claude_vm.vendors.transport import TransportError
 
     try:
         with client:
             listed = client.pool(pool)
-    except (ProxmoxError, OSError, ValueError):
+    except (ProxmoxError, TransportError, OSError, ValueError):
         return set()
     return {member.name for member in listed.members if member.type == "qemu" and member.name}
 
@@ -185,17 +195,13 @@ def hopless(config: dict[str, Any], opts: status_inputs.Opts) -> None:
     if hop and setting != "direct" and model.status_needs_ssh(inputs.sections(opts.only)):
         if setting == "host" or route.route_rule(setting, _addresses(hop.get("host"))) == "host":
             flag = str((config.get("pool") or {}).get("host_flag") or "")
-            raise Refused(hopped(str(hop.get("name") or "the Proxmox host"), flag))
+            raise hopped(str(hop.get("name") or "the Proxmox host"), flag)
 
 
-def hopped(host: str, host_flag: str = "") -> str:
-    """The line a host whose VMs are reached through it is refused with, host_flag the host its status line names ("" in
-    a fleet of one host): the read job takes no hop."""
-    return said(
-        "not read: {host}'s VMs are reached through it, and the background read does not reach VMs through a Proxmox"
-        " host yet; at a computer, {status} does",
-        {"host": host, "status": Line("status", {}, host_flag=host_flag)},
-    )
+def hopped(host: str, host_flag: str = "") -> Refused:
+    """The refusal of a host whose VMs are reached through it, HOPPED's line, with the status a computer runs to read
+    it, host_flag the host that names ("" in a fleet of one host): the read job takes no hop."""
+    return Refused(HOPPED.format(host=host), said("{status}", {"status": Line("status", {}, host_flag=host_flag)}))
 
 
 def _addresses(name: object) -> list[str]:
@@ -210,7 +216,8 @@ def _addresses(name: object) -> list[str]:
 
 def main(stdin: Any = None, environ: Mapping[str, str] = os.environ) -> int:
     """The child: undumpable first, then its one document read whole, the engine run with --emit; REFUSED, said in one
-    JSON line of SAID's and on standard error, where the document is not one or its host is not read (hopless)."""
+    JSON line of SAID's (with COMMAND's) and on standard error, where the document is not one or its host is not read
+    (hopless)."""
     from claude_vm.fleet import vaultkey
     from claude_vm.status.engine import run
 
@@ -222,7 +229,7 @@ def main(stdin: Any = None, environ: Mapping[str, str] = os.environ) -> int:
         hopless(given, opts)
         reader = _pool(given, secret)
     except (Refused, vaultkey.Failed, KeyError, TypeError, ValueError) as error:
-        print(json.dumps({SAID: str(error)}), flush=True)
+        print(json.dumps({SAID: str(error), COMMAND: getattr(error, "command", "")}), flush=True)
         print(f"{MAIN}: {error}", file=sys.stderr)
         return REFUSED
     config = {**given, "password": lambda _machine="": ""}

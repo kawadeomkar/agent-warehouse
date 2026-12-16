@@ -253,10 +253,16 @@ name of `main.WRITTEN`'s form and never the job's record, events, inputs or unit
 standard input and output are pipes it holds (`start(..., piped=True)`).
 
 The status read job is `lib/claude_vm/control/job/status_read.py`, of kind `names.READ_STATUS` (card L14). Its row of
-the schedules is `ROW`, put by `put` only where it is missing or its arguments or period changed, since a put makes it
-due again; its operation (`operation(jobs)`) takes one argument of its own, `SETTINGS`, the JSON text of each host's
-settings as `lib/claude_vm/cli/status_given.py`'s `settings` gives them (no secret and no function in them) and its
-deadline; its plan holds one resource exclusive, so a second read is refused `lock.held` while one runs; and its grant
+the schedules is `ROW`, of no arguments, put by `put` only where it is missing or its period changed, since a put makes
+it due again. No read compares against settings or digests older than the read: its operation (`operation(jobs,
+fresh)`) gives every read it starts, the row's at each due time and an asker's alike, one argument, `SETTINGS`, the JSON
+text of each host's settings as `fresh` works them out at that ask (the service's assembly calls
+`lib/claude_vm/cli/status_given.py`'s `settings` for each host: no secret and no function in them) and its deadline,
+and takes none from the row or the asker; the scheduler's contract is unchanged, since a row's start is a dispatch of
+that operation (a start made again after a tick that failed, its settings changed meanwhile, is refused
+`request.reused`, and the row records the first start's job all the same, found by its `request_id`). The work itself cannot work them out: it holds neither the vault's key nor the VM user's password a
+digest may need. Its plan holds one resource exclusive, so a second read is refused `lock.held` while one runs; and its
+grant
 (`grant`, starter's `grants`) is its kind whatever its arguments, which the key holder's table allows the probe key and
 each host's audit token alone. The work asks for those, adds the key to an `ssh-agent -D` that is its own child, its
 socket in the job's home, and reads each host at once through a child (`status_given`), undumpable, whose standard input
@@ -265,11 +271,14 @@ job's key (guest/reader.py, [§16.10](10-guest.md)), with no ssh configuration b
 The job takes no hop through a Proxmox host: the child takes the service's out, and refuses a host whose VMs are
 reached through it (`vm_ssh_route`, under `auto` by the host's address as written) where the run reads them, in one
 line of its own (`status_given.hopped`), never dialling a VM directly. Each VM's `desired` digest is worked out on the
-service's side, by `settings`, for every VM of the host's pool, since a digest needs the vault; one the child was not
+service's side, by `settings`, for every VM of the host's pool, since a digest needs the vault; a pool the host's API
+did not list (any failure of the client, its transport's among them) leaves its names out, and one the child was not
 given is "not known", never a change to apply. A host's `end` line is written as `status-<host>.json`, said by a
-`status.landed` event; a read past the deadline is killed with its whole session and one that ends with no report lands
-nothing, each said by `status.unread`, with the child's own line where it refused; the job succeeds only where every
-host landed, and the agent is ended and its socket removed whatever happened. `Documents` reads a job's
+`status.landed` event. One host never fails another's read: a read past the deadline is killed with its whole session,
+and a host the child refused, or whose read ended with no report, is written as that host's document all the same, one
+unread line about its Proxmox host in status's shape (`unread`, with the command that reads it instead where there is
+one: `aw status`, for a host refused for its hop), said by `status.unread`; the job succeeds where at least one host's
+read landed and fails only where none did, and the agent is ended and its socket removed whatever happened. `Documents` reads a job's
 documents for the attention list, each a regular file opened with no link followed, whole and of its host
 (`tests/unit/test_control_status_read.py`). The service's assembly puts the operation, the grant, the row and
 `Documents` together.
