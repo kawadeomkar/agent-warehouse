@@ -242,6 +242,8 @@ def test_the_row_and_its_calls() -> None:
     assert {call.name for call in privileges.CONTROL_CALLS} == functions - {"_sent"}
 
 
-def test_with_no_terminal_control_asks_nothing(capsys) -> None:
+def test_with_no_terminal_control_asks_nothing_and_retire_is_not_built(capsys) -> None:
     status = control.control(None, address="192.0.2.20/24", gateway="192.0.2.1")
     assert (status, capsys.readouterr().err.strip()) == (1, control.NO_TERMINAL)
+    status = control.control(None, retire=True)
+    assert (status, capsys.readouterr().err.strip()) == (1, control.UNBUILT)
