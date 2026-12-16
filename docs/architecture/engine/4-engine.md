@@ -1219,9 +1219,10 @@ time, which emits no end: the finish ends them. A VM's end is taken back when it
 VM cut in a later link gets an end that agrees with the run's. A refusal of another computer's line under
 `machine_claims: refuse` at provision or configure offers the run's own line with `--take-over` (`claims.again` over
 the run's values), a bare deploy for a bare deploy, and a failure's line to run again is the run's own too, with no
-`--take-over` (`claims.rerun`: `NO_UUID`, `CHANGED`, `NO_RECAP`, `RUNS_UNREAD`, and `CLOUD_INIT`, whose bare deploy
-needs no provision line before it, `CLOUD_INIT_AGAIN`), with no `--remove-key` once that key was taken off, and a
-sentence after it naming the `--set` values it leaves out (`claims.given_again`); the window is `code`'s, which reads another computer's line only on
+`--take-over` (`claims.rerun`: `NO_UUID`, `CHANGED`, `NO_RECAP`, `RUNS_UNREAD`, `KEY_UNREAD`, `KEY_STAYED`, and
+`CLOUD_INIT`, whose bare deploy needs no provision line before it, `CLOUD_INIT_AGAIN`), with no `--remove-key` once that
+key was taken off, and a sentence after it naming the `--set` values it leaves out (`claims.given_again`); the window is
+`code`'s, which reads another computer's line only on
 a VM that runs, so a VM left stopped is said with `aw deploy <name> --start`, never `aw code <name> --take-over`, which
 cannot open it. A stop ends the chain at the link it reached, exiting 130; a VM failed at any link exits 2;
 a refusal before anything was sent exits 1. `tests/unit/test_aw_deploy.py` holds it: each `--only` form running its
@@ -1499,13 +1500,13 @@ reached, so that the live view draws no step to come that the run will never run
   prints one), `keylines.remove` takes it out of every file sshd reads for each of the machine's accounts, a VM's or
   an adopted machine's, before its system layer ([§16.10](10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2), "A person's keys" and "A machine's key lines";
   card J19): a key `vm_ssh_public_keys` lists, or one this computer's ssh offers, is refused by `deploy` before the
-  run, and again for each machine; the lines that hold it are read first (`keylines.holding`), before layer 1 is
-  decided on, and a file that cannot be read fails the machine with nothing changed; the removal takes it out of the
-  files that read listed, never asking sshd -T again; the lines it took out of each file are said, the default files'
-  sentence where sshd -T could not be asked, the program an `AuthorizedKeysCommand` names where it names one, and a
-  file left holding one fails the machine, its line to run again keeping `--remove-key`; a machine no line of which
-  holds it is said to hold none and goes on, nothing changed and layer 1 decided
-  as without the flag, since a machine may never have held the key of a computer that is lost.
+  run, and again for each machine; the lines that hold it are read first (`keylines.holding`), before layer 1 is decided
+  on, and a file that cannot be read fails the machine with nothing changed (`KEY_UNREAD`); the removal takes it out of
+  the files that read listed, never asking sshd -T again; the lines it took out of each file are said, the default
+  files' sentence where sshd -T could not be asked, the program an `AuthorizedKeysCommand` names where it names one, and
+  a file left holding one, or an account whose removal was refused, fails the machine (`KEY_STAYED`), its line to run
+  again keeping `--remove-key`; a machine no line of which holds it is said to hold none and goes on, nothing changed
+  and layer 1 decided as without the flag, since a machine may never have held the key of a computer that is lost.
 - **Layer 1 left out.** Once the VM is reached, `desired.decide`
   ([§16.10](10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2), "What a machine should be") says
   whether layer 1's child runs: it is left out, its steps drawn skipped and one line saying so, only where the run

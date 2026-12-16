@@ -196,7 +196,8 @@ NO_RECAP = (
 NO_HOME = "{name}: the home of its user {user} could not be read: {why}"
 KEY_TAKEN_OFF = "{name}: the key {fingerprint} was taken off its account{s} ({taken})."
 KEY_NOT_HELD = "{name}: no line of {files} holds the key {fingerprint}: there was nothing to take off."
-KEY_LEFT = "the key {fingerprint} was not taken out of every file sshd reads: {left}"
+KEY_STAYED = "{name}: the key {fingerprint} was not taken out of every file sshd reads: {left}; {line} tries it again."
+KEY_UNREAD = "{name}: {why}; {line} tries it again."
 LEFT_AS_IT_IS = (
     "{name}: layer 1 did not run: its settings and code are those it last converged to, and every state it keeps reads"
     " as that converge left it; {again} runs it"
@@ -685,7 +686,8 @@ class Configuring:
         except (layer1.Refused, keys.Refused, keylines.Refused) as refused:
             raise Failed(f"{self.name}: {one_line(str(refused), None)}") from None
         except keylines.Failed as failed:
-            raise Failed(f"{self.name}: {one_line(str(failed), None)}", own=True) from None
+            filled = {"name": self.name, "why": one_line(str(failed), None), "line": self.line()}
+            raise Failed(self.again(KEY_UNREAD, filled), own=True) from None
         except DigestMismatch as error:
             filled = {"name": self.name, "why": fleet.sentence(error), "line": self.line()}
             raise Failed(self.again(claims.CONTESTED, filled)) from None
@@ -1058,8 +1060,8 @@ class Configuring:
         """--remove-key's key taken out of the files _holding read for each of the VM's accounts (keylines.remove with
         that listing, never a second sshd -T), before its system layer: holds are each account's lines, the person's
         first where person is another account than reached (card F23). An account none of whose files holds the key is
-        passed over, and a VM none of whose accounts holds it goes on, said (K14c); keylines.Failed where a file's
-        lines stay."""
+        passed over, and a VM none of whose accounts holds it goes on, said (K14c); Failed (KEY_STAYED) where a file's
+        lines stay or an account's removal was refused."""
         if not holds:
             return
         accounts = [reached] if person is None or person is reached else [person, reached]
@@ -1071,16 +1073,20 @@ class Configuring:
             said += held.listed.said(self.name)
             if not held.lines:
                 continue
-            removed = await keylines.remove(
-                self.ctx.job,
-                account,
-                given=keylines.Given((self.plan.remove_key,)),
-                listed=held.listed,
-                name=self.name,
-                env=dict(self.host.environ),
-                password=self.password(),
-                become_exe=SUDO,
-            )
+            try:
+                removed = await keylines.remove(
+                    self.ctx.job,
+                    account,
+                    given=keylines.Given((self.plan.remove_key,)),
+                    listed=held.listed,
+                    name=self.name,
+                    env=dict(self.host.environ),
+                    password=self.password(),
+                    become_exe=SUDO,
+                )
+            except keylines.Refused as refused:
+                left.append(f"the key lines of {account.account} were not changed ({one_line(str(refused), None)})")
+                continue
             if isinstance(removed, keylines.NotReached):
                 left.append(f"the key lines of {account.account} were not changed as asked ({removed.why})")
                 continue
@@ -1108,7 +1114,7 @@ class Configuring:
         for line in dict.fromkeys(said):
             report.say(self.ctx, self.key, "configure", f"{self.name}: {line}.", "")
         if left:
-            raise keylines.Failed(KEY_LEFT.format(**filled, left="; ".join(left)))
+            raise Failed(self.again(KEY_STAYED, {**filled, "left": "; ".join(left), "line": self.line()}), own=True)
         self.key_removed = True
         self.step("key", "done")
 

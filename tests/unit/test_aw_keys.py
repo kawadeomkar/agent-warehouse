@@ -1181,8 +1181,8 @@ def test_a_listed_machine_s_key_is_taken_from_the_files_its_read_listed_and_a_li
     """Review 497 on F30's stand-in machine, listed, its sshd -T a stand-in that answers once and fails after: the key
     taken out of the very files holding read, a third file sshd names among them, and its AuthorizedKeysCommand said
     (H1, L6); a file that cannot be read fails the machine with nothing changed (M2: holding's Failed); and a file
-    left holding a line fails it, said, after what was taken, its line to run again keeping --remove-key (M2:
-    KEY_LEFT)."""
+    left holding a line fails it, said, after what was taken; each failure's end names its line to run again, keeping
+    --remove-key (M2; review 502's M1: KEY_UNREAD, KEY_STAYED)."""
     from test_aw_adopt import _fleet_id, _listed
     from test_aw_configure import _configured, _ends, _reports
 
@@ -1244,6 +1244,7 @@ def test_a_listed_machine_s_key_is_taken_from_the_files_its_read_listed_and_a_li
     done = run(D, defaults)
     assert done.outcome == "failed" and first.read_bytes() == before, _ends(heard)
     assert "authorized_keys2 (fifo) on pi could not be read" in _ends(heard)[-1][1], _ends(heard)
+    assert f"--only configure --remove-key {_fingerprint(D)} tries it again" in _ends(heard)[-1][1], _ends(heard)
     second.unlink()
     _owner_s(pi.home, FIRST[3:])
     first.write_bytes(before)
@@ -1253,7 +1254,7 @@ def test_a_listed_machine_s_key_is_taken_from_the_files_its_read_listed_and_a_li
     assert (first.read_bytes(), second.read_bytes()) == (b"".join(FIRST[3:]) + b"\n", b"".join(SECOND)), _ends(heard)
     left = f"the key {_fingerprint(D)} was not taken out of every file sshd reads: .ssh/authorized_keys2 on pi"
     assert left in _ends(heard)[-1][1] and "(hard-links)" in _ends(heard)[-1][1], _ends(heard)
-    assert configuring[-1].line().values["remove_key"] == _fingerprint(D)
+    assert f"--only configure --remove-key {_fingerprint(D)} tries it again" in _ends(heard)[-1][1], _ends(heard)
 
 
 @pytest.fixture

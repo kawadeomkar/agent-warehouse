@@ -504,7 +504,9 @@ def test_an_automation_account_is_cloud_init_s_and_layer_1_s_login_and_the_perso
     records it; a run whose setting names another account than the record is refused, naming both (review 357's H2);
     configure's layer 1 logs in as it, and layer 2's steps, the VPN's join, the home and the alias as vm_user (H5); and
     --remove-key reads each account, the person's first, and takes the key off each that holds it, a VM neither of
-    whose accounts holds it going on, said (K14c)."""
+    whose accounts holds it going on, said with what its listing says (K14c; review 502's L1); and a removal refused
+    at the second account fails the VM, saying what was taken from the first and the line to run again (review 502's
+    L2 and M1)."""
     where = paths.home(REPO)
     digest = overrides.set(where, "vm_automation_user", "aw", None, overrides.read(where, None).fleet.digest)
     machine = made.stand_in("m0", FIRST)
@@ -517,6 +519,11 @@ def test_an_automation_account_is_cloud_init_s_and_layer_1_s_login_and_the_perso
     aliased: list[str] = []
     holders: set[str] = set()
     taken: list[str] = []
+    refusing: set[str] = set()
+    nothing = (
+        "this computer's ssh offers delta the identities ssh -G names for it, so this run cannot tell that no key to"
+        " remove is its own: nothing was removed"
+    )
 
     async def steps(self, reached, done) -> None:
         ran.append((reached.account, tuple(each.name for each in done)))
@@ -529,9 +536,12 @@ def test_an_automation_account_is_cloud_init_s_and_layer_1_s_login_and_the_perso
         word = ".ssh/authorized_keys"
         line = keylines.KeyLine(word, 1, fingerprint, False, None, None, False)
         lines = (line,) if target.account in holders else ()
-        return keylines.Holding(fingerprint, keylines.Listed((keylines.File(word, "read"),), lines, keylines.SSHD, ()))
+        listed = keylines.Listed((keylines.File(word, "read"),), lines, keylines.DEFAULTED, (), command=True)
+        return keylines.Holding(fingerprint, listed)
 
     async def remove(job, target, *, given, **more):
+        if target.account in refusing:
+            raise keylines.Refused(nothing)
         return keylines.Removed((keylines.File(".ssh/authorized_keys", "removed", count=1),), keylines.SSHD)
 
     monkeypatch.setattr(configure.Configuring, "_steps", steps)
@@ -552,6 +562,9 @@ def test_an_automation_account_is_cloud_init_s_and_layer_1_s_login_and_the_perso
     [done] = _configured(("delta",), plan, job)
     assert done.outcome == "succeeded" and taken == ["dev", "aw"], _reports(heard)
     assert any(f"holds the key {REMOVED}: there was nothing to take off" in text for text in _reports(heard))
+    defaulted = keylines.DEFAULTS_ONLY.format(files=" and ".join(keylines.DEFAULT), name="delta")
+    for sentence in (defaulted, keylines.COMMAND.format(name="delta")):
+        assert f"delta: {sentence}." in _reports(heard), _reports(heard)
     holders.add("aw")
     calls, played = len(machine.calls()), len(swapped.calls)
     ran.clear()
@@ -564,6 +577,28 @@ def test_an_automation_account_is_cloud_init_s_and_layer_1_s_login_and_the_perso
     assert [who for who, _ in ran] == ["dev", "dev", "dev"] and aliased == ["dev"]
     logins = _logins(machine, calls)
     assert {who for who, words in logins if "getent passwd dev" in words} == {"dev"}
+    # A fourth configure, for the one fault only it catches: a Refused at the second account's removal leaving the
+    # loop unsaid after the first account's line was taken (review 502's L2, probe P2).
+    holders.add("dev")
+    refusing.add("aw")
+    heard.clear()
+    [done] = _configured(("delta",), plan, job)
+    assert done.outcome == "failed" and taken[-2:] == ["dev", "aw"], _ends(heard)
+    assert any(f"the key {REMOVED} was taken off its accounts (1 line" in text for text in _reports(heard))
+    stayed = f"the key lines of aw were not changed ({nothing})"
+    assert stayed in _ends(heard)[-1][1] and f"--remove-key {REMOVED} tries it again" in _ends(heard)[-1][1]
+
+
+def test_no_sentence_of_configure_s_shares_a_name_with_another_of_deploy_s() -> None:
+    """deploy.py imports configure, so a sentence name both define reads as one sentence where it is two: configure's
+    key line left is KEY_STAYED, never J8's KEY_LEFT (review 502's L3)."""
+
+    def sentences(module) -> dict[str, str]:
+        found = vars(module).items()
+        return {name: value for name, value in found if name.isupper() and isinstance(value, str) and " " in value}
+
+    ours, theirs = sentences(configure), sentences(deploy)
+    assert not [name for name in ours.keys() & theirs.keys() if ours[name] != theirs[name]]
 
 
 def _vm_password(value: str, name: str = "vm_password") -> None:
