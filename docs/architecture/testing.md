@@ -731,14 +731,23 @@ The `controller` scenario converges the add-on's role, `roles/controller/`, on a
 prepare lays a release there with `molecule/controller/driver.py`: this checkout's interpreter as the release's
 environment with the packages the add-on's programs import, its `lib/` and its signers file, and the agents' bridge as
 an empty bridge. The converge runs the role as the computer runs it, and the idempotence step runs it again unchanged.
-`verify.yml` runs the driver's checks as root: each account, group and member as `names.py` gives them; each folder's,
-the tree's and each file's owner and mode, nothing of the tree writable by another; each unit file equal to
-`install.units`; each started unit active and each socket at its owner and mode; the firewall's table loaded with
-`nftables.service` not enabled; `arp_ignore` on the bridge. Then live: the updater, asked as the service's account,
-writes the bridge's key line into the file `sshd` reads, its check read from the tree; `ssh` as the bridge's account is
-admitted by the real `sshd` and root is refused by the updater; emptied, the file refuses the same key; the key holder
-answers `status` to the service's account; and the service, killed past its start limit until both sockets are failed,
-is brought back by the kick alone (X31).
+The side effect is a run that stops part way (review 523's M1): with `sshd` holding a drop-in of a release before and a
+drop-in sorting first that sets a look-up program, a run naming the owner's interface writes its files and stops at its
+`sshd` assert; that drop-in removed, each unit file and the ARP setting left as a stop after their writes leaves them,
+the next run writes nothing new yet must apply all of it. `verify.yml` runs the driver's checks as root: each account,
+group and member as `names.py` gives them; each folder's, the tree's and each file's owner and mode, nothing of the tree
+writable by another; each unit file equal to `install.units`; each started unit and OpenSSH's agent active and each
+socket at its owner and mode; the firewall's table loaded with the owner's interface and `nftables.service` not enabled;
+systemd holding no older text of a unit and each release service started after its unit's write; `arp_ignore` on the
+bridge; X10's F lists in what `sshd -T -C` applies to the bridge's and the jump's accounts. Then live: the updater,
+asked as the service's account, writes the bridge's key line into the file `sshd` reads, its check read from the tree;
+`ssh` as the bridge's account is admitted by the real `sshd` and its forced program ends 0 with a JSON-RPC 2.0 line, the
+service's refusal of a device no store holds (the attach itself is the live tries'); root is refused by the updater;
+emptied, the file refuses the same key; polkit lets the service's account stop a job's unit and refuses its restart, a
+stop of another unit or of an instance out of form, and a job's stop; a job's account writes neither the key holder's
+state nor the jobs' folder, and the updater refuses a check from a tree its group can write; the key holder answers
+`status` to the service's account; and the service, killed past its start limit until both sockets are failed, is
+brought back by the kick alone (X31).
 
 ## 11.4 The fakes — `tests/molecule/`
 

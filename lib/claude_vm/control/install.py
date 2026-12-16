@@ -221,10 +221,16 @@ def polkit() -> str:
     )
 
 
+def arp(bridge: str) -> tuple[str, str]:
+    """The key, in sysctl's slash form that keeps a VLAN interface's dot, and the value of the agents' bridge's ARP
+    setting: no answer for an address of another interface (an inet table cannot filter ARP)."""
+    return f"net/ipv4/conf/{bridge}/arp_ignore", "1"
+
+
 def sysctl(bridge: str) -> str:
-    """names.SYSCTL's text: no ARP answer on the agents' bridge for an address of another interface (an inet table
-    cannot filter ARP)."""
-    return f"net/ipv4/conf/{bridge}/arp_ignore = 1\n"
+    """names.SYSCTL's text: the agents' bridge's ARP setting."""
+    key, value = arp(bridge)
+    return f"{key} = {value}\n"
 
 
 def _file(path: str, content: str, mode: int = FILE, validate: str = "") -> dict[str, str]:
@@ -346,6 +352,7 @@ def units(release: str, name: str, systemd: int) -> dict[str, str]:
             "Description=agent-warehouse: the key holder\n"
             f"Wants={names.SSH_AGENT_UNIT}\n"
             f"After={names.SSH_AGENT_UNIT}\n"
+            f"PartOf={names.SSH_AGENT_UNIT}\n"
             f"{_limits()}\n"
             "[Service]\n"
             "Type=notify\n"
@@ -447,6 +454,7 @@ def plan(
     """The whole install for release on the control VM named name, its agents' bridge agents and the owner's interface
     owner, sshd listening on listen, under systemd's version systemd, on distribution's release codename: what the role
     applies, as plain data."""
+    key, value = arp(agents)
     return {
         "repositories": repositories(distribution, codename),
         "packages": [*PACKAGES, "tailscale", "gh"],
@@ -466,8 +474,8 @@ def plan(
         "key_files": {names.BRIDGE: names.AUTHORIZED_KEYS, names.JUMP: names.JUMP_AUTHORIZED_KEYS},
         "admin": names.ROOT,
         "drop_in": names.SSHD_DROP_IN,
-        "firewall": {"path": names.FIREWALL, "unit": names.FIREWALL_UNIT},
-        "sysctl": names.SYSCTL,
+        "firewall": {"path": names.FIREWALL, "unit": names.FIREWALL_UNIT, "family": "inet", "table": names.TABLE},
+        "sysctl": {"path": names.SYSCTL, "key": key, "value": value},
         "current": names.CURRENT,
         "release": release_folder(release),
     }

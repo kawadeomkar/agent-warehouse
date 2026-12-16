@@ -9,10 +9,13 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import socket
+import subprocess
 import tempfile
 import threading
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
@@ -171,10 +174,17 @@ def test_the_tree_holds_what_the_updater_s_check_reads_each_folder_down_to_it() 
 def test_sshd_reads_each_account_s_key_file_and_runs_no_look_up_program() -> None:
     lines = _lines(install.drop_in(["100.64.0.1"]))
     assert "AuthorizedKeysCommand" not in "".join(lines)
-    assert lines[0] == "ListenAddress 100.64.0.1" and lines[-1] == "Match all"
+    assert lines[-1] == "Match all"
     bridge, jump = lines.index(f"Match User {names.BRIDGE}"), lines.index(f"Match User {names.JUMP}")
-    # X10's F lists (review 517's M1), line by line: the bridge forwards nothing and opens no terminal; the jump
-    # forwards local TCP alone and opens no session.
+    # X10's F lists (review 517's M1, 523's L2), line by line: no password and a dead connection dropped in 45 s; the
+    # bridge forwards nothing and opens no terminal; the jump forwards local TCP alone and opens no session.
+    assert lines[:bridge] == [
+        "ListenAddress 100.64.0.1",
+        "PasswordAuthentication no",
+        "KbdInteractiveAuthentication no",
+        "ClientAliveInterval 15",
+        "ClientAliveCountMax 3",
+    ]
     assert [line.strip() for line in lines[bridge + 1 : jump]] == [
         f"AuthorizedKeysFile {names.AUTHORIZED_KEYS}",
         "AuthenticationMethods publickey",
@@ -203,6 +213,11 @@ def test_the_files_are_the_upkeep_s_and_an_interface_out_of_form_is_refused() ->
     assert files[names.NEEDRESTART]["content"] == upkeep.needrestart()
     assert files[names.SYSCTL]["content"] == "net/ipv4/conf/vmbr1/arp_ignore = 1\n"
     assert install.sysctl("vmbr1.20") == "net/ipv4/conf/vmbr1.20/arp_ignore = 1\n"
+    assert install.plan(RELEASE, NAME, "vmbr1.20")["sysctl"] == {
+        "path": names.SYSCTL,
+        "key": "net/ipv4/conf/vmbr1.20/arp_ignore",
+        "value": "1",
+    }
     assert files[names.BRIDGE_COMMAND]["mode"] == "0755"
     assert files[names.SSHD_DROP_IN]["validate"].endswith(" -t -f %s")
     with pytest.raises(install.Refused):
@@ -238,40 +253,90 @@ def test_the_polkit_rule_lets_the_service_s_account_stop_a_job_s_unit_and_nothin
     assert sum("polkit.Result.YES" in line for line in rule) == 1
 
 
-def test_a_unit_whose_file_changed_is_restarted_never_stopped_the_agent_first() -> None:
-    """Review 466 and 517's L1 and L13: a stop empties the key holder's descriptor store; the agent restarted after the
-    key holder would empty the key it loaded at its start."""
-    assert set(install.RESTARTED) == {names.SSH_AGENT_UNIT, names.SERVICE_UNIT, names.KEYS_UNIT}
-    assert install.RESTARTED.index(names.SSH_AGENT_UNIT) < install.RESTARTED.index(names.KEYS_UNIT)
-    tasks = {task["name"]: task for task in yaml.safe_load(TASKS.read_text())}
-    restart = tasks["Restart each running service whose unit changed"]
-    assert restart["ansible.builtin.command"]["argv"][:2] == ["systemctl", "try-restart"]
-    assert restart["loop"] == "{{ controller_plan.restarted }}"
+def _tasks() -> dict[str, dict[str, Any]]:
+    return {task["name"]: task for task in yaml.safe_load(TASKS.read_text())}
 
 
-def test_a_changed_table_is_loaded_into_a_running_firewall() -> None:
-    """Review 517's H2: a start does nothing to the active oneshot, so the role reloads it where its file changed."""
-    tasks = {task["name"]: task for task in yaml.safe_load(TASKS.read_text())}
-    load = tasks["Load the firewall's table where its file changed"]
+def test_a_run_stopped_part_way_is_finished_by_the_next() -> None:
+    """Review 523's M1: no apply reads what this run wrote, so a run stopped after a write leaves it to the next; the
+    firewall and sshd reloaded every run, systemd where it holds an older text, the setting where the bridge does."""
+    tasks = _tasks()
+    assert not [name for name, task in tasks.items() if "register" in task and "ansible.builtin.copy" in task]
+    sshd = tasks["Reload sshd, changed where it last read its configuration before its drop-in was written"]
+    load = tasks["Load the firewall's file into its running table"]
     argv = ["systemctl", "try-reload-or-restart", "{{ controller_plan.firewall.unit }}"]
-    assert load["ansible.builtin.command"]["argv"] == argv
-    assert load["when"] == "controller_plan.firewall.path in controller_files_changed"
+    assert load["ansible.builtin.command"]["argv"] == argv and "when" not in load
+    assert sshd["ansible.builtin.command"]["argv"] == ["systemctl", "try-reload-or-restart", "ssh.service"]
+    assert "when" not in sshd and "controller_drop_in_stat.stat.mtime" in sshd["changed_when"]
+    after = tasks["Read the firewall's table as loaded now, changed where the load changed it"]
+    assert after["changed_when"] == "controller_table_after.stdout != controller_table_before.stdout"
+    reload = tasks["Reload systemd's units where it holds an older text of one"]
+    assert reload["when"] == "'yes' in controller_units_read.stdout_lines"
+    read = tasks["Read whether systemd holds an older text of any of the add-on's units"]
+    asked = read["ansible.builtin.command"]
+    assert asked["argv"] == ["xargs", "systemctl", "show", "--property=NeedDaemonReload", "--value"]
+    assert asked["stdin"] == "{{ controller_loaded_units | join(' ') }}"
+    arp = tasks["Apply the agents' bridge's ARP setting where the bridge holds another"]
+    assert arp["when"] == "controller_arp.stdout not in ['', controller_plan.sysctl.value]"
     plan = install.plan(RELEASE, NAME, "vmbr1")
-    assert plan["firewall"] == {"path": names.FIREWALL, "unit": names.FIREWALL_UNIT}
+    firewall = {"path": names.FIREWALL, "unit": names.FIREWALL_UNIT, "family": "inet", "table": names.TABLE}
+    assert plan["firewall"] == firewall
     assert names.FIREWALL_UNIT in plan["started"]
 
 
-def test_the_key_holder_starts_after_the_agent_s_socket_is_there() -> None:
-    """Review 517's L2: ssh-agent tells systemd nothing, so its unit is started only once its socket exists."""
-    agent = _lines(UNITS[names.SSH_AGENT_UNIT])
-    post = next(line for line in agent if line.startswith("ExecStartPost="))
-    assert post.endswith(f" {names.in_unit(names.SSH_AGENT_SOCKET)}") and '[ -S "$$0" ]' in post
-    assert f"After={names.SSH_AGENT_UNIT}" in _lines(UNITS[names.KEYS_UNIT])
+def test_a_service_older_than_its_unit_is_restarted_never_stopped_the_agent_first() -> None:
+    """Review 466 and 517's L1 and L13: a stop empties the key holder's descriptor store; the agent restarted after the
+    key holder would empty the key it loaded at its start. 523's M1: a process started before its unit's write."""
+    assert set(install.RESTARTED) == {names.SSH_AGENT_UNIT, names.SERVICE_UNIT, names.KEYS_UNIT}
+    assert install.RESTARTED.index(names.SSH_AGENT_UNIT) < install.RESTARTED.index(names.KEYS_UNIT)
+    tasks = _tasks()
+    restart = tasks["Restart each running service whose process is older than its unit"]
+    assert restart["ansible.builtin.command"]["argv"] == ["xargs", "systemctl", "try-restart"]
+    assert restart["ansible.builtin.command"]["stdin"] == "{{ controller_stale | join(' ') }}"
+    named = tasks["Name each running service whose process started before its unit was written"]
+    active, older = named["when"]
+    assert active == "item.0.stdout is search('^ActiveState=active$', multiline=True)"
+    assert older.startswith("item.1.stat.mtime | int > item.0.stdout | regex_search('^ExecMainStartTimestamp=@[0-9]+$'")
+    read = tasks["Read each release service's state and its process's start"]["ansible.builtin.command"]["argv"]
+    assert "--timestamp=unix" in read and "--property=ExecMainStartTimestamp" in read
+
+
+def test_the_key_holder_starts_after_the_agent_s_socket_is_there_and_restarts_with_it() -> None:
+    """Review 517's L2: ssh-agent tells systemd nothing, so its unit is started only once its socket exists. 523's L6:
+    the agent restarted alone comes back empty; the key holder, PartOf it, restarts and loads it again."""
+    keys = _lines(UNITS[names.KEYS_UNIT])
+    assert {f"After={names.SSH_AGENT_UNIT}", f"PartOf={names.SSH_AGENT_UNIT}"} <= set(keys)
+
+
+def test_the_agent_s_start_waits_for_its_socket_and_fails_without_it() -> None:
+    """Review 523's L1: the agent's ExecStartPost=, run as systemd runs it, ends 0 once the socket is there and 1 where
+    it never comes, its sleep made instant."""
+    post = next(line for line in _lines(UNITS[names.SSH_AGENT_UNIT]) if line.startswith("ExecStartPost="))
+    argv = shlex.split(post.removeprefix("ExecStartPost=").replace("$$", "$"))
+    assert argv[:2] == [install.SHELL, "-c"] and argv[-1] == names.in_unit(names.SSH_AGENT_SOCKET)
+    with tempfile.TemporaryDirectory(dir="/tmp") as folder:
+        (Path(folder) / "sleep").write_text("#!/bin/sh\n")
+        (Path(folder) / "sleep").chmod(0o755)
+        path = str(Path(folder) / "agent.sock")
+        env = {"PATH": f"{folder}:/usr/bin:/bin"}
+        missing = subprocess.run([*argv[:-1], path], env=env, capture_output=True, timeout=30, check=False)
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as server:
+            server.bind(path)
+            there = subprocess.run([*argv[:-1], path], env=env, capture_output=True, timeout=30, check=False)
+    assert (there.returncode, missing.returncode) == (0, 1)
 
 
 def test_every_assert_of_the_role_says_why_and_what_to_do() -> None:
-    asserts = [task for task in yaml.safe_load(TASKS.read_text()) if "ansible.builtin.assert" in task]
-    assert asserts and all(len(task["ansible.builtin.assert"].get("fail_msg", "")) > 80 for task in asserts)
+    """Review 517's L6 and 523's L4: each assert's message names its own causes alone."""
+    tasks = _tasks().items()
+    asserts = {name: task["ansible.builtin.assert"] for name, task in tasks if "ansible.builtin.assert" in task}
+    assert asserts and all(len(each.get("fail_msg", "")) > 80 for each in asserts.values())
+    bind = asserts["Assert ssh.socket binds the tailnet's address before it exists"]
+    nftables = asserts["Assert nftables.service is not enabled"]
+    assert bind["that"] == "controller_free_bind.stdout == 'yes'" and "nftables" not in bind["fail_msg"]
+    assert nftables["that"] == "controller_nftables.stdout != 'enabled'" and "FreeBind" not in nftables["fail_msg"]
+    sshd = asserts["Assert each account reads its own key file and none runs a look-up program"]
+    assert "/etc/ssh/sshd_config itself" in sshd["fail_msg"]
 
 
 def test_the_lookup_refuses_a_claude_vm_of_another_checkout(monkeypatch, tmp_path: Path) -> None:

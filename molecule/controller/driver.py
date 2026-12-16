@@ -3,8 +3,8 @@
 
 prepare.yml runs `driver.py release <container>`: a release of this checkout among the control VM's releases (its lib/,
 its signers file, and an environment of this checkout's interpreter with the packages the add-on's programs import) and
-the agents' bridge. verify.yml runs `driver.py verify <container>`: one line of JSON, the cases that failed among it,
-and exit 0 only where none did.
+the agents' bridge. side_effect.yml runs `driver.py stop` and `driver.py resume` around a run that stops. verify.yml
+runs `driver.py verify <container>`: one line of JSON, the cases that failed among it, and exit 0 only where none did.
 """
 
 from __future__ import annotations
@@ -30,11 +30,21 @@ from claude_vm.control.updater import updater
 RELEASE = "0.0.0-scenario"
 NAME = "control.scenario.invalid"
 BRIDGE = "agents0"
-# the owner's interface side_effect.yml names on a second run, which the loaded table must then hold
+# the owner's interface side_effect.yml's runs name, which the loaded table must then hold
 OWNER = "owner0"
-# X10's F lists: what sshd -T -C says it applies to each account's connection
+# a drop-in sorting before the role's that sets a look-up program, which stops the role at its sshd assert
+LOOK_UP = "/etc/ssh/sshd_config.d/00-scenario-look-up.conf"
+# X10's F lists: what sshd -T -C says it applies to each account's connection, the drop-in's head to both
+HEAD = (
+    "passwordauthentication no",
+    "kbdinteractiveauthentication no",
+    f"clientaliveinterval {install.ALIVE[0]}",
+    f"clientalivecountmax {install.ALIVE[1]}",
+    "strictmodes yes",
+)
 APPLIED = {
     names.BRIDGE: (
+        *HEAD,
         "authenticationmethods publickey",
         "disableforwarding yes",
         "permittty no",
@@ -43,6 +53,7 @@ APPLIED = {
         f"maxsessions {install.MAX_SESSIONS}",
     ),
     names.JUMP: (
+        *HEAD,
         "authenticationmethods publickey",
         "allowtcpforwarding local",
         "allowstreamlocalforwarding no",
@@ -237,7 +248,7 @@ def owned(container: str, failed: list[str]) -> None:
 
 
 def running(container: str, failed: list[str]) -> None:
-    for unit in install.STARTED:
+    for unit in (*install.STARTED, names.SSH_AGENT_UNIT):
         if (state := sh(container, f"systemctl is-active {unit}")) != "active":
             failed.append(f"{unit} is {state}")
     for path, wanted in SOCKETS.items():
@@ -247,9 +258,52 @@ def running(container: str, failed: list[str]) -> None:
     if loaded == "":
         failed.append("the firewall's table is not loaded")
     elif f'"{OWNER}"' not in loaded:
-        failed.append(f"the loaded table is the first run's: {OWNER}, named by the second, is not in it")
+        failed.append(f"the loaded table is the converge's: {OWNER}, named by the side effect's runs, is not in it")
     if sh(container, "systemctl is-enabled nftables.service") == "enabled":
         failed.append("nftables.service is enabled")
+
+
+def current(container: str, failed: list[str]) -> None:
+    """Review 523's M1: systemd holding each unit's text as written, each release service started after its unit's
+    write, though the side effect's last run wrote none of them."""
+    loaded = [unit for unit in names.UNITS if "@." not in unit]
+    said = sh(container, f"systemctl show --property=NeedDaemonReload --value {' '.join(loaded)}")
+    held = [line for line in said.splitlines() if line]
+    if (older := [unit for unit, said in zip(loaded, held, strict=False) if said != "no"]) or len(held) != len(loaded):
+        failed.append(f"systemd holds an older text of {older or held}")
+    for unit in install.RESTARTED:
+        read = f"systemctl show {unit} --timestamp=unix --property=ExecMainStartTimestamp --value"
+        started = sh(container, read).removeprefix("@")
+        written = sh(container, f"stat -c %Y {install.SYSTEM_UNITS}/{unit}")
+        if not (started.isdigit() and written.isdigit() and int(started) >= int(written)):
+            failed.append(f"{unit} runs a process started at {started!r}, before its unit's write at {written}")
+
+
+def stop(container: str) -> dict[str, object]:
+    """Review 523's M1, before the run that stops: the release services each running; sshd holding a drop-in of the
+    release before, without the bridge's block; a drop-in sorting first that sets a look-up program, so that the role's
+    run naming the owner's interface stops at its sshd assert after writing its files."""
+    sh(container, f"systemctl start {' '.join(install.RESTARTED)}")
+    text = install.drop_in()
+    before = text[: text.index(f"Match User {names.BRIDGE}\n")] + text[text.index(f"Match User {names.JUMP}\n") :]
+    docker(container, "sh", "-c", f"cat > {names.SSHD_DROP_IN}", given=before.encode())
+    docker(container, "systemctl", "restart", "ssh.service")
+    look_up = b"AuthorizedKeysCommand /bin/true\nAuthorizedKeysCommandUser nobody\n"
+    docker(container, "sh", "-c", f"cat > {LOOK_UP}", given=look_up)
+    return {"changed": True}
+
+
+def resume(container: str) -> dict[str, object]:
+    """Review 523's M1, after the stop: the look-up program's drop-in removed, as the assert's message says; each unit
+    file and the ARP setting as a stop after their writes leaves them, the files newer than what systemd and the
+    services hold, the bridge's setting not applied. The stop must have left the table it wrote unloaded."""
+    loaded = docker(container, "nft", "list", "table", "inet", names.TABLE, check=False)
+    if f'"{OWNER}"' in loaded or f'"{OWNER}"' not in docker(container, "cat", names.FIREWALL):
+        raise SystemExit(f"the stopped run did not leave {OWNER}'s table written and unloaded")
+    docker(container, "rm", LOOK_UP)
+    docker(container, "touch", *(f"{install.SYSTEM_UNITS}/{unit}" for unit in names.UNITS))
+    docker(container, "sysctl", "-q", "-w", f"net.ipv4.conf.{BRIDGE}.arp_ignore=0")
+    return {"changed": True}
 
 
 def bridge(container: str, failed: list[str]) -> dict[str, object]:
@@ -357,6 +411,7 @@ def verify(container: str) -> dict[str, object]:
     accounts(container, failed)
     owned(container, failed)
     running(container, failed)
+    current(container, failed)
     sshd(container, failed)
     said = bridge(container, failed)
     refusals(container, failed)
@@ -368,11 +423,12 @@ def verify(container: str) -> dict[str, object]:
 
 
 def main(argv: list[str]) -> int:
-    if len(argv) != 2 or argv[0] not in ("release", "verify"):
-        print("usage: driver.py release|verify <container>", file=sys.stderr)
+    steps = {"release": release, "stop": stop, "resume": resume}
+    if len(argv) != 2 or argv[0] not in (*steps, "verify"):
+        print("usage: driver.py release|stop|resume|verify <container>", file=sys.stderr)
         return 2
-    if argv[0] == "release":
-        print(json.dumps(release(argv[1])))
+    if argv[0] in steps:
+        print(json.dumps(steps[argv[0]](argv[1])))
         return 0
     found = verify(argv[1])
     print(json.dumps(found))

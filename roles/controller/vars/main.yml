@@ -5,9 +5,10 @@
 controller_systemd: "{{ (controller_systemd_said.stdout_lines | first).split()[1] | int }}"
 # Debian's name for the machine's architecture, as the apt repositories list it.
 controller_deb_arch: "{{ 'arm64' if ansible_facts.architecture == 'aarch64' else 'amd64' }}"
-# The paths of the files this run wrote anew.
-controller_files_changed: >-
-  {{ controller_files_written.results | default([]) | selectattr('changed') | map(attribute='item.path') | list }}
-# The names of the units this run wrote anew.
-controller_units_changed: >-
-  {{ controller_units_written.results | default([]) | selectattr('changed') | map(attribute='item.name') | list }}
+# The Unix second ssh.service last started or reloaded at, 0 where it never ran.
+controller_sshd_read_at: >-
+  {{ controller_sshd_read.stdout | regex_search('^StateChangeTimestamp=@[0-9]+$', multiline=True)
+     | default('@0', true) | split('@') | last | int }}
+# The add-on's units systemd loads by name, its templates left out.
+controller_loaded_units: >-
+  {{ controller_plan.units | map(attribute='name') | reject('search', '@[.]') | list }}

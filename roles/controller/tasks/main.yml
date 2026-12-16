@@ -139,12 +139,22 @@
   loop: "{{ controller_plan.files }}"
   loop_control:
     label: "{{ item.path }}"
-  register: controller_files_written
 
-- name: Apply the agents' bridge's ARP setting
+# Each apply below reads the machine, never this run's writes, so that a run stopped after a write is finished by the
+# next (review 523's M1).
+- name: Read the agents' bridge's ARP setting
   ansible.builtin.command:
-    argv: [sysctl, -e, -p, "{{ controller_plan.sysctl }}"]
-  when: controller_plan.sysctl in controller_files_changed
+    argv: [sysctl, -e, -n, "{{ controller_plan.sysctl.key }}"]
+  register: controller_arp
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+# A bridge not made yet takes the file from udev's systemd-sysctl when it is.
+- name: Apply the agents' bridge's ARP setting where the bridge holds another
+  ansible.builtin.command:
+    argv: [sysctl, -e, -p, "{{ controller_plan.sysctl.path }}"]
+  when: controller_arp.stdout not in ['', controller_plan.sysctl.value]
   changed_when: true
 
 - name: Check sshd's whole configuration
@@ -172,18 +182,33 @@
         or ('authorizedkeysfile ' ~ controller_plan.key_files[item.item]) in item.stdout_lines
     fail_msg: >-
       sshd would run a look-up program for {{ item.item }}, or read another key file than the one the updater writes for
-      it: another drop-in under /etc/ssh/sshd_config.d/ that sorts first sets AuthorizedKeysFile or
-      AuthorizedKeysCommand. Remove that setting and run the install again.
+      it: another drop-in under /etc/ssh/sshd_config.d/ that sorts first, or /etc/ssh/sshd_config itself after its
+      Include, sets AuthorizedKeysFile or AuthorizedKeysCommand. Remove that setting and run the install again.
     quiet: true
   loop: "{{ controller_sshd_read.results }}"
   loop_control:
     label: "{{ item.item }}"
 
-- name: Reload sshd where its drop-in changed
-  ansible.builtin.systemd_service:
-    name: ssh.service
-    state: reloaded
-  when: controller_plan.drop_in in controller_files_changed
+- name: Read when sshd last read its configuration
+  ansible.builtin.command:
+    argv: [systemctl, show, ssh.service, --timestamp=unix, --property=ActiveState, --property=StateChangeTimestamp]
+  register: controller_sshd_read
+  changed_when: false
+  check_mode: false
+
+- name: Read when sshd's drop-in was written
+  ansible.builtin.stat:
+    path: "{{ controller_plan.drop_in }}"
+    get_checksum: false
+  register: controller_drop_in_stat
+
+# sshd shows no configuration it holds: its last start or reload before the drop-in's write is the change.
+- name: Reload sshd, changed where it last read its configuration before its drop-in was written
+  ansible.builtin.command:
+    argv: [systemctl, try-reload-or-restart, ssh.service]
+  changed_when: >-
+    controller_sshd_read.stdout is search('^ActiveState=active$', multiline=True)
+    and controller_drop_in_stat.stat.mtime | int > controller_sshd_read_at
 
 - name: Read whether ssh.socket binds an address before it is assigned
   ansible.builtin.command:
@@ -202,13 +227,19 @@
 
 # nftables.service flushes every table at its start and stop, Tailscale's chains too: the firewall's own unit loads its
 # one table alone.
-- name: Assert ssh.socket binds the tailnet's address before it exists, and nftables.service is not enabled
+- name: Assert ssh.socket binds the tailnet's address before it exists
   ansible.builtin.assert:
-    that:
-      - controller_free_bind.stdout == 'yes'
-      - controller_nftables.stdout != 'enabled'
+    that: controller_free_bind.stdout == 'yes'
     fail_msg: >-
-      ssh.socket must bind the tailnet's address before tailscale0 holds it (FreeBind=yes, Ubuntu's own), and
+      ssh.socket must bind the tailnet's address before tailscale0 holds it, as Ubuntu's own unit does (FreeBind=yes): a
+      drop-in of ssh.socket sets FreeBind=no. Remove that setting, run systemctl daemon-reload, then run the install
+      again.
+    quiet: true
+
+- name: Assert nftables.service is not enabled
+  ansible.builtin.assert:
+    that: controller_nftables.stdout != 'enabled'
+    fail_msg: >-
       nftables.service must not be enabled: its start and stop flush every table, Tailscale's chains too, which
       tailscaled does not put back. Run systemctl disable nftables.service and move any rules of your own into a table
       that a unit of your own loads, then run the install again.
@@ -224,29 +255,86 @@
   loop: "{{ controller_plan.units }}"
   loop_control:
     label: "{{ item.name }}"
-  register: controller_units_written
 
-- name: Reload systemd's units
+# A template is no unit systemd loads; an instance is loaded from the template's file as it is then. xargs hands
+# systemctl the names as its arguments.
+- name: Read whether systemd holds an older text of any of the add-on's units
+  ansible.builtin.command:
+    argv: [xargs, systemctl, show, --property=NeedDaemonReload, --value]
+    stdin: "{{ controller_loaded_units | join(' ') }}"
+  register: controller_units_read
+  changed_when: false
+  check_mode: false
+
+- name: Reload systemd's units where it holds an older text of one
   ansible.builtin.systemd_service:
     daemon_reload: true
-  when: controller_units_changed | length > 0
-
-# A unit whose text changed (a new release among them) is restarted where it runs, the key holder too: a stop would
-# empty its descriptor store.
-- name: Restart each running service whose unit changed
-  ansible.builtin.command:
-    argv: [systemctl, try-restart, "{{ item }}"]
-  loop: "{{ controller_plan.restarted }}"
-  when: item in controller_units_changed
+  when: "'yes' in controller_units_read.stdout_lines"
   changed_when: true
 
-# A table changed while the firewall runs is loaded by its reload; a start does nothing to an active oneshot. Where the
-# firewall has not started yet, the start below loads it.
-- name: Load the firewall's table where its file changed
+- name: Read each release service's state and its process's start
+  ansible.builtin.command:
+    argv: [systemctl, show, "{{ item }}", --timestamp=unix, --property=ActiveState, --property=ExecMainStartTimestamp]
+  loop: "{{ controller_plan.restarted }}"
+  register: controller_services_read
+  changed_when: false
+  check_mode: false
+
+- name: Read when each release service's unit was written
+  ansible.builtin.stat:
+    path: "{{ (controller_plan.units | selectattr('name', '==', item) | first).path }}"
+    get_checksum: false
+  loop: "{{ controller_plan.restarted }}"
+  register: controller_services_written
+
+- name: Name no service to restart yet
+  ansible.builtin.set_fact:
+    controller_stale: []
+
+- name: Name each running service whose process started before its unit was written
+  ansible.builtin.set_fact:
+    controller_stale: "{{ controller_stale + [item.0.item] }}"
+  loop: "{{ controller_services_read.results | zip(controller_services_written.results) | list }}"
+  loop_control:
+    label: "{{ item.0.item }}"
+  when:
+    - item.0.stdout is search('^ActiveState=active$', multiline=True)
+    - >-
+      item.1.stat.mtime | int
+      > item.0.stdout | regex_search('^ExecMainStartTimestamp=@[0-9]+$', multiline=True) | default('@0', true)
+      | split('@') | last | int
+
+# Restarted, never stopped: a stop would empty the key holder's descriptor store. The agent comes first, and the key
+# holder, PartOf it, restarts with it and loads it again (review 517's L1, 523's L6), in one systemctl call, so once.
+- name: Restart each running service whose process is older than its unit
+  ansible.builtin.command:
+    argv: [xargs, systemctl, try-restart]
+    stdin: "{{ controller_stale | join(' ') }}"
+  when: controller_stale | length > 0
+  changed_when: true
+
+- name: Read the firewall's table as loaded
+  ansible.builtin.command:
+    argv: [nft, list, table, "{{ controller_plan.firewall.family }}", "{{ controller_plan.firewall.table }}"]
+  register: controller_table_before
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+# A start does nothing to an active oneshot: its reload loads the file, in one transaction. Where the firewall has not
+# started yet, the start below loads it.
+- name: Load the firewall's file into its running table
   ansible.builtin.command:
     argv: [systemctl, try-reload-or-restart, "{{ controller_plan.firewall.unit }}"]
-  when: controller_plan.firewall.path in controller_files_changed
-  changed_when: true
+  changed_when: false
+
+- name: Read the firewall's table as loaded now, changed where the load changed it
+  ansible.builtin.command:
+    argv: [nft, list, table, "{{ controller_plan.firewall.family }}", "{{ controller_plan.firewall.table }}"]
+  register: controller_table_after
+  changed_when: controller_table_after.stdout != controller_table_before.stdout
+  failed_when: false
+  check_mode: false
 
 - name: Enable and start the firewall, the sockets and the timers
   ansible.builtin.systemd_service:

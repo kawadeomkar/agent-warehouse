@@ -2,8 +2,8 @@
 # The add-on's controller role (roles/controller/, card L17) converged on a container that boots systemd, standing in for
 # the control VM, from a release of this checkout that driver.py makes there (prepare.yml): its packages, accounts,
 # folders, the updater's tree, sshd's drop-in, the firewall and every unit, the idempotence stage holding a second
-# converge to no change. verify.yml runs driver.py's cases against what only a real systemd and sshd show
-# (docs/architecture/testing.md §11.3).
+# converge to no change, the side effect a run that stops part way finished by the next. verify.yml runs driver.py's
+# cases against what only a real systemd and sshd show (docs/architecture/testing.md §11.3).
 platforms:
   - name: agent-warehouse-controller
     groups: [controllers]

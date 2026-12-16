@@ -753,12 +753,17 @@ bridge's shell `/bin/sh`, which runs its forced command; every folder root's alo
 the signers file; `sshd`'s drop-in, with no `AuthorizedKeysCommand`, the bridge's and the jump's key files and blocks,
 checked by `sshd -t` and then asserted per account by `sshd -T -C user=...`, as `sshd` will apply it; the upkeep's
 files; the ARP setting on the agents' bridge; the polkit rule that lets the service stop a job's unit alone; and every
-unit of `names.UNITS`, each socket named for the program that takes it by `LISTEN_FDNAMES`. A unit whose file changed is
-restarted where it runs, never stopped: OpenSSH's agent first, then the service and the key holder, which run from the
-release, so the key holder's descriptor store is kept and the agent's restart never empties the key it loaded at its
-start; the agent's unit counts as started only once its socket exists, since the key holder loads into it at its own
-start. A changed firewall file is loaded into the running table by the firewall's reload, as a start does nothing to the
-active oneshot. A changed socket unit, and a `ListenAddress` `controller_listen` adds, apply at the next boot: the role
+unit of `names.UNITS`, each socket named for the program that takes it by `LISTEN_FDNAMES`. Each apply reads the
+machine, never what its run wrote, so a run that stops part way is finished by the next (review 523). The firewall's
+reload runs every time, loading its file into the table in one transaction, as a start does nothing to the active
+oneshot, and is reported changed where the loaded table changed; `sshd`'s runs every time too, reported changed where
+`sshd` last started or reloaded before its drop-in's write, as it shows no configuration it holds. Systemd's units are
+reloaded where it holds an older text of one (`NeedDaemonReload=yes`), and the ARP setting is applied where the bridge
+holds another. A service whose process started before its unit's write is restarted where it runs, never stopped:
+OpenSSH's agent first, then the service and the key holder, which run from the release, so the key holder's descriptor
+store is kept. The key holder is `PartOf=` the agent, so any restart of the agent, the role's, a crash's or one by
+hand, restarts it after and it loads the key again, and a stop of the agent stops it too. The agent's unit counts as
+started only once its socket exists, since the key holder loads into it at its own start. A changed socket unit, and a `ListenAddress` `controller_listen` adds, apply at the next boot: the role
 restarts no socket, which would drop the connections the service holds, and Ubuntu's `sshd-socket-generator` carries
 `ListenAddress` to `ssh.socket` only at a daemon-reload and a restart of the socket; the kick resets the service and its
 sockets before it starts them (X31); a job's unit takes `PrivatePIDs=yes` on systemd 257 and later. The role's variables
