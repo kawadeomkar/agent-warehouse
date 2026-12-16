@@ -70,6 +70,7 @@ OPERATIONS = sorted(
         schedule.KICK,
         approvals.GET,
         approvals.APPROVE,
+        approvals.READ,
         signins.START,
         signins.COMPLETE,
         *names.JOB_KINDS,
@@ -109,6 +110,9 @@ class Fleet:
 
     async def approving(self) -> approvals.Fleet:
         return approvals.Fleet(False, frozenset({"alpha"}))
+
+    async def agents_cap(self) -> int:
+        return 5
 
     async def minted(self) -> Sequence[str] | None:
         return self.minting

@@ -41,13 +41,16 @@ socket's server calls it for each line, and the page, in the same process, calls
 one decode and one refusal. An error is a code of the API's one table, in the classes of JSON-RPC and the service's own
 (not JSON, not a request or a line too long, no such method or one not admitted, arguments refused by
 `operation.field:kind` or by a rule's code, refused from live state, locked with the holder, an approval required with
-its ID, the store sealed, the service's own fault), and its message is the table's for that code: the input is never
+its ID, its page, its method and its digest, the store sealed, the service's own fault), and its message is the table's for that code: the input is never
 copied into an error, so no refusal says back a value that may be a secret (`tests/unit/test_control_api.py`). `hello`
 answers with the release, the schema's version and the extensions, and is the one operation the API adds itself.
 What a client must keep: every request has an ID, an integer within plus or minus 2**53 or 1 to 64 of letters, digits
 and `._:-`, which the reply carries back, and a request without one is answered `request.invalid` with a null ID,
 where JSON-RPC 2.0 has a server not reply to a notification (every method of the service answers); a line holds one
-request, never a batch; and a member given twice, in the envelope or the arguments, is refused.
+request, never a batch; and a member given twice, in the envelope or the arguments, is refused. A member of a verb's
+operation that names an approval or its state (`approve`, `approved`, `approval`, `state`), where the verb has no
+field of that name, is dropped by the decode and never read, so a request that carries `approve: true` waits as the
+same request without it does; any other member the operation does not take is refused.
 An operation may take arguments of its own beside its verb's, each a string held to its form, a flag or a count, held as
 strictly and refused by its own codes: a job-starting operation's `request_id` and `validate_only`, and `job.follow`'s
 job and sequence number. The service sends a client a notification, a message of no ID, only on a connection that asked
@@ -69,7 +72,8 @@ enrolment and an export's import, what carries a secret or a code, the computer'
 the table and refused by the one dispatch, so that a bug in the page's handling runs in the process that refuses it.
 The page holds no method of no verb but `hello`, `health`, `approval.get`, `approval.approve`, `job.follow` (its
 stream's, below) and `job.cancel`, and the bridge's
-computers and agents `hello`, `health`, `job.follow` and `job.cancel`, so that no device of the bridge's, an agent least of all, ever
+computers and agents `hello`, `health`, `job.follow`, `job.cancel` and `approval.read`, a read of the device's own
+approval, so that no device of the bridge's, an agent least of all, ever
 gives an approval: one
 that a person sends is put into their sets by the card that adds it, and a job's, root's and an enrolment's never are.
 Each refusal of admission is answered `method.not_admitted` and given to the API's audit. A revoke marks the device,
@@ -160,7 +164,15 @@ naming the device that asked; `hello` lists it among the extensions, so a client
 list. A device of kind `agent` gives no argument its tool refuses (`--push`, `--adopt`, `--set`, `-v` and every other
 of `words.py`'s refusals, `api.refused_to_agents`), whatever the opt-in says: the one dispatch refuses it with
 `<method>.<argument>:agent` before any handler runs, the MCP's gate held again at the API
-(`tests/unit/test_control_api.py`).
+(`tests/unit/test_control_api.py`). The cap on the VMs agents make, `agents_vm_cap` (0 for none), is held at admission,
+in the transaction that writes the job, from the job rows, which record the device that asked: a `deploy` a device of
+kind `agent` asks that names a VM the fleet does not hold records those names on its row (`creates`), and is refused
+`agents.cap`, audited and with nothing started, where they and the names agents' rows record that the fleet still
+holds, or whose job is open, are more than the setting. A person's approval does not lift it, a person's own create is
+not counted, and a configure of a VM the fleet holds, a dry run and a repeat of an admitted request are not creates. The
+setting and the fleet's machines are read through the service's `Fleet` at the ask: until the controller's fleet is
+opened (L46) the setting is its default and every name an agent's deploy gives is counted as one it makes
+(`tests/unit/test_control_approvals.py`).
 
 **The command line as a client.** Where the fleet's record names a controller, `cli/dispatch.py` hands every verb but
 `init` and `install` to `lib/claude_vm/control/client/remote.py`, loaded by name as a verb's handler is, so nothing of
@@ -546,7 +558,9 @@ holds, so such a request waits rather than passes. Each later operation on the l
 setting, the controller's upgrade or reboot) adds its row with the card that adds the operation. Jobs ask the list through their gate before they admit: the first
 ask writes the approval, an ID, the canonical operation (its method, verb and arguments, every machine's name, identity
 and VMID, and the device that asked, as canonical JSON), its SHA-256 digest, a 32-byte nonce and an expiry five minutes
-on, and is answered `approval.required` with the ID; a repeat of the request's `request_id` is answered with the same
+on, and is answered `approval.required` with the ID, the page it is approved on (`https://`, the relying party's ID,
+`/approvals/` and the ID), the method and the digest, in hexadecimal, and a message that a person approves it on the
+page or at a terminal and an agent cannot; a repeat of the request's `request_id` is answered with the same
 approval while it waits, compared on its whole arguments, `then` among them, and with its job once it is approved. A
 repeat that adds or drops `then` while the approval waits is answered `approval.then_differs`, with that approval: a
 sign-in follows the job only as the approval names it, never by a second approval or a chain the person did not see,
@@ -575,7 +589,11 @@ written, all of it in the one transaction; a job that is not admitted (`lock.hel
 stored and the approval stays pending under its new nonce. The job is given what the person approved: its `inputs.json`
 holds the approval's ID and the machines approved, by name, identity and VMID, beside the stored arguments, and an
 approved `vm.destroy` runs confirmed, the approved names its `confirm`; the identity and VMID are written for the job to
-hold each machine to, a check no code makes yet (L30's). A `vm.destroy` that names no VM is refused `approval.unnamed`
+hold each machine to, a check no code makes yet (L21a's, whose `destroy` job reads them). The device that asked
+reads its own approval by its ID with `approval.read`, an ordinary argument and no audit row: while it waits, its
+operation, digest, page and expiry; once given, `approved` with the job and its state; an ID never made, expired
+unsigned or another device's alike `approval.unknown`, which says nothing of which (an agent polls with it, as X22's
+Claude Code did, and never approves). A `vm.destroy` that names no VM is refused `approval.unnamed`
 at the ask, before any passkey is asked. `vm.destroy` carries `confirm`, the machines' names as a person typed them:
 with the request from a person's device, never from an agent's, whose approval asks the person for them; a name that
 differs is refused `confirm.differs`, which names none, since a name typed is the caller's word. `approval.get` and

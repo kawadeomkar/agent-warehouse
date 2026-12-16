@@ -59,6 +59,9 @@ ENDED: Final = (*runs.OUTCOMES, LOST)
 STATES: Final = (*OPEN, *ENDED)
 _IN_OPEN: Final = f"state IN ({', '.join('?' * len(OPEN))})"
 _REPEAT: Final = "SELECT id, kind, arguments, state FROM jobs WHERE coalesce(device, 0) = ? AND request_id = ?"
+CAP: Final = "agents.cap"
+CREATES: Final = frozenset({"deploy"})
+AGENT: Final = "agent"
 
 
 class Mode(enum.StrEnum):
@@ -101,6 +104,24 @@ class Act:
     approval: str | None = None
     subject: str | None = None
     detail: str | None = None
+
+
+@dataclass(frozen=True)
+class Cap:
+    """The cap on the VMs agents' devices make: most, agents_vm_cap at the ask (0 for none), and held, the names of the
+    machines the fleet holds then, None where it is unread and every name a request gives is one it makes."""
+
+    most: Callable[[], Awaitable[int]]
+    held: Callable[[], Awaitable[frozenset[str] | None]]
+
+
+@dataclass(frozen=True)
+class Capped:
+    """A creating request's cap as read at its ask: most, the fleet's machines held, and the names it gives."""
+
+    most: int
+    held: frozenset[str] | None
+    names: tuple[str, ...]
 
 
 Audit = Callable[[sqlite3.Connection, Act], None]
@@ -165,6 +186,7 @@ class Jobs:
         clock: Callable[[], int] = _now,
         fault: Callable[[str, BaseException], None] | None = None,
         gate: Gate | None = None,
+        cap: Cap | None = None,
     ) -> None:
         self.store = store
         self.starter = starter
@@ -174,7 +196,9 @@ class Jobs:
         self.clock = clock
         self.fault = fault
         self.gate = gate
+        self.cap = cap
         self.plans: dict[str, Plan] = {}
+        self.verbs: dict[str, str | None] = {}
         self.follows: dict[str, Follows] = {}
         self._watching: dict[str, asyncio.Task[None]] = {}
 
@@ -185,6 +209,7 @@ class Jobs:
         validate_only."""
         own = {**(taken or {}), REQUEST_ID: api.Own("value", api._ID.fullmatch), VALIDATE_ONLY: api.Own("flag")}
         self.plans[method] = plan
+        self.verbs[method] = verb
         return api.Operation(method, verb, functools.partial(self._asked, method, verb, plan), own=own)
 
     def follower(self) -> api.Operation:
@@ -284,6 +309,16 @@ class Jobs:
             task.cancel()
         await asyncio.gather(*watching, return_exceptions=True)
 
+    async def capping(self, method: str, given: Mapping[str, object]) -> Capped | None:
+        """The cap a request of method with given is held to at its admission, read now: None where its verb makes no
+        VM, it is a dry run, it names none or no cap is given."""
+        named = given.get("names")
+        names = tuple(_taken(str(name)) for name in named) if isinstance(named, list) else ()
+        if self.cap is None or self.verbs.get(method) not in CREATES or given.get("check") is True or not names:
+            return None
+        held = await self.cap.held()
+        return Capped(await self.cap.most(), None if held is None else frozenset(map(_taken, held)), names)
+
     def admitted(
         self,
         job: str,
@@ -293,12 +328,15 @@ class Jobs:
         caller: api.Caller,
         approval: str | None,
         connection: sqlite3.Connection,
+        capped: Capped | None = None,
     ) -> api.Refused | None:
-        """job admitted as method of given, the request of caller, by approval, in the transaction connection is in:
-        None where its row, its lock rows and its audit row are written, else the refusal, its audit row written."""
+        """job admitted as method of given, the request of caller, by approval, in the transaction connection is in,
+        held to capped where its device is an agent's: None where its row, its lock rows and its audit row are written,
+        else the refusal, its audit row written."""
         locks = dict(self.plans[method].locks(given))
         said = json.dumps(given, sort_keys=True, separators=(",", ":"))
-        taken = _admit(self.audit, job, method, said, request, locks, caller, self.clock(), connection, approval)
+        now = self.clock()
+        taken = _admit(self.audit, job, method, said, request, locks, caller, now, connection, approval, capped)
         if isinstance(taken, _Refusal):
             return api.Refused(taken.code, **taken.facts)
         return None if taken.made else api.Refused("request.reused")
@@ -339,7 +377,9 @@ class Jobs:
                 return self.followed(answered, given, caller)
         job = secrets.token_hex(runs.ID_HEX // 2)
         said = json.dumps(own, sort_keys=True, separators=(",", ":"))
+        capped = await self.capping(method, own) if caller.agent else None
         admit = functools.partial(_admit, self.audit, job, method, said, request, locks, caller, self.clock())
+        admit = functools.partial(admit, capped=capped)
         taken = await self.store.write(admit)
         if isinstance(taken, _Refusal):
             raise api.Refused(taken.code, **taken.facts)
@@ -587,6 +627,21 @@ def _checked(caller: api.Caller, locks: Locks, connection: sqlite3.Connection) -
     return [{"code": "lock.held", "holder": holder} for holder in dict.fromkeys(_holders(locks, connection))]
 
 
+def _taken(name: str) -> str:
+    return name.replace("_", "-")
+
+
+def _agents_made(held: frozenset[str] | None, connection: sqlite3.Connection) -> set[str]:
+    query = (
+        "SELECT jobs.creates, jobs.state FROM jobs JOIN devices ON devices.id = jobs.device "
+        "WHERE devices.kind = ? AND jobs.creates IS NOT NULL"
+    )
+    made: set[str] = set()
+    for creates, state in connection.execute(query, (AGENT,)):
+        made |= {name for name in json.loads(creates) if held is None or state in OPEN or name in held}
+    return made
+
+
 def _admit(
     audit: Audit,
     job: str,
@@ -598,6 +653,7 @@ def _admit(
     now: int,
     connection: sqlite3.Connection,
     approval: str | None = None,
+    capped: Capped | None = None,
 ) -> _Taken | _Refusal:
     device, admitted = _asker(caller, connection)
     role = None if caller.role is None else str(caller.role)
@@ -611,13 +667,19 @@ def _admit(
     made = connection.execute(_REPEAT, (device or 0, request)).fetchone()
     if made is not None:
         return _Taken(made[0], made[3], False) if made[1:3] == (method, arguments) else refused("request.reused")
+    creates: list[str] = []
+    kind = None if device is None else connection.execute("SELECT kind FROM devices WHERE id = ?", (device,)).fetchone()
+    if capped is not None and kind == (AGENT,):
+        creates = sorted({name for name in capped.names if capped.held is None or name not in capped.held})
+        if capped.most and creates and len(_agents_made(capped.held, connection) | set(creates)) > capped.most:
+            return refused(CAP)
     held = _holders(locks, connection)
     if held:
         return refused("lock.held", holder=held[0])
     connection.execute(
-        "INSERT INTO jobs (id, kind, state, device, request_id, arguments, approval, created_at) "
-        "VALUES (?, ?, 'admitted', ?, ?, ?, ?, ?)",
-        (job, method, device, request, arguments, approval, now),
+        "INSERT INTO jobs (id, kind, state, device, request_id, arguments, approval, creates, created_at) "
+        "VALUES (?, ?, 'admitted', ?, ?, ?, ?, ?, ?)",
+        (job, method, device, request, arguments, approval, json.dumps(creates) if creates else None, now),
     )
     connection.executemany(
         "INSERT INTO job_locks (job, resource, mode) VALUES (?, ?, ?)",

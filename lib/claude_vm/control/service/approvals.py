@@ -33,6 +33,9 @@ if TYPE_CHECKING:
 
 GET: Final = "approval.get"
 APPROVE: Final = "approval.approve"
+READ: Final = "approval.read"
+JOB: Final = "job_id"
+PAGE: Final = "/approvals/"
 APPROVAL: Final = "approval"
 RESPONSE: Final = "response"
 CONFIRM: Final = "confirm"
@@ -324,14 +327,20 @@ class Approvals:
     def _exact(self, origin: str) -> bool:
         return origin == self.origin
 
-    def operations(self, made: jobs.Jobs) -> tuple[api.Operation, api.Operation]:
-        """approval.get, an approval's operation and the options a passkey signs it by, and approval.approve, the
-        assertion as it arrived checked against the approval's stored row and its job admitted by made."""
+    def operations(self, made: jobs.Jobs) -> tuple[api.Operation, api.Operation, api.Operation]:
+        """approval.get, an approval's operation and the options a passkey signs it by; approval.approve, the
+        assertion as it arrived checked against the approval's stored row and its job admitted by made; and
+        approval.read, the asking device's read of its own approval by its ID, auditing nothing."""
         held = api.Own("value", _ID.fullmatch, True)
         names = api.Own("value", functools.partial(patterns.full, "vm_names"))
         own = {APPROVAL: held, RESPONSE: api.Own("value", None, True), CONFIRM: names}
         approve = api.Operation(APPROVE, None, functools.partial(self._approve, made), REFUSALS, own)
-        return api.Operation(GET, None, self._get, own={APPROVAL: held}), approve
+        read = api.Operation(READ, None, self._read, own={APPROVAL: held})
+        return api.Operation(GET, None, self._get, own={APPROVAL: held}), approve, read
+
+    def link(self, approval: str) -> str:
+        """The page an approval is approved on, by its ID."""
+        return f"{self.origin}{PAGE}{approval}"
 
     async def gate(
         self, method: str, verb: str | None, given: Mapping[str, object], request: str, caller: api.Caller
@@ -418,11 +427,26 @@ class Approvals:
         said = {"operation": json.loads(operation), "digest": digest.hex(), "expires_at": expires}
         return {APPROVAL: approval, **said, "publicKey": dict(options)["publicKey"]}
 
+    async def _read(self, arguments: Mapping[str, object], caller: api.Caller) -> object:
+        approval = str(arguments[APPROVAL])
+        found = await self.store.read(functools.partial(_own, approval, caller.device, self.clock()))
+        if found is None:
+            raise api.Refused("approval.unknown")
+        operation, digest, state, expires, job, ended = found
+        said: dict[str, object] = {APPROVAL: approval, "operation": json.loads(operation), "digest": digest.hex()}
+        if state == PENDING:
+            return {**said, "state": PENDING, "link": self.link(approval), "expires_at": expires}
+        return {**said, "state": APPROVED, JOB: job, "job_state": ended}
+
     async def _approve(self, made: jobs.Jobs, arguments: Mapping[str, object], caller: api.Caller) -> object:
         approval, response, given = str(arguments[APPROVAL]), str(arguments[RESPONSE]), arguments.get(CONFIRM)
         typed = given if isinstance(given, str) else None
         job, fresh = secrets.token_hex(runs.ID_HEX // 2), secrets.token_bytes(NONCE)
+        stored = await self.store.read(functools.partial(_operation, approval))
+        kept = None if stored is None else json.loads(stored[0])
+        capped = None if kept is None else await made.capping(kept["method"], jobs.owned(kept["arguments"]))
         check = functools.partial(self._approved, made, approval, response, typed, caller, job, fresh, self.clock())
+        check = functools.partial(check, capped=capped)
         answer = await self.store.write(check)
         if isinstance(answer, api.Refused):
             raise answer
@@ -441,6 +465,11 @@ class Approvals:
         def refused(code: str, kept: str | None = None) -> api.Refused:
             self.audit(connection, jobs.Act(device, role, method, None, code, kept, detail=str(asked.reason)))
             return api.Refused(code, **({} if kept is None else {APPROVAL: kept}))
+
+        def required(kept: str, digest: bytes) -> api.Refused:
+            self.audit(connection, jobs.Act(device, role, method, None, REQUIRED, kept, detail=str(asked.reason)))
+            facts = {"link": self.link(kept), "operation": method, "digest": digest.hex()}
+            return api.Refused(REQUIRED, **{APPROVAL: kept}, **facts)
 
         if caller.device is None:
             return refused(UNATTENDED)
@@ -462,23 +491,24 @@ class Approvals:
         done = connection.execute(jobs._REPEAT, (row[0], asked.request)).fetchone()
         if done is not None:
             return {"id": done[0], "state": done[3]} if done[1:3] == (method, said) else refused("request.reused")
-        query = "SELECT id, operation, state FROM approvals WHERE device = ? AND request_id = ?"
+        query = "SELECT id, operation, state, digest FROM approvals WHERE device = ? AND request_id = ?"
         waiting = connection.execute(query, (row[0], asked.request)).fetchone()
         if waiting is not None:
             kept = json.loads(waiting[1])
             if waiting[2] == PENDING and kept["method"] == method:
                 if _said(kept["arguments"]) == _said(asked.given):
-                    return refused(REQUIRED, waiting[0])
+                    return required(waiting[0], bytes(waiting[3]))
                 if _said(jobs.owned(kept["arguments"])) == said:
                     return refused(THEN_DIFFERS, waiting[0])
             return refused("request.reused")
         operation = canonical(method, asked.verb, asked.given, asked.machines, caller.device)
+        digest = digest_of(operation)
         connection.execute(
             "INSERT INTO approvals (id, device, role, request_id, operation, digest, nonce, state, expires_at) "
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (approval, row[0], role, asked.request, operation, digest_of(operation), nonce, PENDING, now + self.ttl),
+            (approval, row[0], role, asked.request, operation, digest, nonce, PENDING, now + self.ttl),
         )
-        return refused(REQUIRED, approval)
+        return required(approval, digest)
 
     def _approved(
         self,
@@ -491,6 +521,7 @@ class Approvals:
         fresh: bytes,
         now: int,
         connection: sqlite3.Connection,
+        capped: jobs.Capped | None = None,
     ) -> _Admitted | api.Refused:
         from fido2.utils import websafe_encode
         from fido2.webauthn import AuthenticationResponse, UserVerificationRequirement
@@ -553,7 +584,7 @@ class Approvals:
         )
         asking = api.Caller(frozenset(), None, Role(asker), name)
         own = jobs.owned(kept["arguments"])
-        refusal = made.admitted(job, kept["method"], own, request, asking, approval, connection)
+        refusal = made.admitted(job, kept["method"], own, request, asking, approval, connection, capped)
         if refusal is not None:
             return refusal
         connection.execute(
@@ -598,6 +629,23 @@ def _shown(
     ).fetchone()
     kept = None if row is None else (row[0], bytes(row[1]), bytes(row[2]), row[3])
     return _device(device, connection), kept, _usable(connection)
+
+
+def _operation(approval: str, connection: sqlite3.Connection) -> tuple[str] | None:
+    return connection.execute("SELECT operation FROM approvals WHERE id = ?", (approval,)).fetchone()
+
+
+def _own(
+    approval: str, device: str | None, now: int, connection: sqlite3.Connection
+) -> tuple[str, bytes, str, int, str | None, str | None] | None:
+    row = connection.execute(
+        "SELECT approvals.operation, approvals.digest, approvals.state, approvals.expires_at, jobs.id, jobs.state "
+        "FROM approvals JOIN devices ON devices.id = approvals.device LEFT JOIN jobs ON jobs.approval = approvals.id "
+        "WHERE approvals.id = ? AND devices.name = ? AND devices.revoked_at IS NULL "
+        "AND (approvals.state = ? OR approvals.expires_at > ?)",
+        (approval, device, CONSUMED, now),
+    ).fetchone()
+    return None if row is None else (row[0], bytes(row[1]), row[2], row[3], row[4], row[5])
 
 
 def _stored(

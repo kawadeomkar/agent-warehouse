@@ -191,6 +191,27 @@ the checkout to another branch. Every result starts by naming the branch and com
 `on main at 51dacd1`, and a run starts only from `main` with no tracked change, unless `aw mcp --any-branch` allowed
 any. The installed program has no branch: the server runs its release.
 
+## With a control VM
+
+With a control VM, the controller holds what an agent may do, by who asks: an agent's device is a device of kind
+`agent`, and nothing it holds approves anything.
+
+- **A listed request waits for you.** A destroy, and a change to the whole fleet with no names (`deploy` with
+  `only="configure"` or `tags`, and no names), are answered `approval_required`, with the approval's ID, the link to
+  the page it is approved on, the operation and its digest, and the sentence that a person approves it on the page or
+  at a terminal and an agent cannot. You approve it with your passkey; the agent polls the approval by its ID and,
+  once you have, reads `approved` with the job's ID. A request that says it is approved (`approve`, `state`) waits all
+  the same: the controller drops those fields unread. A create, or a configure of VMs it names, starts at once.
+- **The cap is the controller's.** It counts, from its own record of the jobs, the VMs agents' devices asked it to
+  make that the fleet still holds or that a run is making, and refuses a create past `agents_vm_cap`, one you approved
+  too. Your own creates are not counted.
+- **No Claude Code session runs on or near a controller.** A claude.ai login is one small file. Copied to a second
+  computer, it signs that computer in as your whole account, and Claude Code there lists every Remote Control session
+  of the account, on every host, by title. Its command line could not steer another host's live session when this
+  was tried, but the account's web surface, claude.ai/code, is open wherever the login is and was not tried: treat it
+  as the way in. A controller holds the fleet's key and gives the approvals, so keep every Claude login and every
+  agent's session off it, and off any machine from which it is reached.
+
 ## What the agent reads
 
 What a VM printed - its name, its checkouts' branches, a failure's words - is the VM's to choose, and a VM's user runs

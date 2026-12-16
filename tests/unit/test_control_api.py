@@ -333,6 +333,7 @@ CLASSES = {
     "lock.held": api.LOCKED,
     "request.reused": api.LIVE,
     "approval.required": api.APPROVAL,
+    "agents.cap": api.LIVE,
     "store.sealed": api.SEALED,
     "internal": api.INTERNAL,
 }

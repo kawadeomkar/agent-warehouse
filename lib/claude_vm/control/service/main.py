@@ -52,6 +52,7 @@ STEP: Final = 0.05
 NAME: Final = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+")
 RELEASE: Final = re.compile(r"[0-9A-Za-z][0-9A-Za-z.+-]{0,63}")
 MINT_ROW: Final = "github.mint."
+CAP: Final = "agents_vm_cap"
 STATUS_ROWS: Final = "status."
 IMAGES_ROWS: Final = "images."
 MACHINE: Final = "machine"
@@ -171,11 +172,11 @@ async def _no_backup() -> None:
 
 
 class Fleet(Protocol):
-    """The controller's fleet as the service reads it (§16.11): its hosts' names, None where it cannot read them; each
-    host's settings for a status read, worked out at the ask; the machines a request names; the opt-in and machines the
-    approvals list reads at each ask; the identities the GitHub App's opt-in mints for, None where unread; whether a
-    host takes the seed route; the addresses an editor device opens; and changed, which suspends until the fleet may
-    have changed since it was last called (its first call: since the Fleet's making) and raises nothing (§16.11)."""
+    """The controller's fleet as the service reads it (§16.11): its hosts' names, None where unread; each host's
+    settings for a status read, worked out at the ask; the machines a request names; the opt-in and machines the
+    approvals list and the agents' cap read at each ask, and agents_vm_cap; the identities the App's opt-in mints for,
+    None where unread; whether a host takes the seed route; the addresses an editor device opens; and changed, which
+    suspends until the fleet may have changed since it was last called (at first: its making), raising nothing."""
 
     async def hosts(self) -> Sequence[str] | None: ...
 
@@ -184,6 +185,8 @@ class Fleet(Protocol):
     async def machines(self, verb: str, arguments: Mapping[str, object]) -> Sequence[Machine]: ...
 
     async def approving(self) -> approvals.Fleet: ...
+
+    async def agents_cap(self) -> int: ...
 
     async def minted(self) -> Sequence[str] | None: ...
 
@@ -196,8 +199,9 @@ class Fleet(Protocol):
 
 class Unopened:
     """No fleet on the controller: no host and no machine known, nothing minted, so no row is put; a status read asked
-    is refused (UNOPENED); the approvals list reads the fleet unread, so each request it lists waits for a person; an
-    editor opens no machine; and the fleet never changes."""
+    is refused (UNOPENED); the approvals list reads the fleet unread, so each request it lists waits for a person, and
+    the agents' cap, at the setting's default, counts each VM an agent's deploy names as one it makes; an editor opens
+    no machine; and the fleet never changes."""
 
     async def hosts(self) -> Sequence[str] | None:
         return None
@@ -212,6 +216,12 @@ class Unopened:
         from claude_vm.control.service import approvals
 
         return approvals.UNREAD
+
+    async def agents_cap(self) -> int:
+        from claude_vm.fleet import registry
+
+        most = registry.row(CAP).default
+        return most if isinstance(most, int) else 0
 
     async def minted(self) -> Sequence[str] | None:
         return None
@@ -335,7 +345,12 @@ def parts(
     keys = holder.Holder(opened, fault=_fault("key holder"))
     approving = approvals.Approvals(opened, trail.job, read.machines, name, fleet=read.approving)
     starting = units(grants)
-    made = jobs.Jobs(opened, starting, trail.job, folder, fault=_fault("jobs"), gate=approving.gate)
+
+    async def held() -> frozenset[str] | None:
+        return (await read.approving()).machines
+
+    capping = jobs.Cap(read.agents_cap, held)
+    made = jobs.Jobs(opened, starting, trail.job, folder, fault=_fault("jobs"), gate=approving.gate, cap=capping)
 
     async def cancel(job_id: str, by: str) -> bool:
         return await starting.cancel(job_id, by)

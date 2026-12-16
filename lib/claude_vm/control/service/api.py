@@ -46,6 +46,7 @@ _OWN_KINDS = frozenset({"value", "flag", "counted"})
 _MEMBERS = frozenset({"jsonrpc", "id", "method", "params"})
 _NEEDED = frozenset({"jsonrpc", "id", "method"})
 _TYPES = {"value": "a string", "flag": "true or false", "repeatable": "a list of strings", "counted": "a whole number"}
+DROPPED: Final = frozenset({"approve", "approved", "approval", "state"})
 
 
 @dataclass(frozen=True)
@@ -66,7 +67,17 @@ ERRORS: Final[Mapping[str, Error]] = {
     "method.not_admitted": Error(NO_METHOD, "a method this caller is not admitted to"),
     "lock.held": Error(LOCKED, "a lock the request takes is held by another run", ("holder",)),
     "request.reused": Error(LIVE, "a request_id the service has taken already, with other arguments"),
-    "approval.required": Error(APPROVAL, "the request waits for a person's approval", ("approval",)),
+    "approval.required": Error(
+        APPROVAL,
+        "the request waits for a person's approval: a person approves it on the page or at a terminal, and an agent"
+        " cannot; ask approval.read with its ID for its state",
+        ("approval", "link", "operation", "digest"),
+    ),
+    "agents.cap": Error(
+        LIVE,
+        "the VMs agents' devices made and still have, with those this request makes, pass agents_vm_cap: nothing was"
+        " started, and a person may raise it at a terminal or destroy one of them; no agent may change it",
+    ),
     "store.sealed": Error(SEALED, "the store is sealed"),
     "internal": Error(INTERNAL, "the service failed to answer"),
 }
@@ -467,6 +478,9 @@ def _decode(operation: Operation, params: object) -> dict[str, object]:
     if members is None:
         raise Refused(f"{method}:object")
     fields: dict[str, Option | Words] = {} if operation.verb is None else _fields(VERBS[operation.verb])
+    if operation.verb is not None:
+        kept = fields.keys() | operation.own.keys()
+        members = {name: value for name, value in members.items() if name not in DROPPED or name in kept}
     if any(name not in fields and name not in operation.own for name in members):
         raise Refused(f"{method}:unknown")
     own = _owned(operation, members)

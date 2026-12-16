@@ -85,6 +85,7 @@ CREATE TABLE jobs (
     request_id TEXT NOT NULL,
     arguments TEXT NOT NULL,
     approval TEXT REFERENCES approvals (id),
+    creates TEXT,
     created_at INTEGER NOT NULL,
     ended_at INTEGER
 ) STRICT;
