@@ -1,6 +1,7 @@
 """A verb at a controller's client (cli/dispatch.py hands it here where the fleet's record names a controller): a job's
 verb asked as its method with a fresh request_id and followed to its end, exiting as the same run would at the
-computer; cancel as job.cancel; logs <job> --follow as job.follow; any other verb refused in one sentence (§16.11)."""
+computer; cancel as job.cancel; logs <job> --follow as job.follow; status as control/client/status.py draws it; release,
+which the person's computer carries out at a client, and any other verb refused in one sentence (§16.11)."""
 
 from __future__ import annotations
 
@@ -22,7 +23,7 @@ if TYPE_CHECKING:
 
 REQUEST_ID: Final = "request_id"
 JOB: Final = VERBS["cancel"].words.field if VERBS["cancel"].words else ""
-JOBS: Final = frozenset({"deploy", "destroy", "login", "release"})
+JOBS: Final = frozenset({"deploy", "destroy", "login"})
 EXIT_OF: Final = {
     "succeeded": EXITS["done"],
     "failed": EXITS["failed"],
@@ -100,6 +101,10 @@ def asked(
     plain = {name: value for name, value in values.items() if value is not None}
     fields = {option.field for option in check.options_of(verb)}
     plain.update({name: value for name, value in _own(run).items() if value and name in fields})
+    if verb.name == "status":
+        from claude_vm.control.client import status
+
+        return status.asked(controller, control_dir, plain, connect=connect, out=out, err=err)
     job = plain.get(JOB)
     following = verb.name == "logs" and isinstance(job, str) and plain.get("follow") is True and not plain.get("save")
     if verb.name not in JOBS and not following and not (verb.name == "cancel" and isinstance(job, str)):

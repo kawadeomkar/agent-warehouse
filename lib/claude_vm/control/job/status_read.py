@@ -1,7 +1,7 @@
 """The status read job, names.READ_STATUS (cards L14, L14a): granted each host's audit token and the probe key alone,
 its key in an ssh-agent that is its own child, each host read by a child (cli/status_given.py) given its settings, token
 and the job's control folder, killed by its session at the deadline, each host's document, or its unread line, written
-by atomic replace and said by an event; and the service's side: its row, its operation (§16.11).
+by atomic replace and said by an event; and the service's side: its row, its operation, status's own (SHOWN, L21b).
 """
 
 from __future__ import annotations
@@ -13,6 +13,7 @@ import re
 import signal
 import stat
 import sys
+import time
 from collections.abc import Awaitable, Callable, Coroutine, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
@@ -27,9 +28,11 @@ from claude_vm.text import one_line
 
 if TYPE_CHECKING:
     import asyncio
+    import sqlite3
 
     from claude_vm.control.job.main import Context
     from claude_vm.control.service.schedule import Scheduler
+    from claude_vm.control.service.store import Store
 
 ROW: Final = names.READ_STATUS
 PERIOD: Final = 900
@@ -62,6 +65,15 @@ UNREAD: Final = "unread"
 PROXMOX: Final = "proxmox"
 CHILD: Final = (sys.executable, "-I", "-m", "claude_vm.cli.status_given")
 PLAN: Final = jobs.Plan(lambda _given: {RESOURCE: jobs.Mode.EXCLUSIVE}, lambda _given: STAGES)
+SHOWN: Final = "status"
+LOOKBACK: Final = 8
+SHOWN_MOST: Final = 1 << 19
+ANSWER_MOST: Final = 1 << 20
+UNSET: Final = "status.set"
+SHOWN_REFUSALS: Final[Mapping[str, api.Error]] = {
+    UNSET: api.Error(api.LIVE, "status at a controller is its read job's documents, which a run's --set never changes"),
+}
+UNSENT: Final = "not sent: its document is past the {most} bytes the controller's answer holds for a host"
 
 Fresh = Callable[[], Awaitable[Mapping[str, Mapping[str, object]]]]
 
@@ -274,20 +286,78 @@ class Documents:
 
         if not patterns.full("job_id", job):
             return {}
-        return await asyncio.to_thread(self._found, self.folder / job)
+        found = await asyncio.to_thread(_bodies, self.folder / job)
+        return {host: body["report"] for host, body in found.items()}
 
-    def _found(self, folder: Path) -> dict[str, object]:
-        try:
-            listed = sorted(os.listdir(folder))
-        except OSError:
-            return {}
-        found: dict[str, object] = {}
-        for name in listed:
-            named = DOCUMENT.fullmatch(name)
-            said = _document(folder / name) if named else None
-            if named and said is not None and said.get("host") == named.group(1):
-                found[named.group(1)] = said["report"]
-        return found
+    async def shown(self, reads: Sequence[tuple[str, int]], now: float) -> dict[str, object]:
+        """What SHOWN answers from reads, the read jobs that succeeded, newest first, with when each ended: each host of
+        the newest's, its newest document that landed a read among them, else the newest's unread line, with the job
+        that wrote it and when it was read (the report's now, else that job's end); the newest job's ID and now."""
+        import asyncio
+
+        return await asyncio.to_thread(self._shown, reads, now)
+
+    def _shown(self, reads: Sequence[tuple[str, int]], now: float) -> dict[str, object]:
+        hosts: dict[str, dict[str, object]] = {}
+        landed: set[str] = set()
+        for index, (job, ended) in enumerate(reads):
+            found = _bodies(self.folder / job) if patterns.full("job_id", job) else {}
+            for host, body in found.items():
+                read = body.get("read_at") is not None
+                if host in landed or (index and (host not in hosts or not read)):
+                    continue
+                at = body["report"].get("now")
+                when = at if read and isinstance(at, (int, float)) and not isinstance(at, bool) else ended
+                hosts[host] = {"job": job, "read_at": when, "report": body["report"]}
+                if read:
+                    landed.add(host)
+        return {"now": now, "job": reads[0][0] if reads else None, "hosts": _sized(hosts)}
+
+
+def _sized(hosts: dict[str, dict[str, object]]) -> dict[str, dict[str, object]]:
+    """hosts, each report past SHOWN_MOST bytes, or past what is left of ANSWER_MOST, given as its unread line."""
+    left = ANSWER_MOST
+    for host in sorted(hosts):
+        size = len(json.dumps(hosts[host]["report"], separators=(",", ":")))
+        if size > min(SHOWN_MOST, left):
+            hosts[host] = {**hosts[host], "report": unread(UNSENT.format(most=SHOWN_MOST))}
+            continue
+        left -= size
+    return hosts
+
+
+def shown(opened: Store, documents: Documents, clock: Callable[[], float] = time.time) -> api.Operation:
+    """SHOWN, the operation of the verb status at a controller: Documents.shown of the LOOKBACK newest read jobs that
+    succeeded, read as they stand at the ask, starting no read and writing nothing; a --set refused UNSET."""
+
+    async def answer(given: Mapping[str, object], caller: api.Caller) -> object:
+        if given.get("set"):
+            raise api.Refused(UNSET)
+        reads = await opened.read(_reads)
+        return await documents.shown(reads, clock())
+
+    return api.Operation(SHOWN, "status", answer, SHOWN_REFUSALS)
+
+
+def _reads(connection: sqlite3.Connection) -> list[tuple[str, int]]:
+    query = "SELECT id, ended_at FROM jobs WHERE kind = ? AND state = 'succeeded' ORDER BY ended_at DESC, id DESC"
+    found = connection.execute(f"{query} LIMIT ?", (names.READ_STATUS, LOOKBACK)).fetchall()
+    return [(str(job), int(ended or 0)) for job, ended in found]
+
+
+def _bodies(folder: Path) -> dict[str, dict[str, Any]]:
+    """Each whole document in folder that names its own host, by the host."""
+    try:
+        listed = sorted(os.listdir(folder))
+    except OSError:
+        return {}
+    found: dict[str, dict[str, Any]] = {}
+    for name in listed:
+        named = DOCUMENT.fullmatch(name)
+        said = _document(folder / name) if named else None
+        if named and said is not None and said.get("host") == named.group(1):
+            found[named.group(1)] = said
+    return found
 
 
 def _document(path: Path) -> dict[str, Any] | None:

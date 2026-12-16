@@ -208,8 +208,18 @@ and keeps following, wherever it lands (an answer given up on is passed over, a 
 again); the second stops following, ends the session's `ssh` at once and exits 130. The run exits as it would at a
 computer by the job's end (`succeeded` 0, `failed` and `lost` 2, `cancelled` 130, `declined` 1); `--detach` says the job
 and how to follow it, a first Ctrl-C before the job is known sending its `job.cancel` first; `cancel <job>` is
-`job.cancel` and `logs <job> --follow` is `job.follow`. Every other verb is refused at a client until the controller
-serves it (`tests/unit/test_control_client.py`).
+`job.cancel` and `logs <job> --follow` is `job.follow`. `status` is the controller's own operation, `status`
+(`status_read.py`'s `shown`), which starts no read and writes nothing: of the eight newest status read jobs that
+succeeded, each host of the newest's is its newest document that landed a read, else the newest's unread line, with the
+job and when it was read (the report's time, else that job's end); a document past what the answer holds for a host,
+or for all of them, is given as its unread line, and `--set` is refused (`status.set`). The client
+(`lib/claude_vm/control/client/status.py`) draws each host's report as `status` draws it at a computer, each string
+cleaned at status's limits and each key filled, a document it cannot draw an unread line, the title saying how long
+ago it was read and the last line which read job it is, with status's exit; `--json` is `status/hosts.py`'s document of
+the hosts with `controller` and, on each host and each row, `age_seconds`, keys a release never removes
+(`tests/unit/test_control_status.py`). `release` is refused at a client: the controller holds no command that writes or
+removes a marker, and a release is carried out at the person's computer. Every other verb is refused at a client until
+the controller serves it (`tests/unit/test_control_client.py`).
 
 A job runs in a unit of its own: `lib/claude_vm/control/job/units.py` holds the job socket, which the service's account
 alone may open and which makes one instance of the job's template a connection, and the template, run as the job's
