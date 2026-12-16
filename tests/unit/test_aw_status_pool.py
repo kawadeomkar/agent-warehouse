@@ -687,15 +687,17 @@ def test_the_keys_read_is_said_as_the_account_s_keys_or_as_not_read_and_today_s_
     assert f"authorized_keys2){only} reads: add each of yours" in said, said
     # Review 508's M1: where root asked and sshd -T did not answer, a line of its own says so with sshd's words,
     # whether or not a key line was named, and the line naming one gives no reason of root's.
-    stopped = "'Match LocalPort' in configuration but 'lport' not in connection test specification."
+    stopped = "sshd -T said: 'Match LocalPort' in configuration but 'lport' not in connection test specification."
     unasked = (
-        f"the files sshd reads for its account could not be asked, as sshd -T said {stopped}: only .ssh/authorized_keys"
-        " and .ssh/authorized_keys2 were read for its key lines"
+        f"the files sshd reads for its account could not be asked, as {stopped}: only .ssh/authorized_keys and"
+        " .ssh/authorized_keys2 were read for its key lines"
     )
     for shown in ({}, {"unlisted": most[:1]}):
         failed = {"ssh": {"reached": True, "keys": {"missing": [], **shown, "defaults": True, "sshd_said": stopped}}}
         said = _said(road, failed)
-        assert [each for each in said if each.startswith(unasked)], said
+        # Review 514's M1: its level is unread, which status's exit reads.
+        levels = [item["level"] for item in _attention(road, failed) if item["text"].startswith(unasked)]
+        assert levels == ["unread"], (levels, said)
         assert len([each for each in said if "no list names" in each]) == len(shown), said
         assert not [each for each in said if "tells root alone" in each], said
     many = {"ssh": {"reached": True, "keys": {"missing": [], "unlisted": most, "unlisted_more": 3}}}
@@ -861,12 +863,16 @@ def _unread(sends, settings: dict, vms: bool) -> dict:
     return landed
 
 
-def _said(settings: dict, parts: dict, **fleet) -> list[str]:
-    """Each thing to do and why of a report of alpha, read as parts, with the settings given."""
+def _attention(settings: dict, parts: dict, **fleet) -> list[dict]:
+    """Each item of a report of alpha's attention, read as parts, with the settings given."""
     vm = {"name": "alpha", "read": True, "status": "running", "address": "192.0.2.9"}
     whole = {"settings": {"editor_name": "VS Code", "aliases": None, **settings}, "vms": [vm], **fleet}
-    report = model.status_report({"localhost": {"fleet": whole}, "alpha": parts}, commands=model.LINE_LIMIT)
-    return [f"{item['text']} {item['command']}" for item in report["attention"]]
+    return model.status_report({"localhost": {"fleet": whole}, "alpha": parts}, commands=model.LINE_LIMIT)["attention"]
+
+
+def _said(settings: dict, parts: dict, **fleet) -> list[str]:
+    """Each thing to do and why of a report of alpha, read as parts, with the settings given."""
+    return [f"{item['text']} {item['command']}" for item in _attention(settings, parts, **fleet)]
 
 
 def test_every_way_on_status_says_names_the_fleet_s_settings(tmp_path) -> None:

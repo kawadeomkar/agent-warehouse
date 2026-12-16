@@ -599,7 +599,7 @@ differed): the probe reads the VM user's `authorized_keys` instead (its `keys` r
 type and base64 alone, is a line naming its fingerprint, with the configure line that puts it there; no repair line is
 given for keys. Each key line of the files sshd reads for the account, as `sshd -T` tells the probe's root (card J19a;
 `.ssh/authorized_keys` and `.ssh/authorized_keys2` alone where it does not: the line then says so where the probe was
-not root, and where root's `sshd -T` failed an `unread` line of its own says so with sshd's words), whose key the
+not root, and where root's `sshd -T` failed an `unread` line of its own says why, sshd's last line), whose key the
 list does not name (card J19) is named by its fingerprint and file in one line of its own, 64 at most and how many more,
 with `deploy --only configure --remove-key <fingerprint>`'s form, a VM's or a listed machine's alike; nothing is changed
 ([§16.10](10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2), "A machine's key lines"). A line lets a key in as `sshd` reads it: lines end at a newline alone, its options are read quote by

@@ -504,14 +504,16 @@ def _key_of(line: str) -> tuple[str, str] | None:
 def key_files(account: str, root: bool) -> dict[str, Any]:
     """The words of AuthorizedKeysFile sshd -T says for the account's sessions from the loopback, asked as whoever
     the probe is, since sshd tells root alone; where sshd did not answer, KEY_FILES, with defaults true, and, where
-    root asked, sshd_said, the first line it gave."""
+    root asked, sshd_said, why in whole words: sshd's last line, its reason, after any warning."""
     said = run([SSHD, "-T", "-C", spec_for(account, None)], timeout=SSHD_SECONDS)
     words = said_files(said["stdout"]).get("files") if said["rc"] == 0 else None
     if isinstance(words, list):
         return {"files": list(words)}
-    lines = [line for line in said["stderr"].splitlines() if line.strip()] if said["rc"] else ["it named no file"]
-    first = lines[0][:SAID_MOST] if lines else f"it ended with exit {said['rc']} and said nothing"
-    return {"files": list(KEY_FILES), "defaults": True, **({"sshd_said": first} if root else {})}
+    lines = [line for line in said["stderr"].splitlines() if line.strip()]
+    known = {0: "sshd -T named no file", -1: f"sshd -T took longer than {SSHD_SECONDS:g} s", 127: f"there is no {SSHD}"}
+    why = known.get(said["rc"]) or (f"sshd -T said: {lines[-1][:SAID_MOST]}" if lines else "")
+    why = why or f"sshd -T ended with exit {said['rc']} and said nothing"
+    return {"files": list(KEY_FILES), "defaults": True, **({"sshd_said": why} if root else {})}
 
 
 def authorized(asked: dict[str, Any], home: str) -> dict[str, Any]:

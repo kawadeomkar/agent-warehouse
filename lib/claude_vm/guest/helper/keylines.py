@@ -23,6 +23,7 @@ from ansible.module_utils.keylines_read import (  # pyrefly: ignore[missing-impo
     SSHD,
     SSHD_PATH,
     SSHD_SECONDS,
+    file_word,
     fingerprint,
     lines_of,
     listed,
@@ -34,7 +35,6 @@ from ansible.module_utils.keylines_read import (  # pyrefly: ignore[missing-impo
 )
 
 FILES_MOST = 16
-NAME_MOST = 1024
 KEYS_MOST = 1024
 DEADLINE = 5.0
 DONE, BAD, LATE = 0, 6, 9
@@ -43,7 +43,6 @@ NOT_THE_ACCOUNTS = "not-the-account-s"
 REASONS = (*KINDS.values(), OTHER, "hard-links", "too-big", "permission", "io-error", "changed", "token")
 ACCOUNT = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]{0,63}")
 FINGERPRINT = re.compile(r"SHA256:[A-Za-z0-9+/]{43}")
-FILE = re.compile(rf"[!-~]{{1,{NAME_MOST}}}")
 ADDRESS = re.compile(r"[0-9A-Fa-f:.]{2,45}")
 PORT = re.compile(r"[1-9][0-9]{0,4}")
 # §16.10
@@ -197,10 +196,10 @@ def files(account: str, sshd: str = SSHD, given: Mapping[str, str] | None = None
     return said_files(ran.stdout.decode("utf-8", "replace"))
 
 
-def _held(given: object, pattern: re.Pattern[str], most: int) -> list[str] | None:
+def _held(given: object, holds: Callable[[str], object], most: int) -> list[str] | None:
     if not isinstance(given, list) or len(given) > most:
         return None
-    return given if all(isinstance(each, str) and pattern.fullmatch(each) for each in given) else None
+    return given if all(isinstance(each, str) and holds(each) for each in given) else None
 
 
 def where(
@@ -225,9 +224,9 @@ def where(
     shape = {"account", "files"} if verb == "list" else {"account", "files", "remove", "keep"}
     if verb not in ("list", "remove") or set(asked) != shape:
         return None
-    words = _held(asked["files"], FILE, FILES_MOST)
-    remove = _held(asked.get("remove", []), FINGERPRINT, KEYS_MOST)
-    keep = _held(asked.get("keep", []), FINGERPRINT, KEYS_MOST)
+    words = _held(asked["files"], file_word, FILES_MOST)
+    remove = _held(asked.get("remove", []), FINGERPRINT.fullmatch, KEYS_MOST)
+    keep = _held(asked.get("keep", []), FINGERPRINT.fullmatch, KEYS_MOST)
     if words is None or remove is None or keep is None:
         return None
     return account, SSHD, words, frozenset(remove), frozenset(keep), None

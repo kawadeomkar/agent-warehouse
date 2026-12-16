@@ -16,6 +16,7 @@ import os
 import re
 from collections.abc import Callable, Collection
 
+from ..guest.keys import file_word
 from ..proxmox import tailnet_ipv4
 from ..text import one_line, plain_text
 from . import model
@@ -283,18 +284,12 @@ FINGERPRINT = re.compile(r"SHA256:[A-Za-z0-9+/]{43}\Z")
 UNLISTED_MOST = 64
 
 
-def _key_file(word: object) -> bool:
-    """Whether word is one word of AuthorizedKeysFile as sshd names one (guest/helper/status_probe.py's key_files):
-    printable, no blank, 1024 characters at most; one_line cleans it again where a line says it."""
-    return isinstance(word, str) and 0 < len(word) <= 1024 and word.isprintable() and " " not in word
-
-
 def _unlisted(given: object) -> list[dict[str, str]]:
     shape = isinstance(given, list) and len(given) <= UNLISTED_MOST
     if not shape or not all(
         isinstance(one, dict)
         and set(one) == {"file", "fingerprint"}
-        and _key_file(one["file"])
+        and file_word(one["file"])
         and isinstance(one["fingerprint"], str)
         and FINGERPRINT.match(one["fingerprint"])
         for one in given
@@ -307,7 +302,7 @@ def keys_found(part: model.Part) -> model.Record:
     """The probe's keys read (aw status's): the fingerprints of the listed keys the VM user's authorized_keys does not
     hold, and, where any, each key line of the files sshd reads that no list names, by its file and fingerprint, with
     how many more past UNLISTED_MOST (unlisted_more); defaults where sshd did not answer and lines.KEY_FILES were read,
-    with sshd_said, the first line sshd gave, as one plain line, where the probe was root."""
+    with sshd_said, why in the probe's words, as one plain line, where the probe was root."""
     missing = part["missing"]
     if not isinstance(missing, list) or not all(isinstance(one, str) and FINGERPRINT.match(one) for one in missing):
         raise ValueError("its keys are not a list of fingerprints")

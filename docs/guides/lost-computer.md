@@ -156,9 +156,10 @@ same way, one fingerprint a run; one that is yours, add to `vm_ssh_public_keys`.
 the account, asking sshd as root which; on a machine whose sudo asks a password, which status never gives, it reads
 the two files sshd reads by default alone, and its line says so: a file `sshd_config` names elsewhere there, the
 configure reads, as the account, when it takes a key off. Where sshd cannot say which files it reads, status reads
-those two alone too and says so in a line of its own with sshd's words: an `sshd_config` with a `Match LocalPort`
-block is one, and there the configure reads those two alone too and says so: look in the files `sshd_config` names
-yourself.
+those two alone too and says why in a line of its own. An `sshd_config` with a `Match LocalPort` block is one: there
+the configure, which asks sshd for the connection it came in on, reads the block's files when it takes a key off.
+Where sshd rejects the `sshd_config` itself, the configure reads the two files alone too: look in the files
+`sshd_config` names yourself.
 Status reads no `Match` block for an address or `RDomain`, no `AuthorizedKeysCommand`, and a file whose name holds a
 blank as two other files. The lost
 computer was root on the VM, so other accounts' files and more could

@@ -124,9 +124,9 @@ def unlisted_keys(found: list[Mapping[str, str]], remove_command: str, more: int
 
 def sshd_unasked(said: str) -> str:
     """The one line of a machine whose root asked sshd -T which files it reads for the account and had no answer, said,
-    sshd's first line: that KEY_FILES alone were read for its key lines, whatever else they held."""
+    why in the probe's whole words: that KEY_FILES alone were read for its key lines, whatever else they held."""
     return (
-        f"the files sshd reads for its account could not be asked, as sshd -T said {said}: only"
+        f"the files sshd reads for its account could not be asked, as {said}: only"
         f" {' and '.join(KEY_FILES)} were read for its key lines"
     )
 

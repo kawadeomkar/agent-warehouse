@@ -17,6 +17,7 @@ import struct
 from collections.abc import Callable, Mapping
 
 MOST = 1 << 20
+NAME_MOST = 1024
 SSHD = "/usr/sbin/sshd"
 SSHD_PATH = "/usr/sbin:/usr/bin:/sbin:/bin"
 SSHD_SECONDS = 4.0
@@ -90,6 +91,12 @@ def spec_for(account: str, given: Mapping[str, str] | None) -> str:
         return f"user={account},host={LOOPBACK},addr={LOOPBACK}"
     addr, laddr, lport = given["addr"], given["laddr"], given["lport"]
     return f"user={account},host={addr},addr={addr},laddr={laddr},lport={lport}"
+
+
+def file_word(word: object) -> bool:
+    """Whether word is one word of AuthorizedKeysFile as said_files gives one: printable, no blank, NAME_MOST at most;
+    guest/keys.py's file_word, the engine's, is the same (tests/unit/test_aw_keylines.py)."""
+    return isinstance(word, str) and 0 < len(word) <= NAME_MOST and word.isprintable() and " " not in word
 
 
 def said_files(text: str) -> dict[str, object]:

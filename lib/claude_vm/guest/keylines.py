@@ -29,7 +29,6 @@ DEFAULT = (".ssh/authorized_keys", ".ssh/authorized_keys2")
 SSHD, DEFAULTED = "sshd", "default"
 LIMITS = runner.Limits(seconds=20)
 FILES_MOST = 16
-NAME_MOST = 1024
 NUMBER_MOST = 1 << 20
 LATE = 9
 ADDRESS = re.compile(r"[0-9A-Fa-f:.]{2,45}")
@@ -320,9 +319,7 @@ def files_outcome(outcome: remote.Outcome) -> tuple[tuple[str, ...], str, bool] 
     words = line.get("files") if isinstance(line, dict) and (command or set(line) == {"files"}) else None
     if not isinstance(words, builtins.list) or len(words) > FILES_MOST:
         return NotReached(BAD_ANSWER)
-    if not all(isinstance(word, str) and 0 < len(word) <= NAME_MOST and word.isascii() for word in words):
-        return NotReached(BAD_ANSWER)
-    if not all(word.isprintable() and " " not in word for word in words):
+    if not all(ssh_keys.file_word(word) for word in words):
         return NotReached(BAD_ANSWER)
     return tuple(words), SSHD, command
 

@@ -460,6 +460,7 @@ def test_where_takes_each_verb_s_shape_and_nothing_else() -> None:
         ("files", {"account": ACCOUNT, "sshd": "sshd"}),
         ("files", {"account": ACCOUNT, "files": [WORD]}),
         ("list", {"account": ACCOUNT, "files": ["a b"]}),
+        ("list", {"account": ACCOUNT, "files": ["\x1b[2J"]}),
         ("list", {"account": ACCOUNT, "files": [WORD] * 17}),
         ("list", {"account": ACCOUNT, "files": [WORD], "sshd": "/t/sshd"}),
         ("list", [ACCOUNT]),
@@ -469,6 +470,27 @@ def test_where_takes_each_verb_s_shape_and_nothing_else() -> None:
         ("probe", files),
     ):
         assert verb.where(name, asked) is None, (name, asked)
+    # Review 514's L4: a file status names, whatever its letters, is one the verbs take.
+    assert verb.where("list", {"account": ACCOUNT, "files": ["%h/.ssh/clés"]})[2] == ["%h/.ssh/clés"]
+
+
+def test_a_key_file_s_word_is_held_to_one_rule_by_status_the_engine_and_the_verbs() -> None:
+    """Review 514's L4: status's found.py and the engine's files_outcome (guest/keys.py's file_word) and the verbs
+    (keylines_read.py's) take the same words of AuthorizedKeysFile, so a file status names, --remove-key reads."""
+    for word, held in (
+        ("%h/.ssh/clés", True),
+        (".ssh/authorized_keys", True),
+        ("x" * 1024, True),
+        ("x" * 1025, False),
+        ("", False),
+        ("a b", False),
+        ("a\tb", False),
+        ("\x1b[2J", False),
+        ("a\u202eb", False),
+        ("a\u00a0b", False),
+        (None, False),
+    ):
+        assert keys.file_word(word) is held and reader.file_word(word) is held, word
 
 
 # ---------------------------------------------------------------- the verbs' own processes ----
@@ -623,6 +645,7 @@ def test_the_files_are_sshd_s_or_the_default_where_sudo_refuses_or_sshd_says_not
     assert keylines.files_outcome(_answer({"files": [".ssh/keys.d/%u"]})) == (*sshd, False)
     assert keylines.files_outcome(_answer({"files": [".ssh/keys.d/%u"], "command": True})) == (*sshd, True)
     assert keylines.files_outcome(_answer({"files": []})) == ((), keylines.SSHD, False)
+    assert keylines.files_outcome(_answer({"files": ["%h/.ssh/clés"]})) == (("%h/.ssh/clés",), keylines.SSHD, False)
     defaulted = ((WORD, ".ssh/authorized_keys2"), keylines.DEFAULTED, False)
     assert keylines.files_outcome(remote.NotRun("sudo: a password is required", True)) == defaulted
     assert keylines.files_outcome(_answer({"error": "sshd"})) == defaulted

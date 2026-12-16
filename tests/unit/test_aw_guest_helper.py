@@ -981,9 +981,9 @@ def test_the_keys_read_names_each_unlisted_key_line_once_and_counts_those_past_i
 
 def test_the_key_files_are_sshd_s_words_for_the_account_or_the_two_default_files_said(tmp_path, monkeypatch) -> None:
     """Card J19a: the probe asks sshd -T which files it reads for the account's sessions from the loopback; where sshd
-    did not answer, the two default files, defaults true, and where root asked (review 508's M1), sshd's first line,
-    since sshd tells root alone. What sshd said is read by keylines_read's said_files, the keylines-files verb's own
-    reading."""
+    did not answer, the two default files, defaults true, and where root asked (review 508's M1), why in whole words,
+    since sshd tells root alone: sshd's last line, its reason after any warning (review 514's L2 and L5). What sshd
+    said is read by keylines_read's said_files, the keylines-files verb's own reading."""
     probe = _carried_probe()
     defaults = {"files": [".ssh/authorized_keys", ".ssh/authorized_keys2"], "defaults": True}
     for text, files in (
@@ -995,10 +995,11 @@ def test_the_key_files_are_sshd_s_words_for_the_account_or_the_two_default_files
     log, said = tmp_path / "args", tmp_path / "said"
     said.write_text("port 22\nauthorizedkeysfile .ssh/authorized_keys %h/.ssh/third\nauthorizedkeyscommand none\n")
     stopped = "'Match LocalPort' in configuration but 'lport' not in connection test specification."
-    (tmp_path / "stopped").write_text(f"\n{stopped}\nand a second line\n")
+    warned = "/etc/ssh/sshd_config line 1: Deprecated option UsePrivilegeSeparation"
+    (tmp_path / "stopped").write_text(f"{warned}\n{stopped}\n\n")
     for answer, files in (
         (f"cat '{said}'", {"files": [".ssh/authorized_keys", "%h/.ssh/third"]}),
-        (f"cat '{tmp_path / 'stopped'}' >&2; exit 255", {**defaults, "sshd_said": stopped}),
+        (f"cat '{tmp_path / 'stopped'}' >&2; exit 255", {**defaults, "sshd_said": f"sshd -T said: {stopped}"}),
     ):
         probe.SSHD = str(_executable(tmp_path / "sshd", f"#!/bin/sh\nprintf '%s\\n' \"$@\" > '{log}'\n{answer}\n"))
         assert probe.key_files("dev", True) == files, answer
@@ -1007,21 +1008,27 @@ def test_the_key_files_are_sshd_s_words_for_the_account_or_the_two_default_files
     assert probe.key_files("dev", False) == defaults
     probe.SSHD = str(tmp_path / "gone")
     assert probe.key_files("dev", False) == defaults
-    assert probe.key_files("dev", True)["sshd_said"].startswith("[Errno 2] No such file or directory")
-    monkeypatch.setattr(probe, "run", lambda argv, **_: {"rc": 0, "stdout": "port 22", "stderr": ""})
-    assert probe.key_files("dev", True) == {**defaults, "sshd_said": "it named no file"}
-    monkeypatch.setattr(probe, "run", lambda argv, **_: {"rc": 1, "stdout": "", "stderr": ""})
-    assert probe.key_files("dev", True) == {**defaults, "sshd_said": "it ended with exit 1 and said nothing"}
+    assert probe.key_files("dev", True) == {**defaults, "sshd_said": f"there is no {tmp_path / 'gone'}"}
+    for rc, stdout, why in (
+        (0, "port 22", "sshd -T named no file"),
+        (-1, "", "sshd -T took longer than 4 s"),
+        (1, "", "sshd -T ended with exit 1 and said nothing"),
+    ):
+        monkeypatch.setattr(
+            probe, "run", lambda argv, rc=rc, stdout=stdout, **_: {"rc": rc, "stdout": stdout, "stderr": ""}
+        )
+        assert probe.key_files("dev", True) == {**defaults, "sshd_said": why}, why
 
 
 def test_the_probe_as_root_asks_sshd_in_the_parent_before_the_fork_for_the_vm_user_s_account(monkeypatch) -> None:
     """Card J19a, review 508's H1: sshd tells root alone, so the probe's root parent asks sshd -T which files sshd
     reads for the VM user's account, before it forks the child that becomes the account, and hands the child sshd's
-    words. Root here, in-process: euid 0, a made-up account, sshd, the fork and the child stood in for."""
+    words. Root here, in-process: euid 0, a made-up account, sshd, the fork, the child and its end stood in for (review
+    514's L1). Where root's sshd -T fails, the child is handed why, as root's (review 514's M1)."""
     probe = _carried_probe()
     entry = pwd.struct_passwd(("made-up", "x", 54321, 54321, "", "/nonexistent", "/bin/sh"))
     done: list[object] = []
-    said = "port 22\nauthorizedkeysfile .ssh/authorized_keys %h/.ssh/third"
+    stopped = "'Match LocalPort' in configuration but 'lport' not in connection test specification."
 
     class Ended(Exception):
         pass
@@ -1029,17 +1036,28 @@ def test_the_probe_as_root_asks_sshd_in_the_parent_before_the_fork_for_the_vm_us
     def child(given: pwd.struct_passwd, write_end: int, asked: dict) -> None:
         os.close(write_end)
         done.append(("child", given, asked["keys"]["sshd"]))
+
+    def ended(status: int) -> None:
+        done.append(("ended", status))
         raise Ended
 
     monkeypatch.setattr(os, "geteuid", lambda: 0)
     monkeypatch.setattr(pwd, "getpwnam", lambda name: entry if name == "made-up" else pytest.fail(name))
-    monkeypatch.setattr(probe, "run", lambda argv, **_: done.append(argv) or {"rc": 0, "stdout": said, "stderr": ""})
     monkeypatch.setattr(os, "fork", lambda: done.append("fork") or 0)
+    monkeypatch.setattr(os, "_exit", ended)
     monkeypatch.setattr(probe, "_as_the_user", child)
-    with pytest.raises(Ended):
-        probe.probe({"user": "made-up", "limit": 25, "keys": {"listed": []}})
     sshd = [probe.SSHD, "-T", "-C", "user=made-up,host=127.0.0.1,addr=127.0.0.1"]
-    assert done == [sshd, "fork", ("child", entry, {"files": [".ssh/authorized_keys", "%h/.ssh/third"]})], done
+    defaults = {"files": [".ssh/authorized_keys", ".ssh/authorized_keys2"], "defaults": True}
+    for answer, handed in (
+        ({"rc": 0, "stdout": "authorizedkeysfile .ssh/authorized_keys %h/.ssh/third", "stderr": ""}, None),
+        ({"rc": 255, "stdout": "", "stderr": stopped}, {**defaults, "sshd_said": f"sshd -T said: {stopped}"}),
+    ):
+        done.clear()
+        monkeypatch.setattr(probe, "run", lambda argv, answer=answer, **_: done.append(argv) or answer)
+        with pytest.raises(Ended):
+            probe.probe({"user": "made-up", "limit": 25, "keys": {"listed": []}})
+        handed = handed or {"files": [".ssh/authorized_keys", "%h/.ssh/third"]}
+        assert done == [sshd, "fork", ("child", entry, handed), ("ended", 0)], done
 
 
 def test_the_cloud_init_read_runs_its_one_allowed_read_once_and_hands_back_what_it_said(tmp_path) -> None:

@@ -109,6 +109,12 @@ def fingerprint_of(blob: bytes) -> str:
     return "SHA256:" + base64.b64encode(hashlib.sha256(blob).digest()).decode("ascii").rstrip("=")
 
 
+def file_word(word: object) -> bool:
+    """Whether word is one word of AuthorizedKeysFile as sshd -T names one: printable, no blank, 1024 characters at
+    most; guest/helper/keylines_read.py's file_word, the verbs', is the same (tests/unit/test_aw_keylines.py)."""
+    return isinstance(word, str) and 0 < len(word) <= 1024 and word.isprintable() and " " not in word
+
+
 def _key(kind: str, data: str) -> Key | None:
     """The key of type kind whose base64 is data, where data decodes to a blob that names kind first."""
     try:

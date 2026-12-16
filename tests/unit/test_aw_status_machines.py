@@ -220,7 +220,9 @@ def test_a_machine_is_read_by_the_probe_under_its_identity_and_one_not_keyed_is_
         keys
     )
     # The probe was not root (sudo refused it), so no line says sshd failed (review 508's M1).
-    assert "sshd_said" not in keys and not [item for item in report["attention"] if "sshd -T said" in item["text"]]
+    assert "sshd_said" not in keys and not [
+        item for item in report["attention"] if "could not be asked" in item["text"]
+    ]
     [named] = [item for item in report["attention"] if item["vm"] == "pi" and "no list names" in item["text"]]
     assert (
         f"{fingerprint} in .ssh/authorized_keys2); only .ssh/authorized_keys and .ssh/authorized_keys2 were read"
