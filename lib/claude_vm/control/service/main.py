@@ -386,6 +386,7 @@ def parts(
         made.canceller(cancel),
         scheduler.operation(),
         record.operation(),
+        status_read.shown(opened, status_read.Documents(folder)),
         *kinds,
         *approving.operations(made),
     )
