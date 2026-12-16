@@ -1103,6 +1103,9 @@ _VERBS: tuple[Verb, ...] = (
                 refused(NO_TOOL_CONTROL),
             ),
             _flag("reboot", "Reboot the controller, once a person approves it", refused(NO_TOOL_CONTROL)),
+            _flag(
+                "retire", "Give the fleet back to this computer and remove the control VM", refused(NO_TOOL_CONTROL), "L25"
+            ),
         ),
         rules=(),
         handler="control.bootstrap:control",

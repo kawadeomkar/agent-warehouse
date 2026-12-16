@@ -40,6 +40,7 @@ PROGRAM_ROOT: Final = Path(__file__).resolve().parents[3]
 NO_TERMINAL: Final = (
     "error: control asks an administrator's credential at a terminal, and standard input is none: nothing was made"
 )
+UNBUILT: Final = "error: control --retire is not built yet (card L25): nothing was asked"
 UNSAID: Final = "error: control makes the control VM at its static address: give {flags}; nothing was made"
 LEFT: Final = "Stopped before anything was made: the administrator's login or the yes was left."
 HANDED: Final = (
@@ -308,6 +309,8 @@ def control(run: Any, **values: object) -> int:
     from ..hosts import model
     from ..runs import ask, textlog
 
+    if values.get("retire") is True:
+        return _refused(UNBUILT)
     environ = dict(os.environ)
     try:
         address, gateway, nameserver, name, tpm = given(values)
