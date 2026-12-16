@@ -50,6 +50,7 @@ from claude_vm.schema.printer import said
 from claude_vm.schema.words import Line
 from claude_vm.secret import Secret
 from claude_vm.ssh import runner
+from claude_vm.status import model as status_model
 from claude_vm.status.lines import checkouts_unnamed
 
 # The name what is known of one VM is worked out for, which the engine replaces with each VM's own (for_vm):
@@ -263,20 +264,22 @@ def ways(name: str, host: str) -> dict[str, str]:
     }
 
 
-def _commands(name: str, host: str) -> dict[str, str]:
+def _commands(name: str, host: str, *, listed: bool = False) -> dict[str, str]:
     """The lines a VM's report says to run, in aw's words: each the printer's whole line,
-    ending --host <host> where the fleet has more than one host (host "" where it has one)."""
+    ending --host <host> where the fleet has more than one host (host "" where it has one); listed, of a machine
+    machines.yml lists, whose configure is its whole one, never one role's (§16.3)."""
 
     def line(verb: str, values: Mapping[str, object]) -> str:
         return printer.line(verb, {"names": [name], **values}, refused=False, host_flag=host)
 
+    configure = line("deploy", {"only": "configure"})
     return {
         "claude_login": line("login", {"only": "claude"}),
         "github_login": line("login", {"only": "github"}),
-        "github_configure": line("deploy", {"tags": "github_projects"}),
+        "github_configure": configure if listed else line("deploy", {"tags": "github_projects"}),
         "tailscale_login": line("login", {"only": "tailscale"}),
-        "tailscale_configure": line("deploy", {"tags": "tailscale"}),
-        "reconfigure": line("deploy", {"only": "configure"}),
+        "tailscale_configure": configure if listed else line("deploy", {"tags": "tailscale"}),
+        "reconfigure": configure,
     }
 
 
@@ -304,12 +307,13 @@ def _vm(
     found: Mapping[tuple[str, str | None], Secret],
     *,
     listed: bool = False,
+    alias: str = "",
 ) -> dict[str, object]:
     """What is known of the VM called name, whose tailnet name is hostname: status's VM block, made of the settings and
     whether each secret is set, never a secret itself; its lines end --host <host> where host is not ""; listed, of a
-    machine machines.yml lists, which no Tailscale key joins (§16.10)."""
+    machine machines.yml lists, which no Tailscale key joins (§16.10), alias its alias where it has one (§16.3)."""
     value = {key: one.value for key, one in values.items()}
-    lines = _commands(name, host)
+    lines = _commands(name, host, listed=listed)
     api_key = _set(found, "anthropic_api_key")
     token_set = _set(found, "github_token")
     key = found.get(("tailscale_auth_key", None))
@@ -361,6 +365,7 @@ def _vm(
             "login_command": lines["github_login"],
             "workflow_asked": "workflow" in _listed(value["github_login_scopes"]),
             "unnamed": "" if value["github_username"] else checkouts_unnamed(lines["github_configure"]),
+            **({"alias": alias} if alias else {}),
         },
         "tailscale": {
             "wanted": tailscale,
@@ -530,12 +535,28 @@ def _known_hosts(environ: Mapping[str, str]) -> str:
     return str(paths.user_home(environ).joinpath(*hosts.ALIASES).parent / KNOWN_HOSTS)
 
 
+def _aliased(environ: Mapping[str, str], fleet_id: str) -> list[str]:
+    """The machines whose alias the managed SSH config holds for the fleet fleet_id (status/model.py's
+    status_listed_aliases); none where the file is not there or cannot be read."""
+    try:
+        text = paths.user_home(environ).joinpath(*hosts.ALIASES).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return []
+    return status_model.status_listed_aliases(text, fleet_id)
+
+
 def listed(
-    fleet: paths.Home, run: Mapping[str, object], names: Sequence[str], *, environ: Mapping[str, str]
+    fleet: paths.Home,
+    run: Mapping[str, object],
+    names: Sequence[str],
+    *,
+    environ: Mapping[str, str],
+    fleet_id: str = "",
 ) -> dict[str, Any]:
     """What aw status reads the machines machines.yml lists by (cli/status_pool.py's Listed): each one, of names alone
     where names are given (in any case), known as a VM is, reached at its own address, port and account with its host
-    key checked under its identity alone; or machines.yml's refusal in their place. No secret is held against one."""
+    key checked under its identity alone, with its alias of the fleet fleet_id, if any; or machines.yml's refusal in
+    their place. No secret is held against one."""
     known_hosts, control_dir = _known_hosts(environ), str(paths.control_dir(environ))
     given: dict[str, Any] = {"home": fleet, "known_hosts": known_hosts, "machines": [], "refused": ""}
     try:
@@ -543,6 +564,7 @@ def listed(
     except machines_file.Refused as error:
         return {**given, "refused": _words(error)}
     asked = {name.lower() for name in names}
+    aliased = _aliased(environ, fleet_id) if found and fleet_id else []
     rows = []
     for machine in found:
         if asked and machine.name.lower() not in asked:
@@ -556,6 +578,8 @@ def listed(
         hostname = own["tailscale_hostname"].value or registry.tailnet_label(machine=machine.name)
         reach = _reach(own, known_hosts, control_dir)
         held = f"{checks.vm_ssh_args('', known_hosts)} -o HostKeyAlias={identity}"
+        alias = machine.name in aliased if own["claude_ssh_config"].value is True else None
+        vm = _vm(own, machine.name, str(hostname), "", {}, listed=True, alias=machine.name if alias else "")
         rows.append(
             {
                 "name": machine.name,
@@ -564,7 +588,8 @@ def listed(
                 "user": machine.user,
                 "port": machine.port or 22,
                 "repos": list(machine.repos) if machine.repos is not None else None,
-                "vm": _vm(own, machine.name, str(hostname), "", {}, listed=True),
+                "alias": alias,
+                "vm": vm,
                 "reach": {
                     **reach,
                     "user": machine.user,
@@ -611,6 +636,10 @@ def hostless(fleet: paths.Home, opts: Opts, *, environ: Mapping[str, str]) -> di
     except (overrides.Refused, paths.Refused) as error:
         raise Refused(_words(error)) from None
     known_hosts = _known_hosts(environ)
+    try:
+        ours = fleet_record.read(fleet)
+    except fleet_record.Refused as error:
+        raise Refused(_words(error)) from None
     return {
         "fleet": _fleet(hosts.Layout(fleet, environ), None, values, "", known_hosts),
         "vm": _vm(values, PLACEHOLDER, registry.tailnet_label(machine=PLACEHOLDER), "", {}),
@@ -619,7 +648,7 @@ def hostless(fleet: paths.Home, opts: Opts, *, environ: Mapping[str, str]) -> di
         "inventory": {},
         "run": {"names": list(_names(opts)), "only": opts.only},
         "password": lambda _machine="": "",
-        "listed": listed(fleet, run, _names(opts), environ=environ),
+        "listed": listed(fleet, run, _names(opts), environ=environ, fleet_id=ours.fleet if ours else ""),
     }
 
 
@@ -738,7 +767,7 @@ def load(
             "reach": _reach(own, known_hosts, control_dir),
         }
     password = found.get(("vm_password", None))
-    given = listed(fleet, run, names, environ=environ)
+    given = listed(fleet, run, names, environ=environ, fleet_id=ours.fleet if ours else "")
     machines_listed = {str(one["name"]) for one in given["machines"]}
 
     def password_of(machine: str = "") -> str:

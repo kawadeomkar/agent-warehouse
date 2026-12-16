@@ -42,6 +42,14 @@ def github_too_old_said(auth: object) -> str:
     return f"`gh auth status --json` needs gh 2.81.0 or newer. {fix}"
 
 
+def _shell(facts: Facts) -> str:
+    """The words a person's ssh to the VM takes before a command at a terminal: a listed machine's alias where facts
+    name one (card J12a), else the account at the host through via."""
+    if facts.get("alias"):
+        return f"ssh -t {facts['alias']}"
+    return f"ssh{' ' + facts['via'] if facts.get('via') else ''} -t {facts['user']}@{facts['host']}"
+
+
 def github_login_report(facts: Facts) -> dict[str, object]:
     """How gh is signed in, as {"line", "left"}: the line login_report.yml says, and whether NEXT STEPS records it - a
     gh too old to say where gh is the role's business, a device-flow login without the workflow scope, a sign-out that
@@ -73,8 +81,7 @@ def github_login_report(facts: Facts) -> dict[str, object]:
         if facts["lacks_workflow"]:
             line += (
                 " Its token lacks the workflow scope, so a push that changes .github/workflows/ is refused; add it"
-                f" with: ssh{' ' + facts['via'] if facts.get('via') else ''} -t {facts['user']}@{facts['host']} gh"
-                " auth refresh -h github.com -s workflow"
+                f" with: {_shell(facts)} gh auth refresh -h github.com -s workflow"
             )
     elif not auth:
         line = "not signed in to GitHub, and this project leaves gh alone there (github_auth: false)."

@@ -681,7 +681,18 @@ Proxmox host is read (the reader's `reads_proxmox` false: `status_pool.Hostless`
 run whose every name is a listed machine's, and, with several hosts, the machines' own read, one child more named as
 their host is (`machines`, `--emit --host machines`) beside each host's, whose own reads list none, so that each is read
 once; that child alone is handed no vault key. A machine's CPU count and root disk are not read: the probe reads
-neither, and adding them changes the probe's document. `tests/unit/test_aw_status_machines.py` holds it: the fleet's report
+neither, and adding them changes the probe's document. The `vms` section reads a machine as the SSH sections do
+(`model.status_listed_read`), since its row's uptime and memory are its probe's: its system part, but apt's
+simulation, which only `system` and `work` ask (`Run.machine_sections`). A machine's alias is the block of the managed
+SSH config that records the listed machines' origin and this fleet's ID, as `engine/aliases.py` writes and owns one
+(`model.status_listed_aliases`, read by `status_inputs.listed`, its pattern held to that module's): where it is there,
+the lines that say ssh to the machine name it (`ssh -t pi ...`, its gh line too), since it carries the identity, its key
+file and the computer's own route, which `<account>@<address>` does not; the ACCESS row names it as a VM's; and one
+reached with none, the aliases on, is said with the aliases' line. Status reads no adoption marker, so a machine's role
+lines name its whole configure (`deploy <machine> --only configure`), never `--tags`, which on a machine not adopted
+would adopt it and run one role alone. A read with no Proxmox host lands a fleet with no template (`status_fleet`'s
+`hostless`), so no STORAGE line says one; and the ACCESS table's LAN column is as wide as its longest address and two
+spaces, so a 15-character address never runs into the next. `tests/unit/test_aw_status_machines.py` holds it: the fleet's report
 with one machine added, aw's own with none listed but for the machine's row, a machine read under its identity, strict
 options first and no password though the vault holds one, beside one never dialled; one read with Proxmox's listing
 refused, and none where the pool lists its name; two hosts and one machine read once; no request to the fake where no

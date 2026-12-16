@@ -420,6 +420,16 @@ def test_the_template_s_rows_and_the_shared_ones_it_reads_say_the_template_gets_
     assert settings_verb.BUILT not in notes and any("a VM gets it when it is created" in note for note in notes), notes
 
 
+def test_the_keys_say_every_configure_puts_them_on_a_vm_and_an_adopted_machine_alike() -> None:
+    """X23 case 8 (card J12a): vm_ssh_public_keys is no VM's setting alone, kept from its creation: every configure puts
+    a key it lists on the account, a VM's and an adopted machine's, and only --remove-key takes one off."""
+    notes = settings_verb.applies("vm_ssh_public_keys", "")
+    assert not [note for note in notes if "a VM gets it when it is created" in note], notes
+    [keys] = [note for note in notes if "an adopted machine's alike" in note]
+    assert keys.startswith("aw deploy --only configure puts each key it lists") and "--remove-key <" in keys, keys
+    assert any("a VM gets it when it is created" in note for note in settings_verb.applies("vm_cores", ""))
+
+
 def test_a_fleet_with_no_vault_yet_is_written(capsys) -> None:
     where = _fleet(vault=False)
     status, _out, err = _settings(capsys, name="vm_cores", value="6")

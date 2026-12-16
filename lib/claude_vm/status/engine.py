@@ -445,6 +445,7 @@ class Run:
         # The program Tailscale's line names where it names one of its own (lines.py's tailscale_report).
         self.settings["program"] = program
         self.over_ssh = model.status_needs_ssh(self.sections)
+        self.listed_read = model.status_listed_read(self.sections)
         self.cache = Path(opts.cache) if opts.cache else None
         self.known = (inputs.read_json(self.cache / "upgrades.json") or {}) if self.cache else {}
         self.kept: dict[str, Record] = {}
@@ -472,20 +473,30 @@ class Run:
                 self.passwords[name] = self.config["password"](name)
             return self.passwords[name]
 
-    def asked(self, vm_settings: Part, key: str) -> Record:
-        wanted = vm_found.parts_wanted(self.sections)
+    def asked(self, vm_settings: Part, key: str, sections: Collection[str] | None = None) -> Record:
+        wanted = vm_found.parts_wanted(self.sections if sections is None else sections)
         # The VM user's keys go with the access section: aw status's settings alone ask them (cli/status_inputs.py).
         wanted |= {"keys"} if "access" in self.sections else set()
         asked = {k: v for k, v in vm_settings["asked"].items() if k in wanted or k in ("user", "limit")}
         if "system" in asked:
             asked["system"] = {**asked["system"], "known": self.known.get(key) or {}}
+            if "system" not in vm_found.parts_wanted(self.sections):
+                asked["system"]["upgrades"] = False
         return asked
 
-    def probe(self, name: str, how: Record, vm_settings: Part, joined_before: bool, key: str) -> None:
-        """A VM's reads: what is drawn as soon as only apt's simulation is left, then the whole of them. Merged into
-        what the VM has, beside its Proxmox part, whichever lands first."""
+    def machine_sections(self) -> list[str]:
+        """The sections a machine machines.yml lists is read for: the run's, and system's reads but apt's where vms is
+        asked, since its row's uptime and memory are its probe's (§16.3)."""
+        return [*self.sections, "system"] if "vms" in self.sections else list(self.sections)
+
+    def probe(
+        self, name: str, how: Record, vm_settings: Part, joined_before: bool, key: str, machine: bool = False
+    ) -> None:
+        """A VM's reads, or with machine a listed machine's (machine_sections): what is drawn as soon as only apt's
+        simulation is left, then the whole of them. Merged into what the VM has, beside its Proxmox part, whichever
+        lands first."""
         host = how["host"]
-        sections = self.sections
+        sections = self.machine_sections() if machine else self.sections
         via = how.get("via") or ""
         jump = how.get("jump") or ""
         # The words a person's own ssh needs for it through the hop, in every line that says ssh to it.
@@ -503,7 +514,7 @@ class Run:
                 return
 
         try:
-            read = reach.read(how, self.asked(vm_settings, key), early, lambda: self.password(name))
+            read = reach.read(how, self.asked(vm_settings, key, sections), early, lambda: self.password(name))
             land(read)
         except Exception as error:  # a failure, or what its root sent, is that VM's, said as not read
             read = {"failed": True, "msg": str(error) or type(error).__name__}
@@ -680,11 +691,12 @@ class Run:
         self.screen.land("localhost", {"fleet": self.clean(self.reader.machines(self, fleet))})
 
     def start_listed(self) -> None:
-        """The reads of the reader's machines (Reader.listed), started once, where a section is read over SSH."""
+        """The reads of the reader's machines (Reader.listed), started once, where a section reads them
+        (model.status_listed_read)."""
         if self.listed_started:
             return
         self.listed_started = True
-        listed = self.reader.listed(self) if self.over_ssh else ()
+        listed = self.reader.listed(self) if self.listed_read else ()
         if not listed:
             return
         self.listed_pool = self.probes(len(listed))
@@ -696,7 +708,7 @@ class Run:
             kind = str(one.get("refusal") or "hop")
             self.unread_through(one["name"], one["how"], one["vm"], False, one["refused"], one["way"], kind)
             return
-        self.probe(one["name"], one["how"], one["vm"], False, one["key"])
+        self.probe(one["name"], one["how"], one["vm"], False, one["key"], machine=True)
 
     def from_listing(self):
         api = Proxmox(self.reader.sends())
@@ -985,7 +997,10 @@ class Run:
             if self.reader.reads_proxmox():
                 self.from_listing()
             else:
-                self.landed(model.status_fleet([], settings=self.settings, hosts=self.fleet["hosts"]))
+                hostless = model.status_fleet(
+                    [], aliases=_aliases(self.fleet), settings=self.settings, hosts=self.fleet["hosts"], hostless=True
+                )
+                self.landed(hostless)
             self.start_listed()
             for job in self.listed_jobs:
                 _waited(job)

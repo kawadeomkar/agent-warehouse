@@ -16,11 +16,13 @@ from __future__ import annotations
 import base64
 import json
 import os
+import re
 import shutil
 import struct
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from aw_kit import run_aw
@@ -35,14 +37,17 @@ from test_status import PROMISED_KEYS
 from claude_vm.cli import status, status_inputs, status_pool
 from claude_vm.engine import configure
 from claude_vm.fleet import hosts, paths, sealed, vaultkey
+from claude_vm.fleet import record as fleet_record
 from claude_vm.guest import keys as guest_keys
 from claude_vm.runs import children
 from claude_vm.secret import Secret
 from claude_vm.ssh import runner
-from claude_vm.status import found, lines, model, reach
+from claude_vm.status import engine, found, lines, model, reach
 from claude_vm.status import hosts as status_hosts
 from claude_vm.tui import status as view
 
+# A fleet's ID, as fleet.json holds one.
+FLEET_ID = "11111111-2222-4333-8444-555555555555"
 # The VMs' password, put in the vault where a test asks that a machine never be handed it.
 PASSWORD = "unit-test-vm-password"
 # The keys a machine's row has that a VM's has not: the account and port it is reached at.
@@ -86,6 +91,22 @@ def _keyed(home: Path, one) -> None:
     known.parent.mkdir(parents=True, exist_ok=True)
     with known.open("a") as handle:
         handle.write(f"{runner.listed_identity(one.name)} {one.key}\n")
+
+
+def _aliased(home: Path, *names: str) -> None:
+    """The managed SSH config holding a block of each of names as J12's aliases write a listed machine's: recording the
+    listed machines' origin and this fleet's ID."""
+    fleet = fleet_record.read(paths.home(REPO))
+    assert fleet is not None
+    path = home.joinpath(*hosts.ALIASES)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("".join(_block(name, status_inputs.LISTED, fleet.fleet) for name in names))
+
+
+def _block(name: str, origin: str, fleet: str = "") -> str:
+    """A block of the managed SSH config, as engine/aliases.py's put and body write one."""
+    recorded = f"# origin: {origin}\n" + (f"# fleet: {fleet}\n" if fleet else "")
+    return f"# BEGIN agent-warehouse: {name}\n{recorded}Host {name}\n    User me\n# END agent-warehouse: {name}\n"
 
 
 def _probes(one) -> list[dict]:
@@ -135,15 +156,19 @@ def test_a_listed_machine_is_one_entry_more_than_the_fleet_s_report_and_each_vm_
     tmp_path,
 ) -> None:
     """One machine listed: the report is aw's own of the fleet with none listed but for the machine's entry, of kind
-    machine with every key the report promises a VM and its Proxmox ones null, and every VM's of kind vm."""
+    machine with every key the report promises a VM and its Proxmox ones null, and every VM's of kind vm. Card J12a: the
+    vms section reads the machine, as its row is its probe's, and its alias of this fleet's is found."""
     # beta and gamma made two days ago, as alpha was (harness.fake_fleet): a VM made just now has a point of its day
     # more for each minute it lives, and the two reports are read moments apart, often a minute apart.
     for vmid in (9011, 9012):
         _pve(made.base, "PUT", "fake/disk-ctime", vmid=vmid, ctime=int(time.time()) - 2 * 86400)
-    alone = _report(_aw(made, home, tmp_path, "--json", "--only", API_ONLY))
     pi = machine(tmp_path / "machines", "pi")
+    _keyed(home, pi)
+    _aliased(home, "pi")
+    first = ssh_stand_in(tmp_path / "ssh", [pi])
+    alone = _report(_aw(made, home, tmp_path, "--json", "--only", API_ONLY, first=first))
     _listed(pi)
-    ran = _aw(made, home, tmp_path, "--json", "--only", API_ONLY)
+    ran = _aw(made, home, tmp_path, "--json", "--only", API_ONLY, first=first)
     new = _report(ran)
     assert set(PROMISED_KEYS["report"]) <= set(new), sorted(set(PROMISED_KEYS["report"]) - set(new))
     *vms, listed = new["vms"]
@@ -153,6 +178,9 @@ def test_a_listed_machine_is_one_entry_more_than_the_fleet_s_report_and_each_vm_
     assert [key for key in PROXMOX_KEYS if listed[key] is not None] == [], listed
     assert (listed["mem_source"], listed["key_alias"]) == ("guest", "agent-warehouse-machine-pi"), listed
     assert listed["address"] == pi.address, listed
+    assert (listed["state"], listed["needs_ssh"], listed["alias"]) == ("running", True, True), listed
+    assert listed["ssh"]["reached"], listed
+    assert listed["mem_total"] == listed["ssh"]["system"]["memory"]["total"] and len(_probes(pi)) == 1, listed
     new["vms"] = vms
     steady_alone, steady_new = _steady(alone), _steady(new)
     differing = {key for key in {*steady_alone, *steady_new} if steady_alone.get(key) != steady_new.get(key)}
@@ -306,23 +334,28 @@ def test_with_two_hosts_the_vault_s_key_is_handed_to_each_host_s_read_and_never_
 
 def test_with_no_host_read_nothing_is_sent_to_proxmox_and_the_exit_is_today_s(made, home, tmp_path) -> None:  # noqa: F811
     """Every name a machine's reads no host; nor does a fleet whose hosts are gone. Exit 0 where every machine is read,
-    2 where one is not; nothing of the fleet's folder or the home is written but the status cache."""
+    2 where one is not; nothing of the fleet's folder or the home is written but the status cache. Card J12a: the vms
+    section alone reads a machine, its alias of this fleet's is found, and no template is said."""
     pi, nas = machine(tmp_path / "machines", "pi"), machine(tmp_path / "machines", "nas")
     _listed(pi, nas)
     _keyed(home, pi)
+    _aliased(home, "pi")
     first = ssh_stand_in(tmp_path / "ssh", [pi, nas])
     where = paths.home(REPO)
     sent = len(_pve_requests(tmp_path / "fake"))
     before = _tree(where.root, paths.status_cache(where))
-    ran = _aw(made, home, tmp_path, "pi", "--json", "--only", "system", first=first)
+    ran = _aw(made, home, tmp_path, "pi", "--json", "--only", "vms", first=first)
     report = _report(ran)
     assert ran.returncode == report["exit"] == 0 and [vm["name"] for vm in report["vms"]] == ["pi"], ran.stderr
     assert report["title"].endswith(" · pi") and report["vms"][0]["ssh"]["reached"], report["title"]
+    assert report["vms"][0]["state"] == "running" and report["vms"][0]["alias"] is True, report["vms"]
+    assert report["template"] == {} and report["settings"]["aliases_enabled"], report["template"]
     shutil.move(paths.fleet_dir(where) / "hosts", tmp_path / "hosts-aside")
     ran = _aw(made, home, tmp_path, "--json", "--only", "system", first=first)
     report = _report(ran)
     assert ran.returncode == report["exit"] == 2 and [vm["name"] for vm in report["vms"]] == ["pi", "nas"], ran.stderr
     assert report["title"].endswith(" · 2 machines") and nas.calls() == [], report["title"]
+    assert [vm["alias"] for vm in report["vms"]] == [True, False], report["vms"]
     assert len(_pve_requests(tmp_path / "fake")) == sent
     shutil.move(tmp_path / "hosts-aside", paths.fleet_dir(where) / "hosts")
     assert _tree(where.root, paths.status_cache(where)) == before
@@ -527,3 +560,122 @@ def test_a_machine_s_changed_key_and_remote_control_lines_are_its_own(monkeypatc
     found["pi"] = {"ssh": {"reached": True, "claude": claude}}
     [down] = [item for item in model.status_report(found, commands=model.LINE_LIMIT)["attention"]]
     assert down["command"].startswith(f"{SHELL} me@192.0.2.60 journalctl -u claude-remote-control -n 50"), down
+
+
+# ------------------------------------------------------------------------- X23's case 7 and its lows (J12a) ----
+
+
+def _machine(name: str, address: str, port: int = 22, alias: bool | None = None) -> dict:
+    """name's row as Listed gives it, reached as me at address and port, with its alias as status_inputs found it."""
+    one = {"name": name, "identity": runner.listed_identity(name), "address": address, "repos": None}
+    return status_pool.Listed._row({**one, "user": "me", "port": port, "alias": alias})
+
+
+def _read(*rows: dict, ssh: dict, aliases: bool = True, fleet: dict | None = None) -> dict:
+    """The report of rows, each read as ssh says, in a fleet whose aliases are on or off, drawn by every section."""
+    settings = {**AW_SETTINGS, "sections": list(model.SECTIONS)}
+    whole = {**(fleet or {}), "settings": settings, "vms": [*(fleet or {}).get("vms", []), *rows]}
+    whole["aliases"] = [] if aliases else None
+    found = {"localhost": {"fleet": whole}, **{row["name"]: {"ssh": ssh} for row in rows}}
+    return model.status_report(found, commands=model.LINE_LIMIT)
+
+
+def test_a_machine_s_ssh_lines_name_its_alias_and_one_with_none_is_said_with_the_line_that_writes_it() -> None:
+    """X23 case 7: where the managed SSH config holds a listed machine's alias of this fleet's, the lines that say ssh
+    to it name the alias, which carries its identity, its key file and its route; one with none is said, with the
+    aliases' line, and its lines name its account and address. With the aliases off, none is said. X23's low: no line
+    of a machine names --tags, since status reads no adoption marker: its configure, whole, adopts it on a y first."""
+    claude = {"installed": False, "remote_control_wanted": True, "service": FAILED}
+    reached = {"reached": True, "system": {"security": 2}, "claude": claude}
+    pi, nas = _machine("pi", "pi.example.test", 2222, True), _machine("nas", "198.51.100.110", alias=False)
+    report = _read(pi, nas, ssh=reached)
+    said = {(item["vm"], item["text"]): item["command"] for item in report["attention"]}
+    commands = [item["command"] for item in report["attention"]]
+    assert said[("pi", "2 security upgrades wait to be installed")] == "ssh -t pi sudo apt-get upgrade", said
+    assert said[("nas", "2 security upgrades wait to be installed")] == "ssh -t me@198.51.100.110 sudo apt-get upgrade"
+    assert said[("nas", "it has no SSH alias")] == "aw deploy --only ssh-config", said
+    assert ("pi", "it has no SSH alias") not in said, said
+    assert said[("pi", "Claude Code is not installed")] == "aw deploy pi --only configure", said
+    claude["installed"] = True
+    claude["api_key"] = True
+    report = _read(pi, ssh=reached)
+    [down] = [item for item in report["attention"] if item["text"].startswith("Remote Control")]
+    then = "aw deploy pi --only configure starts it again"
+    assert down["command"] == f"ssh pi journalctl -u claude-remote-control -n 50, then {then}", down
+    commands += [item["command"] for item in report["attention"]]
+    assert not [command for command in commands if "--tags" in command], commands
+    report = _read(_machine("nas", "198.51.100.110"), ssh=reached, aliases=False)
+    assert not [item for item in report["attention"] if "alias" in item["text"]], report["attention"]
+
+
+def test_a_machine_s_access_row_names_its_alias_and_holds_its_address_and_a_fleet_with_no_host_has_no_storage() -> None:
+    """X23's lows: an address of 14 or 15 characters ran into the next column, and a fleet with no Proxmox host said
+    a template; the ACCESS row of a machine names its alias where it has one (aw code, the hint below, goes there)."""
+    rows = [_machine("pi", "pi.example.test", alias=True), _machine("nas", "198.51.100.110", alias=False)]
+    hostless = model.status_fleet([], aliases=[], settings={}, hostless=True)
+    report = _read(*rows, ssh={"reached": True}, fleet=hostless)
+    assert report["template"] == {}, report["template"]
+    text = view.status_text(report, lines=status_inputs.lines(""))
+    assert "STORAGE" not in text and "template" not in text, text
+    access = text[text.index("ACCESS") :].splitlines()
+    assert [line for line in access if re.match(r" pi +pi\.example\.test {2,}pi ", line)], access
+    assert [line for line in access if re.match(r" nas +198\.51\.100\.110 {2,}none", line)], access
+    with_host = _read(*rows, ssh={"reached": True}, fleet=model.status_fleet([], settings={}))
+    assert "template" in view.status_text(with_host, lines=status_inputs.lines(""))
+
+
+def test_status_reads_a_machine_s_alias_as_the_aliases_write_and_own_it() -> None:
+    """status_listed_aliases holds to engine/aliases.py's own: its fleet line's pattern, its origin, and ours of a file
+    that holds this fleet's machine, another fleet's, one with no fleet line and a host's VM of a machine's name."""
+    from claude_vm.engine import aliases
+
+    assert (model.FLEET_LINE.pattern, model.LISTED_ORIGIN) == (aliases.FLEET.pattern, aliases.LISTED)
+    ours, other = FLEET_ID, "0" * 8 + FLEET_ID[8:]
+    text = "".join(
+        (
+            _block("pi", aliases.LISTED, ours),
+            _block("nas", aliases.LISTED, other),
+            _block("box", aliases.LISTED),
+            _block("ts", "pve", ours),
+        )
+    )
+    kept = [one["name"] for one in aliases.kept_blocks(text) if (one["origin"], one["fleet"]) == (aliases.LISTED, ours)]
+    assert model.status_listed_aliases(text, ours) == kept == ["pi"] and model.status_listed_aliases(text, "") == []
+
+
+def test_the_vms_section_alone_reads_a_machine_s_system_but_never_apt_s_upgrades() -> None:
+    """X23's low: --only vms showed every machine unknown. vms reads a listed machine, whose row is its probe's: its
+    system, but apt's simulation, which only the system and work sections ask, and no VM is dialled for it."""
+    asked = {"user": "me", "limit": 25, "system": {"upgrades": True}, "claude": {"unit": "u"}}
+    run = SimpleNamespace(sections=["vms"], known={})
+    sections = engine.Run.machine_sections(run)
+    read = engine.Run.asked(run, {"asked": asked}, "pi/machine", sections)
+    assert read["system"]["upgrades"] is False and "claude" not in read and asked["system"]["upgrades"], read
+    assert model.status_listed_read(["vms"]) and not model.status_needs_ssh(["vms"])
+    assert not model.status_listed_read(["storage", "capacity"])
+    run.sections = ["vms", "system"]
+    assert engine.Run.asked(run, {"asked": asked}, "pi/machine", engine.Run.machine_sections(run))["system"]["upgrades"]
+
+
+def test_a_machine_s_role_lines_name_its_whole_configure_and_its_gh_line_its_alias() -> None:
+    """X23's low: a VM's role lines name --tags, a machine's its whole configure. Its gh line names its alias where it
+    has one, else its account at its address."""
+    assert not [line for line in status_inputs._commands("pi", "", listed=True).values() if "--tags" in line]
+    assert "--tags github_projects" in status_inputs._commands("alpha", "")["github_configure"]
+    scopes = {"active": True, "state": "success", "login": "octocat", "scopes": "repo"}
+    stdout = json.dumps({"hosts": {"github.com": [scopes]}})
+    part = {"found": True, "kind": "oauth", "status": {"rc": 0, "stdout": stdout}}
+    settings = {
+        "user": "me",
+        "auth": True,
+        "auth_method": "auto",
+        "token_wanted": False,
+        "token_set": False,
+        "configure_command": "aw deploy pi --only configure",
+        "login_command": "aw login pi --only github",
+        "workflow_asked": True,
+    }
+    said = found.github_found(part, {**settings, "alias": "pi"}, "198.51.100.110")["line"]
+    assert said.endswith("add it with: ssh -t pi gh auth refresh -h github.com -s workflow"), said
+    said = found.github_found(part, settings, "198.51.100.110")["line"]
+    assert said.endswith("add it with: ssh -t me@198.51.100.110 gh auth refresh -h github.com -s workflow"), said

@@ -134,6 +134,7 @@ def github_found(part: model.Part, settings: model.Part, host: str) -> model.Rec
             "user": settings["user"],
             "host": host,
             "via": settings.get("via", ""),
+            "alias": settings.get("alias", ""),
             "auth": settings["auth"],
             "auth_method": settings["auth_method"],
             "token_name": settings.get("token_name", ""),

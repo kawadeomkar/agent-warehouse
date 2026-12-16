@@ -22,6 +22,8 @@ from typing import Any
 from .. import route as routes
 from ..checks import proxmox_name
 from ..proxmox import (
+    BLOCK_RE,
+    ORIGIN_RE,
     built_template,
     proxmox_notes_repos,
     proxmox_tags,
@@ -159,6 +161,13 @@ def status_needs_ssh(sections: Iterable[str]) -> bool:
     return any(s in SSH_SECTIONS for s in sections)
 
 
+def status_listed_read(sections: Iterable[str]) -> bool:
+    """Whether these sections read a machine machines.yml lists over SSH: any that reads a VM so, and vms, whose row of
+    a machine is what its probe read (§16.3)."""
+    asked = set(sections)
+    return "vms" in asked or status_needs_ssh(asked)
+
+
 # ------------------------------------------------------------------------------------------------ the fleet ----
 
 
@@ -213,6 +222,7 @@ def status_fleet(
     unread: str = "",
     hosts: Sequence[str] | None = None,
     pending: bool = False,
+    hostless: bool = False,
 ) -> Record:
     """The fleet's findings, as one value: Proxmox, the VMs this project created (with what the listing, their config
     and their agent's address say), the other VMs as totals, the storages, the template and the SSH aliases.
@@ -225,7 +235,8 @@ def status_fleet(
     (pve/template.py's judge), which the next aw deploy rebuilds; ``aliases`` the names the managed SSH config holds, or
     None with the aliases off; ``settings`` what the inventory says; ``unread`` why Proxmox could not be read, if it
     could not; ``hosts`` the inventory's own hosts (claude_vm_inventory_hosts), whose names a VM is never read under;
-    with ``pending``, the fleet as the listing alone has it, drawn while the rest of Proxmox is read.
+    with ``pending``, the fleet as the listing alone has it, drawn while the rest of Proxmox is read; with
+    ``hostless``, a read of the listed machines alone, which reads no Proxmox host and so has no template.
     """
     settings = dict(settings or {})
     if unread or not isinstance(listing, list):
@@ -392,7 +403,7 @@ def status_fleet(
             printed_line(settings, "init", ""),
         ),
         "template": template
-        if template
+        if template or hostless
         else {"name": template_name, "missing": True, "custom": bool(settings.get("template_custom"))},
         "goldens": {
             "count": len(
@@ -485,6 +496,22 @@ def status_aliases(text: str, enabled: bool = True) -> list[str] | None:
     if not enabled:
         return None
     return [block["name"] for block in ssh_config_blocks(text or "")]
+
+
+# §16.4
+LISTED_ORIGIN = "machines"
+FLEET_LINE = re.compile(r"^# fleet: (?P<fleet>\S+)$", re.M)
+
+
+def status_listed_aliases(text: str, fleet_id: str) -> list[str]:
+    """The names of the machines machines.yml lists whose alias the managed SSH config holds for the fleet fleet_id:
+    each block that records the listed machines' origin and that fleet's ID, as engine/aliases.py's ours reads one."""
+    found = []
+    for match in BLOCK_RE.finditer(text or ""):
+        origin, fleet = ORIGIN_RE.search(match.group("body")), FLEET_LINE.search(match.group("body"))
+        if origin and origin.group("origin") == LISTED_ORIGIN and fleet and fleet.group("fleet") == fleet_id:
+            found.append(match.group("name"))
+    return found
 
 
 # ------------------------------------------------------------------------------------------- one VM's API ----
@@ -711,7 +738,7 @@ def _vm_items(vm: Part, settings: Part, live: bool) -> list[Record]:
     Proxmox half."""
     items: list[Record] = []
     if vm.get("kind") == "machine":
-        return items
+        return _unaliased(vm, settings)
     name = vm.get("name") or f"VMID {vm.get('vmid')}"
     # With more than one host, what ends each aw line, so that pasted later it reaches this host's VM.
     on = _host_flag(settings)
@@ -775,10 +802,18 @@ def _vm_items(vm: Part, settings: Part, live: bool) -> list[Record]:
                 " Claude, Docker and apt fail on a full one",
                 printed_line(settings, "disk", "", name),
             )
-    aliases = settings.get("aliases_enabled")
-    if aliases and vm.get("address") and vm.get("alias") is False and status == "running":
-        add("todo", "it has no SSH alias", printed_line(settings, "ssh_config", aliases_line(on)))
-    return items
+    return items + _unaliased(vm, settings)
+
+
+def _unaliased(vm: Part, settings: Part) -> list[Record]:
+    """The line of a running VM, or a machine its probe reached, of which the managed SSH config holds no alias, where
+    the aliases are on."""
+    if not settings.get("aliases_enabled") or vm.get("alias") is not False:
+        return []
+    if not vm.get("address") or vm.get("state") != "running":
+        return []
+    line = printed_line(settings, "ssh_config", aliases_line(_host_flag(settings)))
+    return [_item("todo", vm.get("name"), "it has no SSH alias", line)]
 
 
 def short_kernel(release: object) -> str:
@@ -901,6 +936,17 @@ def _login(vm: Part, settings: Part) -> tuple[str, str]:
         port = vm.get("port")
         return str(vm.get("user") or "dev"), f" -p {port}" if port and port != 22 else ""
     return settings.get("vm_user") or "dev", ""
+
+
+def _ssh_to(vm: Part, settings: Part, via: str, terminal: bool = False) -> str:
+    """The words a person's ssh to vm takes before a command, with -t where terminal: a listed machine's alias where the
+    managed SSH config holds it, which carries its identity, its key file and its route (card J12a), else the
+    account at the address, through via and at the port _login gives."""
+    tty = " -t" if terminal else ""
+    if _is_machine(vm) and vm.get("alias"):
+        return f"ssh{tty} {vm.get('name')}"
+    user, port = _login(vm, settings)
+    return f"ssh{via}{port}{tty} {user}@{vm.get('address') or vm.get('name')}"
 
 
 def _ssh_refusal(vm: Part, ssh: Part, settings: Part) -> tuple[str, str]:
@@ -1047,12 +1093,14 @@ def _ssh_items(vm: Part, settings: Part, live: bool, now: float) -> list[Record]
     items: list[Record] = []
     name = vm.get("name")
     add = functools.partial(_add, items, name)
-    user, port = _login(vm, settings)
     machine = _is_machine(vm)
     on = _host_flag(settings)
     ssh_config = printed_line(settings, "ssh_config", aliases_line(on))
     claude_code = printed_line(settings, "claude_code", f"aw deploy {name} --tags claude_code{on}", name)
     tailscale_line = printed_line(settings, "tailscale", f"aw deploy {name} --tags tailscale{on}", name)
+    if machine:
+        # §16.3
+        claude_code = tailscale_line = printed_line(settings, "configure", f"aw deploy {name} --only configure", name)
     ssh = vm.get("ssh")
     if not vm.get("needs_ssh"):
         return items
@@ -1135,7 +1183,7 @@ def _ssh_items(vm: Part, settings: Part, live: bool, now: float) -> list[Record]
             add(
                 "todo",
                 f"{plural(system['security'], 'security upgrade')} {waits} to be installed",
-                f"ssh{via}{port} -t {user}@{vm.get('address') or name} sudo apt-get upgrade",
+                f"{_ssh_to(vm, settings, via, terminal=True)} sudo apt-get upgrade",
             )
     claude = ssh.get("claude")
     if claude:
@@ -1155,8 +1203,7 @@ def _ssh_items(vm: Part, settings: Part, live: bool, now: float) -> list[Record]
             add(
                 "problem",
                 f"Remote Control is not running: {unit} is {said}",
-                f"ssh{via}{port} {user}@{vm.get('address') or name} journalctl -u {unit} -n 50, then {claude_code}"
-                " starts it again",
+                f"{_ssh_to(vm, settings, via)} journalctl -u {unit} -n 50, then {claude_code} starts it again",
             )
         elif state == "not-set-up":
             add("todo", "Remote Control is not set up", claude_code)
@@ -1245,7 +1292,8 @@ def _storage_items(storages: Iterable[Part]) -> list[Record]:
 
 def _listed_machine(vm: Record, parts: Part, ssh_wanted: bool, live: bool) -> Record:
     """A machine aw status reads over SSH alone (its kind "machine"): its row with none of a VM's Proxmox half, up where
-    its probe reached it, its uptime and memory as the probe read them (docs/architecture/engine/3-cli.md §16.3)."""
+    its probe reached it, its uptime and memory as the probe read them, its alias as its reader found it
+    (docs/architecture/engine/3-cli.md §16.3). ssh_wanted: whether the sections read it (status_listed_read)."""
     ssh = parts.get("ssh")
     system = (ssh or {}).get("system") or {}
     memory = system.get("memory") or {}
@@ -1257,7 +1305,7 @@ def _listed_machine(vm: Record, parts: Part, ssh_wanted: bool, live: bool) -> Re
         root=None,
         os=None,
         drift=None,
-        alias=None,
+        alias=vm.get("alias"),
         created_ago="",
         min_mem=None,
         pending_api=False,
@@ -1302,7 +1350,7 @@ def status_report(
     for listed in fleet.get("vms") or []:
         vm = dict(listed)
         if vm.get("kind") == "machine":
-            vms.append(_listed_machine(vm, found.get(vm.get("name")) or {}, ssh_wanted, live))
+            vms.append(_listed_machine(vm, found.get(vm.get("name")) or {}, status_listed_read(sections), live))
             continue
         parts = found.get(vm.get("name"), {}) if vm.get("read") else {}
         api = parts.get("api")

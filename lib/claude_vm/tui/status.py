@@ -19,6 +19,8 @@ from .screen import PENDING, Line, Segment, bar, cut, plural, render, seg, spark
 WIDTH = 100
 # The widest a VM's name is drawn, in every section: so a row fits WIDTH with every cell at its widest.
 NAME_WIDTH = 13
+# §16.3
+LAN_LEAST, LAN_MOST = 14, 41
 
 
 # ------------------------------------------------------------------------------------------------- the text ----
@@ -302,7 +304,9 @@ def _access_lines(model: Part) -> list[Line]:
     # The alias is what ssh takes, so whole up to 24 characters, the column as wide as the longest and two spaces:
     # one padded to 12 alone ran a 12-character alias into the tailnet column.
     alias_width = min(26, max([12] + [len(vm["name"]) + 2 for vm in vms if vm.get("alias")]))
-    head = "LAN           " + (f"{'SSH ALIAS':<{alias_width}}" if aliases else "") + (column if show_tailnet else "")
+    lan_width = min(LAN_MOST, max([LAN_LEAST] + [len(vm.get("address") or "") + 2 for vm in vms]))
+    head = f"{'LAN':<{lan_width}}" + (f"{'SSH ALIAS':<{alias_width}}" if aliases else "")
+    head += column if show_tailnet else ""
     # The tailnet names padded to the longest, so their addresses line up.
     dns_width = max([0] + [len(((vm.get("ssh") or {}).get("tailscale") or {}).get("dns_name") or "") for vm in vms])
     lines = [[seg("ACCESS", "h"), seg(" " * max(1, nw + 4 - len("ACCESS")) + head, "d")]]
@@ -311,7 +315,7 @@ def _access_lines(model: Part) -> list[Line]:
         lan = vm.get("address") or ("stopped" if state == "stopped" else "—")
         if model.get("fleet_pending") and not vm.get("address") and state == "running":
             lan = PENDING
-        row = [seg(f" {_short(vm['name'], nw):<{nw}}   "), seg(f"{lan:<14}", "d" if not vm.get("address") else "")]
+        row = [seg(f" {_short(vm['name'], nw):<{nw}}   "), *_cell(lan, lan_width, "d" if not vm.get("address") else "")]
         if aliases and model.get("fleet_pending"):
             row += [seg(f"{PENDING:<{alias_width}}", "c")]
         elif aliases:

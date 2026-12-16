@@ -151,6 +151,12 @@ CREATED = (
     "a VM gets it when it is created: one that exists keeps what it was made with ({status} shows one that differs)"
 )
 BUILT = "the template gets it when it is built: one that exists stays as it is"
+# §16.10
+KEYS_ROWS = frozenset({"vm_ssh_public_keys"})
+KEYS = (
+    "{deploy} puts each key it lists that is missing on the account SSH reaches, a VM's and an adopted machine's"
+    " alike, and takes none off ({remove} does); a new VM gets them when it is created"
+)
 NEXT_RUN = "the next run uses it"
 # edit's sentences.
 NO_TERMINAL = "error: {edit} opens your editor, at a terminal: none is here, so nothing was opened"
@@ -878,7 +884,11 @@ def applies(name: str, host_flag: str) -> list[str]:
     if configured:
         deploy = Line("deploy", {"only": "configure", "tags": ",".join(configured)}, host_flag=host_flag)
         found.append(said(CONFIGURES, {"deploy": deploy}))
-    if "proxmox_vm" in roles:
+    if name in KEYS_ROWS:
+        configure = Line("deploy", {"only": "configure"}, host_flag=host_flag)
+        remove = Line("deploy", {"only": "configure", "remove_key": PLACEHOLDER}, host_flag=host_flag)
+        found.append(said(KEYS, {"deploy": configure, "remove": remove}))
+    elif "proxmox_vm" in roles:
         found.append(said(CREATED, {"status": _STATUS}))
     if "proxmox_template" in roles:
         found.append(BUILT)
