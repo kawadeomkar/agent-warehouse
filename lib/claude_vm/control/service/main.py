@@ -27,13 +27,14 @@ if TYPE_CHECKING:
 
     from claude_vm.control.job.main import Work
     from claude_vm.control.service import approvals
-    from claude_vm.control.service.admission import Admission, Device
+    from claude_vm.control.service.admission import Admission
     from claude_vm.control.service.approvals import Approvals, Machine
     from claude_vm.control.service.attention import Attention
     from claude_vm.control.service.audit import Trail
     from claude_vm.control.service.health import Health
     from claude_vm.control.service.holder import Holder
     from claude_vm.control.service.jobs import Jobs, Starter
+    from claude_vm.control.service.keyfiles import Keyfiles, Left, Send
     from claude_vm.control.service.page.app import Page
     from claude_vm.control.service.page.guard import App
     from claude_vm.control.service.schedule import Scheduler
@@ -51,8 +52,12 @@ STEP: Final = 0.05
 NAME: Final = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+")
 RELEASE: Final = re.compile(r"[0-9A-Za-z][0-9A-Za-z.+-]{0,63}")
 MINT_ROW: Final = "github.mint."
+STATUS_ROWS: Final = "status."
+IMAGES_ROWS: Final = "images."
 MACHINE: Final = "machine"
-UNOPENED: Final = "The controller holds no fleet yet, so no host's settings are read."
+UNOPENED: Final = "status.unopened"
+UNOPENED_ERROR: Final = api.Error(api.LIVE, "the controller holds no fleet yet, so no host's settings are read")
+LEFT: Final = "left"
 
 
 class Refused(Exception):
@@ -160,10 +165,6 @@ def _fault(where: str) -> Callable[..., None]:
     return said
 
 
-async def _key_files_unwritten(devices: Sequence[Device]) -> None:
-    raise Refused("The updater takes no request that writes the key files.")
-
-
 async def _no_backup() -> None:
     return None
 
@@ -171,8 +172,9 @@ async def _no_backup() -> None:
 class Fleet(Protocol):
     """The controller's fleet as the service reads it (§16.11): its hosts' names, None where it cannot read them; each
     host's settings for a status read, worked out at the ask; the machines a request names; the opt-in and machines the
-    approvals list reads at each ask; the identities the GitHub App's opt-in mints for, None where unread; and whether a
-    host takes the seed route."""
+    approvals list reads at each ask; the identities the GitHub App's opt-in mints for, None where unread; whether a
+    host takes the seed route; the addresses of the machines an editor device opens; and changed, which returns once the
+    fleet may have changed since it was last called."""
 
     async def hosts(self) -> Sequence[str] | None: ...
 
@@ -186,16 +188,21 @@ class Fleet(Protocol):
 
     def seeded(self, host: str) -> bool: ...
 
+    def editors(self, device: str) -> Sequence[str]: ...
+
+    async def changed(self) -> None: ...
+
 
 class Unopened:
     """No fleet on the controller: no host and no machine known, nothing minted, so no row is put; a status read asked
-    is refused (UNOPENED); the approvals list reads the fleet unread, so each request it lists waits for a person."""
+    is refused (UNOPENED); the approvals list reads the fleet unread, so each request it lists waits for a person; an
+    editor opens no machine; and the fleet never changes."""
 
     async def hosts(self) -> Sequence[str] | None:
         return None
 
     async def fresh(self) -> Mapping[str, Mapping[str, object]]:
-        raise Refused(UNOPENED)
+        raise api.Refused(UNOPENED)
 
     async def machines(self, verb: str, arguments: Mapping[str, object]) -> Sequence[Machine]:
         return ()
@@ -211,20 +218,45 @@ class Unopened:
     def seeded(self, host: str) -> bool:
         return False
 
+    def editors(self, device: str) -> Sequence[str]:
+        return ()
 
-def grants(method: str, arguments: Mapping[str, object]) -> tuple[str, str] | None:
-    """The grant a job of method is opened with (starter.Grants): its kind's own, for the target its kind names (a
-    sign-in's machine by its name); None for a method no kind grants."""
+    async def changed(self) -> None:
+        import asyncio
+
+        await asyncio.Event().wait()
+
+
+Granting = Callable[[str, Mapping[str, object]], "tuple[str, str] | None"]
+
+
+def granting() -> Mapping[str, Granting]:
+    """Each kind's grant by its method (starter.Grants for that method alone): the kind's own, a sign-in's for its
+    machine by its name."""
     from claude_vm.control.job import github, github_app, github_manifest, images, status_read
 
-    if method in (names.START_SIGNIN, names.COMPLETE_SIGNIN):
-        machine = arguments.get(MACHINE)
-        return (method, machine) if isinstance(machine, str) and machine else None
-    for kind in (status_read.grant, github.grant, github_app.grant, github_manifest.grant, images.grant):
-        found = kind(method, arguments)
-        if found is not None:
-            return found
-    return None
+    return {
+        names.START_SIGNIN: _signin_grant,
+        names.COMPLETE_SIGNIN: _signin_grant,
+        names.READ_STATUS: status_read.grant,
+        names.RENEW_GITHUB: github.grant,
+        names.MINT_GITHUB: github_app.grant,
+        names.MAKE_GITHUB_APP: github_manifest.grant,
+        names.BUILD_IMAGES: images.grant,
+        names.COLLECT_IMAGES: images.grant,
+    }
+
+
+def grants(method: str, arguments: Mapping[str, object]) -> tuple[str, str] | None:
+    """The grant a job of method is opened with (starter.Grants): its kind's own, for the target its kind names; None
+    for a method no kind grants."""
+    found = granting().get(method)
+    return None if found is None else found(method, arguments)
+
+
+def _signin_grant(method: str, arguments: Mapping[str, object]) -> tuple[str, str] | None:
+    machine = arguments.get(MACHINE)
+    return (method, machine) if isinstance(machine, str) and machine else None
 
 
 def mint_row(identity: str) -> str:
@@ -242,7 +274,8 @@ def _units(granted: Grants) -> Starter:
 class Parts:
     """The service's parts on one store: its audit trail, its side of the key holder, the jobs and their units, the
     scheduler, the health record, the API with every operation, admission and the page; the sign-ins, the approvals,
-    the attention list, the fleet they read, and the watches a status read's end makes the list forget by."""
+    the attention list, the fleet they read, the key files' writer, and the service's own watches: each status read's
+    end, which makes the list forget, and the fleet's changes, which put the rows again."""
 
     store: Store
     trail: Trail
@@ -257,6 +290,7 @@ class Parts:
     approvals: Approvals
     attention: Attention
     fleet: Fleet
+    keyfiles: Keyfiles
     watching: set[asyncio.Task[None]] = field(default_factory=set["asyncio.Task[None]"])
 
 
@@ -269,14 +303,26 @@ def parts(
     units: Callable[[Grants], Starter] = _units,
     work: Mapping[str, Work] | None = None,
     folder: Path | str = names.JOBS_STATE,
+    send: Send | None = None,
 ) -> Parts:
     """The one place the service's parts are made and joined, on the running loop, over the store opened and its
     trail, for the control VM's name and the release, the fleet it reads (Unopened where none), the jobs, each with its
-    folder under folder, started by units(grants) and done by the job's table (work); nothing is started. Refused where
-    an operation starts a job of a kind the job's table has no work for."""
+    folder under folder, started by units(grants) and done by the job's table (work), and the key files sent by send
+    (the updater's request where None); nothing is started. Refused where an operation starts a kind the job's table
+    has no work for or no grant is given for."""
     from claude_vm.control.job import github, github_app, github_manifest, images, status_read
     from claude_vm.control.job import main as job
-    from claude_vm.control.service import admission, approvals, attention, health, holder, jobs, schedule, signins
+    from claude_vm.control.service import (
+        admission,
+        approvals,
+        attention,
+        health,
+        holder,
+        jobs,
+        keyfiles,
+        schedule,
+        signins,
+    )
     from claude_vm.control.service.page import app as page_app
     from claude_vm.control.service.page import guard
 
@@ -311,12 +357,26 @@ def parts(
     missing = sorted(set(made.plans) - set(job.WORK if work is None else work))
     if missing:
         raise Refused(f"The job's table has no work for {', '.join(missing)}, which an operation starts.")
+    ungranted = sorted(set(made.plans) - set(granting()))
+    if ungranted:
+        raise Refused(f"No grant is given for {', '.join(ungranted)}, which an operation starts.")
     operations = (made.follower(), scheduler.operation(), record.operation(), *kinds, *approving.operations(made))
     served = api.Api(release, operations, _fault("operation"), trail.refused)
-    admitted = admission.Admission(served, opened, roles, _key_files_unwritten, revoked=keys.revoked)
+    writer = keyfiles.Keyfiles(opened, send or keyfiles.written, read.editors, functools.partial(_left, trail))
+    admitted = admission.Admission(served, opened, roles, writer, revoked=keys.revoked)
     page = page_app.Page(name, served, admitted, made, keys, trail.act, guard.Whois(), fault=_fault("page"))
-    parted = (served, admitted, page, held, approving, listed, read, watching)
+    parted = (served, admitted, page, held, approving, listed, read, writer, watching)
     return Parts(opened, trail, keys, made, scheduler, record, *parted)
+
+
+async def _left(trail: Trail, part: Left) -> None:
+    """A part the key files left out, said on the service's log, the device and which part, and as an audit row of
+    the device; never the part itself."""
+    from claude_vm.control.service import keyfiles
+
+    print(f"{names.SERVICE}: {keyfiles.REQUEST}: {one_line(part.device, None)}: {part.part}", file=sys.stderr)
+    caller = api.Caller(frozenset(), role=names.Role.SERVICE)
+    await trail.act(caller, keyfiles.REQUEST, LEFT, subject=part.device)
 
 
 async def _said(made: Jobs, job: str) -> list[Mapping[str, object]]:
@@ -326,8 +386,8 @@ async def _said(made: Jobs, job: str) -> list[Mapping[str, object]]:
 def _forgetting(
     operation: api.Operation, made: Jobs, listed: Attention, watching: set[asyncio.Task[None]]
 ) -> api.Operation:
-    """operation, a status read's, each job it starts followed to its end, and the attention list's marks whose items
-    are gone forgotten once it succeeded."""
+    """operation, a status read's, refused with UNOPENED where no fleet is, each job it starts followed to its end, and
+    the attention list's marks whose items are gone forgotten once it succeeded with every host landed."""
     import asyncio
     import dataclasses
 
@@ -342,34 +402,45 @@ def _forgetting(
             task.add_done_callback(watching.discard)
         return answer
 
-    return dataclasses.replace(operation, handler=asked)
+    refusals = {**operation.refusals, UNOPENED: UNOPENED_ERROR}
+    return dataclasses.replace(operation, handler=asked, refusals=refusals)
 
 
 async def _forgot(made: Jobs, listed: Attention, job: str) -> None:
+    from claude_vm.control.job import status_read
+
     try:
-        async for _ in made.follow(job):
-            pass
-        if await made.state(job) == "succeeded":
+        unread = await _unread(made, job, status_read.NOT_LANDED)
+        if not unread and await made.state(job) == "succeeded":
             await listed.forget()
     except Exception as error:
         _fault("attention")(job, error)
 
 
+async def _unread(made: Jobs, job: str, kind: str) -> list[object]:
+    """The events of kind the job said; a loop of its own, out of the caller's try (test_aw_back_edges.py)."""
+    return [notice async for notice in made.follow(job) if notice.event.get("kind") == kind]
+
+
 async def rows(made: Parts) -> list[str]:
     """The scheduler's rows of each kind, put through its keep where missing or changed, due now: with the fleet's hosts
-    read, the status read's, the renewal's and each host's images'; with the machines the App mints for read, a mint's
-    for each and none for a machine gone. The names put."""
+    read, the renewal's, and the status read's and each host's images' where there is a host, none where there is not;
+    with the machines the App mints for read, a mint's for each and none for a machine gone. The names put."""
     from claude_vm.control.job import github, github_app, images, status_read
 
     scheduler, now = made.scheduler, made.scheduler.clock()
     put: list[str] = []
     hosts = await made.fleet.hosts()
+    if hosts is not None:
+        if await scheduler.keep(github.ROW, names.RENEW_GITHUB, {}, due_at=now, period=github.PERIOD):
+            put.append(github.ROW)
     if hosts:
         if await status_read.put(scheduler, now):
             put.append(status_read.ROW)
-        if await scheduler.keep(github.ROW, names.RENEW_GITHUB, {}, due_at=now, period=github.PERIOD):
-            put.append(github.ROW)
         put += await images.put(scheduler, now, hosts)
+    elif hosts is not None:
+        await scheduler.drop(STATUS_ROWS, [])
+        await scheduler.drop(IMAGES_ROWS, [])
     minted = await made.fleet.minted()
     if minted is not None:
         for identity in minted:
@@ -381,19 +452,41 @@ async def rows(made: Parts) -> list[str]:
 
 
 async def started(made: Parts) -> None:
-    """The parts started, before the sockets are served: the key holder given the devices and kept, each job and each
-    sign-in's attempt the last run left open settled or watched again, the rows put, the attention list's gone marks
-    forgotten, and the scheduler's loop begun."""
+    """The parts started, before the sockets are served: the key holder given the devices and kept, the key files sent
+    where they differ from the store, each job and each sign-in's attempt the last run left open settled or watched
+    again, the rows put, then again at each change of the fleet, the attention list's gone marks forgotten, and the
+    scheduler's loop begun."""
+    import asyncio
+
+    from claude_vm.control.service import keyfiles
+
     try:
         await made.keys.push()
     except (OSError, api.Refused) as error:
         _fault("key holder")(error)
     made.keys.keep()
+    try:
+        await made.keyfiles.start()
+    except (OSError, keyfiles.Unwritten) as error:
+        _fault(keyfiles.REQUEST)(error)
     await made.jobs.recover()
     await made.signins.recover()
     await rows(made)
+    task = asyncio.create_task(_rowed(made))
+    made.watching.add(task)
+    task.add_done_callback(made.watching.discard)
     await made.attention.forget()
     made.scheduler.start(made.api)
+
+
+async def _rowed(made: Parts) -> None:
+    """The rows put again each time the fleet may have changed, outside any tick's operation."""
+    while True:
+        await made.fleet.changed()
+        try:
+            await rows(made)
+        except Exception as error:
+            _fault("rows")(error)
 
 
 async def stopped(made: Parts) -> None:

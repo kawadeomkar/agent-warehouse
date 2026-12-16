@@ -310,6 +310,10 @@ async def test_one_function_makes_and_joins_the_service_s_parts_on_one_store_and
     assert sorted(made.api.operations) == sorted(kinds)
     assert isinstance(made.fleet, main.Unopened) and made.watching == set()
     assert await made.approvals.fleet() == approvals.UNREAD
+    assert await main.rows(made) == [] and made.fleet.editors("editor1") == ()
+    reading = api.Caller(frozenset({names.READ_STATUS}), role=Role.SERVICE)
+    read = await made.api.dispatch(api.Request(names.READ_STATUS, {jobs.REQUEST_ID: "r1"}), reading)
+    assert read["error"]["data"] == {"code": main.UNOPENED}, read  # type: ignore[index]
     assert made.api.audit == trail.refused and made.admission.revoked == made.keys.revoked
     assert made.page.fault is not None
     assert isinstance(made.jobs.starter, starter.Units) and made.jobs.audit == trail.job

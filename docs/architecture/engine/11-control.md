@@ -107,11 +107,11 @@ updater's refusal in its own words. Only then does the writer give the report th
 fails never keeps the old files. The writer is not re-entrant: a `send` or a report that calls it again waits on
 itself. The check that holds a line to its one form is in the
 same module, which imports the standard library and `names.py` alone, so the updater reads it by its path and runs it
-again before it writes (`tests/unit/test_control_keyfiles.py`). A revoke is the writer's one caller so far; the cards to come do
-the rest: the enrolment refuses a name or key out of form where it enters and holds which machines each editor device
-opens (L35), the service's parts are given the writer, sending through `written`, and call its start, which sends both
-files where either differs from the store, and writes each part left out to its log and an audit row (L46, L6); until
-then the service's revoke hands the rewrite to a stand-in that refuses, and the controller's role installs the bridge
+again before it writes (`tests/unit/test_control_keyfiles.py`). The service's parts are given the writer, sending
+through `written`, and call its start before the sockets are served, which sends both files where either differs from
+the store; each part left out is said on its log and in an audit row of the device, never the part (L46,
+`tests/unit/test_control_wiring.py`). The cards to come do the rest: the enrolment refuses a name or key out of form where it enters and holds which machines each editor device
+opens (L35, the service's `Fleet` giving none until then), and the controller's role installs the bridge
 as a wrapper that runs it under `python3 -I -S` and `sshd`'s configuration (L17).
 
 The service's store is `lib/claude_vm/control/service/store.py`: one SQLite file in the service's state directory, on
@@ -269,8 +269,9 @@ The status read job is `lib/claude_vm/control/job/status_read.py`, of kind `name
 the schedules is `ROW`, of no arguments, kept by `put` through the scheduler's `keep`: put only where it is missing or
 its period changed. No read compares against settings or digests older than the read: its operation (`operation(jobs,
 fresh)`) gives every read it starts, the row's at each due time and an asker's alike, one argument, `SETTINGS`, the JSON
-text of each host's settings as `fresh` works them out at that ask (the service's assembly calls
-`lib/claude_vm/cli/status_given.py`'s `settings` for each host: no secret and no function in them) and its deadline,
+text of each host's settings as `fresh` works them out at that ask (the service's `Fleet` is to call
+`lib/claude_vm/cli/status_given.py`'s `settings` for each host, no secret and no function in them; until the
+controller's fleet is opened, `Unopened` refuses the read, `status.unopened`) and its deadline,
 and takes none from the row or the asker; the scheduler's contract is unchanged, since a row's start is a dispatch of
 that operation (a start made again after a tick that failed, its settings changed meanwhile, is refused
 `request.reused`, and the row records the first start's job all the same, found by its `request_id`). The work itself cannot work them out: it holds neither the vault's key nor the VM user's password a
@@ -476,7 +477,7 @@ the fleet's machines through the `fleet` port at the ask, and only for the rows 
 whose opt-in is off: the machines are every VM the fleet's pools hold at that ask, a half-made one included, never
 a document read earlier, since an unlisted request is admitted on that answer while its job acts later; that a job
 refuses a first list's `--repos` for a VM that exists by the time it runs is the card's that makes `deploy` a job kind.
-Until the service's wiring reads them (L46) the port takes the opt-in for on and every machine named for one the fleet
+Until the controller's fleet is opened (the service's `Fleet`, L46) the port takes the opt-in for on and every machine named for one the fleet
 holds, so such a request waits rather than passes. Each later operation on the list (releasing a machine, a credential, a device, a listed
 setting, the controller's upgrade or reboot) adds its row with the card that adds the operation. Jobs ask the list through their gate before they admit: the first
 ask writes the approval, an ID, the canonical operation (its method, verb and arguments, every machine's name, identity
@@ -576,17 +577,21 @@ the service exits 1. One function composes the service's parts (the
 store, the audit trail, the key holder's side, the jobs and their units, the scheduler, the health record, the API and
 admission), which the cards that wire more into it extend. It also makes each kind's operation and joins each kind's
 grant, the sign-ins (start and complete, their attempts heard again by `recover` at each start), the approvals and
-the attention list, whose marks are forgotten at the start and after each status read that succeeded (L46). It
-refuses to start where an operation starts a kind the job's table (`job/main.py`'s `WORK`) has no work for, so a kind
-left out is said at the start, never by a job. The start puts the rows through the scheduler's `keep`: with the fleet's
-hosts read, the status read's, the renewal's and each host's images'; with the machines the App's opt-in mints for
-read, one mint row each (`github.mint.` and twelve hex digits of the identity's SHA-256), and `drop` removes a machine
-gone, never with a list it could not read. Two ports are left to what opens the controller's fleet, which no card has
+the attention list, whose marks are forgotten at the start and after each status read that succeeded with every host
+landed, so a host unread keeps its machines' dismissals (L46). It refuses to start where an operation starts a kind
+the job's table (`job/main.py`'s `WORK`) has no work for, or `granting` no grant, so a kind left out is said at the
+start, never by a job. The start puts the rows through the scheduler's `keep`, and again each time the `Fleet` says it
+may have changed (its `changed`, awaited by a task of the service's own, never a tick's operation): with the fleet's
+hosts read, the renewal's, and the status read's and each host's images' where there is a host, an empty fleet
+dropping them; with the machines the App's opt-in mints for read, one mint row each (`github.mint.` and twelve hex
+digits of the identity's SHA-256), and `drop` removes a machine gone, never with a list it could not read. Two ports are left to what opens the controller's fleet, which no card has
 built yet: the service's `Fleet` (its hosts, each host's settings for a status read worked out at the ask, the machines
 a request names, the opt-in and machines the approvals list reads at each ask, the identities the App mints for, the
-seed route), `Unopened` until then, which puts no row, refuses a status read and reads the fleet as unread, so each
-request the approvals list names waits for a person; and the job's `Reach` (a machine by name or identity as a layer-2 step context, the running
-machines, the fleet's scopes, the hosts opened), each kind's own refusal until then. Neither the vault nor a machine's
+seed route, the machines an editor device opens, its changes), `Unopened` until then, which puts no row, refuses a
+status read (`status.unopened`), gives an editor no machine and reads the fleet as unread, so each request the
+approvals list names waits for a person; and the job's `Reach` (a machine by its identity, refused where the name
+asked is not its, as a layer-2 step context; the running machines; the fleet's scopes and `github_app`; the hosts
+opened), each kind's own refusal until then; what the production reach holds is card L46a's. Neither the vault nor a machine's
 identity is on the controller: a host's settings for the read and a machine's resolved settings come with that
 fleet (`tests/unit/test_control_wiring.py`). The key holder keeps the device table in memory only, so the
 service gives it the devices not revoked (`devices.set`; it reads a device absent as revoked, so the table never grows

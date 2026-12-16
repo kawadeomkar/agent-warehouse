@@ -736,27 +736,26 @@ def _private(path: str) -> None:
         raise Refused(f"{path} is not a folder of the job's alone.")
 
 
-if __name__ == "__main__":
-    sys.exit(main())
-
-
 class Reach(Protocol):
-    """One reach for every kind of job that reaches a machine or a host (§16.11): a machine, by the name or identity
-    its kind's arguments give, as a layer-2 step context for the job and a base run of its own; the running machines;
-    the fleet's github_login_scopes; and the hosts a job of the images opens, its own (host) or every one (None)."""
+    """One reach for every kind of job that reaches a machine or a host (§16.11): a machine by its identity, refused
+    where name is given and is not that machine's, as a layer-2 step context for the job and a base run of its own; the
+    running machines; the fleet's github_login_scopes and github_app; and the hosts a job of the images opens, its own
+    (host) or every one (None)."""
 
-    async def machine(self, ctx: Context, name: str) -> Step: ...
+    async def machine(self, ctx: Context, identity: str, name: str | None = None) -> Step: ...
 
     async def running(self, ctx: Context) -> Sequence[Step]: ...
 
     async def scopes(self, ctx: Context) -> Sequence[str]: ...
 
+    async def opted(self, ctx: Context) -> bool: ...
+
     async def hosts(self, ctx: Context, host: str | None) -> Sequence[images.Opened]: ...
 
 
-async def unreached(ctx: Context, name: str) -> Step:
+async def unreached(ctx: Context, identity: str, name: str | None = None) -> Step:
     """No machine reached: what a sign-in's jobs are given where no reach is."""
-    raise Refused(f"No machine is reached from a job yet, so {ctx.method} reaches no {name}.")
+    raise Refused(f"No machine is reached from a job yet, so {ctx.method} reaches no {name or identity}.")
 
 
 def works(reach: Reach | None = None) -> Mapping[str, Work]:
@@ -781,8 +780,8 @@ def works(reach: Reach | None = None) -> Mapping[str, Work]:
     return MappingProxyType(
         {
             **signin.works(reach.machine),
-            names.RENEW_GITHUB: github.Renew(machines=reach.running, scopes=reach.scopes),
-            names.MINT_GITHUB: github_app.Mint(machine=named),
+            names.RENEW_GITHUB: github.Renew(machines=reach.running, scopes=reach.scopes, opted=reach.opted),
+            names.MINT_GITHUB: github_app.Mint(machine=named, opted=reach.opted),
             names.MAKE_GITHUB_APP: github_manifest.make,
             names.READ_STATUS: status_read.work(),
             names.BUILD_IMAGES: images.Build(hosts=reach.hosts),
@@ -792,3 +791,7 @@ def works(reach: Reach | None = None) -> Mapping[str, Work]:
 
 
 WORK: Final[Mapping[str, Work]] = works()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

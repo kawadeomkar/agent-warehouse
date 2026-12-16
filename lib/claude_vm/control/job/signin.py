@@ -11,7 +11,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Final
 
-from claude_vm.control.service.signins import ATTEMPT, CODE, COMPLETE, EVENT, HELD, MACHINE, START
+from claude_vm.control.service.signins import ATTEMPT, CODE, COMPLETE, EVENT, HELD, IDENTITY, MACHINE, START
 from claude_vm.guest.layer2.step import Failed
 from claude_vm.guest.signin import claude, keeper
 
@@ -19,20 +19,20 @@ if TYPE_CHECKING:
     from claude_vm.control.job import main
     from claude_vm.guest.layer2.step import Context as Step
 
-Reach = Callable[["main.Context", str], Awaitable["Step"]]
+Reach = Callable[["main.Context", str, str], Awaitable["Step"]]
 KEPT: Final = ("waiting", "signed_in")
 
 
 def works(reach: Reach) -> Mapping[str, main.Work]:
-    """The two kinds' work, each reaching its machine, by its name, through reach, which gives that machine's step
-    context for the job and its base run."""
+    """The two kinds' work, each reaching its machine through reach, by the identity the service resolved at admission
+    and the name asked, which gives that machine's step context for the job and its base run; refused where the machine
+    reached is another."""
     return MappingProxyType({START: functools.partial(_start, reach), COMPLETE: functools.partial(_complete, reach)})
 
 
 async def _start(reach: Reach, ctx: main.Context) -> str:
-    attempt, machine = str(ctx.arguments[ATTEMPT]), str(ctx.arguments[MACHINE])
-    on = await reach(ctx, machine)
-    ctx.register(on.job)
+    attempt = str(ctx.arguments[ATTEMPT])
+    on = await _reached(reach, ctx)
     try:
         lasts = math.floor(claude.bounds(on.settings).deadline)
     except Failed:
@@ -42,13 +42,23 @@ async def _start(reach: Reach, ctx: main.Context) -> str:
 
 
 async def _complete(reach: Reach, ctx: main.Context) -> str:
-    attempt, machine = str(ctx.arguments[ATTEMPT]), str(ctx.arguments[MACHINE])
+    attempt = str(ctx.arguments[ATTEMPT])
     held = held_of(ctx.arguments.get(HELD))
     code = await ctx.take(CODE)
-    on = await reach(ctx, machine)
-    ctx.register(on.job)
+    on = await _reached(reach, ctx)
     signin = await keeper.complete(on, held, code, told=functools.partial(_told, ctx, attempt, 0))
     return "succeeded" if signin.state in KEPT else "failed"
+
+
+async def _reached(reach: Reach, ctx: main.Context) -> Step:
+    from claude_vm.control.job import main
+
+    identity, machine = str(ctx.arguments[IDENTITY]), str(ctx.arguments[MACHINE])
+    on = await reach(ctx, identity, machine)
+    if on.machine != identity:
+        raise main.Refused("The machine reached is not the one the attempt names.")
+    ctx.register(on.job)
+    return on
 
 
 def held_of(said: object) -> keeper.Held:

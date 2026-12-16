@@ -218,8 +218,8 @@ def _machines(identity: str) -> approvals.Machines:
 
 
 def _reach(made: Machine, runs: list[base.Job]) -> work.Reach:
-    async def reach(ctx: main.Context, machine: str) -> step.Context:
-        assert machine == "alpha"
+    async def reach(ctx: main.Context, identity: str, machine: str | None = None) -> step.Context:
+        assert (identity, machine) == (made.identity, "alpha")
         command = f"login {machine}"
         run = base.create(
             paths.jobs_dir(paths.home(REPO)), "login", command, None, [machine], {"kind": "terminal"}, True
