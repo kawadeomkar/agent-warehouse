@@ -43,7 +43,7 @@ def sudo_line(name: str, result: object, password: remote.Password | None) -> Ch
     if password is not None and password.refused:
         refused = f"{name}: sudo asks a password, and refused with the one the vault holds"
         return Check(PROBLEM, f"{refused} ({_why(result)})")
-    wants = isinstance(result, remote.NotRun) and remote.WANTS_A_PASSWORD.search(result.said) is not None
+    wants = isinstance(result, remote.NotRun) and result.asked
     if wants and password is None:
         vault = Line("vault", {"name": "vm_password"}, host_flag="")
         return Check(
