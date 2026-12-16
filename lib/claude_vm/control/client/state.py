@@ -1,6 +1,7 @@
 """A client's state folder, `controller/` in the fleet's state folder: `controller.json` names the controller, its
-address and this computer's device; `key` is the device's private key and `known_hosts` the controller's pinned host
-key. The folder is the account's alone, and is read only where the fleet's record names that controller (§16.11)."""
+address and this computer's device; `key` is the device's private key, `editor_key` the editor device's, and
+`known_hosts` the controller's pinned host key. The folder is the account's alone, and is read only where the fleet's
+record names that controller (§16.11)."""
 
 from __future__ import annotations
 
@@ -22,6 +23,7 @@ if TYPE_CHECKING:
 FOLDER: Final = "controller"
 FILE: Final = "controller.json"
 KEY: Final = "key"
+EDITOR_KEY: Final = "editor_key"
 KNOWN_HOSTS: Final = "known_hosts"
 FORMAT: Final = 1
 FIELDS: Final = frozenset({"format", "controller", "address", "device"})
@@ -54,6 +56,10 @@ class Controller:
     @property
     def known_hosts(self) -> Path:
         return self.folder / KNOWN_HOSTS
+
+    @property
+    def editor_key(self) -> Path:
+        return self.folder / EDITOR_KEY
 
 
 def folder(where: Home) -> Path:
@@ -101,6 +107,11 @@ def read(at: Path, controller: str) -> Controller:
         if _file(at / name, parsed=False) is None:
             raise unenrolled(f"its {name} is not a file of this account's alone")
     return Controller(controller, address, device, at)
+
+
+def held(path: Path) -> bool:
+    """Whether path is a regular file of the account's alone, opened through no link."""
+    return _file(path, parsed=False) is not None
 
 
 def _file(path: Path, parsed: bool = True) -> dict[str, object] | None:

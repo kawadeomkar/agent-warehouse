@@ -233,6 +233,26 @@ refused at a client: the controller holds no command that writes or removes a ma
 the person's computer. Every other verb is refused at a client until
 the controller serves it (`tests/unit/test_control_client.py`).
 
+**The editor's road to a machine at a client.** `lib/claude_vm/control/client/jump.py` gives a machine its alias in the
+managed SSH config as `lib/claude_vm/engine/aliases.py` writes every alias, under its rules (one plain word, `ssh -G`
+before the write, a `Host` of the person's refused): at its tailnet name where it has one, and otherwise at its address
+with `ProxyJump` through the controller's jump account, whose own block (`aliases.Hop`, named `aw-jump-<controller's
+ID>` and recording that ID as its origin) offers the editor device's key alone (`editor_key` in the client's state
+folder, the account's alone, or nothing is written), checks the controller's host key under its ID in the state folder's
+`known_hosts`, and pins what a `Host *` of the person's would otherwise give it (port 22, no jump of its own, no shared
+connection, no agent, no forwards, `BatchMode`, the client's keepalives), since a `ProxyJump` carries no key and the
+editors' own `ssh` reads the person's config. The machine is offered the editor device's key too. The jump's account
+takes a session from no key (`MaxSessions 0`), and each editor device's one line in its key file forwards to port 22 of
+that device's machines alone (`keyfiles.jump_line`), so the editor's key opens nothing else, and the bridge's key
+forwards nothing. That line holds the machine's address when it was written: an address that changes (a DHCP lease) is
+refused at the jump until a rewrite of the key files (an enrolment, a revoke, the service's start) writes the new one,
+and nothing rewrites it on such a change alone; the alias goes stale with it until the client writes it again.
+`tests/unit/test_control_jump.py` holds the blocks; the `controller` scenario holds VS Code's and Zed's own `ssh` lines
+(experiment X67's) reaching a machine through the alias, the jump refusing a session, another port of the machine and
+another host, and forwarding to the machine's port 22. Who calls the writer (`code` at a client, with the machine's
+address, identity and tailnet name from the controller) and who enrols the editor device and keeps its machines are
+later cards'.
+
 A job runs in a unit of its own: `lib/claude_vm/control/job/units.py` holds the job socket, which the service's account
 alone may open and which makes one instance of the job's template a connection, and the template, run as the job's
 account with no state directory of its own, the jobs' state folder out of its reach by path (`InaccessiblePaths=`). A
