@@ -1108,6 +1108,8 @@ that takes, and runs nothing of Ansible's.
   adds the VM's own `ControlPath`. `LogLevel=INFO` is pinned, since what ssh says is read: under a user's `LogLevel
   ERROR` a refused forward and a closed port both read "stdio forwarding failed". The forward check alone runs at
   `VERBOSE`, never a VM's `ProxyCommand`, whose words are in every VM's failure. The host key policy is the caller's.
+  Given a known-hosts file (`known_hosts`, a job's hop: [§16.11](engine/11-control.md)), every line of the hop's reads
+  no ssh configuration (`-F none`, its `ssh -G` too) and checks the host's key in that file alone.
 - **What a VM is given.** `ssh_proxies` finds every proxy option among ssh arguments, split as Ansible splits them,
   in ssh's spellings: `-o Name=value`, `-oName=value`, `-o 'Name value'`, a keyword in quotes or after a `=`, and `-J`
   among flags run together. `vm_hop(route, address, given, extra)` is a VM's hop: the words its common args gain, its

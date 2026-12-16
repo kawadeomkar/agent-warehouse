@@ -49,6 +49,7 @@ class Hop(TypedDict):
     socket: str
     label: str
     pinned: NotRequired[bool]
+    known_hosts: NotRequired[str]
 
 
 class Ended(TypedDict):
@@ -252,6 +253,7 @@ def hop_settings(
     *,
     sized: bool = True,
     pinned: bool = False,
+    known_hosts: object = "",
 ) -> Hop:
     """The hop's settings, each held: ``{ssh, user, host, port, key, socket, label}``. ``socket`` is its shared
     connection's path in ``control_dir``, named by a digest of the hop; ``label`` names it in the words a run says, with
@@ -260,7 +262,8 @@ def hop_settings(
     SOCKET_MOST to the caller, which says it in its own words (socket_fits); ``pinned`` makes every line the hop's own
     ssh is run with pin ForwardX11=no and PermitLocalCommand=no first (_common), as the new engine pins them for a
     machine, kept as ``pinned`` in the settings, so that the hop's command a machine is given and the one it is held to
-    are the same."""
+    are the same. ``known_hosts``, where given, makes every line of the hop's read no ssh configuration (``-F none``)
+    and check the host's key in that file alone: a job's hop (§16.11)."""
     account = "" if user is None else str(user)
     if account and not _USER.fullmatch(account):
         raise _refused(f"the hop's user {account!r} is not an account name", "user")
@@ -278,6 +281,7 @@ def hop_settings(
     identity = _path(key, "the hop's key file", "key") if key else ""
     program = _path(ssh or "ssh", "the ssh program", "ssh")
     directory = _path(control_dir or "~/.ansible/cp", "the control directory", "control_dir").rstrip("/") or "/"
+    known = _path(known_hosts, "the hop's known-hosts file", "control_dir") if known_hosts else ""
     digest = hashlib.sha256(f"{account} {address} {number or ''}".encode()).hexdigest()[:12]
     path = f"{directory}/awh-{digest}"
     if sized and not socket_fits(path):
@@ -299,6 +303,8 @@ def hop_settings(
     }
     if pinned:
         settings["pinned"] = True
+    if known:
+        settings["known_hosts"] = known
     return settings
 
 
@@ -324,8 +330,10 @@ def _common(hop: Fact, policy: str, level: str = "INFO") -> list[str]:
         raise ValueError(f"no host key policy {policy!r}")
     if level not in ("INFO", "VERBOSE", SIGNS):
         raise ValueError(f"no log level {level!r}")
+    known = hop.get("known_hosts")
     return [
         hop["ssh"],
+        *_unconfigured(hop),
         # The new engine's hop (hop_settings' pinned): this computer's X display never handed to the host, no program
         # run here for a connection, and none of a person's forwards or tunnel opened, whatever their config says for
         # the host - a master the open makes, or a ProxyCommand's ssh that finds none live, would run their
@@ -353,7 +361,12 @@ def _common(hop: Fact, policy: str, level: str = "INFO") -> list[str]:
         # failure.
         "-o",
         f"LogLevel={level}",
+        *(["-o", f"UserKnownHostsFile={known}", "-o", "GlobalKnownHostsFile=none"] if known else []),
     ]
+
+
+def _unconfigured(hop: Fact) -> list[str]:
+    return ["-F", "none"] if hop.get("known_hosts") else []
 
 
 def _place(hop: Fact) -> list[str]:
@@ -986,7 +999,7 @@ def route_settle(
     if named != "auto":
         return {"route": route_rule(named, []), "addresses": [], "dialled": ""}
     # The user's own ssh config is read here, as the hop's ssh reads it: its HostName for the host is where ssh dials.
-    argv = [hop["ssh"], *_place(hop), "-G", _destination(hop)]
+    argv = [hop["ssh"], *_unconfigured(hop), *_place(hop), "-G", _destination(hop)]
     within = limit or LIMITS["config"]
     unanswered = ""
     way_out = "run it again, or set vm_ssh_route: direct or host"

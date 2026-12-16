@@ -547,6 +547,7 @@ class Run:
                 control_dir=given.get("control_dir") or "~/.ansible/cp",
                 name=given.get("name") or "",
                 pinned=bool(given.get("pinned")),
+                known_hosts=given.get("known_hosts") or "",
             )
         except routes.HopRefused as refused:
             if setting == "auto" and routes.route_rule("auto", routes.addresses_of(given.get("host"))) == "direct":
@@ -883,7 +884,8 @@ class Run:
         argv = reach.command(how, as_root=False)
         from .. import proc  # with subprocess: imported only where a program may be started
 
-        shown = routes.ssh_shown(argv[0], argv[1:-2], argv[-2], preexec_fn=proc.unheld)
+        destination = argv[-1] if how.get("reader") else argv[-2]
+        shown = routes.ssh_shown(argv[0], argv[1:-2], destination, preexec_fn=proc.unheld)
         assert self.route is not None, "a VM's line is held to the route only where one is settled"
         why = routes.vm_route_refusal(self.route, address, takes_hop, shown)
         if not why:

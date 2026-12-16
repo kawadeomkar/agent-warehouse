@@ -1,18 +1,21 @@
 """The status read job, lib/claude_vm/control/job/status_read.py, and its child, lib/claude_vm/cli/status_given.py
-(card L14; docs/architecture/engine/11-control.md §16.11).
+(cards L14, L14a; docs/architecture/engine/11-control.md §16.11).
 
 The job asks the key holder for the probe key and each host's audit token alone, puts the key in an ssh-agent that is
 its own child and gone with its socket once the job ends, and reads each host through a child whose standard input
 carries the host's settings and token: the child's document is status --json's report, read from the fake through GET
 alone, each VM's unapplied change and the attention list's todos as status --json says them, since each VM of the pool
-is given its desired digest and one given none is not known; a host whose VMs are reached through it is refused in a
-line of its own, the read job taking no hop; a read past its deadline is killed with its whole session, and a host
-refused, or read with no report, is its document's one unread line, each said by an event; the job succeeds where one
-host landed a read and fails where none did. Its work writes no file of the job's own. Each read compares against the
-settings as they are when it starts: its operation works them out afresh, never from its row or its asker, and a
-Proxmox API that does not answer leaves the pool's names out. The service's side: the row put only where it is missing
-or changed, a second read job refused by its lock while one runs, its grant the read's kind whatever its arguments, and
-the documents read from the job's folder as regular files whose host is their name's.
+is given its desired digest and one given none is not known; a host whose VMs are reached through it is read through the
+job's own hop (lib/claude_vm/route.py): its control folder the job's, no ssh configuration, the host's key checked in
+its known-hosts file alone, no key file, every connection to a VM a forward of it, and a hop that cannot be used one
+line with no VM dialled; a hop the job has no control folder for is refused in one line; a read past its deadline is
+killed with its whole session, and a host refused, or read with no report, is its document's one unread line, each said
+by an event; the job succeeds where one host landed a read and fails where none did. Its work writes no file of the
+job's own. Each read compares against the settings as they are when it starts: its operation works them out afresh,
+never from its row or its asker, and a Proxmox API that does not answer leaves the pool's names out. The service's side:
+the row put only where it is missing or changed, a second read job refused by its lock while one runs, its grant the
+read's kind whatever its arguments, and the documents read from the job's folder as regular files whose host is their
+name's.
 """
 
 from __future__ import annotations
@@ -32,11 +35,13 @@ from typing import Any, cast
 
 import pytest
 import test_control_schedule as scheduled
+from aw_machine import LOOPBACK, also_takes, filed, hop, hop_modes, machine, planted, ssh_stand_in
 from fleet_fixture import Template, recorded
-from harness import REPO
+from harness import REPO, _pve
 from pki import proxmox_pki
 from test_aw_status_pool import API_ONLY, FLEET_VMS, _aw, _made, _report
 
+from claude_vm import route
 from claude_vm.cli import status_given, status_inputs, status_pool
 from claude_vm.control import names
 from claude_vm.control.job import main, status_read
@@ -44,7 +49,8 @@ from claude_vm.control.keys import service as keys_service
 from claude_vm.control.keys import store
 from claude_vm.control.names import Role
 from claude_vm.control.service import api, attention, jobs, starter
-from claude_vm.fleet import overrides, paths, vaultkey
+from claude_vm.fleet import hosts, overrides, paths, vaultkey
+from claude_vm.guest import reader
 from claude_vm.pve.client import Proxmox
 from claude_vm.runs import job as runs
 from claude_vm.schema import patterns
@@ -103,8 +109,11 @@ class Holder:
         return {"value": self.values.get(str(params["name"]), "a-token-of-the-test")}
 
 
-def _context(jobs_folder: Path, home: Path, arguments: Mapping[str, object], holder: Holder) -> tuple[Any, Any]:
-    """main.Context over a stand-in of what it reads of its main.Job: the job's folder open, its events kept."""
+def _context(
+    jobs_folder: Path, home: Path, arguments: Mapping[str, object], holder: Holder, control: str = "c"
+) -> tuple[Any, Any]:
+    """main.Context over a stand-in of what it reads of its main.Job: the job's folder open, its events kept, its
+    control folder control under home."""
     (jobs_folder / JOB).mkdir(parents=True)
     said: list[tuple[str, str, dict[str, object]]] = []
 
@@ -115,7 +124,7 @@ def _context(jobs_folder: Path, home: Path, arguments: Mapping[str, object], hol
     job = SimpleNamespace(
         id=JOB, method=names.READ_STATUS, arguments=arguments, home=str(home), stopping=asyncio.Event(), children=[],
         runs=[], folder=os.open(jobs_folder / JOB, os.O_RDONLY | os.O_DIRECTORY), events=SimpleNamespace(add=add),
-        said=said, granted=lambda: holder, held=Secret,
+        said=said, granted=lambda: holder, held=Secret, control=str(home / control),
     )  # fmt: skip
     return job, main.Context(cast("main.Job", job))
 
@@ -172,9 +181,9 @@ async def test_a_host_s_read_lands_status_json_s_report_through_get_alone_and_le
     settings = status_given.settings(where, held.host, environ=os.environ, key=key)
     json.dumps(settings)
     settings["opts"] = status_given.opts(str(tmp_path / "cache"), only=API_ONLY)
-    # The same host routed through its Proxmox host, its VMs read: refused in its own line, nothing dialled.
+    # A second host whose settings the child does not take: refused in its own line, the first read all the same.
     routed = json.loads(json.dumps(settings))
-    routed["fleet"]["route"], routed["opts"] = "host", status_given.opts(str(tmp_path / "cache"))
+    routed["opts"] = {"names": 1}
     token = status_given.token(where, held.host, key)
     holder = Holder({store.PROBE_KEY: (short / "probe").read_text(), f"audit_token@{held.host}": token.reveal()})
     given = status_read.arguments({held.host: settings, "routed": routed})
@@ -182,7 +191,7 @@ async def test_a_host_s_read_lands_status_json_s_report_through_get_alone_and_le
     assert await status_read.work(_child(short))(ctx) == "succeeded"
     _ended(job, short)
     assert sorted(holder.asked) == sorted([store.PROBE_KEY, f"audit_token@{held.host}", "audit_token@routed"])
-    refusal = status_given.hopped(held.host)
+    refusal = status_given.Refused("its options are the run's names, only and cache, each text")
     assert sorted((kind, text, data["host"], data.get("command")) for kind, text, data in job.said) == [
         (status_read.LANDED, "", held.host, None),
         (status_read.NOT_LANDED, str(refusal), "routed", refusal.command),
@@ -203,6 +212,71 @@ async def test_a_host_s_read_lands_status_json_s_report_through_get_alone_and_le
     assert _todos(document) == _todos(report)
     changed = [vm for vm, text, _ in _todos(report) if text == status_pool.CHANGED_SINCE.format(name=vm)]
     assert changed == ["beta"]
+
+
+def _options(argv: list[str]) -> list[str]:
+    return [argv[at + 1] for at, word in enumerate(argv) if word == "-o"]
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="a job's control folder is a Linux unit's (Context.control)")
+@pytest.mark.anyio
+async def test_a_fleet_routed_through_its_host_is_read_by_the_job_s_own_hop_and_one_it_cannot_use_is_one_line(
+    held, home, tmp_path, short, engine_guard
+) -> None:
+    where = paths.home(REPO)
+    key = vaultkey.open(where, key_file="", key_command=())
+    _pve(held.base, "PUT", "fake/agent-ready-after", polls=0)
+    pve = hop(tmp_path / "machines", address=LOOPBACK)
+    alpha = machine(tmp_path / "machines", "alpha")
+    also_takes(tmp_path / "machines", alpha, reader.ACCOUNT)
+    planted(held.base, 9010, alpha)
+    filed(alpha, home.joinpath(*hosts.ALIASES).parent / status_inputs.KNOWN_HOSTS)
+    recorded(held.base, [9010])
+    known = home / ".ssh" / "known_hosts"
+    with known.open("a") as file:
+        file.write(f"{LOOPBACK} {pve.key}\n")
+    engine_guard.first_on_path(ssh_stand_in(tmp_path / "ssh", [pve, alpha]))
+    settings = status_given.settings(where, held.host, environ=os.environ, key=key)
+    settings["fleet"]["route"] = "host"
+    settings["opts"] = status_given.opts(str(tmp_path / "cache"), only="sign-ins,system", names="alpha")
+    token = status_given.token(where, held.host, key)
+    holder = Holder({store.PROBE_KEY: (short / "probe").read_text(), f"audit_token@{held.host}": token.reveal()})
+    # The hop opens: alpha is reached by a forward of the job's own hop, and by nothing else.
+    job, ctx = _context(tmp_path / "jobs", short, status_read.arguments({held.host: settings}), holder, "o")
+    assert await status_read.work(_child(short))(ctx) == "succeeded"
+    _ended(job, short)
+    assert [(kind, data["host"]) for kind, _, data in job.said] == [(status_read.LANDED, held.host)]
+    report = (await status_read.Documents(tmp_path / "jobs").read(JOB))[held.host]
+    assert isinstance(report, dict)
+    outcomes = [call["outcome"] for call in pve.calls()]
+    assert f"forward {alpha.address}:22" in outcomes, json.dumps([outcomes, report["attention"]])
+    for call in pve.calls():
+        argv, options = call["argv"], _options(call["argv"])
+        assert argv[:2] == ["-F", "none"] and "-i" not in argv, argv
+        assert f"UserKnownHostsFile={known}" in options and "GlobalKnownHostsFile=none" in options, argv
+        assert any(option.startswith(f"ControlPath={short / 'o'}/awh-") for option in options), argv
+    assert alpha.calls(), job.said
+    for call in alpha.calls():
+        [proxy] = [option for option in _options(call["argv"]) if option.startswith("ProxyCommand=")]
+        assert proxy.startswith("ProxyCommand=ssh -F none ") and f" -W {alpha.address}:%p " in proxy, call
+    # alpha's sshd answered through the hop, its host key checked, the reader's account taken: the stand-in runs no
+    # reader's forced command, so it refuses the session that sends none.
+    [vm] = [vm for vm in report["vms"] if vm["name"] == "alpha"]
+    assert vm["ssh"]["via"] == f"-J root@{LOOPBACK}", json.dumps([vm["ssh"], report["attention"]])
+    assert vm["ssh"]["unreachable"].startswith("stand-in ssh: no command given"), vm["ssh"]
+    # The hop refuses the login: its one line under PROXMOX, alpha unread for it, and alpha never dialled.
+    hop_modes(pve, login="refused")
+    dialled = len(alpha.calls())
+    job, ctx = _context(tmp_path / "refused", short, status_read.arguments({held.host: settings}), holder, "r")
+    assert await status_read.work(_child(short))(ctx) == "succeeded"
+    _ended(job, short)
+    report = (await status_read.Documents(tmp_path / "refused").read(JOB))[held.host]
+    assert isinstance(report, dict)
+    [line] = [item for item in report["attention"] if item["vm"] == "proxmox"]
+    assert line["level"] == "problem" and "the VMs' hop" in line["text"], report["attention"]
+    [unread] = [item for item in report["attention"] if item["vm"] == "alpha" and item["level"] == "unread"]
+    assert "(said under PROXMOX)" in unread["text"], report["attention"]
+    assert len(alpha.calls()) == dialled
 
 
 @pytest.mark.anyio
@@ -273,25 +347,51 @@ async def test_each_read_compares_against_the_settings_as_they_are_when_it_start
     assert set(given["pool"]["desired"]) == set(given["per_vm"])
 
 
-def test_the_child_takes_no_hop_and_says_a_vm_given_no_digest_is_not_known(monkeypatch) -> None:
-    monkeypatch.setattr(status_given, "_addresses", lambda name: [str(name)])
+def test_the_child_makes_the_hop_its_job_s_own_and_says_a_vm_given_no_digest_is_not_known(monkeypatch) -> None:
     every = status_inputs.Opts(emit=True, json=True)
     api_only = status_inputs.Opts(only=API_ONLY, emit=True, json=True)
-    for setting, address, opts in [("host", "192.0.2.10", every), ("auto", "100.100.1.1", every)]:
-        config = {"fleet": {"route": setting}, "hop": {"name": "lab", "host": address}}
-        with pytest.raises(status_given.Refused) as refused:
-            status_given.hopless(config, opts)
-        assert (str(refused.value), refused.value.command) == (status_given.HOPPED.format(host="lab"), "aw status")
-    for setting, address, opts in [("auto", "192.0.2.10", every), ("direct", "100.100.1.1", every),
-                                 ("host", "100.100.1.1", api_only)]:  # fmt: skip
-        config = {"fleet": {"route": setting}, "hop": {"name": "lab", "host": address}}
-        status_given.hopless(config, opts)
+    given = {"name": "lab", "host": "192.0.2.10", "key": "/k", "control_dir": "/s", "known_hosts": "/h", "pinned": True}
+    for setting in ("host", "auto"):
+        config = {"fleet": {"route": setting}, "hop": dict(given)}
+        status_given.own_hop(config, every, "/tmp/cp")
+        assert config["hop"] == {**given, "key": "", "control_dir": "/tmp/cp", "known_hosts": "/h"}
+        for control, unkept, why in [("", given, "off Linux"), ("/tmp/cp", {**given, "known_hosts": ""}, "")]:
+            config = {"fleet": {"route": setting}, "hop": unkept}
+            with pytest.raises(status_given.Refused) as refused:
+                status_given.own_hop(config, every, control, why)
+            said = status_given.NO_CONTROL.format(host="lab", route=setting, why=why or "its settings name no")
+            assert str(refused.value).startswith(said) and refused.value.command == "aw status"
+    for setting, opts in [("direct", every), ("host", api_only)]:
+        config = {"fleet": {"route": setting}, "hop": dict(given)}
+        status_given.own_hop(config, opts, "")
         assert config == {"fleet": {"route": setting}}
+    # The job's hop reads no ssh configuration and checks the host's key in its own file alone, in every line of its.
+    made = route.hop_settings(host="192.0.2.10", control_dir="/tmp/cp", pinned=True, known_hosts="/h")
+    own = ["-o", "UserKnownHostsFile=/h", "-o", "GlobalKnownHostsFile=none"]
+    for argv in (route.hop_argv(made, "192.0.2.20", "yes"), route.hop_open_argv(made, "yes")):
+        assert argv[1:3] == ["-F", "none"] and " ".join(own) in " ".join(argv), argv
+    plain = route.hop_settings(host="192.0.2.10", control_dir="/tmp/cp", pinned=True)
+    assert "known_hosts" not in plain and "-F" not in route.hop_argv(plain, "192.0.2.20", "yes")
+    with pytest.raises(route.HopRefused, match="known-hosts file"):
+        route.hop_settings(host="192.0.2.10", known_hosts="/a b")
+    asked: list[list[str]] = []
+
+    def unrun(argv: list[str], *_args: object, **_kwargs: object) -> None:
+        asked.append(argv)
+        raise OSError("not run")
+
+    monkeypatch.setattr(route, "_asked", unrun)
+    route.route_settle("auto", route.hop_settings(host=LOOPBACK, control_dir="/tmp/cp", known_hosts="/h"))
+    assert asked == [["ssh", "-F", "none", "-G", LOOPBACK]]
     pool = status_pool.Pool.__new__(status_pool.Pool)
     pool.said, pool.host_flag, pool.desired = [], "", status_given.known({"alpha": "a" * 64})
     assert pool._unapplied("alpha", "a" * 64) == "no"
     assert pool._unapplied("delta", "b" * 64) == status_pool.NOT_KNOWN and pool.said == []
     assert (status_read.REFUSED, status_read.COMMAND) == (status_given.SAID, status_given.COMMAND)
+    assert (status_read.JOB_CONTROL, status_read.JOB_CONTROL_REFUSED) == (
+        status_given.JOB_CONTROL,
+        status_given.JOB_CONTROL_REFUSED,
+    )
     # A host not read is one unread line, as status says a Proxmox host whose API did not answer.
     said = status_read.unread("not read: why", "aw status")
     assert said["attention"] == [model._item("unread", "proxmox", "not read: why", "aw status")]
@@ -339,10 +439,24 @@ async def test_a_read_past_its_deadline_is_killed_with_its_session_a_host_not_re
         os.close(job.folder)
     assert sorted(os.listdir(tmp_path / "jobs" / JOB)) == sorted([*documents, "status-a.json"])
     # Every host refused, at the default deadline, which its child's start never meets: failed, its line its document.
-    routed = {"opts": {}, "reach": {"ssh_args": ""}, "per_vm": {}, "listed": {"machines": []},
-              "fleet": {"route": "host"}, "hop": {"name": "lab", "host": "192.0.2.10"}}  # fmt: skip
-    refusal = status_given.hopped("lab")
+    # Its hop given no control folder (Context.control refused): one line, nothing dialled.
+    routed = {
+        "opts": {},
+        "reach": {"ssh_args": ""},
+        "per_vm": {},
+        "listed": {"machines": []},
+        "fleet": {"route": "host"},
+        "hop": {"name": "lab", "host": "192.0.2.10", "known_hosts": "/h"},
+    }
+    refusal = status_given.Refused(
+        status_given.NO_CONTROL.format(host="lab", route="host", why="no folder here."), "aw status"
+    )
     job, ctx = _context(tmp_path / "refused", short, status_read.arguments({"routed": routed}), holder)
+
+    def refused(account: str, port: int = 22) -> str:
+        raise main.Refused("no folder here.")
+
+    ctx.control = refused
     assert await status_read.work(_child(short))(ctx) == "failed"
     _ended(job, short)
     assert [(kind, data["host"], text) for kind, text, data in job.said] == [

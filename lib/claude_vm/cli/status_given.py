@@ -1,6 +1,7 @@
-"""The read job's child (card L14, X32): one host's settings, or the listed machines', and that host's audit token, read
-as one JSON document from standard input once the process is undumpable; then the status engine with --emit, each
-machine reached by the read job's key (guest/reader.py). No file of the fleet's is read here (§16.11).
+"""The read job's child (cards L14, L14a, X32): one host's settings, or the listed machines', that host's audit token
+and the job's control folder, read as one JSON document from standard input once the process is undumpable; then the
+status engine with --emit, each machine reached by the read job's key (guest/reader.py), through the host where its VMs
+are reached through it, by the job's own hop. No file of the fleet's is read here (§16.11).
 """
 
 from __future__ import annotations
@@ -17,21 +18,24 @@ from claude_vm.hosts import model
 from claude_vm.schema.printer import said
 from claude_vm.schema.words import Line
 from claude_vm.secret import Secret
+from claude_vm.ssh import runner
 from claude_vm.vendors import proxy
 
 MAIN: Final = "claude_vm.cli.status_given"
 TOKEN: Final = "token"
 OPTS: Final = "opts"
 CONTROL: Final = "cp"
+JOB_CONTROL: Final = "control"
+JOB_CONTROL_REFUSED: Final = "control_refused"
 NO_CONFIG: Final = "-F none"
 BASE: Final = ("proxmox_template_vmid", "proxmox_template_name", "proxmox_node", "proxmox_template_rebuild")
 STDIN_MOST: Final = 1 << 22
 REFUSED: Final = 3
 SAID: Final = "refused"
 COMMAND: Final = "command"
-HOPPED: Final = (
-    "not read: {host}'s VMs are reached through it, and the background read does not reach VMs through a Proxmox host"
-    " yet"
+NO_CONTROL: Final = (
+    "not read: {host}'s VMs may be reached through it (vm_ssh_route: {route}), and the read job has no control folder"
+    " for the hop: {why}"
 )
 
 
@@ -61,6 +65,10 @@ def settings(fleet: paths.Home, host: str, *, environ: Mapping[str, str], key: S
     config["listed"] = nothing_listed
     pool, per_vm = config.pop("pool"), config["per_vm"]
     assert isinstance(pool, dict) and isinstance(per_vm, dict)
+    known = paths.user_home(environ) / runner.PERSONS_KNOWN_HOSTS[0].relative_to("~")
+    hop = config["hop"]
+    assert isinstance(hop, dict)
+    config["hop"] = {**hop, "known_hosts": str(known)}
     reached = hosts.reach(hosts.Layout(fleet, environ), model.Request(host=host, names=(), read_only=True))
     fields = reached.fields
     value = {name: one.value for name, one in overrides.resolve(fleet, host, {}, environ=environ).items()}
@@ -184,40 +192,30 @@ def known(digests: Mapping[str, str]) -> Callable[[str], str]:
     return desired
 
 
-def hopless(config: dict[str, Any], opts: status_inputs.Opts) -> None:
-    """config's hop taken out; Refused in one line (hopped), before, where its host's VMs are reached through it
-    (vm_ssh_route; under auto, the host's address as written, looked up here) and the run reads them."""
-    from claude_vm import route
+def own_hop(config: dict[str, Any], opts: status_inputs.Opts, control: str, refused: str = "") -> None:
+    """config's hop made the read job's, where its host's VMs may be reached through it (vm_ssh_route host or auto) and
+    the run reads them: its socket in control, the job's control folder, the host's key checked in its known-hosts file
+    alone, no ssh configuration, no key file (the job's agent's); else taken out. Refused in one line (NO_CONTROL),
+    refused its why, where control is "" or no known-hosts file is named."""
     from claude_vm.status import inputs, model
 
     hop = config.pop("hop", None) or {}
     setting = str((config.get("fleet") or {}).get("route") or "auto")
-    if hop and setting != "direct" and model.status_needs_ssh(inputs.sections(opts.only)):
-        if setting == "host" or route.route_rule(setting, _addresses(hop.get("host"))) == "host":
-            flag = str((config.get("pool") or {}).get("host_flag") or "")
-            raise hopped(str(hop.get("name") or "the Proxmox host"), flag)
-
-
-def hopped(host: str, host_flag: str = "") -> Refused:
-    """The refusal of a host whose VMs are reached through it, HOPPED's line, with the status a computer runs to read
-    it, host_flag the host that names ("" in a fleet of one host): the read job takes no hop."""
-    return Refused(HOPPED.format(host=host), said("{status}", {"status": Line("status", {}, host_flag=host_flag)}))
-
-
-def _addresses(name: object) -> list[str]:
-    import socket
-
-    try:
-        found = socket.getaddrinfo(str(name), None, proto=socket.IPPROTO_TCP)
-    except (OSError, UnicodeError, ValueError):
-        return []
-    return sorted({str(info[4][0]) for info in found})
+    if not hop or setting == "direct" or not model.status_needs_ssh(inputs.sections(opts.only)):
+        return
+    name = str(hop.get("name") or "the Proxmox host")
+    if not control or not hop.get("known_hosts"):
+        why = refused or ("the job gave none" if not control else "its settings name no known-hosts file for it")
+        flag = str((config.get("pool") or {}).get("host_flag") or "")
+        command = said("{status}", {"status": Line("status", {}, host_flag=flag)})
+        raise Refused(NO_CONTROL.format(host=name, route=setting, why=why), command)
+    config["hop"] = {**hop, "key": "", "control_dir": control, "known_hosts": str(hop["known_hosts"])}
 
 
 def main(stdin: Any = None, environ: Mapping[str, str] = os.environ) -> int:
     """The child: undumpable first, then its one document read whole, the engine run with --emit; REFUSED, said in one
     JSON line of SAID's (with COMMAND's) and on standard error, where the document is not one or its host is not read
-    (hopless)."""
+    (own_hop)."""
     from claude_vm.fleet import vaultkey
     from claude_vm.status.engine import run
 
@@ -225,8 +223,9 @@ def main(stdin: Any = None, environ: Mapping[str, str] = os.environ) -> int:
         vaultkey.undumpable()
         given, secret = _given((stdin or sys.stdin.buffer).read(STDIN_MOST + 1))
         opts = _opts(given.pop(OPTS))
+        control, refused = str(given.pop(JOB_CONTROL, "") or ""), str(given.pop(JOB_CONTROL_REFUSED, "") or "")
         readers(given, environ.get("HOME", "/nonexistent"))
-        hopless(given, opts)
+        own_hop(given, opts, control, refused)
         reader = _pool(given, secret)
     except (Refused, vaultkey.Failed, KeyError, TypeError, ValueError) as error:
         print(json.dumps({SAID: str(error), COMMAND: getattr(error, "command", "")}), flush=True)

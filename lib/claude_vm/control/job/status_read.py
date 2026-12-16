@@ -1,7 +1,7 @@
-"""The status read job, names.READ_STATUS (card L14): granted each host's audit token and the probe key alone, its key
-in an ssh-agent that is its own child, each host read by a child (cli/status_given.py) whose standard input carries its
-settings and token, killed by its session at the deadline, each host's document, or its unread line, written into the
-job's folder by atomic replace and said by an event; and the service's side: its row, its operation (§16.11).
+"""The status read job, names.READ_STATUS (cards L14, L14a): granted each host's audit token and the probe key alone,
+its key in an ssh-agent that is its own child, each host read by a child (cli/status_given.py) given its settings, token
+and the job's control folder, killed by its session at the deadline, each host's document, or its unread line, written
+by atomic replace and said by an event; and the service's side: its row, its operation (§16.11).
 """
 
 from __future__ import annotations
@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
 from claude_vm.control import names
+from claude_vm.control.job import units
 from claude_vm.control.keys import store
 from claude_vm.control.service import api, jobs
 from claude_vm.fleet import overrides, secrets
@@ -54,6 +55,8 @@ DOCUMENT_MOST: Final = 1 << 24
 REFUSED: Final = "refused"
 COMMAND: Final = "command"
 REFUSED_MOST: Final = 400
+JOB_CONTROL: Final = "control"
+JOB_CONTROL_REFUSED: Final = "control_refused"
 UNREAD: Final = "unread"
 PROXMOX: Final = "proxmox"
 CHILD: Final = (sys.executable, "-I", "-m", "claude_vm.cli.status_given")
@@ -149,6 +152,21 @@ def unread(text: str, command: str = "") -> dict[str, object]:
     return {"exit": 2, "proxmox": {UNREAD: text}, "vms": [], "attention": [item], "counts": counts}
 
 
+def _control(ctx: Context, settings: Mapping[str, Any]) -> dict[str, str]:
+    """What the child is given for its host's hop, where its settings hold one: the job's control folder
+    (Context.control, made the job's alone), or why it has none."""
+    from claude_vm.control.job import main
+
+    hop = settings.get("hop")
+    if not isinstance(hop, Mapping) or not hop:
+        return {}
+    try:
+        path = ctx.control(str(hop.get("user") or ""), int(hop.get("port") or units.SSH_PORT))
+    except (main.Refused, TypeError, ValueError) as error:
+        return {JOB_CONTROL: "", JOB_CONTROL_REFUSED: one_line(str(error), REFUSED_MOST)}
+    return {JOB_CONTROL: os.path.dirname(path)}
+
+
 def _unread(ctx: Context, host: str, why: str, command: str = "") -> bool:
     body = {"format": FORMAT, "host": host, "read_at": None, "report": unread(why, command)}
     ctx.write(document(host), json.dumps(body, sort_keys=True))
@@ -161,7 +179,7 @@ async def _read(
 ) -> bool:
     import asyncio
 
-    said = {**settings, **({"token": token} if token is not None else {})}
+    said = {**settings, **({"token": token} if token is not None else {}), **_control(ctx, settings)}
     process = await ctx.start(list(child), piped=True, env={**os.environ, "SSH_AUTH_SOCK": ctx.home + "/" + AGENT})
     assert process.stdin is not None and process.stdout is not None
     stdin, stdout = process.stdin, process.stdout
