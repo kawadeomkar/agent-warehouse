@@ -1,0 +1,279 @@
+"""The controller's own acts at a client's word, each behind a person's approval (Approvals.act): its update and its
+reboot, each one request the service sends to the updater, and a device added by a single-use link, whose key L8's
+writer puts in the bridge's key file once the device is enrolled (docs/architecture/engine/11-control.md §16.11)."""
+
+from __future__ import annotations
+
+import base64
+import binascii
+import functools
+import hashlib
+import json
+import re
+import secrets
+import time
+from collections.abc import Awaitable, Callable, Mapping
+from types import MappingProxyType
+from typing import TYPE_CHECKING, Final
+
+from claude_vm.control import names
+from claude_vm.control.service import api, approvals, jobs, keyfiles
+from claude_vm.text import one_line
+
+if TYPE_CHECKING:
+    import sqlite3
+
+    from claude_vm.control.service.store import Store
+
+UPDATE: Final = "controller.update"
+REBOOT: Final = "controller.reboot"
+ADD: Final = "device.add"
+ENROL: Final = "device.enrol"
+VERSION: Final = "version"
+KIND: Final = "kind"
+TOKEN: Final = "token"
+KEY: Final = "key"
+PASSKEY: Final = "passkey"
+KINDS: Final = ("passkey", "computer", "agent", "editor")
+BRIDGED: Final = frozenset({"agent", "editor"})
+RELEASE: Final = re.compile(r"v?[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}(-[0-9a-z]+(\.[0-9a-z]+)*)?\Z")
+LINK: Final = re.compile(r"[A-Za-z0-9_-]{22}")
+LINK_BYTES: Final = 16
+LINK_TTL: Final = 600
+ATTEMPTS: Final = 5
+CODE_LETTERS: Final = "ACDEFGHJKMNPQRTUVWXY34679"
+CODE_LENGTH: Final = 6
+UPDATER_MOST: Final = 3900.0
+ANSWER_MOST: Final = 1 << 16
+REFUSED: Final = "controller.refused"
+UNREACHED: Final = "controller.unreached"
+UNKNOWN: Final = "enrolment.unknown"
+BY_PAGE: Final = "enrolment.passkey"
+BAD_KEY: Final = "enrolment.key"
+OTHER: Final = "enrolment.device"
+NODELESS: Final = "enrolment.node"
+UNWRITTEN: Final = "enrolment.unwritten"
+UPDATER: Final = MappingProxyType(
+    {
+        REFUSED: api.Error(api.LIVE, "the controller's updater refused the request", ("said",)),
+        UNREACHED: api.Error(api.LIVE, "the controller's updater could not be asked"),
+    }
+)
+ENROLMENT: Final = MappingProxyType(
+    {
+        UNKNOWN: api.Error(api.LIVE, "no enrolment link of that token: never made, used, expired or tried too often"),
+        BY_PAGE: api.Error(
+            api.LIVE, "a passkey's or a computer's link is opened on the controller's page, never sent here"
+        ),
+        BAD_KEY: api.Error(api.LIVE, "the key is not one SSH public key of the bridge's form, or another device's"),
+        OTHER: api.Error(api.LIVE, "a device's link is spent by the device that asked for it alone"),
+        NODELESS: api.Error(
+            api.LIVE, "a passkey's link is opened from its device's tailnet node, and this device has none"
+        ),
+        UNWRITTEN: api.Error(
+            api.LIVE,
+            "the device is enrolled, but the bridge's key file was not written: the next rewrite writes it",
+            ("device", "said"),
+        ),
+    }
+)
+
+Send = Callable[[Mapping[str, object]], Awaitable[str]]
+
+
+class Unasked(Exception):
+    """The updater refused a request, or answered out of form: its own words."""
+
+
+def _now() -> int:
+    return int(time.time())
+
+
+async def asked(request: Mapping[str, object], path: str = names.UPDATER_SOCKET, seconds: float = UPDATER_MOST) -> str:
+    """request sent as one line to the updater's socket at path: its answer's sentence within seconds; Unasked where it
+    refuses or answers out of form, OSError or TimeoutError where it cannot be asked."""
+    import asyncio
+
+    async with asyncio.timeout(seconds):
+        reader, writer = await asyncio.open_unix_connection(path, limit=ANSWER_MOST)
+        try:
+            writer.write(json.dumps(dict(request)).encode() + b"\n")
+            await writer.drain()
+            try:
+                line = await reader.readline()
+            except ValueError:
+                line = b""
+        finally:
+            writer.close()
+    try:
+        said = json.loads(line)
+    except ValueError:
+        said = None
+    words = said.get("said") if isinstance(said, dict) else None
+    if not isinstance(said, dict) or not isinstance(words, str) or said.get("ok") not in (True, False):
+        raise Unasked(keyfiles.OUT_OF_FORM)
+    if said["ok"] is not True:
+        raise Unasked(words)
+    return words
+
+
+def fingerprint(key: str) -> str:
+    """The SHA256 fingerprint of an OpenSSH public key line, as ssh-keygen -l prints it."""
+    blob = binascii.a2b_base64(key.split(" ")[1], strict_mode=True)
+    return "SHA256:" + base64.b64encode(hashlib.sha256(blob).digest()).decode("ascii").rstrip("=")
+
+
+class Controller:
+    """The four operations on store: approving's act gates the three a person asks, the updater is asked by send, the
+    link is https:// and rp_id, and an enrolment ends with write (L8's writer, both key files whole from the store)
+    and push (the key holder's devices); audit writes each act's row in its own transaction."""
+
+    def __init__(
+        self,
+        store: Store,
+        approving: approvals.Approvals,
+        audit: jobs.Audit,
+        write: Callable[[], Awaitable[None]],
+        push: Callable[[], Awaitable[None]],
+        rp_id: str,
+        send: Send = asked,
+        clock: Callable[[], int] = _now,
+    ) -> None:
+        self.store = store
+        self.approving = approving
+        self.audit = audit
+        self.write = write
+        self.push = push
+        self.origin = f"https://{rp_id}"
+        self.send = send
+        self.clock = clock
+
+    def operations(self) -> tuple[api.Operation, ...]:
+        """controller.update, controller.reboot and device.add, each with its request_id, and device.enrol."""
+        request = {jobs.REQUEST_ID: api.Own("value", api._ID.fullmatch, True)}
+        version = {VERSION: api.Own("value", RELEASE.match, True), **request}
+        kind = {KIND: api.Own("value", KINDS.__contains__, True), **request}
+        enrol = {TOKEN: api.Own("value", LINK.fullmatch, True), KEY: api.Own("value", None, True)}
+        return (
+            api.Operation(UPDATE, None, functools.partial(self._updater, UPDATE), UPDATER, version),
+            api.Operation(REBOOT, None, functools.partial(self._updater, REBOOT), own=request),
+            api.Operation(ADD, None, self._add, own=kind),
+            api.Operation(ENROL, None, self._enrol, ENROLMENT, enrol),
+        )
+
+    async def _updater(self, method: str, arguments: Mapping[str, object], caller: api.Caller) -> object:
+        given = {VERSION: arguments[VERSION]} if method == UPDATE else {}
+        request = str(arguments[jobs.REQUEST_ID])
+        approval = await self.approving.act(method, approvals.Reason.CONTROLLER, given, request, caller)
+        try:
+            said = await self.send({"request": method.rpartition(".")[2], **given, "wait": True})
+        except Unasked as unasked:
+            raise api.Refused(REFUSED, said=one_line(str(unasked), 512)) from None
+        except OSError:
+            raise api.Refused(UNREACHED) from None
+        return {"approval": approval, "said": one_line(said, 512)}
+
+    async def _add(self, arguments: Mapping[str, object], caller: api.Caller) -> object:
+        kind, request = str(arguments[KIND]), str(arguments[jobs.REQUEST_ID])
+        if kind == PASSKEY and await self.store.read(functools.partial(_nodeless, str(caller.device))):
+            raise api.Refused(NODELESS)
+        approval = await self.approving.act(ADD, approvals.Reason.DEVICE, {KIND: kind}, request, caller)
+        name = None if kind == PASSKEY else f"{kind}{secrets.token_hex(4)}"
+        token, said, now = secrets.token_urlsafe(LINK_BYTES), _code(), self.clock()
+        row = (_digest(token), str(caller.device), said, now, now + LINK_TTL, kind, name)
+        await self.store.write(functools.partial(_minted, row))
+        link = f"{self.origin}/enrol#{token}"
+        named = {"device": name or caller.device, KIND: kind, "link": link, TOKEN: token, "code": said}
+        return {**named, "approval": approval, "expires_at": now + LINK_TTL}
+
+    async def _enrol(self, arguments: Mapping[str, object], caller: api.Caller) -> object:
+        key = str(arguments[KEY])
+        try:
+            keyfiles.bridge_line("device", key)
+            held: str | None = fingerprint(key)
+        except (keyfiles.Refused, binascii.Error, IndexError):
+            held = None
+        enrolled = functools.partial(self._enrolled, _digest(str(arguments[TOKEN])), key, held, caller, self.clock())
+        answer = await self.store.write(enrolled)
+        if isinstance(answer, api.Refused):
+            raise answer
+        kind, name = answer
+        try:
+            await self.write()
+        except Exception as error:
+            raise api.Refused(UNWRITTEN, device=name, said=one_line(str(error) or type(error).__name__, 512)) from None
+        await self.push()
+        return {"device": name, KIND: kind, "fingerprint": held}
+
+    def _enrolled(
+        self,
+        digest: bytes,
+        key: str,
+        held: str | None,
+        caller: api.Caller,
+        now: int,
+        connection: sqlite3.Connection,
+    ) -> tuple[str, str] | api.Refused:
+        role = None if caller.role is None else str(caller.role)
+        asker = connection.execute("SELECT id FROM devices WHERE name = ?", (caller.device,)).fetchone()
+        device = None if asker is None else asker[0]
+
+        def refused(code: str, subject: str | None = None) -> api.Refused:
+            if subject is not None:
+                connection.execute("UPDATE enrolments SET attempts = attempts + 1 WHERE digest = ?", (digest,))
+            self.audit(connection, jobs.Act(device, role, ENROL, None, code, None, subject))
+            return api.Refused(code)
+
+        connection.execute("DELETE FROM enrolments WHERE expires_at <= ? OR attempts >= ?", (now, ATTEMPTS))
+        row = connection.execute(
+            "SELECT enrolments.kind, enrolments.name, devices.name FROM enrolments "
+            "JOIN devices ON devices.id = enrolments.device WHERE enrolments.digest = ? AND devices.revoked_at IS NULL",
+            (digest,),
+        ).fetchone()
+        if row is None:
+            return refused(UNKNOWN)
+        kind, name, bound = row
+        if kind not in BRIDGED or name is None:
+            return refused(BY_PAGE, f"device:{bound}")
+        if bound != caller.device:
+            return refused(OTHER, f"device:{name}")
+        taken = (
+            held is not None
+            and connection.execute("SELECT 1 FROM devices WHERE fingerprint = ? OR name = ?", (held, name)).fetchone()
+        )
+        if held is None or taken:
+            return refused(BAD_KEY, f"device:{name}")
+        connection.execute(
+            "INSERT INTO devices (name, kind, public_key, fingerprint, added_at) VALUES (?, ?, ?, ?, ?)",
+            (name, kind, key, held, now),
+        )
+        connection.execute("DELETE FROM enrolments WHERE digest = ?", (digest,))
+        self.audit(connection, jobs.Act(device, role, ENROL, None, "admitted", None, f"device:{name}", kind))
+        return kind, name
+
+
+def _digest(token: str) -> bytes:
+    return hashlib.sha256(token.encode()).digest()
+
+
+def _code() -> str:
+    said = "".join(secrets.choice(CODE_LETTERS) for _ in range(CODE_LENGTH))
+    return f"{said[:3]} {said[3:]}"
+
+
+def _nodeless(device: str, connection: sqlite3.Connection) -> bool:
+    row = connection.execute("SELECT node FROM devices WHERE name = ? AND revoked_at IS NULL", (device,)).fetchone()
+    return row is None or row[0] is None
+
+
+def _minted(row: tuple[object, ...], connection: sqlite3.Connection) -> None:
+    digest, asker, said, now, expires, kind, name = row
+    if kind == PASSKEY:
+        connection.execute(
+            "DELETE FROM enrolments WHERE kind = ? AND device = (SELECT id FROM devices WHERE name = ?)", (kind, asker)
+        )
+    connection.execute(
+        "INSERT INTO enrolments (digest, device, code, attempts, made_at, expires_at, kind, name) "
+        "SELECT ?, devices.id, ?, 0, ?, ?, ?, ? FROM devices WHERE devices.name = ?",
+        (digest, said, now, expires, kind, name, asker),
+    )

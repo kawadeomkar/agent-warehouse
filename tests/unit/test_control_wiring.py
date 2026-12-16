@@ -42,6 +42,7 @@ from claude_vm.control.service import (
     api,
     approvals,
     audit,
+    controller,
     jobs,
     keyfiles,
     main,
@@ -88,6 +89,10 @@ OPERATIONS = sorted(
         status_read.SHOWN,
         passkeys.LINK,
         passkeys.REVOKE,
+        controller.UPDATE,
+        controller.REBOOT,
+        controller.ADD,
+        controller.ENROL,
         *names.JOB_KINDS,
     }
 )

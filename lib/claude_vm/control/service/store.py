@@ -67,7 +67,10 @@ CREATE TABLE enrolments (
     code TEXT NOT NULL,
     attempts INTEGER NOT NULL CHECK (attempts >= 0),
     made_at INTEGER NOT NULL,
-    expires_at INTEGER NOT NULL
+    expires_at INTEGER NOT NULL,
+    kind TEXT NOT NULL DEFAULT 'passkey' CHECK (kind IN ('passkey', 'computer', 'agent', 'editor')),
+    name TEXT,
+    CHECK ((kind = 'passkey') = (name IS NULL))
 ) STRICT;
 CREATE TABLE approvals (
     id TEXT PRIMARY KEY,
@@ -77,7 +80,7 @@ CREATE TABLE approvals (
     operation TEXT NOT NULL,
     digest BLOB NOT NULL,
     nonce BLOB NOT NULL,
-    state TEXT NOT NULL CHECK (state IN ('pending', 'consumed')),
+    state TEXT NOT NULL CHECK (state IN ('pending', 'approved', 'consumed')),
     expires_at INTEGER NOT NULL,
     consumed_at INTEGER,
     passkey BLOB REFERENCES passkeys (id)
