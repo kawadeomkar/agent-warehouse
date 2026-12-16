@@ -795,8 +795,10 @@ class Configuring:
     async def _machine(self) -> None:
         """A listed machine's configure, its marker this fleet's or written by the run's start (deploy.py), over the key
         that start read the marker by: reached as its own account, its system layer under its profile, layer 2's parts
-        Tailscale last, never sent the store's key, and its home. No record, no claim, no Proxmox; its alias is J12's
+        Tailscale last, never sent the store's key, its home, and its alias (card J12). No record, no claim, no Proxmox
         (§16.4)."""
+        if self.rules is None:
+            self.step("alias", "skipped")
         reached = await self._reach()
         await self._remove_key(reached, *await self._holding(reached))
         await self._system(reached, self.plan.system_parts)
@@ -807,6 +809,7 @@ class Configuring:
             await self._tailscale(reached)
         try:
             await self._home(reached)
+            await self._alias(reached)
         finally:
             self._say_late()
         self.ended_as = "configured"

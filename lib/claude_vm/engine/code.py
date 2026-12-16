@@ -87,7 +87,7 @@ from ..runs.stages import DEPLOY, Declared, Stage
 from ..schema import printer
 from ..schema.printer import said
 from ..schema.words import EXITS, Line
-from ..ssh import runner
+from ..ssh import hostkeys, runner
 from ..text import one_line, plain_text
 from ..vendors.transport import TransportError
 from . import aliases, carry, claims, controller_writes, fleet, handoff, report, repository, routes
@@ -126,6 +126,11 @@ DECLARED = Declared(
 MATTER = "editor"
 STOPPED_MATTER = "vm"
 RUNS_UNREAD = "Not opening {name}: {why}; {again} tries it again."
+PLAN_VMID = 100
+UNFILED = (
+    "Not opening {name}: no host key of {identity} is filed here, so its alias would refuse it: {deploy} adopts it and"
+    " files its key."
+)
 # The helpers any editor's task runs, every one the plan may name: the shared one (code.yml's code_shared_helpers), then
 # the family's that starts its terminal (its vars file's code_helpers, its module's HELPERS), held to both by the test.
 SHARED_HELPERS = ("claude-start.sh",)
@@ -601,6 +606,8 @@ class Opening:
         self.machine = target.identity
         self.ctx.emit("stage", self.machine, STAGE, name=name)
         self.step("find")
+        if target.kind == fleet.MACHINE:
+            return self.listed(target)
         why = fleet.refusal(target)
         if why:
             raise Failed(f"Not opening {name}: {why}")
@@ -632,20 +639,35 @@ class Opening:
         self.step("find", "done")
         return target
 
+    def listed(self, target: fleet.Target) -> fleet.Target:
+        """target, a machine machines.yml lists, found: no record, claim or state of Proxmox's to read, its host key
+        filed under its identity (Failed with the deploy that adopts it and files one, where none is)."""
+        try:
+            filed = hostkeys.kept(runner.KNOWN_HOSTS, target.identity)
+        except hostkeys.Refused as refused:
+            raise Failed(f"{target.name}: {one_line(str(refused), None)}") from None
+        if not filed:
+            adopts = Line("deploy", {"names": [target.name]}, host_flag="")
+            raise Failed(said(UNFILED, {"name": target.name, "identity": target.identity, "deploy": adopts}))
+        self.step("find", "done")
+        return target
+
     async def reach(self, target: fleet.Target) -> tuple[routes.Route, aliases.Rules, aliases.Alias, str, str]:
         """The route settled and the VM's Target taken from it, its account's home read from the password database
         where vm_projects_dir does not say the projects directory outright: the route, the alias's rules and record
         (its workspace still empty), where the editor reaches the VM (the alias's HostName) and the home ("" unread)."""
         self.step("reach")
         try:
-            route = self.route if self.route is not None else await routes.settle(self.ctx, self.host)
+            vms = target.kind != fleet.MACHINE
+            route = self.route if self.route is not None else await routes.settle(self.ctx, self.host, vms=vms)
             [reached] = await route.targets([target])
             await route.ensure(reached)
         except routes.Refused as refused:
             raise Failed(f"{self.asked.name}: {refused.sentence}") from None
         self.reached = reached
         rules = aliases.Rules.of(self.host, (target.name,), through=route.through)
-        alias = aliases.Alias(target.name, target.address, target.user, target.identity)
+        listed = target.kind == fleet.MACHINE
+        alias = aliases.Alias(target.name, target.address, target.user, target.identity, listed=listed)
         where = aliases.hostname(alias, rules)
         home = ""
         if not str(self.settings.get("vm_projects_dir") or "") or self.handoff.on or self.carry.on:
@@ -1081,6 +1103,7 @@ class Opening:
         """vm_session.md.j2's values, by code.yml's names, for target: the program PRODUCT, the writes on this
         computer the engine's own list's (controller_writes.py, its rows built), the live section live."""
         vm: dict[str, object] = {**vm_of(target), "node": target.node, "address": target.address}
+        vm["machine"] = target.kind == fleet.MACHINE
         vm.update({key: getattr(target, key) for key in ("maxcpu", "maxmem", "maxdisk") if getattr(target, key)})
         vm["key_alias"] = target.identity
         host_flag = f" --host {self.host.host_flag}" if self.host.host_flag else ""
@@ -1129,8 +1152,9 @@ class Opening:
 
 
 def vm_of(target: fleet.Target) -> dict[str, object]:
-    """target as the editors' plan and the notes name it: its name and its VM ID."""
-    return {"name": target.name, "vmid": target.vmid}
+    """target as the editors' plan and the notes name it: its name and its VM ID. A listed machine has none: it is given
+    the least refs.VmRef takes, which the plan only compares and neither it nor the notes say (card J12)."""
+    return {"name": target.name, "vmid": target.vmid if target.kind != fleet.MACHINE else PLAN_VMID}
 
 
 def written_here() -> dict[str, object]:
@@ -1233,15 +1257,19 @@ def run(given: Any, **values: object) -> int:
     try:
         home = paths.home(PROGRAM_ROOT, environ)
         layout = hosts.Layout(home, environ)
-        machine = fleet.listed_refusal("code", values, fleet.listed(home, (asked.name,)))
+        every = fleet.listed(home, (asked.name,))
+        machine = fleet.listed_refusal("code", values, every)
         if machine is not None:
             return _refused(machine)
-        reached = hosts.reach(layout, model.Request(host=str(values.get("host") or ""), names=(asked.name,)))
-        many = layout.many()
-        for note in reached.notes:
+        listed = every[0].name if every else None
+        request = model.Request(host=str(values.get("host") or ""), names=(asked.name,))
+        reached = None if listed else hosts.reach(layout, request)
+        many = reached is not None and layout.many()
+        for note in reached.notes if reached is not None else ():
             print(f"warning: {note.text}" if note.level == "warning" else note.text, file=sys.stderr)
+        host_name = fleet.LISTED if reached is None else reached.host.name
         given_values = overrides.run_values(words, secrets=(), environ=environ)
-        settings = overrides.resolve(home, reached.host.name, given_values, environ=environ)
+        settings = overrides.resolve(home, host_name, given_values, machine=listed, environ=environ)
         before(asked, _values(settings))
     except (hosts.Refused, overrides.Refused, paths.Refused, fleet.Refused, ValueError) as error:
         return _refused(str(error))
@@ -1251,7 +1279,6 @@ def run(given: Any, **values: object) -> int:
     from .. import runs
     from ..runs import live, locks, textlog
 
-    host_name = reached.host.name
     detached = getattr(given, "detached_run", False) is True
     starter = {"kind": "detach" if detached else "terminal"}
     verbosity = getattr(given, "verbosity", 0)
@@ -1270,7 +1297,12 @@ def run(given: Any, **values: object) -> int:
             host=host_name if many else "",
         )
         try:
-            host = await asyncio.to_thread(fleet.open_for_run, home, reached, words, environ, aside=view.aside)
+            if reached is None:
+                host = await asyncio.to_thread(
+                    fleet.open_machines, home, words, environ, aside=view.aside, machine=listed
+                )
+            else:
+                host = await asyncio.to_thread(fleet.open_for_run, home, reached, words, environ, aside=view.aside)
         except (fleet.Refused, overrides.Refused, sealed.Refused, paths.Refused) as error:
             return _refused(fleet.sentence(error))
         with host:
@@ -1291,7 +1323,7 @@ def run(given: Any, **values: object) -> int:
         starter,
         True,
         values=values,
-        lock_machines=[(host_name, asked.name)],
+        lock_machines=[(host_name, listed or asked.name)],
         lock_policy=locks.policy_of(str(settings["run_lock"].value)),
         logs=textlog.logs(home, given),
         ready=fleet.key_ready(home, settings, environ),

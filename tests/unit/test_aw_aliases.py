@@ -17,10 +17,16 @@ fleet refused when named and left out fleet-wide; each Include spelling ssh read
 `$HOME`, which ssh does not expand; through the Proxmox host, `ProxyJump` after `User`, only once the route's targets
 returned for the machine and only for one that takes the hop, none through a host that cannot be the hop, a jump of the
 person's own in its place, and the lines that give the jump the host's key. From 2.x's test_host_keys.py: a deleted
-VM's key kept, and `~/.ssh/known_hosts` never written. Against the fake (tests/molecule/fake_pve_api.py), on a
+VM's key kept, and `~/.ssh/known_hosts` never written. A machine machines.yml lists (card J12), beside a VM: its block
+recording `machines`, at its port, under its identity, with the key file, that ssh reads and that reaches the stand-in
+machine on its port; its own route and never the VMs' jump; a bad port, identity, key file or option of its own
+refused; and a fleet-wide prune that keeps it while machines.yml lists it and removes it once it does not. Against the
+fake (tests/molecule/fake_pve_api.py), on a
 whole fleet folder: `aw deploy --only ssh-config` writes a block for each VM with an address and says the one without;
 the prune removes this host's blocks of VMs that are gone and those no alias may have, and never another host's; a VM
-the fleet does not own is left out, or refused when named; and `aw destroy` of an aliased VM leaves no block for it.
+the fleet does not own is left out, or refused when named; a listed machine's alias by name with Proxmox asked
+nothing, kept by the host's prune and removed once machines.yml no longer lists it; and `aw destroy` of an aliased VM
+leaves no block for it.
 """
 
 from __future__ import annotations
@@ -35,9 +41,9 @@ from types import SimpleNamespace
 
 import pytest
 from aw_kit import run_aw
-from aw_machine import ssh_stand_in
+from aw_machine import machine, ssh_stand_in
 from fleet_fixture import Template, whole_fleet
-from harness import ENGINE_POOL, REPO, _pve, _pve_vm, engine_grant, fake_fleet
+from harness import ENGINE_POOL, REPO, _pve, _pve_requests, _pve_vm, engine_grant, fake_fleet
 from pki import proxmox_pki
 
 from claude_vm import proxmox
@@ -50,10 +56,12 @@ from claude_vm.pve import ownership
 from claude_vm.pve import record as block
 from claude_vm.runs import job as jobs
 from claude_vm.runs import rundir
+from claude_vm.ssh import runner
 
 IDENTITY = "agent-warehouse-4f1c0000-0000-4000-8000-000000000001"
 OTHER = "agent-warehouse-4f1c0000-0000-4000-8000-000000000002"
 ALPHA = Alias("alpha", "192.0.2.51", "dev", IDENTITY, workspace="/home/dev/projects")
+PI = Alias("pi", "192.0.2.60", "pi", runner.listed_identity("pi"), port=2222, listed=True)
 BETA = Alias("beta", "192.0.2.52", "dev", OTHER, workspace="/home/dev/projects")
 OPTIONS = {"ServerAliveInterval": "30"}
 HOP = "root@192.0.2.7"
@@ -290,6 +298,8 @@ def test_a_bad_option_fails_validation_and_leaves_the_file_alone(job, files, ssh
         Alias("-alpha", "192.0.2.51", "dev"),
         Alias("alpha", "192.0.2.51", "dev root"),
         Alias("alpha", "192.0.2.51", "dev", jump="root@x -oProxyCommand=y"),
+        dataclasses.replace(PI, port=0),
+        dataclasses.replace(PI, identity=IDENTITY),
     ],
 )
 def test_a_name_or_address_that_is_not_one_word_is_refused_and_nothing_is_written(job, files, ssh, home, given) -> None:
@@ -340,6 +350,73 @@ def test_each_block_records_its_host_and_ssh_reads_past_it(job, files, ssh, home
     _write(job, files, [ALPHA], _rules(ssh, home))
     assert proxmox.ssh_config_blocks(files.config.read_text()) == [{"name": "alpha", "origin": "pve"}]
     assert _resolve(ssh, home, files.config)["hostname"] == "192.0.2.51"
+
+
+# ---------------------------------------------------------------- a machine machines.yml lists (card J12) ----
+
+
+def test_a_listed_machine_s_block_sits_beside_a_vm_s_and_ssh_reaches_it_on_its_port(job, files, home, tmp_path) -> None:
+    pi = machine(tmp_path, "pi")
+    ssh = str(ssh_stand_in(tmp_path, [pi]) / "ssh")
+    listed = dataclasses.replace(PI, address=pi.address, user=pi.account)
+    _write(job, files, [ALPHA, listed], _rules(ssh, home, identity_file="~/.ssh/id_ed25519_vms"))
+    text = files.config.read_text()
+    assert proxmox.ssh_config_blocks(text) == [{"name": "alpha", "origin": "pve"}, {"name": "pi", "origin": "machines"}]
+    assert "    Port 2222\n" in text and text.count("    IdentityFile ~/.ssh/id_ed25519_vms\n") == 2
+    said = _resolve(ssh, home, files.config, "pi")
+    assert (said["hostname"], said["port"], said["user"]) == (pi.address, "2222", pi.account)
+    assert (said["hostkeyalias"], said["stricthostkeychecking"]) == ("agent-warehouse-machine-pi", "true")
+    assert said["userknownhostsfile"] == str(files.known_hosts)
+    files.known_hosts.write_text(f"{said['hostkeyalias']} {pi.key}\n")
+    # `ssh pi`, as ssh reads it from the managed file: the stand-in machine at its address, on its port, under its key.
+    words = ["-p", said["port"], "-l", said["user"], "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes"]
+    words += ["-o", f"HostKeyAlias={said['hostkeyalias']}", "-o", f"UserKnownHostsFile={said['userknownhostsfile']}"]
+    env = {"HOME": str(home), "PATH": os.defpath}
+    asked = [ssh, *words, said["hostname"], "echo", "reached"]
+    reached = subprocess.run(asked, env=env, capture_output=True, text=True, check=False)
+    assert (reached.returncode, reached.stdout) == (0, "reached\n"), reached.stderr
+    assert pi.calls()[-1]["argv"][:2] == ["-p", "2222"]
+
+
+def test_a_listed_machine_takes_its_own_route_and_never_a_jump_of_the_vms(job, files, ssh, home) -> None:
+    own = dataclasses.replace(PI, options={"ProxyCommand": "nc %h %p", "ServerAliveInterval": "10"})
+    rules = _rules(ssh, home, options={"ProxyJump": HOP, "ServerAliveInterval": "30", "ConnectTimeout": "5"})
+    _write(job, files, [ALPHA, own], rules)
+    alpha, pi = (_resolve(ssh, home, files.config, name) for name in ("alpha", "pi"))
+    assert (alpha["proxyjump"], alpha["serveraliveinterval"]) == ("root@[192.0.2.7]", "30")
+    assert (pi["proxycommand"], pi["serveraliveinterval"], pi["connecttimeout"]) == ("nc %h %p", "10", "5")
+    assert "proxyjump" not in pi
+
+
+def test_a_listed_machine_s_options_and_a_key_file_that_are_not_one_plain_word_are_refused(
+    job, files, ssh, home
+) -> None:
+    with pytest.raises(engine_aliases.Refused, match="claude_ssh_identity_file .* is not one plain word"):
+        _write(job, files, [PI], _rules(ssh, home, identity_file="~/my key"))
+    for options in ({"Port": "22"}, {"ProxyCommand": "nc %h %p\nHost *"}):
+        with pytest.raises(engine_aliases.Refused, match="vm_ssh_options sets pi's "):
+            _write(job, files, [dataclasses.replace(PI, options=options)], _rules(ssh, home))
+    assert not files.config.exists()
+
+
+def _prune(files: Files, ssh: str, home: Path, listed: tuple[str, ...]) -> list[str]:
+    """The fleet-wide prune of a fleet with no Proxmox host whose machines.yml lists listed: what it said."""
+    events: list = []
+    ctx = SimpleNamespace(emit=lambda kind, machine, text, **data: events.append((kind, text)))
+    host = SimpleNamespace(**{**vars(_host(home, ssh)), "proxmox": False})
+    machines = [fleet.Target(fleet.MACHINE, each, runner.listed_identity(each), fleet.LISTED, "", 0, "pi")
+                for each in listed]  # fmt: skip
+    asyncio.run(engine_aliases._prune(ctx, host, files, _rules(ssh, home, origin="machines"), machines))
+    return [text for kind, text in events if kind == "report"]
+
+
+def test_a_listed_machine_s_block_goes_only_once_machines_yml_no_longer_lists_it(job, files, ssh, home) -> None:
+    _write(job, files, [PI, dataclasses.replace(PI, name="nas", identity=runner.listed_identity("nas"))],
+           _rules(ssh, home))  # fmt: skip
+    theirs = _planted(files, "alpha", "pve")
+    assert _prune(files, ssh, home, ("PI", "nas")) == []
+    assert _prune(files, ssh, home, ("nas",)) == ["Pruned, a machine machines.yml no longer lists: pi."]
+    assert _blocks(files.config.read_text()) == ["nas", "alpha"] and theirs in files.config.read_text()
 
 
 def _planted(files: Files, name: str, origin: str = "") -> str:
@@ -618,6 +695,7 @@ def test_the_lines_that_give_the_jump_the_host_s_key_are_said_where_ssh_would_no
 def _host(home: Path, ssh: str, others: tuple[str, ...] = ()) -> SimpleNamespace:
     return SimpleNamespace(
         name="pve",
+        proxmox=True,
         aliases=True,
         hosts_named=("pve", *others),
         reached_by=("pve", "127.0.0.1"),
@@ -697,7 +775,7 @@ def fake(home, tmp_path, pki, worker_fleet):
             _pve(base, "PUT", "fake/pool-member", vmid=vmid, pool=ENGINE_POOL)
             _record(base, vmid, name)
         files = Files.of({"HOME": str(home)}, paths.state(paths.home(REPO)))
-        yield SimpleNamespace(base=base, home=home, ssh=ssh_stand_in(tmp_path, []), files=files)
+        yield SimpleNamespace(base=base, home=home, ssh=ssh_stand_in(tmp_path, []), files=files, directory=directory)
 
 
 def _deploy(fake, *words: str) -> subprocess.CompletedProcess[str]:
@@ -725,6 +803,30 @@ def test_aw_deploy_only_ssh_config_writes_a_block_for_each_vm_with_an_address_an
     assert "Not refreshed, no address (stopped, booting, or without the agent): gamma" in said
     assert f"Put this line at its top: Include {managed}" in said
     assert not fake.files.user.exists()
+
+
+def test_a_listed_machine_s_alias_is_written_by_name_kept_by_the_host_s_prune_and_gone_once_unlisted(fake) -> None:
+    # Card J12: by name, the fleet opened with no Proxmox host, which is asked nothing; fleet-wide, beside the VMs and
+    # never the prune's; once the owner takes its lines out of machines.yml, the next fleet-wide run removes it.
+    listing = paths.fleet_dir(paths.home(REPO)) / "machines.yml"
+    listing.write_text("pi:\n  address: 192.0.2.60\n  user: pi\n  port: 2222\n")
+    off = ("--set", "claude_ssh_config_include=false")
+    before = len(_pve_requests(fake.directory))
+    named = _deploy(fake, "pi", *off)
+    _ok(named)
+    assert len(_pve_requests(fake.directory)) == before
+    text = fake.files.config.read_text()
+    assert _blocks(text) == ["pi"] and "# origin: machines\nHost pi\n" in text and "    Port 2222\n" in text
+    assert "HostKeyAlias agent-warehouse-machine-pi\n" in text and "ssh pi | aw code pi" in _said(named)
+    whole = _deploy(fake, *off)
+    _ok(whole)
+    assert _blocks(fake.files.config.read_text()) == ["pi", "alpha", "beta"] and "3 aliases refreshed" in _said(whole)
+    assert "Left alone" not in _said(whole) and "Pruned" not in _said(whole)
+    listing.unlink()
+    gone = _deploy(fake, *off)
+    _ok(gone)
+    assert _blocks(fake.files.config.read_text()) == ["alpha", "beta"]
+    assert "Pruned, a machine machines.yml no longer lists: pi." in _said(gone)
 
 
 @pytest.mark.parametrize("sight", ["node", "pool"])

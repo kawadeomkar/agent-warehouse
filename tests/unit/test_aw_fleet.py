@@ -1092,19 +1092,16 @@ def _left(where: paths.Home) -> list[Path]:
     return sorted(path for folder in folders for path in folder.iterdir())
 
 
-def test_a_verb_that_reaches_vms_alone_refuses_a_listed_machine_before_its_lock_and_its_host(fake, home) -> None:
-    # Review 326's high 2 and low 8, review 328's low 5: code refuses a listed name in one sentence before the
-    # fleet's hosts are read (none here), nothing made (login signs one in since card J10); a bare deploy in a fleet
-    # with no Proxmox host names the machines listed.
+def test_a_bare_deploy_in_a_fleet_with_no_proxmox_host_is_refused_before_its_lock(fake, home) -> None:
+    # Review 326's high 2 and low 8, review 328's low 5: refused in one sentence before the fleet's hosts are read
+    # (none here), nothing made, naming the machines listed (code opens one since card J12, login signs one in, J10).
     _listing(LISTED)
     where = paths.home(REPO)
     hosts_dir = paths.fleet_dir(where) / "hosts"
     hosts_dir.rename(hosts_dir.with_name("hosts-aside"))
     before = _left(where)
-    code, bare = (run_aw(*words, home=home) for words in (("code", "pi"), ("deploy",)))
+    bare = run_aw("deploy", home=home)
     assert _left(where) == before
-    assert code.returncode == 1 and "Traceback" not in code.stderr, code
-    assert "\nerror: pi is a machine machines.yml lists, and code reaches the fleet's VMs alone" in code.stderr
     assert bare.returncode == 1 and "error: this fleet has no Proxmox host, so a deploy" in bare.stderr, bare
     assert "(nas, pi are listed)" in bare.stderr, bare
 

@@ -15,7 +15,8 @@ On a whole fleet folder against the fake Proxmox, the VM made by G3's `aw deploy
 stand-in machine (tests/unit/aw_machine.py), with stand-ins of the editors' commands first on PATH that record how they
 were started, and never the developer's editor. Through `aw code` as a person runs it: Zed's window opened with the
 alias and the folder (`aw code delta --editor zed`), its task file, its helper, the session notes and code's directory
-written on the VM, and every command the VM was sent one of the module's; VS Code's, the Remote - SSH extension
+written on the VM, and every command the VM was sent one of the module's; a machine machines.yml lists (card J12) opened
+in Zed by its alias, on its port, Proxmox asked nothing, its notes saying machine; VS Code's, the Remote - SSH extension
 installed where it lacks it and never again, the person's settings read and never written; and each refusal before
 anything is written - a stopped VM with the line that starts it, code's directory inside a checkout, a folder that is
 not there with the projects there, the managed file off, more than one name and a --project that is not one folder -
@@ -40,7 +41,7 @@ from types import SimpleNamespace
 
 import pytest
 from aw_kit import aw_at_a_terminal, run_aw
-from aw_machine import SSH_FOLDER, Machine, unbounded
+from aw_machine import SSH_FOLDER, Machine, machine, ssh_stand_in, unbounded
 from fleet_fixture import Template
 from harness import REPO, _lines, _pve
 from pki import proxmox_pki
@@ -746,6 +747,30 @@ def test_zed_s_window_opens_with_the_alias_and_the_folder_and_writes_only_in_cod
     assert tasks.stat().st_mtime_ns == stamp and editors.started()[-1] == ["zeditor", f"ssh://delta{root}"]
 
 
+def test_a_listed_machine_opens_by_its_alias_on_its_port_with_proxmox_asked_nothing(made, tmp_path) -> None:
+    # Card J12: the name found among the machines first, with no listing and no agent asked; the notes say machine.
+    pi = machine(made.root, "pi")
+    made.machines.append(pi)
+    ssh_stand_in(made.root, made.machines)
+    listed = f"pi:\n  address: {pi.address}\n  user: {pi.account}\n  port: 2222\n"
+    (paths.fleet_dir(paths.home(REPO)) / "machines.yml").write_text(listed)
+    known = made.home / ".ssh" / "agent-warehouse.known_hosts"
+    known.parent.mkdir(parents=True, exist_ok=True)
+    known.write_text(f"{runner.listed_identity('pi')} {pi.key}\n")
+    root = pi.home / "projects"
+    root.mkdir()
+    editors = Editors(tmp_path / "editors", extension=True)
+    before = len(made.sent())
+    _ok(_code(made, editors, "pi", "--editor", "zed"))
+    assert made.sent()[before:] == []
+    assert editors.started() == [["zeditor", "--version"], ["zeditor", f"ssh://pi{root}"]]
+    assert "# origin: machines\nHost pi\n" in _config(made) and "    Port 2222\n" in _config(made)
+    ran = [call["argv"] for call in pi.calls() if call["outcome"] == "ran"]
+    assert ran and all(argv[argv.index("-p") + 1] == "2222" for argv in ran), ran
+    notes = (root / ".agent-warehouse" / "session" / "pi-session.md").read_text()
+    assert "A machine machines.yml lists" in notes and "VM 100" not in notes and "Proxmox's console" not in notes
+
+
 def test_vs_code_s_window_installs_its_extension_once_and_reads_the_settings_never_writing_them(made, tmp_path) -> None:
     machine = _ready(made)
     settings = made.home / ".config" / "Code" / "User" / "settings.json"
@@ -892,7 +917,7 @@ def test_a_vm_whose_state_was_not_read_is_refused_with_why_never_as_stopped(monk
     """A target whose state was not read (fleet.Target.runs_unread) is refused with that why before the stopped check,
     in process: the refusal's road through aw code is the stopped one's, below (card G12d, review 250, 6)."""
     why = "whether delta runs could not be read (Proxmox answered 500: refused)"
-    target = SimpleNamespace(name="delta", identity="id-delta", record=None, runs_unread=why, running=False)
+    target = SimpleNamespace(kind="vm", name="delta", identity="id-delta", record=None, runs_unread=why, running=False)
     found = SimpleNamespace(said=(), targets=(target,))
     monkeypatch.setattr(code.fleet, "requested", lambda host, names, *, change: found)
     monkeypatch.setattr(code.fleet, "refusal", lambda target: "")

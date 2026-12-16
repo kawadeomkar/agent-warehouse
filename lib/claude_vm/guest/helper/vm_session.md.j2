@@ -26,7 +26,7 @@
 {%- set on = claude_host_flag | default('') -%}
 # {{ name }}
 
-VM {{ vm.vmid }} on {{ 'Proxmox host **' ~ claude_ssh_origin ~ '**, node' if on else 'Proxmox node' }} **{{ vm.node }}** · written by `{{ program }} code` on your machine · not in any repository · edits here are overwritten
+{% if vm.machine | default(false) %}A machine machines.yml lists{% else %}VM {{ vm.vmid }} on {{ 'Proxmox host **' ~ claude_ssh_origin ~ '**, node' if on else 'Proxmox node' }} **{{ vm.node }}**{% endif %} · written by `{{ program }} code` on your machine · not in any repository · edits here are overwritten
 {% if on %}
 <!-- agent-warehouse:on{{ on }} -->
 {% endif %}
@@ -53,7 +53,7 @@ Opening the window fills this in; "Tasks: Run Task", **Session notes** refreshes
 | Machine | {{ vm.maxcpu }} cores · {{ '%g' | format(((vm.maxmem | int) / gib) | round(1)) }} GiB memory{% if vm.maxdisk | default(0) | int > 0 %} · {{ '%g' | format(((vm.maxdisk | int) / gib) | round(1)) }} GiB disk{% endif %} |
 {% endif %}
 | User | `{{ vm_user }}` · projects in `{{ code_root }}` |
-| LAN address | `{{ vm.address }}` (DHCP, as the guest agent reported it) |
+| LAN address | `{{ vm.address }}` ({{ 'as machines.yml lists it' if vm.machine | default(false) else 'DHCP, as the guest agent reported it' }}) |
 | SSH alias | `{{ name }}` (`{{ program }} deploy --only ssh-config{{ on }}` on your machine refreshes it) |
 
 ## Reach this VM
@@ -63,7 +63,7 @@ Opening the window fills this in; "Tasks: Run Task", **Session notes** refreshes
 | {{ editor_name }} | `{{ again }}`, or one repository: `{{ again }} --project <repo>` |
 | SSH, by alias | `ssh {{ name }}` |
 {# Through the Proxmox host, the alias alone: nothing of the hop's account is written where the VM's root reads it. #}
-{% if (hostvars[name].claude_vm_ssh_via | default('')) | length == 0 %}
+{% if (hostvars[name].claude_vm_ssh_via | default('')) | length == 0 and not vm.machine | default(false) %}
 | SSH, by address | `ssh {{ vm_user }}@{{ vm.address }}` |
 {% endif %}
 {% if tailscale_wanted | default(tailscale_enabled | default(true)) | bool %}
@@ -72,7 +72,9 @@ Opening the window fills this in; "Tasks: Run Task", **Session notes** refreshes
 {% if claude_code_remote_control | default(true) | bool %}
 | The Claude apps | Remote Control: claude.ai/code or the Claude mobile app, session **{{ name }}** |
 {% endif %}
+{% if not vm.machine | default(false) %}
 | Proxmox's console | the Proxmox web UI → VM {{ vm.vmid }} → Console |
+{% endif %}
 
 ## Start here
 
@@ -129,7 +131,7 @@ What the project writes on your machine outside its checkout, and what it has an
 {% set home = code_here_home | default('', true) %}
 {% set known = claude_ssh_known_hosts_file | default('', true) %}
 {% set known = '~' ~ known[home | length:] if home and known.startswith(home ~ '/') else (known or '~/.ssh/agent-warehouse.known_hosts') %}
-- **"REMOTE HOST IDENTIFICATION HAS CHANGED"** after a rename in Proxmox (its next boot made new host keys): `ssh-keygen -R {{ vm.key_alias | default(vm.address, true) }} -f {{ known }}` on your machine.
+- **"REMOTE HOST IDENTIFICATION HAS CHANGED"** {{ 'after the machine was installed again' if vm.machine | default(false) else 'after a rename in Proxmox (its next boot made new host keys)' }}: `ssh-keygen -R {{ vm.key_alias | default(vm.address, true) }} -f {{ known }}` on your machine.
 {% if claude_code_remote_control | default(true) | bool %}
 - **Not in the Claude apps?** `systemctl status {{ code_remote_control_unit }}` here, then `{{ program }} deploy {{ name }} --tags claude_code{{ on }}` on your machine.
 {% endif %}

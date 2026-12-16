@@ -108,8 +108,9 @@ class Host:
 
     @property
     def host_flag(self) -> str:
-        """The host's flag a line that names a command ends with: the host's name with more than one, "" with one."""
-        return self.name if self.layout.many() else ""
+        """The host's flag a line that names a command ends with: the host's name with more than one, "" with one, and
+        "" for the fleet opened with no Proxmox host (machines_alone), whose machines no line names with --host."""
+        return self.name if self.proxmox and self.layout.many() else ""
 
 
 class NoHost(Proxmox):

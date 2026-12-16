@@ -786,7 +786,7 @@ async def walk(ctx: Context, host: fleet.Host, asked: Asked) -> int:
             return await dry_run.check(
                 ctx, host, asked.chosen, asked.configuring, chain=asked.stage is None, terminal=asked.terminal
             )
-        started = await adopting(ctx, host, asked)
+        started = await adopting(ctx, host, asked) if asked.stage != ALIASES else None
         if started is not None:
             asked = dataclasses.replace(asked, decided=started.decided)
             going = adoption.kept(started.decided, [_Named(name) for name in asked.machines])
@@ -857,7 +857,8 @@ def deploy(run: Any, **values: object) -> int:
         machines = fleet.listed_refusal("deploy", values, fleet.listed(home, names), proxmox=bool(layout.folders()))
         if machines is not None:
             return _refused(machines)
-        alone = stage != template.STAGE and fleet.every_listed(home, names)
+        aliases_alone = stage == ALIASES and not names and not layout.folders()
+        alone = stage != template.STAGE and (fleet.every_listed(home, names) or aliases_alone)
         reached = None if alone else hosts.reach(layout, request)
         many = reached is not None and layout.many()
         for note in reached.notes if reached is not None else ():

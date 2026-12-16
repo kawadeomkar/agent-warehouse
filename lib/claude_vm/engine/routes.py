@@ -69,7 +69,7 @@ if TYPE_CHECKING:
 
     from ..runs.job import Job
 
-__all__ = ["Refused", "Route", "Unusable", "host_target", "settle"]
+__all__ = ["Refused", "Route", "Unusable", "host_target", "own_options", "settle"]
 
 # The settings the route is made from: how this computer reaches the host's machines, and the person's own options for
 # a machine's connections.
@@ -196,6 +196,29 @@ async def settle(run: Run, host: fleet.Host, *, vms: bool = True) -> Route:
         if vms and not route.ssh_jump(_words(host.values[OPTIONS].value)):
             await found.login()
     return found
+
+
+def own_options(
+    home: paths.Home,
+    host: str,
+    values: Mapping[str, overrides.Value],
+    environ: Mapping[str, str],
+    machine: fleet.Target,
+) -> Mapping[str, str]:
+    """The person's own options for machine's connections from a run against host with values: the run's, given for
+    every machine; else client.yml's for that machine (a listed machine's by machines/<its name>, and no other); else,
+    for a VM, for every VM. Refused where they cannot be read."""
+    if values[OPTIONS].layer == overrides.RUN:
+        given = values[OPTIONS].value
+    else:
+        try:
+            at = machine.host if machine.kind == fleet.MACHINE else host
+            own = overrides.resolve(home, at, machine=machine.name, environ=environ)
+        except overrides.Refused as refused:
+            raise Refused(f"{machine.said}'s {OPTIONS} cannot be read: {one_line(str(refused), None)}") from None
+        given = own[OPTIONS].value
+    assert isinstance(given, Mapping)
+    return given
 
 
 @dataclasses.dataclass(eq=False, kw_only=True)
@@ -400,19 +423,8 @@ class Route:
     # ------------------------------------------------------------ a machine's SSH arguments ----
 
     def _options(self, machine: fleet.Target) -> Mapping[str, str]:
-        """The person's own options for machine's connections: the run's, given for every machine; else client.yml's
-        for that machine (a listed machine's by machines/<its name>, and no other); else, for a VM, for every VM."""
-        if self.values[OPTIONS].layer == overrides.RUN:
-            given = self.values[OPTIONS].value
-        else:
-            try:
-                at = machine.host if machine.kind == fleet.MACHINE else self.host
-                own = overrides.resolve(self.home, at, machine=machine.name, environ=self.environ)
-            except overrides.Refused as refused:
-                raise Refused(f"{machine.said}'s {OPTIONS} cannot be read: {one_line(str(refused), None)}") from None
-            given = own[OPTIONS].value
-        assert isinstance(given, Mapping)
-        return given
+        """own_options of machine, for this run."""
+        return own_options(self.home, self.host, self.values, self.environ, machine)
 
     def _settled_for(self, machine: fleet.Target) -> Mapping[str, object]:
         """The route machine is reached by: the run's, for a Proxmox VM; straight to its address for any other kind,

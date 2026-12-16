@@ -471,18 +471,20 @@ def open_machines(
     *,
     aside: vaultkey.Aside | None = None,
     key: Secret | None = None,
+    machine: str | None = None,
 ) -> Host:
     """The fleet opened for a run whose every name is a listed machine (card J14): no Proxmox host (machines_alone), the
-    settings resolved for LISTED, the vault opened once (with key where the caller opened it), each --set value held to
-    its secrets as open_for_run holds them. Refused as machines_alone is, and overrides', sealed's and paths' own."""
+    settings resolved for LISTED (and machine's own, where given: card J12), the vault opened once (with key where the
+    caller opened it), each --set value held to its secrets as open_for_run holds them. Refused as machines_alone is,
+    and overrides', sealed's and paths' own."""
     first = overrides.run_values(words, secrets=(), environ=environ)
-    values = overrides.resolve(home, LISTED, first, environ=environ)
+    values = overrides.resolve(home, LISTED, first, machine=machine, environ=environ)
     if key is None:
         key_file, key_command = overrides.vault_key(values)
         key = vaultkey.open(home, key_file=key_file, key_command=key_command, environ=environ, aside=aside)
     vault = sealed.read(home, key) or {}
     run = overrides.run_values(words, secrets=tuple(vault.values()), environ=environ)
-    values = overrides.resolve(home, LISTED, run, environ=environ)
+    values = overrides.resolve(home, LISTED, run, machine=machine, environ=environ)
     return machines_alone(home, values, environ=environ, vault=vault, vault_key=key)
 
 
@@ -1094,8 +1096,6 @@ def _them_listed(names: Sequence[str]) -> str:
 NOT_CONFIGURED = {
     "provision": "error: --only provision makes and starts the fleet's VMs, and {them}, which has nothing to create:"
     " {line} configures it",
-    "ssh-config": "error: --only ssh-config writes the SSH aliases of the fleet's VMs, and {them}: {line} configures"
-    " it",
     "check": "error: --check is a dry run of the fleet's VMs, and {them}, which it does not reach: {line} configures"
     " it",
 }
@@ -1106,9 +1106,9 @@ def listed_refusal(
 ) -> str | None:
     """The sentence that refuses, by name, what a verb asks of a listed machine that only a VM takes, before anything
     else of the run, its lock and its host (card J3): deploy's sizes, --start, --repos (with the line machines.yml
-    takes), --host beside one (a login's too), and a deploy of one that configures nothing (--only provision or
-    ssh-config, --check); destroy of one; any verb's run of one but deploy's and login's; release of a VM; a deploy
-    naming nothing in a fleet with no Proxmox host. every: what listed() gave, the run's names. None: none refused."""
+    takes), --host beside one (a login's and code's too), and a deploy of one that configures nothing (--only
+    provision, --check); destroy of one; release of a VM; a deploy naming nothing, but its aliases, in a fleet with no
+    Proxmox host. deploy, login and code take one otherwise (cards J7, J10, J12). every: what listed() gave."""
     asked = values.get("names") or ((values["name"],) if values.get("name") else ())
     assert isinstance(asked, (list, tuple))
     given = [str(name) for name in asked]
@@ -1127,7 +1127,7 @@ def listed_refusal(
                 "destroy": Line("destroy", {"names": vms}, host_flag=""),
             },
         )
-    if verb == "deploy" and not given and not proxmox and every:
+    if verb == "deploy" and not given and not proxmox and every and values.get("only") != "ssh-config":
         return said(
             "error: this fleet has no Proxmox host, so a deploy that names no machine has no VM to make: name the"
             " machines to deploy, as {line} does ({listed} {be} listed)",
@@ -1168,20 +1168,8 @@ def listed_refusal(
             f"error: {them}, which the product never owns: destroy deletes the fleet's VMs alone, and a listed"
             " machine is never deleted, stopped or started by it. Nothing was done."
         )
-    if verb not in ("deploy", "login"):
-        return said(
-            "error: {them}, and {verb} reaches the fleet's VMs alone: {line} adopts and configures {it}, {login} signs"
-            " {it} in, and a listed machine's editor comes in a later release. Nothing was done.",
-            {
-                "them": them,
-                "verb": verb,
-                "line": Line("deploy", {"names": mine}, host_flag=""),
-                "login": Line("login", {"names": mine}, host_flag=""),
-                "it": "it" if len(mine) == 1 else "them",
-            },
-        )
     only = {"only": values["only"]} if verb == "login" and values.get("only") else {}
-    plain = Line(verb, {"names": mine, **only}, host_flag="")
+    plain = Line(verb, {"name": mine[0]} if verb == "code" else {"names": mine, **only}, host_flag="")
     for option in (*SIZED, "start"):
         if values.get(option) not in (None, False, ""):
             what = "sizes a new VM" if option in SIZED else "starts a VM Proxmox holds"
