@@ -97,7 +97,8 @@ _ID: Final = re.compile(r"[0-9a-f]{32}")
 
 class Reason(enum.StrEnum):
     """Why a request is on the list: a VM destroyed, a change to the whole fleet with no names, a stopped VM started,
-    and under the GitHub App opt-in a change to the repositories a machine's token reaches, or a push given it."""
+    under the GitHub App opt-in a change to the repositories a machine's token reaches, or a push given it; and an act
+    of the service's own (Approvals.act): a device revoked, the controller's update or reboot, or a device added."""
 
     DESTROY = "destroy"
     FLEET = "fleet"
@@ -105,6 +106,19 @@ class Reason(enum.StrEnum):
     REPOSITORIES = "repositories"
     PUSH = "push"
     DEVICE = "device"
+    CONTROLLER = "controller"
+    ENROL = "enrol"
+
+
+class Runs(enum.StrEnum):
+    """When an act on the list runs: at its approval, approval.approve running it and answering the approver; or at
+    its asker's repeat of the request_id, the approval marking it approved and that repeat running it once."""
+
+    APPROVAL = "approval"
+    ASKER = "asker"
+
+
+RUNS: Final = MappingProxyType({Reason.DEVICE: Runs.APPROVAL, Reason.CONTROLLER: Runs.ASKER, Reason.ENROL: Runs.ASKER})
 
 
 @dataclass(frozen=True)
@@ -203,11 +217,13 @@ ACTS: Final = "control"
 
 @dataclass(frozen=True)
 class Act:
-    """An act of the service's own on the list, run once its approval is given: check, in the approval's
-    transaction, the refusal's code that stops it, None where it may run; run, after that transaction, its answer."""
+    """An act of the service's own on the list, run when RUNS says for its reason: check, in the transaction that
+    admits it (the approval's or the asker's repeat's), the refusal's code that stops it, None where it may run; run,
+    after that transaction, its answer."""
 
     check: Callable[[Mapping[str, object], sqlite3.Connection], str | None]
     run: Callable[[Mapping[str, object], api.Caller], Awaitable[Mapping[str, object]]]
+    reason: Reason = Reason.DEVICE
 
 
 @dataclass(frozen=True)
@@ -294,7 +310,7 @@ def _parsed(response: str) -> dict[str, Any]:
 
 
 def _sweep(now: int, connection: sqlite3.Connection) -> None:
-    connection.execute("DELETE FROM approvals WHERE state = ? AND expires_at <= ?", (PENDING, now))
+    connection.execute("DELETE FROM approvals WHERE state IN (?, ?) AND expires_at <= ?", (PENDING, APPROVED, now))
 
 
 def usable(connection: sqlite3.Connection) -> list[tuple[bytes, bytes, int, int]]:
@@ -328,6 +344,16 @@ class _Asked:
     caller: api.Caller
     machines: tuple[Machine, ...]
     reason: Reason
+
+
+@dataclass(frozen=True)
+class _Marked:
+    approval: str
+
+
+@dataclass(frozen=True)
+class _Spent:
+    approval: str
 
 
 @dataclass(frozen=True)
@@ -396,12 +422,16 @@ class Approvals:
         self, method: str, act: Act, own: Mapping[str, api.Own], refusals: Mapping[str, api.Error]
     ) -> api.Operation:
         """The operation of an act on the list: its arguments own and a request_id, each ask answered as gate answers
-        a listed job's, and run by approval.approve once its approval is given."""
+        a listed job's; run by approval.approve once its approval is given, or by its asker's repeat once approved, as
+        RUNS says for its reason."""
         self.acts[method] = act
 
         async def asked(arguments: Mapping[str, object], caller: api.Caller) -> object:
             given = {name: value for name, value in arguments.items() if name != jobs.REQUEST_ID}
-            return await self._ask(method, ACTS, given, str(arguments[jobs.REQUEST_ID]), caller, Reason.DEVICE)
+            answer = await self._ask(method, ACTS, given, str(arguments[jobs.REQUEST_ID]), caller, act.reason)
+            if not isinstance(answer, _Spent):
+                raise api.Refused("request.reused")
+            return {APPROVAL: answer.approval, **await act.run(given, caller)}
 
         taken = {**own, jobs.REQUEST_ID: api.Own("value", api._ID.fullmatch, True)}
         return api.Operation(method, None, asked, refusals, taken)
@@ -414,7 +444,10 @@ class Approvals:
         reason = listed(verb, given, await self.fleet() if reads(verb, given) else UNREAD)
         if reason is None or verb is None:
             return None
-        return await self._ask(method, verb, given, request, caller, reason)
+        answer = await self._ask(method, verb, given, request, caller, reason)
+        if isinstance(answer, _Spent):
+            raise api.Refused("request.reused")
+        return answer
 
     async def _ask(
         self,
@@ -424,8 +457,8 @@ class Approvals:
         request: str,
         caller: api.Caller,
         reason: Reason,
-    ) -> Mapping[str, object]:
-        machines = () if reason is Reason.DEVICE else tuple(await self.machines(verb, given))
+    ) -> Mapping[str, object] | _Spent:
+        machines = () if reason in RUNS else tuple(await self.machines(verb, given))
         asked = _Asked(method, verb, dict(given), request, caller, machines, reason)
         approval, nonce = secrets.token_hex(16), secrets.token_bytes(NONCE)
         answer = await self.store.write(functools.partial(self._requested, asked, approval, nonce, self.clock()))
@@ -534,6 +567,8 @@ class Approvals:
         answer = await self.store.write(check)
         if isinstance(answer, api.Refused):
             raise answer
+        if isinstance(answer, _Marked):
+            return {APPROVAL: approval, "state": APPROVED}
         act = self.acts.get(answer.method)
         if act is not None:
             return {APPROVAL: approval, **await act.run(answer.given, answer.caller)}
@@ -573,7 +608,7 @@ class Approvals:
 
     def _requested(
         self, asked: _Asked, approval: str, nonce: bytes, now: int, connection: sqlite3.Connection
-    ) -> Mapping[str, object] | api.Refused:
+    ) -> Mapping[str, object] | _Spent | api.Refused:
         _sweep(now, connection)
         caller, method = asked.caller, asked.method
         role = None if caller.role is None else str(caller.role)
@@ -611,8 +646,17 @@ class Approvals:
             return {"id": done[0], "state": done[3]} if done[1:3] == (method, said) else refused("request.reused")
         query = "SELECT id, operation, state, digest FROM approvals WHERE device = ? AND request_id = ?"
         waiting = connection.execute(query, (row[0], asked.request)).fetchone()
+        act = self.acts.get(method) if asked.verb == ACTS else None
+        asker = act is not None and RUNS[act.reason] is Runs.ASKER
         if waiting is not None:
             kept = json.loads(waiting[1])
+            if (
+                waiting[2] == APPROVED
+                and asker
+                and kept["method"] == method
+                and _said(kept["arguments"]) == _said(asked.given)
+            ):
+                return self._spent(act, asked, waiting[0], now, device, role, refused, connection)
             if waiting[2] == PENDING and kept["method"] == method:
                 if _said(kept["arguments"]) == _said(asked.given):
                     return required(waiting[0], bytes(waiting[3]))
@@ -628,6 +672,24 @@ class Approvals:
         )
         return required(approval, digest)
 
+    def _spent(
+        self,
+        act: Act,
+        asked: _Asked,
+        approval: str,
+        now: int,
+        device: int | None,
+        role: str | None,
+        refused: Callable[[str, str | None], api.Refused],
+        connection: sqlite3.Connection,
+    ) -> _Spent | api.Refused:
+        stopped = act.check(dict(asked.given), connection)
+        if stopped is not None:
+            return refused(stopped, approval)
+        connection.execute("UPDATE approvals SET state = ?, consumed_at = ? WHERE id = ?", (CONSUMED, now, approval))
+        self.audit(connection, jobs.Act(device, role, asked.method, None, "admitted", approval))
+        return _Spent(approval)
+
     def _approved(
         self,
         made: jobs.Jobs,
@@ -640,7 +702,7 @@ class Approvals:
         now: int,
         connection: sqlite3.Connection,
         capped: jobs.Capped | None = None,
-    ) -> _Admitted | api.Refused:
+    ) -> _Admitted | _Marked | api.Refused:
         _sweep(now, connection)
         role = None if caller.role is None else str(caller.role)
         approver = _device(caller.device, connection)
@@ -681,6 +743,15 @@ class Approvals:
             return refused(*wrong, verified.passkey if wrong[0] == COUNTER else None)
         keep_counter(verified, connection)
         passkey, new, last = verified.passkey, verified.counter, verified.last
+        detail = f"counter {last} to {new}"
+        marked = self.acts.get(kept["method"]) if kept["verb"] == ACTS else None
+        if marked is not None and RUNS[marked.reason] is Runs.ASKER:
+            connection.execute(
+                "UPDATE approvals SET state = ?, expires_at = ?, passkey = ? WHERE id = ?",
+                (APPROVED, now + self.ttl, passkey, approval),
+            )
+            self.audit(connection, jobs.Act(device, role, APPROVE, None, APPROVED, approval, subject(passkey), detail))
+            return _Marked(approval)
         asking = api.Caller(frozenset(), None, Role(asker), name)
         own = jobs.owned(kept["arguments"])
         act = self.acts.get(kept["method"])
@@ -696,7 +767,6 @@ class Approvals:
             "UPDATE approvals SET state = ?, consumed_at = ?, passkey = ? WHERE id = ?",
             (CONSUMED, now, passkey, approval),
         )
-        detail = f"counter {last} to {new}"
         made_job = None if act is not None else job
         self.audit(connection, jobs.Act(device, role, APPROVE, made_job, APPROVED, approval, subject(passkey), detail))
         given_job = dict(own)

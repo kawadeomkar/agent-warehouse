@@ -222,6 +222,10 @@ PATTERNS: dict[str, Pattern] = {
         "a release as its tag names it: three numbers of 1 to 9 digits joined by dots, with or without a v before them",
         ("v3.0.0", "3.0.0-rc.1"),
     ),
+    "control_word": Pattern("(unlock)?", "unlock", ("unlock",), shown=False),
+    "device_kind": Pattern(
+        "(passkey|computer|agent|editor)?", "one of passkey, computer, agent, editor", ("agent",), shown=False
+    ),
     # install's --without: the optional part an installed program goes without.
     "dependency_group": Pattern("(mcp)?", "mcp", ("mcp",), shown=False),
     "release_tree": Pattern(

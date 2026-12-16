@@ -35,7 +35,6 @@ TABLES = {
     "sessions",
     "settings",
     "passkeys",
-    "enrolments",
     "approvals",
     "jobs",
     "job_locks",

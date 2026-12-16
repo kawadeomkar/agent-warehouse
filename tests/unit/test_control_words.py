@@ -28,7 +28,7 @@ from cryptography.hazmat.primitives import serialization
 from claude_vm.control.client import control, remote, state, transport
 from claude_vm.control.keys import service as keys_service
 from claude_vm.control.keys import store as keys_store
-from claude_vm.control.service import approvals, keyfiles
+from claude_vm.control.service import approvals, keyfiles, passkeys
 from claude_vm.control.service import controller as acts
 from claude_vm.schema.words import EXITS, VERBS
 
@@ -103,10 +103,18 @@ def test_the_words_literals_are_the_key_holder_s_and_the_service_s() -> None:
     assert (control.ENROL, control.UNWRITTEN, control.REQUIRED) == (acts.ENROL, acts.UNWRITTEN, approvals.REQUIRED)
     assert control.KEYED < set(acts.KINDS) and set(control.WHERE) == set(acts.KINDS) - control.KEYED
     assert (control.BY_UPDATER, control.UNANSWERED) == (acts.REFUSED, acts.UNANSWERED)
-    assert control.UNLOADED in keys_service.ERRORS and acts.LINK_TTL == 600 and "within ten minutes" in control.LINK
+    assert (
+        control.UNLOADED in keys_service.ERRORS and passkeys.LINK_LIFE == 600 and "within ten minutes" in control.LINK
+    )
     assert control.NAME.pattern == "[a-z0-9]{1,40}"
     for name in ("a", "agent0a1b2c3d", "9" * 40):
         assert state.DEVICE.fullmatch(name) and keyfiles.DEVICE.fullmatch(name)
+
+
+def test_control_at_a_computer_whose_record_names_no_controller_is_refused(capsys: pytest.CaptureFixture[str]) -> None:
+    assert control.computer(None, word="unlock") == EXITS["refused"]
+    assert capsys.readouterr().err == control.AT_A_COMPUTER + "\n"
+    assert VERBS["control"].handler == "control.client.control:computer"
 
 
 def test_one_word_at_a_time_and_a_word_not_built_is_refused_with_nothing_asked(tmp_path: Path) -> None:

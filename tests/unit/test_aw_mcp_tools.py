@@ -56,7 +56,7 @@ TOOLS = {
     "install": "install",
 }
 # The verbs no tool runs.
-NO_TOOL = {"help", "vault", "mcp"}
+NO_TOOL = {"help", "vault", "mcp", "control"}
 # What a call needs beyond nothing for the one check to take it, by tool: the verb's needed word, and the VMs destroy
 # deletes or the machine release lets go of, which its --confirm, given by the server, must name.
 NEEDS = {
