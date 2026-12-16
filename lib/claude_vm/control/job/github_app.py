@@ -13,6 +13,7 @@ from claude_vm.control import names
 from claude_vm.control.job import github
 from claude_vm.control.keys import store
 from claude_vm.control.service import jobs
+from claude_vm.control.service.api import Refused as Answered
 
 if TYPE_CHECKING:
     from claude_vm.control.job.main import Context
@@ -22,10 +23,14 @@ if TYPE_CHECKING:
 
 API: Final = "https://api.github.com"
 ASKED: Final = ("machine",)
+LIFE: Final = 3600
+PERIOD: Final = LIFE // 3
+NOT_FOUND: Final = 404
+UNPROCESSABLE: Final = 422
 NAME: Final = re.compile(r"[A-Za-z0-9._-]{1,100}")
 OWNER: Final = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})")
 PLAN: Final = jobs.Plan(
-    lambda arguments: {jobs.machine(str(arguments.get("machine"))): jobs.Mode.EXCLUSIVE},
+    lambda arguments: {lock(str(arguments.get("machine"))): jobs.Mode.EXCLUSIVE},
     lambda arguments: ["mint", "deliver"],
 )
 UNLISTED: Final = (
@@ -33,6 +38,18 @@ UNLISTED: Final = (
     " never one for every repository it reaches"
 )
 UNOWNED: Final = "github_username names no GitHub account for {machine}: the GitHub App's installation is found by it"
+UNKEPT: Final = (
+    "no GitHub App is kept on the controller: put its ID as github_app_id and its private key as github_app_key in"
+    " the controller's key holder, then mint again"
+)
+UNINSTALLED: Final = (
+    "the GitHub App is not installed on {owner}'s account, which github_username names for {machine}: install it"
+    " there, on the repositories {machine} lists, then mint again"
+)
+UNHELD: Final = (
+    "the GitHub App's installation on {owner}'s account does not hold every repository {machine} lists: add them to"
+    " the installation, or take them out of the list, then mint again"
+)
 UNDELIVERED: Final = (
     "{machine}: the token the GitHub App minted for it was not delivered: a mint now ({mint}) gives it another"
 )
@@ -46,12 +63,17 @@ async def unwired(ctx: Context) -> Machine:
     raise github.Failed("no machine is reached from a job yet, so no token is minted that could not be delivered")
 
 
+def lock(identity: str) -> str:
+    """The resource a mint for the machine identity holds, exclusive of another mint for it alone (§16.11)."""
+    return f"github-app:{identity}"
+
+
 def opened(machine: Machine) -> GitHub:
-    """GitHub's API as the machine's settings name it, through the proxy network_proxy chooses for it."""
+    """The GitHub App's API, github_app_api_url, through the proxy network_proxy chooses for it."""
     from claude_vm.vendors import proxy
     from claude_vm.vendors.github import GitHub
 
-    url = str(machine.settings.get("github_projects_api_url") or API).rstrip("/")
+    url = str(machine.settings.get("github_app_api_url") or API).rstrip("/")
     tls_ca_file = machine.settings.get("tls_ca_file") or None
     try:
         chosen = proxy.choose(str(machine.settings.get("network_proxy") or proxy.ENVIRONMENT), machine.env, url)
@@ -79,8 +101,7 @@ class Mint:
             ctx.emit("github.delivered", identity, github.OFFERED["off"], outcome="off")
             return "succeeded"
         owner, repositories = listed(identity, reached.settings)
-        app = await ctx.secret(store.GITHUB_APP_ID)
-        jwt = await ctx.signed(store.GITHUB_APP_KEY, app)
+        jwt = await _signed(ctx)
         minted = await asyncio.to_thread(self._minted, reached, jwt, owner, repositories)
         token = ctx.hold(minted.token.reveal())
         if ctx.stopping.is_set():
@@ -93,14 +114,35 @@ class Mint:
         return "succeeded"
 
     def _minted(self, reached: Machine, jwt: Secret, owner: str, repositories: tuple[str, ...]) -> Minted:
-        from claude_vm.vendors.github import GitHubError
+        from claude_vm.vendors.github import GitHubError, Refused
         from claude_vm.vendors.transport import TransportError
 
+        said = {"owner": owner, "machine": reached.machine}
         try:
             with self.client(reached) as hub:
-                return hub.minted(jwt, hub.installation(owner, jwt), repositories)
+                try:
+                    installation = hub.installation(owner, jwt)
+                except Refused as refused:
+                    if refused.status == NOT_FOUND:
+                        raise github.Failed(UNINSTALLED.format(**said)) from None
+                    raise
+                try:
+                    return hub.minted(jwt, installation, repositories)
+                except Refused as refused:
+                    if refused.status == UNPROCESSABLE:
+                        raise github.Failed(UNHELD.format(**said)) from None
+                    raise
         except (GitHubError, TransportError) as error:
             raise github.Failed(f"no token was minted for {reached.machine}: {error}") from None
+
+
+async def _signed(ctx: Context) -> Secret:
+    try:
+        return await ctx.signed(store.GITHUB_APP_KEY, await ctx.secret(store.GITHUB_APP_ID))
+    except Answered as refused:
+        if refused.code == "secret.unset":
+            raise github.Failed(UNKEPT) from None
+        raise
 
 
 def asked(arguments: Mapping[str, object]) -> str:
@@ -113,17 +155,21 @@ def asked(arguments: Mapping[str, object]) -> str:
 
 def listed(identity: str, settings: Mapping[str, object]) -> tuple[str, tuple[str, ...]]:
     """The account and the repositories a machine's token is narrowed to: its own list where it has one, else
-    github_projects; Failed for none, or for a name or an account that is not GitHub's."""
+    github_projects, less github_projects_exclude; Failed for none, or for a name or an account not GitHub's."""
     own = settings.get("vm_repos")
     chosen = settings.get("github_projects") if own is None else own
     chosen = () if chosen is None else chosen
     if isinstance(chosen, str) or not isinstance(chosen, (list, tuple)):
         raise github.Failed(f"the repositories of {identity} are a list of names")
-    if not chosen:
-        raise github.Failed(UNLISTED.format(machine=identity))
     named = [name for name in chosen if isinstance(name, str) and NAME.fullmatch(name) and name not in (".", "..")]
     if len(named) != len(chosen):
         raise github.Failed(f"the repositories of {identity} are names of GitHub's, with no owner")
+    excluded = settings.get("github_projects_exclude") or ()
+    if isinstance(excluded, str) or not isinstance(excluded, (list, tuple)):
+        raise github.Failed("github_projects_exclude is a list of names")
+    named = [name for name in named if name not in excluded]
+    if not named:
+        raise github.Failed(UNLISTED.format(machine=identity))
     owner = settings.get("github_username")
     if not isinstance(owner, str) or not OWNER.fullmatch(owner):
         raise github.Failed(UNOWNED.format(machine=identity))

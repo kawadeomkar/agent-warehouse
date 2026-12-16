@@ -1510,6 +1510,14 @@ ADDED: tuple[Row, ...] = (
         " with systemd-. Empty (the default): one account, vm_user.",
         form=AUTOMATION_ACCOUNT,
     ),
+    _fleet(
+        "github_app_api_url",
+        "str",
+        "https://api.github.com",
+        "github_projects",
+        "Base URL of the GitHub REST API where the GitHub App's tokens are minted, under the App opt-in. Never "
+        "github_projects_api_url's, so a server that lists the repositories is never sent the App's JWT.",
+    ),
 )
 
 

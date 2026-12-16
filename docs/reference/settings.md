@@ -164,6 +164,7 @@ default ("worked out" where it is made from something else at run time), the fil
 | `github_projects_update_existing` | `bool` | `false` | the fleet |  | Pull checkouts that already exist on every run, by a fast-forward alone. Off, a re-run never disturbs local work. |
 | `github_projects_depth` | `str` | `""` | the fleet |  | Shallow clone depth, a whole number. Empty clones the full history. |
 | `github_projects_clone_jobs` | `int` | `8` | the fleet |  | How many repositories are cloned at once, each into a partial folder renamed into place once whole. 1 clones them one at a time. |
+| `github_app_api_url` | `str` | `https://api.github.com` | the fleet |  | Base URL of the GitHub REST API where the GitHub App's tokens are minted, under the App opt-in. Never github_projects_api_url's, so a server that lists the repositories is never sent the App's JWT. |
 
 ### `dev_tools`
 

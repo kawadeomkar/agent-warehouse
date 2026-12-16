@@ -30,7 +30,7 @@ repository here, answering as GitHub did in experiment X15:
 
   /users/<name>/installation
                          the App's installation, to the App's JWT alone (RS256, iss the App's ID,
-                         a life of at most ten minutes): 401 for any other
+                         issued by now, its end at most ten minutes ahead): 401 for any other
   POST /app/installations/<id>/access_tokens
                          a token of the installation (ghs_), for an hour, narrowed to the
                          repositories named; 422 for a name the installation does not hold
@@ -90,8 +90,8 @@ NOT_HELD = "There is at least one repository that does not exist or is not acces
 
 
 def jwt_taken(token):
-    """Whether token is the App's JWT as GitHub takes one: RS256 by the App's key, iss its ID, live, at most ten
-    minutes long."""
+    """Whether token is the App's JWT as GitHub takes one: RS256 by the App's key, iss its ID, issued by now, and
+    live, its end at most ten minutes ahead."""
     from cryptography.exceptions import InvalidSignature
     from cryptography.hazmat.primitives import hashes, serialization
     from cryptography.hazmat.primitives.asymmetric import padding
@@ -112,7 +112,7 @@ def jwt_taken(token):
         return False
     if not isinstance(iat, int) or not isinstance(exp, int):
         return False
-    return iat <= now + 60 and now < exp and exp - iat <= JWT_LIFE
+    return iat <= now < exp <= now + JWT_LIFE
 
 
 def repos(private_too):

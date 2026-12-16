@@ -285,18 +285,26 @@ documents for the attention list, each a regular file opened with no link follow
 
 The stricter choice, the GitHub App opt-in (X15), is the kind `credentials.mint`,
 `lib/claude_vm/control/job/github_app.py`: a token of the App's installation, for an hour, narrowed to one machine's
-repositories, its own list (`--repos`) where it has one, else `github_projects`, and never minted for a machine with
-neither, so that the list bounds what the machine's credential reaches. Its grant gets the App's ID and may sign by the
-App's key, `github_app_key`, which it never gets: the key holder signs the JWT itself (`sign.jwt`, RS256, its life and
-issuer fixed there), and the job, under an exclusive lock on the machine, finds the App's installation on the account
-`github_username` names and exchanges the JWT for the token with GitHub's two calls ([§16.7](7-vendors.md)), the
-repositories named in the request and the answer refused unless it names exactly those. It offers the token to gh on
-that machine by the renewal's step, under the method `auto`, the machine's base run registered first, and a failed
-delivery's next step is a mint now; a machine whose `github_auth` is off is given nothing, and nothing is signed. The
-token and the JWT are struck from the job's words. A later change to the list reaches the machine's credential at its
-next mint; the approval that change waits for under the opt-in is the approvals list's, not built yet. What calls the
-kind is the wiring's, as for the renewal: the machine, an hourly row for each machine under the opt-in, and the
-starter's grant; until then it refuses before anything is read (`tests/unit/test_control_github_app.py`).
+repositories, its own list (`--repos`) where it has one, else `github_projects`, less `github_projects_exclude` as
+layer 2's clones take it, and never minted for a machine left with none, so that the list bounds what the machine's
+credential reaches. Its grant gets the App's ID and may sign by the App's key, `github_app_key`, which it never gets:
+the key holder signs the JWT itself (`sign.jwt`, RS256, its life fixed there, its issuer the App's ID, which the job
+sends), and the job finds the App's installation on the account `github_username` names and exchanges the JWT for the
+token with GitHub's two calls ([§16.7](7-vendors.md)), the repositories named in the request and the answer refused
+unless it names exactly those. Both calls go to the App's own API, `github_app_api_url` (github.com's by default), a
+setting no agent may change, never to `github_projects_api_url`, which only lists. With no App kept, the App not
+installed on that account, or a repository the installation lacks, the job fails saying which, with its next step. It
+offers the token to gh on that machine by the renewal's step, under the method `auto`, the machine's base run
+registered first, and a failed delivery's next step is a mint now; a machine whose `github_auth` is off is given
+nothing, and nothing is signed. The token and the JWT are struck from the job's words. A mint holds a lock of its own,
+`github-app:<machine>`, exclusive of another mint for that machine alone, never the machine's: the renewal's delivery
+takes no lock on a machine either, and a deploy or a sign-in that holds the machine would refuse the mint at admission
+and leave its token to die. A later change to the list reaches the machine's credential at its next mint, and the
+earlier token lives out its hour, since no revoke endpoint is ever called; the approval that change waits for under the
+opt-in is the approvals list's, not built yet. What calls the kind is the wiring's, as for the renewal: the machine, a
+row for each machine under the opt-in every twenty minutes (`PERIOD`, a third of the token's hour, so that two refused
+or failed mints in a row still leave a live token), and the starter's grant; until then it refuses before anything is
+read (`tests/unit/test_control_github_app.py`).
 
 The audit trail is `lib/claude_vm/control/service/audit.py`. Every act the service admits or refuses, from the API or
 from the page, is one row of the store's `audit` table, written in the act's own transaction: a job admitted, refused or
