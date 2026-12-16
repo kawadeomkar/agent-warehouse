@@ -333,6 +333,7 @@ def parts(
         holder,
         jobs,
         keyfiles,
+        passkeys,
         schedule,
         signins,
     )
@@ -346,6 +347,11 @@ def parts(
     read = Unopened() if fleet is None else fleet
     keys = holder.Holder(opened, fault=_fault("key holder"))
     approving = approvals.Approvals(opened, trail.job, read.machines, name, fleet=read.approving)
+
+    async def revoke(device: str) -> bool:
+        return await admitted.revoke(device)
+
+    ceremonies = passkeys.Passkeys(opened, approving, trail.job, trail.act, revoke, keys.unlock, keys.sealed)
     starting = units(grants)
 
     async def fleet_machines() -> frozenset[str] | None:
@@ -393,11 +399,14 @@ def parts(
         status_read.shown(opened, status_read.Documents(folder)),
         *kinds,
         *approving.operations(made),
+        *ceremonies.operations(),
     )
     served = api.Api(release, operations, _fault("operation"), trail.refused)
     writer = keyfiles.Keyfiles(opened, send or keyfiles.written, read.editors, functools.partial(_left, trail))
     admitted = admission.Admission(served, opened, roles, writer, revoked=keys.revoked)
-    page = page_app.Page(name, served, admitted, made, keys, trail.act, guard.Whois(), fault=_fault("page"))
+    page = page_app.Page(
+        name, served, admitted, made, keys, trail.act, guard.Whois(), fault=_fault("page"), passkeys=ceremonies
+    )
     parted = (served, admitted, page, held, approving, listed, read, writer, watching)
     return Parts(opened, trail, keys, made, scheduler, record, *parted)
 

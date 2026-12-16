@@ -61,6 +61,14 @@ CREATE TABLE passkeys (
     added_at INTEGER NOT NULL,
     revoked_at INTEGER
 ) STRICT;
+CREATE TABLE enrolments (
+    digest BLOB PRIMARY KEY,
+    device INTEGER NOT NULL REFERENCES devices (id),
+    code TEXT NOT NULL,
+    attempts INTEGER NOT NULL CHECK (attempts >= 0),
+    made_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL
+) STRICT;
 CREATE TABLE approvals (
     id TEXT PRIMARY KEY,
     device INTEGER NOT NULL REFERENCES devices (id),

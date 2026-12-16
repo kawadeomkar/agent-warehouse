@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block main %}
+<div class="card">
+  {% if sealed %}
+  <h2>The store is locked</h2>
+  <p class="muted small">The controller restarted and the store did not open by itself. Nothing runs until it opens.</p>
+  <label class="field"><span>Passphrase</span><input type="password" id="passphrase" autocomplete="current-password"></label>
+  <div class="row end">
+    <button class="btn primary" type="button" id="go">Unlock (asks your passkey)</button>
+  </div>
+  <div class="cline"><code>aw control unlock</code><button class="copy" type="button" data-copy="aw control unlock">Copy</button></div>
+  <p class="warnline bad" id="said" role="alert" hidden></p>
+  <p class="okline" id="done" hidden>The store is open.</p>
+  {% else %}
+  <p class="okline">The store is open.</p>
+  {% endif %}
+</div>
+{% endblock %}

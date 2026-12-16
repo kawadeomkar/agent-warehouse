@@ -43,9 +43,13 @@ def ended() -> str:
 async def opened(store: Store, device: str, node: str, clock: Callable[[], int] = _now) -> str | None:
     """A new session of device from node, stored: its token, for the cookie; None where device is no device of that
     node not revoked."""
+    return await store.write(functools.partial(within, device, node, clock()))
+
+
+def within(device: str, node: str, now: int, connection: sqlite3.Connection) -> str | None:
+    """opened's session made in the transaction connection is in, at now."""
     token = secrets.token_urlsafe(32)
-    made = await store.write(functools.partial(_open, hashlib.sha256(token.encode()).digest(), device, node, clock()))
-    return token if made else None
+    return token if _open(hashlib.sha256(token.encode()).digest(), device, node, now, connection) else None
 
 
 async def closed(store: Store, token: str) -> None:

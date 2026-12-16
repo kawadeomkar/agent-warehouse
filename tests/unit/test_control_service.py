@@ -312,7 +312,7 @@ async def test_one_function_makes_and_joins_the_service_s_parts_on_one_store_and
             made = main.parts(opened, trail, NAME, "3.1.0")
             await trail.aclose()
     kinds = ["approval.approve", "approval.get", "approval.read", "health", "hello", "job.cancel", "job.follow"]
-    kinds += ["scheduler.kick"]
+    kinds += ["scheduler.kick", "device.revoke", "enrol.link"]
     kinds += [*names.JOB_KINDS, status_read.SHOWN]
     assert sorted(made.api.operations) == sorted(kinds)
     assert isinstance(made.fleet, main.Unopened) and made.watching == set()

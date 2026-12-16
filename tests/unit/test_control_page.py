@@ -609,7 +609,7 @@ def test_the_one_environment_escapes_every_value_and_refuses_an_undefined_one(tm
     (tmp_path / "plain.txt").write_text("{{ said }}")
     env = page_app.environment()
     assert env.autoescape is True and env.undefined is jinja2.StrictUndefined
-    rendered = env.get_template("base.html").render(title="<script>alert(1)</script>")
+    rendered = env.get_template("base.html").render(title="<script>alert(1)</script>", ceremony="signin")
     assert "<script>alert" not in rendered and "&lt;script&gt;alert(1)&lt;/script&gt;" in rendered
     assert page_app.environment(tmp_path).get_template("plain.txt").render(said="<b>") == "&lt;b&gt;"
     with pytest.raises(jinja2.UndefinedError):
@@ -657,8 +657,9 @@ def scanned(text: str) -> list[str]:
 
 def test_no_template_marks_a_value_safe_or_puts_one_in_a_script_style_or_url_position() -> None:
     templates = sorted(page_app.TEMPLATES.rglob("*"))
-    assert [path.name for path in templates] == ["base.html"]
-    assert {path.name: scanned(path.read_text()) for path in templates} == {"base.html": []}
+    shown = ["base.html", "enrol.html", "signin.html", "unlock.html"]
+    assert [path.name for path in templates] == shown
+    assert {path.name: scanned(path.read_text()) for path in templates} == dict.fromkeys(shown, [])
     bad = {
         "{{ said|safe }}": ["unescaped"],
         "{{ said | safe }}": ["unescaped"],

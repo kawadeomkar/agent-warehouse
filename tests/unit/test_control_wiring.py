@@ -37,7 +37,19 @@ from claude_vm.control.job import main as job
 from claude_vm.control.job import units as job_units
 from claude_vm.control.keys import service as keys
 from claude_vm.control.names import Role
-from claude_vm.control.service import admission, api, approvals, audit, jobs, keyfiles, main, schedule, signins, store
+from claude_vm.control.service import (
+    admission,
+    api,
+    approvals,
+    audit,
+    jobs,
+    keyfiles,
+    main,
+    passkeys,
+    schedule,
+    signins,
+    store,
+)
 from claude_vm.control.service.starter import Grants
 
 NAME = "control.stand-in.ts.net"
@@ -74,6 +86,8 @@ OPERATIONS = sorted(
         signins.START,
         signins.COMPLETE,
         status_read.SHOWN,
+        passkeys.LINK,
+        passkeys.REVOKE,
         *names.JOB_KINDS,
     }
 )

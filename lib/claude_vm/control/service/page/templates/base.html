@@ -2,11 +2,13 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>{{ title }} · agent-warehouse</title>
+<link rel="stylesheet" href="/static/page.css">
+<script type="module" src="/static/ceremony.js"></script>
 </head>
-<body>
-<main>
+<body data-ceremony="{{ ceremony }}">
+<main class="main bare">
 {% block main %}{% endblock %}
 </main>
 </body>
