@@ -24,7 +24,7 @@ import pytest
 from test_control_job import _handed, _serving
 
 from claude_vm.control import names
-from claude_vm.control.job import github, images, status_read
+from claude_vm.control.job import github, github_app, images, status_read
 from claude_vm.control.job import main as job
 from claude_vm.control.keys import service as keys
 from claude_vm.control.names import Role
@@ -34,6 +34,7 @@ from claude_vm.control.service.starter import Grants
 NAME = "control.stand-in.ts.net"
 RELEASE = "3.1.0"
 IDENTITY = "f" * 40
+OTHER = "f" * 39 + "e"
 WAITS = 20.0
 STEP = 0.01
 HELD = {
@@ -455,24 +456,23 @@ async def test_the_rows_are_put_where_missing_a_machine_gone_from_the_opt_in_los
     tmp_path: Path, short: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The start puts the status read's, the renewal's, each host's build, the collection's and each minted machine's
-    rows, due now; a second start puts none, their due times kept; a machine gone from the opt-in loses its row, and a
-    fleet unread changes none. The repair the newest build of a host said is on the attention list."""
+    rows, due now, two machines alike but for their last letter each its own; a second start puts none, their due times
+    kept; a machine gone from the opt-in loses its row, and a fleet unread changes none. The repair the newest build of
+    a host said is on the attention list."""
     fleet = Fleet()
     fleet.listed = fleet.minting = None
     units = Units(short, Keyholder(), job.WORK)
     async with _service(tmp_path, short, units, fleet, monkeypatch) as made:
         none = await main.rows(made)
-        fleet.listed, fleet.minting = ["lab"], [IDENTITY]
+        fleet.listed, fleet.minting = ["lab"], [IDENTITY, OTHER]
         first = await main.rows(made)
         again = await main.rows(made)
         fleet.minting = None
         unread = await main.rows(made)
-        named = await made.store.read(schedule.named)
+        named = await _schedules(made)
         fleet.minting = []
         gone = await main.rows(made)
-        kept = await made.store.read(
-            lambda connection: connection.execute("SELECT name, operation, arguments, period FROM schedules").fetchall()
-        )
+        kept = await _schedules(made)
         ident = "0000000000000001"
         due = made.scheduler.clock()
         request = schedule.request_id(images.build_row("lab"), due)
@@ -487,9 +487,15 @@ async def test_the_rows_are_put_where_missing_a_machine_gone_from_the_opt_in_los
         (tmp_path / "jobs" / ident).mkdir()
         (tmp_path / "jobs" / ident / jobs.EVENTS).write_text(json.dumps({"seq": 1, **repair}) + "\n")
         listed = await made.attention.items()
-    mint = main.mint_row(IDENTITY)
-    assert sorted(first) == sorted([status_read.ROW, github.ROW, images.build_row("lab"), images.COLLECT_ROW, mint])
-    assert none == again == unread == gone == [] and mint in named
+    mint, other = main.mint_row(IDENTITY), main.mint_row(OTHER)
+    rows = [status_read.ROW, github.ROW, images.build_row("lab"), images.COLLECT_ROW, mint, other]
+    assert sorted(first) == sorted(rows)
+    assert none == again == unread == gone == []
+    minted = [
+        (row, names.MINT_GITHUB, f'{{"machine":"{one}"}}', github_app.PERIOD)
+        for row, one in ((mint, IDENTITY), (other, OTHER))
+    ]
+    assert sorted(set(named) - set(kept)) == sorted(minted)
     assert sorted(kept) == sorted(
         [
             (status_read.ROW, names.READ_STATUS, "{}", status_read.PERIOD),
@@ -498,6 +504,12 @@ async def test_the_rows_are_put_where_missing_a_machine_gone_from_the_opt_in_los
             (images.COLLECT_ROW, names.COLLECT_IMAGES, "{}", images.HOUR),
         ]
     )
-    assert len(mint) <= 32 and mint.startswith(main.MINT_ROW)
+    assert len(mint) <= 32 and mint.startswith(main.MINT_ROW) and mint != other
     repairs = [(item.machine, item.line["command"]) for item in listed if item.kind == images.REPAIR]
     assert repairs == [("lab", "aw x")]
+
+
+async def _schedules(made: main.Parts) -> list[tuple[str, str, str, int]]:
+    return await made.store.read(
+        lambda connection: connection.execute("SELECT name, operation, arguments, period FROM schedules").fetchall()
+    )
