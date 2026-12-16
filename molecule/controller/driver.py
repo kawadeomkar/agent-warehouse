@@ -5,7 +5,8 @@ prepare.yml runs `driver.py release <container>`: a release of this checkout amo
 alone (its lib/, its signers file, and an environment of this checkout's interpreter with the packages the add-on's
 programs import), and the agents' bridge. side_effect.yml runs `driver.py stop` and `driver.py resume` around a run
 that stops. verify.yml runs `driver.py verify <container>`: one line of JSON, the cases that failed among it, and exit 0
-only where none did. Its last case updates twice, each time to a release it signs in a repository there, which the
+only where none did. Its job case asks the service for a deploy through the bridge under its unit as installed. Its
+last case updates twice, each time to a release it signs in a repository there, which the
 updater fetches and builds itself (uv's own from PyPI, the interpreter this checkout's), a job started at the first
 switch refused as a busy controller, then once to one whose install adds a file, which the updater refuses.
 """
@@ -30,9 +31,10 @@ from claude_vm.control import install, names
 from claude_vm.control.client import jump as client_jump
 from claude_vm.control.client import state as client_state
 from claude_vm.control.keys.service import STATUS
-from claude_vm.control.service import api, keyfiles
+from claude_vm.control.service import api, jobs, keyfiles
 from claude_vm.control.service import store as service_store
 from claude_vm.control.updater import updater
+from claude_vm.runs import job as runs
 
 RELEASE = "0.0.0-scenario"
 NAME = "control.scenario.invalid"
@@ -612,6 +614,126 @@ def services(container: str, failed: list[str]) -> dict[str, object]:
     return {"killed": killed, "limited": limited}
 
 
+# L17c (X30's B0): a job asked of the service through the bridge, under its unit as the role installs it
+LAPTOP = "scenario_laptop"
+HOST = "scenario-host"
+FLEET_HOOK = ("scenario_fleet.py", "scenario-fleet.pth")
+FLEET = (
+    "import runpy, sys\n"
+    "SERVICE = 'claude_vm.control.service.main'\n"
+    "_run = runpy._run_module_as_main\n\n\n"
+    "def _fleet(name, alter_argv=True):\n"
+    "    if name != SERVICE:\n"
+    "        return _run(name, alter_argv)\n"
+    "    from claude_vm.control.service import approvals, main\n\n"
+    "    class Fleet(main.Unopened):\n"
+    "        async def hosts(self):\n"
+    f"            return ({HOST!r},)\n\n"
+    "        async def approving(self):\n"
+    "            return approvals.Fleet(False, frozenset())\n\n"
+    "    main.Unopened = Fleet\n"
+    "    sys.exit(main.main())\n\n\n"
+    "runpy._run_module_as_main = _fleet\n"
+)
+DEVICE_ROW = (
+    "import base64, hashlib, sqlite3, sys, time\n"
+    "from claude_vm.control.service import store\n"
+    "name, key, put = sys.argv[1], sys.argv[2], sys.argv[3] == 'put'\n"
+    "blob = base64.b64decode(key.split()[1])\n"
+    "found = 'SHA256:' + base64.b64encode(hashlib.sha256(blob).digest()).decode().rstrip('=')\n"
+    "with sqlite3.connect(store.PATH, timeout=30) as connection:\n"
+    "    if put:\n"
+    "        connection.execute(\n"
+    "            'INSERT INTO devices (name, kind, public_key, fingerprint, added_at) VALUES (?, ?, ?, ?, ?)',\n"
+    "            (name, 'computer', key, found, int(time.time())),\n"
+    "        )\n"
+    "    else:\n"
+    "        connection.execute('UPDATE devices SET revoked_at = ? WHERE name = ?', (int(time.time()), name))\n"
+    "        connection.execute('DELETE FROM schedules WHERE job IS NULL')\n"
+)
+SESSION = (
+    "import json, subprocess, sys\n"
+    "key, account, asked = sys.argv[1], sys.argv[2], json.loads(sys.argv[3])\n"
+    "argv = ['timeout', '240', 'ssh', '-T', '-i', key, '-o', 'BatchMode=yes', '-o', 'IdentitiesOnly=yes',\n"
+    "        '-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=/dev/null', '-o', 'LogLevel=ERROR',\n"
+    "        f'{account}@127.0.0.1', 'api']\n"
+    "child = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)\n"
+    "said = {}\n\n\n"
+    "def asking(ident, method, params, until):\n"
+    "    child.stdin.write(json.dumps({'jsonrpc': '2.0', 'id': ident, 'method': method, 'params': params}) + '\\n')\n"
+    "    child.stdin.flush()\n"
+    "    for line in child.stdout:\n"
+    "        found = json.loads(line)\n"
+    "        if until(found):\n"
+    "            return found\n"
+    "    return {}\n\n\n"
+    "said['hello'] = asking(1, 'hello', {}, lambda found: found.get('id') == 1)\n"
+    "said['deploy'] = asking(2, 'deploy', asked, lambda found: found.get('id') == 2)\n"
+    "job = (said['deploy'].get('result') or {}).get('id')\n"
+    "if job:\n"
+    "    said['ended'] = asking(3, 'job.follow', {'id': job}, lambda found: found.get('method') == 'job.ended')\n"
+    "child.stdin.close()\n"
+    "child.wait(timeout=30)\n"
+    "print(json.dumps(said))\n"
+)
+
+
+def _json(text: str) -> dict[str, object]:
+    try:
+        found = json.loads(text) if text else {}
+    except ValueError:
+        return {"unread": text}
+    return found if isinstance(found, dict) else {"unread": text}
+
+
+def _restarted(container: str) -> str:
+    sockets = f"{names.API_SOCKET_UNIT} {names.PAGE_SOCKET_UNIT}"
+    sh(container, f"systemctl reset-failed {names.SERVICE_UNIT} {sockets}; systemctl restart {names.SERVICE_UNIT}")
+    return _wait(container, f"systemctl is-active {names.SERVICE_UNIT}", "active")
+
+
+def job(container: str, failed: list[str]) -> dict[str, object]:
+    """L17c, X30's B0: a computer's device asks the service for a deploy through the bridge, the service under its
+    unit as the role installs it (no drop-in, RestrictSUIDSGID= whole), its fleet alone stood in by a hook of the
+    release's site-packages, as no card opens it yet (L18c, L19); the job is admitted, its folder made, its unit started
+    and its grant redeemed, and it ends failed with its exit record, no host being opened for a run from a job."""
+    python = install.python(RELEASE)
+    public = " ".join(docker(container, "cat", f"{KEY}.pub").split()[:2])
+    site = docker(container, python, "-I", "-c", "import sysconfig; print(sysconfig.get_path('purelib'))")
+    hooks = [f"{site}/{name}" for name in FLEET_HOOK]
+    docker(container, python, "-I", "-c", DEVICE_ROW, LAPTOP, public, "put", user=names.SERVICE)
+    docker(container, "sh", "-c", f"cat > {hooks[0]}", given=FLEET.encode())
+    docker(container, "sh", "-c", f"cat > {hooks[1]}", given=b"import scenario_fleet\n")
+    said: dict[str, object] = {}
+    try:
+        if (active := _restarted(container)) != "active":
+            failed.append(f"the service with the fleet stood in: {active}")
+        shown = sh(container, f"systemctl show {names.SERVICE_UNIT} -p DropInPaths -p RestrictSUIDSGID")
+        if set(shown.splitlines()) != {"RestrictSUIDSGID=yes", "DropInPaths="}:
+            failed.append(f"the service's unit is not as the role installs it: {shown}")
+        asked = json.dumps({"names": ["scenario-vm"], "request_id": "l17c-scenario"})
+        session = ("python3", "-I", "-c", SESSION, KEY, names.BRIDGE, asked)
+        said = _json(docker(container, *session, check=False, seconds=300))
+        started = (said.get("deploy") or {}).get("result") or {}
+        ended = (said.get("ended") or {}).get("params") or {}
+        if started.get("state") != "running" or ended.get("state") != "failed":
+            failed.append(f"the job asked of the service did not run to its end: {said}")
+        folder = f"{names.JOBS_STATE}/{started.get('id')}"
+        held = {"folder": _stat(container, folder), "inputs": _stat(container, f"{folder}/{jobs.INPUTS}")}
+        if held != {"folder": f"{names.SERVICE} {names.JOB} 1770", "inputs": f"{names.SERVICE} {names.JOB} 640"}:
+            failed.append(f"the job's folder and inputs: {held}")
+        record = _json(docker(container, "cat", f"{folder}/{runs.RECORD}", check=False))
+        if record.get("outcome") != "failed" or "no host is opened" not in str(record.get("why")):
+            failed.append(f"the job's exit record: {record}")
+        said |= held | {"record": record}
+    finally:
+        sh(container, f"rm -f {' '.join(hooks)} {site}/__pycache__/scenario_fleet.*")
+        docker(container, python, "-I", "-c", DEVICE_ROW, LAPTOP, public, "gone", user=names.SERVICE, check=False)
+        if (active := _restarted(container)) != "active":
+            failed.append(f"the service as shipped, after the job: {active}")
+    return said
+
+
 def _recorded(container: str, tag: str) -> None:
     """tag's release record, as the updater writes one last: ORIGIN its repository, its store's path and format this
     checkout's."""
@@ -763,6 +885,7 @@ def verify(container: str) -> dict[str, object]:
     said |= {"jump": jump(container, failed)}
     refusals(container, failed)
     said |= services(container, failed)
+    said |= {"job": job(container, failed)}
     said |= updates(container, failed)
     journal = ""
     if failed:

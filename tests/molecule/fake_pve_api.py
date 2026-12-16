@@ -701,10 +701,12 @@ SEAL_SINCE = {}
 # What a VM's agent reports of its network cards in place of agent_interfaces(), by VMID: the agent runs inside the VM,
 # so its root chooses what it says. PUT /api2/json/fake/agent-answer?vmid=&result=<JSON>, and with no result, as before.
 AGENT_ANSWER = {}
-# The files a VM's agent reads to file-read, by VMID and path (PUT /api2/json/fake/agent-file?vmid=&file=&content=);
-# every VM's agent reads a host key of its own at HOST_KEY until a fixture gives another (card L18).
+# The files a VM's agent reads to file-read, by VMID and path (PUT /api2/json/fake/agent-file?vmid=&file=&content=, or
+# &gone=1 for none); every VM's agent reads a host key of its own at HOST_KEY and cloud-init's BOOT_FINISHED (card L18).
 AGENT_FILES = {}
 HOST_KEY = "/etc/ssh/ssh_host_ed25519_key.pub"
+BOOT_FINISHED = "/var/lib/cloud/instance/boot-finished"
+BOOTED = "12.34 - Wed, 16 Dec 2026 12:00:00 +0000 - v. 25.1\n"
 NO_FILE = "can't open file - No such file or directory"
 
 
@@ -2371,7 +2373,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._reply(200, dict(AGENT_READY))
         if parts[:2] == ["fake", "agent-file"] and method == "PUT":
             # Not a PVE endpoint: what a VM's agent reads at a path, as its root makes it say (card L18).
-            AGENT_FILES.setdefault(int(params["vmid"]), {})[params["file"]] = params.get("content", "")
+            given = None if params.get("gone") else params.get("content", "")
+            AGENT_FILES.setdefault(int(params["vmid"]), {})[params["file"]] = given
             return self._reply(200, None)
         if parts[:2] == ["fake", "agent-answer"] and method == "PUT":
             # Not a PVE endpoint: what a VM's agent reports of its network cards, as its root makes it say.
@@ -2890,21 +2893,17 @@ class Handler(BaseHTTPRequestHandler):
                 return DIGEST_REFUSED if digest is not None and digest != config_digest(vm["config"]) else ""
 
             return self._reply(200, self._task("resize", vmid, resized, found))
-        if sub == ["agent", "ping"] and method == "POST":
+        if sub == ["agent", "file-read"] and method == "GET":
             # As network-get-interfaces: the agent answers from its poll after AGENT_READY's.
             if refused := agent_refusal(vm):
                 return self._reply(AGENT_REFUSED_STATUS, None, refused)
             AGENT_CALLS[vmid] = AGENT_CALLS.get(vmid, 0) + 1
             if AGENT_CALLS[vmid] <= AGENT_READY["after"]:
                 return self._reply(AGENT_REFUSED_STATUS, None, AGENT_NOT_RUNNING)
-            return self._reply(200, None)
-        if sub == ["agent", "file-read"] and method == "GET":
-            if refused := agent_refusal(vm):
-                return self._reply(AGENT_REFUSED_STATUS, None, refused)
-            files = {HOST_KEY: host_key(vmid), **AGENT_FILES.get(vmid, {})}
-            if params.get("file") not in files:
+            files = {HOST_KEY: host_key(vmid), BOOT_FINISHED: BOOTED, **AGENT_FILES.get(vmid, {})}
+            content = files.get(params.get("file"))
+            if content is None:
                 return self._reply(AGENT_REFUSED_STATUS, None, NO_FILE)
-            content = files[params["file"]]
             return self._reply(200, {"content": content, "bytes-read": len(content.encode())})
         if sub == ["agent", "network-get-interfaces"] and method == "GET":
             if refused := agent_refusal(vm):

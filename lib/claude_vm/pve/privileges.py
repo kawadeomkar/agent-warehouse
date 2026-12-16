@@ -22,7 +22,8 @@ says where Proxmox checks it:
 The administrator's calls (ACCESS_CALLS, card B14) are rows of their own, on kinds of their own (ACCESS_KINDS: /access,
 a realm, a user, a pool by its poolid, an entry's own path), apart from CALLS: needed() reads none of them, and no row
 of theirs is one init grants. The control VM's calls (CONTROL_CALLS, card L18, pve/outside.py) are the administrator's
-too, on the one VM no pool holds: rows apart from ROWS, which needed() and the fake's enforcement never read.
+too, on the one VM no pool holds: rows apart from ROWS, which needed() and the fake's enforcement never read, and which
+control checks the administrator holds on / before it asks anything more (control/bootstrap.py's lacking).
 
 Where Proxmox takes either of two privileges, or either of two paths, the row says so: its privilege, or its kind, is
 then a tuple of the alternatives, any of which suffices (a node's storages take Datastore.Audit or
@@ -282,10 +283,26 @@ SEED_ROUTE = (
 CONTROL_CALLS = (
     Call("clone", "POST", CLONE, "VM.Clone", "vm"),
     Call("clone", "POST", CLONE, "VM.Allocate", "new"),
+    Call("clone", "POST", CLONE, "Datastore.AllocateSpace", "storage"),
+    Call("clone", "POST", CLONE, "SDN.Use", "bridge"),
     Call("configure", "PUT", CONFIG, CONFIG_ANY, "vm"),
+    Call("configure", "PUT", CONFIG, "VM.Config.Options", "vm", ("onboot", "protection", "agent")),
+    Call("configure", "PUT", CONFIG, "VM.Config.Cloudinit", "vm", ("ciuser", "sshkeys", "ipconfig0")),
+    Call("configure", "PUT", CONFIG, ("VM.Config.Cloudinit", "VM.Config.Network"), "vm", ("nameserver",)),
+    Call("configure", "PUT", CONFIG, "VM.Config.CPU", "vm", ("cores",)),
+    Call("configure", "PUT", CONFIG, "VM.Config.Memory", "vm", ("memory",)),
+    Call("configure", "PUT", CONFIG, "VM.Config.Disk", "vm", ("tpmstate0",)),
+    Call("configure", "PUT", CONFIG, "Datastore.AllocateSpace", "storage", ("tpmstate0",)),
+    Call("resize", "PUT", "/nodes/{node}/qemu/{vmid}/resize", "VM.Config.Disk", "vm"),
+    Call("resize", "PUT", "/nodes/{node}/qemu/{vmid}/resize", "Datastore.AllocateSpace", "storage"),
     Call("start", "POST", "/nodes/{node}/qemu/{vmid}/status/start", "VM.PowerMgmt", "vm"),
-    Call("ping", "POST", "/nodes/{node}/qemu/{vmid}/agent/ping", AGENT, "vm"),
-    Call("read_file", "GET", "/nodes/{node}/qemu/{vmid}/agent/file-read", "VM.GuestAgent.FileRead", "vm"),
+    Call(
+        "read_file",
+        "GET",
+        "/nodes/{node}/qemu/{vmid}/agent/file-read",
+        ("VM.GuestAgent.FileRead", "VM.GuestAgent.Unrestricted"),
+        "vm",
+    ),
 )
 ENGINE_ROWS = (*CALLS, *STORAGE_CALLS)
 ROWS = (*CALLS, *ACCESS_CALLS, *STORAGE_CALLS)

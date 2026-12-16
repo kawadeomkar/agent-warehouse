@@ -364,7 +364,7 @@ def test_detach_is_on_exactly_the_verbs_whose_run_is_a_job(monkeypatch) -> None:
     # The parser alone: code with no VM breaks a rule between options (code.1).
     monkeypatch.setattr(rules, "run", lambda codes, values: None)
     for verb in VERBS.values():
-        if verb.changes:
+        if verb.changes and verb.detach:
             assert parse.read([verb.name, "--detach"]).values == {"detach": True}, verb.name
         else:
             assert _refused([verb.name, "--detach"]) == checks.no_option(verb.name, "--detach")

@@ -61,6 +61,13 @@ UPDATER_LOST: Final = (
     "error: the controller {controller} asked its updater, and its answer was lost: what it did is not known here"
 )
 ONE: Final = "error: control takes one of unlock, --add-device, --update and --reboot at a time: nothing was asked"
+# §16.11
+MAKING: Final = ("address", "gateway", "nameserver", "name", "no_tpm")
+MADE: Final = (
+    "error: this fleet's controller {controller} is made already, and control makes a control VM only at a computer"
+    " whose fleet names none: nothing was asked"
+)
+RETIRING: Final = "error: control --retire is not built yet (card L25): nothing was asked"
 WAITS: Final = "Approval {approval} waits for a person on the controller {controller}'s page. Ctrl-C stops waiting."
 LEFT: Final = "Stopped waiting: nothing was done, and approval {approval} expires unsigned."
 LEFT_SIGNED: Final = "Stopped waiting: nothing was done, and approval {approval} expires unrun."
@@ -147,9 +154,16 @@ def asked(
     out: IO[str] | None = None,
     err: IO[str] | None = None,
 ) -> int:
-    """control's word in values asked of controller, each line said on out or err: its exit status."""
+    """control's word in values asked of controller, each line said on out or err: its exit status. The bootstrap's
+    options (control/bootstrap.py's, MAKING) are refused here, the fleet's controller being made already."""
     out, err = out or sys.stdout, err or sys.stderr
     named = {"controller": controller.controller}
+    if values.get("retire") is True:
+        print(RETIRING, file=err)
+        return EXITS["refused"]
+    if any(values.get(name) not in (None, False, "") for name in MAKING):
+        print(MADE.format(**named), file=err)
+        return EXITS["refused"]
     given = [name for name in FIELDS if values.get(name) not in (None, False, "")]
     if len(given) != 1:
         print(ONE.format(**named), file=err)
@@ -199,7 +213,8 @@ def asked(
 
 
 def computer(run: object, **values: object) -> int:
-    """control at a computer whose fleet's record names no controller: refused, with nothing asked."""
+    """control's later words at a computer whose fleet's record names no controller, which control/bootstrap.py's
+    handler hands here: refused, with nothing asked."""
     print(AT_A_COMPUTER, file=sys.stderr)
     return EXITS["refused"]
 

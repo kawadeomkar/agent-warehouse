@@ -7,6 +7,7 @@ scenario's (molecule/controller/)."""
 
 from __future__ import annotations
 
+import ast
 import hashlib
 import inspect
 import json
@@ -15,6 +16,7 @@ import re
 import shlex
 import shutil
 import socket
+import stat
 import subprocess
 import sys
 import sysconfig
@@ -40,6 +42,8 @@ RELEASE = "1.2.3"
 NAME = "control.tailnet.ts.net"
 UNITS = install.units(RELEASE, NAME, 255)
 TASKS = REPO / "roles" / "controller" / "tasks" / "main.yml"
+MODE_CALLS = frozenset({"chmod", "fchmod", "lchmod", "mkdir", "makedirs", "open", "mknod", "mkfifo"})
+SET_ID = stat.S_ISUID | stat.S_ISGID
 
 
 def _lines(text: str) -> list[str]:
@@ -118,6 +122,40 @@ def test_no_unit_sets_what_systemd_259_ignores_or_names_an_instance_s_spelling()
     every = "".join(UNITS.values())
     assert "CPUAccounting=" not in every
     assert re.search(r"@0-", every) is None
+
+
+def _set_id(node: ast.AST, constants: dict[str, object]) -> bool:
+    if isinstance(node, ast.Attribute | ast.Name):
+        named = node.attr if isinstance(node, ast.Attribute) else node.id
+        value = constants.get(named) if isinstance(node, ast.Name) else None
+        return named in {"S_ISUID", "S_ISGID"} or isinstance(value, int) and bool(value & SET_ID)
+    return isinstance(node, ast.Constant) and type(node.value) is int and bool(node.value & SET_ID)
+
+
+def test_no_write_of_the_controller_s_programs_asks_a_setuid_or_setgid_mode() -> None:
+    """The service's and the jobs' units take RestrictSUIDSGID=yes, whose filter refuses any make or set of a setuid
+    or setgid mode with EPERM: X30's B0, every job lost at its launch to the service's chmod keeping the jobs' folder's
+    setgid bit (card L17c; tests/unit/test_control_jobs.py holds the folder's group, the controller scenario a job
+    started through the service under its unit as installed)."""
+    assert {"RestrictSUIDSGID=yes"} <= set(_lines(UNITS[names.SERVICE_UNIT])) & set(_lines(UNITS[names.JOB_UNIT]))
+    asked: list[str] = []
+    for path in sorted((REPO / "lib" / "claude_vm" / "control").rglob("*.py")):
+        tree = ast.parse(path.read_text(), str(path))
+        constants = {
+            node.target.id: node.value.value
+            for node in tree.body
+            if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name)
+            if isinstance(node.value, ast.Constant)
+        }
+        for call in ast.walk(tree):
+            if not isinstance(call, ast.Call):
+                continue
+            func = call.func
+            name = func.attr if isinstance(func, ast.Attribute) else func.id if isinstance(func, ast.Name) else ""
+            given = [*call.args, *(keyword.value for keyword in call.keywords)]
+            if name in MODE_CALLS and any(_set_id(node, constants) for arg in given for node in ast.walk(arg)):
+                asked.append(f"{path.relative_to(REPO)}:{call.lineno}")
+    assert asked == []
 
 
 def test_a_job_s_unit_hides_the_other_jobs_processes_from_systemd_257_on() -> None:

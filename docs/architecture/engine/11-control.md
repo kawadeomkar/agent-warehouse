@@ -351,9 +351,11 @@ save waiting, the word `control sync` wired with the `control` command's words, 
 (`tests/unit/test_control_saves.py`).
 
 **`control`'s later words at a client.** `remote.py` hands `control` to `client/control.py`, one word at a time; the
-verb's row (`schema/words.py`, with the fleet's lock) gives `unlock` and the fields `add_device`, `update` and `reboot`,
-and at a computer whose fleet's record names no controller it is refused with nothing asked (L18 adds the bare
-`control`, the bootstrap). `unlock` reads the passphrase at standard input's terminal with its echo off
+verb's row (`schema/words.py`, with the fleet's lock, one row with L18's bootstrap below) gives `unlock` and the
+fields `add_device`, `update` and `reboot`; at a computer whose fleet's record names no controller the row's handler,
+`bootstrap.py`'s, hands them to `computer`, which refuses them with nothing asked, and at a client the bootstrap's
+options (`MAKING`) are refused as the controller made already, and `--retire` as L25's, before anything is asked of it
+(`tests/unit/test_control_bootstrap.py`). `unlock` reads the passphrase at standard input's terminal with its echo off
 (`fleet/vault_verb.py`'s read), refuses with nothing sent where there is no terminal or nothing was typed, and hands it
 to the key holder's `unlock` of the slot `passphrase` on the bridge's `input` channel, on the client's master: the
 passphrase is only ever on `ssh`'s standard input, never in an argument, a line said, an event or a file
@@ -401,18 +403,35 @@ answer is lost or another's, it keeps the key and says where, and how to revoke 
 
 **The control VM made: `bootstrap.py`** (card L18, its first part). `aw control --address <ip>/<prefix> --gateway <ip>`,
 at a computer whose fleet names no controller, makes the control VM (`names.CONTROL_VM` unless `--name`) on the current
-host's `proxmox_node`, a full clone of the base template (`proxmox_template_vmid`, refused unless it is a template), in
-no pool, so that no verb of the fleet's ever counts, changes or destroys it (`pve/outside.py`'s calls, [§16.5](5-pve.md#165-pve--the-typed-proxmox-client-and-the-one-table-of-privileges)). Its
-values are held to their forms before anything is asked; a run without a terminal asks nothing. Under the fleet's lock
-the administrator logs in as `init` asks one (`engine/init_api.py`'s `_signed_in`), the plan is said with the VMID it
-takes, and only a `yes` goes on. Each step reads what is there first, so a run that stopped anywhere is run again: the
-VMID is filed in the client's state folder (`bootstrap.json`, 0600, in `controller/`, 0700) before the clone, and a run
-again takes it, refusing where it holds another VM, a template or a pool's member; the configuration is written only
-where it lacks the plan's (the static `ipconfig0`, so no DHCP answer re-points it, `nameserver`, the bootstrap account
-`names.BOOTSTRAP` with a key made here, `onboot`, `protection`, the guest agent, `backup=0` on its disk, since a backup
-would carry the store, and a `tpmstate0` volume on `proxmox_storage` unless `--no-tpm`); it is started where it does
-not run; its agent is pinged every 2 s for 300 s at most; and its ed25519 host key is read through the agent
-(`/etc/ssh/ssh_host_ed25519_key.pub`) and pinned in the state folder's `known_hosts` by its address, another key there
+host's `proxmox_node`, a full clone of the base template (`proxmox_template_vmid`, refused before the `yes` unless it
+is a template), in no pool, so that no verb of the fleet's ever counts, changes or destroys it (`pve/outside.py`'s calls, [§16.5](5-pve.md#165-pve--the-typed-proxmox-client-and-the-one-table-of-privileges)). Its
+values are held to their forms before anything is asked (an IPv4 address, a name Proxmox takes); a run without a
+terminal asks nothing, and `control` offers no `--detach` (`Verb.detach`: a job that asks at the terminal it was
+typed at), its row a job's (`changes`) for the bootstrap's run. Under the fleet's lock the administrator
+logs in as `init` asks one (`engine/init_api.py`'s `signed_in`, its refusal said), its privileges are checked on `/`
+against `CONTROL_CALLS`, the plan is said with the VMID it takes, and only a `yes` goes on. Each step reads what is
+there first, so a run that stopped anywhere is run again, and each is said as it is done: after the `yes` and before the
+clone, the VMID and the plan (its host, name, node, address, gateway, name server and TPM) are filed in the client's
+state folder (`bootstrap.json`, 0600, in `controller/`, 0700) with a random mark the clone's `POST` writes into its
+notes, as `create` ties a clone to its job ([§16.4](4-engine.md#164-engine--the-workflows-one-module-a-verb)), and a
+run again giving another plan, at another host too, is refused before anything is written. A run again judges the
+guest at that VMID by its own configuration, never the listing's lagging name: a clone's lock is a clone under way,
+waited out as `create` waits, 600 s at most, the run's stop heeded and the listing's lag of 15 s waited after the
+clone's `Exists`. A VM whose notes carry the mark is the control VM, whatever its name; any guest at a VMID this run
+filed itself, a container, and a VM with neither the mark nor the plan's name are another's: nothing of it is changed,
+the record is given up and said so, and the next run plans a free VMID. One named as the plan but on another node, in
+a pool, a template or unmarked, and one whose node does not give its configuration, is refused, the record kept. The
+configuration is written only where it lacks
+the plan's (the static `ipconfig0`, so no DHCP answer re-points it, `nameserver`, the bootstrap account
+`names.BOOTSTRAP` with a key made here, `onboot`, `protection`, the guest agent, `backup=0` on every disk, since a
+backup would carry the store, a `tpmstate0` volume on `proxmox_storage` unless `--no-tpm`, and `SIZE`'s cores and
+memory, X17's trial size of 2 cores and 4 GiB, where it has fewer); its disk `proxmox_vm_disk` is grown to `SIZE`'s
+16 GiB before its first start; it is started where it does not run; cloud-init's
+`/var/lib/cloud/instance/boot-finished` is read through the agent every 2 s for 300 s at most, as `pve/agent.py` waits
+(Proxmox's refusal, a read out of time and a connection refused or reset are "not yet", a VM not running is not
+waited on); and only then is its
+ed25519 host key read through the agent (`/etc/ssh/ssh_host_ed25519_key.pub`) and pinned in the state folder's
+`known_hosts` by its address, another key there
 refused. The administrator's credential - the password, the one-time code, the ticket and its CSRF value - is held in
 memory for the run alone: nothing written to the control VM's configuration, which cloud-init hands it, nor to the state
 folder holds it (`tests/unit/test_control_bootstrap.py`). The controller's install from its release's signed tag, and
@@ -458,8 +477,9 @@ stopped between the two) is a busy controller too: the job alive no longer at on
 free for the start asked again. The job makes every write of its own (its record, its events) through that
 descriptor. A descriptor opened in the service's mount namespace is bound by no mount of the unit's, so `..` from it
 reaches the jobs' folder: that folder gives the jobs' group nothing (`aw-service:aw-job` 2700, setgid so each job's
-folder is still the group's, and the service in that group so that its chmod of a job's folder keeps the folder's setgid
-and what it makes there is the group's), and the starter hands no folder from a jobs' folder of another mode. So no job
+folder is made the group's; the service's chmod of a job's folder, sticky and 1770 whatever the umask, sets no setgid
+bit, which its unit's `RestrictSUIDSGID=` refuses, and the service, in that group, gives the group what it makes there),
+and the starter hands no folder from a jobs' folder of another mode. So no job
 reaches another's folder, by path or through its descriptor; and since each job is undumpable from its first step, which
 makes its `/proc/<pid>/fd` root's, neither another job nor a child of its own lists its descriptors. Only then does the
 starter open the grant the job's admitted method and arguments ask (the `jobs` row's, never a file a job can write) at

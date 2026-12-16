@@ -302,7 +302,7 @@ def test_a_cancel_while_the_login_waits_closes_the_client_the_login_gives(monkey
 
     async def cancel() -> None:
         asking = _Person(_session_login(""))
-        task = asyncio.ensure_future(init_api._signed_in(asking, "https://127.0.0.1:9", pin.kept(None), None, "pve"))
+        task = asyncio.ensure_future(init_api.signed_in(asking, "https://127.0.0.1:9", pin.kept(None), None, "pve"))
         while not (started.is_set() or task.done()):
             await asyncio.sleep(0.01)
         assert started.is_set() and not task.done()

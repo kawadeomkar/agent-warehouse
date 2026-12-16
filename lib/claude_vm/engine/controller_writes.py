@@ -330,12 +330,17 @@ ROWS: tuple[Row, ...] = (
             " with its `.pub`, and `known_hosts`"
         ),
         what=(
-            "what `aw control` makes the control VM with: the VMID it took, the key its bootstrap account takes, and"
-            " the control VM's host key, pinned; at 0600 in a folder of the account's alone"
+            "what `aw control` makes the control VM with: the VMID it took, with the plan it took it for (the host,"
+            " node, name, address, gateway, name server and TPM) and the mark its clone's notes carry, the key its"
+            " bootstrap account takes, and the control VM's host key, pinned; at 0600 in a folder of the account's"
+            " alone"
         ),
         writer="`aw control` at a computer whose fleet names no controller (control/bootstrap.py)",
         when="each `aw control` before its hand-over, each file where it is not there",
-        removed_by="nothing yet: the hand-over, not built yet, takes the bootstrap key off the control VM (card L18)",
+        removed_by=(
+            "nothing yet: the hand-over, not built yet, takes the bootstrap key off the control VM (card L18c);"
+            " `aw control` gives `bootstrap.json` up itself where its VMID holds another's VM"
+        ),
         sources=("lib/claude_vm/control/bootstrap.py",),
     ),
     Row(

@@ -693,13 +693,16 @@ follows, a file's task naming its volume (`storage:content/name`, `Task.volume`)
 
 **The control VM's calls: `outside.py`** (the add-on's, card L18). The calls `aw control` sends as the administrator
 (`access.py`'s `Administrator`, its session) on the one VM the fleet's pool never holds: `clone` (a full clone of the
-base template, `full=1`, given no pool), `configure` (a `PUT` of the configuration with the digest it was read at),
-`start`, the guest agent's `ping` (a refusal is `False`: no agent yet) and `read_file`, one file of the guest's by its
-absolute path through the agent, 16384 characters at most and refused where the agent cut it. Each is sent once and
-decides nothing; `control/bootstrap.py` reads what is there first
+base template, `full=1`, given no pool and notes of its own, `NOTES` and the record's random mark, which `marked`
+reads back), `configure` (a `PUT` of the configuration with
+the digest it was read at), `resize` (its disk grown, with that digest), `start`, and `read_file`, one file of the
+guest's by its absolute path through the agent, on the agent's transport, 16384 characters at most and refused where
+the agent cut it, `NotRunning` and `NoAgent` told from Proxmox's 500 as `agent.py` tells them. Each is sent once by the client's own sending, so `Exists`, `Locked` and `DigestMismatch` are told as
+every write's are, and decides nothing; `control/bootstrap.py` reads what is there first
 ([§16.11](11-control.md#1611-control--what-exists-only-with-a-control-vm)). Their rows, `privileges.py`'s
 `CONTROL_CALLS`, are apart from `ROWS`, so neither `needed` nor enforcement reads them, and the engine's token never
-holds one: the control VM is outside the pool the engine's grants are on.
+holds one: the control VM is outside the pool the engine's grants are on. `control` checks the administrator holds
+each of them on `/` before it asks anything more, as `init`'s `_lacking` checks its own.
 
 **The access script's fixed text: `script.py`.** The script `init` runs on a host as root (16.4, `engine/access.py`'s
 `as_script`) is the list's calls, rendered there, inside the fixed text here, after its first lines, which `access.py`

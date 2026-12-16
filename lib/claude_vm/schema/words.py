@@ -135,8 +135,9 @@ class Verb:
     words it takes, None for none. rules are the codes of the rules between its options, in the order they are said.
     handler is module:function under claude_vm, or None while no card has built the verb, and card names the card that
     builds it. locks is one of LOCKS. changes: a run of it is a job, with its own record, text log and locks, so
-    --detach starts it in a session of its own and the agents' server starts it so. tools names the tools of the
-    agents' server that run it, or is why none does."""
+    --detach starts it in a session of its own and the agents' server starts it so, unless detach is False (a job that
+    asks at the terminal it was typed at). tools names the tools of the agents' server that run it, or is why none
+    does."""
 
     name: str
     group: str | None
@@ -149,6 +150,7 @@ class Verb:
     locks: str
     changes: bool
     tools: tuple[str, ...] | str
+    detach: bool = True
 
 
 def _field(long: str) -> str:
@@ -1084,7 +1086,8 @@ _VERBS: tuple[Verb, ...] = (
             ),
             _flag(
                 "no-tpm",
-                "Give the control VM no virtual TPM: its store opens by the passphrase alone, asked after every restart",
+                "Give the control VM no virtual TPM: its store opens by the passphrase alone, asked after every "
+                "restart",
                 refused(NO_TOOL_CONTROL),
             ),
             _value(
@@ -1104,7 +1107,10 @@ _VERBS: tuple[Verb, ...] = (
             ),
             _flag("reboot", "Reboot the controller, once a person approves it", refused(NO_TOOL_CONTROL)),
             _flag(
-                "retire", "Give the fleet back to this computer and remove the control VM", refused(NO_TOOL_CONTROL), "L25"
+                "retire",
+                "Give the fleet back to this computer and remove the control VM",
+                refused(NO_TOOL_CONTROL),
+                "L25",
             ),
         ),
         rules=(),
@@ -1113,6 +1119,7 @@ _VERBS: tuple[Verb, ...] = (
         locks="fleet",
         changes=True,
         tools=NO_TOOL_CONTROL,
+        detach=False,
     ),
     Verb(
         name="mcp",
