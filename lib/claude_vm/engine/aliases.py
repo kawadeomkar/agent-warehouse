@@ -101,6 +101,30 @@ BLOCKS = ("host", "match", "include")
 STRICTER = ("yes", "ask", "accept-new")
 STRICT = "stricthostkeychecking"
 JUMPS = ("proxyjump", "proxycommand")
+# §16.11
+HOP_LINES = (
+    ("HostName", ""),
+    ("User", ""),
+    ("Port", "22"),
+    ("ProxyJump", "none"),
+    ("HostKeyAlias", ""),
+    ("UserKnownHostsFile", ""),
+    ("GlobalKnownHostsFile", "none"),
+    ("CheckHostIP", "no"),
+    ("UpdateHostKeys", "no"),
+    ("StrictHostKeyChecking", "yes"),
+    ("IdentityFile", ""),
+    ("IdentitiesOnly", "yes"),
+    ("IdentityAgent", "none"),
+    ("BatchMode", "yes"),
+    ("ControlPath", "none"),
+    ("ForwardAgent", "no"),
+    ("ForwardX11", "no"),
+    ("PermitLocalCommand", "no"),
+    ("ClearAllForwardings", "yes"),
+    ("ServerAliveInterval", "15"),
+    ("ServerAliveCountMax", "3"),
+)
 # §16.4
 LISTED = fleet.LISTED
 FLEET = re.compile(r"^# fleet: (?P<fleet>\S+)$", re.M)
@@ -163,6 +187,19 @@ class Alias:
     port: int | None = None
     listed: bool = False
     options: Mapping[str, object] = dataclasses.field(default_factory=dict)
+
+
+@dataclasses.dataclass(frozen=True)
+class Hop:
+    """A jump the aliases go through by its own block (a controller's, §16.11): its name, its address, the account, the
+    ID its host key is filed under in its own known-hosts file, and the one key it is offered."""
+
+    name: str
+    address: str
+    user: str
+    identity: str
+    known_hosts: Path
+    key: Path
 
 
 @dataclasses.dataclass(frozen=True)
@@ -295,6 +332,20 @@ def body(alias: Alias, rules: Rules, files: Files) -> str:
     lines += [f"    IdentityFile {checks.vm_ssh_word(rules.identity_file)}"] if rules.identity_file else []
     lines += [f"    ForwardAgent {'yes' if rules.forward_agent else 'no'}"]
     lines += [f"    {key} {value}" for key, value in options(alias, rules)]
+    return "".join(f"{each}\n" for each in lines)
+
+
+def hop_body(hop: Hop) -> str:
+    """The lines of hop's block: its ID as its origin, then what ssh reads, none of the person's options among them."""
+    given = {
+        "HostName": hop.address,
+        "User": hop.user,
+        "HostKeyAlias": hop.identity,
+        "UserKnownHostsFile": checks.vm_ssh_word(str(hop.known_hosts)),
+        "IdentityFile": checks.vm_ssh_word(str(hop.key)),
+    }
+    lines = [f"# origin: {hop.identity}", f"Host {hop.name}"]
+    lines += [f"    {key} {given.get(key, value)}" for key, value in HOP_LINES]
     return "".join(f"{each}\n" for each in lines)
 
 
@@ -495,6 +546,29 @@ def _held(aliases: Sequence[Alias], rules: Rules, user_text: str) -> None:
         )
 
 
+def _hops_held(hops: Sequence[Hop], aliases: Sequence[Alias], user_text: str) -> None:
+    """Every refusal of a hop's block, as _held's of an alias: Refused for the first that holds."""
+    taken = {each.name for each in aliases} | set(user_hosts(user_text))
+    for hop in hops:
+        plain = all(WORD.fullmatch(each) for each in (hop.name, hop.address, hop.user))
+        if not plain or checks.ssh_alias_refusal(hop.name) or not patterns.full("fleet_id", hop.identity):
+            raise Refused(
+                f"Not writing the jump {one_line(hop.name, 200)}: its name, account, address or ID is not one plain"
+                " word, which ssh would read as options of its own, or its name is one ssh would take for another"
+                " host."
+            )
+        if hop.name in taken:
+            raise Refused(
+                f"Not writing the jump {hop.name}: a machine's alias, or a Host entry of your own ssh config, has its"
+                " name. Rename that one."
+            )
+        try:
+            runner._file(hop.key, "the jump's key file")
+            runner._file(hop.known_hosts, "the jump's known-hosts file")
+        except runner.Refused as refused:
+            raise Refused(f"Not writing the jump {hop.name}: {refused}.") from None
+
+
 def swap(path: Path, before: str | None, after: str, *, state: Path, exact: bool = False) -> bool:
     """path replaced whole by after, under its short lock in state's locks/, only while it is still before (None: no
     file): whether it was, read as read reads it (exact). Its folder is made at the folders' mode where it is missing; a
@@ -549,9 +623,10 @@ async def _each_shown(job: Job, rules: Rules, check: Path, names: Sequence[str])
             )
 
 
-async def write(job: Job, files: Files, aliases: Sequence[Alias], rules: Rules) -> Written:
-    """Each of aliases written into the managed file, then the Include, as the module says: Refused, nothing written,
-    for a refusal. The text is validated in the run's directory (runs/rundir.py), which job's run has."""
+async def write(job: Job, files: Files, aliases: Sequence[Alias], rules: Rules, hops: Sequence[Hop] = ()) -> Written:
+    """Each of aliases written into the managed file, with each of hops' blocks, then the Include, as the module says:
+    Refused, nothing written, for a refusal. The text is validated in the run's directory (runs/rundir.py), which job's
+    run has."""
     import asyncio
 
     for _ in range(TRIES):
@@ -559,12 +634,16 @@ async def write(job: Job, files: Files, aliases: Sequence[Alias], rules: Rules) 
         chosen, left_out, theirs = _decided(aliases, rules, kept_blocks(before or ""))
         if not chosen:
             return Written((), tuple(left_out), tuple(theirs))
-        _held(chosen, rules, await asyncio.to_thread(read, files.user, exact=True) or "")
+        user_text = await asyncio.to_thread(read, files.user, exact=True) or ""
+        _held(chosen, rules, user_text)
+        _hops_held(hops, aliases, user_text)
         after = before or ""
+        for hop in hops:
+            after = put(after, hop.name, hop_body(hop))
         for each in chosen:
             after = put(after, each.name, body(each, rules, files))
         if after != (before or "") or before is None:
-            await _validated(job, rules, after, [each.name for each in chosen])
+            await _validated(job, rules, after, [*(hop.name for hop in hops), *(each.name for each in chosen)])
             if not await asyncio.to_thread(swap, files.config, before, after, state=files.state):
                 continue
         include = await _include(job, files, rules, chosen[0])
