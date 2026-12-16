@@ -11,22 +11,35 @@ from typing import Final
 from . import answers
 from .access import Administrator
 from .answers import Malformed, Task
-from .client import DISK, SIZE, VM_NAME, _node, _vmid
+from .client import DISK, NO_AGENT, REFUSED_STATUS, SIZE, VM_NAME, NoAgent, NotRunning, Refused, _node, _stopped, _vmid
 
 QEMU: Final = "nodes/{node}/qemu/{vmid}"
 FILE_MOST: Final = 16384
 NOTES: Final = (
     "agent-warehouse's control VM, made by its bootstrap outside the fleet's pool: never one of its machines."
 )
+MARK: Final = "mark="
 
 
-def clone(admin: Administrator, node: str, source: int, newid: int, name: str) -> Task:
-    """POST a full clone of the template source on node onto newid, named name, with NOTES, in no pool: the Task.
-    Exists where newid is taken, at the call or in its task (follow)."""
+def notes(mark: str) -> str:
+    """The control VM's notes, NOTES and the mark that ties it to the record it was cloned by."""
+    return f"{NOTES} {MARK}{mark}"
+
+
+def marked(description: str, mark: str) -> bool:
+    """Whether a VM's notes hold mark as notes() writes it."""
+    return f"{MARK}{mark}" in description.split()
+
+
+def clone(admin: Administrator, node: str, source: int, newid: int, name: str, mark: str) -> Task:
+    """POST a full clone of the template source on node onto newid, named name, its notes notes(mark), in no pool:
+    the Task. Exists where newid is taken, at the call or in its task (follow)."""
     node, source, newid = _node(node), _vmid(source), _vmid(newid)
     if not isinstance(name, str) or not VM_NAME.fullmatch(name):
         raise ValueError("a VM's name is one Proxmox takes: letters, digits, dots and dashes")
-    form = {"newid": newid, "name": name, "full": 1, "description": NOTES}
+    if not isinstance(mark, str) or not mark.isalnum():
+        raise ValueError("a clone's mark is letters and digits")
+    form = {"newid": newid, "name": name, "full": 1, "description": notes(mark)}
     upid = admin._send("POST", f"{QEMU.format(node=node, vmid=source)}/clone", source, form=form, newid=newid)
     return answers.task(upid, node, "clone", newid, source)
 
@@ -56,15 +69,23 @@ def start(admin: Administrator, node: str, vmid: int) -> Task:
     return answers.task(upid, node, "start", vmid)
 
 
-def read_file(admin: Administrator, node: str, vmid: int, path: str) -> str:
-    """GET one file of the guest's through its agent, on the agent's transport, by its absolute path: its text, at most
-    FILE_MOST characters; Refused while the agent does not answer or the file is not there, Malformed where the answer
-    holds no such text or the agent cut it."""
+def read_file(admin: Administrator, node: str, vmid: int, path: str, deadline: float | None = None) -> str:
+    """GET one file of the guest's through its agent, on the agent's transport, by its absolute path, within deadline
+    seconds where given: its text, at most FILE_MOST characters. NotRunning for a VM that is not running, NoAgent for
+    one with no agent configured, Refused while the agent does not answer or the file is not there, Malformed where
+    the answer holds no such text or the agent cut it."""
     node, vmid = _node(node), _vmid(vmid)
     if not isinstance(path, str) or not path.startswith("/") or any(ord(ch) < 32 for ch in path):
         raise ValueError("a guest's file is read by its absolute path")
     asked = f"{QEMU.format(node=node, vmid=vmid)}/agent/file-read"
-    said = admin._get(asked, {"file": path}, agent=True)
+    try:
+        said = admin._get(asked, {"file": path}, deadline=deadline, agent=True)
+    except Refused as refused:
+        if refused.status == REFUSED_STATUS and NO_AGENT.fullmatch(refused.reason.strip()):
+            raise NoAgent(vmid) from None
+        if refused.status == REFUSED_STATUS and _stopped(refused.reason, vmid):
+            raise NotRunning(vmid) from None
+        raise
     content = said.get("content") if isinstance(said, dict) else None
     if not isinstance(content, str) or len(content) > FILE_MOST or (isinstance(said, dict) and said.get("truncated")):
         raise Malformed(f"Proxmox answered GET {asked} with no whole file")

@@ -693,10 +693,11 @@ follows, a file's task naming its volume (`storage:content/name`, `Task.volume`)
 
 **The control VM's calls: `outside.py`** (the add-on's, card L18). The calls `aw control` sends as the administrator
 (`access.py`'s `Administrator`, its session) on the one VM the fleet's pool never holds: `clone` (a full clone of the
-base template, `full=1`, given no pool and notes of its own, `NOTES`), `configure` (a `PUT` of the configuration with
+base template, `full=1`, given no pool and notes of its own, `NOTES` and the record's random mark, which `marked`
+reads back), `configure` (a `PUT` of the configuration with
 the digest it was read at), `resize` (its disk grown, with that digest), `start`, and `read_file`, one file of the
 guest's by its absolute path through the agent, on the agent's transport, 16384 characters at most and refused where
-the agent cut it. Each is sent once by the client's own sending, so `Exists`, `Locked` and `DigestMismatch` are told as
+the agent cut it, `NotRunning` and `NoAgent` told from Proxmox's 500 as `agent.py` tells them. Each is sent once by the client's own sending, so `Exists`, `Locked` and `DigestMismatch` are told as
 every write's are, and decides nothing; `control/bootstrap.py` reads what is there first
 ([§16.11](11-control.md#1611-control--what-exists-only-with-a-control-vm)). Their rows, `privileges.py`'s
 `CONTROL_CALLS`, are apart from `ROWS`, so neither `needed` nor enforcement reads them, and the engine's token never

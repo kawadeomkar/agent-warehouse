@@ -284,6 +284,7 @@ CONTROL_CALLS = (
     Call("clone", "POST", CLONE, "VM.Clone", "vm"),
     Call("clone", "POST", CLONE, "VM.Allocate", "new"),
     Call("clone", "POST", CLONE, "Datastore.AllocateSpace", "storage"),
+    Call("clone", "POST", CLONE, "SDN.Use", "bridge"),
     Call("configure", "PUT", CONFIG, CONFIG_ANY, "vm"),
     Call("configure", "PUT", CONFIG, "VM.Config.Options", "vm", ("onboot", "protection", "agent")),
     Call("configure", "PUT", CONFIG, "VM.Config.Cloudinit", "vm", ("ciuser", "sshkeys", "ipconfig0")),
@@ -295,7 +296,13 @@ CONTROL_CALLS = (
     Call("resize", "PUT", "/nodes/{node}/qemu/{vmid}/resize", "VM.Config.Disk", "vm"),
     Call("resize", "PUT", "/nodes/{node}/qemu/{vmid}/resize", "Datastore.AllocateSpace", "storage"),
     Call("start", "POST", "/nodes/{node}/qemu/{vmid}/status/start", "VM.PowerMgmt", "vm"),
-    Call("read_file", "GET", "/nodes/{node}/qemu/{vmid}/agent/file-read", "VM.GuestAgent.FileRead", "vm"),
+    Call(
+        "read_file",
+        "GET",
+        "/nodes/{node}/qemu/{vmid}/agent/file-read",
+        ("VM.GuestAgent.FileRead", "VM.GuestAgent.Unrestricted"),
+        "vm",
+    ),
 )
 ENGINE_ROWS = (*CALLS, *STORAGE_CALLS)
 ROWS = (*CALLS, *ACCESS_CALLS, *STORAGE_CALLS)
