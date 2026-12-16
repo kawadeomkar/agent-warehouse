@@ -38,6 +38,7 @@ CONFIRM: Final = "confirm"
 REQUIRED: Final = "approval.required"
 UNATTENDED: Final = "approval.unattended"
 UNNAMED: Final = "approval.unnamed"
+THEN_DIFFERS: Final = "approval.then_differs"
 APPROVED: Final = "approved"
 COUNTER: Final = "counter.not_rising"
 PENDING: Final = "pending"
@@ -67,6 +68,12 @@ REFUSALS: Final = MappingProxyType(
         "confirm.unasked": api.Error(api.LIVE, "the approval takes no typed names"),
         UNATTENDED: api.Error(api.LIVE, "a request no person's device made waits for no approval: it is not run"),
         UNNAMED: api.Error(api.LIVE, "a destroy names the machines it deletes: none is approved that names none"),
+        THEN_DIFFERS: api.Error(
+            api.LIVE,
+            "the request waits for its approval, asked with another then: a sign-in follows its job only as that"
+            " approval names it; to sign its machines in after, signin.start each once the job has succeeded",
+            (APPROVAL,),
+        ),
     }
 )
 _ID: Final = re.compile(r"[0-9a-f]{32}")
@@ -181,9 +188,8 @@ def _device(name: str | None, connection: sqlite3.Connection) -> tuple[int, str,
     return connection.execute("SELECT id, kind, revoked_at FROM devices WHERE name = ?", (name,)).fetchone()
 
 
-def _said(arguments: object) -> str:
-    own = jobs.owned(arguments) if isinstance(arguments, Mapping) else arguments
-    return json.dumps(own, sort_keys=True, separators=(",", ":"))
+def _said(arguments: Mapping[str, object]) -> str:
+    return json.dumps(dict(arguments), sort_keys=True, separators=(",", ":"))
 
 
 @dataclass(frozen=True)
@@ -372,7 +378,7 @@ class Approvals:
                 return refused("confirm.needed")
             if isinstance(typed, str) and differs(typed, [one.name for one in asked.machines]) is not None:
                 return refused("confirm.differs")
-        said = _said(asked.given)
+        said = _said(jobs.owned(asked.given))
         done = connection.execute(jobs._REPEAT, (row[0], asked.request)).fetchone()
         if done is not None:
             return {"id": done[0], "state": done[3]} if done[1:3] == (method, said) else refused("request.reused")
@@ -380,8 +386,11 @@ class Approvals:
         waiting = connection.execute(query, (row[0], asked.request)).fetchone()
         if waiting is not None:
             kept = json.loads(waiting[1])
-            if waiting[2] == PENDING and (kept["method"], _said(kept["arguments"])) == (method, said):
-                return refused(REQUIRED, waiting[0])
+            if waiting[2] == PENDING and kept["method"] == method:
+                if _said(kept["arguments"]) == _said(asked.given):
+                    return refused(REQUIRED, waiting[0])
+                if _said(jobs.owned(kept["arguments"])) == said:
+                    return refused(THEN_DIFFERS, waiting[0])
             return refused("request.reused")
         operation = canonical(method, asked.verb, asked.given, asked.machines, caller.device)
         connection.execute(

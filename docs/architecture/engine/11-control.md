@@ -383,7 +383,10 @@ adds its row with the card that adds the operation. Jobs ask the list through th
 ask writes the approval, an ID, the canonical operation (its method, verb and arguments, every machine's name, identity
 and VMID, and the device that asked, as canonical JSON), its SHA-256 digest, a 32-byte nonce and an expiry five minutes
 on, and is answered `approval.required` with the ID; a repeat of the request's `request_id` is answered with the same
-approval while it waits, and with its job once it is approved. A request no person's device made, a schedule's, is
+approval while it waits, compared on its whole arguments, `then` among them, and with its job once it is approved. A
+repeat that adds or drops `then` while the approval waits is answered `approval.then_differs`, with that approval: a
+sign-in follows the job only as the approval names it, never by a second approval or a chain the person did not see,
+and `signin.start` signs its machines in after. A request no person's device made, a schedule's, is
 refused `approval.unattended`, never run. The challenge, SHA-256 of the nonce and the digest, is never stored:
 `approval.get` gives the page the operation and fido2's options, the challenge made from the digest recomputed from the
 stored operation. `approval.approve` takes the assertion as it arrived, a string the page relays unread, and in one
@@ -452,9 +455,12 @@ on a person. A computer and the page start and complete an attempt; an agent sta
 `then: signin`, refused at once (`<method>.then:value`, an argument's error) where the request names no machine or an
 empty list, and once its job has succeeded starts an attempt for each machine it names, with nothing held between the
 two, a repeated request's chain watched once. `then` is what follows a job and never its argument (`jobs.owned`): the
-job's row, its inputs and a repeat's comparison hold the arguments without it, while a request that waits for an
-approval keeps it in the operation the person approves, under its digest, and the job `approval.approve` starts is
-followed as the request's own would have been, an attempt started for its machines as the device that asked. Which
+job's row, its inputs and a repeat's comparison with a job hold the arguments without it, while a request that waits
+for an approval keeps it in the operation the person approves, under its digest, and the job `approval.approve` starts
+is followed as the request's own would have been, an attempt started for its machines as the device that asked, never
+the one that approved. Once the job is approved, a repeat that adds `then` is answered with the job and starts the
+sign-in, as a direct create's repeat does: that grants nothing, since `signin.start` is on no approval list and every
+device that may ask a create may start a sign-in itself. Which
 machine a job reaches and how (its address, the fleet key, the sudo password) is the work's `reach`, which the cards
 that give the controller its fleet fill (`tests/unit/test_control_signins.py`).
 

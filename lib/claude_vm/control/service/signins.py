@@ -212,7 +212,7 @@ class Signins:
     """The sign-in attempts of store, each started and completed by a job of made's; audit writes a refusal's row in its
     own transaction; machines gives the machine a name is; put hands a code to the key holder; clock is the service's,
     which keeps an attempt's deadline; fault is given each exception a watch of an attempt's job, or a put, goes on
-    past; a code waits up to wait seconds for its machine's lock."""
+    past; a start and a code wait up to wait seconds for the machine's lock."""
 
     def __init__(
         self,
@@ -248,8 +248,8 @@ class Signins:
 
     def then(self, operation: api.Operation) -> api.Operation:
         """operation, a create's job-starting one over the machines it names, taking `then: signin` beside its own: once
-        its job has succeeded, an attempt is started for each machine it names, as its caller, its approval's where it
-        waits for one; nothing waits between the two. A request that names no machine is refused `<method>.then:value`;
+        its job has succeeded, an attempt is started for each machine it names, as the device that asked, never the one
+        that approved; nothing waits between the two. A request that names no machine is refused `<method>.then:value`;
         ValueError for an operation that starts no job or names no machine."""
         verb = VERBS.get(operation.verb) if operation.verb is not None else None
         if operation.method not in self.jobs.plans or verb is None or "names" not in api._fields(verb):

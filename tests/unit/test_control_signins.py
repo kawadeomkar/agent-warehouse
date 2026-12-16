@@ -55,6 +55,7 @@ WAITS = 20.0
 CANARY = "l27-canary-code"
 METHODS = frozenset({signins.START, signins.COMPLETE, "deploy", jobs.FOLLOW})
 LAPTOP = api.Caller(METHODS, 1000, Role.BRIDGE, "laptop1")
+AGENT = api.Caller(METHODS, 1000, Role.BRIDGE, "agent1")
 PAGE = api.Caller(frozenset({approvals.GET, approvals.APPROVE}), None, Role.SERVICE, "laptop1")
 UNIT = "aw-signin-" + "a" * 32 + ".service"
 HELD = {
@@ -288,6 +289,33 @@ async def _polled(seen: Callable[[], Awaitable[bool]]) -> bool:
             return True
         await asyncio.sleep(STEP)
     return False
+
+
+async def _approved(service: Service, approval: object) -> tuple[object, dict[str, object]]:
+    """approval as the page shows its operation's arguments, and its answer once laptop1's passkey, enrolled for it,
+    has approved it on the page."""
+    assert service.approving is not None
+    soft = Soft()
+    registration, options = await service.approving.enrol("laptop1")
+    await service.approving.enrolled(registration, soft.registered(options))
+    read = await service.api.dispatch(api.Request(approvals.GET, {"approval": approval}), PAGE)
+    shown = read["result"]
+    assert isinstance(shown, dict), read
+    given = {"approval": approval, "response": soft.asserted(shown["publicKey"]["challenge"], 0)}
+    approved = (await service.api.dispatch(api.Request(approvals.APPROVE, given), PAGE))["result"]
+    assert isinstance(approved, dict), approved
+    return shown["operation"]["arguments"], approved
+
+
+async def _chained(service: Service) -> list[tuple[object, ...]]:
+    """Once an attempt waits: each attempt's machine, its start job's device and kind, and that job's request_id."""
+
+    async def waiting() -> bool:
+        return await service.rows("SELECT state FROM signins") == [("waiting",)]
+
+    assert await _polled(waiting)
+    started = "SELECT s.machine, d.name, d.kind, j.request_id FROM signins s JOIN jobs j ON j.id = s.job"
+    return await service.rows(f"{started} JOIN devices d ON d.id = j.device")
 
 
 class Gated:
@@ -587,36 +615,61 @@ async def test_a_create_with_then_signin_starts_an_attempt_once_its_job_succeede
 async def test_a_create_that_waits_for_an_approval_keeps_then_signin_in_what_is_approved_and_follows_its_job(
     tmp_path: Path, short: Path
 ) -> None:
+    """An agent asks and a computer's page approves: the sign-in starts as the agent, the device that asked, whose
+    own jobs alone it may follow. A repeat that drops then while the approval waits is answered with that approval,
+    which still names the sign-in."""
+
     async def deploy(ctx: main.Context) -> str:
         return "succeeded"
 
-    gated, soft = Gated(), Soft()
-    async with _service(tmp_path, short, None, {"deploy": deploy, **gated.works()}, approving=True) as service:
-        assert service.approving is not None
-        registration, options = await service.approving.enrol("laptop1")
-        await service.approving.enrolled(registration, soft.registered(options))
+    async def ask(**params: object) -> dict[str, object]:
+        return await service.api.dispatch(api.Request("deploy", params), AGENT)
+
+    async with _service(tmp_path, short, None, {"deploy": deploy, **Gated().works()}, approving=True) as service:
         asked = {"names": ["alpha"], "start": True, "then": signins.SIGNIN, "request_id": "create-1"}
-        waits = _code(await service.ask("deploy", **asked))
+        waits = _code(await ask(**asked))
         assert isinstance(waits, dict) and waits["code"] == approvals.REQUIRED, waits
+        dropped = {name: value for name, value in asked.items() if name != signins.THEN}
+        assert _code(await ask(**dropped)) == {"code": approvals.THEN_DIFFERS, "approval": waits["approval"]}
         assert await service.rows("SELECT id FROM signins") == []
-        read = await service.api.dispatch(api.Request(approvals.GET, {"approval": waits["approval"]}), PAGE)
-        shown = read["result"]
-        assert isinstance(shown, dict), read
-        assert shown["operation"]["arguments"] == {"names": ["alpha"], "start": True, "then": signins.SIGNIN}
-        given = {"approval": waits["approval"], "response": soft.asserted(shown["publicKey"]["challenge"], 0)}
-        approved = (await service.api.dispatch(api.Request(approvals.APPROVE, given), PAGE))["result"]
-        assert isinstance(approved, dict), approved
-
-        async def waiting() -> bool:
-            return await service.rows("SELECT state FROM signins") == [("waiting",)]
-
-        assert await _polled(waiting)
-        chained = "SELECT s.machine, j.request_id FROM signins s JOIN jobs j ON j.id = s.job"
-        assert await service.rows(chained) == [("alpha", f"{signins.SIGNIN}:{approved['id']}:0")]
+        shown, approved = await _approved(service, waits["approval"])
+        assert shown == {"names": ["alpha"], "start": True, "then": signins.SIGNIN}
+        assert await _chained(service) == [("alpha", "agent1", "agent", f"{signins.SIGNIN}:{approved['id']}:0")]
         stored = await service.rows(f"SELECT arguments FROM jobs WHERE id = '{approved['id']}'")
         assert json.loads(str(stored[0][0])) == {"names": ["alpha"], "start": True}
-        again = (await service.ask("deploy", **asked))["result"]
+        again = (await ask(**asked))["result"]
         assert isinstance(again, dict) and again["id"] == approved["id"], again
+        assert service.faults == []
+
+
+@pytest.mark.anyio
+async def test_then_signin_added_on_a_repeat_is_answered_with_the_waiting_approval_and_after_it_starts_the_sign_in(
+    tmp_path: Path, short: Path
+) -> None:
+    """A repeat that adds then while the approval waits is answered with that approval, which names no sign-in, so
+    none follows its job; a repeat that adds it once the job is approved starts one, as a direct create's repeat may
+    (signin.start is on no approval list, and every creator may start one)."""
+
+    async def deploy(ctx: main.Context) -> str:
+        return "succeeded"
+
+    async with _service(tmp_path, short, None, {"deploy": deploy, **Gated().works()}, approving=True) as service:
+        asked = {"names": ["alpha"], "start": True, "request_id": "create-1"}
+        waits = _code(await service.ask("deploy", **asked))
+        assert isinstance(waits, dict) and waits["code"] == approvals.REQUIRED, waits
+        added = _code(await service.ask("deploy", **asked, then=signins.SIGNIN))
+        assert added == {"code": approvals.THEN_DIFFERS, "approval": waits["approval"]}
+        shown, approved = await _approved(service, waits["approval"])
+        assert shown == {"names": ["alpha"], "start": True}
+
+        async def succeeded() -> bool:
+            return await service.jobs.state(str(approved["id"])) == "succeeded"
+
+        assert await _polled(succeeded)
+        assert await service.rows("SELECT id FROM signins") == []
+        again = (await service.ask("deploy", **asked, then=signins.SIGNIN))["result"]
+        assert isinstance(again, dict) and again["id"] == approved["id"], again
+        assert await _chained(service) == [("alpha", "laptop1", "computer", f"{signins.SIGNIN}:{approved['id']}:0")]
         assert service.faults == []
 
 
