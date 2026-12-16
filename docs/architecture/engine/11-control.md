@@ -236,22 +236,32 @@ the controller serves it (`tests/unit/test_control_client.py`).
 **The editor's road to a machine at a client.** `lib/claude_vm/control/client/jump.py` gives a machine its alias in the
 managed SSH config as `lib/claude_vm/engine/aliases.py` writes every alias, under its rules (one plain word, `ssh -G`
 before the write, a `Host` of the person's refused): at its tailnet name where it has one, and otherwise at its address
-with `ProxyJump` through the controller's jump account, whose own block (`aliases.Hop`, named `aw-jump-<controller's
-ID>` and recording that ID as its origin) offers the editor device's key alone (`editor_key` in the client's state
-folder, the account's alone, or nothing is written), checks the controller's host key under its ID in the state folder's
-`known_hosts`, and pins what a `Host *` of the person's would otherwise give it (port 22, no jump of its own, no shared
-connection, no agent, no forwards, `BatchMode`, the client's keepalives), since a `ProxyJump` carries no key and the
-editors' own `ssh` reads the person's config. The machine is offered the editor device's key too. The jump's account
-takes a session from no key (`MaxSessions 0`), and each editor device's one line in its key file forwards to port 22 of
-that device's machines alone (`keyfiles.jump_line`), so the editor's key opens nothing else, and the bridge's key
-forwards nothing. That line holds the machine's address when it was written: an address that changes (a DHCP lease) is
-refused at the jump until a rewrite of the key files (an enrolment, a revoke, the service's start) writes the new one,
-and nothing rewrites it on such a change alone; the alias goes stale with it until the client writes it again.
-`tests/unit/test_control_jump.py` holds the blocks; the `controller` scenario holds VS Code's and Zed's own `ssh` lines
-(experiment X67's) reaching a machine through the alias, the jump refusing a session, another port of the machine and
-another host, and forwarding to the machine's port 22. Who calls the writer (`code` at a client, with the machine's
-address, identity and tailnet name from the controller) and who enrols the editor device and keeps its machines are
-later cards'.
+with `ProxyJump` through the controller's jump account. The jump's own block (`aliases.Hop`, named
+`aw-jump-<controller's ID>` and recording that ID as its origin, refused where a block of that name records another
+host) offers the editor device's key first (`editor_key` in the client's state folder, the account's alone, or nothing
+is written), checks the controller's host key under its ID in the state folder's `known_hosts`, and pins what a `Host *`
+of the person's would otherwise give it (port 22, no jump of its own, no canonical name, no other known-hosts file,
+`KnownHostsCommand` or DNS record, no shared connection, no agent or token, no forwards or remote command, `BatchMode`,
+the client's keepalives), since a `ProxyJump` carries no key and the editors' own `ssh` reads the person's config. ssh
+takes an option's first value, so these pins hold only where the managed file is read before anything of the person's:
+with a jump, its `Include` must be the first line of `~/.ssh/config` that is no comment, and is added there otherwise,
+even where a line further down includes it. `IdentityFile` and `CertificateFile` add up, so a key of the person's may
+still be offered after the editor's. The controller's address is a name or an IPv4 address; one recorded as IPv6 is
+refused in so many words. The machine is offered the editor device's key too, and checked under its identity in the
+product's known-hosts file, where `jump.write` files the host key the controller's store holds for it
+(`ssh/hostkeys.py`'s `file`), never under an address and never taken at a first connection: a machine with another key
+filed there refuses the write, and one the controller gives no address and no tailnet name, or no key, is left out and
+said, its alias kept as it was. The jump's account takes a session from no key (`MaxSessions 0`), and each editor
+device's one line in its key file forwards to port 22 of that device's machines alone (`keyfiles.jump_line`), so at the
+jump the editor's key opens nothing else; the same key logs in at the bridge as its device. That line holds the
+machine's address when it was written: an address that changes (a DHCP lease) is refused at the jump until a rewrite of
+the key files (an enrolment, a revoke, the service's start) writes the new one, and nothing rewrites it on such a change
+alone; the alias goes stale with it until the client writes it again. `tests/unit/test_control_jump.py` holds the
+blocks; the `controller` scenario runs `jump.write` as a client account, then VS Code's and Zed's own `ssh` lines
+(experiment X67's) reaching a machine through the alias while the client's own connections to it are refused, the jump
+refusing a session, another port of the machine and another host, and forwarding to the machine's port 22. Who calls the
+writer (`code` at a client, with the machine's address, identity, host key and tailnet name from the controller) and who
+enrols the editor device and keeps its machines are later cards'.
 
 A job runs in a unit of its own: `lib/claude_vm/control/job/units.py` holds the job socket, which the service's account
 alone may open and which makes one instance of the job's template a connection, and the template, run as the job's
