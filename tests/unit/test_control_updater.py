@@ -88,6 +88,11 @@ INSTALL = (
     "    given = {'run': run, 'name': name, 'release': release, 'systemd': systemd}\n"
     "    made = {unit: text.format(**given) for unit, text in UNITS.items()}\n"
     "    return {'units': made, 'tree': TREE, 'restarted': RESTARTED}\n"
+    "FILES, STARTED, DROPPED = [], [], []\n"
+    "def plan(release, systemd, **given):\n"
+    "    units = updated(release, given['name'], systemd)['units'].items()\n"
+    "    made = [{'name': unit, 'path': unit, 'content': text} for unit, text in units if unit not in DROPPED]\n"
+    "    return {'units': made, 'release': release, 'inputs': given, 'files': FILES, 'started': STARTED}\n"
 )
 BRIDGE, JUMP = names.AUTHORIZED_KEYS, names.JUMP_AUTHORIZED_KEYS
 WRITING = "Another request writes the key files: ask again when it has ended."
@@ -237,10 +242,10 @@ class Forge:
     store: Path
     signers: str
 
-    def release(self, tag: str, formats: int, key: Path | None = None) -> None:
+    def release(self, tag: str, formats: int, key: Path | None = None, parts: str = "") -> None:
         """tag made in the work tree, signed by key (the forge's own by default), and pushed to the bare origin: its uv
-        lock, a store's code of formats, an install.py whose plan names its own folder, and a file of the tree and its
-        signers file, each naming the tag."""
+        lock, a store's code of formats, an install.py whose plan names its own folder and ends with parts, and a file
+        of the tree and its signers file, each naming the tag."""
         digest = hashlib.sha256(self.wheel.read_bytes()).hexdigest()
         lock = (
             f'version = 1\n\n[[package]]\nname = "uv"\nversion = "0.0.0"\n'
@@ -254,7 +259,7 @@ class Forge:
             "lib/claude_vm/control/service/store.py": (
                 f"from pathlib import Path\nPATH = Path({str(self.store)!r})\nMIGRATIONS = {('x',) * formats!r}\n"
             ),
-            "lib/claude_vm/control/install.py": INSTALL,
+            "lib/claude_vm/control/install.py": INSTALL + parts,
             "lib/claude_vm/control/updater/updater.py": f"TAG = {tag!r}\n",
             names.SIGNERS_NAME: f"{self.signers}# {tag}\n",
         }
@@ -539,6 +544,7 @@ def test_the_prune_keeps_a_release_a_unit_still_runs_from_and_a_plan_unread_swit
 
 def _plan(**changed: object) -> str:
     planned = {"units": {names.SERVICE_UNIT: ""}, "tree": [TREE[0]], "restarted": [names.SERVICE_UNIT]}
+    planned["whole"] = {"units": [{"name": names.SERVICE_UNIT}], "files": []}
     return json.dumps({**planned, "purelib": "{environment}/lib/python3.14/site-packages", **changed})
 
 
@@ -556,6 +562,9 @@ def _plan(**changed: object) -> str:
         _plan(purelib="{environment}/../lib"),
         _plan(units=[], restarted=[]),
         _plan(units=[[names.SERVICE_UNIT, ""]], restarted=[]),
+        _plan(whole=[["units", []]]),
+        _plan(whole={"units": {names.SERVICE_UNIT: ""}}),
+        _plan(whole={"units": [{"path": names.SERVICE_UNIT}]}),
         "[]",
         "not JSON",
     ],
@@ -639,7 +648,7 @@ def test_the_plan_is_applied_only_where_every_folder_and_source_is_root_s_alone(
         (folder / "lib" / each).write_text("# the release's\n")
     purelib.mkdir(parents=True)
     (folder / names.SIGNERS_NAME).write_text("# the release's\n")
-    plan = updater.Plan({names.SERVICE_UNIT: "[Service]\n"}, TREE, (names.SERVICE_UNIT,), purelib)
+    plan = updater.Plan({names.SERVICE_UNIT: "[Service]\n"}, TREE, (names.SERVICE_UNIT,), purelib, {})
     spoil = {
         "units' folder": host.place.units,
         "tree's folder": host.place.tree / "claude_vm",
@@ -673,7 +682,7 @@ def test_the_control_vm_s_name_is_read_from_root_s_file_alone(host: Host, inputs
         updater._inputs(host.place)
     host.place.inputs.write_text(json.dumps({"name": NAME}))
     host.place.inputs.chmod(0o644)
-    assert updater._inputs(host.place) == NAME
+    assert updater._inputs(host.place) == {"name": NAME}
     assert updater._systemd(host.place) == 255
     with pytest.raises(updater.Refused, match="did not say which systemd runs"):
         updater._systemd(dataclasses.replace(host.place, systemctl=lambda *_: (0, "255\n")))
@@ -703,6 +712,44 @@ def test_a_release_its_tag_does_not_vouch_for_is_refused_and_nothing_is_switched
     assert answered["ok"] is False and said in str(answered["said"]), answered
     assert forge.host.place.current.resolve().name == "v1.0.0"
     assert sorted(each.name for each in forge.host.place.releases.iterdir()) == [updater.LOCK, "v1.0.0"]
+
+
+def test_a_release_whose_install_differs_beyond_what_an_update_applies_is_refused_before_its_mark(forge: Forge) -> None:
+    """L17b: v1.1.0's plan, beside the running release's for the same inputs, adds a file, starts a unit and drops one,
+    which an update would leave as they are, so it is refused before the mark, naming each and control, nothing
+    switched, written or stopped; so is any release while the running one is not root's alone, which root runs to make
+    its plan; v1.2.0's, equal outside what an update applies, is applied."""
+    host, releases = forge.host, forge.host.place.releases
+    forge.release("v1.0.0", 1)
+    forge.release("v1.1.0", 1, parts=f"FILES, STARTED, DROPPED = ['x'], ['aw-later.socket'], [{names.KEYS_UNIT!r}]\n")
+    forge.release("v1.2.0", 1)
+    forge.install("v1.0.0")
+    host.calls.clear()
+    told = (
+        f"v1.1.0's install differs from v1.0.0's in files, started and the units it drops ({names.KEYS_UNIT}), which "
+        "an update does not apply: nothing is changed; install v1.1.0 with aw control."
+    )
+    assert host.ask(request="update", version="v1.1.0") == {"ok": False, "said": told}
+    assert host.place.current.resolve().name == "v1.0.0" and not (releases / updater.PENDING).exists()
+    assert host.calls == [LISTING, VERSION] and list(host.place.units.iterdir()) == []
+    spoiled = releases / "v1.0.0" / "lib" / "claude_vm" / "control" / "install.py"
+    spoiled.chmod(0o664)
+    assert "is not root's alone" in str(host.ask(request="update", version="v1.2.0")["said"])
+    assert host.place.current.resolve().name == "v1.0.0" and list(host.place.units.iterdir()) == []
+    spoiled.chmod(0o644)
+    assert host.ask(request="update", version="v1.2.0")["ok"] is True
+    _on(host, "v1.2.0")
+
+
+def test_a_running_release_no_order_places_is_refused_before_anything_is_fetched(host: Host) -> None:
+    """The coordinator's word on L17a: a release whose version is no tag cannot be told older or newer, so an update
+    from it is refused, never taken for newer, nothing fetched or switched."""
+    host.made("dev", host.root / "store.sqlite", 1)
+    updater.switch(host.place, "dev")
+    said = "dev is no release tag the updater can order: install a release with aw control."
+    assert host.ask(request="update", version="v1.0.0") == {"ok": False, "said": said}
+    assert sorted(each.name for each in host.place.releases.iterdir()) == [updater.LOCK, "dev"]
+    assert host.place.current.resolve().name == "dev"
 
 
 def test_an_older_release_not_kept_is_refused_before_anything_is_fetched(host: Host) -> None:
@@ -1384,6 +1431,10 @@ def test_a_release_is_named_and_ordered_as_the_base_s_install_names_and_orders_o
         for newer in ORDERED:
             assert updater._newer(newer, older) == install._newer(newer, older), (newer, older)
     assert all(updater._newer(b, a) for a, b in zip(ORDERED, ORDERED[1:], strict=False))
+    for each in ("dev", "v3.0", "3.0.0+local"):
+        for pair in ((each, "v3.0.0"), ("v3.0.0", each)):
+            with pytest.raises(updater.Refused, match=f"{re.escape(each)} is no release tag"):
+                updater._newer(*pair)
 
 
 # The weekly patch (card L16; X20): the release's own uv, a stand-in that says how it was run and moves the minor link

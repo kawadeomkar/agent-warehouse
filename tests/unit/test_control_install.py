@@ -7,6 +7,7 @@ scenario's (molecule/controller/)."""
 
 from __future__ import annotations
 
+import inspect
 import json
 import os
 import re
@@ -299,14 +300,62 @@ def test_the_updater_applies_the_role_s_units_tree_and_restarts_read_by_the_rele
     assert updated["units"] == {unit["name"]: unit["content"] for unit in plan["units"]}
     assert [f"{names.TREE}/{each}" for each in updated["tree"]] == [each["path"] for each in plan["tree"]]
     assert updated["restarted"] == plan["restarted"]
-    assert install.inputs(NAME) in plan["files"]
-    assert json.loads(install.inputs(NAME)["content"]) == {"name": NAME}
     running = {unit for unit, text in UNITS.items() if f"{install.release_folder(RELEASE)}/" in text}
     assert running - set(install.RESTARTED) == {names.JOB_UNIT, names.KICK_UNIT}
     assert "Type=oneshot" in _lines(UNITS[names.KICK_UNIT])
-    argv = [sys.executable, "-I", "-B", "-c", updater.PLANS, str(REPO / "lib"), RELEASE, NAME, "255"]
+    given = _given(plan)
+    argv = [sys.executable, "-I", "-B", "-c", updater.PLANS, str(REPO / "lib"), RELEASE, json.dumps(given), "255"]
     said = subprocess.run(argv, capture_output=True, text=True, timeout=60, check=True, cwd=tmp_path).stdout
-    assert json.loads(said) == {**updated, "purelib": sysconfig.get_path("purelib")}
+    assert json.loads(said) == {**updated, "whole": plan, "purelib": sysconfig.get_path("purelib")}
+
+
+def _given(plan: Any) -> dict[str, Any]:
+    (found,) = (each for each in plan["files"] if each["path"] == names.INPUTS)
+    return json.loads(found["content"])
+
+
+GIVEN = {"name": NAME, "agents": "vmbr1.20", "owner": "eno1", "listen": ["100.64.0.1"], "codename": "resolute"}
+COMPARED = (
+    *("repositories", "packages", "groups", "accounts", "folders", "files", "started"),
+    *("key_files", "admin", "drop_in", "firewall", "sysctl", "current"),
+)
+
+
+def test_the_inputs_file_makes_the_plan_again_and_two_releases_differ_in_what_an_update_applies_alone() -> None:
+    """L17b: the role writes every input of plan but the release and systemd's version, which the updater reads, into
+    names.INPUTS, so the updater makes from it the plan the role applied; the plans of two releases for the same inputs
+    differ only in what an update applies, or every update would be refused."""
+    plan = install.plan(RELEASE, systemd=255, **GIVEN)
+    assert set(install.INPUTS) | {"release", "systemd"} == set(inspect.signature(install.plan).parameters)
+    assert _given(plan) == {**GIVEN, "distribution": "ubuntu"}
+    assert install.plan(RELEASE, systemd=255, **_given(plan)) == plan
+    later = install.plan("1.3.0", systemd=255, **_given(plan))
+    assert later != plan and updater.differs(plan, later) == []
+    assert set(plan) == {*COMPARED, *updater.APPLIED}
+
+
+PLAN = install.plan(RELEASE, systemd=255, **GIVEN)
+UNIT = {"name": "aw-later.service", "path": f"{install.SYSTEM_UNITS}/aw-later.service", "content": ""}
+
+
+@pytest.mark.parametrize(
+    ("changed", "parts"),
+    [
+        *(({key: "changed"}, [key]) for key in COMPARED),
+        ({"started": [*PLAN["started"], UNIT["name"]], "units": [*PLAN["units"], UNIT]}, ["started"]),
+        ({"files": PLAN["files"][1:], "folders": PLAN["folders"][:-1]}, ["files", "folders"]),
+        ({"units": PLAN["units"][1:]}, [f"the units it drops ({PLAN['units'][0]['name']})"]),
+        ({"units": [*PLAN["units"], UNIT]}, []),
+        *(({key: "changed"}, []) for key in ("tree", "lib", "signers", "restarted", "release")),
+        ({"units": [{**each, "content": ""} for each in PLAN["units"]]}, []),
+    ],
+)
+def test_a_part_of_the_plan_an_update_does_not_apply_is_named_where_it_differs(
+    changed: dict[str, Any], parts: list[str]
+) -> None:
+    """L17b: every part of the plan but the units' texts, the tree, the .pth, the signers file and the restarts is the
+    role's, so a release whose plan differs in one, starts a unit, or drops one is refused by its parts' names."""
+    assert updater.differs(PLAN, {**PLAN, **changed}) == parts
 
 
 def test_a_run_stopped_part_way_is_finished_by_the_next() -> None:

@@ -7,7 +7,7 @@
 
 **Install a control VM from one of its releases**
 
-Makes the add-on's five accounts and their groups, its folders, the tree the updater reads its check from, sshd's drop-in, the firewall's table, the upkeep's files and every unit of the add-on, each named in lib/claude_vm/control/names.py and written as lib/claude_vm/control/install.py's plan has it, and starts its sockets and timers. Run from the person's computer by control; after each switch to a release the updater applies four parts of its plan, its units, the tree, the .pth and the signers file, and the rest is this role's alone.
+Makes the add-on's five accounts and their groups, its folders, the tree the updater reads its check from, sshd's drop-in, the firewall's table, the upkeep's files and every unit of the add-on, each named in lib/claude_vm/control/names.py and written as lib/claude_vm/control/install.py's plan has it, and starts its sockets and timers. Run from the person's computer by control; after each switch to a release the updater applies four parts of its plan, its units, the tree, the .pth and the signers file, from the inputs this role keeps in names.INPUTS, and refuses a release that changes the rest, which is this role's alone.
 
 | Variable | Type | Default | Description |
 |---|---|---|---|

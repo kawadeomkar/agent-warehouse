@@ -258,9 +258,10 @@ def files(bridge: str, owner: str | None = None, listen: Sequence[str] = ()) -> 
     )
 
 
-def inputs(name: str) -> dict[str, str]:
-    """names.INPUTS, root's: what the updater applies a release's plan for, the control VM's full name name."""
-    return _file(names.INPUTS, json.dumps({"name": name}) + "\n")
+def inputs(**given: Any) -> dict[str, str]:
+    """names.INPUTS, root's: each of INPUTS given, every input of plan but the release and systemd's version, by its
+    name, from which the updater makes the running and the next release's plans."""
+    return _file(names.INPUTS, json.dumps({key: given[key] for key in INPUTS}) + "\n")
 
 
 def _socket(description: str, path: str, service: tuple[str, str], group: str | None) -> str:
@@ -432,6 +433,7 @@ STARTED: Final = (
     names.PATCH_TIMER,
 )
 RESTARTED: Final = (names.SSH_AGENT_UNIT, names.SERVICE_UNIT, names.KEYS_UNIT)
+INPUTS: Final = ("name", "agents", "owner", "listen", "distribution", "codename")
 
 
 def updated(release: str, name: str, systemd: int) -> dict[str, Any]:
@@ -475,6 +477,8 @@ def plan(
             f"a {RUN_FILESYSTEM}, as systemd does by default, then install again."
         )
     key, value = arp(agents)
+    given = {"name": name, "agents": agents, "owner": owner or None, "listen": list(listen)}
+    given |= {"distribution": distribution, "codename": codename}
     return {
         "repositories": repositories(distribution, codename),
         "packages": [*PACKAGES, "tailscale", "gh"],
@@ -484,7 +488,7 @@ def plan(
         "tree": list(tree(release)),
         "lib": {"python": python(release), "name": LIB_PATH, "content": f"{release_folder(release)}/lib\n"},
         "signers": {"src": f"{release_folder(release)}/{names.SIGNERS_NAME}", "path": names.SIGNERS},
-        "files": [*files(agents, owner or None, listen), inputs(name)],
+        "files": [*files(agents, owner or None, listen), inputs(**given)],
         "units": [
             {"name": unit, "path": f"{SYSTEM_UNITS}/{unit}", "content": text}
             for unit, text in units(release, name, systemd).items()

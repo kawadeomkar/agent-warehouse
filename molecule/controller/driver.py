@@ -1,11 +1,12 @@
 """The controller scenario's driver: the controller's role on a container that boots systemd, through `docker exec`
 (docs/architecture/testing.md §11.3, docs/architecture/engine/11-control.md §16.11).
 
-prepare.yml runs `driver.py release <container>`: a release of this checkout among the control VM's releases (its lib/,
-its signers file, and an environment of this checkout's interpreter with the packages the add-on's programs import) and
-the agents' bridge. side_effect.yml runs `driver.py stop` and `driver.py resume` around a run that stops. verify.yml
-runs `driver.py verify <container>`: one line of JSON, the cases that failed among it, and exit 0 only where none did.
-Its last case updates twice, each time to a release it signs and keeps there.
+prepare.yml runs `driver.py release <container>`: a release of this checkout among the control VM's releases, root's
+alone (its lib/, its signers file, and an environment of this checkout's interpreter with the packages the add-on's
+programs import), and the agents' bridge. side_effect.yml runs `driver.py stop` and `driver.py resume` around a run
+that stops. verify.yml runs `driver.py verify <container>`: one line of JSON, the cases that failed among it, and exit 0
+only where none did. Its last case updates twice, each time to a release it signs and keeps there, then once to one
+whose install adds a file, which the updater refuses.
 """
 
 from __future__ import annotations
@@ -129,6 +130,14 @@ ASK = (
 )
 # L17a: two releases after the first, each signed here by SIGNING under PRINCIPAL and kept beside it
 LATER = ("0.0.1-scenario", "0.0.2-scenario")
+REFUSED = "0.0.3-scenario"
+ADDING = "/root/scenario-install-added.py"
+ADDED_FILE = "/etc/agent-warehouse-scenario-added"
+ADDED = (
+    "\n\n_files = files\n\n\n"
+    "def files(*given, **named):\n"
+    f"    return (*_files(*given, **named), _file({ADDED_FILE!r}, 'added\\n'))\n"
+)
 SIGNING = "/root/scenario-release"
 PRINCIPAL = "releases@scenario.invalid"
 IDENTITY = "-c user.name=scenario -c user.email=scenario@scenario.invalid"
@@ -197,6 +206,7 @@ def release(container: str) -> dict[str, object]:
     changed.append(copied(container, site, there, _site_entries()))
     changed.append(copied(container, REPO / "lib", f"{folder}/lib", ["claude_vm"]))
     changed.append(copied(container, REPO, folder, [names.SIGNERS_NAME]))
+    docker(container, "chmod", "-R", "go-w", folder)
     if sh(container, f"ip link show {BRIDGE} >/dev/null 2>&1 && echo there") != "there":
         docker(container, "ip", "link", "add", BRIDGE, "type", "bridge")
         changed.append(True)
@@ -236,15 +246,24 @@ def accounts(container: str, failed: list[str]) -> None:
             failed.append(f"{account['name']}'s groups: {sorted(member)}")
 
 
+def _given(container: str) -> dict[str, object]:
+    """The inputs of install.plan the last run of the role gave, as names.INPUTS keeps them for the updater (L17b)."""
+    codename = sh(container, ". /etc/os-release && echo $VERSION_CODENAME")
+    given = {"name": NAME, "agents": BRIDGE, "owner": OWNER, "listen": []}
+    return {**given, "distribution": "Ubuntu", "codename": codename}
+
+
 def owned(container: str, failed: list[str]) -> None:
     for folder in install.folders():
         found = _stat(container, folder["path"])
         if found != f"{folder['owner']} {folder['group']} {int(folder['mode'], 8):o}":
             failed.append(f"the folder {folder['path']}: {found}")
-    for each in (*install.tree(RELEASE), *install.files(BRIDGE, OWNER), install.inputs(NAME)):
+    for each in (*install.tree(RELEASE), *install.files(BRIDGE, OWNER), install.inputs(**_given(container))):
         found = _stat(container, each["path"])
         if found != f"{names.ROOT} {names.ROOT} {int(each['mode'], 8):o}":
             failed.append(f"the file {each['path']}: {found}")
+    if (kept := json.loads(docker(container, "cat", names.INPUTS))) != _given(container):
+        failed.append(f"{names.INPUTS} holds {kept}, not the inputs the role was given")
     writable = sh(container, f"find {names.TREE} -perm /022 -o ! -user {names.ROOT}")
     if writable:
         failed.append(f"the tree's entries another account could write: {writable}")
@@ -421,15 +440,18 @@ def _recorded(container: str, tag: str) -> None:
     docker(container, "sh", "-c", f"cat > {install.release_folder(tag)}/{updater.RECORD}", given=given)
 
 
-def _kept(container: str, tag: str, public: str) -> None:
-    """tag made beside the first release from its lib/ and environment, its tree's control/__init__.py and its signers
-    file each naming it, committed and tagged, the tag signed by SIGNING, and recorded: a release the updater keeps."""
-    folder, first = install.release_folder(tag), install.release_folder(RELEASE)
+def _kept(container: str, tag: str, public: str, added: str = "", base: str = RELEASE) -> None:
+    """tag made beside base from its lib/ and environment, its tree's control/__init__.py and its signers file each
+    naming it, added put at the end of its install.py, committed and tagged, the tag signed by SIGNING, and recorded: a
+    release the updater keeps."""
+    folder, first = install.release_folder(tag), install.release_folder(base)
     signing = f"-c gpg.format=ssh -c user.signingkey={SIGNING}"
+    docker(container, "sh", "-c", f"cat > {ADDING}", given=added.encode())
     script = (
         f"set -e; rm -rf {folder}; mkdir {folder}; cp -a {first}/lib {first}/{updater.ENVIRONMENT} {folder}/; "
         f"find {folder}/lib -name __pycache__ -prune -exec rm -rf {{}} +; "
         f"echo '# {tag}' >> {folder}/lib/claude_vm/control/__init__.py; "
+        f"cat {ADDING} >> {folder}/lib/claude_vm/control/install.py; "
         f"printf '%s\\n' '{PRINCIPAL} namespaces=\"git\" {public}' '# {tag}' > {folder}/{names.SIGNERS_NAME}; "
         f"cd {folder}; git init -q -b main; git add lib {names.SIGNERS_NAME}; git {IDENTITY} commit -q -m {tag}; "
         f"git {IDENTITY} {signing} tag -s -m 'release {tag}' {tag}; chmod -R go-w {folder}"
@@ -471,7 +493,8 @@ def _runs_from(container: str, tag: str, failed: list[str]) -> None:
 def updates(container: str, failed: list[str]) -> dict[str, object]:
     """L17a: two updates in a row, the first by the updater's switch and the second by its stopped road (a mark an
     update cut short left), each to a release kept here whose tree and signers file differ from the one before: after
-    each, every unit that runs from a release runs from the newest, and the second prune takes the first alone."""
+    each, every unit that runs from a release runs from the newest, and the second prune takes the first alone. L17b: a
+    third, whose install adds a file, refused naming control, nothing marked, switched or written."""
     sh(container, f"[ -e {SIGNING} ] || ssh-keygen -q -t ed25519 -N '' -C scenario -f {SIGNING}")
     public = " ".join(docker(container, "cat", f"{SIGNING}.pub").split()[:2])
     allowed = f'{PRINCIPAL} namespaces="git" {public}\n'.encode()
@@ -491,6 +514,19 @@ def updates(container: str, failed: list[str]) -> dict[str, object]:
         before = tag
     if (left := sh(container, f"ls {names.RELEASES}").split()) != sorted(LATER):
         failed.append(f"the releases the prune left: {left}")
+    _kept(container, REFUSED, public, ADDED, before)
+    said[REFUSED] = _ask(container, names.UPDATER_SOCKET, {"request": "update", "version": REFUSED}, names.SERVICE)
+    told = (
+        f"{REFUSED}'s install differs from {before}'s in files, which an update does not apply: nothing is changed; "
+        f"install {REFUSED} with aw control."
+    )
+    if said[REFUSED] != {"ok": False, "said": told}:
+        failed.append(f"the update to {REFUSED}, whose install adds a file: {said[REFUSED]}")
+    if (left := sorted(sh(container, f"ls -A {names.RELEASES}").split())) != sorted([updater.LOCK, *LATER, REFUSED]):
+        failed.append(f"after the refused update to {REFUSED}, the releases' folder holds {left}")
+    if sh(container, f"test -e {ADDED_FILE} && echo there") == "there":
+        failed.append(f"the refused update to {REFUSED} wrote {ADDED_FILE}")
+    _runs_from(container, before, failed)
     return said
 
 

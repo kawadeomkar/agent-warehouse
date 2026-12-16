@@ -1,4 +1,4 @@
-"""The updater (cards L15, L16, L34a, L17a; docs/architecture/engine/11-control.md §16.11): one JSON line on the
+"""The updater (cards L15, L16, L34a, L17a, L17b; docs/architecture/engine/11-control.md §16.11): one JSON line on the
 connection systemd hands it from names.UPDATER_SOCKET asks root for one of five things, update to a release and apply
 its plan, reboot, restart the service, report, or write the key files sshd reads, and one JSON line answers; with PATCH
 it patches the release's Python. Run as `python3 -I -S` by the distribution's interpreter, it imports the standard
@@ -117,9 +117,12 @@ LOADED = ("show", "--property=NeedDaemonReload", "--value")
 STARTED = ("--timestamp=unix", "--property=ActiveState", "--property=ExecMainStartTimestamp")
 PLANS = (
     "import json, sys, sysconfig\nsys.path.insert(0, sys.argv[1])\nfrom claude_vm.control import install\n"
-    "plan = install.updated(sys.argv[2], sys.argv[3], int(sys.argv[4]))\n"
-    "print(json.dumps({**plan, 'purelib': sysconfig.get_path('purelib')}))"
+    "given, systemd = json.loads(sys.argv[3]), int(sys.argv[4])\n"
+    "plan = install.updated(sys.argv[2], given['name'], systemd)\n"
+    "whole = install.plan(sys.argv[2], systemd=systemd, **given)\n"
+    "print(json.dumps({**plan, 'whole': whole, 'purelib': sysconfig.get_path('purelib')}))"
 )
+APPLIED = ("units", "tree", "lib", "signers", "restarted", "release")
 
 
 class Refused(Exception):
@@ -189,12 +192,13 @@ class Place:
 class Plan:
     """What a release's install.updated gives the updater to apply after its switch: each unit's text by its name, the
     tree's files as paths under the release's lib/, the units it restarts in their order, and its environment's
-    purelib, where the .pth goes."""
+    purelib, where the .pth goes; whole, its install.plan, which differs compares with the running release's."""
 
     units: Mapping[str, str]
     tree: tuple[str, ...]
     restarted: tuple[str, ...]
     purelib: Path
+    whole: Mapping[str, Any]
 
 
 def _uid(account: str) -> int:
@@ -711,7 +715,7 @@ def update(place: Place, version: str, wait: bool = False) -> str:
     if target is None:
         raise Refused(f"{folder} holds no whole release.")
     restoring, forward = _restoring(target), _newer(version, before)
-    plan = _planned(place, folder, version)
+    plan = _planned(place, folder, version, running["version"])
     _idle(place, wait)
     _marked(place, before, version)
     if restoring or pending is not None:
@@ -761,24 +765,52 @@ def _stopped_through(
     _restarted(place, plan)
 
 
-def _planned(place: Place, folder: Path, version: str) -> Plan:
-    """version's plan, as its own Python answers PLANS from its install.py, for the control VM's name place.inputs holds
-    and systemd's version; Refused where either cannot be read or the plan is not in its form, nothing changed."""
-    name, systemd = _inputs(place), _systemd(place)
+def _planned(place: Place, folder: Path, version: str, running: str) -> Plan:
+    """version's plan, as its own Python answers PLANS from its install.py, for the inputs place.inputs holds and
+    systemd's version; Refused, nothing changed, where either cannot be read, the plan is not in its form, or it differs
+    from the plan the running release's own Python makes for the same inputs in a part an update does not apply."""
+    given, systemd = _inputs(place), _systemd(place)
+    plan = _plan(folder, version, given, systemd)
+    if running != version:
+        installed = place.releases / running
+        _whole(place, installed)
+        parts = differs(_plan(installed, running, given, systemd).whole, plan.whole)
+        if parts:
+            told = f"{', '.join(parts[:-1])} and {parts[-1]}" if len(parts) > 1 else parts[0]
+            raise Refused(
+                f"{version}'s install differs from {running}'s in {_plain(told)}, which an update does not apply: "
+                f"nothing is changed; install {version} with aw control."
+            )
+    return plan
+
+
+def _plan(folder: Path, version: str, given: dict[str, Any], systemd: int) -> Plan:
     python = folder / ENVIRONMENT / "bin" / "python"
-    argv = [str(python), "-I", "-B", "-c", PLANS, str(folder / "lib"), version, name, str(systemd)]
+    argv = [str(python), "-I", "-B", "-c", PLANS, str(folder / "lib"), version, json.dumps(given), str(systemd)]
     return plan_of(_out(argv, folder, f"{version}'s plan"), folder, version)
+
+
+def differs(installed: Mapping[str, Any], planned: Mapping[str, Any]) -> list[str]:
+    """The parts of planned, a release's whole plan, that differ from installed, the running release's, outside what an
+    update applies (APPLIED), each by its name, then the units planned drops: an update leaves them as they are."""
+    parts = [key for key in sorted({*installed, *planned} - set(APPLIED)) if installed.get(key) != planned.get(key)]
+    dropped = sorted(_units(installed) - _units(planned))
+    return [*parts, *([f"the units it drops ({', '.join(dropped)})"] if dropped else [])]
+
+
+def _units(whole: Mapping[str, Any]) -> set[str]:
+    return {each["name"] for each in whole["units"]}
 
 
 def plan_of(said: str, folder: Path, version: str) -> Plan:
     """The plan PLANS printed for the release in folder; Refused where a unit's name, a tree's path or a unit restarted
-    is not of its form, or its purelib is not in folder's environment."""
+    is not of its form, its whole plan names its units in no list, or its purelib is not in folder's environment."""
     try:
         found = json.loads(said)
         if not isinstance(found["units"], dict):
             raise TypeError(found["units"])
         units, tree, restarted = dict(found["units"]), tuple(found["tree"]), tuple(found["restarted"])
-        plan = Plan(units, tree, restarted, Path(found["purelib"]))
+        plan = Plan(units, tree, restarted, Path(found["purelib"]), found["whole"])
     except (ValueError, KeyError, TypeError):
         raise Refused(f"{version}'s plan is not one JSON object of its form: nothing is installed.") from None
     environment = os.path.realpath(folder / ENVIRONMENT)
@@ -787,22 +819,29 @@ def plan_of(said: str, folder: Path, version: str) -> Plan:
     )
     formed &= all(isinstance(each, str) and TREE_FILE.fullmatch(each) for each in tree)
     formed &= all(isinstance(each, str) and each in units and "@." not in each for each in restarted)
+    formed &= _units_named(plan.whole)
     if not formed or not os.path.realpath(plan.purelib).startswith(environment + os.sep):
         raise Refused(f"{version}'s plan names a unit, a file or a folder out of its form: nothing is installed.")
     return plan
 
 
-def _inputs(place: Place) -> str:
-    """The control VM's full name, as the role last wrote it into place.inputs; Refused where that file is not root's
-    alone or names none."""
+def _units_named(whole: object) -> bool:
+    listed = whole.get("units") if isinstance(whole, dict) else None
+    named = isinstance(listed, list) and all(isinstance(each, dict) for each in listed)
+    return named and all(isinstance(each.get("name"), str) for each in listed)
+
+
+def _inputs(place: Place) -> dict[str, Any]:
+    """Every input of a release's plan but its release and systemd's version, as the role last wrote them into
+    place.inputs by their names; Refused where that file is not root's alone or names no control VM."""
     _file(place, place.inputs, "no release's plan is applied")
     try:
-        name = json.loads(place.inputs.read_text(encoding="utf-8")).get("name")
-    except (OSError, ValueError, AttributeError):
-        name = None
-    if not isinstance(name, str):
+        given = json.loads(place.inputs.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        given = None
+    if not isinstance(given, dict) or not isinstance(given.get("name"), str):
         raise Refused(f"{place.inputs} names no control VM: install the release that runs again with control.")
-    return name
+    return given
 
 
 def _systemd(place: Place) -> int:
@@ -928,16 +967,21 @@ def _fetched(place: Place, tag: str, repository: str, folder: Path) -> None:
 def _kept(place: Place, folder: Path, tag: str) -> None:
     """A kept release checked again: everything in it root's alone, its tag, its HEAD and its tracked files as the tag
     has them."""
+    _whole(place, folder)
+    _checked(place, folder, tag)
+    changed = _out(_git(place.signers, "status", "--porcelain", "--untracked-files=no"), folder, "git status")
+    if changed.strip():
+        raise Refused(f"{folder} has files changed from its tag {tag}: {_plain(changed)}")
+
+
+def _whole(place: Place, folder: Path) -> None:
+    """Nothing where folder, no link, and everything in it are root's alone, before root runs anything of it."""
     if folder.is_symlink():
         raise Refused(f"{folder} is a link, which the updater does not follow.")
     _alone(place, folder)
     for top, folders, files in os.walk(folder):
         for name in (*folders, *files):
             _alone(place, Path(top) / name, link=True)
-    _checked(place, folder, tag)
-    changed = _out(_git(place.signers, "status", "--porcelain", "--untracked-files=no"), folder, "git status")
-    if changed.strip():
-        raise Refused(f"{folder} has files changed from its tag {tag}: {_plain(changed)}")
 
 
 def _checked(place: Place, tree: Path, tag: str) -> str:
@@ -1287,10 +1331,11 @@ def order(tag: str) -> tuple[tuple[int, ...], int, tuple[tuple[int, int | str], 
 
 
 def _newer(tag: str, running: str) -> bool:
-    try:
-        return order(tag) > order(running)
-    except ValueError:
-        return True
+    """Whether tag is newer than running; Refused where either is no release tag, which no order places."""
+    for each in (tag, running):
+        if not RELEASE.match(each):
+            raise Refused(f"{_plain(each)} is no release tag the updater can order: install a release with aw control.")
+    return order(tag) > order(running)
 
 
 def _said(err: bytes, status: int) -> str:
