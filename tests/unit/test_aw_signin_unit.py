@@ -127,7 +127,8 @@ WAITING = remote.Answer(
 PIPED = remote.Answer(helper.DONE, ({"lines": [SHORT, FULL], "ended": None},), "")
 
 
-SUDO = remote.NotRun("sudo: a password is required", sudo=True)
+# As remote.helper gives it: sudo -n refused for want of a password, so asked (F55).
+SUDO = remote.NotRun("sudo: a password is required", sudo=True, asked=True)
 
 
 @pytest.mark.parametrize(
@@ -309,24 +310,30 @@ def test_end_cancels_a_unit_it_stopped_and_judges_one_ended_by_itself_as_watch_d
     assert (ran[0][2]["account"], ran[0][2]["login"]) == ("dev", list(LOGIN))
 
 
+LOCKED = remote.NotRun("sudo: account validation failure, is your account locked?", sudo=True)
+
+
 @pytest.mark.parametrize(
-    ("password", "said"),
+    ("password", "found", "said", "vault"),
     [
-        (lambda: Secret("the-vm-password"), "sudo on the machine did not run it: sudo: account validation failure"),
-        (lambda: None, "the fleet's vault holds no vm_password"),
+        (lambda: Secret("the-vm-password"), LOCKED, f"it did not run as root on the machine: {LOCKED.said}", False),
+        (lambda: None, LOCKED, f"it did not run as root on the machine: {LOCKED.said}", False),
+        (lambda: Secret("the-vm-password"), SUDO, f"it did not run as root on the machine: {SUDO.said}", False),
+        (lambda: None, SUDO, "the fleet's vault holds no vm_password", True),
     ],
-    ids=["held", "none"],
+    ids=["held", "none", "asked-held", "asked-none"],
 )
-def test_sudo_s_own_refusal_is_said_in_its_words_where_a_password_is_held(
-    password: object, said: str, monkeypatch
+def test_sudo_s_refusal_is_said_in_its_words_and_names_the_vault_only_where_sudo_asked_and_none_is_held(
+    password: object, found: remote.NotRun, said: str, vault: bool, monkeypatch
 ) -> None:
+    """The keeper says step.not_run's sentence (F55): sudo's own refusal in its words, held password or none; the
+    vault named only where sudo asked for a password and the vault holds none."""
     ran: list[tuple[str, bool, dict[str, object]]] = []
-    locked = remote.NotRun("sudo: account validation failure, is your account locked?", sudo=True)
-    ctx = _ctx(ran, [locked, _ended(ended=True)], monkeypatch)
+    ctx = _ctx(ran, [found, _ended(ended=True)], monkeypatch)
     ctx.password = remote.Password(password)
     signin = asyncio.run(keeper.watch(ctx, _held()))
     assert signin.state == "failed" and said in signin.said, signin
-    assert "the-vm-password" not in signin.said
+    assert ("vm_password" in signin.said) == vault and "the-vm-password" not in signin.said, signin
 
 
 CALLBACK = f"http://localhost:{PORT}/callback?code=abc&state={STATE}"

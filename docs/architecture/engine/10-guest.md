@@ -1354,8 +1354,8 @@ each state it enters. What is L27's: who holds the `Signin` between runs, and th
 **The keeper's unit** (card F26, the add-on's). Where the helper has root and systemd runs the machine, the keeper is
 a transient unit of systemd's, tried first; sudo refused (`NO_ROOT`) or no booted systemd or `systemd-run` (`NO_UNIT`,
 7) falls back to the pipe above, as the account, and any other failure of the root start is the start's. Each of the
-two carries its reason (sudo's own words where a password is held and sudo refused for a reason of its own, else
-`step.not_run`'s), which every later verb as root (`watch`, `end`, a second start) fails on; where sudo refused the
+two carries its reason (`step.not_run`'s, sudo's words, the vault named only where sudo asked for a password and
+none is held), which every later verb as root (`watch`, `end`, a second start) fails on; where sudo refused the
 vault's password, the attempt says so as it waits on the pipe. `start` asks
 `signin-start` with `unit` `system` and the account. One start at a time holds `/run/aw-signin.lock` (`flock`), from
 its first look to its record written; a second is refused at once, "another sign-in is being started there". Each

@@ -281,7 +281,7 @@ async def _verb(
     if isinstance(answer, remote.NotAnswered):
         return None, {}, answer.why
     if isinstance(answer, remote.NotRun) and as_root and answer.sudo:
-        return NO_ROOT, {}, _not_root(answer, ctx.target.account, password)
+        return NO_ROOT, {}, not_run(answer, ctx.target.account, password)
     if isinstance(answer, remote.NotRun):
         return None, {}, answer.said
     document = answer.lines[-1] if answer.lines else None
@@ -294,14 +294,6 @@ async def _verb(
     if answer.status in (DONE, IN_THE_WAY) and not isinstance(document.get("error"), str):
         return answer.status, document, ""
     return None, {}, said or f"the helper's {verb} exited {answer.status}"
-
-
-def _not_root(found: remote.NotRun, account: str, password: remote.Password | None) -> str:
-    """Why sudo did not run a verb as root: sudo's own words where a password is held and sudo refused for a reason of
-    its own, else step.not_run's sentence."""
-    if password is not None and not password.refused and password.secret() is not None:
-        return f"sudo on the machine did not run it: {found.said}"
-    return not_run(found, account, password)
 
 
 async def _end(
