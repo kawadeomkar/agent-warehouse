@@ -342,6 +342,7 @@ def test_a_kind_missing_from_the_job_s_table_or_its_grants_is_refused_when_the_s
         names.BUILD_IMAGES: {images.HOST: "lab"},
         names.COLLECT_IMAGES: {},
         names.DEPLOY: {verbs.HOSTED: "lab", "names": ["alpha"]},
+        names.DESTROY: {verbs.HOSTED: "lab", "names": ["alpha"]},
     }
     targets = {kind: main.grants(kind, given[kind]) for kind in names.JOB_KINDS}
     assert targets == {
@@ -354,6 +355,7 @@ def test_a_kind_missing_from_the_job_s_table_or_its_grants_is_refused_when_the_s
         names.BUILD_IMAGES: (names.BUILD_IMAGES, "lab"),
         names.COLLECT_IMAGES: (names.COLLECT_IMAGES, images.CONTROLLER),
         names.DEPLOY: (names.DEPLOY, "lab"),
+        names.DESTROY: (names.DESTROY, "lab"),
     }
     assert main.grants("deploy", {"names": ["alpha"]}) is None and main.grants(signins.START, {}) is None
     signed = {kind for kind, allowed in keys.GRANTS.items() if allowed.agent}
@@ -364,6 +366,7 @@ def test_a_kind_missing_from_the_job_s_table_or_its_grants_is_refused_when_the_s
         names.MINT_GITHUB,
         names.BUILD_IMAGES,
         names.DEPLOY,
+        names.DESTROY,
     }
     reach = Reach()
     reaching = job.works(reach)

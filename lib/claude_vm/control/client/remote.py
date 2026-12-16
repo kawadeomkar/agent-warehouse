@@ -25,7 +25,7 @@ if TYPE_CHECKING:
 
 REQUEST_ID: Final = "request_id"
 JOB_OWN: Final = "job."
-DECLARING: Final = frozenset({"deploy"})
+DECLARING: Final = frozenset({"deploy", "destroy"})
 JOB: Final = VERBS["cancel"].words.field if VERBS["cancel"].words else ""
 JOBS: Final = frozenset({"deploy", "destroy", "login"})
 EXIT_OF: Final = {

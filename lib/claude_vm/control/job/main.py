@@ -60,6 +60,15 @@ NOT_HANDED: Final = ("NOTIFY_SOCKET", "LISTEN_FDS", "LISTEN_PID", "LISTEN_FDNAME
 Work = Callable[["Context"], Awaitable[str]]
 
 
+@dataclass(frozen=True)
+class Approved:
+    """A machine the approval that admitted a job named: its name, identity and VMID."""
+
+    name: str
+    identity: str
+    vmid: int
+
+
 class Refused(Exception):
     """What the job does not take, said in one sentence."""
 
@@ -140,6 +149,12 @@ class Context:
     def approved(self) -> tuple[str, ...]:
         """The names of the machines the approval that admitted the job named; none where no approval did."""
         return self._job.approved
+
+    @property
+    def machines(self) -> tuple[Approved, ...]:
+        """The machines the approval that admitted the job named, each whole (name, identity and VMID); none where no
+        approval did."""
+        return self._job.machines
 
     @property
     def agent(self) -> bool:
@@ -310,6 +325,7 @@ class Job:
         self.method = ""
         self.arguments: Mapping[str, object] = {}
         self.approved: tuple[str, ...] = ()
+        self.machines: tuple[Approved, ...] = ()
         self.agent = False
         self.record: dict[str, object] = {}
         self.children: list[Child] = []
@@ -404,6 +420,7 @@ class Job:
         machines = inputs.get("machines")
         listed = machines if isinstance(machines, list) else []
         self.approved = tuple(str(one["name"]) for one in listed if isinstance(one, dict) and "name" in one)
+        self.machines = _whole(listed)
         self.agent = inputs.get(AGENT) is True
 
     def _result(self) -> int:
@@ -682,6 +699,18 @@ def replace(folder: int, name: str, text: str, mode: int = MODE) -> None:
     os.fsync(folder)
 
 
+def _whole(listed: Sequence[object]) -> tuple[Approved, ...]:
+    """Each machine of an approval's list that is given whole: a name and an identity, strings, and a VMID, a number."""
+    return tuple(
+        Approved(one["name"], one["identity"], one["vmid"])
+        for one in listed
+        if isinstance(one, dict)
+        and isinstance(one.get("name"), str)
+        and isinstance(one.get("identity"), str)
+        and type(one.get("vmid")) is int
+    )
+
+
 def close_all(handles: Iterable[int]) -> None:
     """Each of handles closed."""
     for handle in handles:
@@ -823,6 +852,7 @@ def works(reach: Reach | None = None) -> Mapping[str, Work]:
                 names.BUILD_IMAGES: images.Build(),
                 names.COLLECT_IMAGES: images.Collect(),
                 names.DEPLOY: verbs.Deploy(),
+                names.DESTROY: verbs.Destroy(),
             }
         )
 
@@ -839,6 +869,7 @@ def works(reach: Reach | None = None) -> Mapping[str, Work]:
             names.BUILD_IMAGES: images.Build(hosts=reach.hosts),
             names.COLLECT_IMAGES: images.Collect(hosts=reach.hosts),
             names.DEPLOY: verbs.Deploy(opened=reach.opened, opted=reach.opted),
+            names.DESTROY: verbs.Destroy(opened=reach.opened),
         }
     )
 
