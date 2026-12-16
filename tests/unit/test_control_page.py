@@ -82,6 +82,9 @@ class Starter:
     async def start(self, job: str, folder: Path, method: str, arguments: Mapping[str, object]) -> None:
         raise AssertionError("no job is started here")
 
+    def busy(self) -> bool:
+        return False
+
     async def alive(self, job: str) -> bool:
         return True
 

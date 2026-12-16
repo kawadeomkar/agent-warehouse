@@ -167,8 +167,9 @@ class Scheduler:
     async def tick(self, served: api.Api) -> list[str]:
         """One pass over served's operations: the ends of the jobs the rows started recorded; then each row due by the
         clock, but one whose job is still open, started and recorded, the seal read before each and the rest held once
-        it is sealed. A start that raises or passes the deadline is given to fault, its row left due; one answered with
-        an error is recorded with the job the service's request_id made, or else with its code. The names started."""
+        it is sealed. A start that raises or passes the deadline is given to fault, its row left due, as is one refused
+        api.BUSY with no job made; one answered with another error is recorded with the job the service's request_id
+        made, or else with its code. The names started."""
         async with self._lock:
             now = self.clock()
             self.held = await self._sealed()
@@ -210,14 +211,15 @@ class Scheduler:
                 self.held = True
                 break
             try:
-                await self._start(served, row, now)
+                if not await self._start(served, row, now):
+                    continue
             except Exception as error:
                 self._said(row.name, error)
                 continue
             started.append(row.name)
         return started
 
-    async def _start(self, served: api.Api, row: Due, now: int) -> None:
+    async def _start(self, served: api.Api, row: Due, now: int) -> bool:
         import asyncio
 
         operation = served.operations.get(row.operation)
@@ -227,7 +229,7 @@ class Scheduler:
         caller = api.Caller(frozenset({row.operation}), role=Role.SERVICE)
         async with asyncio.timeout(self.deadline):
             reply = await served.dispatch(api.Request(row.operation, params), caller)
-        await self.store.write(functools.partial(_started, row, reply, now))
+        return await self.store.write(functools.partial(_started, row, reply, now))
 
     async def _run(self, served: api.Api) -> None:
         while True:
@@ -302,7 +304,7 @@ def _due(now: int, connection: sqlite3.Connection) -> list[Due]:
     return [Due(name, operation, json.loads(said), due_at, period) for name, operation, said, due_at, period in rows]
 
 
-def _started(row: Due, reply: Mapping[str, object], now: int, connection: sqlite3.Connection) -> None:
+def _started(row: Due, reply: Mapping[str, object], now: int, connection: sqlite3.Connection) -> bool:
     job, ended, outcome = None, now, SUCCEEDED
     made, error = connection.execute(_MADE, (request_id(row.name, row.due_at),)).fetchone(), reply.get("error")
     if made is not None:
@@ -310,9 +312,12 @@ def _started(row: Due, reply: Mapping[str, object], now: int, connection: sqlite
     elif isinstance(error, dict):
         data = error.get("data")
         outcome = str(data.get("code")) if isinstance(data, dict) else "internal"
+        if outcome == api.BUSY:
+            return False
     connection.execute(
         "UPDATE schedules SET job = ?, started_at = ?, ended_at = ?, outcome = ?, due_at = ? "
         "WHERE name = ? AND due_at = ?",
         (job, now, ended, outcome, next_due(row.due_at, row.period, now), row.name, row.due_at),
     )
     _settled(connection)
+    return True

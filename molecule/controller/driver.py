@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import platform
 import shlex
 import subprocess
 import sys
@@ -622,16 +623,21 @@ def _recorded(container: str, tag: str) -> None:
 def _origin(container: str) -> None:
     """ORIGIN, a bare repository of root's, and WORK, its work tree: this checkout's pyproject.toml and uv.lock, which
     the updater's uv syncs from, and the first release's lib/; and names.PYTHONS holding this checkout's interpreter
-    under uv's name for it, so that uv's sync finds its Python there and downloads none."""
+    under uv's key for it (_managed), so that uv's sync finds its Python there and downloads none."""
     docker(container, "sh", "-c", f"rm -rf {ORIGIN} {WORK}; git init -q --bare {ORIGIN}; git init -q -b main {WORK}")
     copied(container, REPO, WORK, ["pyproject.toml", "uv.lock"])
     first = install.release_folder(RELEASE)
     cached = f"find {WORK}/lib -name __pycache__ -prune -exec rm -rf {{}} +"
     docker(container, "sh", "-c", f"cp -a {first}/lib {WORK}/; {cached}")
-    interpreter = Path(sys.base_prefix).resolve()
-    target = f"{names.PYTHONS}/{interpreter.name}"
-    copied(container, interpreter, target, ["."])
+    copied(container, Path(sys.base_prefix).resolve(), f"{names.PYTHONS}/{_managed()}", ["."])
     docker(container, "chmod", "-R", "go-w", names.PYTHONS)
+
+
+def _managed() -> str:
+    """This checkout's interpreter by uv's key for a Python it manages, the one name it finds one under: implementation,
+    version, system, machine and libc."""
+    libc = "gnu" if platform.libc_ver()[0] == "glibc" else "musl"
+    return f"{sys.implementation.name}-{platform.python_version()}-{sys.platform}-{platform.machine()}-{libc}"
 
 
 def _tagged(container: str, tag: str, public: str, added: str = "") -> None:
@@ -728,7 +734,7 @@ def updates(container: str, failed: list[str]) -> dict[str, object]:
     if (left := sh(container, f"ls {names.RELEASES}").split()) != sorted(LATER):
         failed.append(f"the releases the prune left: {left}")
     pythons = sh(container, f"find {names.PYTHONS} -mindepth 1 -maxdepth 1 -type d -name 'cpython-*' -printf '%f\\n'")
-    if pythons.split() != [Path(sys.base_prefix).resolve().name]:
+    if pythons.split() != [_managed()]:
         failed.append(f"uv's sync downloaded a Python: {names.PYTHONS} holds {pythons.split()}")
     _tagged(container, REFUSED, public, ADDED)
     said[REFUSED] = _ask(container, names.UPDATER_SOCKET, {"request": "update", "version": REFUSED}, names.SERVICE)

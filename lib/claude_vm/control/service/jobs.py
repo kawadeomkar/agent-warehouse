@@ -138,6 +138,10 @@ class Starter(Protocol):
 
     async def start(self, job: str, folder: Path, method: str, arguments: Mapping[str, object]) -> None: ...
 
+    def busy(self) -> bool:
+        """True while no job can start: the updater's switch has the job socket stopped."""
+        ...
+
     async def alive(self, job: str) -> bool:
         """True until the job's unit is inactive, the program its stop runs included: its exit record is whole once
         this is false."""
@@ -335,11 +339,12 @@ class Jobs:
     ) -> api.Refused | None:
         """job admitted as method of given, the request of caller, by approval, in the transaction connection is in,
         held to capped where its device is an agent's: None where its row, its lock rows and its audit row are written,
-        else the refusal, its audit row written."""
+        else the refusal, its audit row written: api.BUSY, before any row of the job, while the starter is busy."""
         locks = dict(self.plans[method].locks(given))
         said = json.dumps(given, sort_keys=True, separators=(",", ":"))
         now = self.clock()
-        taken = _admit(self.audit, job, method, said, request, locks, caller, now, connection, approval, capped)
+        admit = (self.audit, job, method, said, request, locks, caller, now, connection, approval, capped, self._busy)
+        taken = _admit(*admit)
         if isinstance(taken, _Refusal):
             return api.Refused(taken.code, **taken.facts)
         return None if taken.made else api.Refused("request.reused")
@@ -396,7 +401,7 @@ class Jobs:
         job = secrets.token_hex(runs.ID_HEX // 2)
         said = json.dumps(own, sort_keys=True, separators=(",", ":"))
         admit = functools.partial(_admit, self.audit, job, method, said, request, locks, caller, self.clock())
-        admit = functools.partial(admit, capped=capped)
+        admit = functools.partial(admit, capped=capped, busy=self._busy)
         taken = await self.store.write(admit)
         if isinstance(taken, _Refusal):
             raise api.Refused(taken.code, **taken.facts)
@@ -479,6 +484,9 @@ class Jobs:
             except Exception as error:
                 self._said(job, error)
             await asyncio.sleep(self.step)
+
+    def _busy(self) -> bool:
+        return self.starter.busy()
 
     def _said(self, job: str, error: BaseException) -> None:
         if self.fault is not None:
@@ -701,6 +709,7 @@ def _admit(
     connection: sqlite3.Connection,
     approval: str | None = None,
     capped: Capped | None = None,
+    busy: Callable[[], bool] | None = None,
 ) -> _Taken | _Refusal:
     device, admitted = _asker(caller, connection)
     role = None if caller.role is None else str(caller.role)
@@ -714,6 +723,8 @@ def _admit(
     made = connection.execute(_REPEAT, (device or 0, request)).fetchone()
     if made is not None:
         return _Taken(made[0], made[3], False) if made[1:3] == (method, arguments) else refused("request.reused")
+    if busy is not None and busy():
+        return refused(api.BUSY)
     creates = _creates(capped, device, connection)
     if creates is None:
         return refused(CAP)

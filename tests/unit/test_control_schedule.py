@@ -66,7 +66,8 @@ class Seal:
 
 class Units:
     """The job's unit, stood in: alive from its start until the test ends it, its record written with an outcome; a
-    start waits for gate where the test sets one, and raises, its unit alive all the same, where raising is set."""
+    start waits for gate where the test sets one, and raises, its unit alive all the same, where raising is set; busy
+    while stopped is set."""
 
     def __init__(self) -> None:
         self.living: set[str] = set()
@@ -74,6 +75,7 @@ class Units:
         self.entered = asyncio.Event()
         self.gate: asyncio.Event | None = None
         self.raising = False
+        self.stopped = False
 
     async def start(self, job: str, folder: Path, method: str, arguments: Mapping[str, object]) -> None:
         self.living.add(job)
@@ -83,6 +85,9 @@ class Units:
             await self.gate.wait()
         if self.raising:
             raise OSError("systemd did not answer")
+
+    def busy(self) -> bool:
+        return self.stopped
 
     async def alive(self, job: str) -> bool:
         return job in self.living
@@ -391,6 +396,26 @@ async def test_a_start_answered_with_an_error_records_the_job_its_request_made(t
 
 
 @pytest.mark.anyio
+async def test_a_start_refused_as_a_busy_controller_writes_nothing_and_its_row_stays_due(tmp_path: Path) -> None:
+    """Review 551's M1: while the updater's switch has the job socket stopped, a row's start is refused controller.busy
+    before its admission: no job, so no lost one the attention list names and no request_id bound, and the row is not
+    recorded, its due time unmoved, so a tick once the socket is back starts it under the same request_id."""
+    async with _service(tmp_path) as service:
+        await service.scheduler.put("status", names.READ_STATUS, due_at=1000, period=3600)
+        service.units.stopped = True
+        assert await service.scheduler.tick(service.api) == []
+        row, made = await service.row("status"), await service.rows("SELECT id FROM jobs")
+        items = [item.kind for item in await attention.Attention(service.store, Read(), service.seal).items()]
+        service.units.stopped = False
+        service.clock.at = 1060
+        assert await service.scheduler.tick(service.api) == ["status"]
+        started = await service.rows("SELECT id, request_id FROM jobs")
+    assert (row, made, [kind for kind in items if kind.startswith(attention.JOBS)]) == ((None,) * 4 + (1000,), [], [])
+    assert [request for _, request in started] == [schedule.request_id("status", 1000)]
+    assert service.faults == []
+
+
+@pytest.mark.anyio
 async def test_a_row_s_start_is_recorded_with_its_outcome_and_its_next_due(tmp_path: Path) -> None:
     """An operation served in process ends at its start, succeeded; one the API refuses is recorded by its code; a row
     of no period runs once; a row due past a period from now, the clock stepped back, is due now; and a row is held to
@@ -685,9 +710,10 @@ async def test_the_health_record_says_each_of_its_parts(tmp_path: Path) -> None:
     """Each part read from the store, the scheduler, the seal, the machine slot's record (none where no slot is made),
     the backup's record, the disk, the kernel's tables of TCP sockets (only those listening at sshd's port, each address
     once; a table that cannot be read passed over, none read null), the restart's mark, and from the updater's report
-    the firewall's table (or "none" by design) and the product's units left to restart, by a patch or a library
-    update; a seal, a backup's record or a report that cannot be read, or a part of it out of its form, is null; and
-    an agent's device is not told the oldest open job."""
+    the firewall's table (or "none" by design), the product's units left to restart, by a patch or a library update,
+    and an update a crash cut short (review 551's L2: the job socket it may have left stopped); a seal, a backup's
+    record or a report that cannot be read, or a part of it out of its form, is null; and an agent's device is not told
+    the oldest open job."""
     async with _service(tmp_path) as service:
         tcp, tcp6, reboot, slot = tmp_path / "tcp", tmp_path / "tcp6", tmp_path / "reboot-required", tmp_path / "slot"
         tcp.write_text(TCP)
@@ -712,8 +738,8 @@ async def test_the_health_record_says_each_of_its_parts(tmp_path: Path) -> None:
 
         reports: list[Mapping[str, object]] = [
             {"ok": True, "firewall": health.NO_FIREWALL, "restart": []},
-            {"ok": True, "firewall": "yes", "restart": [names.SERVICE_UNIT, 1]},
-            {"ok": True, "firewall": True, "restart": [names.SERVICE_UNIT]},
+            {"ok": True, "firewall": "yes", "restart": [names.SERVICE_UNIT, 1], "pending": "yes"},
+            {"ok": True, "firewall": True, "restart": [names.SERVICE_UNIT], "pending": True},
         ]
 
         async def report() -> Mapping[str, object] | None:
@@ -741,7 +767,7 @@ async def test_the_health_record_says_each_of_its_parts(tmp_path: Path) -> None:
         later = await record.record()
         said_later = (later["restart_pending"], later["sealed"], later["uptime"], later["backup"], later["slot"])
         assert said_later == (True, None, 70, None, "host")
-        assert (later["firewall"], later["restart"]) == (None, None)
+        assert (later["firewall"], later["restart"], later["update_pending"]) == (None, None, None)
         assert ((await record.record())["firewall"], health.NO_FIREWALL) == (updater.NO_FIREWALL, updater.NO_FIREWALL)
         assert ((await record.record())["firewall"], reports) == (None, [])
         await service.store.write(
@@ -772,6 +798,7 @@ async def test_the_health_record_says_each_of_its_parts(tmp_path: Path) -> None:
         "restart_pending": False,
         "firewall": True,
         "restart": [names.SERVICE_UNIT],
+        "update_pending": True,
     }
     assert health.REBOOT_REQUIRED == updater.REBOOT_REQUIRED
     assert health.listening((tcp,), 80) == ["127.0.0.1"]

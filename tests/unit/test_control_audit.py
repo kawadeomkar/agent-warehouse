@@ -58,6 +58,9 @@ class Unit:
     async def start(self, job: str, folder: Path, method: str, arguments: Mapping[str, object]) -> None:
         self.living.add(job)
 
+    def busy(self) -> bool:
+        return False
+
     async def alive(self, job: str) -> bool:
         return job in self.living
 

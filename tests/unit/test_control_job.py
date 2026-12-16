@@ -787,16 +787,20 @@ async def test_a_stopped_job_socket_refuses_the_start_as_a_busy_controller_and_h
 ) -> None:
     """X21's finding 2: the updater stops the job socket across its switch, its file then gone (RemoveOnStop=yes) or,
     where one is left, refusing; either connect is the controller busy, never a start that may have happened, so the
-    job is alive no longer at once and its locks free for the start asked again."""
+    job is alive no longer at once and its locks free for the start asked again. A path gone is the starter busy
+    (review 551's M1), which admission asks before it writes a job."""
     state, _ = _state(tmp_path)
     state.chmod(starter.JOBS_MODE)
+    busy = []
     with socket.socket(socket.AF_UNIX) as left:
         left.bind(str(short / "left.sock"))
         for path in (short / "gone.sock", short / "left.sock"):
             units_ = starter.Units(folder=state, path=path, keys=short / "keys.sock")
+            busy.append(units_.busy())
             with pytest.raises(Refused) as refused:
                 await units_.start(JOB, state / JOB, KIND, {})
             assert refused.value.code == BUSY and not await units_.alive(JOB), path.name
+    assert busy == [True, False]
 
 
 @pytest.mark.anyio
