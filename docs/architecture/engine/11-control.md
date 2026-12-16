@@ -864,6 +864,21 @@ told is audited and answered `device.unwritten`, the device revoked all the same
 key files' rewrite, not at a look-up of the store at each login, so a revoke whose rewrite fails leaves that key's
 line until the next write succeeds (`tests/unit/test_control_passkeys.py`).
 
+The fleet's screens, `/` and `/vm/<host>/<name>`, are `page/screens.py` over two templates. Each is served to a
+session's caller alone, and reads the fleet as that caller through `Api.dispatch` of `status`, the operation `status`
+at a client asks, so the page and the terminal read the same newest documents of the status read jobs and admission
+holds for both; and the attention list's items that no document said (the store sealed, a job that failed, a copied
+passkey, a template's repair), undismissed. Opening a screen starts no read: whether a page asks for one is open point
+16, and until it is settled no method of the page's starts `status.read`. Each host's group, and each machine, says
+how long ago its document was read in status's own words (`Read 2 m ago`, `Tried` where its Proxmox host was not
+read), amber past the schedule's period, and nothing is drawn as current: a newer read that failed is said, with
+`aw logs` for it, beside the older documents, and where none ever succeeded its lines are the hosts'. Every value a
+machine or Proxmox supplied is one line of plain text the template engine escapes; a command is offered with Copy
+only where the one check reads it as an `aw` line whole, the `code` line is the printer's, and the link to a machine's
+Remote Control session is the constant list in the Claude app, never a URL a machine printed. A link that holds a value
+is a whole `machine_path(host, name)`, the environment's one maker of such a path, which holds both to their patterns
+and makes each one segment, and the scan refuses any other (`tests/unit/test_control_screens.py`, `tests/unit/test_control_page.py`).
+
 The updater is `lib/claude_vm/control/updater/updater.py`, root's one program the service may ask: systemd hands it each
 connection to the updater's socket (`names.UPDATER_SOCKET`), and it answers only a peer the kernel says runs as the
 service's account (`SO_PEERCRED`). From that connection it reads one JSON line, a request of five (`update` to a release
