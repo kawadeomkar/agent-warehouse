@@ -16,8 +16,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
+from ..schema import printer
 from ..schema.printer import line
-from ..schema.words import EXITS
+from ..schema.words import EXITS, Line
 from ..text import one_line
 from . import names
 from .client import state
@@ -36,7 +37,6 @@ DISKS: Final = ("scsi0", "virtio0", "sata0", "ide0")
 PING_EVERY: Final = 2.0
 PING_MOST: Final = 300.0
 PROGRAM_ROOT: Final = Path(__file__).resolve().parents[3]
-UNBUILT: Final = "error: control --retire is not built yet (card L25): nothing was asked"
 NO_TERMINAL: Final = (
     "error: control asks an administrator's credential at a terminal, and standard input is none: nothing was made"
 )
@@ -44,7 +44,7 @@ UNSAID: Final = "error: control makes the control VM at its static address: give
 LEFT: Final = "Stopped before anything was made: the administrator's login or the yes was left."
 HANDED: Final = (
     "The control VM {name} (VMID {vmid}) runs at {address}, its host key pinned in {folder}. Installing the controller"
-    " and the hand-over are not built yet (card L18's split): run {line} again once they are; it finds all of this."
+    " and the hand-over are not built yet (card L18's split); once they are, it goes on from all of this: {line}"
 )
 
 
@@ -113,26 +113,32 @@ def lines(plan: Plan, vmid: int) -> list[str]:
     ]
 
 
-def bootstrap_key(folder: Path, keygen: Callable[[list[str]], None] | None = None) -> str:
-    """The bootstrap key's public line, the key made in folder where none is."""
+def bootstrap_key(folder: Path) -> str:
+    """The bootstrap key's public line, the key made in folder where none is: an ed25519 key, its private half 0600."""
     private, public = folder / KEY, folder / f"{KEY}.pub"
     if not (private.is_file() and public.is_file()):
         private.unlink(missing_ok=True)
         public.unlink(missing_ok=True)
-        (keygen or _keygen)(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", names.BOOTSTRAP, "-f", str(private)])
+        _made(private, public)
     said = public.read_text(encoding="utf-8").strip()
     if len(said.split()) < 2 or "\n" in said:
         raise Refused(f"error: {public} holds no one public key: remove it and its private half, and run control again")
     return said
 
 
-def _keygen(argv: list[str]) -> None:
-    import subprocess
+def _made(private: Path, public: Path) -> None:
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import ed25519
 
-    done = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, check=False)
-    if done.returncode != 0:
-        said = one_line(done.stderr.decode(errors="replace"), 200)
-        raise Refused(f"error: ssh-keygen made no bootstrap key ({said}): nothing was made")
+    from .. import store as atomic
+
+    key = ed25519.Ed25519PrivateKey.generate()
+    kept = key.private_bytes(
+        serialization.Encoding.PEM, serialization.PrivateFormat.OpenSSH, serialization.NoEncryption()
+    )
+    said = key.public_key().public_bytes(serialization.Encoding.OpenSSH, serialization.PublicFormat.OpenSSH)
+    atomic.replace(private, kept.decode("ascii"), 0o600)
+    atomic.replace(public, f"{said.decode('ascii')} {names.BOOTSTRAP}\n", 0o600)
 
 
 def recorded(folder: Path) -> dict[str, Any] | None:
@@ -302,8 +308,6 @@ def control(run: Any, **values: object) -> int:
     from ..hosts import model
     from ..runs import ask, textlog
 
-    if values.get("retire") is True:
-        return _refused(UNBUILT)
     environ = dict(os.environ)
     try:
         address, gateway, nameserver, name, tpm = given(values)
@@ -363,8 +367,9 @@ def control(run: Any, **values: object) -> int:
         finally:
             login.admin.close()
             del login
-        again = line("control", {"address": address, "gateway": gateway}, refused=False, host_flag="")
-        said.append(HANDED.format(name=plan.name, vmid=done.vmid, address=plan.ip, folder=folder, line=again))
+        again = Line("control", {"address": address, "gateway": gateway}, host_flag="")
+        filled = {"name": plan.name, "vmid": done.vmid, "address": plan.ip, "folder": folder, "line": again}
+        said.append(printer.said(HANDED, filled))
         return EXITS["done"]
 
     draft = runs.Draft(

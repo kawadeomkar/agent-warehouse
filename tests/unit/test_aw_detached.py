@@ -230,6 +230,7 @@ CHANGING = {
     "release": ["alpha"],
     "init": [],
     "install": [],
+    "control": ["--address", "192.0.2.20/24", "--gateway", "192.0.2.1"],
 }
 # What a process that leaves its group starts, as ansible-core's task worker does: a grandchild in a session of its own,
 # both pids written to the file it is given, then a sleep that never says it is under way.
