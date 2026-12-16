@@ -158,6 +158,12 @@ launcher.
 | &emsp;`-v` | Say more of what the system layer does on each machine, -v to -vvvvv: any -v shows its stream in place of the run drawn live |
 | &emsp;`--detach` | Start the run in a session of its own and say its job's ID once it is under way: it goes on after this ends |
 | &emsp;`<name>` | The VMs; none means agent-warehouse-default [a VM's name: letters, digits, dots, underscores and hyphens, starting with a letter or a digit, e.g. alpha], held to `[A-Za-z0-9][A-Za-z0-9._,-]*` |
+| `aw release <machine>` | End the logins this project made on an adopted machine, remove its alias and this fleet's marker, and uninstall nothing |
+| &emsp;`--confirm <name>` | Release without asking, this machine only: the same name as given [an adopted machine's name: letters, digits, dots, underscores and hyphens, starting with a letter or a digit, e.g. alpha], held to `([A-Za-z0-9][A-Za-z0-9._,-]*)?` |
+| &emsp;`--set <name>=<value>` | One setting's value for this run alone, never a secret, held to its type as settings --value holds it: --set &lt;name&gt;=&lt;value&gt;, once for each [a setting's name, then = and its value for this run, with no control character, e.g. vm_cores=8], held to `[a-z][a-z0-9_]*=[^\x00-\x1f\x7f]*` |
+| &emsp;`-v` | Say more of what the system layer does on each machine, -v to -vvvvv: any -v shows its stream in place of the run drawn live |
+| &emsp;`--detach` | Start the run in a session of its own and say its job's ID once it is under way: it goes on after this ends |
+| &emsp;`<machine>` | The one adopted machine to release [an adopted machine's name: letters, digits, dots, underscores and hyphens, starting with a letter or a digit, e.g. alpha], held to `[A-Za-z0-9][A-Za-z0-9._,-]*` |
 | `aw host [<name>]` | List the hosts, or make one the current host, which every command runs against unless --host names another |
 | &emsp;`--json` | The list as JSON, alone on standard output |
 | &emsp;`--remove` | Delete the host's folder in hosts/, after you type its name: its VMs and their SSH aliases stay |

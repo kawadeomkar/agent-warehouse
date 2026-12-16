@@ -34,7 +34,7 @@ from claude_vm.schema.words import VERBS
 
 NOW = 1_000_000
 ME = os.getuid()
-PERSONS = ["cancel", "deploy", "destroy", "hello", "login", "logs", "settings", "status"]
+PERSONS = ["cancel", "deploy", "destroy", "hello", "login", "logs", "release", "settings", "status"]
 FOLLOWS = sorted([*PERSONS, "health", "job.follow"])
 # The whole table, by role and device kind, over a registry of an operation for every verb of the table of verbs (each
 # its method named for its verb), scheduler.kick and health. (service, None) is the page. A Claude sign-in is started

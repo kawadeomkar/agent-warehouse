@@ -569,6 +569,14 @@ _ALL: tuple[Rule, ...] = (
     ),
     Rule("code.2", ("code",), "error: code opens one VM at a time, not [{words}]", _code_many),
     Rule(
+        "release.1",
+        ("release",),
+        "error: release lets go of one adopted machine: {release}",
+        _code_none,
+        {"release": Line("release", {"name": PLACEHOLDER}, host_flag="")},
+    ),
+    Rule("release.2", ("release",), "error: release lets go of one machine at a time, not [{words}]", _code_many),
+    Rule(
         "settings.1",
         ("settings",),
         "error: {settings} takes one role or variable, and --value its value",

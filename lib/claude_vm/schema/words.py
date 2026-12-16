@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import keyword
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 # What an option takes: a value; nothing (a flag); a value, given once for each (--set); or nothing, given once or more
 # and counted (-vvv).
@@ -233,6 +233,10 @@ def placeholder(item: Option | Words) -> str:
 NO_TOOL_HELP = "the tools' own descriptions say what {help} says"
 NO_TOOL_VAULT = "the vault is edited at a terminal, by the person: no tool takes or returns a secret"
 NO_TOOL_MCP = "it registers this server: the person's command"
+NO_TOOL_RELEASE = (
+    "release's tool comes behind destroy's two gates, Claude Code's prompt and the server's dialog with a code (card"
+    " I7): until then a person releases a machine, at a terminal or by --confirm"
+)
 
 # Why a tool does not take an option, as 2.x's agents' server said it (its recipes' LEFT_OUT).
 LOCK_LEFT_OUT = "it rewrites uv.lock after a pin is edited: a contributor's, at a terminal"
@@ -295,6 +299,11 @@ ATTENDED = fixed(
 # starts each such run detached and follows its job.
 DETACH = "Start the run in a session of its own and say its job's ID once it is under way: it goes on after this ends"
 DETACH_AGENT = fixed(True, "the server starts every run that is a job detached, and follows the job")
+
+# §16.2
+_MACHINE = (
+    "an adopted machine's name: letters, digits, dots, underscores and hyphens, starting with a letter or a digit"
+)
 
 # ---------------------------------------------------------------- the words several verbs share ----
 
@@ -899,6 +908,41 @@ _VERBS: tuple[Verb, ...] = (
         locks="machines",
         changes=True,
         tools=("destroy",),
+    ),
+    Verb(
+        name="release",
+        group="use",
+        doc="End the logins this project made on an adopted machine, remove its alias and this fleet's marker, and "
+        "uninstall nothing",
+        words=Words(
+            "machine",
+            False,
+            "name",
+            "vm_name",
+            "The one adopted machine to release",
+            refused(NO_TOOL_RELEASE),
+            value_words=_MACHINE,
+            needed=True,
+        ),
+        options=(
+            _value(
+                "confirm",
+                "vm_names",
+                "name",
+                "Release without asking, this machine only: the same name as given",
+                refused(NO_TOOL_RELEASE),
+                value_words=_MACHINE,
+                example="alpha",
+            ),
+            replace(SET, agent=refused(NO_TOOL_RELEASE)),
+            replace(VERBOSE, agent=refused(NO_TOOL_RELEASE)),
+        ),
+        rules=("release.1", "release.2"),
+        handler="engine.release:run",
+        card="J13",
+        locks="machines",
+        changes=True,
+        tools=NO_TOOL_RELEASE,
     ),
     Verb(
         name="host",

@@ -30,8 +30,9 @@ syntax tree for one):
   with `layer1=Layer1(play, connections)`, the run's system play swapped for a play of the test's own and each machine
   reached over F3's test-only local connection, as test_aw_configure.py's Swapped does in the test's own process, so
   that a stop of layer 1's child goes through the run's own ladder (`SWAPPED`, the kit's alone to start), and with its
-  `markers` each listed machine's marker read and written, and its base read (J8), by J5's helper in a folder of the
-  test's own that stands for / on it; `run_aw` takes `layer1=` too, for such a run with no terminal;
+  `markers` each listed machine's marker read, written and removed, and its base read (J8), by J5's helper in a folder
+  of the test's own that stands for / on it, and with its `patched` each module's values set (a release's sudo and
+  folders, card J13); `run_aw` takes `layer1=` too, for such a run with no terminal;
 - `nested_aw(*words, home=...)`: tools/aw's argv as run_aw starts it, `OWN_SHM` and all (and with `layer1=`, its play
   swapped), for a program of the test's own (a stand-in editor, or a shell) to start inside a run of the kit's, whose
   environment it inherits; a test never writes that argv itself;
@@ -692,6 +693,7 @@ if given["markers"]:
         return verb
 
     marker.read, marker.write = stood(marker.read, False), stood(marker.write, True)
+    marker.remove = stood(marker.remove, True)
     based = stood(marker.base, False)
 
     async def base(job, target, *args, **more):
@@ -701,6 +703,12 @@ if given["markers"]:
         return found
 
     marker.base = base
+for module, values in given.get("patched", {}).items():
+    import importlib
+
+    held = importlib.import_module(module)
+    for name, value in values.items():
+        setattr(held, name, value)
 sys.argv = sys.argv[2:]
 runpy.run_path(program, run_name="__main__")
 """
@@ -869,11 +877,13 @@ def nested_aw(*words: str, home: Path, layer1: Layer1 | None = None) -> list[str
 class Layer1:
     """Layer 1 as a run of aw_at_a_terminal takes it: play, a play of the test's own in its own folder, in the system
     play's place, and by each machine's identity the host variables of F3's test-only local connection on it
-    (aw_machine.layer1_host). The real roles converge only in molecule/system/, never here."""
+    (aw_machine.layer1_host); markers, each machine's folder that stands for /, and patched, each module's values set.
+    The real roles converge only in molecule/system/, never here."""
 
     play: Path
     connections: Mapping[str, Mapping[str, object]]
     markers: Mapping[str, Sequence[object]] = dataclasses.field(default_factory=dict)
+    patched: Mapping[str, Mapping[str, object]] = dataclasses.field(default_factory=dict)
 
 
 def _swapped(layer1: Layer1, argv: list[str]) -> list[str]:
@@ -882,6 +892,7 @@ def _swapped(layer1: Layer1, argv: list[str]) -> list[str]:
         "play": str(layer1.play),
         "connections": {key: dict(value) for key, value in layer1.connections.items()},
         "markers": {key: list(value) for key, value in layer1.markers.items()},
+        "patched": {key: dict(value) for key, value in layer1.patched.items()},
     }
     return [sys.executable, "-I", "-c", SWAPPED, json.dumps(given), *argv[2:]]
 

@@ -42,6 +42,7 @@ KINDS_OF = {
     "status": "none",
     "settings": "none",
     "destroy": "machines",
+    "release": "machines",
     "logs": "none",
     "cancel": "none",
     "mcp": "none",

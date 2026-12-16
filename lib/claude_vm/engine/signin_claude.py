@@ -6,7 +6,7 @@ signed in."""
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 from ..guest import states
 from ..guest.layer2 import claude_settings, remote_control, step
@@ -51,7 +51,12 @@ async def mark(ctx: step.Context) -> None:
     """The marker of a login this product made on ctx's machine, the account `claude auth status` names after it ("?"
     where it names none), written as the machine's account, mode 0600 (§16.10). Failed where it was not."""
     _, status = await remote_control.auth(ctx)
-    await claude_settings.write_file(ctx, MARKER, MARKER_MODE, f"{_plain(status.get('email'))}\n")
+    await claude_settings.write_file(ctx, MARKER, MARKER_MODE, f"{account(status)}\n")
+
+
+def account(status: Mapping[str, object]) -> str:
+    """The account `claude auth status` names, as the product's marker of a login records it ("?" for none)."""
+    return _plain(status.get("email"))
 
 
 def _line(line: Line) -> str:

@@ -1727,6 +1727,28 @@ swap, the jump's rules against a route of the test's own, and against the fake: 
 the prune, a VM the fleet does not own, and a destroy that leaves
 no block of its VM and its key in place.
 
+**A listed machine let go: `release.py`'s `run_machine`.** `aw release <machine>` (card J13) ends the logins this
+project made on one machine `machines.yml` lists, removes its alias and this fleet's marker, and uninstalls nothing. A
+VM is refused before anything (`fleet.listed_refusal`: a VM is deleted by `aw destroy`); one name alone (`release.1`,
+`release.2`); `--confirm` is held to the name given by `engine/confirm.names`, never by a copy of destroy's split, and
+with no terminal and no `--confirm` the run is refused, as a destroy's is. The run, under the machine's lock
+(`LISTED`), finds it by a read that changes nothing, takes its key from the vault where none is filed here and says it
+not reached where none is; then reads its marker (J5) and decides by it (`letting`, J6's `decide` first): this fleet's,
+or none (said: nothing of a marker is removed), goes on; another fleet's, a controller's or an unreadable one goes on by
+the machine's name typed at a terminal alone, and is refused (3) unattended and to an agent with both values. At a
+terminal the typed name is asked unless `--confirm` confirmed this fleet's marker; Enter there is C38's declined end
+(1), and a marker changed while the question waits is decided again as unattended. A machine not reached is said, and
+its alias alone is removed. Then, each step caught and said in one `Released - ...` line: Remote Control's units, taken
+off as the step's not-wanted branch takes them (`RemoteControl.take_off`: stopped, disabled, removed, systemd
+reloaded); the three logins, each only where its marker records the login (`claude-login`'s account,
+`gh-login`'s and `gh-device-login`'s digest, the node key in `tailscale-joined`), its marker removed once it ended, any
+other login left and said as not this project's; no session is saved and no token revoked. Then the alias
+(`aliases.unlist`: this fleet's block alone, another fleet's or a host's VM's of the name kept and said), then the
+marker (J5's remove), then what stays installed (`LEFT_INSTALLED`: the packages, Docker and containerd running among
+them, the apt sources with their keys, the sshd drop-ins and the sysctl, `/usr/local/bin`'s files, `~/.gitconfig`, the
+checkouts, and `/var/lib/agent-warehouse/`, which keeps `tailscale-installed`). Its reports are matter `release`. The
+verb has no tool until I7. `tests/unit/test_aw_release_machine.py` holds it.
+
 **One VM's window: `code.py`.** `aw code <name>` (card G17) opens one VM in the editor over its alias: the window step
 of 2.x's code play (gone with K24) in plain code, over the pure decisions unchanged - the editor's plan as data
 (`editors/registry.py`'s `editor_open_plan`), the projects directory and `code`'s own directory (`sessions.py`), and the

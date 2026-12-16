@@ -265,6 +265,8 @@ REFUSALS: dict[str, tuple[list[str], int, str]] = {
     ),
     "code.1-1": (["code"], 1, "error: code opens one VM: aw code <name>"),
     "code.2-1": (["code", "alpha", "beta"], 1, "error: code opens one VM at a time, not [alpha beta]"),
+    "release.1-1": (["release"], 1, "error: release lets go of one adopted machine: aw release <machine>"),
+    "release.2-1": (["release", "pi", "nas"], 1, "error: release lets go of one machine at a time, not [pi nas]"),
     "settings.1-1": (
         ["settings", "vm_cores", "vm_memory_mb"],
         1,
@@ -1035,13 +1037,16 @@ def test_repos_may_be_2000_characters_and_not_one_more() -> None:
 # The verbs whose words are VMs' names, which the names habit splits at their commas: code's are refused a comma first,
 # by its rule code.2.
 SPLIT = [
-    name for name, verb in VERBS.items() if verb.words and verb.words.pattern == habits.VM_NAMES and name != "code"
+    name
+    for name, verb in VERBS.items()
+    if verb.words and verb.words.pattern == habits.VM_NAMES and name not in ("code", "release")
 ]
 
 
 def test_the_verbs_whose_names_the_habit_splits_are_those_named() -> None:
     assert SPLIT == ["deploy", "login", "status", "destroy"]
     assert checks.check("code", {"name": "alpha,-b"}) == rules.RULES["code.2"].check({"name": "alpha,-b"})
+    assert checks.check("release", {"name": "alpha,-b"}) == rules.RULES["release.2"].check({"name": "alpha,-b"})
 
 
 @pytest.mark.parametrize("verb", SPLIT)

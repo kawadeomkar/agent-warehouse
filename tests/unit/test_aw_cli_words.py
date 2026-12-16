@@ -52,7 +52,7 @@ MODULE = "claude_vm.schema.words"
 STATUS_ENGINE = Path(__file__).resolve().parents[2] / "lib" / "claude_vm" / "status" / "engine.py"
 STATUS_HOSTS = STATUS_ENGINE.with_name("hosts.py")
 # The verbs whose run is a job, with its own record, text log and locks.
-JOBS = {"deploy", "login", "code", "destroy", "init", "install"}
+JOBS = {"deploy", "login", "code", "destroy", "release", "init", "install"}
 # The tools of the agents' server that run each verb, and the verbs no tool runs.
 TOOLS_OF = {
     "init": ("init",),
@@ -67,7 +67,7 @@ TOOLS_OF = {
     "logs": ("logs",),
     "cancel": ("cancel",),
 }
-NO_TOOL = {"help", "vault", "mcp"}
+NO_TOOL = {"help", "vault", "mcp", "release"}
 # The add-on's verbs, which the base's table never has, and why: the add-on adds each row when it is built.
 ADD_ON = {
     "control": "the owner's answer 3 of 2026-11-20 (the plan's log): control is the add-on's, out of the base's table; "
@@ -77,7 +77,7 @@ ADD_ON = {
 SHARED: dict[tuple[str, int], tuple[set[str], str]] = {}
 # The verbs that need their one word, which a usage line shows without brackets, and those whose words are no word to
 # give, since they refuse any (words.py's Words.needed and Words.refused).
-NEEDED = {"code"}
+NEEDED = {"code", "release"}
 # The verbs whose words an agent's tool needs where the terminal does not: none would reach the default VM, or the one
 # job that runs (words.py's Words.agent_needed).
 AGENT_NEEDED = {"destroy", "cancel"}
@@ -95,6 +95,7 @@ LOCKS_OF = {
     "status": "none",
     "settings": "none",
     "destroy": "machines",
+    "release": "machines",
     "host": "words",
     "logs": "none",
     "cancel": "none",
@@ -102,7 +103,7 @@ LOCKS_OF = {
 }
 # The verbs that read the fleet's settings to do their work, which take --set; and those of them that run the system
 # layer, which take -v.
-SET = {"deploy", "login", "code", "destroy", "init", "status"}
+SET = {"deploy", "login", "code", "destroy", "release", "init", "status"}
 VERBOSE = SET - {"status"}
 # Options whose name speaks of a secret, a key or a token and whose value is none: a file's path, read by the verb, ends
 # its name in _file; these are names and fingerprints.
@@ -120,7 +121,7 @@ NOT_SECRETS = {
 SECRET_TEXT = {
     **{
         (verb, "set"): "the run layer refuses a secret's name or value for one run, and never says it back (D5)"
-        for verb in ("init", "deploy", "code", "login", "status", "destroy")
+        for verb in ("init", "deploy", "code", "login", "status", "destroy", "release")
     },
     ("settings", "value"): "settings --value is to refuse a secret's name or value, and never say it back, as today"
     " (D10)",
@@ -287,6 +288,7 @@ PATTERN_OF: dict[str, dict[str, str]] = {
     "status": {"<name>": "vm_name", "--host": "host_name", "--only": "sections", "--set": "assignment"},
     "settings": {"<name>": "setting_name", "--host": "host_name", "--value": "text"},
     "destroy": {"<name>": "vm_name", "--confirm": "vm_names", "--host": "host_name", "--set": "assignment"},
+    "release": {"<machine>": "vm_name", "--confirm": "vm_names", "--set": "assignment"},
     "host": {"<name>": "current_host", "--for": "vm_names", "--host": "host_name"},
     "logs": {"<job>": "job_id"},
     "cancel": {"<job>": "job_id"},
@@ -354,6 +356,7 @@ EXAMPLE_OF: dict[str, dict[str, str | None]] = {
     "status": {"<name>": "alpha", "--host": "lab2", "--only": None, "--set": "vm_cores=8"},
     "settings": {"<name>": "vm_cores", "--host": "lab2", "--value": None},
     "destroy": {"<name>": "alpha", "--confirm": "alpha,beta", "--host": "lab2", "--set": "vm_cores=8"},
+    "release": {"<machine>": "alpha", "--confirm": "alpha", "--set": "vm_cores=8"},
     "host": {"<name>": "lab2", "--for": "alpha,beta", "--host": "lab2"},
     "logs": {"<job>": "3f9a0c1e7b2d4a58"},
     "cancel": {"<job>": "3f9a0c1e7b2d4a58"},
@@ -364,9 +367,17 @@ EXAMPLE_OF: dict[str, dict[str, str | None]] = {
         "--vault-key-file": "~/keys/fleet.key",
     },
 }
+# What an adopted machine's name may be, in release's own words: one machine, never a VM's name nor several joined by
+# commas, which its patterns' words say (review/code/H29.md 2).
+MACHINE_WORDS = (
+    "an adopted machine's name: letters, digits, dots, underscores and hyphens, starting with a letter or a digit"
+)
 # The words of an option's own, or a verb's words' own, in place of its pattern's, by verb and spelling, as EXAMPLE_OF:
-# every item says its pattern's, since release's machine (J13) is 3.1's.
-WORDS_OF: dict[tuple[str, str], str] = {}
+# every other item says its pattern's.
+WORDS_OF: dict[tuple[str, str], str] = {
+    ("release", "<machine>"): MACHINE_WORDS,
+    ("release", "--confirm"): MACHINE_WORDS,
+}
 
 
 def _items() -> dict[tuple[str, str], Option | words.Words]:
@@ -402,6 +413,7 @@ def test_an_item_s_own_example_is_held_by_its_pattern_shown_and_not_its_pattern_
         ("init", "--pool"),
         ("init", "--export"),
         ("init", "--import"),
+        ("release", "--confirm"),
         ("mcp", "--vault-key-file"),
     }
     for key, item in own.items():
@@ -537,6 +549,8 @@ NO_TOOL_SAID = {
     "help": "the tools' own descriptions say what {program} help says",
     "vault": "the vault is edited at a terminal, by the person: no tool takes or returns a secret",
     "mcp": "it registers this server: the person's command",
+    "release": "release's tool comes behind destroy's two gates, Claude Code's prompt and the server's dialog with a"
+    " code (card I7): until then a person releases a machine, at a terminal or by --confirm",
 }
 
 

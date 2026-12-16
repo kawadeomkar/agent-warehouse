@@ -616,9 +616,7 @@ class RemoteControl:
                 content = (units[action[1]].wanted or "").encode()
                 await self._root(ctx, _sh(INSTALL, action[2]), f"installing {action[1]}", content)
             elif kind == "remove":
-                await self._root(ctx, ["systemctl", "disable", "--now", action[1]], f"stopping {action[1]}")
-                await self._root(ctx, ["rm", "-f", "--", action[2]], f"removing {action[1]}")
-                await self._root(ctx, ["systemctl", "daemon-reload"], "systemd's reload")
+                await self._remove(ctx, action[1], action[2])
             elif kind == "reload":
                 await self._root(ctx, ["systemctl", "daemon-reload"], "systemd's reload")
             elif kind == "enable":
@@ -634,6 +632,26 @@ class RemoteControl:
             await self._stayed_up(ctx, state.service.name, started)
         self._say(ctx, state)
         return bool(state.actions)
+
+    async def _remove(self, ctx: Context, unit: str, path: str) -> None:
+        await self._root(ctx, ["systemctl", "disable", "--now", unit], f"stopping {unit}")
+        await self._root(ctx, ["rm", "-f", "--", path], f"removing {unit}")
+        await self._root(ctx, ["systemctl", "daemon-reload"], "systemd's reload")
+
+    @classmethod
+    async def take_off(cls, ctx: Context, service: str, *, units: str = UNITS) -> tuple[str, ...]:
+        """Each of Remote Control's units installed in units on ctx's machine, of service's name, the path unit first,
+        stopped, disabled and removed, systemd made to forget it, as the step's not-wanted branch does: the units
+        removed. A release's (engine/release.py, card J13), no step of a list: it says nothing itself. Failed for a name
+        that is no unit's."""
+        if not re.fullmatch(r"[A-Za-z0-9:_.-]+", service):
+            raise Failed("claude_code_remote_control_service is a systemd unit's name, of letters, digits and :_.-")
+        one = cls(units=units)
+        path, unit = await one._unit(ctx, service, "path"), await one._unit(ctx, service, "service")
+        installed = tuple(each for each in (path, unit) if each.text is not None)
+        for each in installed:
+            await one._remove(ctx, each.name, each.path)
+        return tuple(each.name for each in installed)
 
     async def _directory(self, ctx: Context, target: str, as_root: bool) -> None:
         result = await ctx.run(_sh(MAKE_DIRECTORY, target), as_root=as_root, limits=QUICK)

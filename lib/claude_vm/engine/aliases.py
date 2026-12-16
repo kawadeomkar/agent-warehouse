@@ -967,6 +967,47 @@ async def _prune(
         )
 
 
+async def unlist(ctx: Context, host: fleet.Host, target: fleet.Target, matter: str) -> str:
+    """A released machine's alias removed (release, card J13): its block only where it records this fleet's listed
+    machine (ours), read again under the write's lock; another fleet's, or a host's VM's of its name, kept and said
+    under matter. Its host key stays filed. The stage's outcome: done, or skipped where there is none to remove or it
+    could not be removed, which is said with what removes it."""
+    if not host.aliases:
+        return "skipped"
+    files = Files.of(host.environ, paths.state(host.home))
+    rules = Rules.of(host, (target.name,))
+    try:
+        block, removed = await _cut_ours(files, rules, target.name)
+    except (Refused, OSError) as error:
+        why = one_line(getattr(error, "sentence", None) or str(error), 300).rstrip(".")
+        text = f"Its SSH alias was not removed ({why}): remove its block from {files.config} by hand."
+        report.say(ctx, target.identity, matter, text, "")
+        return "skipped"
+    if block is None:
+        return "skipped"
+    if removed:
+        report.say(ctx, target.identity, matter, f"Removed the SSH alias {target.name}.", "")
+    else:
+        whose = _whose(block, rules)
+        report.say(ctx, target.identity, matter, f"Kept the SSH alias {target.name}: it is {whose}.", "")
+    return "done"
+
+
+async def _cut_ours(files: Files, rules: Rules, name: str) -> tuple[dict[str, str] | None, bool]:
+    """name's first block (None for none), and whether it was this fleet's and is cut out; Refused where the file
+    changed under every one of TRIES writes."""
+    import asyncio
+
+    for _ in range(TRIES):
+        before = await asyncio.to_thread(read, files.config)
+        found = [each for each in kept_blocks(before or "") if each["name"] == name]
+        if not found or not ours(found[0], rules):
+            return (found[0] if found else None), False
+        if await asyncio.to_thread(swap, files.config, before, cut(before or "", name), state=files.state):
+            return found[0], True
+    raise Refused(f"{files.config} changed under every one of {TRIES} writes, so no alias was removed")
+
+
 def _listed_of(kept: Sequence[dict[str, str]], name: str) -> list[dict[str, str]]:
     """The blocks of name that record a listed machine, any fleet's, which a VM's destroy keeps."""
     return [each for each in kept if each["origin"] == LISTED and each["name"] == name]

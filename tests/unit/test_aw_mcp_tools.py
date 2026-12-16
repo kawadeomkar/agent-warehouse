@@ -55,7 +55,7 @@ TOOLS = {
     "install": "install",
 }
 # The verbs no tool runs.
-NO_TOOL = {"help", "vault", "mcp"}
+NO_TOOL = {"help", "vault", "mcp", "release"}
 # What a call needs beyond nothing for the one check to take it, by tool: the verb's needed word, and the VMs destroy
 # deletes, which its --confirm, given by the server, must name.
 NEEDS = {
@@ -239,8 +239,9 @@ def test_a_tool_whose_verb_s_run_is_a_job_starts_it_detached(tool: str) -> None:
 
 
 def test_every_verb_whose_run_is_a_job_has_a_tool() -> None:
+    """Every changing verb has its tool, but release (J13), whose tool I7 builds behind destroy's two gates."""
     for name, verb in VERBS.items():
-        if verb.changes:
+        if verb.changes and verb.tools != words.NO_TOOL_RELEASE:
             assert isinstance(verb.tools, tuple) and verb.tools, name
 
 

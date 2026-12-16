@@ -56,7 +56,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
 from .. import proxmox, sessions
-from ..fleet import hosts, overrides, paths, registry, sealed
+from ..fleet import hosts, overrides, paths, sealed
 from ..guest import bundle, remote
 from ..hosts import model
 from ..pve.client import FILE, TASK_ENDED, Locked, ProxmoxError, Stopped
@@ -111,7 +111,6 @@ MATTER = "destroy"
 SUDO = remote.SUDO
 PYTHON = bundle.PYTHON
 UNITS = "/etc/systemd/system"
-METHOD = "claude_code_install_method"
 SSHD = 180.0
 ASKED = 20.0
 PAUSE = 2.0
@@ -763,7 +762,7 @@ async def _one(
     ctx.emit("stage", key, aliases.STAGE)
     ctx.emit("stage", key, aliases.STAGE, outcome=forgotten)
     if not how.release:
-        left_line = OFF_RELEASED.format(left=release.left(_api(host), _hostname(host, name)))
+        left_line = OFF_RELEASED.format(left=release.left(release.api_of(host), release.hostname_of(host, name)))
         report.say(ctx, key, MATTER, left_line, "")
     report.say(ctx, key, MATTER, DELETED, left_line)
     ctx.emit("end", key, "deleted", outcome="succeeded")
@@ -1081,8 +1080,8 @@ async def _release(
     """target released from Claude Code, gh and Tailscale (engine/release.py), each step caught and its work made
     when it runs, Remote Control paused first where pause; said with what is left, or unreleased where unreached or
     sudo failed: its NEXT STEPS line ("" where nothing is left). Raises Failed alone, where the run was stopped."""
-    key, name, api = target.identity, target.name, _api(host)
-    hostname = _hostname(host, name)
+    key, name, api = target.identity, target.name, release.api_of(host)
+    hostname = release.hostname_of(host, name)
     if isinstance(reached, str) or sudo:
         for each in (*((PAUSE_STEP,) if pause else ()), CLAUDE_STEP, GITHUB_STEP, TAILSCALE_STEP):
             step(each, "skipped", stage=RELEASE)
@@ -1096,10 +1095,11 @@ async def _release(
         await _paused(ctx, host, reached, env, paused, password, BEFORE_RELEASED)
         step(PAUSE_STEP, "done", stage=RELEASE)
     machine = release.Machine(ctx.job, reached, env, name, hostname, password, SUDO)
+    service = release.service_of(host)
     vault = host.secrets.get("github_token")
     listed = [each for each in (*others, *_elsewhere(host)) if each and each != name]
     steps = (
-        (CLAUDE_STEP, release.CLAUDE, lambda: release.claude(machine, paused.units, _service(host), _method(host))),
+        (CLAUDE_STEP, release.CLAUDE, lambda: release.claude(machine, paused.units, service, release.method_of(host))),
         (GITHUB_STEP, release.GITHUB, lambda: release.github(machine, vault)),
         (TAILSCALE_STEP, release.TAILSCALE, lambda: release.tailscale(machine, api, list(dict.fromkeys(listed)))),
     )
@@ -1111,37 +1111,6 @@ async def _release(
     sentence, kept = release.said(done)
     report.say(ctx, key, MATTER, sentence, "")
     return sentence if kept else ""
-
-
-def _method(host: fleet.Host) -> str:
-    from ..guest.layer2 import remote_control
-
-    found = host.values.get(METHOD)
-    return str((found.value if found is not None else "") or remote_control.OPTIONS[METHOD])
-
-
-def _api(host: fleet.Host) -> release.Api:
-    values = {name: found.value for name, found in host.values.items()}
-    secrets = host.secrets
-    return release.Api(
-        url=release.API,
-        tls_ca_file=str(values.get("tls_ca_file") or "") or None,
-        network_proxy=str(values.get("network_proxy") or "environment"),
-        environ=dict(host.environ),
-        method=str(values.get("tailscale_api_auth_method") or "auto"),
-        token=secrets.get("tailscale_api_token"),
-        client_id=secrets.get("tailscale_oauth_client_id"),
-        client_secret=secrets.get("tailscale_oauth_client_secret"),
-        server=str(values.get("tailscale_login_server") or ""),
-    )
-
-
-def _hostname(host: fleet.Host, name: str) -> str:
-    """name's Tailscale machine name: its tailscale_hostname, or the default computed from its name."""
-    found = host.values.get("tailscale_hostname")
-    if found is None or (found.layer == overrides.DEFAULT and found.value is None):
-        return registry.tailnet_label(machine=name)
-    return str(found.value or "") or registry.tailnet_label(machine=name)
 
 
 def _elsewhere(host: fleet.Host) -> list[str]:
@@ -1162,13 +1131,6 @@ def _as_root(
     return remote.run_as_root(ctx.job, reached, words, None, QUICK, env, password=password, become_exe=SUDO)
 
 
-def _service(host: fleet.Host) -> str:
-    from ..guest.layer2 import remote_control
-
-    found = host.values.get(remote_control.SERVICE)
-    return remote_control.unit({} if found is None else {remote_control.SERVICE: found.value})
-
-
 async def _paused(
     ctx: Context,
     host: fleet.Host,
@@ -1183,7 +1145,7 @@ async def _paused(
     stopping, the pause is waited for RESUMED seconds more; where what it stopped is not known, paused says why."""
     import asyncio
 
-    service = _service(host)
+    service = release.service_of(host)
     pause = ["/bin/sh", "-c", PAUSE_UNITS, "pause", UNITS, service]
     work = asyncio.ensure_future(_as_root(ctx, reached, pause, env, password))
     try:

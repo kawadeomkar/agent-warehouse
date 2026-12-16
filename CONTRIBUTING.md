@@ -187,9 +187,9 @@ signed by the owner with the SSH key `release_signers` names: `aw install` check
 installs a release ([§16.3](docs/architecture/engine/3-cli.md)). What a version number promises about is the
 project's interface, and only that:
 
-- the verbs of `aw` - `init`, `install`, `vault`, `deploy`, `code`, `login`, `status`, `settings`, `destroy`, `host`,
-  `logs`, `cancel`, `mcp` and `help` - with their words and their options, `--set`, `-v` and `--detach` among them,
-  the option given before the verb, `--attended`, and the exit statuses they document;
+- the verbs of `aw` - `init`, `install`, `vault`, `deploy`, `code`, `login`, `status`, `settings`, `destroy`,
+  `release`, `host`, `logs`, `cancel`, `mcp` and `help` - with their words and their options, `--set`, `-v` and
+  `--detach` among them, the option given before the verb, `--attended`, and the exit statuses they document;
 - the fleet's files and their shapes: `client.yml`, this computer's own; the fleet's folder, `fleet/`, with its
   `settings.yml`, `fleet.json` and `vault.age`, and each host's folder, `fleet/hosts/<name>/`, with its `host.yml`,
   `settings.yml` and the API's certificate anchor; the vault's key file, `vault-key`, beside them, or in the installed

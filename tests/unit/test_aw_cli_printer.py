@@ -244,6 +244,8 @@ EXAMPLES = (
     "destroy alpha",
     "destroy alpha,beta",
     "destroy --confirm=alpha alpha",
+    "release pi",
+    "release --confirm=pi pi",
     "host",
     "host --json",
     "host lab2",
