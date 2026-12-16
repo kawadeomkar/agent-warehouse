@@ -331,12 +331,15 @@ the rows are held, and a row due meanwhile runs once when it is released. A row 
 With a controller the golden image rides on no deploy: `lib/claude_vm/control/job/images.py` puts its rows, each put
 only where it is missing or changed, so that a restart never moves its due time: `names.BUILD_IMAGES` each day for each
 host, the row named by a digest of the host's name, which is longer than a row's may be, and `names.COLLECT_IMAGES` each
-hour for every host, each a job of its own, granted each host's change token and nothing else, so the controller never
-holds root on the hypervisor. A build alone may sign through the relay (`Allowed.agent`), its bake's SSH to its build
-VM, which takes the fleet key beside the person's keys. A build holds its own host's base template while it runs,
-exclusively where that host takes the seed route, on which it may rebuild it, and shared otherwise, as a clone holds
-it. It judges the template first by `compare`'s GETs, on either route, never asking whether root SSH answers: one
-refused or unread, or usable with no cloud-init drive, fails the job. One to be built is built on the seed route by
+hour for every host, each a job of its own, granted the change token and nothing else, a build its own host's alone and
+a collection every host's, so the controller never holds root on the hypervisor; a put that is given no hosts changes
+no row, so a fleet that could not be read is never taken for every host gone. A build alone may sign through the relay
+(`Allowed.agent`), its bake's SSH to its build VM, which takes the fleet key beside the person's keys. A build works
+its own host alone: a host its hook opens that is not its argument fails the job, said, before anything is done. It
+holds its host's base template while it runs, exclusively where that host takes the seed route, on which it may
+rebuild it, and shared otherwise, as a clone holds it. It judges the template first by `engine/template.py`'s
+`judged`, `compare`'s GETs, which `foreseen` judges by too, on either route, never asking whether root SSH answers:
+one refused or unread, or usable with no cloud-init drive, fails the job. One to be built is built on the seed route by
 `engine/template.py`'s `ensure` with nobody there, through the token's storage grant alone, and a rebuild that failed
 fails the job; where the seed route lacks its grant or storage, and on the root SSH route, it is its repair, an event of
 kind `template.repair` whose sentence says why within status's line and whose command is `aw init` or `aw deploy --only
@@ -344,20 +347,22 @@ template`, left to a computer and no failure. Then the golden of the key is buil
 ([§16.4](4-engine.md)), its lines the job's events, and a golden that fails fails the job. A collection deletes the
 goldens past their age and the build VMs runs left, by `engine/golden.py`'s `leftovers` and `collect`, and holds no
 lock: the images' ages and records keep it apart from a build and a clone, as they keep two computers' runs apart
-([§4.14](../lifecycle.md#414-the-golden-template-new-vms-clone)). An error on one host is that host's line, and the job
-goes on to the next and fails at its end. Until the controller's fleet is opened from a job, each kind ends with a
-sentence that says so; the build VM's host key, filed with the key holder before `agent.load`, comes with that wiring
-(`tests/unit/test_control_images.py`).
+([§4.14](../lifecycle.md#414-the-golden-template-new-vms-clone)). An error on one host of a collection is that host's
+line, and the job goes on to the next and fails at its end. Until the controller's fleet is opened from a job, each
+kind ends with a sentence that says so; the build VM's host key, filed with the key holder before `agent.load`, comes
+with that wiring (`tests/unit/test_control_images.py`).
 
 The attention list is `lib/claude_vm/control/service/attention.py`, a view and never text kept: it is derived each time
 it is asked from the newest succeeded status read job's documents (a read that failed or still runs is not read), each
 host's report as `status --json` prints it, and from the store, which says the controller sealed, or its seal unread,
 and the newest job that ended of each row that started jobs, and else of each kind, where it failed or was lost, with
-the command that shows its log: the service's own items, which name no VM; and from the events of each host's
-newest image build that succeeded or failed, that host's base template where its repair waits for a computer, with the
-repair's command, which `deploy` at a computer offers first while `compare` still finds the template unusable
-(`images.offered`), and at an agent or an editor never. An item of a document is status's own item, each string made
-one line at status's limits, so its line is what `status` prints for the same state;
+the command that shows its log: the service's own items, which name no VM; and from the events of the newest image build
+that succeeded or failed of each host a row still names, that host's base template where its repair waits for a
+computer, with the repair's command. A build's failure and repair are listed only while its host's row is, so a host
+gone from the fleet takes them with it. `deploy` at a computer offers the repair first (`images.offered`) while `judged`
+still finds the template one a build is for, or cannot read it; where it refuses the template, as the repair's command
+would, `offered` gives why and offers nothing; at an agent or an editor it offers it never. An item of a document is
+status's own item, each string made one line at status's limits, so its line is what `status` prints for the same state;
 an item not of that shape is passed over. An item is known by its kind and its machine, a document's kind a digest of
 its host, its source, its level and its sentence with its numbers taken out, so that a dismissal, a row of
 `attention_marks`, holds through a change of a figure; a mark is forgotten once its item is gone, and a cause that comes

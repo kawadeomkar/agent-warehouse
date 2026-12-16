@@ -77,6 +77,11 @@ def row_of(request: str) -> str | None:
     return name if request.startswith(REQUEST) and colon and _NAME.fullmatch(name) and due_at.isdigit() else None
 
 
+def named(connection: sqlite3.Connection) -> frozenset[str]:
+    """The names of the rows the schedules hold now."""
+    return frozenset(name for (name,) in connection.execute("SELECT name FROM schedules"))
+
+
 def next_due(due_at: int, period: int | None, now: int) -> int | None:
     """When a row started at now is due again: due_at and a whole number of periods, the first past now, so a row
     overdue by many periods runs once; None for a row of no period."""

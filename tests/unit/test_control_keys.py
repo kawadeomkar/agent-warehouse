@@ -136,7 +136,7 @@ GRANTS = {
         "put": [],
         "sign": [],
         "export": False,
-        "every_host": True,
+        "every_host": False,
         "agent": True,
     },
     "image.collect": {

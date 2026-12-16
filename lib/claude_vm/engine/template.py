@@ -144,11 +144,13 @@ __all__ = [
     "Compared",
     "Failed",
     "Refused",
+    "Ungranted",
     "build",
     "build_by_api",
     "cloud_init",
     "compare",
     "ensure",
+    "judged",
     "wanted",
 ]
 
@@ -1217,7 +1219,7 @@ class ByApi:
     storage: str
 
 
-class _Ungranted(Refused):
+class Ungranted(Refused):
     """A refusal of the seed route that init's line answers, its NEXT STEPS line (card E17)."""
 
     def __init__(self, sentence: str, line: str) -> None:
@@ -1250,7 +1252,7 @@ def _seed_grant(host: Host, settings: Mapping[str, object], base: judging.Base) 
     return files, ", ".join(lacking), unusable
 
 
-def _ungranted(found: Compared, host: Host, why: str, terminal: bool) -> _Ungranted:
+def _ungranted(found: Compared, host: Host, why: str, terminal: bool) -> Ungranted:
     """The seed route's refusal where the token lacks its grant (why): at a terminal, init offers it, then the deploy
     again; with nobody there, init at a terminal, after which a deploy builds with nobody there."""
     init = Line("init", host_flag=host.host_flag)
@@ -1261,10 +1263,10 @@ def _ungranted(found: Compared, host: Host, why: str, terminal: bool) -> _Ungran
     else:
         text = f"Run {said} at a terminal, which offers it as a line of its plan; a deploy then builds it unattended."
     sentence = f"{found.said()} It is not built: the engine's token lacks the seed route's grant ({why}). {text}"
-    return _Ungranted(sentence, printer.line("init", {}, refused=False, host_flag=host.host_flag))
+    return Ungranted(sentence, printer.line("init", {}, refused=False, host_flag=host.host_flag))
 
 
-def _no_files(found: Compared, host: Host, why: str) -> _Ungranted:
+def _no_files(found: Compared, host: Host, why: str) -> Ungranted:
     """The seed route's refusal where no storage is named and the token may use none (why): the setting, then init."""
     named = {"name": "proxmox_template_file_storage", "value": PLACEHOLDER}
     values = {"set": Line("settings", named, host_flag=host.host_flag), "init": Line("init", host_flag=host.host_flag)}
@@ -1277,13 +1279,25 @@ def _no_files(found: Compared, host: Host, why: str) -> _Ungranted:
         f"{found.said()} proxmox_template_route is api, and proxmox_template_file_storage names no storage for its "
         f"image and seed. {why} {then}"
     )
-    return _Ungranted(sentence, printer.line("init", {}, refused=False, host_flag=host.host_flag))
+    return Ungranted(sentence, printer.line("init", {}, refused=False, host_flag=host.host_flag))
 
 
 def _drive(host: Host, found: Compared) -> bool:
     """Whether the template found has a cloud-init drive, its configuration read once through the API."""
     assert found.template_id is not None
     return cloud_init(host.client.config(found.node, found.template_id, host.nic))
+
+
+def judged(host: Host, settings: Mapping[str, object]) -> Compared:
+    """The base template on host as compare's GETs judge it, nothing built: usable, or one a build is for. Refused,
+    with the sentence, for one refused, a custom one that lacks something or one usable with no cloud-init drive; a
+    read that fails raises its own error."""
+    found = compare(host.client, settings, pool=host.pool, host_flag=host.host_flag)
+    if found.usable and not found.custom and not _drive(host, found):
+        raise Refused(found.without_drive(str(option(settings, "proxmox_template_storage"))))
+    if not found.usable and (found.refused or found.custom):
+        raise Refused(found.said())
+    return found
 
 
 async def _standing(ctx: Context, host: Host, target: runner.Target | None) -> tuple[runner.Target | None, str]:
@@ -1312,16 +1326,11 @@ async def foreseen(
     from .access import API_ROUTE
 
     try:
-        found = await asyncio.to_thread(compare, host.client, settings, pool=host.pool, host_flag=host.host_flag)
-        drive = found.custom or not found.usable or await asyncio.to_thread(_drive, host, found)
+        found = await asyncio.to_thread(judged, host, settings)
     except (ProxmoxError, TransportError) as error:
         raise Refused(f"The base template on {host.name} could not be read: {one_line(str(error), None)}") from None
-    if not drive:
-        raise Refused(found.without_drive(str(option(settings, "proxmox_template_storage"))))
     if found.usable:
         return found, None
-    if found.refused or found.custom:
-        raise Refused(found.said())
     if settings.get("proxmox_template_route") == API_ROUTE:
         base = judging.Base.of(settings, pool=host.pool, host_flag=host.host_flag)
         try:
@@ -1377,7 +1386,7 @@ async def ensure(
         found = await _ensured(ctx, host, settings, terminal, target)
     except Refused as error:
         ctx.emit("stage", None, STAGE, outcome="failed", why=str(error))
-        if isinstance(error, _Ungranted):
+        if isinstance(error, Ungranted):
             report.say(ctx, None, STAGE, NOT_MADE.format(host=host.name), error.line)
         elif not isinstance(error, Failed):
             again = printer.line("deploy", {"only": STAGE}, refused=False, host_flag=host.host_flag)

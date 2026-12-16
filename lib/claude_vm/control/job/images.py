@@ -45,6 +45,7 @@ UNGRANTED: Final = "The base template on {host} waits for a computer: the seed r
 OFF: Final = "Golden templates are off (proxmox_template_golden): none is built."
 UNBUILT: Final = "No golden template is built: {why}"
 UNTENDED: Final = "The images could not be looked after: {why}"
+ANOTHER: Final = "Nothing is done on {other}: this job builds on {host} alone, whose template it holds."
 ARGUMENTS: Final[Mapping[str, Mapping[str, api.Own]]] = MappingProxyType(
     {
         names.BUILD_IMAGES: MappingProxyType(
@@ -104,7 +105,9 @@ def rows(hosts: Sequence[str]) -> tuple[Row, ...]:
 async def put(scheduler: Scheduler, now: int, hosts: Sequence[str]) -> list[str]:
     """Each of rows(hosts) put, due at now, where the schedules have none of its name or one of another operation,
     arguments or period, a row as it is keeping its due time; a build row of a host hosts no longer names deleted. The
-    names put."""
+    names put. No hosts change no row: an empty fleet is never read as every host gone."""
+    if not hosts:
+        return []
     kept = await scheduler.store.read(_kept)
     wanted = rows(hosts)
     gone = {name for name in kept if name.startswith(BUILD_ROW)} - {row.name for row in wanted}
@@ -133,14 +136,19 @@ def plan(kind: str, seeded: Callable[[str], bool]) -> jobs.Plan:
 
 
 def grant(method: str, arguments: Mapping[str, object]) -> tuple[str, str] | None:
-    """The grant a job of these kinds is opened with (starter.Grants): its kind, for the controller."""
-    return (method, CONTROLLER) if method in (names.BUILD_IMAGES, names.COLLECT_IMAGES) else None
+    """The grant a job of these kinds is opened with (starter.Grants): its kind, for a build's own host, whose change
+    token alone it is given, and for a collection's controller, which is given every host's."""
+    host = arguments.get(HOST)
+    if method == names.BUILD_IMAGES:
+        return (method, host) if isinstance(host, str) and patterns.full("current_host", host) else None
+    return (method, CONTROLLER) if method == names.COLLECT_IMAGES else None
 
 
-async def offered(items: Sequence[Item], host: Any, kind: str) -> Item | None:
+async def offered(items: Sequence[Item], host: Any, kind: str) -> Item | str | None:
     """The repair deploy offers first at a device of kind, where the list holds the base template's of host, the
-    fleet.Host the deploy opened, and compare's GETs find it still unusable: at a computer alone, which holds the
-    administrator's credential; None elsewhere."""
+    fleet.Host the deploy opened, at a computer alone, which holds the administrator's credential: the item while
+    engine/template.py's judged finds the template one a build is for, or cannot read it; why, offering nothing, where
+    it refuses the template, as the item's command would; None elsewhere."""
     import asyncio
 
     from claude_vm.control.service.admission import Kind
@@ -150,9 +158,9 @@ async def offered(items: Sequence[Item], host: Any, kind: str) -> Item | None:
     if not found or kind != Kind.COMPUTER:
         return None
     try:
-        now = await asyncio.to_thread(
-            template.compare, host.client, _settings(host), pool=host.pool, host_flag=host.host_flag
-        )
+        now = await asyncio.to_thread(template.judged, host, _settings(host))
+    except template.Refused as refused:
+        return _sentence(refused)
     except _read_faults():
         return found[0]
     return None if now.usable else found[0]
@@ -169,7 +177,13 @@ class Build:
         host = ctx.arguments.get(HOST)
         if set(ctx.arguments) != {HOST} or not isinstance(host, str) or not patterns.full("current_host", host):
             raise Failed(f"{ctx.method} takes the host it builds on, and nothing else")
-        return await _each(ctx, await self.hosts(ctx, host), built, UNBUILT)
+        opened = await self.hosts(ctx, host)
+        others = sorted({each.host.name for each in opened} - {host})
+        for other in others:
+            ctx.emit(SAID, other, ANOTHER.format(other=other, host=host))
+        if others:
+            raise Failed(f"the hosts opened for {ctx.method} of {host} name {', '.join(others)} besides")
+        return await _each(ctx, opened, built, UNBUILT)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -230,37 +244,30 @@ async def built(ctx: Context, each: Opened) -> bool:
 
 
 async def based(ctx: Context, each: Opened) -> Compared | None:
-    """each's base template as a VM may be cloned from, judged first by compare's GETs on either route; where it is to
-    be built, on the seed route engine/template.py's ensure with nobody there, which rebuilds through the token's grant
-    alone. REPAIR said and None where init's line answers what the seed route lacks, and on the root SSH route; Failed
-    for a template refused or with no cloud-init drive, a read or a rebuild that failed."""
+    """each's base template as a VM may be cloned from, judged first by engine/template.py's judged, compare's GETs, on
+    either route; where it is to be built, on the seed route ensure with nobody there, which rebuilds through the
+    token's grant alone. REPAIR said and None where init's line answers what the seed route lacks, and on the root SSH
+    route; Failed for a template judged refused, a read or a rebuild that failed."""
     import asyncio
 
     from claude_vm.engine import template
     from claude_vm.engine.access import API_ROUTE
-    from claude_vm.pve.template import BUILT_FOR, option
 
     host = each.host
     settings = _settings(host)
     try:
-        found = await asyncio.to_thread(
-            template.compare, host.client, settings, pool=host.pool, host_flag=host.host_flag
-        )
-        drive = found.custom or not found.usable or await asyncio.to_thread(_drive, host, found)
+        found = await asyncio.to_thread(template.judged, host, settings)
+    except template.Refused as refused:
+        ctx.emit(SAID, host.name, _sentence(refused))
+        raise Failed(f"the base template on {host.name} is refused") from None
     except _read_faults() as error:
         raise Failed(f"the base template on {host.name} could not be read: {_sentence(error)}") from None
-    if not drive:
-        ctx.emit(SAID, host.name, found.without_drive(str(option(settings, "proxmox_template_storage"))))
-        raise Failed(f"the base template on {host.name} has no cloud-init drive")
     if found.usable:
         return found
-    if found.custom or found.outcome not in BUILT_FOR:
-        ctx.emit(SAID, host.name, found.said())
-        raise Failed(f"the base template on {host.name} is refused")
     if settings.get("proxmox_template_route") == API_ROUTE:
         try:
             return await template.ensure(each.run, host, settings, terminal=False)
-        except template._Ungranted as error:
+        except template.Ungranted as error:
             _repair(ctx, host.name, UNGRANTED, _sentence(error), error.line)
             return None
         except template.Refused as error:
@@ -290,13 +297,6 @@ async def collected(ctx: Context, each: Opened) -> bool:
 def _repair(ctx: Context, host: str, short: str, said: str, command: str) -> None:
     ctx.emit(SAID, host, said)
     ctx.emit(REPAIR, host, short.format(host=host), command=command)
-
-
-def _drive(host: Any, found: Compared) -> bool:
-    from claude_vm.pve.template import cloud_init
-
-    assert found.template_id is not None
-    return cloud_init(host.client.config(found.node, found.template_id, host.nic))
 
 
 def _settings(host: Any) -> dict[str, object]:

@@ -1241,9 +1241,10 @@ def test_a_vm_is_configured_with_the_very_options_its_image_was_built_with(lab) 
 
 
 def test_the_chain_alone_builds_and_collects_and_golden_images_are_on_in_these_tests_alone() -> None:
-    """No --only form and no create reaches a build: deploy.py's _golden alone calls build, collect and leftovers, and
-    the chain alone calls it. And no other test turns golden images on by golden.SETTING, as
-    tests/unit/test_golden.py holds of the setting's own name."""
+    """No --only form and no create reaches a build: of the engine's modules, deploy.py's _golden alone calls build,
+    collect and leftovers, and the chain alone calls it; beside deploy, only the controller's jobs of
+    lib/claude_vm/control/job/images.py call them, which this scan of engine/ does not read. And no other test turns
+    golden images on by golden.SETTING, as tests/unit/test_golden.py holds of the setting's own name."""
     engine = REPO / "lib" / "claude_vm" / "engine"
     trees = {path.name: ast.parse(path.read_text()) for path in sorted(engine.glob("*.py")) if path.name != "golden.py"}
     calling = set()

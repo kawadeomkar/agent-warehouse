@@ -195,7 +195,7 @@ GRANTS: Final[Mapping[str, Allowed]] = MappingProxyType(
                 }
             ),
         ),
-        names.BUILD_IMAGES: Allowed(frozenset({store.CHANGE_TOKEN}), every_host=True, agent=True),
+        names.BUILD_IMAGES: Allowed(frozenset({store.CHANGE_TOKEN}), agent=True),
         names.COLLECT_IMAGES: Allowed(frozenset({store.CHANGE_TOKEN}), every_host=True),
     }
 )
