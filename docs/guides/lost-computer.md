@@ -19,9 +19,11 @@ to look. What it could reach:
   ([Tailscale](tailscale.md)): taking the key off a VM does not close that ([step 1](#1-your-tailnet)).
 
 Making the token again ends the second; the key stays on every VM until it is taken off. Do the steps below in their
-order (an adopted machine's are [their own](#adopted-machines)), from one computer of the fleet's: another one you already have, whose key the VMs accept, or a new one set up
-from your backup ([A second computer, and the backup](second-computer.md#backing-up)), which first needs
-[its key on each VM](#a-new-computers-key-on-each-vm). With no copy of the fleet's folder at all, see
+order (an adopted machine's are [their own](#adopted-machines)), from one computer of the fleet's: another one you
+already have, whose key the VMs accept, or a new one set up from your backup
+([A second computer, and the backup](second-computer.md#backing-up)), which first needs
+[its key on each VM](#a-new-computers-key-on-each-vm), and on each adopted machine, as
+[Adopted machines](#adopted-machines) says. With no copy of the fleet's folder at all, see
 [With nothing left](#with-nothing-left). Another computer, or a backup, holds the host keys of the VMs made before its
 copy of the folder was taken: a run refuses one the lost computer made since, and its key is read and filed as
 [With nothing left](#with-nothing-left) says.
@@ -60,8 +62,8 @@ aw settings vm_ssh_public_keys --value "<each line you left in Proxmox's field, 
 ### 1. Your tailnet
 
 Where the lost computer was a device of your tailnet, remove it there, in Tailscale's admin console, on its Machines
-page. Where the VMs run Tailscale SSH (`tailscale_ssh: true`), this is what shuts their port 22 on the tailnet to it,
-since your tailnet's policy, not a key, lets a device in there.
+page. Where the VMs and adopted machines run Tailscale SSH (`tailscale_ssh: true`), this is what shuts their port 22
+on the tailnet to it, since your tailnet's policy, not a key, lets a device in there.
 
 ### 2. The Proxmox host's accounts
 
@@ -209,85 +211,124 @@ default `machine_claims: inform` the run goes on past it anyway, and under `refu
 ## Adopted machines
 
 The lost computer logged in to each [machine of your own](machines.md) as its account, with its key, and was root
-there wherever the account's sudo asks no password or takes the vault's `vm_password`, which it held. Take these steps
-in their order, from a computer that still holds the fleet: its own key on every machine, listed in
-`vm_ssh_public_keys`, and a copy of the fleet's folder with the vault's key
-([A second computer](second-computer.md#adopted-machines)). The key comes first, so that the lost computer opens no
-new connection while you work. In a fleet that has VMs too, take this list first, then the steps above from step 1; a
-step both share (the list of keys, the vault's new key, each secret made new, the password) is taken once, for both,
-with what each adds: step 5 above for the VMs' configure, step 7 above for the VMs' password.
+there wherever the account's sudo asks no password or takes the vault's `vm_password`, which it held. That password is
+a login as well where sshd takes passwords, as Debian's and Ubuntu's packages do unless told otherwise, and where the
+machines run Tailscale SSH the tailnet lets the computer in with no key at all. The steps shut each way in before the
+files are read: the tailnet, the key, the password (into a vault sealed to a new key first), then the sessions already
+open, so that nothing the lost computer still holds can put a line back after step 9 reads them. Take them in their order, from a computer
+that still holds the fleet: its own key on every machine, and a copy of the fleet's folder with the vault's key
+([A second computer](second-computer.md#adopted-machines)).
 
-1. **The lost key's fingerprint.** Its line is one of `vm_ssh_public_keys` (`aw settings vm_ssh_public_keys`), and
-   `echo '<that line>' | ssh-keygen -lf -` prints its fingerprint, the `SHA256:` word. Or, on a machine,
-   `ssh pi ssh-keygen -lf .ssh/authorized_keys` lists each key's fingerprint and then its comment, most often the
-   account and the computer that made it.
-2. **The lost key out of the fleet's list:**
+- **A computer set up from the backup** has its key on no machine yet. Before step 1, put it in each machine's
+  account's `~/.ssh/authorized_keys` by hand, at its console, and, where `vm_ssh_public_keys` is set to a list, add
+  its line there too (a list at its default is this computer's own key), or step 9 names it as a key no list names.
+- **A machine the lost computer adopted after your copy of the folder was made** is in no `machines.yml` you have:
+  nothing lists a machine but that file, which nothing merges, and the lost computer's copy held it. Before step 1,
+  list it again ([Listing a machine](machines.md#listing-a-machine)), with this computer's key on it as above where
+  the lost computer's list did not hold it. Its marker names this fleet, so its first run at a terminal, step 5's,
+  shows its host key's fingerprint and asks for the key alone. A machine left out keeps the lost key, and step 17's
+  check passes without it.
+
+In a fleet that has VMs too, take steps 1 to 4 above first, then this list, then the steps above from step 5: root on
+the Proxmox host and the token are the widest of what the lost computer held, and nothing here needs them left open. A
+step both share is taken once, for both, with what each adds: steps 1 and 2 here are steps 1 and 3 above, done
+already; step 4's list is step 5 above's; at step 6 the new password goes on each VM too, and into its **Cloud-Init**
+tab, as step 7 above says, since the vault holds one for both; and steps 10 to 12 make step 7 above's secrets new
+once, its configure for the VMs still to follow.
+
+1. **The lost computer off your tailnet**, as [step 1](#1-your-tailnet) says. Where the fleet sets
+   `tailscale_ssh: true`, layer 2 joins each machine to the tailnet with Tailscale SSH on (`--ssh=true`), as it does a
+   VM, and the machine profile keeps it: port 22 on a machine's tailnet address is Tailscale's SSH server, which your
+   tailnet's policy lets in, not a key. No step below shuts that; this one does, so it comes first.
+2. **The vault sealed to a new key:** `aw vault --rotate`, as [step 3](#3-a-new-key-for-the-vault) says, before
+   anything new goes into it (the password of step 7, the secrets of steps 10 to 12): until then any copy of the
+   folder, a synced folder or a backup, opens with the key the lost computer holds. Its own copy still opens with that
+   key, which is why steps 10 to 12 make each secret new. Every other computer of the fleet's still holds the old
+   vault and its key: set each up again from this one once step 12 is done, as
+   [step 8](#8-the-other-computers) says, and your backup with them.
+3. **The lost key's fingerprint.** Where `aw settings vm_ssh_public_keys` shows its line,
+   `echo '<that line>' | ssh-keygen -lf -` prints its fingerprint, the `SHA256:` word. A list at its default is this
+   computer's own key and holds no other: there `aw status` names the lost key, as a key no list names, by its
+   fingerprint, and on a machine `ssh pi ssh-keygen -lf .ssh/authorized_keys` lists each key's fingerprint and then
+   its comment, most often the account and the computer that made it.
+4. **The lost key out of the fleet's list**, where it is there:
    `aw settings vm_ssh_public_keys --value "<every other line, comma-separated>"`. Every configure puts each key the
    list holds on each machine again, and `--remove-key` refuses a key the list still holds.
-3. **The lost key off every machine:** `aw deploy pi build-box --only configure --remove-key <fingerprint>`, naming
+5. **The lost key off every machine:** `aw deploy pi build-box --only configure --remove-key <fingerprint>`, naming
    each adopted machine, since a configure that names none reaches the VMs alone, and is refused in a fleet with no
    Proxmox host. On each it takes every line of the key out of every file sshd reads for the account,
    `~/.ssh/authorized_keys2` among them, says how many it took from each, and then runs the rest of the configure, as
    [step 5](#5-the-lost-key-off-every-vm-and-machine) says. It refuses a key this computer's own ssh offers.
-4. **The connections the lost key still holds open, ended on each machine.** Taking a key off ends no session already
-   open, and restarting sshd ends none either: a shared connection the lost computer still holds opens new sessions
-   through it, and can put its key back in a file sshd reads.
-    - `sudo journalctl -b | grep 'Accepted publickey' | grep '<fingerprint>'` on the machine: the number in
-      `sshd[...]` (on OpenSSH 10, `sshd-session[...]`) is the session's process.
-    - `sudo kill <pid>` for each one still running (`ps -p <pid>`), or reboot the machine.
+6. **A new sudo password, on each machine whose sudo asks one:** `passwd`, as the account, on the machine, right
+   after the key: the old one, which the lost computer's vault holds, is sudo's password, and, where sshd takes
+   passwords, a login as well. Every such machine takes the same new one, since the vault holds one for the fleet.
+   Nothing here sets or changes a machine's password; a machine whose sudo asks none has none to change.
+7. **The new password into the vault:** `aw vault vm_password`, asked hidden, or `--file` from a file you then
+   delete. The vault is sealed to the new key of step 2 already; the next run gives sudo the new password.
+8. **Every session the lost computer may still hold, ended on each machine.** Taking a key off or changing a password
+   ends no session already open, and restarting sshd ends none either: a session, or a shared connection that opens
+   new ones through it, can put the key back in a file sshd reads. Rebooting the machine ends them all, Tailscale
+   SSH's among them. Without a reboot:
+    - `sudo journalctl -b | grep -E 'Accepted (publickey|password|keyboard-interactive)'` on the machine lists each
+      login sshd let in since the machine started: a key's by its fingerprint, a password's by the address it came
+      from. The number in `sshd[...]` (on OpenSSH 10, `sshd-session[...]`) is the session's process.
+    - `sudo kill <pid>` for each one still running (`ps -p <pid>`) that is not your own.
     - A session whose computer has gone silent, asleep or off the network, is ended by sshd's keepalive, which the
       product's drop-in sets to 60 seconds three times: three to four minutes later. One whose computer is awake and
       online lasts until it is killed.
-5. **Every key line left, read on each machine.** `aw status` names each key line of the account that
-   `vm_ssh_public_keys` does not list, by its fingerprint and file, from every file sshd reads for it (on a machine whose
-   sudo asks a password, from the two files sshd reads by default alone, as
-   [step 5](#5-the-lost-key-off-every-vm-and-machine) says). Take each one you do not know off as in step 3, one
-   fingerprint a run; add each one that is yours to the list. Where the lost key could
-   become root (sudo with no password, or the password of step 6), what root may have left there, another account's
-   keys or a unit, no step here sees: only installing the machine again rules it out.
-6. **A new sudo password, on each machine whose sudo asks one:** `passwd`, as the account, on the machine. Every such
-   machine takes the same new one, since the vault holds one for the fleet, and the lost computer's vault held the
-   old: sudo's password, and, where sshd takes passwords, as Debian's and Ubuntu's packages do unless told otherwise,
-   a login as well. Nothing here sets or changes a machine's password; a machine whose sudo asks none has none to
-   change.
-7. **The new password into the vault:** `aw vault vm_password`, asked hidden, or `--file` from a file you then
-   delete. The next run gives sudo the new one.
-8. **The vault sealed to a new key:** `aw vault --rotate`, as [step 3](#3-a-new-key-for-the-vault) says. The lost
-   computer's own copy still opens with its key: rotating guards only the copies of the vault made from now on, a
-   synced folder or a backup, which is why steps 9 to 11 make each secret new. Every other computer of the fleet's
-   still holds the old vault, with the old password and secrets: set each up again from this one once step 11 is
-   done, as [step 8](#8-the-other-computers) says, and your backup with them.
-9. **The Anthropic API key, where the vault holds one.** At Anthropic's console, revoke it and make a new one; then
-   `aw vault anthropic_api_key`.
-10. **The GitHub token, where the vault holds one.** On GitHub, revoke it and make one with the same scopes; then
+    - A Tailscale SSH session is tailscaled's, not sshd's, and is in no such line: where the machine runs Tailscale
+      SSH, reboot it.
+9. **Every key line left, read on each machine.** `aw status` names each key line of the account that
+   `vm_ssh_public_keys` does not list, by its fingerprint and file, from every file sshd reads for it (on a machine
+   whose sudo asks a password, from the two files sshd reads by default alone, as
+   [step 5](#5-the-lost-key-off-every-vm-and-machine) says). Take each one you do not know off as in step 5, one
+   fingerprint a run; add each one that is yours to the list. Where the lost computer could become root (sudo with no
+   password, the old password of step 6, or Tailscale SSH as root where your tailnet's policy allowed it), what root
+   may have left there, another account's keys or a unit, no step here sees: only installing the machine again rules
+   it out.
+10. **The Anthropic API key, where the vault holds one.** At Anthropic's console, revoke it and make a new one; then
+    `aw vault anthropic_api_key`.
+11. **The GitHub token, where the vault holds one.** On GitHub, revoke it and make one with the same scopes; then
     `aw vault github_token`.
-11. **Tailscale's secrets the vault holds** (`tailscale_auth_key`, `tailscale_api_token`, `tailscale_oauth_client_id`,
+12. **Tailscale's secrets the vault holds** (`tailscale_auth_key`, `tailscale_api_token`, `tailscale_oauth_client_id`,
     `tailscale_oauth_client_secret`). In Tailscale's admin console revoke each and make a new one, then put each into
-    the vault by its name, as `aw vault tailscale_auth_key`. Where the lost computer was a device of the tailnet,
-    remove it there too ([step 1](#1-your-tailnet)). In steps 9 to 11 the vendor's half is what ends the old secret:
-    the vault's half alone leaves it working for whoever holds the lost computer's copy.
-12. **The new values pushed:** `aw deploy pi build-box`. It writes the new API key into each machine's
+    the vault by its name, as `aw vault tailscale_auth_key`. In steps 10 to 12 the vendor's half is what ends the old
+    secret: the vault's half alone leaves it working for whoever holds the lost computer's copy.
+13. **The new values pushed:** `aw deploy pi build-box`. It writes the new API key into each machine's
     `~/.claude/settings.json`, and where gh is signed in from the vault's token, signs it in with the new one.
-13. **Claude Code's login, on each machine signed in to claude.ai** (`aw status` says which). Its
-    `~/.claude/.credentials.json` was readable with the lost key. End that login at Anthropic, then sign it in again
-    with `aw login pi --only claude`.
-14. **gh's login made by GitHub's device flow, on each machine `aw status` shows signed in that way.** Its token is in
+14. **Claude Code's login, on each machine signed in to claude.ai** (`aw status` says which). Its
+    `~/.claude/.credentials.json` was readable with the lost key.
+    - End that login at Anthropic.
+    - Sign Claude Code out on the machine, as `aw release` does: `ssh pi .local/bin/claude auth logout`, where the
+      native installer puts it (the default; under `claude_code_install_method: npm`, `ssh pi claude auth logout`).
+    - Then `aw login pi --only claude`, which signs Claude Code in where it says it is signed out. Where the vault
+      holds an Anthropic API key, Claude Code uses that there, and the run says no sign-in is wanted.
+    - This road has not been tried against a login ended at Anthropic: whether Claude Code then says it is signed out
+      without the sign-out above is not known, which is why the sign-out comes first.
+15. **gh's login made by GitHub's device flow, on each machine `aw status` shows signed in that way.** Its token is in
     `~/.config/gh/hosts.yml`.
     - On GitHub, revoke GitHub CLI's authorisation, which ends every gh login of the account, on every computer.
     - Then `aw login pi --only github` on each machine, and sign gh in again on your other computers.
-15. **Tailscale's node key, on each machine on the tailnet where the lost key could become root** (sudo with no
-    password, or the password of step 6). The key is in `/var/lib/tailscale`.
+16. **Tailscale's node key, on each machine on the tailnet where the lost computer could become root**, as step 9
+    says. The key is in `/var/lib/tailscale`.
     - In the admin console, remove the machine's device.
     - Then `aw login pi --only tailscale`, Tailscale's web login: the vault's auth key is never handed to a machine.
-16. **The check.** `aw deploy pi build-box` again changes nothing, and `aw status` reads every machine with no line
+17. **The check.** `aw deploy pi build-box` again changes nothing, and `aw status` reads every machine with no line
     about a key, a login or the vault.
 
-What the lost computer held that needs no step: the fleet's folder (machines' addresses and accounts, the settings and
-the sealed vault, which opens nothing without a key a machine takes; what the vault held is steps 6 to 11); its own
-`state/` and known-hosts file; on each machine `~/.claude.json` (account and project settings, a step only where you
-put an MCP server's secret in it: replace that as in step 9) and `~/.gitconfig` (no secret; a `~/.git-credentials` of
-your own would be a step); and the adoption marker, which names the fleet, not a computer, so the computer you kept
-goes on under it with no `release`.
+What the lost computer held that needs no step of its own:
+
+- **The fleet's folder:** machines' addresses and accounts, the settings and the sealed vault. What the vault held is
+  steps 6, 7 and 10 to 12.
+- **Its own `state/` and known-hosts file:** no secret.
+- **The shared connections it held open:** step 8 ends them.
+- **On each machine, `~/.claude.json`:** account and project settings. Claude Code's login is in
+  `~/.claude/.credentials.json`, which is step 14. It would be a step only where you put an MCP server's secret in it:
+  replace that as in step 10.
+- **Remote Control's path unit:** it holds nothing secret, and starts Remote Control from the Claude login of step 14.
+- **`~/.gitconfig`:** no secret. A `~/.git-credentials` of your own would be a step.
+- **The adoption marker:** it names the fleet, not a computer, so the computer you kept goes on under it with no
+  `release`.
 
 ## With nothing left
 
@@ -316,4 +357,6 @@ token's secret again, keeps the fleet's ID, and starts a new vault with a new ke
   machine's account by hand, at its console. A fleet taken over keeps its ID, so a machine's marker still names it,
   and its first `aw deploy pi` at a terminal shows its host key's fingerprint and asks for the key alone; a fleet of
   machines alone made again by `aw init --machines` has a new ID, so each marker names another fleet, and the deploy
-  asks you to type the machine's name to take it. Then [Adopted machines](#adopted-machines), from step 1.
+  asks you to type the machine's name to take it. A machine whose sudo asks a password needs it in the new vault,
+  `aw vault vm_password`, before a run reaches it: put the old one there, which step 6 then changes. Then
+  [Adopted machines](#adopted-machines), from step 1, less step 2: the new vault has a new key already.

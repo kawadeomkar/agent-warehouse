@@ -51,8 +51,10 @@ with "machines you list". It writes the fleet's ID, the vault's key, the vault a
 nothing to any Proxmox host, and prints the form above. In a fleet that has a Proxmox host, list the machines in the
 same file.
 
-`aw init --check` then reads each machine listed, changing nothing: whether its host key is filed here, whether it
-answers, how its sudo answers (asking nothing, or taking the vault's password), and what its marker says.
+In a fleet with no Proxmox host, `aw init --check` reads each machine listed, changing nothing: whether its host key
+is filed here, whether it answers, how its sudo answers (asking nothing, or taking the vault's password), and what its
+marker says. In a fleet that has one, it checks the host and no machine: there `aw deploy pi --check` says what a
+deploy would refuse and change on it, changing nothing.
 
 ## Adopting it
 

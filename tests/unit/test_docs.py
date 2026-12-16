@@ -421,6 +421,66 @@ def test_every_setting_a_page_names_to_aw_settings_or_set_is_one():
     assert unknown == []
 
 
+YAML_FENCE = re.compile(r"^```ya?ml\n(.*?)^```", re.M | re.S)
+GUIDE_FOLDERS = ("getting-started", "guides")
+
+
+def _yaml_named(example: object) -> tuple[str, list[str]]:
+    """What a guide's YAML example is and the names it gives: a machines.yml listing (every top value a mapping with
+    an address) and its fields, else settings, each top key and each key of a machine's mapping under machines."""
+    if not isinstance(example, dict):
+        return "settings", []
+    entries = list(example.values())
+    if entries and all(isinstance(each, dict) and "address" in each for each in entries):
+        return "listing", [field for each in entries for field in each]
+    named = []
+    for key, value in example.items():
+        if key == "machines" and isinstance(value, dict):
+            named += [name for each in value.values() if isinstance(each, dict) for name in each]
+        else:
+            named.append(key)
+    return "settings", named
+
+
+def test_every_name_a_guide_s_yaml_example_writes_is_a_setting_or_a_field_of_machines_yml():
+    """A YAML example the person copies into settings.yml or client.yml writes settings (a role's option passed
+    through among them, under machines/<name> for one machine), and one of machines.yml writes its fields: a misspelt
+    name there is a file aw refuses, caught here, not by the person who copies it."""
+    from claude_vm.fleet import machines, passthrough, registry
+
+    settings = {each.name for each in registry.rows()} | {
+        each.name for each in passthrough.options() if each.refused is None
+    }
+    known = {"settings": settings, "listing": {*machines.REQUIRED, *machines.OPTIONAL}}
+    named = [
+        (path, kind, name)
+        for path, text in _texts(*(f"docs/{folder}" for folder in GUIDE_FOLDERS))
+        if path.suffix == ".md"
+        for block in YAML_FENCE.findall(text)
+        for kind, names in [_yaml_named(yaml.safe_load(block))]
+        for name in names
+    ]
+    assert {"common_harden_ssh", "vm_ssh_options", "address", "repos"} <= {name for _, _, name in named}
+    assert sorted(f"{path.relative_to(REPO)}: {name}" for path, kind, name in named if name not in known[kind]) == []
+
+
+def test_every_guide_in_the_nav_has_a_row_in_the_wiki_s_map():
+    """docs/README.md maps the wiki: a guide or a getting-started page in the nav with no row there is a page a
+    reader of the map never finds."""
+    nav = tomllib.loads((REPO / "zensical.toml").read_text())["project"]["nav"]
+
+    def entries(items):
+        for item in items:
+            values = [item] if isinstance(item, str) else item.values()
+            for value in values:
+                yield from entries(value) if isinstance(value, list) else [value]
+
+    readme = (DOCS / "README.md").read_text()
+    guides = [entry for entry in entries(nav) if entry.split("/")[0] in GUIDE_FOLDERS]
+    assert "guides/machines.md" in guides
+    assert [entry for entry in guides if f"]({entry})" not in readme] == []
+
+
 def test_the_agents_guide_shows_the_permission_rules_aw_mcp_prints():
     """agents.md's block is what aw mcp prints (engine/mcp.py's _rules), less its two spaces of indent: a rule added to
     or taken from either side is a page that tells a person other rules than the ones they are given."""

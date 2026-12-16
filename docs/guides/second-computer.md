@@ -133,4 +133,7 @@ key alone: back up the new key, as the command says, and the folder with it.
 
 A computer is set up from the backup as above, from the copy on: the folder and the key into its `.aw/`, then
 `aw vault --list` and `aw deploy --only ssh-config`. Where the VMs do not accept that computer's SSH key yet,
-[A lost computer](lost-computer.md#a-new-computers-key-on-each-vm) says how to put it on them.
+[A lost computer](lost-computer.md#a-new-computers-key-on-each-vm) says how to put it on them. An adopted machine
+takes it only by hand, at its console, in its account's `~/.ssh/authorized_keys`, where no computer you still have
+reaches it; then, where `vm_ssh_public_keys` is set to a list, add the line there too (a list at its default is this
+computer's own key), or `aw status` names it as a key no list names.
