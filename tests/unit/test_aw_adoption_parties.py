@@ -11,7 +11,7 @@ each answer out and the token of the read it was made on, beside J6's decide, wh
 - The token is L20's: the SHA-256 of the bytes J5's read kept, or the reason where none were read, so a marker changed
   between a question and its answer never matches it; any only by the rule, held here, never read from the product.
 - The seams the add-on takes up: the format that names a controller waits for every decision to go through decide_party,
-  and a way out by control is the printer's line, unwritten until the add-on adds its row (a stand-in row here).
+  and a way out by control is the printer's line, from control's row (card L18).
 - The exhaustive checks over the three kinds of party, a computer and a client handing the fleet over among them
   (J15's rows), every class of marker by every way of asking, runs of three machines and 20,000 fuzzed markers; and the
   mutants of M-3's attack.py and of this card, each caught by the check meant for it.
@@ -70,21 +70,8 @@ DONE, REFUSED, LEFT = 0, 3, 4
 ABSENT = marker.Absent()
 PERMISSION = marker.Unreadable("permission")
 DAY = "2026-12-07"
-# The add-on's verb as the printer writes it once its row is in the table: a stand-in row here (the autouse fixture).
+# The add-on's verb as the printer writes it, its row (card L18) in the table.
 CONTROLLING = f"{LINE.split()[0]} control"
-CONTROL_ROW = words.Verb(
-    "control",
-    "use",
-    "Hand the fleet to a control VM",
-    None,
-    (words._flag("retire", "Give the fleet back to this computer"),),
-    (),
-    None,
-    "L20",
-    "fleet",
-    True,
-    "the add-on's",
-)
 # The rule for any, held here and never read from the product (review 381's high 1).
 ROOT = frozenset({"permission", "not-root-only"})
 
@@ -179,11 +166,6 @@ def _token(entry: Read | bytes) -> str:
 
 # Every class of J6's markers, as marker.py reads them (with the bytes' digest), and this fleet with another controller.
 KINDS = {name: _read(read) for name, read in CLASSES.items()} | {"this fleet, another controller": _fields(F, Z)}
-
-
-@pytest.fixture(autouse=True)
-def _control_s_row(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setitem(words.VERBS, "control", CONTROL_ROW)
 
 
 DRIVEN = f"which control VM {C} drives"

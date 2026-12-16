@@ -70,7 +70,7 @@ class Barred(enum.StrEnum):
 
 BARRED: Final = MappingProxyType(
     {
-        Barred.ADMINISTRATOR: frozenset({"init"}),
+        Barred.ADMINISTRATOR: frozenset({"init", "control"}),
         Barred.ENROLMENT: frozenset({"init"}),
         Barred.SECRET: frozenset({"vault"}),
         Barred.LAPTOP: frozenset({"code", "control", "help", "host", "install", "mcp"}),

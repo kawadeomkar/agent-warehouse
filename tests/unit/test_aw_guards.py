@@ -200,6 +200,10 @@ WIDER_THAN_A_TEST: dict[str, str] = {
     " Proxmox: it starts nothing and reaches nothing",
     "test_aw_pve_access.py::pki": "a certificate authority made in process with cryptography, for the fake Proxmox:"
     " it starts nothing and reaches nothing",
+    "test_control_bootstrap.py::pki": "a certificate authority made in process with cryptography, for the fake Proxmox:"
+    " it starts nothing and reaches nothing",
+    "test_control_bootstrap.py::host": "the fake Proxmox an administrator logs in to, shared by the module's tests:"
+    " each makes a control VM of its own name and VMID, and none removes one",
     "test_aw_pve_writes.py::pki": "a certificate authority made in process with cryptography, for the fake Proxmox: it"
     " starts nothing and reaches nothing",
     "test_aw_pve_storage.py::pki": "a certificate authority made in process with cryptography, for the fake Proxmox:"

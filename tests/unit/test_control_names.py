@@ -710,9 +710,10 @@ def test_every_name_is_in_the_collection_a_reader_walks() -> None:
     prefixed = {value for key, value in constants.items() if value.startswith(names.PREFIX) and key != "PREFIX"}
     assert sockets == set(names.SOCKETS)
     assert units == set(names.UNITS)
-    assert prefixed - units == {*names.ACCOUNTS, *names.GROUPS}
+    assert prefixed - units == {*names.ACCOUNTS, *names.GROUPS, *names.OUTSIDE}
     relative = {*names.RUNTIME_DIRECTORIES, *names.STATE_DIRECTORIES, *names.CACHE_DIRECTORIES}
     listed = {*names.SOCKETS, *names.UNITS, *names.ACCOUNTS, *names.GROUPS, *names.DIRECTORIES, *names.FILES, *relative}
+    listed |= set(names.OUTSIDE)
     listed |= set(names.JOB_KINDS)
     left = {key for key, value in constants.items() if value not in listed and not key.endswith("_NAME")}
     assert left == {"PREFIX", "DIRECTORY", "ROOT", "TABLE", "NEEDRESTART_OVERRIDE"}

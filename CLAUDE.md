@@ -30,9 +30,8 @@ export them as `ANSIBLE_COLLECTIONS_PATH`; the product's own play loads none. Re
   checkout's own, `uv sync --locked --managed-python`, exactly the lock's.
 - just is 1.59.0 or later: the justfile's `set minimum-version` and `just_pin` and CI's `.github/actions/setup`
   pin it, `test_justfile.py` holds the three to one, and CI's comes from upstream's release, checked by SHA256.
-- Molecule resolves `ansible-playbook` from `PATH` and only *appends* the virtualenv, so its `bin` must be
-  **prepended** or a different ansible-core is silently used. `just test` already does this; a hand-rolled
-  `molecule test` will not.
+- Molecule resolves `ansible-playbook` from `PATH` and only *appends* the virtualenv, so its `bin` must be **prepended**
+  or a different ansible-core is silently used. `just test` already does this; a hand-rolled `molecule test` will not.
 
 The product, `aw` (`./aw` at the checkout's top, or `aw` once it is linked onto `PATH`):
 
@@ -377,9 +376,10 @@ globs that name the files it rests on as well as they can, and its test holds it
   `lib/claude_vm/ssh/hostkeys.py`, and kept in the fleet's vault (`engine/fleet_keys.py`), by no address, replacing a
   listed machine's alone, on a `y`. A secret reaches a child on standard input alone, and after a 255 (`Unreachable`) a
   command that changes something reads the machine again first (`test_aw_ssh_runner.py`, `test_aw_hostkeys.py`).
-- **On a controller, every name is `names.py`'s, the API admits a method by its peer's role, and the key holder takes
-  a peer as a job by the `aw-job` account and its unit alone.** Read [§16.11](docs/architecture/engine/11-control.md)
-  first (`test_control_names.py`, `test_control_admission.py`, `test_control_keys.py`, `test_control_install.py`).
+- **On a controller, every name is `names.py`'s, the API admits a method by its peer's role, the key holder takes a peer
+  as a job by the `aw-job` account and its unit alone, and no administrator's credential reaches the control VM.** Read
+  [§16.11](docs/architecture/engine/11-control.md) first (`test_control_names.py`, `test_control_admission.py`,
+  `test_control_keys.py`, `test_control_install.py`, `test_control_bootstrap.py::test_no_credential_reaches_the_vm`).
 
 ## Architecture, and why it looks like this
 
