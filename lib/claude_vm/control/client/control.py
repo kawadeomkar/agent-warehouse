@@ -5,9 +5,10 @@ waits for a person's approval, asked again by its request_id until it is given."
 
 from __future__ import annotations
 
+import contextlib
 import os
+import re
 import secrets
-import shutil
 import sys
 import time
 from collections.abc import Callable, Mapping
@@ -29,6 +30,11 @@ REQUEST_ID: Final = "request_id"
 REQUIRED: Final = "approval.required"
 REUSED: Final = "request.reused"
 UNWRITTEN: Final = "enrolment.unwritten"
+ENROLMENT: Final = "enrolment."
+BY_UPDATER: Final = "controller.refused"
+UNANSWERED: Final = "controller.unanswered"
+UNLOADED: Final = "unlock.unloaded"
+NAME: Final = re.compile(r"[a-z0-9]{1,40}")
 METHODS: Final = {UPDATE: "controller.update", REBOOT: "controller.reboot", ADD_DEVICE: "device.add"}
 ENROL: Final = "device.enrol"
 KEYED: Final = frozenset({"agent", "editor"})
@@ -41,7 +47,15 @@ NOT_TEXT: Final = "error: what was typed is not UTF-8 text: nothing was sent"
 UNLOCKED: Final = "The controller {controller} is unlocked."
 WRONG: Final = "error: the controller {controller} refused the passphrase: nothing is unlocked"
 WAIT: Final = "error: the controller {controller} takes a passphrase again in {seconds} seconds: nothing is unlocked"
+UNLOADED_SAID: Final = (
+    "error: the controller {controller} is unlocked, but its key holder did not load the fleet's key: {message}"
+)
+SENT: Final = "Stopped after the passphrase was sent: the controller {controller} may be unlocked."
 REFUSED: Final = "error: the controller {controller} refused it: {message}"
+UPDATER_REFUSED: Final = "error: the controller {controller}'s updater refused it: {said}"
+UPDATER_LOST: Final = (
+    "error: the controller {controller} asked its updater, and its answer was lost: what it did is not known here"
+)
 ONE: Final = "error: control takes one of unlock, --add-device, --update and --reboot at a time: nothing was asked"
 NOT_YET: Final = (
     "error: that word of control is not built yet at a client of the controller {controller}: nothing was asked"
@@ -49,6 +63,9 @@ NOT_YET: Final = (
 WAITS: Final = "Approval {approval} waits for a person on the controller {controller}'s page. Ctrl-C stops waiting."
 LEFT: Final = "Stopped waiting: nothing was done, and approval {approval} expires unsigned."
 UNASKED: Final = "Stopped before anything was asked of the controller: nothing was asked of it"
+MAY_RUN: Final = (
+    "Stopped before the controller {controller} answered {act}: it was asked, and what it does is not known here."
+)
 LOST: Final = "error: the connection to the controller {controller} ended and did not come back ({why})"
 ANSWER_LOST: Final = (
     "error: the connection to the controller {controller} ended after {act} was approved and asked: what it did is not"
@@ -59,14 +76,33 @@ NOT_UPDATED: Final = (
     "error: the controller {controller} runs release {release}, not {version}: its updater's journal says why"
 )
 SAID: Final = "The controller {controller}: {said}"
-HELD: Final = "error: an editor device's key is here already, {path}: nothing was asked"
+HELD: Final = (
+    "error: an editor device's key is here already, {path}: nothing was asked; where its device is not enrolled, or"
+    " is revoked, remove the file and ask again"
+)
 LINK: Final = "Open this link once, within ten minutes, {where}; the page shows the code {code}: {link}"
 WHERE: Final = {
-    "passkey": "on the phone or computer whose passkey approves for {device}",
+    "passkey": (
+        "in this computer's browser (its tailnet node); the passkey it makes, here or on a phone through the browser,"
+        " approves for {device}"
+    ),
     "computer": "on the computer to enrol as the device {device}; its enrolment is the controller's page's",
 }
 ADDED: Final = "The {kind} device {device} is enrolled; its key is {path}."
 UNWRITTEN_SAID: Final = "error: the {kind} device {device} is enrolled, but the controller wrote no key file ({said})"
+NOT_TOLD: Final = "The controller's key holder learns of {device} at its next connection."
+OUT_OF_FORM: Final = (
+    "error: the controller {controller} answered {act} out of form ({why}): nothing was written here, and its link"
+    " expires unspent"
+)
+UNWRITABLE: Final = (
+    "error: {path} could not be written here ({why}): nothing more was asked of the controller {controller}, and its"
+    " link expires unspent"
+)
+KEPT: Final = (
+    "error: the {kind} device {device}'s key is kept at {path}; whether the controller {controller} enrolled it is not"
+    " known here ({why}): use it, or revoke {device} and remove {path}"
+)
 
 Connect = Callable[[state.Controller, Path], transport.Session]
 Opened = Callable[[state.Controller, Path], transport.Session]
@@ -74,9 +110,10 @@ Read = Callable[[], str | None]
 
 
 class _Stopped(Exception):
-    def __init__(self, approval: str | None) -> None:
+    def __init__(self, approval: str | None, unread: bool) -> None:
         super().__init__(approval)
         self.approval = approval
+        self.unread = unread
 
 
 def asked(
@@ -117,7 +154,10 @@ def asked(
     try:
         answer = acting.act(METHODS[word], params)
     except _Stopped as stopped:
-        print(UNASKED if stopped.approval is None else LEFT.format(approval=stopped.approval), file=err)
+        if stopped.unread:
+            print(MAY_RUN.format(act=METHODS[word], **named), file=err)
+        else:
+            print(UNASKED if stopped.approval is None else LEFT.format(approval=stopped.approval), file=err)
         return EXITS["cancelled"]
     except transport.Skewed as skewed:
         print(skewed, file=err)
@@ -126,8 +166,7 @@ def asked(
         print(LOST.format(why=lost.why, **named), file=err)
         return EXITS["failed"]
     except transport.Answered as answered:
-        print(REFUSED.format(message=answered.message, **named), file=err)
-        return EXITS["refused"]
+        return _refused(answered, named, err)
     if word == UPDATE:
         return _updated(acting, str(values[word]), answer, out, err)
     if answer is None:
@@ -136,7 +175,18 @@ def asked(
     if word == REBOOT:
         print(SAID.format(said=_field(answer, "said"), **named), file=out)
         return EXITS["done"]
-    return _added(acting, answer, out, err)
+    return _added(acting, str(values[word]), answer, out, err)
+
+
+def _refused(answered: transport.Answered, named: Mapping[str, str], err: IO[str]) -> int:
+    if answered.code == BY_UPDATER:
+        print(UPDATER_REFUSED.format(said=answered.facts.get("said") or answered.message, **named), file=err)
+        return EXITS["refused"]
+    if answered.code == UNANSWERED:
+        print(UPDATER_LOST.format(**named), file=err)
+        return EXITS["failed"]
+    print(REFUSED.format(message=answered.message, **named), file=err)
+    return EXITS["refused"]
 
 
 def _unlock(
@@ -159,6 +209,9 @@ def _unlock(
         return EXITS["refused"]
     try:
         session = opened(controller, control_dir)
+    except KeyboardInterrupt:
+        print(UNASKED, file=err)
+        return EXITS["cancelled"]
     except transport.Lost as lost:
         print(transport.UNREACHABLE.format(address=controller.address, why=lost.why, **named), file=err)
         return EXITS["refused"]
@@ -169,6 +222,9 @@ def _unlock(
             print(WRONG.format(**named), file=err)
         elif answered.code == "unlock.wait":
             print(WAIT.format(seconds=answered.facts.get("seconds", "?"), **named), file=err)
+        elif answered.code == UNLOADED:
+            print(UNLOADED_SAID.format(message=answered.message, **named), file=err)
+            return EXITS["failed"]
         else:
             print(REFUSED.format(message=answered.message, **named), file=err)
         return EXITS["refused"]
@@ -177,7 +233,7 @@ def _unlock(
         return EXITS["failed"]
     except KeyboardInterrupt:
         session.end()
-        print(UNASKED, file=err)
+        print(SENT.format(**named), file=err)
         return EXITS["cancelled"]
     session.close()
     print(UNLOCKED.format(**named), file=out)
@@ -243,15 +299,16 @@ class _Acting:
     def act(self, method: str, params: Mapping[str, object]) -> object:
         """The act's answer; None where a connection ended once it was asked and its repeat is a request spent."""
         approval: str | None = None
-        lost = False
+        lost = unread = False
         try:
             session = self.open()
         except KeyboardInterrupt:
-            raise _Stopped(None) from None
+            raise _Stopped(None, False) from None
         while True:
             try:
                 return session.call(method, params)
             except transport.Answered as answered:
+                unread = False
                 if answered.code == REUSED and lost:
                     return None
                 if answered.code != REQUIRED:
@@ -260,17 +317,17 @@ class _Acting:
                     approval = answered.facts.get("approval")
                     print(WAITS.format(approval=approval, controller=self.controller.controller), file=self.err)
             except transport.Lost:
-                lost = True
+                lost = unread = True
                 self.drop()
             except KeyboardInterrupt:
                 self.drop()
-                raise _Stopped(approval) from None
+                raise _Stopped(approval, True) from None
             try:
                 if not lost or self.session is not None:
                     self.sleep(POLL)
                 session = self.open()
             except KeyboardInterrupt:
-                raise _Stopped(approval) from None
+                raise _Stopped(approval, unread) from None
 
     def drop(self) -> None:
         if self.session is not None:
@@ -310,47 +367,71 @@ def _updated(acting: _Acting, version: str, answer: object, out: IO[str], err: I
     return EXITS["done"]
 
 
-def _added(acting: _Acting, answer: object, out: IO[str], err: IO[str]) -> int:
+def _added(acting: _Acting, asked: str, answer: object, out: IO[str], err: IO[str]) -> int:
     """A device's link said, or, for an agent or an editor, its key made and written here, then enrolled by the link:
-    an agent's in a state folder of its own, an editor's as the client's editor_key; none kept where it is refused."""
+    an agent's in a state folder of its own, an editor's as the client's editor_key; what this run made removed where
+    the controller refuses it, kept and said where its answer is lost."""
+    named = {"controller": acting.controller.controller}
     kind, device, link, token, code = (_field(answer, name) for name in ("kind", "device", "link", "token", "code"))
+    why = _out_of_form(asked, kind, device)
+    if why:
+        acting.close()
+        print(OUT_OF_FORM.format(act=METHODS[ADD_DEVICE], why=why, **named), file=err)
+        return EXITS["failed"]
     if kind not in KEYED:
         print(LINK.format(where=WHERE.get(kind, "").format(device=device), link=link, code=code), file=out)
         acting.close()
         return EXITS["done"]
     private, public = _made(device)
     folder = acting.controller.folder
-    made = folder / state.AGENTS / device if kind == "agent" else None
-    path = made / state.KEY if made is not None else folder / state.EDITOR_KEY
+    agent = folder / state.AGENTS / device if kind == "agent" else None
+    path = agent / state.KEY if agent is not None else folder / state.EDITOR_KEY
+    made: list[Path] = []
     try:
-        if made is not None:
-            _agent(acting.controller, made, device)
+        if agent is not None:
+            _agent(acting.controller, agent, device, made)
         _write(path, private)
+        made.append(path)
     except OSError as error:
-        _removed(made, path)
+        _removed(made)
         acting.close()
-        said = REFUSED.format(message=f"{path}: {error.strerror or error}", controller=acting.controller.controller)
-        print(said, file=err)
+        print(UNWRITABLE.format(path=error.filename or path, why=error.strerror or error, **named), file=err)
         return EXITS["failed"]
-    named = {"kind": kind, "device": device}
+    said = {"kind": kind, "device": device, "path": path, **named}
     try:
         enrolled = acting.open().call(ENROL, {"token": token, "key": public})
     except transport.Answered as answered:
-        if answered.code == UNWRITTEN:
-            print(UNWRITTEN_SAID.format(said=answered.facts.get("said", ""), **named), file=err)
-            acting.close()
-            return EXITS["failed"]
-        _removed(made, path)
-        print(REFUSED.format(message=answered.message, controller=acting.controller.controller), file=err)
         acting.close()
-        return EXITS["refused"]
-    except transport.Lost as lost:
-        print(LOST.format(why=lost.why, controller=acting.controller.controller), file=err)
+        if answered.code == UNWRITTEN:
+            print(UNWRITTEN_SAID.format(said=answered.facts.get("said", ""), **said), file=err)
+            return EXITS["failed"]
+        if answered.code.startswith(ENROLMENT):
+            _removed(made)
+            print(REFUSED.format(message=answered.message, **named), file=err)
+            return EXITS["refused"]
+        print(KEPT.format(why=answered.message, **said), file=err)
         return EXITS["failed"]
+    except transport.Lost as lost:
+        acting.drop()
+        print(KEPT.format(why=lost.why, **said), file=err)
+        return EXITS["failed"]
+    except KeyboardInterrupt:
+        acting.drop()
+        print(KEPT.format(why="stopped before its answer", **said), file=err)
+        return EXITS["cancelled"]
     acting.close()
-    named["device"] = _field(enrolled, "device") or device
-    print(ADDED.format(path=path, **named), file=out)
+    print(ADDED.format(kind=kind, device=_field(enrolled, "device") or device, path=path), file=out)
+    if isinstance(enrolled, dict) and enrolled.get("pushed") is False:
+        print(NOT_TOLD.format(device=device), file=out)
     return EXITS["done"]
+
+
+def _out_of_form(asked: str, kind: str, device: str) -> str:
+    if kind != asked:
+        return f"the kind {kind!r}, where {asked!r} was asked"
+    if not NAME.fullmatch(device) or (kind in KEYED and not device.startswith(kind)):
+        return f"the device {device!r}"
+    return ""
 
 
 def _made(device: str) -> tuple[bytes, str]:
@@ -377,23 +458,28 @@ def _write(path: Path, data: bytes) -> None:
         stream.write(data)
 
 
-def _agent(controller: state.Controller, folder: Path, device: str) -> None:
+def _agent(controller: state.Controller, folder: Path, device: str, made: list[Path]) -> None:
     """An agent device's state folder, the client's own form: its controller.json and the controller's pinned host
-    key; its key is written next."""
+    key, each put in made once made; its key is written next."""
     import json
 
     os.makedirs(folder.parent, mode=0o700, exist_ok=True)
     os.mkdir(folder, 0o700)
+    made.append(folder)
     said = {"format": state.FORMAT, "controller": controller.controller, "address": controller.address}
-    _write(folder / state.FILE, json.dumps({**said, "device": device}).encode())
-    _write(folder / state.KNOWN_HOSTS, controller.known_hosts.read_bytes())
+    for path, data in (
+        (folder / state.FILE, json.dumps({**said, "device": device}).encode()),
+        (folder / state.KNOWN_HOSTS, controller.known_hosts.read_bytes()),
+    ):
+        _write(path, data)
+        made.append(path)
 
 
-def _removed(folder: Path | None, path: Path) -> None:
-    if folder is not None:
-        shutil.rmtree(folder, ignore_errors=True)
-    else:
-        try:
-            path.unlink()
-        except FileNotFoundError:
-            pass
+def _removed(made: list[Path]) -> None:
+    """What this run made, its files before its folder; never a path it did not make."""
+    for path in reversed(made):
+        with contextlib.suppress(OSError):
+            if path.is_dir():
+                os.rmdir(path)
+            else:
+                os.unlink(path)

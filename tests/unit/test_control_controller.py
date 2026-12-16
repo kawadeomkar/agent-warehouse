@@ -51,11 +51,13 @@ class Unit:
 class Acts:
     store: store.Store
     api: api.Api
+    approving: approvals.Approvals
     clock: list[int]
     asked: list[dict[str, object]]
     answers: list[object]
     sent: list[Mapping[str, list[str]]]
     pushed: list[int]
+    faults: list[BaseException]
     counter: list[int] = field(default_factory=lambda: [0])
 
     async def ask(self, method: str, caller: api.Caller = LAPTOP, **params: object) -> dict[str, object]:
@@ -78,7 +80,7 @@ async def _machines(verb: str, arguments: Mapping[str, object]) -> list[approval
 
 
 @contextlib.asynccontextmanager
-async def _acts(tmp_path: Path, fails: bool = False) -> AsyncIterator[Acts]:
+async def _acts(tmp_path: Path, fails: str = "") -> AsyncIterator[Acts]:
     folder = tmp_path / "state"
     (folder / "jobs").mkdir(parents=True)
     clock = [NOW]
@@ -86,16 +88,20 @@ async def _acts(tmp_path: Path, fails: bool = False) -> AsyncIterator[Acts]:
     answers: list[object] = []
     sent: list[Mapping[str, list[str]]] = []
     pushed: list[int] = []
+    faults: list[BaseException] = []
 
     async def answer(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         asked.append(json.loads(await reader.readline()))
         said = answers.pop(0) if answers else {"ok": True, "said": "Done."}
+        if said == "close":
+            writer.close()
+            return
         writer.write(b"no json\n" if said is None else json.dumps(said).encode() + b"\n")
         await writer.drain()
         writer.close()
 
     async def send(files: Mapping[str, list[str]]) -> None:
-        if fails:
+        if fails == "write":
             raise keyfiles.Unwritten("The key file's folder is not root's alone.")
         sent.append(files)
 
@@ -103,6 +109,8 @@ async def _acts(tmp_path: Path, fails: bool = False) -> AsyncIterator[Acts]:
         return None
 
     async def push() -> None:
+        if fails == "push":
+            raise ConnectionRefusedError("the key holder is down")
         pushed.append(len(sent))
 
     short = Path(tempfile.mkdtemp(prefix="up", dir="/tmp"))
@@ -117,16 +125,18 @@ async def _acts(tmp_path: Path, fails: bool = False) -> AsyncIterator[Acts]:
             to = str(short / "u.sock")
 
             async def updater_(request: Mapping[str, object]) -> str:
-                if answers and isinstance(answers[0], OSError):
+                if answers and isinstance(answers[0], Exception):
                     raise answers.pop(0)
                 return await controller.asked(request, to, 5.0)
 
-            acting = controller.Controller(opened, made, trail.job, writer, push, RP, updater_, lambda: clock[0])
+            acting = controller.Controller(
+                opened, made, trail.job, writer, push, RP, updater_, lambda: clock[0], faults.append
+            )
             served = api.Api("3.1.0", (*made.operations(work), *acting.operations()))
             registration, options = await made.enrol("laptop1")
             await made.enrolled(registration, Soft().registered(options))
             try:
-                yield Acts(opened, served, clock, asked, answers, sent, pushed)
+                yield Acts(opened, served, made, clock, asked, answers, sent, pushed, faults)
             finally:
                 await work.aclose()
                 await trail.aclose()
@@ -158,11 +168,21 @@ async def test_an_update_and_a_reboot_wait_for_a_person_then_the_repeat_sends_th
         again = _approval(await acts.ask(controller.UPDATE, **update))
         unasked = list(acts.asked)
         approved = await acts.approve(first)
+        others = [
+            await acts.ask(controller.UPDATE, version="v9.9.9", request_id="u1"),
+            await acts.ask(controller.REBOOT, request_id="u1"),
+            await acts.ask(controller.UPDATE, PHONE, **update),
+        ]
         acts.answers.append({"ok": True, "said": "The controller is on v3.2.0."})
         ran = await acts.ask(controller.UPDATE, **update)
         spent = await acts.ask(controller.UPDATE, **update)
         reboot = _approval(await acts.ask(controller.REBOOT, request_id="b1"))
         await acts.approve(reboot)
+        try:
+            await acts.approving.act(controller.ADD, approvals.Reason.DEVICE, {}, "b1", LAPTOP)
+            elsewhere = "spent"
+        except api.Refused as refusal:
+            elsewhere = refusal.code
         acts.answers.extend([{"ok": False, "said": "A job runs: 0123456789abcdef."}, None])
         refused = await acts.ask(controller.REBOOT, request_id="b1")
         late = _approval(await acts.ask(controller.REBOOT, request_id="b2"))
@@ -174,19 +194,26 @@ async def test_an_update_and_a_reboot_wait_for_a_person_then_the_repeat_sends_th
         out_of_form = await acts.ask(controller.REBOOT, request_id="b3")
         down = _approval(await acts.ask(controller.REBOOT, request_id="b4"))
         await acts.approve(down)
-        acts.answers.append(ConnectionRefusedError())
+        acts.answers.append(controller.Unreached("refused"))
         unreached = await acts.ask(controller.REBOOT, request_id="b4")
+        lost = _approval(await acts.ask(controller.REBOOT, request_id="b5"))
+        await acts.approve(lost)
+        acts.answers.append("close")
+        unanswered = await acts.ask(controller.REBOOT, request_id="b5")
         bad = await acts.ask(controller.UPDATE, version="main", request_id="u2")
         audited = await acts.rows(
             "SELECT operation, outcome, approval FROM audit WHERE operation = ? AND outcome = 'admitted'",
             controller.UPDATE,
         )
     assert again == first and unasked == []
+    assert [_code(each) for each in others] == ["request.reused", "request.reused", approvals.REQUIRED]
+    assert _approval(others[2]) != first and elsewhere == "request.reused"
     assert approved["result"] == {"approval": first, "state": approvals.APPROVED}
     assert ran["result"] == {"approval": first, "said": "The controller is on v3.2.0."}
     assert _code(spent) == "request.reused" and audited == [(controller.UPDATE, "admitted", first)]
     assert acts.asked == [
         {"request": "update", "version": "v3.2.0", "wait": True},
+        {"request": "reboot", "wait": True},
         {"request": "reboot", "wait": True},
         {"request": "reboot", "wait": True},
     ]
@@ -195,15 +222,26 @@ async def test_an_update_and_a_reboot_wait_for_a_person_then_the_repeat_sends_th
     assert isinstance(error, dict) and error["data"] == {"code": controller.REFUSED, "said": said}
     assert _code(expired) == approvals.REQUIRED and _approval(expired) != late
     assert _code(out_of_form) == controller.REFUSED and _code(unreached) == controller.UNREACHED
+    assert _code(unanswered) == controller.UNANSWERED
     assert _code(bad) == f"{controller.UPDATE}.version:value"
 
 
 @pytest.mark.anyio
-async def test_an_updater_that_cannot_be_asked_is_an_os_error_and_the_release_s_form_is_the_updater_s(
-    tmp_path: Path,
-) -> None:
-    with pytest.raises(OSError):
-        await controller.asked({"request": "reboot"}, str(tmp_path / "none.sock"), 1.0)
+async def test_an_updater_never_reached_is_unreached_one_silent_after_the_request_is_unanswered(tmp_path: Path) -> None:
+    async def silent(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        await reader.readline()
+        await reader.read()
+
+    short = Path(tempfile.mkdtemp(prefix="up", dir="/tmp"))
+    server = await asyncio.start_unix_server(silent, str(short / "u.sock"))
+    try:
+        with pytest.raises(controller.Unreached):
+            await controller.asked({"request": "reboot"}, str(short / "none.sock"), 1.0)
+        with pytest.raises(controller.Unanswered):
+            await controller.asked({"request": "reboot"}, str(short / "u.sock"), 0.2)
+    finally:
+        server.close()
+        shutil.rmtree(short)
     assert controller.RELEASE.pattern == updater.RELEASE.pattern
 
 
@@ -237,19 +275,23 @@ async def test_a_device_s_link_is_minted_once_approved_and_single_use_and_its_en
         passkey = _approval(await acts.ask(controller.ADD, kind="passkey", request_id="p1"))
         await acts.approve(passkey)
         phone = (await acts.ask(controller.ADD, kind="passkey", request_id="p1"))["result"]
-        assert isinstance(phone, dict)
+        second = _approval(await acts.ask(controller.ADD, kind="passkey", request_id="p2"))
+        await acts.approve(second)
+        newer = (await acts.ask(controller.ADD, kind="passkey", request_id="p2"))["result"]
+        assert isinstance(phone, dict) and isinstance(newer, dict)
         links = await acts.rows("SELECT kind, name, device FROM enrolments WHERE kind = 'passkey'")
-        by_page = await acts.ask(controller.ENROL, token=str(phone["token"]), key=OTHER)
+        replaced = await acts.ask(controller.ENROL, token=str(phone["token"]), key=OTHER)
+        by_page = await acts.ask(controller.ENROL, token=str(newer["token"]), key=OTHER)
         late = _approval(await acts.ask(controller.ADD, kind="editor", request_id="e1"))
         await acts.approve(late)
         editor = (await acts.ask(controller.ADD, kind="editor", request_id="e1"))["result"]
         assert isinstance(editor, dict)
-        tries = [await acts.ask(controller.ENROL, token=str(editor["token"]), key="x") for _ in range(6)]
+        tries = [await acts.ask(controller.ENROL, token=str(editor["token"]), key=key) for key in [KEY] + ["x"] * 5]
         last = _approval(await acts.ask(controller.ADD, kind="editor", request_id="e2"))
         await acts.approve(last)
         expiring = (await acts.ask(controller.ADD, kind="editor", request_id="e2"))["result"]
         assert isinstance(expiring, dict)
-        acts.clock[0] += controller.LINK_TTL
+        acts.clock[0] += 600
         expired = await acts.ask(controller.ENROL, token=str(expiring["token"]), key=OTHER)
         audit_rows = await acts.rows(
             "SELECT operation, outcome, subject FROM audit WHERE operation = ?", controller.ENROL
@@ -257,33 +299,44 @@ async def test_a_device_s_link_is_minted_once_approved_and_single_use_and_its_en
     assert minted["link"] == f"https://{RP}/enrol#{token}" and minted["kind"] == "agent"
     assert device.startswith("agent") and keyfiles.DEVICE.fullmatch(device)
     assert token.encode() not in kept
-    assert stored == [("agent", device, 0, NOW, NOW + controller.LINK_TTL, 7)]
+    assert stored == [("agent", device, 0, NOW, NOW + 600, 7)]
     assert _code(other) == controller.OTHER
     assert [_code(each) for each in wrong] == [controller.BAD_KEY] * 2
-    assert enrolled["result"] == {"device": device, "kind": "agent", "fingerprint": controller.fingerprint(KEY)}
+    fingerprint = controller.fingerprint(KEY)
+    assert enrolled["result"] == {"device": device, "kind": "agent", "fingerprint": fingerprint, "pushed": True}
     assert _code(again) == controller.UNKNOWN
     assert row == [("agent", KEY, controller.fingerprint(KEY))]
     assert keyfiles.bridge_line(device, KEY) in [line for lines in acts.sent[-1].values() for line in lines]
     assert acts.pushed == [1]
     assert _code(nodeless) == controller.NODELESS
-    assert phone["device"] == "laptop1" and links == [("passkey", None, 1)] and _code(by_page) == controller.BY_PAGE
+    assert phone["device"] == "laptop1" and links == [("passkey", None, 1)] and _code(replaced) == controller.UNKNOWN
+    assert _code(by_page) == controller.BY_PAGE
     assert [_code(each) for each in tries] == [controller.BAD_KEY] * controller.ATTEMPTS + [controller.UNKNOWN]
     assert _code(expired) == controller.UNKNOWN
     assert ("device.enrol", "admitted", f"device:{device}") in audit_rows
 
 
 @pytest.mark.anyio
-async def test_a_device_enrolled_whose_key_file_is_not_written_says_so_and_stays_enrolled(tmp_path: Path) -> None:
-    async with _acts(tmp_path, fails=True) as acts:
+@pytest.mark.parametrize("fails", ["write", "push"])
+async def test_a_device_enrolled_whose_key_file_is_not_written_or_key_holder_not_told_says_so_and_stays_enrolled(
+    tmp_path: Path, fails: str
+) -> None:
+    async with _acts(tmp_path, fails) as acts:
         approval = _approval(await acts.ask(controller.ADD, kind="editor", request_id="e1"))
         await acts.approve(approval)
         minted = (await acts.ask(controller.ADD, kind="editor", request_id="e1"))["result"]
         assert isinstance(minted, dict)
         unwritten = await acts.ask(controller.ENROL, token=str(minted["token"]), key=KEY)
         row = await acts.rows("SELECT kind FROM devices WHERE name = ?", minted["device"])
+    assert row == [("editor",)] and acts.pushed == []
+    if fails == "push":
+        result = unwritten["result"]
+        assert isinstance(result, dict) and result["device"] == minted["device"] and result["pushed"] is False
+        assert len(acts.sent) == 1 and len(acts.faults) == 1
+        return
     error = unwritten["error"]
     assert isinstance(error, dict) and error["data"]["code"] == controller.UNWRITTEN
-    assert error["data"]["device"] == minted["device"] and row == [("editor",)] and acts.pushed == []
+    assert error["data"]["device"] == minted["device"] and acts.faults == []
 
 
 def test_the_acts_are_a_computer_s_through_the_bridge_and_no_agent_s_editor_s_or_the_page_s() -> None:

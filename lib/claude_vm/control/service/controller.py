@@ -47,6 +47,7 @@ UPDATER_MOST: Final = 3900.0
 ANSWER_MOST: Final = 1 << 16
 REFUSED: Final = "controller.refused"
 UNREACHED: Final = "controller.unreached"
+UNANSWERED: Final = "controller.unanswered"
 UNKNOWN: Final = "enrolment.unknown"
 BY_PAGE: Final = "enrolment.passkey"
 BAD_KEY: Final = "enrolment.key"
@@ -57,6 +58,7 @@ UPDATER: Final = MappingProxyType(
     {
         REFUSED: api.Error(api.LIVE, "the controller's updater refused the request", ("said",)),
         UNREACHED: api.Error(api.LIVE, "the controller's updater could not be asked"),
+        UNANSWERED: api.Error(api.LIVE, "the controller's updater was asked, and its answer was lost"),
     }
 )
 ENROLMENT: Final = MappingProxyType(
@@ -85,26 +87,41 @@ class Unasked(Exception):
     """The updater refused a request, or answered out of form: its own words."""
 
 
+class Unreached(Exception):
+    """The updater's socket refused the request before any of it was sent."""
+
+
+class Unanswered(Exception):
+    """The request was sent, and the updater's answer never came: what it did is not known."""
+
+
 def _now() -> int:
     return int(time.time())
 
 
 async def asked(request: Mapping[str, object], path: str = names.UPDATER_SOCKET, seconds: float = UPDATER_MOST) -> str:
     """request sent as one line to the updater's socket at path: its answer's sentence within seconds; Unasked where it
-    refuses or answers out of form, OSError or TimeoutError where it cannot be asked."""
+    refuses or answers out of form, Unreached where nothing was sent, Unanswered where no answer came after."""
     import asyncio
 
-    async with asyncio.timeout(seconds):
-        reader, writer = await asyncio.open_unix_connection(path, limit=ANSWER_MOST)
-        try:
-            writer.write(json.dumps(dict(request)).encode() + b"\n")
-            await writer.drain()
+    sent = False
+    try:
+        async with asyncio.timeout(seconds):
+            reader, writer = await asyncio.open_unix_connection(path, limit=ANSWER_MOST)
             try:
-                line = await reader.readline()
-            except ValueError:
-                line = b""
-        finally:
-            writer.close()
+                sent = True
+                writer.write(json.dumps(dict(request)).encode() + b"\n")
+                await writer.drain()
+                try:
+                    line = await reader.readline()
+                except ValueError:
+                    raise Unasked(keyfiles.OUT_OF_FORM) from None
+            finally:
+                writer.close()
+    except OSError as error:
+        raise (Unanswered if sent else Unreached)(str(error) or type(error).__name__) from None
+    if not line:
+        raise Unanswered("the updater ended the connection with no answer")
     try:
         said = json.loads(line)
     except ValueError:
@@ -126,7 +143,7 @@ def fingerprint(key: str) -> str:
 class Controller:
     """The four operations on store: approving's act gates the three a person asks, the updater is asked by send, the
     link is https:// and rp_id, and an enrolment ends with write (L8's writer, both key files whole from the store)
-    and push (the key holder's devices); audit writes each act's row in its own transaction."""
+    and push (the key holder's devices, a failure given to fault); audit writes each act's row in its transaction."""
 
     def __init__(
         self,
@@ -138,6 +155,7 @@ class Controller:
         rp_id: str,
         send: Send = asked,
         clock: Callable[[], int] = _now,
+        fault: Callable[[BaseException], None] = lambda error: None,
     ) -> None:
         self.store = store
         self.approving = approving
@@ -147,6 +165,7 @@ class Controller:
         self.origin = f"https://{rp_id}"
         self.send = send
         self.clock = clock
+        self.fault = fault
 
     def operations(self) -> tuple[api.Operation, ...]:
         """controller.update, controller.reboot and device.add, each with its request_id, and device.enrol."""
@@ -169,8 +188,10 @@ class Controller:
             said = await self.send({"request": method.rpartition(".")[2], **given, "wait": True})
         except Unasked as unasked:
             raise api.Refused(REFUSED, said=one_line(str(unasked), 512)) from None
-        except OSError:
+        except Unreached:
             raise api.Refused(UNREACHED) from None
+        except Unanswered:
+            raise api.Refused(UNANSWERED) from None
         return {"approval": approval, "said": one_line(said, 512)}
 
     async def _add(self, arguments: Mapping[str, object], caller: api.Caller) -> object:
@@ -202,8 +223,12 @@ class Controller:
             await self.write()
         except Exception as error:
             raise api.Refused(UNWRITTEN, device=name, said=one_line(str(error) or type(error).__name__, 512)) from None
-        await self.push()
-        return {"device": name, KIND: kind, "fingerprint": held}
+        try:
+            await self.push()
+        except Exception as error:
+            self.fault(error)
+            return {"device": name, KIND: kind, "fingerprint": held, "pushed": False}
+        return {"device": name, KIND: kind, "fingerprint": held, "pushed": True}
 
     def _enrolled(
         self,

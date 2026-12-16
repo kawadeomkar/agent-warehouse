@@ -28,7 +28,7 @@ from cryptography.hazmat.primitives import serialization
 from claude_vm.control.client import control, remote, state, transport
 from claude_vm.control.keys import service as keys_service
 from claude_vm.control.keys import store as keys_store
-from claude_vm.control.service import approvals
+from claude_vm.control.service import approvals, keyfiles
 from claude_vm.control.service import controller as acts
 from claude_vm.schema.words import EXITS, VERBS
 
@@ -51,7 +51,7 @@ def _keyed(folder: Path) -> state.Controller:
 
 class Fake:
     """A session stood in: each call recorded and answered by the next of its method's answers, an exception
-    raised."""
+    raised, a function's answer returned."""
 
     def __init__(self, answers: Mapping[str, list[object]], release: str = "3.1.0") -> None:
         self.hello = transport.Hello(release, 1, frozenset())
@@ -64,7 +64,7 @@ class Fake:
         answer = self.answers[method].pop(0)
         if isinstance(answer, BaseException):
             raise answer
-        return answer
+        return answer() if callable(answer) else answer
 
     def close(self) -> None:
         self.closed = True
@@ -73,7 +73,9 @@ class Fake:
         self.closed = True
 
 
-def _ask(controller: state.Controller, values: Mapping[str, object], fake: Fake) -> tuple[int, str, str, int]:
+def _ask(
+    controller: state.Controller, values: Mapping[str, object], fake: Fake, sleep: object = None
+) -> tuple[int, str, str, int]:
     out, err = io.StringIO(), io.StringIO()
     opened: list[Fake] = []
 
@@ -88,7 +90,7 @@ def _ask(controller: state.Controller, values: Mapping[str, object], fake: Fake)
         connect=connect,
         opened=connect,
         read=lambda: PASSPHRASE,
-        sleep=lambda seconds: None,
+        sleep=sleep or (lambda seconds: None),  # type: ignore[arg-type]
         out=out,
         err=err,
     )
@@ -100,6 +102,11 @@ def test_the_words_literals_are_the_key_holder_s_and_the_service_s() -> None:
     assert control.METHODS == {"update": acts.UPDATE, "reboot": acts.REBOOT, "add_device": acts.ADD}
     assert (control.ENROL, control.UNWRITTEN, control.REQUIRED) == (acts.ENROL, acts.UNWRITTEN, approvals.REQUIRED)
     assert control.KEYED < set(acts.KINDS) and set(control.WHERE) == set(acts.KINDS) - control.KEYED
+    assert (control.BY_UPDATER, control.UNANSWERED) == (acts.REFUSED, acts.UNANSWERED)
+    assert control.UNLOADED in keys_service.ERRORS and acts.LINK_TTL == 600 and "within ten minutes" in control.LINK
+    assert control.NAME.pattern == "[a-z0-9]{1,40}"
+    for name in ("a", "agent0a1b2c3d", "9" * 40):
+        assert state.DEVICE.fullmatch(name) and keyfiles.DEVICE.fullmatch(name)
 
 
 def test_one_word_at_a_time_and_a_word_not_built_is_refused_with_nothing_asked(tmp_path: Path) -> None:
@@ -121,6 +128,7 @@ def test_unlock_is_refused_before_anything_is_asked_where_no_passphrase_is_typed
         (lambda: "", None),
         (lambda: PASSPHRASE, transport.Answered("unlock.wait", "that slot opens again after a wait", {"seconds": "4"})),
         (lambda: PASSPHRASE, transport.Answered("store.none", "no store", {})),
+        (lambda: PASSPHRASE, transport.Answered(control.UNLOADED, "the agent did not take it", {})),
     ):
         out, err = io.StringIO(), io.StringIO()
         fake = Fake({control.UNLOCK: [answer]})
@@ -133,11 +141,12 @@ def test_unlock_is_refused_before_anything_is_asked_where_no_passphrase_is_typed
             out=out,
             err=err,
         )
-        assert status == EXITS["refused"]
+        assert status == (EXITS["failed"] if answer and answer.code == control.UNLOADED else EXITS["refused"])
         said.append(err.getvalue())
         assert PASSPHRASE not in out.getvalue() + err.getvalue()
     assert said[0] == control.NO_TERMINAL + "\n" and said[1] == control.EMPTY + "\n"
     assert "in 4 seconds" in said[2] and "no store" in said[3]
+    assert said[4] == control.UNLOADED_SAID.format(controller=CONTROLLER, message="the agent did not take it") + "\n"
 
 
 def test_the_passphrase_is_read_at_the_terminal_hidden_and_never_without_one(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -274,21 +283,42 @@ def test_through_ssh_an_update_waits_for_its_approval_and_is_checked_by_the_rele
         assert status == EXITS["failed"] and "runs release 3.1.0, not 3.2.0" in err.getvalue()
 
 
-def test_a_reboot_is_asked_again_until_approved_and_a_ctrl_c_while_it_waits_leaves_the_approval_to_expire(
-    tmp_path: Path,
-) -> None:
+def _interrupted(seconds: float) -> None:
+    raise KeyboardInterrupt
+
+
+def test_a_reboot_is_asked_again_until_approved_and_a_ctrl_c_says_whether_it_may_run(tmp_path: Path) -> None:
     controller = _keyed(tmp_path / "controller")
     said = {"approval": APPROVAL, "said": "The controller reboots."}
     rebooted = Fake({acts.REBOOT: [REQUIRED, REQUIRED, said]})
     done = _ask(controller, {"reboot": True}, rebooted)
-    stopped = _ask(controller, {"reboot": True}, Fake({acts.REBOOT: [REQUIRED, KeyboardInterrupt()]}))
+    stopped = _ask(controller, {"reboot": True}, Fake({acts.REBOOT: [REQUIRED]}), _interrupted)
+    running = _ask(controller, {"reboot": True}, Fake({acts.REBOOT: [REQUIRED, KeyboardInterrupt()]}))
+    sent = Fake({control.UNLOCK: [KeyboardInterrupt()]})
+    unlocking = _ask(controller, {"word": "unlock"}, sent)
     lost = Fake({acts.REBOOT: [REQUIRED, transport.Lost("closed"), transport.Answered("request.reused", "x", {})]})
     unknown = _ask(controller, {"reboot": True}, lost)
     ids = {params[control.REQUEST_ID] for _, params in rebooted.calls}
     assert done[:3] == (EXITS["done"], f"The controller {CONTROLLER}: The controller reboots.\n", done[2])
     assert done[2].count(APPROVAL) == 1 and len(ids) == 1 and len(rebooted.calls) == 3
     assert stopped[0] == EXITS["cancelled"] and control.LEFT.format(approval=APPROVAL) in stopped[2]
+    assert running[0] == EXITS["cancelled"] and running[2].endswith(
+        control.MAY_RUN.format(controller=CONTROLLER, act=acts.REBOOT) + "\n"
+    )
+    assert unlocking[0] == EXITS["cancelled"] and unlocking[2] == control.SENT.format(controller=CONTROLLER) + "\n"
     assert unknown[0] == EXITS["failed"] and "what it did is not known here" in unknown[2]
+
+
+def test_the_updater_s_refusal_is_said_in_its_own_words_and_its_lost_answer_as_not_known(tmp_path: Path) -> None:
+    controller = _keyed(tmp_path / "controller")
+    words = "install v3.2.0 with aw control: its plan changes more than an update applies"
+    refused = transport.Answered(acts.REFUSED, "the controller's updater refused the request", {"said": words})
+    lost = transport.Answered(acts.UNANSWERED, "the controller's updater was asked, and its answer was lost", {})
+    update = _ask(controller, {"update": "3.2.0"}, Fake({acts.UPDATE: [REQUIRED, refused]}))
+    reboot = _ask(controller, {"reboot": True}, Fake({acts.REBOOT: [lost]}))
+    assert update[0] == EXITS["refused"]
+    assert update[2].endswith(control.UPDATER_REFUSED.format(controller=CONTROLLER, said=words) + "\n")
+    assert reboot[0] == EXITS["failed"] and reboot[2] == control.UPDATER_LOST.format(controller=CONTROLLER) + "\n"
 
 
 def _added(kind: str, enrolled: object = None) -> Fake:
@@ -324,22 +354,81 @@ def test_an_agent_s_key_and_state_folder_are_made_here_and_its_public_key_enroll
 
 def test_an_editor_s_key_is_the_client_s_editor_key_once_and_a_refused_enrolment_keeps_nothing(tmp_path: Path) -> None:
     controller = _keyed(tmp_path / "controller")
+    path = controller.folder / state.EDITOR_KEY
+    no = transport.Answered(acts.BAD_KEY, "the key is not one SSH public key", {})
+    unkept = _ask(controller, {"add_device": "editor"}, _added("editor", no))
+    unkept_left = path.exists()
     editor = _added("editor")
     first = _ask(controller, {"add_device": "editor"}, editor)
-    path = controller.folder / state.EDITOR_KEY
     again = _ask(controller, {"add_device": "editor"}, _added("editor"))
     refused = transport.Answered(acts.BAD_KEY, "the key is not one SSH public key", {})
     agent = _ask(controller, {"add_device": "agent"}, _added("agent", refused))
     left = (controller.folder / state.AGENTS / DEVICE).exists()
     unwritten = transport.Answered(acts.UNWRITTEN, "no key file", {"device": DEVICE, "said": "not root's"})
     kept = _ask(controller, {"add_device": "agent"}, _added("agent", unwritten))
+    assert unkept[0] == EXITS["refused"] and not unkept_left
     assert first[0] == EXITS["done"] and editor.calls[-1][1]["key"] == _public(path)
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
-    assert again[0] == EXITS["refused"] and again[3] == 0 and str(path) in again[2]
+    assert again[0] == EXITS["refused"] and again[3] == 0 and again[2] == control.HELD.format(path=path) + "\n"
     assert agent[0] == EXITS["refused"] and not left
     assert (
         kept[0] == EXITS["failed"] and "not root's" in kept[2] and (controller.folder / state.AGENTS / DEVICE).is_dir()
     )
+
+
+def test_an_enrolment_whose_answer_is_lost_or_not_its_own_keeps_the_key_and_says_where(tmp_path: Path) -> None:
+    controller = _keyed(tmp_path / "controller")
+    path = controller.folder / state.AGENTS / DEVICE / state.KEY
+    said = []
+    for answer in (transport.Lost("closed"), transport.Answered("internal", "internal error", {}), KeyboardInterrupt()):
+        status, _, err, _ = _ask(controller, {"add_device": "agent"}, _added("agent", answer))
+        said.append((status, err.splitlines()[-1], path.is_file()))
+        shutil.rmtree(path.parent)
+    told = _ask(controller, {"add_device": "agent"}, _added("agent", {"device": DEVICE, "pushed": False}))
+    kept = control.KEPT.format(kind="agent", device=DEVICE, path=path, controller=CONTROLLER, why="{why}")
+    whys = ("closed", "internal error", "stopped before its answer")
+    exits = (EXITS["failed"], EXITS["failed"], EXITS["cancelled"])
+    assert said == [(status, kept.format(why=why), True) for status, why in zip(exits, whys, strict=True)]
+    assert told[0] == EXITS["done"] and told[1].endswith(control.NOT_TOLD.format(device=DEVICE) + "\n")
+
+
+@pytest.mark.parametrize(
+    ("asked", "kind", "device"),
+    [
+        ("agent", "agent", ""),
+        ("passkey", "agent", "../../.."),
+        ("agent", "agent", "agent/../../.."),
+        ("editor", "editor", "agent1"),
+        ("passkey", "agent", "agent0a1b2c3d"),
+    ],
+)
+def test_an_answer_out_of_form_writes_and_removes_nothing(tmp_path: Path, asked: str, kind: str, device: str) -> None:
+    controller = _keyed(tmp_path / "home" / "state" / "controller")
+    other = controller.folder / state.AGENTS / "agentffffffff"
+    other.mkdir(parents=True)
+    (other / state.KEY).write_bytes(b"another agent's key")
+    (tmp_path / "home" / "vault.key").write_bytes(b"the vault's key")
+    before = sorted((path, path.read_bytes() if path.is_file() else b"") for path in tmp_path.rglob("*"))
+    minted = {"device": device, "kind": kind, "link": LINK, "token": "T" * 22, "code": "ACD EFG"}
+    fake = Fake({acts.ADD: [REQUIRED, minted]})
+    status, out, err, _ = _ask(controller, {"add_device": asked}, fake)
+    assert status == EXITS["failed"] and "out of form" in err and out == ""
+    assert sorted((path, path.read_bytes() if path.is_file() else b"") for path in tmp_path.rglob("*")) == before
+
+
+def test_an_editor_key_another_run_writes_during_the_wait_is_kept_and_nothing_enrolled(tmp_path: Path) -> None:
+    controller = _keyed(tmp_path / "controller")
+    path = controller.folder / state.EDITOR_KEY
+    minted = {"device": "editor0a1b2c3d", "kind": "editor", "link": LINK, "token": "T" * 22, "code": "ACD EFG"}
+
+    def written() -> object:
+        path.write_bytes(b"another run's key")
+        return minted
+
+    fake = Fake({acts.ADD: [REQUIRED, written]})
+    status, _, err, _ = _ask(controller, {"add_device": "editor"}, fake)
+    assert status == EXITS["failed"] and str(path) in err and "nothing more was asked" in err
+    assert path.read_bytes() == b"another run's key" and [call[0] for call in fake.calls] == [acts.ADD] * 2
 
 
 def test_a_passkey_s_or_a_computer_s_link_is_said_and_nothing_is_written(tmp_path: Path) -> None:
@@ -348,13 +437,10 @@ def test_a_passkey_s_or_a_computer_s_link_is_said_and_nothing_is_written(tmp_pat
     passkey = _ask(controller, {"add_device": "passkey"}, _added("passkey"))
     computer = _ask(controller, {"add_device": "computer"}, _added("computer"))
     assert passkey[0] == computer[0] == EXITS["done"] and sorted(controller.folder.iterdir()) == before
-    assert (
-        LINK in passkey[1]
-        and "laptop1" in passkey[1]
-        and "ACD EFG" in passkey[1]
-        and DEVICE in computer[1]
-        and "page" in computer[1]
-    )
+    where = control.WHERE["passkey"].format(device="laptop1")
+    assert passkey[1] == control.LINK.format(where=where, code="ACD EFG", link=LINK) + "\n"
+    assert "in this computer's browser (its tailnet node)" in passkey[1] and "approves for laptop1" in passkey[1]
+    assert DEVICE in computer[1] and "page" in computer[1]
 
 
 def test_a_client_hands_control_to_its_words(tmp_path: Path) -> None:
