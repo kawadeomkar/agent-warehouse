@@ -363,18 +363,17 @@ def test_no_page_says_what_3_0_does_against_today_or_the_cutover():
 
 
 FENCE = re.compile(r"^```[^\n]*\n(.*?)^```", re.M | re.S)
-SETTINGS_LINE = re.compile(r"\baw settings ([^\n`]*)")
 SETTING_SET = re.compile(r"--set ([a-z][a-z0-9_]*)=")
 SETTING_NAME = re.compile(r"[a-z][a-z0-9_]*")
 
 
-def _settings_named(code: str) -> list[str]:
-    """The name each `aw settings` of the code is given: its first word that is no option nor an option's value."""
+def _named(code: str, verb: str = "settings") -> list[str]:
+    """The name each `aw <verb>` of the code is given: its first word that is no option nor an option's value."""
     from claude_vm.schema.words import VERBS
 
-    valued = {each.long for each in VERBS["settings"].options if each.metavar is not None}
+    valued = {each.long for each in VERBS[verb].options if each.metavar is not None}
     named = []
-    for line in SETTINGS_LINE.findall(code):
+    for line in re.findall(rf"\baw {verb} ([^\n`]*)", code):
         words = iter(line.split())
         for word in words:
             if word.startswith("-"):
@@ -414,8 +413,25 @@ def test_every_setting_a_page_names_to_aw_settings_or_set_is_one():
         for path, text in pages
         if path.suffix == ".md"
         for code in _code(text)
-        for said, known in [*((name, shown) for name in _settings_named(code)), *_set_named(code, settings)]
+        for said, known in [*((name, shown) for name in _named(code)), *_set_named(code, settings)]
         if said not in known
+    )
+    assert unknown == []
+
+
+def test_every_secret_a_page_names_to_aw_vault_is_one():
+    """A name a page gives `aw vault` is one of the vault's closed list, after any of its options: a misspelt secret in
+    a command is caught here, not by the person who types it, whom aw would refuse."""
+    from claude_vm.fleet import secrets
+
+    pages = [*_texts("docs"), *((REPO / name, (REPO / name).read_text()) for name in [*ROOT_PAGES, *RULE_FILES])]
+    unknown = sorted(
+        f"{path.relative_to(REPO)}: {name}"
+        for path, text in pages
+        if path.suffix == ".md"
+        for code in _code(text)
+        for name in _named(code, "vault")
+        if name not in secrets.names()
     )
     assert unknown == []
 

@@ -114,6 +114,8 @@ Pages) for the deploy to run.
 - a generated section is out of date with its source (run `just docs` and commit the result);
 - a setting that ends up in a role is missing from both example files, or a role default from its
   `argument_specs.yml`;
+- a page names to `aw settings` or `--set` a name that is no setting `aw` knows, or to `aw vault` one that is no
+  secret of the vault's list, `lib/claude_vm/fleet/secrets.py`;
 - the site does not build strictly - a link to a page or an anchor that does not exist;
 - a heading does not reach its built page, a page renders differently on the site from how GitHub
   renders it (compared block by block: a list straight after a paragraph, a nested list indented two
