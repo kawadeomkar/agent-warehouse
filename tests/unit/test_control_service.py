@@ -306,7 +306,9 @@ async def test_one_function_makes_and_joins_the_service_s_parts_on_one_store_and
             trail = await audit.Trail.open(opened, path=str(folder / "no-journal"))
             made = main.parts(opened, trail, NAME, "3.1.0")
             await trail.aclose()
-    assert sorted(made.api.operations) == ["health", "hello", "job.follow", "scheduler.kick"]
+    kinds = ["approval.approve", "approval.get", "health", "hello", "job.follow", "scheduler.kick", *names.JOB_KINDS]
+    assert sorted(made.api.operations) == sorted(kinds)
+    assert isinstance(made.fleet, main.Unopened) and made.watching == set()
     assert made.api.audit == trail.refused and made.admission.revoked == made.keys.revoked
     assert made.page.fault is not None
     assert isinstance(made.jobs.starter, starter.Units) and made.jobs.audit == trail.job

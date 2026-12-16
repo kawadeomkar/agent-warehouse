@@ -115,13 +115,21 @@ GRANTS = {
         "every_host": True,
         "agent": False,
     },
+    "signin.start": {
+        "get": [],
+        "put": [],
+        "sign": [],
+        "export": False,
+        "every_host": False,
+        "agent": True,
+    },
     "signin.complete": {
         "get": [],
         "put": [],
         "sign": [],
         "export": False,
         "every_host": False,
-        "agent": False,
+        "agent": True,
     },
     "credentials.renew": {
         "get": ["github_access", "github_delivered", "github_login", "github_refused"],
@@ -129,7 +137,7 @@ GRANTS = {
         "sign": [],
         "export": False,
         "every_host": False,
-        "agent": False,
+        "agent": True,
     },
     "image.build": {
         "get": ["token"],
@@ -153,7 +161,7 @@ GRANTS = {
         "sign": ["github_app_key"],
         "export": False,
         "every_host": False,
-        "agent": False,
+        "agent": True,
     },
     "credentials.app": {
         "get": ["github_app_id"],

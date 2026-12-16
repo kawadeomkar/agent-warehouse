@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Final
 
+from claude_vm.control import names
 from claude_vm.control.names import Role
 from claude_vm.control.service import api, jobs
 from claude_vm.runs import job as runs
@@ -77,7 +78,7 @@ REFUSALS: Final = MappingProxyType(
         THEN_DIFFERS: api.Error(
             api.LIVE,
             "the request waits for its approval, asked with another then: a sign-in follows its job only as that"
-            " approval names it; to sign its machines in after, signin.start each once the job has succeeded",
+            f" approval names it; to sign its machines in after, {names.START_SIGNIN} each once the job has succeeded",
             (APPROVAL,),
         ),
     }

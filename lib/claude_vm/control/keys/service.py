@@ -182,7 +182,8 @@ class Allowed:
 GRANTS: Final[Mapping[str, Allowed]] = MappingProxyType(
     {
         names.READ_STATUS: Allowed(frozenset({store.AUDIT_TOKEN, store.PROBE_KEY}), every_host=True),
-        names.COMPLETE_SIGNIN: Allowed(frozenset()),
+        names.START_SIGNIN: Allowed(frozenset(), agent=True),
+        names.COMPLETE_SIGNIN: Allowed(frozenset(), agent=True),
         names.RENEW_GITHUB: Allowed(
             frozenset({store.GITHUB_LOGIN, store.GITHUB_ACCESS, store.GITHUB_REFUSED, store.GITHUB_DELIVERED}),
             put=frozenset(
@@ -194,8 +195,11 @@ GRANTS: Final[Mapping[str, Allowed]] = MappingProxyType(
                     store.GITHUB_DELIVERED,
                 }
             ),
+            agent=True,
         ),
-        names.MINT_GITHUB: Allowed(frozenset({store.GITHUB_APP_ID}), sign=frozenset({store.GITHUB_APP_KEY})),
+        names.MINT_GITHUB: Allowed(
+            frozenset({store.GITHUB_APP_ID}), sign=frozenset({store.GITHUB_APP_KEY}), agent=True
+        ),
         names.MAKE_GITHUB_APP: Allowed(
             frozenset({store.GITHUB_APP_ID}), put=frozenset({store.GITHUB_APP_ID, store.GITHUB_APP_KEY})
         ),

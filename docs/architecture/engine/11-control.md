@@ -254,11 +254,12 @@ device flow on the controller, a renewal with `signin`, its code and GitHub's pa
 machine is the controller; it asks `read:public_key` on top of gh's own scopes, as X34's logins did, so that the
 brokered chain is another login than any the owner makes with gh by hand, and the fleet's `github_login_scopes`. What a
 delivered token reaches is that login's scopes over every repository the owner reaches, for at most eight hours. What
-calls this is the add-on's wiring (L14), not built yet: the scheduler's row, every five minutes (`PERIOD`, half gh's
+calls this is the add-on's wiring (L14, L46): the scheduler's row, every five minutes (`PERIOD`, half gh's
 ten, so that a tick's lateness never lets the window pass; never hourly, which left every machine without GitHub for up
 to fifty minutes in eight hours), the starter's grant, the running machines and the fleet's scopes handed to the work,
-and status's lines and the attention list's items for a dead token; until then the kind refuses before anything is
-read (`tests/unit/test_control_github.py`).
+and status's lines and the attention list's items for a dead token; the running machines and the scopes are the job's
+`Reach`, and the dead token's lines are not built, so until a reach is given the kind refuses before anything is read
+(`tests/unit/test_control_github.py`).
 
 A job's work may write a file of its own into its folder, `Context.write(name, text)`, by the same atomic replace, a
 name of `main.WRITTEN`'s form and never the job's record, events, inputs or unit file; and may start a child whose
@@ -328,10 +329,11 @@ nothing, and nothing is signed. The token and the JWT are struck from the job's 
 takes no lock on a machine either, and a deploy or a sign-in that holds the machine would refuse the mint at admission
 and leave its token to die. A later change to the list reaches the machine's credential at its next mint, and the
 earlier token lives out its hour, since no revoke endpoint is ever called; under the opt-in that change waits for a
-person's approval (the approvals list, below). What calls the kind is the wiring's, as for the renewal: the machine, a
-row for each machine under the opt-in every twenty minutes (`PERIOD`, a third of the token's hour, so that two refused
-or failed mints in a row still leave a live token), and the starter's grant; until then it refuses before anything is
-read (`tests/unit/test_control_github_app.py`).
+person's approval (the approvals list, below). What calls the kind is the wiring's, as for the renewal (L46): the
+machine, a row for each machine under the opt-in every twenty minutes (`PERIOD`, a third of the token's hour, so that
+two refused or failed mints in a row still leave a live token), and the starter's grant; the machine is the job's
+`Reach` by its identity, so until a reach is given it refuses before anything is read
+(`tests/unit/test_control_github_app.py`).
 
 The App itself is made by GitHub's manifest flow at the controller (X15's case 1), the kind `credentials.app`,
 `lib/claude_vm/control/job/github_manifest.py`, so that nothing of it is put by hand. It reads the fleet's settings
@@ -572,7 +574,20 @@ costs the stop no grace, then closes both sockets without removing either path. 
 handed that is none, a store it cannot use, an account the controller's role did not make) is said in one line, and
 the service exits 1. One function composes the service's parts (the
 store, the audit trail, the key holder's side, the jobs and their units, the scheduler, the health record, the API and
-admission), which the cards that wire more into it extend. The key holder keeps the device table in memory only, so the
+admission), which the cards that wire more into it extend. It also makes each kind's operation and joins each kind's
+grant, the sign-ins (start and complete, their attempts heard again by `recover` at each start), the approvals and
+the attention list, whose marks are forgotten at the start and after each status read that succeeded (L46). It
+refuses to start where an operation starts a kind the job's table (`job/main.py`'s `WORK`) has no work for, so a kind
+left out is said at the start, never by a job. The start puts the rows through the scheduler's `keep`: with the fleet's
+hosts read, the status read's, the renewal's and each host's images'; with the machines the App's opt-in mints for
+read, one mint row each (`github.mint.` and twelve hex digits of the identity's SHA-256), and `drop` removes a machine
+gone, never with a list it could not read. Two ports are left to what opens the controller's fleet, which no card has
+built yet: the service's `Fleet` (its hosts, each host's settings for a status read worked out at the ask, the machines
+a request names, the identities the App mints for, the seed route), `Unopened` until then, which puts no row and
+refuses a status read; and the job's `Reach` (a machine by name or identity as a layer-2 step context, the running
+machines, the fleet's scopes, the hosts opened), each kind's own refusal until then. Neither the vault nor a machine's
+identity is on the controller: a host's settings for the read and a machine's resolved settings come with that
+fleet (`tests/unit/test_control_wiring.py`). The key holder keeps the device table in memory only, so the
 service gives it the devices not revoked (`devices.set`; it reads a device absent as revoked, so the table never grows
 with the revoked) on every connection it makes to it, holds one connection open from its
 start and makes another after the key holder ends one, so a key holder started again is given the table at once; a

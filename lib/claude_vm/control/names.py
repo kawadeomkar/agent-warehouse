@@ -217,6 +217,7 @@ RENEW_GITHUB: Final = "credentials.renew"
 MINT_GITHUB: Final = "credentials.mint"
 MAKE_GITHUB_APP: Final = "credentials.app"
 READ_STATUS: Final = "status.read"
+START_SIGNIN: Final = "signin.start"
 COMPLETE_SIGNIN: Final = "signin.complete"
 BUILD_IMAGES: Final = "image.build"
 COLLECT_IMAGES: Final = "image.collect"
@@ -225,6 +226,7 @@ JOB_KINDS: Final = (
     MINT_GITHUB,
     MAKE_GITHUB_APP,
     READ_STATUS,
+    START_SIGNIN,
     COMPLETE_SIGNIN,
     BUILD_IMAGES,
     COLLECT_IMAGES,

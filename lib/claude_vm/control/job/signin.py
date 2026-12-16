@@ -1,4 +1,4 @@
-"""The work of a Claude sign-in's two jobs (card L27): signin.start leaves claude waiting on its machine by the keeper,
+"""The work of a Claude sign-in's two jobs (card L27): its start leaves claude waiting on its machine by the keeper,
 and its complete takes the attempt's code from the key holder, once, and hands it on; each says the attempt in
 `signin` events, never its code (docs/architecture/engine/11-control.md §16.11)."""
 
@@ -11,15 +11,15 @@ from collections.abc import Awaitable, Callable, Mapping
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Final
 
-from claude_vm.control.job import main
 from claude_vm.control.service.signins import ATTEMPT, CODE, COMPLETE, EVENT, HELD, MACHINE, START
 from claude_vm.guest.layer2.step import Failed
 from claude_vm.guest.signin import claude, keeper
 
 if TYPE_CHECKING:
+    from claude_vm.control.job import main
     from claude_vm.guest.layer2.step import Context as Step
 
-Reach = Callable[[main.Context, str], Awaitable["Step"]]
+Reach = Callable[["main.Context", str], Awaitable["Step"]]
 KEPT: Final = ("waiting", "signed_in")
 
 
@@ -54,6 +54,8 @@ async def _complete(reach: Reach, ctx: main.Context) -> str:
 def held_of(said: object) -> keeper.Held:
     """The attempt as the service's record holds it, a waiting one, as the keeper's Held; main.Refused where it is
     not one."""
+    from claude_vm.control.job import main
+
     if not isinstance(said, Mapping) or said.get("state") != "waiting":
         raise main.Refused("The job was handed no waiting attempt.")
     port, began, login = said.get("port"), said.get("began"), said.get("login")

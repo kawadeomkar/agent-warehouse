@@ -19,10 +19,10 @@ from collections.abc import Awaitable, Callable, Generator, Iterable, Mapping, S
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, Protocol
 
 from claude_vm.control import names
-from claude_vm.control.job import github, github_app, github_manifest, images, status_read, units
+from claude_vm.control.job import github, github_app, github_manifest, images, signin, status_read, units
 from claude_vm.control.service.jobs import EVENTS, INPUTS, RECORD_MOST
 from claude_vm.runs import children
 from claude_vm.runs import job as runs
@@ -34,6 +34,7 @@ if TYPE_CHECKING:
     import asyncio
 
     from claude_vm.control.keys.client import Keys
+    from claude_vm.guest.layer2.step import Context as Step
 
 FIRST: Final = 3
 LINE_MOST: Final = 4096
@@ -55,16 +56,6 @@ NOT_WRITTEN: Final = "unit.json"
 NOT_HANDED: Final = ("NOTIFY_SOCKET", "LISTEN_FDS", "LISTEN_PID", "LISTEN_FDNAMES", "WATCHDOG_USEC", "WATCHDOG_PID")
 
 Work = Callable[["Context"], Awaitable[str]]
-WORK: Final[Mapping[str, Work]] = MappingProxyType(
-    {
-        names.RENEW_GITHUB: github.renew,
-        names.MINT_GITHUB: github_app.mint,
-        names.MAKE_GITHUB_APP: github_manifest.make,
-        names.READ_STATUS: status_read.work(),
-        names.BUILD_IMAGES: images.Build(),
-        names.COLLECT_IMAGES: images.Collect(),
-    }
-)
 
 
 class Refused(Exception):
@@ -262,7 +253,7 @@ class Job:
         invocation: str,
         runtime: Path,
         keys: str | Path = names.KEYS_SOCKET,
-        work: Mapping[str, Work] = WORK,
+        work: Mapping[str, Work] | None = None,
         grace: float = units.GRACE,
         control: str = units.CONTROL,
         home: str = units.HOME,
@@ -280,7 +271,7 @@ class Job:
         self.account = os.getuid() if account is None else account
         self.folder = -1
         self.keys_path = keys
-        self.work = work
+        self.work = WORK if work is None else work
         self.grace = grace
         self.control = control
         self.home = home
@@ -566,7 +557,9 @@ def notify(message: str, environ: Mapping[str, str]) -> None:
 
 
 def main(
-    argv: Sequence[str] | None = None, environ: Mapping[str, str] = os.environ, work: Mapping[str, Work] = WORK
+    argv: Sequence[str] | None = None,
+    environ: Mapping[str, str] = os.environ,
+    work: Mapping[str, Work] | None = None,
 ) -> int:
     """The unit's main process: `--unit <its name>`, undumpable before it takes anything, its kinds' work work; 1, said
     on standard error, where it is no job's."""
@@ -745,3 +738,57 @@ def _private(path: str) -> None:
 
 if __name__ == "__main__":
     sys.exit(main())
+
+
+class Reach(Protocol):
+    """One reach for every kind of job that reaches a machine or a host (§16.11): a machine, by the name or identity
+    its kind's arguments give, as a layer-2 step context for the job and a base run of its own; the running machines;
+    the fleet's github_login_scopes; and the hosts a job of the images opens, its own (host) or every one (None)."""
+
+    async def machine(self, ctx: Context, name: str) -> Step: ...
+
+    async def running(self, ctx: Context) -> Sequence[Step]: ...
+
+    async def scopes(self, ctx: Context) -> Sequence[str]: ...
+
+    async def hosts(self, ctx: Context, host: str | None) -> Sequence[images.Opened]: ...
+
+
+async def unreached(ctx: Context, name: str) -> Step:
+    """No machine reached: what a sign-in's jobs are given where no reach is."""
+    raise Refused(f"No machine is reached from a job yet, so {ctx.method} reaches no {name}.")
+
+
+def works(reach: Reach | None = None) -> Mapping[str, Work]:
+    """Each kind of job's work by its method, each reaching its machines and hosts through reach, the one reach every
+    kind shares; with none, each kind's own work refuses before anything is read."""
+    if reach is None:
+        return MappingProxyType(
+            {
+                **signin.works(unreached),
+                names.RENEW_GITHUB: github.renew,
+                names.MINT_GITHUB: github_app.mint,
+                names.MAKE_GITHUB_APP: github_manifest.make,
+                names.READ_STATUS: status_read.work(),
+                names.BUILD_IMAGES: images.Build(),
+                names.COLLECT_IMAGES: images.Collect(),
+            }
+        )
+
+    async def named(ctx: Context) -> Step:
+        return await reach.machine(ctx, github_app.asked(ctx.arguments))
+
+    return MappingProxyType(
+        {
+            **signin.works(reach.machine),
+            names.RENEW_GITHUB: github.Renew(machines=reach.running, scopes=reach.scopes),
+            names.MINT_GITHUB: github_app.Mint(machine=named),
+            names.MAKE_GITHUB_APP: github_manifest.make,
+            names.READ_STATUS: status_read.work(),
+            names.BUILD_IMAGES: images.Build(hosts=reach.hosts),
+            names.COLLECT_IMAGES: images.Collect(hosts=reach.hosts),
+        }
+    )
+
+
+WORK: Final[Mapping[str, Work]] = works()

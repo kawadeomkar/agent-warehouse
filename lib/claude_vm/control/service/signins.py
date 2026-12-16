@@ -1,4 +1,4 @@
-"""Claude's sign-in as a resource of the service's (card L27): signin.start writes an attempt and starts the job that
+"""Claude's sign-in as a resource of the service's (card L27): its start writes an attempt and starts the job that
 leaves claude waiting on its machine; its complete hands a code to the key holder for a job of its own and keeps it
 nowhere; an attempt's state is this record's, from its jobs' events and the service's own deadline, never systemd's
 (docs/architecture/engine/11-control.md §16.11)."""
@@ -34,7 +34,7 @@ if TYPE_CHECKING:
 
     from claude_vm.control.service.store import Store
 
-START: Final = "signin.start"
+START: Final = names.START_SIGNIN
 COMPLETE: Final = names.COMPLETE_SIGNIN
 EVENT: Final = "signin"
 CODE: Final = "code"
@@ -238,7 +238,7 @@ class Signins:
         self._watching: dict[tuple[str, str], asyncio.Task[None]] = {}
 
     def operations(self) -> tuple[api.Operation, api.Operation]:
-        """signin.start, a machine's name; and its complete, an attempt's ID and its code; each with a request_id."""
+        """The start, a machine's name; and the complete, an attempt's ID and its code; each with a request_id."""
         request = api.Own("value", api._ID.fullmatch, True)
         machine = api.Own("value", functools.partial(patterns.full, "vm_name"), True)
         attempt, code = api.Own("value", _ATTEMPT.fullmatch, True), api.Own("value", KINDS["word"].allows, True)
