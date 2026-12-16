@@ -385,7 +385,9 @@ def test_a_listed_machine_takes_its_own_route_and_never_a_jump_of_the_vms(job, f
     alpha, pi = (_resolve(ssh, home, files.config, name) for name in ("alpha", "pi"))
     assert (alpha["proxyjump"], alpha["serveraliveinterval"]) == ("root@[192.0.2.7]", "30")
     assert (pi["proxycommand"], pi["serveraliveinterval"], pi["connecttimeout"]) == ("nc %h %p", "10", "5")
-    assert "proxyjump" not in pi
+    # Never the VMs' jump in its block, which ssh would take where the machine gives no route of its own.
+    block = files.config.read_text().partition("# BEGIN agent-warehouse: pi\n")[2]
+    assert "ProxyCommand nc %h %p\n" in block and "ProxyJump" not in block
 
 
 def test_a_listed_machine_s_options_and_a_key_file_that_are_not_one_plain_word_are_refused(

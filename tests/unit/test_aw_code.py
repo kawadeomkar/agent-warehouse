@@ -54,6 +54,7 @@ from claude_vm.fleet import paths
 from claude_vm.guest import bundle
 from claude_vm.guest.signin import github as signin_device
 from claude_vm.pve.answers import ProxmoxError
+from claude_vm.runs import job as jobs
 from claude_vm.ssh import runner
 from claude_vm.vendors.transport import TransportError
 
@@ -763,6 +764,9 @@ def test_a_listed_machine_opens_by_its_alias_on_its_port_with_proxmox_asked_noth
     before = len(made.sent())
     _ok(_code(made, editors, "pi", "--editor", "zed"))
     assert made.sent()[before:] == []
+    # Its run was the listed machines', under their lock, no Proxmox host opened for it.
+    records = [json.loads(each.record.read_text()) for each in jobs.listed(paths.jobs_dir(paths.home(REPO)))]
+    assert [record["host"] for record in records if record["verb"] == "code"] == [fleet.LISTED]
     assert editors.started() == [["zeditor", "--version"], ["zeditor", f"ssh://pi{root}"]]
     assert "# origin: machines\nHost pi\n" in _config(made) and "    Port 2222\n" in _config(made)
     ran = [call["argv"] for call in pi.calls() if call["outcome"] == "ran"]
