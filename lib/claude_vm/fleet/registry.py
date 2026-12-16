@@ -1523,10 +1523,11 @@ ADDED: tuple[Row, ...] = (
         "bool",
         False,
         "github_projects",
-        "The GitHub App opt-in, on the controller: each machine's GitHub token is the App's, minted for an hour and "
-        "narrowed to the machine's repositories, and the controller's own GitHub login is delivered to no machine. "
-        "While it is on, a later change to a machine's list (deploy --repos naming a machine that exists; one naming "
-        "none is refused), a change to github_projects, github_projects_exclude or github_username, one to "
+        "The GitHub App opt-in, on the controller: each machine's GitHub token is the App's, minted for an hour, "
+        "narrowed to the machine's repositories and reading them alone unless deploy --push on gave that machine "
+        "push, and the controller's own GitHub login is delivered to no machine. While it is on, a later change to a "
+        "machine's list (deploy --repos naming a machine that exists; one naming none is refused), deploy --push on "
+        "for any machine, a change to github_projects, github_projects_exclude or github_username, one to "
         "github_app_api_url or tls_ca_file, which decide where the App's JWT is sent, turning it off, and settings "
         "edit each wait for a person's approval. Off (the default): the controller's GitHub login is delivered to "
         "every machine, and nothing is minted.",

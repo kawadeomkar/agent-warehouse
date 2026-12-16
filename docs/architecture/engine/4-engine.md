@@ -10,7 +10,8 @@ and only when it dispatches a verb that changes something. No client imports it.
 write: what it is of (`vm`, `build`, `golden` or `template`), the SMBIOS UUID it was written for, the name the run asked
 for, its stage (`cloning`, `unfinished` or `finished`), `provisioned` once its first start went well, `keyed` once its
 SSH host key was filed (after which no run takes one at first use again), the automation account it was made with
-(`automation`, none where the field is not there; 16.10), its own list of repositories, the size it was created with,
+(`automation`, none where the field is not there; 16.10), its own list of repositories, `push` where `deploy --push on`
+gave its GitHub App token push (16.11), the size it was created with,
 a template's build, the digest of its image, a template's image's URL and
 the packages put into that image, a golden's or a build VM's `key` and the time it was `built`, the VPNs a login of which was seen on it (`joined`), the digest it last converged to,
 whether an agent's run made it, and the run on it now (`job`). `Record` is a frozen dataclass over those fields, each
@@ -735,9 +736,9 @@ is listed, refuses a listed machine that carries a VM's name (as its alias recor
 pool is read for the request's other names), gives a changing read its listed machines, which the workflow holds to
 what its run decided at its start (`adoption.kept`, card J7), and reads none in a run with no names. Before anything else of its run, its lock and its host, deploy, destroy, code and login
 ask `listed_refusal` (deploy and destroy again of the default VM's name, `vm_default_name`, by `chosen_refusal`), which refuses by name what only a VM takes: `--cores`, `--memory`, `--disk` and `--start`,
-`--repos` (with the `repos:` line `machines.yml` takes), `--host` beside a listed machine, a destroy of one, a deploy
-of one that configures nothing (`--only provision`; `--only ssh-config` writes its alias, card J12, and `--check` is
-an adoption's dry run, card J8a), any other verb's run of one, and a
+`--repos` (with the `repos:` line `machines.yml` takes), `--push`, kept in a VM's record in Proxmox, `--host` beside a
+listed machine, a destroy of one, a deploy of one that configures nothing (`--only provision`; `--only ssh-config`
+writes its alias, card J12, and `--check` is an adoption's dry run, card J8a), any other verb's run of one, and a
 deploy that names nothing in a fleet with no Proxmox host, naming the machines listed; and `chosen_refusal` refuses a
 default name that is a listed machine's, which deploy reaches only by its name typed. So deploy alone reaches a listed
 machine (J7). `tests/unit/test_aw_machine_targets.py` holds it, with a Proxmox that
@@ -1130,8 +1131,8 @@ seconds, so the judge stays after `nextid` (G11's measure). A VMID taken - at
   a copy and refused, never adopted.
 - **Its record and its label.** The new member is owned by the run's job and its own clone's task (`fleet.owned`), its
   SMBIOS UUID read (a VM with none fails, saying what to set), its record written - stage `unfinished`, its own list of
-  repositories where `--repos` gives one, the agent's mark where the job's starter is an agent's, the automation
-  account where `vm_automation_user` names one (16.10) - and then, in a call
+  repositories where `--repos` gives one, the agent's mark where the job's starter
+  is an agent's, the automation account where `vm_automation_user` names one (16.10) - and then, in a call
   of its own, `vm_label`. Its events, named by a stand-in key until then, are joined to its identity.
 - **Needs configuration.** `need_configuration(record, config, force)` decides alone whether the settings call, the
   start and the record write after it are made: a VM with no cloud-init user, a record still the first form or not
@@ -1145,7 +1146,8 @@ seconds, so the judge stays after `nextid` (G11's measure). A VMID taken - at
   smaller than asked; a repair of a provisioned VM given a `--disk` larger than its disk is refused, as another size
   for a VM that exists is. A stop that came while the settings call's answer was outstanding is looked at once it has
   answered: nothing more is written, neither the repositories nor the resize, and the next run resumes the VM, not yet
-  `provisioned`, from its settings.
+  `provisioned`, from its settings. Once it has answered, `push` is written to the record where `--push` gives it: the
+  record reads alone until then (16.11).
 - **The start and the address.** The VM is started where it does not run, its task followed; its address is waited
   for from its guest agent on its own network card, then held against every running member's; then one record write
   sets `provisioned` and the size the run gave it, its unit in capital (`fleet/overrides.py`'s `capital`, the one
@@ -1188,7 +1190,8 @@ settings call's answer is held by the fake (`fake/hold`) sending nothing after i
 Ctrl-C during the resize's own read, and during the read before the start, sending neither; a second Ctrl-C right after
 the first, and a SIGTERM, at the agent's wait still ending the VM `cancelled` at `provision`;
 a stopped VM left stopped, and started with `--start`; a size for a VM the run creates, kept on a repair and refused for
-one that exists, a larger disk on a repair too; `--repos` given, added to and refused; and, without the fake, the keys
+one that exists, a larger disk on a repair too; `--repos` given, added to and refused; `--push on` kept at the create
+and `off` taken back on the VM that exists; and, without the fake, the keys
 of the settings call, `need_configuration`'s cases and that it reads no ownership, and the one size reader.
 
 **The whole chain: `deploy.chain`.** A bare `aw deploy` walks its links in order (`LINKS[None]`), under each VM's lock,

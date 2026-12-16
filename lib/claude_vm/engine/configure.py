@@ -549,6 +549,7 @@ def settings_of(
         tailscale_key_allowed=target.kind != fleet.MACHINE,
         claude_code_key_marked=target.kind == fleet.MACHINE,
         vm_repos=None if held is None else held.repositories,
+        vm_push=held is not None and held.push,
     )
     return found
 

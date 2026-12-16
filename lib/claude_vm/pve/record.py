@@ -77,9 +77,9 @@ _BEGIN = re.compile(r"agent-warehouse record \(format ([^()]*)\)")
 END = "end of agent-warehouse record"
 # The fields of format 1, in the order render writes them: what the record is of; the SMBIOS UUID of the VM it was
 # written for (none in the first form a clone carries); the name the run asked for; the stage; whether the first start
-# went well; that its host key was filed (keyed); its automation account; its own repositories; the size it was
-# created with, each part where the run gave one; the version of the build steps a template was built by; the digest
-# of the image it was made from, the URL that image was fetched from and the packages put into it, which a template's
+# went well; that its host key was filed (keyed); its automation account; its own repositories; that its GitHub App
+# token may push (push); its size as created, each part where the run gave one; the build steps' version a template
+# was built by; its image's digest, the URL that image was fetched from and the packages put into it, which a template's
 # configuration cannot show (pve/template.py judges them); the VPNs a login of which was seen on it; the digests it
 # last converged to and of what was read then (present); an agent's run's mark; and the run on it, as info.
 FIELDS = (
@@ -91,6 +91,7 @@ FIELDS = (
     "keyed",
     "automation",
     "repositories",
+    "push",
     "cores",
     "memory",
     "disk",
@@ -109,7 +110,7 @@ FIELDS = (
 # The fields whose value is a list, comma-joined on its line.
 LISTS = frozenset({"repositories", "packages", "joined"})
 # The fields that are a mark: written as YES where set, and left out where not.
-FLAGS = frozenset({"provisioned", "keyed", "made_by_agent"})
+FLAGS = frozenset({"provisioned", "keyed", "push", "made_by_agent"})
 YES = "yes"
 # What a record is of: a VM of the fleet, a VM a golden image is built in, a golden image, the base template.
 KINDS = ("vm", "build", "golden", "template")

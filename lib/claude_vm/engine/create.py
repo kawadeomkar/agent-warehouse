@@ -36,7 +36,8 @@ run that stopped before it was provisioned, resumed from where that run left it.
    the label vm_label, which Proxmox refusing is said, and the VM goes on. The VM's events, named until now by the
    run's stand-in key, are joined to its identity. A VM that lacks the label is given it by a later run's converge,
    nothing else of its tags changed, and said again where refused again.
-5. The settings call, through the client's edit_config, which holds the VM's UUID (settings_call).
+5. The settings call, through the client's edit_config, which holds the VM's UUID (settings_call); then push, where
+   --push gives it, written to the record, which reads alone until then.
 6. The root disk resized to its size, at the VM's create alone: a repair never resizes, since Proxmox cannot shrink a
    disk a person grew, and writes a size back in other units.
 7. Its status read, and the VM started where it does not run; its network card's MAC read (a VM with none is refused
@@ -57,13 +58,14 @@ provisioned VM is otherwise left as it is: a stopped one stays stopped unless --
 **Rules kept.** --cores, --memory and --disk size a VM the run creates; an existing VM given another size is refused
 before anything changes, unless it still needs configuration; a repair of a VM created with a size of its own sends no
 part of it the run does not give. --repos gives a list to a VM the run creates, and adds to the list a VM has; a
-finished VM that follows github_projects is refused it; nor is a provisioned VM resized on a repair, so a --disk larger
-than its disk is refused there. A failure fails that VM alone, and the others go on. One after the record's write
-(step 4) leaves a member without provisioned that the next run resumes; one before it - a clone whose answer was lost,
-whose follow failed or whose record could not be written - leaves the clone, where it landed, in its first form. This
-computer's next deploy of the name takes it up where the run that sent it was lost, by that run's job record
-(fleet.py's _adopted, then _adopt here); a run that ended failed or stopped leaves nothing to take up, and every later
-run's refusal of the clone says to delete it in Proxmox (pve/ownership.py).
+finished VM that follows github_projects is refused it. --push on or off is kept in the record of a VM the run creates
+or has, which its GitHub App token is minted by, read alone without it (§16.11). Nor is a provisioned VM resized on a
+repair, so a --disk larger than its disk is refused there. A failure fails that VM alone, and the others go on. One
+after the record's write (step 4) leaves a member without provisioned that the next run resumes; one before it - a clone
+whose answer was lost, whose follow failed or whose record could not be written - leaves the clone, where it landed, in
+its first form. This computer's next deploy of the name takes it up where the run that sent it was lost, by that run's
+job record (fleet.py's _adopted, then _adopt here); a run that ended failed or stopped leaves nothing to take up, and
+every later run's refusal of the clone says to delete it in Proxmox (pve/ownership.py).
 
 Blocking calls of the client run in threads, a follow handed the run's stopping event, but the clone's, inside its
 shield. asyncio is imported where it is used, as every module of the engine does.
@@ -263,12 +265,13 @@ class Size:
 
 @dataclasses.dataclass(frozen=True)
 class Plan:
-    """What the run asks of each VM: its size, its own repositories, whether a stopped VM is started, whether an
-    agent's run makes it, --take-over (claims.take), and the run's options as asked, which its take-over line
-    repeats (claims.again)."""
+    """What the run asks of each VM: its size, its own repositories, push (None: kept as it is), whether a stopped VM
+    is started, whether an agent's run makes it, --take-over (claims.take), and the run's options as asked, which its
+    take-over line repeats (claims.again)."""
 
     size: Size = Size()
     repos: tuple[str, ...] = ()
+    push: bool | None = None
     start: bool = False
     made_by_agent: bool = False
     take_over: bool = False
@@ -863,9 +866,9 @@ class Making:
         if needs:
             await self._claim()
             await self._configure(owned, found, size, config)
-        elif repos and found is not None and set(repos) - set(found.repositories or ()):
+        elif found is not None and _with(found, repos, self.plan.push) is not None:
             await self._claim()
-            await self.call(record.write, client, owned, lambda now: _with_repos(now, repos))
+            await self.call(record.write, client, owned, lambda now: _with(now, repos, self.plan.push))
         running = (await self.call(client.current, target.node, target.vmid)).status == "running"
         if not running and not needs and not self.plan.start:
             start = Line("deploy", {"names": [self.name], "start": True}, host_flag=self.host.host_flag)
@@ -898,8 +901,8 @@ class Making:
             # A stop that came while the settings call's answer was outstanding: nothing more is written, the
             # repositories and the resize left to the next run, which resumes a VM not yet provisioned from here.
             raise Failed(f"{self.name}: stopped once its settings were sent")
-        if repos:
-            await self.call(record.write, client, owned, lambda now: _with_repos(now, repos))
+        if repos or self.plan.push is not None:
+            await self.call(record.write, client, owned, lambda now: _with(now, repos, self.plan.push))
         self.step("settings", "done")
         disk = size.disk or overrides.capital("disk", str(self.values["vm_disk_size"]))
         has = proxmox.proxmox_disk_bytes(str(config.values.get(DISK) or ""))
@@ -1062,13 +1065,15 @@ async def let_in(route: routes.Route, first: runner.Target, name: str, address: 
         await asyncio.sleep(PAUSE)
 
 
-def _with_repos(now: record.Record | None, repos: Sequence[str]) -> record.Record | None:
-    """now with repos added to its own list, each once, in the order given after those it has; None for no change."""
+def _with(now: record.Record | None, repos: Sequence[str], push: bool | None) -> record.Record | None:
+    """now with repos added to its own list, each once, in the order given after those it has, and push where it is
+    given; None for no change."""
     if now is None:
         return None
     have = tuple(now.repositories or ())
-    merged = tuple(dict.fromkeys([*have, *repos]))
-    return None if merged == have and now.repositories is not None else dataclasses.replace(now, repositories=merged)
+    merged = tuple(dict.fromkeys([*have, *repos])) if repos or now.repositories is not None else None
+    changed = dataclasses.replace(now, repositories=merged, push=now.push if push is None else push)
+    return None if changed == now else changed
 
 
 def _has_cloud_init(host: fleet.Host, source: template.Compared) -> bool:

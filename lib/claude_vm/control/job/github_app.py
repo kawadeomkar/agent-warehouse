@@ -1,6 +1,7 @@
 """The kind names.MINT_GITHUB, the GitHub App opt-in: a token of the App's installation narrowed to one machine's
-repositories, its own list else github_projects, minted with a JWT the key holder signs by the App's key, which never
-leaves it, and offered to gh on that machine by layer 2's github-auth step in the same job (§16.11)."""
+repositories, its own list else github_projects, reading them alone unless its record gives it push, minted with a JWT
+the key holder signs by the App's key, which never leaves it, and offered to gh on that machine by layer 2's
+github-auth step in the same job (§16.11)."""
 
 from __future__ import annotations
 
@@ -119,12 +120,14 @@ class Mint:
             return "succeeded"
         owner, repositories = listed(identity, reached.settings)
         jwt = await _signed(ctx)
-        minted = await asyncio.to_thread(self._minted, reached, jwt, owner, repositories)
+        minted = await asyncio.to_thread(self._minted, reached, jwt, owner, repositories, pushes(reached.settings))
         token = ctx.hold(minted.token.reveal())
         if ctx.stopping.is_set():
             return "cancelled"
-        said = f"a token for {', '.join(minted.repositories)}, expiring {minted.expires}"
-        ctx.emit("github.minted", identity, said, repositories=list(minted.repositories), expires=minted.expires)
+        may = "pushing to" if minted.push else "reading"
+        said = f"a token {may} {', '.join(minted.repositories)}, expiring {minted.expires}"
+        listing = list(minted.repositories)
+        ctx.emit("github.minted", identity, said, repositories=listing, push=minted.push, expires=minted.expires)
         if not await self.opted(ctx):
             raise github.Failed(TURNED.format(machine=identity))
         _, failed = await github.delivered(ctx, [reached], token, undelivered_said)
@@ -132,7 +135,7 @@ class Mint:
             raise github.Failed(f"the token was not delivered to {', '.join(failed)}")
         return "succeeded"
 
-    def _minted(self, reached: Machine, jwt: Secret, owner: str, repositories: tuple[str, ...]) -> Minted:
+    def _minted(self, reached: Machine, jwt: Secret, owner: str, repositories: tuple[str, ...], push: bool) -> Minted:
         from claude_vm.vendors.github import GitHubError, Refused
         from claude_vm.vendors.transport import TransportError
 
@@ -146,7 +149,7 @@ class Mint:
                         raise github.Failed(UNINSTALLED.format(**said)) from None
                     raise
                 try:
-                    return hub.minted(jwt, installation, repositories)
+                    return hub.minted(jwt, installation, repositories, push)
                 except Refused as refused:
                     if refused.status == UNPROCESSABLE:
                         raise github.Failed(UNHELD.format(**said)) from None
@@ -193,6 +196,12 @@ def listed(identity: str, settings: Mapping[str, object]) -> tuple[str, tuple[st
     if not isinstance(owner, str) or not OWNER.fullmatch(owner):
         raise github.Failed(UNOWNED.format(machine=identity))
     return owner, tuple(dict.fromkeys(named))
+
+
+def pushes(settings: Mapping[str, object]) -> bool:
+    """Whether a machine's token may push: its record's push, which deploy --push writes, never a value of the
+    machine's own; False, reading alone, where it gives none."""
+    return settings.get("vm_push") is True
 
 
 def undelivered_said(machine: str) -> str:

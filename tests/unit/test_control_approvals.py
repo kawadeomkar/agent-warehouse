@@ -250,7 +250,7 @@ def test_the_list_is_one_for_every_client_and_says_why_a_request_waits() -> None
 
 HELD = approvals.Fleet(True, frozenset({"alpha", "beta"}))
 UNOPTED = approvals.Fleet(False, frozenset({"alpha", "beta"}))
-REPOSITORIES = approvals.Reason.REPOSITORIES
+REPOSITORIES, PUSH, START = approvals.Reason.REPOSITORIES, approvals.Reason.PUSH, approvals.Reason.START
 APP_LISTED = [
     ("deploy", {"names": ["alpha"], "repos": "a,b"}, UNOPTED, None),
     ("deploy", {"names": ["alpha"], "repos": "a,b"}, HELD, REPOSITORIES),
@@ -279,22 +279,35 @@ APP_LISTED = [
     ("settings", {"name": "github_app_api_url", "value": "https://elsewhere.example.test"}, HELD, REPOSITORIES),
     ("settings", {"name": "tls_ca_file", "value": "/etc/ssl/other.crt"}, HELD, REPOSITORIES),
     ("settings", {"name": "network_proxy", "value": "none"}, HELD, None),
+    # Review 518's L1: an empty value is a change, the exclude emptied (overrides.typed), not one left out.
+    ("settings", {"name": "github_projects_exclude", "value": ""}, HELD, REPOSITORIES),
+    ("deploy", {"names": ["alpha"], "push": "on"}, HELD, PUSH),
+    ("deploy", {"names": ["gamma"], "push": "on"}, HELD, PUSH),
+    ("deploy", {"names": ["alpha"], "push": "on"}, approvals.UNREAD, PUSH),
+    ("deploy", {"push": "on"}, HELD, PUSH),
+    ("deploy", {"names": ["alpha"], "push": "off"}, HELD, None),
+    ("deploy", {"names": ["alpha"], "push": ""}, HELD, None),
+    ("deploy", {"names": ["alpha"], "push": "on"}, UNOPTED, None),
+    ("deploy", {"names": ["alpha"], "push": "on", "check": True}, HELD, None),
+    ("deploy", {"names": ["alpha"], "repos": "a", "push": "on"}, HELD, REPOSITORIES),
+    ("deploy", {"repos": "a", "start": True}, HELD, START),
+    ("deploy", {"push": "on", "start": True}, HELD, START),
 ]
 
 
 def test_under_the_github_app_opt_in_a_change_to_what_a_machine_s_token_reaches_waits() -> None:
-    """Off, no change to a repository list waits; on, a later list for a machine the fleet holds does (- and _ alike),
-    and one naming none, the default VM; a first list does not; github_projects, github_projects_exclude,
-    github_username and the opt-in turned off wait. Unread, the opt-in is on and every name held; listed is never told
-    the opt-in is off by leaving the fleet out. The opt-in is the fleet's, off by default, no agent's to change, and
-    its description names what waits."""
+    """Off, no change to a repository list or push waits; on, a later list for a machine the fleet holds does (- and _
+    alike), and one naming none, the default VM; a first list does not; push on waits for any machine, push off never;
+    github_projects, github_projects_exclude (emptied too), github_username and the opt-in turned off wait; a nameless
+    start waits as a start. Unread, the opt-in is on and every name held; listed is never told the opt-in is off by
+    leaving the fleet out. The opt-in is the fleet's, off by default, no agent's to change; its description says so."""
     said = [approvals.listed(verb, arguments, fleet) for verb, arguments, fleet, _ in APP_LISTED]
     assert said == [why for *_, why in APP_LISTED]
     assert asyncio.run(approvals.unread()) is approvals.UNREAD
     row = registry.row("github_app")
     assert (row.type, row.default, row.agent, row.name in confirm.ALLOWED) == ("bool", False, False, False)
     assert set(approvals.WIDENS) <= {each.name for each in registry.rows()}
-    named = (*(approvals.WIDENS - {"github_app"}), "settings edit", "deploy --repos")
+    named = (*(approvals.WIDENS - {"github_app"}), "settings edit", "deploy --repos", "deploy --push on")
     assert all(name in row.description for name in named)
     for verb, given, *_ in (*LISTED, *APP_LISTED):
         unread, off = (approvals.listed(verb, given, fleet) for fleet in (approvals.UNREAD, approvals.OFF))
@@ -759,8 +772,9 @@ async def test_under_the_opt_in_a_settings_change_asked_of_the_service_waits_and
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Asked as the API decodes it, the setting by the word's field name: on, a change to github_projects, the opt-in
-    turned off and settings edit wait, the fleet read for each, another setting is admitted, and a deploy --repos
-    naming no machine is refused at the ask; off, none waits. A request the fleet is not read for is taken as unread."""
+    turned off and settings edit wait, the fleet read for each, another setting is admitted, and a deploy --repos or
+    --push on naming no machine is refused at the ask; off, none waits. A request the fleet is not read for is taken
+    as unread."""
     fleet = [HELD]
     read: list[approvals.Fleet] = []
 
@@ -773,14 +787,16 @@ async def test_under_the_opt_in_a_settings_change_asked_of_the_service_waits_and
         waits = [await service.ask("settings", AGENT, request_id=f"w{n}", **one) for n, one in enumerate(changes)]
         other = await service.ask("settings", AGENT, request_id="o1", name="vm_cores", value="4")
         nameless = await service.ask("deploy", AGENT, request_id="n1", repos="a")
+        unnamed = await service.ask("deploy", AGENT, request_id="n2", push="on")
         fleet[0] = UNOPTED
         off = await service.ask("settings", AGENT, request_id="f1", name="github_projects", value="a,b")
         asked = len(read)
         monkeypatch.setattr(approvals, "reads", lambda verb, given: False)
         unread = await service.ask("settings", AGENT, request_id="u1", name="github_projects", value="c")
         written = await service.rows("SELECT COUNT(*) FROM approvals")
-    assert [_code(each) for each in waits] == [approvals.REQUIRED] * 3 and asked == 6
+    assert [_code(each) for each in waits] == [approvals.REQUIRED] * 3 and asked == 7
     assert _code(other) is None and _code(off) is None and _code(nameless) == approvals.UNNAMED_LIST
+    assert _code(unnamed) == approvals.UNNAMED_LIST
     assert _code(unread) == approvals.REQUIRED and len(read) == asked and written == [(4,)]
 
 

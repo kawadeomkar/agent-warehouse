@@ -192,6 +192,10 @@ def _repos_given(values: Values) -> Filled | None:
     return {} if _on(values, "repos") and _creates_nothing(values) else None
 
 
+def _push_given(values: Values) -> Filled | None:
+    return {} if _on(values, "push") and _creates_nothing(values) else None
+
+
 def _window(values: Values, names: list[str]) -> Line:
     """The whole deploy of names that opens --project's folder, on the host given; with no names, its form, which a
     shell never runs as a whole deploy of the default VM."""
@@ -525,6 +529,13 @@ _ALL: tuple[Rule, ...] = (
         ("deploy",),
         "error: --repos gives a VM its list as it is provisioned, which only {deploy} and {provision} do",
         _repos_given,
+        {"deploy": _DEPLOY, "provision": _PROVISION},
+    ),
+    Rule(
+        "deploy.17",
+        ("deploy",),
+        "error: --push is kept in a VM's record as the run provisions it, which only {deploy} and {provision} do",
+        _push_given,
         {"deploy": _DEPLOY, "provision": _PROVISION},
     ),
     Rule(

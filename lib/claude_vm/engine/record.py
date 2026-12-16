@@ -63,11 +63,11 @@ class Record:
     """A VM's record: what it is of (kind), the SMBIOS UUID it was written for, the name the run asked for, the stage,
     whether its first start went well (provisioned), whether its SSH host key was filed (keyed), the automation account
     it was made with ("" for none), its own list of repositories (None where it follows the fleet's setting, () where
-    its list names none), the size it was created with (cores, memory, disk, each where the run gave one), a template's
-    build, the digest of the image it was made from, a template's image's URL and the packages put into it, a golden's
-    or a build VM's key and when it was built, the VPNs a login of which was seen on it (joined), the digests it last
-    converged to and of what was read then (present), an agent's run's mark, and the run on it now (job). A text left
-    "", a build left None and a list () go unwritten."""
+    its list names none), whether its GitHub App token may push (push), the size it was created with (cores, memory,
+    disk, each where the run gave one), a template's build, the digest of the image it was made from, a template's
+    image's URL and the packages put into it, a golden's or a build VM's key and when it was built, the VPNs a login of
+    which was seen on it (joined), the digests it last converged to and of what was read then (present), an agent's
+    run's mark, and the run on it now (job). A text left "", a build left None and a list () go unwritten."""
 
     kind: str
     uuid: str = ""
@@ -77,6 +77,7 @@ class Record:
     keyed: bool = False
     automation: str = ""
     repositories: tuple[str, ...] | None = None
+    push: bool = False
     cores: int | None = None
     memory: str = ""
     disk: str = ""
@@ -93,7 +94,7 @@ class Record:
     job: str = ""
 
     def __post_init__(self) -> None:
-        for field in ("provisioned", "keyed", "made_by_agent"):
+        for field in ("provisioned", "keyed", "push", "made_by_agent"):
             if not isinstance(getattr(self, field), bool):
                 raise TypeError(f"the record's {field} is True or False")
         for field in ("repositories", "packages", "joined"):
@@ -132,6 +133,7 @@ class Record:
             "keyed": block.YES if self.keyed else None,
             "automation": self.automation or None,
             "repositories": self.repositories,
+            "push": block.YES if self.push else None,
             "cores": None if self.cores is None else str(self.cores),
             "memory": self.memory or None,
             "disk": self.disk or None,
@@ -166,6 +168,7 @@ class Record:
             keyed=fields.get("keyed") == block.YES,
             automation=str(fields.get("automation", "")),
             repositories=_names(fields.get("repositories")),
+            push=fields.get("push") == block.YES,
             cores=None if cores is None else int(cores),
             memory=str(fields.get("memory", "")),
             disk=str(fields.get("disk", "")),

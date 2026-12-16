@@ -65,6 +65,7 @@ WHOLE = Record(
     keyed=True,
     automation="aw",
     repositories=("my-app", "my_lib.2"),
+    push=True,
     cores=8,
     memory="16G",
     disk="128G",
@@ -239,6 +240,7 @@ def test_white_space_at_either_end_of_a_value_is_refused(value: str) -> None:
         {"kind": "vm", "joined": ("",)},
         {"kind": "vm", "provisioned": "no"},
         {"kind": "vm", "made_by_agent": "true"},
+        {"kind": "vm", "push": "no"},
     ],
 )
 def test_render_refuses_fields_it_could_not_read_back(fields: dict) -> None:
@@ -359,6 +361,7 @@ def test_a_record_holds_each_field_to_what_it_may_be(changes: dict, said: str) -
     [
         {"provisioned": 1},
         {"made_by_agent": "yes"},
+        {"push": "yes"},
         {"repositories": ["a"]},
         {"joined": ["tailscale"]},
         {"packages": ["vim"]},

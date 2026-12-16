@@ -72,8 +72,8 @@ REFUSALS: Final = MappingProxyType(
         UNNAMED: api.Error(api.LIVE, "a destroy names the machines it deletes: none is approved that names none"),
         UNNAMED_LIST: api.Error(
             api.LIVE,
-            "under the GitHub App opt-in a repository list names the machine it changes: name the VM (deploy NAME"
-            " --repos), the default one included, since none is approved that names none",
+            "under the GitHub App opt-in a repository list or push names the machine it changes: name the VM (deploy"
+            " NAME --repos or --push on), the default one included, since none is approved that names none",
         ),
         THEN_DIFFERS: api.Error(
             api.LIVE,
@@ -88,12 +88,13 @@ _ID: Final = re.compile(r"[0-9a-f]{32}")
 
 class Reason(enum.StrEnum):
     """Why a request is on the list: a VM destroyed, a change to the whole fleet with no names, a stopped VM started,
-    and under the GitHub App opt-in a change to the repositories a machine's token reaches."""
+    and under the GitHub App opt-in a change to the repositories a machine's token reaches, or a push given it."""
 
     DESTROY = "destroy"
     FLEET = "fleet"
     START = "start"
     REPOSITORIES = "repositories"
+    PUSH = "push"
 
 
 @dataclass(frozen=True)
@@ -125,6 +126,8 @@ WIDENS: Final = frozenset(
     }
 )
 SETTING: Final = "name"
+ON: Final = "on"
+NAMES_ONE: Final = frozenset({Reason.REPOSITORIES, Reason.PUSH})
 READS: Final = frozenset({"settings"})
 
 
@@ -138,8 +141,10 @@ def _taken(name: str) -> str:
 
 
 def reads(verb: str | None, arguments: Mapping[str, object]) -> bool:
-    """Whether the list's answer for verb with arguments rests on the fleet: a deploy that gives repos, or settings."""
-    return verb in READS or (verb == "deploy" and bool(arguments.get("repos")))
+    """Whether the list's answer for verb with arguments rests on the fleet: a deploy that gives repos or push on, or
+    settings."""
+    given = bool(arguments.get("repos")) or arguments.get("push") == ON
+    return verb in READS or (verb == "deploy" and given)
 
 
 def _destroy(arguments: Mapping[str, object], fleet: Fleet) -> Reason | None:
@@ -155,6 +160,8 @@ def _deploy(arguments: Mapping[str, object], fleet: Fleet) -> Reason | None:
     each = list(named) if isinstance(named, (list, tuple)) else [named] if named else []
     if fleet.app and arguments.get("repos") and (not each or any(fleet.holds(name) for name in each)):
         return Reason.REPOSITORIES
+    if fleet.app and arguments.get("push") == ON:
+        return Reason.PUSH
     if named:
         return None
     return Reason.FLEET if arguments.get("only") == "configure" or arguments.get("tags") is not None else None
@@ -449,7 +456,7 @@ class Approvals:
                 return refused("confirm.needed")
             if isinstance(typed, str) and differs(typed, [one.name for one in asked.machines]) is not None:
                 return refused("confirm.differs")
-        if asked.reason is Reason.REPOSITORIES and asked.verb == "deploy" and not asked.given.get("names"):
+        if asked.reason in NAMES_ONE and asked.verb == "deploy" and not asked.given.get("names"):
             return refused(UNNAMED_LIST)
         said = _said(jobs.owned(asked.given))
         done = connection.execute(jobs._REPEAT, (row[0], asked.request)).fetchone()

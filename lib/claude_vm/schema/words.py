@@ -261,6 +261,7 @@ SET_REFUSED = (
 )
 VERBOSE_REFUSED = "how much the system layer says is the person's, at a terminal: an agent follows a run by its job"
 REMOVE_KEY_REFUSED = "it takes a key off each machine's account: the person's, at a terminal"
+PUSH_REFUSED = "whether a VM's GitHub App token may push is the owner's choice: the person's, at a terminal"
 ADOPT_REFUSED = "an agent never adopts a machine: the person's, at a terminal or by --adopt in a script of their own"
 TAKE_OVER_REFUSED = "it clears another computer's run recorded on a machine: the person's, at a terminal"
 TAKE_OVER_PAST_REFUSED = "it goes on past another computer's run recorded on a machine: the person's, at a terminal"
@@ -654,6 +655,14 @@ _VERBS: tuple[Verb, ...] = (
                 "Only these of your GitHub repositories on each VM named, comma-separated, in place of the "
                 "github_projects setting: kept for that VM, and added to by a later --repos",
             ),
+            _value(
+                "push",
+                "on_off",
+                "answer",
+                "Under a control VM's GitHub App opt-in, on lets each VM named push to its repositories, off takes "
+                "that back: kept for that VM, whose token reads alone until then",
+                refused(PUSH_REFUSED),
+            ),
             _flag(
                 "adopt",
                 "Adopt each machine named that this fleet has not adopted, with nobody there to answer the question",
@@ -696,6 +705,7 @@ _VERBS: tuple[Verb, ...] = (
             "deploy.10",
             "deploy.11",
             "deploy.12",
+            "deploy.17",
             "deploy.15",
             "deploy.14",
             "deploy.16",

@@ -291,11 +291,13 @@ given, `Authorization: Bearer` with the token, a `Secret` the transport alone re
   sorted by name in any case. An answer of the branches that is not a list of them leaves the repository to clone.
 - `rate_limit(token=None)`: `/rate_limit`, the core budget of the token, or of the address with none, a
   `RateLimit(limit, remaining, used, reset)`; the call costs none of it.
-- `installation(owner, jwt)` and `minted(jwt, installation, repositories)`: a GitHub App's two calls, for the add-on's
-  App opt-in alone ([§16.11](11-control.md)), each with the App's JWT as the token. The first is
+- `installation(owner, jwt)` and `minted(jwt, installation, repositories, push)`: a GitHub App's two calls, for the
+  add-on's App opt-in alone ([§16.11](11-control.md)), each with the App's JWT as the token. The first is
   `/users/<owner>/installation`, the installation's ID; the second `POST /app/installations/<id>/access_tokens` with
-  the repositories by name, a 201 that is a `Minted(token, expires, repositories)` only where `narrowed` finds its
-  selection the repositories asked, exactly, in any case: a token wider, narrower or whole is `Malformed`, never kept.
+  the repositories by name and the permissions, `READ` (`contents` and `metadata` read) or, given `push`, `PUSH`
+  (`contents` write), a 201 that is a `Minted(token, expires, repositories, push)` only where `narrowed` finds its
+  selection the repositories asked, exactly, in any case, and its permissions exactly those asked: a token wider,
+  narrower or whole, or of other permissions, is `Malformed`, never kept.
 - `converted(code, deadline)`: `POST /app-manifests/<code>/conversions` within deadline seconds (60 where none is
   given), with no credential but the manifest's one-time code, which GitHub's API takes in the path alone; a 201 that
   holds an App's ID, its slug and an RSA key in PEM (the key holder's own rule for `github_app_key`) is a

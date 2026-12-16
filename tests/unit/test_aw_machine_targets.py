@@ -54,6 +54,7 @@ NOT_CONFIGURED = "error: --only provision makes and starts the fleet's VMs, and 
             "error: --repos gives a new VM its repositories, and pi is a machine machines.yml lists: a listed"
             " machine's are its repos line in machines.yml, so write\n  pi:\n    repos: [a/b, c/d]",
         ),
+        ("deploy", {"names": ["pi"], "push": "off"}, True, "error: --push is kept in a VM's record in Proxmox, and pi"),
         ("deploy", {"names": ["pi"], "host": "pve"}, True, "error: --host names the Proxmox host"),
         ("deploy", {"names": ["pi"], "only": "provision"}, True, NOT_CONFIGURED),
         ("deploy", {"names": ["pi"], "only": "ssh-config"}, True, None),

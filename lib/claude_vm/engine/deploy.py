@@ -1029,6 +1029,7 @@ def deploy(run: Any, **values: object) -> int:
     plan = create.Plan(
         size=size,
         repos=repos,
+        push={"on": True, "off": False}.get(str(values.get("push") or "")),
         start=values.get("start") is True,
         made_by_agent=starter["kind"] == "mcp",
         take_over=values.get("take_over") is True,

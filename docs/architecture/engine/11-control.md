@@ -319,7 +319,13 @@ credential reaches. Its grant gets the App's ID and may sign by the App's key, `
 the key holder signs the JWT itself (`sign.jwt`, RS256, its life fixed there, its issuer the App's ID, which the job
 sends), and the job finds the App's installation on the account `github_username` names and exchanges the JWT for the
 token with GitHub's two calls ([§16.7](7-vendors.md)), the repositories named in the request and the answer refused
-unless it names exactly those. Both calls go to the App's own API, `github_app_api_url` (github.com's by default), a
+unless it names exactly those. The permissions are narrowed too, and named in the request: `contents: read` and
+`metadata: read`, the repositories read alone, unless the machine's record in Proxmox says `push`, when `contents` is
+`write`; the answer is refused unless its permissions are exactly those asked. `push` is the owner's choice for each
+machine, written by `deploy --push on` and taken back by `--push off` ([§16.4](4-engine.md)), refused to an agent, and
+never a value the machine holds: configure hands the job the record's as `vm_push`, so a machine with no choice made
+pushes nothing (X15 found a `contents: read` token's push refused 403). A change of it reaches the machine's token at
+its next mint, as a list's does. Both calls go to the App's own API, `github_app_api_url` (github.com's by default), a
 setting no agent may change, never to `github_projects_api_url`, which only lists. With no App kept, the App not
 installed on that account, or a repository the installation lacks, the job fails saying which, with its next step;
 with the opt-in off, read through the same port `opted` before anything else, it mints nothing and fails saying so. It
@@ -465,7 +471,11 @@ name), the start of a stopped VM (`--start`), and, while the GitHub App opt-in i
 machine's token reaches: `deploy --repos` naming a machine the fleet holds, `-` and `_` alike as a run takes a name (a
 first list, for a machine it does not hold yet, is no change), or naming none, which reaches the default VM, whichever
 the fleet's `vm_default_name` or the request's own `--set` names, and is refused `approval.unnamed_list` at the ask,
-since no approval is made that names none; a change to `github_projects`, which widens every
+since no approval is made that names none; `deploy --push on` (the reason `push`), for any machine, held or not, since
+push is never a machine's default and every grant of it is the owner's, refused `approval.unnamed_list` naming none as a
+list is, where `--push off`, which narrows, is never listed; a nameless `deploy --start` that gives `--repos` or
+`--push on` is listed as a start, which names the default VM it reaches, so it waits for a person rather than being
+refused `approval.unnamed_list`; a change to `github_projects`, which widens every
 machine with no list of its own, or to `github_projects_exclude`, subtracted from every machine's list, its own
 included; a change to `github_username`, which moves every mint to another account's installation; a change to
 `github_app_api_url` or `tls_ca_file`, which decide whom the App's JWT is sent to, and a server that holds one mints

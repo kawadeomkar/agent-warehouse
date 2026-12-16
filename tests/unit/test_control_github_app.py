@@ -6,7 +6,9 @@ Under the GitHub App opt-in a machine's token is the App installation's, minted 
 machine's repositories: its own list where it has one, else github_projects, and never minted for none. The key holder
 signs the App's JWT by the App's key, which the kind's grant may sign with and never get; the job exchanges the JWT for
 the token and offers it to gh on that machine by layer 2's github-auth step. A token reaches only the repositories it
-was minted for, and a later mint after the list changed reaches the new list alone.
+was minted for, and a later mint after the list changed reaches the new list alone. It reads them alone (contents:
+read) unless the machine's record in Proxmox gives it push (deploy --push on, L29d): a read token's push is 403, as X15
+found, and a machine with no choice made pushes nothing.
 
 The App is made by GitHub's manifest flow: the job serves a page on the controller's loopback, the owner's browser posts
 it to GitHub, and GitHub's redirect brings a code back to the page, which the job converts for the App's ID and key and
@@ -30,6 +32,7 @@ import os
 import re
 import socket
 import ssl
+import subprocess
 import threading
 import time
 import urllib.parse
@@ -40,7 +43,7 @@ from types import SimpleNamespace
 
 import pytest
 from aw_machine import Machine, filed, machine, ssh_stand_in, target
-from harness import FAKES, REPO, _start, _stop
+from harness import FAKES, GIT_ENV, REPO, _bare_repos, _start, _stop
 from pki import proxmox_pki
 from test_control_github import JOB, _context, _delivered, _events, _given, _opted, _scopes, _signed_in, stood_in
 from test_control_github import Keys as Renewing
@@ -50,6 +53,7 @@ from claude_vm.control.job import github, github_app, github_manifest, main, uni
 from claude_vm.control.keys import client as keys_client
 from claude_vm.control.keys import service, store
 from claude_vm.control.service import api, jobs, schedule
+from claude_vm.engine import configure, fleet, record
 from claude_vm.fleet import paths, registry
 from claude_vm.guest.layer2 import step
 from claude_vm.mcp import confirm
@@ -81,6 +85,15 @@ class Fake:
         with Transport(self.base, context=context, user_agent="test") as reader:
             answer = reader.request("GET", path, headers={"Authorization": ("Bearer ", Secret(token))})
             return answer.status, json.loads(answer.body)
+
+    def pushes(self, token: str, name: str) -> int:
+        """The status git's push of name with token is first answered: 200 where it may push, else GitHub's refusal."""
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        context.load_verify_locations(cafile=self.ca)
+        basic = Secret(base64.b64encode(f"x-access-token:{token}".encode()).decode())
+        with Transport(self.base, context=context, user_agent="test") as git:
+            path, service = f"{OWNER}/{name}.git/info/refs", {"service": "git-receive-pack"}
+            return git.request("GET", path, headers={"Authorization": ("Basic ", basic)}, query=service).status
 
     def reached(self, token: str) -> list[str]:
         """The repositories token reaches, each asked by name: every one the fake serves."""
@@ -262,6 +275,44 @@ def test_the_fake_mints_as_github_did_in_x15(fake: Fake) -> None:
     assert fake.reached(json.loads(whole.body)["token"]) == ["alpha", "Zeta", "fresh", "secret", "forked"]
 
 
+def test_a_read_token_s_push_is_refused_403_and_a_push_token_s_lands_as_x15_found(tmp_path: Path, fake: Fake) -> None:
+    """X15: a token minted with contents: read is refused git's push, 403 "Write access to repository not granted.",
+    and one minted with contents: write pushes, each answered its permissions exactly; a permission beyond the App's is
+    a 422. git is the real client, over the fake's TLS, the token as Basic's password."""
+    _bare_repos(tmp_path / "git", ["alpha"])
+    hub, jwt = GitHub(fake.base, tls_ca_file=fake.ca), _jwt(fake)
+    with hub:
+        installation = hub.installation(OWNER, jwt)
+        read, write = (hub.minted(jwt, installation, ["alpha"], push) for push in (False, True))
+    assert (read.push, write.push) == (False, True)
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    context.load_verify_locations(cafile=fake.ca)
+    with Transport(fake.base, context=context, user_agent="test") as minting:
+        path, wider = f"app/installations/{installation}/access_tokens", {"permissions": {"administration": "write"}}
+        assert minting.request("POST", path, headers={"Authorization": ("Bearer ", jwt)}, json=wider).status == 422
+    env = {**os.environ, **GIT_ENV, "GIT_SSL_CAINFO": str(fake.ca), "GIT_TERMINAL_PROMPT": "0"}
+    work = tmp_path / "work"
+    subprocess.run(["git", "clone", "-q", str(tmp_path / "git" / "alpha.git"), str(work)], check=True, env=env)
+    subprocess.run(["git", "-C", str(work), "commit", "-q", "--allow-empty", "-m", "two"], check=True, env=env)
+    port = fake.base.rsplit(":", 1)[1]
+
+    def pushed(token: Secret) -> subprocess.CompletedProcess[str]:
+        url = f"https://x-access-token:{token.reveal()}@127.0.0.1:{port}/{OWNER}/alpha.git"
+        argv = ["git", "-C", str(work), "push", "-q", url, "HEAD:refs/heads/feat"]
+        return subprocess.run(argv, capture_output=True, text=True, env=env, timeout=60, check=False)
+
+    refused, landed = pushed(read.token), pushed(write.token)
+    assert refused.returncode != 0 and "403" in refused.stderr, refused.stderr
+    assert landed.returncode == 0, landed.stderr
+    asked = ((work, "HEAD"), (tmp_path / "git" / "alpha.git", "feat"))
+    head, feat = (_git(env, "-C", str(where), "rev-parse", ref) for where, ref in asked)
+    assert head == feat and head.strip(), (head, feat)
+
+
+def _git(env: Mapping[str, str], *argv: str) -> str:
+    return subprocess.run(["git", *argv], capture_output=True, text=True, env=env, check=False).stdout
+
+
 @pytest.mark.anyio
 async def test_a_mint_gives_its_machine_a_token_that_reaches_only_its_listed_repositories(
     tmp_path: Path, fake: Fake, alpha: Machine, run_job: runs.Job
@@ -269,7 +320,8 @@ async def test_a_mint_gives_its_machine_a_token_that_reaches_only_its_listed_rep
     """The App not installed on the account, or a repository its installation lacks, fails naming it, and gh is given
     nothing. The machine's own list wins over github_projects: gh on it takes a token that reaches alpha and Zeta
     alone, minted at the App's API, the key holder asked for the App's ID and a signature, never the key, and the token
-    and the JWT struck from the job's words. A mint after the list changed reaches the new list alone."""
+    and the JWT struck from the job's words; with no push chosen its push is refused. A mint after the list changed
+    reaches the new list alone, and one after the record gave push may push."""
     keys = Keys({store.GITHUB_APP_ID: APP, store.GITHUB_APP_KEY: fake.key})
     unminted = (
         ({"github_username": "someoneelse"}, "not installed on someoneelse's account"),
@@ -292,16 +344,18 @@ async def test_a_mint_gives_its_machine_a_token_that_reaches_only_its_listed_rep
     assert main._said(f"{first} {keys.signed[-1]}", ran[-1].events.secrets) == f"{MARK} {MARK}"
     said = _events(tmp_path)
     minted = [event["data"] for event in said if event["kind"] == "github.minted"]
-    assert minted == [{"repositories": ["alpha", "Zeta"], "expires": minted[0]["expires"]}]
+    assert minted == [{"repositories": ["alpha", "Zeta"], "push": False, "expires": minted[0]["expires"]}]
+    assert fake.pushes(first, "alpha") == 403
     assert [(event["machine"], event["data"]["outcome"]) for event in said if event["kind"] == "github.delivered"] == [
         (alpha.identity, "took")
     ]
     written = (tmp_path / "jobs" / JOB / jobs.EVENTS).read_text()
     assert first not in written and "ghs_" not in written and "eyJ" not in written
-    later = _machine(run_job, alpha, fake, vm_repos=["fresh"])
+    later = _machine(run_job, alpha, fake, vm_repos=["fresh"], vm_push=True)
     async with _context(tmp_path, keys, machine=alpha.identity) as ctx:
         assert await github_app.Mint(opted=_opted(True), machine=_reaching(later))(ctx) == "succeeded"
     assert _held(alpha) != first and fake.reached(_held(alpha)) == ["fresh"]
+    assert (fake.pushes(_held(alpha), "fresh"), fake.pushes(_held(alpha), "alpha")) == (200, 404)
 
 
 @pytest.mark.anyio
@@ -375,9 +429,10 @@ def test_the_kind_its_grant_its_lock_and_what_it_reads() -> None:
     """The job's table holds the kind; its grant gets the App's ID and signs by its key, never gets the key or puts
     anything, and is opened for the machine named; its lock is a mint's own on that machine, never the machine's, and
     its period leaves a live token after two mints missed and a tick late; its argument is the machine alone; the
-    repositories are the machine's own list, else github_projects, less the excluded, never none; the App's API is a
-    setting of its own no agent may change; the store takes the App's ID and key as GitHub gives them; a mint with no
-    machine reached refuses before anything is read."""
+    repositories are the machine's own list, else github_projects, less the excluded, never none; it pushes only where
+    its record says push, which configure hands it as vm_push; the App's API is a setting of its own no agent may
+    change; the store takes the App's ID and key as GitHub gives them; a mint with no machine reached refuses before
+    anything is read."""
     assert main.WORK[names.MINT_GITHUB] is github_app.mint
     assert names.MINT_GITHUB in names.JOB_KINDS
     allowed = service.GRANTS[names.MINT_GITHUB]
@@ -407,6 +462,12 @@ def test_the_kind_its_grant_its_lock_and_what_it_reads() -> None:
         else:
             with pytest.raises(github.Failed, match=expected):
                 github_app.listed("m", settings)
+    assert [github_app.pushes(given) for given in PUSHES] == [True, False, False, False]
+    host = SimpleNamespace(secrets={}, host_flag="", values={})
+    for pushed in (True, False):
+        held = record.Record(kind="vm", uuid="5b0c1d2e-3f40-4a5b-8c6d-7e8f90a1b2c3", stage="finished", push=pushed)
+        vm = fleet.Target("vm", "alpha", "id", "pve", "pve", 4013, "dev", "192.0.2.51", record=held)
+        assert configure.settings_of(host, vm)["vm_push"] is pushed  # type: ignore[arg-type]
     pem = _key()[0]
     assert store.rule(store.GITHUB_APP_KEY).allows(pem)
     assert store.rule(store.GITHUB_APP_KEY).allows(pem.replace("RSA PRIVATE", "PRIVATE"))
@@ -451,16 +512,23 @@ async def test_nothing_is_signed_or_minted_for_a_machine_off_with_no_list_or_not
                 await github_app.Mint(opted=_opted(True), machine=_reaching(reached))(ctx)  # type: ignore[arg-type]
 
 
+PUSHES = ({"vm_push": True}, {}, {"vm_push": "yes"}, {"vm_push": False})
 TOKEN = "ghs_" + "a" * 36
+READ, WRITE = {"contents": "read", "metadata": "read"}, {"contents": "write", "metadata": "read"}
 ANSWER = {
     "token": TOKEN,
     "expires_at": "2026-12-15T13:00:00Z",
     "repository_selection": "selected",
     "repositories": [{"name": "alpha"}, {"name": "Zeta"}],
+    "permissions": READ,
 }
 NARROWED = (
     ({}, ("alpha", "Zeta")),
     ({"repositories": [{"name": "ALPHA"}, {"name": "zeta"}]}, ("ALPHA", "zeta")),
+    ({"permissions": WRITE}, None),
+    ({"permissions": {"contents": "read"}}, None),
+    ({"permissions": {**READ, "issues": "write"}}, None),
+    ({"permissions": None}, None),
     ({"repository_selection": "all"}, None),
     ({"repositories": [{"name": "alpha"}]}, None),
     ({"repositories": [{"name": "alpha"}, {"name": "Zeta"}, {"name": "secret"}]}, None),
@@ -472,15 +540,19 @@ NARROWED = (
 
 
 def test_an_answer_not_narrowed_to_exactly_the_repositories_asked_is_no_token() -> None:
-    """A mint's answer is a token only where its selection is the repositories asked, exactly, in any case: one wider,
-    narrower or other, or whole, is refused and its token never kept."""
+    """A mint's answer is a token only where its selection is the repositories asked, exactly, in any case, and its
+    permissions those asked, exactly: one wider, narrower or other, or whole, is refused and its token never kept."""
     for over, expected in NARROWED:
         found = narrowed({**ANSWER, **over}, ("alpha", "Zeta"))
         if expected is None:
             assert found is None, over
         else:
             assert found is not None and found.repositories == expected and found.token.reveal() == TOKEN
+            assert found.push is False
     assert narrowed([ANSWER], ("alpha", "Zeta")) is None
+    assert narrowed(ANSWER, ("alpha", "Zeta"), push=True) is None
+    pushing = narrowed({**ANSWER, "permissions": WRITE}, ("alpha", "Zeta"), push=True)
+    assert pushing is not None and pushing.push is True
 
 
 def _settings(fake: Fake) -> github_manifest.Settings:

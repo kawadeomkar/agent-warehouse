@@ -227,6 +227,12 @@ REFUSALS: dict[str, tuple[list[str], int, str]] = {
         "error: --repos gives a VM its list as it is provisioned, which only aw deploy and aw deploy --only provision"
         " do",
     ),
+    "deploy.17-1": (
+        ["deploy", "alpha", "--check", "--push=on"],
+        1,
+        "error: --push is kept in a VM's record as the run provisions it, which only aw deploy and aw deploy --only"
+        " provision do",
+    ),
     "deploy.14-1": (
         ["deploy", "alpha", "--only=provision", "--project=demo"],
         1,

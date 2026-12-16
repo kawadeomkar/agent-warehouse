@@ -13,6 +13,7 @@ import os
 import re
 import urllib.parse
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from types import MappingProxyType
 from typing import Any
 
 from ..secret import Secret
@@ -64,6 +65,8 @@ PEM = re.compile(rf"-----BEGIN {PEM_ARMOR}\n[A-Za-z0-9+/=\n]{{1,16384}}-----END 
 TOKEN = re.compile(r"[!-~]{1,255}")
 EXPIRES = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
 DOTS = (".", "..")
+READ = MappingProxyType({"contents": "read", "metadata": "read"})
+PUSH = MappingProxyType({"contents": "write", "metadata": "read"})
 
 
 class GitHubError(Exception):
@@ -153,12 +156,13 @@ class Listing:
 
 @dataclasses.dataclass(frozen=True)
 class Minted:
-    """A token of a GitHub App's installation as GitHub minted it: the token, its expiry as GitHub wrote it, and the
-    repositories it is narrowed to, by name."""
+    """A token of a GitHub App's installation as GitHub minted it: the token, its expiry as GitHub wrote it, the
+    repositories it is narrowed to, by name, and whether it may push to them (PUSH's permissions, else READ's)."""
 
     token: Secret
     expires: str
     repositories: tuple[str, ...]
+    push: bool = False
 
 
 @dataclasses.dataclass(frozen=True)
@@ -488,11 +492,11 @@ class GitHub:
         path = f"users/{_login(owner)}/installation"
         return self._held(_asked(path), lambda: self._installed(path, jwt))
 
-    def minted(self, jwt: Secret, installation: int, repositories: Sequence[str]) -> Minted:
+    def minted(self, jwt: Secret, installation: int, repositories: Sequence[str], push: bool = False) -> Minted:
         """POST /app/installations/<installation>/access_tokens with a GitHub App's JWT: a token narrowed to
-        repositories, names of the installation's account. Raises Denied, Refused (a 422 for a repository the
-        installation lacks), Malformed for an answer that is not a token narrowed to exactly those; ValueError for no
-        name or one not GitHub's, or an installation that is no ID; TypeError for a JWT not a Secret."""
+        repositories, names of the installation's account, and to PUSH's permissions where push, else READ's. Raises
+        Denied, Refused (a 422 for a repository the installation lacks), Malformed for an answer that is not a token
+        narrowed to exactly those; ValueError for a name not GitHub's, or no ID; TypeError, a JWT not a Secret."""
         if _token(jwt) is None:
             raise TypeError("a JWT is a Secret")
         if not _count(installation) or installation < 1:
@@ -500,7 +504,9 @@ class GitHub:
         if isinstance(repositories, str) or not repositories or not all(_name(name) for name in repositories):
             raise ValueError("a token is narrowed to one repository's name or more, each of GitHub's characters")
         path = f"app/installations/{installation}/access_tokens"
-        return self._held(f"POST /{path}", lambda: self._mint(path, jwt, tuple(repositories)))
+        if not isinstance(push, bool):
+            raise TypeError("push is True or False")
+        return self._held(f"POST /{path}", lambda: self._mint(path, jwt, tuple(repositories), push))
 
     def converted(self, code: Secret, deadline: float = DEADLINE) -> Made:
         """POST /app-manifests/<code>/conversions within deadline seconds, with no credential but the code GitHub's
@@ -531,18 +537,19 @@ class GitHub:
             raise Malformed(f"GitHub answered {_asked(path)} with something that is not an installation")
         return ident
 
-    def _mint(self, path: str, jwt: Secret, repositories: tuple[str, ...]) -> Minted:
+    def _mint(self, path: str, jwt: Secret, repositories: tuple[str, ...], push: bool) -> Minted:
         asked = f"POST /{path}"
-        body = {"repositories": list(repositories)}
+        body = {"repositories": list(repositories), "permissions": dict(PUSH if push else READ)}
         answer = self._transport.request("POST", path, headers=_headers(jwt), json=body, deadline=DEADLINE)
         if answer.status == 401:
             raise Denied(asked)
         if answer.status != MINTED:
             raise Refused(answer.status, _words(answer, jwt), asked)
-        found = narrowed(_json(answer.body), repositories)
+        found = narrowed(_json(answer.body), repositories, push)
         if found is None:
             raise Malformed(
-                f"GitHub answered {asked} with something that is not a token narrowed to those repositories"
+                f"GitHub answered {asked} with something that is not a token narrowed to those repositories and"
+                " permissions"
             )
         return found
 
@@ -564,9 +571,10 @@ def made(found: Any) -> Made | None:
     return Made(ident, slug, Secret(pem), login if isinstance(login, str) and _name(login) else None)
 
 
-def narrowed(found: Any, repositories: Sequence[str]) -> Minted | None:
+def narrowed(found: Any, repositories: Sequence[str], push: bool = False) -> Minted | None:
     """GitHub's answer to a mint as a Minted, where it is a token whose selection is the repositories named, exactly
-    those in any case; None for any other, whose token is never kept."""
+    those in any case, and whose permissions are exactly PUSH's where push, else READ's; None for any other, whose
+    token is never kept."""
     if not isinstance(found, dict) or found.get("repository_selection") != "selected":
         return None
     token, expires, listed = found.get("token"), found.get("expires_at"), found.get("repositories")
@@ -579,4 +587,6 @@ def narrowed(found: Any, repositories: Sequence[str]) -> Minted | None:
         return None
     if {str(name).lower() for name in names} != {name.lower() for name in repositories}:
         return None
-    return Minted(Secret(token), expires, tuple(str(name) for name in names))
+    if found.get("permissions") != dict(PUSH if push else READ):
+        return None
+    return Minted(Secret(token), expires, tuple(str(name) for name in names), push)

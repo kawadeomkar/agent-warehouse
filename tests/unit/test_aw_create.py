@@ -30,7 +30,7 @@ left stopped, and started with --start; a label Proxmox refused at the create gi
 again; a new VM larger than the fake's node refused before anything is sent, and one made where the node's status could
 not be read, said; a size given at the create recorded in capital form, refused for the VM once it exists and kept on a
 repair, which never resizes and refuses a larger disk; --repos given, added to, and refused for a VM that follows the
-setting.
+setting; --push on kept in the record at the create, and off taken back on the VM once it exists.
 
 A clone a run that was lost sent (card G24, experiment 6's T-9): the clone's VMID in the job's record before its call is
 sent, its UPID once it answers; a run killed with SIGKILL before its clone's call answered, and after, its clone slowed
@@ -1842,10 +1842,12 @@ NAMED = ("--set", "github_username=octocat")
 
 def test_a_size_is_given_at_the_create_refused_once_the_vm_exists_and_kept_on_a_repair(made) -> None:
     made.stand_in("one", FIRST)
-    _ok(made.deploy("delta", "--cores", "4", "--memory", "8g", "--disk", "64g", "--repos", "one,two", *NAMED))
+    made_with = ("--repos", "one,two", "--push", "on", *NAMED)
+    _ok(made.deploy("delta", "--cores", "4", "--memory", "8g", "--disk", "64g", *made_with))
     found, config = made.record(FIRST), made.config(FIRST)
-    # Recorded in capital form, whatever was typed.
+    # Recorded in capital form, whatever was typed; --push on kept in its record (L29d).
     assert (found.cores, found.memory, found.disk, found.repositories) == (4, "8G", "64G", ("one", "two"))
+    assert found.push is True
     assert (int(config["cores"]), int(config["memory"]), int(config["balloon"])) == (4, 8192, 8192)
     assert "size=64G" in config["scsi0"]
     # Another size for the VM that exists: refused, that VM failed, nothing written.
@@ -1856,9 +1858,9 @@ def test_a_size_is_given_at_the_create_refused_once_the_vm_exists_and_kept_on_a_
     assert made.writes(sent) == []
     # The size it has is no other.
     _ok(made.deploy("delta", "--cores", "4", "--memory", "8G"))
-    # --repos adds to its own list.
-    _ok(made.deploy("delta", "--repos", "three,one", *NAMED))
-    assert made.record(FIRST).repositories == ("one", "two", "three")
+    # --repos adds to its own list, and --push off takes push back, on the VM that exists.
+    _ok(made.deploy("delta", "--repos", "three,one", "--push", "off", *NAMED))
+    assert (made.record(FIRST).repositories, made.record(FIRST).push) == (("one", "two", "three"), False)
     # A repair sends no part of its size it is not given, and never resizes.
     sent = len(made.sent())
     _ok(made.deploy("delta", "--set", "proxmox_vm_force_update=true"))

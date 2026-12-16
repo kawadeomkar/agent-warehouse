@@ -1184,6 +1184,11 @@ def listed_refusal(
             f"error: --repos gives a new VM its repositories, and {them}: a listed machine's are its repos line in"
             f" machines.yml, so write{lines}"
         )
+    if values.get("push") not in (None, ""):
+        return said(
+            "error: --push is kept in a VM's record in Proxmox, and {them}, which has none: run {line} without it",
+            {"them": them, "line": plain},
+        )
     if values.get("host") not in (None, ""):
         return said(
             "error: --host names the Proxmox host whose VMs a run is against, and {them}, reached at its own address"

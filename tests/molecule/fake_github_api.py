@@ -33,12 +33,18 @@ repository here, answering as GitHub did in experiment X15:
                          issued by now, its end at most ten minutes ahead): 401 for any other
   POST /app/installations/<id>/access_tokens
                          a token of the installation (ghs_), for an hour, narrowed to the
-                         repositories named; 422 for a name the installation does not hold
+                         repositories named and to the permissions asked (the App's own,
+                         contents: write and metadata: read, where none is asked); 422 for a
+                         name the installation does not hold, or a permission beyond the App's
   /installation/repositories
                          the repositories a minted token reaches
+  /<name>/<repo>.git/info/refs?service=git-receive-pack, POST /<name>/<repo>.git/git-receive-pack
+                         git's push over smart HTTP, the token as Basic's password: 401 asking for
+                         one without; git receive-pack on the bare repository in <git_root>
 
-A minted token reaches only its repositories: any other is 404, as GitHub answers, and /user is
-403, an installation's token being no account's.
+A minted token reaches only its repositories: any other is 404, as GitHub answers, on the API and on
+git's push alike, and /user is 403, an installation's token being no account's. Its push is 403
+"Write access to repository not granted." unless it was minted with contents: write.
 
 Given --manifest after --app, with a code and the file of the App's private key, the manifest
 flow that made that App, as X15 met it:
@@ -70,6 +76,7 @@ import base64
 import json
 import secrets
 import ssl
+import subprocess
 import sys
 import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -104,6 +111,11 @@ JWT_LIFE = 600
 NOT_HELD = "There is at least one repository that does not exist or is not accessible to the parent installation."
 SLUG = "agent-warehouse-fake"
 MANIFEST_NEEDS = {"name": str, "url": str, "redirect_url": str, "public": bool, "default_permissions": dict}
+# The permissions of the App X15 made, which a token minted with none asked has.
+GRANTED = {"contents": "write", "metadata": "read"}
+LEVELS = {"read": 1, "write": 2}
+NOT_GRANTED = "The permissions requested are not granted to this installation."
+RECEIVE = "git-receive-pack"
 
 
 def jwt_taken(token):
@@ -172,6 +184,58 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(json.dumps(body).encode())
 
+    def _bytes(self, status, body, kind="text/plain", headers=()):
+        self.send_response(status)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(body)))
+        for name, value in headers:
+            self.send_header(name, value)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _pushed_with(self):
+        """The token a git client sends as Basic's password, or None without one."""
+        auth = self.headers.get("Authorization", "")
+        if not auth.startswith("Basic "):
+            return None
+        try:
+            return base64.b64decode(auth[len("Basic ") :]).decode().partition(":")[2] or None
+        except ValueError:
+            return None
+
+    def _push(self, url, body):
+        """git's push of /<owner>/<repo>.git as GitHub answers it (X15): 401 asking for a token without one; 404 for
+        a repository the token does not reach; 403 for a minted token without contents: write; else git
+        receive-pack's own answer from the bare repository."""
+        owner, _, rest = url.path[1:].partition("/")
+        name, _, tail = rest.partition(".git/")
+        token = self._pushed_with()
+        if token is None or token == "bad-token":
+            self._bytes(401, b"Authentication failed\n", headers=[("WWW-Authenticate", 'Basic realm="GitHub"')])
+            return
+        held = MINTED.get(token)
+        names = {repo["name"] for repo in repos(private_too=True)}
+        live = held is not None and held["expires"] > time.time()
+        if owner != USERNAME or name not in names or (held is not None and (not live or name not in held["names"])):
+            self._bytes(404, b"Repository not found.\n")
+            return
+        if held is not None and held["permissions"].get("contents") != "write":
+            self._bytes(403, b"Write access to repository not granted.\n")
+            return
+        bare = f"{GIT_ROOT}/{name}.git"
+        if tail == "info/refs" and parse_qs(url.query).get("service") == [RECEIVE] and body is None:
+            argv = ["git", "receive-pack", "--stateless-rpc", "--advertise-refs", bare]
+            said = subprocess.run(argv, capture_output=True, check=False)
+            line = f"# service={RECEIVE}\n".encode()
+            advertised = f"{len(line) + 4:04x}".encode() + line + b"0000" + said.stdout
+            self._bytes(200, advertised, f"application/x-{RECEIVE}-advertisement", [("Cache-Control", "no-cache")])
+        elif tail == RECEIVE and body is not None:
+            argv = ["git", "receive-pack", "--stateless-rpc", bare]
+            said = subprocess.run(argv, input=body, capture_output=True, check=False)
+            self._bytes(200, said.stdout, f"application/x-{RECEIVE}-result", [("Cache-Control", "no-cache")])
+        else:
+            self._bytes(404, b"Not Found\n")
+
     def _token(self):
         auth = self.headers.get("Authorization", "")
         return auth[len("Bearer ") :] if auth.startswith("Bearer ") else None
@@ -222,14 +286,20 @@ class Handler(BaseHTTPRequestHandler):
         if named is not None and (not isinstance(named, list) or not all(name in held for name in named)):
             self._send(422, {"message": NOT_HELD})
             return
+        permissions = asked.get("permissions") or GRANTED
+        if not isinstance(permissions, dict) or not all(
+            LEVELS.get(level, 3) <= LEVELS.get(GRANTED.get(kind), 0) for kind, level in permissions.items()
+        ):
+            self._send(422, {"message": NOT_GRANTED})
+            return
         token = "ghs_" + secrets.token_hex(18)
         expires = time.time() + TOKEN_LIFE
         names = list(held) if named is None else list(dict.fromkeys(named))
-        MINTED[token] = {"names": set(names), "expires": expires}
+        MINTED[token] = {"names": set(names), "expires": expires, "permissions": dict(permissions)}
         said = {
             "token": token,
             "expires_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(expires)),
-            "permissions": asked.get("permissions") or {"contents": "write", "metadata": "read"},
+            "permissions": dict(permissions),
             "repository_selection": "all" if named is None else "selected",
         }
         if named is not None:
@@ -295,7 +365,9 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):  # http.server API name
         url = urlparse(self.path)
         self._asked("GET", url)
-        if url.path == f"/users/{USERNAME}":
+        if url.path.endswith(".git/info/refs"):
+            self._push(url, None)
+        elif url.path == f"/users/{USERNAME}":
             self._send(200, ACCOUNT)
         elif url.path == f"/users/{USERNAME}/repos":
             self._page(repos(private_too=False), url)
@@ -354,6 +426,8 @@ class Handler(BaseHTTPRequestHandler):
             self._made(url, body)
         elif MANIFEST is not None and url.path.startswith("/app-manifests/") and url.path.endswith("/conversions"):
             self._converted(url.path[len("/app-manifests/") : -len("/conversions")])
+        elif url.path.endswith(f".git/{RECEIVE}"):
+            self._push(url, body)
         elif url.path != "/credentials/revoke":
             self._send(404, {"message": "Not Found"})
         elif self.headers.get("Authorization"):
