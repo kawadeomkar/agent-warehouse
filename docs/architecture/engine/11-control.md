@@ -865,19 +865,24 @@ key files' rewrite, not at a look-up of the store at each login, so a revoke who
 line until the next write succeeds (`tests/unit/test_control_passkeys.py`).
 
 The fleet's screens, `/` and `/vm/<host>/<name>`, are `page/screens.py` over two templates. Each is served to a
-session's caller alone, and reads the fleet as that caller through `Api.dispatch` of `status`, the operation `status`
-at a client asks, so the page and the terminal read the same newest documents of the status read jobs and admission
-holds for both; and the attention list's items that no document said (the store sealed, a job that failed, a copied
-passkey, a template's repair), undismissed. Opening a screen starts no read: whether a page asks for one is open point
-16, and until it is settled no method of the page's starts `status.read`. Each host's group, and each machine, says
-how long ago its document was read in status's own words (`Read 2 m ago`, `Tried` where its Proxmox host was not
-read), amber past the schedule's period, and nothing is drawn as current: a newer read that failed is said, with
-`aw logs` for it, beside the older documents, and where none ever succeeded its lines are the hosts'. Every value a
-machine or Proxmox supplied is one line of plain text the template engine escapes; a command is offered with Copy
-only where the one check reads it as an `aw` line whole, the `code` line is the printer's, and the link to a machine's
-Remote Control session is the constant list in the Claude app, never a URL a machine printed. A link that holds a value
-is a whole `machine_path(host, name)`, the environment's one maker of such a path, which holds both to their patterns
-and makes each one segment, and the scan refuses any other (`tests/unit/test_control_screens.py`, `tests/unit/test_control_page.py`).
+session's caller alone, and reads the fleet as that caller through `Api.dispatch` of `status`, the operation `status` at
+a client asks, so the page and the terminal read the same newest documents of the status read jobs and admission holds
+for both; and the attention list's items that no document said (the store sealed, a job that failed, a copied passkey, a
+template's repair), undismissed. Opening a screen starts no read: whether a page asks for one is open point 16, and
+until it is settled no method of the page's starts `status.read`. Each host's group, and each machine, says how long ago
+its document was read in status's own words (`Read 2 m ago`, `Tried` where its Proxmox host was not read) beside the
+time itself, amber once the next read is past due (the schedule's period, a tick and a read's longest deadline) or where
+the time is to come, and nothing is drawn as current. Where the newest read did not read a host, its group and its
+machines say so, with that read's own lines of the host from the attention list; a newer read that failed whole is said,
+with `aw logs` for it, beside the older documents, and where none ever succeeded its lines are the hosts'. A VM status
+does not read over SSH has its sign-ins said as not read for its state. Every value a machine or Proxmox supplied is one
+line of plain text the template engine escapes; each next step's command is shown as said, and offered with Copy only
+where the one check reads it as an `aw` line whole and the printer writes it the same, the host given as the host's flag
+as status prints it; the `code` line is the printer's, and the link to a machine's Remote Control session is the
+constant list in the Claude app, drawn where Remote Control runs, never a URL a machine printed. A link that holds a
+value is a whole `machine_path(host, name)`, the environment's one maker of such a path, which holds both to their
+patterns and makes each one segment, and the scan refuses any other (`tests/unit/test_control_screens.py`,
+`tests/unit/test_control_page.py`).
 
 The updater is `lib/claude_vm/control/updater/updater.py`, root's one program the service may ask: systemd hands it each
 connection to the updater's socket (`names.UPDATER_SOCKET`), and it answers only a peer the kernel says runs as the

@@ -3,7 +3,8 @@
 {% block main %}
 <p class="small"><a href="/">Fleet</a></p>
 <header class="ph"><h1>{{ machine.name }}</h1>{% if machine.adopted %}<span class="tag">adopted</span>{% endif %}<span class="pill {{ machine.pill }}">{{ machine.state }}</span></header>
-<p class="sub muted small">On {{ machine.host }}{% if machine.vmid %} · VM {{ machine.vmid }}{% endif %} · <span class="age{% if machine.age.old %} old{% endif %}">{{ machine.age.words }}</span></p>
+<p class="sub muted small">On {{ machine.host }}{% if machine.vmid %} · VM {{ machine.vmid }}{% endif %} · <span class="age{% if machine.age.old %} old{% endif %}" title="job {{ machine.age.job }}">{{ machine.age.words }}</span>{% if machine.age.clock %} <time class="small muted" datetime="{{ machine.age.at }}">{{ machine.age.clock }}</time>{% endif %}</p>
+{% if machine.age.missed %}<p class="warnline">{{ machine.age.missed }}</p>{% endif %}
 {% if machine.warnings or machine.action %}
 <div class="card">
   {% for w in machine.warnings %}<p class="warnline">{{ w.text }}</p>{% endfor %}
@@ -17,7 +18,7 @@
 <details class="sect" open>
   <summary><b>Next steps</b> <span class="muted">{{ (machine.warnings|length) + (machine.steps|length) }}</span></summary>
   {% for step in machine.warnings + machine.steps %}
-  <div class="step"><p>{{ step.text }}</p>{% if step.command %}<div class="cline"><code>{{ step.command }}</code><button class="copy" type="button" data-copy="{{ step.command }}">Copy</button></div>{% endif %}</div>
+  <div class="step"><p>{{ step.text }}</p>{% if step.shown %}<div class="cline"><code>{{ step.shown }}</code>{% if step.command %}<button class="copy" type="button" data-copy="{{ step.command }}">Copy</button>{% endif %}</div>{% endif %}</div>
   {% else %}<p class="muted">None listed.</p>{% endfor %}
 </details>
 <details class="sect" open>
@@ -32,7 +33,7 @@
   <dl class="kv">
     <dt>Host</dt><dd>{{ machine.host }}{% if machine.vmid %} · VM {{ machine.vmid }}{% endif %}</dd>
     {% if machine.size %}<dt>Size</dt><dd>{{ machine.size }}</dd>{% endif %}
-    <dt>Document</dt><dd>{{ machine.age.words }}, by status read job {{ machine.age.job }}</dd>
+    <dt>Document</dt><dd>{{ machine.age.words }}{% if machine.age.clock %}, at {{ machine.age.clock }}{% endif %}, by status read job {{ machine.age.job }}</dd>
   </dl>
 </details>
 {% endblock %}

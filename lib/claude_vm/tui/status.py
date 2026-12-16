@@ -461,6 +461,12 @@ def signins(vm: Part, now: float) -> dict[str, tuple[str, str]]:
     }
 
 
+def remote_control_state(vm: Part, now: float) -> str:
+    """Remote Control's state on a VM, as remote_control says it, or "not read" where its Claude part was not read."""
+    claude = (vm.get("ssh") or {}).get("claude")
+    return remote_control(claude, now)[0] if claude else "not read"
+
+
 def _system_lines(model: Part) -> list[Line]:
     vms, nw, first = _ssh_table(model)
     if not vms:
