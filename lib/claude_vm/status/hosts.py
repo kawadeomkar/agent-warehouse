@@ -36,7 +36,7 @@ from ..proxmox import ssh_config_blocks
 from ..tui import live_region as live
 from ..tui import status as status_view
 from . import model
-from .engine import Display, _color_on
+from .engine import Display, color_on
 from .model import Part, Record
 
 if TYPE_CHECKING:
@@ -86,7 +86,7 @@ class HostsScreen:
         self.lock = threading.RLock()
         drawing = draw and live.can_draw() and not quiet
         more = "⋮ {} more lines, shown when the run ends"
-        self.out = live.Output(self.display, frame=self.frame, live=drawing, color=_color_on(), more=more)
+        self.out = live.Output(self.display, frame=self.frame, live=drawing, color=color_on(), more=more)
         self.color = self.out.color
         if drawing:
             self.out.start()

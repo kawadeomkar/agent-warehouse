@@ -340,10 +340,14 @@ lib/claude_vm/control/            the add-on's, with a control VM only: nothing 
                                   renewal of the owner's GitHub login and its delivery; github_app.py, the GitHub App's
                                   token minted for one machine's repositories (L29); github_manifest.py, the App made by
                                   GitHub's manifest flow, its ID and key kept (L29b); status_read.py, the status read
-                                  job: its work, row, lock, grant and documents (L14); and images.py, the golden image
-                                  built and collected by jobs of their own on the scheduler's rows; install.py, the
-                                  whole install the controller's role applies, as data; keys/main.py, the key holder's
-                                  process on its two sockets; service/kick.py, the kick unit's one call
+                                  job: its work, row, lock, grant and documents (L14), and the operation status, which
+                                  answers a client from them (L21b); and images.py, the golden image built and
+                                  collected by jobs of their own on the scheduler's rows; install.py, the whole install
+                                  the controller's role applies, as data; keys/main.py, the key holder's process on its
+                                  two sockets; service/kick.py, the kick unit's one call; client/, the command line as
+                                  the controller's client (L21): remote.py, a verb asked and followed; transport.py,
+                                  the one ssh connection a call; follow.py, a job followed; state.py, the controller's
+                                  folder; status.py, status drawn from the controller's documents (L21b)
 lib/claude_vm/secret.py           the engine's Secret: a value shown as a mark wherever it is shown, never pickled
                                   or turned into JSON, read only by reveal() in the modules a test names (§16.1)
 
