@@ -365,6 +365,15 @@ def test_a_machine_reached_through_a_proxy_is_reached_only_where_the_proxy_reach
     assert [call["outcome"] for call in alpha.calls()] == ["ran", "refused: its proxy reached no SSH server"]
     forwards = [f"forward {alpha.address}:22 unshared", f"forward {alpha.address}:22"]
     assert [call["outcome"] for call in pve.calls()] == forwards
+    # A SHELL that names no program, as OpenSSH says it: the proxy never started.
+    absent = root / "absent"
+    engine_guard.patch.setenv("SHELL", str(absent))
+    unrun = _stand_in(folder, through)
+    assert unrun.returncode == 255, unrun
+    closed = "Connection closed by UNKNOWN port 65535"
+    assert unrun.stderr.splitlines()[-2:] == [f"{absent}: No such file or directory", closed], unrun
+    assert alpha.calls()[-1]["outcome"] == "refused: its proxy's shell could not be run"
+    assert [call["outcome"] for call in pve.calls()] == forwards
 
 
 def _without(words: list[str], option: str) -> list[str]:

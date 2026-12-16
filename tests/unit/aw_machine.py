@@ -715,17 +715,19 @@ if control is not None:
     log(calls, f"refused: -O {control}")
     said(f"stand-in ssh: -O {control} is not answered: a stand-in master answers check and stop alone", 255)
 # A ProxyCommand other than none, the first given: run as ssh runs one, its %-tokens expanded (%h the address, %p the
-# port, %r the account, %% a %), by /bin/sh with this ssh's environment, its standard error ssh's own, handed on as ssh
-# hands it, so that what the proxy leaves running holds it; ssh goes on only where its standard output begins as an SSH
+# port, %r the account, %% a %), by $SHELL, or /bin/sh where it is unset or empty, as `exec <command>`, with this ssh's
+# environment, its standard error ssh's own, handed on as ssh hands it, so that what the proxy leaves running holds it;
+# a shell that cannot be run is said as ssh says it; ssh goes on only where its standard output begins as an SSH
 # server's does, and otherwise says what ssh says of a proxy that closed before the server spoke.
 proxy = first(options, "proxycommand")
 if proxy is not None and proxy.lower() != "none":
     tokens = {"h": address, "p": port, "r": account, "%": "%"}
     expanded = re.sub(r"%(.)", lambda found: tokens.get(found.group(1), found.group(0)), proxy)
     sys.stderr.flush()
+    shell = os.environ.get("SHELL") or "/bin/sh"
     try:
         through = subprocess.run(
-            [os.environ.get("SHELL") or "/bin/sh", "-c", "exec " + expanded],
+            [shell, "-c", "exec " + expanded],
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             timeout=60,
@@ -733,6 +735,9 @@ if proxy is not None and proxy.lower() != "none":
     except subprocess.TimeoutExpired:
         log(calls, "refused: its proxy said nothing")
         said("Connection timed out during banner exchange\r\nConnection to UNKNOWN port 65535 timed out", 255)
+    except OSError as error:
+        log(calls, "refused: its proxy's shell could not be run")
+        said(f"{shell}: {error.strerror}\r\nConnection closed by UNKNOWN port 65535", 255)
     if not through.stdout.startswith(b"SSH-"):
         log(calls, "refused: its proxy reached no SSH server")
         said("kex_exchange_identification: Connection closed by remote host\r\n"
