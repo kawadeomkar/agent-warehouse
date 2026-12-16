@@ -19,12 +19,13 @@ STREAMS: Final = ("stdout", "stderr")
 @dataclass(frozen=True)
 class Drawing:
     """What a client's view of a job's run is made of: the run's declaration, its title, the host its header names
-    ("" for none) and whether it is a check."""
+    ("" for none), whether it is a check, and when the run began, as its record says (None where it says nothing)."""
 
     declared: Declared
     title: str
     host: str = ""
     check: bool = False
+    started: float | None = None
 
 
 def data(drawing: Drawing) -> dict[str, object]:
@@ -45,6 +46,7 @@ def data(drawing: Drawing) -> dict[str, object]:
         "title": drawing.title,
         "host": drawing.host,
         "check": drawing.check,
+        "started": drawing.started,
     }
 
 
@@ -53,9 +55,11 @@ def read(given: Mapping[str, object]) -> Drawing | None:
     verb, title, host, check, stages = (given.get(name) for name in ("verb", "title", "host", "check", "stages"))
     if not (isinstance(title, str) and isinstance(host, str) and type(check) is bool and isinstance(stages, list)):
         return None
+    started = given.get("started")
+    began = float(started) if isinstance(started, (int, float)) and not isinstance(started, bool) else None
     try:
         made = tuple(_stage(stage) for stage in stages)
-        return Drawing(Declared(str(verb), made), title, host, check)
+        return Drawing(Declared(str(verb), made), title, host, check, began)
     except (TypeError, ValueError, KeyError):
         return None
 

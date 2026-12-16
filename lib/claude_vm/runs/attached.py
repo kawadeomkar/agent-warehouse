@@ -312,6 +312,10 @@ class Context:
         """The children the run started that still run, of that kind or of every kind (runs/children.py)."""
         return children.live(self.job, kind)
 
+    def shielding(self) -> bool:
+        """Whether a shield (shield) is up now: a stop from outside the run waits for it, up to its grace."""
+        return bool(self._ladder.shields)
+
     @contextlib.asynccontextmanager
     async def shield(self, reason: str) -> AsyncGenerator[None]:
         """A phase that cannot be cancelled, such as a deletion already sent: a Ctrl-C that comes during it lets it

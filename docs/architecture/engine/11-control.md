@@ -138,7 +138,7 @@ Jobs are `lib/claude_vm/control/service/jobs.py`. A job-starting call names its 
 exclusively, a host's template shared by a clone and exclusive for a rebuild), and one transaction of the store reads
 the asking device again and refuses it where it is revoked, answers the device's repeat of the call's `request_id` with
 the job already made and refuses one with other arguments (`request.reused`), refuses a conflict at once with the
-holder's job and the resource it holds (`lock.held`), and writes the job, its lock rows and its audit row, all of them
+holder's job, its kind and the resource it holds (`lock.held`), and writes the job, its lock rows and its audit row, all of them
 or none: so there is no lock order, no queue and no deadlock, and a partial unique index on a resource held exclusively
 refuses a second holder in the store itself. `validate_only` returns the locks, the refusals from live state and the
 stages, and writes nothing.
@@ -267,18 +267,29 @@ enrols the editor device and keeps its machines are later cards'.
 **The base's verbs as jobs.** `deploy` is a kind of job (`names.DEPLOY`, `lib/claude_vm/control/job/verbs.py`) that runs
 the base's own engine, never a copy of it: `engine/deploy.py`'s `parsed`, `asked_of` and `walk`, the reading and the
 links a computer runs, on the host the job's reach opens for the run with the run's `--set` words (`Reach.opened`), the
-engine's run it works under registered with the job, so a stop asked of the job is the run's cancel. The service names
-the host at the ask (`hosted`): the one `--host` gives, else the fleet's one host, refused `deploy.unhosted` where it
-holds several and `deploy.unopened` where it holds none; the job holds that host's base template, shared as a clone
-holds it and exclusive for `--only template`, and each VM it names exclusively (`vm:<host>/<name>`, `-` and `_` alike),
-and its grant is that host's: its change token, every value of the vault a deploy reads, and the fleet key's signatures
-through the relay; nothing else of the key holder's. Its first event, `run.declared`, carries the run's declared stages,
-title and check (`control/job/drawn.py`); each line the run says on standard output or error is a `run.said` event of
-its stream, and the run's own events follow, its end with its exit status. The client draws them with `runs/live.py`'s
-view as the run is drawn at a computer and exits with that status, so a deploy says, draws and exits at a client what it
-does at a computer, its refusals before the run among them; a job that declares nothing is drawn as `-v` draws a run, a
-line an event. A `lock.held` on a host's base template is said as the golden image's build on that host holding it,
-which ends by itself. Under the GitHub App's opt-in, a job asked with `--repos` refuses a VM the fleet holds by the time
+engine's run it works under registered with the job. A stop asked of the job is the run's cancel, and the job's ladder
+waits, up to its grace, while the run holds a shield (`runs/attached.py`'s `Context.shield`: a clone or a deletion
+already sent), as a computer's first Ctrl-C does. An agent's job (the service writes `agent` into its inputs, beside an
+approval's) runs as an agents' server's run does (starter `mcp`), so a VM it makes is marked as an agent's. The service
+names the host at the ask (`hosted`): the one `--host` gives, else the fleet's one host, refused `deploy.unhosted` where
+it holds several and `deploy.unopened` where it holds none, and says `many` where the fleet holds several, so the run's
+header and summary name the host as at a computer. The job takes the base's locks (`runs/lock_sets.py`) under names of
+the host's: its VMs (`vms:<host>`) exclusively where it names none and for `--only template`, else shared beside each
+VM it names, exclusively (`vm:<host>/<name>`, case, `-` and `_` alike); the host's base template, shared as a clone
+holds it and exclusive for `--only template`; and a `--check`, as the base's dry run, nothing. Its grant is that host's:
+its change token and every value of the vault a deploy reads, never the Tailscale API's credentials, which only a
+release reads; nothing else of the key holder's. A `--set` of a setting that chooses where the vault sends a secret
+(`verbs.py`'s `ROUTED`: the repositories' listing server, Tailscale's login server and join flags, and the certificates
+trusted) is refused there, and an agent's job takes by `--set` only the settings an agent may change
+(`mcp/confirm.py`'s `ALLOWED`). Its first event, `run.declared`, carries the run's declared stages, title, host, check
+and start (`control/job/drawn.py`); each line the run says on standard output or error is a `run.said` event of its
+stream, and the run's own events follow, its end with its exit status. The client draws them with `runs/live.py`'s view
+as the run is drawn at a computer and exits with that status, drawing nothing after it, so a deploy says, draws and
+exits at a client what `deploy` does at a computer with no terminal, its refusals before the run among them (a refused
+opening of the host said as one, though before any view, where a computer has drawn its summary); a job that declares
+nothing is drawn as `-v` draws a run, a line an event. A `lock.held` on a host's base template is said as the golden
+image's build on that host holding it, which ends by itself, where the holder is one, and else as a run of the holder's
+kind. Under the GitHub App's opt-in, a job asked with `--repos` refuses a VM the fleet holds by the time
 it runs, unless the approval that admitted it named that VM (the job's `approved` machines, from its inputs), since a
 first list was admitted on a fleet read at the ask. Until the controller's fleet opens a host for a job (L46a) the kind
 fails saying no host is opened (`tests/unit/test_control_verbs.py`).

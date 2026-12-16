@@ -40,11 +40,11 @@ async def _echo(arguments: Mapping[str, object], caller: api.Caller) -> object:
 
 
 async def _locked(arguments: Mapping[str, object], caller: api.Caller) -> object:
-    raise api.Refused("lock.held", holder=HOLDER, resource=RESOURCE)
+    raise api.Refused("lock.held", holder=HOLDER, resource=RESOURCE, kind="deploy")
 
 
 async def _lying(arguments: Mapping[str, object], caller: api.Caller) -> object:
-    raise api.Refused("lock.held", holder=HOLDER, resource=RESOURCE, said=SECRET)
+    raise api.Refused("lock.held", holder=HOLDER, resource=RESOURCE, kind="deploy", said=SECRET)
 
 
 async def _factless(arguments: Mapping[str, object], caller: api.Caller) -> object:
@@ -156,7 +156,7 @@ async def test_each_refusal_is_a_code_of_the_table_said_by_the_table(line: bytes
     assert isinstance(error, dict)
     assert error["data"]["code"] == code
     assert code in served.errors
-    facts = {"holder": HOLDER, "resource": RESOURCE} if code == "lock.held" else {}
+    facts = {"holder": HOLDER, "resource": RESOURCE, "kind": "deploy"} if code == "lock.held" else {}
     assert error == served.error(code, facts)
 
 
