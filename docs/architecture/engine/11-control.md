@@ -403,16 +403,24 @@ answer is lost or another's, it keeps the key and says where, and how to revoke 
 at a computer whose fleet names no controller, makes the control VM (`names.CONTROL_VM` unless `--name`) on the current
 host's `proxmox_node`, a full clone of the base template (`proxmox_template_vmid`, refused unless it is a template), in
 no pool, so that no verb of the fleet's ever counts, changes or destroys it (`pve/outside.py`'s calls, [§16.5](5-pve.md#165-pve--the-typed-proxmox-client-and-the-one-table-of-privileges)). Its
-values are held to their forms before anything is asked; a run without a terminal asks nothing. Under the fleet's lock
-the administrator logs in as `init` asks one (`engine/init_api.py`'s `_signed_in`), the plan is said with the VMID it
-takes, and only a `yes` goes on. Each step reads what is there first, so a run that stopped anywhere is run again: the
-VMID is filed in the client's state folder (`bootstrap.json`, 0600, in `controller/`, 0700) before the clone, and a run
-again takes it, refusing where it holds another VM, a template or a pool's member; the configuration is written only
-where it lacks the plan's (the static `ipconfig0`, so no DHCP answer re-points it, `nameserver`, the bootstrap account
-`names.BOOTSTRAP` with a key made here, `onboot`, `protection`, the guest agent, `backup=0` on its disk, since a backup
-would carry the store, and a `tpmstate0` volume on `proxmox_storage` unless `--no-tpm`); it is started where it does
-not run; its agent is pinged every 2 s for 300 s at most; and its ed25519 host key is read through the agent
-(`/etc/ssh/ssh_host_ed25519_key.pub`) and pinned in the state folder's `known_hosts` by its address, another key there
+values are held to their forms before anything is asked (an IPv4 address, a name Proxmox takes); a run without a
+terminal asks nothing, and `control` offers no `--detach`. Under the fleet's lock the administrator logs in as `init`
+asks one (`engine/init_api.py`'s `signed_in`, its refusal said), its privileges are checked on `/` against
+`CONTROL_CALLS`, the plan is said with the VMID it takes, and only a `yes` goes on. Each step reads what is there
+first, so a run that stopped anywhere is run again, and each is said as it is done: after the `yes` and before the
+clone, the VMID and the plan (its name, node, address, gateway, name server and TPM) are filed in the client's state
+folder (`bootstrap.json`, 0600, in `controller/`, 0700), and a run again giving another plan is refused before anything
+is written. A run again judges the VM at that VMID by its own configuration, never the listing's lagging name: a
+clone's lock is a clone under way, waited out as `create` waits ([§16.4](4-engine.md#164-engine--the-workflows-one-module-a-verb)), and a VM there that is
+another, a template or a pool's member is refused, the record kept. The configuration is written only where it lacks
+the plan's (the static `ipconfig0`, so no DHCP answer re-points it, `nameserver`, the bootstrap account
+`names.BOOTSTRAP` with a key made here, `onboot`, `protection`, the guest agent, `backup=0` on every disk, since a
+backup would carry the store, a `tpmstate0` volume on `proxmox_storage` unless `--no-tpm`, and `SIZE`'s cores and
+memory, X17's trial size of 2 cores and 4 GiB, where it has fewer); its disk `proxmox_vm_disk` is grown to `SIZE`'s
+16 GiB before its first start; it is started where it does not run; cloud-init's
+`/var/lib/cloud/instance/boot-finished` is read through the agent every 2 s for 300 s at most; and only then is its
+ed25519 host key read through the agent (`/etc/ssh/ssh_host_ed25519_key.pub`) and pinned in the state folder's
+`known_hosts` by its address, another key there
 refused. The administrator's credential - the password, the one-time code, the ticket and its CSRF value - is held in
 memory for the run alone: nothing written to the control VM's configuration, which cloud-init hands it, nor to the state
 folder holds it (`tests/unit/test_control_bootstrap.py`). The controller's install from its release's signed tag, and

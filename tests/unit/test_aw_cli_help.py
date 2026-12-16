@@ -159,7 +159,7 @@ def test_help_of_a_verb_shows_its_usage_doc_options_and_words_in_the_table_s_ord
     assert (helps.OPTIONS in lines) is bool(options) and (helps.WORDS in lines) is bool(words)
     detach = helps.shown(checks.DETACH_FLAG)
     detached = [row for row in rows if row.lstrip().startswith(f"{detach} ")]
-    assert detached == (rows[len(shown) - 1 : len(shown)] if verb.changes else []), name
+    assert detached == (rows[len(shown) - 1 : len(shown)] if verb.changes and verb.detach else []), name
 
 
 @pytest.mark.parametrize("name", list(VERBS))

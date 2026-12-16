@@ -21,7 +21,7 @@ from ..text import one_line
 from . import access
 from . import init as engine_init
 
-__all__ = ["RENEW_AFTER", "offer"]
+__all__ = ["RENEW_AFTER", "Login", "offer", "signed_in"]
 
 # §16.4
 RENEW_AFTER = 3600.0
@@ -48,7 +48,7 @@ NEEDED = tuple(sorted({call.privilege for call in privileges.ACCESS_CALLS if isi
 
 
 @dataclasses.dataclass
-class _Login:
+class Login:
     """The administrator's client, who it is, and when its ticket was given (None for a token, which lasts)."""
 
     admin: Any
@@ -140,11 +140,12 @@ async def _logged_in(*args: Any) -> Any:
         raise
 
 
-async def _signed_in(
+async def signed_in(
     asking: engine_init._Asking, url: str, pinned: pin.Pin, through: str | None, address: str
-) -> _Login | None:
+) -> Login | None:
     """The administrator's client: a session its login gave, the one-time code asked where its realm asks one, or its
-    token; None where a question was left. Refused, nothing made, where Proxmox does not take the login."""
+    token; None where a question was left. Refused (init's, its sentence said), nothing made, where Proxmox does not
+    take the login. init's and control's (control/bootstrap.py, card L18)."""
     from ..pve.access import Administrator, CodeNeeded
     from ..pve.answers import ProxmoxError
     from ..pve.client import Token
@@ -155,7 +156,7 @@ async def _signed_in(
         return None
     if "!" in who:
         secret = await _hidden(asking, TOKEN_SECRET, lambda typed: engine_init._kind_of(typed, "uuid"))
-        return None if secret is None else _Login(Administrator(url, pinned, Token(who, secret), through), who, None)
+        return None if secret is None else Login(Administrator(url, pinned, Token(who, secret), through), who, None)
     password = await _hidden(asking, PASSWORD, lambda typed: typed)
     code = None
     while password is not None:
@@ -169,7 +170,7 @@ async def _signed_in(
         except (ProxmoxError, TransportError) as error:
             sentence = one_line(str(error), 300)
             raise engine_init.Refused(f"{sentence}: nothing was made on {address}, and nothing was written") from None
-        return _Login(admin, who, time.monotonic())
+        return Login(admin, who, time.monotonic())
     return None
 
 
@@ -542,7 +543,7 @@ async def offer(
                     "proxmox_template_custom names a template of your own, which the access script looks up on the"
                     f" host: init makes nothing on {typed.address} through the API. {by_hand[:1].upper()}{by_hand[1:]}."
                 )
-            login = await _signed_in(asking, url, pinned, through, typed.address)
+            login = await signed_in(asking, url, pinned, through, typed.address)
             return await _offered(
                 asking,
                 found,
@@ -571,7 +572,7 @@ async def _offered(
     found: engine_init._Set,
     typed: engine_init.Given,
     held: Secret | None,
-    login: _Login | None,
+    login: Login | None,
     *,
     home: Any,
     environ: Mapping[str, str],
