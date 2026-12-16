@@ -160,18 +160,21 @@ alone may open and which makes one instance of the job's template a connection, 
 account with no state directory of its own, the jobs' state folder out of its reach by path (`InaccessiblePaths=`). A
 job's short-lived files never touch a disk: its runtime directory (`names.JOBS_RUN` and the instance, 0700, the job's
 account's), on `/run`'s tmpfs, made at the unit's start and removed at its end however the job ended, a SIGKILL
-included, is its home (`HOME`, every child's), its temporary directory (`TMPDIR`, every child's, and `tempfile`'s
-while its work runs, so a base run's directory, the layer-1 child's generated files, is made there with no change to the
-base's `mkdtemp`) and Ansible's remote temporary folder; it holds the file for systemd's result too, and nothing that
-must outlive the job, which is in the job's folder (its record, its events). Its shared connections alone stay in its
-private `/tmp` (`/tmp/cp`, short enough for a 32-character VM user, never in the run's directory), which no other job
-sees. The controller's role refuses a machine whose `/run` is no tmpfs, naming what it is. Every job runs as the one
-account, and `ProtectSystem=strict` leaves `/run` writable and `PrivateDevices=` the machine's `/dev/shm`, so `/run` is
-read-only in each unit (`ReadOnlyPaths=`) but for its own runtime directory; every other job's is out of its sight, an
-empty tmpfs over the jobs' runtime folder with its own bound back (`TemporaryFileSystem=`, `BindPaths=`), since the one
-account would read them; its `/dev/shm` is its own (`TemporaryFileSystem=`); and `PrivateUsers=yes` gives each unit a
-user namespace of its own, across which the kernel
-refuses one job's descriptors (`/proc/<pid>/fd/<n>`), `root` and `environ`, and those of its children, to another, its
+included, is its home (`HOME`) and its temporary directory (`TMPDIR`), each of them every child `Context.start`
+starts too, and `tempfile`'s while its work runs, so a base run's directory, the layer-1 child's generated files and
+Ansible's `local_tmp`, is made there with no change to the base's `mkdtemp`; it holds the file for systemd's result
+too, and nothing that must outlive the job, which is in the job's folder (its record, its events). Its shared
+connections alone stay in its private `/tmp` (`/tmp/cp`, short enough for a 32-character VM user, never in the run's
+directory), which no other job sees. The controller's role refuses a machine whose `/run` lies on no tmpfs (`findmnt
+--target`), naming what it is. Nor does a job's memory reach a disk another way: its unit keeps no core of it or of
+its children (`LimitCORE=0`, and `CoredumpFilter=0` for a core handler that ignores the limit) and gives it no swap
+(`MemorySwapMax=0`); a cap on the jobs' slice, which bounds their share of `/run`, is L16's sizing. Every job runs as
+the one account, and `ProtectSystem=strict` leaves `/run` writable and `PrivateDevices=` the machine's `/dev/shm`, so
+`/run` is read-only in each unit (`ReadOnlyPaths=`) but for its own runtime directory; every other job's is out of its
+sight, an empty tmpfs over the jobs' runtime folder with its own bound back (`TemporaryFileSystem=`, `BindPaths=`),
+since the one account would read them; its `/dev/shm` is its own (`TemporaryFileSystem=`); and `PrivateUsers=yes` gives
+each unit a user namespace of its own, across which the kernel refuses one job's descriptors (`/proc/<pid>/fd/<n>`),
+`root` and `environ`, and those of its children, to another, its
 private `/tmp` and its masters there included. It does not refuse a signal: the kernel lets one through wherever the
 sender's uid is the target's, so one job can signal another, and a job stopped by another's SIGTERM reads as one systemd
 stopped. A uid a job (`DynamicUser=`) or `PrivatePIDs=`, from systemd 257, is L17's. Inside it every account but root

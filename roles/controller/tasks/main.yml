@@ -10,7 +10,7 @@
 
 - name: Read the file system /run is on
   ansible.builtin.command:
-    argv: [findmnt, -n, -o, FSTYPE, /run]
+    argv: [findmnt, -n, -o, FSTYPE, --target, /run]
   register: controller_run_said
   changed_when: false
   check_mode: false

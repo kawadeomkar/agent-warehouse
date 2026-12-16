@@ -1,8 +1,9 @@
 """The job scenario's unit program: the card's own main.main, its kinds' work the scenario's three (driver.py installs
 it as the unit's ExecStart= by a drop-in). `hold` makes a file in its /dev/shm and a run's directory in its temporary
-directory, starts a child, says the child's pid, its temporary directory and its HOME in its `held` event and waits for
-its stop; `attack` tries the folder of the job named in its arguments by every road a job has to it, and that job's
-runtime directory, child, /dev/shm and /run/lock, each said in one `probe` event of its own folder, and then succeeds;
+directory, starts a child, says the child's pid, its temporary directory, its HOME and what a core of it or its child
+would keep in its `held` event and waits for its stop; `attack` tries the folder of the job named in its arguments by
+every road a job has to it, and that job's runtime directory, child, /dev/shm and /run/lock, each said in one `probe`
+event of its own folder, and then succeeds;
 `killed` writes a file in its temporary directory and ends itself with SIGKILL (L45).
 """
 
@@ -11,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import errno
 import os
+import resource
 import signal
 import sys
 import tempfile
@@ -42,6 +44,8 @@ async def hold(context: main.Context) -> str:
     made = tempfile.mkdtemp(prefix=RUN)
     child = await context.start(["sleep", str(HOLD)])
     told = {"made": made, "tmpdir": tempfile.gettempdir(), "home": os.environ.get("HOME", "")}
+    filters = [Path(f"/proc/{pid}/coredump_filter").read_text().strip() for pid in ("self", child.pid)]
+    told |= {"core": [*filters, *resource.getrlimit(resource.RLIMIT_CORE)]}
     context.emit("held", None, "", child=child.pid, **shared, **told)
     await asyncio.sleep(HOLD)
     return "succeeded"

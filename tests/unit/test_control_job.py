@@ -584,7 +584,10 @@ def test_the_units_run_the_job_under_its_account_with_the_mixed_kill_and_a_stop_
         f"BindPaths={units.RUN}",
         f"Environment=HOME={units.RUN}",
         f"Environment=TMPDIR={units.RUN}",
-        f"Environment=ANSIBLE_REMOTE_TMP={units.RUN}",
+        # no core and no swap holds a job's memory on a disk (review 533's 4 and 5)
+        "LimitCORE=0",
+        "CoredumpFilter=0",
+        "MemorySwapMax=0",
         f"ExecStart=/opt/agent-warehouse/current/.venv/bin/python -I -m {units.MAIN} --unit %n",
         f"ExecStopPost=/opt/agent-warehouse/current/.venv/bin/python -I -m {units.EXIT}",
     }
@@ -600,6 +603,8 @@ def test_the_units_run_the_job_under_its_account_with_the_mixed_kill_and_a_stop_
     assert names.JOB != names.SERVICE and not any(line.startswith("StateDirectory=") for line in service)
     # no job writes the jobs' folder but through the descriptor of its own the service hands it (review 474 A)
     assert not any(line.startswith("ReadWritePaths=") for line in service)
+    # remote_tmp is a folder on the managed machine, never the controller's runtime directory (review 533's 2)
+    assert not any("ANSIBLE_REMOTE_TMP" in line for line in service)
     assert [line for line in service if line.startswith("BindPaths=")] == [f"BindPaths={units.RUN}"]
 
 

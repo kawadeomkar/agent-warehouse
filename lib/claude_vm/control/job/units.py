@@ -46,6 +46,9 @@ SANDBOX: Final = (
     "SystemCallFilter=@system-service",
     "CapabilityBoundingSet=",
     "UMask=0077",
+    "LimitCORE=0",
+    "CoredumpFilter=0",
+    "MemorySwapMax=0",
 )
 PRIVATE_PIDS: Final = ("PrivatePIDs=yes",)
 PRIVATE_PIDS_FROM: Final = 257
@@ -91,7 +94,6 @@ def units(python: str, private_pids: bool = False) -> Mapping[str, str]:
         f"TemporaryFileSystem={SHM}\n"
         f"Environment=HOME={RUN}\n"
         f"Environment=TMPDIR={RUN}\n"
-        f"Environment=ANSIBLE_REMOTE_TMP={RUN}\n"
         f"Environment=SSH_AUTH_SOCK={names.in_unit(names.AGENT_SOCKET)}\n"
         f"TimeoutStartSec={START}\n"
         f"RuntimeMaxSec={RUNTIME}\n"

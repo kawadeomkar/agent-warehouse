@@ -470,7 +470,7 @@ def plan(
     applies, as plain data. Refused where /run is on run, a file system other than a tmpfs."""
     if run != RUN_FILESYSTEM:
         raise Refused(
-            f"/run on this machine is {run or 'no file system findmnt names'}, not a {RUN_FILESYSTEM}: a job's "
+            f"/run on this machine lies on {run}, not a {RUN_FILESYSTEM}: a job's "
             f"short-lived files live in its unit's runtime directory under /run, and would reach a disk. Mount /run as "
             f"a {RUN_FILESYSTEM}, as systemd does by default, then install again."
         )

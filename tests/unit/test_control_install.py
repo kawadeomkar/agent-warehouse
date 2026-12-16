@@ -11,6 +11,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import socket
 import subprocess
 import sys
@@ -242,15 +243,25 @@ def test_the_role_reads_every_part_of_the_plan_through_its_lookup() -> None:
     assert set(spec["argument_specs"]["main"]["options"]) == {f"controller_{each}" for each in given}
 
 
-def test_the_install_is_refused_where_run_is_no_tmpfs_naming_what_it_is() -> None:
+def test_the_install_is_refused_where_run_is_no_tmpfs_naming_what_it_is(tmp_path: Path) -> None:
     """L45: a job's short-lived files are in its unit's runtime directory under /run, which must never be a disk; the
-    role reads /run's file system before its plan, which names it in its refusal."""
+    role reads the file system /run lies on before its plan, which names it in its refusal, a /run that is no mount
+    point of its own included (review 533's 1: findmnt without --target prints nothing there and fails)."""
     assert install.plan(RELEASE, NAME, "vmbr1", run="tmpfs") == install.plan(RELEASE, NAME, "vmbr1")
-    for found, said in (("ext4", "/run on this machine is ext4, not a tmpfs"), ("", "no file system findmnt names")):
-        with pytest.raises(install.Refused, match=said):
-            install.plan(RELEASE, NAME, "vmbr1", run=found)
+    with pytest.raises(install.Refused, match="/run on this machine lies on ext4, not a tmpfs"):
+        install.plan(RELEASE, NAME, "vmbr1", run="ext4")
     read = _tasks()["Read the file system /run is on"]
-    assert read["ansible.builtin.command"]["argv"] == ["findmnt", "-n", "-o", "FSTYPE", "/run"]
+    argv = read["ansible.builtin.command"]["argv"]
+    assert argv == ["findmnt", "-n", "-o", "FSTYPE", "--target", "/run"]
+    if sys.platform == "linux" and shutil.which("findmnt"):
+        plain = tmp_path / "run"
+        plain.mkdir()
+        done = subprocess.run([*argv[:-1], str(plain)], capture_output=True, text=True, timeout=30, check=False)
+        found = done.stdout.strip()
+        assert (done.returncode, bool(found)) == (0, True)
+        if found != install.RUN_FILESYSTEM:
+            with pytest.raises(install.Refused, match=f"lies on {found}, not a tmpfs"):
+                install.plan(RELEASE, NAME, "vmbr1", run=found)
     assert (read["register"], read["changed_when"], read["check_mode"]) == ("controller_run_said", False, False)
     made = _tasks()["Make the install's plan from the release's names"]["ansible.builtin.set_fact"]["controller_plan"]
     assert "run=controller_run_said.stdout)" in made

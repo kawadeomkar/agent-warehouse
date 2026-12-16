@@ -49,6 +49,8 @@ TRIED = (
 # another job's /dev/shm and runtime directory are not seen at all
 UNSEEN = {"shm_other": "ENOENT", "runtime_read": "ENOENT", "runtime_create": "ENOENT"}
 GONE = 'for i in $(seq 50); do [ -z "$(ls -A {run})" ] && break; sleep 0.2; done; ls -lAn {run} 2>/dev/null || true'
+# coredump_filter with no mapping kept, the job's and its child's, beside RLIMIT_CORE's 0 (review 533's 4)
+CORE_NONE = "00000000"
 FOLDER = {jobs.INPUTS, starter.UNIT, runs.RECORD, jobs.EVENTS}
 
 
@@ -188,6 +190,8 @@ def verify(container: str) -> dict[str, object]:
     told = held[0] if len(held) == 1 and isinstance(held[0], dict) else {}
     if (told.get("tmpdir"), told.get("home"), str(told.get("made")).rpartition("/")[0]) != (own, own, own):
         failed.append(f"the holder's temporary directory, home and run's directory are not {own}: {told}")
+    if told.get("core") != [CORE_NONE, CORE_NONE, 0, 0]:
+        failed.append(f"the holder's core would keep its memory or its child's: {told.get('core')}")
     tried = _json(container, f"{trier}/{runs.RECORD}")
     if tried.get("outcome") != "succeeded":
         failed.append(f"the trier's record: {tried}")

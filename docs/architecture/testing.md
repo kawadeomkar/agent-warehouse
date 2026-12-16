@@ -714,8 +714,9 @@ exactly where anything it writes differs from what is there (a copy, a unit, the
 `verify.yml` runs `molecule/job/service.py` as the service's account: it makes each job's folder as the jobs' hook makes
 one and starts it through `starter.Units`, first a job that holds until its stop, with a child of its own, a file in
 its `/dev/shm` and a run's directory made by `tempfile`, whose runtime directory the service reads while it runs (0700,
-the jobs' account's, on a tmpfs, and the holder's `TMPDIR`, `HOME` and the run directory's parent), then one that tries
-the holder's folder by every road a job has to it, through `..` from its own
+the jobs' account's, on a tmpfs, and the holder's `TMPDIR`, `HOME` and the run directory's parent; a core of the holder
+or its child keeps no memory), then one that tries the holder's folder by every road a job has to it, through `..` from
+its own
 descriptor (list, append, create, replace, rename and remove, and the same through an `O_PATH` open of `..`), through
 the holder's `/proc/<pid>/fd`, through the holder's runtime directory (read and written, and not seen), through the
 holder's child's `/proc/<pid>/root` and `environ` (which only `PrivateUsers=` refuses), through the holder's `/dev/shm`
@@ -729,8 +730,9 @@ ended as cancelled by the scenario and the trier's as succeeded and the killed j
 killed job's folders hold their inputs, the starter's `unit.json`, the record and the events alone, the jobs' folder
 what it held, and no runtime directory is left. A job that refuses its start in its unit (review 481's first finding), a
 jobs' folder its group can search (its second), a job left dumpable, `PrivateUsers=` dropped, `/run` or `/dev/shm` left
-shared, another job's runtime directory in sight, a job's `HOME` off its runtime directory, a runtime directory kept
-after its unit, inputs of the job's own account taken, or a service outside the jobs' group fails it.
+shared, another job's runtime directory in sight, a job's `HOME` off its runtime directory, a core that keeps a job's
+memory, a runtime directory kept after its unit, inputs of the job's own account taken, or a service outside the jobs'
+group fails it.
 
 The `controller` scenario converges the add-on's role, `roles/controller/`, on a container that boots systemd. Its
 prepare lays a release there with `molecule/controller/driver.py`: this checkout's interpreter as the release's
