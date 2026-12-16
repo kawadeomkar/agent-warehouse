@@ -1,6 +1,6 @@
 """A client's state folder, `controller/` in the fleet's state folder: `controller.json` names the controller, its
 address and this computer's device; `key` is the device's private key and `known_hosts` the controller's pinned host
-key; `editor_key` is the editor device's key, and `agents/<device>/` an agent device's own folder of the same four.
+key; `editor_key` is the editor device's key, and `agents/<device>/` an agent device's own folder of the same three.
 The folder is the account's alone, and is read only where the fleet's record names that controller (§16.11)."""
 
 from __future__ import annotations

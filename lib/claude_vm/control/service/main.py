@@ -393,7 +393,7 @@ def parts(
     if ungranted:
         raise Refused(f"No grant is given for {', '.join(ungranted)}, which an operation starts.")
     writer = keyfiles.Keyfiles(opened, send or keyfiles.written, read.editors, functools.partial(_left, trail))
-    acting = controller.Controller(opened, approving, trail.job, writer, keys.push, name)
+    acting = controller.Controller(opened, approving, trail.job, writer, keys.push, name, fault=_fault("key holder"))
     operations = (
         made.follower(),
         made.canceller(cancel),
