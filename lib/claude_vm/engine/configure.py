@@ -938,7 +938,7 @@ class Configuring:
                     break
                 why = getattr(result, "said", "") or "it did not answer"
             held = (reached.known_hosts or runner.KNOWN_HOSTS, self.key)
-            way = rekey_way(self.name) if self.target.kind == fleet.MACHINE else ""
+            way = rekey_way(self.name) if runner.LISTED_IDENTITY.fullmatch(str(self.key)) else ""
             if told := runner.ended_at_once(self.name, self.target.address, why, held, way):
                 raise Failed(told + ".")
             if time.monotonic() > end:
