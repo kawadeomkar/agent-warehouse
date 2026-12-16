@@ -866,7 +866,15 @@ which is refused whatever was asked, its question `refused` and its way out `con
 which would undo that machine's hand-over (J15's row). At a client, a machine still on its list whose marker says
 `none` is refused (the run is the controller's, which refuses it as `names-none`) with `control` run again as its way
 out, and its typed name is the hand-over of that one machine, as any adopt at a client. A computer that never learnt
-of the controller still changes a machine the hand-over did not reach: nothing it holds can know (point 10). A marker's row for a party is its `Relation`, experiment M-3's
+of the controller still changes a machine the hand-over did not reach: nothing it holds can know (point 10). `Party`
+carries the record's retire under way too (card J16): the controller it retires (`retiring`) and the machines still to
+finish (`to_finish`). A machine a computer's retire has still to finish (`finishing`: on its list, its marker this
+fleet's naming that controller) is taken by its typed name alone, an adopt whose sentence says the retired controller's
+key lines go with it; a `y`, `--adopt`, a plain run and an agent's tool refuse it with both values, its question the
+typed name, and its way out the retire run again (`RETIRE`, through the printer as `CONTROL` is) or the typed name
+(point 18); every other cell is J6's, a machine on the list whose marker already says `none` changed and one off it
+that names the retired controller the stale computer's typed name.
+A marker's row for a party is its `Relation`, experiment M-3's
 (`names-controller`, `names-none`, `names-other`, `other-fleet-controller` and the rest); a client's outcome is a
 computer's rule (`COVERS`), a stale party's way out of a marker that names a controller its record does not is the
 machine's typed name, and the controller adopts nothing: every cell but an exact match is refused there, its question
@@ -970,7 +978,13 @@ default no. A `y` takes them out of every file `sshd` reads for the account (`ke
 with the name typed, through the listing's files), each file's count said; anything else keeps them, said with the
 login with `sudo` that controller keeps and `--remove-key`'s line. A listing that fails is said the same way; neither
 fails the run, whose take stands.
-`tests/unit/test_aw_controller_lines.py` holds it, with the release's own lines.
+`tests/unit/test_aw_controller_lines.py` holds it, with the release's own lines. Before that offer, where the marker
+named a controller the record keeps as retired (a machine its retire had still to finish, card J16), `_retired` takes
+that controller's lines out unasked: the record's own key, by J17's `keylines.remove` from every file `sshd` reads for
+the account, each file's count said, and a line left (a file of root's, no answer) said with `--remove-key`'s line and
+counted as the run's failure. Its taking off the retire's list is the add-on's (16.9). Until `FORMAT` rises, `adopting`
+decides by J6's `decide`, whose sentences a retiring machine then gets; the routing through `decide_party` gives it
+J16's. `tests/unit/test_aw_retiring.py` holds it, with the release's refusal.
 
 **A machine's first use, before the yes: `deploy.py`'s `_first`** (card J8, from X23). The fleet's vault gives first
 each key it keeps of a machine this computer files none of (`fleet_keys.taken`). A machine whose identity still has no
@@ -1801,7 +1815,10 @@ every file `sshd` reads for the account, from a machine whose marker was this fl
 since removing one's own lines is no change of the machine (N-23 section 13, point 22); each file's count said, and a
 file left holding one, a removal refused or a machine that gave no answer fails the run. A release refused for its
 marker unattended or by an agent's tool still takes them out, and nothing else: it ends no login, removes no marker,
-says both values and exits 3 (2 where the removal failed); at a terminal, Enter leaves the machine as it is. With no
+says both values and exits 3 (2 where the removal failed); at a terminal, Enter leaves the machine as it is. A
+machine the record's retire has still to finish (`adoption.finishing`, card J16) is refused whatever was asked, a
+typed name too, with nothing asked at a terminal: both values, and the retire run again or deploy's typed name, which
+finish it, since a release never does; refused unattended, it still takes the record's own lines out, as above. With no
 controller named the step is not run, so a release needs none. Where the run came
 in over the tailnet (the machine's own `$SSH_CONNECTION` reached an address of `release.TAILNETS`), Tailscale goes
 last, after the marker and the key lines, which would never reach the machine after its logout, and only where no step

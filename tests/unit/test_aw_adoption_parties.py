@@ -73,7 +73,17 @@ DAY = "2026-12-07"
 # The add-on's verb as the printer writes it once its row is in the table: a stand-in row here (the autouse fixture).
 CONTROLLING = f"{LINE.split()[0]} control"
 CONTROL_ROW = words.Verb(
-    "control", "use", "Hand the fleet to a control VM", None, (), (), None, "L20", "fleet", True, "the add-on's"
+    "control",
+    "use",
+    "Hand the fleet to a control VM",
+    None,
+    (words._flag("retire", "Give the fleet back to this computer"),),
+    (),
+    None,
+    "L20",
+    "fleet",
+    True,
+    "the add-on's",
 )
 # The rule for any, held here and never read from the product (review 381's high 1).
 ROOT = frozenset({"permission", "not-root-only"})
@@ -101,12 +111,15 @@ CONTROLLER = Party(Kind.CONTROLLER, F, C)
 # J15's: a computer whose list still holds the machine, and a client (its record names the controller last) whose does.
 LISTING = Party(Kind.COMPUTER, F, NONE, C, frozenset({M}))
 STILL = Party(Kind.CLIENT, F, C, C, frozenset({M}))
+# J16's: a computer whose retire of C has pi still to finish, and a VM's name on its list.
+RETIRING = Party(Kind.COMPUTER, F, NONE, retiring=C, to_finish=frozenset({M, "dev.lab"}))
 PARTIES = {
     "a computer": COMPUTER,
     "a computer handing over": HANDING,
     "a computer handing over pi": LISTING,
     "a client": CLIENT,
     "a client still handing over pi": STILL,
+    "a computer retiring C, pi still to finish": RETIRING,
     "the controller": CONTROLLER,
 }
 PartyDecide = Callable[..., PartyDecision]
@@ -377,6 +390,7 @@ class Recorded:
     fleet: str
     controller: str
     handing_over: record.HandingOver | None = None
+    retiring: record.Retiring | None = None
 
 
 def test_the_record_gives_the_kind_of_party_and_any_other_shape_is_a_fault_of_the_party_s_own() -> None:

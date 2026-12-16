@@ -537,6 +537,7 @@ TYPED_GO = "{held} Released by its name typed."
 NOT_RELEASED = " Nothing was released."
 TERMINAL_WAY = " Only a person releases it from that marker: run {line} at a terminal and type {m} when it asks."
 AGENT_WAY = " An agent's tool never releases it from that marker: run {line} at a terminal and type {m} when it asks."
+NOT_FINISHING = " A release never finishes it: "
 ASK = (
     "{held}Releasing {name} ends the logins this project made on it (each one its marker records), takes off Remote"
     " Control's units, and removes its SSH alias and its adoption marker, {path}{lines}: nothing is uninstalled.\nType"
@@ -586,12 +587,23 @@ class Letting:
 
 
 def letting(
-    fleet_id: str, read: marker.Absent | marker.Fields | marker.Unreadable, asked: adoption.Asked, *, machine: str
+    fleet_id: str,
+    read: marker.Absent | marker.Fields | marker.Unreadable,
+    asked: adoption.Asked,
+    *,
+    machine: str,
+    party: adoption.Party | None = None,
 ) -> Letting:
     """A listed machine's release decided by its marker read (adoption.decide first): this fleet's, or none (said),
     goes on; another fleet's, a controller's or an unreadable one goes on by its name typed alone, and is refused
-    otherwise with both values and the way at a terminal. Raises as decide."""
+    otherwise with both values and the way at a terminal; one party's retire has still to finish, refused whatever was
+    asked, with the retire's ways (card J16). Raises as decide."""
     decision = adoption.decide(fleet_id, read, asked, machine=machine)
+    if party is not None and adoption.finishing(party, read, machine=machine):
+        deploy = Line("deploy", {"names": [machine]}, host_flag="")
+        values = {"m": machine, "mf": party.fleet, "mc": party.retiring, "line": deploy, "retire": adoption.RETIRE}
+        text = adoption.RETIRING_HELD + NOT_RELEASED + NOT_FINISHING + adoption.RETIRING_WAY
+        return Letting(decision.state, False, filled(text, values), EXITS["machine_refused"])
     if decision.state is adoption.State.THIS:
         return Letting(decision.state, True, "", EXITS["done"])
     if decision.state is adoption.State.ABSENT:
@@ -918,8 +930,10 @@ async def run_machine(ctx: Context, host: fleet.Host, asking: Asking) -> int:
         values = {"name": name, "why": text.one_line(read.why, None).rstrip("."), "line": again}
         return await _unreached(ctx, host, target, MARKER_READ, filled(UNREACHED, values))
     way = adoption.Asked.AGENT if asking.agent else adoption.Asked.PLAIN
-    first, given = letting(fleet_id, read, way, machine=name), way
-    if asking.terminal and not asking.agent and not (asking.confirmed and first.go):
+    party = adoption.party_of(host.fleet)
+    first, given = letting(fleet_id, read, way, machine=name, party=party), way
+    finishing = adoption.finishing(party, read, machine=name)
+    if asking.terminal and not asking.agent and not finishing and not (asking.confirmed and first.go):
         lines = ASK_LINES.format(count=len(mine)) if mine else ""
         question = ASK.format(held=_held(fleet_id, read, name), name=name, path=marker.PATH, lines=lines)
         answer = str(await ask.ask(ctx, question, "", machine=key)).strip(" \t")
@@ -938,7 +952,7 @@ async def run_machine(ctx: Context, host: fleet.Host, asking: Asking) -> int:
             report.say(ctx, key, MATTER, DECLINED, "")
             ctx.decline(DECLINED)
             return EXITS["refused"]
-    decided = letting(fleet_id, read, given, machine=name)
+    decided = letting(fleet_id, read, given, machine=name, party=party)
     if decided.sentence:
         report.say(ctx, key, MATTER, decided.sentence, "" if decided.go else str(again))
     password = remote.Password(lambda: host.password)

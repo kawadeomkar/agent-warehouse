@@ -1,8 +1,8 @@
-"""A listed machine's one decision before any change (cards J6, J6a, J7, J9, J13a; §16.4): `decide` of this fleet's ID,
-its marker as guest/marker.py read it and how the run was asked gives change, adopt or refuse, the question and the
-sentence; `decide_party` the same for a party `party_of` gives, with who carries it out and the read's token; `kept` a
-changing read's targets by what the run decided at its start (`Decided`); `run_exit` a run's exit status (EXITS) of its
-decisions; `status_line` what status says of the marker; `strangers` the key lines a take by typed name offers."""
+"""A listed machine's one decision before any change (cards J6, J6a, J7, J9, J13a, J16; §16.4): `decide` of this
+fleet's ID, its marker as guest/marker.py read it and how the run was asked gives change, adopt or refuse, the question
+and the sentence; `decide_party` the same for a party `party_of` gives, with who carries it out and the read's token;
+`finishing` a machine a retire has still to finish; `kept` a changing read's targets by what the run decided at its
+start; `run_exit` a run's exit status; `status_line` what status says of the marker; `strangers` a take's key lines."""
 
 from __future__ import annotations
 
@@ -32,6 +32,7 @@ __all__ = [
     "State",
     "decide",
     "decide_party",
+    "finishing",
     "kept",
     "party_of",
     "relation_of",
@@ -372,6 +373,9 @@ class Recorded(Protocol):
     @property
     def handing_over(self) -> Handing | None: ...
 
+    @property
+    def retiring(self) -> Handing | None: ...
+
 
 def _id(value: object) -> bool:
     return isinstance(value, str) and bool(patterns.full("fleet_id", value))
@@ -385,17 +389,27 @@ def _named(listed: object) -> bool:
     return len({name.lower() for name in listed}) == len(listed) and not any(map(machines.name_refusal, listed))
 
 
+def _finishing(listed: object) -> bool:
+    if not isinstance(listed, frozenset) or not all(isinstance(name, str) for name in listed):
+        return False
+    held = all("," not in name and patterns.full("vm_name", name) for name in listed)
+    return held and len({name.lower() for name in listed}) == len(listed)
+
+
 @dataclasses.dataclass(frozen=True)
 class Party:
-    """A party of the fleet: its kind, the fleet's ID, its record's controller (none or an ID), and during a hand-over
+    """A party of the fleet: its kind, the fleet's ID, its record's controller (none or an ID), during a hand-over
     (card J15) the controller it goes to and the machines still to hand over, at least one once the record names that
-    controller. Fault for any other shape."""
+    controller, and during a retire (card J16) the retired controller and the machines still to finish, at least one, a
+    VM's among them. Fault for any other shape."""
 
     kind: Kind
     fleet: str
     controller: str
     handing_over: str = marker.NONE
     to_hand_over: frozenset[str] = frozenset()
+    retiring: str = marker.NONE
+    to_finish: frozenset[str] = frozenset()
 
     def __post_init__(self) -> None:
         why = ""
@@ -419,6 +433,10 @@ class Party:
             why = "machines are still to hand over only during a hand-over"
         elif self.kind is Kind.CLIENT and self.handing_over != marker.NONE and not self.to_hand_over:
             why = "a client keeps a hand-over only with a machine still to hand over"
+        elif self.retiring != marker.NONE and not (_id(self.retiring) and self.retiring != self.controller):
+            why = "a retire names a controller's ID, never the party's own controller"
+        elif not _finishing(self.to_finish) or (self.retiring == marker.NONE) != (not self.to_finish):
+            why = "a retire lists the machines still to finish by their names, at least one, and only a retire does"
         if why:
             raise Fault(FAULT.format_map({"why": why}))
 
@@ -436,13 +454,17 @@ def party_of(record: Recorded, *, own: str | None = None) -> Party:
     if handing is not None and form < CONTROLLED:
         raise Fault(FAULT.format_map({"why": f"a record carries a hand-over from format {CONTROLLED}"}))
     over = (marker.NONE, frozenset()) if handing is None else (handing.controller, frozenset(handing.machines))
+    retire = record.retiring
+    if retire is not None and form < CONTROLLED:
+        raise Fault(FAULT.format_map({"why": f"a record carries a retire from format {CONTROLLED}"}))
+    left = (marker.NONE, frozenset()) if retire is None else (retire.controller, frozenset(retire.machines))
     if own is None:
         kind = Kind.COMPUTER if record.controller == marker.NONE else Kind.CLIENT
     elif _id(own) and record.controller == own:
         kind = Kind.CONTROLLER
     else:
         raise Fault(FAULT.format_map({"why": "a controller's record names that controller"}))
-    return Party(kind, record.fleet, record.controller, *over)
+    return Party(kind, record.fleet, record.controller, *over, *left)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -601,6 +623,31 @@ PARTY_IN_THE_WAY = {
 }
 
 
+RETIRE = Line("control", {"retire": True}, host_flag="")
+RETIRING_HELD = (
+    "{m}: its marker says fleet {mf}, controller {mc}, the control VM this fleet retired, and its retire has not"
+    " finished it: this computer's record says controller none."
+)
+RETIRING_WAY = "run {retire} again to finish it, or run {line} at a terminal and type {m} when it asks."
+RETIRING_REFUSED = {
+    asked: _refusal(RETIRING_HELD, RETIRING_WAY, why_not, False, "")
+    for asked, why_not in PARTY_WHY_NOT[Kind.COMPUTER].items()
+    if asked is not Asked.TYPED
+}
+FINISHED = (
+    "{m}: taken back from control VM {mc}, which this fleet retired (its name typed), into this fleet, {rf}, controller"
+    " none: that control VM's key lines are taken out of it."
+)
+
+
+def finishing(party: Party, read: marker.Absent | marker.Fields | marker.Unreadable, *, machine: str) -> bool:
+    """Whether machine is one a computer's retire under way has still to finish (card J16): on its list, its marker
+    this fleet's naming the controller it retires. Raises as state_of."""
+    state_of(party.fleet, read)
+    retired = party.retiring != marker.NONE and read == marker.Fields(party.fleet, party.retiring)
+    return party.kind is Kind.COMPUTER and retired and machine in party.to_finish
+
+
 def _token(outcome: Outcome, read: marker.Absent | marker.Fields | marker.Unreadable, asked: Asked) -> str:
     seen = isinstance(read, marker.Unreadable) and read.reason in ROOT_SEES
     return ANY if outcome is Outcome.ADOPT and asked is Asked.TYPED and seen else token_of(read)
@@ -614,22 +661,30 @@ def decide_party(
     machine: str,
     named: bool = True,
 ) -> PartyDecision:
-    """decide for party: decide's own answer for a computer, but a marker naming the controller it hands the fleet to;
-    a client's carried out by its controller, an adopt as that machine's hand-over, control again where it is still to
-    hand over; the controller adopts nothing.
-    Raises as decide and token_of, TypeError where party is no Party, Unwritten for a way out by control (CONTROL)
-    while the verbs' table has no row of it, the add-on's."""
+    """decide for party: decide's answer for a computer, but a marker naming the controller it hands the fleet to and a
+    machine its retire has still to finish (the typed name alone); a client's carried out by its controller, an adopt
+    as that machine's hand-over, control again where it is still to hand over; the controller adopts nothing. Raises as
+    decide and token_of, TypeError where party is no Party, Unwritten for a way out by control while the verbs' table
+    has no row of it, the add-on's."""
     if not isinstance(party, Party):
         raise TypeError("a party's decision takes the Party party_of gives")
     relation, asked, token = relation_of(party, read), Asked(asked), token_of(read)
-    if party.kind is Kind.COMPUTER and relation is not Relation.HANDED_OVER:
+    retired = finishing(party, read, machine=machine)
+    if party.kind is Kind.COMPUTER and relation is not Relation.HANDED_OVER and not retired:
         found = decide(party.fleet, read, asked, machine=machine, named=named)
         token = _token(found.outcome, read, asked)
         return PartyDecision(relation, found.outcome, SELF, found.question, token, found.sentence, found.exit)
     if not named and asked not in (Asked.PLAIN, Asked.AGENT):
         raise ValueError("only a named run asks a question or adopts")
     actor = SELF if party.kind is Kind.COMPUTER else party.controller
-    values = {**_values(party.fleet, read, machine), "rc": party.controller, "control": CONTROL}
+    values = {**_values(party.fleet, read, machine), "rc": party.controller, "control": CONTROL, "retire": RETIRE}
+    if retired and asked is Asked.TYPED:
+        sentence = said(FINISHED, values)
+        return PartyDecision(relation, Outcome.ADOPT, actor, Question.NAME, token, sentence, EXITS["done"])
+    if retired:
+        sentence = said(RETIRING_REFUSED[asked], values)
+        status = EXITS["machine_refused"]
+        return PartyDecision(relation, Outcome.REFUSE, actor, Question.NAME, token, sentence, status)
     if relation is Relation.EQUAL:
         return PartyDecision(relation, Outcome.CHANGE, actor, Question.NONE, token, "", EXITS["done"])
     if why := _in_the_way(read):

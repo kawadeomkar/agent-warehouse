@@ -9,7 +9,7 @@ from __future__ import annotations
 import dataclasses
 import os
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Awaitable, Mapping, Sequence
 from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
@@ -655,6 +655,7 @@ async def adopting(ctx: Context, host: fleet.Host, asked: Asked) -> Adopting | N
                 failed += 1
                 continue
             if given is adoption.Asked.TYPED and isinstance(read, marker.Fields) and read.controller != marker.NONE:
+                failed += await _retired(ctx, host, target, at, read.controller)
                 await _strangers(ctx, host, target, at)
         if decision.outcome is adoption.Outcome.REFUSE:
             ctx.emit("end", target.identity, decision.sentence, outcome="failed")
@@ -716,14 +717,24 @@ async def _strangers(ctx: Context, host: fleet.Host, target: fleet.Target, at: r
         report.say(ctx, target.identity, "vm", said(LINES_KEPT, named), "")
         return
     typed = keylines.Typed(name, tuple(sorted(printed)))
+    removing = keylines.remove(ctx.job, at, typed=typed, listed=listed, name=name, env=env, password=password)
+    await _taken_out(ctx, target, named, removing)
+
+
+async def _taken_out(ctx: Context, target: fleet.Target, named: Mapping[str, object], removing: Awaitable[Any]) -> bool:
+    """A removal of key lines (guest/keylines.py's remove) awaited and said: each file's count taken (LINES_TAKEN), what
+    stayed or a removal that gave no answer with --remove-key's line (LINES_LEFT); whether a line was left."""
+    from ..guest import keylines
+
+    name = target.name
     try:
-        removed = await keylines.remove(ctx.job, at, typed=typed, listed=listed, name=name, env=env, password=password)
+        removed = await removing
     except keylines.Refused as refused:
         removed = keylines.NotReached(str(refused))
     if isinstance(removed, keylines.NotReached):
         left = {**named, "why": one_line(removed.why, None).rstrip(".")}
         report.say(ctx, target.identity, "vm", said(LINES_LEFT, left), "")
-        return
+        return True
     taken = [f"{each.count} of {_file_said(each.file)}" for each in removed.files if each.state == "removed"]
     stayed = [each.said(name) for each in removed.files if each.state in ("refused", "failed")]
     if stayed:
@@ -733,6 +744,26 @@ async def _strangers(ctx: Context, host: fleet.Host, target: fleet.Target, at: r
     for each in removed.said(name):
         if each not in stayed:
             report.say(ctx, target.identity, "vm", f"{name}: {each}.", "")
+    return bool(stayed)
+
+
+async def _retired(ctx: Context, host: fleet.Host, target: fleet.Target, at: runner.Target, controller: str) -> int:
+    """After a take by typed name of a marker naming a control VM this fleet's record keeps as retired, a machine its
+    retire had still to finish (card J16): that control VM's key lines, the record's own key, taken out of every file
+    sshd reads for the account (keylines.remove), unasked, each file's count said; 1 where a line was left, else 0."""
+    from ..fleet import record
+    from ..guest import keylines, remote
+
+    retired = (controller, record.RETIRED)
+    ours = [each.key for each in host.fleet.controllers if (each.controller, each.state) == retired]
+    found = [key for key in map(keys.parsed, ours) if key is not None]
+    if not found:
+        return 0
+    env, password, name = dict(host.environ), remote.Password(lambda: host.password), target.name
+    way = Line("deploy", {"names": [name], "only": "configure", "remove_key": PLACEHOLDER}, host_flag="")
+    named = {"name": name, "controllers": controller, "line": way}
+    removing = keylines.remove(ctx.job, at, found, name=name, env=env, password=password)
+    return int(await _taken_out(ctx, target, named, removing))
 
 
 async def _first(

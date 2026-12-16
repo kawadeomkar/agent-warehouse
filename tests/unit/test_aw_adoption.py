@@ -1094,6 +1094,7 @@ READS = {
     "claude_vm.guest.marker.read_outcome",
     "claude_vm.engine.adoption.decide",
     "claude_vm.engine.adoption.decide_party",
+    "claude_vm.engine.adoption.finishing",
     "claude_vm.engine.adoption.relation_of",
     "claude_vm.engine.adoption.state_of",
     "claude_vm.engine.adoption.status_line",
