@@ -342,11 +342,11 @@ lib/claude_vm/control/            the add-on's, with a control VM only: nothing 
                                   GitHub's manifest flow, its ID and key kept (L29b); status_read.py, the status read
                                   job: its work, row, lock, grant and documents (L14), and the operation status, which
                                   answers a client from them (L21b); images.py, the golden image built and collected by
-                                  jobs of their own on the scheduler's rows; verbs.py, the base's deploy run as a job by
-                                  the engine's own walk (L21a); and drawn.py, a run's drawing carried to the client as
-                                  events; install.py, the whole install the controller's role applies, as data;
-                                  keys/main.py, the key holder's process on its two sockets; service/kick.py, the kick
-                                  unit's one call; client/, the command line as the controller's client (L21):
+                                  jobs of their own on the scheduler's rows; verbs.py, the base's deploy and destroy run
+                                  as jobs by the engine's own code (L21a, L21c); and drawn.py, a run's drawing carried
+                                  to the client as events; install.py, the whole install the controller's role applies,
+                                  as data; keys/main.py, the key holder's process on its two sockets; service/kick.py,
+                                  the kick unit's one call; client/, the command line as the controller's client (L21):
                                   remote.py, a verb asked and followed; transport.py, the one ssh connection a call;
                                   follow.py, a job followed; state.py, the controller's folder; status.py, status drawn
                                   from the controller's documents (L21b)

@@ -306,6 +306,28 @@ it runs, unless the approval that admitted it named that VM (the job's `approved
 first list was admitted on a fleet read at the ask. Until the controller's fleet opens a host for a job (L46a) the kind
 fails saying no host is opened (`tests/unit/test_control_verbs.py`).
 
+`destroy` is a kind of job on the same frame (`names.DESTROY`, `verbs.py`'s `Destroy`): `engine/destroy.py`'s own
+reading (`listed_of`, `confirm_refusal`, `how_of`, `title_of`, split out of `destroy()`, which calls the same) and
+`delete` on the host its reach opens, the host named at the ask as a deploy's is (refused `destroy.unopened`,
+`destroy.unhosted`, `destroy.host_unknown`). Every destroy waits for a person's approval, so the job runs only on what
+one approved: it refuses, before it opens anything, a job that names no VM, whose inputs give no approved machine whole
+(name, identity and VMID: `Context.machines`), that carries no typed names, whose typed names (`confirm`, the approved
+names) differ from the VMs given - in the base's own words - or that names a VM no approval named. In the opened host's
+home and before anything is declared, a machine machines.yml lists is refused as a computer refuses it
+(`listed_of`), the VMs named beside it kept; so a destroy reaches no machine's marker, whose removal is `release.py`'s
+alone. Then `delete` reads each VM as at a computer and holds it to the identity and VMID approved under its name
+(`How.held`, `held_refusal`; names taken with case, `-` and `_` alike): a VM renamed or made again since the ask is
+refused by name and nothing is deleted, and the base's second look holds each VM to that read until its deletion. The
+release, a name two VMs carry and the interlock are the base's run, under the job's grant: that host's change token,
+`vm_password`, `github_token` and the Tailscale API's credentials, which a release reads, nothing else of the vault. A
+destroy saves no sessions at a controller yet (L23 brings them to the computer that asked): with
+`destroy_save_sessions` on the job refuses before its run, nothing deleted, as a failed save keeps a VM. Its `--set`
+allow-list is `destroy_release`, `destroy_save_sessions` and `destroy_allow_unrecorded`, the last never an agent's;
+every other setting is refused with its reason. A stop is the run's first Ctrl-C, as a deploy's: a VM's stop is
+followed with the run's `stopping`, which leaves it stopped and not deleted, and a deletion already sent is waited out
+in its shield, past the grace, then said. Its locks are the base's (`machines`): the host's VMs shared beside each VM
+it names, exclusively (`tests/unit/test_control_destroy.py`).
+
 A job runs in a unit of its own: `lib/claude_vm/control/job/units.py` holds the job socket, which the service's account
 alone may open and which makes one instance of the job's template a connection, and the template, run as the job's
 account with no state directory of its own, the jobs' state folder out of its reach by path (`InaccessiblePaths=`). A
@@ -686,20 +708,20 @@ stored, the job admitted through jobs' own admission under the asking device, th
 written, all of it in the one transaction; a job that is not admitted (`lock.held`, say) is audited, its count stays
 stored and the approval stays pending under its new nonce. The job is given what the person approved: its `inputs.json`
 holds the approval's ID and the machines approved, by name, identity and VMID, beside the stored arguments, and an
-approved `vm.destroy` runs confirmed, the approved names its `confirm`; the identity and VMID are written for the job to
-hold each machine to, a check no code makes yet (L21c's, whose `destroy` job reads them). The device that asked
-reads its own approval by its ID with `approval.read`, an ordinary argument and no audit row: while it waits, its
-operation, digest, page and expiry; once given, `approved` with the job and its state; an ID never made, expired
-unsigned or another device's alike `approval.unknown`, which says nothing of which (an agent polls with it, as X22's
-Claude Code did, and never approves). A `vm.destroy` that names no VM is refused `approval.unnamed`
-at the ask, before any passkey is asked. `vm.destroy` carries `confirm`, the machines' names as a person typed them:
-with the request from a person's device, never from an agent's, whose approval asks the person for them; a name that
-differs is refused `confirm.differs`, which names none, since a name typed is the caller's word. `approval.get` and
-`approval.approve` answer a computer's page alone. A passkey is registered for a computer alone, resident and with user
-verification required, at the same exact origin, and once. The weaker point of item 8, approvals, in the design's
-review: the process that verifies is the one that serves the page, so a bug in the page's request handling could reach
-the check; the check computes nothing from the page but the string it relays and the names a person typed
-(`tests/unit/test_control_approvals.py`). fido2 comes with the group `control`, which `just install` syncs
+approved `destroy` runs confirmed, the approved names its `confirm`; the identity and VMID are written for the job to
+hold each machine to, which the destroy job does (**The base's verbs as jobs**). The device that asked reads its own
+approval by its ID with `approval.read`, an ordinary argument and no audit row: while it waits, its operation, digest,
+page and expiry; once given, `approved` with the job and its state; an ID never made, expired unsigned or another
+device's alike `approval.unknown`, which says nothing of which (an agent polls with it, as X22's Claude Code did, and
+never approves). A `destroy` that names no VM is refused `approval.unnamed` at the ask, before any passkey is asked.
+`destroy` carries `confirm`, the machines' names as a person typed them: with the request from a person's device, never
+from an agent's, whose approval asks the person for them; a name that differs is refused `confirm.differs`, which names
+none, since a name typed is the caller's word. `approval.get` and `approval.approve` answer a computer's page alone. A
+passkey is registered for a computer alone, resident and with user verification required, at the same exact origin, and
+once. The weaker point of item 8, approvals, in the design's review: the process that verifies is the one that serves
+the page, so a bug in the page's request handling could reach the check; the check computes nothing from the page but
+the string it relays and the names a person typed (`tests/unit/test_control_approvals.py`). fido2 comes with the group
+`control`, which `just install` syncs
 ([§13](../toolchain.md)), so the cases that verify run wherever the add-on lands.
 
 Claude's sign-in is a resource of the service's, `lib/claude_vm/control/service/signins.py`, finished from any device.

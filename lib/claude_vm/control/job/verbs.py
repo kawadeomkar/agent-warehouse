@@ -1,8 +1,8 @@
-"""The base's verbs as kinds of job (card L21a): names.DEPLOY runs engine/deploy.py's own reading and walk on the host
-its job opens for the run, under the job's account, granted that host's change token and the vault's values a deploy
-reads; its drawing, its words and its end carried as events (control/job/drawn.py), so that its client says and exits
-what the run would at a computer; a stop is the run's first Ctrl-C, its body left to its own end within the job's
-grace, which waits out the run's shield (docs/architecture/engine/11-control.md §16.11)."""
+"""The base's verbs as kinds of job (cards L21a, L21c): names.DEPLOY and names.DESTROY run engine/deploy.py's and
+engine/destroy.py's own reading and run on the host the job opens for it, under the job's account and its grant; the
+drawing, words and end carried as events (control/job/drawn.py), so the client says and exits what the run would at a
+computer; a destroy deletes only the machines approved, by identity and VMID; a stop is the run's first Ctrl-C, its
+body left to its own end within the job's grace, which waits out the run's shield (engine/11-control.md §16.11)."""
 
 from __future__ import annotations
 
@@ -30,14 +30,20 @@ HOSTED: Final = "hosted"
 MANY: Final = "many"
 VM: Final = "vm:{host}/{name}"
 VMS: Final = "vms:{host}"
-UNOPENED: Final = "deploy.unopened"
-UNHOSTED: Final = "deploy.unhosted"
-UNKNOWN: Final = "deploy.host_unknown"
-REFUSALS: Final[Mapping[str, api.Error]] = {
-    UNOPENED: api.Error(api.LIVE, "the controller holds no fleet yet, so it deploys to no host"),
-    UNHOSTED: api.Error(api.LIVE, "the controller's fleet holds several hosts: name the one with --host"),
-    UNKNOWN: api.Error(api.LIVE, "the controller's fleet holds no host of that name"),
-}
+HOSTING: Final[Mapping[str, str]] = MappingProxyType(
+    {
+        "unopened": "the controller holds no fleet yet, so it has no host to run it on",
+        "unhosted": "the controller's fleet holds several hosts: name the one with --host",
+        "host_unknown": "the controller's fleet holds no host of that name",
+    }
+)
+
+
+def refusals(method: str) -> dict[str, api.Error]:
+    """The codes a verb's ask is refused with where the service cannot name its host, each <method>.<HOSTING's>."""
+    return {f"{method}.{code}": api.Error(api.LIVE, sentence) for code, sentence in HOSTING.items()}
+
+
 HELD: Final = (
     "error: deploy --repos: {name} is a machine the fleet holds by now, so its list of repositories is a change, which"
     " waits for a person's approval while the GitHub App's opt-in is on: nothing was changed on it. Ask again, and the"
@@ -166,8 +172,22 @@ DEPLOY_REFUSED: Final[Mapping[str, str]] = MappingProxyType(
         **{name: f"it chooses where the vault sends {sent}" for name, sent in ROUTED.items()},
     }
 )
-SETTABLE: Final[Mapping[str, frozenset[str]]] = MappingProxyType({names.DEPLOY: DEPLOY_SETTABLE})
-REFUSED: Final[Mapping[str, Mapping[str, str]]] = MappingProxyType({names.DEPLOY: DEPLOY_REFUSED})
+DESTROY_SETTABLE: Final = frozenset({"destroy_allow_unrecorded", "destroy_release", "destroy_save_sessions"})
+MADE: Final = "it shapes what a deploy makes, configures or signs in, which a destroy never reads"
+NAMED: Final = "a destroy at a controller deletes only the VMs it names, so the default VM's name is never read"
+DESTROY_REFUSED: Final[Mapping[str, str]] = MappingProxyType(
+    {
+        **{name: why for name, why in DEPLOY_REFUSED.items() if name not in DESTROY_SETTABLE},
+        **{name: MADE for name in DEPLOY_SETTABLE - DESTROY_SETTABLE - {"vm_default_name"}},
+        "vm_default_name": NAMED,
+    }
+)
+SETTABLE: Final[Mapping[str, frozenset[str]]] = MappingProxyType(
+    {names.DEPLOY: DEPLOY_SETTABLE, names.DESTROY: DESTROY_SETTABLE}
+)
+REFUSED: Final[Mapping[str, Mapping[str, str]]] = MappingProxyType(
+    {names.DEPLOY: DEPLOY_REFUSED, names.DESTROY: DESTROY_REFUSED}
+)
 LISTED: Final = (
     "error: {names} {be} listed in machines.yml, and a controller's job reaches no listed machine, which the person's"
     " computer reaches: nothing was run. A deploy of a listed machine at a fleet with a controller is not built yet."
@@ -187,6 +207,23 @@ UNALLOWED: Final = (
     "error: --set {name} is not an agent's to give: an agent changes only the settings the agents' server lets it,"
     " once a person confirms: nothing was run."
 )
+UNNAMED: Final = "error: a destroy at a controller names the VMs it deletes: nothing was deleted."
+UNAPPROVED: Final = (
+    "error: a destroy at a controller deletes only the VMs a person approved, and no approval names one for this job:"
+    " nothing was deleted."
+)
+UNTYPED: Final = (
+    "error: no VM's names were typed for this deletion, which a person types to approve it: nothing was deleted."
+)
+UNLISTED: Final = (
+    "error: the VMs a person approved deleting are {approved}, but the job names {given} ({differs}): nothing was"
+    " deleted."
+)
+UNSAVED: Final = (
+    "error: a destroy at a controller saves no VM's Claude Code sessions yet, and destroy_save_sessions is on: nothing"
+    " was deleted. Ask again with --set destroy_save_sessions=false to delete them unsaved."
+)
+RUN_WORDS: Final = ("set", "verbosity")
 DONE: Final = "done"
 UNHANDLED: Final = "an error the run did not handle: {error}"
 
@@ -209,11 +246,12 @@ async def unknown(ctx: Context) -> bool:
 
 
 def grant(method: str, arguments: Mapping[str, object]) -> tuple[str, str] | None:
-    """The grant a deploy is opened with (starter.Grants): its kind, for the host the service named (HOSTED)."""
+    """The grant a deploy or a destroy is opened with (starter.Grants): its kind, for the host the service named
+    (HOSTED)."""
     host = arguments.get(HOSTED)
-    if method != names.DEPLOY or not isinstance(host, str) or not patterns.full("current_host", host):
+    if method not in (names.DEPLOY, names.DESTROY) or not isinstance(host, str):
         return None
-    return method, host
+    return (method, host) if patterns.full("current_host", host) else None
 
 
 def plan() -> jobs.Plan:
@@ -244,29 +282,53 @@ def plan() -> jobs.Plan:
     return jobs.Plan(locks, stages)
 
 
-def operation(made: jobs.Jobs, hosts: Callable[[], Awaitable[Sequence[str] | None]]) -> api.Operation:
-    """names.DEPLOY as the service serves it: made's job-starting operation of the verb deploy, its host named
-    (HOSTED) at the ask, the one --host gives, else the fleet's one host, and MANY where the fleet holds several;
-    refused UNOPENED, UNHOSTED or UNKNOWN."""
-    served = made.operation(names.DEPLOY, "deploy", plan(), {HOSTED: api.Own("value", _host), MANY: api.Own("flag")})
+def destroying() -> jobs.Plan:
+    """What a destroy holds, as a run at a computer does (runs/lock_sets.py's machines): its host's VMs (VMS) shared
+    beside each VM it names, exclusively, and exclusively where it names none. Its stages, every one it may run."""
+    from claude_vm.engine import destroy
+
+    def locks(arguments: Mapping[str, object]) -> jobs.Locks:
+        host = arguments.get(HOSTED)
+        if not isinstance(host, str):
+            return {}
+        named = arguments.get("names")
+        vms = [_taken(str(name)) for name in named] if isinstance(named, list) else []
+        held = {VMS.format(host=host): jobs.Mode.SHARED if vms else jobs.Mode.EXCLUSIVE}
+        held.update({VM.format(host=host, name=name): jobs.Mode.EXCLUSIVE for name in vms})
+        return held
+
+    def stages(arguments: Mapping[str, object]) -> Sequence[str]:
+        return [stage.key for stage in destroy.declared(destroy.How(release=True)).stages]
+
+    return jobs.Plan(locks, stages)
+
+
+def operation(
+    made: jobs.Jobs, hosts: Callable[[], Awaitable[Sequence[str] | None]], method: str = names.DEPLOY
+) -> api.Operation:
+    """method (names.DEPLOY or names.DESTROY) as the service serves it: made's job-starting operation of its verb, its
+    host named (HOSTED) at the ask, the one --host gives, else the fleet's one host, and MANY where the fleet holds
+    several; refused with refusals(method)'s codes."""
+    planned = plan() if method == names.DEPLOY else destroying()
+    served = made.operation(method, method, planned, {HOSTED: api.Own("value", _host), MANY: api.Own("flag")})
 
     async def asked(given: Mapping[str, object], caller: api.Caller) -> object:
         found = await hosts()
         if found is None:
-            raise api.Refused(UNOPENED)
+            raise api.Refused(f"{method}.unopened")
         named = given.get(HOST)
         if isinstance(named, str):
             if named not in found:
-                raise api.Refused(UNKNOWN)
+                raise api.Refused(f"{method}.host_unknown")
             host = named
         elif len(found) == 1:
             host = found[0]
         else:
-            raise api.Refused(UNHOSTED if found else UNOPENED)
+            raise api.Refused(f"{method}.unhosted" if found else f"{method}.unopened")
         own = {name: value for name, value in given.items() if name != MANY}
         return await served.handler({**own, HOSTED: host, **({MANY: True} if len(found) > 1 else {})}, caller)
 
-    return dataclasses.replace(served, handler=asked, refusals={**served.refusals, **REFUSALS})
+    return dataclasses.replace(served, handler=asked, refusals={**served.refusals, **refusals(method)})
 
 
 def _host(value: str) -> bool:
@@ -334,26 +396,128 @@ class Deploy:
             return _refused(unread.sentence)
         asked = dataclasses.replace(asked, marking=False)
         title = deploy.title_of(values, name, many)
-        record = opened.run.job.read()
-        began = record.get("started") if isinstance(record, dict) else None
-        started = float(began) if isinstance(began, (int, float)) and not isinstance(began, bool) else None
-        drawing = drawn.Drawing(deploy.drawn(asked, settings), title, name if many else "", asked.check, started)
+        began = _began(opened.run)
+        drawing = drawn.Drawing(deploy.drawn(asked, settings), title, name if many else "", asked.check, began)
         ctx.emit(drawn.DECLARED, None, "", **drawn.data(drawing))
         if read.repos and not asked.check and await self.opted(ctx):
             held = await _held(opened.host, asked.chosen, ctx.approved)
             if held is not None:
                 return _refused(printer.said(HELD, {"name": held}))
-        shielding = getattr(opened.run, "shielding", None)
-        with ctx.shielded(), ctx.outlasted(shielding if callable(shielding) else _unshielded):
-            stop = asyncio.create_task(_stopped(ctx, opened.run))
+        return await _guarded(ctx, opened.run, deploy.walk(opened.run, opened.host, asked))
+
+
+@dataclasses.dataclass(frozen=True)
+class Destroy:
+    """The kind names.DESTROY: engine/destroy.py's reading and deletion on the host opened opens for the run, only of
+    the machines the job's approval named, each held to its identity and VMID, its typed names (confirm) checked again;
+    its drawing, each line the run says and its end with its exit status the job's events; a stop the run's first
+    Ctrl-C, its deletion's shield waited out."""
+
+    opened: Open = unopened
+
+    async def __call__(self, ctx: Context) -> str:
+        host = ctx.arguments.get(HOSTED)
+        values = {name: value for name, value in ctx.arguments.items() if name not in (HOSTED, MANY, *RUN_WORDS)}
+        if not isinstance(host, str) or not patterns.full("current_host", host):
+            raise Failed(f"{ctx.method} takes the host the service named for it")
+        with _said(ctx) as forward:
+            refused = _unapproved(values, ctx.machines)
+            given = ctx.arguments.get("set")
+            words = tuple(str(word) for word in given) if isinstance(given, list) else ()
+            unset = _unset(words, ctx.agent, ctx.method) if refused is None else None
+            if refused is not None or unset is not None:
+                return _ended(ctx, _refused(refused or unset or ""))
             try:
-                return await deploy.walk(opened.run, opened.host, asked)
-            except Exception as error:
-                why = UNHANDLED.format(error=one_line(f"{type(error).__name__}: {error}", None))
-                ctx.emit("end", None, why, outcome="failed", exit=EXITS["failed"])
-                raise
-            finally:
-                stop.cancel()
+                opened = await self.opened(ctx, host, words)
+            except _opening() as error:
+                return _ended(ctx, _refused(_error(error)))
+            ctx.register(opened.run.job)
+            opened.run.job.listen(forward)
+            with _closing(opened.host):
+                return _ended(ctx, await self._deleted(ctx, opened, values, words, ctx.arguments.get(MANY) is True))
+
+    async def _deleted(
+        self, ctx: Context, opened: images.Opened, values: Mapping[str, object], words: Sequence[str], many: bool
+    ) -> int:
+        import asyncio
+
+        from claude_vm.engine import destroy, fleet
+
+        settings, name = opened.host.values, opened.host.name
+        try:
+            machines = await asyncio.to_thread(destroy.listed_of, values, opened.host.home)
+        except fleet.Refused as error:
+            return _refused(_error(error))
+        if machines is not None:
+            return _refused(machines)
+        if settings["destroy_save_sessions"].value is not False:
+            return _refused(UNSAVED)
+        try:
+            how = destroy.how_of(values, settings, words, name, many, os.environ)
+        except ValueError as error:
+            return _refused(f"error: {error}")
+        how = dataclasses.replace(how, held={one.name: (one.identity, one.vmid) for one in ctx.machines})
+        title = destroy.title_of(values, name, many)
+        drawing = drawn.Drawing(destroy.declared(how), title, name if many else "", False, _began(opened.run))
+        ctx.emit(drawn.DECLARED, None, "", **drawn.data(drawing))
+        chosen = destroy.chosen_of(values, settings)
+
+        async def deleting() -> int:
+            try:
+                return await destroy.delete(opened.run, opened.host, chosen, how)
+            except fleet.Refused as error:
+                return _refused(_error(error))
+
+        return await _guarded(ctx, opened.run, deleting())
+
+
+def _unapproved(values: Mapping[str, object], machines: Sequence[Any]) -> str | None:
+    """The sentence that refuses a destroy job before anything is opened: no names, no machine approved, no names
+    typed, typed names that differ from those given, or a name given that no machine approved; None for none."""
+    from claude_vm.engine import confirm, destroy
+
+    named = values.get("names")
+    given = [str(name) for name in named] if isinstance(named, list) else []
+    if not given:
+        return UNNAMED
+    if not machines:
+        return UNAPPROVED
+    if not values.get("confirm"):
+        return UNTYPED
+    differs = destroy.confirm_refusal(values)
+    if differs is not None:
+        return differs
+    approved = [one.name for one in machines]
+    differs = confirm.names(",".join(approved), given)
+    if differs:
+        return printer.said(UNLISTED, {"approved": ",".join(approved), "given": ",".join(given), "differs": differs})
+    return None
+
+
+def _began(run: Any) -> float | None:
+    """When the engine's run began, as its record says (None where it says nothing)."""
+    record = run.job.read()
+    began = record.get("started") if isinstance(record, dict) else None
+    return float(began) if isinstance(began, (int, float)) and not isinstance(began, bool) else None
+
+
+async def _guarded(ctx: Context, run: Any, work: Awaitable[int]) -> int:
+    """work, the engine's run, awaited inside the job's shield, outlasting a stop's grace while the run's own shield is
+    up, a stop of the job made the run's first Ctrl-C; an error the run did not handle said as its failed end, and
+    raised."""
+    import asyncio
+
+    shielding = getattr(run, "shielding", None)
+    with ctx.shielded(), ctx.outlasted(shielding if callable(shielding) else _unshielded):
+        stop = asyncio.create_task(_stopped(ctx, run))
+        try:
+            return await work
+        except Exception as error:
+            why = UNHANDLED.format(error=one_line(f"{type(error).__name__}: {error}", None))
+            ctx.emit("end", None, why, outcome="failed", exit=EXITS["failed"])
+            raise
+        finally:
+            stop.cancel()
 
 
 def _unlisted(chosen: tuple[str, ...]) -> tuple[str, ...]:

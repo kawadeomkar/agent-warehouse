@@ -469,7 +469,7 @@ def test_every_setting_is_on_the_allow_list_or_refused_with_its_reason_and_an_ag
     from claude_vm.mcp.confirm import ALLOWED
 
     rows = {row.name for row in registry.rows() if not row.secret}
-    assert set(verbs.SETTABLE) == set(verbs.REFUSED) == {names.DEPLOY}
+    assert set(verbs.SETTABLE) == set(verbs.REFUSED) == {names.DEPLOY, names.DESTROY}
     for verb, settable in verbs.SETTABLE.items():
         refused = verbs.REFUSED[verb]
         assert settable.isdisjoint(refused), (verb, settable & set(refused))
@@ -638,12 +638,12 @@ class Made:
 @pytest.mark.parametrize(
     ("hosts", "given", "answer"),
     [
-        (None, {}, verbs.UNOPENED),
-        ([], {}, verbs.UNOPENED),
+        (None, {}, "deploy.unopened"),
+        ([], {}, "deploy.unopened"),
         (["lab"], {}, "lab"),
-        (["lab", "nuc"], {}, verbs.UNHOSTED),
+        (["lab", "nuc"], {}, "deploy.unhosted"),
         (["lab", "nuc"], {"host": "nuc"}, "nuc"),
-        (["lab"], {"host": "nuc"}, verbs.UNKNOWN),
+        (["lab"], {"host": "nuc"}, "deploy.host_unknown"),
         (["lab"], {verbs.HOSTED: "nuc"}, "lab"),
     ],
 )
@@ -654,7 +654,7 @@ def test_the_service_names_the_host_at_the_ask_and_refuses_where_it_cannot(hosts
     served = api.Api("3.1.0", (verbs.operation(Made(), listed),))  # type: ignore[arg-type]
     caller = api.Caller(frozenset({names.DEPLOY}))
     reply = asyncio.run(served.dispatch(api.Request(names.DEPLOY, {"names": ["alpha"], **given}), caller))
-    if answer in verbs.REFUSALS:
+    if answer in verbs.refusals(names.DEPLOY):
         assert reply["error"]["data"] == {"code": answer}  # type: ignore[index]
     else:
         assert reply["result"][verbs.HOSTED] == answer  # type: ignore[index]
