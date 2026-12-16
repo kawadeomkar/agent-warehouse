@@ -249,7 +249,7 @@ def files(bridge: str, owner: str | None = None, listen: Sequence[str] = ()) -> 
     )
 
 
-def _socket(description: str, path: str, service: str, group: str | None) -> str:
+def _socket(description: str, path: str, service: tuple[str, str], group: str | None) -> str:
     owned = f"SocketGroup={group}\nSocketMode={SOCKET:04o}\n" if group else f"SocketMode={OWN_SOCKET:04o}\n"
     return (
         "[Unit]\n"
