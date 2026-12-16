@@ -296,10 +296,11 @@ given, `Authorization: Bearer` with the token, a `Secret` the transport alone re
   `/users/<owner>/installation`, the installation's ID; the second `POST /app/installations/<id>/access_tokens` with
   the repositories by name, a 201 that is a `Minted(token, expires, repositories)` only where `narrowed` finds its
   selection the repositories asked, exactly, in any case: a token wider, narrower or whole is `Malformed`, never kept.
-- `converted(code)`: `POST /app-manifests/<code>/conversions`, with no credential but the manifest's one-time code,
-  which GitHub's API takes in the path alone; a 201 that holds an App's ID, its slug and an RSA key in PEM is a
-  `Made(id, slug, key)` (`made`), any other `Malformed`, and the client and webhook secrets beside them are never
-  kept. Its errors name the call as `POST /app-manifests/<code>/conversions`, never the code, which is struck from
+- `converted(code, deadline)`: `POST /app-manifests/<code>/conversions` within deadline seconds (60 where none is
+  given), with no credential but the manifest's one-time code, which GitHub's API takes in the path alone; a 201 that
+  holds an App's ID, its slug and an RSA key in PEM (the key holder's own rule for `github_app_key`) is a
+  `Made(id, slug, key, owner)` (`made`), the owner the login GitHub names where it is one, any other `Malformed`, and
+  the client and webhook secrets beside them are never kept. Its errors name the call as `POST /app-manifests/<code>/conversions`, never the code, which is struck from
   GitHub's words as a token is.
 
 A 401 to a token is `Denied`, by its status alone: `bad-token` in the fake. Any other answer but a 200 is `Refused`,

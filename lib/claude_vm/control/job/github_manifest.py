@@ -49,30 +49,51 @@ WAITING: Final = (
     "open {page} in a browser whose port {port} reaches the controller's loopback (an SSH forward to it) and make the"
     " App at GitHub's page it posts to: GitHub sends the browser back here"
 )
-KEPT: Final = "a GitHub App is kept on the controller already: no other is made, and its ID and key stay as they are"
+KEPT: Final = (
+    "a GitHub App is kept on the controller already, and no other is made: the key holder has no verb that unsets one,"
+    " so an App deleted at GitHub, or whose key is lost, is replaced by putting the new App's ID and key in the key"
+    " holder as github_app_id and github_app_key, through the service's secret.put"
+)
 OTHER: Final = "this redirect is not the one of the controller's page, its state another: nothing is made of it"
+MORE: Final = "{more} more redirects of another state were refused, none of them said"
 CODELESS: Final = "GitHub's redirect brought no code: nothing is made of it"
 TAKEN: Final = "the App of this page is made already: nothing more is made of this redirect"
 UNASKED: Final = "the controller's page answers its own address and GitHub's redirect alone"
 UNREAD: Final = "the controller's page did not read that request"
 BUSY: Final = "the controller's port {port} on its loopback is not free ({why}): no App is made"
+UNUSABLE: Final = (
+    "GitHub's API at {api} cannot be used from the controller ({why}): no page is served and no App is made"
+)
 REFUSED: Final = (
     "GitHub refused the code its redirect brought ({status}), so no key of the App is kept: delete the App GitHub made"
     " at {web}/settings/apps, then make it again"
 )
-UNCONVERTED: Final = "GitHub's conversion of the code its redirect brought failed, so no key of the App is kept: {why}"
+UNCONVERTED: Final = (
+    "GitHub's conversion of the code its redirect brought failed ({why}), so no key of the App is kept: delete the App"
+    " GitHub made at {web}/settings/apps, then make it again"
+)
 UNKEPT: Final = (
     "the GitHub App {slug} is made, but its key was not kept on the controller: delete it at"
     " {web}/settings/apps/{slug}, then make it again"
 )
+UNKEPT_ID: Final = (
+    "the GitHub App {slug} is made and its key put in the key holder, but its ID was not kept, so no mint finds it:"
+    " delete it at {web}/settings/apps/{slug}, then make it again; the key left is never read without an ID, and the"
+    " next make puts its own over it"
+)
 UNANSWERED: Final = (
-    "GitHub's redirect did not come back within {minutes} minutes, so no App is made: make it again, the owner at"
-    " GitHub's page"
+    "GitHub's redirect did not come back within {minutes} minutes, so no App's key is kept: an App made at GitHub's"
+    " page since is left at {web}/settings/apps, to delete there; make it again, the owner at GitHub's page"
 )
 MADE: Final = (
     "the GitHub App {slug} is made, its ID and key kept in the controller's key holder alone: install it at {install}"
-    " on github_username's account, on the repositories the machines list"
+    " on {where}, on the repositories the machines list"
 )
+ELSEWHERE: Final = (
+    "; GitHub made it under {owner}, though github_username names {user}, and a private App is installed on its own"
+    " account alone: set github_username to {owner}, or delete the App and make it again signed in as {user}"
+)
+CONVERT: Final = 8.0
 
 Settings = Callable[["Context"], Awaitable[Mapping[str, object]]]
 Client = Callable[[Mapping[str, object]], "GitHub"]
@@ -118,17 +139,25 @@ class Answer:
 
 
 class Flow:
-    """One run's page and GitHub's redirect to it: the work, its job's context, the settings, GitHub's web address, the
-    state GitHub hands back, the page's own path, and done, the App's install page once it is made and kept."""
+    """One run's page and GitHub's redirect to it: the work, its job's context, the client of the App's API opened
+    before the page is served, the settings, GitHub's web address, the state GitHub hands back, the page's own path,
+    the redirects of another state refused, and done, the App's install page once it is made and kept."""
 
     def __init__(
-        self, make: Make, ctx: Context, settings: Mapping[str, object], web: str, done: asyncio.Future[str]
+        self,
+        make: Make,
+        ctx: Context,
+        hub: GitHub,
+        settings: Mapping[str, object],
+        web: str,
+        done: asyncio.Future[str],
     ) -> None:
-        self.make, self.ctx, self.settings, self.web, self.done = make, ctx, settings, web, done
+        self.make, self.ctx, self.hub, self.settings, self.web, self.done = make, ctx, hub, settings, web, done
         self.state = secrets.token_urlsafe(NONCE_BYTES)
         self.page = "/" + secrets.token_urlsafe(NONCE_BYTES)
         self.port = 0
         self.taken = False
+        self.refused = 0
 
     async def answer(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         """One connection to the page: its request read within READ seconds, answered, and the connection closed."""
@@ -150,8 +179,12 @@ class Flow:
 
     async def routed(self, method: str, target: str) -> Answer:
         """The answer to method at target: the page at its own path; GitHub's redirect, its state this run's, converted
-        and kept once; any other refused, a redirect of another state said in an event."""
-        parts = urllib.parse.urlsplit(target)
+        and kept once, any failure of it a Failed naming the App to delete; any other refused, the first redirect of
+        another state said in an event and the rest counted."""
+        try:
+            parts = urllib.parse.urlsplit(target)
+        except ValueError:
+            return Answer(HTTPStatus.BAD_REQUEST, shown(UNREAD))
         if method != "GET":
             return Answer(HTTPStatus.METHOD_NOT_ALLOWED, shown(UNASKED))
         if parts.path == self.page and not parts.query:
@@ -161,7 +194,9 @@ class Flow:
         query = urllib.parse.parse_qs(parts.query, keep_blank_values=True)
         state, code = query.get("state", []), query.get("code", [])
         if len(state) != 1 or not hmac.compare_digest(state[0].encode(), self.state.encode()):
-            self.ctx.emit(EVENT, github.CONTROLLER, OTHER, state="refused")
+            self.refused += 1
+            if self.refused == 1:
+                self.ctx.emit(EVENT, github.CONTROLLER, OTHER, state="refused")
             return Answer(HTTPStatus.BAD_REQUEST, shown(OTHER))
         if len(code) != 1 or not code[0]:
             return Answer(HTTPStatus.BAD_REQUEST, shown(CODELESS))
@@ -170,29 +205,40 @@ class Flow:
         self.taken = True
         try:
             said, install = await self.kept(code[0])
-        except github.Failed as failed:
+        except Exception as error:
+            said = UNCONVERTED.format(why=type(error).__name__, web=self.web)
+            failed = error if isinstance(error, github.Failed) else github.Failed(said)
             self.done.set_exception(failed)
             return Answer(HTTPStatus.BAD_GATEWAY, shown(str(failed)))
         self.done.set_result(install)
         return Answer(HTTPStatus.SEE_OTHER, shown(said), install)
 
     async def kept(self, given: str) -> tuple[str, str]:
-        """The code converted at GitHub's API and the App's key, then its ID, put in the key holder, through a stop's
-        grace; what is said of it, and the App's install page. Failed, naming what to delete at GitHub, where either
-        fails."""
+        """The code converted at GitHub's API within CONVERT seconds and the App's key, then its ID, put in the key
+        holder, inside a stop's grace; what is said of it, and the App's install page. Failed, naming what to delete at
+        GitHub, where any of the three fails."""
         import asyncio
 
         code = self.ctx.hold(given)
         with self.ctx.shielded():
-            made = await asyncio.to_thread(self.make.converted, self.settings, code, self.web)
+            made = await asyncio.to_thread(self.make.converted, self.hub, code, self.web)
             key = self.ctx.hold(made.key.reveal())
             try:
                 await self.ctx.put(store.GITHUB_APP_KEY, key)
-                await self.ctx.put(store.GITHUB_APP_ID, Secret(str(made.id)))
-            except Answered:
+            except Exception:
                 raise github.Failed(UNKEPT.format(slug=made.slug, web=self.web)) from None
+            try:
+                await self.ctx.put(store.GITHUB_APP_ID, Secret(str(made.id)))
+            except Exception:
+                raise github.Failed(UNKEPT_ID.format(slug=made.slug, web=self.web)) from None
         install = f"{self.web}/apps/{made.slug}/installations/new"
-        said = MADE.format(slug=made.slug, install=install)
+        named = self.settings.get("github_username")
+        user = named if isinstance(named, str) and named else None
+        account = made.owner or user
+        where = f"{account}'s account" if account else "the account GitHub made it under"
+        said = MADE.format(slug=made.slug, install=install, where=where)
+        if made.owner and user and made.owner.lower() != user.lower():
+            said += ELSEWHERE.format(owner=made.owner, user=user)
         self.ctx.emit(EVENT, github.CONTROLLER, said, slug=made.slug, install=install, state="made")
         return said, install
 
@@ -224,43 +270,55 @@ class Make:
         import asyncio
 
         asked(ctx.arguments)
-        if await kept(ctx):
-            raise github.Failed(KEPT)
         settings = await self.settings(ctx)
-        web = website(str(settings.get("github_app_api_url") or github_app.API))
-        flow = Flow(self, ctx, settings, web, asyncio.get_running_loop().create_future())
+        api = str(settings.get("github_app_api_url") or github_app.API)
+        web = website(api)
         try:
-            server = await asyncio.start_server(flow.answer, LOOPBACK, self.port, limit=LINE_MOST)
-        except OSError as error:
-            raise github.Failed(BUSY.format(port=self.port, why=error.strerror or type(error).__name__)) from None
-        async with server:
-            flow.port = server.sockets[0].getsockname()[1]
-            page = f"http://{LOOPBACK}:{flow.port}{flow.page}"
-            ctx.emit(EVENT, github.CONTROLLER, WAITING.format(page=page, port=flow.port), page=page, state="waiting")
-            stopped = asyncio.ensure_future(ctx.stopping.wait())
+            hub = self.client(settings)
+        except github.Failed:
+            raise
+        except Exception as error:
+            raise github.Failed(UNUSABLE.format(api=api, why=error)) from None
+        with hub:
+            if await kept(ctx):
+                raise github.Failed(KEPT)
+            flow = Flow(self, ctx, hub, settings, web, asyncio.get_running_loop().create_future())
             try:
-                await asyncio.wait((flow.done, stopped), timeout=self.wait, return_when=asyncio.FIRST_COMPLETED)
-            finally:
-                stopped.cancel()
+                server = await asyncio.start_server(flow.answer, LOOPBACK, self.port, limit=LINE_MOST)
+            except OSError as error:
+                raise github.Failed(BUSY.format(port=self.port, why=error.strerror or type(error).__name__)) from None
+            async with server:
+                flow.port = server.sockets[0].getsockname()[1]
+                page = f"http://{LOOPBACK}:{flow.port}{flow.page}"
+                said = WAITING.format(page=page, port=flow.port)
+                ctx.emit(EVENT, github.CONTROLLER, said, page=page, state="waiting")
+                stopped = asyncio.ensure_future(ctx.stopping.wait())
+                try:
+                    await asyncio.wait((flow.done, stopped), timeout=self.wait, return_when=asyncio.FIRST_COMPLETED)
+                finally:
+                    stopped.cancel()
+        if flow.refused > 1:
+            more = flow.refused - 1
+            ctx.emit(EVENT, github.CONTROLLER, MORE.format(more=more), state="refused", more=more)
         if flow.done.done():
             flow.done.result()
             return "succeeded"
         if ctx.stopping.is_set():
             return "cancelled"
-        raise github.Failed(UNANSWERED.format(minutes=round(self.wait / 60)))
+        raise github.Failed(UNANSWERED.format(minutes=round(self.wait / 60), web=web))
 
-    def converted(self, settings: Mapping[str, object], code: Secret, web: str) -> Made:
-        """The App GitHub's API made of code; Failed in this kind's words, which never say the code."""
+    def converted(self, hub: GitHub, code: Secret, web: str) -> Made:
+        """The App GitHub's API made of code, asked within CONVERT seconds; Failed in this kind's words, which never
+        say the code."""
         from claude_vm.vendors.github import GitHubError, Refused
         from claude_vm.vendors.transport import TransportError
 
         try:
-            with self.client(settings) as hub:
-                return hub.converted(code)
+            return hub.converted(code, deadline=CONVERT)
         except Refused as refused:
             raise github.Failed(REFUSED.format(status=refused.status, web=web)) from None
         except (GitHubError, TransportError, ValueError) as error:
-            raise github.Failed(UNCONVERTED.format(why=error)) from None
+            raise github.Failed(UNCONVERTED.format(why=error, web=web)) from None
 
 
 async def request(reader: asyncio.StreamReader) -> tuple[str, str]:

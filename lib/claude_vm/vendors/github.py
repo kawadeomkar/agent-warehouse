@@ -163,12 +163,14 @@ class Minted:
 
 @dataclasses.dataclass(frozen=True)
 class Made:
-    """A GitHub App as the conversion of its manifest's code gave it: its numeric ID, its slug, and its private key in
-    PEM; the client and webhook secrets GitHub sends beside them are never kept."""
+    """A GitHub App as the conversion of its manifest's code gave it: its numeric ID, its slug, its private key in
+    PEM, and the account GitHub made it under where its answer names one; the client and webhook secrets GitHub sends
+    beside them are never kept."""
 
     id: int
     slug: str
     key: Secret
+    owner: str | None = None
 
 
 @dataclasses.dataclass(frozen=True)
@@ -500,20 +502,21 @@ class GitHub:
         path = f"app/installations/{installation}/access_tokens"
         return self._held(f"POST /{path}", lambda: self._mint(path, jwt, tuple(repositories)))
 
-    def converted(self, code: Secret) -> Made:
-        """POST /app-manifests/<code>/conversions, with no credential but the code GitHub's redirect brought: the App
-        the manifest flow made. Raises Refused for any answer but a 201 (a 404 for a code spent or past its hour),
-        Malformed for one that is no App; ValueError for a code not of GitHub's characters; TypeError, no Secret."""
+    def converted(self, code: Secret, deadline: float = DEADLINE) -> Made:
+        """POST /app-manifests/<code>/conversions within deadline seconds, with no credential but the code GitHub's
+        redirect brought: the App the manifest flow made. Raises Refused for any answer but a 201 (a 404 for a code
+        spent or past its hour), Malformed for one that is no App; ValueError for a code not of GitHub's characters;
+        TypeError, no Secret."""
         if _token(code) is None:
             raise TypeError("a manifest's code is a Secret")
         asked = "POST /app-manifests/<code>/conversions"
         if not CODE.fullmatch(code.reveal()):
             raise ValueError("a manifest's code is of GitHub's characters")
-        return self._held(asked, lambda: self._convert(code, asked))
+        return self._held(asked, lambda: self._convert(code, asked, deadline))
 
-    def _convert(self, code: Secret, asked: str) -> Made:
+    def _convert(self, code: Secret, asked: str, deadline: float) -> Made:
         path = f"app-manifests/{code.reveal()}/conversions"
-        answer = self._transport.request("POST", path, headers=_headers(None), deadline=DEADLINE)
+        answer = self._transport.request("POST", path, headers=_headers(None), deadline=deadline)
         if answer.status != CONVERTED:
             raise Refused(answer.status, _words(answer, code), asked)
         found = made(_json(answer.body))
@@ -546,7 +549,7 @@ class GitHub:
 
 def made(found: Any) -> Made | None:
     """GitHub's answer to a manifest's conversion as a Made, where it holds an App's ID, its slug and an RSA key in
-    PEM; None for any other."""
+    PEM, with its owner's login where that is GitHub's; None for any other."""
     if not isinstance(found, dict):
         return None
     ident, slug, pem = found.get("id"), found.get("slug"), found.get("pem")
@@ -556,7 +559,9 @@ def made(found: Any) -> Made | None:
         return None
     if not isinstance(pem, str) or not PEM.fullmatch(pem):
         return None
-    return Made(ident, slug, Secret(pem))
+    owner = found.get("owner")
+    login = owner.get("login") if isinstance(owner, dict) else None
+    return Made(ident, slug, Secret(pem), login if isinstance(login, str) and _name(login) else None)
 
 
 def narrowed(found: Any, repositories: Sequence[str]) -> Minted | None:
