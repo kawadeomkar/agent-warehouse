@@ -296,6 +296,7 @@ GUIDES_OF_3_0 = (
     "github.md",
     "hosts.md",
     "lost-computer.md",
+    "machines.md",
     "remote-access.md",
     "remote-control.md",
     "runs.md",

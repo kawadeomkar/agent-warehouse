@@ -11,13 +11,15 @@ to look. What it could reach:
 - **The Proxmox host, as root**, where its key is in root's authorized keys there, for the base template or
   `aw init`'s offer ([Proxmox access](../getting-started/proxmox-access.md)), and as any other account of the host
   that takes it.
+- **Every adopted machine**, as its account, and as root where its sudo asks no password or takes the vault's
+  ([Machines of your own](machines.md)): its steps are [Adopted machines](#adopted-machines).
 - **Every other secret of the vault**: the Anthropic API key, GitHub's and Tailscale's, the VMs' password.
 - **Your tailnet**, where it is a device of yours there. Where the VMs run Tailscale SSH (`tailscale_ssh: true`), port
   22 on a VM's tailnet address is Tailscale's SSH server, which your tailnet's policy authorises, not a key
   ([Tailscale](tailscale.md)): taking the key off a VM does not close that ([step 1](#1-your-tailnet)).
 
 Making the token again ends the second; the key stays on every VM until it is taken off. Do the steps below in their
-order, from one computer of the fleet's: another one you already have, whose key the VMs accept, or a new one set up
+order (an adopted machine's are [their own](#adopted-machines)), from one computer of the fleet's: another one you already have, whose key the VMs accept, or a new one set up
 from your backup ([A second computer, and the backup](second-computer.md#backing-up)), which first needs
 [its key on each VM](#a-new-computers-key-on-each-vm). With no copy of the fleet's folder at all, see
 [With nothing left](#with-nothing-left). Another computer, or a backup, holds the host keys of the VMs made before its
@@ -204,6 +206,89 @@ A run the lost computer had under way leaves its line on the VMs it was changing
 from that computer until a run clears it. Give the next run on such a VM `--take-over`, which clears it: under the
 default `machine_claims: inform` the run goes on past it anyway, and under `refuse` it stands back without it.
 
+## Adopted machines
+
+The lost computer logged in to each [machine of your own](machines.md) as its account, with its key, and was root
+there wherever the account's sudo asks no password or takes the vault's `vm_password`, which it held. Take these steps
+in their order, from a computer that still holds the fleet: its own key on every machine, listed in
+`vm_ssh_public_keys`, and a copy of the fleet's folder with the vault's key
+([A second computer](second-computer.md#adopted-machines)). The key comes first, so that the lost computer opens no
+new connection while you work. In a fleet that has VMs too, take this list first, then the steps above from step 1; a
+step both share (the list of keys, the vault's new key, each secret made new, the password) is taken once, for both,
+with what each adds: step 5 above for the VMs' configure, step 7 above for the VMs' password.
+
+1. **The lost key's fingerprint.** Its line is one of `vm_ssh_public_keys` (`aw settings vm_ssh_public_keys`), and
+   `echo '<that line>' | ssh-keygen -lf -` prints its fingerprint, the `SHA256:` word. Or, on a machine,
+   `ssh pi ssh-keygen -lf .ssh/authorized_keys` lists each key's fingerprint and then its comment, most often the
+   account and the computer that made it.
+2. **The lost key out of the fleet's list:**
+   `aw settings vm_ssh_public_keys --value "<every other line, comma-separated>"`. Every configure puts each key the
+   list holds on each machine again, and `--remove-key` refuses a key the list still holds.
+3. **The lost key off every machine:** `aw deploy pi build-box --only configure --remove-key <fingerprint>`, naming
+   each adopted machine, since a configure that names none reaches the VMs alone, and is refused in a fleet with no
+   Proxmox host. On each it takes every line of the key out of every file sshd reads for the account,
+   `~/.ssh/authorized_keys2` among them, says how many it took from each, and then runs the rest of the configure, as
+   [step 5](#5-the-lost-key-off-every-vm-and-machine) says. It refuses a key this computer's own ssh offers.
+4. **The connections the lost key still holds open, ended on each machine.** Taking a key off ends no session already
+   open, and restarting sshd ends none either: a shared connection the lost computer still holds opens new sessions
+   through it, and can put its key back in a file sshd reads.
+    - `sudo journalctl -b | grep 'Accepted publickey' | grep '<fingerprint>'` on the machine: the number in
+      `sshd[...]` (on OpenSSH 10, `sshd-session[...]`) is the session's process.
+    - `sudo kill <pid>` for each one still running (`ps -p <pid>`), or reboot the machine.
+    - A session whose computer has gone silent, asleep or off the network, is ended by sshd's keepalive, which the
+      product's drop-in sets to 60 seconds three times: three to four minutes later. One whose computer is awake and
+      online lasts until it is killed.
+5. **Every key line left, read on each machine.** `aw status` names each key line of the account that
+   `vm_ssh_public_keys` does not list, by its fingerprint and file, from every file sshd reads for it (on a machine whose
+   sudo asks a password, from the two files sshd reads by default alone, as
+   [step 5](#5-the-lost-key-off-every-vm-and-machine) says). Take each one you do not know off as in step 3, one
+   fingerprint a run; add each one that is yours to the list. Where the lost key could
+   become root (sudo with no password, or the password of step 6), what root may have left there, another account's
+   keys or a unit, no step here sees: only installing the machine again rules it out.
+6. **A new sudo password, on each machine whose sudo asks one:** `passwd`, as the account, on the machine. Every such
+   machine takes the same new one, since the vault holds one for the fleet, and the lost computer's vault held the
+   old: sudo's password, and, where sshd takes passwords, as Debian's and Ubuntu's packages do unless told otherwise,
+   a login as well. Nothing here sets or changes a machine's password; a machine whose sudo asks none has none to
+   change.
+7. **The new password into the vault:** `aw vault vm_password`, asked hidden, or `--file` from a file you then
+   delete. The next run gives sudo the new one.
+8. **The vault sealed to a new key:** `aw vault --rotate`, as [step 3](#3-a-new-key-for-the-vault) says. The lost
+   computer's own copy still opens with its key: rotating guards only the copies of the vault made from now on, a
+   synced folder or a backup, which is why steps 9 to 11 make each secret new. Every other computer of the fleet's
+   still holds the old vault, with the old password and secrets: set each up again from this one once step 11 is
+   done, as [step 8](#8-the-other-computers) says, and your backup with them.
+9. **The Anthropic API key, where the vault holds one.** At Anthropic's console, revoke it and make a new one; then
+   `aw vault anthropic_api_key`.
+10. **The GitHub token, where the vault holds one.** On GitHub, revoke it and make one with the same scopes; then
+    `aw vault github_token`.
+11. **Tailscale's secrets the vault holds** (`tailscale_auth_key`, `tailscale_api_token`, `tailscale_oauth_client_id`,
+    `tailscale_oauth_client_secret`). In Tailscale's admin console revoke each and make a new one, then put each into
+    the vault by its name, as `aw vault tailscale_auth_key`. Where the lost computer was a device of the tailnet,
+    remove it there too ([step 1](#1-your-tailnet)). In steps 9 to 11 the vendor's half is what ends the old secret:
+    the vault's half alone leaves it working for whoever holds the lost computer's copy.
+12. **The new values pushed:** `aw deploy pi build-box`. It writes the new API key into each machine's
+    `~/.claude/settings.json`, and where gh is signed in from the vault's token, signs it in with the new one.
+13. **Claude Code's login, on each machine signed in to claude.ai** (`aw status` says which). Its
+    `~/.claude/.credentials.json` was readable with the lost key. End that login at Anthropic, then sign it in again
+    with `aw login pi --only claude`.
+14. **gh's login made by GitHub's device flow, on each machine `aw status` shows signed in that way.** Its token is in
+    `~/.config/gh/hosts.yml`.
+    - On GitHub, revoke GitHub CLI's authorisation, which ends every gh login of the account, on every computer.
+    - Then `aw login pi --only github` on each machine, and sign gh in again on your other computers.
+15. **Tailscale's node key, on each machine on the tailnet where the lost key could become root** (sudo with no
+    password, or the password of step 6). The key is in `/var/lib/tailscale`.
+    - In the admin console, remove the machine's device.
+    - Then `aw login pi --only tailscale`, Tailscale's web login: the vault's auth key is never handed to a machine.
+16. **The check.** `aw deploy pi build-box` again changes nothing, and `aw status` reads every machine with no line
+    about a key, a login or the vault.
+
+What the lost computer held that needs no step: the fleet's folder (machines' addresses and accounts, the settings and
+the sealed vault, which opens nothing without a key a machine takes; what the vault held is steps 6 to 11); its own
+`state/` and known-hosts file; on each machine `~/.claude.json` (account and project settings, a step only where you
+put an MCP server's secret in it: replace that as in step 9) and `~/.gitconfig` (no secret; a `~/.git-credentials` of
+your own would be a step); and the adoption marker, which names the fleet, not a computer, so the computer you kept
+goes on under it with no `release`.
+
 ## With nothing left
 
 With no copy of the fleet's folder, set up a new computer with `aw init`, at a terminal, with root SSH to the Proxmox
@@ -227,3 +312,8 @@ token's secret again, keeps the fleet's ID, and starts a new vault with a new ke
   `aw deploy --only ssh-config` writes the aliases `ssh alpha` uses.
 - **The lost key** comes off the Proxmox host by step 2 and every VM by steps 5 and 6, the vault's secrets are made
   new by step 7, and step 1 takes the lost computer off your tailnet.
+- **Adopted machines** went with the folder's `machines.yml`: list each again. This computer's key goes on each
+  machine's account by hand, at its console. A fleet taken over keeps its ID, so a machine's marker still names it,
+  and its first `aw deploy pi` at a terminal shows its host key's fingerprint and asks for the key alone; a fleet of
+  machines alone made again by `aw init --machines` has a new ID, so each marker names another fleet, and the deploy
+  asks you to type the machine's name to take it. Then [Adopted machines](#adopted-machines), from step 1.
