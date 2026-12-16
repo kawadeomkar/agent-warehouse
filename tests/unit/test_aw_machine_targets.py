@@ -12,10 +12,12 @@ request, and `aw deploy pi --cores 4` and `aw destroy pi`, are tests/unit/test_a
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 
 from claude_vm.engine import fleet
-from claude_vm.fleet import overrides
+from claude_vm.fleet import opened, overrides
 from claude_vm.hosts import model
 from claude_vm.runs import locks
 from claude_vm.ssh import runner
@@ -106,3 +108,11 @@ def test_a_listed_machine_is_never_the_fleet_s_and_is_judged_without_a_traceback
     assert fleet.refusal(EVERY[0]) == "pi is a machine machines.yml lists, which the fleet never owns"
     with pytest.raises(fleet.NotOwned, match="which the fleet never owns"):
         fleet.owned(EVERY[0])
+
+
+def test_a_line_naming_a_listed_machine_carries_no_host_flag_where_no_proxmox_host_was_opened() -> None:
+    # Card J12, review 505's medium 4 (F3): the fleet opened with no Proxmox host names no host, however many it has.
+    many = SimpleNamespace(many=lambda: True)
+    flag = opened.Host.host_flag.fget
+    assert flag(SimpleNamespace(name=fleet.LISTED, proxmox=False, layout=many)) == ""
+    assert flag(SimpleNamespace(name="pve", proxmox=True, layout=many)) == "pve"

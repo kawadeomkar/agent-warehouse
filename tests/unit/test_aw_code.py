@@ -47,6 +47,7 @@ from harness import REPO, _lines, _pve
 from pki import proxmox_pki
 from test_aw_create import FIRST, Made, _making, _ok
 
+from claude_vm import refs
 from claude_vm.editors import common, registry
 from claude_vm.editors.vscode import HELPERS as FAMILY_HELPERS
 from claude_vm.engine import aliases, carry, code, fleet, routes, signin_github
@@ -768,7 +769,7 @@ def test_a_listed_machine_opens_by_its_alias_on_its_port_with_proxmox_asked_noth
     records = [json.loads(each.record.read_text()) for each in jobs.listed(paths.jobs_dir(paths.home(REPO)))]
     assert [record["host"] for record in records if record["verb"] == "code"] == [fleet.LISTED]
     assert editors.started() == [["zeditor", "--version"], ["zeditor", f"ssh://pi{root}"]]
-    assert "# origin: machines\nHost pi\n" in _config(made) and "    Port 2222\n" in _config(made)
+    assert "# origin: machines\n# fleet: " in _config(made) and "    Port 2222\n" in _config(made)
     ran = [call["argv"] for call in pi.calls() if call["outcome"] == "ran"]
     assert ran and all(argv[argv.index("-p") + 1] == "2222" for argv in ran), ran
     notes = (root / ".agent-warehouse" / "session" / "pi-session.md").read_text()
@@ -934,6 +935,62 @@ def test_a_vm_whose_state_was_not_read_is_refused_with_why_never_as_stopped(monk
     with pytest.raises(code.Failed) as failed:
         asyncio.run(opening.find())
     assert failed.value.sentence == f"Not opening delta: {why}; aw code delta --editor zed tries it again."
+
+
+PI = fleet.Target(fleet.MACHINE, "pi", runner.listed_identity("pi"), fleet.LISTED, "", 0, "pi", "192.0.2.60")
+
+
+def test_a_listed_machine_is_found_with_the_vault_s_key_taken_first_and_its_route_settled_for_machines(
+    monkeypatch,
+) -> None:
+    """Card J12, in process (review 505's medium 2, and medium 4's F1 and F8): a machine machines.yml lists is found
+    with no fleet.refusal, the key the fleet's vault keeps filed before the check (fleet_keys.taken, why not said),
+    refused with the deploy that adopts it where none is filed; its route settled with vms=False (J3's review 326)."""
+    vault: dict[str, str] = {}
+    here: list[str] = []
+
+    def taken(host: object, identities: list[str]) -> str:
+        here.extend(vault[each] for each in identities if each in vault)
+        return "" if vault else "The fleet's SSH host keys were not taken from its vault: shut."
+
+    monkeypatch.setattr(code.fleet, "requested", lambda host, names, *, change: SimpleNamespace(said=(), targets=(PI,)))
+    monkeypatch.setattr(code.fleet, "refusal", lambda target: pytest.fail("a listed machine is judged by no refusal"))
+    monkeypatch.setattr(code.fleet_keys, "taken", taken)
+    monkeypatch.setattr(code.hostkeys, "kept", lambda path, identity: list(here))
+    opening = _opening(code.Asked("pi", editor="zed"), {})
+    with pytest.raises(code.Failed) as failed:
+        asyncio.run(opening.find())
+    assert failed.value.sentence == (
+        "Not opening pi: no host key of agent-warehouse-machine-pi is filed here, so its alias would refuse it: aw"
+        " deploy pi adopts it and files its key."
+    )
+    assert "The fleet's SSH host keys were not taken from its vault: shut." in [each[2] for each in opening.ctx.events]
+    vault[PI.identity] = "ssh-ed25519 AAAA"
+    assert asyncio.run(opening.find()) is PI
+    settled: list[bool] = []
+
+    async def settle(run: object, host: object, *, vms: bool = True) -> None:
+        settled.append(vms)
+        raise routes.Refused("stopped here")
+
+    monkeypatch.setattr(code.routes, "settle", settle)
+    with pytest.raises(code.Failed):
+        asyncio.run(opening.reach(PI))
+    assert settled == [False]
+
+
+def test_a_listed_machine_s_vm_id_is_the_plan_s_alone_and_reaches_only_vm_ref_s_validation() -> None:
+    # Review 505's low 7: the editors' plan holds its VM to refs.VmRef; nothing of editors/ reads the ID, nor the notes.
+    assert code.vm_of(PI) == {"name": "pi", "vmid": code.PLAN_VMID}
+    refs.VmRef(name="pi", vmid=code.PLAN_VMID)
+    with pytest.raises(ValueError, match="not a VM"):
+        refs.VmRef(name="pi", vmid=code.PLAN_VMID - 1)
+    editors = REPO / "lib" / "claude_vm" / "editors"
+    assert [path.name for path in editors.glob("*.py") if "vmid" in path.read_text()] == []
+    opening = _opening(code.Asked("pi", editor="zed"), {})
+    settled = {"root": "/home/pi/projects", "target": "/home/pi/projects", "notes_dir": "/home/pi/n"}
+    [vm] = opening.notes_values(PI, settled, {}, False, "")["claude_vm_addressed"]
+    assert "vmid" not in vm and vm["machine"] is True
 
 
 def test_a_stopped_vm_is_refused_with_the_line_that_starts_it_and_never_reached(made, tmp_path) -> None:

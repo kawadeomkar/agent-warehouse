@@ -1,4 +1,5 @@
-"""`code`: one VM opened in the editor over its SSH alias (card G17; docs/architecture/engine/4-engine.md §16.4).
+"""`code`: one VM, or one machine machines.yml lists (card J12), opened in the editor over its SSH alias (card G17;
+docs/architecture/engine/4-engine.md §16.4).
 
 The window step in plain code, over the pure decisions of editors/: the editor's plan
 (editors/registry.py's `editor_open_plan`, each family's), the projects directory and `code`'s own directory on the VM
@@ -90,7 +91,7 @@ from ..schema.words import EXITS, Line
 from ..ssh import hostkeys, runner
 from ..text import one_line, plain_text
 from ..vendors.transport import TransportError
-from . import aliases, carry, claims, controller_writes, fleet, handoff, report, repository, routes
+from . import aliases, carry, claims, controller_writes, fleet, fleet_keys, handoff, report, repository, routes
 from .configure import home_of
 
 if TYPE_CHECKING:
@@ -126,6 +127,7 @@ DECLARED = Declared(
 MATTER = "editor"
 STOPPED_MATTER = "vm"
 RUNS_UNREAD = "Not opening {name}: {why}; {again} tries it again."
+# §16.4
 PLAN_VMID = 100
 UNFILED = (
     "Not opening {name}: no host key of {identity} is filed here, so its alias would refuse it: {deploy} adopts it and"
@@ -590,7 +592,8 @@ class Opening:
     # ------------------------------------------------------------ the steps ----
 
     async def find(self) -> fleet.Target:
-        """The VM from a live read that changes nothing: the fleet's own, running, with an address and its key filed."""
+        """The VM from a live read that changes nothing: the fleet's own, running, with an address and its key filed; or
+        the machine machines.yml lists of the name (listed)."""
         import asyncio
 
         name = self.asked.name
@@ -607,7 +610,7 @@ class Opening:
         self.ctx.emit("stage", self.machine, STAGE, name=name)
         self.step("find")
         if target.kind == fleet.MACHINE:
-            return self.listed(target)
+            return await self.listed(target)
         why = fleet.refusal(target)
         if why:
             raise Failed(f"Not opening {name}: {why}")
@@ -639,9 +642,15 @@ class Opening:
         self.step("find", "done")
         return target
 
-    def listed(self, target: fleet.Target) -> fleet.Target:
+    async def listed(self, target: fleet.Target) -> fleet.Target:
         """target, a machine machines.yml lists, found: no record, claim or state of Proxmox's to read, its host key
-        filed under its identity (Failed with the deploy that adopts it and files one, where none is)."""
+        filed under its identity, the fleet's vault's taken first (fleet_keys.taken; why not, said); Failed with the
+        deploy that adopts it and files one, where none is."""
+        import asyncio
+
+        why = await asyncio.to_thread(fleet_keys.taken, self.host, [target.identity])
+        if why:
+            report.say(self.ctx, None, "fleet", why, "")
         try:
             filed = hostkeys.kept(runner.KNOWN_HOSTS, target.identity)
         except hostkeys.Refused as refused:
@@ -1102,8 +1111,8 @@ class Opening:
     ) -> dict[str, object]:
         """vm_session.md.j2's values, by code.yml's names, for target: the program PRODUCT, the writes on this
         computer the engine's own list's (controller_writes.py, its rows built), the live section live."""
-        vm: dict[str, object] = {**vm_of(target), "node": target.node, "address": target.address}
-        vm["machine"] = target.kind == fleet.MACHINE
+        vm: dict[str, object] = {"name": target.name, "node": target.node, "address": target.address}
+        vm.update({"machine": True} if target.kind == fleet.MACHINE else {"vmid": target.vmid, "machine": False})
         vm.update({key: getattr(target, key) for key in ("maxcpu", "maxmem", "maxdisk") if getattr(target, key)})
         vm["key_alias"] = target.identity
         host_flag = f" --host {self.host.host_flag}" if self.host.host_flag else ""
@@ -1152,8 +1161,8 @@ class Opening:
 
 
 def vm_of(target: fleet.Target) -> dict[str, object]:
-    """target as the editors' plan and the notes name it: its name and its VM ID. A listed machine has none: it is given
-    the least refs.VmRef takes, which the plan only compares and neither it nor the notes say (card J12)."""
+    """target as the editors' plan names it: its name and its VM ID. A listed machine has none: it is given PLAN_VMID,
+    the least refs.VmRef's validation takes, which nothing of editors/ reads and the notes never get (card J12)."""
     return {"name": target.name, "vmid": target.vmid if target.kind != fleet.MACHINE else PLAN_VMID}
 
 

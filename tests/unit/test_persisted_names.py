@@ -143,6 +143,9 @@ LINES = [
     # And the host each block records its VM was found on (2.5), which the prune, destroy and the next write go by:
     # written as a comment line of the block, read by one pattern.
     ("lib/claude_vm/engine/aliases.py", 'lines = [f"# origin: {rules.origin}"] if rules.origin else []'),
+    # A listed machine's block records the fleet whose machines.yml lists it (card J12), which its prune goes by.
+    ("lib/claude_vm/engine/aliases.py", 'lines += [f"# fleet: {rules.fleet_id}"] if alias.listed else []'),
+    ("lib/claude_vm/engine/aliases.py", 'FLEET = re.compile(r"^# fleet: (?P<fleet>\\S+)$", re.M)'),
     ("lib/claude_vm/proxmox.py", 'ORIGIN_RE = re.compile(r"^# origin: (?P<origin>\\S+)$", re.M)'),
     ("tools/env-run", 'checkout=$(basename "$here")-$(printf %s "$here" | cksum | cut -d \' \' -f 1)'),
     ("tools/env-run", "data=${XDG_DATA_HOME:-$HOME/.local/share}/agent-warehouse/checkouts/$checkout"),

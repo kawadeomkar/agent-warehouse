@@ -1644,15 +1644,22 @@ the line that names it and an alias it has left as it was. A block of a host the
 
 **A machine machines.yml lists** (card J12) has its alias too: written by `--only ssh-config` that names it (with no
 Proxmox host opened and no adoption asked), by one that names nothing (every machine listed, beside the VMs, and in a
-fleet with no Proxmox host as well), by the end of its configure, and by `aw code`. Its block records
-`# origin: machines` (`fleet.LISTED`, which `lib/claude_vm/hosts/model.py`'s `RESERVED` keeps from every host),
-`HostName` its address as machines.yml gives it, never a domain, `Port` its port, `HostKeyAlias` its identity
-(`agent-warehouse-machine-<name>`, `ssh/runner.py`'s `LISTED_IDENTITY`) in the product's known-hosts file, where J8
-files its key, with `StrictHostKeyChecking yes`, then its own `vm_ssh_options` (`routes.own_options`: client.yml's for
-`machines/<name>` alone, its route of its own among them), then `claude_ssh_options` less a jump and less what its own
-set: never the hop, nor a jump of the person's for the VMs' network (`aliases.listed_alias`). Refused before anything
-is written, beside the VM's refusals: a port that is no port, a `claude_ssh_identity_file` that is not one plain word,
-and an option of its own that the block writes itself or that is not one line. A line that names it carries no
+fleet with no Proxmox host as well), by the end of its configure, and by `aw code`. Before `--only ssh-config` and
+`aw code` write it, the key the fleet's vault keeps for its identity is filed here (`fleet_keys.taken`), as a VM's read
+files one. Its block records `# origin: machines` (`fleet.LISTED`, which `lib/claude_vm/hosts/model.py`'s `RESERVED`
+keeps from every host) and `# fleet: <the fleet's ID>` (fleet.json's), since every fleet on the computer writes the one
+managed file; `HostName` its address as machines.yml gives it, never a domain, `Port` its port, `HostKeyAlias` its
+identity (`agent-warehouse-machine-<name>`, `ssh/runner.py`'s `LISTED_IDENTITY`, which every listed alias must have)
+in the product's known-hosts file, where J8 files its key, with `StrictHostKeyChecking yes`, then its own
+`vm_ssh_options` (`routes.own_options`: client.yml's for `machines/<name>` alone, its route of its own among them), then
+`claude_ssh_options` less a jump and less what its own set: never the hop, nor a jump of the person's for the VMs'
+network (`aliases.listed_alias`). Refused before anything is written, beside the VM's refusals: a port that is no port,
+and an option of its own the runner refuses for its connections (`runner._given`: what only the product sets, and what
+undoes what every connection holds, `KnownHostsCommand`, `LocalCommand` and `ForwardX11` among them), or a `Host`,
+`Match` or `Include`, which would start a block of ssh's own read for every host after it (`claude_ssh_options`' too,
+for every alias). `claude_ssh_identity_file` is held to the runner's rule for it (`runner._file`) and written in double
+quotes (`checks.vm_ssh_word`). A block of another fleet's machine is refused to a write, named, and left out
+fleet-wide, as another host's is; so is a listed machine's block to a VM's write. A line that names it carries no
 `--host` (`Host.host_flag` is empty for the fleet opened with no Proxmox host).
 
 Each write is a compare-and-swap: the file read, the text worked out, validated by `ssh -G -F` of a scratch copy of that
@@ -1683,8 +1690,11 @@ VMs gone (a VM outside the pool is one gone where the token cannot see it, witho
 `proxmox_audit_scope: pool`) and those whose name no alias may have, and says what it left: a block of a VM the fleet
 does not own, one recorded for a host the fleet does not have, one with no record while the fleet has other hosts; a
 pool member listed with no name prunes nothing. A block recorded for another host of the fleet is never touched. A
-listed machine's block is never handed to `ssh_config_prune`: the run, which read machines.yml, removes one whose name
-it no longer lists (`aliases.unlisted`), and a run that names anything removes none. With
+listed machine's block is never handed to `ssh_config_prune`: the run reads machines.yml after the VMs' aliases are
+written, writes the machines' and removes this fleet's block whose name machines.yml no longer spells, the letters'
+case and all (`aliases.unlisted`: ssh's `Host` matches a name in its case), and never another fleet's; where
+machines.yml, a machine's options or their write is refused, that is said, the VMs' write and prune stand, no machine's
+block is removed and the run fails. A run that names anything removes none. With
 `claude_ssh_config` off nothing is written, and the run says so. `aw destroy` removes a deleted VM's (`aliases.forget`,
 above). Its reports are matter `aliases`. `tests/unit/test_aw_aliases.py` holds it, every file in the test's own home
 and `ssh -G` this computer's own through F30's stand-in: the blocks and the keys, the compare-and-swap against a write between the read and the
@@ -1705,9 +1715,13 @@ through, a secret's name, a name the step's `RUN_SET` declares, or a field of th
 `values`, as the parser gives a handler its options; a mapping so named that holds no run's settings is listed with its
 names (`tests/unit/test_aw_settings_read.py`). A name machines.yml lists (card J12) is that machine, found first,
 with no listing and no agent asked: the run takes its lock (`machine-machines@<name>`), opens the fleet with no
-Proxmox host and the machine's own settings (`fleet.open_machines`), settles the route with `vms=False`, reads no
-record, claim or state, and refuses it where no key is filed under its identity, with the deploy that adopts it; the
-rest is a VM's, and the notes say "A machine machines.yml lists" where they give a VM's VMID and node. Refused before
+Proxmox host and the machine's own settings (`fleet.open_machines`), settles the route with `vms=False` (no hop's
+login at its start; with no Proxmox host the route is direct all the same), reads no record, claim or state, files
+the key the fleet's vault keeps for its identity (`fleet_keys.taken`), and refuses it where no key is filed under its
+identity, with the deploy that adopts it; the rest is a VM's. The editors' plan takes the machine as a `refs.VmRef` of
+`code.PLAN_VMID` (100, the least it validates), which nothing of `lib/claude_vm/editors/` reads; the notes get no VM ID
+for it, say "A machine machines.yml lists" where they give a VM's VMID and node, and leave out the Proxmox console,
+Docker without sudo and `aw destroy`, and name the deploy that adopts it again where a VM's say `ssh-keygen -R`. Refused before
 anything is written, each in one
 sentence, exit 1: an editor `code` cannot open; the managed SSH file off (`claude_ssh_config`); more than one name and
 a `--project` that is not one folder name (the schema's `code.2` and `check.project.2`);

@@ -18,15 +18,19 @@ fleet refused when named and left out fleet-wide; each Include spelling ssh read
 returned for the machine and only for one that takes the hop, none through a host that cannot be the hop, a jump of the
 person's own in its place, and the lines that give the jump the host's key. From 2.x's test_host_keys.py: a deleted
 VM's key kept, and `~/.ssh/known_hosts` never written. A machine machines.yml lists (card J12), beside a VM: its block
-recording `machines`, at its port, under its identity, with the key file, that ssh reads and that reaches the stand-in
-machine on its port; its own route and never the VMs' jump; a bad port, identity, key file or option of its own
-refused; and a fleet-wide prune that keeps it while machines.yml lists it and removes it once it does not. Against the
+recording `machines` and the fleet's ID, at its port, under its identity, with the key file, that ssh reads and that
+reaches the stand-in machine on its port; its own route and never the VMs' jump, nor claude_ssh_options' ProxyCommand;
+a bad port or identity refused, an option of its own the runner refuses, and a Host, Match or Include there or in
+claude_ssh_options; the key file held to the runner's rule and quoted; another fleet's block neither taken over nor
+pruned, nor a machine's by a VM's write; a fleet-wide prune that keeps it while machines.yml lists it and removes it
+once it does not, a rename in letters' case among it; and the vault's key filed before it is written. Against the
 fake (tests/molecule/fake_pve_api.py), on a
 whole fleet folder: `aw deploy --only ssh-config` writes a block for each VM with an address and says the one without;
 the prune removes this host's blocks of VMs that are gone and those no alias may have, and never another host's; a VM
 the fleet does not own is left out, or refused when named; a listed machine's alias by name with Proxmox asked
-nothing, kept by the host's prune and removed once machines.yml no longer lists it; and `aw destroy` of an aliased VM
-leaves no block for it.
+nothing, kept by the host's prune and removed once machines.yml no longer lists it, and a machines.yml the VMs' names
+refuse said after the VMs' aliases, which stand, no machine's block pruned; and `aw destroy` of an aliased VM leaves no
+block for it.
 """
 
 from __future__ import annotations
@@ -52,6 +56,7 @@ from claude_vm.engine import fleet, routes
 from claude_vm.engine.aliases import Alias, Files, Rules
 from claude_vm.engine.record import Record
 from claude_vm.fleet import paths
+from claude_vm.fleet import record as fleet_record
 from claude_vm.pve import ownership
 from claude_vm.pve import record as block
 from claude_vm.runs import job as jobs
@@ -60,6 +65,8 @@ from claude_vm.ssh import runner
 
 IDENTITY = "agent-warehouse-4f1c0000-0000-4000-8000-000000000001"
 OTHER = "agent-warehouse-4f1c0000-0000-4000-8000-000000000002"
+FLEET = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b"
+ANOTHER_FLEET = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4c"
 ALPHA = Alias("alpha", "192.0.2.51", "dev", IDENTITY, workspace="/home/dev/projects")
 PI = Alias("pi", "192.0.2.60", "pi", runner.listed_identity("pi"), port=2222, listed=True)
 BETA = Alias("beta", "192.0.2.52", "dev", OTHER, workspace="/home/dev/projects")
@@ -100,7 +107,8 @@ def ssh(tmp_path) -> str:
 
 
 def _rules(ssh: str, home: Path, **given: object) -> Rules:
-    values: dict = {"origin": "pve", "reached_by": ("pve", "127.0.0.1", "localhost"), "options": dict(OPTIONS)}
+    values: dict = {"origin": "pve", "fleet_id": FLEET, "reached_by": ("pve", "127.0.0.1", "localhost"),
+                    "options": dict(OPTIONS)}  # fmt: skip
     return Rules(ssh=ssh, environ={"HOME": str(home)}, **{**values, **given})
 
 
@@ -250,7 +258,7 @@ def test_identity_file_agent_forwarding_and_options_are_written_when_set(job, fi
     )
     _write(job, files, [ALPHA], rules)
     managed = files.config.read_text()
-    assert "    IdentityFile ~/.ssh/id_ed25519_vms\n" in managed and "    ForwardAgent yes\n" in managed
+    assert '    IdentityFile "~/.ssh/id_ed25519_vms"\n' in managed and "    ForwardAgent yes\n" in managed
     resolved = _resolve(ssh, home, files.config)
     assert (resolved["forwardagent"], resolved["serveraliveinterval"], resolved["connecttimeout"]) == ("yes", "15", "5")
 
@@ -374,7 +382,8 @@ def test_a_listed_machine_s_block_sits_beside_a_vm_s_and_ssh_reaches_it_on_its_p
     _write(job, files, [ALPHA, listed], _rules(ssh, home, identity_file="~/.ssh/id_ed25519_vms"))
     text = files.config.read_text()
     assert proxmox.ssh_config_blocks(text) == [{"name": "alpha", "origin": "pve"}, {"name": "pi", "origin": "machines"}]
-    assert "    Port 2222\n" in text and text.count("    IdentityFile ~/.ssh/id_ed25519_vms\n") == 2
+    assert "    Port 2222\n" in text and text.count('    IdentityFile "~/.ssh/id_ed25519_vms"\n') == 2
+    assert f"# origin: machines\n# fleet: {FLEET}\nHost pi\n" in text
     said = _resolve(ssh, home, files.config, "pi")
     assert (said["hostname"], said["port"], said["user"]) == (pi.address, "2222", pi.account)
     assert (said["hostkeyalias"], said["stricthostkeychecking"]) == ("agent-warehouse-machine-pi", "true")
@@ -400,17 +409,68 @@ def test_a_listed_machine_takes_its_own_route_and_never_a_jump_of_the_vms(job, f
     # Never the VMs' jump in its block, which ssh would take where the machine gives no route of its own.
     block = files.config.read_text().partition("# BEGIN agent-warehouse: pi\n")[2]
     assert "ProxyCommand nc %h %p\n" in block and "ProxyJump" not in block
+    # Review 505's medium 4 (F2): claude_ssh_options' ProxyCommand, a jump for the VMs' network, never reaches it.
+    nas = dataclasses.replace(PI, name="nas", identity=runner.listed_identity("nas"))
+    _write(job, files, [nas], _rules(ssh, home, options={"ProxyCommand": "nc 192.0.2.7 %p"}))
+    assert "proxycommand" not in _resolve(ssh, home, files.config, "nas")
 
 
-def test_a_listed_machine_s_options_and_a_key_file_that_are_not_one_plain_word_are_refused(
+# Review 505's high 1: what the runner refuses of a machine's own options, and a block of ssh's own, by the name said.
+OWN_REFUSED = [
+    ({"GlobalKnownHostsFile": "/dev/null"}, "sets GlobalKnownHostsFile, which only the product sets"),
+    ({"KnownHostsCommand": "/bin/echo %H"}, "sets KnownHostsCommand, which only the product sets"),
+    ({"PermitLocalCommand": "yes", "LocalCommand": "id"}, "sets PermitLocalCommand, which undoes"),
+    ({"LocalCommand": "id"}, "sets LocalCommand, which undoes"),
+    ({"ForwardX11": "yes"}, "sets ForwardX11, which undoes"),
+    ({"BatchMode": "no"}, "sets BatchMode, which only the product sets"),
+    ({"RemoteCommand": "id"}, "sets RemoteCommand, which undoes"),
+    ({"Port": "22"}, "sets Port, which only the product sets"),
+    ({"ProxyCommand": "nc %h %p\nHost *"}, "is one line of text"),
+    ({"Host": "*", "ProxyCommand": "nc 192.0.2.9 %p"}, "set Host, which would start a block of ssh's own"),
+    ({"Match": "all"}, "set Match, which would start a block of ssh's own"),
+    ({"include": "/dev/null"}, "set include, which would start a block of ssh's own"),
+]
+
+
+def test_a_listed_machine_s_own_options_are_held_as_the_runner_holds_them(job, files, ssh, home) -> None:
+    for options, refused in OWN_REFUSED:
+        with pytest.raises(engine_aliases.Refused, match=f"Not writing an alias for pi: .*{re.escape(refused)}"):
+            _write(job, files, [dataclasses.replace(PI, options=options)], _rules(ssh, home))
+    with pytest.raises(engine_aliases.Refused, match="Not writing an alias for 'pi'"):
+        _write(job, files, [dataclasses.replace(PI, identity="")], _rules(ssh, home))
+    assert not files.config.exists()
+
+
+def test_the_key_file_is_held_to_the_runner_s_rule_and_written_in_quotes(job, files, ssh, home) -> None:
+    # Review 505's low 3: a path the runner takes is written, a space or a letter past ASCII among it; one it refuses
+    # (a % ssh would read as one of its tokens, a path that is not absolute) is refused, nothing written.
+    for path in ("~/.ssh/key%d", "keys/id_ed25519"):
+        with pytest.raises(engine_aliases.Refused, match="claude_ssh_identity_file is an absolute path"):
+            _write(job, files, [ALPHA], _rules(ssh, home, identity_file=path))
+    assert not files.config.exists()
+    _write(job, files, [ALPHA], _rules(ssh, home, identity_file="~/.ssh/clé vms"))
+    assert '    IdentityFile "~/.ssh/clé vms"\n' in files.config.read_text()
+    assert _resolve(ssh, home, files.config)["identityfile"].endswith("/.ssh/clé vms")
+
+
+def test_another_fleet_s_machine_block_is_neither_taken_over_nor_pruned_nor_a_machine_s_by_a_vm(
     job, files, ssh, home
 ) -> None:
-    with pytest.raises(engine_aliases.Refused, match="claude_ssh_identity_file .* is not one plain word"):
-        _write(job, files, [PI], _rules(ssh, home, identity_file="~/my key"))
-    for options in ({"Port": "22"}, {"ProxyCommand": "nc %h %p\nHost *"}):
-        with pytest.raises(engine_aliases.Refused, match="vm_ssh_options sets pi's "):
-            _write(job, files, [dataclasses.replace(PI, options=options)], _rules(ssh, home))
-    assert not files.config.exists()
+    # Review 505's medium 1: every fleet on this computer writes the one managed file; and low 4.
+    _write(job, files, [PI], _rules(ssh, home, fleet_id=ANOTHER_FLEET))
+    before = files.config.read_text()
+    with pytest.raises(engine_aliases.Refused, match="the alias of that name is a machine another fleet's machines"):
+        _write(job, files, [PI], _rules(ssh, home, chosen=("pi",)))
+    done = _write(job, files, [PI], _rules(ssh, home))
+    assert done.written == () and [each["name"] for each in done.theirs] == ["pi"]
+    assert _prune(files, ssh, home, ()) == [] and files.config.read_text() == before
+    vm = Alias("pi", "192.0.2.51", "dev", IDENTITY)
+    with pytest.raises(engine_aliases.Refused, match="the alias of that name is a machine another fleet's machines"):
+        _write(job, files, [vm], _rules(ssh, home, chosen=("pi",)))
+    files.config.unlink()
+    _write(job, files, [PI], _rules(ssh, home))
+    with pytest.raises(engine_aliases.Refused, match="the alias of that name is a machine machines.yml lists"):
+        _write(job, files, [vm], _rules(ssh, home, chosen=("pi",)))
 
 
 def _prune(files: Files, ssh: str, home: Path, listed: tuple[str, ...]) -> list[str]:
@@ -428,9 +488,23 @@ def test_a_listed_machine_s_block_goes_only_once_machines_yml_no_longer_lists_it
     _write(job, files, [PI, dataclasses.replace(PI, name="nas", identity=runner.listed_identity("nas"))],
            _rules(ssh, home))  # fmt: skip
     theirs = _planted(files, "alpha", "pve")
-    assert _prune(files, ssh, home, ("PI", "nas")) == []
-    assert _prune(files, ssh, home, ("nas",)) == ["Pruned, a machine machines.yml no longer lists: pi."]
+    assert _prune(files, ssh, home, ("pi", "nas")) == []
+    # Review 505's low 6: ssh's Host matches pi alone, so a rename to PI leaves the block of pi stale: it goes.
+    assert _prune(files, ssh, home, ("PI", "nas")) == ["Pruned, a machine machines.yml no longer lists: pi."]
     assert _blocks(files.config.read_text()) == ["nas", "alpha"] and theirs in files.config.read_text()
+    assert _prune(files, ssh, home, ("PI",)) == ["Pruned, a machine machines.yml no longer lists: nas."]
+
+
+def test_the_vault_s_key_of_a_listed_machine_is_filed_before_its_alias_is_written(monkeypatch, ssh, home) -> None:
+    # Review 505's medium 2: fleet_keys.taken, as a VM's read files the vault's key, and why it did not, said.
+    asked: list = []
+    monkeypatch.setattr(engine_aliases.fleet_keys, "taken", lambda host, identities: asked.append(identities) or "no")
+    monkeypatch.setattr(engine_aliases.routes, "own_options", lambda *given: {})
+    events: list = []
+    ctx = SimpleNamespace(emit=lambda kind, machine, text, **data: events.append((kind, text)))
+    pi = fleet.Target(fleet.MACHINE, "pi", runner.listed_identity("pi"), fleet.LISTED, "", 0, "pi", "192.0.2.60")
+    [alias] = asyncio.run(engine_aliases._listed(ctx, _host(home, ssh), [pi], ""))
+    assert asked == [[runner.listed_identity("pi")]] and ("report", "no") in events and alias.listed
 
 
 def _planted(files: Files, name: str, origin: str = "") -> str:
@@ -669,6 +743,7 @@ def test_a_machine_the_route_refuses_is_left_out_and_said_and_the_rest_go_on(ssh
 def test_through_the_proxmox_host_the_jump_follows_the_user_and_the_address_names_the_vm(job, files, ssh, home):
     host = SimpleNamespace(
         name="pve",
+        fleet=SimpleNamespace(fleet=FLEET),
         hosts_named=("pve",),
         reached_by=("pve", "127.0.0.1"),
         host_flag="",
@@ -710,6 +785,7 @@ def _host(home: Path, ssh: str, others: tuple[str, ...] = ()) -> SimpleNamespace
     return SimpleNamespace(
         name="pve",
         proxmox=True,
+        fleet=SimpleNamespace(fleet=FLEET),
         aliases=True,
         hosts_named=("pve", *others),
         reached_by=("pve", "127.0.0.1"),
@@ -830,7 +906,9 @@ def test_a_listed_machine_s_alias_is_written_by_name_kept_by_the_host_s_prune_an
     _ok(named)
     assert len(_pve_requests(fake.directory)) == before
     text = fake.files.config.read_text()
-    assert _blocks(text) == ["pi"] and "# origin: machines\nHost pi\n" in text and "    Port 2222\n" in text
+    fleet_id = fleet_record.read(paths.home(REPO)).fleet
+    assert _blocks(text) == ["pi"] and f"# origin: machines\n# fleet: {fleet_id}\nHost pi\n" in text
+    assert "    Port 2222\n" in text
     assert "HostKeyAlias agent-warehouse-machine-pi\n" in text and "ssh pi | aw code pi" in _said(named)
     whole = _deploy(fake, *off)
     _ok(whole)
@@ -841,6 +919,22 @@ def test_a_listed_machine_s_alias_is_written_by_name_kept_by_the_host_s_prune_an
     _ok(gone)
     assert _blocks(fake.files.config.read_text()) == ["alpha", "beta"]
     assert "Pruned, a machine machines.yml no longer lists: pi." in _said(gone)
+
+
+def test_a_machines_yml_the_vms_names_refuse_is_said_after_their_aliases_and_prunes_no_machine_s_block(fake) -> None:
+    # Review 505's low 5: a machine named as a VM is found once the VMs are read, after which their aliases stand; the
+    # refusal is said, the run fails, and no machine's block goes on the read that failed.
+    fleet_id = fleet_record.read(paths.home(REPO)).fleet
+    kept = f"# BEGIN agent-warehouse: nas\n# origin: machines\n# fleet: {fleet_id}\nHost nas\n    HostName 192.0.2.99\n"
+    fake.files.config.parent.mkdir(mode=0o700, exist_ok=True)
+    fake.files.config.write_text(kept + "# END agent-warehouse: nas\n")
+    (paths.fleet_dir(paths.home(REPO)) / "machines.yml").write_text("alpha:\n  address: 192.0.2.60\n  user: pi\n")
+    ran = _deploy(fake, "--set", "claude_ssh_config_include=false")
+    assert ran.returncode == 2 and _blocks(fake.files.config.read_text()) == ["nas", "alpha", "beta"], ran
+    said = _said(ran)
+    refused = said.index("No listed machine's alias was refreshed, and none was pruned:")
+    assert said.index("alpha: ssh alpha") < refused < said.index("2 aliases refreshed")
+    assert "alpha is the name of a VM of the fleet's" in said and "Pruned" not in said
 
 
 @pytest.mark.parametrize("sight", ["node", "pool"])
@@ -890,7 +984,7 @@ def test_a_refresh_that_names_vms_prunes_nothing_and_a_vm_the_fleet_does_not_own
     ran = _deploy(fake, "alpha", "--set", "claude_ssh_config_include=false")
     _ok(ran)
     assert _blocks(files.config.read_text()) == ["gone", "alpha"]
-    assert "Only the VMs named were refreshed; a fleet-wide" in _said(ran)
+    assert "Only the VMs and machines named were refreshed; a fleet-wide" in _said(ran)
     _pve_vm(fake.base, 9013, "delta", running=True, tags="agent-warehouse")
     _pve(fake.base, "PUT", "fake/pool-member", vmid=9013, pool=ENGINE_POOL)
     refused = _deploy(fake, "delta")

@@ -221,7 +221,7 @@ def load(home: paths.Home, *, vms: Iterable[str]) -> list[Machine]:
         if name.lower() in seen:
             raise Refused(
                 f"{path} line {at}: machine {name} is named on line {seen[name.lower()]} too, in other letters' case:"
-                " ssh takes the two for one alias"
+                " the two would take one identity, whose host key ssh files in lower case"
             )
         seen[name.lower()] = at
         found.append((_machine(name, entry, lines, path), at))

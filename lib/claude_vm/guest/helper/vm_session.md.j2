@@ -56,7 +56,7 @@ Opening the window fills this in; "Tasks: Run Task", **Session notes** refreshes
 | LAN address | `{{ vm.address }}` ({{ 'as machines.yml lists it' if vm.machine | default(false) else 'DHCP, as the guest agent reported it' }}) |
 | SSH alias | `{{ name }}` (`{{ program }} deploy --only ssh-config{{ on }}` on your machine refreshes it) |
 
-## Reach this VM
+## Reach this {{ 'machine' if vm.machine | default(false) else 'VM' }}
 
 | From | Run |
 |---|---|
@@ -87,7 +87,9 @@ Opening the window fills this in; "Tasks: Run Task", **Session notes** refreshes
 {% endif %}
 - Your repositories are in `{{ code_root }}`: `cd {{ code_root }}/<repo>`.
 - `gh pr create` and `gh pr checks` work once `gh` is signed in.
+{% if not vm.machine | default(false) %}
 - Docker runs without sudo: `docker ps`.
+{% endif %}
 
 ## From your machine
 
@@ -103,7 +105,9 @@ Opening the window fills this in; "Tasks: Run Task", **Session notes** refreshes
 {% endif %}
 | `{{ program }} deploy {{ name }} --only configure{{ on }}` | run the configuration again; `--tags <role>` for one part of it |
 | `{{ program }} status` · `{{ program }} logs` | the fleet, and what it needs · the run logs |
+{% if not vm.machine | default(false) %}
 | `{{ program }} destroy {{ name }}{{ on }}` | sign it out of everything, then delete it |
+{% endif %}
 
 {# The engine's list of the writes on this computer (engine/controller_writes.py), the one the security model renders
    too, but for a row of another editor family's: a row is one family's as aw code installs by the family. #}
@@ -131,7 +135,11 @@ What the project writes on your machine outside its checkout, and what it has an
 {% set home = code_here_home | default('', true) %}
 {% set known = claude_ssh_known_hosts_file | default('', true) %}
 {% set known = '~' ~ known[home | length:] if home and known.startswith(home ~ '/') else (known or '~/.ssh/agent-warehouse.known_hosts') %}
-- **"REMOTE HOST IDENTIFICATION HAS CHANGED"** {{ 'after the machine was installed again' if vm.machine | default(false) else 'after a rename in Proxmox (its next boot made new host keys)' }}: `ssh-keygen -R {{ vm.key_alias | default(vm.address, true) }} -f {{ known }}` on your machine.
+{% if vm.machine | default(false) %}
+- **"REMOTE HOST IDENTIFICATION HAS CHANGED"** after the machine was installed again: `{{ program }} deploy {{ name }}` on your machine adopts it again and files its new key.
+{% else %}
+- **"REMOTE HOST IDENTIFICATION HAS CHANGED"** after a rename in Proxmox (its next boot made new host keys): `ssh-keygen -R {{ vm.key_alias | default(vm.address, true) }} -f {{ known }}` on your machine.
+{% endif %}
 {% if claude_code_remote_control | default(true) | bool %}
 - **Not in the Claude apps?** `systemctl status {{ code_remote_control_unit }}` here, then `{{ program }} deploy {{ name }} --tags claude_code{{ on }}` on your machine.
 {% endif %}

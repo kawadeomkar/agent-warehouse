@@ -423,6 +423,29 @@ def notes(tmp_path_factory) -> dict[str, str]:
     return {name: run.result() for name, run in runs.items()}
 
 
+def test_a_machine_s_notes_say_nothing_only_a_vm_has_and_name_the_deploy_that_adopts_it_again() -> None:
+    # Card J12, review 505's medium 3 and low 1: a listed machine has no VM ID, node, console, Docker group or destroy,
+    # and its new host key is the vault's, filed by the deploy that adopts it again, never by ssh-keygen -R (J8's).
+    machine = {"name": "alpha", "node": "", "address": "192.0.2.60", "machine": True}
+    text, vm = _aw("default", claude_vm_addressed=[machine]), _aw("default")
+    assert text.startswith("# alpha\n\nA machine machines.yml lists · written by `aw code` on your machine")
+    assert "\n## Reach this machine\n" in text and "\n## Reach this VM\n" in vm
+    for only_a_vm in (
+        "Proxmox node",
+        "Proxmox's console",
+        "docker ps",
+        "aw destroy alpha",
+        "ssh-keygen",
+        "DHCP",
+        "ssh dev@",
+    ):
+        assert only_a_vm not in text and only_a_vm in vm, only_a_vm
+    assert (
+        '- **"REMOTE HOST IDENTIFICATION HAS CHANGED"** after the machine was installed again: `aw deploy alpha` on'
+        " your machine adopts it again and files its new key.\n"
+    ) in text
+
+
 def test_the_sections_in_order_with_the_placeholder_until_the_window_has_opened(notes):
     text = notes["default"]
     at = [text.index(section) for section in SECTIONS]
