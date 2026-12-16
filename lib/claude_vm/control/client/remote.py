@@ -1,9 +1,8 @@
 """A verb at a controller's client (cli/dispatch.py hands it here where the fleet's record names a controller): a job's
-verb asked as its method with a fresh request_id and followed to its end, its run drawn by runs/live.py's view as at the
-computer where the job declares it (control/job/drawn.py), exiting as the same run would at the computer; cancel as
-job.cancel; logs <job> --follow as job.follow; status as control/client/status.py draws it; control's later words as
-control/client/control.py asks them; release, which the person's computer carries out at a client, and any other
-verb refused in one sentence (§16.11)."""
+verb asked as its method with a fresh request_id and followed to its end, drawn as at the computer by runs/live.py's
+view (control/job/drawn.py), exiting as the same run would; cancel as job.cancel; logs <job> --follow as job.follow;
+status as control/client/status.py draws it; control as control/client/control.py asks it; release, which the
+person's computer carries out at a client, and any other verb refused in one sentence (§16.11)."""
 
 from __future__ import annotations
 
