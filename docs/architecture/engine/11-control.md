@@ -676,15 +676,20 @@ installs under `names.PYTHONS` and the group `control`'s packages, held by `--lo
 release's own Python, which says where its store is and at which format. So the releases' folder, a kept release, the
 Pythons' folder and uv's cache (`names.UV_CACHE`) must each be root's alone, writable by no other, or nothing of them is
 used. The release's record, release.json, is written last, so a folder with no record is no release. Before anything
-is switched, the release's own Python reads its plan (`updated` of its `install.py`, below) and its whole `plan`, for
-the inputs the role keeps in `names.INPUTS` (every input of `plan` but the release and systemd's version, the control
-VM's name among them) and the systemd that runs; a plan that cannot be read, or names a unit, a file of the tree or a folder out of its form, refuses
-the update. So does a whole plan that differs from the one the running release's own Python makes for the same inputs
-in a part the updater does not apply (`updater.differs`): its files, folders, accounts, groups, packages, repositories
-or the units it starts, or a unit it drops. Those are the role's alone, so the refusal names them and `aw control`,
-before the mark and with nothing changed, and an update never leaves a controller half on a release. The running
-release must be root's alone too, as root runs it for its plan. A version that is no release tag, the running one's
-included, is refused, as no order places it. The link `names.CURRENT` is switched by one rename, and the
+is switched, the release's own Python reads its `plan` (of its `install.py`, below), for the inputs the role keeps in
+`names.INPUTS` (every input of `plan` but the release, systemd's version and the file system `/run` lies on, the
+control VM's name among them), the systemd that runs and `/run`'s file system, which the updater reads from the
+kernel's table of mounts as the role reads it with `findmnt`; a plan that cannot be read, or names a unit, a file of
+the tree or a folder out of its form, refuses the update. So does a plan that differs from the one the running
+release's own Python makes for the same release from the same inputs in anything but what an update applies, the
+units' texts and the tree's and the restarts' lists (`updater.differs`): its files, folders, accounts, groups,
+packages, repositories (each vendored key by its SHA-256, which the role checks before it writes the key) or the
+units it starts, the `.pth`, the signers file, a unit's or a tree file's path or mode, or a unit it drops. Those are
+the role's alone, so the refusal names them and `aw control`, before the mark and with nothing changed, and an update
+never leaves a controller half on a release; a release this update fetched is removed. The running release must be
+root's alone too, as root runs it for its plan, and walked so before its Python runs: each release's Python lies in
+the release or in the Pythons' folder, each folder down to it root's alone. A version that is no release tag, the
+running one's included, is refused, as no order places it. The link `names.CURRENT` is switched by one rename, and the
 plan applied, once every folder written into and every file read is root's alone, each file root's and written beside
 the old one by one rename where it differs: the tree's files from the release's `lib/`, the `claude_vm.pth` in its
 environment, its signers file where the release is newer than the one before (a step back to a kept release trusts no
@@ -798,10 +803,13 @@ restarts no socket, which would drop the connections the service holds, and Ubun
 `ListenAddress` to `ssh.socket` only at a daemon-reload and a restart of the socket; the kick resets the service and its
 sockets before it starts them (X31); a job's unit takes `PrivatePIDs=yes` on systemd 257 and later. The role's variables
 are no fleet setting: `lib/claude_vm/fleet/passthrough.py` leaves the add-on's roles out of its table (`ADD_ON`), and
-its page is generated beside the base's. The role writes every input of the plan but the release and systemd's version
-into `names.INPUTS`, from which the updater applies `updated` after each switch (above): four parts of the plan, its
-units, the tree, the `.pth` and the signers file. The rest of the plan, its files, folders, accounts, groups, packages and the units it starts, is the
-role's alone, run by `control`, and the updater refuses a release that changes it, or drops a unit, before its mark
+its page is generated beside the base's. The role writes every input of the plan but the release, systemd's version
+and the file system `/run` lies on, which the role reads at install and the updater at each update, into
+`names.INPUTS`, from which the updater applies four parts of the plan after each switch (above): its units, the tree,
+the `.pth` and the signers file. The rest of the plan, its files, folders, accounts, groups, packages, repositories
+and the units it starts, is the role's alone, run by `control`, and the updater refuses a release that changes it, the
+form of an applied part, or drops a unit, before its mark. What the role's apt tasks write is the plan's too: the
+package that manages a repository, each repository's component and architecture, and its key's SHA-256
 (`tests/unit/test_control_install.py`, `tests/unit/test_control_updater.py`, the `controller` scenario).
 
 The key holder is `lib/claude_vm/control/keys/service.py`, one process behind the key holder's socket, framed as the API

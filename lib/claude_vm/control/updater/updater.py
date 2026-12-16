@@ -117,12 +117,11 @@ LOADED = ("show", "--property=NeedDaemonReload", "--value")
 STARTED = ("--timestamp=unix", "--property=ActiveState", "--property=ExecMainStartTimestamp")
 PLANS = (
     "import json, sys, sysconfig\nsys.path.insert(0, sys.argv[1])\nfrom claude_vm.control import install\n"
-    "given, systemd = json.loads(sys.argv[3]), int(sys.argv[4])\n"
-    "plan = install.updated(sys.argv[2], given['name'], systemd)\n"
-    "whole = install.plan(sys.argv[2], systemd=systemd, **given)\n"
-    "print(json.dumps({**plan, 'whole': whole, 'purelib': sysconfig.get_path('purelib')}))"
+    "whole = install.plan(sys.argv[2], systemd=int(sys.argv[4]), run=sys.argv[5], **json.loads(sys.argv[3]))\n"
+    "print(json.dumps({'whole': whole, 'purelib': sysconfig.get_path('purelib')}))"
 )
-APPLIED = ("units", "tree", "lib", "signers", "restarted", "release")
+APPLIED = ("units", "tree", "restarted")
+RUN = "/run"
 
 
 class Refused(Exception):
@@ -162,7 +161,8 @@ class Place:
     """Where the updater acts, names.py's paths on a controller; systemctl, its words to its status and output; nft,
     needrestart, proc and firewall, the programs, folder and file the report reads; keys, the key files' folder, check
     their check's module and groups each file's group, its account's; units, tree and inputs, where a release's plan is
-    applied and the file it is applied for; and owner and group, whose a folder or file it uses must be: root's."""
+    applied and the file it is applied for; mounts, the kernel's table /run is read from; and owner and group, whose a
+    folder or file it uses must be: root's."""
 
     releases: Path = Path(names.RELEASES)
     current: Path = Path(names.CURRENT)
@@ -185,14 +185,15 @@ class Place:
     units: Path = Path(SYSTEM_UNITS)
     tree: Path = Path(names.TREE)
     inputs: Path = Path(names.INPUTS)
+    mounts: Path = Path("/proc/self/mountinfo")
     group: int = dataclasses.field(default_factory=os.getegid)
 
 
 @dataclasses.dataclass(frozen=True)
 class Plan:
-    """What a release's install.updated gives the updater to apply after its switch: each unit's text by its name, the
-    tree's files as paths under the release's lib/, the units it restarts in their order, and its environment's
-    purelib, where the .pth goes; whole, its install.plan, which differs compares with the running release's."""
+    """What the updater applies after its switch, read from a release's install.plan, whole: each unit's text by its
+    name, the tree's files as paths under the release's lib/, the units it restarts in their order, and its
+    environment's purelib, where the .pth goes."""
 
     units: Mapping[str, str]
     tree: tuple[str, ...]
@@ -693,8 +694,8 @@ def _act(place: Place, *words: str) -> None:
 def update(place: Place, version: str, wait: bool = False) -> str:
     """version switched to, from the release kept or a fresh clone of its tag, its plan applied and its units restarted
     onto it, the store put back where it reads an earlier format, and no release a unit runs from pruned; Refused where
-    it is older than the release that runs and not kept, or fails a check. An update cut short is PENDING, and the next
-    one finishes it."""
+    it is older than the release that runs and not kept, or fails a check, a release it fetched removed where its plan
+    is refused. An update cut short is PENDING, and the next one finishes it."""
     running = _record(place.current)
     if running is None:
         raise Refused(f"{place.current} names no release the updater installed: install the first one with control.")
@@ -705,7 +706,8 @@ def update(place: Place, version: str, wait: bool = False) -> str:
         before = pending
     _alone(place, place.releases)
     folder = place.releases / version
-    if _record(folder) is not None:
+    kept = _record(folder) is not None
+    if kept:
         _kept(place, folder, version)
     elif _newer(version, running["version"]):
         _fetched(place, version, running["repository"], folder)
@@ -715,7 +717,12 @@ def update(place: Place, version: str, wait: bool = False) -> str:
     if target is None:
         raise Refused(f"{folder} holds no whole release.")
     restoring, forward = _restoring(target), _newer(version, before)
-    plan = _planned(place, folder, version, running["version"])
+    try:
+        plan = _planned(place, folder, version, running["version"])
+    except Refused:
+        if not kept:
+            _removed(folder)
+        raise
     _idle(place, wait)
     _marked(place, before, version)
     if restoring or pending is not None:
@@ -766,15 +773,16 @@ def _stopped_through(
 
 
 def _planned(place: Place, folder: Path, version: str, running: str) -> Plan:
-    """version's plan, as its own Python answers PLANS from its install.py, for the inputs place.inputs holds and
-    systemd's version; Refused, nothing changed, where either cannot be read, the plan is not in its form, or it differs
-    from the plan the running release's own Python makes for the same inputs in a part an update does not apply."""
-    given, systemd = _inputs(place), _systemd(place)
-    plan = _plan(folder, version, given, systemd)
+    """version's plan, as its own Python answers PLANS from its install.py, for the inputs place.inputs holds, systemd's
+    version and /run's file system; Refused, nothing changed, where one cannot be read, the plan is not in its form, or
+    the running release's own Python, walked root's alone first, makes for version from the same another plan in any
+    part but the units' texts, the tree's files and the restarts, which an update applies (differs)."""
+    given, systemd, run = _inputs(place), _systemd(place), _run(place)
+    plan = _plan(folder, version, version, (given, systemd, run))
     if running != version:
         installed = place.releases / running
         _whole(place, installed)
-        parts = differs(_plan(installed, running, given, systemd).whole, plan.whole)
+        parts = differs(_plan(installed, running, version, (given, systemd, run)).whole, plan.whole)
         if parts:
             told = f"{', '.join(parts[:-1])} and {parts[-1]}" if len(parts) > 1 else parts[0]
             raise Refused(
@@ -784,18 +792,32 @@ def _planned(place: Place, folder: Path, version: str, running: str) -> Plan:
     return plan
 
 
-def _plan(folder: Path, version: str, given: dict[str, Any], systemd: int) -> Plan:
-    python = folder / ENVIRONMENT / "bin" / "python"
-    argv = [str(python), "-I", "-B", "-c", PLANS, str(folder / "lib"), version, json.dumps(given), str(systemd)]
-    return plan_of(_out(argv, folder, f"{version}'s plan"), folder, version)
+def _plan(folder: Path, tag: str, version: str, read: tuple[dict[str, Any], int, str]) -> Plan:
+    """The plan tag's Python, in folder, makes for version from read: the inputs, systemd's version and /run's."""
+    python, (given, systemd, run) = folder / ENVIRONMENT / "bin" / "python", read
+    argv = [str(python), "-I", "-B", "-c", PLANS, str(folder / "lib"), version, json.dumps(given), str(systemd), run]
+    return plan_of(_out(argv, folder, f"{tag}'s plan"), folder, version)
 
 
 def differs(installed: Mapping[str, Any], planned: Mapping[str, Any]) -> list[str]:
-    """The parts of planned, a release's whole plan, that differ from installed, the running release's, outside what an
-    update applies (APPLIED), each by its name, then the units planned drops: an update leaves them as they are."""
+    """The parts of planned, a release's whole plan, that differ from installed, the running release's for the same
+    release, but what an update applies (APPLIED), each by its name; then the units or the tree where their files'
+    forms differ (_forms), and the units planned drops."""
     parts = [key for key in sorted({*installed, *planned} - set(APPLIED)) if installed.get(key) != planned.get(key)]
+    parts += [f"the forms of its {key}" for key in ("units", "tree") if _forms(installed, key) != _forms(planned, key)]
     dropped = sorted(_units(installed) - _units(planned))
     return [*parts, *([f"the units it drops ({', '.join(dropped)})"] if dropped else [])]
+
+
+def _forms(whole: Mapping[str, Any], key: str) -> set[str]:
+    """Each file of whole[key] but what an update applies, a unit's text and its own name, a tree file's own path: each
+    other attribute, its own name cut from its end."""
+    found = set()
+    for each in whole[key]:
+        own = each["name"] if key == "units" else str(each["path"]).removeprefix(f"{names.TREE}/")
+        kept = {name: str(value).removesuffix(own) for name, value in each.items() if name not in ("name", "content")}
+        found.add(json.dumps(kept, sort_keys=True))
+    return found
 
 
 def _units(whole: Mapping[str, Any]) -> set[str]:
@@ -803,37 +825,53 @@ def _units(whole: Mapping[str, Any]) -> set[str]:
 
 
 def plan_of(said: str, folder: Path, version: str) -> Plan:
-    """The plan PLANS printed for the release in folder; Refused where a unit's name, a tree's path or a unit restarted
-    is not of its form, its whole plan names its units in no list, or its purelib is not in folder's environment."""
+    """The plan PLANS printed for version in folder, read from its whole plan; Refused where a unit's name, a tree's
+    path or a unit restarted is not of its form, or its purelib is not in folder's environment."""
     try:
-        found = json.loads(said)
-        if not isinstance(found["units"], dict):
-            raise TypeError(found["units"])
-        units, tree, restarted = dict(found["units"]), tuple(found["tree"]), tuple(found["restarted"])
-        plan = Plan(units, tree, restarted, Path(found["purelib"]), found["whole"])
-    except (ValueError, KeyError, TypeError):
+        plan = _parsed(json.loads(said))
+    except (ValueError, KeyError, TypeError, AttributeError):
         raise Refused(f"{version}'s plan is not one JSON object of its form: nothing is installed.") from None
     environment = os.path.realpath(folder / ENVIRONMENT)
     formed = all(
-        isinstance(unit, str) and names.is_unit(unit) and isinstance(text, str) for unit, text in units.items()
+        isinstance(unit, str) and names.is_unit(unit) and isinstance(text, str) for unit, text in plan.units.items()
     )
-    formed &= all(isinstance(each, str) and TREE_FILE.fullmatch(each) for each in tree)
-    formed &= all(isinstance(each, str) and each in units and "@." not in each for each in restarted)
-    formed &= _units_named(plan.whole)
+    formed &= all(isinstance(each, str) and TREE_FILE.fullmatch(each) for each in plan.tree)
+    formed &= all(isinstance(each, str) and each in plan.units and "@." not in each for each in plan.restarted)
     if not formed or not os.path.realpath(plan.purelib).startswith(environment + os.sep):
         raise Refused(f"{version}'s plan names a unit, a file or a folder out of its form: nothing is installed.")
     return plan
 
 
-def _units_named(whole: object) -> bool:
-    listed = whole.get("units") if isinstance(whole, dict) else None
-    named = isinstance(listed, list) and all(isinstance(each, dict) for each in listed)
-    return named and all(isinstance(each.get("name"), str) for each in listed)
+def _parsed(found: Any) -> Plan:
+    """The Plan of PLANS' answer found; KeyError, TypeError or AttributeError where it is not of its shape."""
+    whole = found["whole"]
+    units = {each["name"]: each["content"] for each in whole["units"]}
+    tree = tuple(str(each["path"]).removeprefix(f"{names.TREE}/") for each in whole["tree"])
+    return Plan(units, tree, tuple(whole["restarted"]), Path(found["purelib"]), whole)
+
+
+def _run(place: Place) -> str:
+    """The file system /run lies on, by the kernel's table of mounts, as the role reads it with findmnt; Refused where
+    the table cannot be read or names none."""
+    found: dict[str, str] = {}
+    try:
+        lines = place.mounts.read_text(encoding="utf-8").splitlines()
+    except OSError as error:
+        raise Refused(f"{place.mounts} cannot be read ({error.strerror}), so where /run lies is unknown.") from None
+    for line in lines:
+        mount, _, filesystem = line.partition(" - ")
+        fields = mount.split()
+        if len(fields) > 4 and fields[4] in ("/", RUN) and filesystem.split():
+            found[fields[4]] = filesystem.split()[0]
+    if not found:
+        raise Refused(f"{place.mounts} names no file system /run lies on.")
+    return found.get(RUN) or found["/"]
 
 
 def _inputs(place: Place) -> dict[str, Any]:
-    """Every input of a release's plan but its release and systemd's version, as the role last wrote them into
-    place.inputs by their names; Refused where that file is not root's alone or names no control VM."""
+    """Every input of a release's plan but its release, systemd's version and the file system /run lies on, which the
+    updater reads itself, as the role last wrote them into place.inputs by their names; Refused where that file is not
+    root's alone or names no control VM."""
     _file(place, place.inputs, "no release's plan is applied")
     try:
         given = json.loads(place.inputs.read_text(encoding="utf-8"))
@@ -975,13 +1013,22 @@ def _kept(place: Place, folder: Path, tag: str) -> None:
 
 
 def _whole(place: Place, folder: Path) -> None:
-    """Nothing where folder, no link, and everything in it are root's alone, before root runs anything of it."""
+    """Nothing where folder, no link, and everything in it are root's alone, and its Python's real path lies in it or
+    in place.pythons, each folder down to it root's alone too, before root runs anything of it."""
     if folder.is_symlink():
         raise Refused(f"{folder} is a link, which the updater does not follow.")
     _alone(place, folder)
     for top, folders, files in os.walk(folder):
         for name in (*folders, *files):
             _alone(place, Path(top) / name, link=True)
+    python, pythons = (folder / ENVIRONMENT / "bin" / "python").resolve(), place.pythons.resolve()
+    if python.is_relative_to(folder.resolve()):
+        return
+    if not python.is_relative_to(pythons):
+        raise Refused(f"{folder}'s Python lies outside it and {place.pythons}: the updater runs nothing of it.")
+    _alone(place, python, link=True)
+    for each in python.parents[: len(python.relative_to(pythons).parts)]:
+        _alone(place, each)
 
 
 def _checked(place: Place, tree: Path, tag: str) -> str:

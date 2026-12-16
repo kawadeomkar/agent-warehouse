@@ -21,25 +21,37 @@
       {{ lookup('controller_install', release=controller_release, name=controller_name, agents=controller_bridge,
                 owner=controller_owner_interface, listen=controller_listen, systemd=controller_systemd | int,
                 distribution=ansible_facts.distribution, codename=ansible_facts.distribution_release,
-                run=controller_run_said.stdout) }}
+                machine=ansible_facts.architecture, run=controller_run_said.stdout) }}
 
 - name: Install what managing an apt repository needs
   ansible.builtin.apt:
-    name: python3-debian
+    name: "{{ controller_plan.repository_packages }}"
     state: present
     update_cache: true
     cache_valid_time: 3600
 
 # Vendored keys (files/, the tailscale and dev_tools roles' own), so that a swapped download cannot supply its own;
-# tests/unit/test_pins.py holds their fingerprints.
+# tests/unit/test_pins.py holds their fingerprints, and the plan their SHA-256, so that an update refuses a new key.
+- name: Assert each vendored key is the one the plan names
+  ansible.builtin.assert:
+    that:
+      - lookup('ansible.builtin.file', item.key, rstrip=false) | hash('sha256') == item.sha256
+    fail_msg: >-
+      roles/controller/files/{{ item.key }} is not the key lib/claude_vm/control/install.py's KEYS names: give KEYS the
+      file's SHA-256 in the same change, or put the vendor's key back.
+    quiet: true
+  loop: "{{ controller_plan.repositories }}"
+  loop_control:
+    label: "{{ item.name }}"
+
 - name: Add Tailscale's and GitHub CLI's apt repositories
   ansible.builtin.deb822_repository:
     name: "{{ item.name }}"
     types: deb
     uris: "{{ item.uris }}"
     suites: "{{ item.suites }}"
-    components: main
-    architectures: "{{ controller_deb_arch }}"
+    components: "{{ item.components }}"
+    architectures: "{{ item.architectures }}"
     signed_by: "{{ lookup('ansible.builtin.file', item.key) }}"
     state: present
   loop: "{{ controller_plan.repositories }}"

@@ -1,7 +1,8 @@
 """The controller's install, as the controller's role applies it (§16.11): its packages, accounts and groups, the
 folders it makes, the tree root reads the updater and the key files' check from, its files and every unit of
 names.UNITS, each read from names.py and from the text the job's units and the upkeep write. plan is the whole of it,
-the one value the role's lookup returns; updated, the part the updater applies after its switch to a release."""
+the one value the role's lookup returns, of which the updater applies the units, the tree and the restarts after its
+switch to a release."""
 
 from __future__ import annotations
 
@@ -259,8 +260,9 @@ def files(bridge: str, owner: str | None = None, listen: Sequence[str] = ()) -> 
 
 
 def inputs(**given: Any) -> dict[str, str]:
-    """names.INPUTS, root's: each of INPUTS given, every input of plan but the release and systemd's version, by its
-    name, from which the updater makes the running and the next release's plans."""
+    """names.INPUTS, root's: each of INPUTS given, every input of plan by its name but the release, systemd's version
+    and the file system /run lies on, which the role and the updater each read on the machine, from which the updater
+    makes the running and the next release's plans."""
     return _file(names.INPUTS, json.dumps({key: given[key] for key in INPUTS}) + "\n")
 
 
@@ -433,26 +435,29 @@ STARTED: Final = (
     names.PATCH_TIMER,
 )
 RESTARTED: Final = (names.SSH_AGENT_UNIT, names.SERVICE_UNIT, names.KEYS_UNIT)
-INPUTS: Final = ("name", "agents", "owner", "listen", "distribution", "codename")
+INPUTS: Final = ("name", "agents", "owner", "listen", "distribution", "codename", "machine")
+REPOSITORY_PACKAGES: Final = ("python3-debian",)
+KEYS: Final = {
+    "tailscale.asc": "53c6f7dfbd774839d9f37e6c5022ba952108aba9a0e556a56f292a9eb605d7cf",
+    "github-cli.asc": "646d8f1c22253108b85a6d4e9f7e4294fd77985079e990a933846ae96cd866b9",
+}
 
 
-def updated(release: str, name: str, systemd: int) -> dict[str, Any]:
-    """What the updater applies after its switch to release, as updater.PLANS asks for it: every unit by name, the
-    tree's files as paths under the release's lib/, and the units it restarts, in their order."""
-    return {"units": units(release, name, systemd), "tree": list(TREE_FILES), "restarted": list(RESTARTED)}
+def deb_arch(machine: str) -> str:
+    """Debian's name for the architecture machine names, as the apt repositories list it."""
+    return "arm64" if machine == "aarch64" else "amd64"
 
 
-def repositories(distribution: str, codename: str) -> list[dict[str, str]]:
-    """The apt repositories of Tailscale's and GitHub's CLI for distribution's release codename, each with the name of
-    the role's vendored key file."""
+def repositories(distribution: str, codename: str, machine: str = "x86_64") -> list[dict[str, str]]:
+    """The apt repositories of Tailscale's and GitHub's CLI for distribution's release codename on machine, each with
+    its component, its architecture, and the name and SHA-256 of the role's vendored key file."""
+    found = [
+        {"name": "tailscale", "uris": f"https://pkgs.tailscale.com/stable/{distribution.lower()}", "suites": codename},
+        {"name": "github-cli", "uris": "https://cli.github.com/packages", "suites": "stable"},
+    ]
     return [
-        {
-            "name": "tailscale",
-            "uris": f"https://pkgs.tailscale.com/stable/{distribution.lower()}",
-            "suites": codename,
-            "key": "tailscale.asc",
-        },
-        {"name": "github-cli", "uris": "https://cli.github.com/packages", "suites": "stable", "key": "github-cli.asc"},
+        {**each, "components": "main", "architectures": deb_arch(machine), "key": key, "sha256": KEYS[key]}
+        for each, key in zip(found, KEYS, strict=True)
     ]
 
 
@@ -466,10 +471,11 @@ def plan(
     distribution: str = "ubuntu",
     codename: str = "noble",
     run: str = RUN_FILESYSTEM,
+    machine: str = "x86_64",
 ) -> Mapping[str, Any]:
     """The whole install for release on the control VM named name, its agents' bridge agents and the owner's interface
-    owner, sshd listening on listen, under systemd's version systemd, on distribution's release codename: what the role
-    applies, as plain data. Refused where /run is on run, a file system other than a tmpfs."""
+    owner, sshd listening on listen, under systemd's version systemd, on distribution's release codename and machine's
+    architecture: what the role applies, as plain data. Refused where /run is on run, a file system but a tmpfs."""
     if run != RUN_FILESYSTEM:
         raise Refused(
             f"/run on this machine lies on {run}, not a {RUN_FILESYSTEM}: a job's "
@@ -478,9 +484,10 @@ def plan(
         )
     key, value = arp(agents)
     given = {"name": name, "agents": agents, "owner": owner or None, "listen": list(listen)}
-    given |= {"distribution": distribution, "codename": codename}
+    given |= {"distribution": distribution, "codename": codename, "machine": machine}
     return {
-        "repositories": repositories(distribution, codename),
+        "repository_packages": list(REPOSITORY_PACKAGES),
+        "repositories": repositories(distribution, codename, machine),
         "packages": [*PACKAGES, "tailscale", "gh"],
         "groups": list(groups()),
         "accounts": [dict(each) for each in accounts()],

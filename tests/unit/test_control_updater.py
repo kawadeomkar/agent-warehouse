@@ -22,6 +22,7 @@ from __future__ import annotations
 import ast
 import asyncio
 import base64
+import contextlib
 import dataclasses
 import errno
 import fcntl
@@ -83,17 +84,19 @@ TREE = ("claude_vm/__init__.py", "claude_vm/control/__init__.py", "claude_vm/con
 INSTALL = (
     "from pathlib import Path\n"
     f"UNITS, TREE, RESTARTED = {PLANNED!r}, {list(TREE)!r}, {list(RESTARTED)!r}\n"
-    "def updated(release, name, systemd):\n"
-    "    run = f'{Path(__file__).parents[3]}/.venv/bin/python'\n"
-    "    given = {'run': run, 'name': name, 'release': release, 'systemd': systemd}\n"
-    "    made = {unit: text.format(**given) for unit, text in UNITS.items()}\n"
-    "    return {'units': made, 'tree': TREE, 'restarted': RESTARTED}\n"
-    "FILES, STARTED, DROPPED = [], [], []\n"
+    f"ROOT, SYSTEM = {names.TREE!r}, {updater.SYSTEM_UNITS!r}\n"
+    "FILES, STARTED, DROPPED, MODE = [], [], [], '0644'\n"
     "def plan(release, systemd, **given):\n"
-    "    units = updated(release, given['name'], systemd)['units'].items()\n"
-    "    made = [{'name': unit, 'path': unit, 'content': text} for unit, text in units if unit not in DROPPED]\n"
-    "    return {'units': made, 'release': release, 'inputs': given, 'files': FILES, 'started': STARTED}\n"
+    "    folder = f'{Path(__file__).parents[4]}/{release}'\n"
+    "    told = {'run': f'{folder}/.venv/bin/python', 'name': given['name'], 'release': release, 'systemd': systemd}\n"
+    "    units = [(unit, text.format(**told)) for unit, text in UNITS.items() if unit not in DROPPED]\n"
+    "    made = [{'name': unit, 'path': f'{SYSTEM}/{unit}', 'content': text} for unit, text in units]\n"
+    "    tree = [{'src': f'{folder}/lib/{each}', 'path': f'{ROOT}/{each}', 'mode': MODE} for each in TREE]\n"
+    "    restarted = [unit for unit in RESTARTED if unit not in DROPPED]\n"
+    "    whole = {'units': made, 'tree': tree, 'restarted': restarted, 'release': folder, 'inputs': given}\n"
+    "    return {**whole, 'files': FILES, 'started': STARTED}\n"
 )
+MOUNTS = "22 1 0:21 / / rw,relatime - ext4 /dev/sda1 rw\n25 22 0:23 / /run rw,nosuid,nodev - tmpfs tmpfs rw\n"
 BRIDGE, JUMP = names.AUTHORIZED_KEYS, names.JUMP_AUTHORIZED_KEYS
 WRITING = "Another request writes the key files: ask again when it has ended."
 
@@ -161,6 +164,7 @@ def host(tmp_path: Path) -> Iterator[Host]:
     for folder in ("opt/releases", "etc", "keys", "units"):
         (tmp_path / folder).mkdir(parents=True)
     (tmp_path / "etc" / names.INPUTS_NAME).write_text(json.dumps({"name": NAME}))
+    (tmp_path / "mountinfo").write_text(MOUNTS)
     for each in (*updater.CHECK_IMPORTS, updater.CHECK_IN_TREE):
         (tmp_path / "tree" / each).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(REPO / "lib" / each, tmp_path / "tree" / each)
@@ -222,6 +226,7 @@ def host(tmp_path: Path) -> Iterator[Host]:
         units=tmp_path / "units",
         tree=tmp_path / "tree",
         inputs=tmp_path / "etc" / names.INPUTS_NAME,
+        mounts=tmp_path / "mountinfo",
         group=os.getegid(),
     )
     try:
@@ -295,9 +300,13 @@ def forge(host: Host, monkeypatch: pytest.MonkeyPatch) -> Forge:
     signers = f'{PRINCIPAL} namespaces="git" {public[0]} {public[1]}\n'
     host.place.signers.write_text(signers)
     host.place.signers.chmod(0o644)
+    interpreter = host.place.pythons / "forge" / "bin" / "python"
+    interpreter.parent.mkdir(parents=True)
+    interpreter.write_text(f'#!/bin/bash\nexec -a "$0" {shlex.quote(sys.executable)} "$@"\n')
+    interpreter.chmod(0o755)
     uv = (
         f'#!/bin/sh\nset -eu\nE="$UV_PROJECT_ENVIRONMENT"\nmkdir -p "$E/bin" "$E/lib/{PYTHON}/site-packages"\n'
-        f'ln -sf {shlex.quote(sys.executable)} "$E/bin/python"\n'
+        f'ln -sf "$UV_PYTHON_INSTALL_DIR/forge/bin/python" "$E/bin/python"\n'
         f'printf "home = %s\\n" {shlex.quote(os.path.dirname(os.path.realpath(sys.executable)))} > "$E/pyvenv.cfg"\n'
         'printf \'%s\\n\' "$*" > "$UV_PROJECT_ENVIRONMENT/synced"\n'
     )
@@ -542,39 +551,47 @@ def test_the_prune_keeps_a_release_a_unit_still_runs_from_and_a_plan_unread_swit
     assert host.calls == [LISTING]
 
 
-def _plan(**changed: object) -> str:
-    planned = {"units": {names.SERVICE_UNIT: ""}, "tree": [TREE[0]], "restarted": [names.SERVICE_UNIT]}
-    planned["whole"] = {"units": [{"name": names.SERVICE_UNIT}], "files": []}
-    return json.dumps({**planned, "purelib": "{environment}/lib/python3.14/site-packages", **changed})
+def _unit(name: object, content: object = "") -> dict[str, object]:
+    return {"name": name, "path": f"{updater.SYSTEM_UNITS}/{name}", "content": content}
+
+
+def _plan(purelib: str = "{environment}/lib/python3.14/site-packages", **changed: object) -> str:
+    tree = [{"src": f"/x/lib/{TREE[0]}", "path": f"{names.TREE}/{TREE[0]}", "mode": "0644"}]
+    whole = {"units": [_unit(names.SERVICE_UNIT)], "tree": tree, "restarted": [names.SERVICE_UNIT], "files": []}
+    return json.dumps({"whole": {**whole, **changed}, "purelib": purelib})
 
 
 @pytest.mark.parametrize(
     "said",
     [
-        _plan(units={"../../tmp/aw-x.service": ""}),
-        _plan(units={"ssh.service": ""}),
-        _plan(units={names.SERVICE_UNIT: 1}),
-        _plan(tree=["claude_vm/../../etc/passwd.py"]),
-        _plan(tree=["/etc/passwd.py"]),
+        _plan(units=[_unit("../../tmp/aw-x.service")]),
+        _plan(units=[_unit("ssh.service")]),
+        _plan(units=[_unit(names.SERVICE_UNIT, 1)]),
+        _plan(units=[_unit(1)], restarted=[]),
+        _plan(tree=[{"path": f"{names.TREE}/claude_vm/../../etc/passwd.py"}]),
+        _plan(tree=[{"path": "/etc/passwd.py"}]),
+        _plan(tree=[TREE[0]]),
         _plan(restarted=[names.KEYS_UNIT]),
-        _plan(units={names.JOB_UNIT: ""}, restarted=[names.JOB_UNIT]),
+        _plan(units=[_unit(names.JOB_UNIT)], restarted=[names.JOB_UNIT]),
         _plan(purelib="/usr/lib/python3/dist-packages"),
         _plan(purelib="{environment}/../lib"),
-        _plan(units=[], restarted=[]),
+        _plan(units={names.SERVICE_UNIT: ""}),
         _plan(units=[[names.SERVICE_UNIT, ""]], restarted=[]),
-        _plan(whole=[["units", []]]),
-        _plan(whole={"units": {names.SERVICE_UNIT: ""}}),
-        _plan(whole={"units": [{"path": names.SERVICE_UNIT}]}),
+        _plan(units=[{"path": names.SERVICE_UNIT, "content": ""}]),
+        json.dumps({"whole": [["units", []]], "purelib": ""}),
+        json.dumps({"purelib": ""}),
         "[]",
         "not JSON",
     ],
 )
 def test_a_plan_out_of_its_form_is_refused_before_anything_is_installed(tmp_path: Path, said: str) -> None:
     """The updater writes as root where the plan says: a unit by a name of the product's form alone, a file of the tree
-    under claude_vm/ alone, a restart of a unit the plan writes, and the .pth inside the release's environment."""
+    under claude_vm/ alone, a restart of a unit the plan writes, and the .pth inside the release's environment; each
+    read from the whole plan, the one answer of the release's install.plan."""
     environment = tmp_path / updater.ENVIRONMENT
     good = updater.plan_of(_plan().replace("{environment}", str(environment)), tmp_path, "v1.0.0")
     assert good.purelib == environment / "lib" / "python3.14" / "site-packages"
+    assert (good.units, good.tree, good.restarted) == ({names.SERVICE_UNIT: ""}, (TREE[0],), (names.SERVICE_UNIT,))
     with pytest.raises(updater.Refused, match="v1.0.0's plan"):
         updater.plan_of(said.replace("{environment}", str(environment)), tmp_path, "v1.0.0")
 
@@ -715,14 +732,16 @@ def test_a_release_its_tag_does_not_vouch_for_is_refused_and_nothing_is_switched
 
 
 def test_a_release_whose_install_differs_beyond_what_an_update_applies_is_refused_before_its_mark(forge: Forge) -> None:
-    """L17b: v1.1.0's plan, beside the running release's for the same inputs, adds a file, starts a unit and drops one,
-    which an update would leave as they are, so it is refused before the mark, naming each and control, nothing
-    switched, written or stopped; so is any release while the running one is not root's alone, which root runs to make
-    its plan; v1.2.0's, equal outside what an update applies, is applied."""
-    host, releases = forge.host, forge.host.place.releases
-    forge.release("v1.0.0", 1)
+    """L17b: v1.1.0's plan, beside the one the running release's Python makes for it from the same inputs, adds a file,
+    starts a unit and drops one, and v1.2.0's tree files are 0600: an update would leave each as it is, so each is
+    refused before the mark, naming it and control, nothing switched, written or stopped, and the release it fetched
+    removed; so is any release while the running one is not root's alone, before root runs any of it (538's M3: its
+    install.py marks its import); v1.3.0's, equal outside what an update applies, is applied."""
+    host, releases, imported = forge.host, forge.host.place.releases, forge.host.root / "imported"
+    forge.release("v1.0.0", 1, parts=f"Path({str(imported)!r}).touch()\n")
     forge.release("v1.1.0", 1, parts=f"FILES, STARTED, DROPPED = ['x'], ['aw-later.socket'], [{names.KEYS_UNIT!r}]\n")
-    forge.release("v1.2.0", 1)
+    forge.release("v1.2.0", 1, parts="MODE = '0600'\n")
+    forge.release("v1.3.0", 1)
     forge.install("v1.0.0")
     host.calls.clear()
     told = (
@@ -732,13 +751,77 @@ def test_a_release_whose_install_differs_beyond_what_an_update_applies_is_refuse
     assert host.ask(request="update", version="v1.1.0") == {"ok": False, "said": told}
     assert host.place.current.resolve().name == "v1.0.0" and not (releases / updater.PENDING).exists()
     assert host.calls == [LISTING, VERSION] and list(host.place.units.iterdir()) == []
+    assert sorted(each.name for each in releases.iterdir()) == [updater.LOCK, "v1.0.0"]
+    said = host.ask(request="update", version="v1.2.0")["said"]
+    tree = "v1.2.0's install differs from v1.0.0's in the forms of its tree, which an update does not apply: nothing"
+    assert said == f"{tree} is changed; install v1.2.0 with aw control."
     spoiled = releases / "v1.0.0" / "lib" / "claude_vm" / "control" / "install.py"
     spoiled.chmod(0o664)
-    assert "is not root's alone" in str(host.ask(request="update", version="v1.2.0")["said"])
-    assert host.place.current.resolve().name == "v1.0.0" and list(host.place.units.iterdir()) == []
+    imported.unlink()
+    assert "is not root's alone" in str(host.ask(request="update", version="v1.3.0")["said"])
+    assert not imported.exists() and list(host.place.units.iterdir()) == []
+    assert sorted(each.name for each in releases.iterdir()) == [updater.LOCK, "v1.0.0"]
     spoiled.chmod(0o644)
-    assert host.ask(request="update", version="v1.2.0")["ok"] is True
-    _on(host, "v1.2.0")
+    assert host.ask(request="update", version="v1.3.0")["ok"] is True
+    _on(host, "v1.3.0")
+
+
+def test_a_release_s_python_is_run_where_it_and_its_folders_are_root_s_alone(host: Host) -> None:
+    """538's L2: the walk holds where a release's Python leads, never followed by the check of its link alone: into the
+    release itself, or into place.pythons with each folder down to the interpreter root's alone; anywhere else, or
+    through a folder another may write, it is refused before root runs it."""
+    folder = host.made("v1.0.0", host.root / "store.sqlite", 1)
+    (folder / updater.ENVIRONMENT / "bin").mkdir(parents=True)
+    python = folder / updater.ENVIRONMENT / "bin" / "python"
+    interpreter = host.place.pythons / "cpython-3.14.11" / "bin" / "python3.14"
+    interpreter.parent.mkdir(parents=True)
+    (host.root / "python3").write_text("")
+    for each in (interpreter, python.with_name("python3")):
+        each.write_text("")
+    for target, said in [
+        ("python3", None),
+        (interpreter, None),
+        (host.root / "python3", "Python lies outside it and"),
+        (host.place.pythons / ".." / "python3", "Python lies outside it and"),
+    ]:
+        python.unlink(missing_ok=True)
+        python.symlink_to(target)
+        with pytest.raises(updater.Refused, match=said) if said else contextlib.nullcontext():
+            updater._whole(host.place, folder)
+    python.unlink()
+    python.symlink_to(interpreter)
+    for spoiled in (interpreter, interpreter.parent.parent, host.place.pythons):
+        spoiled.chmod(spoiled.stat().st_mode | 0o020)
+        with pytest.raises(updater.Refused, match=f"{re.escape(str(spoiled.resolve()))} is not root's alone"):
+            updater._whole(host.place, folder)
+        spoiled.chmod(spoiled.stat().st_mode & ~0o020)
+
+
+@pytest.mark.parametrize(
+    ("table", "found"),
+    [
+        (MOUNTS, "tmpfs"),
+        ("22 1 0:21 / / rw - ext4 /dev/sda1 rw\n", "ext4"),
+        (f"{MOUNTS}30 25 0:40 / /run rw - ext4 /dev/sdb1 rw\n", "ext4"),
+        ("25 22 0:23 / /run/user rw - tmpfs tmpfs rw\n", None),
+        ("", None),
+        ("22 1 0:21 / / rw\n", None),
+    ],
+)
+def test_run_s_file_system_is_read_from_the_kernel_s_table_as_findmnt_reads_it(
+    host: Host, table: str, found: str | None
+) -> None:
+    """538's H1: /run's file system, which the role reads with findmnt --target, is read by the updater for both plans:
+    the last mount on /run, else the root's; refused where the table names neither or cannot be read."""
+    host.place.mounts.write_text(table)
+    if found is not None:
+        assert updater._run(host.place) == found
+        return
+    with pytest.raises(updater.Refused, match="names no file system /run lies on"):
+        updater._run(host.place)
+    host.place.mounts.unlink()
+    with pytest.raises(updater.Refused, match="cannot be read"):
+        updater._run(host.place)
 
 
 def test_a_running_release_no_order_places_is_refused_before_anything_is_fetched(host: Host) -> None:

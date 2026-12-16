@@ -641,7 +641,7 @@ that no build started.
 | `marker` | the engine's adoption marker as root: the helper's `marker-read`, `marker-write` and `marker-remove` run on a container standing in for a machine through the helper's script, as the engine sends it: `just test marker` ([§16.10](engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2), "An adopted machine's marker") |
 | `keeper` | the add-on's keeper of Claude's sign-in in a transient unit, as root: the helper's `signin-start`, `signin-end` and `signin-watch` and `keeper.py`'s writer run on a container that boots systemd, against the engine's stand-in `claude`: `just test keeper` ([§16.10](engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2), "The keeper's unit") |
 | `job` | the add-on's job unit under the systemd of a container that boots it: the card's own unit text, `main.py` and `exit.py`, and the service's starter as the service's account, two jobs at once, each in its unit, neither reaching the other's folder: `just test job` ([§16.11](engine/11-control.md#1611-control--what-exists-only-with-a-control-vm)) |
-| `controller` | the add-on's controller role, `roles/controller/`, converged on a container that boots systemd, against a release laid there: the accounts, folders, tree, files and every unit of `names.UNITS` as `lib/claude_vm/control/install.py` makes them, then the sockets, `sshd`, the updater's key files, the kick and two updates live: `just test controller` ([§16.11](engine/11-control.md#1611-control--what-exists-only-with-a-control-vm)) |
+| `controller` | the add-on's controller role, `roles/controller/`, converged on a container that boots systemd, against a release laid there: the accounts, folders, tree, files and every unit of `names.UNITS` as `lib/claude_vm/control/install.py` makes them, then the sockets, `sshd`, the updater's key files, the kick and three updates live, the last refused: `just test controller` ([§16.11](engine/11-control.md#1611-control--what-exists-only-with-a-control-vm)) |
 
 K24 deleted the `configure`, `image` and `provision` scenarios with the 2.x plays they ran; the engine's own tests
 carry what they held.
@@ -744,20 +744,23 @@ drop-in sorting first that sets a look-up program, a run naming the owner's inte
 the next run writes nothing new yet must apply all of it. `verify.yml` runs the driver's checks as root: each account,
 group and member as `names.py` gives them; each folder's, the tree's and each file's owner and mode, nothing of the tree
 writable by another; each unit file equal to `install.units`; each started unit and OpenSSH's agent active and each
-socket at its owner and mode; the firewall's table loaded with the owner's interface and `nftables.service` not enabled;
-systemd holding no older text of a unit and each release service started after its unit's write; `arp_ignore` on the
-bridge; X10's F lists in what `sshd -T -C` applies to the bridge's and the jump's accounts. Then live: the updater,
-asked as the service's account, writes the bridge's key line into the file `sshd` reads, its check read from the tree;
-`ssh` as the bridge's account is admitted by the real `sshd` and its forced program ends 0 with a JSON-RPC 2.0 line, the
-service's refusal of a device no store holds (the attach itself is the live tries'); root is refused by the updater;
-emptied, the file refuses the same key; polkit lets the service's account stop a job's unit and refuses its restart, a
-stop of another unit or of an instance out of form, and a job's stop; a job's account writes neither the key holder's
-state nor the jobs' folder, and the updater refuses a check from a tree its group can write; the key holder answers
-`status` to the service's account; and the service, killed past its start limit until both sockets are failed, is
-brought back by the kick alone (X31). Last, the updater updates twice in a row, each time to a release the driver signs
-in the container and keeps there, its tree and signers file its own, the second by the road a mark an update cut short
-leaves: after each, every unit is the new release's plan, the tree's files, the `.pth` and the signers file are its, the
-service and the key holder run from its folder, and the second prune takes the first release alone.
+socket at its owner and mode; `names.INPUTS` root's and holding the inputs the role gave its plan; the firewall's table
+loaded with the owner's interface and `nftables.service` not enabled; systemd holding no older text of a unit and each
+release service started after its unit's write; `arp_ignore` on the bridge; X10's F lists in what `sshd -T -C` applies
+to the bridge's and the jump's accounts. Then live: the updater, asked as the service's account, writes the bridge's key
+line into the file `sshd` reads, its check read from the tree; `ssh` as the bridge's account is admitted by the real
+`sshd` and its forced program ends 0 with a JSON-RPC 2.0 line, the service's refusal of a device no store holds (the
+attach itself is the live tries'); root is refused by the updater; emptied, the file refuses the same key; polkit lets
+the service's account stop a job's unit and refuses its restart, a stop of another unit or of an instance out of form,
+and a job's stop; a job's account writes neither the key holder's state nor the jobs' folder, and the updater refuses a
+check from a tree its group can write; the key holder answers `status` to the service's account; and the service, killed
+past its start limit until both sockets are failed, is brought back by the kick alone (X31). Last, the updater updates
+twice in a row, each time to a release the driver signs in the container and keeps there, its tree and signers file its
+own, the second by the road a mark an update cut short leaves: after each, every unit is the new release's plan, the
+tree's files, the `.pth` and the signers file are its, the service and the key holder run from its folder, and the
+second prune takes the first release alone. A third, to a release whose install adds a file, is refused before its mark,
+naming the files and `aw control`: nothing is switched, the file is not written, and every unit still runs from the
+second.
 
 ## 11.4 The fakes — `tests/molecule/`
 
