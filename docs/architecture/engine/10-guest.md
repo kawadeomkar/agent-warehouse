@@ -172,11 +172,14 @@ in another escape (`printf %q`'s `$'...'` of a control character, a URL's); noth
 what a shell printed at login before it is dropped, as the bootstrap drops what comes before its mark) and ended by
 itself: its exit status, each line after the bootstrap's parsed as JSON, NaN, Infinity, a number past a float and a
 nesting past 64 levels refused, every string in it, keys too, made one plain line (`text.one_line`), and what it said on
-its standard error as one plain line - a `NotRun` - it never started, no line of the bootstrap's: sudo refused it, or
-the machine's interpreter could not be run; or its Python is older than the helper's floor, above - or a `NotAnswered`: not reached (ssh's 255, or nothing said within its
+its standard error as one plain line - a `NotRun` - it never started, no line of the bootstrap's: sudo refused it, marked
+where it asked for a password, or the machine's interpreter could not be run or ended before that line; or its Python is older than the helper's floor, above - or a `NotAnswered`: not reached (ssh's 255, or nothing said within its
 time), or out of its time, its answer's parse too, ended with what the run started for it, the lines it sent before kept
 where every one parses within a second; or more than it may send, in bytes or in lines, or a line that is no JSON,
-refused whole. `lib/claude_vm/guest/states.py`'s `read(job, target, parts, settings=...)` runs `probe` for the parts
+refused whole. A helper verb's `NotRun` as root where sudo asked for no password is said by `step.not_run` as not run
+as root, in the machine's own words, a password held or not, since sudo's own refusal and an interpreter that ended
+before its first line read alike; it names the vault only where sudo asked for one and none is held; a root step's
+command (`run_as_root`) meets sudo's own refusal as its own exit status. `lib/claude_vm/guest/states.py`'s `read(job, target, parts, settings=...)` runs `probe` for the parts
 asked (`system`, `claude`, `github`, `work`, `tailscale`) and returns `lib/claude_vm/status/found.py`'s records
 of its answer (`ssh_found`), the parts not asked left out, so that a layer-2 step and status say each state by one
 definition, which `tests/unit/test_aw_status_roles.py` holds to `tests/unit/status_roles.json`, the 2.x roles' answers
@@ -1560,7 +1563,9 @@ address from RFC 5737's documentation ranges, never a real network's, and a dire
 state as the stand-in VMs make theirs (`tests/unit/test_status_vms.py`), the files the probe reads, `root/`, the
 home a command run under its `sudo` is given, and a `bin/` of stand-ins found first on its `PATH`: the
 `systemctl`, `dpkg-query` and `getent`, the fakes' `tailscale`, a `claude` and a `gh` of `tests/unit/aw_signins.py`, a
-`python3` that is the test's own Python, on every system (macOS's own is 3.9), and a `sudo` of its own. The `claude` and
+`python3` that is the test's own Python, on every system (macOS's own is 3.9), coreutils' `timeout` as the runner's
+far end uses it, a `bash` that is this computer's own run with no system profile
+([§11.1](../testing.md#111-unit--just-test-unit)), and a `sudo` of its own. The `claude` and
 the `gh` sign in as Claude Code 2.1.333 and gh 2.106.0 do held over `ssh` with no terminal (experiment X26), and hand
 every other call to the fakes, `tests/molecule/fake_claude.sh` and `tests/molecule/fake_gh.sh`, sourced as they are,
 which 2.x's tests keep: `claude auth login` never ends at its input's end, only at SIGTERM, which it logs and ends with

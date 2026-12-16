@@ -51,6 +51,7 @@ from claude_vm.schema.rules import CONFIGURE_ROLES
 from claude_vm.schema.words import Line
 from claude_vm.secret import struck_all
 from claude_vm.ssh import runner
+from claude_vm.text import one_line
 
 if TYPE_CHECKING:
     from claude_vm.runs.job import Job
@@ -171,17 +172,22 @@ class Context:
 
 
 def not_run(found: remote.NotRun, account: str, password: remote.Password | None) -> str:
-    """Why a command as root on the machine did not run (remote.run_as_root's NotRun), in a sentence: the shell sudo
-    ran was not given its word, sudo did not take account's password, or it asks one and none is held."""
+    """Why a command as root on the machine did not run (remote.run_as_root's or remote.helper's NotRun), in a
+    sentence, the machine's words one line of 400 at most: it ended before it began, sudo did not take account's
+    password, sudo asked one and none is held, or it did not run as root, whether sudo refused it or what sudo ran
+    ended first."""
+    words = one_line(found.said, 400)
     if not found.sudo:
-        return f"nothing ran as root on the machine: {found.said}"
+        return f"the step ended before it began on the machine: {words}"
     if password is not None and password.refused:
-        return f"sudo on the machine did not take {account}'s password, the vault's vm_password: {found.said}"
-    return said(
-        "sudo on the machine asks {account} for a password, and the fleet's vault holds no vm_password to give it:"
-        " {vault} puts it",
-        {"account": account, "vault": Line("vault", {"name": "vm_password"})},
-    )
+        return f"sudo on the machine did not take {account}'s password, the vault's vm_password: {words}"
+    if found.asked and (password is None or password.secret() is None):
+        return said(
+            "sudo on the machine asks {account} for a password, and the fleet's vault holds no vm_password to give"
+            " it: {vault} puts it",
+            {"account": account, "vault": Line("vault", {"name": "vm_password"})},
+        )
+    return f"it did not run as root on the machine: {words}"
 
 
 @dataclasses.dataclass(frozen=True)

@@ -188,6 +188,41 @@ def test_a_root_step_where_sudo_asks_and_no_password_is_held_fails_said_and_sudo
     assert not (alpha.root_home / "given").exists()
 
 
+def test_not_run_names_the_vault_only_where_sudo_asked_and_none_is_held_else_sudo_s_words_one_bounded_line() -> None:
+    """step.not_run's sentence by case (reviews 483 and 489): none held where sudo asked (remote's NotRun.asked), the
+    vault's; a password sudo did not take, so; one held where sudo asked, and sudo's own refusal, held or not, not run
+    as root, in the machine's words, blaming neither sudo nor the vault, its source never asked; sudo false, the step
+    ended before it began. The machine's words are one plain line of 400 at most in every branch."""
+    locked = "sudo: account validation failure, is your account locked?"
+    asked = remote.NotRun("sudo: a password is required", sudo=True, asked=True)
+    not_taken, taken = remote.NotRun(remote.NOT_TAKEN, sudo=True), remote.NOT_TAKEN
+    own = "it did not run as root on the machine:"
+    refused = remote.Password(lambda: Secret(WRONG))
+    refused.secret()
+    refused._settled(False)
+    calls: list[int] = []
+    counted = remote.Password(lambda: calls.append(1) or Secret(PASSWORD))
+    none = (
+        "sudo on the machine asks dev for a password, and the fleet's vault holds no vm_password to give it:"
+        " aw vault vm_password puts it"
+    )
+    long = remote.NotRun(f"\x1b[31m{locked}\x1b[0m\nsecond\tline {'x' * 1000}", sudo=True)
+    rows = [
+        (None, asked, none),
+        (remote.Password(lambda: None), asked, none),
+        (refused, not_taken, f"sudo on the machine did not take dev's password, the vault's vm_password: {taken}"),
+        (remote.Password(lambda: Secret(PASSWORD)), asked, f"{own} sudo: a password is required"),
+        (None, remote.NotRun(locked, sudo=True), f"{own} {locked}"),
+        (remote.Password(lambda: None), remote.NotRun(locked, sudo=True), f"{own} {locked}"),
+        (counted, remote.NotRun(locked, sudo=True), f"{own} {locked}"),
+        (None, long, f"{own} {locked} second line {'x' * (399 - len(locked) - 13)}\u2026"),
+        (None, remote.NotRun("Killed", sudo=False), "the step ended before it began on the machine: Killed"),
+    ]
+    for password, found, sentence in rows:
+        assert step.not_run(found, "dev", password) == sentence, (password, found)
+    assert calls == []
+
+
 def test_a_wrong_password_costs_one_attempt_never_reads_the_step_s_input_and_is_sent_no_more(
     made, tmp_path, engine_guard
 ) -> None:
@@ -289,7 +324,7 @@ def test_where_sudo_asks_at_n_and_none_at_s_the_shell_reads_the_password_in_plac
     password = remote.Password(source)
     with pytest.raises(step.Failed) as failed:
         _root(_ctx(made, alpha, password), [Secret(TOKEN), "\n"])
-    assert str(failed.value) == f"nothing ran as root on the machine: {remote.ASKED_NONE}"
+    assert str(failed.value) == f"the step ended before it began on the machine: {remote.ASKED_NONE}"
     calls = alpha.sudo_calls()
     assert [(call["n"], call["S"], call["read"], call["outcome"]) for call in calls] == [
         (True, False, 0, "refused: a password is required"),
@@ -317,7 +352,8 @@ def test_where_ran_comes_after_the_wait_the_shell_reads_its_input_s_end_and_runs
         _root(_ctx(made, alpha, password), [Secret(TOKEN), "\n"], runner.Limits(seconds=16.0, silent=None))
     assert time.monotonic() - began < 16.0
     said = str(failed.value)
-    assert re.fullmatch(r"nothing ran as root on the machine: sudo took longer than [0-9]+ s to run .*", said), said
+    began = "the step ended before it began on the machine"
+    assert re.fullmatch(rf"{began}: sudo took longer than [0-9]+ s to run .*", said), said
     assert said.endswith(" s to run the shell with the password, so it read its input's end, not its word"), said
     calls = alpha.sudo_calls()
     assert [(call["n"], call["S"], call["read"], call["outcome"]) for call in calls] == [

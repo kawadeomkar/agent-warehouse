@@ -14,20 +14,21 @@ rsync reaches a machine through it as through ssh; a command runs in a session o
 as sshd runs one with no terminal, so that one that ignores its input's end outlives its ended ssh and an attached run's
 Ctrl-C and SIGTERM, one that reads it ends there, X26's wrapper leaves nothing, and its kill -TERM 0 reaches its own
 session alone, while an ssh a signal ends exits 255, as ssh does, and the kit ends what a test left once it ends; the
-home's .bashrc, where it has one, is read before the command, as bash run by sshd reads it; a machine's command has no
-terminal, its own HOME, its bin/ first on PATH (its python3 the test's own Python) and the test's own failing stand-ins
-next, and nothing else of the test's environment, and calls.log keeps the names of the variables it was started with,
-never their values; a sudo that asks receives the password only after -n was refused for want of one, takes each line
-after a wrong one as a further attempt, up to sudo's three, and keeps it nowhere but as a digest; under sudo a command
-has sudo's HOME and secure_path whatever the caller's, and sudo's options; -O check and -O stop answer as a live master
-would, and a forward is recorded and never opened; ssh -G is answered by this computer's own ssh with the test's own
-configuration; a hop answers its control commands from its socket's file, opens its master in its login's mode and
-forwards in its forward's; and a machine behind a ProxyCommand is reached only where the proxy reaches its sshd. A
-machine's home and system files are made as today's stand-in VMs make theirs (tests/unit/test_status_vms.py's `_vms`,
-case by case); planted makes the Proxmox fake's VM report the machine's address and identity; and a play of one task
-over the local connection touches only its machine's directory. The rules with a test of their own: no test_aw_*.py or
-test_control_*.py file writes an ssh stand-in of its own, or hands the runner an ssh of its own, but the SSH layer's own
-tests and the guard's, each named with why.
+home's .bashrc, where it has one, is read before the command, as bash run by sshd reads it; its login shell reads the
+home's profile alone, never this computer's /etc/profile, and one that finds claude, gh or tailscale outside the test's
+folders runs nothing and fails the test; a machine's command has no terminal, its own HOME, its bin/ first on PATH (its
+python3 the test's own Python) and the test's own failing stand-ins next, and nothing else of the test's environment,
+and calls.log keeps the names of the variables it was started with, never their values; a sudo that asks receives the
+password only after -n was refused for want of one, takes each line after a wrong one as a further attempt, up to sudo's
+three, and keeps it nowhere but as a digest; under sudo a command has sudo's HOME and secure_path whatever the caller's,
+and sudo's options; -O check and -O stop answer as a live master would, and a forward is recorded and never opened; ssh
+-G is answered by this computer's own ssh with the test's own configuration; a hop answers its control commands from its
+socket's file, opens its master in its login's mode and forwards in its forward's; and a machine behind a ProxyCommand
+is reached only where the proxy reaches its sshd. A machine's home and system files are made as today's stand-in VMs
+make theirs (tests/unit/test_status_vms.py's `_vms`, case by case); planted makes the Proxmox fake's VM report the
+machine's address and identity; and a play of one task over the local connection touches only its machine's directory.
+The rules with a test of their own: no test_aw_*.py or test_control_*.py file writes an ssh stand-in of its own, or
+hands the runner an ssh of its own, but the SSH layer's own tests and the guard's, each named with why.
 """
 
 from __future__ import annotations
@@ -90,7 +91,7 @@ PASSWORD = "unit-test-aw-machine-sudo-canary"
 # What each machine's command is asked for, where it meets a program: the stand-ins a run must never reach past.
 DESKTOP = ("open", "xdg-open", "pbcopy")
 REFUSED = ("ssh", "security", "ansible-playbook")
-OWN = ("gh", "claude", "tailscale", "systemctl", "dpkg-query", "getent", "sudo", "python3")
+OWN = ("gh", "claude", "tailscale", "systemctl", "dpkg-query", "getent", "sudo", "python3", "bash")
 # A value of the runner's environment that no file under the machines may hold: calls.log keeps names alone.
 CANARY = "unit-test-aw-machine-environment-canary"
 
@@ -733,6 +734,75 @@ def test_a_machine_s_command_has_its_own_environment_and_meets_the_stand_ins_fir
     assert {tool: found[tool] for tool in DESKTOP} == {tool: str(standing / ".desktop" / tool) for tool in DESKTOP}
     assert {tool: found[tool] for tool in REFUSED} == {tool: str(standing / ".refused" / tool) for tool in REFUSED}
     assert {tool: found[tool] for tool in OWN} == {tool: str(alpha.bin / tool) for tool in OWN}
+
+
+def test_a_machine_s_login_shell_reads_its_home_s_profile_alone_and_finds_the_stand_ins_first(two, made) -> None:
+    """The sign-ins' FIND is `bash -lc 'command -v claude'`, which runs nothing. A login shell here reads the machine's
+    own profile and never this computer's /etc/profile: macOS's runs path_helper, which puts /etc/paths.d's folders,
+    Homebrew's among them, ahead of the PATH the machine gave, and a test there found the developer's own claude
+    (review 483). A shell that is no login shell reads no profile, and BASH_ENV is left to no command."""
+    alpha, *_ = two
+    (alpha.home / ".profile").write_text("export READ=profile\n")
+    shown = 'printf "%s|%s|%s\\n" "$PATH" "${READ-none}" "${BASH_ENV-none}"'
+    tools = 'for tool in claude gh tailscale; do command -v "$tool"; done'
+    command = ["sh", "-c", f"bash -c {shlex.quote(shown)}; bash -lc {shlex.quote(shown + '; ' + tools)}"]
+    got = _run(made, target(alpha), command)
+    assert isinstance(got, runner.Done) and got.status == 0, got
+    path = machine_path(alpha)
+    assert got.lines == (
+        f"{path}|none|none",
+        f"{path}|profile|none",
+        *(str(alpha.bin / tool) for tool in ("claude", "gh", "tailscale")),
+    )
+
+
+def test_a_login_shell_that_finds_claude_gh_or_tailscale_outside_the_test_s_folders_runs_nothing_and_fails_it(
+    two, made, engine_guard, tmp_path_factory
+) -> None:
+    """The guard: a machine's login shell that finds claude, gh or tailscale in no folder of the test's own runs no
+    command, exits 126, and names each where it found it in the desktop stand-ins' log, which fails the test once it
+    ends (harness._fail_if_the_desktop_was_reached)."""
+    alpha, *_ = two
+    elsewhere = tmp_path_factory.mktemp("elsewhere")
+    ran = elsewhere / "ran"
+    for tool in harness.GUARDED_TOOLS:
+        harness._executable(elsewhere / tool, f'#!/bin/sh\necho "$0" >> "{ran}"\n')
+    (alpha.home / ".profile").write_text(f'PATH="{elsewhere}:$PATH"\n')
+    got = _run(made, target(alpha), ["bash", "-lc", "claude auth login; gh auth status; tailscale status"])
+    assert isinstance(got, runner.Done) and got.status == 126, got
+    assert not ran.exists(), ran.read_text()
+    calls = engine_guard.stand_ins / ".desktop" / "calls.log"
+    found = [f"{tool} at {elsewhere / tool}" for tool in harness.GUARDED_TOOLS]
+    assert calls.read_text().splitlines() == [f"bash -l on {alpha.name}: {each}" for each in found]
+    with pytest.raises(pytest.fail.Exception, match="tailscale, gh or claude"):
+        harness._fail_if_the_desktop_was_reached(engine_guard.stand_ins)
+    calls.unlink()
+
+
+# Each road to a login or interactive shell but the machine's own bash, by a command -v that runs nothing; each catches
+# the fault of its own kind.
+LOGIN_ROADS = (
+    ["/bin/bash", "-lc", "command -v claude"],  # a shell named by its path, not the machine's PATH's
+    ["sh", "-lc", "command -v claude"],  # a shell of another name
+    ["zsh", "-lc", "command -v claude"],  # zsh, whose profile is its own
+    ["bash", "-il", "-c", "command -v claude"],  # the machine's bash, interactive: the system's bashrc
+)
+
+
+def test_a_login_shell_other_than_the_machine_s_own_bash_or_an_interactive_one_is_refused_and_nothing_runs(
+    two, made
+) -> None:
+    """Every road to a login shell but the machine's own bash, and any interactive shell, would read this computer's
+    system profile or rc, where macOS's path_helper puts Homebrew's folder, and the developer's own claude, first
+    (review 488): the stand-in ssh refuses each as it refuses a sudo named by its path, and the machine's own bash, by
+    its PATH or its path, runs."""
+    alpha, *_ = two
+    for command in LOGIN_ROADS:
+        got = _run(made, target(alpha), command)
+        assert isinstance(got, runner.Unreachable) and "starts a login shell" in got.said, (command, got)
+    assert [call["outcome"] for call in alpha.calls()] == ["refused: this computer's login shell"] * len(LOGIN_ROADS)
+    for command in (["bash", "-lc", "true"], [str(alpha.bin / "bash"), "--login", "-c", "true"]):
+        assert _run(made, target(alpha), command).status == 0, command
 
 
 def test_a_machine_s_python3_is_the_test_s_own_python_on_every_system(two, made) -> None:

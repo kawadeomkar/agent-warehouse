@@ -145,7 +145,12 @@ and a socket's `connect` refused for anything over IP that is not loopback, with
 the test ends, a stand-in that was reached or a connection that was refused fails it, even where the code swallowed
 the refusal. Then it ends, by its pid, every process still in a session the stand-in `ssh` started a machine's
 command in ([§16.10](engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)), which a real
-`sshd` would have left running, so that no test leaves one on the computer. The guard is `PATH`'s: a program started by its absolute path, such as `/usr/bin/security`, is not caught,
+`sshd` would have left running, so that no test leaves one on the computer. A stand-in machine's login shell, the sign-ins' `bash -lc`, reads
+the machine's own profile alone, never this computer's /etc/profile, whose `path_helper` on macOS puts Homebrew's folder, and the
+developer's own `claude` and `gh`, ahead of the machine's; where it still finds `claude`, `gh` or `tailscale` outside the
+test's own directory, it runs nothing and the test fails (`tests/unit/test_aw_machine.py`). The stand-in `ssh` refuses every other road to a
+login shell - a shell named by its path, or `sh`, `dash`, `ksh` or `zsh`, with `-l` or `--login` - and any interactive
+shell, which would read this computer's profile or rc, so a machine's one login shell is the `bash` its `PATH` finds. The guard is `PATH`'s: a program started by its absolute path, such as `/usr/bin/security`, is not caught,
 and neither is a local socket reached by its path. The network refusal is the test process's alone: for a child it
 starts, only the fakes hold it. The fixture `home` makes that home, for a test that writes there. The guard's changes
 are a `MonkeyPatch` of its own, undone at its own teardown, so a test's `monkeypatch.undo()` leaves them in place, and

@@ -17,10 +17,19 @@ to look. What it could reach:
 - **Your tailnet**, where it is a device of yours there. Where the VMs run Tailscale SSH (`tailscale_ssh: true`), port
   22 on a VM's tailnet address is Tailscale's SSH server, which your tailnet's policy authorises, not a key
   ([Tailscale](tailscale.md)): taking the key off a VM does not close that ([step 1](#1-your-tailnet)).
+- **Every VM, through your Claude account.** Remote Control (`claude_code_remote_control`, on by default) puts each VM
+  signed in to claude.ai in that account's list, where a session opened from claude.ai or the Claude app is a shell
+  on the VM as its account ([Remote Control](remote-control.md#how-much-of-the-vm-a-remote-session-can-reach)). The
+  lost computer was most likely signed in to the same account: it opens one with no key, no password and no tailnet
+  ([step 8](#8-claude-code-signed-out-on-each-vm)).
 
-Making the token again ends the second; the key stays on every VM until it is taken off. Do the steps below in their
-order (an adopted machine's are [their own](#adopted-machines)), from one computer of the fleet's: another one you
-already have, whose key the VMs accept, or a new one set up from your backup
+Making the token again ends the second; the key stays on every VM until it is taken off. The steps shut each way in
+before anything on the VMs is read: the tailnet and its credentials, the host, the vault's key and the token, then on
+each VM the key, the password, Claude Code's login, the VM's own place on the tailnet and the sessions already open, so
+that nothing the lost computer still holds can put a line back after
+[step 11](#11-what-is-left-read-on-each-vm) reads them; step 13 says how Remote Control stays shut after. Do the
+steps below in their order (an adopted machine's are [their own](#adopted-machines)), from one computer of the
+fleet's: another one you already have, whose key the VMs accept, or a new one set up from your backup
 ([A second computer, and the backup](second-computer.md#backing-up)), which first needs
 [its key on each VM](#a-new-computers-key-on-each-vm), and on each adopted machine, as
 [Adopted machines](#adopted-machines) says. With no copy of the fleet's folder at all, see
@@ -29,7 +38,8 @@ copy of the folder was taken: a run refuses one the lost computer made since, an
 [With nothing left](#with-nothing-left) says.
 
 Your own accounts the computer was signed in to (Claude, GitHub, Tailscale, your password manager) are yours to sign
-out of at each of them: this page is what the fleet needs.
+out of at each of them: this page is what the fleet needs. Its sign-ins to your Claude account are ones nothing here
+ends: [step 13](#13-claude-code-signed-in-again) says what that leaves.
 
 ## A new computer's key on each VM
 
@@ -62,8 +72,20 @@ aw settings vm_ssh_public_keys --value "<each line you left in Proxmox's field, 
 ### 1. Your tailnet
 
 Where the lost computer was a device of your tailnet, remove it there, in Tailscale's admin console, on its Machines
-page. Where the VMs and adopted machines run Tailscale SSH (`tailscale_ssh: true`), this is what shuts their port 22
-on the tailnet to it, since your tailnet's policy, not a key, lets a device in there.
+page. Where the VMs run Tailscale SSH (`tailscale_ssh: true`), your tailnet's policy, not a key, lets a device in on
+their port 22 (the `autogroup:member` rule of [Tailscale](tailscale.md#keeping-an-agent-vm-off-your-other-devices)),
+so this is what shuts it to the lost computer, with the two that follow, in the same console:
+
+- **The vault's Tailscale credentials, revoked now**, each one `aw vault --list` names: `tailscale_auth_key` and
+  `tailscale_api_token` under Settings, Keys, and the OAuth client of `tailscale_oauth_client_id` under Settings, OAuth
+  clients. The lost computer's copy of the vault holds them. A reusable auth key joins a device of its own, a member
+  of the tailnet where the key has no tag, and by Tailscale's API an API access token makes a new key and changes the
+  policy where its user may: none of that tried here. Step 12 puts new ones in the vault; until then a configure fails
+  the Tailscale step of a VM that has never joined, the one VM the key is sent to.
+- **The Machines page and the policy, read:** delete each device you do not know, and undo each change to the policy
+  file (Access controls) you did not make.
+
+Each VM's own node key is [step 9](#9-each-vm-off-your-tailnet)'s.
 
 ### 2. The Proxmox host's accounts
 
@@ -151,9 +173,10 @@ key, and is yours to change. A file it cannot read or change, one root owns amon
 named, and its line to run again keeps `--remove-key`. It refuses, before it starts, a key
 the list still holds, and one this computer's own ssh offers the VMs, a certificate authority whose certificate it
 offers among them, named (run it from a computer that never held the lost key). A VM that never had the key is passed over, the run saying that no line there holds it, with nothing changed there
-and nothing else run for it. A session that logged in with the key before keeps working until it ends. A stopped
+and nothing else run for it. A stopped
 VM keeps the key, and the run names it with its line: start it in Proxmox, then run that line,
-`aw deploy beta --only configure --remove-key <fingerprint>` for a VM named beta.
+`aw deploy beta --only configure --remove-key <fingerprint>` for a VM named beta. A session that logged in with the
+key before keeps working until it ends: step 10 ends it, and step 11 reads what is left.
 
 A key `aw status` names that is none of yours was added from the lost computer, or by someone with it: take it off the
 same way, one fingerprint a run; one that is yours, add to `vm_ssh_public_keys`. Status reads every file sshd reads for
@@ -165,9 +188,7 @@ the configure, which asks sshd for the connection it came in on, reads the block
 Where sshd rejects the `sshd_config` itself, the configure reads the two files alone too: look in the files
 `sshd_config` names yourself.
 Status reads no `Match` block for an address or `RDomain`, no `AuthorizedKeysCommand`, and a file whose name holds a
-blank as two other files. The lost
-computer was root on the VM, so other accounts' files and more could
-have been changed: where you cannot tell, build the VM again ([Tearing down](destroy.md)).
+blank as two other files.
 
 ### 6. The lost key out of Proxmox's copy
 
@@ -183,22 +204,153 @@ aw deploy alpha --only provision --set proxmox_vm_force_update=true
 The repair applies the VM's other settings again too, and starts it where it is stopped
 ([Re-running](vms.md#re-running)); its next start by Proxmox is a new cloud-init instance, as above.
 
-### 7. The vault's other secrets
+### 7. A new password, on each VM
 
-`aw vault --list` names each secret the vault holds. For each one set, make a new one where it was made, revoke the old
-there, and put the new one in the vault:
+The vault's `vm_password`, which the lost computer's copy holds, is the VMs' console password, the one sudo asks for
+where `common_user_passwordless_sudo` is off, and a login wherever sshd takes passwords, which the product's own sshd
+settings turn off (`common_harden_ssh`, on by default). Change it right after the key: on each VM first (`passwd`, as
+its user), then in the vault, sealed to step 3's new key already, and in each VM's **Cloud-Init** tab in Proxmox,
+whose password a later cloud-init instance puts back:
+
+```bash
+aw vault vm_password
+```
+
+Every VM takes the same new one, since the vault holds one for the fleet. The vault asks for it hidden, or takes it
+from a file with `--file`.
+
+### 8. Claude Code signed out on each VM
+
+Sign Claude Code out on each VM as `aw destroy` does before it deletes one
+([Releasing a VM](destroy.md#releasing-a-vm)): Remote Control's path unit and its server stopped first, so that
+neither starts the server again nor leaves it running with the login, then the sign-out:
+
+```bash
+ssh -t alpha sudo systemctl stop claude-remote-control.path
+ssh -t alpha sudo systemctl stop claude-remote-control.service
+ssh alpha .local/bin/claude auth logout      # where the native installer puts it, the default
+ssh alpha claude auth logout                 # under claude_code_install_method: npm
+```
+
+The units are named by `claude_code_remote_control_service`, `claude-remote-control` unless you set it; where a VM
+has no such unit, systemctl says it is not loaded, and there is nothing to stop.
+
+Remote Control (`claude_code_remote_control`, on by default) puts a VM signed in to claude.ai in that account's list,
+where a session opened from claude.ai or the Claude app is a shell on the VM as its account: the lost computer, signed
+in to the same account, opens one with no key, no password and no tailnet. Signed out, the VM's Remote Control
+server has no login to start from, so step 10's reboot brings none back. Where the vault holds an Anthropic API key,
+Remote Control is off on every VM already, and the step is harmless. The VM's `~/.claude/.credentials.json` was
+readable with the lost key: step 13 says what that leaves.
+
+### 9. Each VM off your tailnet
+
+Where a VM is on your tailnet, the lost computer was root there and could read its node key, in
+`/var/lib/tailscale` ([Tailscale](tailscale.md#keeping-an-agent-vm-off-your-other-devices)): with it, it joins the
+tailnet as that VM, from anywhere, and is let in wherever the VM is, through Tailscale SSH into every tagged VM under
+the rule step 1 names. Log each VM out, as `aw destroy` does, then delete its device in the admin console's Machines
+page:
+
+```bash
+ssh -t alpha sudo tailscale logout
+```
+
+Step 12 signs it in again. Where `claude_ssh_host_domain` names your tailnet, `ssh alpha` goes over it, and the logout
+cuts that alias, and the session that ran it, until then: for steps 10 and 11, reach the VM at its LAN address
+(`ssh <its user>@<its address>`) or through Proxmox's page; `aw` itself reaches each VM at its LAN address. That a
+copied node key joins as the VM, and that the logout and the deletion end it, is Tailscale's, not tried here.
+
+### 10. Every session ended on each VM
+
+Taking a key off, changing a password, signing out or logging out of the tailnet ends no session already open, and
+restarting sshd ends none either: a session, or a shared connection that opens new ones through it, can put the key
+back in a file sshd reads, or the Claude login back in its file. A Tailscale SSH session is tailscaled's, and a Remote
+Control session the server's, not sshd's. Rebooting the VM ends them all, Claude's own sessions on it among them:
+
+```bash
+ssh -t alpha sudo reboot      # -t: a terminal for a sudo that asks the password
+```
+
+Or **Reboot** in Proxmox's page. Where step 7 changed the VM's **Cloud-Init** tab, that start is a new cloud-init
+instance, which adds every key of Proxmox's copy to the account: step 6 took the lost key out of that copy first.
+
+Where sshd takes passwords (`common_harden_ssh: false`), change the password once more now, on each VM, in the vault
+and in its **Cloud-Init** tab, as in step 7: a session still open at step 7 could read it as it was set, and none is
+open now.
+
+### 11. What is left, read on each VM
+
+The key lines:
+
+```bash
+ssh alpha ssh-keygen -lf .ssh/authorized_keys      # every key of the file where this product puts them
+ssh alpha ssh-keygen -lf .ssh/authorized_keys2     # says the file is not there where none is
+```
+
+A key in the first that is none of yours was added from the lost computer, or by someone with it: take it off as in
+step 5, one fingerprint a run. sshd also reads `~/.ssh/authorized_keys2` by default, which nothing of the product
+writes: take a line off there by hand.
+
+Then Claude Code's login, which a session open until step 10 could have put back, a copy of its file or a new sign-in
+in the lost computer's browser, so that the reboot started Remote Control with it:
+
+```bash
+aw status --only sign-ins                    # "not signed in" for each VM step 8 signed out
+ssh alpha .local/bin/claude auth status      # "loggedIn": false (under npm: ssh alpha claude auth status)
+```
+
+`aw status` says that line only where the vault holds no API key; the second reads the login either way. Where a VM
+is signed in again, a session undid step 8 before the reboot, and Remote Control has run since: stop its units and
+sign it out again as step 8 does, and build the VM again ([Tearing down](destroy.md)). The lost computer was root on
+each VM, so other accounts' files and more could have been changed too: where you cannot tell, build the VM again.
+
+### 12. The other secrets, and the sign-ins made again
+
+`aw vault --list` names each secret the vault holds. For each one set but `vm_password`, step 7's, make a new one where
+it was made, revoke the old there where step 1 did not, and put the new one in the vault:
 
 - `anthropic_api_key`, at Anthropic's console: `aw vault anthropic_api_key`.
 - `github_token`, on GitHub: `aw vault github_token`.
-- `tailscale_auth_key`, and `tailscale_api_token` or the OAuth client, in Tailscale's admin console: each by its name.
-- `vm_password`, the VMs' console password and, where `common_user_passwordless_sudo` is off, the one sudo asks for:
-  change it on each VM first (`passwd`, as its user), then in the vault (`aw vault vm_password`), and in each VM's
-  **Cloud-Init** tab in Proxmox, whose password a later cloud-init instance puts back.
+- `tailscale_auth_key`, and `tailscale_api_token` or the OAuth client, in Tailscale's admin console, revoked at step 1:
+  each by its name.
 
 Each asks for the value hidden, or takes it from a file with `--file`. Then `aw deploy --only configure` puts the new
 API key and GitHub token on every VM.
 
-### 8. The other computers
+Then the sign-ins each VM held, made again, each with `--only`: `aw login` with no `--only` signs Claude Code in too,
+which is step 13's.
+
+- **Tailscale**, on each VM step 9 logged out: `aw login alpha --only tailscale`, Tailscale's web login, since the
+  VM's record says it joined and the vault's key is never sent to it again
+  ([Where a join is recorded](tailscale.md#where-a-join-is-recorded)).
+- **gh**, on each VM whose gh GitHub's device flow signed in (`aw login --only github`, or the Claude terminal of
+  `aw code`): its token is in the account's `~/.config/gh/hosts.yml`, which the lost key could read. On GitHub, revoke
+  GitHub CLI under Settings, Applications ([Releasing a VM](destroy.md#releasing-a-vm)). That ends every gh login
+  the account made, this computer's and every other computer's too: sign each in again. Then
+  `aw login alpha --only github` on each such VM.
+
+### 13. Claude Code signed in again
+
+Nothing on the VMs ends the lost computer's own sign-ins to your Claude account: its Claude Code login, the one in the
+`~/.claude/.credentials.json` it could read, and its browser's at claude.ai and the Claude app's, from which a Remote
+Control session is opened. Anthropic has no way to revoke a Claude Code login from outside
+([Releasing a VM](destroy.md#releasing-a-vm)), and whether anything at claude.ai ends the others has not been tried. A
+VM signed in again to that account with Remote Control on is back in the account's list, and the lost computer
+reaches it there for as long as one of them lasts. Until you know each has ended:
+
+- leave the VM's Claude Code signed out. Not only `aw login` signs it in: so do the Claude terminal `aw code` opens and
+  `claude` run on the VM over ssh, and once a configure has run, Remote Control starts the moment a login lands
+  ([Signing in another way](remote-control.md#signing-in-another-way)). Each run's and `aw status`'s "not signed in"
+  line is then what you expect;
+- or put the vault's Anthropic API key in (`aw vault anthropic_api_key`, then `aw deploy --only configure`): Claude
+  Code uses the key, and Remote Control is off wherever the vault holds one, though `claude_code_remote_control` stays
+  true;
+- or sign it in with Remote Control off for the fleet, `aw settings claude_code_remote_control --value false`, then
+  `aw deploy --only configure`.
+- Then, where you sign it in, `aw login alpha --only claude` signs Claude Code in where it says it is signed out and
+  the vault holds no API key; with one, the run says no sign-in is wanted. A whole `aw deploy` at a terminal asks for
+  the same sign-in (`deploy_sign_in`, on by default), so give it `--only` meanwhile. This road has not been tried.
+
+### 14. The other computers
 
 Every other computer of the fleet's still holds the old vault and its old key, which open the old secrets alone. Set
 each one up again from this one, as [A second computer](second-computer.md#setting-one-up) says from the copy on: the
@@ -238,7 +390,7 @@ step both share is taken once, for both, with what each adds: steps 1 and 2 here
 already; steps 4 and 5 are step 5 above's, for both, with its nameless
 `aw deploy --only configure --remove-key <fingerprint>` run beside the machines' line, so that the lost key is off
 the VMs before the new password goes on them; at step 6 the new password goes on each VM too, and into its
-**Cloud-Init** tab, as step 7 above says, since the vault holds one for both; and steps 11 to 13 make step 7 above's
+**Cloud-Init** tab, as step 7 above says, since the vault holds one for both; and steps 11 to 13 make step 12 above's
 secrets new once, its configure for the VMs still to follow.
 
 1. **The lost computer off your tailnet**, as [step 1](#1-your-tailnet) says. Where the fleet sets
@@ -250,7 +402,7 @@ secrets new once, its configure for the VMs still to follow.
    folder, a synced folder or a backup, opens with the key the lost computer holds. Its own copy still opens with that
    key, which is why steps 11 to 13 make each secret new. Every other computer of the fleet's still holds the old
    vault and its key: set each up again from this one once step 13 is done, as
-   [step 8](#8-the-other-computers) says, and your backup with them.
+   [step 14](#14-the-other-computers) says, and your backup with them.
 3. **The lost key's fingerprint.** Where `aw settings vm_ssh_public_keys` shows its line,
    `echo '<that line>' | ssh-keygen -lf -` prints its fingerprint, the `SHA256:` word. A list at its default is this
    computer's own key and holds no other: there `aw status` names the lost key, as a key no list names, by its
@@ -359,8 +511,10 @@ host (step 2 first: the node's **Shell** puts this computer's key there and take
 secret of its token here, and asks whether to take the fleet over or use another pool: taking it over makes the
 token's secret again, keeps the fleet's ID, and starts a new vault with a new key. Then:
 
-- **Each secret** is made new at its vendor and the old one revoked, as [step 7](#7-the-vaults-other-secrets) says,
-  then put with `aw vault <name>`: the lost computer still opens its own copy of the old vault. Each setting you had
+- **Each secret** is revoked at its vendor at once, as steps 1 and 12 say: the lost computer still opens its own copy
+  of the old vault. [Step 12](#12-the-other-secrets-and-the-sign-ins-made-again) makes each new and puts it in the new
+  vault. Where sudo asks a password (`common_user_passwordless_sudo` off), put the VMs' current one in the new vault
+  first, `aw vault vm_password`, for step 5's configure: step 7 replaces it. Each setting you had
   changed is set again: the folder that held them is gone. Each VM's record in Proxmox still holds its stage, its size
   and its repositories.
 - **This computer's key** goes on each VM by [A new computer's key on each VM](#a-new-computers-key-on-each-vm).
@@ -371,8 +525,10 @@ token's secret again, keeps the fleet's ID, and starts a new vault with a new ke
   That file is this computer's alone: `aw deploy alpha beta --only provision`, with each VM's name, then checks each
   key and keeps it in the new vault, so that a backup or a second computer made from this folder holds it too, and
   `aw deploy --only ssh-config` writes the aliases `ssh alpha` uses.
-- **The lost key** comes off the Proxmox host by step 2 and every VM by steps 5 and 6, the vault's secrets are made
-  new by step 7, and step 1 takes the lost computer off your tailnet.
+- **The rest** is steps 1, 2 and 5 to 13, in their order: the lost computer and the vault's Tailscale credentials
+  off your tailnet, the lost key off the Proxmox host and every VM, the new password, Claude Code signed out, each VM
+  off the tailnet and every session ended before step 11 reads what is left, then the other secrets with the
+  sign-ins, and Claude Code's login.
 - **Adopted machines** went with the folder's `machines.yml`: list each again. This computer's key goes on each
   machine's account by hand, at its console. A fleet taken over keeps its ID, so a machine's marker still names it,
   and its first `aw deploy pi` at a terminal shows its host key's fingerprint and asks for the key alone; a fleet of

@@ -11,10 +11,13 @@
   (tests/unit/aw_signins.py), a python3 that is the test's own Python, coreutils' timeout as the runner's far end uses
   it, an sshd whose -T answers under that sudo alone, as root alone is answered (the machine's
   `authorized-keys-file` its AuthorizedKeysFile, sshd's two default files where there is none, each call's arguments
-  appended to its `sshd.log`), and a sudo of its own. That sudo runs the command as the same user, with root/ as its
-  HOME and its secure_path as its PATH, and records each call's -n and -S in the machine's `sudo.log`; made with
-  `sudo_password=`, it refuses -n for want of one and on -S reads a line an attempt, up to sudo's three, each kept as
-  a digest only.
+  appended to its `sshd.log`), a bash that is this computer's own run with no system profile, and a sudo of its own. As
+  a login shell that bash reads the home's profile alone, never this computer's /etc/profile (macOS's puts Homebrew's
+  folder first), and where it then finds claude, gh or tailscale outside the test's own directory and the machines' it
+  runs nothing, exits 126 and names each in the desktop stand-ins' calls.log, which fails the test (LOGIN). That sudo
+  runs the command as the same user, with root/ as its HOME and its secure_path as its PATH, and records each call's -n
+  and -S in the machine's `sudo.log`; made with `sudo_password=`, it refuses -n for want of one and on -S reads a line
+  an attempt, up to sudo's three, each kept as a digest only.
 - `ssh_stand_in(root, machines)` gives the folder of an `ssh` for the first place on a run's PATH
   (`engine_guard.first_on_path`, or `first_on_path=` for a run of the kit's). It reads B3's words as ssh reads them;
   refuses with status 255 an address no machine has, and words whose first StrictHostKeyChecking is neither yes nor
@@ -89,6 +92,7 @@ import ipaddress
 import json
 import os
 import re
+import shlex
 import shutil
 import struct
 import sys
@@ -132,7 +136,33 @@ CONTROL = Path("/aw-machines/cp")
 SYSTEM_PATH = ("/usr/bin", "/bin", "/usr/sbin", "/sbin")
 # The stand-ins of a machine's bin/, by name: each a program of the machines' shared folder (PROGRAMS), linked, as
 # today's harness keeps one copy of each, since macOS scans each program it has not run before.
-TOOLS = ("systemctl", "dpkg-query", "getent", "gh", "tailscale", "claude", "sudo", "python3", "timeout", "sshd")
+TOOLS = ("systemctl", "dpkg-query", "getent", "gh", "tailscale", "claude", "sudo", "python3", "timeout", "sshd", "bash")
+# The stand-in bash's BASH_ENV, read by this computer's bash run with --noprofile: for a login shell, the home's profile
+# as bash reads one, then the guard of the tools a login shell must find on the machine alone (the folders it allows
+# filled in by _programs); for any other, nothing. BASH_ENV is left to no command.
+LOGIN = """unset BASH_ENV
+if shopt -q login_shell; then
+  for _aw_profile in .bash_profile .bash_login .profile; do
+    if [ -f "$HOME/$_aw_profile" ]; then . "$HOME/$_aw_profile"; break; fi
+  done
+  _aw_outside=
+  for _aw_tool in {tools}; do
+    _aw_found=$(type -P "$_aw_tool") || continue
+    case $_aw_found in
+      {own}/*|{root}/*) ;;
+      *) _aw_machine=${{HOME%/*}}
+         printf 'bash -l on %s: %s at %s\\n' "${{_aw_machine##*/}}" "$_aw_tool" "$_aw_found" >> {calls}
+         _aw_outside=1 ;;
+    esac
+  done
+  if [ -n "$_aw_outside" ]; then
+    echo "stand-in bash: this machine's login shell found one of {tools} outside the test's own folders," \\
+      "and runs nothing" >&2
+    exit 126
+  fi
+  unset _aw_profile _aw_outside _aw_tool _aw_found _aw_machine
+fi
+"""
 PROGRAMS = ".programs"
 SSH_FOLDER = ".ssh-stand-in"
 
@@ -891,6 +921,26 @@ if by_path or default_path:
     log(calls, "refused: this computer's own sudo")
     said("stand-in ssh: refused: the command names a sudo by its path, or command -p, which would be this computer's"
          " own and run as root on it: a stand-in machine's sudo is the one its PATH finds", 255)
+# A login shell other than the machine's own bash (its PATH's, or bin/bash), or any interactive shell: either reads this
+# computer's system profile or rc (macOS's path_helper puts Homebrew's folder first), which the machine's bash alone
+# does not (LOGIN).
+own_bash = os.path.join(machine["directory"], "bin", "bash")
+shells = []
+for at, word in enumerate(named):
+    if os.path.basename(word) not in ("bash", "sh", "dash", "ksh", "zsh"):
+        continue
+    for option in named[at + 1:]:
+        if re.fullmatch(r"-[a-zA-Z]*i[a-zA-Z]*", option):
+            shells.append(f"{word} {option}")
+        elif (option == "--login" or re.fullmatch(r"-[a-zA-Z]*l[a-zA-Z]*", option)) and word not in ("bash", own_bash):
+            shells.append(f"{word} {option}")
+        elif not option.startswith("-"):
+            break
+if shells:
+    log(calls, "refused: this computer's login shell")
+    said("stand-in ssh: refused: the command starts a login shell other than the machine's own bash, or an interactive"
+         f" one ({', '.join(shells)}), which would read this computer's system profile: a stand-in machine's login"
+         " shell is bash -l, the one its PATH finds", 255)
 # A port held on this computer at a forward's bind address (forward_held()): ssh, with ExitOnForwardFailure, fails as it
 # binds, at once, in its own words.
 forward_held = os.path.join(machine["directory"], "forward-held")
@@ -1085,6 +1135,9 @@ def _programs(root: Path) -> Path:
     if folder.is_dir():
         return folder
     folder.mkdir(parents=True)
+    real_bash = shutil.which("bash", path=os.pathsep.join(SYSTEM_PATH))
+    if real_bash is None:
+        pytest.fail(f"a stand-in machine's bash is this computer's own, which none of {SYSTEM_PATH} holds")
     texts = {
         "systemctl": SYSTEMCTL,
         "dpkg-query": DPKG_QUERY,
@@ -1100,7 +1153,18 @@ def _programs(root: Path) -> Path:
         "sudo": f'#!/bin/sh\nexec "{sys.executable}" -I "{folder / "sudo.py"}" "$(dirname "$(dirname "$0")")" "$@"\n',
         # The command's LC_CTYPE handed over as it was, which Python's locale coercion would otherwise set for it.
         "timeout": f'#!/bin/sh\nexec "{sys.executable}" -I "{folder / "timeout.py"}" "${{LC_CTYPE-{UNSET}}}" "$@"\n',
+        "bash": f'#!/bin/sh\nBASH_ENV="{folder / "login.bash"}"\nexport BASH_ENV\n'
+        f'exec "{real_bash}" --noprofile "$@"\n',
     }
+    standing = _test_stand_ins()
+    (folder / "login.bash").write_text(
+        LOGIN.format(
+            own=shlex.quote(str(standing.parent)),
+            root=shlex.quote(str(root)),
+            calls=shlex.quote(str(standing / ".desktop" / "calls.log")),
+            tools=" ".join(harness.GUARDED_TOOLS),
+        )
+    )
     (folder / "sudo.py").write_text(SUDO)
     (folder / "signins.py").write_text(Path(aw_signins.__file__).read_text())
     (folder / "servers.py").write_text(Path(servers.__file__).read_text())
