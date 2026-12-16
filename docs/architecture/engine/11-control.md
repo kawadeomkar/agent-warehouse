@@ -399,6 +399,27 @@ makes a path, and removes only what its run made, where the controller refuses t
 answer is lost or another's, it keeps the key and says where, and how to revoke it
 (`tests/unit/test_control_controller.py`).
 
+**The control VM made: `bootstrap.py`** (card L18, its first part). `aw control --address <ip>/<prefix> --gateway <ip>`,
+at a computer whose fleet names no controller, makes the control VM (`names.CONTROL_VM` unless `--name`) on the current
+host's `proxmox_node`, a full clone of the base template (`proxmox_template_vmid`, refused unless it is a template), in
+no pool, so that no verb of the fleet's ever counts, changes or destroys it (`pve/outside.py`'s calls, [§16.5](5-pve.md#165-pve--the-typed-proxmox-client-and-the-one-table-of-privileges)). Its
+values are held to their forms before anything is asked; a run without a terminal asks nothing. Under the fleet's lock
+the administrator logs in as `init` asks one (`engine/init_api.py`'s `_signed_in`), the plan is said with the VMID it
+takes, and only a `yes` goes on. Each step reads what is there first, so a run that stopped anywhere is run again: the
+VMID is filed in the client's state folder (`bootstrap.json`, 0600, in `controller/`, 0700) before the clone, and a run
+again takes it, refusing where it holds another VM, a template or a pool's member; the configuration is written only
+where it lacks the plan's (the static `ipconfig0`, so no DHCP answer re-points it, `nameserver`, the bootstrap account
+`names.BOOTSTRAP` with a key made here, `onboot`, `protection`, the guest agent, `backup=0` on its disk, since a backup
+would carry the store, and a `tpmstate0` volume on `proxmox_storage` unless `--no-tpm`); it is started where it does
+not run; its agent is pinged every 2 s for 300 s at most; and its ed25519 host key is read through the agent
+(`/etc/ssh/ssh_host_ed25519_key.pub`) and pinned in the state folder's `known_hosts` by its address, another key there
+refused. The administrator's credential - the password, the one-time code, the ticket and its CSRF value - is held in
+memory for the run alone: nothing written to the control VM's configuration, which cloud-init hands it, nor to the state
+folder holds it (`tests/unit/test_control_bootstrap.py`). The controller's install from its release's signed tag, and
+the hand-over (the store's passphrase and the tokens to the key holder, the tailnet, the first device and the second
+approver, the bootstrap key taken off), are the card's later parts; until then the run says so. `--retire` is card
+L25's.
+
 A job runs in a unit of its own: `lib/claude_vm/control/job/units.py` holds the job socket, which the service's account
 alone may open and which makes one instance of the job's template a connection, and the template, run as the job's
 account with no state directory of its own, the jobs' state folder out of its reach by path (`InaccessiblePaths=`). A

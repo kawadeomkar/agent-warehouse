@@ -19,6 +19,9 @@ KEYS: Final = "aw-keys"
 BRIDGE: Final = "aw-bridge"
 JUMP: Final = "aw-jump"
 ROOT: Final = "root"
+BOOTSTRAP: Final = "aw-bootstrap"
+CONTROL_VM: Final = "aw-control"
+OUTSIDE: Final = (BOOTSTRAP, CONTROL_VM)
 ACCOUNTS: Final = (SERVICE, JOB, KEYS, BRIDGE, JUMP)
 
 API_CLIENTS: Final = "aw-api"

@@ -691,6 +691,16 @@ follows, a file's task naming its volume (`storage:content/name`, `Task.volume`)
   (E17): `SEED_ROUTE`, by the kind of path, the one table `access.py` makes the seed route's roles from. Under enforcement the fake holds the engine's token to `ENGINE_ROWS`, these with `CALLS`, and keeps what it
   was sent (`tests/unit/test_aw_pve_storage.py`).
 
+**The control VM's calls: `outside.py`** (the add-on's, card L18). The calls `aw control` sends as the administrator
+(`access.py`'s `Administrator`, its session) on the one VM the fleet's pool never holds: `clone` (a full clone of the
+base template, `full=1`, given no pool), `configure` (a `PUT` of the configuration with the digest it was read at),
+`start`, the guest agent's `ping` (a refusal is `False`: no agent yet) and `read_file`, one file of the guest's by its
+absolute path through the agent, 16384 characters at most and refused where the agent cut it. Each is sent once and
+decides nothing; `control/bootstrap.py` reads what is there first
+([§16.11](11-control.md#1611-control--what-exists-only-with-a-control-vm)). Their rows, `privileges.py`'s
+`CONTROL_CALLS`, are apart from `ROWS`, so neither `needed` nor enforcement reads them, and the engine's token never
+holds one: the control VM is outside the pool the engine's grants are on.
+
 **The access script's fixed text: `script.py`.** The script `init` runs on a host as root (16.4, `engine/access.py`'s
 `as_script`) is the list's calls, rendered there, inside the fixed text here, after its first lines, which `access.py`
 says through the printer: the Perl program; the body, which reads the options, holds each value and the host (root,

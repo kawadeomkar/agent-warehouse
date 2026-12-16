@@ -229,7 +229,8 @@ lib/claude_vm/pve/                the typed Proxmox VE client, and the one table
                                   run over root SSH, each value held to its form, which runs nothing; access.py, the
                                   add-on's: an administrator's login and the calls init makes with that authority;
                                   storage.py, the add-on's: the seed route's files, put and held to their SHA-256 on
-                                  the host, and a VM created with its disk imported from one
+                                  the host, and a VM created with its disk imported from one; outside.py, the add-on's:
+                                  the administrator's calls on the control VM, outside the pool
 lib/claude_vm/ssh/                the runner over OpenSSH: ssh as a child, host keys taken at first use, the control
                                   directory, the children a run holds; resolved.py, ssh -G of a configuration file, for
                                   the aliases
@@ -324,7 +325,8 @@ lib/claude_vm/guest/helper/       the helper's files, programs for a machine tha
                                   (engine/code.py)
 lib/claude_vm/control/            the add-on's, with a control VM only: nothing of the base writes here (§7.28);
                                   names.py, every name it gives a controller (its accounts, units, sockets, directories,
-                                  a peer's roles), spelled there once; service/api.py, the service's API, one JSON-RPC
+                                  a peer's roles), spelled there once; bootstrap.py, aw control at a computer: the
+                                  control VM cloned outside the pool and its host key pinned; service/api.py, the service's API, one JSON-RPC
                                   request a line, its one dispatch, which the page calls too, and its table of errors;
                                   service/main.py, the service's one process on the two sockets systemd hands it;
                                   service/saves.py and client/saves.py, the sessions a destroy sealed, waiting on the

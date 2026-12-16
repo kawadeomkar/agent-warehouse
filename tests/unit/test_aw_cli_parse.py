@@ -61,6 +61,7 @@ BAD = f"{TYPED}\x07"
 # One value each pattern takes, for an option or a verb's words that names it.
 SAMPLES = {
     "vm_name": "alpha",
+    "ip_prefix": "192.0.2.20/24",
     "age_recipient": "age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p",
     "vm_names": "alpha,beta",
     "host_name": "lab2",
@@ -238,7 +239,7 @@ def test_any_word_of_a_verb_that_refuses_every_one_is_refused_by_its_own_rule_in
         ["init", TYPED],
         ["install", TYPED],
         ["control", TYPED],
-        ["control", "--detach"],
+        ["control", "--address", TYPED],
         [TYPED],
         ["--bogus", "deploy"],
         [f"--attended={TYPED}", "deploy"],
@@ -278,12 +279,16 @@ def test_each_refusal_says_what_was_wrong() -> None:
     assert checks.no_option("", "--bogus").endswith("has no --bogus option before its command (aw help lists them)")
 
 
-def test_control_is_the_add_on_s_verb_its_word_and_kinds_held_to_their_patterns() -> None:
-    # The owner's answer 3 of 2026-11-20: control is the add-on's, its row added by L22 with its four words.
+def test_control_is_the_add_on_s_verb_its_word_and_kinds_held_to_their_patterns(capsys) -> None:
+    # The owner's answer 3 of 2026-11-20: control is the add-on's, its row added by L22 with its four words and L18's
+    # making of the control VM; with nothing given at a computer it is refused in one line before anything is asked.
     assert checks.check("control", {"word": "unlock"}) is None
     assert checks.check("control", {"add_device": "agent"}) is None
     for values in ({"word": "sync"}, {"add_device": "phone"}, {"update": "main"}):
         assert checks.check("control", values) not in (None, checks.no_such_command()), values
+    assert main([str(REPO / "tools" / "aw"), "control"]) == EXITS["refused"]
+    said = capsys.readouterr()
+    assert (said.out, said.err.startswith("error: "), said.err.count("\n")) == ("", True, 1)
 
 
 def test_a_word_that_starts_with_a_dash_is_given_with_equals() -> None:

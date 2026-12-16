@@ -189,6 +189,13 @@ launcher.
 | &emsp;`--remove` | Take the server out of Claude Code again |
 | &emsp;`--show` | Print the command, and an entry for Claude Desktop, and register nothing |
 | &emsp;`--vault-key-file <file>` | The file that holds the vault's key, for the runs the server starts with no terminal [a path that starts with / or ~, with no control character, e.g. ~/keys/fleet.key], held to `([/~][^\x00-\x1f\x7f]*)?` |
+| `aw control` | Make a control VM on the Proxmox host as its administrator, and hand the fleet to it |
+| &emsp;`--address <address>` | The control VM's static address with its prefix's length, which cloud-init sets: no DHCP answer re-points it [an IP address and its prefix's length, joined by /, e.g. 192.0.2.20/24], held to `[0-9A-Fa-f.:]*(/[0-9]{1,3})?` |
+| &emsp;`--gateway <address>` | The control VM's gateway, an IP address [a host's name or an IP address: letters, digits, dots, colons and hyphens, e.g. 192.0.2.1], held to `[A-Za-z0-9.:-]*` |
+| &emsp;`--nameserver <address>` | The control VM's name server, an IP address: its gateway where not given [a host's name or an IP address: letters, digits, dots, colons and hyphens, e.g. 192.0.2.1], held to `[A-Za-z0-9.:-]*` |
+| &emsp;`--name <name>` | The control VM's name on Proxmox, when it is not aw-control [a VM's name: letters, digits, dots, underscores and hyphens, starting with a letter or a digit, e.g. aw-control], held to `[A-Za-z0-9][A-Za-z0-9._,-]*` |
+| &emsp;`--no-tpm` | Give the control VM no virtual TPM: its store opens by the passphrase alone, asked after every restart |
+| &emsp;`--detach` | Start the run in a session of its own and say its job's ID once it is under way: it goes on after this ends |
 
 ### Before the command
 

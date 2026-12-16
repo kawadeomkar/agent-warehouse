@@ -52,7 +52,7 @@ MODULE = "claude_vm.schema.words"
 STATUS_ENGINE = Path(__file__).resolve().parents[2] / "lib" / "claude_vm" / "status" / "engine.py"
 STATUS_HOSTS = STATUS_ENGINE.with_name("hosts.py")
 # The verbs whose run is a job, with its own record, text log and locks.
-JOBS = {"deploy", "login", "code", "destroy", "release", "init", "install"}
+JOBS = {"deploy", "login", "code", "destroy", "release", "init", "install", "control"}
 # The tools of the agents' server that run each verb, and the verbs no tool runs.
 TOOLS_OF = {
     "init": ("init",),
@@ -72,7 +72,7 @@ NO_TOOL = {"help", "vault", "mcp", "control"}
 # The add-on's verbs, which the base's table never has, and why: the add-on adds each row when it is built.
 ADD_ON = {
     "control": "the owner's answer 3 of 2026-11-20 (the plan's log): control is the add-on's; the card that builds its "
-    "words at a client (L22) adds its row, with the fleet's lock",
+    "words at a client (L22) adds its row, with the fleet's lock, and L18 its making of the control VM at a computer",
 }
 # The one number of a mapping of exit statuses that has two meanings, with why.
 SHARED: dict[tuple[str, int], tuple[set[str], str]] = {}
@@ -102,6 +102,7 @@ LOCKS_OF = {
     "cancel": "none",
     "control": "fleet",
     "mcp": "none",
+    "control": "fleet",
 }
 # The verbs that read the fleet's settings to do their work, which take --set; and those of them that run the system
 # layer, which take -v.
@@ -242,6 +243,7 @@ def test_no_verb_of_the_table_is_one_the_add_on_took() -> None:
 # option that takes no value names none, nor do init's words, which init refuses whatever they are: neither is here.
 PATTERN_OF: dict[str, dict[str, str]] = {
     "": {"--attended": "attended"},
+    "control": {"--address": "ip_prefix", "--gateway": "address", "--nameserver": "address", "--name": "vm_name"},
     "help": {"<command>": "verb"},
     "init": {
         "--address": "address",
@@ -311,6 +313,12 @@ PATTERN_OF: dict[str, dict[str, str]] = {
 # never a folder).
 EXAMPLE_OF: dict[str, dict[str, str | None]] = {
     "": {"--attended": None},
+    "control": {
+        "--address": "192.0.2.20/24",
+        "--gateway": "192.0.2.1",
+        "--nameserver": "192.0.2.1",
+        "--name": "aw-control",
+    },
     "help": {"<command>": "deploy"},
     "init": {
         "--address": "pve.example",
@@ -410,6 +418,9 @@ def test_every_option_and_word_held_to_a_pattern_shows_the_example_this_file_nam
 def test_an_item_s_own_example_is_held_by_its_pattern_shown_and_not_its_pattern_s() -> None:
     own = {key: item for key, item in _items().items() if item.example is not None}
     assert {key for key, item in own.items()} == {
+        ("control", "--gateway"),
+        ("control", "--nameserver"),
+        ("control", "--name"),
         ("init", "--token-id"),
         ("init", "--bridge"),
         ("init", "--pool"),
@@ -550,7 +561,10 @@ NO_TOOL_SAID = {
     "help": "the tools' own descriptions say what {program} help says",
     "vault": "the vault is edited at a terminal, by the person: no tool takes or returns a secret",
     "mcp": "it registers this server: the person's command",
-    "control": "the controller's own acts are the person's, at a terminal, each behind a passkey's approval",
+    "control": (
+        "it makes the control VM with an administrator's credential asked hidden at the person's terminal, and the"
+        " controller's own acts are the person's, at a terminal, each behind a passkey's approval"
+    ),
 }
 
 

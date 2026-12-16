@@ -233,7 +233,11 @@ def placeholder(item: Option | Words) -> str:
 NO_TOOL_HELP = "the tools' own descriptions say what {help} says"
 NO_TOOL_VAULT = "the vault is edited at a terminal, by the person: no tool takes or returns a secret"
 NO_TOOL_MCP = "it registers this server: the person's command"
-NO_TOOL_CONTROL = "the controller's own acts are the person's, at a terminal, each behind a passkey's approval"
+# §16.11
+NO_TOOL_CONTROL = (
+    "it makes the control VM with an administrator's credential asked hidden at the person's terminal, and the"
+    " controller's own acts are the person's, at a terminal, each behind a passkey's approval"
+)
 
 # Why a tool does not take an option, as 2.x's agents' server said it (its recipes' LEFT_OUT).
 LOCK_LEFT_OUT = "it rewrites uv.lock after a pin is edited: a contributor's, at a terminal"
@@ -1033,7 +1037,10 @@ _VERBS: tuple[Verb, ...] = (
     Verb(
         name="control",
         group="use",
-        doc="Unlock the controller after a reboot, add a device to it, or update or reboot it, each behind an approval",
+        doc=(
+            "Make a control VM on the Proxmox host as its administrator; then unlock the controller after a reboot, add"
+            " a device to it, or update or reboot it, each behind an approval"
+        ),
         words=Words(
             "word",
             False,
@@ -1043,6 +1050,43 @@ _VERBS: tuple[Verb, ...] = (
             refused(NO_TOOL_CONTROL),
         ),
         options=(
+            _value(
+                "address",
+                "ip_prefix",
+                "address",
+                "The control VM's static address with its prefix's length, which cloud-init sets: no DHCP answer "
+                "re-points it",
+                refused(NO_TOOL_CONTROL),
+            ),
+            _value(
+                "gateway",
+                "address",
+                "address",
+                "The control VM's gateway, an IP address",
+                refused(NO_TOOL_CONTROL),
+                example="192.0.2.1",
+            ),
+            _value(
+                "nameserver",
+                "address",
+                "address",
+                "The control VM's name server, an IP address: its gateway where not given",
+                refused(NO_TOOL_CONTROL),
+                example="192.0.2.1",
+            ),
+            _value(
+                "name",
+                "vm_name",
+                "name",
+                "The control VM's name on Proxmox, when it is not aw-control",
+                refused(NO_TOOL_CONTROL),
+                example="aw-control",
+            ),
+            _flag(
+                "no-tpm",
+                "Give the control VM no virtual TPM: its store opens by the passphrase alone, asked after every restart",
+                refused(NO_TOOL_CONTROL),
+            ),
             _value(
                 "add-device",
                 "device_kind",
@@ -1059,12 +1103,15 @@ _VERBS: tuple[Verb, ...] = (
                 refused(NO_TOOL_CONTROL),
             ),
             _flag("reboot", "Reboot the controller, once a person approves it", refused(NO_TOOL_CONTROL)),
+            _flag(
+                "retire", "Give the fleet back to this computer and remove the control VM", refused(NO_TOOL_CONTROL), "L25"
+            ),
         ),
         rules=(),
-        handler="control.client.control:computer",
+        handler="control.bootstrap:control",
         card="L22",
         locks="fleet",
-        changes=False,
+        changes=True,
         tools=NO_TOOL_CONTROL,
     ),
     Verb(

@@ -55,7 +55,7 @@ TABLE = {
     ),
 }
 BARRED = {
-    "administrator": ["init"],
+    "administrator": ["control", "init"],
     "enrolment": ["init"],
     "secret": ["vault"],
     "laptop": ["code", "control", "help", "host", "install", "mcp"],
