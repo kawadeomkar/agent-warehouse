@@ -34,10 +34,11 @@ window that goes through it: refused, nothing written, where it is not written.
 
 **A machine machines.yml lists** (card J12; §16.4) has a block of the same form, recording `# origin: machines`
 (fleet.LISTED, which no host takes) and `# fleet: <the fleet's ID>`, at its address alone, with its `Port`, its identity
-and its own `vm_ssh_options` (routes.own_options) held as the runner holds them (`runner._given`) and no `Host`, `Match`
-or `Include`, never the hop or a jump of `claude_ssh_options`. Another fleet's such block is refused to a write, as a
-host's is, and so is any to a VM's. A host's prune never reads one; a fleet-wide run, which reads machines.yml after the
-VMs' write, removes this fleet's whose name it no longer lists, and none where that read was refused.
+(the vault's key of it filed first, fleet_keys.taken) and its own `vm_ssh_options` (routes.own_options) held as the
+runner holds them (`runner._given`) and no `Host`, `Match` or `Include`, never the hop or a jump of
+`claude_ssh_options`. Another fleet's such block is refused to a write, as a host's is, and so is any to a VM's; destroy
+keeps any. A host's prune never reads one; a fleet-wide run, which reads machines.yml after the VMs' write, removes this
+fleet's whose name it no longer lists, and none where that read was refused.
 
 **A removal** (`remove`) takes each named block out, under the same lock, and nothing else; the `Include` stays.
 **The prune** (`refresh` with no names) reads the host's listing and its pool, and removes only what `ssh_config_prune`
@@ -71,7 +72,7 @@ from ..schema.printer import line, said
 from ..schema.words import Line
 from ..ssh import runner
 from ..ssh.resolved import resolved
-from ..ssh.runner import LISTED_IDENTITY, SSH_PROGRAM
+from ..ssh.runner import SSH_PROGRAM
 from ..text import one_line
 from ..vendors.transport import TransportError
 from . import fleet, fleet_keys, report, routes
@@ -416,6 +417,14 @@ def _rename(listed: bool) -> str:
     return "Rename the machine in machines.yml." if listed else "Rename this host's VM in Proxmox."
 
 
+def _listed_identity(name: str) -> str:
+    """The identity a listed machine of that name takes (runner.listed_identity), or "" where its name takes none."""
+    try:
+        return runner.listed_identity(name)
+    except runner.Refused:
+        return ""
+
+
 def _held(aliases: Sequence[Alias], rules: Rules, user_text: str) -> None:
     """Every refusal of a write that reads nothing of the managed file: Refused for the first that holds."""
     unsafe = [
@@ -424,7 +433,7 @@ def _held(aliases: Sequence[Alias], rules: Rules, user_text: str) -> None:
         if not WORD.fullmatch(each.name)
         or not WORD.fullmatch(each.user)
         or ((each.listed or not rules.domain) and not WORD.fullmatch(each.address))
-        or (each.listed and not LISTED_IDENTITY.fullmatch(each.identity))
+        or (each.listed and (not each.identity or each.identity != _listed_identity(each.name)))
         or (not each.listed and each.identity and not HOST_KEY.fullmatch(each.identity))
         or (each.jump and not JUMP.fullmatch(each.jump))
         or (each.port is not None and (type(each.port) is not int or not 0 < each.port < 65536))
@@ -958,9 +967,14 @@ async def _prune(
         )
 
 
+def _listed_of(kept: Sequence[dict[str, str]], name: str) -> list[dict[str, str]]:
+    """The blocks of name that record a listed machine, any fleet's, which a VM's destroy keeps."""
+    return [each for each in kept if each["origin"] == LISTED and each["name"] == name]
+
+
 async def forget(ctx: Context, host: fleet.Host, target: fleet.Target, matter: str) -> str:
     """A deleted VM's alias removed (destroy, inside the deletion's shield), unless its block records another host of
-    the fleet, whose VM of the name it is: then kept, and said under matter. Its host key stays where it is filed. A
+    the fleet, or is a listed machine's (any fleet's): then kept, and said under matter. Its host key stays filed. A
     removal that fails is said, with the run that prunes it, and fails nothing: the VM is gone. The stage's outcome:
     done, or skipped where no alias is kept or it could not be removed."""
     import asyncio
@@ -973,13 +987,16 @@ async def forget(ctx: Context, host: fleet.Host, target: fleet.Target, matter: s
         kept = ssh_config_blocks(await asyncio.to_thread(read, files.config) or "")
         theirs = [each for each in ssh_config_elsewhere(kept, rules.origin, list(rules.others))
                   if each["name"] == target.name]  # fmt: skip
+        theirs += _listed_of(kept, target.name)
         if theirs:
+            listed = theirs[0]["origin"] == LISTED
+            whose = "a listed machine's, its own" if listed else "the VM of the host its block records"
             report.say(
                 ctx,
                 target.identity,
                 matter,
-                f"Kept the SSH alias of {target.name} (it records {theirs[0]['origin']}): the alias of a name is the VM"
-                f" of the host its block records, and this run deleted {host.name}'s.",
+                f"Kept the SSH alias of {target.name} (it records {theirs[0]['origin']}): the alias of a name is"
+                f" {whose}, and this run deleted {host.name}'s.",
                 "",
             )
             return "done"

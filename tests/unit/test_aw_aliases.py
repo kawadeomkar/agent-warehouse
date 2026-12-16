@@ -436,8 +436,13 @@ def test_a_listed_machine_s_own_options_are_held_as_the_runner_holds_them(job, f
     for options, refused in OWN_REFUSED:
         with pytest.raises(engine_aliases.Refused, match=f"Not writing an alias for pi: .*{re.escape(refused)}"):
             _write(job, files, [dataclasses.replace(PI, options=options)], _rules(ssh, home))
-    with pytest.raises(engine_aliases.Refused, match="Not writing an alias for 'pi'"):
-        _write(job, files, [dataclasses.replace(PI, identity="")], _rules(ssh, home))
+    # Review 509's low 3: another machine's identity is not pi's, which ssh would check pi's key under.
+    for identity in ("", runner.listed_identity("nas")):
+        with pytest.raises(engine_aliases.Refused, match="Not writing an alias for 'pi'"):
+            _write(job, files, [dataclasses.replace(PI, identity=identity)], _rules(ssh, home))
+    # Review 509's low 5: with no fleet ID the block would record none, and read as another fleet's from then on.
+    with pytest.raises(engine_aliases.Refused, match="the fleet's ID, which its block records, is not known"):
+        _write(job, files, [PI], _rules(ssh, home, fleet_id=""))
     assert not files.config.exists()
 
 
@@ -815,6 +820,20 @@ def test_destroy_removes_this_host_s_alias_of_the_vm_and_keeps_another_host_s(fi
         "Kept the SSH alias of alpha (it records nuc): the alias of a name is the VM of the host its block records, and"
         " this run deleted pve's."
     ]
+    # Review 509's medium 1: a listed machine's block of the VM's name, another fleet's or this one's, is kept and said.
+    for fleet_id in (ANOTHER_FLEET, FLEET):
+        files.config.unlink()
+        machine = f"# BEGIN agent-warehouse: alpha\n# origin: machines\n# fleet: {fleet_id}\nHost alpha\n"
+        machine += "    HostName 192.0.2.60\n# END agent-warehouse: alpha\n"
+        files.config.write_text(machine)
+        assert _forget(home, ssh) == (
+            "done",
+            [
+                "Kept the SSH alias of alpha (it records machines): the alias of a name is a listed machine's, its own,"
+                " and this run deleted pve's."
+            ],
+        )
+        assert files.config.read_text() == machine
 
 
 def test_destroy_with_no_alias_kept_writes_nothing(files, ssh, home) -> None:

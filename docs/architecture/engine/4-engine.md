@@ -1644,23 +1644,27 @@ the line that names it and an alias it has left as it was. A block of a host the
 
 **A machine machines.yml lists** (card J12) has its alias too: written by `--only ssh-config` that names it (with no
 Proxmox host opened and no adoption asked), by one that names nothing (every machine listed, beside the VMs, and in a
-fleet with no Proxmox host as well), by the end of its configure, and by `aw code`. Before `--only ssh-config` and
-`aw code` write it, the key the fleet's vault keeps for its identity is filed here (`fleet_keys.taken`), as a VM's read
+fleet with no Proxmox host as well), by the end of its configure, and by `aw code`. Before `--only ssh-config` and `aw
+code` write it, the key the fleet's vault keeps for its identity is filed here (`fleet_keys.taken`), as a VM's read
 files one. Its block records `# origin: machines` (`fleet.LISTED`, which `lib/claude_vm/hosts/model.py`'s `RESERVED`
 keeps from every host) and `# fleet: <the fleet's ID>` (fleet.json's), since every fleet on the computer writes the one
 managed file; `HostName` its address as machines.yml gives it, never a domain, `Port` its port, `HostKeyAlias` its
-identity (`agent-warehouse-machine-<name>`, `ssh/runner.py`'s `LISTED_IDENTITY`, which every listed alias must have)
-in the product's known-hosts file, where J8 files its key, with `StrictHostKeyChecking yes`, then its own
-`vm_ssh_options` (`routes.own_options`: client.yml's for `machines/<name>` alone, its route of its own among them), then
+identity (`agent-warehouse-machine-<name>`, `ssh/runner.py`'s `LISTED_IDENTITY`, which every listed alias must have) in
+the product's known-hosts file, where J8 files its key, with `StrictHostKeyChecking yes`, then its own `vm_ssh_options`
+(`routes.own_options`: client.yml's for `machines/<name>` alone, its route of its own among them), then
 `claude_ssh_options` less a jump and less what its own set: never the hop, nor a jump of the person's for the VMs'
 network (`aliases.listed_alias`). Refused before anything is written, beside the VM's refusals: a port that is no port,
 and an option of its own the runner refuses for its connections (`runner._given`: what only the product sets, and what
 undoes what every connection holds, `KnownHostsCommand`, `LocalCommand` and `ForwardX11` among them), or a `Host`,
 `Match` or `Include`, which would start a block of ssh's own read for every host after it (`claude_ssh_options`' too,
-for every alias). `claude_ssh_identity_file` is held to the runner's rule for it (`runner._file`) and written in double
-quotes (`checks.vm_ssh_word`). A block of another fleet's machine is refused to a write, named, and left out
-fleet-wide, as another host's is; so is a listed machine's block to a VM's write. A line that names it carries no
-`--host` (`Host.host_flag` is empty for the fleet opened with no Proxmox host).
+for every alias, whose every key is one option name, `runner._OPTION`, so that `Host *` or `Host=*` is refused as well).
+`claude_ssh_identity_file` is held to the runner's rule for it (`runner._file`) and written in double quotes
+(`checks.vm_ssh_word`). A block of another fleet's machine is refused to a write, named, and left out fleet-wide, as
+another host's is; so is a listed machine's block to a VM's write, and destroy keeps a listed machine's block of the
+VM's name, any fleet's, and says so. A VM's block records no fleet: two fleets on one computer share the VMs' blocks, so
+a block of a host the fleet lacks is taken over by a write of either, a VM's or a machine's, as before J12; a fleet line
+in a VM's block is not built now. A line that names it carries no `--host` (`Host.host_flag` is empty for the fleet
+opened with no Proxmox host).
 
 Each write is a compare-and-swap: the file read, the text worked out, validated by `ssh -G -F` of a scratch copy of that
 check's own in the run's directory (`tempfile.mkstemp`, `ssh-config-check-`, removed after, so that writes of one run
