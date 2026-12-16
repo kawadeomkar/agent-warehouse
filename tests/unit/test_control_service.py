@@ -312,7 +312,7 @@ async def test_one_function_makes_and_joins_the_service_s_parts_on_one_store_and
             made = main.parts(opened, trail, NAME, "3.1.0")
             await trail.aclose()
     kinds = ["approval.approve", "approval.get", "approval.read", "health", "hello", "job.cancel", "job.follow"]
-    kinds += ["scheduler.kick"]
+    kinds += ["scheduler.kick", "device.revoke", "enrol.link"]
     kinds += [*names.JOB_KINDS, status_read.SHOWN]
     assert sorted(made.api.operations) == sorted(kinds)
     assert isinstance(made.fleet, main.Unopened) and made.watching == set()
@@ -381,6 +381,7 @@ async def test_the_key_holder_is_given_the_devices_on_every_connection_and_again
                 stand_in.end = None
                 sealed = await keys.sealed()
                 await keys.put("github_token", "v")
+                await keys.unlock("canned")
                 stand_in.refuse = True
                 with pytest.raises(api.Refused):
                     await keys.revoked("phone1")
@@ -388,11 +389,13 @@ async def test_the_key_holder_is_given_the_devices_on_every_connection_and_again
     pushed = ("devices.set", {"devices": devices})
     assert sealed is False
     assert stand_in.asked[:2] == [pushed, pushed]
-    assert stand_in.asked[-7:] == [
+    assert stand_in.asked[-9:] == [
         pushed,
         ("status", {}),
         pushed,
         ("secret.put", {"name": "github_token", "value": "v"}),
+        pushed,
+        ("unlock", {"slot": "passphrase", "secret": "canned"}),
         pushed,
         ("device.revoke", {"device": "phone1"}),
         pushed,

@@ -11,7 +11,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
 from claude_vm.control import names
-from claude_vm.control.keys.service import DEVICE_REVOKE, DEVICES_SET, INPUT_PUT, PUT, STATUS
+from claude_vm.control.keys.service import DEVICE_REVOKE, DEVICES_SET, INPUT_PUT, PUT, STATUS, UNLOCK
+from claude_vm.control.keys.store import PASSPHRASE
 from claude_vm.control.service.api import Refused
 
 if TYPE_CHECKING:
@@ -93,6 +94,11 @@ class Holder:
     async def input(self, job: str, name: str, value: str) -> None:
         """An input the page was posted, put on the key holder's shelf for job; Refused with the key holder's code."""
         await self._ask(INPUT_PUT, {"job_id": job, "name": name, "value": value})
+
+    async def unlock(self, passphrase: str) -> None:
+        """The key holder's store unsealed by its passphrase slot with passphrase, which the page was posted;
+        Refused with the key holder's code."""
+        await self._ask(UNLOCK, {"slot": PASSPHRASE, "secret": passphrase})
 
     def keep(self) -> None:
         """The connection kept, the devices pushed each time one is made, from the service's start."""

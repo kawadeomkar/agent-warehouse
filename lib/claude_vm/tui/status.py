@@ -436,20 +436,35 @@ def _signins_lines(model: Part) -> list[Line]:
     lines = [[seg("SIGN-INS", "h"), seg(" " * (first - len("SIGN-INS")) + columns, "d")]]
     now = model.get("now") or time.time()
     for vm in vms:
-        ssh = vm.get("ssh") or {}
         row = [_name_cell(vm, nw, first)]
-        claude, github, tailscale = ssh.get("claude"), ssh.get("github"), ssh.get("tailscale")
-        cells = [
-            _claude_cell(claude) if claude else _not_read_cell(vm),
-            _remote_control_cell(claude, now) if claude else _not_read_cell(vm),
-            _github_cell(github) if github else _not_read_cell(vm),
-        ]
-        for (text, style), width in zip(cells, widths, strict=True):
+        said = signins(vm, now)
+        for part, width in zip(SIGNINS[:-1], widths, strict=True):
+            text, style = said[part]
             row += _cell(text, width, style)
-        text, style = _tailscale_cell(tailscale) if tailscale else _not_read_cell(vm)
-        row.append(seg(text, style))
+        row.append(seg(*said[SIGNINS[-1]]))
         lines.append(row)
     return lines
+
+
+SIGNINS = ("claude", "remote_control", "github", "tailscale")
+
+
+def signins(vm: Part, now: float) -> dict[str, tuple[str, str]]:
+    """Each of a VM's sign-ins, by SIGNINS's names, as the SIGN-INS section says it: its words and their style."""
+    ssh = vm.get("ssh") or {}
+    claude, github, tailscale = ssh.get("claude"), ssh.get("github"), ssh.get("tailscale")
+    return {
+        "claude": _claude_cell(claude) if claude else _not_read_cell(vm),
+        "remote_control": _remote_control_cell(claude, now) if claude else _not_read_cell(vm),
+        "github": _github_cell(github) if github else _not_read_cell(vm),
+        "tailscale": _tailscale_cell(tailscale) if tailscale else _not_read_cell(vm),
+    }
+
+
+def remote_control_state(vm: Part, now: float) -> str:
+    """Remote Control's state on a VM, as remote_control says it, or "not read" where its Claude part was not read."""
+    claude = (vm.get("ssh") or {}).get("claude")
+    return remote_control(claude, now)[0] if claude else "not read"
 
 
 def _system_lines(model: Part) -> list[Line]:

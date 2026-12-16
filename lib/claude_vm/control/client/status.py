@@ -286,14 +286,14 @@ def _read(answer: object) -> tuple[float, str | None, dict[str, Host], Failed | 
     if not isinstance(answer, Mapping):
         return None
     now, job, given, failed = answer.get("now"), answer.get(JOB), answer.get(HOSTS), answer.get(FAILED)
-    if not _number(now) or not (job is None or isinstance(job, str)) or not isinstance(given, Mapping):
+    if not number(now) or not (job is None or isinstance(job, str)) or not isinstance(given, Mapping):
         return None
     hosts: dict[str, Host] = {}
     for name, entry in sorted(given.items(), key=lambda pair: str(pair[0])):
         if not isinstance(name, str) or not isinstance(entry, Mapping):
             return None
         at, by, made = entry.get("read_at"), entry.get(JOB, job), entry.get("report")
-        if not _number(at) or not isinstance(by, str) or not isinstance(made, Mapping):
+        if not number(at) or not isinstance(by, str) or not isinstance(made, Mapping):
             return None
         hosts[_one(name)] = (float(cast("float", at)), _one(by), made)
     said: Failed | None = None
@@ -301,7 +301,7 @@ def _read(answer: object) -> tuple[float, str | None, dict[str, Host], Failed | 
         if not isinstance(failed, Mapping):
             return None
         by, ended, lines = failed.get(JOB), failed.get("ended_at"), failed.get(HOSTS)
-        if not isinstance(by, str) or not _number(ended) or not isinstance(lines, Mapping):
+        if not isinstance(by, str) or not number(ended) or not isinstance(lines, Mapping):
             return None
         if not all(isinstance(name, str) and isinstance(line, Mapping) for name, line in lines.items()):
             return None
@@ -330,7 +330,7 @@ def _shaped(made: Mapping[str, object]) -> bool:
 
     for key, default in DEFAULTS.items():
         found = made[key]
-        if _number(default) and not _number(found) or not _number(default) and type(found) is not type(default):
+        if number(default) and not number(found) or not number(default) and type(found) is not type(default):
             return False
     rows = [row for key in ROWS for row in cast("list[object]", made[key])]
     if not all(isinstance(row, Mapping) for row in rows):
@@ -352,7 +352,8 @@ def _drawable(made: dict[str, Any]) -> bool:
     return True
 
 
-def _number(value: object) -> bool:
+def number(value: object) -> bool:
+    """Whether value is a finite number, a bool not one: what a report's time and count are read as."""
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 

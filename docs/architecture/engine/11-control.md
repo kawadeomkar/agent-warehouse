@@ -835,8 +835,54 @@ connections are, so a revoke ends it at once; it asks for its session again at e
 the job's, once the session no longer admits it (an expiry); and a device holds at most 8 at once, the next refused
 with 429, so one device's tabs never take uvicorn's 64 connections from the rest. One Jinja2 environment serves
 every template, autoescape on whatever a template's name and an undefined value an error, and no template marks a value
-safe or puts one in a script, a style, an event or style attribute or a URL (`tests/unit/test_control_page.py`). The
-page has no screen of its own yet: those are the cards after it.
+safe or puts one in a script, a style, an event or style attribute or a URL (`tests/unit/test_control_page.py`).
+
+The page's ceremonies are `lib/claude_vm/control/service/passkeys.py`, served by `page/ceremony.py` with one stylesheet
+and one ES module of the page's own, every assertion checked by the approvals' one check above, in the process that
+serves the page. A first passkey comes by a one-time link: `enrol.link`, root's alone and only while no computer holds
+a passkey, names a device and a tailnet node's stable ID and writes the device, a computer with no SSH key and that
+node, before the phone opens it, so the guard admits that node, to `/enrol` and the static files alone until its
+passkey is enrolled; the device goes with its last link where that link expires or ends unused (a name another
+node's, a key's, or revoked is `device.taken`, a node another live device's `node.taken`). The link carries 128 random bits in its
+fragment, never sent in a request line or a `Referer`; the store keeps their SHA-256, the device, a comparison code of
+six letters from an alphabet with no look-alikes, shown on the computer and the page, five attempts and ten minutes.
+Each open of the link counts an attempt, the fifth refused before a registration is made, and an open from another
+node is refused `enrol.node`, as a registration that is not verified is refused and counted; the passkey is
+registered, resident and with user verification required, and the link spent in the transaction that stores it, and
+the device's session made after, so the link enrols once. A person who sees another code ends the link from the
+page. A sign-in begins a ceremony of the node's own device: a 32-byte challenge held in the process five minutes,
+never stored, bound to its purpose, device and node and spent at its first answer, at most four held a device, the
+options naming that device's passkeys alone, its assertion verified, its counter kept and the session made in one
+transaction; each outcome is audited, a ceremony unknown or a device with no passkey too. The unlock asks the passkey again in the same way, then hands the passphrase to the key holder's `unlock` for
+a session's device whose kind may unlock, kept in no row, log line or audit row; the key holder's answer is audited,
+a failure to reach it as `internal`. `device.revoke` is the page's alone and
+waits on the approval list as a listed job does: the transaction that consumes the approval refuses the last
+computer holding a passkey (`device.last`, so the fleet keeps a device that can approve) and marks the device revoked,
+so two approved at once never leave none; then admission's revoke above ends the device's connections and streams,
+its sessions no longer admit it and the key files are written again. A revoke whose key files or key holder were not
+told is audited and answered `device.unwritten`, the device revoked all the same. The weaker point of item 13, the revoke in the design's review: a login by the device's SSH key stops at the
+key files' rewrite, not at a look-up of the store at each login, so a revoke whose rewrite fails leaves that key's
+line until the next write succeeds (`tests/unit/test_control_passkeys.py`).
+
+The fleet's screens, `/` and `/vm/<host>/<name>`, are `page/screens.py` over two templates. Each is served to a
+session's caller alone, and reads the fleet as that caller through `Api.dispatch` of `status`, the operation `status` at
+a client asks, so the page and the terminal read the same newest documents of the status read jobs and admission holds
+for both; and the attention list's items that no document said (the store sealed, a job that failed, a copied passkey, a
+template's repair), undismissed. Opening a screen starts no read: whether a page asks for one is open point 16, and
+until it is settled no method of the page's starts `status.read`. Each host's group, and each machine, says how long ago
+its document was read in status's own words (`Read 2 m ago`, `Tried` where its Proxmox host was not read) beside the
+time itself, amber once the next read is past due (the schedule's period, a tick and a read's longest deadline) or where
+the time is to come, and nothing is drawn as current. Where the newest read did not read a host, its group and its
+machines say so, with that read's own lines of the host from the attention list; a newer read that failed whole is said,
+with `aw logs` for it, beside the older documents, and where none ever succeeded its lines are the hosts'. A VM status
+does not read over SSH has its sign-ins said as not read for its state. Every value a machine or Proxmox supplied is one
+line of plain text the template engine escapes; each next step's command is shown as said, and offered with Copy only
+where the one check reads it as an `aw` line whole and the printer writes it the same, the host given as the host's flag
+as status prints it; the `code` line is the printer's, and the link to a machine's Remote Control session is the
+constant list in the Claude app, drawn where Remote Control runs, never a URL a machine printed. A link that holds a
+value is a whole `machine_path(host, name)`, the environment's one maker of such a path, which holds both to their
+patterns and makes each one segment, and the scan refuses any other (`tests/unit/test_control_screens.py`,
+`tests/unit/test_control_page.py`).
 
 The updater is `lib/claude_vm/control/updater/updater.py`, root's one program the service may ask: systemd hands it each
 connection to the updater's socket (`names.UPDATER_SOCKET`), and it answers only a peer the kernel says runs as the

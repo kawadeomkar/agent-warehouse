@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block shape %}main{% endblock %}
+{% block main %}
+<header class="ph"><h1>Fleet</h1></header>
+{% for notice in fleet.notices %}
+<div class="note-line {{ notice.level }}">
+  <p class="{% if notice.level == 'todo' %}note{% else %}warnline{% endif %}">{{ notice.text }}</p>
+  {% if notice.kind == "sealed" %}<a class="btn" href="/unlock">Unlock</a>{% endif %}
+  {% if notice.shown %}<div class="cline"><code>{{ notice.shown }}</code>{% if notice.command %}<button class="copy" type="button" data-copy="{{ notice.command }}">Copy</button>{% endif %}</div>{% endif %}
+</div>
+{% endfor %}
+{% for group in fleet.groups %}
+<section class="group">
+  <header class="gh"><h2>{{ group.host }}</h2><span class="muted small">{{ group.machines|length }} machine{% if group.machines|length != 1 %}s{% endif %}</span><span class="age{% if group.age.old %} old{% endif %}" title="job {{ group.age.job }}">{{ group.age.words }}</span>{% if group.age.clock %} <time class="small muted" datetime="{{ group.age.at }}">{{ group.age.clock }}</time>{% endif %}</header>
+  {% if group.age.missed %}<p class="warnline">{{ group.age.missed }}</p>{% endif %}
+  {% for line in group.lines %}
+  <p class="{% if line.level == 'todo' %}note{% else %}warnline{% endif %}">{{ line.text }}</p>{% if line.shown %}<div class="cline"><code>{{ line.shown }}</code>{% if line.command %}<button class="copy" type="button" data-copy="{{ line.command }}">Copy</button>{% endif %}</div>{% endif %}
+  {% endfor %}
+  {% for m in group.machines %}
+  <article class="mc">
+    <div class="mc-top">
+      <div class="mc-id">{% if m.linked %}<a class="mname" href="{{ machine_path(m.host, m.name) }}">{{ m.name }}</a>{% else %}<span class="mname">{{ m.name }}</span>{% endif %}{% if m.adopted %}<span class="tag">adopted</span>{% endif %}<span class="pill {{ m.pill }}">{{ m.state }}</span></div>
+      <div class="mc-act">
+        {% if m.action %}<span class="cmd"><span class="small">{{ m.action.text }}</span><code>{{ m.action.command }}</code><button class="copy" type="button" data-copy="{{ m.action.command }}">Copy</button></span>
+        {% elif m.remote_on %}<a class="btn" href="https://claude.ai/code" rel="noopener noreferrer" target="_blank">Open in the Claude app</a>{% endif %}
+      </div>
+    </div>
+    {% for w in m.warnings %}<p class="warnline">{{ w.text }}</p>{% if w != m.action %}{% if w.shown %}<div class="cline"><code>{{ w.shown }}</code>{% if w.command %}<button class="copy" type="button" data-copy="{{ w.command }}">Copy</button>{% endif %}</div>{% endif %}{% endif %}{% endfor %}
+    <details class="more">
+      <summary><span class="summarks">{% for s in m.signins %}<span class="prov" data-s="{{ s.mark }}" title="{{ s.name }}: {{ s.words }}"><span class="dot"></span>{{ s.name }}</span>{% endfor %}</span></summary>
+      <div class="morebody">
+        <ul class="signins">{% for s in m.signins %}<li class="prov" data-s="{{ s.mark }}"><span class="dot"></span><b>{{ s.name }}</b> <span class="muted">{{ s.words }}</span></li>{% endfor %}</ul>
+        <dl class="kv">
+          {% set next = m.warnings + m.steps %}<dt>Next step</dt><dd>{% if next %}{{ next[0].text }}{% else %}None listed{% endif %}</dd>
+          {% if m.size %}<dt>Size</dt><dd>{{ m.size }}</dd>{% endif %}
+        </dl>
+        {% if m.code %}<span class="small"><b>On your computer</b>, in your editor:</span>
+        <div class="cline"><code>{{ m.code }}</code><button class="copy" type="button" data-copy="{{ m.code }}">Copy</button></div>{% endif %}
+        {% if m.linked %}<a href="{{ machine_path(m.host, m.name) }}">All of {{ m.name }}</a>{% endif %}
+      </div>
+    </details>
+  </article>
+  {% endfor %}
+</section>
+{% endfor %}
+{% endblock %}

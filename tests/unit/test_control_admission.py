@@ -41,12 +41,14 @@ READS = sorted([*FOLLOWS, "approval.read"])
 # its method named for its verb), scheduler.kick and health. (service, None) is the page. A Claude sign-in is started
 # by a computer, an agent or the page, and completed by a computer or the page alone (card L27).
 TABLE = {
-    ("root", None): ["hello", "scheduler.kick"],
+    ("root", None): ["enrol.link", "hello", "scheduler.kick"],
     ("job", None): ["hello"],
     ("bridge", "computer"): sorted([*READS, "signin.complete", "signin.start"]),
     ("bridge", "agent"): sorted([*READS, "signin.start"]),
     ("bridge", "editor"): ["hello"],
-    ("service", None): sorted([*FOLLOWS, "approval.approve", "approval.get", "signin.complete", "signin.start"]),
+    ("service", None): sorted(
+        [*FOLLOWS, "approval.approve", "approval.get", "device.revoke", "signin.complete", "signin.start"]
+    ),
 }
 BARRED = {
     "administrator": ["init"],

@@ -609,15 +609,20 @@ def test_the_one_environment_escapes_every_value_and_refuses_an_undefined_one(tm
     (tmp_path / "plain.txt").write_text("{{ said }}")
     env = page_app.environment()
     assert env.autoescape is True and env.undefined is jinja2.StrictUndefined
-    rendered = env.get_template("base.html").render(title="<script>alert(1)</script>")
+    rendered = env.get_template("base.html").render(title="<script>alert(1)</script>", ceremony="signin")
     assert "<script>alert" not in rendered and "&lt;script&gt;alert(1)&lt;/script&gt;" in rendered
     assert page_app.environment(tmp_path).get_template("plain.txt").render(said="<b>") == "&lt;b&gt;"
+    assert env.from_string("{{ machine_path('pve', 'dev-2.lab') }}").render() == "/vm/pve/dev-2.lab"
+    for host, name in (("pve", "a/../b"), ("pve", "javascript:go()"), ("PVE", "alpha"), ("pve", None)):
+        with pytest.raises(ValueError):
+            env.from_string("{{ machine_path(host, name) }}").render(host=host, name=name)
     with pytest.raises(jinja2.UndefinedError):
         env.get_template("base.html").render()
 
 
 EXPRESSION = re.compile(r"\{\{|\{%")
 UNSAFE = re.compile(r"\|\s*safe\b|\bautoescape\s+false\b|\bMarkup\b")
+PATHED = re.compile(r"\{\{ *machine_path\([\w., ]*\) *\}\}")
 URL_ATTRIBUTES = frozenset(
     {"href", "src", "action", "formaction", "srcset", "poster", "data", "cite", "background", "manifest", "ping"}
 )
@@ -632,7 +637,8 @@ class _Scan(HTMLParser):
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         for name, value in attrs:
             url = name in URL_ATTRIBUTES or name.endswith(":href") or (tag == "meta" and name == "content")
-            if value and EXPRESSION.search(value) and (url or name == "style" or name.startswith("on")):
+            held = url and value is not None and PATHED.fullmatch(value) is not None
+            if value and EXPRESSION.search(value) and (url or name == "style" or name.startswith("on")) and not held:
                 self.found.append(f"<{tag} {name}>")
         if tag in ("script", "style"):
             self.raw = tag
@@ -648,7 +654,8 @@ class _Scan(HTMLParser):
 
 def scanned(text: str) -> list[str]:
     """Where a template puts a value that escaping for HTML does not hold: |safe or autoescape off anywhere, or a
-    value inside a script, a style, a style or event attribute, or an attribute that is a URL."""
+    value inside a script, a style, a style or event attribute, or an attribute that is a URL, but a path of the page's
+    own that machine_path makes whole."""
     scan = _Scan()
     scan.feed(text)
     scan.close()
@@ -657,8 +664,9 @@ def scanned(text: str) -> list[str]:
 
 def test_no_template_marks_a_value_safe_or_puts_one_in_a_script_style_or_url_position() -> None:
     templates = sorted(page_app.TEMPLATES.rglob("*"))
-    assert [path.name for path in templates] == ["base.html"]
-    assert {path.name: scanned(path.read_text()) for path in templates} == {"base.html": []}
+    shown = ["base.html", "enrol.html", "fleet.html", "machine.html", "signin.html", "unlock.html"]
+    assert [path.name for path in templates] == shown
+    assert {path.name: scanned(path.read_text()) for path in templates} == dict.fromkeys(shown, [])
     bad = {
         "{{ said|safe }}": ["unescaped"],
         "{{ said | safe }}": ["unescaped"],
@@ -672,5 +680,10 @@ def test_no_template_marks_a_value_safe_or_puts_one_in_a_script_style_or_url_pos
         '<p onclick="go({{ said }})">a</p>': ["<p onclick>"],
         '<meta http-equiv="refresh" content="0;url={{ said }}">': ["<meta content>"],
         '<p title="{{ said }}">{{ said }}</p>': [],
+        '<a href="{{ machine_path(m.host, m.name) }}">a</a>': [],
+        '<a href="/vm/{{ said }}">a</a>': ["<a href>"],
+        '<a href="{{ machine_path(m.host, m.name) }}?go={{ said }}">a</a>': ["<a href>"],
+        '<a href="{{ machine_path(m.host, m.name)|lower }}">a</a>': ["<a href>"],
+        '<a href="{{ other_path(said) }}">a</a>': ["<a href>"],
     }
     assert {text: scanned(text) for text in bad} == bad
