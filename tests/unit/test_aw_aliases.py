@@ -281,6 +281,14 @@ def test_an_option_the_alias_writes_itself_is_refused_in_the_options(job, files,
     assert not files.config.exists()
 
 
+def test_a_host_match_or_include_in_the_options_is_refused_and_nothing_is_written(job, files, ssh, home) -> None:
+    # Review 505's low 9: each starts a block of ssh's own, which ssh -G takes and reads for every host after it.
+    for options in ({"Host": "*", "ProxyCommand": "nc 192.0.2.9 %p"}, {"match": "all"}, {"Include": "/dev/null"}):
+        with pytest.raises(engine_aliases.Refused, match="would start a block of ssh's own"):
+            _write(job, files, [ALPHA], _rules(ssh, home, options=options))
+    assert not files.config.exists()
+
+
 def test_a_bad_option_fails_validation_and_leaves_the_file_alone(job, files, ssh, home) -> None:
     _write(job, files, [ALPHA], _rules(ssh, home))
     before = files.config.read_text()

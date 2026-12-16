@@ -91,6 +91,7 @@ JUMP = re.compile(r"[A-Za-z0-9_.@:\[\]-]+")
 # What the block writes itself, which claude_ssh_options may not set, and what it may make StrictHostKeyChecking.
 PINNED = ("hostname", "user", "hostkeyalias", "userknownhostsfile", "checkhostip", "updatehostkeys", "forwardagent",
           "identityfile")  # fmt: skip
+BLOCKS = ("host", "match", "include")
 STRICTER = ("yes", "ask", "accept-new")
 STRICT = "stricthostkeychecking"
 JUMPS = ("proxyjump", "proxycommand")
@@ -422,6 +423,12 @@ def _held(aliases: Sequence[Alias], rules: Rules, user_text: str) -> None:
             f"claude_ssh_options sets {sets}, which the alias block writes itself: agent forwarding is"
             " claude_ssh_forward_agent, and the host key's checking may only be made stricter (yes or ask). Take that"
             " out of claude_ssh_options."
+        )
+    blocks = [str(key) for key in rules.options if str(key).lower() in BLOCKS]
+    if blocks:
+        raise Refused(
+            f"claude_ssh_options sets {', '.join(blocks)}, which would start a block of ssh's own in the managed SSH"
+            " config, read for every host after it. Take that out of claude_ssh_options."
         )
     theirs = set(user_hosts(user_text))
     taken = [each.name for each in aliases if each.name in theirs]
