@@ -30,7 +30,8 @@ import pytest
 from aw_machine import Machine, filed, machine, ssh_stand_in, target
 from harness import FAKES, REPO, _start, _stop
 from pki import proxmox_pki
-from test_control_github import JOB, _context, _events
+from test_control_github import JOB, _context, _delivered, _events, _given, _scopes, _signed_in, stood_in
+from test_control_github import Keys as Renewing
 
 from claude_vm.control import names
 from claude_vm.control.job import github, github_app, main
@@ -271,6 +272,34 @@ async def test_a_mint_gives_its_machine_a_token_that_reaches_only_its_listed_rep
     async with _context(tmp_path, keys, machine=alpha.identity) as ctx:
         assert await github_app.Mint(machine=_reaching(later))(ctx) == "succeeded"
     assert _held(alpha) != first and fake.reached(_held(alpha)) == ["fresh"]
+
+
+@pytest.mark.anyio
+async def test_under_the_opt_in_the_renewal_leaves_a_minted_machine_its_token_and_offers_it_again_once_off(
+    tmp_path: Path, fake: Fake, alpha: Machine, run_job: runs.Job, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Off, the renewal's sign-in gives alpha the controller's login; on, the mint gives it its narrowed token, which a
+    renewal asked to deliver leaves where it is, offering the login's to no machine and forgetting alpha in its record;
+    off again, the next renewal, with nothing to refresh, offers alpha the login's token."""
+    hub, renewing = stood_in(tmp_path, monkeypatch), Renewing()
+    off = _machine(run_job, alpha, fake, vm_repos=["alpha"])
+    on = _machine(run_job, alpha, fake, vm_repos=["alpha"], github_app=True)
+    await _signed_in(tmp_path, hub, renewing, [off])
+    login = renewing.kept[store.GITHUB_ACCESS]
+    assert _held(alpha) == login
+    keys = Keys({store.GITHUB_APP_ID: APP, store.GITHUB_APP_KEY: fake.key})
+    async with _context(tmp_path, keys, machine=alpha.identity) as ctx:
+        assert await github_app.Mint(machine=_reaching(on))(ctx) == "succeeded"
+    minted, said = _held(alpha), len(_events(tmp_path))
+    async with _context(tmp_path, renewing, deliver=True) as ctx:
+        assert await github.Renew(gh=str(hub.gh), machines=_given([on]), scopes=_scopes(()))(ctx) == "succeeded"
+    assert _held(alpha) == minted and fake.reached(minted) == ["alpha"]
+    assert _delivered(_events(tmp_path)[said:]) == []
+    assert github.given(renewing.kept[store.GITHUB_DELIVERED], Secret(login)) == frozenset()
+    said = len(_events(tmp_path))
+    async with _context(tmp_path, renewing) as ctx:
+        assert await github.Renew(gh=str(hub.gh), machines=_given([off]), scopes=_scopes(()))(ctx) == "succeeded"
+    assert _delivered(_events(tmp_path)[said:]) == [(alpha.identity, "took")] and _held(alpha) == login
 
 
 ASKED = (

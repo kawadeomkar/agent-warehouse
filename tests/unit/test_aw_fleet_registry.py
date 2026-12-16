@@ -325,6 +325,7 @@ PLACED = {
     "configure_wait_for_cloud_init": ("bool", "global", "run", True, ()),
     "vm_automation_user": ("str", "global", "fleet", "", ()),
     "github_app_api_url": ("str", "global", "fleet", "https://api.github.com", ()),
+    "github_app": ("bool", "global", "fleet", False, ()),
 }
 # The owner's answers to O15: today's behaviour is each one's default, and the stricter form an opt-in.
 TODAY_S_BEHAVIOUR = {

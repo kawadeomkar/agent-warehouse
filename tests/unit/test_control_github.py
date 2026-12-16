@@ -174,6 +174,10 @@ def _events(tmp_path: Path) -> list[dict[str, object]]:
 
 @pytest.fixture
 def hub(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> GitHub:
+    return stood_in(tmp_path, monkeypatch)
+
+
+def stood_in(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> GitHub:
     """GitHub stood in, and gh's folders made in the job's home with the fake's device flow approving at once (its
     default waits two seconds)."""
     made = github._home
@@ -469,7 +473,7 @@ async def test_a_run_with_nothing_to_refresh_writes_nothing_and_delivers_nothing
     own = tmp_path / "private" / ".config" / "git" / "config"
     own.parent.mkdir(parents=True)
     own.write_text("[user]\n")
-    untouchable: list[step.Context] = [SimpleNamespace(machine="ghost")]  # type: ignore[list-item]
+    untouchable: list[step.Context] = [SimpleNamespace(machine="ghost", settings={})]  # type: ignore[list-item]
     async with _context(tmp_path, keys) as ctx:
         assert await github.Renew(gh=str(hub.gh), machines=_given(untouchable))(ctx) == "succeeded"
     assert keys.puts == puts

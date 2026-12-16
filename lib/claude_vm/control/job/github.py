@@ -1,7 +1,8 @@
 """The kind names.RENEW_GITHUB: the owner's GitHub login, gh's hosts.yml kept in the key holder's store, refreshed by
 the real gh in the job's private folder and put back only where gh exits 0, its token and expiry kept beside it and
-offered to each running machine by layer 2's github-auth step in the same job, and at each run after to one it missed;
-and the first sign-in, gh's device flow on the controller, its code and page events of an observed sign-in (§16.11)."""
+offered to each running machine not under the GitHub App opt-in by layer 2's github-auth step in the same job, and at
+each run after to one it missed; and the first sign-in, gh's device flow on the controller, its code and page events
+of an observed sign-in (§16.11)."""
 
 from __future__ import annotations
 
@@ -40,6 +41,7 @@ CONTROLLER: Final = "controller"
 LEEWAY: Final = 600
 PERIOD: Final = LEEWAY // 2
 ROW: Final = "github"
+APP: Final = "github_app"
 LOCK: Final = f"login:{HOST}"
 WAIT: Final = 20.0
 FLOW: Final = 930.0
@@ -154,14 +156,16 @@ class Renew:
             return "cancelled"
         record = await _kept(ctx, store.GITHUB_DELIVERED)
         settled = given(record.reveal() if record is not None else "", token)
-        due = [machine for machine in reached if deliver or machine.machine not in settled]
-        if not (changed or fresh or due):
+        minting = {machine.machine for machine in reached if minted(machine)}
+        due = [each for each in reached if each.machine not in minting and (deliver or each.machine not in settled)]
+        left = settled - minting
+        if not (changed or fresh or due or left != settled):
             ctx.emit("github.renewed", CONTROLLER, "nothing to refresh", refreshed=False)
             return "succeeded"
         ctx.emit("github.renewed", CONTROLLER, f"token kept, expiring {expires}", refreshed=changed, expires=expires)
         done, failed = await delivered(ctx, due, token)
-        if done - settled:
-            await ctx.put(store.GITHUB_DELIVERED, Secret(recorded(token, settled | done)))
+        if left | done != settled:
+            await ctx.put(store.GITHUB_DELIVERED, Secret(recorded(token, left | done)))
         if failed:
             raise Failed(f"the token was not delivered to {', '.join(failed)}")
         return "succeeded"
@@ -318,6 +322,11 @@ class _Offer:
 
     def difference(self, state: State) -> Difference | None:
         return self.step.difference(state)
+
+
+def minted(machine: Machine) -> bool:
+    """Whether machine is under the GitHub App opt-in, its token the App's mint, never the controller's login."""
+    return machine.settings.get(APP) is True
 
 
 def offered(state: State | None, ran: Ran) -> str:

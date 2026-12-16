@@ -10,6 +10,7 @@ install syncs, so a missing group fails here rather than skips.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import contextlib
 import hashlib
@@ -25,8 +26,11 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from fido2.cose import ES256
 from fido2.webauthn import AttestationObject, AttestedCredentialData, AuthenticatorData
 
+from claude_vm.control.job import github
 from claude_vm.control.names import Role
 from claude_vm.control.service import admission, api, approvals, attention, audit, jobs, store
+from claude_vm.fleet import registry
+from claude_vm.mcp import confirm
 
 RP = "control.example.test"
 ORIGIN = f"https://{RP}"
@@ -103,7 +107,7 @@ class Service:
 
 
 @contextlib.asynccontextmanager
-async def _service(tmp_path: Path) -> AsyncIterator[Service]:
+async def _service(tmp_path: Path, fleet: approvals.Read = approvals.unread) -> AsyncIterator[Service]:
     folder = tmp_path / "state"
     (folder / "jobs").mkdir(parents=True)
     clock = [NOW]
@@ -111,7 +115,7 @@ async def _service(tmp_path: Path) -> AsyncIterator[Service]:
     async with await store.Store.open(folder / "store.sqlite") as opened:
         await opened.write(_put)
         trail = await audit.Trail.open(opened, str(folder / "journal"), lambda: clock[0], faults.append)
-        made = approvals.Approvals(opened, trail.job, _machines, RP, lambda: clock[0])
+        made = approvals.Approvals(opened, trail.job, _machines, RP, lambda: clock[0], fleet=fleet)
         unit = Unit()
         work = jobs.Jobs(opened, unit, trail.job, folder / "jobs", 0.01, lambda: clock[0], gate=made.gate)
         operations = (work.operation("vm.destroy", "destroy", PLAN), work.operation("deploy", "deploy", PLAN))
@@ -236,6 +240,42 @@ def test_the_list_is_one_for_every_client_and_says_why_a_request_waits() -> None
     """The list keys on the verb and its arguments, never the caller: a destroy, a change to the whole fleet with no
     names (configure or roles with none named), and the start of a stopped VM; --check changes nothing."""
     assert [approvals.listed(verb, arguments) for verb, arguments, _ in LISTED] == [why for _, _, why in LISTED]
+    assert [approvals.listed(verb, given, approvals.UNREAD) for verb, given, _ in LISTED] == [w for _, _, w in LISTED]
+
+
+HELD = approvals.Fleet(True, frozenset({"alpha", "beta"}))
+UNOPTED = approvals.Fleet(False, frozenset({"alpha", "beta"}))
+REPOSITORIES = approvals.Reason.REPOSITORIES
+APP_LISTED = [
+    ("deploy", {"names": ["alpha"], "repos": "a,b"}, UNOPTED, None),
+    ("deploy", {"names": ["alpha"], "repos": "a,b"}, HELD, REPOSITORIES),
+    ("deploy", {"names": ["gamma"], "repos": "a,b"}, HELD, None),
+    ("deploy", {"names": ["gamma", "beta"], "repos": "a"}, HELD, REPOSITORIES),
+    ("deploy", {"names": ["gamma"], "repos": "a"}, approvals.UNREAD, REPOSITORIES),
+    ("deploy", {"names": ["alpha"]}, HELD, None),
+    ("deploy", {"names": ["alpha"], "repos": "a", "check": True}, HELD, None),
+    ("settings", {"setting_name": "github_projects", "value": "a,b"}, HELD, REPOSITORIES),
+    ("settings", {"setting_name": "github_projects", "value": "a,b"}, UNOPTED, None),
+    ("settings", {"setting_name": "github_projects_exclude", "reset": True}, HELD, REPOSITORIES),
+    ("settings", {"setting_name": "github_app", "value": "false"}, HELD, REPOSITORIES),
+    ("settings", {"setting_name": "github_app", "value": "true"}, UNOPTED, None),
+    ("settings", {"setting_name": "edit"}, HELD, REPOSITORIES),
+    ("settings", {"setting_name": "github_projects"}, HELD, None),
+    ("settings", {"setting_name": "vm_cores", "value": "4"}, HELD, None),
+]
+
+
+def test_under_the_github_app_opt_in_a_change_to_what_a_machine_s_token_reaches_waits() -> None:
+    """Off, no change to a repository list waits; on, a later list for a machine the fleet holds does, a first list
+    does not, and so do github_projects and github_projects_exclude, which widen every machine with no list of its own,
+    and the opt-in turned off. Unread, the opt-in is taken for on and every name for a machine held. The opt-in is one
+    setting of the fleet's, off by default, which no agent may change and the renewal reads."""
+    said = [approvals.listed(verb, arguments, fleet) for verb, arguments, fleet, _ in APP_LISTED]
+    assert said == [why for *_, why in APP_LISTED]
+    assert asyncio.run(approvals.unread()) is approvals.UNREAD
+    row = registry.row(github.APP)
+    assert (row.type, row.default, row.agent, row.name in confirm.ALLOWED) == ("bool", False, False, False)
+    assert set(approvals.WIDENS) <= {each.name for each in registry.rows()}
 
 
 DIFFERS = [
@@ -688,3 +728,34 @@ async def test_a_destroy_that_names_no_vm_is_refused_at_the_ask(tmp_path: Path) 
         empty = await service.ask("vm.destroy", AGENT, request_id="a2", names=[])
         left = await service.rows("SELECT id FROM approvals")
     assert _code(agent) == _code(empty) == approvals.UNNAMED and left == []
+
+
+@pytest.mark.anyio
+async def test_a_later_repository_list_waits_under_the_opt_in_and_only_a_person_s_passkey_gives_it(
+    tmp_path: Path,
+) -> None:
+    """Off, a list for a machine the fleet holds is admitted with no approval; on, an agent's waits, a first list for a
+    machine not yet held does not, the agent cannot give the approval, and the person's passkey admits it."""
+    fleet = [UNOPTED]
+
+    async def read() -> approvals.Fleet:
+        return fleet[0]
+
+    async with _service(tmp_path, read) as service:
+        soft = Soft()
+        await _enrolled(service, soft)
+        unopted = await service.ask("deploy", LAPTOP, request_id="d1", names=["beta"], repos="a,b")
+        fleet[0] = HELD
+        approval = _approval(await service.ask("deploy", AGENT, request_id="a1", names=["alpha"], repos="a,b"))
+        first = await service.ask("deploy", AGENT, request_id="a2", names=["gamma"], repos="c")
+        challenge = await _challenge(service, approval)
+        by_agent = await service.ask(
+            approvals.APPROVE, _caller("agent1"), approval=approval, response=soft.asserted(challenge, 0)
+        )
+        given = await _approve(service, approval, soft.asserted(challenge, 0))
+        acts = await service.rows("SELECT outcome, approval, detail FROM audit WHERE operation = 'deploy'")
+    assert unopted["result"] == {"id": service.unit.started[0], "state": "running"}
+    assert first["result"] == {"id": service.unit.started[1], "state": "running"}
+    assert _code(by_agent) == "method.not_admitted"
+    assert given["result"] == {"approval": approval, "id": service.unit.started[2], "state": "running"}
+    assert (approvals.REQUIRED, approval, "repositories") in acts

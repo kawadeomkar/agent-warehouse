@@ -119,7 +119,7 @@ standard library only: `ROWS`, the 94 settings 2.x's `local.yml.example` documen
 API's certificate is checked, which it always is, nor an OAuth client's ID, the sealed store's); `ADDED`, counted apart, the settings the engine adds: the vault's key
 file and command, `tls_ca_file`, `network_proxy`, `run_lock`, `run_forks`, `run_detached_limit`, `machine_claims`,
 `agents_vm_cap`, `proxmox_audit_scope`, `vm_label`, `vm_first_boot_upgrade`, `destroy_confirm`,
-`destroy_allow_unrecorded`, the GitHub App's `github_app_api_url` ([§16.11](11-control.md)), and two for one run
+`destroy_allow_unrecorded`, the GitHub App's opt-in, `github_app`, and its `github_app_api_url` ([§16.11](11-control.md)), and two for one run
 alone; and `CONNECTION`, counted apart, this
 computer's own SSH that 2.x's guides documented outside the example (`ssh_identity_file`, `ssh_executable`,
 `vm_ssh_options`). A `Row` is the setting's name; its type (`TYPES`: `bool`, `int`, `str`, `path`, `list[str]`, `dict`,

@@ -80,28 +80,63 @@ _ID: Final = re.compile(r"[0-9a-f]{32}")
 
 
 class Reason(enum.StrEnum):
-    """Why a request is on the list: a VM destroyed, a change to the whole fleet with no names, a stopped VM started."""
+    """Why a request is on the list: a VM destroyed, a change to the whole fleet with no names, a stopped VM started,
+    and under the GitHub App opt-in a change to the repositories a machine's token reaches."""
 
     DESTROY = "destroy"
     FLEET = "fleet"
     START = "start"
+    REPOSITORIES = "repositories"
 
 
-def _destroy(arguments: Mapping[str, object]) -> Reason | None:
+@dataclass(frozen=True)
+class Fleet:
+    """What the list reads of the fleet: whether the GitHub App opt-in, github_app, is on, and the names of the
+    machines it holds, None where they are not read, every name then taken as one it holds."""
+
+    app: bool
+    machines: frozenset[str] | None
+
+    def holds(self, name: object) -> bool:
+        """Whether the fleet holds a machine of that name."""
+        return self.machines is None or name in self.machines
+
+
+OFF: Final = Fleet(False, frozenset())
+UNREAD: Final = Fleet(True, None)
+WIDENS: Final = frozenset({"github_app", "github_projects", "github_projects_exclude"})
+
+
+async def unread() -> Fleet:
+    """No fleet read: what Approvals is given until the service's wiring reads the fleet's settings and machines."""
+    return UNREAD
+
+
+def _destroy(arguments: Mapping[str, object], fleet: Fleet) -> Reason | None:
     return Reason.DESTROY
 
 
-def _deploy(arguments: Mapping[str, object]) -> Reason | None:
+def _deploy(arguments: Mapping[str, object], fleet: Fleet) -> Reason | None:
     if arguments.get("check") is True:
         return None
     if arguments.get("start") is True:
         return Reason.START
-    if arguments.get("names"):
-        return None
+    named = arguments.get("names")
+    if named:
+        each = named if isinstance(named, (list, tuple)) else [named]
+        held = fleet.app and arguments.get("repos") and any(fleet.holds(name) for name in each)
+        return Reason.REPOSITORIES if held else None
     return Reason.FLEET if arguments.get("only") == "configure" or arguments.get("tags") is not None else None
 
 
-LIST: Final = MappingProxyType({"destroy": _destroy, "deploy": _deploy})
+def _settings(arguments: Mapping[str, object], fleet: Fleet) -> Reason | None:
+    changes = arguments.get("value") is not None or arguments.get("reset") is True
+    name = arguments.get("setting_name")
+    widens = name == "edit" or (changes and name in WIDENS)
+    return Reason.REPOSITORIES if fleet.app and widens else None
+
+
+LIST: Final = MappingProxyType({"destroy": _destroy, "deploy": _deploy, "settings": _settings})
 
 
 @dataclass(frozen=True)
@@ -114,12 +149,14 @@ class Machine:
 
 
 Machines = Callable[[str, Mapping[str, object]], Awaitable[Sequence[Machine]]]
+Read = Callable[[], Awaitable[Fleet]]
 
 
-def listed(verb: str | None, arguments: Mapping[str, object]) -> Reason | None:
-    """Why a request of verb with arguments waits for a person's approval, whoever asked; None where it does not."""
+def listed(verb: str | None, arguments: Mapping[str, object], fleet: Fleet = OFF) -> Reason | None:
+    """Why a request of verb with arguments waits for a person's approval, whoever asked, in fleet: its GitHub App
+    opt-in and the machines it holds, a first list no change; None where it does not."""
     row = None if verb is None else LIST.get(verb)
-    return None if row is None else row(arguments)
+    return None if row is None else row(arguments, fleet)
 
 
 def differs(typed: str, names: Sequence[str]) -> str | None:
@@ -215,7 +252,8 @@ class _Admitted:
 class Approvals:
     """The approvals of store, verified for the relying party rp_id at its one origin, https:// and rp_id; audit
     writes an act's row in the act's own transaction; machines gives the machines a listed request reaches; an
-    approval expires ttl seconds after it is made, by clock."""
+    approval expires ttl seconds after it is made, by clock; fleet reads what the list reads of the fleet at each
+    ask."""
 
     def __init__(
         self,
@@ -225,6 +263,7 @@ class Approvals:
         rp_id: str,
         clock: Callable[[], int] = _now,
         ttl: int = TTL,
+        fleet: Read = unread,
     ) -> None:
         self.store = store
         self.audit = audit
@@ -233,6 +272,7 @@ class Approvals:
         self.origin = f"https://{rp_id}"
         self.clock = clock
         self.ttl = ttl
+        self.fleet = fleet
         self._registrations: dict[str, tuple[str, Mapping[str, object], int]] = {}
 
     @functools.cached_property
@@ -260,7 +300,7 @@ class Approvals:
     ) -> Mapping[str, object] | None:
         """jobs' Gate: None where the request is not listed; else the job a repeat of its request_id made, or a
         refusal: approval.required with the approval it waits for, written where it is the first ask."""
-        reason = listed(verb, given)
+        reason = listed(verb, given, await self.fleet())
         if reason is None or verb is None:
             return None
         machines = tuple(await self.machines(verb, given))

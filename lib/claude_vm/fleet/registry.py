@@ -1518,6 +1518,17 @@ ADDED: tuple[Row, ...] = (
         "Base URL of the GitHub REST API where the GitHub App's tokens are minted, under the App opt-in. Never "
         "github_projects_api_url's, so a server that lists the repositories is never sent the App's JWT.",
     ),
+    _fleet(
+        "github_app",
+        "bool",
+        False,
+        "github_projects",
+        "The GitHub App opt-in, on the controller: each machine's GitHub token is the App's, minted for an hour and "
+        "narrowed to the machine's repositories, and the controller's own GitHub login is delivered to no machine. "
+        "While it is on, a later change to a machine's list (deploy --repos naming a machine that exists), to "
+        "github_projects or github_projects_exclude, and turning it off each wait for a person's approval. Off (the "
+        "default): the controller's GitHub login is delivered to every machine.",
+    ),
 )
 
 
