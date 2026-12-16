@@ -55,7 +55,7 @@ BARRED = {
     "administrator": ["init"],
     "enrolment": ["init"],
     "secret": ["vault"],
-    "laptop": ["code", "help", "host", "install", "mcp"],
+    "laptop": ["code", "control", "help", "host", "install", "mcp"],
 }
 DEVICES = {
     "laptop1": ("computer", "SHA256:laptop1", None),

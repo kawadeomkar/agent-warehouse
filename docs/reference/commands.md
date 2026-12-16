@@ -176,6 +176,11 @@ launcher.
 | &emsp;`<job>` | One job's log, by its ID as logs lists it; none lists the jobs, newest first [a job's ID: sixteen lower-case hex digits, e.g. 3f9a0c1e7b2d4a58], held to `[0-9a-f]{16}` |
 | `aw cancel [<job>]` | Stop a job by its ID, from any terminal, as Ctrl-C stops it at its own |
 | &emsp;`<job>` | The job to stop, by its ID as logs lists it; none stops the one job that runs [a job's ID: sixteen lower-case hex digits, e.g. 3f9a0c1e7b2d4a58], held to `[0-9a-f]{16}` |
+| `aw control [<word>]` | Unlock the controller after a reboot, add a device to it, or update or reboot it, each behind an approval |
+| &emsp;`--add-device <kind>` | A single-use link for a new device of that kind; an agent's or an editor's key is made here and enrolled by it [one of passkey, computer, agent, editor], held to <code>(passkey&#124;computer&#124;agent&#124;editor)?</code> |
+| &emsp;`--update <version>` | Update the controller to that release, once a person approves it [a release as its tag names it: three numbers of 1 to 9 digits joined by dots, with or without a v before them, e.g. v3.0.0], held to `(v?[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}(-[0-9a-z]+(\.[0-9a-z]+)*)?)?` |
+| &emsp;`--reboot` | Reboot the controller, once a person approves it |
+| &emsp;`<word>` | unlock: the controller's passphrase, typed hidden here, to its key holder after a reboot [unlock], held to `(unlock)?` |
 | `aw mcp` | Let Claude Code sessions in any project run these commands, through an MCP server |
 | &emsp;`--any-branch` | In a checkout, let the server run it on any branch, or with tracked changes; without it, main with no tracked change only; the installed program always runs its own release |
 | &emsp;`--attended <attended>` | Whether someone is at this machine's screen for the sign-ins: 1, as for Claude Desktop, or 0; unset, the server decides per session [0 or 1], held to <code>(0&#124;1)?</code> |

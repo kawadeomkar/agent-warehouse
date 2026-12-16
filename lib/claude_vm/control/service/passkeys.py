@@ -335,7 +335,7 @@ class Passkeys:
             device = made.lastrowid
         else:
             device = found[0]
-        connection.execute("DELETE FROM enrolments WHERE device = ?", (device,))
+        connection.execute("DELETE FROM enrolments WHERE device = ? AND kind = 'passkey'", (device,))
         connection.execute(
             "INSERT INTO enrolments (digest, device, code, attempts, made_at, expires_at) VALUES (?, ?, ?, 0, ?, ?)",
             (held, device, said, now, now + self.link_life),
@@ -416,7 +416,7 @@ def _link_of(held: bytes, now: int, connection: sqlite3.Connection) -> tuple[str
     return connection.execute(
         "SELECT devices.name, devices.node, enrolments.code, enrolments.attempts, enrolments.expires_at "
         "FROM enrolments JOIN devices ON devices.id = enrolments.device "
-        "WHERE enrolments.digest = ? AND devices.revoked_at IS NULL",
+        "WHERE enrolments.digest = ? AND enrolments.kind = 'passkey' AND devices.revoked_at IS NULL",
         (held,),
     ).fetchone()
 
@@ -445,12 +445,14 @@ def _spent(held: bytes, node: str, now: int, device: str, connection: sqlite3.Co
 
 
 def _attempted(held: bytes, connection: sqlite3.Connection) -> None:
-    connection.execute("UPDATE enrolments SET attempts = attempts + 1 WHERE digest = ?", (held,))
+    connection.execute("UPDATE enrolments SET attempts = attempts + 1 WHERE digest = ? AND kind = 'passkey'", (held,))
 
 
 def _ended(held: bytes, node: str, now: int, connection: sqlite3.Connection) -> bool:
     gone = connection.execute(
-        "DELETE FROM enrolments WHERE digest = ? AND device IN (SELECT id FROM devices WHERE node = ?)", (held, node)
+        "DELETE FROM enrolments WHERE digest = ? AND kind = 'passkey' "
+        "AND device IN (SELECT id FROM devices WHERE node = ?)",
+        (held, node),
     )
     _swept(now, connection)
     return gone.rowcount == 1

@@ -104,6 +104,10 @@ KEPT: Final = (
     " known here ({why}): use it, or revoke {device} and remove {path}"
 )
 
+AT_A_COMPUTER: Final = (
+    "error: control asks the fleet's controller, and this fleet's record names none: nothing was asked"
+)
+
 Connect = Callable[[state.Controller, Path], transport.Session]
 Opened = Callable[[state.Controller, Path], transport.Session]
 Read = Callable[[], str | None]
@@ -176,6 +180,12 @@ def asked(
         print(SAID.format(said=_field(answer, "said"), **named), file=out)
         return EXITS["done"]
     return _added(acting, str(values[word]), answer, out, err)
+
+
+def computer(run: object, **values: object) -> int:
+    """control at a computer whose fleet's record names no controller: refused, with nothing asked."""
+    print(AT_A_COMPUTER, file=sys.stderr)
+    return EXITS["refused"]
 
 
 def _refused(answered: transport.Answered, named: Mapping[str, str], err: IO[str]) -> int:

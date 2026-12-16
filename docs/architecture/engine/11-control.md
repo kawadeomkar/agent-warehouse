@@ -329,43 +329,48 @@ in its shield, past the grace, then said. Its locks are the base's (`machines`):
 it names, exclusively (`tests/unit/test_control_destroy.py`).
 
 **`control`'s later words at a client.** `remote.py` hands `control` to `client/control.py`, one word at a time; the
-verb's row is L18's, which gives `unlock` and the fields `add_device`, `update` and `reboot`. `unlock` reads the
-passphrase at standard input's terminal with its echo off (`fleet/vault_verb.py`'s read), refuses with nothing sent
-where there is no terminal or nothing was typed, and hands it to the key holder's `unlock` of the slot `passphrase` on
-the bridge's `input` channel, on the client's master: the passphrase is only ever on `ssh`'s standard input, never in an
-argument, a line said, an event or a file (`tests/unit/test_control_words.py`). `--update <version>`, `--reboot` and
-`--add-device <kind>` are the service's `controller.update`, `controller.reboot` and `device.add`
-(`lib/claude_vm/control/service/controller.py`), seated for a computer's device through the bridge alone. Each is an act
-of the controller's own on the approvals' list (`Approvals.act`, the verb `control`, no job): the first ask writes its
-approval and answers `approval.required`; the client asks again with the same `request_id` every 3 s, saying the
-approval once, until a passkey approves it on the page, which marks it `approved` for the approval's time; the next
-repeat consumes it and runs the act once, and a later one is `request.reused`. A Ctrl-C between asks exits 130 and
-leaves the approval to expire unsigned; one while a request is unanswered, or after the passphrase is sent, says it may
-still be done. The service then sends the updater its one request (`update` with the version, or `reboot`, each with
-`wait`), relaying its sentence, its refusal in the updater's words (`controller.refused`, said so at the client), an
-updater never reached (`controller.unreached`) or one whose answer was lost after the request was sent
-(`controller.unanswered`); an update restarts the service before it answers, so the client opens its connection again,
-for up to 300 s, and holds the run to the release `hello` then says. `device.add` takes a kind (`passkey`, `computer`,
-`agent`, `editor`); a passkey's is refused unasked where the asking computer has no tailnet node, since its link opens
-from that node alone. It names the device (the asking computer's own for a passkey, else the kind and eight hex digits,
-of both the client's and the key files' forms) and answers a single-use link, `https://<the control VM's
-name>/enrol#<token>`, of 128 bits, with a comparison code, good for ten minutes and five tries: a row of `enrolments`,
-the one table of the page's first-passkey link (L35), keeping the token's SHA-256 alone, the device it is bound to (the
-passkey's own, or the computer that asked, which alone may spend a keyed link), the code, the tries, when it was made
-and when it ends, and of this card's the `kind` and, for a device still to make, its `name`; a row past its time or its
-tries is deleted, and a link spent is deleted. `device.enrol` takes that token and an SSH public key held to the key
-files' form (a key of another device refused, a try counted): it writes the device's row, has L8's writer rewrite both
-key files from the store and pushes the devices to the key holder, so the key reaches `sshd` only once the device is
-enrolled; where the writer fails the device stays enrolled and the answer says so (`enrolment.unwritten`), and a push
-that fails goes to the service's fault, the answer saying the key holder is not yet told (`pushed`). A passkey's link is
-said, with its code, to open in this computer's browser, from its own tailnet node (the passkey it makes may be a
-phone's, through the browser), and a computer's on that computer: their enrolment is the controller's page's (L35), and
-`device.enrol` refuses it. An agent's and an editor's key is made at the client (ed25519, by `cryptography`) and
-enrolled by the link at once: an agent's in a state folder of its own, `controller/agents/<device>/`, of the client's
-three files, which `client/state.py` reads; the editor's as `controller/editor_key`. The client holds the answer to the
-kind asked and the device's name to both forms before it makes a path, and removes only what its run made, where the
-controller refuses the enrolment (`enrolment.*`); where its answer is lost or another's, it keeps the key and says
-where, and how to revoke it (`tests/unit/test_control_controller.py`).
+verb's row (`schema/words.py`, with the fleet's lock) gives `unlock` and the fields `add_device`, `update` and `reboot`,
+and at a computer whose fleet's record names no controller it is refused with nothing asked (L18 adds the bare
+`control`, the bootstrap). `unlock` reads the passphrase at standard input's terminal with its echo off
+(`fleet/vault_verb.py`'s read), refuses with nothing sent where there is no terminal or nothing was typed, and hands it
+to the key holder's `unlock` of the slot `passphrase` on the bridge's `input` channel, on the client's master: the
+passphrase is only ever on `ssh`'s standard input, never in an argument, a line said, an event or a file
+(`tests/unit/test_control_words.py`). `--update <version>`, `--reboot` and `--add-device <kind>` are the service's
+`controller.update`, `controller.reboot` and `device.add` (`lib/claude_vm/control/service/controller.py`), seated for a
+computer's device through the bridge alone. Each is an act of the service's own on the approvals' list (`Approvals.act`,
+the verb `control`, no job), the one way such an act is made: `approvals.RUNS` says by its reason when it runs, at the
+approval (`approval`, a device revoked from the page, L35's, whose approval runs it and answers the approver) or at its
+asker's repeat (`asker`, these three, whose answer the asking computer needs), and neither road runs the other's
+(`tests/unit/test_control_controller.py`): the first ask writes its approval and answers `approval.required`; the client
+asks again with the same `request_id` every 3 s, saying the approval once, until a passkey approves it on the page,
+which marks it `approved` for the approval's time; the next repeat consumes it and runs the act once, and a later one is
+`request.reused`. A Ctrl-C between asks exits 130 and leaves the approval to expire unsigned; one while a request is
+unanswered, or after the passphrase is sent, says it may still be done. The service then sends the updater its one
+request (`update` with the version, or `reboot`, each with `wait`), relaying its sentence, its refusal in the updater's
+words (`controller.refused`, said so at the client), an updater never reached (`controller.unreached`) or one whose
+answer was lost after the request was sent (`controller.unanswered`); an update restarts the service before it answers,
+so the client opens its connection again, for up to 300 s, and holds the run to the release `hello` then says.
+`device.add` takes a kind (`passkey`, `computer`, `agent`, `editor`); a passkey's is refused unasked where the asking
+computer has no tailnet node, since its link opens from that node alone. It names the device (the asking computer's own
+for a passkey, else the kind and eight hex digits, of both the client's and the key files' forms) and answers a
+single-use link, `https://<the control VM's name>/enrol#<token>`, of 128 bits, with a comparison code, good for ten
+minutes and five tries: a row of `enrolments`, the one table of the page's first-passkey link (L35), whose page reads
+and spends a passkey's rows alone, keeping the token's SHA-256 alone, the device it is bound to (the passkey's own, or
+the computer that asked, which alone may spend a keyed link), the code, the tries, when it was made and when it ends,
+and of this card's the `kind` and, for a device still to make, its `name`; a row past its time or its tries is deleted,
+and a link spent is deleted. `device.enrol` takes that token and an SSH public key held to the key files' form (a key of
+another device refused, a try counted): it writes the device's row, has L8's writer rewrite both key files from the
+store and pushes the devices to the key holder, so the key reaches `sshd` only once the device is enrolled; where the
+writer fails the device stays enrolled and the answer says so (`enrolment.unwritten`), and a push that fails goes to the
+service's fault, the answer saying the key holder is not yet told (`pushed`). A passkey's link is said, with its code,
+to open in this computer's browser, from its own tailnet node (the passkey it makes may be a phone's, through the
+browser), and a computer's on that computer: their enrolment is the controller's page's (L35), and `device.enrol`
+refuses it. An agent's and an editor's key is made at the client (ed25519, by `cryptography`) and enrolled by the link
+at once: an agent's in a state folder of its own, `controller/agents/<device>/`, of the client's three files, which
+`client/state.py` reads; the editor's as `controller/editor_key`. The client holds the answer to the kind asked and the
+device's name to both forms before it makes a path, and removes only what its run made, where the controller refuses the
+enrolment (`enrolment.*`); where its answer is lost or another's, it keeps the key and says where, and how to revoke it
+(`tests/unit/test_control_controller.py`).
 
 A job runs in a unit of its own: `lib/claude_vm/control/job/units.py` holds the job socket, which the service's account
 alone may open and which makes one instance of the job's template a connection, and the template, run as the job's

@@ -23,7 +23,7 @@ import pytest
 from test_control_approvals import NOW, RP, Soft, _put
 
 from claude_vm.control.names import Role
-from claude_vm.control.service import admission, api, approvals, audit, controller, jobs, keyfiles, store
+from claude_vm.control.service import admission, api, approvals, audit, controller, jobs, keyfiles, passkeys, store
 from claude_vm.control.updater import updater
 
 
@@ -37,6 +37,8 @@ ACTS = frozenset({controller.UPDATE, controller.REBOOT, controller.ADD, controll
 LAPTOP = api.Caller(ACTS, 1000, Role.BRIDGE, "laptop1")
 PHONE = api.Caller(ACTS, 1000, Role.BRIDGE, "phone1")
 PAGE = api.Caller(frozenset({approvals.GET, approvals.APPROVE}), None, Role.SERVICE, "laptop1")
+REVOKE = "device.revoke"
+REVOKER = api.Caller(ACTS | {REVOKE}, 1000, Role.BRIDGE, "laptop1")
 
 
 class Unit:
@@ -58,6 +60,7 @@ class Acts:
     sent: list[Mapping[str, list[str]]]
     pushed: list[int]
     faults: list[BaseException]
+    revoked: list[str]
     counter: list[int] = field(default_factory=lambda: [0])
 
     async def ask(self, method: str, caller: api.Caller = LAPTOP, **params: object) -> dict[str, object]:
@@ -89,6 +92,11 @@ async def _acts(tmp_path: Path, fails: str = "") -> AsyncIterator[Acts]:
     sent: list[Mapping[str, list[str]]] = []
     pushed: list[int] = []
     faults: list[BaseException] = []
+    revoked: list[str] = []
+
+    async def revoking(given: Mapping[str, object], caller: api.Caller) -> Mapping[str, object]:
+        revoked.append(str(given["device"]))
+        return {"device": given["device"], "revoked": True}
 
     async def answer(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         asked.append(json.loads(await reader.readline()))
@@ -132,11 +140,12 @@ async def _acts(tmp_path: Path, fails: str = "") -> AsyncIterator[Acts]:
             acting = controller.Controller(
                 opened, made, trail.job, writer, push, RP, updater_, lambda: clock[0], faults.append
             )
-            served = api.Api("3.1.0", (*made.operations(work), *acting.operations()))
+            stand_in = made.act(REVOKE, approvals.Act(_free, revoking), {"device": api.Own("value", None, True)}, {})
+            served = api.Api("3.1.0", (*made.operations(work), *acting.operations(), stand_in))
             registration, options = await made.enrol("laptop1")
             await made.enrolled(registration, Soft().registered(options))
             try:
-                yield Acts(opened, served, made, clock, asked, answers, sent, pushed, faults)
+                yield Acts(opened, served, made, clock, asked, answers, sent, pushed, faults, revoked)
             finally:
                 await work.aclose()
                 await trail.aclose()
@@ -179,7 +188,7 @@ async def test_an_update_and_a_reboot_wait_for_a_person_then_the_repeat_sends_th
         reboot = _approval(await acts.ask(controller.REBOOT, request_id="b1"))
         await acts.approve(reboot)
         try:
-            await acts.approving.act(controller.ADD, approvals.Reason.DEVICE, {}, "b1", LAPTOP)
+            await acts.approving._ask(controller.ADD, approvals.ACTS, {}, "b1", LAPTOP, approvals.Reason.ENROL)
             elsewhere = "spent"
         except api.Refused as refusal:
             elsewhere = refusal.code
@@ -249,6 +258,10 @@ def _noop(*given: object) -> None:
     return None
 
 
+def _free(given: Mapping[str, object], connection: object) -> str | None:
+    return None
+
+
 async def _none() -> None:
     return None
 
@@ -265,6 +278,9 @@ async def test_a_device_s_link_is_minted_once_approved_and_single_use_and_its_en
         token, device = str(minted["token"]), str(minted["device"])
         kept = (tmp_path / "state" / "store.sqlite").read_bytes()
         stored = await acts.rows("SELECT kind, name, attempts, made_at, expires_at, length(code) FROM enrolments")
+        held = controller._digest(token)
+        page = await acts.store.write(lambda c: (passkeys._link_of(held, NOW, c), passkeys._attempted(held, c)))
+        untried = await acts.rows("SELECT attempts FROM enrolments")
         other = await acts.ask(controller.ENROL, PHONE, token=token, key=KEY)
         wrong = [await acts.ask(controller.ENROL, token=token, key=key) for key in (f"{KEY} me@here", "ssh-rsa AAAA")]
         enrolled = await acts.ask(controller.ENROL, token=token, key=KEY)
@@ -300,6 +316,7 @@ async def test_a_device_s_link_is_minted_once_approved_and_single_use_and_its_en
     assert device.startswith("agent") and keyfiles.DEVICE.fullmatch(device)
     assert token.encode() not in kept
     assert stored == [("agent", device, 0, NOW, NOW + 600, 7)]
+    assert page == (None, None) and untried == [(0,)]
     assert _code(other) == controller.OTHER
     assert [_code(each) for each in wrong] == [controller.BAD_KEY] * 2
     fingerprint = controller.fingerprint(KEY)
@@ -311,7 +328,7 @@ async def test_a_device_s_link_is_minted_once_approved_and_single_use_and_its_en
     assert _code(nodeless) == controller.NODELESS
     assert phone["device"] == "laptop1" and links == [("passkey", None, 1)] and _code(replaced) == controller.UNKNOWN
     assert _code(by_page) == controller.BY_PAGE
-    assert [_code(each) for each in tries] == [controller.BAD_KEY] * controller.ATTEMPTS + [controller.UNKNOWN]
+    assert [_code(each) for each in tries] == [controller.BAD_KEY] * passkeys.ATTEMPTS + [controller.UNKNOWN]
     assert _code(expired) == controller.UNKNOWN
     assert ("device.enrol", "admitted", f"device:{device}") in audit_rows
 
@@ -339,6 +356,26 @@ async def test_a_device_enrolled_whose_key_file_is_not_written_or_key_holder_not
     assert error["data"]["device"] == minted["device"] and acts.faults == []
 
 
+@pytest.mark.anyio
+async def test_an_act_s_reason_says_its_road_and_each_road_refuses_the_other_s(tmp_path: Path) -> None:
+    async with _acts(tmp_path) as acts:
+        revoke = _approval(await acts.ask(REVOKE, REVOKER, device="phone1", request_id="r1"))
+        ran = await acts.approve(revoke)
+        repeat = await acts.ask(REVOKE, REVOKER, device="phone1", request_id="r1")
+        update = _approval(await acts.ask(controller.UPDATE, version="v3.2.0", request_id="u1"))
+        marked = await acts.approve(update)
+        unasked = list(acts.asked)
+        again = await acts.ask(approvals.GET, PAGE, approval=update)
+        spent = await acts.ask(controller.UPDATE, version="v3.2.0", request_id="u1")
+    assert ran["result"] == {"approval": revoke, "device": "phone1", "revoked": True} and acts.revoked == ["phone1"]
+    assert _code(repeat) == "request.reused"
+    assert marked["result"] == {"approval": update, "state": approvals.APPROVED} and unasked == []
+    assert _code(again) == "approval.unknown" and spent["result"] == {"approval": update, "said": "Done."}
+    asker, approval = approvals.Runs.ASKER, approvals.Runs.APPROVAL
+    reason = approvals.Reason
+    assert approvals.RUNS == {reason.DEVICE: approval, reason.CONTROLLER: asker, reason.ENROL: asker}
+
+
 def test_the_acts_are_a_computer_s_through_the_bridge_and_no_agent_s_editor_s_or_the_page_s() -> None:
     operations = {operation.method: operation for operation in _operations()}
     seats = admission.table(operations)
@@ -348,5 +385,6 @@ def test_the_acts_are_a_computer_s_through_the_bridge_and_no_agent_s_editor_s_or
 
 
 def _operations() -> tuple[api.Operation, ...]:
-    acting = controller.Controller(None, None, _noop, _none, _none, RP)  # type: ignore[arg-type]
+    approving = approvals.Approvals(None, _noop, _machines, RP)  # type: ignore[arg-type]
+    acting = controller.Controller(None, approving, _noop, _none, _none, RP)  # type: ignore[arg-type]
     return acting.operations()
