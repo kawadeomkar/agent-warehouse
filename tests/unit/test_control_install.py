@@ -25,6 +25,7 @@ from claude_vm.control.keys import slots
 from claude_vm.control.service import kick, starter
 from claude_vm.control.service import main as service_main
 from claude_vm.control.updater import updater
+from claude_vm.fleet import passthrough
 
 RELEASE = "1.2.3"
 NAME = "control.tailnet.ts.net"
@@ -203,6 +204,13 @@ def test_the_role_reads_every_part_of_the_plan_through_its_lookup() -> None:
     spec = yaml.safe_load((REPO / "roles" / "controller" / "meta" / "argument_specs.yml").read_text())
     given = ("release", "name", "bridge", "owner_interface", "listen")
     assert set(spec["argument_specs"]["main"]["options"]) == {f"controller_{each}" for each in given}
+
+
+def test_the_role_s_variables_are_no_fleet_setting_yet_its_page_is_generated() -> None:
+    """The role runs on a control VM alone, from control and the updater: a fleet's settings.yml never reaches it."""
+    assert "controller" not in passthrough.roles() and "controller" in passthrough.roles(add_on=True)
+    assert not any(var.startswith("controller_") for var in passthrough.role_defaults())
+    assert "controller" not in passthrough.specs()
 
 
 def test_the_kick_is_answered_by_a_result_alone() -> None:

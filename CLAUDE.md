@@ -75,8 +75,7 @@ just test molecule --jobs 4          # the scenarios four at a time, the longest
 just test system                     # layer 1's system play in a container, through its layer-1 child
 just test marker                     # the adoption marker, its helper's verbs run as root in a container
 just test keeper                     # the add-on's keeper of Claude's sign-in in a transient unit, as root in a container
-just test job                        # the add-on's job unit: two jobs, each in its unit, in a container that boots systemd
-just test controller                 # the add-on's controller role, converged in a container that boots systemd and checked live
+just test job                        # the add-on's job unit (two jobs), and controller its role, each in a container that boots systemd
 just docs                            # regenerate the wiki's reference pages; serve previews the site, build builds it strictly
 just vagrant                         # the system play end to end on a VirtualBox VM (destroy: the VM)
 just clean                           # the fleet's ended jobs and status cache, the logs, the caches, the site: never a key file, client.yml or the fleet's folder, and refused while a run holds the fleet's lock (logs, env: one of them)
@@ -378,14 +377,9 @@ globs that name the files it rests on as well as they can, and its test holds it
   `lib/claude_vm/ssh/hostkeys.py`, and kept in the fleet's vault (`engine/fleet_keys.py`), by no address, replacing a
   listed machine's alone, on a `y`. A secret reaches a child on standard input alone, and after a 255 (`Unreachable`) a
   command that changes something reads the machine again first (`test_aw_ssh_runner.py`, `test_aw_hostkeys.py`).
-- **On a controller, every name is `names.py`'s, a method is admitted by the caller's role, and a job is told from the
-  service by account and unit.** Read
-  [§16.11](docs/architecture/engine/11-control.md#1611-control--what-exists-only-with-a-control-vm) first. No other file
-  of `lib/claude_vm/control/` or `roles/controller/` spells an account, unit, socket or folder
-  (`test_control_names.py`); the API admits a method by the role its peer's account has, one literal table
-  (`test_control_admission.py`); the key holder takes a peer as a job only by the `aw-job` account and an instance of
-  the job's template under the jobs slice (`test_control_keys.py`); the role installs every unit as `install.py` writes
-  it (`test_control_install.py`).
+- **On a controller, every name is `names.py`'s, the API admits a method by its peer's role, and the key holder takes
+  a peer as a job by the `aw-job` account and its unit alone.** Read [§16.11](docs/architecture/engine/11-control.md)
+  first (`test_control_names.py`, `test_control_admission.py`, `test_control_keys.py`, `test_control_install.py`).
 
 ## Architecture, and why it looks like this
 
