@@ -18,6 +18,12 @@ class LookupModule(LookupBase):
             raise AnsibleLookupError(f"controller_install takes {', '.join(sorted(TAKES))} by name, and nothing else")
         if _LIB not in sys.path:
             sys.path.insert(0, _LIB)
+        import claude_vm
+
+        try:
+            claude_vm.own(_LIB)
+        except ImportError as other:
+            raise AnsibleLookupError(f"controller_install: {other}") from None
         from claude_vm.control import install
 
         try:

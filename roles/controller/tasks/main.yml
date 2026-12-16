@@ -170,6 +170,10 @@
          and controller_plan.key_files.values() | map('regex_replace', '^', 'authorizedkeysfile ')
              | select('in', item.stdout_lines) | list == [])
         or ('authorizedkeysfile ' ~ controller_plan.key_files[item.item]) in item.stdout_lines
+    fail_msg: >-
+      sshd would run a look-up program for {{ item.item }}, or read another key file than the one the updater writes for
+      it: another drop-in under /etc/ssh/sshd_config.d/ that sorts first sets AuthorizedKeysFile or
+      AuthorizedKeysCommand. Remove that setting and run the install again.
     quiet: true
   loop: "{{ controller_sshd_read.results }}"
   loop_control:
@@ -203,6 +207,11 @@
     that:
       - controller_free_bind.stdout == 'yes'
       - controller_nftables.stdout != 'enabled'
+    fail_msg: >-
+      ssh.socket must bind the tailnet's address before tailscale0 holds it (FreeBind=yes, Ubuntu's own), and
+      nftables.service must not be enabled: its start and stop flush every table, Tailscale's chains too, which
+      tailscaled does not put back. Run systemctl disable nftables.service and move any rules of your own into a table
+      that a unit of your own loads, then run the install again.
     quiet: true
 
 - name: Write the add-on's units
@@ -229,6 +238,14 @@
     argv: [systemctl, try-restart, "{{ item }}"]
   loop: "{{ controller_plan.restarted }}"
   when: item in controller_units_changed
+  changed_when: true
+
+# A table changed while the firewall runs is loaded by its reload; a start does nothing to an active oneshot. Where the
+# firewall has not started yet, the start below loads it.
+- name: Load the firewall's table where its file changed
+  ansible.builtin.command:
+    argv: [systemctl, try-reload-or-restart, "{{ controller_plan.firewall.unit }}"]
+  when: controller_plan.firewall.path in controller_files_changed
   changed_when: true
 
 - name: Enable and start the firewall, the sockets and the timers

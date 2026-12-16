@@ -1,10 +1,12 @@
 ---
 # What only a real systemd and sshd show, run by driver.py on the container, which exits 0 only where every case held:
-# the accounts and their groups, the folders, the tree and the files at their owners and modes, every unit as install.py
-# writes it, the sockets each at its owner and mode, the firewall's table loaded; the updater answering the service's
-# key-files request from its tree, sshd admitting the bridge's key from the file written and refusing it once the file
-# is rewritten without it; the service and the key holder answering; and the kick bringing back a service killed past
-# its start limit.
+# the accounts and their groups, the folders, the tree and the files at their owners and modes, every unit as
+# install.py writes it, the sockets each at its owner and mode, the firewall's table loaded as the second run changed
+# it; the updater answering the service's key-files request from its tree, sshd applying X10's F lists to each account,
+# admitting the bridge's key from the file written and its forced program answering, sshd refusing the key once the
+# file is rewritten without it; the polkit rule's one stop; a job's account writing neither the key holder's state nor
+# the jobs' folder; the updater refusing a tree its group can write; the service and the key holder answering; and the
+# kick bringing back a service killed past its start limit.
 - name: Verify the control VM
   hosts: localhost
   gather_facts: false

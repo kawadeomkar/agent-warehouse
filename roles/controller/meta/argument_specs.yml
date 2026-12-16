@@ -6,8 +6,8 @@ argument_specs:
       - Makes the add-on's five accounts and their groups, its folders, the tree the updater reads its check from, sshd's
         drop-in, the firewall's table, the upkeep's files and every unit of the add-on, each named in
         lib/claude_vm/control/names.py and written as lib/claude_vm/control/install.py's plan has it, and starts its
-        sockets and timers. Run from the person's computer by control, and on the control VM by the updater after a
-        switch.
+        sockets and timers. Run from the person's computer by control; card L17a will have the updater run it on the
+        control VM after a switch.
     options:
       controller_release:
         type: str
@@ -29,4 +29,5 @@ argument_specs:
         type: list
         elements: str
         default: []
-        description: The addresses sshd listens on, a ListenAddress line each; every address where empty.
+        description: The addresses sshd listens on, a ListenAddress line each; every address where empty. A change
+          applies at the control VM's next boot, when ssh.socket is made from them.

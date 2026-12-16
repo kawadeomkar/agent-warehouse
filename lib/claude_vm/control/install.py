@@ -42,6 +42,7 @@ JOBS_MODE: Final = 0o2700
 SOCKET: Final = 0o660
 OWN_SOCKET: Final = 0o600
 KEYS_MEMORY: Final = "1200M"
+AGENT_WAIT: Final = "'i=0; until [ -S \"$$0\" ]; do i=$$((i+1)); [ $$i -lt 100 ] || exit 1; sleep 0.1; done'"
 START_LIMIT: Final = (60, 5)
 MAX_SESSIONS: Final = 10
 ALIVE: Final = (15, 3)
@@ -223,7 +224,7 @@ def polkit() -> str:
 def sysctl(bridge: str) -> str:
     """names.SYSCTL's text: no ARP answer on the agents' bridge for an address of another interface (an inet table
     cannot filter ARP)."""
-    return f"net.ipv4.conf.{bridge}.arp_ignore = 1\n"
+    return f"net/ipv4/conf/{bridge}/arp_ignore = 1\n"
 
 
 def _file(path: str, content: str, mode: int = FILE, validate: str = "") -> dict[str, str]:
@@ -370,6 +371,7 @@ def units(release: str, name: str, systemd: int) -> dict[str, str]:
             f"RuntimeDirectory={names.SSH_AGENT_RUNTIME}\n"
             "RuntimeDirectoryMode=0700\n"
             f"ExecStart=/usr/bin/ssh-agent -D -a {names.in_unit(names.SSH_AGENT_SOCKET)}\n"
+            f"ExecStartPost={SHELL} -c {AGENT_WAIT} {names.in_unit(names.SSH_AGENT_SOCKET)}\n"
             "Restart=on-failure\n" + _sandbox()
         ),
         names.UPDATER_SOCKET_UNIT: (
@@ -415,7 +417,7 @@ STARTED: Final = (
     names.KICK_TIMER,
     names.PATCH_TIMER,
 )
-RESTARTED: Final = (names.SERVICE_UNIT, names.KEYS_UNIT, names.SSH_AGENT_UNIT)
+RESTARTED: Final = (names.SSH_AGENT_UNIT, names.SERVICE_UNIT, names.KEYS_UNIT)
 
 
 def repositories(distribution: str, codename: str) -> list[dict[str, str]]:
@@ -464,6 +466,7 @@ def plan(
         "key_files": {names.BRIDGE: names.AUTHORIZED_KEYS, names.JUMP: names.JUMP_AUTHORIZED_KEYS},
         "admin": names.ROOT,
         "drop_in": names.SSHD_DROP_IN,
+        "firewall": {"path": names.FIREWALL, "unit": names.FIREWALL_UNIT},
         "sysctl": names.SYSCTL,
         "current": names.CURRENT,
         "release": release_folder(release),

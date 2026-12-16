@@ -173,20 +173,38 @@ def test_sshd_reads_each_account_s_key_file_and_runs_no_look_up_program() -> Non
     assert "AuthorizedKeysCommand" not in "".join(lines)
     assert lines[0] == "ListenAddress 100.64.0.1" and lines[-1] == "Match all"
     bridge, jump = lines.index(f"Match User {names.BRIDGE}"), lines.index(f"Match User {names.JUMP}")
-    assert f"    AuthorizedKeysFile {names.AUTHORIZED_KEYS}" in lines[bridge:jump]
-    assert f"    AuthorizedKeysFile {names.JUMP_AUTHORIZED_KEYS}" in lines[jump:]
-    assert {"    DisableForwarding yes", "    ExposeAuthInfo yes"} <= set(lines[bridge:jump])
-    assert {"    AllowTcpForwarding local", "    MaxSessions 0"} <= set(lines[jump:])
+    # X10's F lists (review 517's M1), line by line: the bridge forwards nothing and opens no terminal; the jump
+    # forwards local TCP alone and opens no session.
+    assert [line.strip() for line in lines[bridge + 1 : jump]] == [
+        f"AuthorizedKeysFile {names.AUTHORIZED_KEYS}",
+        "AuthenticationMethods publickey",
+        "DisableForwarding yes",
+        "PermitTTY no",
+        "PermitUserRC no",
+        "ExposeAuthInfo yes",
+        "MaxSessions 10",
+    ]
+    assert [line.strip() for line in lines[jump + 1 : -1]] == [
+        f"AuthorizedKeysFile {names.JUMP_AUTHORIZED_KEYS}",
+        "AuthenticationMethods publickey",
+        "AllowTcpForwarding local",
+        "AllowStreamLocalForwarding no",
+        "AllowAgentForwarding no",
+        "X11Forwarding no",
+        "PermitTTY no",
+        "PermitUserRC no",
+        "MaxSessions 0",
+    ]
 
 
 def test_the_files_are_the_upkeep_s_and_an_interface_out_of_form_is_refused() -> None:
     files = {each["path"]: each for each in install.files("vmbr1", "eth0")}
     assert files[names.FIREWALL]["content"] == upkeep.table("vmbr1", "eth0")
     assert files[names.NEEDRESTART]["content"] == upkeep.needrestart()
-    assert files[names.SYSCTL]["content"] == "net.ipv4.conf.vmbr1.arp_ignore = 1\n"
+    assert files[names.SYSCTL]["content"] == "net/ipv4/conf/vmbr1/arp_ignore = 1\n"
+    assert install.sysctl("vmbr1.20") == "net/ipv4/conf/vmbr1.20/arp_ignore = 1\n"
     assert files[names.BRIDGE_COMMAND]["mode"] == "0755"
     assert files[names.SSHD_DROP_IN]["validate"].endswith(" -t -f %s")
-    assert f'template === "{names.JOB_UNIT}"' in files[names.POLKIT]["content"]
     with pytest.raises(install.Refused):
         install.files("vmbr1; drop")
 
@@ -204,6 +222,68 @@ def test_the_role_reads_every_part_of_the_plan_through_its_lookup() -> None:
     spec = yaml.safe_load((REPO / "roles" / "controller" / "meta" / "argument_specs.yml").read_text())
     given = ("release", "name", "bridge", "owner_interface", "listen")
     assert set(spec["argument_specs"]["main"]["options"]) == {f"controller_{each}" for each in given}
+
+
+def test_the_polkit_rule_lets_the_service_s_account_stop_a_job_s_unit_and_nothing_else() -> None:
+    """Review 470's M4: each condition of the one YES; the controller scenario asks the five stops live (517's M2)."""
+    rule = _lines(install.polkit())
+    yes = rule.index("        return polkit.Result.YES;")
+    assert rule[1] == (
+        f'    if (action.id !== "org.freedesktop.systemd1.manage-units" || subject.user !== "{names.SERVICE}") {{'
+    )
+    assert rule[yes - 2 : yes] == [
+        f'    if (template === "{names.JOB_UNIT}" && /^[A-Za-z0-9_-]+$/.test(instance)',
+        '        && action.lookup("verb") === "stop") {',
+    ]
+    assert sum("polkit.Result.YES" in line for line in rule) == 1
+
+
+def test_a_unit_whose_file_changed_is_restarted_never_stopped_the_agent_first() -> None:
+    """Review 466 and 517's L1 and L13: a stop empties the key holder's descriptor store; the agent restarted after the
+    key holder would empty the key it loaded at its start."""
+    assert set(install.RESTARTED) == {names.SSH_AGENT_UNIT, names.SERVICE_UNIT, names.KEYS_UNIT}
+    assert install.RESTARTED.index(names.SSH_AGENT_UNIT) < install.RESTARTED.index(names.KEYS_UNIT)
+    tasks = {task["name"]: task for task in yaml.safe_load(TASKS.read_text())}
+    restart = tasks["Restart each running service whose unit changed"]
+    assert restart["ansible.builtin.command"]["argv"][:2] == ["systemctl", "try-restart"]
+    assert restart["loop"] == "{{ controller_plan.restarted }}"
+
+
+def test_a_changed_table_is_loaded_into_a_running_firewall() -> None:
+    """Review 517's H2: a start does nothing to the active oneshot, so the role reloads it where its file changed."""
+    tasks = {task["name"]: task for task in yaml.safe_load(TASKS.read_text())}
+    load = tasks["Load the firewall's table where its file changed"]
+    argv = ["systemctl", "try-reload-or-restart", "{{ controller_plan.firewall.unit }}"]
+    assert load["ansible.builtin.command"]["argv"] == argv
+    assert load["when"] == "controller_plan.firewall.path in controller_files_changed"
+    plan = install.plan(RELEASE, NAME, "vmbr1")
+    assert plan["firewall"] == {"path": names.FIREWALL, "unit": names.FIREWALL_UNIT}
+    assert names.FIREWALL_UNIT in plan["started"]
+
+
+def test_the_key_holder_starts_after_the_agent_s_socket_is_there() -> None:
+    """Review 517's L2: ssh-agent tells systemd nothing, so its unit is started only once its socket exists."""
+    agent = _lines(UNITS[names.SSH_AGENT_UNIT])
+    post = next(line for line in agent if line.startswith("ExecStartPost="))
+    assert post.endswith(f" {names.in_unit(names.SSH_AGENT_SOCKET)}") and '[ -S "$$0" ]' in post
+    assert f"After={names.SSH_AGENT_UNIT}" in _lines(UNITS[names.KEYS_UNIT])
+
+
+def test_every_assert_of_the_role_says_why_and_what_to_do() -> None:
+    asserts = [task for task in yaml.safe_load(TASKS.read_text()) if "ansible.builtin.assert" in task]
+    assert asserts and all(len(task["ansible.builtin.assert"].get("fail_msg", "")) > 80 for task in asserts)
+
+
+def test_the_lookup_refuses_a_claude_vm_of_another_checkout(monkeypatch, tmp_path: Path) -> None:
+    from ansible.errors import AnsibleLookupError
+
+    import claude_vm
+
+    lookup = load_module("roles/controller/lookup_plugins/controller_install.py", "controller_install", register=False)
+    monkeypatch.setattr(claude_vm, "LIB", str(tmp_path))
+    monkeypatch.setattr(claude_vm, "_OWN", set())
+    with pytest.raises(AnsibleLookupError, match="not this checkout's"):
+        lookup.LookupModule().run([], release=RELEASE, name=NAME, agents="vmbr1")
 
 
 def test_the_role_s_variables_are_no_fleet_setting_yet_its_page_is_generated() -> None:

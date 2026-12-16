@@ -685,7 +685,8 @@ runs again to ask only once something starts the units: where the updater alone 
 nothing of the updater's own does, only a reboot, which starts the sockets, or what L17's units add. The next `update`,
 of the release a crash left running or of the one it was going to, finishes the mark, never "nothing to do", and
 sweeps a copy a crash left either way. The units, the updater, `names.py` and the signers file are not the updater's to write: L17's
-role installs them, run by the updater after the switch once L17 wires that call. `keyfiles` takes the service's lines for
+role installs them, and L17a will have the updater apply the new release's plan after the switch.
+`keyfiles` takes the service's lines for
 the bridge's and the jump's key files, both and no other path, in one line of a mebibyte at most where the other four
 take 4096 bytes. Every line is held to its one form by `check` of `lib/claude_vm/control/service/keyfiles.py`, read by
 its path from the folder above the updater's as `names.py` is, and for this request alone, so a check that cannot be
@@ -744,21 +745,27 @@ the units to restart from the updater's report, asked on its socket (`tests/unit
 The controller's install is `lib/claude_vm/control/install.py`, plain data the controller's role, `roles/controller/`,
 applies through its one lookup: nothing of it is written in the role. The packages (the TPM's three libraries,
 `nftables`, `needrestart`, `polkitd`, `openssh-server`, Tailscale and `gh` from their apt repositories, each with a
-vendored key the base's roles hold too); the five accounts and their groups as `names.py` gives them, each home `/`,
-the bridge's shell `/bin/sh`, which runs its forced command; every folder root's alone, but the jobs' folder,
+vendored key the base's roles hold too); the five accounts and their groups as `names.py` gives them, each home `/`, the
+bridge's shell `/bin/sh`, which runs its forced command; every folder root's alone, but the jobs' folder,
 `aw-service:aw-job` 2700 as the starter asks; the tree the updater reads its check and `names.py` from, under
 `names.TREE`, root's alone, copied from the release, with the bridge's forced program, which a wrapper runs under
 `python3 -I -S`; a `claude_vm.pth` in the release's environment, which holds no package of its own (`package = false`);
 the signers file; `sshd`'s drop-in, with no `AuthorizedKeysCommand`, the bridge's and the jump's key files and blocks,
 checked by `sshd -t` and then asserted per account by `sshd -T -C user=...`, as `sshd` will apply it; the upkeep's
 files; the ARP setting on the agents' bridge; the polkit rule that lets the service stop a job's unit alone; and every
-unit of `names.UNITS`, each socket named for the program that takes it by `LISTEN_FDNAMES`. A unit that runs from a
-release (the service, the key holder, the agent) is restarted when its file changes, never stopped, so the key holder's
-descriptor store is kept; the kick resets the service and its sockets before it starts them (X31); a job's unit takes
-`PrivatePIDs=yes` on systemd 257 and later. The role's variables are no fleet setting:
-`lib/claude_vm/fleet/passthrough.py` leaves the add-on's roles out of its table (`ADD_ON`), and its page is generated
-beside the base's. The updater does not yet run the role after its switch (`tests/unit/test_control_install.py`, the
-`controller` scenario).
+unit of `names.UNITS`, each socket named for the program that takes it by `LISTEN_FDNAMES`. A unit whose file changed is
+restarted where it runs, never stopped: OpenSSH's agent first, then the service and the key holder, which run from the
+release, so the key holder's descriptor store is kept and the agent's restart never empties the key it loaded at its
+start; the agent's unit counts as started only once its socket exists, since the key holder loads into it at its own
+start. A changed firewall file is loaded into the running table by the firewall's reload, as a start does nothing to the
+active oneshot. A changed socket unit, and a `ListenAddress` `controller_listen` adds, apply at the next boot: the role
+restarts no socket, which would drop the connections the service holds, and Ubuntu's `sshd-socket-generator` carries
+`ListenAddress` to `ssh.socket` only at a daemon-reload and a restart of the socket; the kick resets the service and its
+sockets before it starts them (X31); a job's unit takes `PrivatePIDs=yes` on systemd 257 and later. The role's variables
+are no fleet setting: `lib/claude_vm/fleet/passthrough.py` leaves the add-on's roles out of its table (`ADD_ON`), and
+its page is generated beside the base's. The updater does not run the plan after its switch yet: L17a will, on both of
+its roads, so until then a switch leaves the units, the tree and the signers file of the release before
+(`tests/unit/test_control_install.py`, the `controller` scenario).
 
 The key holder is `lib/claude_vm/control/keys/service.py`, one process behind the key holder's socket, framed as the API
 is (one JSON-RPC 2.0 request a line, at most 262,144 bytes), with an error table of its own that never says the input

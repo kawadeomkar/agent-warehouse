@@ -30,6 +30,38 @@ from claude_vm.control.updater import updater
 RELEASE = "0.0.0-scenario"
 NAME = "control.scenario.invalid"
 BRIDGE = "agents0"
+# the owner's interface side_effect.yml names on a second run, which the loaded table must then hold
+OWNER = "owner0"
+# X10's F lists: what sshd -T -C says it applies to each account's connection
+APPLIED = {
+    names.BRIDGE: (
+        "authenticationmethods publickey",
+        "disableforwarding yes",
+        "permittty no",
+        "permituserrc no",
+        "exposeauthinfo yes",
+        f"maxsessions {install.MAX_SESSIONS}",
+    ),
+    names.JUMP: (
+        "authenticationmethods publickey",
+        "allowtcpforwarding local",
+        "allowstreamlocalforwarding no",
+        "allowagentforwarding no",
+        "x11forwarding no",
+        "permittty no",
+        "permituserrc no",
+        "maxsessions 0",
+    ),
+}
+# review 470's M4 and 517's M2: the one stop the polkit rule allows, and four it refuses
+PROBE = names.JOB_UNIT.replace("@", "@scenarioprobe")
+STOPS = (
+    (names.SERVICE, "stop", PROBE, "allowed"),
+    (names.SERVICE, "restart", PROBE, "refused"),
+    (names.SERVICE, "stop", names.KEYS_UNIT, "refused"),
+    (names.SERVICE, "stop", names.JOB_UNIT.replace("@", "@a.b"), "refused"),
+    (names.JOB, "stop", PROBE, "refused"),
+)
 DEVICE = "scenario_phone"
 KEY = "/root/scenario-key"
 IMPORTED = (
@@ -190,7 +222,7 @@ def owned(container: str, failed: list[str]) -> None:
         found = _stat(container, folder["path"])
         if found != f"{folder['owner']} {folder['group']} {int(folder['mode'], 8):o}":
             failed.append(f"the folder {folder['path']}: {found}")
-    for each in (*install.tree(RELEASE), *install.files(BRIDGE)):
+    for each in (*install.tree(RELEASE), *install.files(BRIDGE, OWNER)):
         found = _stat(container, each["path"])
         if found != f"{names.ROOT} {names.ROOT} {int(each['mode'], 8):o}":
             failed.append(f"the file {each['path']}: {found}")
@@ -211,8 +243,11 @@ def running(container: str, failed: list[str]) -> None:
     for path, wanted in SOCKETS.items():
         if (found := _stat(container, path)) != wanted:
             failed.append(f"the socket {path}: {found}")
-    if docker(container, "nft", "list", "table", "inet", names.TABLE, check=False) == "":
+    loaded = docker(container, "nft", "list", "table", "inet", names.TABLE, check=False)
+    if loaded == "":
         failed.append("the firewall's table is not loaded")
+    elif f'"{OWNER}"' not in loaded:
+        failed.append(f"the loaded table is the first run's: {OWNER}, named by the second, is not in it")
     if sh(container, "systemctl is-enabled nftables.service") == "enabled":
         failed.append("nftables.service is enabled")
 
@@ -230,8 +265,8 @@ def bridge(container: str, failed: list[str]) -> dict[str, object]:
         if (found := _stat(container, path)) != f"{names.ROOT} {account} 640":
             failed.append(f"the key file {path}: {found}")
     admitted = sh(container, SSH.format(key=KEY, account=names.BRIDGE) + " 2>&1")
-    if "Permission denied" in admitted or "exit=255" in admitted:
-        failed.append(f"sshd refused the bridge's key from the file written: {admitted}")
+    if "exit=0" not in admitted.splitlines() or not any(_rpc(line) for line in admitted.splitlines()):
+        failed.append(f"the bridge's forced program did not answer the service's JSON-RPC line: {admitted}")
     refused = _ask(
         container,
         names.UPDATER_SOCKET,
@@ -246,6 +281,49 @@ def bridge(container: str, failed: list[str]) -> dict[str, object]:
     if revoked.get("ok") is not True or "exit=255" not in after:
         failed.append(f"sshd still admitted a revoked key: {revoked} {after}")
     return {"admitted": admitted, "revoked": after}
+
+
+def _rpc(line: str) -> bool:
+    try:
+        said = json.loads(line)
+    except ValueError:
+        return False
+    return isinstance(said, dict) and said.get("jsonrpc") == "2.0"
+
+
+def sshd(container: str, failed: list[str]) -> None:
+    """What sshd applies to the bridge's and the jump's connections, as X10's F lists have it."""
+    for account, wanted in APPLIED.items():
+        read = f"/usr/sbin/sshd -T -C user={account},host=controller,addr=127.0.0.1"
+        applied = set(sh(container, read).splitlines())
+        if missing := sorted(set(wanted) - applied):
+            failed.append(f"sshd applies to {account} without {missing}")
+
+
+def refusals(container: str, failed: list[str]) -> None:
+    """The polkit rule's one stop and its four refusals; a job's account writing neither the key holder's state nor the
+    jobs' folder; the updater refusing a check from a tree another account can write."""
+    for user, verb, unit, wanted in STOPS:
+        said = sh(container, f"systemctl --no-ask-password {verb} {unit} 2>&1; echo exit=$?", user)
+        if "authentication required" in said or "Access denied" in said:
+            found = "refused"
+        else:
+            found = "allowed" if said.endswith("exit=0") else said
+        if found != wanted:
+            failed.append(f"polkit: {verb} {unit} as {user}: {found}")
+    for folder in (names.KEYS_STATE, names.JOBS_STATE):
+        said = sh(container, f"touch {folder}/scenario 2>/dev/null && echo wrote || echo refused", names.JOB)
+        if said != "refused":
+            failed.append(f"{names.JOB} wrote into {folder}")
+    loose = f"{names.TREE}/claude_vm/control/service"
+    sh(container, f"chmod g+w {loose}")
+    try:
+        emptied = {path: [] for path in updater.KEY_FILES}
+        answer = _ask(container, names.UPDATER_SOCKET, {"request": updater.KEYS, "files": emptied}, names.SERVICE)
+    finally:
+        sh(container, f"chmod g-w {loose}")
+    if answer.get("ok") is not False:
+        failed.append(f"the updater read its check from a tree its group could write: {answer}")
 
 
 def services(container: str, failed: list[str]) -> dict[str, object]:
@@ -279,7 +357,9 @@ def verify(container: str) -> dict[str, object]:
     accounts(container, failed)
     owned(container, failed)
     running(container, failed)
+    sshd(container, failed)
     said = bridge(container, failed)
+    refusals(container, failed)
     said |= services(container, failed)
     journal = ""
     if failed:

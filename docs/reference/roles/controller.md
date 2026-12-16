@@ -7,7 +7,7 @@
 
 **Install a control VM from one of its releases**
 
-Makes the add-on's five accounts and their groups, its folders, the tree the updater reads its check from, sshd's drop-in, the firewall's table, the upkeep's files and every unit of the add-on, each named in lib/claude_vm/control/names.py and written as lib/claude_vm/control/install.py's plan has it, and starts its sockets and timers. Run from the person's computer by control, and on the control VM by the updater after a switch.
+Makes the add-on's five accounts and their groups, its folders, the tree the updater reads its check from, sshd's drop-in, the firewall's table, the upkeep's files and every unit of the add-on, each named in lib/claude_vm/control/names.py and written as lib/claude_vm/control/install.py's plan has it, and starts its sockets and timers. Run from the person's computer by control; card L17a will have the updater run it on the control VM after a switch.
 
 | Variable | Type | Default | Description |
 |---|---|---|---|
@@ -15,7 +15,7 @@ Makes the add-on's five accounts and their groups, its folders, the tree the upd
 | `controller_name` | str |  | **Required.** The control VM's full name on the tailnet, which the service is started with. |
 | `controller_bridge` | str |  | **Required.** The agents' bridge, the interface on which nothing of the control VM answers. |
 | `controller_owner_interface` | str | `""` | The one interface beside the tailnet on which the owner may reach sshd; none where empty. |
-| `controller_listen` | list of `str` | `[]` | The addresses sshd listens on, a ListenAddress line each; every address where empty. |
+| `controller_listen` | list of `str` | `[]` | The addresses sshd listens on, a ListenAddress line each; every address where empty. A change applies at the control VM's next boot, when ssh.socket is made from them. |
 
 ## Internal values
 
@@ -63,6 +63,7 @@ each file. Generated from the task files, so a task added, renamed or removed sh
 | Write the add-on's units | `ansible.builtin.copy` |  |
 | Reload systemd's units | `ansible.builtin.systemd_service` | <code>controller_units_changed &#124; length > 0</code> |
 | Restart each running service whose unit changed | `ansible.builtin.command` | <code>item in controller_units_changed</code> |
+| Load the firewall's table where its file changed | `ansible.builtin.command` | <code>controller_plan.firewall.path in controller_files_changed</code> |
 | Enable and start the firewall, the sockets and the timers | `ansible.builtin.systemd_service` |  |
 
 ```mermaid
@@ -103,8 +104,9 @@ classDef rescue stroke:#665352,stroke-width:2px;
   Assert_ssh_socket_binds_the_tailnet_s_address_before_it_exists__and_nftables_service_is_not_enabled22-->|Task| Write_the_add_on_s_units23[write the add on s units]:::task
   Write_the_add_on_s_units23-->|Task| Reload_systemd_s_units24[reload systemd s units<br>When: **controller units changed   length   0**]:::task
   Reload_systemd_s_units24-->|Task| Restart_each_running_service_whose_unit_changed25[restart each running service whose unit changed<br>When: **item in controller units changed**]:::task
-  Restart_each_running_service_whose_unit_changed25-->|Task| Enable_and_start_the_firewall__the_sockets_and_the_timers26[enable and start the firewall  the sockets and the<br>timers]:::task
-  Enable_and_start_the_firewall__the_sockets_and_the_timers26-->End
+  Restart_each_running_service_whose_unit_changed25-->|Task| Load_the_firewall_s_table_where_its_file_changed26[load the firewall s table where its file changed<br>When: **controller plan firewall path in controller files<br>changed**]:::task
+  Load_the_firewall_s_table_where_its_file_changed26-->|Task| Enable_and_start_the_firewall__the_sockets_and_the_timers27[enable and start the firewall  the sockets and the<br>timers]:::task
+  Enable_and_start_the_firewall__the_sockets_and_the_timers27-->End
 ```
 
 <!-- END_GENERATED: role -->
