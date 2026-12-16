@@ -240,9 +240,13 @@ async def test_one_loop_serves_the_api_on_its_socket_and_the_page_on_its_own_and
             await running
         assert (folder / "a").is_socket() and (folder / "p").is_socket()
     assert ready == [True]
-    assert hello == {"jsonrpc": "2.0", "id": 1, "result": {"release": "3.1.0", "schema": 1, "extensions": []}}
+    assert hello == {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "result": {"release": "3.1.0", "schema": 1, "extensions": ["job.cancel"]},
+    }
     assert refused.status_code == 403 and refused.headers["x-content-type-options"] == "nosniff"
-    assert served_page.json() == {"result": {"release": "3.1.0", "schema": 1, "extensions": []}}
+    assert served_page.json() == {"result": {"release": "3.1.0", "schema": 1, "extensions": ["job.cancel"]}}
 
 
 @pytest.mark.anyio
@@ -306,7 +310,8 @@ async def test_one_function_makes_and_joins_the_service_s_parts_on_one_store_and
             trail = await audit.Trail.open(opened, path=str(folder / "no-journal"))
             made = main.parts(opened, trail, NAME, "3.1.0")
             await trail.aclose()
-    kinds = ["approval.approve", "approval.get", "health", "hello", "job.follow", "scheduler.kick", *names.JOB_KINDS]
+    kinds = ["approval.approve", "approval.get", "health", "hello", "job.cancel", "job.follow", "scheduler.kick"]
+    kinds += names.JOB_KINDS
     assert sorted(made.api.operations) == sorted(kinds)
     assert isinstance(made.fleet, main.Unopened) and made.watching == set()
     assert await made.approvals.fleet() == approvals.UNREAD

@@ -1341,11 +1341,13 @@ def test_only_ensure_opens_a_master_and_only_with_the_kind_that_carries_no_marke
         for each in _masters(path, path.read_text())
     ]
     # ensure writes ControlMaster=yes and asks its child for a master; _child, which ensure alone asks so, starts it as
-    # children.MASTER, in a session of its own. route.py opens the hop's, outside the new subpackages.
+    # children.MASTER, in a session of its own. route.py opens the hop's, outside the new subpackages. A controller's
+    # client opens its own master to the controller, no run's (control/client/transport.py, §16.11).
     assert sorted(found) == [
         "connections.py:_child: children.MASTER",
         "connections.py:ensure: ControlMaster=yes",
         "connections.py:ensure: master=True",
+        "transport.py:master: ControlMaster=yes",
     ]
 
 

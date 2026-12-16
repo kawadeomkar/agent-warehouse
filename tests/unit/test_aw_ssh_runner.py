@@ -2126,10 +2126,12 @@ SSH_BARE = {"lib/claude_vm/fleet/registry.py": 3, "lib/claude_vm/cli/status_inpu
 OWN_MASTERS = {
     "lib/claude_vm/control/job/main.py": "a job's unit on the control VM closes its own masters with ssh -O exit at its"
     " end, with no run of the engine's: no other job rides them (card L13, X4)",
+    "lib/claude_vm/control/client/transport.py": "a controller's client reaches the bridge's account on the controller,"
+    " never a machine, with its own fixed options, device key and pinned host key (card L21, N-13 section 1)",
 }
 # How many bare words each module of OWN_MASTERS holds, the program its reason names: a second is an ssh child the row
 # would let through unseen (review 470 L2).
-OWN_MASTERS_BARE = {"lib/claude_vm/control/job/main.py": 1}
+OWN_MASTERS_BARE = {"lib/claude_vm/control/job/main.py": 1, "lib/claude_vm/control/client/transport.py": 1}
 
 
 def test_a_child_named_ssh_is_started_only_in_ssh() -> None:

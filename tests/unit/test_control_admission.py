@@ -35,7 +35,7 @@ from claude_vm.schema.words import VERBS
 NOW = 1_000_000
 ME = os.getuid()
 PERSONS = ["cancel", "deploy", "destroy", "hello", "login", "logs", "release", "settings", "status"]
-FOLLOWS = sorted([*PERSONS, "health", "job.follow"])
+FOLLOWS = sorted([*PERSONS, "health", "job.cancel", "job.follow"])
 # The whole table, by role and device kind, over a registry of an operation for every verb of the table of verbs (each
 # its method named for its verb), scheduler.kick and health. (service, None) is the page. A Claude sign-in is started
 # by a computer, an agent or the page, and completed by a computer or the page alone (card L27).
@@ -45,9 +45,7 @@ TABLE = {
     ("bridge", "computer"): sorted([*FOLLOWS, "signin.complete", "signin.start"]),
     ("bridge", "agent"): sorted([*FOLLOWS, "signin.start"]),
     ("bridge", "editor"): ["hello"],
-    ("service", None): sorted(
-        [*PERSONS, "approval.approve", "approval.get", "health", "job.follow", "signin.complete", "signin.start"]
-    ),
+    ("service", None): sorted([*FOLLOWS, "approval.approve", "approval.get", "signin.complete", "signin.start"]),
 }
 BARRED = {
     "administrator": ["init"],

@@ -331,6 +331,18 @@ ROWS: tuple[Row, ...] = (
         removed_by="you: the file is yours, a second computer's way in and the fleet's backup",
         sources=(f"{FLEET}export.py",),
     ),
+    Row(
+        id="controller",
+        path="the state folder's `controller/ssh.errors`, in a controller's client's state folder",
+        what=(
+            "what `ssh` said last on its way to the controller, which a refusal quotes: the master's open rewrites it"
+            " and each session appends to it"
+        ),
+        writer="every verb at a client of a controller (control/client/transport.py)",
+        when="each verb asked of the controller, where the fleet's record names one",
+        removed_by="the next master's open",
+        sources=("lib/claude_vm/control/client/transport.py",),
+    ),
 )
 
 # What else the computer holds of a run's, which no row is: other programs' own folders.

@@ -38,6 +38,9 @@ END: Final = "job.ended"
 UNKNOWN: Final = "job.unknown"
 FOLLOWED: Final = "job.followed"
 FOLLOWS: Final = "job.follows_most"
+CANCEL: Final = "job.cancel"
+OVER: Final = "job.over"
+CANCELLING: Final = "cancelling"
 REQUEST_ID: Final = "request_id"
 VALIDATE_ONLY: Final = "validate_only"
 THEN: Final = "then"
@@ -116,6 +119,10 @@ class Starter(Protocol):
         this is false."""
         ...
 
+    async def cancel(self, job: str, by: str) -> bool:
+        """A stop asked of the job by by; whether it was sent."""
+        ...
+
 
 @dataclass(frozen=True)
 class Notice:
@@ -189,6 +196,14 @@ class Jobs:
             FOLLOWS: api.Error(api.LIVE, "as many jobs as a connection may follow at once"),
         }
         return api.Operation(FOLLOW, None, self._follow, refusals, own)
+
+    def canceller(self, cancel: Callable[[str, str], Awaitable[bool]]) -> api.Operation:
+        """job.cancel: a job the caller may follow, still open, set cancelling with its audit row, then asked to stop
+        by cancel (the starter's, given the job and who asked); job.unknown is the follower's code, registered beside
+        it."""
+        own = {"id": api.Own("value", functools.partial(patterns.full, "job_id"), True)}
+        refusals = {OVER: api.Error(api.LIVE, "a job that has ended")}
+        return api.Operation(CANCEL, None, functools.partial(self._cancel, cancel), refusals, own)
 
     async def state(self, job: str) -> str | None:
         """The job's state as its row holds it; None where there is no such job."""
@@ -364,6 +379,18 @@ class Jobs:
         notices.run(job, self._relay(job, after, notices))
         return {"id": job, "after": after}
 
+    async def _cancel(
+        self, cancel: Callable[[str, str], Awaitable[bool]], arguments: Mapping[str, object], caller: api.Caller
+    ) -> object:
+        job = arguments["id"]
+        if not isinstance(job, str):
+            raise api.Refused(UNKNOWN)
+        refused = await self.store.write(functools.partial(_cancelling, self.audit, job, caller))
+        if refused is not None:
+            raise api.Refused(refused)
+        by = caller.device or str(caller.role or names.Role.SERVICE)
+        return {"id": job, "state": CANCELLING, "sent": await cancel(job, by)}
+
     async def _relay(self, job: str, after: int, notices: api.Notices) -> None:
         try:
             async with contextlib.aclosing(self.follow(job, after)) as following:
@@ -529,6 +556,19 @@ def _followable(job: str, caller: api.Caller, connection: sqlite3.Connection) ->
     if asker is None:
         return "method.not_admitted"
     return UNKNOWN if row is None or asker[1] and row[0] != asker[0] else None
+
+
+def _cancelling(audit: Audit, job: str, caller: api.Caller, connection: sqlite3.Connection) -> str | None:
+    refused = _followable(job, caller, connection)
+    if refused is not None:
+        return refused
+    row = connection.execute("SELECT state FROM jobs WHERE id = ?", (job,)).fetchone()
+    if row is None or row[0] not in OPEN:
+        return OVER
+    connection.execute(f"UPDATE jobs SET state = ? WHERE id = ? AND {_IN_OPEN}", (CANCELLING, job, *OPEN))
+    device = _asker(caller, connection)[0]
+    audit(connection, Act(device, None if caller.role is None else str(caller.role), CANCEL, job, CANCELLING))
+    return None
 
 
 def _holders(locks: Locks, connection: sqlite3.Connection) -> list[str]:

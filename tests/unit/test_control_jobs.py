@@ -33,7 +33,7 @@ from claude_vm.runs import job as runs
 
 STEP = 0.01
 TEMPLATE = "template:pve"
-METHODS = frozenset({"hello", "deploy", "rebuild", jobs.FOLLOW})
+METHODS = frozenset({"hello", "deploy", "rebuild", jobs.FOLLOW, jobs.CANCEL})
 LAPTOP = api.Caller(METHODS, 1000, Role.BRIDGE, "laptop1")
 AGENT = api.Caller(METHODS, 1000, Role.BRIDGE, "agent1")
 STAGES = ["clone", "configure"]
@@ -59,6 +59,7 @@ class StandIn:
         self.units: dict[str, asyncio.Task[None]] = {}
         self.sent: dict[str, asyncio.Queue[tuple[str, bytes]]] = {}
         self.failing: set[str] = set()
+        self.cancelled: list[tuple[str, str]] = []
 
     async def start(self, job: str, folder: Path, method: str, arguments: Mapping[str, object]) -> None:
         self.started.append(job)
@@ -70,6 +71,10 @@ class StandIn:
             self.failing.discard(job)
             raise OSError("the unit's manager did not answer")
         return job in self.units and not self.units[job].done()
+
+    async def cancel(self, job: str, by: str) -> bool:
+        self.cancelled.append((job, by))
+        return True
 
     def append(self, job: str, *lines: bytes) -> None:
         for line in lines:
@@ -165,7 +170,8 @@ async def _service(
         made = jobs.Jobs(opened, unit, audit, folder, STEP, fault=fault)
         operations = (made.operation("deploy", "deploy", DEPLOY), made.operation("rebuild", None, REBUILD))
         try:
-            yield Service(opened, made, api.Api("3.1.0", (*operations, made.follower())), unit, folder, faults)
+            served = api.Api("3.1.0", (*operations, made.follower(), made.canceller(unit.cancel)))
+            yield Service(opened, made, served, unit, folder, faults)
         finally:
             await made.aclose()
 
@@ -744,3 +750,26 @@ async def test_a_relay_that_ends_for_any_cause_says_job_ended(tmp_path: Path, mo
     assert [_seq(line) for line in lines[:2]] == [1, 3]
     assert lines[2] == {"jsonrpc": "2.0", "method": jobs.END, "params": {"id": job, "state": "running"}}
     assert service.faults == [(job, "the follower failed")]
+
+
+@pytest.mark.anyio
+async def test_a_cancel_sets_an_open_job_cancelling_with_its_audit_row_and_asks_its_unit_to_stop(
+    tmp_path: Path,
+) -> None:
+    """job.cancel (card L21): what a client's first Ctrl-C sends. A job the caller may follow and still open is set
+    cancelling, audited, and its unit asked to stop by the device that asked; an ended job is job.over, a job of
+    another device's is job.unknown to an agent, as job.follow has it."""
+    async with _service(tmp_path) as service:
+        job = await service.started(names=["alpha"], request_id="r1")
+        assert _code(await service.ask(jobs.CANCEL, AGENT, id=job)) == jobs.UNKNOWN
+        assert _code(await service.ask(jobs.CANCEL, id="0123456789abcdef")) == jobs.UNKNOWN
+        reply = await service.ask(jobs.CANCEL, id=job)
+        assert reply == {"result": {"id": job, "state": "cancelling", "sent": True}}
+        assert service.unit.cancelled == [(job, "laptop1")]
+        assert await service.rows(f"SELECT state FROM jobs WHERE id = '{job}'") == [("cancelling",)]
+        audited = await service.rows(f"SELECT operation, outcome FROM audit WHERE job = '{job}' ORDER BY seq")
+        assert audited == [("deploy", "admitted"), (jobs.CANCEL, "cancelling")]
+        service.unit.end(job, "cancelled")
+        await service.until(job, "cancelled")
+        assert _code(await service.ask(jobs.CANCEL, id=job)) == jobs.OVER
+        assert service.unit.cancelled == [(job, "laptop1")]

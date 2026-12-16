@@ -24,6 +24,9 @@ the exit status it returns. Before that, in this order:
   locks every older form out of the fleet. A raise that cannot be written refuses the verb, naming fleet.json, never
   goes on without it: the run would write under the older numbers. install neither checks nor raises: it is the way
   to a newer program and back from a bad upgrade, which _Steps.formats holds against the record as it stands.
+- Where the record then names a controller, every verb but those AT_THE_COMPUTER is asked of it: CLIENT's function
+  (control/client/remote.py), loaded by name as a verb's handler is, is handed the home, the record, the run's words
+  and the values, and no handler of the verb's own runs here (§16.11).
 
 Then a run --detach asks for is started detached, the same program in a session of its own (runs/detached.py's
 start), which this process waits for only until it says it is under way, and the handler is never called here; and in
@@ -54,6 +57,7 @@ from claude_vm.schema.words import EXITS, PLACEHOLDER, Line, Verb, writes
 
 if TYPE_CHECKING:
     from claude_vm.fleet.paths import Home
+    from claude_vm.fleet.record import FleetRecord
 
 # The changing verbs that run before there is a fleet, each with why.
 BEFORE_A_FLEET = {
@@ -79,6 +83,13 @@ BY_OPTION = {
     ("init", "rekey"): "engine.rekey:rekey",
 }
 EMPTY = "error: {line} takes a value, and an empty one names nothing: nothing is run"
+# §16.11
+CLIENT = "control.client.remote:client"
+# §16.11
+AT_THE_COMPUTER = {
+    "init": "it makes the fleet and its hosts, in the command's own process at a computer in both modes",
+    "install": "it is the client's own half of an upgrade",
+}
 # §16.9
 NO_FLEET = {"help": "it reads the table alone"}
 # §16.9
@@ -157,13 +168,14 @@ def _fleet(
         print(f"aw drives the fleet in {home.root}, which fleet_home in {home.pointer} names", file=err)
 
 
-def _held(home: Home, verb: Verb) -> None:
+def _held(home: Home, verb: Verb) -> FleetRecord | None:
     """Refuse verb where the fleet's record numbers a store above what this program reads (record.KNOWN), or cannot be
-    read; else raise a lower record to this program's numbers (record.raised). Neither for a verb PAST_THE_RECORD."""
+    read; else raise a lower record to this program's numbers (record.raised): the record as it stands then. Neither
+    for a verb PAST_THE_RECORD, which gets None."""
     from claude_vm.fleet import record
 
     if verb.name in PAST_THE_RECORD:
-        return
+        return None
     try:
         found = record.read(home)
     except record.Refused as refused:
@@ -172,9 +184,16 @@ def _held(home: Home, verb: Verb) -> None:
     if refusal is not None:
         raise Refused(refusal)
     try:
-        record.raised(home)
+        return record.raised(home) or found
     except record.Refused as refused:
         raise Refused(str(refused)) from None
+
+
+def controlled(found: FleetRecord | None, verb: Verb) -> bool:
+    """Whether verb is asked of a controller: the record names one, and verb is not one AT_THE_COMPUTER."""
+    from claude_vm.fleet import record
+
+    return found is not None and found.controller != record.NONE and verb.name not in AT_THE_COMPUTER
 
 
 def started_from(program: str) -> None:
@@ -208,8 +227,10 @@ def dispatch(
     home = None if verb.name in NO_FLEET else _home(program_root, env)
     if home is not None and (verb.changes or writes(verb.name, values)):
         _fleet(home, program_root, verb, env, err or sys.stderr, say=not run.detached_run)
-    if home is not None:
-        _held(home, verb)
+    found = None if home is None else _held(home, verb)
+    if home is not None and found is not None and controlled(found, verb):
+        asked = _load(CLIENT)(home, found, verb, run, values, environ=env)
+        return EXITS["done"] if asked is None else asked
     if run.detach and not run.detached_run:
         from claude_vm.runs import detached
 

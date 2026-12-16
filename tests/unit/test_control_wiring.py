@@ -66,6 +66,7 @@ OPERATIONS = sorted(
         "health",
         "hello",
         jobs.FOLLOW,
+        jobs.CANCEL,
         schedule.KICK,
         approvals.GET,
         approvals.APPROVE,

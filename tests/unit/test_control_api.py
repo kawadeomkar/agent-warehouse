@@ -24,6 +24,8 @@ from pathlib import Path
 import pytest
 
 from claude_vm.control.service import api
+from claude_vm.schema import patterns
+from claude_vm.schema.words import VERBS, Option, fate
 
 SECRET = "zqcannedsecret"
 RELEASE = "3.1.0"
@@ -163,7 +165,7 @@ async def test_hello_says_the_release_the_schema_s_version_and_the_extensions() 
     assert reply == {
         "jsonrpc": "2.0",
         "id": "a-1",
-        "result": {"release": RELEASE, "schema": api.SCHEMA, "extensions": []},
+        "result": {"release": RELEASE, "schema": api.SCHEMA, "extensions": ["job.cancel"]},
     }
 
 
@@ -266,7 +268,7 @@ async def _serving(sock: socket.socket) -> asyncio.Server:
     return await api.serve(sock, _api(), _every)
 
 
-HELLO = {"release": RELEASE, "schema": api.SCHEMA, "extensions": []}
+HELLO = {"release": RELEASE, "schema": api.SCHEMA, "extensions": ["job.cancel"]}
 
 
 @pytest.mark.anyio
@@ -428,3 +430,46 @@ async def test_the_server_keeps_the_kernel_s_backlog_as_systemd_s_socket_unit_do
         sock.bind(str(Path(folder) / "s"))
         async with await _serving(sock):
             assert sock.backlog == socket.SOMAXCONN
+
+
+def _given(item: object) -> object:
+    """A value the check takes for an option or a verb's words: True, 1, or its pattern's example."""
+    kind = item.kind if isinstance(item, Option) else ("repeatable" if item.plural else "value")
+    if kind == "flag":
+        return True
+    if kind == "counted":
+        return 1
+    example = patterns.PATTERNS[item.pattern].examples[0] if item.pattern else "x"
+    return [example] if kind == "repeatable" else example
+
+
+@pytest.mark.anyio
+async def test_an_agent_never_gives_an_argument_its_tool_refuses_whatever_the_opt_in_says() -> None:
+    """Card L21 (review 522's M2): each argument an agent's tool refuses, of every verb, is refused at the API for a
+    device of kind agent, `--push` among them, while a person's call with it reaches the handler; held in this process
+    over the one dispatch."""
+    served = api.Api(RELEASE, tuple(api.Operation(verb, verb, _echo) for verb in VERBS))
+    person, agent = api.Caller(frozenset(VERBS)), api.Caller(frozenset(VERBS), agent=True)
+    refused = {verb: api.refused_to_agents(row) for verb, row in VERBS.items()}
+    assert "push" in refused["deploy"] and "adopt" in refused["deploy"] and "set" in refused["deploy"]
+    checked = set()
+    for verb, row in VERBS.items():
+        tools = row.tools if isinstance(row.tools, tuple) else ()
+        fields = {**{o.field: o for o in row.options}, **({row.words.field: row.words} if row.words else {})}
+        expected = {
+            name
+            for name, item in fields.items()
+            if not tools or any(fate(item.agent, tool).kind == "refused" for tool in tools)
+        }
+        assert refused[verb] >= expected, verb
+        named = {row.words.field: [patterns.PATTERNS["vm_name"].examples[0]]} if verb == "deploy" and row.words else {}
+        for name in sorted(refused[verb] & fields.keys()):
+            asked = api.Request(verb, {**named, name: _given(fields[name])})
+            reply = await served.dispatch(asked, person)
+            if "error" in reply:
+                continue
+            assert await served.dispatch(asked, agent) == {"error": served.error(f"{verb}.{name}:agent")}, (verb, name)
+            checked.add((verb, name))
+    assert {("deploy", "push"), ("deploy", "adopt"), ("deploy", "verbosity")} <= checked, checked
+    plain = await served.dispatch(api.Request("deploy", {"names": ["alpha"]}), agent)
+    assert plain == {"result": {"names": ["alpha"]}}

@@ -334,7 +334,12 @@ def parts(
     read = Unopened() if fleet is None else fleet
     keys = holder.Holder(opened, fault=_fault("key holder"))
     approving = approvals.Approvals(opened, trail.job, read.machines, name, fleet=read.approving)
-    made = jobs.Jobs(opened, units(grants), trail.job, folder, fault=_fault("jobs"), gate=approving.gate)
+    starting = units(grants)
+    made = jobs.Jobs(opened, starting, trail.job, folder, fault=_fault("jobs"), gate=approving.gate)
+
+    async def cancel(job_id: str, by: str) -> bool:
+        return await starting.cancel(job_id, by)
+
     scheduler = schedule.Scheduler(opened, keys.sealed, fault=_fault("schedule"))
     record = health.Health(opened, scheduler, keys.sealed, release, _no_backup)
     held = signins.Signins(opened, made, trail.job, read.machines, fault=_fault("signins"))
@@ -361,7 +366,14 @@ def parts(
     ungranted = sorted(set(made.plans) - set(granting()))
     if ungranted:
         raise Refused(f"No grant is given for {', '.join(ungranted)}, which an operation starts.")
-    operations = (made.follower(), scheduler.operation(), record.operation(), *kinds, *approving.operations(made))
+    operations = (
+        made.follower(),
+        made.canceller(cancel),
+        scheduler.operation(),
+        record.operation(),
+        *kinds,
+        *approving.operations(made),
+    )
     served = api.Api(release, operations, _fault("operation"), trail.refused)
     writer = keyfiles.Keyfiles(opened, send or keyfiles.written, read.editors, functools.partial(_left, trail))
     admitted = admission.Admission(served, opened, roles, writer, revoked=keys.revoked)

@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Final
 
 from claude_vm.control.names import Role
 from claude_vm.schema import check, rules
-from claude_vm.schema.words import VERBOSITY_MOST, VERBS, Option, Verb, Words
+from claude_vm.schema.words import VERBOSITY_MOST, VERBS, Option, Verb, Words, fate
 
 if TYPE_CHECKING:
     import asyncio
@@ -23,7 +23,7 @@ if TYPE_CHECKING:
 
 LINE_MOST: Final = 262_144
 SCHEMA: Final = 1
-EXTENSIONS: Final[tuple[str, ...]] = ()
+EXTENSIONS: Final[tuple[str, ...]] = ("job.cancel",)
 JSONRPC: Final = "2.0"
 HELLO: Final = "hello"
 ATTACH: Final = "bridge.attach"
@@ -126,13 +126,15 @@ class Notices:
 @dataclass(frozen=True)
 class Caller:
     """Who sent a request, as admission states it: the methods it is admitted to, the peer's uid and role where it came
-    on the socket, the device it is where one was stated, and its connection's notifications where it has one."""
+    on the socket, the device it is where one was stated, its connection's notifications where it has one, and whether
+    the device is an agent's, which no option an agent's tool refuses is taken from."""
 
     methods: frozenset[str]
     uid: int | None = None
     role: Role | None = None
     device: str | None = None
     notices: Notices | None = field(default=None, compare=False, repr=False)
+    agent: bool = False
 
 
 @dataclass(frozen=True)
@@ -229,7 +231,10 @@ class Api:
             if operation.method not in caller.methods:
                 await self.not_admitted(caller, operation.method)
                 return {"error": self.error("method.not_admitted")}
-            return {"result": await operation.handler(_decode(operation, request.params), caller)}
+            decoded = _decode(operation, request.params)
+            if caller.agent:
+                _agents(operation, decoded)
+            return {"result": await operation.handler(decoded, caller)}
         except Refused as refused:
             known = self.errors.get(refused.code)
             if known is not None and set(refused.facts) == set(known.facts):
@@ -434,7 +439,26 @@ def _arguments(operation: Operation) -> dict[str, Error]:
             codes[f"{method}.{name}:value"] = Error(ARGUMENTS, f"{name} is not a value {method} takes{_form(item)}")
     for code in row.rules:
         codes[f"{method}:{code}"] = Error(ARGUMENTS, f"the arguments break {method}'s rule {code}")
+    for name in sorted(refused_to_agents(row)):
+        codes[f"{method}.{name}:agent"] = Error(ARGUMENTS, f"{name} is not an agent's to give")
     return codes
+
+
+def refused_to_agents(row: Verb) -> frozenset[str]:
+    """The arguments of row an agent never gives: each its tool refuses, or every one where no tool runs the verb."""
+    tools = row.tools if isinstance(row.tools, tuple) else ()
+    fields = _fields(row)
+    return frozenset(
+        name for name, item in fields.items() if not tools or any(fate(item.agent, t).kind == "refused" for t in tools)
+    )
+
+
+def _agents(operation: Operation, decoded: Mapping[str, object]) -> None:
+    if operation.verb is None:
+        return
+    for name in sorted(refused_to_agents(VERBS[operation.verb])):
+        if decoded.get(name):
+            raise Refused(f"{operation.method}.{name}:agent")
 
 
 def _decode(operation: Operation, params: object) -> dict[str, object]:

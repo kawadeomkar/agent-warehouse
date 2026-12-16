@@ -67,9 +67,9 @@ from, to the page's set: every operation of a verb
 but the four kinds of thing the page may not call (what needs the administrator's credential, the first device's
 enrolment and an export's import, what carries a secret or a code, the computer's own features), written as data beside
 the table and refused by the one dispatch, so that a bug in the page's handling runs in the process that refuses it.
-The page holds no method of no verb but `hello`, `health`, `approval.get`, `approval.approve` and `job.follow` (its
-stream's, below), and the bridge's
-computers and agents `hello`, `health` and `job.follow`, so that no device of the bridge's, an agent least of all, ever
+The page holds no method of no verb but `hello`, `health`, `approval.get`, `approval.approve`, `job.follow` (its
+stream's, below) and `job.cancel`, and the bridge's
+computers and agents `hello`, `health`, `job.follow` and `job.cancel`, so that no device of the bridge's, an agent least of all, ever
 gives an approval: one
 that a person sends is put into their sets by the card that adds it, and a job's, root's and an enrolment's never are.
 Each refusal of admission is answered `method.not_admitted` and given to the API's audit. A revoke marks the device,
@@ -153,7 +153,31 @@ event once and in order, until the job has ended and every event before its end 
 the service's process, with no bounded wait over a socket, and a bridge's connection through `job.follow`, as notices
 (`job.event`, then `job.ended` however the relay ends), so a client that follows again from the last number it drew
 misses nothing and sees nothing twice. A connection follows a job once and a bounded number at once; a computer follows
-any job, an agent only the jobs its own device admitted (`tests/unit/test_control_jobs.py`).
+any job, an agent only the jobs its own device admitted (`tests/unit/test_control_jobs.py`). `job.cancel`, what a
+client's first Ctrl-C sends, admits a job as `job.follow` does, refuses one that has ended (`job.over`), sets the row
+`cancelling` with its audit row in one transaction and only then asks the job's unit to stop (the starter's `cancel`),
+naming the device that asked; `hello` lists it among the extensions, so a client one release older degrades by that
+list. A device of kind `agent` gives no argument its tool refuses (`--push`, `--adopt`, `--set`, `-v` and every other
+of `words.py`'s refusals, `api.refused_to_agents`), whatever the opt-in says: the one dispatch refuses it with
+`<method>.<argument>:agent` before any handler runs, the MCP's gate held again at the API
+(`tests/unit/test_control_api.py`).
+
+**The command line as a client.** Where the fleet's record names a controller, `cli/dispatch.py` hands every verb but
+`init` and `install` to `lib/claude_vm/control/client/remote.py`, loaded by name as a verb's handler is, so nothing of
+the base imports `control/` and the client takes none of the add-on's group's packages. The client's state folder,
+`controller/` in the fleet's state folder (`client/state.py`), names the controller, its address and this computer's
+device beside the device's key and the controller's pinned host key, the account's alone, or the verb is refused in one
+sentence. `client/transport.py` reaches the bridge's account by `ssh` with a fixed option list first on its line (no
+agent, the device's key alone, the pinned key under the controller's ID, no forwards, `ServerAliveInterval=15` and
+`ServerAliveCountMax=3`, since with the server's keepalives alone a client whose controller vanished waits for ever:
+X10), a master made sure of by `-O check` and opened once with `ControlPersist=60` in the shared control directory, and
+one session a call on the `api` channel whose first request is `hello`: a schema other than this release's is refused,
+naming both. A job's verb is asked as its method with a fresh `request_id`; `client/follow.py` follows it by sequence
+number, opening the connection again three times, backing off, from the last number drawn, and the first Ctrl-C sends
+`job.cancel` and keeps following, the second stops following and exits 130. The run exits as it would at a computer by
+the job's end (`succeeded` 0, `failed` and `lost` 2, `cancelled` 130, `declined` 1); `--detach` says the job and how to
+follow it; `cancel <job>` is `job.cancel` and `logs <job> --follow` is `job.follow`. Every other verb is refused at a
+client until the controller serves it (`tests/unit/test_control_client.py`).
 
 A job runs in a unit of its own: `lib/claude_vm/control/job/units.py` holds the job socket, which the service's account
 alone may open and which makes one instance of the job's template a connection, and the template, run as the job's

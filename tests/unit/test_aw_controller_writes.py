@@ -104,7 +104,7 @@ def test_every_row_says_where_what_who_when_and_what_takes_it_out() -> None:
     today += ["editor_records", "mcp", "sessions_dir"]
     assert ids[: len(today)] == today
     ours = ["fleet", "vault_key", "jobs", "computer", "logs", "locks", "run_dir", "settings_edit", "vault_edit"]
-    ours += ["control_dir", "releases", "launcher", "export"]
+    ours += ["control_dir", "releases", "launcher", "export", "controller"]
     assert ids[len(today) :] == ours
     assert controller_writes.ALSO
 

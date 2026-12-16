@@ -25,7 +25,7 @@ from claude_vm.control.service import api
 from claude_vm.control.service.api import ATTACH, HELLO, Caller, Operation
 from claude_vm.control.service.approvals import APPROVE, GET
 from claude_vm.control.service.health import HEALTH
-from claude_vm.control.service.jobs import FOLLOW
+from claude_vm.control.service.jobs import CANCEL, FOLLOW
 from claude_vm.control.service.schedule import KICK
 from claude_vm.control.service.signins import COMPLETE, START
 from claude_vm.schema.words import VERBS
@@ -88,17 +88,17 @@ ROLES: Final = MappingProxyType(
     {
         Role.ROOT: Methods(frozenset({HELLO, KICK})),
         Role.JOB: Methods(frozenset({HELLO})),
-        Role.BRIDGE: Methods(frozenset({HELLO, FOLLOW, HEALTH, START, COMPLETE}), persons=True),
+        Role.BRIDGE: Methods(frozenset({HELLO, FOLLOW, CANCEL, HEALTH, START, COMPLETE}), persons=True),
     }
 )
 KINDS: Final = MappingProxyType(
     {
-        Kind.COMPUTER: Methods(frozenset({HELLO, FOLLOW, HEALTH, START, COMPLETE}), persons=True),
-        Kind.AGENT: Methods(frozenset({HELLO, FOLLOW, HEALTH, START}), persons=True),
+        Kind.COMPUTER: Methods(frozenset({HELLO, FOLLOW, CANCEL, HEALTH, START, COMPLETE}), persons=True),
+        Kind.AGENT: Methods(frozenset({HELLO, FOLLOW, CANCEL, HEALTH, START}), persons=True),
         Kind.EDITOR: Methods(frozenset({HELLO})),
     }
 )
-PAGE: Final = Methods(frozenset({HELLO, HEALTH, GET, APPROVE, START, COMPLETE, FOLLOW}), persons=True)
+PAGE: Final = Methods(frozenset({HELLO, HEALTH, GET, APPROVE, START, COMPLETE, FOLLOW, CANCEL}), persons=True)
 
 Seat = tuple[Role, Kind | None]
 
@@ -255,7 +255,8 @@ class Admission:
             self.hold(device, connection)
             row = await self.store.read(functools.partial(_device, device))
             if row is not None and row[1] == stated.key and row[2] is None and not connection.is_closing():
-                return Caller(self.table[Role.BRIDGE, Kind(row[0])], uid, Role.BRIDGE, device)
+                kind = Kind(row[0])
+                return Caller(self.table[Role.BRIDGE, kind], uid, Role.BRIDGE, device, agent=kind is Kind.AGENT)
             self.drop(device, connection)
         await self.api.not_admitted(Caller(frozenset(), uid, Role.BRIDGE), ATTACH)
         return None
