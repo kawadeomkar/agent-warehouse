@@ -1259,8 +1259,8 @@ ADDED: tuple[Row, ...] = (
         "int",
         5,
         "common",
-        "How many VMs on a host agents' runs may have made and still have there: a deploy an agent asks for that "
-        "would make one more is refused, naming this setting. 0: no cap.",
+        "How many VMs on a host agents' runs may have made and still have there (with a control VM, across the "
+        "fleet): a deploy an agent asks for that would make one more is refused, naming this setting. 0: no cap.",
         least=0,
     ),
     # Proxmox and the VMs.

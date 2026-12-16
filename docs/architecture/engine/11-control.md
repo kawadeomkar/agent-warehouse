@@ -168,11 +168,14 @@ of `words.py`'s refusals, `api.refused_to_agents`), whatever the opt-in says: th
 in the transaction that writes the job, from the job rows, which record the device that asked: a `deploy` a device of
 kind `agent` asks that names a VM the fleet does not hold records those names on its row (`creates`), and is refused
 `agents.cap`, audited and with nothing started, where they and the names agents' rows record that the fleet still
-holds, or whose job is open, are more than the setting. A person's approval does not lift it, a person's own create is
-not counted, and a configure of a VM the fleet holds, a dry run and a repeat of an admitted request are not creates. The
-setting and the fleet's machines are read through the service's `Fleet` at the ask: until the controller's fleet is
-opened (L46) the setting is its default and every name an agent's deploy gives is counted as one it makes
-(`tests/unit/test_control_approvals.py`).
+holds, or whose job is open, are more than the setting: every host's VMs together, the fleet's cap. A listed create is
+held to it at the ask too, so none past it is put to a person, and again at its approval, which does not lift it; a
+person's own create is not counted, and a configure of a VM the fleet holds, a dry run and a repeat of an admitted
+request are not creates. A `deploy` of an agent's that may create (no `check`, `only` none or `provision`) and names no
+VM is refused `agents.unnamed` before the gate, in the words the MCP server refuses it with standalone: the default VM
+is never implied for an agent. The setting and the fleet's machines are read through the service's `Fleet` at the ask:
+until the controller's fleet is opened (L46) the setting is its default and every name an agent's deploy gives is
+counted as one it makes (`tests/unit/test_control_approvals.py`).
 
 **The command line as a client.** Where the fleet's record names a controller, `cli/dispatch.py` hands every verb but
 `init` and `install` to `lib/claude_vm/control/client/remote.py`, loaded by name as a verb's handler is, so nothing of
@@ -589,7 +592,7 @@ written, all of it in the one transaction; a job that is not admitted (`lock.hel
 stored and the approval stays pending under its new nonce. The job is given what the person approved: its `inputs.json`
 holds the approval's ID and the machines approved, by name, identity and VMID, beside the stored arguments, and an
 approved `vm.destroy` runs confirmed, the approved names its `confirm`; the identity and VMID are written for the job to
-hold each machine to, a check no code makes yet (L21a's, whose `destroy` job reads them). The device that asked
+hold each machine to, a check no code makes yet (L21c's, whose `destroy` job reads them). The device that asked
 reads its own approval by its ID with `approval.read`, an ordinary argument and no audit row: while it waits, its
 operation, digest, page and expiry; once given, `approved` with the job and its state; an ID never made, expired
 unsigned or another device's alike `approval.unknown`, which says nothing of which (an agent polls with it, as X22's

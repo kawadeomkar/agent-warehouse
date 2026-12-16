@@ -939,10 +939,10 @@ async def test_an_agent_s_creates_past_agents_vm_cap_are_refused_at_admission_fr
     tmp_path: Path,
 ) -> None:
     """The cap counts, from the job rows, the VMs agents' devices asked to make that the fleet still holds or whose job
-    is open; a create past it is refused agents.cap, audited, and nothing started, an approved one too; a configure of
-    a VM the fleet holds, a person's create and a repeat are not; a VM gone or a failed job's lowers the count; with
-    the fleet unread every name an agent's deploy gives is one it makes; 0 is no cap."""
-    held: list[frozenset[str] | None] = [frozenset({"alpha", "beta"})]
+    is open, names alike but for - and _; a create past it is refused agents.cap, audited, nothing started, a listed one
+    at the ask and at its approval; a held VM's configure, a person's create and a repeat are not; a VM gone or a failed
+    job's lowers the count; unread, every name counts; 0 is no cap; an agent's nameless create is refused before all."""
+    held: list[frozenset[str] | None] = [frozenset({"alpha", "beta", "my-vm"})]
     most = [2]
 
     async def capped() -> int:
@@ -955,8 +955,8 @@ async def test_an_agent_s_creates_past_agents_vm_cap_are_refused_at_admission_fr
         soft = Soft()
         await _enrolled(service, soft)
 
-        async def create(request: str, *names: str, caller: api.Caller = AGENT_SEAT) -> object:
-            return _code(await service.ask("deploy", caller, request_id=request, names=list(names)))
+        async def create(request: str, *names: str, caller: api.Caller = AGENT_SEAT, **more: object) -> object:
+            return _code(await service.ask("deploy", caller, request_id=request, names=list(names), **more))
 
         said = [
             await create("a1", "gamma"),
@@ -964,16 +964,21 @@ async def test_an_agent_s_creates_past_agents_vm_cap_are_refused_at_admission_fr
             await create("a3", "epsilon"),
             await create("a1", "gamma"),
             await create("a4", "alpha"),
+            await create("a9", "my_vm"),
             await create("p1", "zeta", caller=LAPTOP),
+            await create("u1"),
+            await create("u2", only="provision"),
+            await create("p0", caller=LAPTOP),
         ]
         started = len(service.unit.started)
         held[0] = frozenset({"alpha", "beta", "gamma"})
         await service.write("UPDATE jobs SET state = 'failed' WHERE request_id = 'a2'")
+        listed = _facts(await service.ask("deploy", AGENT_SEAT, request_id="a6", names=["eta"], start=True))
         said.append(await create("a5", "epsilon"))
         held[0] = frozenset({"alpha", "beta", "gamma", "epsilon"})
-        listed = _facts(await service.ask("deploy", AGENT_SEAT, request_id="a6", names=["eta"], start=True))
         waiting = str(listed["approval"])
         said.append(_code(await _approve(service, waiting, soft.asserted(await _challenge(service, waiting), 0))))
+        said.append(await create("a10", "kappa", start=True))
         person = _facts(await service.ask("deploy", LAPTOP, request_id="p2", names=["iota"], start=True))
         waiting = str(person["approval"])
         said.append(_code(await _approve(service, waiting, soft.asserted(await _challenge(service, waiting), 0))))
@@ -982,7 +987,28 @@ async def test_an_agent_s_creates_past_agents_vm_cap_are_refused_at_admission_fr
         most[0] = 0
         said.append(await create("a8", "theta"))
         acts = await service.rows("SELECT outcome FROM audit WHERE outcome = ?", jobs.CAP)
+        asked = await service.rows("SELECT count(*) FROM approvals")
         made = await service.rows("SELECT request_id, creates FROM jobs WHERE creates IS NOT NULL ORDER BY request_id")
-    assert said == [None, None, jobs.CAP, None, None, None, None, jobs.CAP, None, jobs.CAP, None]
-    assert started == 4 and len(acts) == 3
+    assert said[:10] == [None, None, jobs.CAP, None, None, None, None, jobs.UNNAMED, jobs.UNNAMED, None]
+    assert said[10:] == [None, jobs.CAP, jobs.CAP, None, jobs.CAP, None]
+    assert started == 6 and len(acts) == 4 and asked == [(2,)]
     assert made == [("a1", '["gamma"]'), ("a2", '["delta"]'), ("a5", '["epsilon"]'), ("a8", '["theta"]')]
+
+
+@pytest.mark.anyio
+async def test_two_agent_creates_asked_at_once_at_cap_1_admit_one(tmp_path: Path) -> None:
+    """The count is read in the transaction that writes the job (review 542's F1): two creates at once, one admitted."""
+
+    async def one() -> int:
+        return 1
+
+    async def holds() -> frozenset[str] | None:
+        return frozenset()
+
+    async with _service(tmp_path, cap=jobs.Cap(one, holds)) as service:
+        both = await asyncio.gather(
+            service.ask("deploy", AGENT_SEAT, request_id="a1", names=["gamma"]),
+            service.ask("deploy", AGENT_SEAT, request_id="a2", names=["delta"]),
+        )
+        made = await service.rows("SELECT creates FROM jobs WHERE creates IS NOT NULL")
+    assert sorted(str(_code(each)) for each in both) == ["None", jobs.CAP] and len(made) == 1

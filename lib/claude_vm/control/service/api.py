@@ -78,6 +78,12 @@ ERRORS: Final[Mapping[str, Error]] = {
         "the VMs agents' devices made and still have, with those this request makes, pass agents_vm_cap: nothing was"
         " started, and a person may raise it at a terminal or destroy one of them; no agent may change it",
     ),
+    "agents.unnamed": Error(
+        ARGUMENTS,
+        "deploy creates the VMs named, and none were: name them. The default VM is never implied for an agent's device:"
+        " at a terminal, aw deploy makes it. Without names, only='configure' or 'ssh-config' and check reach every VM"
+        " this project created, and only='template' builds the template",
+    ),
     "store.sealed": Error(SEALED, "the store is sealed"),
     "internal": Error(INTERNAL, "the service failed to answer"),
 }

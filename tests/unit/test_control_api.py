@@ -334,6 +334,7 @@ CLASSES = {
     "request.reused": api.LIVE,
     "approval.required": api.APPROVAL,
     "agents.cap": api.LIVE,
+    "agents.unnamed": api.ARGUMENTS,
     "store.sealed": api.SEALED,
     "internal": api.INTERNAL,
 }

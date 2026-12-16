@@ -346,10 +346,10 @@ def parts(
     approving = approvals.Approvals(opened, trail.job, read.machines, name, fleet=read.approving)
     starting = units(grants)
 
-    async def held() -> frozenset[str] | None:
+    async def fleet_machines() -> frozenset[str] | None:
         return (await read.approving()).machines
 
-    capping = jobs.Cap(read.agents_cap, held)
+    capping = jobs.Cap(read.agents_cap, fleet_machines)
     made = jobs.Jobs(opened, starting, trail.job, folder, fault=_fault("jobs"), gate=approving.gate, cap=capping)
 
     async def cancel(job_id: str, by: str) -> bool:

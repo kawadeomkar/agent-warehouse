@@ -183,6 +183,17 @@ def test_a_master_s_socket_is_one_key_s_alone(tmp_path: Path) -> None:
     assert transport.socket(_controller(tmp_path / "none"), cp) is None
 
 
+def test_an_agent_s_device_takes_its_own_master_never_the_computer_s(tmp_path: Path) -> None:
+    """Review 540's M1, for L30: the agent's device and the computer's reach one controller at one address, each from
+    its own state folder with its own key, and get two masters: an agent's request never reaches it as the computer."""
+    cp = Path("/tmp/cp")
+    computer = _keyed(tmp_path / "fleet" / "controller")
+    agent = _keyed(tmp_path / "agent" / "controller", b"the agent's key\n", device="agent1")
+    assert (agent.controller, agent.address) == (computer.controller, computer.address)
+    sockets = {transport.socket(computer, cp), transport.socket(agent, cp)}
+    assert None not in sockets and len(sockets) == 2
+
+
 # ---------------------------------------------------------------- the state folder ----
 
 

@@ -60,7 +60,9 @@ STATES: Final = (*OPEN, *ENDED)
 _IN_OPEN: Final = f"state IN ({', '.join('?' * len(OPEN))})"
 _REPEAT: Final = "SELECT id, kind, arguments, state FROM jobs WHERE coalesce(device, 0) = ? AND request_id = ?"
 CAP: Final = "agents.cap"
+UNNAMED: Final = "agents.unnamed"
 CREATES: Final = frozenset({"deploy"})
+DEFAULTED: Final = frozenset({None, "", "provision"})
 AGENT: Final = "agent"
 
 
@@ -371,13 +373,20 @@ class Jobs:
         request = arguments.get(REQUEST_ID)
         if not isinstance(request, str):
             raise api.Refused(f"{method}.{REQUEST_ID}:type")
+        if caller.agent and verb in CREATES and own.get("check") is not True and own.get("only") in DEFAULTED:
+            if not own.get("names"):
+                raise api.Refused(UNNAMED)
+        capped = await self.capping(method, own) if caller.agent else None
+        if capped is not None and self.gate is not None:
+            over = await self.store.write(functools.partial(_over, self.audit, method, request, caller, capped))
+            if over is not None:
+                raise api.Refused(over.code, **over.facts)
         if self.gate is not None:
             answered = await self.gate(method, verb, given, request, caller)
             if answered is not None:
                 return self.followed(answered, given, caller)
         job = secrets.token_hex(runs.ID_HEX // 2)
         said = json.dumps(own, sort_keys=True, separators=(",", ":"))
-        capped = await self.capping(method, own) if caller.agent else None
         admit = functools.partial(_admit, self.audit, job, method, said, request, locks, caller, self.clock())
         admit = functools.partial(admit, capped=capped)
         taken = await self.store.write(admit)
@@ -642,6 +651,30 @@ def _agents_made(held: frozenset[str] | None, connection: sqlite3.Connection) ->
     return made
 
 
+def _creates(capped: Capped | None, device: int | None, connection: sqlite3.Connection) -> list[str] | None:
+    """The names capped makes, recorded on device's job: none where device is no agent's; None past the cap."""
+    kind = None if device is None else connection.execute("SELECT kind FROM devices WHERE id = ?", (device,)).fetchone()
+    if capped is None or kind != (AGENT,):
+        return []
+    creates = sorted({name for name in capped.names if capped.held is None or name not in capped.held})
+    if capped.most and creates and len(_agents_made(capped.held, connection) | set(creates)) > capped.most:
+        return None
+    return creates
+
+
+def _over(
+    audit: Audit, method: str, request: str, caller: api.Caller, capped: Capped, connection: sqlite3.Connection
+) -> _Refusal | None:
+    """The cap held at the ask, before an approval is written: agents.cap, audited, where a new request passes it."""
+    device, admitted = _asker(caller, connection)
+    if not admitted or connection.execute(_REPEAT, (device or 0, request)).fetchone() is not None:
+        return None
+    if _creates(capped, device, connection) is not None:
+        return None
+    audit(connection, Act(device, None if caller.role is None else str(caller.role), method, None, CAP))
+    return _Refusal(CAP, {})
+
+
 def _admit(
     audit: Audit,
     job: str,
@@ -667,12 +700,9 @@ def _admit(
     made = connection.execute(_REPEAT, (device or 0, request)).fetchone()
     if made is not None:
         return _Taken(made[0], made[3], False) if made[1:3] == (method, arguments) else refused("request.reused")
-    creates: list[str] = []
-    kind = None if device is None else connection.execute("SELECT kind FROM devices WHERE id = ?", (device,)).fetchone()
-    if capped is not None and kind == (AGENT,):
-        creates = sorted({name for name in capped.names if capped.held is None or name not in capped.held})
-        if capped.most and creates and len(_agents_made(capped.held, connection) | set(creates)) > capped.most:
-            return refused(CAP)
+    creates = _creates(capped, device, connection)
+    if creates is None:
+        return refused(CAP)
     held = _holders(locks, connection)
     if held:
         return refused("lock.held", holder=held[0])
