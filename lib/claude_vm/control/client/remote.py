@@ -207,18 +207,19 @@ def asked(
 
 
 def collected(controller: state.Controller, control_dir: Path, saved: list[Mapping[str, object]], err: IO[str]) -> None:
-    """Each save a destroy's job said, collected into destroy_sessions_dir's default (control/client/saves.py)."""
-    import os
-
+    """Each save a destroy's job said, collected into this computer's destroy_sessions_dir (control/client/saves.py); a
+    Ctrl-C stops it, those not yet collected left waiting."""
     from claude_vm.control.client import saves
-    from claude_vm.engine import destroy
 
     try:
-        root = destroy.sessions_root(destroy.PROGRAM_ROOT, os.environ)
+        root = saves.root()
     except ValueError as error:
         print(f"error: {error}: the saves wait on the controller", file=err)
         return
-    saves.after(controller, control_dir, saved, root, err=err)
+    try:
+        saves.after(controller, control_dir, saved, root, err=err)
+    except KeyboardInterrupt:
+        print(saves.STOPPED, file=err)
 
 
 class Unknown(Exception):

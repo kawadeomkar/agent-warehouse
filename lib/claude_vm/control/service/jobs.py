@@ -269,12 +269,15 @@ class Jobs:
 
     async def settle(self, job: str) -> str | None:
         """None while the job's unit lives; once it is gone, the job closed, its lock rows with it, in the state its
-        exit record says, lost where it has none: that state."""
+        exit record says, lost where it has none, and a sealed save it left with no record removed: that state."""
         import asyncio
 
         if await self.starter.alive(job):
             return None
+        from claude_vm.control.service import saves
+
         ended = await asyncio.to_thread(_exit, self.folder / job) or LOST
+        await asyncio.to_thread(saves.unrecorded, self.folder / job)
         await self.store.write(functools.partial(_close, self.audit, job, ended, self.clock()))
         return ended
 

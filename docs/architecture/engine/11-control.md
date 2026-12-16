@@ -336,15 +336,19 @@ piped through age to the recipients into `save-<n>.age` in the job's folder (`Co
 group), its record `save-<n>.json` beside it and a `job.saved` event naming the save `<job>-<n>`, its size and digest
 (`control/job/verbs.py`'s `Saves`). A save that fails drops its file and keeps the VM, as at a computer; a sealed save
 holds 4G of files at most (`export.MOST_BYTES`), so a controller's `destroy_sessions_max_size` past it is refused
-before anything is deleted. The service (`control/service/saves.py`) lists the saves waiting (`save.list`), sends one
-down the bridge's `bulk` channel, which a computer alone is admitted to, as a line of its name, size and SHA-256 and
-then its bytes, and removes one (`save.collected`) only for the SHA-256 of what it seals, which a computer knows only by
-opening it. At the client (`control/client/saves.py`) a destroy collects each save its job said where the state folder
-holds the key (`saves_key`), into `destroy_sessions_dir`'s default: fetched into a file of its own, refused past the
+before anything is deleted; a sealed file a job ended mid-save left with no record is removed when its job is
+settled. The service (`control/service/saves.py`) lists the saves waiting (`save.list`), sends one down the bridge's
+`bulk` channel, which a computer alone is admitted to, as a line of its name, size and SHA-256 and then its bytes, and
+removes one (`save.collected`) only for the SHA-256 of what it seals, which a computer knows only by opening it; a send,
+a removal or its refusal, and the recipients kept are each one audit row. At the client (`control/client/saves.py`) a
+destroy collects each save its job said where the state folder holds the key (`saves_key`, age's identity file of one
+key: `key_of`), into this computer's own `destroy_sessions_dir` (`root`, held as a destroy at a computer holds it): a
+save's name held to the service's form before a path is made of it, fetched into a file of its own, refused past the
 most a sealed save of 4G may be or for a digest that differs, opened, and unpacked by `export.unseal` with the base's
 bounded unpacker into `<vm>-<time>/` with `sessions.json`, and then removed on the controller. A device without the
-key says each save waits; `sync` at the computer that holds it collects every save waiting, the word `control sync`
-wired with the `control` command's words (`tests/unit/test_control_saves.py`).
+key says each save waits, and a key there but unreadable says so; `sync` at the computer that holds it collects every
+save waiting, the word `control sync` wired with the `control` command's words, into the same `root`
+(`tests/unit/test_control_saves.py`).
 
 **`control`'s later words at a client.** `remote.py` hands `control` to `client/control.py`, one word at a time; the
 verb's row (`schema/words.py`, with the fleet's lock) gives `unlock` and the fields `add_device`, `update` and `reboot`,

@@ -343,7 +343,6 @@ def _saving(
             f"destroy_sessions_max_size is the most one VM's saved sessions may hold, a size such as 4G or 500M, not"
             f" {one_line(str(size), 60)!r}: nothing was deleted"
         )
-    folder = str(settings["destroy_sessions_dir"].value or "")
     from ..guest import export
 
     if sealed and most > export.MOST_BYTES:
@@ -351,14 +350,19 @@ def _saving(
             f"destroy_sessions_max_size at a controller is {export.MOST_BYTES >> 30}G at most, the most a computer"
             f" collects of a sealed save, not {one_line(str(size), 60)!r}: nothing was deleted"
         )
-    if sealed:
-        return None, most
+    return (None if sealed else sessions_dir(settings, environ, ": nothing was deleted")), most
+
+
+def sessions_dir(settings: Mapping[str, overrides.Value], environ: Mapping[str, str], then: str = "") -> Path:
+    """destroy_sessions_dir's folder on this computer: absolute (its ~ made the home, by the settings' type), else its
+    default (sessions_root); ValueError, its sentence ending in then, for a relative one."""
+    folder = str(settings["destroy_sessions_dir"].value or "")
     if folder and not os.path.isabs(folder):
         raise ValueError(
             f"destroy_sessions_dir is a folder on this computer and must be an absolute path (or start with ~), not"
-            f" {one_line(folder, 200)!r}: nothing was deleted"
+            f" {one_line(folder, 200)!r}{then}"
         )
-    return (Path(folder) if folder else sessions_root(PROGRAM_ROOT, environ)), most
+    return Path(folder) if folder else sessions_root(PROGRAM_ROOT, environ)
 
 
 def chosen_of(values: Mapping[str, object], settings: Mapping[str, overrides.Value]) -> tuple[str, ...]:
