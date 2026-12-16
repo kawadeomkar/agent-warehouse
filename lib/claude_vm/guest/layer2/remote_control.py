@@ -96,6 +96,12 @@ STAY_UP = 20.0
 CLAUDE_JSON = ".claude.json"
 QUICK = runner.Limits(seconds=30.0, silent=None)
 SHOWN = ("LoadState", "ActiveState", "SubState", "UnitFileState", "ExecMainPID", "NRestarts")
+BUS_SAID = "Failed to connect to bus"
+NO_BUS = (
+    "systemd's state of {unit} could not be read on the machine: systemctl, run as its account, asks systemd over the"
+    " system's D-Bus, and no D-Bus answers there ({said}). A minimal system can lack one: install the dbus package on"
+    " it, or set claude_code_remote_control to false for it, which leaves Remote Control off"
+)
 # A line that is a form, never the command to run (engine/report.py's, which guest/ cannot import).
 PLACEHOLDER = re.compile(r"(?<!\S)<[a-z][a-z0-9_-]*>")
 
@@ -236,6 +242,14 @@ def _failure(result: runner.Result) -> str:
     return claude_settings._failure(result)
 
 
+def unread(unit: str, result: runner.Result) -> str:
+    """Why systemd's state of unit was not read on the machine, result systemctl's: where it found no D-Bus to ask
+    (BUS_SAID), NO_BUS, which names the package that brings one and the setting that turns the step off (X23)."""
+    if isinstance(result, runner.Done) and BUS_SAID in result.said:
+        return NO_BUS.format(unit=unit, said=text.one_line(result.said, 200))
+    return f"systemd's state of {unit} could not be read on the machine: {_failure(result)}"
+
+
 def _bytes(result: runner.Result, what: str) -> str | None:
     lines = list(result.lines) if isinstance(result, runner.Done) and result.status == 0 else []
     if lines == ["absent"]:
@@ -344,7 +358,7 @@ class RemoteControl:
         content = _bytes(await ctx.run(_sh(CAT, path), limits=QUICK), path)
         result = await ctx.run(["systemctl", "show", unit, f"--property={','.join(SHOWN)}"], limits=QUICK)
         if not (isinstance(result, runner.Done) and result.status == 0):
-            raise Failed(f"systemd's state of {unit} could not be read on the machine: {_failure(result)}")
+            raise Failed(unread(unit, result))
         shown = {}
         for said in result.lines:
             key, equals, value = said.partition("=")

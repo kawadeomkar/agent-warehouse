@@ -948,14 +948,15 @@ def key_changed(said: str) -> bool:
     return isinstance(said, str) and _KEY_CHANGED.search(said) is not None
 
 
-def ended_at_once(name: str, address: str, why: str, held: tuple[Path | str, str] | None = None) -> str:
+def ended_at_once(name: str, address: str, why: str, held: tuple[Path | str, str] | None = None, way: str = "") -> str:
     """The sentence for a login to a machine that answered and that no wait changes: its key refused (key_refused), no
     signature from the person's agent (route.unsigned), or, where held names the known-hosts file and the identity it
-    was checked under, its host key changed (key_changed, hostkeys.met's sentence); "" for any other."""
+    was checked under, its host key changed (key_changed, hostkeys.met's sentence, a listed machine's way given);
+    "" for any other."""
     if held is not None and key_changed(why):
         from claude_vm.ssh import hostkeys
 
-        return f"{name} at {address}: {hostkeys.met(*held, why)}"
+        return f"{name} at {address}: {hostkeys.met(*held, why, way)}"
     if route.unsigned(why):
         return NOT_SIGNED.format(at=f"{name} at {address}", why=why)
     return KEY_NOT_TAKEN.format(name=name, address=address) if key_refused(why) else ""

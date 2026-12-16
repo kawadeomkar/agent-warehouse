@@ -451,6 +451,19 @@ def test_a_listed_machine_s_key_is_replaced_only_where_the_file_holds_the_keys_s
     assert product.read_bytes() == before
 
 
+def test_replace_reads_the_file_as_ssh_does_and_writes_every_other_line_back_byte_for_byte(tmp_path) -> None:
+    # Review 498's L2: ssh reads a known-hosts file as bytes split at a newline alone, so a byte that is no UTF-8, a
+    # form feed or a carriage return is part of its own line, which is written back as it was read; neither ever
+    # makes a line of the identity's out of another name's.
+    product = _product(tmp_path)
+    product.parent.mkdir()
+    others = b"# caf\xe9\n" + f"foo\x0c{LISTED} {ONE.text}\nbaz\r{LISTED} {ONE.text}\nbar {RSA.text}\r\n".encode()
+    product.write_bytes(others + f"{LISTED} {ONE.text}\n".encode())
+    assert hostkeys.kept(product, LISTED) == (ONE,)
+    assert hostkeys.replace(product, LISTED, (ONE,), TWO, _state()) is True
+    assert product.read_bytes() == others + f"{LISTED} {TWO.text}\n".encode()
+
+
 # ---------------------------------------------------------------- a first use ----
 
 
@@ -689,8 +702,9 @@ def test_keys_in_reads_a_name_as_ssh_looks_a_host_up_lowercased_and_files_nothin
     # capitals is found in the person's own file as ssh finds it.
     text = f"pi.local {ONE.text}\n{_hashed('pi.local')} {RSA.text}\n[pi.local]:2222 {TWO.text}\n"
     text += f"@revoked pi.local {P256.text}\n"
-    assert hostkeys.keys_in(text, "Pi.Local") == (ONE, RSA)
-    assert hostkeys.keys_in(text, "[PI.local]:2222") == (TWO,) and hostkeys.keys_in(text, "nas.local") == ()
+    data = text.encode()
+    assert hostkeys.keys_in(data, "Pi.Local") == (ONE, RSA)
+    assert hostkeys.keys_in(data, "[PI.local]:2222") == (TWO,) and hostkeys.keys_in(data, "nas.local") == ()
 
 
 def test_a_fingerprint_is_sha256_of_the_key_s_blob_as_ssh_shows_one() -> None:

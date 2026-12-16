@@ -667,7 +667,14 @@ J19). Where one host is read, a machine whose name
 its pool lists is `machines.yml`'s refusal, `fleet/machines.py`'s `load` asked with the members' names as every verb
 asks it, said as one unread line for `machines` in place of them all; with several hosts the machines' own read holds
 them to no host's pool. One whose key this computer has not filed is never dialled, and says so with its `deploy
-<machine>` line. Where no Proxmox host is read (the reader's `reads_proxmox` false: `status_pool.Hostless`, from
+<machine>` line and what that deploy does (refusal `unkeyed`, `MACHINE_LINES`' line, never cut as the hop's words
+are): it files the key from the fleet's vault, asking nothing, where the vault keeps it, else at a terminal alone, on a
+`y` to its fingerprint, and asks before it adopts an unmarked machine (card J8a). A changed key's way
+is that deploy at a terminal, which replaces the key here and in the vault on a `y` to both, never a hand edit of this
+computer's line. Status's own probe refuses a Python older than the helper's floor as the helper's script does
+(`reach.probe_script` carries `bundle.FLOOR_REFUSAL`, read back by `remote.below`), so a machine below it is one unread
+line, `floor`'s, naming the system it needs, and no line advises a run the floor refuses (X23 case 10). Where no
+Proxmox host is read (the reader's `reads_proxmox` false: `status_pool.Hostless`, from
 `status_inputs.hostless`, with no host, no vault and no password) they are read alone: a fleet with no host folder, a
 run whose every name is a listed machine's, and, with several hosts, the machines' own read, one child more named as
 their host is (`machines`, `--emit --host machines`) beside each host's, whose own reads list none, so that each is read
@@ -677,7 +684,7 @@ with one machine added, aw's own with none listed but for the machine's row, a m
 options first and no password though the vault holds one, beside one never dialled; one read with Proxmox's listing
 refused, and none where the pool lists its name; two hosts and one machine read once; no request to the fake where no
 host is read, exit 0, or 2 where a machine is unread, and nothing written but the status cache; and each of a machine's
-own lines.
+own lines, the floor's among them.
 
 **The agents' tools: `cli/mcp_backend.py`.** The backend of the agents' server
 ([§7.12](../custom-code.md#712-libclaude_vmmcp--the-agents-servers-parts)), whose 2.x backend over the recipes K27

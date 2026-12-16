@@ -18,6 +18,7 @@ import json
 import os
 import shutil
 import struct
+import sys
 import time
 from pathlib import Path
 
@@ -37,8 +38,8 @@ from claude_vm.guest import keys as guest_keys
 from claude_vm.runs import children
 from claude_vm.secret import Secret
 from claude_vm.ssh import runner
+from claude_vm.status import found, model, reach
 from claude_vm.status import hosts as status_hosts
-from claude_vm.status import model
 from claude_vm.tui import status as view
 
 # The VMs' password, put in the vault where a test asks that a machine never be handed it.
@@ -213,6 +214,10 @@ def test_a_machine_is_read_by_the_probe_under_its_identity_and_one_not_keyed_is_
     assert nas.calls() == [] and rows["nas"]["state"] == "unknown"
     [said] = [item for item in report["attention"] if item["vm"] == "nas"]
     assert said["level"] == "unread" and "no host key of nas is filed here" in said["text"], said
+    # Review 493's F5: what the next deploy asks, since a run with no terminal or an agent's never dials it.
+    way = "the line beside this files it: unasked from the fleet's vault where that keeps it, else at a terminal alone"
+    assert f"so its SSH sections are not read; {way}, which shows its key's fingerprint" in said["text"], said
+    assert said["text"].endswith("and asks before it adopts nas where no marker names this fleet"), said
     assert said["command"].endswith("deploy nas"), said
     fingerprint = guest_keys.parsed(stray).fingerprint
     keys = read["ssh"]["keys"]
@@ -461,6 +466,29 @@ def test_a_machine_s_keys_lines_name_its_configure_as_a_vm_s_do() -> None:
     assert "--only configure --remove-key <fingerprint>" in named["text"], named
 
 
+def test_a_machine_whose_python_is_older_than_the_helper_s_floor_is_said_so_and_advised_no_run(monkeypatch) -> None:
+    """X23 case 10 (card J8a): status's own probe refuses a Python older than the helper's floor, as the helper's
+    script does, so status says the floor's line where it advised a deploy the floor then refuses. One child: this
+    Python, told it is 3.9.2 before the probe's bootstrap runs."""
+    told = f"import sys; sys.version_info = (3, 9, 2, 'final', 0); {reach.BOOTSTRAP}"
+    argv = [sys.executable, "-I", "-B", "-c", told]
+    monkeypatch.setattr(reach, "command", lambda *_, **__: argv)
+    read = reach.read({"become": False}, {}, lambda _: None, lambda: None)
+    assert read == {
+        "unreachable": True,
+        "refusal": "floor",
+        "msg": "its Python is 3.9.2, older than the helper's floor, Python 3.10",
+    }, read
+    ssh = found.ssh_found(read, {}, "pi", "", ["system"], False)
+    report = {"localhost": {"fleet": {"settings": AW_SETTINGS, "vms": [_row(port=2222)]}}, "pi": {"ssh": ssh}}
+    [said] = model.status_report(report, commands=model.LINE_LIMIT)["attention"]
+    assert said["level"] == "unread" and said["text"] == (
+        "not read: its Python is 3.9.2, older than the helper's floor, Python 3.10, which every run of aw's on it"
+        " needs, so none reads or configures it"
+    ), said
+    assert said["command"] == "install a system on pi whose python3 is 3.10 or later", said
+
+
 def test_a_machine_s_changed_key_and_remote_control_lines_are_its_own() -> None:
     """A host key that differs names no rename, configure or VM; Remote Control down names its port and account."""
     settings = AW_SETTINGS
@@ -471,8 +499,9 @@ def test_a_machine_s_changed_key_and_remote_control_lines_are_its_own() -> None:
     }
     [changed] = [item for item in model.status_report(found, commands=model.LINE_LIMIT)["attention"]]
     assert "pi's system was installed again or its host keys made anew" in changed["text"], changed
-    forget = "put the new one in place of the old on the line that begins agent-warehouse-machine-pi in /k"
-    assert changed["command"] == f"find out which first. If pi's host keys are new: {forget}", changed
+    # Review 498's L1: deploy at a terminal is the one road, which replaces the key in the fleet's vault too.
+    way = "run aw deploy pi at a terminal, which shows both keys and, on your y, puts the new one in place of the old"
+    assert changed["command"] == f"find out which first. If pi's host keys are new: {way} here and in the fleet's vault"
     found["pi"] = {"ssh": {"reached": True, "claude": claude}}
     [down] = [item for item in model.status_report(found, commands=model.LINE_LIMIT)["attention"]]
     assert down["command"].startswith(f"{SHELL} me@192.0.2.60 journalctl -u claude-remote-control -n 50"), down

@@ -925,8 +925,39 @@ def test_one_that_fails_is_named_and_the_rest_are_cloned(tmp_path, git_env):
     done = _verb(_asked(tmp_path, [_source(tmp_path, "pub"), gone, _source(tmp_path, "other")]))
     assert [failure["name"] for failure in done["not_cloned"]] == ["octo/gone"]
     assert done["not_cloned"][0]["rc"] == 128 and done["not_cloned"][0]["said"]
+    # X23 (card J8a): git's own reason, never the advice it adds after it, "... and the repository exists."
+    said = done["not_cloned"][0]["said"]
+    assert "does not appear to be a git repository" in said and "the repository exists" not in said, said
     assert sorted(done["cloned"]) == ["octo/other", "octo/pub"]
     assert sorted(p.name for p in (tmp_path / "projects").iterdir()) == ["other", "pub"]
+
+
+DUBIOUS = (
+    "Cloning into 'x23-app'...\nfatal: detected dubious ownership in repository at '/srv/git/x23-app.git'\nTo add an"
+    " exception for this directory, call:\n\n\tgit config --global --add safe.directory /srv/git/x23-app.git\nfatal:"
+    " Could not read from remote repository.\n\nPlease make sure you have the correct access rights\nand the"
+    " repository exists.\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("said", "reason"),
+    [
+        (DUBIOUS, "fatal: detected dubious ownership in repository at '/srv/git/x23-app.git'"),
+        (
+            "git@github.com: Permission denied (publickey).\r\nfatal: Could not read from remote repository.\n\n"
+            "Please make sure you have the correct access rights\nand the repository exists.\n",
+            "git@github.com: Permission denied (publickey). fatal: Could not read from remote repository.",
+        ),
+        ("error: RPC failed; HTTP 500\nfatal: expected flush after ref listing\n", "error: RPC failed; HTTP 500"),
+        ("\nsomething went wrong\n\n", "something went wrong"),
+    ],
+    ids=["dubious-ownership", "ssh-said-first", "error-first", "no-word-of-git-s"],
+)
+def test_git_s_reason_is_its_first_word_of_its_own_with_what_came_before_it(said, reason) -> None:
+    # X23 on the Pi (card J8a): git refused a root-owned repository as "dubious ownership", and the step said the last
+    # line of git's advice, "(and the repository exists.)", in its place.
+    assert verb.last_line(said) == reason
 
 
 def test_a_repository_that_asks_for_a_password_fails_at_once_with_git_s_prompts_off(tmp_path, git_env, monkeypatch):

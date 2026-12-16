@@ -29,9 +29,11 @@ reached by a first use whose key's fingerprint each question shows beside the pe
 files it (and the vault keeps it, which a second computer's run takes); a no and a failed read file nothing; this
 fleet's marker, and --adopt, ask for the key alone; layer 1's base refuses before any question. A changed key is asked
 at a terminal with both keys shown, a y alone putting the new one in place of the old in the file and the vault; every
-other road keeps the old and says one line. With no terminal, an unkeyed machine is never dialled. Through `aw deploy
-pi`, the fingerprint is shown and filed on the y; the key-only question and a changed key's, stopped and killed, end
-143, and the changed key's y replaces it and configures pi.
+other road keeps the old and says one line, the configure step's reach too. With no terminal, an unkeyed machine is
+never dialled. Through `aw deploy pi`, the fingerprint is shown and filed on the y; the key-only question and a changed
+key's, stopped and killed, end 143 (a run that does not fails at once), and the changed key's y replaces it and
+configures pi. deploy --check of a listed name (J8a), in this process and once through the program, is an adoption's
+dry run: each question a terminal would be asked, said whole with its key's fingerprint, and nothing filed or written.
 """
 
 from __future__ import annotations
@@ -269,6 +271,40 @@ def _adopting(job: jobs.Job, fleet_id: str, *names: str, **asked: bool) -> deplo
             started = await deploy.adopting(ctx, host, plan)
             assert started is not None
             return started
+
+    return asyncio.run(body())
+
+
+def _checking(job: jobs.Job, fleet_id: str, *names: str, **asked: bool) -> None:
+    """deploy.py's checking in this process, deploy --check of names, the fleet's ID fleet_id, asked as given."""
+
+    async def body() -> None:
+        ctx = SimpleNamespace(
+            job=job, cancelled=asyncio.Event(), stopping=threading.Event(), emit=job.emit, shield=_open
+        )
+        where = paths.home(REPO)
+        with fleet.connect(where, hosts.reach(hosts.Layout(where), Request())) as opened:
+            host = dataclasses.replace(opened, fleet=dataclasses.replace(opened.fleet, fleet=fleet_id))
+            plan = deploy.Asked(None, names, create.Plan(), configure.Plan(), check=True, machines=names, **asked)
+            await deploy.checking(ctx, host, plan)
+
+    asyncio.run(body())
+
+
+def _configured(job: jobs.Job, fleet_id: str, name: str) -> tuple[configure.Configured, ...]:
+    """configure.configure in this process of the listed machine name, whose marker the run's start read as this
+    fleet's (fleet_id), as a deploy's configure link runs after adopting."""
+
+    async def body() -> tuple[configure.Configured, ...]:
+        ctx = SimpleNamespace(
+            job=job, cancelled=asyncio.Event(), stopping=threading.Event(), emit=job.emit, shield=_open
+        )
+        where = paths.home(REPO)
+        read = {name: marker.Fields(fleet_id, marker.NONE)}
+        decided = adoption.Decided(fleet_id, read, {name: adoption.Asked.PLAIN})
+        with fleet.connect(where, hosts.reach(hosts.Layout(where), Request())) as opened:
+            host = dataclasses.replace(opened, fleet=dataclasses.replace(opened.fleet, fleet=fleet_id))
+            return await configure.configure(ctx, host, (name,), configure.Plan(decided=decided))
 
     return asyncio.run(body())
 
@@ -606,6 +642,76 @@ def test_at_a_terminal_a_first_use_shows_the_key_s_fingerprint_and_a_y_alone_fil
     assert all(filed[name] == hostkeys.kept(product, runner.listed_identity(name)) for name in ("pi", "box", "seen"))
 
 
+def test_check_is_an_adoption_s_dry_run_saying_each_question_whole_and_filing_and_writing_nothing(
+    made, job, engine_guard, monkeypatch
+) -> None:
+    # Card J8a (J8's Note of 2026-12-07, review 493's F5): deploy --check of a listed name says what a deploy at a
+    # terminal would ask of it, whole: the adoption's list with the key's fingerprint where no key is filed (pi), the
+    # key alone where its marker says this fleet (box), the typed name's question for another fleet's (nas), nothing
+    # for one adopted and keyed (done); a base layer 1 refuses is said (arm); a key the vault keeps is said filed
+    # unasked (kept), and another than the vault's asked of (moved). Nobody is asked, no key is filed here or in the
+    # vault, no marker is written and no sudo runs; an agent's check dials no machine whose key is filed nowhere here.
+    named = ("pi", "box", "nas", "done", "arm", "kept", "moved")
+    machines = _listed(made, *named, unkeyed=("pi", "box", "arm", "kept", "moved"))
+    engine_guard.first_on_path(made.root / SSH_FOLDER)
+    _stood(monkeypatch, machines)
+    mine = _fleet_id()
+    _planted(machines, box=_three("box", mine), done=_three("done", mine), nas=_three("nas", OTHER))
+    old = hostkeys.parse(_made_up_key())
+    _vault(kept=hostkeys.parse(machines["kept"].key), moved=old)
+    names = {runner.listed_identity(name): name for name in machines}
+    basing = marker.base
+
+    async def armed(job, target, *args, **more):
+        found = await basing(job, target, *args, **more)
+        return marker.Base(("debian",), "armv7l", 32) if names[target.identity] == "arm" else found
+
+    async def never(*_, **__):
+        raise AssertionError("check mode asks nobody")
+
+    monkeypatch.setattr(marker, "base", armed)
+    monkeypatch.setattr(ask, "ask", never)
+    product = made.home / KNOWN
+    planted = {name: _marker(machines[name]).read_bytes() for name in ("box", "done", "nas")}
+    before = (product.read_bytes(), _vault(), planted)
+    heard: list[jobs.Event] = []
+    job.listen(heard.append)
+    _checking(job, mine, *named)
+    ends = {names[event.machine]: (event.text, event.data.get("outcome")) for event in heard if event.kind == "end"}
+    said = {name: text for name, (text, _) in ends.items()}
+    assert {name for name, (_, outcome) in ends.items() if outcome != "succeeded"} == {"arm"}, ends
+    fingerprints = {name: hostkeys.parse(one.key).fingerprint for name, one in machines.items()}
+    head = "{0}: check mode asks nothing, and files and writes nothing, here or on it; aw deploy {0} at a terminal"
+    for name, last in (("pi", "Adopt pi into this fleet? [y/N]"), ("box", "File this key for box and go on? [y/N]")):
+        assert said[name].startswith(head.format(name)) and said[name].endswith(last), said[name]
+        assert f"Its SSH host key, as it answered this run, is ssh-ed25519 {fingerprints[name]}" in said[name]
+    assert "\n  - " in said["pi"] and "\n  - " not in said["box"], said
+    assert said["nas"].startswith(head.format("nas")) and said["nas"].endswith("or press Enter to leave it"), said
+    assert "Its SSH host key" not in said["nas"] and f"taking it takes it from fleet {OTHER}" in said["nas"], said
+    assert said["done"] == (
+        "done: adopted into this fleet, so aw deploy done asks nothing of it and configures it; check mode reads no"
+        " further of a listed machine"
+    )
+    assert said["arm"].startswith("arm cannot be configured: it is armv7l"), said["arm"]
+    vaulted = "kept: the fleet's vault keeps the host key it answered with, which aw deploy kept files here unasked."
+    assert said["kept"].startswith(f"{vaulted}\n{head.format('kept')}"), said["kept"]
+    assert "Its SSH host key" not in said["kept"], said["kept"]
+    assert said["moved"] == (
+        f"moved: it answered with the SSH host key ssh-ed25519 {fingerprints['moved']}, and the fleet's vault keeps"
+        f" another for it, ssh-ed25519 {old.fingerprint}: aw deploy moved at a terminal shows both and asks before it"
+        " puts the new one in place of the old"
+    )
+    after = (product.read_bytes(), _vault(), {name: _marker(machines[name]).read_bytes() for name in planted})
+    assert after == before and not any(_marker(machines[name]).exists() for name in ("pi", "arm", "kept", "moved"))
+    assert all(_writes(one) == 0 for one in machines.values())
+    # An agent's check dials no machine whose key is filed nowhere here, and says the deploy at a terminal.
+    calls, heard[:] = len(machines["pi"].calls()), []
+    _checking(job, mine, "pi", agent=True)
+    [(text, outcome)] = [(event.text, event.data.get("outcome")) for event in heard if event.kind == "end"]
+    assert text.startswith("pi: no SSH host key of it is filed here, and this run files none") and outcome == "failed"
+    assert len(machines["pi"].calls()) == calls
+
+
 def test_at_a_terminal_a_changed_key_is_replaced_on_a_y_to_both_keys_and_kept_on_every_other_road(
     made, job, engine_guard, monkeypatch
 ) -> None:
@@ -668,6 +774,14 @@ def test_at_a_terminal_a_changed_key_is_replaced_on_a_y_to_both_keys_and_kept_on
         assert "if you know why it changed, run aw deploy kept at a terminal, which shows both keys" in line, line
         assert "hides the change" in line, line
         assert held("kept") == ((old,), (old.text,))
+    # Review 498's L1: the configure step's reach, which meets a key that changed after the run's start decided, names
+    # the same deploy at a terminal, never a hand edit of this computer's line, which leaves the vault's old key.
+    heard[:] = []
+    _configured(job, mine, "kept")
+    [(why, outcome)] = [(event.text, event.data.get("outcome")) for event in heard if event.kind == "end"]
+    assert outcome == "failed" and f"is {new['kept'].fingerprint}, where" in why, why
+    assert "if you know why it changed, run aw deploy kept at a terminal, which shows both keys" in why, why
+    assert "on the line that begins" not in why and held("kept") == ((old,), (old.text,)), why
     # A second computer: no key filed here, and the vault's is the new one.
     product.write_text("")
     again = _adopting(job, mine, "moved")
@@ -720,6 +834,16 @@ KILLED = (
 ENDED = re.compile(rb"\bended=(\d+)")
 
 
+def _gone(master: int, output: bytes) -> None:
+    """The step after KILLED's word: a run stopped at its question that did not end at kill %1 fails the test at once,
+    never at the shell's bound after the steps after it (review 498's L4)."""
+    assert b"stuck=1" not in output, output.decode(errors="replace")[-3000:]
+
+
+# A question stopped with a Ctrl-Z, then killed by KILLED, its end checked at once (_gone).
+STOPPED = [(b"Stopped", []), (harness.SHELL_PROMPT, KILLED), (b"=1", _gone)]
+
+
 def test_at_a_terminal_a_stopped_question_ends_143_enter_refuses_and_y_adopts_and_configures(made, tmp_path) -> None:
     # From an interactive shell, as a person's (C35's case for each question): the question stopped with a Ctrl-Z and
     # the run killed (kill %1: SIGTERM, then SIGCONT) is gone at once, 143, its lock free, as the next run, which asks
@@ -735,7 +859,7 @@ def test_at_a_terminal_a_stopped_question_ends_143_enter_refuses_and_y_adopts_an
     more = {"PY": py, "SWAPPED": script, "GIVEN": handed, "AW_PROGRAM": program}
     env = environment(made.home, {"TERM": "xterm-256color", **more}, (made.root / SSH_FOLDER,))
     prompt = harness.SHELL_PROMPT
-    steps = [(prompt, b"ulimit -c 0\n"), (prompt, RUN), (QUESTION, b"\x1a"), (b"Stopped", []), (prompt, KILLED)]
+    steps = [(prompt, b"ulimit -c 0\n"), (prompt, RUN), (QUESTION, b"\x1a"), *STOPPED]
     for answer in (b"\n", b"y\n"):
         steps += [(prompt, RUN), (QUESTION, answer), (prompt, b'echo "ended=$?"\n')]
     output, _ = harness._in_a_shell(shell, env, [*steps, (prompt, b"exit\n")], timeout=400)
@@ -787,9 +911,8 @@ def test_at_a_terminal_the_key_s_questions_stopped_end_143_and_a_y_puts_the_new_
     more["OLD"] = f"{runner.listed_identity('pi')} {old.text}"
     env = environment(made.home, {"TERM": "xterm-256color", **more}, (made.root / SSH_FOLDER,))
     prompt = harness.SHELL_PROMPT
-    stopped = [(b"Stopped", []), (prompt, KILLED)]
-    steps = [(prompt, b"ulimit -c 0\n"), (prompt, RUN), (KEY_PI, b"\x1a"), *stopped, (prompt, OLD_FILED)]
-    steps += [(prompt, RUN), (REKEY_PI, b"\x1a"), *stopped, (prompt, RUN), (REKEY_PI, b"y\n")]
+    steps = [(prompt, b"ulimit -c 0\n"), (prompt, RUN), (KEY_PI, b"\x1a"), *STOPPED, (prompt, OLD_FILED)]
+    steps += [(prompt, RUN), (REKEY_PI, b"\x1a"), *STOPPED, (prompt, RUN), (REKEY_PI, b"y\n")]
     steps += [(prompt, b'echo "ended=$?"\n'), (prompt, b"exit\n")]
     output, _ = harness._in_a_shell(shell, env, steps, timeout=400)
     harness._fail_if_the_desktop_was_reached(stand_ins(made.home))
@@ -829,7 +952,7 @@ def test_at_a_terminal_another_fleet_s_machine_is_taken_by_its_typed_name_alone(
     more = {"PY": py, "SWAPPED": script, "GIVEN": handed, "AW_PROGRAM": program}
     env = environment(made.home, {"TERM": "xterm-256color", **more}, (made.root / SSH_FOLDER,))
     prompt, ended = harness.SHELL_PROMPT, (harness.SHELL_PROMPT, b'echo "ended=$?"\n')
-    steps = [(prompt, b"ulimit -c 0\n"), (prompt, RUN), (TYPE_PI, b"\x1a"), (b"Stopped", []), (prompt, KILLED)]
+    steps = [(prompt, b"ulimit -c 0\n"), (prompt, RUN), (TYPE_PI, b"\x1a"), *STOPPED]
     for answer in (b"\n", b"y\n"):
         steps += [(prompt, RUN), (TYPE_PI, answer), ended]
     steps += [(prompt, PIPED), ended, (prompt, RUN), (TYPE_PI, b"pi\n"), ended]
@@ -862,6 +985,11 @@ def test_with_no_terminal_a_piped_yes_is_none_adopt_adopts_and_a_second_deploy_a
     assert "Adopt pi" not in said and re.search(r"To adopt it, run \S*aw deploy pi at a terminal and answer y\.", said)
     # Review 379's low 6: a machine the run's start refused has its end, which the run's summary counts.
     assert _ends("pi") == [{"pi": "failed"}], _ends("pi")
+    # Card J8a: --check is the dry run of the adoption, through the program: the question said whole, nothing written.
+    ran, said = _no_terminal(made, given, "pi", "--check")
+    assert ran.returncode == EXITS["done"] and "would ask: pi carries no marker" in said, said[-3000:]
+    assert "Adopt pi into this fleet? [y/N]" in said and not _marker(pi).exists() and _writes(pi) == 0, said
+    assert not any(_touched(pi, part) for part in configure.SYSTEM_PARTS), said
     ran, said = _no_terminal(made, given, "--adopt", "pi")
     assert ran.returncode == EXITS["done"] and _marker(pi).read_bytes() == _three("pi", _fleet_id()), said[-3000:]
     writes = _writes(pi)

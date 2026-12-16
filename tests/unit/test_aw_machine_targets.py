@@ -1,10 +1,10 @@
 """A machine machines.yml lists as a target of the engine (lib/claude_vm/engine/fleet.py's `listed_refusal`, card J3;
 docs/architecture/engine/4-engine.md §16.4). All in this process, nothing started: each refusal's sentence by name,
 before anything else of a run, for what only a VM takes (--cores, --memory, --disk, --start, --repos with the line to
-write, --host beside a listed machine), a deletion of one, a deploy of one that configures nothing (--only provision,
---check; card J7 lifted the rest, J12 --only ssh-config), a release of a VM (J13's verb), and a deploy that names
-nothing in a fleet with no Proxmox host but its aliases; and nothing refused of a VM, nor login's and code's run of one
-(cards J10, J12). The one check
+write, --host beside a listed machine), a deletion of one, a deploy of one that configures nothing (--only provision;
+card J7 lifted the rest, J12 --only ssh-config, J8a --check, the dry run of an adoption), a release of a VM (J13's
+verb), and a deploy that names nothing in a fleet with no Proxmox host but its aliases; and nothing refused of a VM,
+nor login's and code's run of one (cards J10, J12). The one check
 (fleet.refusal, owned) says a listed machine is never the fleet's. The word a listed machine's host is (`fleet.LISTED`)
 is the one its lock and its settings are named under and no host may take. The reads with a Proxmox that refuses every
 request, and `aw deploy pi --cores 4` and `aw destroy pi`, are tests/unit/test_aw_fleet.py's, on a whole fleet.
@@ -58,7 +58,7 @@ NOT_CONFIGURED = "error: --only provision makes and starts the fleet's VMs, and 
         ("deploy", {"names": ["pi"], "only": "provision"}, True, NOT_CONFIGURED),
         ("deploy", {"names": ["pi"], "only": "ssh-config"}, True, None),
         ("deploy", {"names": [], "only": "ssh-config"}, False, None),
-        ("deploy", {"names": ["pi"], "check": True}, True, "error: --check is a dry run of the fleet's VMs, and pi is"),
+        ("deploy", {"names": ["pi"], "check": True}, True, None),
         ("deploy", {"names": ["pi"]}, True, None),
         ("deploy", {"names": ["pi"], "only": "configure", "adopt": True}, True, None),
         ("deploy", {"names": []}, False, "error: this fleet has no Proxmox host, so a deploy that names no machine"),

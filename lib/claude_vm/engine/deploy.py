@@ -1,8 +1,8 @@
 """deploy's handler (cards G3, E13, G4, G8, G9, G10, J7, J9; §16.4): a bare deploy walks the whole chain, template,
 provision, configure, sign-ins, editor and finish; each `--only` value runs its one link; `--tags` beside names is
-`--only configure`; `--check` is dry_run.py's (G20); a listed machine is decided at its start (`adopting`). Exits 0
-where every machine came through, 2 (EXITS' failed) where one failed or the work after a sign-in did, 3 where a marker
-refused a listed machine, 1 for a refusal before anything was made, 130 for a cancelled run."""
+`--only configure`; `--check` is dry_run.py's (G20), a listed machine's an adoption's (`checking`); a listed machine is
+decided at its start (`adopting`). Exits 0 where every machine came through, 2 (EXITS' failed) where one failed or a
+sign-in's after-work did, 3 where a marker refused a listed machine, 1 for a refusal before anything, 130 cancelled."""
 
 from __future__ import annotations
 
@@ -122,10 +122,6 @@ REKEY = (
 )
 REKEY_LEFT = "{name}: its SSH host key was not replaced, so nothing was changed on it, and the key kept for it stays."
 NOT_REPLACED = "{name}: its SSH host key was not replaced, so nothing was changed on it: {why}"
-REKEY_WAY = (
-    "run {deploy} at a terminal, which shows both keys and, on your y, puts the new one in place of the old there and"
-    " in the fleet's vault"
-)
 KEY_LEFT = "{name}: its SSH host key was not filed, so nothing was changed on it."
 NOT_FILED = "{name}: its SSH host key was not filed, so nothing was changed on it: {why}"
 UNKEYED = (
@@ -138,6 +134,23 @@ CHANGED = (
     " hides the change from every run until that connection ends."
 )
 BASE_REFUSED = "{why}. Nothing was changed on it."
+CHECK_ASKS = (
+    "{name}: check mode asks nothing, and files and writes nothing, here or on it; {deploy} at a terminal would ask:\n"
+    "{question}"
+)
+CHECK_ASKS_NOTHING = (
+    "{name}: adopted into this fleet, so {deploy} asks nothing of it and configures it; check mode reads no further of"
+    " a listed machine"
+)
+CHECK_ADOPTS = (
+    "{name}: --adopt adopts it unasked, so {deploy} --adopt writes this fleet's marker on it and configures it; check"
+    " mode writes none and reads no further of a listed machine"
+)
+CHECK_VAULT = "{name}: the fleet's vault keeps the host key it answered with, which {deploy} files here unasked."
+CHECK_VAULT_OTHER = (
+    "{name}: it answered with the SSH host key {kind} {fingerprint}, and the fleet's vault keeps another for it,"
+    " {kept}: {deploy} at a terminal shows both and asks before it puts the new one in place of the old"
+)
 NO_WINDOW = (
     "error: --project is the folder the editor's window opens at the end of the deploy, and deploy_code is false, so"
     " this deploy opens none. Leave --project out, or open the folder afterwards with {code}."
@@ -675,7 +688,7 @@ def _unreached(name: str, at: runner.Target, why: str, *, strict: bool) -> str:
     """NOT_REACHED's line for name, reached as at; CHANGED's, hostkeys.met's sentence, where ssh refused over a
     strict connection another key than the one filed (runner.key_changed)."""
     if runner.key_changed(why) and at.known_hosts is not None and strict:
-        way = said(REKEY_WAY, {"deploy": Line("deploy", {"names": [name]}, host_flag="")})
+        way = configure.rekey_way(name)
         return CHANGED.format(name=name, said=hostkeys.met(at.known_hosts, str(at.identity), why, way))
     return NOT_REACHED.format(name=name, why=one_line(why, None))
 
@@ -697,10 +710,10 @@ def _own(at: runner.Target) -> tuple[hostkeys.Key, ...]:
     found: list[hostkeys.Key] = []
     for path in runner.PERSONS_KNOWN_HOSTS:
         try:
-            text = path.expanduser().read_bytes().decode("utf-8", errors="replace")
+            data = path.expanduser().read_bytes()
         except OSError:
             continue
-        found += [key for key in hostkeys.keys_in(text, name) if key not in found]
+        found += [key for key in hostkeys.keys_in(data, name) if key not in found]
     return tuple(found)
 
 
@@ -761,13 +774,109 @@ async def _typed(
     a y (which takes nothing), else way (§16.4)."""
     from ..runs import ask
 
-    takes = TAKES[adoption.state_of(fleet_id, read)].format(fleet=getattr(read, "fleet", ""), name=target.name)
-    held = adoption.status_line(fleet_id, read, machine=target.name)
-    question = TAKE.format(held=held, takes=takes, path=marker.PATH, changes=changes, name=target.name, key=key)
+    question = _take(fleet_id, read, target, changes, key)
     answer = str(await ask.ask(ctx, question, "", machine=target.identity)).strip(" \t")
     if answer == target.name:
         return adoption.Asked.TYPED
     return adoption.Asked.YES if answer.casefold() in YES else way
+
+
+def _take(
+    fleet_id: str, read: marker.Absent | marker.Fields | marker.Unreadable, target: fleet.Target, changes: str, key: str
+) -> str:
+    """TAKE for target, whose marker read gives its line and what taking it takes, listing changes and showing key."""
+    takes = TAKES[adoption.state_of(fleet_id, read)].format(fleet=getattr(read, "fleet", ""), name=target.name)
+    held = adoption.status_line(fleet_id, read, machine=target.name)
+    return TAKE.format(held=held, takes=takes, path=marker.PATH, changes=changes, name=target.name, key=key)
+
+
+async def checking(ctx: Context, host: fleet.Host, asked: Asked) -> None:
+    """deploy --check of the listed machines asked names, the dry run of an adoption: each reached as adopting reaches
+    it, a first use where no key is filed here (none in an agent's run), its marker and layer 1's base read, and what a
+    deploy at a terminal would ask of it said whole, the key's fingerprint in it (_checked); nothing filed, here or in
+    the vault, and nothing written on it (§16.4)."""
+    import asyncio
+
+    found = await asyncio.to_thread(fleet.requested, host, asked.machines, change=False, addresses=False)
+    route = await routes.settle(ctx, host, vms=False)
+    reached = await route.targets(found.targets)
+    vault = await asyncio.to_thread(_vaulted, host)
+    for target, at in zip(found.targets, reached, strict=True):
+        if ctx.cancelled.is_set():
+            return
+        text, checked = await _checked(ctx, host, route, (target, at), asked, vault)
+        report.say(ctx, target.identity, "vm", text, "")
+        ctx.emit("end", target.identity, text, outcome="succeeded" if checked else "failed")
+
+
+def _vaulted(host: fleet.Host) -> Mapping[str, Sequence[hostkeys.Key]]:
+    """The host keys the fleet's vault keeps, by identity, read and never written; none with no vault's key, or one
+    that is not read (fleet_keys.taken says why in the real run)."""
+    if host.vault_key is None:
+        return {}
+    try:
+        kept = sealed.host_keys(host.home, host.vault_key)
+        return {identity: tuple(map(hostkeys.parse, texts)) for identity, texts in kept.items()}
+    except (sealed.Refused, hostkeys.Refused, OSError):
+        return {}
+
+
+async def _checked(
+    ctx: Context,
+    host: fleet.Host,
+    route: routes.Route,
+    machine: tuple[fleet.Target, runner.Target],
+    asked: Asked,
+    vault: Mapping[str, Sequence[hostkeys.Key]],
+) -> tuple[str, bool]:
+    """What checking says of machine and whether it was read: the question a deploy at a terminal would ask
+    (CHECK_ASKS), the real run's own line where it asks none, or why it was not read."""
+    target, at = machine
+    env, fleet_id, way = dict(host.environ), host.fleet.fleet, _asked(asked)
+    deploy = Line("deploy", {"names": [target.name]}, host_flag="")
+    reaching = await _first(route, at, dataclasses.replace(asked, terminal=True))
+    if reaching is None:
+        return said(UNKEYED, {"name": target.name, "line": deploy}), False
+    first, fresh = reaching
+    read = await marker.read(ctx.job, first, env=env)
+    if isinstance(read, marker.NotReached):
+        return _unreached(target.name, first, read.why, strict=not fresh), False
+    shown, before = "", ""
+    if fresh:
+        assert first.known_hosts is not None
+        try:
+            key = hostkeys.taken(first.known_hosts, target.identity)
+        except hostkeys.Refused as refused:
+            return NOT_FILED.format(name=target.name, why=one_line(str(refused), None)), False
+        kept = tuple(vault.get(target.identity, ()))
+        if kept and key not in kept:
+            olds = ", ".join(f"{each.type} {each.fingerprint}" for each in kept)
+            fields = {"kind": key.type, "fingerprint": key.fingerprint, "kept": olds}
+            return said(CHECK_VAULT_OTHER, {"name": target.name, "deploy": deploy, **fields}), True
+        shown = "" if kept else _shown(target, at, key)
+        before = said(CHECK_VAULT, {"name": target.name, "deploy": deploy}) + "\n" if kept else ""
+    decision = adoption.decide(fleet_id, read, way, machine=target.name)
+    refused = decision.outcome is adoption.Outcome.REFUSE
+    question = refused and way is not adoption.Asked.AGENT
+    question = question and decision.question in (adoption.Question.YES, adoption.Question.NAME)
+    adopts = decision.outcome is adoption.Outcome.ADOPT
+    if (question or adopts) and (why := await _base(ctx, first, target.name, env, strict=not fresh)):
+        return before + why, False
+    if question:
+        listed = configure.changes(host, target, asked.configuring.system_parts)
+        changes = "\n".join(f"  - {each}" for each in listed)
+        if decision.question is adoption.Question.NAME:
+            text = _take(fleet_id, read, target, changes, shown)
+        else:
+            text = ADOPT.format(name=target.name, path=marker.PATH, changes=changes, key=shown)
+    elif refused:
+        return before + decision.sentence, True
+    elif shown:
+        text = KEY_ONLY.format(name=target.name, key=shown)
+    else:
+        nothing = CHECK_ADOPTS if adopts else CHECK_ASKS_NOTHING
+        return before + said(nothing, {"name": target.name, "deploy": deploy}), True
+    return before + said(CHECK_ASKS, {"name": target.name, "deploy": deploy, "question": text}), True
 
 
 def _stopped(ctx: Context, machine: str, text: str) -> None:
@@ -783,9 +892,15 @@ async def walk(ctx: Context, host: fleet.Host, asked: Asked) -> int:
     started: Adopting | None = None
     try:
         if asked.check:
-            return await dry_run.check(
-                ctx, host, asked.chosen, asked.configuring, chain=asked.stage is None, terminal=asked.terminal
-            )
+            listed = {name.lower() for name in asked.machines}
+            vms = tuple(name for name in asked.chosen if name.lower() not in listed)
+            if asked.machines:
+                await checking(ctx, host, asked)
+            if vms or not asked.machines:
+                return await dry_run.check(
+                    ctx, host, vms, asked.configuring, chain=asked.stage is None, terminal=asked.terminal
+                )
+            return EXITS["cancelled"] if ctx.cancelled.is_set() else EXITS["done"]
         started = await adopting(ctx, host, asked) if asked.stage != ALIASES else None
         if started is not None:
             asked = dataclasses.replace(asked, decided=started.decided)

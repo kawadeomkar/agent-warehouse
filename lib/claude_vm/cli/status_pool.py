@@ -116,10 +116,7 @@ POOL_ALONE: Final = "its disks' figure counts the pool's guests alone (proxmox_a
 NOTHING: Final[dict[str, object]] = {"count": 0, "vcpus": 0, "mem": 0, "running": 0, "nodes": []}
 # §16.3
 KINDS: Final = ("vm", "machine")
-UNKEYED: Final = (
-    "no host key of {name} is filed here and status takes none, so its SSH sections are not read; the line beside"
-    " this, the first run from here that reaches it, files it"
-)
+UNKEYED: Final = "no host key of {name} is filed here and status takes none, so its SSH sections are not read"
 
 
 @dataclass
@@ -220,6 +217,7 @@ class Listed:
                     "key": f"{name}/machine",
                     "refused": refused,
                     "way": way,
+                    "refusal": "unkeyed" if way else "hop",
                 }
             )
         return found

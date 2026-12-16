@@ -510,13 +510,21 @@ class Run:
                 }
 
     def unread_through(
-        self, name: str, how: Part, vm_settings: Part, joined_before: bool, said: str, hint: str = ""
+        self,
+        name: str,
+        how: Part,
+        vm_settings: Part,
+        joined_before: bool,
+        said: str,
+        hint: str = "",
+        kind: str = "hop",
     ) -> None:
-        """A VM not read for the hop's sake, said as the hop's, never with a VM's own words."""
+        """A VM not read for the hop's sake, said as the hop's, never with a VM's own words; kind "unkeyed", a listed
+        machine no key of which is filed here, said with what the deploy that files it asks (status/model.py)."""
         part = vm_found.ssh_found(
             {"unreachable": True, "msg": said}, vm_settings, name, how["host"], self.sections, joined_before
         )
-        part.update(refusal="hop", hop_hint=hint)
+        part.update(refusal=kind, hop_hint=hint)
         self.screen.land(name, self.clean({"ssh": part}), merge=True)
 
     # --- the route through the Proxmox host ------------------------------------------------------------------------
@@ -670,7 +678,8 @@ class Run:
     def read_listed(self, one: Part) -> None:
         """One machine of the reader's, read by the probe a VM is read by; or, where the reader refuses it, said."""
         if one["refused"]:
-            self.unread_through(one["name"], one["how"], one["vm"], False, one["refused"], one["way"])
+            kind = str(one.get("refusal") or "hop")
+            self.unread_through(one["name"], one["how"], one["vm"], False, one["refused"], one["way"], kind)
             return
         self.probe(one["name"], one["how"], one["vm"], False, one["key"])
 

@@ -736,7 +736,7 @@ pool is read for the request's other names), gives a changing read its listed ma
 what its run decided at its start (`adoption.kept`, card J7), and reads none in a run with no names. Before anything else of its run, its lock and its host, deploy, destroy, code and login
 ask `listed_refusal` (deploy and destroy again of the default VM's name, `vm_default_name`, by `chosen_refusal`), which refuses by name what only a VM takes: `--cores`, `--memory`, `--disk` and `--start`,
 `--repos` (with the `repos:` line `machines.yml` takes), `--host` beside a listed machine, a destroy of one, a deploy
-of one that configures nothing (`--only provision`, `--only ssh-config`, `--check`), any other verb's run of one, and a
+of one that configures nothing (`--only provision`, `--only ssh-config`), any other verb's run of one, and a
 deploy that names nothing in a fleet with no Proxmox host, naming the machines listed; and `chosen_refusal` refuses a
 default name that is a listed machine's, which deploy reaches only by its name typed. So deploy alone reaches a listed
 machine (J7). `tests/unit/test_aw_machine_targets.py` holds it, with a Proxmox that
@@ -951,10 +951,11 @@ key than the one kept** (`_rekeyed`), here or in the vault, is installed again m
 so its identity: at a terminal a person holds, `--adopt` there too, a first use of its own (`_first`, again) takes the
 key it answers with, and a question shows the key kept and the new one, beside the person's own file, saying that an
 installing again or something else answering at its address does this; a `y` puts the new key in place of the old in the
-product's file (`hostkeys.replace`) and in the vault (`fleet_keys.replace`), and the run goes on strict. A no, Enter, no
-terminal, `--adopt` with no terminal and an agent's run keep the old key in both and end the machine with one line,
-`hostkeys.met`'s sentence, never ssh's banner, naming the deploy at a terminal that asks, saying that a shared
-connection made before the key changed hides the change until it ends. It is `init`'s rule for a certificate
+product's file (`hostkeys.replace`) and in the vault (`fleet_keys.replace`), and the run goes on strict. A no and Enter
+keep the old key in both and end the machine with `REKEY_LEFT`'s line. No terminal, `--adopt` with no terminal and an
+agent's run keep it too, and end the machine with one line, `hostkeys.met`'s sentence, never ssh's banner, naming the
+deploy at a terminal that asks (`configure.rekey_way`, which the configure step's reach names as well), saying that a
+shared connection made before the key changed hides the change until it ends. It is `init`'s rule for a certificate
 ([§4.13](../lifecycle.md#413-aw-init---check-and-the-apis-certificate)): replaced only on a yes that shows both. A
 second computer then takes the new key from the vault, asked nothing. `tests/unit/test_aw_adopt.py` holds it in its
 process at a terminal (each question's fingerprint, the person's own file's three comparisons, the key-only question's
@@ -1261,6 +1262,18 @@ or refused as a configure refuses it. `tests/unit/test_aw_dry_run.py` holds it: 
 refusal of the whole run, each refusal of one VM, layer 2's differences on a stand-in with no Claude login, and, against
 the fake, a drifted file said with its diff and with no declared secret, the machine, the fake, the fleet folder and
 `~/.ssh` unchanged.
+
+**A listed machine's dry run is an adoption's: `deploy.py`'s `checking`** (card J8a). `deploy --check` of a name
+`machines.yml` lists reaches it as `adopting` does, by a first use where no key is filed here (any run's but an
+agent's, which dials none and says `UNKEYED`'s line), reads its marker and, where a question would be asked, layer 1's
+base, and says whole the question a deploy at a terminal would ask (`CHECK_ASKS`): the adoption's list with the key's
+fingerprint, the key alone for this fleet's marker, the typed name's for another's, or the real run's own line where
+it asks none (`CHECK_ASKS_NOTHING` for one adopted and keyed, whose configure check mode does not read). The fleet's
+vault is read and never written: a key it keeps is said filed unasked (`CHECK_VAULT`), another than it said asked of
+(`CHECK_VAULT_OTHER`). Nothing is asked, nothing filed here or in the vault, no marker written and no `sudo` run; the
+first use's scratch file goes with the run's directory, and the VMs named beside are `dry_run.check`'s. Exit 0, as a
+check's. `tests/unit/test_aw_adopt.py` holds it in its process (each question, the vault's two, a refused base, an
+agent's) and once through the program.
 
 **A VM deleted: `destroy.py`, and the names confirmed: `confirm.py`.** `aw destroy` deletes each VM named, the default
 VM where none is (`vm_default_name`), with its disks, under each VM's lock (C7's `machines`). Before any job is made:

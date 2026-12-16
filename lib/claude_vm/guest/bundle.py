@@ -19,8 +19,9 @@ package's own folder, found from this module's own place, never the working dire
 signed tag, so it holds the same files. A verb's sources keep the names a module of Ansible's imported them by,
 `ansible.module_utils.<name>` for what the modules share, so each runs on a machine as it did. A script packs its own
 verb's sources alone: the probe's four for `probe`, and for a verb of the helper's own files (`OWN`: `clones`, the
-checkouts' writer, `export`, a save's list, `present`, layer 1's states, the adoption marker's three, an account's key
-lines' four, and the four of Claude's sign-in kept on the machine, the add-on's), that file, after what it imports
+checkouts' writer, `export`, a save's list, `present`, layer 1's states, the adoption marker's four (its read, write
+and removal, and layer 1's base read), an account's key lines' four, and the four of Claude's sign-in kept on the
+machine, the add-on's), that file, after what it imports
 (`NEEDS`: the key lines' reading half, `keylines_read.py`, which the probe carries too), so that the probe's script,
 held to reads, carries no writer. The script defines `ansible` and `ansible.module_utils` as empty modules, each
 source put in `sys.modules` before the one that imports it, so the probe's own imports resolve on a machine with no

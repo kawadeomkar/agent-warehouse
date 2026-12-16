@@ -1097,8 +1097,6 @@ def _them_listed(names: Sequence[str]) -> str:
 NOT_CONFIGURED = {
     "provision": "error: --only provision makes and starts the fleet's VMs, and {them}, which has nothing to create:"
     " {line} configures it",
-    "check": "error: --check is a dry run of the fleet's VMs, and {them}, which it does not reach: {line} configures"
-    " it",
 }
 
 
@@ -1108,7 +1106,7 @@ def listed_refusal(
     """The sentence that refuses, by name, what a verb asks of a listed machine that only a VM takes, before anything
     else of the run, its lock and its host (card J3): deploy's sizes, --start, --repos (with the line machines.yml
     takes), --host beside one (a login's and code's too), and a deploy of one that configures nothing (--only
-    provision, --check); destroy of one; release of a VM; a deploy naming nothing, but its aliases, in a fleet with no
+    provision); destroy of one; release of a VM; a deploy naming nothing, but its aliases, in a fleet with no
     Proxmox host. deploy, login and code take one otherwise (cards J7, J10, J12). every: what listed() gave."""
     asked = values.get("names") or ((values["name"],) if values.get("name") else ())
     assert isinstance(asked, (list, tuple))
@@ -1192,7 +1190,7 @@ def listed_refusal(
             " and never through a host: run {line}",
             {"them": them, "line": plain},
         )
-    form = "check" if values.get("check") is True else str(values.get("only") or "")
+    form = str(values.get("only") or "")
     if verb == "deploy" and form in NOT_CONFIGURED:
         return said(NOT_CONFIGURED[form], {"them": them, "line": plain})
     return None

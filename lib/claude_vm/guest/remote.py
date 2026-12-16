@@ -432,10 +432,10 @@ def _outcome(
         return NotAnswered(str(garbled), reached=True)
     except _Late:
         return NotAnswered(f"it took longer than {limits.seconds:g} s", reached=True)
-    return _below(result.status, lines) or Answer(result.status, lines, said)
+    return below(result.status, lines) or Answer(result.status, lines, said)
 
 
-def _below(status: int, lines: tuple[object, ...]) -> NotRun | None:
+def below(status: int, lines: tuple[object, ...]) -> NotRun | None:
     """The script's refusal of a Python older than bundle.FLOOR (bundle.FLOOR_REFUSAL) as a NotRun naming the floor,
     and the version it sent where that is VERSION_PARTS whole numbers, each under PART_MOST, below the floor; None
     for any other answer."""

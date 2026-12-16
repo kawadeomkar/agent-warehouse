@@ -254,13 +254,20 @@ def _names(field: str, identity: str) -> bool:
     return named
 
 
-def _keys_in(text: str, identity: str) -> tuple[Key, ...]:
-    """The keys of text's lines that file a key under identity, in their order and each once: a comment, a marker's
-    line (@cert-authority, @revoked), a type OpenSSH does not file here and a body that is not one are passed over, as
-    ssh passes them."""
+def _lines(data: bytes) -> list[bytes]:
+    """data's lines as ssh reads a known-hosts file: split at a newline alone, each with its own end where it has
+    one."""
+    parts = data.split(b"\n")
+    return [part + b"\n" for part in parts[:-1]] + ([parts[-1]] if parts[-1] else [])
+
+
+def _keys_in(data: bytes, identity: str) -> tuple[Key, ...]:
+    """The keys of data's lines (_lines) that file a key under identity, in their order and each once: a comment, a
+    marker's line (@cert-authority, @revoked), a type OpenSSH does not file here and a body that is not one are passed
+    over, as ssh passes them."""
     found: list[Key] = []
-    for each in text.splitlines():
-        fields = each.split()
+    for each in _lines(data):
+        fields = each.decode("utf-8", errors="replace").split()
         if len(fields) < 3 or fields[0].startswith(("#", "@")) or not _names(fields[0], identity):
             continue
         try:
@@ -272,17 +279,17 @@ def _keys_in(text: str, identity: str) -> tuple[Key, ...]:
     return tuple(found)
 
 
-def keys_in(text: str, name: str) -> tuple[Key, ...]:
-    """The keys text, a known-hosts file's, files under name as ssh looks a host up there, lowercased first: for a
+def keys_in(text: bytes, name: str) -> tuple[Key, ...]:
+    """The keys text, a known-hosts file's bytes, files under name as ssh looks a host up there, lowercased first: for a
     person's own file read beside a first use's fingerprint, an address among the names. Reads and files nothing."""
     return _keys_in(text, name.lower())
 
 
-def _read(path: Path) -> str:
+def _read(path: Path) -> bytes:
     try:
-        return path.read_bytes().decode("utf-8", errors="replace")
+        return path.read_bytes()
     except FileNotFoundError:
-        return ""
+        return b""
     except OSError as error:
         raise Refused(f"{path} cannot be read ({error.strerror or error})") from None
 
@@ -305,14 +312,14 @@ def file(path: Path | str, identity: str, key: Key, state: Path | str) -> bool:
     identity, key, where = _identity(identity), _key(key), _product(path)
     where.parent.mkdir(mode=paths.DIR_MODE, exist_ok=True)
     with locks.short(state, where):
-        text = _read(where)
-        filed = _keys_in(text, identity)
+        data = _read(where)
+        filed = _keys_in(data, identity)
         if key in filed:
             return False
         same = tuple(other for other in filed if _family(other.type) == _family(key.type))
         if same:
             raise Changed(path, identity, same, key)
-        added = ("\n" if text and not text.endswith("\n") else "") + line(identity, key) + "\n"
+        added = ("\n" if data and not data.endswith(b"\n") else "") + line(identity, key) + "\n"
         _append(where, added.encode())
     return True
 
@@ -328,23 +335,23 @@ def replace(path: Path | str, identity: str, old: tuple[Key, ...], new: Key, sta
     if runner.is_vm(identity):
         raise Refused(f"{identity} is a VM's identity, whose key is never replaced: no VM made later has it")
     with locks.short(state, where):
-        text = _read(where)
-        filed = _keys_in(text, identity)
+        data = _read(where)
+        filed = _keys_in(data, identity)
         if filed == (key,):
             return False
         if set(filed) != set(old):
             raise Refused(f"{path} files other keys under {identity} than the ones shown: nothing was replaced")
-        kept: list[str] = []
-        for each in text.splitlines(keepends=True):
-            fields = each.split()
+        kept: list[bytes] = []
+        for each in _lines(data):
+            fields = each.decode("utf-8", errors="replace").split()
             if len(fields) >= 3 and fields[1:3] in [k.text.split(" ") for k in old] and _names(fields[0], identity):
                 if fields[0] != identity and not fields[0].startswith(HASHED):
                     raise Refused(f"a line of {path} files {identity}'s key under more names: change it by hand")
                 continue
             kept.append(each)
-        body = "".join(kept)
-        body += ("\n" if body and not body.endswith("\n") else "") + line(identity, key) + "\n"
-        _whole(_real(where), body.encode())
+        body = b"".join(kept)
+        body += (b"\n" if body and not body.endswith(b"\n") else b"") + line(identity, key).encode() + b"\n"
+        _whole(_real(where), body)
     return True
 
 

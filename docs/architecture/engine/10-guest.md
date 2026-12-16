@@ -31,7 +31,8 @@ parser and a name it lacks fails only when a verb reaches it: one document, the 
 else (`{"python": [3, 9, 6]}`), and exit status 3 (`BELOW`); the installed program refuses alike. `remote.py`'s
 `helper`, which every caller reaches the machine through, says it as a `NotRun` naming the floor and the version
 ("its Python is 3.9.6, older than the helper's floor, Python 3.10"), the version said only where it is three whole
-numbers, each under 1000, below the floor. Its verbs are `probe`, status's probe unchanged, with its fixed list of reads, and
+numbers, each under 1000, below the floor; status's own probe (`reach.probe_script`) carries the same refusal, read
+back by `remote.below`, so `aw status` says the floor too (card J8a). Its verbs are `probe`, status's probe unchanged, with its fixed list of reads, and
 `clones` (`lib/claude_vm/guest/helper/clones.py`), the checkouts' writer of layer 2's clones, and `export`
 (`lib/claude_vm/guest/helper/export.py`), a save's list of the account's Claude Code sessions, both below, and
 `present` (`lib/claude_vm/guest/helper/present.py`), layer 1's states read for configure's decision, below, and the
@@ -959,8 +960,10 @@ where one is unanswered, installs the service rendered here from the role's temp
 byte to Ansible's template module, since a unit whose text changed is restarted), removes the path unit unless the
 login is the one thing missing, and then starts the service and holds it to have stayed up, or installs and starts the
 path unit (`PathChanged=` on the credentials file, never `PathExists=`), or leaves the service stopped; each outcome
-emits its report and its NEXT STEPS records, and none starts a sign-in. systemctl runs as root through the machine's
-sudo, and a value of the settings that is no single line is refused before a unit is made. The units' folder is a
+emits its report and its NEXT STEPS records, and none starts a sign-in. The units' state is read by `systemctl show`
+as the account, which asks systemd over the system's D-Bus: where none answers ("Failed to connect to bus", a minimal
+system's), the step fails with `NO_BUS`'s sentence (`remote_control.unread`), naming the dbus package and the setting
+that turns it off (card J8a). Every change's systemctl runs as root through the machine's sudo, and a value of the settings that is no single line is refused before a unit is made. The units' folder is a
 test's own on a stand-in, whose systemctl keeps each unit's state where `guest.states` reads it and does what systemd's
 path watch does on a tick of its own. `tests/unit/test_aw_claude_settings.py` holds the steps: both directions
 converging, a login landing starting the service through the path unit, a stopped service left stopped, and the path
@@ -1020,8 +1023,9 @@ on the default branch with no local change, fetched with no depth; any other is 
 Nothing removes a checkout.
 Over ssh, GitHub's published SSH host keys (the API's `/meta`, which takes no token) are read on this computer by the
 one transport, and the verb puts them in the account's `known_hosts`, replacing a stale line of github.com's. A
-repository not cloned or a checkout git failed to pull fails the step, each named with git's last line, the rest
-cloned. With `github_username` empty, as `init` leaves it at an Enter, nothing of the account is read or done (no
+repository not cloned or a checkout git failed to pull fails the step, each named with git's own reason (`last_line`:
+its words up to its first `fatal:` or `error:` line, so "dubious ownership" and not the advice after it; else its last
+line, card J8a), the rest cloned. With `github_username` empty, as `init` leaves it at an Enter, nothing of the account is read or done (no
 listing, no clone, no identity derived); the projects folder is still made where it is not there, which `aw code`
 opens, and a `git_user_name` or `git_user_email` set still written where the run manages gh. The step ends done where
 it made or wrote one, else skipped, its line (`status/lines.py`'s `checkouts_unnamed`, which `aw status` says too)

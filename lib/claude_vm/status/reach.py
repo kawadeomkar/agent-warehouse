@@ -100,11 +100,16 @@ def _killed(processes: Iterable[subprocess.Popen[str]]) -> list[int]:
 
 
 def probe_script(asked: Record) -> str:
-    """The probe as one script: each file of the helper's it needs defined in memory under its own name, then run."""
+    """The probe as one script: a Python older than the helper's floor refused as the helper's own script refuses it
+    (guest/bundle.py's FLOOR_REFUSAL), each file of the helper's it needs defined in memory under its own name, then
+    run."""
     sources = {name: (UTILS / f"{name}.py").read_text(encoding="utf-8") for name in SOURCES}
+    from ..guest import bundle
+
     return (
         f"{MARK}\n"
         "import json, sys, types\n"
+        f"{bundle.FLOOR_REFUSAL}"
         "def _module(name, source):\n"
         "    module = types.ModuleType(name); sys.modules[name] = module\n"
         "    exec(compile(source, name, 'exec'), module.__dict__); return module\n"
@@ -261,9 +266,13 @@ def read(how: Record, asked: Record, early: Callable[[Record], object], password
             alone = _attempt(
                 command(how, as_root=False), probe_script({k: v for k, v in asked.items() if k != "tailscale"}), early
             )
+            if below := _below(alone):
+                return below
             if alone["final"] is not None:
                 return {**alone["final"], "root": {"failed": True, "msg": f"sudo refused: {refused}"}}
             done = alone
+    if below := _below(done):
+        return below
     if done["final"] is not None:
         return done["final"]
     why = _why(done)
@@ -277,6 +286,15 @@ def read(how: Record, asked: Record, early: Callable[[Record], object], password
             system["unread"] = {**(unread if isinstance(unread, dict) else {}), "upgrades": why}
         return kept
     return {"failed": True, "msg": why}
+
+
+def _below(done: Record) -> Record | None:
+    """The probe's refusal of a Python older than the helper's floor (guest/remote.py's below), as a read that says it
+    with its refusal, "floor", which no run of aw's passes; None for any other end."""
+    from ..guest import remote
+
+    refused = remote.below(done["rc"], (done["final"],)) if done["final"] is not None else None
+    return {"unreachable": True, "refusal": "floor", "msg": refused.said} if refused is not None else None
 
 
 def _held(how: Record, asked: Record, early: Callable[[Record], object]) -> Record:

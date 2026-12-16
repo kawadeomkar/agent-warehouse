@@ -61,6 +61,7 @@ from claude_vm.guest.layer2.claude_settings import ClaudeSettings
 from claude_vm.guest.layer2.remote_control import RemoteControl
 from claude_vm.runs import job as jobs
 from claude_vm.secret import Secret
+from claude_vm.ssh import runner
 from claude_vm.status import model
 
 ROLE = REPO / "roles" / "claude_code"
@@ -817,6 +818,20 @@ def test_the_path_unit_watches_with_path_changed_never_path_exists():
         watched = [line for line in rendered.splitlines() if line.startswith("Path")]
         assert watched == ["PathChanged=/home/dev/.claude/.credentials.json"], rendered
     assert "PathExists" not in (ROLE / "templates" / "claude-remote-control.path.j2").read_text().split("[Unit]")[1]
+
+
+def test_systemctl_finding_no_d_bus_to_ask_is_said_as_a_sentence_and_any_other_failure_as_before():
+    # X23 in its containers (card J8a): systemctl, run as the account, failed "Failed to connect to bus", which a
+    # minimal system with no D-Bus gives; the step names the package and the setting, every other failure as before.
+    said = "Failed to connect to bus: No such file or directory"
+    told = remote_control.unread("claude-remote-control.service", runner.Done(1, (), said))
+    assert told.startswith("systemd's state of claude-remote-control.service could not be read on the machine:"), told
+    assert f"no D-Bus answers there ({said})" in told, told
+    way = "install the dbus package on it, or set claude_code_remote_control to false for it"
+    assert told.endswith(f"{way}, which leaves Remote Control off"), told
+    missing = "Unit x.service could not be found."
+    other = remote_control.unread("x.service", runner.Done(1, (), missing))
+    assert other == f"systemd's state of x.service could not be read on the machine: exit 1: {missing}", other
 
 
 # ---------------------------------------------------------------------------------------------- settings.json ---
