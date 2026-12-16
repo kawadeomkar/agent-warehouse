@@ -329,6 +329,7 @@ def test_a_kind_missing_from_the_job_s_table_or_its_grants_is_refused_when_the_s
         names.READ_STATUS: {},
         names.RENEW_GITHUB: {},
         names.MINT_GITHUB: {"machine": IDENTITY},
+        names.MAKE_GITHUB_APP: {},
         names.BUILD_IMAGES: {images.HOST: "lab"},
         names.COLLECT_IMAGES: {},
     }
@@ -339,6 +340,7 @@ def test_a_kind_missing_from_the_job_s_table_or_its_grants_is_refused_when_the_s
         names.READ_STATUS: (names.READ_STATUS, status_read.TARGET),
         names.RENEW_GITHUB: (names.RENEW_GITHUB, github.CONTROLLER),
         names.MINT_GITHUB: (names.MINT_GITHUB, IDENTITY),
+        names.MAKE_GITHUB_APP: (names.MAKE_GITHUB_APP, github.CONTROLLER),
         names.BUILD_IMAGES: (names.BUILD_IMAGES, "lab"),
         names.COLLECT_IMAGES: (names.COLLECT_IMAGES, images.CONTROLLER),
     }
@@ -369,7 +371,8 @@ async def test_the_service_runs_a_job_of_each_kind_to_its_end_each_granted_and_r
     and the job's table runs its kind's work, which reaches through the one reach: a sign-in its machine by the
     identity resolved at admission and the name asked, a code taken from the key holder first, a renewal the running
     machines after the fleet's scopes, a mint its machine by identity once opted in, a build its own host and a
-    collection every host; a machine reached that is another fails the job. A status read is given the settings the
+    collection every host; a machine reached that is another fails the job; the App's making, of the controller, fails
+    as its own work says until the fleet's settings reach a job. A status read is given the settings the
     fleet works out at the ask; the attention list's mark of an item gone is forgotten only after a read that succeeded
     with every host landed. Each ends with what its work says over the stand-ins."""
     held, reach, fleet = Keyholder(), Reach(), Fleet()
@@ -397,6 +400,7 @@ async def test_the_service_runs_a_job_of_each_kind_to_its_end_each_granted_and_r
             *((names.READ_STATUS, {jobs.REQUEST_ID: f"r-read-{each}"}) for each in range(3)),
             (names.RENEW_GITHUB, {"signin": True, jobs.REQUEST_ID: "r-renew"}),
             (names.MINT_GITHUB, {"machine": IDENTITY, jobs.REQUEST_ID: "r-mint"}),
+            (names.MAKE_GITHUB_APP, {jobs.REQUEST_ID: "r-app"}),
             (names.BUILD_IMAGES, {images.HOST: "lab", jobs.REQUEST_ID: "r-build"}),
             (names.COLLECT_IMAGES, {jobs.REQUEST_ID: "r-collect"}),
         )
@@ -428,6 +432,7 @@ async def test_the_service_runs_a_job_of_each_kind_to_its_end_each_granted_and_r
         *[(names.READ_STATUS, (names.READ_STATUS, status_read.TARGET))] * 3,
         (names.RENEW_GITHUB, (names.RENEW_GITHUB, github.CONTROLLER)),
         (names.MINT_GITHUB, (names.MINT_GITHUB, IDENTITY)),
+        (names.MAKE_GITHUB_APP, (names.MAKE_GITHUB_APP, github.CONTROLLER)),
         (names.BUILD_IMAGES, (names.BUILD_IMAGES, "lab")),
         (names.COLLECT_IMAGES, (names.COLLECT_IMAGES, images.CONTROLLER)),
     ]
@@ -445,6 +450,7 @@ async def test_the_service_runs_a_job_of_each_kind_to_its_end_each_granted_and_r
     assert ended.pop(names.READ_STATUS).startswith("succeeded")
     another = {signins.START, signins.COMPLETE, names.MINT_GITHUB}
     said = {method: ("is not the one" if method in another else "the stand-in reaches no") for method in ended}
+    said[names.MAKE_GITHUB_APP] = "the fleet's settings do not reach a job yet"
     assert all(why.startswith("failed:") and said[method] in why for method, why in ended.items()), ended
 
 

@@ -594,7 +594,9 @@ seed route, the machines an editor device opens, its changes), `Unopened` until 
 status read (`status.unopened`), gives an editor no machine and reads the fleet as unread, so each request the
 approvals list names waits for a person; and the job's `Reach` (a machine by its identity, refused where the name
 asked is not its, as a layer-2 step context; the running machines; the fleet's scopes and `github_app`; the hosts
-opened), each kind's own refusal until then; what the production reach holds is card L46a's. Neither the vault nor a machine's
+opened), each kind's own refusal until then; what the production reach holds is card L46a's. The App's making
+(`credentials.app`) is wired as a job, its grant, work and plan, its settings its own `unsettled` until that reach
+gives them; how a browser reaches its page is L46a's too. Neither the vault nor a machine's
 identity is on the controller: a host's settings for the read and a machine's resolved settings come with that
 fleet (`tests/unit/test_control_wiring.py`). The key holder keeps the device table in memory only, so the
 service gives it the devices not revoked (`devices.set`; it reads a device absent as revoked, so the table never grows
