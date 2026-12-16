@@ -8,8 +8,6 @@ from __future__ import annotations
 import dataclasses
 import functools
 import hashlib
-import json
-import sqlite3
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Final
@@ -103,20 +101,18 @@ def rows(hosts: Sequence[str]) -> tuple[Row, ...]:
 
 
 async def put(scheduler: Scheduler, now: int, hosts: Sequence[str]) -> list[str]:
-    """Each of rows(hosts) put, due at now, where the schedules have none of its name or one of another operation,
-    arguments or period, a row as it is keeping its due time; a build row of a host hosts no longer names deleted. The
-    names put. No hosts change no row: an empty fleet is never read as every host gone."""
+    """Each of rows(hosts) kept by the scheduler, due at now where it is missing or changed, else keeping its due time;
+    a build row of a host hosts no longer names dropped. The names put. No hosts change no row: an empty fleet is never
+    read as every host gone."""
     if not hosts:
         return []
-    kept = await scheduler.store.read(_kept)
     wanted = rows(hosts)
-    gone = {name for name in kept if name.startswith(BUILD_ROW)} - {row.name for row in wanted}
-    if gone:
-        await scheduler.store.write(functools.partial(_gone, sorted(gone)))
-    changed = [row for row in wanted if kept.get(row.name) != (row.operation, dict(row.arguments), row.period)]
-    for row in changed:
-        await scheduler.put(row.name, row.operation, row.arguments, due_at=now, period=row.period)
-    return [row.name for row in changed]
+    await scheduler.drop(BUILD_ROW, {row.name for row in wanted})
+    return [
+        row.name
+        for row in wanted
+        if await scheduler.keep(row.name, row.operation, row.arguments, due_at=now, period=row.period)
+    ]
 
 
 def plan(kind: str, seeded: Callable[[str], bool]) -> jobs.Plan:
@@ -315,12 +311,3 @@ def _sentence(error: BaseException) -> str:
     from claude_vm.engine import fleet
 
     return one_line(fleet.sentence(error) if isinstance(error, Exception) else str(error), 600)
-
-
-def _kept(connection: sqlite3.Connection) -> dict[str, tuple[str, object, int | None]]:
-    rows = connection.execute("SELECT name, operation, arguments, period FROM schedules").fetchall()
-    return {name: (operation, json.loads(arguments), period) for name, operation, arguments, period in rows}
-
-
-def _gone(gone: Sequence[str], connection: sqlite3.Connection) -> None:
-    connection.executemany("DELETE FROM schedules WHERE name = ?", [(name,) for name in gone])

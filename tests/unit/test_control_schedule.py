@@ -14,6 +14,7 @@ import asyncio
 import contextlib
 import functools
 import json
+import re
 import sqlite3
 import tempfile
 from collections.abc import AsyncIterator, Callable, Mapping
@@ -398,6 +399,54 @@ async def test_a_row_s_start_is_recorded_with_its_outcome_and_its_next_due(tmp_p
         None,
         None,
     ]
+
+
+@pytest.mark.anyio
+async def test_keep_puts_a_row_only_where_it_is_missing_or_changed_and_drop_removes_a_prefix_s_others(
+    tmp_path: Path,
+) -> None:
+    """keep puts a row missing; an equal row, its arguments in any order, is left with its due time and its last start,
+    since a put makes it due again and a restart would move it; another operation, argument or period puts it again,
+    due at the time given; it is held to put's form. drop deletes a prefix's rows but those kept, and refuses an empty
+    prefix, which names every row. One method each, which every kind's put calls (L14's, L32's)."""
+    base = ("expire", {"host": "a", "n": 1}, 100)
+    async with _service(tmp_path, at=1950) as service:
+        keep, put = service.scheduler.keep, service.scheduler.put
+        assert await keep("build.a", "expire", {"host": "a", "n": 1}, due_at=1000, period=100)
+        assert await service.scheduler.tick(service.api) == ["build.a"]
+        started = await service.row("build.a")
+        assert not await keep("build.a", "expire", {"n": 1, "host": "a"}, due_at=3000, period=100)
+        assert await service.row("build.a") == started and started[1::3] == (1950, 2000)
+        for operation, arguments, period in (
+            ("seal", base[1], base[2]),
+            (base[0], {"host": "b", "n": 1}, base[2]),
+            (base[0], {"host": "a"}, base[2]),
+            (base[0], base[1], 60),
+            (base[0], base[1], None),
+        ):
+            assert await keep("build.a", operation, arguments, due_at=3000, period=period)
+            assert (await service.row("build.a"))[-1] == 3000
+            await put("build.a", base[0], base[1], due_at=2000, period=base[2])
+        with pytest.raises(ValueError, match="no row"):
+            await keep("Build", "expire", due_at=0)
+        with pytest.raises(ValueError, match="a year"):
+            await keep("build.a", "expire", due_at=0, period=schedule.YEAR + 1)
+        for name in ("build.b", "build.c", "builder", "collect"):
+            await put(name, "expire", due_at=5000)
+        assert await service.scheduler.drop("build.", {"build.a", "build.z"}) == ["build.b", "build.c"]
+        assert await service.store.read(schedule.named) == {"build.a", "builder", "collect"}
+        with pytest.raises(ValueError, match="prefix"):
+            await service.scheduler.drop("", ())
+        assert await service.store.read(schedule.named) == {"build.a", "builder", "collect"}
+
+
+def test_no_module_but_the_scheduler_and_the_store_s_schema_names_the_schedules_table() -> None:
+    """A kind's put calls the scheduler's keep and drop, never SQL of its own on the schedules, so the rule of when a
+    row is put again is written once (review 501's C)."""
+    lib = Path(schedule.__file__).parents[2]
+    sql = re.compile(r"\b(?:FROM|INTO|UPDATE|TABLE|JOIN)\s+schedules\b")
+    named = {str(path.relative_to(lib)) for path in lib.rglob("*.py") if sql.search(path.read_text(encoding="utf-8"))}
+    assert named == {"control/service/schedule.py", "control/service/store.py"}
 
 
 @pytest.mark.anyio

@@ -256,8 +256,8 @@ name of `main.WRITTEN`'s form and never the job's record, events, inputs or unit
 standard input and output are pipes it holds (`start(..., piped=True)`).
 
 The status read job is `lib/claude_vm/control/job/status_read.py`, of kind `names.READ_STATUS` (card L14). Its row of
-the schedules is `ROW`, of no arguments, put by `put` only where it is missing or its period changed, since a put makes
-it due again. No read compares against settings or digests older than the read: its operation (`operation(jobs,
+the schedules is `ROW`, of no arguments, kept by `put` through the scheduler's `keep`: put only where it is missing or
+its period changed. No read compares against settings or digests older than the read: its operation (`operation(jobs,
 fresh)`) gives every read it starts, the row's at each due time and an asker's alike, one argument, `SETTINGS`, the JSON
 text of each host's settings as `fresh` works them out at that ask (the service's assembly calls
 `lib/claude_vm/cli/status_given.py`'s `settings` for each host: no secret and no function in them) and its deadline,
@@ -350,13 +350,15 @@ starts at the next tick. A start sends a `request_id` of the row's name and the 
 (`schedule.<name>:<due>`), so a start of an operation that makes a job, made again after a tick that failed, is answered
 with the job the first one made, never a second; an operation served in process takes no `request_id`, and is served
 again. The seal is read at each tick and before each start: while the store is sealed, or while the seal cannot be read,
-the rows are held, and a row due meanwhile runs once when it is released. A row is put only between ticks.
-`scheduler.kick`, root's alone, which the hourly kick timer (`names.KICK_TIMER`) sends, wakes the loop at once
+the rows are held, and a row due meanwhile runs once when it is released. A row is put only between ticks. `put` makes a
+row due at the time it is given; `keep` puts it only where the schedules hold none of its name, or one of another
+operation, arguments or period, and else leaves it as it is, so that a kind's rows put at each start of the service
+never move their due times; `drop` deletes the rows whose names start with a prefix but those kept (a gone host's). No
+module but the scheduler reads or writes a row of the `schedules` table. `scheduler.kick`, root's alone, which the hourly kick timer (`names.KICK_TIMER`) sends, wakes the loop at once
 (`tests/unit/test_control_schedule.py`).
 
-With a controller the golden image rides on no deploy: `lib/claude_vm/control/job/images.py` puts its rows, each put
-only where it is missing or changed, so that a restart never moves its due time: `names.BUILD_IMAGES` each day for each
-host, the row named by a digest of the host's name, which is longer than a row's may be, and `names.COLLECT_IMAGES` each
+With a controller the golden image rides on no deploy: `lib/claude_vm/control/job/images.py` keeps its rows through
+the scheduler's `keep` and `drop`: `names.BUILD_IMAGES` each day for each host, the row named by a digest of the host's name, which is longer than a row's may be, and `names.COLLECT_IMAGES` each
 hour for every host, each a job of its own, granted the change token and nothing else, a build its own host's alone and
 a collection every host's, so the controller never holds root on the hypervisor; a put that is given no hosts changes
 no row, so a fleet that could not be read is never taken for every host gone. A build alone may sign through the relay

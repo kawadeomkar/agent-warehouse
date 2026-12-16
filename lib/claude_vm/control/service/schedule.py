@@ -11,7 +11,7 @@ import json
 import re
 import sqlite3
 import time
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Collection, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
@@ -134,15 +134,33 @@ class Scheduler:
         due_at comes, and each period after where one is given; it waits for a tick that runs. ValueError for a name or
         an operation out of its form, a due time SQLite cannot hold, a period past a year, or arguments JSON cannot
         hold."""
-        if not _NAME.fullmatch(name) or not api._METHOD.fullmatch(operation) or operation == KICK:
-            raise ValueError(f"no row of the schedules: {name!r} for {operation!r}")
-        if period is not None and not 0 < period <= YEAR:
-            raise ValueError(f"a period is a positive number of seconds, a year at most: {period!r}")
-        if not 0 <= due_at <= LATEST:
-            raise ValueError(f"a due time is a number of seconds SQLite holds: {due_at!r}")
-        said = json.dumps(dict(arguments or {}), sort_keys=True, separators=(",", ":"), allow_nan=False)
+        said = _said(name, operation, arguments, due_at, period)
         async with self._lock:
             await self.store.write(functools.partial(_put, name, operation, said, due_at, period))
+
+    async def keep(
+        self,
+        name: str,
+        operation: str,
+        arguments: Mapping[str, object] | None = None,
+        *,
+        due_at: int,
+        period: int | None = None,
+    ) -> bool:
+        """The row put as put puts it where the schedules hold none of its name, or one of another operation, arguments
+        or period; else left as it is, its due time kept, since a put makes it due again: whether it was put. ValueError
+        as put's."""
+        said = _said(name, operation, arguments, due_at, period)
+        async with self._lock:
+            return await self.store.write(functools.partial(_kept, name, operation, said, due_at, period))
+
+    async def drop(self, prefix: str, kept: Collection[str]) -> list[str]:
+        """Each row whose name starts with prefix and is none of kept deleted: the names deleted, in order. ValueError
+        for an empty prefix, which would name every row."""
+        if not prefix:
+            raise ValueError("a prefix of the rows' names is needed: an empty one names every row")
+        async with self._lock:
+            return await self.store.write(functools.partial(_dropped, prefix, frozenset(kept)))
 
     async def tick(self, served: api.Api) -> list[str]:
         """One pass over served's operations: the ends of the jobs the rows started recorded; then each row due by the
@@ -231,6 +249,32 @@ class Scheduler:
         if self.fault is not None:
             with contextlib.suppress(Exception):
                 self.fault(name, error)
+
+
+def _said(name: str, operation: str, arguments: Mapping[str, object] | None, due_at: int, period: int | None) -> str:
+    if not _NAME.fullmatch(name) or not api._METHOD.fullmatch(operation) or operation == KICK:
+        raise ValueError(f"no row of the schedules: {name!r} for {operation!r}")
+    if period is not None and not 0 < period <= YEAR:
+        raise ValueError(f"a period is a positive number of seconds, a year at most: {period!r}")
+    if not 0 <= due_at <= LATEST:
+        raise ValueError(f"a due time is a number of seconds SQLite holds: {due_at!r}")
+    return json.dumps(dict(arguments or {}), sort_keys=True, separators=(",", ":"), allow_nan=False)
+
+
+def _kept(
+    name: str, operation: str, arguments: str, due_at: int, period: int | None, connection: sqlite3.Connection
+) -> bool:
+    found = connection.execute("SELECT operation, arguments, period FROM schedules WHERE name = ?", (name,)).fetchone()
+    if found == (operation, arguments, period):
+        return False
+    _put(name, operation, arguments, due_at, period, connection)
+    return True
+
+
+def _dropped(prefix: str, kept: frozenset[str], connection: sqlite3.Connection) -> list[str]:
+    gone = sorted(name for name in named(connection) if name.startswith(prefix) and name not in kept)
+    connection.executemany("DELETE FROM schedules WHERE name = ?", [(name,) for name in gone])
+    return gone
 
 
 def _put(

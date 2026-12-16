@@ -236,20 +236,10 @@ def work(child: Sequence[str] = CHILD) -> Callable[[Context], Coroutine[Any, Any
 
 
 async def put(scheduler: Scheduler, now: int, period: int = PERIOD) -> bool:
-    """The read job's row, of no arguments (its operation works the settings out at each run), put where it is missing
-    or its period changed, due now; else left as it is, its due run kept: whether it was put."""
-    import functools
-
-    found = await scheduler.store.read(functools.partial(_row, ROW))
-    if found == (names.READ_STATUS, "{}", period):
-        return False
-    await scheduler.put(ROW, names.READ_STATUS, {}, due_at=now, period=period)
-    return True
-
-
-def _row(name: str, connection: Any) -> tuple[str, str, int | None] | None:
-    row = connection.execute("SELECT operation, arguments, period FROM schedules WHERE name = ?", (name,)).fetchone()
-    return None if row is None else (row[0], row[1], row[2])
+    """The read job's row, of no arguments (its operation works the settings out at each run), put through the
+    scheduler's keep where it is missing or its period changed, due now; else left as it is, its due run kept: whether
+    it was put."""
+    return await scheduler.keep(ROW, names.READ_STATUS, {}, due_at=now, period=period)
 
 
 class Documents:
