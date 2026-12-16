@@ -238,9 +238,11 @@ missed by a refresh's delivery has it at the next run. The renewal reads the fle
 below) once, through its port `opted`, just before it delivers, never a machine's own settings: while it is on, no
 machine is offered the login's token, since each one's token is the App's narrowed mint and the login's would reach
 every repository the owner does, and the record forgets every machine, reached or not, so that once the opt-in is off
-the next renewal offers each the login's token again. Two edges stay across a turn of it: a renewal that read it off
-just before it was turned on can put the login's token over a mint made since, until the next mint (`PERIOD`, twenty
-minutes); and a mint under way as it is turned off leaves its token until the next renewal, within five minutes. A
+the next renewal offers each the login's token again. Across a turn of it: once it is on, each machine keeps the
+login's token until its first mint, and a renewal that read it off just before can put the login's token over a
+mint made since, until the next mint (`PERIOD`, twenty minutes); once it is off, a mint under way reads it again
+just before it delivers and, finding it off, delivers nothing and fails saying so, so no minted token is left over
+the login's that the renewal's record holds as given. A
 refusal of the spent refresh token, after which gh deletes the
 credential from its copy, puts nothing of that copy back: the refused login's digest is kept, and every later renewal
 ends saying to sign in to GitHub again without presenting it; a gh that fails otherwise, its copy as it was, fails the
@@ -419,12 +421,17 @@ its arguments: a destroy, a change to the whole fleet with no names (`deploy --o
 name), the start of a stopped VM (`--start`), and, while the GitHub App opt-in is on, a change to the repositories a
 machine's token reaches: `deploy --repos` naming a machine the fleet holds, `-` and `_` alike as a run takes a name (a
 first list, for a machine it does not hold yet, is no change), or naming none, which reaches the default VM, whichever
-the fleet's `vm_default_name` or the request's own `--set` names; a change to `github_projects`, which widens every
+the fleet's `vm_default_name` or the request's own `--set` names, and is refused `approval.unnamed_list` at the ask,
+since no approval is made that names none; a change to `github_projects`, which widens every
 machine with no list of its own, or to `github_projects_exclude`, subtracted from every machine's list, its own
-included; a change to `github_username`, which moves every mint to another account's installation; the opt-in turned
+included; a change to `github_username`, which moves every mint to another account's installation; a change to
+`github_app_api_url` or `tls_ca_file`, which decide whom the App's JWT is sent to, and a server that holds one mints
+for every installation of the App's (`network_proxy` is not listed: a proxy sees no more than the server's name, the
+TLS still checked against the trust anchors); the opt-in turned
 off, which hands every machine the controller's login; and the settings opened to edit. The list reads the opt-in and
 the fleet's machines through the `fleet` port at the ask, and only for the rows that use them (a deploy that gives
-`repos`, and `settings`): the machines are every VM the fleet's pools hold at that ask, a half-made one included, never
+`repos`, and `settings`, the setting by the word's field `name`), any other row given the fleet unread, never one
+whose opt-in is off: the machines are every VM the fleet's pools hold at that ask, a half-made one included, never
 a document read earlier, since an unlisted request is admitted on that answer while its job acts later; that a job
 refuses a first list's `--repos` for a VM that exists by the time it runs is the card's that makes `deploy` a job kind.
 Until the service's wiring reads them (L46) the port takes the opt-in for on and every machine named for one the fleet

@@ -27,7 +27,6 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from fido2.cose import ES256
 from fido2.webauthn import AttestationObject, AttestedCredentialData, AuthenticatorData
 
-from claude_vm.control.job import github
 from claude_vm.control.names import Role
 from claude_vm.control.service import admission, api, approvals, attention, audit, jobs, store
 from claude_vm.fleet import registry
@@ -61,6 +60,7 @@ def _locks(arguments: Mapping[str, object]) -> jobs.Locks:
 
 
 PLAN = jobs.Plan(_locks, lambda arguments: ["save", "delete"])
+SETTING = jobs.Plan(lambda arguments: {}, lambda arguments: ["set"])
 
 
 async def _machines(verb: str, arguments: Mapping[str, object]) -> Sequence[approvals.Machine]:
@@ -119,7 +119,11 @@ async def _service(tmp_path: Path, fleet: approvals.Read = approvals.unread) -> 
         made = approvals.Approvals(opened, trail.job, _machines, RP, lambda: clock[0], fleet=fleet)
         unit = Unit()
         work = jobs.Jobs(opened, unit, trail.job, folder / "jobs", 0.01, lambda: clock[0], gate=made.gate)
-        operations = (work.operation("vm.destroy", "destroy", PLAN), work.operation("deploy", "deploy", PLAN))
+        operations = (
+            work.operation("vm.destroy", "destroy", PLAN),
+            work.operation("deploy", "deploy", PLAN),
+            work.operation("settings", "settings", SETTING),
+        )
         served = api.Api("3.1.0", (*operations, *made.operations(work)))
         try:
             yield Service(opened, made, served, unit, clock, faults)
@@ -129,7 +133,7 @@ async def _service(tmp_path: Path, fleet: approvals.Read = approvals.unread) -> 
 
 
 def _caller(device: str, role: Role = Role.SERVICE) -> api.Caller:
-    methods = frozenset({"vm.destroy", "deploy", approvals.GET, approvals.APPROVE})
+    methods = frozenset({"vm.destroy", "deploy", "settings", approvals.GET, approvals.APPROVE})
     return api.Caller(methods, None if role is Role.SERVICE else 1000, role, device)
 
 
@@ -263,15 +267,18 @@ APP_LISTED = [
     ("deploy", {"names": ["al_pha"], "repos": "a"}, approvals.Fleet(True, frozenset({"al-pha"})), REPOSITORIES),
     ("deploy", {"names": ["al-pha"], "repos": "a"}, approvals.Fleet(True, frozenset({"al_pha"})), REPOSITORIES),
     ("deploy", {"names": ["alpha"], "repos": "a", "check": True}, HELD, None),
-    ("settings", {"setting_name": "github_projects", "value": "a,b"}, HELD, REPOSITORIES),
-    ("settings", {"setting_name": "github_projects", "value": "a,b"}, UNOPTED, None),
-    ("settings", {"setting_name": "github_projects_exclude", "reset": True}, HELD, REPOSITORIES),
-    ("settings", {"setting_name": "github_app", "value": "false"}, HELD, REPOSITORIES),
-    ("settings", {"setting_name": "github_username", "value": "someoneelse"}, HELD, REPOSITORIES),
-    ("settings", {"setting_name": "github_app", "value": "true"}, UNOPTED, None),
-    ("settings", {"setting_name": "edit"}, HELD, REPOSITORIES),
-    ("settings", {"setting_name": "github_projects"}, HELD, None),
-    ("settings", {"setting_name": "vm_cores", "value": "4"}, HELD, None),
+    ("settings", {"name": "github_projects", "value": "a,b"}, HELD, REPOSITORIES),
+    ("settings", {"name": "github_projects", "value": "a,b"}, UNOPTED, None),
+    ("settings", {"name": "github_projects_exclude", "reset": True}, HELD, REPOSITORIES),
+    ("settings", {"name": "github_app", "value": "false"}, HELD, REPOSITORIES),
+    ("settings", {"name": "github_username", "value": "someoneelse"}, HELD, REPOSITORIES),
+    ("settings", {"name": "github_app", "value": "true"}, UNOPTED, None),
+    ("settings", {"name": "edit"}, HELD, REPOSITORIES),
+    ("settings", {"name": "github_projects"}, HELD, None),
+    ("settings", {"name": "vm_cores", "value": "4"}, HELD, None),
+    ("settings", {"name": "github_app_api_url", "value": "https://elsewhere.example.test"}, HELD, REPOSITORIES),
+    ("settings", {"name": "tls_ca_file", "value": "/etc/ssl/other.crt"}, HELD, REPOSITORIES),
+    ("settings", {"name": "network_proxy", "value": "none"}, HELD, None),
 ]
 
 
@@ -284,11 +291,14 @@ def test_under_the_github_app_opt_in_a_change_to_what_a_machine_s_token_reaches_
     said = [approvals.listed(verb, arguments, fleet) for verb, arguments, fleet, _ in APP_LISTED]
     assert said == [why for *_, why in APP_LISTED]
     assert asyncio.run(approvals.unread()) is approvals.UNREAD
-    row = registry.row(github.APP)
+    row = registry.row("github_app")
     assert (row.type, row.default, row.agent, row.name in confirm.ALLOWED) == ("bool", False, False, False)
     assert set(approvals.WIDENS) <= {each.name for each in registry.rows()}
-    named = (*(approvals.WIDENS - {github.APP}), "settings edit", "deploy --repos")
+    named = (*(approvals.WIDENS - {"github_app"}), "settings edit", "deploy --repos")
     assert all(name in row.description for name in named)
+    for verb, given, *_ in (*LISTED, *APP_LISTED):
+        unread, off = (approvals.listed(verb, given, fleet) for fleet in (approvals.UNREAD, approvals.OFF))
+        assert unread == off or approvals.reads(verb, given), (verb, given)
     assert inspect.signature(approvals.listed).parameters["fleet"].default is inspect.Parameter.empty
 
 
@@ -742,6 +752,36 @@ async def test_a_destroy_that_names_no_vm_is_refused_at_the_ask(tmp_path: Path) 
         empty = await service.ask("vm.destroy", AGENT, request_id="a2", names=[])
         left = await service.rows("SELECT id FROM approvals")
     assert _code(agent) == _code(empty) == approvals.UNNAMED and left == []
+
+
+@pytest.mark.anyio
+async def test_under_the_opt_in_a_settings_change_asked_of_the_service_waits_and_a_nameless_list_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Asked as the API decodes it, the setting by the word's field name: on, a change to github_projects, the opt-in
+    turned off and settings edit wait, the fleet read for each, another setting is admitted, and a deploy --repos
+    naming no machine is refused at the ask; off, none waits. A request the fleet is not read for is taken as unread."""
+    fleet = [HELD]
+    read: list[approvals.Fleet] = []
+
+    async def port() -> approvals.Fleet:
+        read.append(fleet[0])
+        return fleet[0]
+
+    changes = ({"name": "github_projects", "value": "a,b"}, {"name": "github_app", "value": "false"}, {"name": "edit"})
+    async with _service(tmp_path, port) as service:
+        waits = [await service.ask("settings", AGENT, request_id=f"w{n}", **one) for n, one in enumerate(changes)]
+        other = await service.ask("settings", AGENT, request_id="o1", name="vm_cores", value="4")
+        nameless = await service.ask("deploy", AGENT, request_id="n1", repos="a")
+        fleet[0] = UNOPTED
+        off = await service.ask("settings", AGENT, request_id="f1", name="github_projects", value="a,b")
+        asked = len(read)
+        monkeypatch.setattr(approvals, "reads", lambda verb, given: False)
+        unread = await service.ask("settings", AGENT, request_id="u1", name="github_projects", value="c")
+        written = await service.rows("SELECT COUNT(*) FROM approvals")
+    assert [_code(each) for each in waits] == [approvals.REQUIRED] * 3 and asked == 6
+    assert _code(other) is None and _code(off) is None and _code(nameless) == approvals.UNNAMED_LIST
+    assert _code(unread) == approvals.REQUIRED and len(read) == asked and written == [(4,)]
 
 
 @pytest.mark.anyio

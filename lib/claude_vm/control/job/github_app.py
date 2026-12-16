@@ -54,6 +54,10 @@ UNOPTED: Final = (
     "the GitHub App opt-in is off (github_app): the controller's GitHub login is each machine's token, so nothing is"
     " minted for {machine}; turn github_app on to mint"
 )
+TURNED: Final = (
+    "the GitHub App opt-in was turned off while {machine}'s token was minted: it is delivered to no machine, and the"
+    " controller's GitHub login is its token from the next renewal"
+)
 UNDELIVERED: Final = (
     "{machine}: the token the GitHub App minted for it was not delivered: a mint now ({mint}) gives it another"
 )
@@ -89,7 +93,8 @@ def opened(machine: Machine) -> GitHub:
 @dataclass(frozen=True)
 class Mint:
     """The kind's work: the one machine the mint names, as a layer-2 context riding the job's control directory, the
-    client of GitHub's API for it, and the fleet's github_app, without which nothing is minted."""
+    client of GitHub's API for it, and the fleet's github_app, read before the mint and again before it delivers,
+    without which nothing is minted or delivered."""
 
     machine: Reached = unwired
     client: Client = opened
@@ -115,6 +120,8 @@ class Mint:
             return "cancelled"
         said = f"a token for {', '.join(minted.repositories)}, expiring {minted.expires}"
         ctx.emit("github.minted", identity, said, repositories=list(minted.repositories), expires=minted.expires)
+        if not await self.opted(ctx):
+            raise github.Failed(TURNED.format(machine=identity))
         _, failed = await github.delivered(ctx, [reached], token, undelivered_said)
         if failed:
             raise github.Failed(f"the token was not delivered to {', '.join(failed)}")

@@ -41,7 +41,6 @@ CONTROLLER: Final = "controller"
 LEEWAY: Final = 600
 PERIOD: Final = LEEWAY // 2
 ROW: Final = "github"
-APP: Final = "github_app"
 LOCK: Final = f"login:{HOST}"
 WAIT: Final = 20.0
 FLOW: Final = 930.0

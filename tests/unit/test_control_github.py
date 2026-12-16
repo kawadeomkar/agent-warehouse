@@ -484,7 +484,7 @@ async def test_a_run_with_nothing_to_refresh_writes_nothing_and_delivers_nothing
     own = tmp_path / "private" / ".config" / "git" / "config"
     own.parent.mkdir(parents=True)
     own.write_text("[user]\n")
-    untouchable: list[step.Context] = [SimpleNamespace(machine="ghost", settings={})]  # type: ignore[list-item]
+    untouchable: list[step.Context] = [SimpleNamespace(machine="ghost")]  # type: ignore[list-item]
     async with _context(tmp_path, keys) as ctx:
         assert await github.Renew(opted=_opted(False), gh=str(hub.gh), machines=_given(untouchable))(ctx) == "succeeded"
     assert keys.puts == puts

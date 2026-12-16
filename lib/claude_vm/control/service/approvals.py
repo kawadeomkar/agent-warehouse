@@ -38,6 +38,7 @@ CONFIRM: Final = "confirm"
 REQUIRED: Final = "approval.required"
 UNATTENDED: Final = "approval.unattended"
 UNNAMED: Final = "approval.unnamed"
+UNNAMED_LIST: Final = "approval.unnamed_list"
 THEN_DIFFERS: Final = "approval.then_differs"
 APPROVED: Final = "approved"
 COUNTER: Final = "counter.not_rising"
@@ -68,6 +69,11 @@ REFUSALS: Final = MappingProxyType(
         "confirm.unasked": api.Error(api.LIVE, "the approval takes no typed names"),
         UNATTENDED: api.Error(api.LIVE, "a request no person's device made waits for no approval: it is not run"),
         UNNAMED: api.Error(api.LIVE, "a destroy names the machines it deletes: none is approved that names none"),
+        UNNAMED_LIST: api.Error(
+            api.LIVE,
+            "under the GitHub App opt-in a repository list names the machine it changes: name the VM (deploy NAME"
+            " --repos), the default one included, since none is approved that names none",
+        ),
         THEN_DIFFERS: api.Error(
             api.LIVE,
             "the request waits for its approval, asked with another then: a sign-in follows its job only as that"
@@ -107,7 +113,17 @@ class Fleet:
 
 OFF: Final = Fleet(False, frozenset())
 UNREAD: Final = Fleet(True, None)
-WIDENS: Final = frozenset({"github_app", "github_projects", "github_projects_exclude", "github_username"})
+WIDENS: Final = frozenset(
+    {
+        "github_app",
+        "github_app_api_url",
+        "github_projects",
+        "github_projects_exclude",
+        "github_username",
+        "tls_ca_file",
+    }
+)
+SETTING: Final = "name"
 READS: Final = frozenset({"settings"})
 
 
@@ -145,7 +161,7 @@ def _deploy(arguments: Mapping[str, object], fleet: Fleet) -> Reason | None:
 
 def _settings(arguments: Mapping[str, object], fleet: Fleet) -> Reason | None:
     changes = arguments.get("value") is not None or arguments.get("reset") is True
-    name = arguments.get("setting_name")
+    name = arguments.get(SETTING)
     widens = name == "edit" or (changes and name in WIDENS)
     return Reason.REPOSITORIES if fleet.app and widens else None
 
@@ -314,7 +330,7 @@ class Approvals:
     ) -> Mapping[str, object] | None:
         """jobs' Gate: None where the request is not listed; else the job a repeat of its request_id made, or a
         refusal: approval.required with the approval it waits for, written where it is the first ask."""
-        reason = listed(verb, given, await self.fleet() if reads(verb, given) else OFF)
+        reason = listed(verb, given, await self.fleet() if reads(verb, given) else UNREAD)
         if reason is None or verb is None:
             return None
         machines = tuple(await self.machines(verb, given))
@@ -432,6 +448,8 @@ class Approvals:
                 return refused("confirm.needed")
             if isinstance(typed, str) and differs(typed, [one.name for one in asked.machines]) is not None:
                 return refused("confirm.differs")
+        if asked.reason is Reason.REPOSITORIES and asked.verb == "deploy" and not asked.given.get("names"):
+            return refused(UNNAMED_LIST)
         said = _said(jobs.owned(asked.given))
         done = connection.execute(jobs._REPEAT, (row[0], asked.request)).fetchone()
         if done is not None:

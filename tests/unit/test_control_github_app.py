@@ -279,11 +279,10 @@ async def test_a_mint_gives_its_machine_a_token_that_reaches_only_its_listed_rep
 async def test_under_the_opt_in_the_renewal_leaves_a_minted_machine_its_token_and_offers_it_again_once_off(
     tmp_path: Path, fake: Fake, alpha: Machine, run_job: runs.Job, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Off, the renewal's sign-in gives alpha the controller's login; on, the mint gives it its narrowed token. Under
-    the opt-in, read from the fleet and never from a machine's settings, a renewal that reaches no machine forgets
-    alpha in its record all the same, and the periodic renewal and one asked to deliver each leave alpha its minted
-    token, offering the login's to no machine; off again, the next renewal, with nothing to refresh, offers alpha the
-    login's token."""
+    """Off, the sign-in gives alpha the login; on, the mint its narrowed token. Under the opt-in, read from the fleet
+    alone, a renewal reaching no machine forgets alpha all the same, and the periodic renewal and one asked to deliver
+    leave alpha its minted token; off again, the next renewal offers alpha the login's, and a mint that read the
+    opt-in on and finds it off before it delivers leaves alpha the login's."""
     hub, renewing = stood_in(tmp_path, monkeypatch), Renewing()
     reached = _machine(run_job, alpha, fake, vm_repos=["alpha"])
     await _signed_in(tmp_path, hub, renewing, [reached])
@@ -307,6 +306,15 @@ async def test_under_the_opt_in_the_renewal_leaves_a_minted_machine_its_token_an
     async with _context(tmp_path, renewing) as ctx:
         assert await off(ctx) == "succeeded"
     assert _delivered(_events(tmp_path)[said:]) == [(alpha.identity, "took")] and _held(alpha) == login
+    turned, said = [True, False], len(_events(tmp_path))
+
+    async def turning(ctx: main.Context) -> bool:
+        return turned.pop(0)
+
+    async with _context(tmp_path, keys, machine=alpha.identity) as ctx:
+        with pytest.raises(github.Failed, match="turned off while .* was minted: it is delivered to no machine"):
+            await github_app.Mint(opted=turning, machine=_reaching(reached))(ctx)
+    assert _held(alpha) == login and _delivered(_events(tmp_path)[said:]) == [] and turned == []
 
 
 ASKED = (
