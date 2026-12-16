@@ -450,6 +450,8 @@ def test_the_control_vm_is_found_by_its_mark_whatever_its_name(host, pki, tmp_pa
 
 
 def test_a_clone_s_lock_is_waited_for_at_most_clone_most_and_the_run_s_stop_ends_the_wait(host, pki, tmp_path) -> None:
+    """A clone under way is waited for CLONE_MOST at most, and no longer once the run stops (its stop set after the
+    first wait's sleeps); a wait that passes both is ended by its sleeps, so no fault leaves the test waiting."""
     base, _ = host
     plan, folder = _plan("control-locked"), tmp_path / "controller"
     with _admin(host, pki) as admin:
@@ -459,13 +461,17 @@ def test_a_clone_s_lock_is_waited_for_at_most_clone_most_and_the_run_s_stop_ends
             task = outside.clone(admin, NODE, TEMPLATE, vmid, plan.name, control.recorded(folder)["mark"])
         finally:
             _pve(base, "PUT", "fake/task-polls", polls=0)
-        stop = threading.Event()
+        stop, slept = threading.Event(), []
+
+        def sleep(_seconds: float) -> None:
+            slept.append(_seconds)
+            assert len(slept) < 50, "the clone's lock waited past every bound"
+            if len(slept) > 20:
+                stop.set()
+
         bounds = (
-            (dataclasses.replace(WAITS, clock=iter(range(0, 1500, 60)).__next__), "still under way at VMID"),
-            (
-                dataclasses.replace(WAITS, clock=iter(range(30)).__next__, stop=stop, sleep=lambda _: stop.set()),
-                "the run stopped: what was made stays",
-            ),
+            (dataclasses.replace(WAITS, clock=iter(range(0, 1500, 60)).__next__, sleep=sleep), "still under way"),
+            (dataclasses.replace(WAITS, stop=stop, sleep=sleep), "the run stopped: what was made stays"),
         )
         for waits, said in bounds:
             with pytest.raises(control.Refused, match=said):
@@ -679,6 +685,7 @@ def test_a_run_again_after_the_clone_s_answer_was_lost_goes_on_from_its_clone(
         raise ProxmoxError("the clone's answer was lost")
 
     monkeypatch.setattr(outside, "clone", lost)
+    monkeypatch.setattr(control, "EVERY", 0.0)
     status, _ = _control(host, pki, tmp_path / "first", monkeypatch, login, **given)
     assert status == control.EXITS["failed"] and "the clone's answer was lost" in capsys.readouterr().err
     monkeypatch.setattr(outside, "clone", cloned)
