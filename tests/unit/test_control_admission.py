@@ -40,11 +40,14 @@ READS = sorted([*FOLLOWS, "approval.read"])
 ACTS = ["controller.reboot", "controller.update", "device.add"]
 # The whole table, by role and device kind, over a registry of an operation for every verb of the table of verbs (each
 # its method named for its verb), scheduler.kick and health. (service, None) is the page. A Claude sign-in is started
-# by a computer, an agent or the page, and completed by a computer or the page alone (card L27).
+# by a computer, an agent or the page, and completed by a computer or the page alone (card L27). The saves a destroy
+# sealed are listed and collected by a computer alone (card L23).
 TABLE = {
     ("root", None): ["enrol.link", "hello", "scheduler.kick"],
     ("job", None): ["hello"],
-    ("bridge", "computer"): sorted([*READS, *ACTS, "device.enrol", "signin.complete", "signin.start"]),
+    ("bridge", "computer"): sorted(
+        [*READS, *ACTS, "device.enrol", "save.collected", "save.list", "signin.complete", "signin.start"]
+    ),
     ("bridge", "agent"): sorted([*READS, "signin.start"]),
     ("bridge", "editor"): ["hello"],
     ("service", None): sorted(
@@ -287,7 +290,11 @@ ATTACHES = [
     pytest.param(_request(api.ATTACH, None, device="laptop1", key="SHA256:laptop1", channel="api"), id="no-address"),
     pytest.param(_request(api.ATTACH, None, device=7, key="SHA256:7", channel="api", **{"from": "::1"}), id="a-number"),
     pytest.param(_attach(channel=["api"]), id="a-list"),
-    pytest.param(_attach(channel="bulk"), id="another-channel"),
+    pytest.param(_attach(channel="bulk"), id="a-bulk-channel-of-no-save"),
+    pytest.param(_attach(save="3f9a0c1e7b2d4a58-1"), id="a-save-on-the-api-s-channel"),
+    pytest.param(_attach(channel="bulk", save="../etc"), id="a-save-out-of-its-form"),
+    pytest.param(_attach("agent1", channel="bulk", save="3f9a0c1e7b2d4a58-1"), id="an-agent-s-bulk-channel"),
+    pytest.param(_attach(channel="input"), id="another-channel"),
     pytest.param(_attach(**{"from": "100.64.0.7\n"}), id="no-address-s-form"),
     pytest.param(_request("hello", 1), id="a-request"),
     pytest.param(b'{"jsonrpc":"2.0","method":"bridge.attach","method":"bridge.attach","params":{}}\n', id="twice"),
@@ -303,6 +310,9 @@ async def test_an_attach_is_refused_for_a_device_unknown_revoked_or_of_another_k
     async with _service(tmp_path, {}) as service:
         assert await service.admission.attach(line, _Connection(), ME) is None
         assert await service.admission.attach(_attach("agent1"), _Connection(), ME) is not None
+        bulk = _attach(channel="bulk", save="3f9a0c1e7b2d4a58-1")
+        collecting = await service.admission.attach(bulk, _Connection(), ME)
+        assert collecting is not None and (collecting.methods, collecting.save) == (frozenset(), "3f9a0c1e7b2d4a58-1")
     assert [(caller.role, method, code) for caller, method, code in service.audits] == [
         (Role.BRIDGE, api.ATTACH, "method.not_admitted")
     ]

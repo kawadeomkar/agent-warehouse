@@ -320,13 +320,31 @@ alone. Then `delete` reads each VM as at a computer and holds it to the identity
 refused by name and nothing is deleted, and the base's second look holds each VM to that read until its deletion. The
 release, a name two VMs carry and the interlock are the base's run, under the job's grant: that host's change token,
 `vm_password`, `github_token` and the Tailscale API's credentials, which a release reads, nothing else of the vault. A
-destroy saves no sessions at a controller yet (L23 brings them to the computer that asked): with
-`destroy_save_sessions` on the job refuses before its run, nothing deleted, as a failed save keeps a VM. Its `--set`
+save at a controller is sealed, never written out: the service gives a destroy the age recipients the store keeps
+(`saves.recipients`: the enrolled computer's key and the recovery key, `Saves.keep`) as its own argument `sealed`,
+whatever the client sent, and with `destroy_save_sessions` on and none kept the job refuses before its run, nothing
+deleted. Its `--set`
 allow-list is `destroy_release`, `destroy_save_sessions` and `destroy_allow_unrecorded`, the last never an agent's;
 every other setting is refused with its reason. A stop is the run's first Ctrl-C, as a deploy's: a VM's stop is
 followed with the run's `stopping`, which leaves it stopped and not deleted, and a deletion already sent is waited out
 in its shield, past the grace, then said. Its locks are the base's (`machines`): the host's VMs shared beside each VM
 it names, exclusively (`tests/unit/test_control_destroy.py`).
+
+The save itself is the base's ([§16.10](10-guest.md)) with its folder replaced by a sealed file (`export.seal`, `How.sealed`): the
+helper's list on a first line, then the machine's `tar` of it, walked under `unpack`'s bounds with nothing written and
+piped through age to the recipients into `save-<n>.age` in the job's folder (`Context.created`, `0640`, the service's
+group), its record `save-<n>.json` beside it and a `job.saved` event naming the save `<job>-<n>`, its size and digest
+(`control/job/verbs.py`'s `Saves`). A save that fails drops its file and keeps the VM, as at a computer; a sealed save
+holds 4G of files at most (`export.MOST_BYTES`), so a controller's `destroy_sessions_max_size` past it is refused
+before anything is deleted. The service (`control/service/saves.py`) lists the saves waiting (`save.list`), sends one
+down the bridge's `bulk` channel, which a computer alone is admitted to, as a line of its name, size and SHA-256 and
+then its bytes, and removes one (`save.collected`) only for the SHA-256 of what it seals, which a computer knows only by
+opening it. At the client (`control/client/saves.py`) a destroy collects each save its job said where the state folder
+holds the key (`saves_key`), into `destroy_sessions_dir`'s default: fetched into a file of its own, refused past the
+most a sealed save of 4G may be or for a digest that differs, opened, and unpacked by `export.unseal` with the base's
+bounded unpacker into `<vm>-<time>/` with `sessions.json`, and then removed on the controller. A device without the
+key says each save waits; `sync` at the computer that holds it collects every save waiting, the word `control sync`
+wired with the `control` command's words (`tests/unit/test_control_saves.py`).
 
 **`control`'s later words at a client.** `remote.py` hands `control` to `client/control.py`, one word at a time; the
 verb's row (`schema/words.py`, with the fleet's lock) gives `unlock` and the fields `add_device`, `update` and `reboot`,

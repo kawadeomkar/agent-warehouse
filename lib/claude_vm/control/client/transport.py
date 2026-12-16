@@ -274,6 +274,20 @@ class Session:
         """method's result; Answered for its error, Lost where the session ended first."""
         return self.answer(self.send(method, params))
 
+    def head(self) -> dict[str, Any]:
+        """The next line, a JSON object: a bulk channel's header; Lost where the session ended first."""
+        return self._message()
+
+    def take(self, most: int) -> bytes:
+        """The next bytes of the session, at most most (STEP at most at a read); none at its end."""
+        if self._buffer:
+            data = bytes(self._buffer[:most])
+            del self._buffer[:most]
+            return data
+        stdout = self._process.stdout
+        assert stdout is not None
+        return os.read(stdout.fileno(), min(most, STEP))
+
     def notice(self) -> dict[str, Any]:
         """The next notification, in the order it came; Lost where the session ended first."""
         while True:

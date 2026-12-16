@@ -436,6 +436,25 @@ def test_a_job_s_verb_is_asked_with_a_fresh_request_id_and_exits_as_the_run_woul
     assert out == f"Job {JOB} runs on the controller {CONTROLLER}. Follow it: aw logs {JOB} --follow\n"
 
 
+def test_a_destroy_collects_each_save_its_job_said_once_it_ends_and_a_deploy_collects_none(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Card L23: the job.saved events a destroy's job says are drawn as any other and handed, at the job's end, to
+    control/client/saves.py's after, into destroy_sessions_dir's default; a deploy's are not."""
+    from claude_vm.control.client import saves
+
+    handed: list[tuple[list[object], Path]] = []
+    monkeypatch.setattr(saves, "after", lambda c, d, saved, root, *, err: handed.append((list(saved), root)))
+    said = {"time": 0, "kind": "job.saved", "machine": "alpha", "text": "", "data": {"save": f"{JOB}-1"}}
+    notice = {"jsonrpc": "2.0", "method": follow.EVENT, "params": {"id": JOB, "seq": 2, "event": said}}
+    for verb in ("destroy", "deploy"):
+        session = Fake([_event(1), notice, _ended("succeeded")], answers={verb: {"id": JOB, "state": "running"}})
+        got, _, err, _ = _asked(tmp_path, verb, {"names": ["alpha"]}, session)
+        assert (got, err) == (EXITS["done"], ""), err
+    [(saved, root)] = handed
+    assert saved == [said] and root.name == ".sessions"
+
+
 def test_cancel_and_a_followed_log_are_the_job_s_own_calls_and_every_other_verb_is_refused_unasked(
     tmp_path: Path,
 ) -> None:

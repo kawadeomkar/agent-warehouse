@@ -14,9 +14,10 @@ import os
 import re
 import stat
 import tarfile
-from collections.abc import Mapping, Sequence
+import time
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-from typing import IO, TYPE_CHECKING, Protocol
+from typing import IO, TYPE_CHECKING, Any, Protocol
 
 from claude_vm import sessions
 from claude_vm.guest import bundle, remote
@@ -190,10 +191,10 @@ def _folder(top: str, parts: Sequence[str]) -> str:
     return path
 
 
-def unpack(stream: _Readable, dest: str, names: Sequence[str], most: int = MOST_BYTES) -> _Unpacked:
+def unpack(stream: _Readable, dest: str | None, names: Sequence[str], most: int = MOST_BYTES) -> _Unpacked:
     """The tar stream unpacked into the folder dest (there already, empty), plain files and folders alone, at names or
-    inside a folder among them: (files, left_out, left_out_count, arrived). Past most bytes of files, or a bound
-    above, Stopped."""
+    inside a folder among them: (files, left_out, left_out_count, arrived); with no dest, read under the same bounds and
+    nothing written. Past most bytes of files, or a bound above, Stopped."""
     wanted = {tuple(name.split("/")): name.endswith(".jsonl") for name in names}
     files, written, entries, refused = 0, 0, 0, 0
     left_out: list[dict[str, str]] = []
@@ -213,7 +214,8 @@ def unpack(stream: _Readable, dest: str, names: Sequence[str], most: int = MOST_
                 if member.isdir():
                     if exact and wanted[top]:
                         raise Refused("a folder where a transcript is asked for")
-                    _folder(dest, parts)
+                    if dest is not None:
+                        _folder(dest, parts)
                 elif member.isreg():
                     if exact and not wanted[top]:
                         raise Refused("a file where a folder is asked for")
@@ -221,10 +223,12 @@ def unpack(stream: _Readable, dest: str, names: Sequence[str], most: int = MOST_
                         raise Stopped(
                             f"the VM sent more than the {_size(most)} of files destroy_sessions_max_size allows"
                         )
-                    folder = _folder(dest, parts[:-1])
                     data = archive.extractfile(member)
                     assert data is not None
-                    written += _write(folder, parts[-1], data, member.mtime, most - written)
+                    if dest is None:
+                        written += _read(data, most - written)
+                    else:
+                        written += _write(_folder(dest, parts[:-1]), parts[-1], data, member.mtime, most - written)
                     files += 1
                 elif member.issym() or member.islnk():
                     raise Refused("a link")
@@ -265,18 +269,30 @@ def _write(folder: str, name: str, data: IO[bytes], mtime: float, room: int) -> 
     return size
 
 
+def _read(data: IO[bytes], room: int) -> int:
+    """data read to its end and dropped, never more than room bytes: the bytes read."""
+    size = 0
+    while block := data.read(1 << 20):
+        size += len(block)
+        if size > room:
+            raise Stopped("the VM sent more of a file than its header said")
+    return size
+
+
 class _Counted:
     """A stream that counts what is read from it, and stops at most: what the VM sends of entries left out, and of
-    headers, is read too."""
+    headers, is read too; each read handed to sink, where one is given."""
 
-    def __init__(self, stream: _Readable, most: int) -> None:
-        self.stream, self.count, self.most = stream, 0, most
+    def __init__(self, stream: _Readable, most: int, sink: Callable[[bytes], object] | None = None) -> None:
+        self.stream, self.count, self.most, self.sink = stream, 0, most, sink
 
     def read(self, size: int = -1) -> bytes:
         data = self.stream.read(size)
         self.count += len(data)
         if self.count > self.most:
             raise Stopped(f"the VM sent more than {_size(self.most)} in all")
+        if self.sink is not None and data:
+            self.sink(data)
         return data
 
 
@@ -309,7 +325,7 @@ class _Pulled:
         return asyncio.run_coroutine_threadsafe(self._next(size), self._loop).result()
 
 
-def _whole(stream: _Counted, dest: str, names: Sequence[str], most: int) -> _Unpacked:
+def _whole(stream: _Counted, dest: str | None, names: Sequence[str], most: int) -> _Unpacked:
     """unpack's of stream, then what follows the archive's end read to the stream's end, AFTER bytes at most."""
     found = unpack(stream, dest, names, most)
     extra = 0
@@ -358,49 +374,81 @@ async def receive(
     """names of the account's ~/.claude/projects sent by the machine's tar (TAR), as the account, and unpacked into
     dest, made here: at most most bytes of files, within idle seconds of silence and whole in all. Failed where
     anything of it fails, what arrived before kept in dest."""
-    import asyncio
+    _asked(names, most)
+    _made(dest)
 
+    def unpacked(stream: _Counted) -> _Unpacked:
+        return _whole(stream, str(dest), list(names), most)
+
+    held = f"; what arrived before is in {dest}"
+    files, left_out, refused, _ = await _streamed(
+        job, target, names, unpacked, most=most, env=env, idle=idle, whole=whole, held=held, into=f"written in {dest}"
+    )
+    return Received(files, tuple(left_out), refused)
+
+
+def _asked(names: Sequence[str], most: object) -> None:
+    """Failed where a name is no transcript, session's folder or memory folder, or most no number of bytes above 0."""
     for name in names:
         if not NAME.fullmatch(name):
             raise Failed(f"{name!r} is not a Claude Code transcript, a session's folder or a memory folder.")
     if not isinstance(most, int) or isinstance(most, bool) or most < 1:
         raise Failed(f"the most a save may hold is a number of bytes above 0, not {most!r}")
-    _made(dest)
+
+
+async def _streamed(
+    job: Job,
+    target: runner.Target,
+    names: Sequence[str],
+    consume: Callable[[_Counted], _Unpacked],
+    *,
+    most: int,
+    env: Mapping[str, str],
+    idle: float,
+    whole: float,
+    held: str,
+    into: str,
+) -> _Unpacked:
+    """The machine's tar (TAR) of names, as the account, its stream handed to consume in a thread, at most 2 * most +
+    ROOM bytes, within idle seconds of silence and whole in all: what consume found. Failed where anything of it fails,
+    held said after a bound's sentence, and into, what a write failed to do."""
+    import asyncio
+
     loop = asyncio.get_running_loop()
     end = loop.time() + whole
-    held = await runner.hold(job, target, list(TAR), env, deadline=whole)
+    child = await runner.hold(job, target, list(TAR), env, deadline=whole)
     feeding = work = None
     try:
 
         async def feed() -> None:
             with contextlib.suppress(runner.Ended):
-                await held.write(b"".join(f"./{name}".encode() + b"\0" for name in names))
-            await held.close()
+                await child.write(b"".join(f"./{name}".encode() + b"\0" for name in names))
+            await child.close()
 
         feeding = asyncio.ensure_future(feed())
-        stream = _Counted(_Pulled(held, loop, idle, whole, end), 2 * most + ROOM)
-        work = asyncio.ensure_future(asyncio.to_thread(_whole, stream, str(dest), list(names), most))
+        stream = _Counted(_Pulled(child, loop, idle, whole, end), 2 * most + ROOM)
+        work = asyncio.ensure_future(asyncio.to_thread(consume, stream))
         try:
-            files, left_out, refused, arrived = await asyncio.shield(work)
+            found = await asyncio.shield(work)
         except tarfile.TarError as error:
-            await held.end()
-            ended = await held.result()
+            await child.end()
+            ended = await child.result()
             if isinstance(ended, runner.TimedOut):
-                raise Failed(f"the save took more than {whole:g} s; what arrived before is in {dest}") from None
+                raise Failed(f"the save took more than {whole:g} s{held}") from None
             raise Failed(f"what came back is not a whole archive ({error}){_said(ended)}") from None
         except Stopped as error:
-            raise Failed(f"{error}; what arrived before is in {dest}") from None
+            raise Failed(f"{error}{held}") from None
         except OSError as error:
-            raise Failed(f"what came back could not be written in {dest}: {error.strerror or error}") from None
+            raise Failed(f"what came back could not be {into}: {error.strerror or error}") from None
         except Failed:
             raise
         except Exception as error:
-            await held.end()
-            said = _said(await held.result())
+            await child.end()
+            said = _said(await child.result())
             raise Failed(f"what came back is not a whole archive (unread: {type(error).__name__}){said}") from None
-        result = await held.result()
+        result = await child.result()
     finally:
-        await held.end()
+        await child.end()
         for task in (work, feeding):
             if task is not None:
                 if not task.done():
@@ -409,15 +457,15 @@ async def receive(
                     task.exception()
     said = _said(result)
     if isinstance(result, runner.TimedOut):
-        raise Failed(f"the save took more than {whole:g} s; what arrived before is in {dest}")
+        raise Failed(f"the save took more than {whole:g} s{held}")
     if isinstance(result, runner.Unreachable):
         raise Failed(f"its ssh exited 255{said}")
-    missing = sorted(set(names) - arrived)
+    missing = sorted(set(names) - found[3])
     if missing:
         raise Failed(f"{', '.join(missing)} did not arrive{said}")
     if not isinstance(result, runner.Done) or result.status not in (0, 1):
         raise Failed(f"tar exited {getattr(result, 'status', '?')}{said}")
-    return Received(files, tuple(left_out), refused)
+    return found
 
 
 def manifest(projects: str = "", editor_files: str = "") -> str:
@@ -512,3 +560,326 @@ async def save(
         received.files,
         received.left_out_count + chosen["refused"],
     )
+
+
+SEALED_FORMAT = 1
+SEALED_HEAD = 16 << 20
+ENDED = 1.0
+
+
+@dataclasses.dataclass(frozen=True)
+class Sealed:
+    """A save sealed whole at a controller: its name, the VM and its host, when, its bytes and their SHA-256, that of
+    what it seals (opened), and the counts its line says: sessions, begun there, continued there, memory folders, the
+    newest Claude Code that wrote one, and the files read."""
+
+    name: str
+    vm: str
+    host: str | None
+    at: float
+    size: int
+    digest: str
+    opened: str
+    sessions: int
+    started: int
+    continued: int
+    memory: int
+    newest: str
+    files: int
+
+
+class Sealing(Protocol):
+    """Where a save is sealed in place of a folder here (§16.10): the age recipients it is sealed to; a new file for a
+    VM's save, with its name; a save's file dropped by its name; and a save kept, sealed whole."""
+
+    recipients: tuple[str, ...]
+
+    def opened(self, vm: str) -> tuple[str, IO[bytes]]: ...
+
+    def dropped(self, name: str) -> None: ...
+
+    def kept(self, sealed: Sealed) -> None: ...
+
+
+def sealed_size(most: int = MOST_BYTES) -> int:
+    """The most bytes a save sealed under most may be: its first line, the archive unpack reads at most, and age's."""
+    plain = SEALED_HEAD + 2 * most + ROOM
+    return plain + 16 * (plain // CHUNK + 1) + CHUNK
+
+
+class _Hashed:
+    """A file written through, its bytes counted and hashed."""
+
+    def __init__(self, out: IO[bytes]) -> None:
+        import hashlib
+
+        self.out, self.size, self.digest = out, 0, hashlib.sha256()
+
+    def write(self, data: bytes) -> int:
+        self.out.write(data)
+        self.size += len(data)
+        self.digest.update(data)
+        return len(data)
+
+    def flush(self) -> None:
+        self.out.flush()
+
+
+async def seal(
+    job: Job,
+    target: runner.Target,
+    sealing: Sealing,
+    *,
+    vm: str,
+    host: str | None = None,
+    manifest: str,
+    most: int = MOST_BYTES,
+    env: Mapping[str, str],
+    python: str = bundle.PYTHON,
+    idle: float = IDLE,
+    whole: float = WHOLE,
+) -> Sealed | Saved | NotSaved:
+    """What save saves of vm's sessions, sealed instead: its list on a first line, then the machine's tar of it under
+    receive's bounds, piped into age encryption to sealing's recipients, into the file sealing opens, dropped where
+    anything of it fails; a Saved of no folder where nothing of vm's own is there."""
+    try:
+        found, memory = await listed(job, target, manifest=manifest, env=env, python=python)
+        chosen = sessions.claude_sessions_saved(found, memory, "")
+        if not chosen["files"]:
+            return Saved(None, (), (), 0, 0, "", 0, chosen["refused"])
+        _asked(chosen["files"], most)
+        if most > MOST_BYTES:
+            raise Failed(f"a sealed save holds {_size(MOST_BYTES)} at most, the most a computer collects")
+        recipients = _recipients(sealing.recipients)
+        at = time.time()
+        head = {"format": SEALED_FORMAT, "vm": vm, "host": host or None, "at": at, "most": most}
+        line = json.dumps({**head, "sessions": found, "memory": memory}, separators=(",", ":")).encode() + b"\n"
+        if len(line) > SEALED_HEAD:
+            raise Failed(f"its list of sessions is more than the {_size(SEALED_HEAD)} a sealed save's first line holds")
+        try:
+            name, out = sealing.opened(vm)
+        except OSError as error:
+            raise Failed(f"the sealed save could not be made: {error.strerror or error}") from None
+        try:
+            with out:
+                files, size, digest, opened = await _sealed(
+                    job, target, out, line, recipients, chosen["files"], most=most, env=env, idle=idle, whole=whole
+                )
+        except BaseException:
+            sealing.dropped(name)
+            raise
+    except Failed as failed:
+        return NotSaved(str(failed), failed.reached)
+    made = Sealed(
+        name, vm, host or None, at, size, digest, opened, len(chosen["sessions"]), chosen["started"],
+        chosen["continued"], len(chosen["memory"]), chosen["newest"], files,
+    )  # fmt: skip
+    try:
+        sealing.kept(made)
+    except OSError as error:
+        sealing.dropped(name)
+        return NotSaved(f"the sealed save could not be recorded: {error.strerror or error}", True)
+    return made
+
+
+def _recipients(given: Sequence[str]) -> list[object]:
+    """given as age's X25519 recipients; Failed where there is none, or one is not one."""
+    from claude_vm.fleet import sealed
+
+    age = sealed.age()
+    try:
+        made = [age.x25519.Recipient.from_str(each) for each in given]
+    except age.RecipientError:
+        raise Failed("a key a save is sealed to is not an age recipient") from None
+    if not made:
+        raise Failed("no key is given to seal the save to")
+    return made
+
+
+async def _sealed(
+    job: Job,
+    target: runner.Target,
+    out: IO[bytes],
+    line: bytes,
+    recipients: Sequence[object],
+    names: Sequence[str],
+    *,
+    most: int,
+    env: Mapping[str, str],
+    idle: float,
+    whole: float,
+) -> tuple[int, int, str, str]:
+    """line, then names sent by the machine's tar under receive's bounds, sealed to recipients into out, made whole on
+    the disk: the files read, the bytes written, their SHA-256 and that of what they seal."""
+    import hashlib
+    import threading
+
+    from claude_vm.fleet import sealed
+
+    written, plain = _Hashed(out), hashlib.sha256()
+
+    def sealing(stream: _Counted) -> _Unpacked:
+        reading, writing = os.pipe()
+        failed: list[BaseException] = []
+
+        def encrypt() -> None:
+            try:
+                with os.fdopen(reading, "rb") as source:
+                    sealed.age().encrypt_io(source, written, recipients)
+            except BaseException as error:
+                failed.append(error)
+
+        thread = threading.Thread(target=encrypt, name="seal", daemon=True)
+        thread.start()
+        try:
+            with os.fdopen(writing, "wb") as sink:
+
+                def fed(data: bytes) -> None:
+                    plain.update(data)
+                    sink.write(data)
+
+                fed(line)
+                stream.sink = fed
+                found = _whole(stream, None, names, most)
+        except OSError:
+            thread.join()
+            if failed:
+                raise Failed(f"what came back could not be sealed: {failed[0]}") from None
+            raise
+        finally:
+            thread.join()
+        if failed:
+            raise Failed(f"what came back could not be sealed: {failed[0]}")
+        return found
+
+    found = await _streamed(
+        job, target, names, sealing, most=most, env=env, idle=idle, whole=whole, held="", into="sealed"
+    )
+    out.flush()
+    os.fsync(out.fileno())
+    return found[0], written.size, written.digest.hexdigest(), plain.hexdigest()
+
+
+@dataclasses.dataclass(frozen=True)
+class Unsealed:
+    """A sealed save opened here: the save it unpacked, as save's, and the SHA-256 of what it sealed (opened)."""
+
+    saved: Saved
+    opened: str
+
+
+class _Plain:
+    """A stream whose every byte read is hashed into digest."""
+
+    def __init__(self, stream: IO[bytes], digest: Any) -> None:
+        self.stream, self.digest = stream, digest
+
+    def read(self, size: int = -1) -> bytes:
+        data = self.stream.read(size)
+        self.digest.update(data)
+        return data
+
+    def readline(self, size: int = -1) -> bytes:
+        data = self.stream.readline(size)
+        self.digest.update(data)
+        return data
+
+
+def _free(root: Path, name: str) -> Path:
+    """root/name, else the first of name-2 to name-99 not there: a save collected twice kept twice, never mixed."""
+    for each in (name, *(f"{name}-{n}" for n in range(2, 100))):
+        if not os.path.lexists(root / each):
+            return root / each
+    raise Failed(f"{root} holds {name} and 98 more of its name")
+
+
+def unseal(source: IO[bytes], identity: object, root: Path) -> Unsealed:
+    """A save sealed at a controller, read from source and opened with identity, unpacked as save unpacks one: into
+    <vm>-<time> under root, its first line held to its form, its archive to the most it names under unpack's bounds,
+    sessions.json beside it. Failed where anything of it fails, what arrived before kept in its folder."""
+    import hashlib
+    import threading
+
+    from claude_vm.fleet import sealed
+
+    reading, writing = os.pipe()
+    failed: list[BaseException] = []
+
+    def decrypt() -> None:
+        try:
+            with os.fdopen(writing, "wb") as sink:
+                sealed.age().decrypt_io(source, sink, [identity])
+        except BaseException as error:
+            failed.append(error)
+
+    thread = threading.Thread(target=decrypt, name="unseal", daemon=True)
+    thread.start()
+    plain, folder = hashlib.sha256(), None
+    try:
+        with os.fdopen(reading, "rb") as stream:
+            try:
+                hashed = _Plain(stream, plain)
+                vm, host, at, most, found, memory = _head(hashed.readline(SEALED_HEAD + 1))
+                folder = _free(root, f"{vm}-{time.strftime('%Y%m%d-%H%M%S', time.localtime(at))}")
+                chosen = sessions.claude_sessions_saved(found, memory, str(folder))
+                if not chosen["files"]:
+                    raise Failed("it holds no session and no memory folder")
+                _asked(chosen["files"], most)
+                _made(folder / "projects")
+                counted = _Counted(hashed, 2 * most + ROOM)
+                files, _, refused, arrived = _whole(counted, str(folder / "projects"), chosen["files"], most)
+            except (tarfile.TarError, Stopped, OSError, Failed):
+                thread.join(ENDED)
+                if failed:
+                    raise Failed(f"it could not be opened with this computer's key: {failed[0]}") from None
+                raise
+    except Failed:
+        raise
+    except Stopped as error:
+        raise Failed(f"{error}; what arrived before is in {folder}") from None
+    except OSError as error:
+        raise Failed(f"what it holds could not be written in {folder}: {error.strerror or error}") from None
+    except tarfile.TarError as error:
+        raise Failed(f"what it holds is not a whole archive ({error}); what arrived before is in {folder}") from None
+    finally:
+        thread.join()
+    if failed:
+        raise Failed(f"it could not be opened with this computer's key: {failed[0]}")
+    missing = sorted(set(chosen["files"]) - arrived)
+    if missing:
+        raise Failed(f"{', '.join(missing)} did not arrive; what arrived before is in {folder}")
+    _listed_beside(folder, vm, host, chosen)
+    saved = Saved(
+        folder, tuple(chosen["sessions"]), tuple(chosen["memory"]), chosen["started"], chosen["continued"],
+        chosen["newest"], files, refused + chosen["refused"],
+    )  # fmt: skip
+    return Unsealed(saved, plain.hexdigest())
+
+
+def _head(line: bytes) -> tuple[str, str | None, float, int, list[Mapping[str, object]], list[str]]:
+    """A sealed save's first line, held to its form: the VM, its host, when, the most it names, and its list."""
+    import math
+
+    from claude_vm.schema import patterns
+
+    try:
+        said = json.loads(line) if line.endswith(b"\n") else None
+    except (ValueError, RecursionError):
+        said = None
+    if not isinstance(said, dict) or said.get("format") != SEALED_FORMAT:
+        raise Failed(f"its first line is not a sealed save's of format {SEALED_FORMAT}")
+    vm, host, at, most = (said.get(name) for name in ("vm", "host", "at", "most"))
+    found, memory = said.get("sessions"), said.get("memory")
+    if not (isinstance(vm, str) and patterns.full("vm_name", vm)):
+        raise Failed("its first line names no VM")
+    if not (host is None or isinstance(host, str) and patterns.full("current_host", host)):
+        raise Failed("its first line names no host")
+    if not (isinstance(at, (int, float)) and not isinstance(at, bool) and math.isfinite(at) and at >= 0):
+        raise Failed("its first line says no time")
+    if not (isinstance(most, int) and not isinstance(most, bool) and 1 <= most <= MOST_BYTES):
+        raise Failed(f"its first line names no most up to the {_size(MOST_BYTES)} a computer collects")
+    if not (isinstance(found, list) and all(isinstance(one, dict) for one in found)):
+        raise Failed("its first line lists no sessions")
+    if not (isinstance(memory, list) and all(isinstance(one, str) for one in memory)):
+        raise Failed("its first line lists no memory folders")
+    return vm, host, float(at), most, found, memory

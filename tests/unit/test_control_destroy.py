@@ -34,7 +34,7 @@ from test_aw_destroy import ALPHA, GAMMA, Fake, _fleet, _join, _record, _uuid
 from test_control_job import INVOCATION, UNIT, _events, _handed, _opened, _said
 from test_control_job import _asked as _handshake
 from test_control_keys import AUDIT, HOST_UUID, SERVICE, _call, _code, _ok, _redeemed, _unsealed
-from test_control_verbs import Made
+from test_control_verbs import Made, a_minute_on, unclocked
 
 from claude_vm.control import names
 from claude_vm.control.client import remote
@@ -240,8 +240,10 @@ def test_a_destroy_job_drawn_at_its_client_says_and_exits_what_destroy_says_at_a
     if case == "deleted":
         assert ALPHA not in fake.listed()
         _made_again(fake, ALPHA, "alpha", running=True)
+    if case == "kept-unreleased":
+        a_minute_on(monkeypatch)
     there = _at_the_controller(values, words, [_approved(fake, ALPHA, "alpha")])
-    assert there == here, _diff(there, here)
+    assert unclocked(there) == unclocked(here), _diff(there, here)
     status = {"deleted": EXITS["done"], "kept-unreleased": EXITS["failed"], "confirm-differs": EXITS["refused"]}[case]
     assert here[0] == status, here
     said = " ".join((here[1] + here[2]).split())
@@ -262,7 +264,7 @@ def test_a_destroy_job_naming_a_listed_machine_beside_a_vm_is_refused_as_at_a_co
     here = _at_a_computer(monkeypatch, values, OFF)
     pi = {"name": "pi", "identity": f"{IDENTITY}{'0' * 32}", "vmid": 1}
     there = _at_the_controller(values, OFF, [_approved(fake, ALPHA, "alpha"), pi])
-    assert there == here, _diff(there, here)
+    assert unclocked(there) == unclocked(here), _diff(there, here)
     assert here[0] == EXITS["refused"] and "pi is a machine machines.yml lists" in here[2], here
     assert fake.deletions() == [] and ALPHA in fake.listed()
 
@@ -369,7 +371,7 @@ class Ctx:
 
 ALPHA_OK = job_main.Approved("alpha", "agent-warehouse-a", 101)
 ASKED = {"names": ["alpha"], "confirm": "alpha"}
-UNSAVED = verbs.UNSAVED
+UNSEALED = verbs.UNSEALED
 REFUSED_EARLY = [
     ({"confirm": "alpha"}, (ALPHA_OK,), verbs.UNNAMED),
     (ASKED, (), verbs.UNAPPROVED),
@@ -419,7 +421,9 @@ def test_a_destroy_s_set_takes_its_own_rows_a_person_s_and_refuses_each_other_wi
         assert _sentences(ctx) == [verbs.UNSET.format(name=name, why=why)], name
 
 
-def test_with_the_save_on_a_destroy_job_refuses_before_its_run_is_declared_and_with_no_reach_runs_on_no_host() -> None:
+def test_with_the_save_on_and_no_key_to_seal_to_a_destroy_job_refuses_before_its_run_is_declared() -> None:
+    """L23: a destroy job seals each save to the keys the service gives it (SEALED); with none, or none of their form,
+    it refuses before its run is declared, nothing deleted; and with no reach it runs on no host."""
     host = SimpleNamespace(name="pve", home=None, values={"destroy_save_sessions": SimpleNamespace(value=True)})
     closed: list[bool] = []
 
@@ -439,7 +443,7 @@ def test_with_the_save_on_a_destroy_job_refuses_before_its_run_is_declared_and_w
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(destroy, "listed_of", lambda values, home: None)
         assert asyncio.run(verbs.Destroy(opening)(ctx)) == "failed"  # type: ignore[arg-type]
-    assert _sentences(ctx) == [UNSAVED] and closed == [True] and ctx.registered == [run.job]
+    assert _sentences(ctx) == [UNSEALED] and closed == [True] and ctx.registered == [run.job]
     assert [event["kind"] for event in ctx.events] == [drawn.SAID, "end"]
     with pytest.raises(verbs.Failed, match="no host is opened for a run from a job yet"):
         asyncio.run(job_main.WORK[names.DESTROY](Ctx(ASKED, (ALPHA_OK,))))  # type: ignore[arg-type]

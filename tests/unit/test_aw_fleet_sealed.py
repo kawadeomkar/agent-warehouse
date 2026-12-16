@@ -1086,14 +1086,17 @@ def _sealing(tree: ast.AST) -> set[int]:
 # The one place a person's own age public key is parsed: fleet/export.py's _recipient, which hands --recipient's key to
 # age as the one recipient of an export (card D14). It is the person's key, never the vault key's public half.
 EXPORTS = "lib/claude_vm/fleet/export.py"
+# The other: guest/export.py's _recipients, which parses each key a controller's save is sealed to, the computer's and
+# the recovery key's that the service keeps (card L23), never the vault key's public half.
+SAVES = "lib/claude_vm/guest/export.py"
 
 
-def _given(tree: ast.AST) -> set[int]:
-    """The ids of the Recipient attributes in _recipient that are pyrage.x25519.Recipient called as from_str with one
-    argument: the one parse of a person's key allowed, and in export.py alone."""
+def _given(tree: ast.AST, name: str = "_recipient", value: str = "pyrage.x25519.Recipient") -> set[int]:
+    """The ids of the Recipient attributes in the function name that are value called as from_str with one argument:
+    the one parse of a person's key allowed in export.py, and of a save's keys in SAVES."""
     allowed = set()
     for function in ast.walk(tree):
-        if not (isinstance(function, ast.FunctionDef) and function.name == "_recipient"):
+        if not (isinstance(function, ast.FunctionDef) and function.name == name):
             continue
         for node in ast.walk(function):
             if (
@@ -1101,10 +1104,14 @@ def _given(tree: ast.AST) -> set[int]:
                 and len(node.args) == 1
                 and isinstance(node.func, ast.Attribute)
                 and node.func.attr == "from_str"
-                and ast.unparse(node.func.value) == "pyrage.x25519.Recipient"
+                and ast.unparse(node.func.value) == value
             ):
                 allowed.add(id(node.func.value))
     return allowed
+
+
+def _saved(tree: ast.AST) -> set[int]:
+    return _given(tree, "_recipients", "age.x25519.Recipient")
 
 
 # §16.11, the owner's answer of 2026-12-07 (card L9)
@@ -1126,7 +1133,7 @@ def _public_half(rel: str, text: str) -> list[str]:
         tree = ast.parse(text)
     except SyntaxError:
         return [f"{rel}: {word}" for word in PUBLIC if word in text]
-    allowed = {SEALS: _sealing, EXPORTS: _given, HOLDS: _holding}.get(rel, lambda tree: set())(tree)
+    allowed = {SEALS: _sealing, EXPORTS: _given, HOLDS: _holding, SAVES: _saved}.get(rel, lambda tree: set())(tree)
     docstrings = _docstrings(tree)
     found = []
     for node in ast.walk(tree):
@@ -1163,6 +1170,7 @@ def test_no_module_writes_or_prints_the_key_s_public_half() -> None:
     sealing = _sealing(ast.parse(programs[SEALS]))
     assert len(sealing) == 1, "sealed.py's _seal hands age the public half in one call"
     assert len(_given(ast.parse(programs[EXPORTS]))) == 1, "export.py's _recipient parses a person's key in one call"
+    assert len(_saved(ast.parse(programs[SAVES]))) == 1, "guest/export.py's _recipients parses a save's keys once"
     holding = len(_holding(ast.parse(programs[HOLDS])))
     assert holding == 5, "keys/store.py's recipient: made at a create and a rekey, checked at an unlock, parsed twice"
 
@@ -1184,6 +1192,8 @@ def test_no_module_writes_or_prints_the_key_s_public_half() -> None:
         (EXPORTS, "def _recipient(text):\n    return pyrage.x25519.Recipient\n"),
         (HOLDS, "from pyrage.x25519 import Recipient\n"),
         (HOLDS, "def f(path):\n    return ['age-keygen', '-y', path]\n"),
+        (SAVES, "def _sealed(text):\n    return age.x25519.Recipient.from_str(text)\n"),
+        (SAVES, "def _recipients(identity):\n    return identity.to_public()\n"),
     ],
     ids=[
         "printed",
@@ -1200,6 +1210,8 @@ def test_no_module_writes_or_prints_the_key_s_public_half() -> None:
         "export-uncalled",
         "holder-imported",
         "holder-age-keygen",
+        "save-elsewhere",
+        "save-public-half",
     ],
 )
 def test_the_scan_finds_the_public_half_made_or_named_anywhere_but_the_one_call(rel: str, planted: str) -> None:
