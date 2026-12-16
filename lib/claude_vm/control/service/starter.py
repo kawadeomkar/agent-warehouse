@@ -22,7 +22,7 @@ from claude_vm.control import names
 from claude_vm.control.job import main as job_main
 from claude_vm.control.job import units
 from claude_vm.control.keys.service import CLOSE, OPEN, instance
-from claude_vm.control.service.api import Refused
+from claude_vm.control.service.api import BUSY, Refused
 from claude_vm.runs import job as runs
 from claude_vm.text import one_line
 
@@ -149,11 +149,16 @@ class Units:
         """The job's unit started, handed its folder, and handed the grant its admitted method and arguments ask;
         NotStarted, the connection closed, where its unit does not answer, answers with no unit's name or no files for
         its result and its events, or does not redeem the grant opened for it; a unit that answered is stopped, and a
-        grant opened closed. A cancel goes on the connection only once the grant is redeemed."""
+        grant opened closed; Refused BUSY, the job alive no longer, where the job socket is stopped (the updater's
+        switch). A cancel goes on the connection only once the grant is redeemed."""
         import asyncio
 
         self.until[job] = self.clock() + self.pending
-        connection, said, handed = await asyncio.to_thread(_handshake, self.path, self.wait, job, Path(folder))
+        try:
+            connection, said, handed = await asyncio.to_thread(_handshake, self.path, self.wait, job, Path(folder))
+        except Refused:
+            self.until.pop(job, None)
+            raise
         reader, writer = await asyncio.open_unix_connection(sock=connection, limit=job_main.LINE_MOST)
         grant: str | None = None
         try:
@@ -282,7 +287,10 @@ def _handshake(
     try:
         connection.set_inheritable(False)
         connection.settimeout(wait)
-        connection.connect(str(path))
+        try:
+            connection.connect(str(path))
+        except (FileNotFoundError, ConnectionRefusedError):
+            raise Refused(BUSY) from None
         try:
             socket.send_fds(connection, [job_main.framed({"id": job})], [where])
             said, handed = job_main.received(connection, job_main.HANDED)

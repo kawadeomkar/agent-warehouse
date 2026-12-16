@@ -357,7 +357,9 @@ socket admits the service alone. A watchdog that kills with SIGKILL so that no c
 past the ladder's grace. The service's side is `lib/claude_vm/control/service/starter.py`, the jobs' `Starter`: it
 connects, names the job with a descriptor of the job's folder, and takes the answer, the instance's name and its
 invocation, as the unit that runs the job, kept in the job's folder and never parsed; a reset or an end before any
-answer is a start that did not happen. The job makes every write of its own (its record, its events) through that
+answer is a start that did not happen. A connect the socket refuses, which is stopped only across the updater's switch
+(below), is a controller busy: refused `controller.busy`, the job alive no longer at once, so its locks are free for the
+start asked again. The job makes every write of its own (its record, its events) through that
 descriptor. A descriptor opened in the service's mount namespace is bound by no mount of the unit's, so `..` from it
 reaches the jobs' folder: that folder gives the jobs' group nothing (`aw-service:aw-job` 2700, setgid so each job's
 folder is still the group's, and the service in that group so that its chmod of a job's folder keeps the folder's setgid
@@ -898,7 +900,11 @@ a newer name; git's other verifiers are pinned to one that refuses. Only then is
 folder of its own under `names.RELEASES`. What root then runs the signature covers only through the release's
 `uv.lock`: `uv`, its wheel for the machine fetched over HTTPS and held to the lock's SHA-256; the Python 3.14 uv
 installs under `names.PYTHONS` and the group `control`'s packages, held by `--locked` to the lock's hashes; and the
-release's own Python, which says where its store is and at which format. So the releases' folder, a kept release, the
+release's own Python, which says where its store is and at which format. uv leaves its lock of the environment
+(`.venv/.lock`) writable by every account (X21, uv 0.13.13), which would refuse the next update at its walk of the
+running release (below): so the updater removes it once the sync is done, and walks the release it built as it walks a
+kept one, before that release's Python first runs. uv leaves the Pythons' folder's and its cache's locks so too, which
+root runs nothing of and no walk reads. So the releases' folder, a kept release, the
 Pythons' folder and uv's cache (`names.UV_CACHE`) must each be root's alone, writable by no other, or nothing of them is
 used. The release's record, release.json, is written last, so a folder with no record is no release. Before anything
 is switched, the release's own Python reads its `plan` (of its `install.py`, below), for the inputs the role keeps in
@@ -923,7 +929,12 @@ systemd holds an older text of one. Then each unit that runs from the release, a
 started before its unit was written is restarted by one `try-restart`, the agent first, by the role's own rule (below):
 one that was stopped stays so, and none is stopped, which would empty the key holder's descriptor store. A request
 waits, or is refused, while an instance of `names.JOB_UNIT` is in any state but inactive or failed, asked again before
-the switch, and one request runs at a time (a lock in the releases' folder). A version older than the one that runs is
+the switch with the job socket (`names.JOB_SOCKET_UNIT`) stopped. It stays stopped until the plan's units are reloaded
+and restarted, and is started again however the update ends, a failure too: a job started between that last listing
+and the reload would run the older release's code and then, after its stop, the newer one's `ExecStopPost` (X21). A job
+that runs is untouched by the socket's stop; a start meanwhile is refused as a busy controller (above), so an update
+that waits for the jobs that run is held off by no new one. The socket is stopped after the mark, so a crash before its
+start leaves a mark the next update finishes, starting it. One request runs at a time (a lock in the releases' folder). A version older than the one that runs is
 taken only where it is the release kept: two are kept, the one that runs and the one before. Going back to it, where the
 store has since moved to a format that release does not read, stops the service and both its sockets in one call, puts
 back the store's copy at that format, which the store made before it migrated, switches, applies the plan, then starts
