@@ -1564,7 +1564,8 @@ state as the stand-in VMs make theirs (`tests/unit/test_status_vms.py`), the fil
 home a command run under its `sudo` is given, and a `bin/` of stand-ins found first on its `PATH`: the
 `systemctl`, `dpkg-query` and `getent`, the fakes' `tailscale`, a `claude` and a `gh` of `tests/unit/aw_signins.py`, a
 `python3` that is the test's own Python, on every system (macOS's own is 3.9), coreutils' `timeout` as the runner's
-far end uses it, a `bash` that is this computer's own run with no system profile
+far end uses it, an `sshd` whose `-T` answers under that `sudo` alone (the machine's `authorized-keys-file`, else
+sshd's two default files), a `bash` that is this computer's own run with no system profile
 ([§11.1](../testing.md#111-unit--just-test-unit)), and a `sudo` of its own. The `claude` and
 the `gh` sign in as Claude Code 2.1.333 and gh 2.106.0 do held over `ssh` with no terminal (experiment X26), and hand
 every other call to the fakes, `tests/molecule/fake_claude.sh` and `tests/molecule/fake_gh.sh`, sourced as they are,
