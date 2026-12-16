@@ -261,13 +261,19 @@ def _lines(data: bytes) -> list[bytes]:
     return [part + b"\n" for part in parts[:-1]] + ([parts[-1]] if parts[-1] else [])
 
 
+def _fields(line: bytes) -> list[str]:
+    """line's fields as ssh reads a known-hosts line: split at runs of spaces and tabs alone, its end of line off."""
+    words = re.split(rb"[ \t]+", line.rstrip(b"\r\n").strip(b" \t"))
+    return [word.decode("utf-8", errors="replace") for word in words if word]
+
+
 def _keys_in(data: bytes, identity: str) -> tuple[Key, ...]:
     """The keys of data's lines (_lines) that file a key under identity, in their order and each once: a comment, a
     marker's line (@cert-authority, @revoked), a type OpenSSH does not file here and a body that is not one are passed
     over, as ssh passes them."""
     found: list[Key] = []
     for each in _lines(data):
-        fields = each.decode("utf-8", errors="replace").split()
+        fields = _fields(each)
         if len(fields) < 3 or fields[0].startswith(("#", "@")) or not _names(fields[0], identity):
             continue
         try:
@@ -343,7 +349,7 @@ def replace(path: Path | str, identity: str, old: tuple[Key, ...], new: Key, sta
             raise Refused(f"{path} files other keys under {identity} than the ones shown: nothing was replaced")
         kept: list[bytes] = []
         for each in _lines(data):
-            fields = each.decode("utf-8", errors="replace").split()
+            fields = _fields(each)
             if len(fields) >= 3 and fields[1:3] in [k.text.split(" ") for k in old] and _names(fields[0], identity):
                 if fields[0] != identity and not fields[0].startswith(HASHED):
                     raise Refused(f"a line of {path} files {identity}'s key under more names: change it by hand")

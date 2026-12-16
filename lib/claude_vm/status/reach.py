@@ -269,12 +269,12 @@ def read(how: Record, asked: Record, early: Callable[[Record], object], password
             if below := _below(alone):
                 return below
             if alone["final"] is not None:
-                return {**alone["final"], "root": {"failed": True, "msg": f"sudo refused: {refused}"}}
+                return {**_theirs(alone["final"]), "root": {"failed": True, "msg": f"sudo refused: {refused}"}}
             done = alone
     if below := _below(done):
         return below
     if done["final"] is not None:
-        return done["final"]
+        return _theirs(done["final"])
     why = _why(done)
     if done["early"] is not None:
         # All but apt's simulation had landed: the rest of what it read stands.
@@ -286,6 +286,11 @@ def read(how: Record, asked: Record, early: Callable[[Record], object], password
             system["unread"] = {**(unread if isinstance(unread, dict) else {}), "upgrades": why}
         return kept
     return {"failed": True, "msg": why}
+
+
+def _theirs(final: Record) -> Record:
+    """The probe's final document as the machine sent it, less a refusal's kind, which _below alone gives."""
+    return {key: value for key, value in final.items() if key != "refusal"}
 
 
 def _below(done: Record) -> Record | None:
@@ -310,7 +315,7 @@ def _held(how: Record, asked: Record, early: Callable[[Record], object]) -> Reco
     if done["rc"] == 255 or reader.unpinned(done["errors"]):
         return {"unreachable": True, "msg": done["errors"]}
     if done["final"] is not None:
-        return done["final"]
+        return _theirs(done["final"])
     return {"failed": True, "msg": _why(done)}
 
 

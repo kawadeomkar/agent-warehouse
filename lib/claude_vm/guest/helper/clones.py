@@ -88,12 +88,12 @@ def remove(path: str) -> None:
 
 def last_line(text: str) -> str:
     """Where git says what went wrong in text, its standard error: the lines up to its first of its own (fatal: or
-    error:), with what a remote or ssh said before it, the progress line passed over, so that its reason is never
-    the advice it adds after it; else the last non-empty line."""
+    error:), with what a remote or ssh said before it, the progress line and git's advice (hint:) passed over, so
+    that its reason is never the advice it adds before or after it; else the last non-empty line."""
     lines = [line.strip() for line in text.splitlines() if line.strip()]
     for at, line in enumerate(lines):
         if line.startswith(("fatal:", "error:")):
-            return " ".join(each for each in lines[: at + 1] if not each.startswith("Cloning into "))
+            return " ".join(each for each in lines[: at + 1] if not each.startswith(("Cloning into ", "hint:")))
     return lines[-1] if lines else ""
 
 

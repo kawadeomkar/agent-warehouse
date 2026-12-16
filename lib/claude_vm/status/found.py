@@ -331,7 +331,7 @@ def ssh_found(
         return {
             "reached": False,
             "unreachable": said,
-            "refusal": read.get("refusal") or model.status_refusal(said),
+            "refusal": "floor" if read.get("refusal") == "floor" else model.status_refusal(said),
             "system": None,
             "claude": None,
             "github": None,

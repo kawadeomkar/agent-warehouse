@@ -736,7 +736,8 @@ pool is read for the request's other names), gives a changing read its listed ma
 what its run decided at its start (`adoption.kept`, card J7), and reads none in a run with no names. Before anything else of its run, its lock and its host, deploy, destroy, code and login
 ask `listed_refusal` (deploy and destroy again of the default VM's name, `vm_default_name`, by `chosen_refusal`), which refuses by name what only a VM takes: `--cores`, `--memory`, `--disk` and `--start`,
 `--repos` (with the `repos:` line `machines.yml` takes), `--host` beside a listed machine, a destroy of one, a deploy
-of one that configures nothing (`--only provision`, `--only ssh-config`), any other verb's run of one, and a
+of one that configures nothing (`--only provision`; `--only ssh-config` writes its alias, card J12, and `--check` is
+an adoption's dry run, card J8a), any other verb's run of one, and a
 deploy that names nothing in a fleet with no Proxmox host, naming the machines listed; and `chosen_refusal` refuses a
 default name that is a listed machine's, which deploy reaches only by its name typed. So deploy alone reaches a listed
 machine (J7). `tests/unit/test_aw_machine_targets.py` holds it, with a Proxmox that
@@ -1269,11 +1270,15 @@ agent's, which dials none and says `UNKEYED`'s line), reads its marker and, wher
 base, and says whole the question a deploy at a terminal would ask (`CHECK_ASKS`): the adoption's list with the key's
 fingerprint, the key alone for this fleet's marker, the typed name's for another's, or the real run's own line where
 it asks none (`CHECK_ASKS_NOTHING` for one adopted and keyed, whose configure check mode does not read). The fleet's
-vault is read and never written: a key it keeps is said filed unasked (`CHECK_VAULT`), another than it said asked of
-(`CHECK_VAULT_OTHER`). Nothing is asked, nothing filed here or in the vault, no marker written and no `sudo` run; the
+vault is read and never written: a key it keeps is said filed unasked (`CHECK_VAULT`), another of the answered type
+said asked of (`CHECK_VAULT_OTHER`), and one of another type said as the key the real run holds the connection to,
+compared with none (`CHECK_VAULT_TYPE`). With `--adopt` the line names `deploy <name> --adopt`, says that it adopts
+unasked and the adoption's own line, which names the fleet a marker is taken from (`CHECK_ADOPTS`), then the key's
+question where no key is filed. Nothing is asked, nothing filed here or in the vault, no marker written and no `sudo` run; the
 first use's scratch file goes with the run's directory, and the VMs named beside are `dry_run.check`'s. Exit 0, as a
-check's. `tests/unit/test_aw_adopt.py` holds it in its process (each question, the vault's two, a refused base, an
-agent's) and once through the program.
+check's. `tests/unit/test_aw_adopt.py` holds it in its process (each question, the vault's three, a refused base, an
+agent's, `--adopt`'s) and once through the program. A login's first reach of a listed machine whose key changed says
+deploy's `CHANGED` line with the same way and the deploy as its next line (`login.deciding`).
 
 **A VM deleted: `destroy.py`, and the names confirmed: `confirm.py`.** `aw destroy` deletes each VM named, the default
 VM where none is (`vm_default_name`), with its disks, under each VM's lock (C7's `machines`). Before any job is made:

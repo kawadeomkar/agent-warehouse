@@ -143,10 +143,14 @@ CHECK_ASKS_NOTHING = (
     " a listed machine"
 )
 CHECK_ADOPTS = (
-    "{name}: --adopt adopts it unasked, so {deploy} --adopt writes this fleet's marker on it and configures it; check"
+    '{name}: {deploy} adopts it unasked: it writes this fleet\'s marker on it, says "{taken}" and configures it; check'
     " mode writes none and reads no further of a listed machine"
 )
 CHECK_VAULT = "{name}: the fleet's vault keeps the host key it answered with, which {deploy} files here unasked."
+CHECK_VAULT_TYPE = (
+    "{name}: the fleet's vault keeps a host key of it of another type, {kept}, which {deploy} files here unasked and"
+    " holds the connection to; this check was answered with its {kind} key, so it compared none."
+)
 CHECK_VAULT_OTHER = (
     "{name}: it answered with the SSH host key {kind} {fingerprint}, and the fleet's vault keeps another for it,"
     " {kept}: {deploy} at a terminal shows both and asks before it puts the new one in place of the old"
@@ -537,7 +541,7 @@ async def adopting(ctx: Context, host: fleet.Host, asked: Asked) -> Adopting | N
                 continue
             read = await marker.read(ctx.job, at, env=env)
         if isinstance(read, marker.NotReached):
-            _stopped(ctx, target.identity, _unreached(target.name, first, read.why, strict=not fresh))
+            _stopped(ctx, target.identity, unreached(target.name, first, read.why, strict=not fresh))
             failed += 1
             continue
         key: hostkeys.Key | None = None
@@ -590,7 +594,7 @@ async def adopting(ctx: Context, host: fleet.Host, asked: Asked) -> Adopting | N
         if answered:
             now = await marker.read(ctx.job, at, env=env)
             if isinstance(now, marker.NotReached):
-                _stopped(ctx, target.identity, _unreached(target.name, at, now.why, strict=True))
+                _stopped(ctx, target.identity, unreached(target.name, at, now.why, strict=True))
                 failed += 1
                 continue
             if adoption.token_of(now) != token:
@@ -650,11 +654,11 @@ async def _rekeyed(
     target, at = machine
     reaching = await _first(route, at, asked, again=True)
     if reaching is None:
-        return _unreached(target.name, at, why, strict=True)
+        return unreached(target.name, at, why, strict=True)
     first = reaching[0]
     read = await marker.read(ctx.job, first, env=dict(host.environ))
     if isinstance(read, marker.NotReached):
-        return _unreached(target.name, first, read.why, strict=False)
+        return unreached(target.name, first, read.why, strict=False)
     assert first.known_hosts is not None and at.known_hosts is not None
     try:
         key = hostkeys.taken(first.known_hosts, target.identity)
@@ -684,7 +688,7 @@ async def _rekeyed(
     return ""
 
 
-def _unreached(name: str, at: runner.Target, why: str, *, strict: bool) -> str:
+def unreached(name: str, at: runner.Target, why: str, *, strict: bool) -> str:
     """NOT_REACHED's line for name, reached as at; CHANGED's, hostkeys.met's sentence, where ssh refused over a
     strict connection another key than the one filed (runner.key_changed)."""
     if runner.key_changed(why) and at.known_hosts is not None and strict:
@@ -698,7 +702,7 @@ async def _base(ctx: Context, at: runner.Target, name: str, env: Mapping[str, st
     (marker.base_refusal), with BASE_REFUSED's words; "" where it can."""
     found = await marker.base(ctx.job, at, env=env)
     if isinstance(found, marker.NotReached):
-        return _unreached(name, at, found.why, strict=strict)
+        return unreached(name, at, found.why, strict=strict)
     refused = marker.base_refusal(name, found)
     return BASE_REFUSED.format(why=refused) if refused else ""
 
@@ -833,14 +837,14 @@ async def _checked(
     (CHECK_ASKS), the real run's own line where it asks none, or why it was not read."""
     target, at = machine
     env, fleet_id, way = dict(host.environ), host.fleet.fleet, _asked(asked)
-    deploy = Line("deploy", {"names": [target.name]}, host_flag="")
+    deploy = Line("deploy", {"names": [target.name], **({"adopt": True} if asked.adopt else {})}, host_flag="")
     reaching = await _first(route, at, dataclasses.replace(asked, terminal=True))
     if reaching is None:
         return said(UNKEYED, {"name": target.name, "line": deploy}), False
     first, fresh = reaching
     read = await marker.read(ctx.job, first, env=env)
     if isinstance(read, marker.NotReached):
-        return _unreached(target.name, first, read.why, strict=not fresh), False
+        return unreached(target.name, first, read.why, strict=not fresh), False
     shown, before = "", ""
     if fresh:
         assert first.known_hosts is not None
@@ -849,12 +853,13 @@ async def _checked(
         except hostkeys.Refused as refused:
             return NOT_FILED.format(name=target.name, why=one_line(str(refused), None)), False
         kept = tuple(vault.get(target.identity, ()))
-        if kept and key not in kept:
-            olds = ", ".join(f"{each.type} {each.fingerprint}" for each in kept)
-            fields = {"kind": key.type, "fingerprint": key.fingerprint, "kept": olds}
-            return said(CHECK_VAULT_OTHER, {"name": target.name, "deploy": deploy, **fields}), True
+        same = tuple(each for each in kept if each.type == key.type)
+        olds = ", ".join(f"{each.type} {each.fingerprint}" for each in same or kept)
+        fields = {"name": target.name, "deploy": deploy, "kind": key.type, "fingerprint": key.fingerprint, "kept": olds}
+        if same and key not in same:
+            return said(CHECK_VAULT_OTHER, fields), True
         shown = "" if kept else _shown(target, at, key)
-        before = said(CHECK_VAULT, {"name": target.name, "deploy": deploy}) + "\n" if kept else ""
+        before = said(CHECK_VAULT if same else CHECK_VAULT_TYPE, fields) + "\n" if kept else ""
     decision = adoption.decide(fleet_id, read, way, machine=target.name)
     refused = decision.outcome is adoption.Outcome.REFUSE
     question = refused and way is not adoption.Asked.AGENT
@@ -871,11 +876,14 @@ async def _checked(
             text = ADOPT.format(name=target.name, path=marker.PATH, changes=changes, key=shown)
     elif refused:
         return before + decision.sentence, True
-    elif shown:
-        text = KEY_ONLY.format(name=target.name, key=shown)
     else:
-        nothing = CHECK_ADOPTS if adopts else CHECK_ASKS_NOTHING
-        return before + said(nothing, {"name": target.name, "deploy": deploy}), True
+        if adopts:
+            before += said(CHECK_ADOPTS, {"name": target.name, "deploy": deploy, "taken": decision.sentence})
+            before += "\n" if shown else ""
+        if not shown:
+            nothing = "" if adopts else said(CHECK_ASKS_NOTHING, {"name": target.name, "deploy": deploy})
+            return before + nothing, True
+        text = KEY_ONLY.format(name=target.name, key=shown)
     return before + said(CHECK_ASKS, {"name": target.name, "deploy": deploy, "question": text}), True
 
 

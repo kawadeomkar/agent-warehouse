@@ -454,10 +454,14 @@ def test_a_listed_machine_s_key_is_replaced_only_where_the_file_holds_the_keys_s
 def test_replace_reads_the_file_as_ssh_does_and_writes_every_other_line_back_byte_for_byte(tmp_path) -> None:
     # Review 498's L2: ssh reads a known-hosts file as bytes split at a newline alone, so a byte that is no UTF-8, a
     # form feed or a carriage return is part of its own line, which is written back as it was read; neither ever
-    # makes a line of the identity's out of another name's.
+    # makes a line of the identity's out of another name's. Its fields are split at spaces and tabs alone (review
+    # 511's F6), so a form feed, a vertical tab or a no-break space between them files no key.
     product = _product(tmp_path)
     product.parent.mkdir()
     others = b"# caf\xe9\n" + f"foo\x0c{LISTED} {ONE.text}\nbaz\r{LISTED} {ONE.text}\nbar {RSA.text}\r\n".encode()
+    three = _key(fill=b"\x04" * 32)
+    for between in ("\x0c", "\x0b", "\u00a0"):
+        others += f"{LISTED}{between}{three.text}\n{LISTED} {three.type}{between}{three.body}\n".encode()
     product.write_bytes(others + f"{LISTED} {ONE.text}\n".encode())
     assert hostkeys.kept(product, LISTED) == (ONE,)
     assert hostkeys.replace(product, LISTED, (ONE,), TWO, _state()) is True

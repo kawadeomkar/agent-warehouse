@@ -951,8 +951,13 @@ DUBIOUS = (
         ),
         ("error: RPC failed; HTTP 500\nfatal: expected flush after ref listing\n", "error: RPC failed; HTTP 500"),
         ("\nsomething went wrong\n\n", "something went wrong"),
+        (
+            "hint: Diverging branches can't be fast-forwarded, you need to either:\nhint:\nhint:   git merge --no-ff\n"
+            "hint:\nhint: or:\nhint:\nhint:   git rebase\nfatal: Not possible to fast-forward, aborting.\n",
+            "fatal: Not possible to fast-forward, aborting.",
+        ),
     ],
-    ids=["dubious-ownership", "ssh-said-first", "error-first", "no-word-of-git-s"],
+    ids=["dubious-ownership", "ssh-said-first", "error-first", "no-word-of-git-s", "hints-first"],
 )
 def test_git_s_reason_is_its_first_word_of_its_own_with_what_came_before_it(said, reason) -> None:
     # X23 on the Pi (card J8a): git refused a root-owned repository as "dubious ownership", and the step said the last

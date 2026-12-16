@@ -62,7 +62,7 @@ from test_aw_create import _making, _open
 from test_aw_hostkeys import RSA
 from vt import VT
 
-from claude_vm.engine import adoption, configure, create, deploy, fleet, template
+from claude_vm.engine import adoption, configure, create, deploy, fleet, login, routes, template
 from claude_vm.fleet import hosts, overrides, paths, sealed
 from claude_vm.fleet import record as fleet_record
 from claude_vm.guest import marker, system
@@ -305,6 +305,22 @@ def _configured(job: jobs.Job, fleet_id: str, name: str) -> tuple[configure.Conf
         with fleet.connect(where, hosts.reach(hosts.Layout(where), Request())) as opened:
             host = dataclasses.replace(opened, fleet=dataclasses.replace(opened.fleet, fleet=fleet_id))
             return await configure.configure(ctx, host, (name,), configure.Plan(decided=decided))
+
+    return asyncio.run(body())
+
+
+def _deciding(job: jobs.Job, fleet_id: str, name: str) -> login.Deciding | None:
+    """login.py's deciding in this process for the listed machine name, the fleet's ID fleet_id, with no terminal."""
+
+    async def body() -> login.Deciding | None:
+        ctx = SimpleNamespace(
+            job=job, cancelled=asyncio.Event(), stopping=threading.Event(), emit=job.emit, shield=_open
+        )
+        where = paths.home(REPO)
+        with fleet.connect(where, hosts.reach(hosts.Layout(where), Request())) as opened:
+            host = dataclasses.replace(opened, fleet=dataclasses.replace(opened.fleet, fleet=fleet_id))
+            asked = login.Asked((name,), None, False, (), False, False, machines=(name,))
+            return await login.deciding(ctx, host, await routes.settle(ctx, host, vms=False), asked)
 
     return asyncio.run(body())
 
@@ -649,16 +665,19 @@ def test_check_is_an_adoption_s_dry_run_saying_each_question_whole_and_filing_an
     # terminal would ask of it, whole: the adoption's list with the key's fingerprint where no key is filed (pi), the
     # key alone where its marker says this fleet (box), the typed name's question for another fleet's (nas), nothing
     # for one adopted and keyed (done); a base layer 1 refuses is said (arm); a key the vault keeps is said filed
-    # unasked (kept), and another than the vault's asked of (moved). Nobody is asked, no key is filed here or in the
-    # vault, no marker is written and no sudo runs; an agent's check dials no machine whose key is filed nowhere here.
-    named = ("pi", "box", "nas", "done", "arm", "kept", "moved")
-    machines = _listed(made, *named, unkeyed=("pi", "box", "arm", "kept", "moved"))
+    # unasked (kept), and another than the vault's asked of (moved), but one of another type, which the real run holds
+    # the connection to (typed, review 511's F11). Nobody is asked, no key is filed here or in the vault, no marker is
+    # written and no sudo runs; an agent's check dials no machine whose key is filed nowhere here. With --adopt (F1)
+    # the line names --adopt, says the adoption and the fleet it takes a machine from, then the key's question.
+    named = ("pi", "box", "nas", "done", "arm", "kept", "moved", "typed")
+    machines = _listed(made, *named, "new", "far", unkeyed=("pi", "box", "arm", "kept", "moved", "typed", "new", "far"))
     engine_guard.first_on_path(made.root / SSH_FOLDER)
     _stood(monkeypatch, machines)
     mine = _fleet_id()
     _planted(machines, box=_three("box", mine), done=_three("done", mine), nas=_three("nas", OTHER))
+    _planted(machines, typed=_three("typed", mine), far=_three("far", OTHER))
     old = hostkeys.parse(_made_up_key())
-    _vault(kept=hostkeys.parse(machines["kept"].key), moved=old)
+    _vault(kept=hostkeys.parse(machines["kept"].key), moved=old, typed=RSA)
     names = {runner.listed_identity(name): name for name in machines}
     basing = marker.base
 
@@ -672,7 +691,7 @@ def test_check_is_an_adoption_s_dry_run_saying_each_question_whole_and_filing_an
     monkeypatch.setattr(marker, "base", armed)
     monkeypatch.setattr(ask, "ask", never)
     product = made.home / KNOWN
-    planted = {name: _marker(machines[name]).read_bytes() for name in ("box", "done", "nas")}
+    planted = {name: _marker(machines[name]).read_bytes() for name in ("box", "done", "nas", "typed", "far")}
     before = (product.read_bytes(), _vault(), planted)
     heard: list[jobs.Event] = []
     job.listen(heard.append)
@@ -701,8 +720,27 @@ def test_check_is_an_adoption_s_dry_run_saying_each_question_whole_and_filing_an
         f" another for it, ssh-ed25519 {old.fingerprint}: aw deploy moved at a terminal shows both and asks before it"
         " puts the new one in place of the old"
     )
+    assert said["typed"] == (
+        f"typed: the fleet's vault keeps a host key of it of another type, ssh-rsa {RSA.fingerprint}, which aw deploy"
+        " typed files here unasked and holds the connection to; this check was answered with its ssh-ed25519 key, so"
+        " it compared none.\ntyped: adopted into this fleet, so aw deploy typed asks nothing of it and configures it;"
+        " check mode reads no further of a listed machine"
+    )
+    heard[:] = []
+    _checking(job, mine, "new", "nas", "far", adopt=True)
+    said = {names[event.machine]: event.text for event in heard if event.kind == "end"}
+    adopts = "aw deploy {0} --adopt adopts it unasked: it writes this fleet's marker on it, says \"{0}: "
+    asks = "\n{0}: check mode asks nothing, and files and writes nothing, here or on it; aw deploy {0} --adopt at a"
+    asks += " terminal would ask:\n{0}: no SSH host key of it is filed here.\n"
+    assert said["new"].startswith(f"new: {adopts.format('new')}adopted into this fleet"), said["new"]
+    assert asks.format("new") in said["new"], said["new"]
+    assert said["new"].endswith("File this key for new and go on? [y/N]"), said["new"]
+    for name in ("nas", "far"):
+        assert said[name].startswith(f"{name}: {adopts.format(name)}taken from fleet {OTHER}, no controller (--adopt)")
+        assert (asks.format(name) in said[name]) is (name == "far"), said[name]
     after = (product.read_bytes(), _vault(), {name: _marker(machines[name]).read_bytes() for name in planted})
-    assert after == before and not any(_marker(machines[name]).exists() for name in ("pi", "arm", "kept", "moved"))
+    unmarked = ("pi", "arm", "kept", "moved", "new")
+    assert after == before and not any(_marker(machines[name]).exists() for name in unmarked)
     assert all(_writes(one) == 0 for one in machines.values())
     # An agent's check dials no machine whose key is filed nowhere here, and says the deploy at a terminal.
     calls, heard[:] = len(machines["pi"].calls()), []
@@ -782,6 +820,15 @@ def test_at_a_terminal_a_changed_key_is_replaced_on_a_y_to_both_keys_and_kept_on
     assert outcome == "failed" and f"is {new['kept'].fingerprint}, where" in why, why
     assert "if you know why it changed, run aw deploy kept at a terminal, which shows both keys" in why, why
     assert "on the line that begins" not in why and held("kept") == ((old,), (old.text,)), why
+    # Review 511's F7: a login's first reach of it says the same, with the deploy as the line to run.
+    heard[:] = []
+    decided = _deciding(job, mine, "kept")
+    assert decided is not None and decided.unreached == 1, decided
+    [line] = [text for text in _reports(heard) if text.startswith("kept:")]
+    assert "if you know why it changed, run aw deploy kept at a terminal, which shows both keys" in line, line
+    kept = runner.listed_identity("kept")
+    [after] = [event.text for event in heard if event.kind == "next" and event.machine == kept]
+    assert after.endswith("aw deploy kept") and held("kept") == ((old,), (old.text,)), after
     # A second computer: no key filed here, and the vault's is the new one.
     product.write_text("")
     again = _adopting(job, mine, "moved")

@@ -493,6 +493,14 @@ async def deciding(run: Context, host: fleet.Host, route: routes.Route, asked: A
     unreached = 0
     for target, at in zip(found.targets, reached, strict=True):
         read = await marker.read(run.job, at, env=dict(host.environ))
+        if isinstance(read, marker.NotReached) and runner.key_changed(read.why) and at.known_hosts is not None:
+            from . import deploy
+
+            sentence = deploy.unreached(target.name, at, read.why, strict=True)
+            rekey = printer.line("deploy", {"names": [target.name]}, refused=False, host_flag="")
+            report.say(run, target.identity, "vm", sentence, rekey)
+            left[target.identity], unreached = (target.name, sentence), unreached + 1
+            continue
         if isinstance(read, marker.NotReached):
             again = _again(target.name, asked.only, "")
             values = {"name": target.name, "why": full_stop(one_line(read.why, 300)), "line": again}

@@ -19,6 +19,11 @@ from typing import Any
 
 from ..text import one_line, plain_text
 
+REKEY_WAY = (
+    "run {deploy} at a terminal, which shows both keys and, on your y, puts the new one in place of the old here and in"
+    " the fleet's vault"
+)
+
 # What a line is said from, as found.py and layer 2 make it; each line reads the facts it names.
 type Facts = Mapping[str, Any]
 # The files sshd reads by default, which the probe reads where sshd did not answer (guest/helper/status_probe.py's).

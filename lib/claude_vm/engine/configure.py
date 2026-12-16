@@ -203,10 +203,6 @@ LEFT_AS_IT_IS = (
     " as that converge left it; {again} runs it"
 )
 RUNS_BECAUSE = "{name}: layer 1 runs: {why}"
-REKEY_WAY = (
-    "run {deploy} at a terminal, which shows both keys and, on your y, puts the new one in place of the old there and"
-    " in the fleet's vault"
-)
 CHANGES = (
     "the packages the roles install, and apt's sources for them",
     "two sshd drop-ins that are not hardening: 15- the PATH of SSH sessions, 20- forwarding and keepalives",
@@ -469,9 +465,11 @@ class Failures:
 
 
 def rekey_way(name: str) -> str:
-    """REKEY_WAY for the listed machine name: the one road by which its changed host key is put in place of the old,
-    here and in the fleet's vault (deploy.py's _rekeyed; §16.4)."""
-    return said(REKEY_WAY, {"deploy": Line("deploy", {"names": [name]}, host_flag="")})
+    """status/lines.py's REKEY_WAY for the listed machine name: the one road by which its changed host key is put in
+    place of the old, here and in the fleet's vault (deploy.py's _rekeyed; §16.4)."""
+    from ..status import lines
+
+    return said(lines.REKEY_WAY, {"deploy": Line("deploy", {"names": [name]}, host_flag="")})
 
 
 def listed_settings(host: fleet.Host, target: fleet.Target) -> Mapping[str, overrides.Value]:

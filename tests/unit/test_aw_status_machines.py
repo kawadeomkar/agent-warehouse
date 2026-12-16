@@ -33,12 +33,13 @@ from test_aw_status_pool import API_ONLY, LISTED, _aw, _report, _tree, made  # n
 from test_status import PROMISED_KEYS
 
 from claude_vm.cli import status, status_inputs, status_pool
+from claude_vm.engine import configure
 from claude_vm.fleet import hosts, paths, sealed, vaultkey
 from claude_vm.guest import keys as guest_keys
 from claude_vm.runs import children
 from claude_vm.secret import Secret
 from claude_vm.ssh import runner
-from claude_vm.status import found, model, reach
+from claude_vm.status import found, lines, model, reach
 from claude_vm.status import hosts as status_hosts
 from claude_vm.tui import status as view
 
@@ -468,17 +469,17 @@ def test_a_machine_s_keys_lines_name_its_configure_as_a_vm_s_do() -> None:
 
 def test_a_machine_whose_python_is_older_than_the_helper_s_floor_is_said_so_and_advised_no_run(monkeypatch) -> None:
     """X23 case 10 (card J8a): status's own probe refuses a Python older than the helper's floor, as the helper's
-    script does, so status says the floor's line where it advised a deploy the floor then refuses. One child: this
-    Python, told it is 3.9.2 before the probe's bootstrap runs."""
+    script does, so status says the floor's line where it advised a deploy the floor then refuses; through sudo too,
+    as status reads a machine (review 511's F4), and a VM's line names its template (F8). This Python is the child,
+    told it is 3.9.2 before the probe's bootstrap runs."""
     told = f"import sys; sys.version_info = (3, 9, 2, 'final', 0); {reach.BOOTSTRAP}"
     argv = [sys.executable, "-I", "-B", "-c", told]
     monkeypatch.setattr(reach, "command", lambda *_, **__: argv)
-    read = reach.read({"become": False}, {}, lambda _: None, lambda: None)
-    assert read == {
-        "unreachable": True,
-        "refusal": "floor",
-        "msg": "its Python is 3.9.2, older than the helper's floor, Python 3.10",
-    }, read
+    floor = {"unreachable": True, "refusal": "floor", "msg": "its Python is 3.9.2, older than the helper's floor"}
+    floor["msg"] += ", Python 3.10"
+    for become in (False, True):
+        read = reach.read({"become": become}, {}, lambda _: None, lambda: None)
+        assert read == floor, read
     ssh = found.ssh_found(read, {}, "pi", "", ["system"], False)
     report = {"localhost": {"fleet": {"settings": AW_SETTINGS, "vms": [_row(port=2222)]}}, "pi": {"ssh": ssh}}
     [said] = model.status_report(report, commands=model.LINE_LIMIT)["attention"]
@@ -487,9 +488,25 @@ def test_a_machine_whose_python_is_older_than_the_helper_s_floor_is_said_so_and_
         " needs, so none reads or configures it"
     ), said
     assert said["command"] == "install a system on pi whose python3 is 3.10 or later", said
+    _, way = model._ssh_refusal({"name": "alpha"}, ssh, {})
+    assert way == "make alpha again from a template whose system's python3 is 3.10 or later", way
 
 
-def test_a_machine_s_changed_key_and_remote_control_lines_are_its_own() -> None:
+def test_a_refusal_s_kind_is_status_s_own_never_the_machine_s_document(monkeypatch) -> None:
+    """Review 511's F9: a probe's final document that names a refusal of its own is read without it, and a read's kind
+    is taken only where it is the floor, which reach alone gives. One child: this Python, printing the document."""
+    sent = {"unreachable": True, "refusal": "changed", "msg": "REMOTE HOST IDENTIFICATION HAS CHANGED"}
+    prints = f"import json, sys; sys.stdin.read(); print(json.dumps({{'started': True}})); print(json.dumps({sent!r}))"
+    monkeypatch.setattr(reach, "command", lambda *_, **__: [sys.executable, "-I", "-c", prints])
+    read = reach.read({"become": False}, {}, lambda _: None, lambda: None)
+    assert read == {key: value for key, value in sent.items() if key != "refusal"}, read
+    said = "it said nothing of use"
+    for kind in ("changed", "unkeyed", "hop"):
+        ssh = found.ssh_found({"unreachable": True, "refusal": kind, "msg": said}, {}, "pi", "", ["system"], False)
+        assert ssh["refusal"] == model.status_refusal(said), ssh
+
+
+def test_a_machine_s_changed_key_and_remote_control_lines_are_its_own(monkeypatch) -> None:
     """A host key that differs names no rename, configure or VM; Remote Control down names its port and account."""
     settings = AW_SETTINGS
     claude = {"installed": True, "api_key": True, "remote_control_wanted": True, "service": FAILED}
@@ -502,6 +519,11 @@ def test_a_machine_s_changed_key_and_remote_control_lines_are_its_own() -> None:
     # Review 498's L1: deploy at a terminal is the one road, which replaces the key in the fleet's vault too.
     way = "run aw deploy pi at a terminal, which shows both keys and, on your y, puts the new one in place of the old"
     assert changed["command"] == f"find out which first. If pi's host keys are new: {way} here and in the fleet's vault"
+    # Review 511's F10: one text of the way, the deploy's and status's.
+    monkeypatch.setattr(lines, "REKEY_WAY", "run {deploy} THE ONE WAY")
+    [changed] = [item for item in model.status_report(found, commands=model.LINE_LIMIT)["attention"]]
+    assert changed["command"].endswith("If pi's host keys are new: run aw deploy pi THE ONE WAY"), changed
+    assert configure.rekey_way("pi").endswith("deploy pi THE ONE WAY"), configure.rekey_way("pi")
     found["pi"] = {"ssh": {"reached": True, "claude": claude}}
     [down] = [item for item in model.status_report(found, commands=model.LINE_LIMIT)["attention"]]
     assert down["command"].startswith(f"{SHELL} me@192.0.2.60 journalctl -u claude-remote-control -n 50"), down

@@ -879,8 +879,7 @@ MACHINE_LINES: dict[str, str] = {
     "unkeyed": "the line beside this files it: unasked from the fleet's vault where that keeps it, else at a terminal"
     " alone, which shows its key's fingerprint and files it on your y, and asks before it adopts {name} where no"
     " marker names this fleet",
-    "changed_way": "find out which first. If {name}'s host keys are new: run {deploy} at a terminal, which shows both"
-    " keys and, on your y, puts the new one in place of the old here and in the fleet's vault",
+    "changed_way": "find out which first. If {name}'s host keys are new: {way}",
     "restart": "restart it",
     "restart_busy": "restart it once they are done",
 }
@@ -925,9 +924,10 @@ def _ssh_refusal(vm: Part, ssh: Part, settings: Part) -> tuple[str, str]:
         from ..guest import bundle
 
         floor = ".".join(map(str, bundle.FLOOR))
+        way = f"install a system on {name} whose" if machine else f"make {name} again from a template whose system's"
         return (
             f"not read: {one_line(said, 160)}, which every run of aw's on it needs, so none reads or configures it",
-            f"install a system on {name} whose python3 is {floor} or later",
+            f"{way} python3 is {floor} or later",
         )
     if kind == "unkeyed":
         return (f"not read: {one_line(said, 240)}; {_for_machine('unkeyed', name=name)}", ssh.get("hop_hint") or "")
@@ -941,11 +941,12 @@ def _ssh_refusal(vm: Part, ssh: Part, settings: Part) -> tuple[str, str]:
             forget = f"put the new one in place of the old on the line that begins {alias} in {known}"
         if machine:
             from ..schema import printer
+            from . import lines
 
             deploy = printer.line("deploy", {"names": [str(name)]}, refused=False, host_flag="")
             return (
                 _for_machine("changed", name=name, address=address),
-                _for_machine("changed_way", name=name, deploy=deploy),
+                _for_machine("changed_way", name=name, way=lines.REKEY_WAY.format(deploy=deploy)),
             )
         # On aw's road a VM keeps its host keys over a rename once its drop-in is written (card F22; X42 saw it).
         kept = " before a configure or its image set it to keep its keys" if settings.get("lines") else ""

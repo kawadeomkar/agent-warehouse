@@ -96,7 +96,7 @@ STAY_UP = 20.0
 CLAUDE_JSON = ".claude.json"
 QUICK = runner.Limits(seconds=30.0, silent=None)
 SHOWN = ("LoadState", "ActiveState", "SubState", "UnitFileState", "ExecMainPID", "NRestarts")
-BUS_SAID = "Failed to connect to bus"
+BUS_SAID = re.compile(r"Failed to connect to (?:\w+ scope )?bus")
 NO_BUS = (
     "systemd's state of {unit} could not be read on the machine: systemctl, run as its account, asks systemd over the"
     " system's D-Bus, and no D-Bus answers there ({said}). A minimal system can lack one: install the dbus package on"
@@ -245,7 +245,7 @@ def _failure(result: runner.Result) -> str:
 def unread(unit: str, result: runner.Result) -> str:
     """Why systemd's state of unit was not read on the machine, result systemctl's: where it found no D-Bus to ask
     (BUS_SAID), NO_BUS, which names the package that brings one and the setting that turns the step off (X23)."""
-    if isinstance(result, runner.Done) and BUS_SAID in result.said:
+    if isinstance(result, runner.Done) and BUS_SAID.search(result.said):
         return NO_BUS.format(unit=unit, said=text.one_line(result.said, 200))
     return f"systemd's state of {unit} could not be read on the machine: {_failure(result)}"
 

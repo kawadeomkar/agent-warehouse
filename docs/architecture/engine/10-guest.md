@@ -961,8 +961,8 @@ byte to Ansible's template module, since a unit whose text changed is restarted)
 login is the one thing missing, and then starts the service and holds it to have stayed up, or installs and starts the
 path unit (`PathChanged=` on the credentials file, never `PathExists=`), or leaves the service stopped; each outcome
 emits its report and its NEXT STEPS records, and none starts a sign-in. The units' state is read by `systemctl show`
-as the account, which asks systemd over the system's D-Bus: where none answers ("Failed to connect to bus", a minimal
-system's), the step fails with `NO_BUS`'s sentence (`remote_control.unread`), naming the dbus package and the setting
+as the account, which asks systemd over the system's D-Bus: where none answers (systemd's "Failed to connect to bus"
+before 254, "Failed to connect to system scope bus via local transport" from 254, a minimal system's), the step fails with `NO_BUS`'s sentence (`remote_control.unread`), naming the dbus package and the setting
 that turns it off (card J8a). Every change's systemctl runs as root through the machine's sudo, and a value of the settings that is no single line is refused before a unit is made. The units' folder is a
 test's own on a stand-in, whose systemctl keeps each unit's state where `guest.states` reads it and does what systemd's
 path watch does on a tick of its own. `tests/unit/test_aw_claude_settings.py` holds the steps: both directions
@@ -1024,8 +1024,8 @@ Nothing removes a checkout.
 Over ssh, GitHub's published SSH host keys (the API's `/meta`, which takes no token) are read on this computer by the
 one transport, and the verb puts them in the account's `known_hosts`, replacing a stale line of github.com's. A
 repository not cloned or a checkout git failed to pull fails the step, each named with git's own reason (`last_line`:
-its words up to its first `fatal:` or `error:` line, so "dubious ownership" and not the advice after it; else its last
-line, card J8a), the rest cloned. With `github_username` empty, as `init` leaves it at an Enter, nothing of the account is read or done (no
+its words up to its first `fatal:` or `error:` line, its `hint:` lines passed over, so "dubious ownership" and never
+the advice before or after it; else its last line, card J8a), the rest cloned. With `github_username` empty, as `init` leaves it at an Enter, nothing of the account is read or done (no
 listing, no clone, no identity derived); the projects folder is still made where it is not there, which `aw code`
 opens, and a `git_user_name` or `git_user_email` set still written where the run manages gh. The step ends done where
 it made or wrote one, else skipped, its line (`status/lines.py`'s `checkouts_unnamed`, which `aw status` says too)

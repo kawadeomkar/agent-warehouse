@@ -673,7 +673,9 @@ are): it files the key from the fleet's vault, asking nothing, where the vault k
 is that deploy at a terminal, which replaces the key here and in the vault on a `y` to both, never a hand edit of this
 computer's line. Status's own probe refuses a Python older than the helper's floor as the helper's script does
 (`reach.probe_script` carries `bundle.FLOOR_REFUSAL`, read back by `remote.below`), so a machine below it is one unread
-line, `floor`'s, naming the system it needs, and no line advises a run the floor refuses (X23 case 10). Where no
+line, `floor`'s, naming the system it needs (a VM's, the template to make it again from), through sudo as without,
+and no line advises a run the floor refuses (X23 case 10). The refusal's kind is status's own: a probe's document
+that names one is read without it (review 511's F9). Where no
 Proxmox host is read (the reader's `reads_proxmox` false: `status_pool.Hostless`, from
 `status_inputs.hostless`, with no host, no vault and no password) they are read alone: a fleet with no host folder, a
 run whose every name is a listed machine's, and, with several hosts, the machines' own read, one child more named as
