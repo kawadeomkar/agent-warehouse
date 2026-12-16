@@ -102,14 +102,17 @@ give no list or tuple, are left out of the files and given to the writer's repor
 fails closed by leaving a line out, so one bad row cannot keep a revoked device's lines. The writer makes both files
 whole from the store's devices at send time, under one lock, so a later rewrite never sends older files, and hands
 them to the updater, which writes them as root, since `sshd`'s `StrictModes` refuses a key file the service's account
-owns; only then does it give the report the parts left out, so a report that fails never keeps the old files. The check that holds a line to its one form is in the
+owns: the module's `written` is the service's call, the updater's request `keyfiles` on its socket, and raises the
+updater's refusal in its own words. Only then does the writer give the report the parts left out, so a report that
+fails never keeps the old files. The writer is not re-entrant: a `send` or a report that calls it again waits on
+itself. The check that holds a line to its one form is in the
 same module, which imports the standard library and `names.py` alone, so the updater reads it by its path and runs it
 again before it writes (`tests/unit/test_control_keyfiles.py`). A revoke is the writer's one caller so far; the cards to come do
 the rest: the enrolment refuses a name or key out of form where it enters and holds which machines each editor device
-opens (L35), the updater's request that writes the files is L34a's, the service's parts are given the writer, sending
-to that request, and call its start, which sends both files where either differs from the store, and writes each part
-left out to its log and an audit row (L46, L6); until then the service's revoke hands the rewrite to a stand-in that
-refuses, and the controller's role installs the bridge as a wrapper that runs it under `python3 -I -S` and `sshd`'s configuration (L17).
+opens (L35), the service's parts are given the writer, sending through `written`, and call its start, which sends both
+files where either differs from the store, and writes each part left out to its log and an audit row (L46, L6); until
+then the service's revoke hands the rewrite to a stand-in that refuses, and the controller's role installs the bridge
+as a wrapper that runs it under `python3 -I -S` and `sshd`'s configuration (L17).
 
 The service's store is `lib/claude_vm/control/service/store.py`: one SQLite file in the service's state directory, on
 one connection that one worker thread owns, which the loop awaits, so every call to it is serial and a commit's fsync
@@ -538,9 +541,9 @@ page has no screen of its own yet: those are the cards after it.
 
 The updater is `lib/claude_vm/control/updater/updater.py`, root's one program the service may ask: systemd hands it each
 connection to the updater's socket (`names.UPDATER_SOCKET`), and it answers only a peer the kernel says runs as the
-service's account (`SO_PEERCRED`). From that connection it reads one JSON line, a request of four (`update` to a release
-by its tag, `reboot`, `restart` of the service, `report`), and answers one, its refusals in words of its own that never
-copy the request. It runs on the distribution's `python3 -I -S`, never a release's environment, so a broken release
+service's account (`SO_PEERCRED`). From that connection it reads one JSON line, a request of five (`update` to a release
+by its tag, `reboot`, `restart` of the service, `report`, and `keyfiles`, below), and answers one, its refusals in words of
+its own that never copy the request. It runs on the distribution's `python3 -I -S`, never a release's environment, so a broken release
 cannot break the program that replaces it: it imports the standard library alone and reads `names.py` by its path, in
 the folder above its own. A release is checked as the base's `install` checks one ([§16.3](3-cli.md)): a fresh clone of
 the tag with no hook run and nothing checked out, its HEAD the tag's commit, and the tag an annotated one with an SSH
@@ -572,7 +575,16 @@ runs again to ask only once something starts the units: where the updater alone 
 nothing of the updater's own does, only a reboot, which starts the sockets, or what L17's units add. The next `update`,
 of the release a crash left running or of the one it was going to, finishes the mark, never "nothing to do", and
 sweeps a copy a crash left either way. The units, the updater, `names.py` and the signers file are not the updater's to write: L17's
-role installs them, run by the updater after the switch once L17 wires that call (`tests/unit/test_control_updater.py`).
+role installs them, run by the updater after the switch once L17 wires that call. `keyfiles` takes the service's lines for
+the bridge's and the jump's key files, both and no other path, in one line of a mebibyte at most where the other four
+take 4096 bytes. Every line is held to its one form by `check` of `lib/claude_vm/control/service/keyfiles.py`, read by
+its path from the folder above the updater's as `names.py` is, and for this request alone, so a check that cannot be
+read stops no update; one line out of form refuses the whole, nothing written. Each file whose text, owner, group or
+mode differs is then made beside it, in a folder root's alone, root's, the group of the account that logs in with it
+(the bridge's, the jump's) and 0640, set before one rename and never a temporary file's 0600; a file already so is
+left. One write of the key files runs at a time, by a lock on their folder, never the releases': a second request at
+once is refused, never run twice, and an update under way holds no revoke's rewrite back
+(`tests/unit/test_control_updater.py`).
 
 The controller's upkeep is `lib/claude_vm/control/upkeep.py`, the text of each file the controller's role writes for it,
 and the updater's `patch`. **The interpreter** is patched by a weekly timer (`names.PATCH_TIMER`, randomised by six

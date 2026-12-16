@@ -1,7 +1,8 @@
-"""The updater (cards L15, L16; docs/architecture/engine/11-control.md §16.11): one JSON line on the connection systemd
-hands it from names.UPDATER_SOCKET asks root for one of four things, update to a release, reboot, restart the service,
-or report, and one JSON line answers; run with PATCH, it patches the release's Python. Run as `python3 -I -S` by the
-distribution's interpreter, it imports the standard library alone and reads names.py by its path."""
+"""The updater (cards L15, L16, L34a; docs/architecture/engine/11-control.md §16.11): one JSON line on the connection
+systemd hands it from names.UPDATER_SOCKET asks root for one of five things, update to a release, reboot, restart the
+service, report, or write the key files sshd reads, and one JSON line answers; run with PATCH, it patches the release's
+Python. Run as `python3 -I -S` by the distribution's interpreter, it imports the standard library alone and reads
+names.py and the key files' check by their paths."""
 
 from __future__ import annotations
 
@@ -23,32 +24,42 @@ import sys
 import time
 import tomllib
 import zipfile
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Mapping
 from pathlib import Path
 from types import ModuleType
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
+CONTROL = Path(__file__).resolve().parent.parent
 
-def _read_names() -> ModuleType:
-    """names.py, read by its path in the folder above this program's, as no package's module."""
-    path = Path(__file__).resolve().parent.parent / "names.py"
-    spec = importlib.util.spec_from_file_location("updater_names", path)
+
+def _read(path: Path, name: str) -> ModuleType:
+    """The module at path, read by its path as no package's module, sys.path left as it was."""
+    spec = importlib.util.spec_from_file_location(name, path)
     if spec is None or spec.loader is None:
         raise ImportError(f"{path} is no module")
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    held = list(sys.path)
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.path[:] = held
     return module
 
 
-names = _read_names()
+names = _read(CONTROL / "names.py", "updater_names")
 if TYPE_CHECKING:
     from claude_vm.control import names
 
 RELEASE = re.compile(r"v?[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}(-[0-9a-z]+(\.[0-9a-z]+)*)?\Z")
-REQUESTS = ("update", "reboot", "restart", "report")
-TAKES = {"update": ("version", "wait"), "reboot": ("wait",), "restart": ("wait",), "report": ()}
+KEYS = "keyfiles"
+REQUESTS = ("update", "reboot", "restart", "report", KEYS)
+TAKES = {"update": ("version", "wait"), "reboot": ("wait",), "restart": ("wait",), "report": (), KEYS: ("files",)}
 LINE = 4096
+KEYS_LINE = 1 << 20
+KEY_FILES = {names.AUTHORIZED_KEYS: names.BRIDGE, names.JUMP_AUTHORIZED_KEYS: names.JUMP}
+KEY_MODE = 0o640
+CHECK = CONTROL / "service/keyfiles.py"
 RECORD = "release.json"
 ENVIRONMENT = ".venv"
 UV = ".uv"
@@ -127,8 +138,9 @@ def _systemctl(*words: str) -> tuple[int, str]:
 @dataclasses.dataclass(frozen=True)
 class Place:
     """Where the updater acts, names.py's paths on a controller; systemctl, its words to its status and output; nft,
-    needrestart, proc and firewall, the programs, folder and file the report reads; and owner, the account a folder or
-    file it uses must be alone: root, as it runs."""
+    needrestart, proc and firewall, the programs, folder and file the report reads; keys, the key files' folder, check
+    their check's module and groups each file's group, its account's; and owner, the account a folder or file it uses
+    must be alone: root, as it runs."""
 
     releases: Path = Path(names.RELEASES)
     current: Path = Path(names.CURRENT)
@@ -143,12 +155,25 @@ class Place:
     firewall: Path = Path(names.FIREWALL)
     owner: int = dataclasses.field(default_factory=os.geteuid)
     service: int = dataclasses.field(default_factory=lambda: _uid(names.SERVICE))
+    keys: Path = Path(names.CONFIG)
+    check: Path = CHECK
+    groups: Mapping[str, int] = dataclasses.field(
+        default_factory=lambda: {path: _gid(account) for path, account in KEY_FILES.items()}
+    )
 
 
 def _uid(account: str) -> int:
     """account's uid; -1, which owns no file, where there is no such account."""
     try:
         return pwd.getpwnam(account).pw_uid
+    except KeyError:
+        return -1
+
+
+def _gid(account: str) -> int:
+    """account's own group; -1, which owns no file, where there is no such account."""
+    try:
+        return pwd.getpwnam(account).pw_gid
     except KeyError:
         return -1
 
@@ -167,7 +192,7 @@ def main(argv: list[str] | None = None) -> int:
     except Refused as refused:
         said = {"ok": False, "said": str(refused)}
     else:
-        said = answer(sys.stdin.buffer.readline(LINE + 1), Place())
+        said = answer(sys.stdin.buffer.readline(KEYS_LINE + 1), Place())
     sys.stdout.write(json.dumps(said) + "\n")
     sys.stdout.flush()
     return 0
@@ -213,9 +238,10 @@ def answer(line: bytes, place: Place) -> dict[str, Any]:
 
 def decode(line: bytes) -> dict[str, Any]:
     """The request line holds, held to its one form: a JSON object, its request one of REQUESTS with what TAKES lists,
-    no member twice; Refused otherwise, in words that never copy the line."""
-    if len(line) > LINE:
-        raise Refused(f"A request is one line of {LINE} bytes at most.")
+    no member twice, KEYS_LINE bytes at most for KEYS and LINE for the rest; Refused otherwise, in words that never copy
+    the line."""
+    if len(line) > KEYS_LINE:
+        raise Refused(f"A request is one line of {KEYS_LINE} bytes at most.")
     try:
         request = json.loads(line, object_pairs_hook=_once)
     except ValueError:
@@ -223,13 +249,23 @@ def decode(line: bytes) -> dict[str, Any]:
     if not isinstance(request, dict) or request.get("request") not in REQUESTS:
         raise Refused(f"A request names one of {', '.join(REQUESTS)}.")
     kind = request["request"]
+    if kind != KEYS and len(line) > LINE:
+        raise Refused(f"A request is one line of {LINE} bytes at most.")
     if set(request) - {"request", *TAKES[kind]}:
         raise Refused(f"{kind} takes {' and '.join(TAKES[kind]) or 'nothing more'}.")
     if not isinstance(request.get("wait", False), bool):
         raise Refused("wait is true or false.")
     if kind == "update" and not (isinstance(request.get("version"), str) and RELEASE.match(request["version"])):
         raise Refused("update names a release by its tag: three numbers joined by dots, with or without a v first.")
+    if kind == KEYS and not _files(request.get("files")):
+        raise Refused(f"{KEYS} takes files: a list of lines for each of {' and '.join(KEY_FILES)}, no other.")
     return request
+
+
+def _files(files: object) -> bool:
+    if not isinstance(files, dict) or set(files) != set(KEY_FILES):
+        return False
+    return all(isinstance(lines, list) and all(isinstance(line, str) for line in lines) for lines in files.values())
 
 
 def _once(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -242,6 +278,8 @@ def _once(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
 def serve(request: dict[str, Any], place: Place) -> dict[str, Any]:
     if request["request"] == "report":
         return report(place)
+    if request["request"] == KEYS:
+        return keys(place, request["files"])
     with _held(place):
         wait = request.get("wait", False)
         _idle(place, wait)
@@ -438,21 +476,97 @@ def _uv(place: Place) -> dict[str, str]:
     }
 
 
-@contextlib.contextmanager
-def _held(place: Place) -> Generator[None]:
+def _held(place: Place) -> contextlib.AbstractContextManager[int]:
     """The releases' folder locked for one request at a time; Refused where another holds it."""
+    busy = "Another request to the updater is under way: ask again when it has ended."
+    return _locked(place.releases, "no release is installed", busy)
+
+
+@contextlib.contextmanager
+def _locked(folder: Path, gone: str, busy: str) -> Generator[int]:
+    """folder's descriptor, the folder locked for one request at a time; Refused, saying gone or busy, where it cannot
+    be opened or another request holds it."""
     try:
-        handle = os.open(place.releases, os.O_RDONLY | os.O_DIRECTORY)
+        handle = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
     except OSError as error:
-        raise Refused(f"{place.releases} cannot be opened ({error.strerror}): no release is installed.") from None
+        raise Refused(f"{folder} cannot be opened ({error.strerror}): {gone}.") from None
     try:
         try:
             fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
-            raise Refused("Another request to the updater is under way: ask again when it has ended.") from None
-        yield
+            raise Refused(busy) from None
+        yield handle
     finally:
         os.close(handle)
+
+
+def keys(place: Place, files: dict[str, list[str]]) -> dict[str, Any]:
+    """Each key file whose text is not files' lines, or which is not root's, its account's group's and KEY_MODE,
+    written whole by one rename, once every line passes the check read from place.check; Refused, nothing written,
+    where a line does not, the folder or an account is not as sshd needs, or another request writes them."""
+    check = _checks(place)
+    for path in KEY_FILES:
+        if not all(check.check(path, line) for line in files[path]):
+            raise Refused(f"A line for {path} is not in its one form: nothing is written.")
+    for path, account in KEY_FILES.items():
+        if place.groups.get(path, -1) < 0:
+            raise Refused(f"There is no account {account} to read {path}: nothing is written.")
+    _alone(place, place.keys)
+    busy = "Another request writes the key files: ask again when it has ended."
+    with _locked(place.keys, "no key file is written", busy) as folder:
+        written = _each(place, folder, files, check.text)
+    said = ", ".join(written) or "none, each as asked"
+    return {"ok": True, "said": f"Key files written: {said}.", "written": written}
+
+
+def _each(place: Place, folder: int, files: dict[str, list[str]], text: Callable[[list[str]], str]) -> list[str]:
+    return [path for path in KEY_FILES if _rewritten(place, folder, path, text(files[path]).encode())]
+
+
+def _checks(place: Place) -> ModuleType:
+    try:
+        return _read(place.check, "updater_keyfiles")
+    except (OSError, ImportError, SyntaxError):
+        raise Refused(f"{place.check} cannot be read as the key files' check: nothing is written.") from None
+
+
+def _rewritten(place: Place, folder: int, path: str, body: bytes) -> bool:
+    """Whether path's file in folder was written: made beside it, its owner, group and KEY_MODE set before one rename,
+    unless it holds body so already."""
+    name, group = Path(path).name, place.groups[path]
+    if _holds(folder, name, body, (place.owner, group, KEY_MODE)):
+        return False
+    staged = f".{name}.{os.getpid()}"
+    with contextlib.suppress(FileNotFoundError):
+        os.unlink(staged, dir_fd=folder)
+    handle = os.open(staged, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600, dir_fd=folder)
+    try:
+        os.fchown(handle, place.owner, group)
+        os.fchmod(handle, KEY_MODE)
+        view = memoryview(body)
+        while view:
+            view = view[os.write(handle, view) :]
+        os.fsync(handle)
+        os.replace(staged, name, src_dir_fd=folder, dst_dir_fd=folder)
+    except BaseException:
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(staged, dir_fd=folder)
+        raise
+    finally:
+        os.close(handle)
+    os.fsync(folder)
+    return True
+
+
+def _holds(folder: int, name: str, body: bytes, kept: tuple[int, int, int]) -> bool:
+    try:
+        handle = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=folder)
+    except OSError:
+        return False
+    with open(handle, "rb") as present:
+        found = os.fstat(handle)
+        owned = (found.st_uid, found.st_gid, stat.S_IMODE(found.st_mode)) == kept
+        return stat.S_ISREG(found.st_mode) and owned and present.read(len(body) + 1) == body
 
 
 def _jobs(place: Place) -> list[str]:

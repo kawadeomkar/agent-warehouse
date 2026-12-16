@@ -11,13 +11,16 @@ request at once, a signers file another may write, a uv whose bytes are not the 
 kept are each refused, nothing switched; an update a crash cut short is finished by the next. A request is held to its
 one form and never said back, and taken from the service's account alone. The updater runs on the distribution's python3
 -I -S with the standard library alone, reads names.py by its path, and names a release and orders releases as the base's
-install does.
+install does. The key files sshd reads are written from the service's lines, each line held to its one form by the
+check read by its path first, each file root's, its account's group's and 0640 before one rename, an equal file left; a
+second such request at once is refused, and an update under way holds none.
 """
 
 from __future__ import annotations
 
 import ast
 import asyncio
+import base64
 import dataclasses
 import fcntl
 import hashlib
@@ -33,6 +36,7 @@ import stat
 import struct
 import subprocess
 import sys
+import tempfile
 import zipfile
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -42,6 +46,7 @@ from harness import GIT_ENV, REPO
 
 from claude_vm.cli import install
 from claude_vm.control import names
+from claude_vm.control.service import keyfiles
 from claude_vm.control.service import store as service_store
 from claude_vm.control.updater import updater
 from claude_vm.schema import patterns
@@ -53,6 +58,24 @@ JOB = names.JOB_UNIT.replace("@", "@a1b2")
 LISTING = ("list-units", "--all", "--type=service", "--plain", "--no-legend")
 UNITS = (names.API_SOCKET_UNIT, names.PAGE_SOCKET_UNIT, names.SERVICE_UNIT)
 STILL = "A job still runs after 0.05 s of waiting: nothing was done."
+BRIDGE, JUMP = names.AUTHORIZED_KEYS, names.JUMP_AUTHORIZED_KEYS
+WRITING = "Another request writes the key files: ask again when it has ended."
+
+
+def _public(seed: int) -> str:
+    blob = struct.pack(">I", 11) + b"ssh-ed25519" + struct.pack(">I", 32) + bytes([seed]) * 32
+    return f"ssh-ed25519 {base64.b64encode(blob).decode()}"
+
+
+DEVICES = (
+    keyfiles.Key("laptop1", "computer", _public(1)),
+    keyfiles.Key("editor1", "editor", _public(2)),
+    keyfiles.Key("phone1", "computer", _public(3)),
+)
+FILES = {
+    path: list(lines)
+    for path, lines in keyfiles.files(DEVICES, lambda name: ["192.0.2.3"] if name == "editor1" else []).files.items()
+}
 
 
 def _run(argv: list[str], cwd: Path | None = None) -> str:
@@ -99,7 +122,7 @@ def host(tmp_path: Path) -> Iterator[Host]:
     its one form with listed, each unit and its state (the last repeats), fails the calls failing names once, and is
     killed once at each call killing names, once done."""
     umask = os.umask(0o022)
-    for folder in ("opt/releases", "etc"):
+    for folder in ("opt/releases", "etc", "keys"):
         (tmp_path / folder).mkdir(parents=True)
     calls: list[tuple[str, ...]] = []
     listed: list[list[tuple[str, str]]] = []
@@ -132,6 +155,8 @@ def host(tmp_path: Path) -> Iterator[Host]:
         needrestart=updater.REFUSING,
         firewall=tmp_path / "etc" / "firewall.nft",
         service=os.geteuid(),
+        keys=tmp_path / "keys",
+        groups=dict.fromkeys(updater.KEY_FILES, os.getegid()),
     )
     try:
         yield Host(tmp_path, place, calls, listed, failing, killing)
@@ -632,9 +657,140 @@ def test_a_put_back_whose_rename_fails_leaves_the_store_whole(tmp_path: Path, mo
     assert sorted(each.name for each in store.parent.iterdir()) == [store.name, updater.aside(store, 1).name]
 
 
+def _written(host: Host) -> dict[str, tuple[str, int, int, int, int]]:
+    """Each file in the key files' folder: its text, owner, group, mode and inode."""
+    found = {}
+    for each in sorted(host.place.keys.iterdir()):
+        held = each.stat()
+        found[each.name] = (each.read_text(), held.st_uid, held.st_gid, stat.S_IMODE(held.st_mode), held.st_ino)
+    return found
+
+
+def test_the_key_files_are_written_root_s_from_the_service_s_lines_once_and_an_equal_file_is_left(host: Host) -> None:
+    """keyfiles writes each file whole beside it, root's, its account's group's and 0640 before one rename (sshd's
+    StrictModes, and never a temporary file's 0600); a file that holds its lines so already is not written again, and
+    the check read by its path leaves sys.path as it was."""
+    path = list(sys.path)
+    said = host.ask(request="keyfiles", files=FILES)
+    assert said == {"ok": True, "said": f"Key files written: {BRIDGE}, {JUMP}.", "written": [BRIDGE, JUMP]}
+    assert sys.path == path
+    owned = (os.geteuid(), os.getegid(), 0o640)
+    made = _written(host)
+    assert {name: held[:4] for name, held in made.items()} == {
+        Path(each).name: (keyfiles.text(lines), *owned) for each, lines in FILES.items()
+    }
+    again = host.ask(request="keyfiles", files=FILES)
+    assert again == {"ok": True, "said": "Key files written: none, each as asked.", "written": []}
+    assert _written(host) == made
+    (host.place.keys / Path(JUMP).name).chmod(0o644)
+    fewer = {**FILES, BRIDGE: FILES[BRIDGE][1:]}
+    assert host.ask(request="keyfiles", files=fewer)["written"] == [BRIDGE, JUMP]
+    after = _written(host)
+    assert after[Path(BRIDGE).name][0] == keyfiles.text(FILES[BRIDGE][1:])
+    assert {name: held[1:4] for name, held in after.items()} == dict.fromkeys(made, owned)
+
+
+@pytest.mark.parametrize(
+    "bridge",
+    [
+        pytest.param([FILES[JUMP][0]], id="the-jump-s-line-in-the-bridge-s-file"),
+        pytest.param([FILES[BRIDGE][0].replace("restrict,", "restrict,agent-forwarding,")], id="an-option-more"),
+        pytest.param([f"{FILES[BRIDGE][0]}\nhunter2"], id="a-second-line-in-one"),
+    ],
+)
+def test_a_key_line_out_of_its_one_form_writes_neither_file(host: Host, bridge: list[str]) -> None:
+    host.ask(request="keyfiles", files=FILES)
+    made = _written(host)
+    said = host.ask(request="keyfiles", files={BRIDGE: bridge, JUMP: []})
+    assert said == {"ok": False, "said": f"A line for {BRIDGE} is not in its one form: nothing is written."}
+    assert _written(host) == made
+
+
+def test_a_second_key_files_request_while_one_writes_is_said_and_an_update_under_way_holds_it_not(host: Host) -> None:
+    for folder, said in ((host.place.keys, WRITING), (host.place.releases, f"Key files written: {BRIDGE}, {JUMP}.")):
+        handle = os.open(folder, os.O_RDONLY)
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX)
+            assert host.ask(request="keyfiles", files=FILES)["said"] == said
+        finally:
+            os.close(handle)
+        assert len(_written(host)) == (2 if folder == host.place.releases else 0)
+
+
+def test_key_files_are_refused_where_an_account_is_missing_or_another_may_write_their_folder(host: Host) -> None:
+    missing = dataclasses.replace(host.place, groups={BRIDGE: os.getegid(), JUMP: -1})
+    assert updater.answer(_line(request="keyfiles", files=FILES), missing) == {
+        "ok": False,
+        "said": f"There is no account {names.JUMP} to read {JUMP}: nothing is written.",
+    }
+    host.place.keys.chmod(0o775)
+    assert host.ask(request="keyfiles", files=FILES)["said"] == (
+        f"{host.place.keys} is not root's alone, writable by no other: the updater uses nothing of it."
+    )
+    assert _written(host) == {}
+
+
+def test_a_keys_request_alone_is_read_whole_past_4096_bytes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    many = tuple(keyfiles.Key(f"laptop{seed}", "computer", _public(seed)) for seed in range(40))
+    files = {path: list(lines) for path, lines in keyfiles.files(many, lambda _: []).files.items()}
+    asked = tmp_path / "asked"
+    asked.write_bytes(_line(request="keyfiles", files=files))
+    assert asked.stat().st_size > updater.LINE
+    monkeypatch.setattr(updater, "peer", lambda *_: None)
+    monkeypatch.setattr(updater, "keys", lambda _, given: {"ok": given == files})
+    with asked.open() as read:
+        monkeypatch.setattr(sys, "stdin", read)
+        assert updater.main([]) == 0
+    assert json.loads(capsys.readouterr().out) == {"ok": True}
+
+
+@pytest.fixture
+def short() -> Iterator[Path]:
+    """A folder short enough for a Unix socket's path."""
+    folder = Path(tempfile.mkdtemp(prefix="l34a-", dir="/tmp"))
+    try:
+        yield folder
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+@pytest.mark.anyio
+async def test_the_service_s_call_is_the_request_the_updater_takes_and_raises_what_it_refuses(
+    host: Host, short: Path
+) -> None:
+    """keyfiles.written, the service's side: its line is the one form the updater takes, which writes both files; a
+    refusal is raised in the updater's own words, and an answer out of form as such."""
+    stood_in: list[bytes] = []
+
+    async def answering(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        line = await reader.readline()
+        writer.write(stood_in.pop() if stood_in else json.dumps(updater.answer(line, host.place)).encode() + b"\n")
+        await writer.drain()
+        writer.close()
+
+    path = str(short / "updater.sock")
+    server = await asyncio.start_unix_server(answering, path)
+    async with server:
+        await keyfiles.written(FILES, path, seconds=10)
+        assert {name: held[0] for name, held in _written(host).items()} == {
+            Path(each).name: keyfiles.text(lines) for each, lines in FILES.items()
+        }
+        refused = f"A line for {BRIDGE} is not in its one form: nothing is written."
+        with pytest.raises(keyfiles.Unwritten, match=f"^{re.escape(refused)}$"):
+            await keyfiles.written({BRIDGE: [FILES[JUMP][0]], JUMP: []}, path, seconds=10)
+        stood_in.append(b'{"ok": "hunter2"}\n')
+        with pytest.raises(keyfiles.Unwritten, match=f"^{re.escape(keyfiles.OUT_OF_FORM)}$"):
+            await keyfiles.written(FILES, path, seconds=10)
+
+
 ONE_FORM = "A request is one JSON object on one line, with no member twice."
 NAMED = "update names a release by its tag: three numbers joined by dots, with or without a v first."
 LONG = b'{"request": "update", "version": "' + b"9" * 5000 + b'"}\n'
+NAMES_ONE = "A request names one of update, reboot, restart, report, keyfiles."
+KEYS_FORM = f"keyfiles takes files: a list of lines for each of {BRIDGE} and {JUMP}, no other."
+LONGEST = _line(request="keyfiles", files={BRIDGE: ["9" * updater.KEYS_LINE], JUMP: []})
 
 
 @pytest.mark.parametrize(
@@ -643,14 +799,20 @@ LONG = b'{"request": "update", "version": "' + b"9" * 5000 + b'"}\n'
         (b"hunter2\n", ONE_FORM),
         (b"\xff\n", ONE_FORM),
         (b'{"request": "report", "request": "reboot"}\n', ONE_FORM),
-        (b'["hunter2"]\n', "A request names one of update, reboot, restart, report."),
-        (b'{"request": "hunter2"}\n', "A request names one of update, reboot, restart, report."),
+        (b'["hunter2"]\n', NAMES_ONE),
+        (b'{"request": "hunter2"}\n', NAMES_ONE),
         (b'{"request": "report", "wait": true}\n', "report takes nothing more."),
         (b'{"request": "update", "version": "v1.0.0", "hunter2": 1}\n', "update takes version and wait."),
         (b'{"request": "reboot", "wait": "hunter2"}\n', "wait is true or false."),
         (b'{"request": "update", "version": "hunter2"}\n', NAMED),
         (b'{"request": "update", "version": "v1.0.0\\n"}\n', NAMED),
         pytest.param(LONG, "A request is one line of 4096 bytes at most.", id="a-line-past-4096-bytes"),
+        (b'{"request": "keyfiles"}\n', KEYS_FORM),
+        (_line(request="keyfiles", files={BRIDGE: [], JUMP: [], "hunter2": []}), KEYS_FORM),
+        (_line(request="keyfiles", files={BRIDGE: [5], JUMP: []}), KEYS_FORM),
+        (_line(request="keyfiles", files={BRIDGE: [], JUMP: "hunter2"}), KEYS_FORM),
+        (_line(request="keyfiles", files={BRIDGE: [], JUMP: []}, wait=True), "keyfiles takes files."),
+        pytest.param(LONGEST, "A request is one line of 1048576 bytes at most.", id="a-keys-line-past-a-mebibyte"),
     ],
 )
 def test_a_request_is_held_to_its_one_form_and_never_said_back(line: bytes, said: str) -> None:
@@ -698,28 +860,30 @@ updater = importlib.util.module_from_spec(spec)
 sys.modules["updater"] = updater
 spec.loader.exec_module(updater)
 updater.peer(0, pwd.getpwuid(os.getuid()).pw_name)
-releases, current = updater.Path(sys.argv[2]), updater.Path(sys.argv[3])
+releases, current, keys = (updater.Path(each) for each in sys.argv[2:5])
 place = updater.Place(releases=releases, current=current, systemctl=lambda *_: (0, ""), nft="/usr/bin/false",
-                      needrestart="/usr/bin/false", firewall=updater.Path(sys.argv[1]))
+                      needrestart="/usr/bin/false", firewall=updater.Path(sys.argv[1]), keys=keys,
+                      groups=dict.fromkeys(updater.KEY_FILES, os.getegid()))
 print(json.dumps(updater.answer(sys.stdin.buffer.readline(), place)))
 """
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="SO_PEERCRED is Linux's, where the updater runs")
-def test_the_updater_answers_a_request_on_the_distribution_s_python(host: Host) -> None:
-    """The updater loaded by its path on the system's own python3 -I -S, the peer's account the test's own: a report
-    read from the connection and answered."""
+@pytest.mark.parametrize("request_", ["report", "keyfiles"])
+def test_the_updater_answers_a_request_on_the_distribution_s_python(host: Host, request_: str) -> None:
+    """The updater loaded by its path on the system's own python3 -I -S, the peer's account the test's own: a report,
+    and the key files written with their check read by its path, each read from the connection and answered."""
     host.made("v2.0.0", host.root / "store.sqlite", 1)
     updater.switch(host.place, "v2.0.0")
     python = shutil.which("python3", path="/usr/bin") or sys.executable
     ours, theirs = socket.socketpair()
     with ours, theirs:
-        ours.sendall(b'{"request": "report"}\n')
-        places = [str(host.place.releases), str(host.place.current)]
+        ours.sendall(_line(request="report") if request_ == "report" else _line(request="keyfiles", files=FILES))
+        places = [str(host.place.releases), str(host.place.current), str(host.place.keys)]
         argv = [python, "-I", "-S", "-c", READS_A_REQUEST, str(UPDATER), *places]
         done = subprocess.run(argv, stdin=theirs, capture_output=True, timeout=60, check=False)
     assert (done.returncode, done.stderr) == (0, b"")
-    assert json.loads(done.stdout) == {
+    reported = {
         "ok": True,
         "current": "v2.0.0",
         "kept": ["v2.0.0"],
@@ -729,6 +893,8 @@ def test_the_updater_answers_a_request_on_the_distribution_s_python(host: Host) 
         "firewall": False,
         "restart": [],
     }
+    keys = {"ok": True, "said": f"Key files written: {BRIDGE}, {JUMP}.", "written": [BRIDGE, JUMP]}
+    assert json.loads(done.stdout) == (reported if request_ == "report" else keys)
 
 
 def test_the_peer_is_held_by_its_uid() -> None:

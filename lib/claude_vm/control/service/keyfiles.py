@@ -1,12 +1,14 @@
 """The key files sshd reads for the bridge's and the jump's accounts (§16.11): a line for each device not revoked,
 forcing its key to the bridge with its name, and a line for each editor device with one permitopen for each of its
 machines. A name, key or address outside its form is left out and said; check holds a line to its one form, which the
-updater runs again before it writes a file: the standard library and names.py alone, read by its path there."""
+updater runs again before it writes a file: the standard library and names.py alone, read by its path there. written
+is the service's call of the updater's request that writes them."""
 
 from __future__ import annotations
 
 import binascii
 import ipaddress
+import json
 import os
 import re
 import sys
@@ -49,6 +51,10 @@ OPENED: Final = re.compile(rf'permitopen="([^"]*):{PORT}",')
 NAME: Final = "a device's name"
 KEY: Final = "a device's key"
 ADDRESS: Final = "a machine's address"
+REQUEST: Final = "keyfiles"
+ASKED: Final = 30.0
+ANSWER_MOST: Final = 1 << 16
+OUT_OF_FORM: Final = "The updater answered out of form."
 
 Files = Mapping[str, tuple[str, ...]]
 Send = Callable[[Files], Awaitable[None]]
@@ -57,6 +63,10 @@ Machines = Callable[[str], Sequence[object]]
 
 class Refused(ValueError):
     """A device's name or key, or a machine's address, outside its form: no line is made of it."""
+
+
+class Unwritten(Exception):
+    """The updater wrote no key file: its own words, or OUT_OF_FORM."""
 
 
 class Left(NamedTuple):
@@ -204,6 +214,30 @@ def check(path: object, line: object) -> bool:
 def text(lines: Sequence[str]) -> str:
     """A key file's text: each line ended by a newline."""
     return "".join(f"{line}\n" for line in lines)
+
+
+async def written(files: Files, path: str = names.UPDATER_SOCKET, seconds: float = ASKED) -> None:
+    """files given to the updater's request on its socket at path, which writes each file that differs as root, within
+    seconds; Unwritten where it refuses or answers out of form, OSError or TimeoutError where it cannot be asked."""
+    import asyncio
+
+    asked = {"request": REQUEST, "files": {each: list(lines) for each, lines in files.items()}}
+    async with asyncio.timeout(seconds):
+        reader, writer = await asyncio.open_unix_connection(path, limit=ANSWER_MOST)
+        try:
+            writer.write(json.dumps(asked).encode() + b"\n")
+            await writer.drain()
+            line = await reader.readline()
+        finally:
+            writer.close()
+    try:
+        said = json.loads(line)
+    except ValueError:
+        said = None
+    if isinstance(said, dict) and said.get("ok") is True:
+        return
+    refusal = said.get("said") if isinstance(said, dict) and said.get("ok") is False else None
+    raise Unwritten(refusal if isinstance(refusal, str) else OUT_OF_FORM)
 
 
 def kept(connection: sqlite3.Connection) -> tuple[Key, ...]:
