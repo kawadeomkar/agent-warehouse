@@ -22,7 +22,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Final
 
 from claude_vm.control import names
-from claude_vm.control.job import github, github_app, images, status_read, units
+from claude_vm.control.job import github, github_app, github_manifest, images, status_read, units
 from claude_vm.control.service.jobs import EVENTS, INPUTS, RECORD_MOST
 from claude_vm.runs import children
 from claude_vm.runs import job as runs
@@ -59,6 +59,7 @@ WORK: Final[Mapping[str, Work]] = MappingProxyType(
     {
         names.RENEW_GITHUB: github.renew,
         names.MINT_GITHUB: github_app.mint,
+        names.MAKE_GITHUB_APP: github_manifest.make,
         names.READ_STATUS: status_read.work(),
         names.BUILD_IMAGES: images.Build(),
         names.COLLECT_IMAGES: images.Collect(),

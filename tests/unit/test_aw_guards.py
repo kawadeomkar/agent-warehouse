@@ -174,6 +174,12 @@ REVEALS: dict[str, str] = {
     "lib/claude_vm/control/job/github_app.py": "the GitHub App's token as GitHub minted it, read in Mint.__call__ alone"
     " into the job's held secrets, so that it is struck from every event, then offered to gh on the machine on its"
     " standard input by layer 2's step (card L29): never said",
+    "lib/claude_vm/control/job/github_manifest.py": "the GitHub App's private key as GitHub's conversion gave it, read"
+    " in Flow.kept alone into the job's held secrets, so that it is struck from every event, then put in the key holder"
+    " on the job's own connection (card L29b): never in a file, an event or said",
+    "lib/claude_vm/vendors/github.py": "a GitHub App manifest's one-time code, read in GitHub.converted to hold it to"
+    " GitHub's characters and in _convert alone into the conversion's path, where GitHub's API takes it (card L29b):"
+    " never in an error, which names the call with <code>, or said",
 }
 
 # The fixtures of the engine's test files whose scope is wider than one test, each with why it may be: pytest makes

@@ -40,6 +40,18 @@ repository here, answering as GitHub did in experiment X15:
 A minted token reaches only its repositories: any other is 404, as GitHub answers, and /user is
 403, an installation's token being no account's.
 
+Given --manifest after --app, with a code and the file of the App's private key, the manifest
+flow that made that App, as X15 met it:
+
+  POST /settings/apps/new?state=<state>
+                         GitHub's page the owner's browser posts a manifest to, and the App made
+                         at once: 302 to the manifest's redirect_url with the code and that state;
+                         422 for a form with no manifest GitHub would take
+  POST /app-manifests/<code>/conversions
+                         the App, with no credential: 201 with its ID, slug, client_id,
+                         client_secret, webhook_secret, pem (the key file's) and owner, once; 404
+                         for any other code, or the code a second time
+
 A token is a stand-in too: "bad-token" is refused, and anything else is
 <name>'s own.
 
@@ -47,8 +59,8 @@ Plain HTTP, as today's role and its tests reach it; given --tls with a certifica
 its key's, HTTPS with that certificate alone, its next links https:// too, as the new engine's
 one transport, which takes an https:// address only, reaches it (tests/unit/test_aw_github.py).
 
-Usage: fake_github_api.py <port> [--tls <certfile> <keyfile>] [--app <id> <public-key-file>] <username> <git_root>
-         <repo-spec>...
+Usage: fake_github_api.py <port> [--tls <certfile> <keyfile>] [--app <id> <public-key-file>
+         [--manifest <code> <private-key-file>]] <username> <git_root> <repo-spec>...
   repo-spec: name[:fork][:archived][:empty][:fresh][:private]
     empty = never pushed (no pushed_at, as GitHub listed new repositories once); fresh = created and given no
     commit, as GitHub lists one now: its creation's push time, size 0, no branch; private = listed only to its owner
@@ -61,7 +73,7 @@ import ssl
 import sys
 import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, urlencode, urlparse
 
 PORT = int(sys.argv[1])
 ARGS = sys.argv[2:]
@@ -70,6 +82,9 @@ if TLS is not None:
     ARGS = ARGS[3:]
 APP = ARGS[1:3] if ARGS[:1] == ["--app"] else None
 if APP is not None:
+    ARGS = ARGS[3:]
+MANIFEST = ARGS[1:3] if APP is not None and ARGS[:1] == ["--manifest"] else None
+if MANIFEST is not None:
     ARGS = ARGS[3:]
 SCHEME = "http" if TLS is None else "https"
 USERNAME = ARGS[0]
@@ -87,6 +102,8 @@ INSTALLATION = 7
 TOKEN_LIFE = 3600
 JWT_LIFE = 600
 NOT_HELD = "There is at least one repository that does not exist or is not accessible to the parent installation."
+SLUG = "agent-warehouse-fake"
+MANIFEST_NEEDS = {"name": str, "url": str, "redirect_url": str, "public": bool, "default_permissions": dict}
 
 
 def jwt_taken(token):
@@ -219,6 +236,35 @@ class Handler(BaseHTTPRequestHandler):
             said["repositories"] = [held[name] for name in names]
         self._send(201, said)
 
+    def _made(self, url, body):
+        """GitHub's page the manifest is posted to, the App made at once: back to its redirect_url with the code."""
+        form = parse_qs(body.decode("utf-8", "replace"))
+        state = parse_qs(url.query).get("state", [""])[0]
+        try:
+            manifest = json.loads(form.get("manifest", [""])[0])
+        except ValueError:
+            manifest = None
+        taken = isinstance(manifest, dict) and all(isinstance(manifest.get(k), t) for k, t in MANIFEST_NEEDS.items())
+        if not taken or not manifest["redirect_url"].startswith(("http://127.0.0.1:", "https://")):
+            self._send(422, {"message": "Invalid manifest"})
+            return
+        back = manifest["redirect_url"] + "?" + urlencode({"code": MANIFEST[0], "state": state})
+        self.send_response(302)
+        self.send_header("Location", back)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def _converted(self, code):
+        """The App the code names, once, with no credential; 404 for another code or a code converted already."""
+        if code != MANIFEST[0] or code in CONVERTED:
+            self._send(404, {"message": "Not Found"})
+            return
+        CONVERTED.append(code)
+        app = {"id": int(APP[0]), "slug": SLUG, "name": SLUG, "owner": ACCOUNT}
+        secret = {"client_id": "Iv1." + secrets.token_hex(8), "client_secret": secrets.token_hex(20)}
+        secret.update(webhook_secret=secrets.token_hex(20), pem=open(MANIFEST[1]).read())
+        self._send(201, {**app, **secret, "permissions": {"contents": "write", "metadata": "read"}, "events": []})
+
     def _page(self, items, url):
         page = int(parse_qs(url.query).get("page", ["1"])[0])
         chunk = items[(page - 1) * PAGE_SIZE : page * PAGE_SIZE]
@@ -304,6 +350,10 @@ class Handler(BaseHTTPRequestHandler):
         body = self.rfile.read(length) if length else b""
         if url.path == f"/app/installations/{INSTALLATION}/access_tokens":
             self._mint(body)
+        elif MANIFEST is not None and url.path == "/settings/apps/new":
+            self._made(url, body)
+        elif MANIFEST is not None and url.path.startswith("/app-manifests/") and url.path.endswith("/conversions"):
+            self._converted(url.path[len("/app-manifests/") : -len("/conversions")])
         elif url.path != "/credentials/revoke":
             self._send(404, {"message": "Not Found"})
         elif self.headers.get("Authorization"):
@@ -328,6 +378,7 @@ class Handler(BaseHTTPRequestHandler):
 REVOKED: list = []
 ASKED: list = []
 MINTED: dict = {}
+CONVERTED: list = []
 server = HTTPServer(("127.0.0.1", PORT), Handler)
 if TLS is not None:
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)

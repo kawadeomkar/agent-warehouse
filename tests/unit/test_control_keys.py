@@ -155,6 +155,14 @@ GRANTS = {
         "every_host": False,
         "agent": False,
     },
+    "credentials.app": {
+        "get": ["github_app_id"],
+        "put": ["github_app_id", "github_app_key"],
+        "sign": [],
+        "export": False,
+        "every_host": False,
+        "agent": False,
+    },
 }
 LOG_MEMBERS = {"time", "grant", "job_id", "kind", "name", "version", "verb"}
 

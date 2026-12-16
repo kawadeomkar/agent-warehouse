@@ -215,8 +215,17 @@ def in_unit(path: str) -> str:
 
 RENEW_GITHUB: Final = "credentials.renew"
 MINT_GITHUB: Final = "credentials.mint"
+MAKE_GITHUB_APP: Final = "credentials.app"
 READ_STATUS: Final = "status.read"
 COMPLETE_SIGNIN: Final = "signin.complete"
 BUILD_IMAGES: Final = "image.build"
 COLLECT_IMAGES: Final = "image.collect"
-JOB_KINDS: Final = (RENEW_GITHUB, MINT_GITHUB, READ_STATUS, COMPLETE_SIGNIN, BUILD_IMAGES, COLLECT_IMAGES)
+JOB_KINDS: Final = (
+    RENEW_GITHUB,
+    MINT_GITHUB,
+    MAKE_GITHUB_APP,
+    READ_STATUS,
+    COMPLETE_SIGNIN,
+    BUILD_IMAGES,
+    COLLECT_IMAGES,
+)

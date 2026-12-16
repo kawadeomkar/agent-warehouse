@@ -1,8 +1,8 @@
-"""GitHub's REST API on the one transport: the account a token belongs to, an account's profile, its repositories with
-their pages, the rate limit, and a GitHub App's installation and narrowed token (§16.7). Which repositories are kept is
-roles/github_projects/library/github_repos.py's. A token is a Secret that no answer, repr or error says: a public
-call's error leaves as a fresh copy, with no frame, chain or note below the call, and any failure but GitHub's, the
-transport's or an interrupt's is Malformed, naming the call's first request. Thread-safe as the transport is."""
+"""GitHub's REST API on the one transport: a token's account, an account's profile, its repositories with their pages,
+the rate limit, and a GitHub App made from its manifest, its installation and narrowed token (§16.7). Which repositories
+are kept is roles/github_projects/library/github_repos.py's. A token is a Secret that no answer, repr or error says: a
+public call's error leaves as a fresh copy, with no frame, chain or note below the call, and any failure but GitHub's,
+the transport's or an interrupt's is Malformed, naming the call's first request. Thread-safe as the transport is."""
 
 from __future__ import annotations
 
@@ -26,12 +26,14 @@ __all__ = [
     "GitHub",
     "GitHubError",
     "Listing",
+    "Made",
     "Malformed",
     "Minted",
     "RateLimit",
     "Refused",
     "Repository",
     "Unfollowed",
+    "made",
     "narrowed",
     "select",
 ]
@@ -54,6 +56,11 @@ FLAGS = ("fork", "archived", "private")
 FIELDS = NAMES + LINKS + FLAGS
 COUNTS = ("limit", "remaining", "used", "reset")
 MINTED = 201
+CONVERTED = 201
+CODE = re.compile(r"[A-Za-z0-9_-]{1,255}")
+SLUG = re.compile(r"[a-z0-9][a-z0-9-]{0,99}")
+PEM_ARMOR = "(?:RSA )?PRIVATE " + "KEY-----"
+PEM = re.compile(rf"-----BEGIN {PEM_ARMOR}\n[A-Za-z0-9+/=\n]{{1,16384}}-----END {PEM_ARMOR}\n?")
 TOKEN = re.compile(r"[!-~]{1,255}")
 EXPIRES = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
 DOTS = (".", "..")
@@ -152,6 +159,16 @@ class Minted:
     token: Secret
     expires: str
     repositories: tuple[str, ...]
+
+
+@dataclasses.dataclass(frozen=True)
+class Made:
+    """A GitHub App as the conversion of its manifest's code gave it: its numeric ID, its slug, and its private key in
+    PEM; the client and webhook secrets GitHub sends beside them are never kept."""
+
+    id: int
+    slug: str
+    key: Secret
 
 
 @dataclasses.dataclass(frozen=True)
@@ -483,6 +500,27 @@ class GitHub:
         path = f"app/installations/{installation}/access_tokens"
         return self._held(f"POST /{path}", lambda: self._mint(path, jwt, tuple(repositories)))
 
+    def converted(self, code: Secret) -> Made:
+        """POST /app-manifests/<code>/conversions, with no credential but the code GitHub's redirect brought: the App
+        the manifest flow made. Raises Refused for any answer but a 201 (a 404 for a code spent or past its hour),
+        Malformed for one that is no App; ValueError for a code not of GitHub's characters; TypeError, no Secret."""
+        if _token(code) is None:
+            raise TypeError("a manifest's code is a Secret")
+        asked = "POST /app-manifests/<code>/conversions"
+        if not CODE.fullmatch(code.reveal()):
+            raise ValueError("a manifest's code is of GitHub's characters")
+        return self._held(asked, lambda: self._convert(code, asked))
+
+    def _convert(self, code: Secret, asked: str) -> Made:
+        path = f"app-manifests/{code.reveal()}/conversions"
+        answer = self._transport.request("POST", path, headers=_headers(None), deadline=DEADLINE)
+        if answer.status != CONVERTED:
+            raise Refused(answer.status, _words(answer, code), asked)
+        found = made(_json(answer.body))
+        if found is None:
+            raise Malformed(f"GitHub answered {asked} with something that is not an App")
+        return found
+
     def _installed(self, path: str, jwt: Secret) -> int:
         found = _json(self._get(path, None, jwt).body)
         ident = found.get("id") if isinstance(found, dict) else None
@@ -504,6 +542,21 @@ class GitHub:
                 f"GitHub answered {asked} with something that is not a token narrowed to those repositories"
             )
         return found
+
+
+def made(found: Any) -> Made | None:
+    """GitHub's answer to a manifest's conversion as a Made, where it holds an App's ID, its slug and an RSA key in
+    PEM; None for any other."""
+    if not isinstance(found, dict):
+        return None
+    ident, slug, pem = found.get("id"), found.get("slug"), found.get("pem")
+    if not isinstance(ident, int) or isinstance(ident, bool) or ident < 1:
+        return None
+    if not isinstance(slug, str) or not SLUG.fullmatch(slug):
+        return None
+    if not isinstance(pem, str) or not PEM.fullmatch(pem):
+        return None
+    return Made(ident, slug, Secret(pem))
 
 
 def narrowed(found: Any, repositories: Sequence[str]) -> Minted | None:

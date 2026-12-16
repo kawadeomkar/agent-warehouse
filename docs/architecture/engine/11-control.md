@@ -320,6 +320,24 @@ row for each machine under the opt-in every twenty minutes (`PERIOD`, a third of
 or failed mints in a row still leave a live token), and the starter's grant; until then it refuses before anything is
 read (`tests/unit/test_control_github_app.py`).
 
+The App itself is made by GitHub's manifest flow at the controller (X15's case 1), the kind `credentials.app`,
+`lib/claude_vm/control/job/github_manifest.py`, so that nothing of it is put by hand. With no App kept, the job serves
+a page on the controller's loopback, port 18915, at a path of its own said in a `github.app` event, as a sign-in's page
+is said: the owner opens it in a browser whose port reaches that loopback (an SSH forward), and its one form posts the
+App's manifest to GitHub with a state of the run's own, a private App with its webhook off, contents to write and
+metadata to read, whose redirect is the page. The owner makes the App at GitHub's page, and GitHub's redirect brings a
+one-time code back; a redirect of another state is refused and said, and its code never converted, and the job waits
+on, fifteen minutes at most. The code is converted at the App's API, `github_app_api_url` (GitHub's web address is
+github.com's for api.github.com, an Enterprise server's without its `/api/v3`, else the API's own), with no other
+credential, through a stop's grace, and the App's key, then its ID, go into the key holder on the job's grant, which
+gets the ID and puts the two and nothing else: the ID last, so that a mint finds no App until both are kept. Nothing
+else of GitHub's answer is kept (its client and webhook secrets are dropped), and neither the code nor the key is in an
+event, a file or a sentence; the browser is then sent to the App's install page, which the job says too, to install it
+on `github_username`'s account on the repositories the machines list. A run with an App kept makes none; a code GitHub
+refuses, or a key the key holder does not take, ends the run saying what to delete at GitHub. One run at a time holds
+the lock `github-app`, which no mint takes. What starts the kind and hands it the fleet's settings is the wiring's, as
+for the mint; until then it refuses before anything is read.
+
 The audit trail is `lib/claude_vm/control/service/audit.py`. Every act the service admits or refuses, from the API or
 from the page, is one row of the store's `audit` table, written in the act's own transaction: a job admitted, refused or
 ended through the jobs' hook, a refusal of admission's in a transaction of its own through the API's. A row holds its

@@ -39,8 +39,8 @@ UNLISTED: Final = (
 )
 UNOWNED: Final = "github_username names no GitHub account for {machine}: the GitHub App's installation is found by it"
 UNKEPT: Final = (
-    "no GitHub App is kept on the controller: put its ID as github_app_id and its private key as github_app_key in"
-    " the controller's key holder, then mint again"
+    f"no GitHub App is kept on the controller: make it ({names.MAKE_GITHUB_APP}), the owner at GitHub's page, which"
+    " keeps its ID as github_app_id and its private key as github_app_key in the key holder, then mint again"
 )
 UNINSTALLED: Final = (
     "the GitHub App is not installed on {owner}'s account, which github_username names for {machine}: install it"
@@ -77,14 +77,19 @@ def lock(identity: str) -> str:
 
 
 def opened(machine: Machine) -> GitHub:
+    """The GitHub App's API for machine's settings (api)."""
+    return api(machine.settings, machine.env)
+
+
+def api(settings: Mapping[str, object], env: Mapping[str, str]) -> GitHub:
     """The GitHub App's API, github_app_api_url, through the proxy network_proxy chooses for it."""
     from claude_vm.vendors import proxy
     from claude_vm.vendors.github import GitHub
 
-    url = str(machine.settings.get("github_app_api_url") or API).rstrip("/")
-    tls_ca_file = machine.settings.get("tls_ca_file") or None
+    url = str(settings.get("github_app_api_url") or API).rstrip("/")
+    tls_ca_file = settings.get("tls_ca_file") or None
     try:
-        chosen = proxy.choose(str(machine.settings.get("network_proxy") or proxy.ENVIRONMENT), machine.env, url)
+        chosen = proxy.choose(str(settings.get("network_proxy") or proxy.ENVIRONMENT), env, url)
         return GitHub(url, tls_ca_file=str(tls_ca_file) if tls_ca_file else None, proxy=chosen)
     except ValueError as error:
         raise github.Failed(f"GitHub's API at {url} is not reached from the controller: {error}") from None
