@@ -268,14 +268,15 @@ def _signal(pids: list[int], groups: set[int], signum: int, spared: frozenset[in
 
 
 def _read(marked: tuple[str, str] | None) -> tuple[Table, dict[int, str]]:
-    """The table and each process of it carrying marked (carrying's) with its start, read once for an end: beside the
-    table from /proc (Linux), else in the ps that reads it (_shown_table), else none carrying it."""
+    """The table and each process of it carrying marked (carrying's) with its start, read once for an end: from /proc
+    before the table (Linux), as carrying reads them, so one found on a second read, just forked, is in it; else in
+    the ps that reads it (_shown_table), else none carrying it."""
     if marked is None:
         return _table(), {}
     found: Iterable[int]
     if os.path.isfile(ENVIRON.format(pid="self")):
-        table = _table()
         found = _carrying(*marked) or ()
+        table = _table()
     else:
         try:
             table, found = _shown_table("=".join(marked))
