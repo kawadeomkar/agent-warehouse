@@ -323,23 +323,25 @@ unless it names exactly those. The permissions are narrowed too, and named in th
 `metadata: read`, the repositories read alone, unless the machine's record in Proxmox says `push`, when `contents` is
 `write`; the answer is refused unless its permissions are exactly those asked. `push` is the owner's choice for each
 machine, written by `deploy --push on` and taken back by `--push off` ([§16.4](4-engine.md)), refused to an agent, and
-never a value the machine holds: configure hands the job the record's as `vm_push`, so a machine with no choice made
-pushes nothing (X15 found a `contents: read` token's push refused 403). A change of it reaches the machine's token at
-its next mint, as a list's does. Both calls go to the App's own API, `github_app_api_url` (github.com's by default), a
-setting no agent may change, never to `github_projects_api_url`, which only lists. With no App kept, the App not
-installed on that account, or a repository the installation lacks, the job fails saying which, with its next step;
-with the opt-in off, read through the same port `opted` before anything else, it mints nothing and fails saying so. It
-offers the token to gh on that machine by the renewal's step, under the method `auto`, the machine's base run
-registered first, and a failed delivery's next step is a mint now; a machine whose `github_auth` is off is given
-nothing, and nothing is signed. The token and the JWT are struck from the job's words. A mint holds a lock of its own,
-`github-app:<machine>`, exclusive of another mint for that machine alone, never the machine's: the renewal's delivery
-takes no lock on a machine either, and a deploy or a sign-in that holds the machine would refuse the mint at admission
-and leave its token to die. A later change to the list reaches the machine's credential at its next mint, and the
-earlier token lives out its hour, since no revoke endpoint is ever called; under the opt-in that change waits for a
-person's approval (the approvals list, below). What calls the kind is the wiring's, as for the renewal (L46): the
-machine, a row for each machine under the opt-in every twenty minutes (`PERIOD`, a third of the token's hour, so that
-two refused or failed mints in a row still leave a live token), and the starter's grant; the machine is the job's
-`Reach` by its identity, so until a reach is given it refuses before anything is read
+never a value the machine holds: `configure.settings_of` makes the record's `vm_push`, which reaches the mint once
+L46a's reach builds the machine's settings with it (until then every token reads), so a machine with no choice made
+pushes nothing (X15 found a `contents: read` token's push refused 403, its clone taken). A change of it reaches the
+machine's token at its next mint, as a list's does. Both calls go to the App's own API, `github_app_api_url`
+(github.com's by default), a setting no agent may change, never to `github_projects_api_url`, which only lists. With no
+App kept, the App not installed on that account, a repository the installation lacks, or, where push was asked, the
+`contents: write` it does not grant (the two 422s told apart by a read mint of the same list, whose token is dropped),
+the job fails saying which, with its next step; with the opt-in off, read through the same port `opted` before anything
+else, it mints nothing and fails saying so. It offers the token to gh on that machine by the renewal's step, under the
+method `auto`, the machine's base run registered first, and a failed delivery's next step is a mint now; a machine whose
+`github_auth` is off is given nothing, and nothing is signed. The token and the JWT are struck from the job's words. A
+mint holds a lock of its own, `github-app:<machine>`, exclusive of another mint for that machine alone, never the
+machine's: the renewal's delivery takes no lock on a machine either, and a deploy or a sign-in that holds the machine
+would refuse the mint at admission and leave its token to die. A later change to the list reaches the machine's
+credential at its next mint, and the earlier token lives out its hour, since no revoke endpoint is ever called; under
+the opt-in that change waits for a person's approval (the approvals list, below). What calls the kind is the wiring's,
+as for the renewal (L46): the machine, a row for each machine under the opt-in every twenty minutes (`PERIOD`, a third
+of the token's hour, so that two refused or failed mints in a row still leave a live token), and the starter's grant;
+the machine is the job's `Reach` by its identity, so until a reach is given it refuses before anything is read
 (`tests/unit/test_control_github_app.py`).
 
 The App itself is made by GitHub's manifest flow at the controller (X15's case 1), the kind `credentials.app`,

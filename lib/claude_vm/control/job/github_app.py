@@ -51,6 +51,11 @@ UNHELD: Final = (
     "the GitHub App's installation on {owner}'s account does not hold every repository {machine} lists: add them to"
     " the installation, or take them out of the list, then mint again"
 )
+UNGRANTED: Final = (
+    "the GitHub App's installation on {owner}'s account does not grant contents: write, which {machine}'s push asks:"
+    " grant it on the App and accept it on the installation, or take {machine}'s push back (deploy {machine} --push"
+    " off), then mint again"
+)
 UNOPTED: Final = (
     "the GitHub App opt-in is off (github_app): the controller's GitHub login is each machine's token, so nothing is"
     " minted for {machine}; turn github_app on to mint"
@@ -151,11 +156,27 @@ class Mint:
                 try:
                     return hub.minted(jwt, installation, repositories, push)
                 except Refused as refused:
-                    if refused.status == UNPROCESSABLE:
-                        raise github.Failed(UNHELD.format(**said)) from None
-                    raise
+                    if refused.status != UNPROCESSABLE:
+                        raise
+                # §16.11
+                ungranted = push and _reads(hub, jwt, installation, repositories)
+                raise github.Failed((UNGRANTED if ungranted else UNHELD).format(**said))
         except (GitHubError, TransportError) as error:
             raise github.Failed(f"no token was minted for {reached.machine}: {error}") from None
+
+
+def _reads(hub: GitHub, jwt: Secret, installation: int, repositories: tuple[str, ...]) -> bool:
+    """Whether the installation mints a token reading repositories, where one pushing was refused 422: that token
+    dropped unheld; False where it is refused 422 too."""
+    from claude_vm.vendors.github import Refused
+
+    try:
+        hub.minted(jwt, installation, repositories, False)
+    except Refused as refused:
+        if refused.status != UNPROCESSABLE:
+            raise
+        return False
+    return True
 
 
 async def _signed(ctx: Context) -> Secret:

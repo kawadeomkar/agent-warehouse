@@ -38,13 +38,15 @@ repository here, answering as GitHub did in experiment X15:
                          name the installation does not hold, or a permission beyond the App's
   /installation/repositories
                          the repositories a minted token reaches
-  /<name>/<repo>.git/info/refs?service=git-receive-pack, POST /<name>/<repo>.git/git-receive-pack
-                         git's push over smart HTTP, the token as Basic's password: 401 asking for
-                         one without; git receive-pack on the bare repository in <git_root>
+  /<name>/<repo>.git/info/refs?service=git-<upload|receive>-pack, POST /<name>/<repo>.git/git-<...>-pack
+                         git's fetch and push over smart HTTP, the token as Basic's password: 401
+                         asking for one without; git upload-pack or receive-pack on the bare
+                         repository in <git_root>
 
 A minted token reaches only its repositories: any other is 404, as GitHub answers, on the API and on
-git's push alike, and /user is 403, an installation's token being no account's. Its push is 403
-"Write access to repository not granted." unless it was minted with contents: write.
+git's fetch and push alike, and /user is 403, an installation's token being no account's. It fetches
+and clones with contents: read, as X15's read token cloned; its push is 403 "Write access to
+repository not granted." unless it was minted with contents: write.
 
 Given --manifest after --app, with a code and the file of the App's private key, the manifest
 flow that made that App, as X15 met it:
@@ -116,6 +118,7 @@ GRANTED = {"contents": "write", "metadata": "read"}
 LEVELS = {"read": 1, "write": 2}
 NOT_GRANTED = "The permissions requested are not granted to this installation."
 RECEIVE = "git-receive-pack"
+SERVICES = (RECEIVE, "git-upload-pack")
 
 
 def jwt_taken(token):
@@ -203,12 +206,16 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             return None
 
-    def _push(self, url, body):
-        """git's push of /<owner>/<repo>.git as GitHub answers it (X15): 401 asking for a token without one; 404 for
-        a repository the token does not reach; 403 for a minted token without contents: write; else git
-        receive-pack's own answer from the bare repository."""
+    def _git(self, url, body):
+        """git's fetch or push of /<owner>/<repo>.git as GitHub answers it (X15): 401 asking for a token without one;
+        404 for a repository the token does not reach; 403 for a push by a minted token without contents: write; else
+        git upload-pack's or receive-pack's own answer from the bare repository."""
         owner, _, rest = url.path[1:].partition("/")
         name, _, tail = rest.partition(".git/")
+        service = parse_qs(url.query).get("service", [""])[0] if tail == "info/refs" else tail
+        if service not in SERVICES:
+            self._bytes(404, b"Not Found\n")
+            return
         token = self._pushed_with()
         if token is None or token == "bad-token":
             self._bytes(401, b"Authentication failed\n", headers=[("WWW-Authenticate", 'Basic realm="GitHub"')])
@@ -219,20 +226,19 @@ class Handler(BaseHTTPRequestHandler):
         if owner != USERNAME or name not in names or (held is not None and (not live or name not in held["names"])):
             self._bytes(404, b"Repository not found.\n")
             return
-        if held is not None and held["permissions"].get("contents") != "write":
+        if service == RECEIVE and held is not None and held["permissions"].get("contents") != "write":
             self._bytes(403, b"Write access to repository not granted.\n")
             return
+        argv = ["git", service[len("git-") :], "--stateless-rpc"]
         bare = f"{GIT_ROOT}/{name}.git"
-        if tail == "info/refs" and parse_qs(url.query).get("service") == [RECEIVE] and body is None:
-            argv = ["git", "receive-pack", "--stateless-rpc", "--advertise-refs", bare]
-            said = subprocess.run(argv, capture_output=True, check=False)
-            line = f"# service={RECEIVE}\n".encode()
+        if tail == "info/refs" and body is None:
+            said = subprocess.run([*argv, "--advertise-refs", bare], capture_output=True, check=False)
+            line = f"# service={service}\n".encode()
             advertised = f"{len(line) + 4:04x}".encode() + line + b"0000" + said.stdout
-            self._bytes(200, advertised, f"application/x-{RECEIVE}-advertisement", [("Cache-Control", "no-cache")])
-        elif tail == RECEIVE and body is not None:
-            argv = ["git", "receive-pack", "--stateless-rpc", bare]
-            said = subprocess.run(argv, input=body, capture_output=True, check=False)
-            self._bytes(200, said.stdout, f"application/x-{RECEIVE}-result", [("Cache-Control", "no-cache")])
+            self._bytes(200, advertised, f"application/x-{service}-advertisement", [("Cache-Control", "no-cache")])
+        elif tail == service and body is not None:
+            said = subprocess.run([*argv, bare], input=body, capture_output=True, check=False)
+            self._bytes(200, said.stdout, f"application/x-{service}-result", [("Cache-Control", "no-cache")])
         else:
             self._bytes(404, b"Not Found\n")
 
@@ -366,7 +372,7 @@ class Handler(BaseHTTPRequestHandler):
         url = urlparse(self.path)
         self._asked("GET", url)
         if url.path.endswith(".git/info/refs"):
-            self._push(url, None)
+            self._git(url, None)
         elif url.path == f"/users/{USERNAME}":
             self._send(200, ACCOUNT)
         elif url.path == f"/users/{USERNAME}/repos":
@@ -426,8 +432,8 @@ class Handler(BaseHTTPRequestHandler):
             self._made(url, body)
         elif MANIFEST is not None and url.path.startswith("/app-manifests/") and url.path.endswith("/conversions"):
             self._converted(url.path[len("/app-manifests/") : -len("/conversions")])
-        elif url.path.endswith(f".git/{RECEIVE}"):
-            self._push(url, body)
+        elif url.path.endswith(tuple(f".git/{service}" for service in SERVICES)):
+            self._git(url, body)
         elif url.path != "/credentials/revoke":
             self._send(404, {"message": "Not Found"})
         elif self.headers.get("Authorization"):

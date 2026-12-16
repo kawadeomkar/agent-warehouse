@@ -276,9 +276,9 @@ def test_the_fake_mints_as_github_did_in_x15(fake: Fake) -> None:
 
 
 def test_a_read_token_s_push_is_refused_403_and_a_push_token_s_lands_as_x15_found(tmp_path: Path, fake: Fake) -> None:
-    """X15: a token minted with contents: read is refused git's push, 403 "Write access to repository not granted.",
-    and one minted with contents: write pushes, each answered its permissions exactly; a permission beyond the App's is
-    a 422. git is the real client, over the fake's TLS, the token as Basic's password."""
+    """X15: a token minted with contents: read clones and fetches but is refused git's push, 403 "Write access to
+    repository not granted.", and one minted with contents: write pushes, each answered its permissions exactly; a
+    permission beyond the App's is a 422. git is the real client, over the fake's TLS, the token as Basic's password."""
     _bare_repos(tmp_path / "git", ["alpha"])
     hub, jwt = GitHub(fake.base, tls_ca_file=fake.ca), _jwt(fake)
     with hub:
@@ -291,26 +291,22 @@ def test_a_read_token_s_push_is_refused_403_and_a_push_token_s_lands_as_x15_foun
         path, wider = f"app/installations/{installation}/access_tokens", {"permissions": {"administration": "write"}}
         assert minting.request("POST", path, headers={"Authorization": ("Bearer ", jwt)}, json=wider).status == 422
     env = {**os.environ, **GIT_ENV, "GIT_SSL_CAINFO": str(fake.ca), "GIT_TERMINAL_PROMPT": "0"}
-    work = tmp_path / "work"
-    subprocess.run(["git", "clone", "-q", str(tmp_path / "git" / "alpha.git"), str(work)], check=True, env=env)
-    subprocess.run(["git", "-C", str(work), "commit", "-q", "--allow-empty", "-m", "two"], check=True, env=env)
-    port = fake.base.rsplit(":", 1)[1]
+    work, port = tmp_path / "work", fake.base.rsplit(":", 1)[1]
+    url = [f"https://x-access-token:{each.token.reveal()}@127.0.0.1:{port}/{OWNER}/alpha.git" for each in (read, write)]
 
-    def pushed(token: Secret) -> subprocess.CompletedProcess[str]:
-        url = f"https://x-access-token:{token.reveal()}@127.0.0.1:{port}/{OWNER}/alpha.git"
-        argv = ["git", "-C", str(work), "push", "-q", url, "HEAD:refs/heads/feat"]
-        return subprocess.run(argv, capture_output=True, text=True, env=env, timeout=60, check=False)
+    def ran(*argv: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(["git", *argv], capture_output=True, text=True, env=env, timeout=60, check=False)
 
-    refused, landed = pushed(read.token), pushed(write.token)
+    cloned = ran("clone", "-q", url[0], str(work))
+    assert cloned.returncode == 0, cloned.stderr
+    assert ran("-C", str(work), "commit", "-q", "--allow-empty", "-m", "two").returncode == 0
+    refused, landed = (ran("-C", str(work), "push", "-q", each, "HEAD:refs/heads/feat") for each in url)
     assert refused.returncode != 0 and "403" in refused.stderr, refused.stderr
     assert landed.returncode == 0, landed.stderr
-    asked = ((work, "HEAD"), (tmp_path / "git" / "alpha.git", "feat"))
-    head, feat = (_git(env, "-C", str(where), "rev-parse", ref) for where, ref in asked)
+    fetched = ran("-C", str(work), "fetch", "-q", url[0], "feat")
+    assert fetched.returncode == 0, fetched.stderr
+    head, feat = (ran("-C", str(work), "rev-parse", ref).stdout for ref in ("HEAD", "FETCH_HEAD"))
     assert head == feat and head.strip(), (head, feat)
-
-
-def _git(env: Mapping[str, str], *argv: str) -> str:
-    return subprocess.run(["git", *argv], capture_output=True, text=True, env=env, check=False).stdout
 
 
 @pytest.mark.anyio
@@ -510,6 +506,53 @@ async def test_nothing_is_signed_or_minted_for_a_machine_off_with_no_list_or_not
         async with _context(tmp_path, Keys(kept), machine="m") as ctx:
             with pytest.raises(github.Failed, match="no GitHub App is kept.*github_app_id.*github_app_key"):
                 await github_app.Mint(opted=_opted(True), machine=_reaching(reached))(ctx)  # type: ignore[arg-type]
+
+
+class Installation:
+    """The App's API stood in, its installation holding held and granting contents: write where granted: a mint
+    beyond either is refused 422 in GitHub's words; the push of every mint asked kept in asked."""
+
+    def __init__(self, held: set[str], granted: bool) -> None:
+        self.held, self.granted = held, granted
+        self.asked: list[bool] = []
+
+    def __enter__(self) -> Installation:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        return None
+
+    def installation(self, owner: str, jwt: Secret) -> int:
+        return 7
+
+    def minted(self, jwt: Secret, installation: int, repositories: tuple[str, ...], push: bool) -> object:
+        self.asked.append(push)
+        if not set(repositories) <= self.held:
+            raise Refused(422, "There is at least one repository that does not exist", "POST access_tokens")
+        if push and not self.granted:
+            raise Refused(422, "The permissions requested are not granted to this installation.", "POST access_tokens")
+        return SimpleNamespace(token=Secret(TOKEN), push=push)
+
+
+UNPROCESSED = (
+    (("a", "b"), False, True, "does not hold every repository m lists", [False]),
+    (("a",), True, False, r"does not grant contents: write.*\(deploy m --push off\)", [True, False]),
+    (("a", "b"), True, False, "does not hold every repository m lists", [True, False]),
+    (("a", "b"), True, True, "does not hold every repository m lists", [True, False]),
+)
+
+
+def test_a_mint_refused_422_says_whether_a_repository_or_push_s_permission_is_what_the_installation_lacks() -> None:
+    """A 422 where push was not asked is a repository the installation lacks. Where it was, a read mint of the same list
+    tells the two apart, its token dropped: minted, the installation lacks contents: write, and the person is told to
+    grant it or take the machine's push back; refused too, a repository is what it lacks."""
+    for repositories, push, granted, said, asked in UNPROCESSED:
+        hub = Installation({"a"}, granted)
+        work = github_app.Mint(client=lambda _, stood_in=hub: stood_in)  # type: ignore[arg-type,misc,return-value]
+        reached = SimpleNamespace(machine="m", settings={})
+        with pytest.raises(github.Failed, match=said):
+            work._minted(reached, Secret("jwt"), OWNER, repositories, push)  # type: ignore[arg-type]
+        assert hub.asked == asked, (repositories, push, granted)
 
 
 PUSHES = ({"vm_push": True}, {}, {"vm_push": "yes"}, {"vm_push": False})

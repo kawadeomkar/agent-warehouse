@@ -30,7 +30,8 @@ left stopped, and started with --start; a label Proxmox refused at the create gi
 again; a new VM larger than the fake's node refused before anything is sent, and one made where the node's status could
 not be read, said; a size given at the create recorded in capital form, refused for the VM once it exists and kept on a
 repair, which never resizes and refuses a larger disk; --repos given, added to, and refused for a VM that follows the
-setting; --push on kept in the record at the create, and off taken back on the VM once it exists.
+setting; --push on kept in the record at the create, alone or beside --repos, and --push off alone taking it back
+on the VM once it exists.
 
 A clone a run that was lost sent (card G24, experiment 6's T-9): the clone's VMID in the job's record before its call is
 sent, its UPID once it answers; a run killed with SIGKILL before its clone's call answered, and after, its clone slowed
@@ -652,14 +653,15 @@ def test_two_vms_are_made_in_one_run_and_a_second_run_sends_nothing_but_gets(mad
     for vmid, stand_in in ((FIRST, first), (SECOND, second)):
         config, found = made.config(vmid), made.record(vmid)
         names[found.name] = vmid
-        # Its record: the run's, its identity's UUID, provisioned, no size of its own, no list of its own, and no
-        # agent's mark, which only an agent's run writes (card I).
+        # Its record: the run's, its identity's UUID, provisioned, no size of its own, no list of its own, no push,
+        # its GitHub App token reading alone (L29d), and no agent's mark, which only an agent's run writes (card I).
         assert (found.kind, found.uuid, found.stage, found.provisioned) == ("vm", stand_in.uuid, "unfinished", True)
-        assert (found.cores, found.memory, found.disk, found.repositories, found.made_by_agent) == (
+        assert (found.cores, found.memory, found.disk, found.repositories, found.push, found.made_by_agent) == (
             None,
             "",
             "",
             None,
+            False,
             False,
         )
         # The run's line on it, cleared at its end (card G22: tests/unit/test_aw_claims.py).
@@ -810,7 +812,9 @@ def test_a_vmid_another_guest_took_is_asked_for_again_and_that_guest_left_as_it_
     for taken in (ALPHA, CONTAINER):
         _pve(made.base, "PUT", "fake/nextid-taken", vmid=taken)
     stand_in = made.stand_in("one", FIRST)
-    _ok(made.deploy("delta"))
+    # --push on alone, with no --repos, is kept in the record of the VM the run creates (L29d).
+    _ok(made.deploy("delta", "--push", "on"))
+    assert (made.record(FIRST).push, made.record(FIRST).repositories) == (True, None)
     clones = [entry for entry in made.sent() if entry["path"].endswith(f"/qemu/{TEMPLATE}/clone")]
     assert [int(entry["params"]["newid"]) for entry in clones] == [ALPHA, CONTAINER, FIRST]
     assert made.config(ALPHA) == alpha
@@ -1858,8 +1862,10 @@ def test_a_size_is_given_at_the_create_refused_once_the_vm_exists_and_kept_on_a_
     assert made.writes(sent) == []
     # The size it has is no other.
     _ok(made.deploy("delta", "--cores", "4", "--memory", "8G"))
-    # --repos adds to its own list, and --push off takes push back, on the VM that exists.
-    _ok(made.deploy("delta", "--repos", "three,one", "--push", "off", *NAMED))
+    # --repos adds to its own list and keeps push; --push off alone takes push back, on the VM that exists.
+    _ok(made.deploy("delta", "--repos", "three,one", *NAMED))
+    assert (made.record(FIRST).repositories, made.record(FIRST).push) == (("one", "two", "three"), True)
+    _ok(made.deploy("delta", "--push", "off"))
     assert (made.record(FIRST).repositories, made.record(FIRST).push) == (("one", "two", "three"), False)
     # A repair sends no part of its size it is not given, and never resizes.
     sent = len(made.sent())

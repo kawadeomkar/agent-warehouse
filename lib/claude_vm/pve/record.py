@@ -64,9 +64,9 @@ from ..schema.patterns import AUTOMATION as AUTOMATION_ACCOUNT
 from ..schema.patterns import PATTERNS, full
 from ..text import one_line
 
-# The format this engine writes, and every format it reads. Before the engine's first release a field added to FIELDS
-# is format 1's; after it, a change to what a block holds is a new number, which a program that does not read it
-# refuses and never rewrites.
+# The format this engine writes, and every format it reads. Format 1 grows on base-next, and is raised once at
+# base-next's release for the fields added since 3.0.0 (automation, push); after that, a change to what a block holds
+# is a new number, which a program that does not read it refuses and never rewrites.
 FORMAT = 1
 FORMATS = frozenset({FORMAT})
 _NUMBERS = frozenset(str(each) for each in FORMATS)
