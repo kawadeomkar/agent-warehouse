@@ -1,8 +1,9 @@
 """A verb at a controller's client (cli/dispatch.py hands it here where the fleet's record names a controller): a job's
 verb asked as its method with a fresh request_id and followed to its end, its run drawn by runs/live.py's view as at the
 computer where the job declares it (control/job/drawn.py), exiting as the same run would at the computer; cancel as
-job.cancel; logs <job> --follow as job.follow; status as control/client/status.py draws it; release, which the person's
-computer carries out at a client, and any other verb refused in one sentence (§16.11)."""
+job.cancel; logs <job> --follow as job.follow; status as control/client/status.py draws it; control's later words as
+control/client/control.py asks them; release, which the person's computer carries out at a client, and any other
+verb refused in one sentence (§16.11)."""
 
 from __future__ import annotations
 
@@ -13,7 +14,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import IO, TYPE_CHECKING, Final, cast
 
-from claude_vm.control.client import follow, state, transport
+from claude_vm.control.client import control, follow, state, transport
 from claude_vm.control.job import drawn
 from claude_vm.schema import check, printer
 from claude_vm.schema.words import EXITS, VERBS, Line, Verb
@@ -28,6 +29,7 @@ JOB_OWN: Final = "job."
 DECLARING: Final = frozenset({"deploy", "destroy"})
 JOB: Final = VERBS["cancel"].words.field if VERBS["cancel"].words else ""
 JOBS: Final = frozenset({"deploy", "destroy", "login"})
+CONTROL: Final = "control"
 EXIT_OF: Final = {
     "succeeded": EXITS["done"],
     "failed": EXITS["failed"],
@@ -117,6 +119,8 @@ def asked(
         from claude_vm.control.client import status
 
         return status.asked(controller, control_dir, plain, connect=connect, out=out, err=err)
+    if verb.name == CONTROL:
+        return control.asked(controller, control_dir, plain, connect=connect, out=out, err=err)
     job = plain.get(JOB)
     following = verb.name == "logs" and isinstance(job, str) and plain.get("follow") is True and not plain.get("save")
     if verb.name not in JOBS and not following and not (verb.name == "cancel" and isinstance(job, str)):

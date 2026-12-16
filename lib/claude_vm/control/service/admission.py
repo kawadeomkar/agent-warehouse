@@ -24,6 +24,7 @@ from claude_vm.control.names import Role
 from claude_vm.control.service import api
 from claude_vm.control.service.api import ATTACH, HELLO, Caller, Operation
 from claude_vm.control.service.approvals import APPROVE, GET, READ
+from claude_vm.control.service.controller import ADD, ENROL, REBOOT, UPDATE
 from claude_vm.control.service.health import HEALTH
 from claude_vm.control.service.jobs import CANCEL, FOLLOW
 from claude_vm.control.service.passkeys import LINK, REVOKE
@@ -89,12 +90,16 @@ ROLES: Final = MappingProxyType(
     {
         Role.ROOT: Methods(frozenset({HELLO, KICK, LINK})),
         Role.JOB: Methods(frozenset({HELLO})),
-        Role.BRIDGE: Methods(frozenset({HELLO, FOLLOW, CANCEL, HEALTH, START, COMPLETE, READ}), persons=True),
+        Role.BRIDGE: Methods(
+            frozenset({HELLO, FOLLOW, CANCEL, HEALTH, START, COMPLETE, READ, UPDATE, REBOOT, ADD, ENROL}), persons=True
+        ),
     }
 )
 KINDS: Final = MappingProxyType(
     {
-        Kind.COMPUTER: Methods(frozenset({HELLO, FOLLOW, CANCEL, HEALTH, START, COMPLETE, READ}), persons=True),
+        Kind.COMPUTER: Methods(
+            frozenset({HELLO, FOLLOW, CANCEL, HEALTH, START, COMPLETE, READ, UPDATE, REBOOT, ADD, ENROL}), persons=True
+        ),
         Kind.AGENT: Methods(frozenset({HELLO, FOLLOW, CANCEL, HEALTH, START, READ}), persons=True),
         Kind.EDITOR: Methods(frozenset({HELLO})),
     }

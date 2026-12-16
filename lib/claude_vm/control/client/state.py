@@ -1,7 +1,7 @@
 """A client's state folder, `controller/` in the fleet's state folder: `controller.json` names the controller, its
-address and this computer's device; `key` is the device's private key, `editor_key` the editor device's, and
-`known_hosts` the controller's pinned host key. The folder is the account's alone, and is read only where the fleet's
-record names that controller (§16.11)."""
+address and this computer's device; `key` is the device's private key and `known_hosts` the controller's pinned host
+key; `editor_key` is the editor device's key, and `agents/<device>/` an agent device's own folder of the same four.
+The folder is the account's alone, and is read only where the fleet's record names that controller (§16.11)."""
 
 from __future__ import annotations
 
@@ -25,6 +25,7 @@ FILE: Final = "controller.json"
 KEY: Final = "key"
 EDITOR_KEY: Final = "editor_key"
 KNOWN_HOSTS: Final = "known_hosts"
+AGENTS: Final = "agents"
 FORMAT: Final = 1
 FIELDS: Final = frozenset({"format", "controller", "address", "device"})
 FILE_MOST: Final = 4096
