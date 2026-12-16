@@ -16,8 +16,9 @@ unchanged by digest but for the marker, the product's logins, their markers and 
 released with nothing of a marker to remove; a product login left fails the run and keeps the marker, and over its
 tailnet keeps Tailscale's login too; one with no key filed has its alias alone removed. At a terminal: another
 fleet's marker released by its name typed, an unreadable one refused by Enter, Enter on this fleet's declined and
---confirm asking nothing, a marker changed at the question decided again. Through `aw release` with no terminal: pi
-released by --confirm and a second deploy asking the plain y again; another fleet's machine refused with both values.
+--confirm asking nothing, a marker changed at the question decided again; started by an agent's tool (I7), nothing
+asked and another fleet's refused. Through `aw release` with no terminal: pi released by --confirm and a second deploy
+asking the plain y again; another fleet's machine refused with both values.
 """
 
 from __future__ import annotations
@@ -150,10 +151,17 @@ def _settings(one: Machine, key: str, *, marked: bool, owners: bool = True) -> d
 
 
 def _releasing(
-    job: jobs.Job, name: str, *, terminal: bool = False, fleet_id: str = "", confirmed: bool | None = None
+    job: jobs.Job,
+    name: str,
+    *,
+    terminal: bool = False,
+    fleet_id: str = "",
+    confirmed: bool | None = None,
+    agent: bool = False,
 ) -> tuple[int, list[str]]:
-    """run_machine in this process for name, confirmed by --confirm unless at a terminal (or as confirmed says),
-    Claude Code installed by npm so that the stand-in's is found: its exit status and each decline."""
+    """run_machine in this process for name, confirmed by --confirm unless at a terminal (or as confirmed says), started
+    by an agent's tool where agent says, Claude Code installed by npm so that the stand-in's is found: its exit status
+    and each decline."""
     declined: list[str] = []
 
     async def body() -> int:
@@ -165,7 +173,7 @@ def _releasing(
             mine = dataclasses.replace(opened.fleet, fleet=fleet_id) if fleet_id else opened.fleet
             host = dataclasses.replace(opened, fleet=mine, values={**opened.values, npm.name: npm})
             sure = not terminal if confirmed is None else confirmed
-            return await release.run_machine(ctx, host, release.Asking(name, sure, terminal, False))
+            return await release.run_machine(ctx, host, release.Asking(name, sure, terminal, agent))
 
     return asyncio.run(body()), declined
 
@@ -454,6 +462,34 @@ def test_at_a_terminal_the_typed_name_alone_releases_another_s_and_enter_refuses
     _seams(monkeypatch, machines["pi"])
     assert _releasing(job, "pi", terminal=True, confirmed=True) == (EXITS["done"], []), _reports(heard)[-3000:]
     assert len(asked) == asking and not _marker(machines["pi"]).exists(), asked[asking:]
+
+
+def test_an_agent_s_release_asks_nothing_and_leaves_another_s_marker_to_a_person(
+    made, job, engine_guard, monkeypatch
+) -> None:
+    """I7: a release an agent's tool started, --confirm given by the server once its dialog was answered, asks nothing
+    even with a terminal, and refuses another fleet's marker with the way at a terminal (AGENT_WAY): no tool types a
+    name past it."""
+    machines = _listed(made, box={})
+    engine_guard.first_on_path(made.root / SSH_FOLDER)
+    _stood(monkeypatch, machines)
+    _planted(machines, box=_three("box", OTHER))
+    asked: list[str] = []
+
+    async def answered(ctx, question, *rest, **more):
+        asked.append(question)
+        return "box"
+
+    monkeypatch.setattr(ask, "ask", answered)
+    heard: list[jobs.Event] = []
+    job.listen(heard.append)
+    _seams(monkeypatch, machines["box"])
+    outcome = _releasing(job, "box", terminal=True, confirmed=True, agent=True)
+    said = _reports(heard)
+    assert outcome == (EXITS["machine_refused"], []) and asked == [], said[-3000:]
+    assert _marker(machines["box"]).read_bytes() == _three("box", OTHER)
+    assert re.search(r"An agent's tool never releases it from that marker: run \S*aw release box at a terminal and type"
+                     r" box when it asks\.", said), said  # fmt: skip
 
 
 def test_a_product_login_left_fails_and_keeps_the_marker_and_over_its_tailnet_its_tailscale_login_too(

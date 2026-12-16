@@ -47,9 +47,9 @@ from claude_vm.schema.patterns import PATTERNS
 SERVER = REPO / "tools" / "mcp"
 LIB = REPO / "lib"
 READS = {"status", "settings", "hosts", "logs", "log"}
-# The tools that change something, and those that follow and stop a job (cli/mcp_runs.py, test_aw_mcp_jobs.py), destroy
-# and settings_set behind their dialog (test_aw_mcp_confirm.py).
-RUNS = {"deploy", "login", "code", "install", "init", "destroy", "settings_set", "cancel"}
+# The tools that change something, and those that follow and stop a job (cli/mcp_runs.py, test_aw_mcp_jobs.py),
+# destroy, release and settings_set behind their dialog (test_aw_mcp_confirm.py).
+RUNS = {"deploy", "login", "code", "install", "init", "destroy", "release", "settings_set", "cancel"}
 SERVED = READS | RUNS | {"jobs", "job"}
 # test_mcp_server.py's report, with a line a VM could have written.
 REPORT = {
@@ -515,8 +515,9 @@ def test_the_server_never_exits_early_and_answers_each_call_with_why(world, tmp_
         "vault password": _args(world, vault_password_file="/nonexistent/pass"),
     }
     started = time.monotonic()
-    # Review 159, 3: and the two gated tools, whose words are checked only once the registration is.
-    gated = ("destroy", {"names": ["alpha"]}), ("settings_set", {"name": "vm_cores", "value": "3"})
+    # Review 159, 3: and the gated tools with a dialog, whose words are checked only once the registration is.
+    gated = ("destroy", {"names": ["alpha"]}), ("release", {"name": "pi"})
+    gated += (("settings_set", {"name": "vm_cores", "value": "3"}),)
     talked = _talk(lines[which], _env(world), ("status", {}), ("logs", {}), ("log", {"job": JOB}), *gated)
     assert set(talked["tools"]) == SERVED
     for result in talked["results"]:
@@ -714,7 +715,8 @@ def test_each_tool_takes_its_schema_s_properties_and_refuses_any_other_argument(
     from mcp.server.mcpserver import Resolve
 
     for tool in mcp_serve.tools(server):
-        # destroy's and settings_set's answer is the dialog's, resolved before the body: no argument of the call's.
+        # destroy's, release's and settings_set's answer is the dialog's, resolved before the body: no argument of the
+        # call's.
         parameters = inspect.signature(tool.fn).parameters.values()
         resolved = {each.name for each in parameters if any(isinstance(meta, Resolve) for meta in _metadata(each))}
         taken = set(inspect.signature(tool.fn).parameters) - {tool.context_kwarg} - resolved
@@ -730,6 +732,7 @@ def test_each_tool_takes_its_schema_s_properties_and_refuses_any_other_argument(
         # Review 159, 2: destroy's confirm is the server's to give, yet the sentence is the table's, not the server's.
         ("destroy", {"names": ["alpha"], "confirm": "alpha"}),
         ("destroy", {"names": ["alpha"], "bogus": 1}),
+        ("release", {"name": "pi", "confirm": "pi"}),
     ]
     results = _talk(_args(world), _env(world), *calls)["results"]
     for (name, arguments), result in zip(calls, results, strict=True):

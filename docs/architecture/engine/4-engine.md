@@ -1763,8 +1763,8 @@ by the node ID read before. Then what stays installed (`LEFT_INSTALLED`: the pac
 Docker and containerd running among them, the apt sources with their keys, the sshd drop-ins and the sysctl,
 `/usr/local/bin`'s files, the docker group, the settings `claude_settings` manages and `~/.claude/CLAUDE.md`,
 `~/.gitconfig`, `~/.ansible/tmp`, the checkouts, and `/var/lib/agent-warehouse/`, which keeps `tailscale-installed`).
-Its reports are matter `release`. The
-verb has no tool until I7. `tests/unit/test_aw_release_machine.py` holds it.
+Its reports are matter `release`. Its tool,
+behind `destroy`'s two gates, is 16.3's. `tests/unit/test_aw_release_machine.py` holds it.
 
 **One VM's window: `code.py`.** `aw code <name>` (card G17) opens one VM in the editor over its alias: the window step
 of 2.x's code play (gone with K24) in plain code, over the pure decisions unchanged - the editor's plan as data

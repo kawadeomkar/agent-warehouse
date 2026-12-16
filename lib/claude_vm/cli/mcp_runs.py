@@ -1,5 +1,5 @@
 """The agents' server's tools that change something, over the program: each run aw <verb> --detach followed by its
-job, destroy and settings_set once the person's dialog is answered, and jobs, job and cancel (§16.3).
+job, destroy, release and settings_set once the person's dialog is answered, and jobs, job and cancel (§16.3).
 
 Imports nothing of engine/, pve/ or fleet/; the MCP SDK, asyncio and subprocess inside the functions that serve.
 """
@@ -43,7 +43,7 @@ MOST = 1 << 20
 STARTING = 600
 CANCEL_FOLLOWED = 45
 RUN_TOOLS = ("deploy", "login", "code", "install", "init")
-GATED_TOOLS = ("install", "init", "destroy", "settings_set")
+GATED_TOOLS = ("install", "init", "destroy", "release", "settings_set")
 BUSY = "A run whose machines another run holds is refused at once, naming that run, which jobs lists."
 # §16.3
 ANOTHER_SERVER = "by another agents' server, or by this one before it restarted"
@@ -73,6 +73,10 @@ DESCRIBED = {
     f"Tailscale key stay the user's, at a terminal. {BUSY}",
     "destroy": "The user confirms twice: Claude Code's prompt, then a dialog showing what each VM holds, where they "
     f"type its code and the names; never type it for them. {BUSY}",
+    "release": "Only a machine machines.yml lists, never a VM: a VM is deleted by destroy. The user confirms twice, as "
+    "for destroy: Claude Code's prompt, then a dialog saying what the release ends, where they type its code and the "
+    "machine's name; never type it for them. A machine whose marker names another fleet, or cannot be read, is "
+    f"refused: only the user releases it, at a terminal. {BUSY}",
     "settings_set": "Only the VMs' size, the editor, which repositories are cloned, a run's switches and the VMs' "
     "tools; the user confirms twice, as for destroy. Anything else is the user's, at a terminal.",
     "jobs": "",
@@ -193,6 +197,11 @@ def deploy_refusal(names: list[str], only: str, check: bool, host: str, unplaced
 def destroy_line(named: list[str], host: str) -> Line:
     """The line that deletes named at a terminal: on host, the one given or placed, and on none where host is ""."""
     return Line("destroy", {"names": named}, host_flag=host)
+
+
+def release_line(name: str) -> Line:
+    """The line that releases name at a terminal, where the person is asked its name."""
+    return Line("release", {"name": name}, host_flag="")
 
 
 def moved(shown: str, where: str) -> str:
@@ -622,8 +631,8 @@ async def follow(
 
 
 def tools(server: Any) -> "list[Tool]":
-    """The run tools, each with the table's schema, destroy and settings_set behind their dialog, and jobs, job and
-    cancel."""
+    """The run tools, each with the table's schema, destroy, release and settings_set behind their dialog, and jobs, job
+    and cancel."""
     import asyncio
 
     from mcp.server.mcpserver import Context, Elicit, ElicitationResult, Resolve
@@ -847,6 +856,35 @@ def tools(server: Any) -> "list[Tool]":
         argv = command("destroy", {"names": named, "host": where or host}, {"confirm": ",".join(named)})
         return await run("destroy", argv, wait_seconds, ctx)
 
+    def releasing(ctx: Context, name: str = "") -> str:
+        """The machine named, once the call's words, the client and the branch guard pass, before anything is asked."""
+        server.check(vault=False)
+        if not name:
+            raise ToolError("release lets go of the one machine named, and none was: name it")
+        command("release", {"name": name}, {"confirm": name})
+        ready("release", ctx, release_line(name))
+        return name
+
+    def release_code(name: str) -> str:
+        return f"{confirm.code('release', name)} {name}"
+
+    async def ask_release(named: Annotated[str, Resolve(releasing)]) -> Elicit[shared.Typed]:
+        return Elicit(confirm.release_message(named, release_code(named)), shared.Typed)
+
+    async def release(
+        ctx: Context,
+        answer: Annotated[ElicitationResult[shared.Typed], Resolve(ask_release)],
+        name: str = "",
+        wait_seconds: int | None = None,
+    ) -> str:
+        named = releasing(ctx, name)
+        refused = shared.answered(answer, release_code(named))
+        if refused:
+            said = {"why": refused, "line": release_line(named)}
+            raise ToolError(printer.said("Nothing was released: {why}. At a terminal: {line}", said))
+        argv = command("release", {"name": named}, {"confirm": named})
+        return await run("release", argv, wait_seconds, ctx)
+
     def setting_asked(ctx: Context, name: str, value: str, reset: bool, host: str) -> Line:
         """The line that changes name at a terminal, once the call's words and the client pass."""
         server.check(vault=False)
@@ -969,13 +1007,14 @@ def tools(server: Any) -> "list[Tool]":
         (install, "install"),
         (init, "init"),
         (destroy, "destroy"),
+        (release, "release"),
         (settings_set, "settings_set"),
         (jobs_, "jobs"),
         (job, "job"),
         (cancel, "cancel"),
     ):
         annotations = shared.CHANGES if name in (*RUN_TOOLS, "cancel", "settings_set") else shared.READ_ONLY
-        annotations = shared.DELETES if name == "destroy" else annotations
+        annotations = shared.DELETES if name in ("destroy", "release") else annotations
         meta = shared.GATED if name in GATED_TOOLS else None
         structured = None if name == "settings_set" else False
         tool = Tool.from_function(fn, name=name, annotations=annotations, meta=meta, structured_output=structured)

@@ -948,8 +948,8 @@ What the server takes from this subpackage, module by module:
 - **`cancels.py`**: why a call was cancelled, which the SDK does not say: the server reads its stdin through a pipe a
   thread feeds, noting each `notifications/cancelled`; a person's stop stops the run, any other cancellation leaves it
   to `job` (`cli/mcp_runs.py` follows the run).
-- **`confirm.py`**: `destroy` and `settings_set` ask in a dialog that shows what is at stake and wants a code with the
-  names, an HMAC under a key of the server's; `install`, `init`, `destroy` and `settings_set` carry
+- **`confirm.py`**: `destroy`, `release` and `settings_set` ask in a dialog that shows what is at stake and wants a code
+  with the names, an HMAC under a key of the server's; `install`, `init`, `destroy`, `release` and `settings_set` carry
   `anthropic/requiresUserInteraction`, and run only for Claude Code.
 - **`server.py`**: the three reads served as they are (`status`, `settings`, `hosts`) and the tools' shared parts - a
   read run as a child of its own, the dialog's answer, the client and session refusals - which `cli/mcp_serve.py` and

@@ -63,11 +63,12 @@ TOOLS_OF = {
     "status": ("status",),
     "settings": ("settings", "settings_set"),
     "destroy": ("destroy",),
+    "release": ("release",),
     "host": ("hosts",),
     "logs": ("logs",),
     "cancel": ("cancel",),
 }
-NO_TOOL = {"help", "vault", "mcp", "release"}
+NO_TOOL = {"help", "vault", "mcp"}
 # The add-on's verbs, which the base's table never has, and why: the add-on adds each row when it is built.
 ADD_ON = {
     "control": "the owner's answer 3 of 2026-11-20 (the plan's log): control is the add-on's, out of the base's table; "
@@ -547,8 +548,6 @@ NO_TOOL_SAID = {
     "help": "the tools' own descriptions say what {program} help says",
     "vault": "the vault is edited at a terminal, by the person: no tool takes or returns a secret",
     "mcp": "it registers this server: the person's command",
-    "release": "release's tool comes behind destroy's two gates, Claude Code's prompt and the server's dialog with a"
-    " code (card I7): until then a person releases a machine, at a terminal or by --confirm",
 }
 
 
@@ -624,7 +623,8 @@ def test_every_fate_is_a_property_but_those_ruled() -> None:
                 if option.short == "v":
                     assert given == words.refused(words.VERBOSE_REFUSED), name
                 if option.long == "confirm" and name != "init":
-                    assert given == words.fixed(None, words.CONFIRMED), name
+                    confirmed = words.CONFIRMED_NAME if name == "release" else words.CONFIRMED
+                    assert given == words.fixed(None, confirmed), name
     assert [fate(option.agent, "any") for option in BEFORE] == [
         words.ATTENDED,
         words.refused(words.DETACHED_RUN_REFUSED),

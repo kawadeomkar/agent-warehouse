@@ -859,12 +859,13 @@ with each changing verb's handler a scripted run through `runs.run`, which notes
 was told and the source its run was given; `tests/unit/test_aw_started.py` runs the launcher itself, as the server
 starts it, with `python3` on `PATH` a virtualenv's and no environment of the checkout's own.
 
-**The two gates: `destroy` and `settings_set`.** 2.x's two gates, over the program (`mcp/confirm.py`'s code and
-messages, `mcp/server.py`'s `client_refusal`, `answered` and `Typed`, reused as they are). `destroy`, `settings_set`,
-`init` and `install` (`GATED_TOOLS`) carry `anthropic/requiresUserInteraction`, Claude Code's own prompt, which no hook
-of the calling project answers, and run only for Claude Code 2.1.309 or later; any other client is refused, with the
-line that runs it at a terminal. `destroy` and `settings_set` then ask in a dialog, a resolved first answer (`Resolve`)
-that shows what is at stake and wants a code with the names, since a project's `Elicitation` hook can answer a dialog;
+**The two gates: `destroy`, `release` and `settings_set`.** 2.x's two gates, over the program (`mcp/confirm.py`'s code
+and messages, `mcp/server.py`'s `client_refusal`, `answered` and `Typed`, reused as they are). `destroy`, `release`,
+`settings_set`, `init` and `install` (`GATED_TOOLS`) carry `anthropic/requiresUserInteraction`, Claude Code's own
+prompt, which no hook of the calling project answers, and run only for Claude Code 2.1.309 or later; any other client is
+refused, with the line that runs it at a terminal. `destroy`, `release` and `settings_set` then ask in a dialog, a
+resolved first answer (`Resolve`) that shows what is at stake and wants a code with the names, since a project's
+`Elicitation` hook can answer a dialog;
 the body that starts the change runs only with that answer in hand, and a decline, a cancel or other words change
 nothing, said with the line for a terminal (`destroy_line`, `setting_line`, with `--reset` where the call asked for
 one), which names a host only where the call gave one or, for `destroy` with more than one host, the run was placed on
@@ -874,7 +875,14 @@ nothing is deleted and the refusal says the host changed (`moved`), never that t
 names the VMs, hyphenated, with what each holds (`aw status --json --only vms,work`) and, with more than one host, the
 host `aw host --json --for` says the run reaches, which its code holds; the body starts `aw destroy <names>
 --confirm=<names> --detach` against that host and follows its job as every run tool does. A machine another run holds is the
-run's own refusal, said at once (16.8): no lock is read before the dialog. `settings_set` takes one setting, a value or `reset`, and reads it first through `aw settings <name> --json`
+run's own refusal, said at once (16.8): no lock is read before the dialog. `release` (card I7) takes one machine's name,
+required, and no `--confirm` (`CONFIRMED_NAME`: the server gives it); its dialog (`release_message`) says what a release
+ends - the logins the product's own markers record, Remote Control's units, the alias and this fleet's adoption marker -
+and that nothing is uninstalled, and wants a code with the name (`release_line` the refusal's line); the body starts `aw
+release <name> --confirm=<name> --detach`. The run decides the rest as 16.4 says: a name `machines.yml` does not list,
+a VM, is refused before any job with the line that destroys it, and a marker that names another fleet, or cannot be
+read, is refused to an agent's run (`AGENT_WAY`), since only a person at a terminal types the name past it; no tool
+takes `deploy --adopt`, so an agent never adopts. `settings_set` takes one setting, a value or `reset`, and reads it first through `aw settings <name> --json`
 (16.9): the read's `agent` says whether an agent may ask for it, the table's column `agent`, and
 nothing else, so a name outside it is refused before any dialog with the program's own sentence, which names `aw
 settings <name> --value <value>` at a terminal, with the host's `--host` for a host's own setting and more than one

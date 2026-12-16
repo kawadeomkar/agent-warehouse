@@ -344,8 +344,8 @@ globs that name the files it rests on as well as they can, and its test holds it
   a run as `aw <verb> --detach`; its schemas are the one table's, a call with any other argument is refused, each value
   reaches `aw` as one argument and never a shell, a run's environment is an allow list, nothing of the session's, and
   the server never exits at its start (`tests/unit/test_aw_mcp_server.py`). No tool takes or returns a secret; `destroy`,
-  `settings_set`, `init` and `install` carry `requiresUserInteraction`, and `destroy` and `settings_set` run only with the
-  dialog's code (`tests/unit/test_aw_mcp_confirm.py`).
+  `release`, `settings_set`, `init` and `install` carry `requiresUserInteraction`, and `destroy`, `release` and
+  `settings_set` run only with the dialog's code (`tests/unit/test_aw_mcp_confirm.py`).
 - **An agent never chooses where a credential goes, what runs as root, or which VM and host a run implies.** Read
   [Agents through MCP](docs/architecture/security-model.md#agents-through-mcp) first. `settings_set` changes only the
   rows of `lib/claude_vm/mcp/confirm.py`'s `ALLOWED`: never the vault's key settings, `claude_code_version` only a

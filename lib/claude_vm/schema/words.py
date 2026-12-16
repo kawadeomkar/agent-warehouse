@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import keyword
 from collections.abc import Mapping
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 
 # What an option takes: a value; nothing (a flag); a value, given once for each (--set); or nothing, given once or more
 # and counted (-vvv).
@@ -233,16 +233,13 @@ def placeholder(item: Option | Words) -> str:
 NO_TOOL_HELP = "the tools' own descriptions say what {help} says"
 NO_TOOL_VAULT = "the vault is edited at a terminal, by the person: no tool takes or returns a secret"
 NO_TOOL_MCP = "it registers this server: the person's command"
-NO_TOOL_RELEASE = (
-    "release's tool comes behind destroy's two gates, Claude Code's prompt and the server's dialog with a code (card"
-    " I7): until then a person releases a machine, at a terminal or by --confirm"
-)
 
 # Why a tool does not take an option, as 2.x's agents' server said it (its recipes' LEFT_OUT).
 LOCK_LEFT_OUT = "it rewrites uv.lock after a pin is edited: a contributor's, at a terminal"
 VALUE_LEFT_OUT = "a write into a file of settings: settings_set's, after the person confirms"
 ONE_SETTING = "settings_set changes the one setting named"
 CONFIRMED = "the server gives it, the names the person typed in its dialog"
+CONFIRMED_NAME = "the server gives it, the name the person typed in its dialog"
 TOKEN_SECRET_FILE_LEFT_OUT = (
     "a file's contents would go into the vault and to the Proxmox host as the token: any file this user can read, "
     "an SSH key among them"
@@ -918,7 +915,7 @@ _VERBS: tuple[Verb, ...] = (
             "name",
             "vm_name",
             "The one adopted machine to release",
-            refused(NO_TOOL_RELEASE),
+            PROPERTY,
             value_words=_MACHINE,
             needed=True,
         ),
@@ -928,19 +925,19 @@ _VERBS: tuple[Verb, ...] = (
                 "vm_names",
                 "name",
                 "Release without asking, this machine only: the same name as given",
-                refused(NO_TOOL_RELEASE),
+                fixed(None, CONFIRMED_NAME),
                 value_words=_MACHINE,
                 example="alpha",
             ),
-            replace(SET, agent=refused(NO_TOOL_RELEASE)),
-            replace(VERBOSE, agent=refused(NO_TOOL_RELEASE)),
+            SET,
+            VERBOSE,
         ),
         rules=("release.1", "release.2"),
         handler="engine.release:run",
         card="J13",
         locks="machines",
         changes=True,
-        tools=NO_TOOL_RELEASE,
+        tools=("release",),
     ),
     Verb(
         name="host",
