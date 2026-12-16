@@ -294,6 +294,7 @@ ATTACHES = [
     pytest.param(_attach(save="3f9a0c1e7b2d4a58-1"), id="a-save-on-the-api-s-channel"),
     pytest.param(_attach(channel="bulk", save="../etc"), id="a-save-out-of-its-form"),
     pytest.param(_attach("agent1", channel="bulk", save="3f9a0c1e7b2d4a58-1"), id="an-agent-s-bulk-channel"),
+    pytest.param(_attach("editor1", channel="bulk", save="3f9a0c1e7b2d4a58-1"), id="an-editor-s-bulk-channel"),
     pytest.param(_attach(channel="input"), id="another-channel"),
     pytest.param(_attach(**{"from": "100.64.0.7\n"}), id="no-address-s-form"),
     pytest.param(_request("hello", 1), id="a-request"),

@@ -20,7 +20,7 @@ if TYPE_CHECKING:
     import socket
 
     Admit = Callable[[asyncio.StreamReader, asyncio.StreamWriter], Awaitable["Caller | None"]]
-    Bulk = Callable[[str, asyncio.StreamWriter], Awaitable[None]]
+    Bulk = Callable[["Caller", asyncio.StreamWriter], Awaitable[None]]
 
 LINE_MOST: Final = 262_144
 SCHEMA: Final = 1
@@ -304,7 +304,7 @@ async def serve(sock: socket.socket, api: Api, admit: Admit, bulk: Bulk | None =
     """Serves api on sock, a listening Unix socket held to the kernel's most connections waiting, each connection's
     caller as admit states it. A connection admit refuses, or one that names bridge.attach, is answered
     method.not_admitted and closed; a line past LINE_MOST bytes is answered request.too_long and its connection closed;
-    no line is answered once its connection is closing; a caller's bulk channel is given to bulk with its save, then
+    no line is answered once its connection is closing; a caller's bulk channel is given to bulk with its caller, then
     closed. The socket's path is never removed."""
     import asyncio
     import socket
@@ -315,7 +315,7 @@ async def serve(sock: socket.socket, api: Api, admit: Admit, bulk: Bulk | None =
             caller = await admit(reader, writer)
             if caller is not None and caller.save is not None:
                 if bulk is not None:
-                    await bulk(caller.save, writer)
+                    await bulk(caller, writer)
                 return
             if caller is not None:
                 caller = replace(caller, notices=notices)

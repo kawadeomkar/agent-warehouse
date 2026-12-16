@@ -564,6 +564,7 @@ async def save(
 
 SEALED_FORMAT = 1
 SEALED_HEAD = 16 << 20
+SEALED_AT_MOST = 1 << 33
 ENDED = 1.0
 
 
@@ -857,9 +858,8 @@ def unseal(source: IO[bytes], identity: object, root: Path) -> Unsealed:
 
 
 def _head(line: bytes) -> tuple[str, str | None, float, int, list[Mapping[str, object]], list[str]]:
-    """A sealed save's first line, held to its form: the VM, its host, when, the most it names, and its list."""
-    import math
-
+    """A sealed save's first line, held to its form: the VM, its host, when (a time the clock can say), the most it
+    names, and its list."""
     from claude_vm.schema import patterns
 
     try:
@@ -874,7 +874,7 @@ def _head(line: bytes) -> tuple[str, str | None, float, int, list[Mapping[str, o
         raise Failed("its first line names no VM")
     if not (host is None or isinstance(host, str) and patterns.full("current_host", host)):
         raise Failed("its first line names no host")
-    if not (isinstance(at, (int, float)) and not isinstance(at, bool) and math.isfinite(at) and at >= 0):
+    if not (isinstance(at, (int, float)) and not isinstance(at, bool) and 0 <= at < SEALED_AT_MOST):
         raise Failed("its first line says no time")
     if not (isinstance(most, int) and not isinstance(most, bool) and 1 <= most <= MOST_BYTES):
         raise Failed(f"its first line names no most up to the {_size(MOST_BYTES)} a computer collects")

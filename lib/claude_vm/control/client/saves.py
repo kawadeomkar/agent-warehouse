@@ -1,11 +1,12 @@
 """The saves a destroy sealed on a controller, collected at its client (docs/architecture/engine/11-control.md §16.11):
 each fetched down the bridge's bulk channel into a file of its own, held to its header's size and digest, opened with
-this computer's key (KEY, in the client's state folder) and unpacked by guest/export.py's bounded unpacker as a save at
-a computer is, then removed on the controller by the digest of what it sealed; at a destroy's end, each its job said
-(collected), and every save waiting (sync)."""
+this computer's key (KEY, in the client's state folder) and unpacked by guest/export.py's bounded unpacker into this
+computer's destroy_sessions_dir (root), then removed on the controller by the digest of what it sealed; at a destroy's
+end, each its job said (after), and every save waiting (sync)."""
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import os
 import stat
@@ -16,12 +17,14 @@ from typing import IO, TYPE_CHECKING, Final
 from claude_vm.control.client import state, transport
 from claude_vm.schema import printer
 from claude_vm.schema.words import EXITS
+from claude_vm.text import one_line
 
 if TYPE_CHECKING:
     from claude_vm.guest.export import Unsealed
 
 KEY: Final = "saves_key"
 KEY_MOST: Final = 4096
+KEY_LINE: Final = "AGE-SECRET-KEY-1"
 LIST: Final = "save.list"
 COLLECTED: Final = "save.collected"
 BULK: Final = "bulk {save}"
@@ -40,6 +43,10 @@ KEPT: Final = (
     " again later."
 )
 KEYLESS: Final = "error: this computer holds no key to the controller's saves: nothing was collected"
+UNREADABLE: Final = "this computer's key to the controller's saves, {path}, cannot be read: {why}"
+UNKEYED: Final = "error: {why}: nothing was collected"
+UNNAMED: Final = "error: the controller named a save of {vm} that is no save's name ({save}): it was not collected"
+STOPPED: Final = "error: the collection was stopped: the saves not collected here wait on the controller"
 UNLISTED: Final = "error: the controller's saves could not be listed ({why}): nothing was collected"
 
 Opening = Callable[[str], transport.Session]
@@ -50,48 +57,80 @@ class Failed(Exception):
     """Why a save was not collected, one sentence."""
 
 
+def root(environ: Mapping[str, str] | None = None) -> Path:
+    """Where a save is collected: this computer's own destroy_sessions_dir (its client.yml), held as a destroy at a
+    computer holds it (destroy.sessions_dir), its default where it is empty; ValueError, with why, otherwise."""
+    from claude_vm.engine import destroy
+    from claude_vm.fleet import overrides, paths
+
+    env = os.environ if environ is None else environ
+    settings = overrides.resolve(paths.home(destroy.PROGRAM_ROOT, env), None, environ=env)
+    return destroy.sessions_dir(settings, env)
+
+
 def identity(controller: state.Controller) -> object | None:
-    """This computer's key to the controller's saves: KEY in its state folder, the account's alone, an age identity;
-    None where there is none."""
+    """This computer's key to the controller's saves: KEY in its state folder, the account's alone, in age's identity
+    file form (key_of); None where there is none, Failed, with why, where it is there but cannot be read."""
+    path = controller.folder / KEY
+    if not os.path.lexists(path):
+        return None
+    try:
+        if not state.held(path):
+            raise Failed("it is no file of this account's alone")
+        with open(path, "rb") as stream:
+            return key_of(stream.read(KEY_MOST + 1))
+    except OSError as error:
+        raise Failed(printer.said(UNREADABLE, {"path": path, "why": error.strerror or error})) from None
+    except Failed as failed:
+        raise Failed(printer.said(UNREADABLE, {"path": path, "why": failed})) from None
+
+
+def key_of(data: bytes) -> object:
+    """The key of an age identity file, the form age-keygen writes and age -d -i reads, which KEY is written in: lines
+    of # and blank lines passed over, then exactly one KEY_LINE line; Failed, with why, otherwise."""
     from claude_vm.fleet import sealed
 
-    path = controller.folder / KEY
-    if not state.held(path):
-        return None
+    if len(data) > KEY_MOST:
+        raise Failed(f"it is longer than the {KEY_MOST} bytes a key's file is")
     try:
-        with open(path, "rb") as stream:
-            text = stream.read(KEY_MOST + 1)
-    except OSError:
-        return None
+        text = data.decode("ascii")
+    except UnicodeDecodeError:
+        raise Failed("it is not plain text") from None
+    keys = [line.strip() for line in text.splitlines() if line.strip() and not line.strip().startswith("#")]
+    if len(keys) != 1 or not keys[0].startswith(KEY_LINE):
+        raise Failed(f"it holds {len(keys)} lines besides its comments, not one {KEY_LINE} line")
     age = sealed.age()
     try:
-        return age.x25519.Identity.from_str(text.decode("ascii", "replace").strip())
+        return age.x25519.Identity.from_str(keys[0])
     except age.IdentityError:
-        return None
+        raise Failed(f"its {KEY_LINE} line is no age key") from None
 
 
 def collect(save: str, root: Path, key: object, bulk: Opening) -> Unsealed:
     """save fetched on the bulk channel bulk opens into a file of its own under root, held to its header's size and
-    digest, then opened with key and unpacked under root (export.unseal): Failed with why, the file removed either
-    way."""
+    digest, then opened with key and unpacked under root (export.unseal): Failed with why, the file this call made
+    removed either way. A save not of the service's NAME is refused before any path is made of it."""
+    from claude_vm.control.service.saves import NAME
     from claude_vm.guest import export
 
+    if not NAME.fullmatch(save):
+        raise Failed("the controller named no save of a save's form")
     _above(root)
     part = root / PART.format(save=save)
+    made: list[Path] = []
     try:
-        _fetched(save, part, bulk)
+        _fetched(save, part, bulk, made)
         with open(part, "rb") as source:
             return export.unseal(source, key, root)
     except export.Failed as failed:
         raise Failed(str(failed)) from None
     finally:
-        try:
-            os.unlink(part)
-        except FileNotFoundError:
-            pass
+        if made:
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(part)
 
 
-def _fetched(save: str, part: Path, bulk: Opening) -> None:
+def _fetched(save: str, part: Path, bulk: Opening, made: list[Path]) -> None:
     from claude_vm.guest import export
 
     try:
@@ -113,6 +152,7 @@ def _fetched(save: str, part: Path, bulk: Opening) -> None:
             handle = os.open(part, flags, 0o600)
         except OSError as error:
             raise Failed(f"{part} could not be made: {error.strerror or error}") from None
+        made.append(part)
         with os.fdopen(handle, "wb") as out:
             got = _copied(session, out, size)
     finally:
@@ -162,7 +202,9 @@ def _folder(path: Path, root: Path) -> None:
 def _one(
     vm: str, save: str, root: Path, key: object, bulk: Opening, connect: Callable[[], transport.Session], err: IO[str]
 ) -> bool:
-    """save collected and removed on the controller, each said: whether it was collected."""
+    """save collected and removed on the controller, each said: whether it was collected. A save another collection
+    removed first (UNKNOWN) is removed."""
+    from claude_vm.control.service.saves import UNKNOWN
     from claude_vm.engine import destroy
 
     try:
@@ -177,9 +219,24 @@ def _one(
             session.call(COLLECTED, {"save": save, "opened": unsealed.opened})
         finally:
             session.close()
-    except (transport.Lost, transport.Answered, transport.Skewed) as error:
+    except transport.Answered as answered:
+        if answered.code != UNKNOWN:
+            print(printer.said(KEPT, {"vm": vm, "save": save, "why": str(answered)}), file=err)
+    except (transport.Lost, transport.Skewed) as error:
         print(printer.said(KEPT, {"vm": vm, "save": save, "why": str(error)}), file=err)
     return True
+
+
+def _named(vm: object, save: object, err: IO[str]) -> tuple[str, str] | None:
+    """vm as plain text and save held to the service's NAME, as the controller named them; None, said, for a save of
+    another form."""
+    from claude_vm.control.service.saves import NAME
+
+    plain = one_line(vm, 64) or "a VM"
+    if isinstance(save, str) and NAME.fullmatch(save):
+        return plain, save
+    print(printer.said(UNNAMED, {"vm": plain, "save": one_line(save, 64)}), file=err)
+    return None
 
 
 def after(
@@ -193,21 +250,26 @@ def after(
     connect: Connect | None = None,
 ) -> None:
     """Each save a destroy's job said (drawn.SAVED events), collected into root where this computer holds the key,
-    else said to wait for the computer that does."""
-    key = identity(controller)
+    else said to wait for the computer that does, or for its key to be read."""
+    try:
+        key, unread = identity(controller), None
+    except Failed as failed:
+        key, unread = None, str(failed)
     opening = bulk or _bulk(controller, control_dir)
     seen: set[str] = set()
     for event in saved:
         data = event.get("data")
-        save = data.get("save") if isinstance(data, dict) else None
-        vm = event.get("machine")
-        if not isinstance(save, str) or not isinstance(vm, str) or save in seen:
+        named = _named(event.get("machine"), data.get("save") if isinstance(data, dict) else None, err)
+        if named is None or named[1] in seen:
             continue
+        vm, save = named
         seen.add(save)
-        if key is None:
+        if unread is not None:
+            print(printer.said(UNCOLLECTED, {"vm": vm, "save": save, "why": unread}), file=err)
+        elif key is None:
             print(printer.said(WAITS, {"vm": vm, "save": save}), file=err)
-            continue
-        _one(vm, save, root, key, opening, lambda: (connect or transport.connect)(controller, control_dir), err)
+        else:
+            _one(vm, save, root, key, opening, lambda: (connect or transport.connect)(controller, control_dir), err)
 
 
 def sync(
@@ -220,8 +282,12 @@ def sync(
     connect: Connect | None = None,
 ) -> int:
     """Every save waiting on the controller collected into root with this computer's key: done where each was, failed
-    where one was not, refused where this computer holds no key."""
-    key = identity(controller)
+    where one was not, refused where this computer holds no key or cannot read it."""
+    try:
+        key = identity(controller)
+    except Failed as failed:
+        print(printer.said(UNKEYED, {"why": failed}), file=err)
+        return EXITS["refused"]
     if key is None:
         print(KEYLESS, file=err)
         return EXITS["refused"]
@@ -241,9 +307,8 @@ def sync(
     listed = answer.get("saves") if isinstance(answer, dict) else None
     waiting = [each for each in listed or () if isinstance(each, dict)]
     opening = bulk or _bulk(controller, control_dir)
-    collected = [
-        _one(str(each.get("vm")), str(each.get("save")), root, key, opening, connected, err) for each in waiting
-    ]
+    named = [_named(each.get("vm"), each.get("save"), err) for each in waiting]
+    collected = [each is not None and _one(*each, root, key, opening, connected, err) for each in named]
     return EXITS["done"] if all(collected) else EXITS["failed"]
 
 

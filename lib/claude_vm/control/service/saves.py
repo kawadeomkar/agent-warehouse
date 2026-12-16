@@ -5,6 +5,7 @@ once a computer shows it opened what it sealed."""
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import hmac
 import json
@@ -12,12 +13,14 @@ import os
 import re
 import sqlite3
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING, Final
+from typing import IO, TYPE_CHECKING, Final
 
 from claude_vm.control import names
+from claude_vm.control.names import Role
 from claude_vm.control.service import api
+from claude_vm.control.service.audit import ADMITTED
 
 if TYPE_CHECKING:
     import asyncio
@@ -27,24 +30,31 @@ if TYPE_CHECKING:
 LIST: Final = "save.list"
 COLLECTED: Final = "save.collected"
 RECIPIENTS: Final = "saves.recipients"
+SENT: Final = "save.sent"
 NAME: Final = re.compile(r"([0-9a-f]{16})-([1-9][0-9]{0,5})")
 RECORD: Final = re.compile(r"save-([1-9][0-9]{0,5})\.json")
+SEALED: Final = re.compile(r"save-([1-9][0-9]{0,5})\.age")
 DIGEST: Final = re.compile(r"[0-9a-f]{64}")
 RECORD_MOST: Final = 65536
 LISTED: Final = ("save", "vm", "host", "at", "size", "digest", "sessions")
 UNKNOWN: Final = f"{COLLECTED}.unknown"
 UNOPENED: Final = f"{COLLECTED}.unopened"
+UNSENT: Final = f"{SENT}.unknown"
 REFUSALS: Final = {
     UNKNOWN: api.Error(api.LIVE, "no save of that name waits on the controller"),
     UNOPENED: api.Error(api.LIVE, "the digest of what the save seals is not that one: it was not opened here"),
 }
 
+Act = Callable[[api.Caller, str, str, str | None], Awaitable[None]]
+
 
 class Saves:
-    """The saves waiting in the jobs' folders under folder, and the recipients kept in store."""
+    """The saves waiting in the jobs' folders under folder, and the recipients kept in store; each act one audit row,
+    written by act (the trail's)."""
 
-    def __init__(self, store: Store, folder: Path | str = names.JOBS_STATE) -> None:
+    def __init__(self, store: Store, act: Act, folder: Path | str = names.JOBS_STATE) -> None:
         self.store = store
+        self.act = act
         self.folder = Path(folder)
 
     async def recipients(self) -> str | None:
@@ -64,6 +74,7 @@ class Saves:
         if not verbs.recipients_of(joined):
             raise ValueError("the keys a save is sealed to are one to four age recipients")
         await self.store.write(functools.partial(_kept, RECIPIENTS, joined, int(time.time())))
+        await self.act(api.Caller(frozenset(), None, Role.SERVICE), RECIPIENTS, ADMITTED, joined)
 
     def listed(self) -> list[dict[str, object]]:
         """Each save waiting, its record's LISTED members, oldest first."""
@@ -120,11 +131,14 @@ class Saves:
 
         save, opened = str(arguments["save"]), str(arguments["opened"])
         record = await asyncio.to_thread(self.record, save)
-        if record is None:
-            raise api.Refused(UNKNOWN)
-        if not hmac.compare_digest(str(record["opened"]), opened):
-            raise api.Refused(UNOPENED)
-        await asyncio.to_thread(self._removed, save)
+        refused = UNKNOWN if record is None else None
+        if record is not None and not hmac.compare_digest(str(record["opened"]), opened):
+            refused = UNOPENED
+        if refused is None:
+            await asyncio.to_thread(self._removed, save)
+        await self.act(caller, COLLECTED, refused or ADMITTED, save)
+        if refused is not None:
+            raise api.Refused(refused)
         return {"removed": save}
 
     def _removed(self, save: str) -> None:
@@ -137,27 +151,48 @@ class Saves:
             except FileNotFoundError:
                 pass
 
-    async def send(self, save: str, writer: asyncio.StreamWriter) -> None:
-        """save down the bridge's bulk channel: a line of its name, size and SHA-256, then its bytes; nothing where it
-        does not wait whole."""
+    async def send(self, caller: api.Caller, writer: asyncio.StreamWriter) -> None:
+        """caller's save down the bridge's bulk channel: a line of its name, size and SHA-256, then its bytes; nothing
+        where it does not wait whole. Its row says which, before a byte is sent."""
         import asyncio
 
+        save = str(caller.save)
         record = await asyncio.to_thread(self.record, save)
         where = _where(self.folder, save)
-        if record is None or where is None:
-            return
+        sealed = None if record is None or where is None else _opened(where, record["size"])
         try:
-            handle = os.open(where[0] / f"save-{where[1]}.age", os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
-        except OSError:
-            return
-        with os.fdopen(handle, "rb") as sealed:
-            if os.fstat(sealed.fileno()).st_size != record["size"]:
+            await self.act(caller, SENT, UNSENT if sealed is None else ADMITTED, save)
+            if sealed is None or record is None:
                 return
             head = {"save": save, "size": record["size"], "digest": record["digest"]}
             writer.write(json.dumps(head, separators=(",", ":")).encode() + b"\n")
             await writer.drain()
             await asyncio.get_running_loop().sendfile(writer.transport, sealed)
             await writer.drain()
+        finally:
+            if sealed is not None:
+                sealed.close()
+
+
+def _opened(where: tuple[Path, str], size: object) -> IO[bytes] | None:
+    try:
+        handle = os.open(where[0] / f"save-{where[1]}.age", os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    except OSError:
+        return None
+    sealed = os.fdopen(handle, "rb")
+    if os.fstat(handle).st_size != size:
+        sealed.close()
+        return None
+    return sealed
+
+
+def unrecorded(folder: Path) -> None:
+    """Each sealed save of a job's folder with no record beside it, left by a job ended mid-save, removed."""
+    for name in _names(folder):
+        matched = SEALED.fullmatch(name)
+        if matched and not os.path.lexists(folder / f"save-{matched[1]}.json"):
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(folder / name)
 
 
 def _where(folder: Path, save: str) -> tuple[Path, str] | None:

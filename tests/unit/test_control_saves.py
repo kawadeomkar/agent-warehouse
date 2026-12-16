@@ -23,16 +23,19 @@ from types import SimpleNamespace
 
 import pytest
 from test_aw_export import ASKED, STARTED, VM_FOLDER, _archive, _asked_archive, _member
+from test_control_jobs import _service as jobs_service
 
 from claude_vm.control import names
+from claude_vm.control.client import remote, state, transport
 from claude_vm.control.client import saves as collecting
-from claude_vm.control.client import state, transport
 from claude_vm.control.job import drawn, verbs
 from claude_vm.control.job import main as job_main
+from claude_vm.control.names import Role
 from claude_vm.control.service import api, store
 from claude_vm.control.service import saves as waiting
+from claude_vm.control.service.audit import ADMITTED
 from claude_vm.engine import destroy
-from claude_vm.fleet import sealed
+from claude_vm.fleet import paths, sealed
 from claude_vm.guest import export
 from claude_vm.schema.words import EXITS
 
@@ -77,7 +80,19 @@ def _waiting(folder: Path, data: bytes, plain: bytes, save: str = SAVE, **record
     return folder / job
 
 
+def _trail(rows: list[tuple[object, ...]]) -> waiting.Act:
+    """The trail's act, stood in: each row as its device, method, outcome and subject."""
+
+    async def act(caller: api.Caller, method: str, outcome: str, subject: str | None) -> None:
+        rows.append((caller.device, method, outcome, subject))
+
+    return act
+
+
 # ---------------------------------------------------------------- the job ----
+
+
+OWN = ("job.json", "events.jsonl", "inputs.json", "unit.json")
 
 
 class Ctx:
@@ -96,7 +111,7 @@ class Ctx:
 def test_a_destroy_job_seals_each_save_in_its_folder_records_it_and_says_it_by_name(tmp_path: Path) -> None:
     """A save is save-<n>.age in the job's folder, readable by the service's group alone; kept, its record beside it
     and a drawn.SAVED event naming the save, its size and digest; dropped, its file gone. A name off the form is
-    refused."""
+    refused, and the work removes none of the job's own files."""
     tmp_path = tmp_path / "job"
     tmp_path.mkdir()
     ctx, said = Ctx(tmp_path), []
@@ -112,10 +127,14 @@ def test_a_destroy_job_seals_each_save_in_its_folder_records_it_and_says_it_by_n
         saves.kept(SimpleNamespace(**vars(made), sessions=2))
         with pytest.raises(job_main.Refused):
             ctx.created("save-1.json")
+        for own in OWN:
+            (tmp_path / own).write_text("{}")
+            with pytest.raises(job_main.Refused, match="removes no file"):
+                ctx.removed(own)
     finally:
         os.close(ctx.handle)
     assert (name, dropped) == (f"{JOB}-1", f"{JOB}-2")
-    assert sorted(path.name for path in tmp_path.iterdir()) == ["save-1.age", "save-1.json"]
+    assert sorted(path.name for path in tmp_path.iterdir()) == sorted(["save-1.age", "save-1.json", *OWN])
     assert (tmp_path / "save-1.age").stat().st_mode & 0o777 == job_main.SEALED_MODE == 0o640
     record = {"save": name, **{key: value for key, value in vars(made).items() if key != "name"}, "sessions": 2}
     assert json.loads((tmp_path / "save-1.json").read_text()) == record
@@ -160,21 +179,22 @@ async def test_the_service_keeps_the_keys_lists_the_saves_and_removes_one_only_f
 ) -> None:
     """The keys kept in the store's settings, refused out of their form; the saves listed oldest first without the
     digest of what each seals; save.collected refused for a save that does not wait and for another digest, then the
-    save gone."""
+    save gone. The keys kept, each refusal and the removal are one audit row each (§16.11)."""
     _, _, both = keys
     plain = _plain(_asked_archive())
     data = _sealed(plain, both)
     _waiting(tmp_path / "jobs", data, plain)
     _waiting(tmp_path / "jobs", b"older", b"o", save="0000000000000001-1", at=AT - 1)
     async with await store.Store.open(tmp_path / "store.sqlite") as opened:
-        kept = waiting.Saves(opened, tmp_path / "jobs")
+        rows: list[tuple[object, ...]] = []
+        kept = waiting.Saves(opened, _trail(rows), tmp_path / "jobs")
         assert await kept.recipients() is None
         with pytest.raises(ValueError, match="one to four age recipients"):
             await kept.keep(["age1"])
         await kept.keep(both.split())
         assert await kept.recipients() == both
         served = api.Api("3.1.0", kept.operations())
-        caller = api.Caller(frozenset({waiting.LIST, waiting.COLLECTED}))
+        caller = api.Caller(frozenset({waiting.LIST, waiting.COLLECTED}), device="laptop1")
 
         async def asked(method: str, **given: object) -> dict[str, object]:
             return await served.dispatch(api.Request(method, given), caller)  # type: ignore[return-value]
@@ -192,6 +212,12 @@ async def test_the_service_keeps_the_keys_lists_the_saves_and_removes_one_only_f
         removed = await asked(waiting.COLLECTED, save=SAVE, opened=hashlib.sha256(plain).hexdigest())
         assert removed["result"] == {"removed": SAVE}
     assert list((tmp_path / "jobs" / JOB).iterdir()) == []
+    assert rows == [
+        (None, waiting.RECIPIENTS, ADMITTED, both),
+        ("laptop1", waiting.COLLECTED, waiting.UNKNOWN, f"{JOB}-2"),
+        ("laptop1", waiting.COLLECTED, waiting.UNOPENED, SAVE),
+        ("laptop1", waiting.COLLECTED, ADMITTED, SAVE),
+    ]
 
 
 @pytest.mark.anyio
@@ -200,15 +226,17 @@ async def test_a_bulk_channel_is_sent_its_save_s_header_then_its_bytes_and_any_o
 ) -> None:
     """api.serve hands a caller of a bulk channel to the service's send, which writes a line of the save's name, size
     and digest, then the save; a save that does not wait whole, or whose file is not its record's size, sends
-    nothing."""
+    nothing. Each is one audit row, by the caller's device."""
     data = os.urandom(300_000)
     _waiting(tmp_path / "jobs", data, b"p")
     _waiting(tmp_path / "jobs", b"cut", b"p", save=f"{JOB}-2", size=4)
 
     async def admit(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> api.Caller:
-        return api.Caller(frozenset(), save=(await reader.readline()).decode().strip())
+        save = (await reader.readline()).decode().strip()
+        return api.Caller(frozenset(), None, Role.BRIDGE, "laptop1", save=save)
 
-    kept = waiting.Saves(SimpleNamespace(), tmp_path / "jobs")  # type: ignore[arg-type]
+    rows: list[tuple[object, ...]] = []
+    kept = waiting.Saves(SimpleNamespace(), _trail(rows), tmp_path / "jobs")  # type: ignore[arg-type]
     with tempfile.TemporaryDirectory(prefix="l23-", dir="/tmp") as folder:
         path = Path(folder) / "api.sock"
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
@@ -220,6 +248,11 @@ async def test_a_bulk_channel_is_sent_its_save_s_header_then_its_bytes_and_any_o
     digest = hashlib.sha256(data).hexdigest()
     assert json.loads(head) == {"save": SAVE, "size": len(data), "digest": digest} and rest == data
     assert got[1:] == [b"", b""]
+    assert rows == [
+        ("laptop1", waiting.SENT, ADMITTED, SAVE),
+        ("laptop1", waiting.SENT, waiting.UNSENT, f"{JOB}-2"),
+        ("laptop1", waiting.SENT, waiting.UNSENT, f"{JOB}-9"),
+    ]
 
 
 async def _bulk(path: Path, save: str) -> bytes:
@@ -351,6 +384,7 @@ OPENED_WRONG = [
         id="past-its-most",
     ),
     pytest.param(lambda plain: _plain(_asked_archive()[:2048]), "what it holds is not a whole archive", id="part-way"),
+    pytest.param(lambda plain: _plain(_asked_archive(), at=1e300), "its first line says no time", id="past-the-clock"),
     pytest.param(
         lambda plain: _plain(_archive(_member(f"./{VM_FOLDER}/{STARTED}.jsonl", data=b"{}\n"))),
         f"{VM_FOLDER}/{STARTED}, {VM_FOLDER}/memory did not arrive",
@@ -364,7 +398,8 @@ def test_a_sealed_save_that_is_not_this_computer_s_or_not_whole_is_refused_in_it
     tmp_path: Path, keys, monkeypatch: pytest.MonkeyPatch, made, why
 ) -> None:
     """unseal: sealed to another key, a first line out of its form, an archive past the most it names, cut off part
-    way, or missing a name its list asks for: Failed, and no sessions.json says it was saved."""
+    way, a time the clock cannot say, or missing a name its list asks for: Failed, and no sessions.json says it was
+    saved."""
     laptop, _, both = keys
     monkeypatch.setattr(export, "ENDED", 0.05)
     other = sealed.age().x25519.Identity.generate()
@@ -381,6 +416,8 @@ def _api(listed: list[Mapping[str, object]], told: list[tuple[str, object]]):
             told.append((method, dict(params)))
             if method == collecting.COLLECTED and params["save"] == f"{JOB}-3":
                 raise transport.Lost("the connection ended")
+            if method == collecting.COLLECTED and params["save"] == f"{JOB}-5":
+                raise transport.Answered(waiting.UNKNOWN, "no save of that name waits on the controller", {})
             return {"saves": listed} if method == collecting.LIST else {"removed": params["save"]}
 
         def close(self) -> None:
@@ -394,7 +431,8 @@ def test_a_save_asked_from_a_second_device_waits_and_the_computer_with_the_key_c
 ) -> None:
     """At a device with no key a destroy's saves are said to wait and nothing is fetched; sync at the computer that
     holds the key lists every save, collects each into the root and has it removed by the digest of what it seals,
-    says one it could not have removed, and fails for one it could not collect."""
+    says one it could not have removed, takes one another collection removed first as removed, and fails for one it
+    could not collect."""
     _, _, both = keys
     plain = _plain(_asked_archive())
     data = _sealed(plain, both)
@@ -409,8 +447,14 @@ def test_a_save_asked_from_a_second_device_waits_and_the_computer_with_the_key_c
     assert err.getvalue().strip() == collecting.WAITS.format(vm="alpha", save=SAVE) and told == []
     assert collecting.sync(second, tmp_path, tmp_path / "sessions", err=err) == EXITS["refused"]
 
-    listed = [{"save": SAVE, "vm": "alpha"}, {"save": f"{JOB}-3", "vm": "beta"}, {"save": f"{JOB}-4", "vm": "gamma"}]
-    sent = {SAVE: _header(data), f"{JOB}-3": _header(data, save=f"{JOB}-3"), f"{JOB}-4": _header(data, digest="0" * 64)}
+    listed = [
+        {"save": SAVE, "vm": "alpha"}, {"save": f"{JOB}-3", "vm": "beta"}, {"save": f"{JOB}-4", "vm": "gamma"},
+        {"save": f"{JOB}-5", "vm": "delta"},
+    ]  # fmt: skip
+    sent = {
+        SAVE: _header(data), f"{JOB}-3": _header(data, save=f"{JOB}-3"), f"{JOB}-4": _header(data, digest="0" * 64),
+        f"{JOB}-5": _header(data, save=f"{JOB}-5"),
+    }  # fmt: skip
 
     def opening(save: str) -> transport.Session:
         return _channel(sent[save], tmp_path)(save)
@@ -424,13 +468,15 @@ def test_a_save_asked_from_a_second_device_waits_and_the_computer_with_the_key_c
         (collecting.LIST, {}),
         (collecting.COLLECTED, {"save": SAVE, "opened": opened}),
         (collecting.COLLECTED, {"save": f"{JOB}-3", "opened": opened}),
+        (collecting.COLLECTED, {"save": f"{JOB}-5", "opened": opened}),
     ]
     said = err.getvalue()
     assert f"alpha: collected from the controller's save {SAVE}. Claude Code sessions: 1 saved" in said, said
     assert collecting.KEPT.format(vm="beta", save=f"{JOB}-3", why="the connection ended") in said, said
     assert "gamma: its Claude Code sessions wait on the controller as save" in said and "digest" in said, said
-    first, again = sorted(path.name for path in root.iterdir())
-    assert again == f"{first}-2"
+    assert f"delta: collected from the controller's save {JOB}-5" in said and "delta: the controller still" not in said
+    first, *again = sorted(path.name for path in root.iterdir())
+    assert again == [f"{first}-2", f"{first}-3"]
 
 
 def test_the_whole_road_a_save_sent_by_the_service_is_collected_at_the_client_and_removed_there(
@@ -445,7 +491,8 @@ def test_the_whole_road_a_save_sent_by_the_service_is_collected_at_the_client_an
 
     async def send() -> None:
         _, writer = await asyncio.open_connection(sock=ours)
-        await waiting.Saves(SimpleNamespace(), tmp_path / "jobs").send(SAVE, writer)  # type: ignore[arg-type]
+        kept = waiting.Saves(SimpleNamespace(), _trail([]), tmp_path / "jobs")  # type: ignore[arg-type]
+        await kept.send(api.Caller(frozenset(), save=SAVE), writer)
         writer.close()
         await writer.wait_closed()
 
@@ -461,10 +508,136 @@ def test_the_whole_road_a_save_sent_by_the_service_is_collected_at_the_client_an
 
     async def collected() -> object:
         async with await store.Store.open(tmp_path / "store.sqlite") as opened:
-            served = api.Api("3.1.0", waiting.Saves(opened, tmp_path / "jobs").operations())
+            served = api.Api("3.1.0", waiting.Saves(opened, _trail([]), tmp_path / "jobs").operations())
             given = {"save": SAVE, "opened": unsealed.opened}
             caller = api.Caller(frozenset({waiting.COLLECTED}))
             return await served.dispatch(api.Request(waiting.COLLECTED, given), caller)
 
     assert asyncio.run(collected()) == {"result": {"removed": SAVE}}
     assert list((tmp_path / "jobs" / JOB).iterdir()) == []
+
+
+# ---------------------------------------------------------------- review 554 ----
+
+
+def test_a_save_is_collected_into_this_computer_s_own_destroy_sessions_dir_and_a_ctrl_c_leaves_the_rest_waiting(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """root: client.yml's destroy_sessions_dir, held as a destroy here holds it (absolute, ~ the home, its default
+    where empty, a relative one refused by name); a destroy's collection goes there, and a Ctrl-C during it says the
+    saves not collected wait, never a traceback."""
+    home = tmp_path / "fleet"
+    home.mkdir()
+    environ = {**os.environ, paths.VARIABLE: str(home), "HOME": str(tmp_path / "me")}
+    held: list[object] = []
+    for given in ("", "/srv/saved", "~/saved", "saved/here"):
+        (home / paths.CLIENT).write_text(f"destroy_sessions_dir: {given!r}\n" if given else "")
+        try:
+            held.append(collecting.root(environ))
+        except ValueError as error:
+            held.append(str(error))
+    default = destroy.sessions_root(destroy.PROGRAM_ROOT, environ)
+    assert held[:3] == [default, Path("/srv/saved"), tmp_path / "me" / "saved"]
+    assert "destroy_sessions_dir takes a path that starts with / or ~: a relative path is not taken" in str(held[3])
+    (home / paths.CLIENT).write_text("destroy_sessions_dir: /srv/saved\n")
+    monkeypatch.setenv(paths.VARIABLE, str(home))
+    roots: list[Path] = []
+
+    def after(controller: object, control_dir: Path, saved: object, root: Path, *, err: object) -> None:
+        roots.append(root)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(collecting, "after", after)
+    err = io.StringIO()
+    try:
+        remote.collected(state.Controller("ctl", "100.64.0.9", "laptop1", tmp_path), tmp_path, [], err)
+    except KeyboardInterrupt:
+        pytest.fail("a Ctrl-C during the collection escaped it")
+    assert roots == [Path("/srv/saved")] and err.getvalue() == collecting.STOPPED + "\n"
+
+
+def test_the_saves_key_is_age_s_identity_file_of_one_key_and_one_there_but_unreadable_is_said_so(
+    tmp_path: Path, keys, enrolled: state.Controller
+) -> None:
+    """The form controller/saves_key is written in, which L18c's writer passes: age-keygen's file, its comment and
+    blank lines passed over and its one AGE-SECRET-KEY-1 line the key. Any other form, or a file not the account's
+    alone, is said unreadable by after and by sync, never that the save waits for another computer, the key unsaid."""
+    laptop, recovery, _ = keys
+    path = enrolled.folder / collecting.KEY
+    path.write_text(f"# created: 2026-12-16T10:00:00Z\n# public key: {laptop.to_public()}\n\n{laptop}\n")
+    assert str(collecting.identity(enrolled).to_public()) == str(laptop.to_public())  # type: ignore[attr-defined]
+    bare = collecting.key_of(str(recovery).encode())
+    assert str(bare.to_public()) == str(recovery.to_public())  # type: ignore[attr-defined]
+    wrong = [
+        (f"{laptop}\n{recovery}\n".encode(), 0o600, "it holds 2 lines besides its comments"),
+        (f"# public key: {laptop.to_public()}\n".encode(), 0o600, "it holds 0 lines besides its comments"),
+        (b"AGE-SECRET-KEY-1NOTAKEY\n", 0o600, "its AGE-SECRET-KEY-1 line is no age key"),
+        ("# créé\n".encode() + str(laptop).encode(), 0o600, "it is not plain text"),
+        (str(laptop).encode(), 0o644, "it is no file of this account's alone"),
+    ]
+    events = [{"kind": drawn.SAVED, "machine": "alpha", "data": {"save": SAVE}}]
+
+    def unfetched(save: str) -> transport.Session:
+        raise AssertionError("fetched")
+
+    for data, mode, why in wrong:
+        path.write_bytes(data)
+        path.chmod(mode)
+        err = io.StringIO()
+        collecting.after(enrolled, tmp_path, events, tmp_path / "sessions", err=err, bulk=unfetched)
+        assert collecting.sync(enrolled, tmp_path, tmp_path / "sessions", err=err) == EXITS["refused"]
+        said = err.getvalue()
+        assert said.count(f"{path}, cannot be read: {why}") == 2, said
+        assert f"alpha: its Claude Code sessions wait on the controller as save {SAVE}: they could not" in said, said
+        assert "sealed to the computer that holds its key" not in said, said
+        assert str(laptop) not in said and str(recovery) not in said
+
+
+def test_a_save_s_name_from_the_controller_is_held_to_its_form_before_a_path_is_made_of_it(
+    tmp_path: Path, keys, enrolled: state.Controller
+) -> None:
+    """Review 554's P1: a list or an event naming the save /../victim, its VM's name holding an escape: passed over in
+    plain words, nothing fetched and the file beside the root left whole; and a file there before a collection, where
+    it would put its own, is never removed by it."""
+    laptop, _, both = keys
+    data = _sealed(_plain(_asked_archive()), both)
+    root = tmp_path / "sessions"
+    root.mkdir()
+    victim = tmp_path / "victim.sealed"
+    victim.write_bytes(b"theirs")
+    fetched: list[str] = []
+
+    def opening(save: str) -> transport.Session:
+        fetched.append(save)
+        return _channel(_header(data, save=save), tmp_path)("p1")
+
+    planted = [{"save": "/../victim", "vm": "\x1b[31mred\x1b[0m"}]
+    events = [{"kind": drawn.SAVED, "machine": "\x1b[31mred\x1b[0m", "data": {"save": "/../victim"}}]
+    err, told = io.StringIO(), []
+    status = collecting.sync(enrolled, tmp_path, root, err=err, bulk=opening, connect=_api(planted, told))
+    assert status == EXITS["failed"]
+    collecting.after(enrolled, tmp_path, events, root, err=err, bulk=opening, connect=_api([], told))
+    with pytest.raises(collecting.Failed, match="no save of a save's form"):
+        collecting.collect("/../victim", root, laptop, opening)
+    unnamed = collecting.UNNAMED.format(vm="red", save="/../victim")
+    assert err.getvalue() == f"{unnamed}\n{unnamed}\n" and fetched == [] and told == [(collecting.LIST, {})]
+    assert victim.read_bytes() == b"theirs" and list(root.iterdir()) == []
+    part = root / collecting.PART.format(save=SAVE)
+    part.write_bytes(b"theirs")
+    with pytest.raises(collecting.Failed, match="could not be made"):
+        collecting.collect(SAVE, root, laptop, opening)
+    assert part.read_bytes() == b"theirs"
+
+
+@pytest.mark.anyio
+async def test_a_sealed_save_its_job_left_with_no_record_is_removed_when_the_job_is_settled(tmp_path: Path) -> None:
+    """A job ended mid-save (its unit killed) leaves save-<n>.age with no save-<n>.json, which nothing lists, sends or
+    removes: its job settled, it is gone, and a save recorded beside it still waits."""
+    async with jobs_service(tmp_path) as service:
+        job = await service.started(request_id="r1", names=["alpha"])
+        for name in ("save-1.age", "save-2.age", "save-2.json"):
+            (service.folder / job / name).write_bytes(b"x")
+        service.unit.end(job, "succeeded")
+        await service.until(job, "succeeded")
+        left = sorted(path.name for path in (service.folder / job).glob("save-*"))
+    assert left == ["save-2.age", "save-2.json"]
