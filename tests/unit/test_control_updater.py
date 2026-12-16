@@ -12,8 +12,9 @@ kept are each refused, nothing switched; an update a crash cut short is finished
 one form and never said back, and taken from the service's account alone. The updater runs on the distribution's python3
 -I -S with the standard library alone, reads names.py by its path, and names a release and orders releases as the base's
 install does. The key files sshd reads are written from the service's lines, each line held to its one form by the
-check read by its path first, each file root's, its account's group's and 0640 before one rename, an equal file left; a
-second such request at once is refused, and an update under way holds none.
+check read by its path first from a tree root's alone and from its source alone, each file root's, its account's
+group's and 0640 before one rename, the jump's first, an equal file left; a second such request at once is refused, and
+an update under way holds none. Each lock is a file only root may open, never a folder another may read.
 """
 
 from __future__ import annotations
@@ -22,9 +23,13 @@ import ast
 import asyncio
 import base64
 import dataclasses
+import errno
 import fcntl
 import hashlib
+import importlib.machinery
+import importlib.util
 import json
+import marshal
 import os
 import platform
 import pwd
@@ -124,6 +129,9 @@ def host(tmp_path: Path) -> Iterator[Host]:
     umask = os.umask(0o022)
     for folder in ("opt/releases", "etc", "keys"):
         (tmp_path / folder).mkdir(parents=True)
+    for each in (*updater.CHECK_IMPORTS, updater.CHECK_IN_TREE):
+        (tmp_path / "tree" / each).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(REPO / "lib" / each, tmp_path / "tree" / each)
     calls: list[tuple[str, ...]] = []
     listed: list[list[tuple[str, str]]] = []
     failing: list[tuple[str, ...]] = []
@@ -156,6 +164,7 @@ def host(tmp_path: Path) -> Iterator[Host]:
         firewall=tmp_path / "etc" / "firewall.nft",
         service=os.geteuid(),
         keys=tmp_path / "keys",
+        check=tmp_path / "tree" / updater.CHECK_IN_TREE,
         groups=dict.fromkeys(updater.KEY_FILES, os.getegid()),
     )
     try:
@@ -265,7 +274,7 @@ def test_a_release_is_installed_beside_the_last_switched_to_by_its_link_and_gone
         "said": "v1.1.0 runs; v1.0.0 is kept to go back to.",
     }
     assert host.place.current.resolve() == (releases / "v1.1.0").resolve()
-    assert sorted(each.name for each in releases.iterdir()) == ["v1.0.0", "v1.1.0"]
+    assert sorted(each.name for each in releases.iterdir()) == [updater.LOCK, "v1.0.0", "v1.1.0"]
     synced = (releases / "v1.1.0" / updater.ENVIRONMENT / "synced").read_text().split()
     assert synced == [
         *("sync", "--locked", "--no-default-groups", "--group", "control", "--compile-bytecode", "--managed-python"),
@@ -302,7 +311,7 @@ def test_a_release_is_installed_beside_the_last_switched_to_by_its_link_and_gone
     assert host.calls == [LISTING, LISTING, ("stop", *UNITS), ("start", *UNITS)]
 
     assert host.ask(request="update", version="v1.2.0")["ok"] is True
-    assert sorted(each.name for each in releases.iterdir()) == ["v1.0.0", "v1.2.0"]
+    assert sorted(each.name for each in releases.iterdir()) == [updater.LOCK, "v1.0.0", "v1.2.0"]
 
 
 def test_a_job_that_starts_a_crash_and_a_put_back_that_fails_each_leave_a_release_that_reads_its_store(
@@ -447,7 +456,7 @@ def test_a_release_its_tag_does_not_vouch_for_is_refused_and_nothing_is_switched
     answered = forge.host.ask(request="update", version="v1.1.0")
     assert answered["ok"] is False and said in str(answered["said"]), answered
     assert forge.host.place.current.resolve().name == "v1.0.0"
-    assert [each.name for each in forge.host.place.releases.iterdir()] == ["v1.0.0"]
+    assert sorted(each.name for each in forge.host.place.releases.iterdir()) == [updater.LOCK, "v1.0.0"]
 
 
 def test_an_older_release_not_kept_is_refused_before_anything_is_fetched(host: Host) -> None:
@@ -486,17 +495,32 @@ def test_a_running_job_refuses_a_request_unless_told_to_wait(host: Host, monkeyp
     assert host.ask(request="restart", wait=True)["said"] == STILL
 
 
-def test_a_second_request_while_one_is_under_way_is_refused(host: Host) -> None:
-    handle = os.open(host.place.releases, os.O_RDONLY)
+def test_a_second_request_while_one_is_under_way_is_refused_and_no_reader_of_the_folder_holds_one_off(
+    host: Host,
+) -> None:
+    """One request at a time by a flock on LOCK, a file of the releases' folder only root may open (0600, root's): held,
+    a request is refused; a lock on the folder itself, which any account that may read it can take (review 504's P2),
+    holds none back; a LOCK another may open, or a link, is refused."""
+    restarted = {"ok": True, "said": f"{names.SERVICE_UNIT} is restarted."}
+    folder = os.open(host.place.releases, os.O_RDONLY)
     try:
-        fcntl.flock(handle, fcntl.LOCK_EX)
-        assert host.ask(request="restart")["said"] == (
-            "Another request to the updater is under way: ask again when it has ended."
-        )
+        fcntl.flock(folder, fcntl.LOCK_SH)
+        assert host.ask(request="restart") == restarted
     finally:
-        os.close(handle)
-    assert host.ask(request="restart") == {"ok": True, "said": f"{names.SERVICE_UNIT} is restarted."}
+        os.close(folder)
     assert host.calls[-1] == ("restart", names.SERVICE_UNIT)
+    lock = host.place.releases / updater.LOCK
+    assert (lock.stat().st_uid, stat.S_IMODE(lock.stat().st_mode)) == (os.geteuid(), 0o600)
+    with updater._held(host.place):
+        busy = "Another request to the updater is under way: ask again when it has ended."
+        assert host.ask(request="restart")["said"] == busy
+    lock.chmod(0o640)
+    alone = f"{lock} is not root's alone, opened by no other: the updater uses nothing of it."
+    assert host.ask(request="restart")["said"] == alone
+    lock.unlink()
+    (host.root / "own").touch(mode=0o600)
+    lock.symlink_to(host.root / "own")
+    assert f"{lock} cannot be opened (" in str(host.ask(request="restart")["said"])
 
 
 @pytest.mark.parametrize(("mode", "owner"), [(0o664, 0), (0o646, 0), (0o644, 1)])
@@ -661,20 +685,35 @@ def _written(host: Host) -> dict[str, tuple[str, int, int, int, int]]:
     """Each file in the key files' folder: its text, owner, group, mode and inode."""
     found = {}
     for each in sorted(host.place.keys.iterdir()):
+        if each.name == updater.LOCK:
+            continue
         held = each.stat()
         found[each.name] = (each.read_text(), held.st_uid, held.st_gid, stat.S_IMODE(held.st_mode), held.st_ino)
     return found
 
 
-def test_the_key_files_are_written_root_s_from_the_service_s_lines_once_and_an_equal_file_is_left(host: Host) -> None:
-    """keyfiles writes each file whole beside it, root's, its account's group's and 0640 before one rename (sshd's
-    StrictModes, and never a temporary file's 0600); a file that holds its lines so already is not written again, and
-    the check read by its path leaves sys.path as it was."""
+def test_the_key_files_are_written_root_s_from_the_service_s_lines_once_and_an_equal_file_is_left(
+    host: Host, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """keyfiles writes each file whole beside it, the jump's first, root's, its account's group's and 0640 before one
+    rename (sshd's StrictModes, and never a temporary file's 0600), so a rewrite is a file of its own, never one written
+    in place; a file that holds its lines so already is not written again, and the check read by its path leaves
+    sys.path as it was."""
+    renamed: list[tuple[str, int, int, int]] = []
+    replace = os.replace
+
+    def spied(source: str, target: str, *, src_dir_fd: int | None = None, dst_dir_fd: int | None = None) -> None:
+        held = os.stat(source, dir_fd=src_dir_fd, follow_symlinks=False)
+        renamed.append((target, held.st_uid, held.st_gid, stat.S_IMODE(held.st_mode)))
+        replace(source, target, src_dir_fd=src_dir_fd, dst_dir_fd=dst_dir_fd)
+
+    monkeypatch.setattr(updater.os, "replace", spied)
     path = list(sys.path)
     said = host.ask(request="keyfiles", files=FILES)
-    assert said == {"ok": True, "said": f"Key files written: {BRIDGE}, {JUMP}.", "written": [BRIDGE, JUMP]}
+    assert said == {"ok": True, "said": f"Key files written: {JUMP}, {BRIDGE}.", "written": [JUMP, BRIDGE]}
     assert sys.path == path
     owned = (os.geteuid(), os.getegid(), 0o640)
+    assert renamed == [(Path(JUMP).name, *owned), (Path(BRIDGE).name, *owned)]
     made = _written(host)
     assert {name: held[:4] for name, held in made.items()} == {
         Path(each).name: (keyfiles.text(lines), *owned) for each, lines in FILES.items()
@@ -684,37 +723,154 @@ def test_the_key_files_are_written_root_s_from_the_service_s_lines_once_and_an_e
     assert _written(host) == made
     (host.place.keys / Path(JUMP).name).chmod(0o644)
     fewer = {**FILES, BRIDGE: FILES[BRIDGE][1:]}
-    assert host.ask(request="keyfiles", files=fewer)["written"] == [BRIDGE, JUMP]
+    assert host.ask(request="keyfiles", files=fewer)["written"] == [JUMP, BRIDGE]
     after = _written(host)
     assert after[Path(BRIDGE).name][0] == keyfiles.text(FILES[BRIDGE][1:])
     assert {name: held[1:4] for name, held in after.items()} == dict.fromkeys(made, owned)
+    assert all(after[name][4] != made[name][4] for name in made)
+
+
+def test_a_key_file_of_another_group_of_its_account_is_written_again(host: Host) -> None:
+    others = sorted(set(os.getgroups()) - {os.getegid()})
+    if not others:
+        pytest.skip("the account here has no second group: a lane's has")
+    other = dataclasses.replace(host.place, groups=dict.fromkeys(updater.KEY_FILES, others[0]))
+    assert updater.answer(_line(request="keyfiles", files=FILES), other)["written"] == [JUMP, BRIDGE]
+    assert host.ask(request="keyfiles", files=FILES)["written"] == [JUMP, BRIDGE]
+    assert {held[2] for held in _written(host).values()} == {os.getegid()}
+
+
+def test_a_write_that_fails_between_the_two_leaves_the_bridge_s_file_and_names_the_one_written(
+    host: Host, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review 504's P3: an editor revoked, the second write failing; the jump's file, whose line has no second gate, is
+    written first, and the answer names it."""
+    host.ask(request="keyfiles", files=FILES)
+    made = _written(host)
+    rewritten, tried = updater._rewritten, []
+
+    def failing(place: updater.Place, folder: int, path: str, body: bytes) -> bool:
+        tried.append(path)
+        if len(tried) == 2:
+            raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+        return rewritten(place, folder, path, body)
+
+    monkeypatch.setattr(updater, "_rewritten", failing)
+    revoked = {JUMP: [], BRIDGE: FILES[BRIDGE][:1]}
+    said = host.ask(request="keyfiles", files=revoked)
+    failed = f"[Errno {errno.ENOSPC}] {os.strerror(errno.ENOSPC)}"
+    assert said == {
+        "ok": False,
+        "said": f"The updater failed: {failed}. Key files written before it: {JUMP}.",
+        "written": [JUMP],
+    }
+    after = _written(host)
+    assert (after[Path(JUMP).name][0], after[Path(BRIDGE).name]) == ("", made[Path(BRIDGE).name])
 
 
 @pytest.mark.parametrize(
-    "bridge",
+    ("files", "bad"),
     [
-        pytest.param([FILES[JUMP][0]], id="the-jump-s-line-in-the-bridge-s-file"),
-        pytest.param([FILES[BRIDGE][0].replace("restrict,", "restrict,agent-forwarding,")], id="an-option-more"),
-        pytest.param([f"{FILES[BRIDGE][0]}\nhunter2"], id="a-second-line-in-one"),
+        pytest.param({JUMP: [], BRIDGE: [FILES[JUMP][0]]}, BRIDGE, id="the-jump-s-line-in-the-bridge-s-file"),
+        pytest.param(
+            {JUMP: [], BRIDGE: [FILES[BRIDGE][0].replace("restrict,", "restrict,agent-forwarding,")]},
+            BRIDGE,
+            id="an-option-more",
+        ),
+        pytest.param({JUMP: [], BRIDGE: [f"{FILES[BRIDGE][0]}\nhunter2"]}, BRIDGE, id="a-second-line-in-one"),
+        pytest.param({JUMP: [FILES[BRIDGE][0]], BRIDGE: FILES[BRIDGE][1:]}, JUMP, id="the-bridge-s-line-in-the-jump-s"),
     ],
 )
-def test_a_key_line_out_of_its_one_form_writes_neither_file(host: Host, bridge: list[str]) -> None:
+def test_a_key_line_out_of_its_one_form_writes_neither_file(host: Host, files: dict[str, list[str]], bad: str) -> None:
+    """A bad line in either file, the other's lines changed, is refused before either is written."""
     host.ask(request="keyfiles", files=FILES)
     made = _written(host)
-    said = host.ask(request="keyfiles", files={BRIDGE: bridge, JUMP: []})
-    assert said == {"ok": False, "said": f"A line for {BRIDGE} is not in its one form: nothing is written."}
+    said = host.ask(request="keyfiles", files=files)
+    assert said == {"ok": False, "said": f"A line for {bad} is not in its one form: nothing is written."}
     assert _written(host) == made
 
 
-def test_a_second_key_files_request_while_one_writes_is_said_and_an_update_under_way_holds_it_not(host: Host) -> None:
-    for folder, said in ((host.place.keys, WRITING), (host.place.releases, f"Key files written: {BRIDGE}, {JUMP}.")):
-        handle = os.open(folder, os.O_RDONLY)
-        try:
-            fcntl.flock(handle, fcntl.LOCK_EX)
-            assert host.ask(request="keyfiles", files=FILES)["said"] == said
-        finally:
-            os.close(handle)
-        assert len(_written(host)) == (2 if folder == host.place.releases else 0)
+def test_a_second_key_files_request_while_one_writes_is_said_and_neither_an_update_nor_a_reader_holds_it(
+    host: Host,
+) -> None:
+    """One write at a time by a flock on LOCK in the key files' folder, 0600 and root's: held, a request is said and
+    writes nothing; a lock on the folder itself, which any account that may read it can take (review 504's P2), and the
+    releases' lock of an update under way hold none back."""
+    folder = os.open(host.place.keys, os.O_RDONLY)
+    try:
+        fcntl.flock(folder, fcntl.LOCK_SH)
+        assert host.ask(request="keyfiles", files=FILES)["written"] == [JUMP, BRIDGE]
+    finally:
+        os.close(folder)
+    lock = (host.place.keys / updater.LOCK).stat()
+    assert (lock.st_uid, stat.S_IMODE(lock.st_mode)) == (os.geteuid(), 0o600)
+    made, fewer = _written(host), {**FILES, BRIDGE: FILES[BRIDGE][1:]}
+    with updater._locked(host.place, host.place.keys, "", ""):
+        assert host.ask(request="keyfiles", files=fewer)["said"] == WRITING
+    assert _written(host) == made
+    with updater._held(host.place):
+        assert host.ask(request="keyfiles", files=fewer)["written"] == [BRIDGE]
+
+
+@pytest.mark.parametrize(
+    ("part", "mode"),
+    [
+        ("", 0o777),
+        ("claude_vm", 0o775),
+        ("claude_vm/control", 0o757),
+        ("claude_vm/control/service", 0o777),
+        ("claude_vm/__init__.py", 0o664),
+        ("claude_vm/control/__init__.py", 0o646),
+        ("claude_vm/control/names.py", 0o664),
+        ("claude_vm/control/service/keyfiles.py", 0o666),
+    ],
+)
+def test_the_check_s_tree_another_may_write_is_refused_before_root_reads_it(host: Host, part: str, mode: int) -> None:
+    """Review 504's P1b: root reads the check only once each folder from its tree's top, four above it, down to its
+    own, and the check and each file it imports, are root's alone; refused otherwise, nothing written."""
+    where = Path(os.path.realpath(host.place.check)).parents[3] / part
+    where.chmod(mode)
+    said = host.ask(request="keyfiles", files=FILES)["said"]
+    alone = f"{where} is not root's alone, writable by no other: the updater uses nothing of it."
+    owned = f"{where} is not a file of the updater's own that no other may write: nothing is written."
+    assert said == (alone if where.is_dir() else owned)
+    assert _written(host) == {}
+
+
+def test_a_check_out_of_its_tree_is_refused(host: Host) -> None:
+    moved = host.root / "keyfiles.py"
+    shutil.copyfile(host.place.check, moved)
+    said = updater.answer(_line(request="keyfiles", files=FILES), dataclasses.replace(host.place, check=moved))
+    assert said["said"] == f"{moved} is not {updater.CHECK_IN_TREE} in a tree of its own: nothing is written."
+
+
+def test_the_check_is_read_from_its_source_alone_and_no_bytecode_beside_it_is_run_or_written(
+    host: Host, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review 504's P1c and P1a: a .pyc planted beside the unchanged check, at its source's time and size, which passes
+    any line and is run by a plain import, is not run by root's read: a line out of form is refused. The read writes
+    no bytecode, nor tries to, and puts both settings back."""
+    check = Path(os.path.realpath(host.place.check))
+    passing = compile(f"{check.read_text()}\ncheck = lambda path, line: True\n", str(check), "exec")
+    source = check.stat()
+    cached = Path(importlib.util.cache_from_source(str(check)))
+    cached.parent.mkdir(parents=True)
+    header = struct.pack("<III", 0, int(source.st_mtime) & 0xFFFFFFFF, source.st_size & 0xFFFFFFFF)
+    cached.write_bytes(importlib.util.MAGIC_NUMBER + header + marshal.dumps(passing))
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    spec = importlib.util.spec_from_file_location("planted", check)
+    assert spec is not None and spec.loader is not None
+    planted = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(planted)
+    assert planted.check(BRIDGE, "hunter2") is True
+    tried: list[str] = []
+    loader = importlib.machinery.SourceFileLoader
+    monkeypatch.setattr(loader, "set_data", lambda _, path, data, **__: tried.append(path))
+    settings = (sys.dont_write_bytecode, sys.pycache_prefix)
+    said = host.ask(request="keyfiles", files={JUMP: [], BRIDGE: ["hunter2"]})
+    assert said == {"ok": False, "said": f"A line for {BRIDGE} is not in its one form: nothing is written."}
+    assert (tried, (sys.dont_write_bytecode, sys.pycache_prefix)) == ([], settings)
+    assert sorted(check.parents[3].rglob("*.pyc")) == [cached]
 
 
 def test_key_files_are_refused_where_an_account_is_missing_or_another_may_write_their_folder(host: Host) -> None:
@@ -789,7 +945,7 @@ ONE_FORM = "A request is one JSON object on one line, with no member twice."
 NAMED = "update names a release by its tag: three numbers joined by dots, with or without a v first."
 LONG = b'{"request": "update", "version": "' + b"9" * 5000 + b'"}\n'
 NAMES_ONE = "A request names one of update, reboot, restart, report, keyfiles."
-KEYS_FORM = f"keyfiles takes files: a list of lines for each of {BRIDGE} and {JUMP}, no other."
+KEYS_FORM = f"keyfiles takes files: a list of lines for each of {JUMP} and {BRIDGE}, no other."
 LONGEST = _line(request="keyfiles", files={BRIDGE: ["9" * updater.KEYS_LINE], JUMP: []})
 
 
@@ -860,11 +1016,14 @@ updater = importlib.util.module_from_spec(spec)
 sys.modules["updater"] = updater
 spec.loader.exec_module(updater)
 updater.peer(0, pwd.getpwuid(os.getuid()).pw_name)
-releases, current, keys = (updater.Path(each) for each in sys.argv[2:5])
+releases, current, keys, check = (updater.Path(each) for each in sys.argv[2:6])
 place = updater.Place(releases=releases, current=current, systemctl=lambda *_: (0, ""), nft="/usr/bin/false",
-                      needrestart="/usr/bin/false", firewall=updater.Path(sys.argv[1]), keys=keys,
+                      needrestart="/usr/bin/false", firewall=updater.Path(sys.argv[1]), keys=keys, check=check,
                       groups=dict.fromkeys(updater.KEY_FILES, os.getegid()))
-print(json.dumps(updater.answer(sys.stdin.buffer.readline(), place)))
+said = updater.answer(sys.stdin.buffer.readline(), place)
+tree = os.path.realpath(sys.argv[6])
+files = [getattr(each, "__file__", None) or "" for each in list(sys.modules.values())]
+print(json.dumps([said, sorted(os.path.relpath(each, tree) for each in files if each.startswith(tree + os.sep))]))
 """
 
 
@@ -872,14 +1031,18 @@ print(json.dumps(updater.answer(sys.stdin.buffer.readline(), place)))
 @pytest.mark.parametrize("request_", ["report", "keyfiles"])
 def test_the_updater_answers_a_request_on_the_distribution_s_python(host: Host, request_: str) -> None:
     """The updater loaded by its path on the system's own python3 -I -S, the peer's account the test's own: a report,
-    and the key files written with their check read by its path, each read from the connection and answered."""
+    and the key files written with their check read by its path, each read from the connection and answered; of the
+    check's tree the read loads the three files it held besides the check, and writes no bytecode there (review 504's
+    P1a)."""
     host.made("v2.0.0", host.root / "store.sqlite", 1)
     updater.switch(host.place, "v2.0.0")
     python = shutil.which("python3", path="/usr/bin") or sys.executable
     ours, theirs = socket.socketpair()
     with ours, theirs:
         ours.sendall(_line(request="report") if request_ == "report" else _line(request="keyfiles", files=FILES))
-        places = [str(host.place.releases), str(host.place.current), str(host.place.keys)]
+        tree = host.root / "tree"
+        places = [str(each) for each in (host.place.releases, host.place.current, host.place.keys, host.place.check)]
+        places.append(str(tree))
         argv = [python, "-I", "-S", "-c", READS_A_REQUEST, str(UPDATER), *places]
         done = subprocess.run(argv, stdin=theirs, capture_output=True, timeout=60, check=False)
     assert (done.returncode, done.stderr) == (0, b"")
@@ -893,8 +1056,10 @@ def test_the_updater_answers_a_request_on_the_distribution_s_python(host: Host, 
         "firewall": False,
         "restart": [],
     }
-    keys = {"ok": True, "said": f"Key files written: {BRIDGE}, {JUMP}.", "written": [BRIDGE, JUMP]}
-    assert json.loads(done.stdout) == (reported if request_ == "report" else keys)
+    keys = {"ok": True, "said": f"Key files written: {JUMP}, {BRIDGE}.", "written": [JUMP, BRIDGE]}
+    loaded = ["claude_vm/__init__.py", "claude_vm/control/__init__.py", "claude_vm/control/names.py"]
+    assert json.loads(done.stdout) == ([reported, []] if request_ == "report" else [keys, loaded])
+    assert list(tree.rglob("__pycache__")) == []
 
 
 def test_the_peer_is_held_by_its_uid() -> None:
@@ -1040,7 +1205,7 @@ def test_the_weekly_patch_takes_the_newest_signed_downloads_file_and_writes_no_l
     assert (plain, words[:4]) == ("python upgrade 3.14", ["python", "upgrade", "3.14", "--python-downloads-json-url"])
     assert Path(words[4]).parent.name.startswith(".python-20261211.")
     assert (said / "listed").read_bytes() == LISTED
-    assert [each.name for each in host.place.releases.iterdir()] == ["v1.0.0"]
+    assert sorted(each.name for each in host.place.releases.iterdir()) == [updater.LOCK, "v1.0.0"]
 
 
 def test_a_stale_patch_tag_stops_no_patch_the_release_s_uv_knows(forge: Forge) -> None:
@@ -1083,7 +1248,7 @@ def test_a_downloads_file_its_tag_does_not_vouch_for_or_a_job_that_runs_patches_
     assert {call[0] for call in host.calls} == {"list-units"}
     assert (said / "patched").read_text().splitlines() == ["python upgrade 3.14"] * 3
     assert not (said / "listed").exists()
-    assert [each.name for each in host.place.releases.iterdir()] == ["v1.0.0"]
+    assert sorted(each.name for each in host.place.releases.iterdir()) == [updater.LOCK, "v1.0.0"]
 
 
 @pytest.mark.parametrize(

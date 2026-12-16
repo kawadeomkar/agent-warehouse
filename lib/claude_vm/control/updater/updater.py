@@ -2,7 +2,7 @@
 systemd hands it from names.UPDATER_SOCKET asks root for one of five things, update to a release, reboot, restart the
 service, report, or write the key files sshd reads, and one JSON line answers; run with PATCH, it patches the release's
 Python. Run as `python3 -I -S` by the distribution's interpreter, it imports the standard library alone and reads
-names.py and the key files' check by their paths."""
+names.py by its path; for the key files, their check by its path, which imports claude_vm from the tree above it."""
 
 from __future__ import annotations
 
@@ -31,19 +31,23 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
 CONTROL = Path(__file__).resolve().parent.parent
+NO_CACHE = f"{os.devnull}/pycache"
 
 
 def _read(path: Path, name: str) -> ModuleType:
-    """The module at path, read by its path as no package's module, sys.path left as it was."""
-    spec = importlib.util.spec_from_file_location(name, path)
-    if spec is None or spec.loader is None:
-        raise ImportError(f"{path} is no module")
-    module = importlib.util.module_from_spec(spec)
-    held = list(sys.path)
+    """The module at path, read by its path as no package's module from source alone, with what it imports: no
+    bytecode read or written (sys.pycache_prefix at NO_CACHE, which cannot exist), sys.path and both settings put
+    back."""
+    held = (list(sys.path), sys.dont_write_bytecode, sys.pycache_prefix)
+    sys.dont_write_bytecode, sys.pycache_prefix = True, NO_CACHE
     try:
+        spec = importlib.util.spec_from_file_location(name, path)
+        if spec is None or spec.loader is None:
+            raise ImportError(f"{path} is no module")
+        module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
     finally:
-        sys.path[:] = held
+        sys.path[:], sys.dont_write_bytecode, sys.pycache_prefix = held
     return module
 
 
@@ -57,9 +61,12 @@ REQUESTS = ("update", "reboot", "restart", "report", KEYS)
 TAKES = {"update": ("version", "wait"), "reboot": ("wait",), "restart": ("wait",), "report": (), KEYS: ("files",)}
 LINE = 4096
 KEYS_LINE = 1 << 20
-KEY_FILES = {names.AUTHORIZED_KEYS: names.BRIDGE, names.JUMP_AUTHORIZED_KEYS: names.JUMP}
+KEY_FILES = {names.JUMP_AUTHORIZED_KEYS: names.JUMP, names.AUTHORIZED_KEYS: names.BRIDGE}
 KEY_MODE = 0o640
 CHECK = CONTROL / "service/keyfiles.py"
+CHECK_IN_TREE = Path("claude_vm/control/service/keyfiles.py")
+CHECK_IMPORTS = ("claude_vm/__init__.py", "claude_vm/control/__init__.py", "claude_vm/control/names.py")
+LOCK = ".updater.lock"
 RECORD = "release.json"
 ENVIRONMENT = ".venv"
 UV = ".uv"
@@ -479,31 +486,52 @@ def _uv(place: Place) -> dict[str, str]:
 def _held(place: Place) -> contextlib.AbstractContextManager[int]:
     """The releases' folder locked for one request at a time; Refused where another holds it."""
     busy = "Another request to the updater is under way: ask again when it has ended."
-    return _locked(place.releases, "no release is installed", busy)
+    return _locked(place, place.releases, "no release is installed", busy)
 
 
 @contextlib.contextmanager
-def _locked(folder: Path, gone: str, busy: str) -> Generator[int]:
-    """folder's descriptor, the folder locked for one request at a time; Refused, saying gone or busy, where it cannot
-    be opened or another request holds it."""
+def _locked(place: Place, folder: Path, gone: str, busy: str) -> Generator[int]:
+    """folder's descriptor, held for one request at a time by a flock on its LOCK, a file only place.owner may open;
+    Refused, saying gone or busy, where either cannot be opened, LOCK is not so, or another request holds it."""
     try:
-        handle = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
+        handle = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
     except OSError as error:
         raise Refused(f"{folder} cannot be opened ({error.strerror}): {gone}.") from None
     try:
+        lock = _lock(place, handle, folder / LOCK, gone)
         try:
-            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            raise Refused(busy) from None
-        yield handle
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise Refused(busy) from None
+            yield handle
+        finally:
+            os.close(lock)
     finally:
         os.close(handle)
 
 
+def _lock(place: Place, folder: int, path: Path, gone: str) -> int:
+    """A descriptor of path, LOCK in folder, made 0600 where it is missing; Refused, saying gone, where it cannot be
+    opened or is not a file of place.owner's that no other may open."""
+    try:
+        lock = os.open(
+            path.name, os.O_RDONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, 0o600, dir_fd=folder
+        )
+    except OSError as error:
+        raise Refused(f"{path} cannot be opened ({error.strerror}): {gone}.") from None
+    found = os.fstat(lock)
+    if not stat.S_ISREG(found.st_mode) or found.st_uid != place.owner or found.st_mode & 0o077:
+        os.close(lock)
+        raise Refused(f"{path} is not root's alone, opened by no other: the updater uses nothing of it.")
+    return lock
+
+
 def keys(place: Place, files: dict[str, list[str]]) -> dict[str, Any]:
     """Each key file whose text is not files' lines, or which is not root's, its account's group's and KEY_MODE,
-    written whole by one rename, once every line passes the check read from place.check; Refused, nothing written,
-    where a line does not, the folder or an account is not as sshd needs, or another request writes them."""
+    written whole by one rename, the jump's first, once every line passes the check read from place.check; Refused,
+    nothing written, where a line does not, the check's tree, the folder or an account is not as it must be, or another
+    request writes them; not ok, naming the files written, where a write fails."""
     check = _checks(place)
     for path in KEY_FILES:
         if not all(check.check(path, line) for line in files[path]):
@@ -513,19 +541,39 @@ def keys(place: Place, files: dict[str, list[str]]) -> dict[str, Any]:
             raise Refused(f"There is no account {account} to read {path}: nothing is written.")
     _alone(place, place.keys)
     busy = "Another request writes the key files: ask again when it has ended."
-    with _locked(place.keys, "no key file is written", busy) as folder:
-        written = _each(place, folder, files, check.text)
+    written: list[str] = []
+    with _locked(place, place.keys, "no key file is written", busy) as folder:
+        try:
+            _each(place, folder, files, check.text, written)
+        except OSError as error:
+            before = ", ".join(written) or "none"
+            said = f"The updater failed: {_plain(str(error))}. Key files written before it: {before}."
+            return {"ok": False, "said": said, "written": written}
     said = ", ".join(written) or "none, each as asked"
     return {"ok": True, "said": f"Key files written: {said}.", "written": written}
 
 
-def _each(place: Place, folder: int, files: dict[str, list[str]], text: Callable[[list[str]], str]) -> list[str]:
-    return [path for path in KEY_FILES if _rewritten(place, folder, path, text(files[path]).encode())]
+def _each(
+    place: Place, folder: int, files: dict[str, list[str]], text: Callable[[list[str]], str], written: list[str]
+) -> None:
+    for path in KEY_FILES:
+        if _rewritten(place, folder, path, text(files[path]).encode()):
+            written.append(path)
 
 
 def _checks(place: Place) -> ModuleType:
+    """The check's module, read from its real path once its tree, each folder from the one four above it down and each
+    file it imports, is root's alone; Refused, nothing written, otherwise or where it cannot be read."""
+    real = Path(os.path.realpath(place.check))
+    tree = real.parents[len(CHECK_IN_TREE.parts) - 1] if len(real.parts) > len(CHECK_IN_TREE.parts) else real
+    if tree / CHECK_IN_TREE != real:
+        raise Refused(f"{place.check} is not {CHECK_IN_TREE} in a tree of its own: nothing is written.")
+    for folder in reversed(CHECK_IN_TREE.parents):
+        _alone(place, tree / folder)
+    for each in (*CHECK_IMPORTS, CHECK_IN_TREE):
+        _file(place, tree / each, "nothing is written")
     try:
-        return _read(place.check, "updater_keyfiles")
+        return _read(real, "updater_keyfiles")
     except (OSError, ImportError, SyntaxError):
         raise Refused(f"{place.check} cannot be read as the key files' check: nothing is written.") from None
 
@@ -641,7 +689,7 @@ def update(place: Place, version: str, wait: bool = False) -> str:
     if before == version:
         return f"{version} runs."
     for each in _listed(place.releases):
-        if each.name not in (version, before):
+        if each.name not in (version, before, LOCK):
             _removed(each)
     return f"{version} runs; {before} is kept to go back to."
 
@@ -739,7 +787,7 @@ def verified(place: Place, tree: Path, tag: str) -> None:
     """Nothing where tree's annotated tag `tag` carries that name in its own object and an SSH signature by a key the
     signers file allows under git's namespace, by `git verify-tag`; Refused otherwise, or where the file is not root's
     alone. The refusals of the base's check (lib/claude_vm/cli/release.py)."""
-    _signers(place, place.signers)
+    _file(place, place.signers, "no release is checked")
     ref = f"refs/tags/{tag}"
     status, payload, err = _call(_git(place.signers, "cat-file", "tag", ref), tree)
     if status != 0:
@@ -756,13 +804,15 @@ def verified(place: Place, tree: Path, tag: str) -> None:
         raise Refused(f"The tag {tag} is a signed tag named {signed}: a release is checked by its name.")
 
 
-def _signers(place: Place, path: Path) -> None:
+def _file(place: Place, path: Path, nothing: str) -> None:
+    """Nothing where path is a file, no link, place.owner's and writable by no group or other; Refused, saying nothing,
+    otherwise."""
     try:
         found = os.lstat(path)
     except OSError as error:
-        raise Refused(f"{path} cannot be read ({error.strerror}): no release can be checked.") from None
+        raise Refused(f"{path} cannot be read ({error.strerror}): {nothing}.") from None
     if not stat.S_ISREG(found.st_mode) or found.st_uid != place.owner or found.st_mode & 0o022:
-        raise Refused(f"{path} is not a file of the updater's own that no other may write: no release is checked.")
+        raise Refused(f"{path} is not a file of the updater's own that no other may write: {nothing}.")
 
 
 def _alone(place: Place, path: Path, link: bool = False) -> None:

@@ -1395,7 +1395,7 @@ def test_the_scan_sees_a_flock_and_the_locks_folder(source, found) -> None:
 
 
 # The updater, root's program apart on a control VM, which imports nothing of the engine: one request at a time, by a
-# flock on the releases' folder, and one write of the key files, by a flock on theirs
+# flock on a file of the releases' folder only root may open, and one write of the key files, by one in theirs
 # (tests/unit/test_control_updater.py).
 UPDATER = "lib/claude_vm/control/updater/updater.py"
 KEY_LINES = "lib/claude_vm/guest/helper/keylines.py"

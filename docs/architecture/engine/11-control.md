@@ -545,7 +545,7 @@ service's account (`SO_PEERCRED`). From that connection it reads one JSON line, 
 by its tag, `reboot`, `restart` of the service, `report`, and `keyfiles`, below), and answers one, its refusals in words of
 its own that never copy the request. It runs on the distribution's `python3 -I -S`, never a release's environment, so a broken release
 cannot break the program that replaces it: it imports the standard library alone and reads `names.py` by its path, in
-the folder above its own. A release is checked as the base's `install` checks one ([§16.3](3-cli.md)): a fresh clone of
+the folder above its own; for `keyfiles` alone, through its check, also the package `claude_vm` (below). A release is checked as the base's `install` checks one ([§16.3](3-cli.md)): a fresh clone of
 the tag with no hook run and nothing checked out, its HEAD the tag's commit, and the tag an annotated one with an SSH
 signature, by a key the root-owned signers file (`names.SIGNERS`, the updater's own and writable by no other) allows
 under git's namespace, under the name it was signed with, since `git verify-tag` alone passes an older signed tag under
@@ -558,7 +558,7 @@ Pythons' folder and uv's cache (`names.UV_CACHE`) must each be root's alone, wri
 used. The release's record, release.json, is written last, so a folder with no record is no release. The link
 `names.CURRENT` is switched by one rename and the service restarted. A request waits, or is refused, while an instance
 of `names.JOB_UNIT` is in any state but inactive or failed, asked again before the switch, and one request runs at a
-time (a lock on the releases' folder). A version older than the one that runs is taken only where it is the release
+time (a lock in the releases' folder). A version older than the one that runs is taken only where it is the release
 kept: two are kept, the one that runs and the one before. Going back to it, where the store has since moved to a format
 that release does not read, stops the service and both its sockets in one call, puts back the store's copy at that
 format, which the store made before it migrated, switches, then starts them again. Each step leaves a release on a
@@ -579,12 +579,19 @@ role installs them, run by the updater after the switch once L17 wires that call
 the bridge's and the jump's key files, both and no other path, in one line of a mebibyte at most where the other four
 take 4096 bytes. Every line is held to its one form by `check` of `lib/claude_vm/control/service/keyfiles.py`, read by
 its path from the folder above the updater's as `names.py` is, and for this request alone, so a check that cannot be
-read stops no update; one line out of form refuses the whole, nothing written. Each file whose text, owner, group or
-mode differs is then made beside it, in a folder root's alone, root's, the group of the account that logs in with it
-(the bridge's, the jump's) and 0640, set before one rename and never a temporary file's 0600; a file already so is
-left. One write of the key files runs at a time, by a lock on their folder, never the releases': a second request at
-once is refused, never run twice, and an update under way holds no revoke's rewrite back
-(`tests/unit/test_control_updater.py`).
+read stops no update. The check imports `claude_vm`, `claude_vm.control` and their `names.py` by `sys.path`, from the
+tree four folders above its own real path, so the installed tree is `claude_vm/control/` with `names.py`, `updater/`,
+`service/` and both `__init__.py` files: root reads it only once each folder from that tree's top down to the check's,
+and the check and the three files it imports, are root's alone, writable by no other, and then reads their source
+alone, as it reads `names.py`: no bytecode is read or written (`sys.pycache_prefix` at a path that cannot exist). One
+line out of form refuses the whole, nothing written. Each file whose text, owner, group or mode differs is then made
+beside it, the jump's first, in a folder root's alone, root's, the group of the account that logs in with it (the
+bridge's, the jump's) and 0640, set before one rename and never a temporary file's 0600; a file already so is left. A
+write that fails between the two leaves the bridge's file old, never the jump's, whose line has no second gate (admission
+refuses a revoked device's attach), and the answer names the files written. One write of the key files runs at a time, by a lock in their folder, never the
+releases': a second request at once is refused, never run twice, and an update under way holds no revoke's rewrite
+back. Each lock is a file of its folder that only root may open (0600, root's), never the folder itself, which any
+account that may read it could lock (`tests/unit/test_control_updater.py`).
 
 The controller's upkeep is `lib/claude_vm/control/upkeep.py`, the text of each file the controller's role writes for it,
 and the updater's `patch`. **The interpreter** is patched by a weekly timer (`names.PATCH_TIMER`, randomised by six
