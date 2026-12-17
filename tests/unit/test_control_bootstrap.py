@@ -9,7 +9,8 @@ login, its refusal, the yes, the template and the record before the clone, and a
 against a stand-in ssh: a checkout refused first, the one ssh call's options, what it sends and the answer said, a
 refusal said as what was made stays and a busy updater and a lost answer as what a run again goes on from, and the
 stub the control VM runs as root, its folder gone however it ends. And review 560's: step 4 after the login is closed,
-by the route's words (routes.way), and a release of a repository the control VM cannot clone refused first."""
+by the route's words (routes.way), and a release of a repository the control VM cannot clone refused first. And review
+563's: the route settled before the yes, its words on step 4's line, which takes ssh_executable and names its port."""
 
 from __future__ import annotations
 
@@ -61,6 +62,8 @@ STAND_IN = (
     "import json, sys\n"
     "from pathlib import Path\n"
     "here = Path(__file__).parent\n"
+    "if sys.argv[1:2] == ['-G']:\n"
+    "    sys.exit(0)\n"
     "(here / 'argv.json').write_text(json.dumps(sys.argv[1:]))\n"
     "(here / 'stdin').write_bytes(sys.stdin.buffer.read())\n"
     "answer = json.loads((here / 'answer').read_text())\n"
@@ -704,15 +707,32 @@ def _control(
 def test_control_asks_the_yes_after_the_login_and_files_the_vmid_before_the_clone(
     host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
 ) -> None:
-    """A no makes and files nothing; a yes files the VMID and the plan before the clone's call, makes the control VM,
-    and its last line runs it again with every option given."""
+    """The route settled before the yes; a no makes and files nothing; a yes files the VMID and the plan before the
+    clone's call, makes the control VM, installs over the route's words once the login is closed, and its last line runs
+    it again with every option given."""
     base, _ = host
     login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD)}
     given = {"address": "192.0.2.30/24", "gateway": "192.0.2.1", "nameserver": "192.0.2.53", "name": "control-asked"}
+    order: list[object] = []
+    closing, own = access.Administrator.close, routes.Way(("-o", "ProxyJump=jump.invalid"), own=True)
+
+    def close(admin) -> None:
+        order.append("closed")
+        closing(admin)
+
+    async def way(run, name, fields, values, environ, home, machine) -> routes.Way:
+        order.append((name, fields, values, machine))
+        return own
+
+    monkeypatch.setattr(access.Administrator, "close", close)
+    monkeypatch.setattr(routes, "way", way)
     status, asked = _control(
         host, pki, tmp_path / "no", monkeypatch, {**login, "(yes/no)": "no"}, engine_guard, **given, no_tpm=True
     )
     assert (status, capsys.readouterr().err.strip()) == (1, control.LEFT)
+    # The route is settled before the yes, as a run settles it before anything else (review 563's L3).
+    machine = ("the control VM control-asked", "192.0.2.30", names.BOOTSTRAP, control.SSH, control.PORT)
+    assert order == [("pve", FIELDS, VALUES, machine), "closed"]
     folder = tmp_path / "no" / "state" / "controller"
     assert asked[-1].startswith("control makes the control VM control-asked, VMID ") and len(asked) == 3
     assert not (folder / control.RECORD).exists() and not (folder / control.KEY).exists()
@@ -724,32 +744,21 @@ def test_control_asks_the_yes_after_the_login_and_files_the_vmid_before_the_clon
         return cloned(admin, node, source, newid, name, mark)
 
     monkeypatch.setattr(outside, "clone", clone)
-    order: list[object] = []
-    closing, settling = access.Administrator.close, routes.way
-
-    def close(admin) -> None:
-        order.append("closed")
-        closing(admin)
-
-    async def way(run, name, fields, values, environ, home, machine) -> routes.Way:
-        order.append((name, fields, values, machine))
-        return await settling(run, name, fields, values, environ, home, machine)
-
-    monkeypatch.setattr(access.Administrator, "close", close)
-    monkeypatch.setattr(routes, "way", way)
+    order.clear()
     status, asked = _control(
         host, pki, tmp_path / "yes", monkeypatch, {**login, "(yes/no)": "yes"}, engine_guard, **given, no_tpm=True
     )
-    # Step 4 runs once the administrator's login is closed, by the route its VMs are reached by (review 560's L3, H1).
-    machine = ("the control VM control-asked", "192.0.2.30", names.BOOTSTRAP, control.SSH)
-    assert order[-2:] == ["closed", ("pve", FIELDS, VALUES, machine)]
+    assert order == [("pve", FIELDS, VALUES, machine), "closed"]
     out = capsys.readouterr().out.strip().splitlines()[-1]
     assert status == 0 and [each["address"] for each in seen] == ["192.0.2.30/24"]
     vmid = seen[0]["vmid"]
     assert out.startswith(f"The control VM control-asked (VMID {vmid}) runs at 192.0.2.30")
     assert f"{INSTALLED['said']} The hand-over is not built yet (card L18c)" in out
+    # Step 4's ssh, once the login is closed, takes the words way gave, a jump of the person's own read with their
+    # configuration (review 563's M1).
     sent = json.loads((tmp_path / "yes" / "ssh" / "argv.json").read_text())
-    assert sent[-2:] == [f"{names.BOOTSTRAP}@192.0.2.30", shlex.join([*control.SUDO, control.STUB])]
+    stub = shlex.join([*control.SUDO, control.STUB])
+    assert sent[-6:] == [*own.words, "-p", "22", f"{names.BOOTSTRAP}@192.0.2.30", stub] and "-F" not in sent
     assert PASSWORD not in (tmp_path / "yes" / "ssh" / "stdin").read_text()
     assert out.endswith(
         "aw control --address 192.0.2.30/24 --gateway 192.0.2.1 --nameserver 192.0.2.53 --name control-asked --no-tpm"
@@ -757,7 +766,7 @@ def test_control_asks_the_yes_after_the_login_and_files_the_vmid_before_the_clon
     assert "tpmstate0" not in _config(base, vmid) and _config(base, vmid)["nameserver"] == "192.0.2.53"
 
 
-def test_a_login_proxmox_refuses_another_plan_and_a_privilege_lacking_are_said_and_nothing_is_asked_after(
+def test_a_refused_login_another_plan_a_privilege_lacking_and_an_unusable_route_are_said_and_nothing_is_asked_after(
     host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
 ) -> None:
     given = {"address": "192.0.2.40/24", "gateway": "192.0.2.1", "name": "control-said"}
@@ -780,6 +789,20 @@ def test_a_login_proxmox_refuses_another_plan_and_a_privilege_lacking_are_said_a
     assert (
         status == 1 and err.startswith(f"error: the administrator {ADMIN} lacks VM.PowerMgmt on /") and len(asked) == 2
     )
+    # A route that cannot be used, a host that refuses to forward, is the route's sentence before the yes (review 563's
+    # M2 and L3), never step 4's lost answer.
+    monkeypatch.setattr(control, "lacking", lambda _admin: [])
+    refused = "error: pve (root@127.0.0.1) refused to forward to the control VM control-said at 192.0.2.40."
+
+    async def unusable(*_args) -> routes.Way:
+        raise routes.Unusable(refused)
+
+    monkeypatch.setattr(routes, "way", unusable)
+    status, asked = _control(host, pki, tmp_path / "unrouted", monkeypatch, right, engine_guard, **given)
+    err = capsys.readouterr().err.strip()
+    why = "pve (root@127.0.0.1) refused to forward to the control VM control-said at 192.0.2.40"
+    assert (status, err, len(asked)) == (1, control.UNSETTLED.format(why=why), 2)
+    assert not (tmp_path / "unrouted" / "state" / "controller" / control.RECORD).exists()
 
 
 def test_a_run_again_after_the_clone_s_answer_was_lost_goes_on_from_its_clone(
@@ -818,6 +841,28 @@ def test_a_run_again_after_the_clone_s_answer_was_lost_goes_on_from_its_clone(
     assert [entry["vmid"] for entry in named] == [kept["vmid"]]
     assert outside.marked(_config(base, kept["vmid"])["description"], kept["mark"])
     capsys.readouterr()
+
+
+def test_a_hop_gone_after_the_wait_is_said_before_step_4_s_ssh_and_what_was_made_stays(
+    host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
+) -> None:
+    # The hop made sure of again before step 4, as a run does after a wait (review 563's L3).
+    class Gone(routes.Way):
+        async def ready(self) -> str:
+            return "ssh could not log in to the hop"
+
+    async def way(*_args) -> routes.Way:
+        return Gone(("-o", "ProxyCommand=ssh -W %h:%p hop.invalid"))
+
+    monkeypatch.setattr(routes, "way", way)
+    login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes"}
+    status, _ = _control(
+        host, pki, tmp_path, monkeypatch, login, engine_guard, address="192.0.2.63/24", gateway="192.0.2.1"
+    )
+    why = "ssh could not log in to the hop, so the control VM was not reached"
+    assert (status, capsys.readouterr().err.strip()) == (control.EXITS["failed"], control.UNREACHED.format(why=why))
+    assert (tmp_path / "state" / "controller" / control.RECORD).exists()
+    assert not (tmp_path / "ssh" / "argv.json").exists()
 
 
 def test_a_state_folder_that_cannot_be_written_is_said_and_no_traceback(
@@ -899,8 +944,8 @@ def test_step_4_runs_the_stub_as_root_over_the_bootstrap_key_and_the_pinned_host
     try:
         assert installed(INSTALLED) == INSTALLED["said"]
         words = json.loads((tmp_path / "ssh" / "argv.json").read_text())
-        options = dict(each.split("=", 1) for each in words[4:-2:2])
-        assert words[:4] == ["-F", "none", "-T", "-o"] and set(words[3:-2:2]) == {"-o"}
+        options = dict(each.split("=", 1) for each in words[4:-4:2])
+        assert words[:4] == ["-F", "none", "-T", "-o"] and set(words[3:-4:2]) == {"-o"}
         assert {key: options[key] for key in ("BatchMode", "IdentitiesOnly", "IdentityAgent", "ControlPath")} == {
             "BatchMode": "yes",
             "IdentitiesOnly": "yes",
@@ -915,7 +960,7 @@ def test_step_4_runs_the_stub_as_root_over_the_bootstrap_key_and_the_pinned_host
             "no",
             "yes",
         )
-        assert words[-2:] == [f"{names.BOOTSTRAP}@192.0.2.70", shlex.join([*control.SUDO, control.STUB])]
+        assert words[-4:] == ["-p", "22", f"{names.BOOTSTRAP}@192.0.2.70", shlex.join([*control.SUDO, control.STUB])]
         sent = json.loads((tmp_path / "ssh" / "stdin").read_text())
         assert sent["files"] == {name: (REPO / "lib" / "claude_vm" / name).read_text() for name in control.SENT}
         assert sent["request"] == {
@@ -952,10 +997,12 @@ def test_step_4_s_ssh_takes_the_route_s_words_after_its_own_and_the_person_s_con
     their ssh configuration read for it (routes.way): each after the bootstrap key, the pin and no forwarding, which ssh
     takes first (review 560's H1)."""
     words = ("-o", "ProxyJump=jump.invalid") if own else ("-o", "ProxyCommand=ssh -W %h:%p root@192.0.2.1")
-    plain, routed = control.argv(tmp_path, "192.0.2.70"), control.argv(tmp_path, "192.0.2.70", routes.Way(words, own))
-    assert plain[1:3] == ["-F", "none"]
-    kept = [plain[0], *plain[3:]] if own else plain
-    assert routed == [*kept[:-2], *words, *kept[-2:]]
+    plain = control.argv(tmp_path, "192.0.2.70")
+    routed = control.argv(tmp_path, "192.0.2.70", routes.Way(words, own), "/opt/ssh/bin/ssh")
+    assert plain[:3] == [control.SSH, "-F", "none"] and plain[-4:-2] == ["-p", "22"]
+    kept = plain[3:] if own else plain[1:]
+    # The ssh_executable a run takes, and its port named, as every other connection to a VM (review 563's L2).
+    assert routed == ["/opt/ssh/bin/ssh", *kept[:-4], *words, *kept[-4:]]
 
 
 def test_the_stub_writes_what_it_is_sent_runs_the_updater_it_was_sent_on_the_request_and_leaves_nothing(
@@ -978,7 +1025,7 @@ def test_the_stub_writes_what_it_is_sent_runs_the_updater_it_was_sent_on_the_req
         [sys.executable, "-I", "-S", "-c", control.STUB],
         input=json.dumps({**given, "request": request}).encode(),
         capture_output=True,
-        env={"PATH": "/usr/bin:/bin", "TMPDIR": str(tmp_path / "tmp")},
+        env={"PATH": "/usr/bin:/bin", "TMPDIR": str(tmp_path / "tmp"), "GIT_CONFIG_NOSYSTEM": "1"},
         timeout=60,
         check=False,
     )
@@ -995,7 +1042,7 @@ def test_the_stub_writes_what_it_is_sent_runs_the_updater_it_was_sent_on_the_req
         [sys.executable, "-I", "-S", "-c", control.STUB],
         input=json.dumps(given).encode(),
         capture_output=True,
-        env={"PATH": "/usr/bin:/bin", "TMPDIR": str(tmp_path / "tmp")},
+        env={"PATH": "/usr/bin:/bin", "TMPDIR": str(tmp_path / "tmp"), "GIT_CONFIG_NOSYSTEM": "1"},
         timeout=60,
         check=False,
     )

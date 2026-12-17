@@ -76,6 +76,7 @@ HANDED: Final = (
     " is not built yet (card L18c); once it is, control goes on from all of this: {line}"
 )
 SSH: Final = "ssh"
+PORT: Final = 22
 SUDO: Final = ("sudo", "-n", "/usr/bin/python3", "-I", "-S", "-c")
 RELEASE_FILE: Final = "release.json"
 SIGNERS: Final = names.SIGNERS_NAME
@@ -94,6 +95,7 @@ INSTALL_BUSY: Final = (
     " goes on"
 )
 UNREACHED: Final = "error: {why}: what was made stays"
+UNSETTLED: Final = "error: {why}: nothing was changed"
 UNCLONED: Final = (
     "error: {folder} is a release of {repository}, which the control VM cannot clone with no key of its own: control"
     " installs there the release this program runs, so install it from the repository's https:// address with"
@@ -624,9 +626,9 @@ def payload(plan: Plan, root: Path) -> bytes:
     return json.dumps({"files": files, "request": request}).encode()
 
 
-def argv(folder: Path, ip: str, way: routes.Way | None = None) -> list[str]:
-    """The ssh to the bootstrap account at ip that runs STUB as root: the bootstrap key alone, the host key pinned in
-    folder's known_hosts by ip, nothing forwarded and no master, then way's words (routes.way); no configuration read
+def argv(folder: Path, ip: str, way: routes.Way | None = None, ssh: str = SSH) -> list[str]:
+    """ssh to the bootstrap account at ip and PORT that runs STUB as root: the bootstrap key alone, the host key pinned
+    in folder's known_hosts by ip, nothing forwarded and no master, then way's words (routes.way); no configuration read
     but where way is a jump of the person's own, which theirs resolves."""
     import shlex
 
@@ -658,7 +660,8 @@ def argv(folder: Path, ip: str, way: routes.Way | None = None) -> list[str]:
     options = [word for name, value in pairs.items() for word in ("-o", f"{name}={value}")]
     taken = way or routes.Way(())
     unread = [] if taken.own else ["-F", "none"]
-    return [SSH, *unread, "-T", *options, *taken.words, f"{names.BOOTSTRAP}@{ip}", shlex.join([*SUDO, STUB])]
+    place = ["-p", str(PORT), f"{names.BOOTSTRAP}@{ip}"]
+    return [ssh, *unread, "-T", *options, *taken.words, *place, shlex.join([*SUDO, STUB])]
 
 
 def answered(out: bytes) -> dict[str, Any] | None:
@@ -680,10 +683,11 @@ async def installed(
     way: routes.Way | None = None,
     root: Path | None = None,
     most: float = INSTALL_MOST,
+    ssh: str = SSH,
 ) -> str:
     """Step 4 (§16.11): root's release, PROGRAM_ROOT's by default, installed on the control VM by its updater's FIRST,
-    over the bootstrap account's SSH by way: what it said; Refused, saying what was made stays, where it refused or did
-    not answer in most."""
+    over the bootstrap account's SSH by way, the ssh program ssh: what it said; Refused, saying what was made stays,
+    where it refused or did not answer in most."""
     import asyncio
 
     from ..runs import children
@@ -693,7 +697,7 @@ async def installed(
     pipe = asyncio.subprocess.PIPE
     try:
         process = await children.start(
-            job, argv(folder, plan.ip, way), children.GROUP, dict(os.environ), pipe, pipe, pipe, children.PROGRAM
+            job, argv(folder, plan.ip, way, ssh), children.GROUP, dict(os.environ), pipe, pipe, pipe, children.PROGRAM
         )
     except OSError as error:
         raise Refused(INSTALL_LOST.format(why=f"it did not start: {error.strerror or error}")) from None
@@ -799,6 +803,9 @@ def control(run: Any, **values: object) -> int:
     )
     folder = state.folder(place.home)
     said: list[str] = []
+    program = str(place.values["ssh_executable"].value or SSH)
+    machine = (f"the control VM {plan.name}", plan.ip, names.BOOTSTRAP, program, PORT)
+    environ = dict(os.environ)
 
     async def body(ctx: Context) -> int:
         import asyncio
@@ -833,6 +840,11 @@ def control(run: Any, **values: object) -> int:
                 await asyncio.to_thread(based, login.admin, plan)
             except Refused as refusal:
                 said.append(str(refusal))
+                return EXITS["refused"]
+            try:
+                way = await routes.way(ctx, place.host, place.fields, place.values, environ, place.home, machine)
+            except routes.Refused as refusal:
+                said.append(UNSETTLED.format(why=refusal.sentence.removeprefix("error: ").rstrip(".")))
                 return EXITS["refused"]
             fresh = kept is None
             vmid = int(kept["vmid"]) if kept is not None else await asyncio.to_thread(login.admin.next_id)
@@ -870,14 +882,12 @@ def control(run: Any, **values: object) -> int:
             login.admin.close()
             del login
         try:
-            machine = (f"the control VM {plan.name}", plan.ip, names.BOOTSTRAP, SSH)
-            environ = dict(os.environ)
-            way = await routes.way(ctx, place.host, place.fields, place.values, environ, place.home, machine)
+            why = await way.ready()
+            if why:
+                said.append(UNREACHED.format(why=f"{one_line(why, 300)}, so the control VM was not reached"))
+                return EXITS["failed"]
             say("Installing this program's release on the control VM over the bootstrap account's SSH.")
-            put = await installed(ctx.job, folder, plan, way)
-        except routes.Refused as refusal:
-            said.append(UNREACHED.format(why=refusal.sentence.removeprefix("error: ").rstrip(".")))
-            return EXITS["failed"]
+            put = await installed(ctx.job, folder, plan, way, ssh=program)
         except Refused as refusal:
             said.append(str(refusal))
             return EXITS["failed"]

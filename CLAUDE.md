@@ -238,11 +238,11 @@ globs that name the files it rests on as well as they can, and its test holds it
   `~/.claude.json` (by `claude mcp add`); the fleet's home and state. `tests/unit/test_aw_controller_writes.py` holds it.
 - **Where the route goes through the Proxmox host, every connection to a VM goes through the host's sshd, and never
   falls back to dialling the VM.** Read [§4.15](docs/architecture/lifecycle.md#415-through-the-proxmox-host-the-route)
-  first. A run settles its route once, in `lib/claude_vm/engine/routes.py` alone, from `vm_ssh_route` as this
-  computer's `client.yml` keeps it for the host, never a fleet's file or another host's (`test_aw_fleet_overrides.py`):
-  each VM's own `ssh` is asked which proxy it takes, any other refused before anything connects, nothing a VM sends
-  decides it, the runner dials no target the route did not make, every harness pins `direct` (`test_aw_routes.py`).
-  The masters' directory is refused as `Unsafe` (a link, another account's, writable by its group or others); the hop's
+  first. A run settles its route once, in `engine/routes.py` alone, from `vm_ssh_route` in this computer's `client.yml`
+  for the host, never a fleet's or another host's (`test_aw_fleet_overrides.py`): each VM's own `ssh` is asked which
+  proxy it takes, any other refused before anything connects (`held`; `way`: the product's words), nothing a VM sends
+  decides it, the runner dials no target the route did not make, every harness pins `direct` (`test_aw_routes.py`). The
+  masters' directory is refused as `Unsafe` (a link, another account's, writable by its group or others); the hop's
   `ssh` pins `ForwardX11=no`, `PermitLocalCommand=no`, `ClearAllForwardings=yes` first (`test_aw_ssh_connections.py`).
 - **The managed SSH config gets a block only for a name and an address of one plain word, and never a looser check.**
   Read [§4.8](docs/architecture/lifecycle.md#48-the-ssh-aliases-and-the-known-hosts-file) first.
