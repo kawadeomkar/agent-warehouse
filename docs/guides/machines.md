@@ -27,11 +27,13 @@ aw release pi                   # end the logins this project made there, remove
 **A wrong sudo password costs one failure a run.** Where the vault's `vm_password` is not the machine's, sudo says
 `Sorry, try again.` at the run's first send, the run ends sudo there, before it reads a second attempt, and sends the
 password to that machine no more in the run: what needs root there fails, saying sudo did not take it, and layer 1 is
-not started. Where the machine counts failed logins with pam_faillock, each such run counts one, on every machine it
-reached: `aw init --check` reads the sudo of every machine listed. Ubuntu 24.04 keeps that count across logins, so
-under `deny=3` a third wrong run before `unlock_time` passes locks the account, and then sudo refuses even the right
-password until the lock times out or root resets the count, at the machine's console or from another account with
-sudo:
+not started. A machine whose sudoers sets `insults` or its own `badpass_message` says another line there, and a wrong
+password costs it two failures a run. Where the machine counts failed logins with pam_faillock, each such run counts
+one, on every machine it reached: `aw init --check` reads the sudo of every machine listed. `aw status` never sends the
+password to a machine listed here, whose sudo it asks with `-n` alone, and sends it to a Proxmox VM the same way, one
+failure a status at most. Ubuntu 24.04 keeps that count across logins, so under `deny=3` a third wrong run before
+`unlock_time` passes locks the account, and then sudo refuses even the right password until the lock times out or root
+resets the count, at the machine's console or from another account with sudo:
 
 ```bash
 faillock --reset --user me

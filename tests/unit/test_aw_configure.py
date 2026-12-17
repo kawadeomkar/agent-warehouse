@@ -696,6 +696,25 @@ def test_a_password_sudo_refuses_in_the_run_is_never_handed_to_layer_1(made, job
     assert machine.failures() == ["wrong"] and [call["S"] for call in machine.sudo_calls()[before:]] == [False]
 
 
+def test_a_password_sudo_took_earlier_in_the_run_reaches_layer_1_unproved(made, job, heard, swapped, monkeypatch):
+    # Review 559's L3: where a root call of the run has taken the vault's password already (--remove-key's read of the
+    # key's lines), layer 1 is handed it with no proof of its own: one -S in the run, and no failure.
+    _vm_password(BECOME)
+    [(_, machine)] = _provisioned(made, "delta").values()
+    swapped.machines[machine.identity] = machine
+    record = json.loads((machine.directory / "machine.json").read_text())
+    record["sudo"] = hashlib.sha256(BECOME.encode()).hexdigest()
+    (machine.directory / "machine.json").write_text(json.dumps(record))
+    monkeypatch.setattr(configure, "SUDO", "sudo")
+    monkeypatch.setattr(configure, "layer_2", lambda part: ())
+    before = len(machine.sudo_calls())
+    plan = _plan_of(["deploy", "delta", "--only", "configure", "--remove-key", REMOVED])
+    [done] = _configured(("delta",), plan, job)
+    assert done.outcome == "succeeded" and len(swapped.calls) == 1, _ends(heard)
+    assert [call["S"] for call in machine.sudo_calls()[before:]] == [False, True], machine.sudo_calls()[before:]
+    assert machine.failures() == []
+
+
 def test_tags_common_runs_that_part_alone_and_tags_with_no_names_finds_every_vm(made, job, heard, swapped) -> None:
     found = _provisioned(made, "delta", "echo")
     for _, machine in found.values():

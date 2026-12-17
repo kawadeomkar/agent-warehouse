@@ -510,8 +510,14 @@ class _Read(ast.NodeVisitor):
 # new engine's own (asyncio.to_thread: its ladder holds whatever thread a signal is handed to). A new road is named
 # here.
 MADE_ON = {
-    ("status/reach.py", "_attempt"): {("status/reach.py", "read"): 3, ("status/reach.py", "_held"): 1},
-    ("status/reach.py", "_held"): {("status/reach.py", "read"): 1},
+    ("status/reach.py", "_attempt"): {
+        ("status/reach.py", "_read"): 3,
+        ("status/reach.py", "_held"): 1,
+        ("status/reach.py", "_end"): 1,
+    },
+    ("status/reach.py", "_end"): {("status/reach.py", "_read"): 1},
+    ("status/reach.py", "_held"): {("status/reach.py", "_read"): 1},
+    ("status/reach.py", "_read"): {("status/reach.py", "read"): 1},
     ("status/reach.py", "read"): {("status/engine.py", "Run.probe"): 1},
     ("status/engine.py", "Run.probe"): {
         ("status/engine.py", "Run.reach_vm"): 1,

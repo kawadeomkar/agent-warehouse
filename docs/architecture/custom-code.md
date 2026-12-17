@@ -587,12 +587,18 @@ leaves a loop's back edge out of the exception table:
 [§16.8](engine/8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run),
 `tests/unit/test_aw_back_edges.py`). The script sent is
 the probe and the two files of `guest/helper/` it imports, held in memory under their own names. Root
-through `ansible_become_exe` by its path: `sudo -n`, and only where that is refused the VM user's password on stdin.
-The first line of what is sent after a password is a mark the bootstrap looks for, so a `sudo` that asks for none,
-leaving the password unread, never hands it to Python, whose syntax error would say the line.
+through `ansible_become_exe` by its path: `sudo -n`, and only where that is refused the VM user's password on stdin,
+its line alone, as the new engine's held session sends it
+([§16.10](engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)): a shell that names
+sudo's process runs sudo in the C locale, Python first says it runs (`held_bootstrap`), and only then is the script
+sent. Where sudo says it asks again first, that process is ended by SIGKILL from a second connection (`_end`), so a
+wrong password costs one failure where PAM counts them, never the three its script's lines read as attempts would;
+the VM's row says sudo did not take it, and the run's engine sends it to that VM no more (`engine.py`'s
+`not_taken`). The first line of the script is a mark the bootstrap looks for, so a `sudo` that asks for none, leaving
+the password unread, never hands it to Python, whose syntax error would say the line.
 
-**The probe** (`lib/claude_vm/guest/helper/status_probe.py`), the one program of status's on a VM, started as root, a
-child that has become the VM user making that user's reads: the OS and the running and newest kernels, the reboot flag
+**The probe** (`lib/claude_vm/guest/helper/status_probe.py`), the one program of status's on a VM but the kill of its
+own sudo that asked again, started as root, a child that has become the VM user making that user's reads: the OS and the running and newest kernels, the reboot flag
 and the packages that set it, the load, memory and uptime, the upgrades apt's simulation (`apt-get -s`, which takes no
 lock and refreshes nothing) would make and how many are security ones, the user's own claude processes (by the
 session modules' rule, §7.6) and each editor's windows, a process of the user's counted once, under the first editor
