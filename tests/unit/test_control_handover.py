@@ -598,3 +598,121 @@ def test_the_program_gives_the_computer_s_step_the_connection_s_address_and_refu
         assert handover.main(words) == status
         assert json.loads(capsys.readouterr().out)["ok"] is (status == 0)
     assert given == [({"device": "laptop", "key": "k"}, PEER)]
+
+
+RECIPIENT = "age1" + "q" * 58
+RECOVERY = "age1" + "p" * 58
+
+
+def _service(*signers: list[str], kept: str | None = None):
+    """A stand-in for root's calls to the service: enrol.signers answering each of signers in turn, the last kept;
+    enrol.link a link; saves.keep refusing a recipient other than kept that comes with no recovery key."""
+    asked: list[tuple[str, Mapping[str, object]]] = []
+    left = list(signers)
+
+    def ask(method: str, params: Mapping[str, object]) -> object:
+        asked.append((method, params))
+        if method == handover.SIGNERS:
+            return {"signers": left.pop(0) if len(left) > 1 else left[0]}
+        if method == handover.LINK:
+            return {"device": "laptop", "link": "https://ctl.invalid/enrol#T", "code": "ACD EFG", "expires_at": 600}
+        if params["computer"] != kept and "recovery" not in params:
+            raise handover.Said(handover.UNRECOVERED, "this computer's key is not kept yet")
+        return {"recipients": [params["computer"], params.get("recovery")], "changed": params["computer"] != kept}
+
+    return ask, asked
+
+
+def test_the_passkey_step_makes_a_link_from_the_computer_s_node_only_while_its_passkey_does_not_sign() -> None:
+    """Step 8 (card L18h): root's enrol.signers read first; enrol.link for the device and node where it is not one."""
+    ask, asked = _service(["phone"])
+    request = {"device": "laptop", "node": "nLAPTOP"}
+    made = handover.linked(request, ask=ask)
+    signed, again = _service(["laptop"])
+    assert asked == [(handover.SIGNERS, {}), (handover.LINK, {"name": "laptop", "node": "nLAPTOP"})]
+    assert made == {
+        "ok": True,
+        "signed": False,
+        "said": "A one-time link for the first passkey of laptop is made.",
+        "link": "https://ctl.invalid/enrol#T",
+        "code": "ACD EFG",
+        "expires_at": 600,
+    }
+    assert handover.linked(request, ask=signed)["signed"] is True and again == [(handover.SIGNERS, {})]
+
+
+def test_the_wait_reads_the_signers_a_pause_apart_until_the_device_and_enough_sign_or_its_seconds_are_up() -> None:
+    """Steps 8 and 9's wait (card L18h), its sleep and clock stood in: done once the device signs among approvers."""
+    now, slept = [0.0], []
+
+    def sleep(seconds: float) -> None:
+        slept.append(seconds)
+        now[0] += seconds
+
+    ask, asked = _service([], ["phone"], ["laptop"], ["laptop", "phone"])
+    waited = {"device": "laptop", "approvers": 2, "seconds": 10}
+    done = handover.waited(waited, ask=ask, sleep=sleep, clock=lambda: now[0])
+    short = handover.waited({**waited, "seconds": 2}, ask=_service(["laptop"])[0], sleep=sleep, clock=lambda: now[0])
+    assert done == {"ok": True, "done": True, "signers": 2, "said": "2 devices approve."} and len(asked) == 4
+    assert short == {"ok": True, "done": False, "signers": 1, "said": "1 device approves."}
+    assert slept == [handover.PAUSE] * 5
+
+
+def test_the_saves_step_keeps_a_recovery_key_only_beside_this_computer_s_and_answers_where_none_is_kept() -> None:
+    """Step 10 (card L18h): root's saves.keep; its refusal for want of a recovery key answered as not kept."""
+    ask, asked = _service([], kept=RECIPIENT)
+    unkept = handover.kept({"computer": RECOVERY, "recovery": None}, ask=ask)
+    made = handover.kept({"computer": RECOVERY, "recovery": RECIPIENT}, ask=ask)
+    held = handover.kept({"computer": RECIPIENT, "recovery": None}, ask=ask)
+    assert unkept == {"ok": True, "kept": False, "said": "This computer's key to the saves is not kept yet."}
+    assert (made["kept"], made["changed"], held["kept"], held["changed"]) == (True, True, True, False)
+    assert [params for _, params in asked] == [
+        {"computer": RECOVERY},
+        {"computer": RECOVERY, "recovery": RECIPIENT},
+        {"computer": RECIPIENT},
+    ]
+
+
+def _refusing(method: str, params: Mapping[str, object]) -> object:
+    raise handover.Said("saves.recipients", "the recipients are out of their form")
+
+
+@pytest.mark.parametrize(
+    ("step", "request_", "ask", "said"),
+    [
+        (handover.linked, {"device": "Laptop!", "node": "nLAPTOP"}, None, "not of its form"),
+        (handover.linked, {"device": "laptop", "node": "n LAPTOP"}, None, "not of its form"),
+        (handover.waited, {"device": "laptop", "approvers": 3, "seconds": 0}, None, "not of its form"),
+        (handover.waited, {"device": "laptop", "approvers": 1, "seconds": 241}, None, "not of its form"),
+        (handover.waited, {"device": "laptop", "approvers": True, "seconds": 0}, None, "not of its form"),
+        (handover.kept, {"computer": "age1short", "recovery": None}, None, "not of its form"),
+        (handover.kept, {"computer": RECIPIENT}, None, "not of its form"),
+        (
+            handover.kept,
+            {"computer": RECIPIENT, "recovery": RECOVERY},
+            _refusing,
+            "The controller's service refused saves.keep: the recipients are out of their form (saves.recipients).",
+        ),
+        (handover.linked, {"device": "laptop", "node": "nLAPTOP"}, lambda method, params: {}, "out of its form"),
+    ],
+    ids=["device", "node", "approvers", "seconds", "flag", "recipient", "field", "refused", "unshaped"],
+)
+def test_a_hand_over_step_s_request_or_answer_out_of_form_or_refused_is_said(step, request_, ask, said) -> None:
+    asked: list[str] = []
+
+    def unasked(method: str, params: Mapping[str, object]) -> object:
+        asked.append(method)
+        return {}
+
+    with pytest.raises(handover.Unhanded) as refused:
+        step(request_, ask=ask or unasked)
+    assert said in str(refused.value) and asked == []
+
+
+def test_the_program_gives_each_new_step_its_request(monkeypatch, capsys) -> None:
+    given: list[tuple[str, dict]] = []
+    for step, name in ((handover.PASSKEY, "linked"), (handover.APPROVERS, "waited"), (handover.SAVES, "kept")):
+        monkeypatch.setattr(handover, name, lambda request, step=step: given.append((step, request)) or {"ok": True})
+        monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(b'{"device": "laptop"}')))
+        assert handover.main([step]) == 0 and json.loads(capsys.readouterr().out) == {"ok": True}
+    assert given == [(step, {"device": "laptop"}) for step in handover.STEPS[3:]]

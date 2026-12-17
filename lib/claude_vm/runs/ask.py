@@ -230,11 +230,12 @@ async def ask(
     *,
     machine: str | None = None,
     enter: str = "",
+    shown: Secret | None = None,
 ) -> str | Secret:
     """The person's answer to question, asked at the run's terminal as the module says, or its default where there is
     nobody to ask or nothing was answered; machine is the machine the question is about, None for the run's own; enter
-    is the choice Enter alone takes, where not the default. Never begun once the run is stopping:
-    asyncio.CancelledError, as Context.typed."""
+    is the choice Enter alone takes, where not the default; shown, written at the terminal just before the question and
+    in no event, record or log. Never begun once the run is stopping: asyncio.CancelledError, as Context.typed."""
     import asyncio
 
     # The choices as given: the Question makes them a tuple of Choice, refusing a str for the whole of them.
@@ -254,6 +255,8 @@ async def ask(
         with view.aside(built.asked) if view is not None else contextlib.nullcontext():
             context.emit("waiting", machine, built.asked)
             try:
+                if shown is not None:
+                    _write(sys.stdout, shown.reveal().rstrip("\n") + "\n")
                 answer = await _answered(context, built, fd, sys.stdout)
             finally:
                 context.emit("waiting", machine, "")

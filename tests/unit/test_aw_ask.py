@@ -1193,6 +1193,30 @@ def test_two_questions_asked_at_once_take_turns_at_the_terminal(home, monkeypatc
     assert waits == [("alpha", "alpha's key"), ("alpha", ""), ("beta", "beta's key"), ("beta", "")], waits
 
 
+def test_what_a_question_shows_is_written_just_before_it_at_the_terminal_and_in_no_event(home, monkeypatch) -> None:
+    # Card L18h's recovery key: shown once with its question, never a run's event, record or log.
+    master, slave = pty.openpty()
+    given = os.fdopen(slave, "r")
+    out = io.StringIO()
+    monkeypatch.setattr(sys, "stdin", given)
+    monkeypatch.setattr(sys, "stdout", out)
+    monkeypatch.setattr(os, "tcgetpgrp", lambda fd: os.getpgrp())
+    heard: list[jobs.Event] = []
+    shown = Secret("SHOWN-ONCE-unit-only\n\n")
+    try:
+        with _job() as made:
+            made.listen(heard.append)
+            typing = _Typing(made, master, [b"yes\n"])
+            answer = asyncio.run(asking.ask(typing, "Written down?", Secret(""), hidden=True, shown=shown))
+            kept = b"".join(path.read_bytes() for path in made.folder.rglob("*") if path.is_file())
+    finally:
+        given.close()
+        os.close(master)
+    assert isinstance(answer, Secret) and answer.reveal() == "yes"
+    assert out.getvalue() == "SHOWN-ONCE-unit-only\nWritten down? \n"
+    assert b"SHOWN-ONCE" not in kept and not [event for event in heard if "SHOWN-ONCE" in repr(event)]
+
+
 def test_a_question_puts_the_terminal_back_through_a_signal_that_interrupts_the_change(home, monkeypatch) -> None:
     # A hidden answer turns the echo off; a signal meanwhile is no reason to leave it off, or to fail the question.
     master, slave = pty.openpty()

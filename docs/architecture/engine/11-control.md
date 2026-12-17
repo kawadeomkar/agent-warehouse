@@ -672,9 +672,23 @@ once a passkey signs, it is refused (`first.signed`). Before one, a row of the s
 key made again, a node logged in again) is replaced, audited, and its key line with it, since no approver is there
 yet to keep; another computer not revoked, a device of the name that is no computer or is revoked, and a key that is
 another device's are refused. A key file not written is said with the row kept, and a run again writes it; each
-refusal is said by the service's own sentence. The rest of the hand-over (the first passkey's link and the second
-approver, the recovery key, the bootstrap key taken off and `names.HANDED`, the record naming the controller: card
-L18h) is not built yet, and the run says so.
+refusal is said by the service's own sentence.
+
+Steps 8 to 10 (card L18h) go over the tailnet as step 7, each a hand-over step. Step 8, `passkey`: where root's
+`enrol.signers` (the computers whose passkeys sign, root's alone) does not name this computer, root's `enrol.link`
+mints a first passkey's one-time link for the row `device.first` wrote (that row, its key kept, from its own node
+only), and the run says the link and its comparison code for this computer's browser; then `approvers`, a wait of
+`WAIT_STEP` seconds at most a call (the step reads `enrol.signers` a `PAUSE` apart), until it signs. Step 9 waits the
+same way for a second approver, the phone added by L35c's road (`device.add`, its QR code, approved by the first
+passkey), saying the way only where it is missing. Waits that end in vain are refused, what was made staying; a run
+again makes a new link where no passkey signs yet. Step 10: this computer's key to the saves (`saves_key`, age's
+identity file, 0600) is made in its client folder where none is (`client/saves.py`'s `ensured`), and its recipient
+given to root's `saves.keep` (`service/saves.py`): where the controller keeps it, nothing changes; else a recovery key
+is minted, shown once at the terminal beside its question alone (`ask`'s `shown`, in no event, record or log), and
+only on a yes that it is written down are both recipients kept, audited as root; a no keeps nothing and is refused
+(`tests/unit/test_control_handover.py`, `tests/unit/test_control_bootstrap.py`, `tests/unit/test_control_saves.py`).
+The rest of the hand-over (the bootstrap key taken off and `names.HANDED`, the record naming the controller: card
+L18i) is not built yet, and the run says so.
 `--retire` is card L25's.
 
 A job runs in a unit of its own: `lib/claude_vm/control/job/units.py` holds the job socket, which the service's account

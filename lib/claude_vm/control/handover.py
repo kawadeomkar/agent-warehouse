@@ -1,8 +1,8 @@
-"""The hand-over's steps as root on the control VM (L18c, L18f; docs/architecture/engine/11-control.md §16.11): one step
-a run, `python -I -m claude_vm.control.handover <step>` from the release current names, its request one JSON object on
-standard input, every secret in it, and its answer one JSON line, ok and said, on standard output. Each step reads what
-is there before it acts, so a run that stopped is run again; no secret it is given is written or put on a command
-line."""
+"""The hand-over's steps as root on the control VM (L18c, L18f, L18h; docs/architecture/engine/11-control.md §16.11):
+one step a run, `python -I -m claude_vm.control.handover <step>` from the release current names, its request one JSON
+object on standard input, every secret in it, and its answer one JSON line, ok and said, on standard output. Each step
+reads what is there before it acts, so a run that stopped is run again; no secret it is given is written or put on a
+command line."""
 
 from __future__ import annotations
 
@@ -26,7 +26,10 @@ if TYPE_CHECKING:
 STORE: Final = "store"
 TAILNET: Final = "tailnet"
 COMPUTER: Final = "computer"
-STEPS: Final = (STORE, TAILNET, COMPUTER)
+PASSKEY: Final = "passkey"
+APPROVERS: Final = "approvers"
+SAVES: Final = "saves"
+STEPS: Final = (STORE, TAILNET, COMPUTER, PASSKEY, APPROVERS, SAVES)
 PEER: Final = '"${SSH_CONNECTION%% *}"'
 REQUEST_MOST: Final = 65_536
 TAILSCALE: Final = ("tailscale",)
@@ -44,6 +47,15 @@ COMPUTER_FIELDS: Final = frozenset({"device", "key"})
 KEY_MOST: Final = 1024
 API_MOST: Final = 60.0
 FIRST: Final = "device.first"
+LINK: Final = "enrol.link"
+SIGNERS: Final = "enrol.signers"
+KEEP: Final = "saves.keep"
+UNRECOVERED: Final = f"{KEEP}.recovery"
+PASSKEY_FIELDS: Final = frozenset({"device", "node"})
+APPROVERS_FIELDS: Final = frozenset({"device", "approvers", "seconds"})
+SAVES_FIELDS: Final = frozenset({"computer", "recovery"})
+APPROVERS_MOST: Final = 2
+WAIT_MOST: Final = 240
 UNNODED: Final = (
     "The computer's connection came from {peer}, which is no person's tailnet node: control enrols the computer it runs"
     " at from that computer's own node, so put it on the tailnet as yourself, and run control again."
@@ -149,11 +161,8 @@ def _opened(ask: Ask, passphrase: str) -> None:
 def _asked(ask: Ask, method: str, params: Mapping[str, str], who: str = "key holder") -> Any:
     try:
         return ask(method, params)
-    except Said as said:
-        facts = "".join(f"; {name}: {one_line(value, 300)}" for name, value in said.facts.items())
-        raise Unhanded(f"The {who} refused {method}: {said.sentence} ({said.code}{facts}).") from None
     except Refused as refused:
-        raise Unhanded(f"The {who} refused {method}: {refused.code}.") from None
+        raise Unhanded(_refusal(who, method, refused)) from None
     except (OSError, ValueError) as error:
         raise Unhanded(f"The {who} was not reached ({type(error).__name__}).") from None
 
@@ -233,6 +242,114 @@ def enrolled(
         raise Unhanded(f"The service answered {FIRST} out of its form.")
     said = f"This computer is the controller's device {device}, from its tailnet node {node}."
     return {"ok": True, "said": said, "device": device, "node": node, "fingerprint": fingerprint}
+
+
+def _refusal(who: str, method: str, refused: Refused) -> str:
+    if isinstance(refused, Said):
+        facts = "".join(f"; {name}: {one_line(value, 300)}" for name, value in refused.facts.items())
+        return f"The {who} refused {method}: {refused.sentence} ({refused.code}{facts})."
+    return f"The {who} refused {method}: {refused.code}."
+
+
+def linked(request: Mapping[str, Any], ask: Ask | None = None) -> dict[str, object]:
+    """Step 8's first passkey (card L18h): where the device's passkey signs, that alone; else root's enrol.link for the
+    device device.first wrote, from its node: its one-time link, comparison code and expiry."""
+    asking = ask or api_asked
+    device, node = _passkey_request(request)
+    if device in _signers(asking):
+        return {"ok": True, "signed": True, "said": f"The passkey of {device} is enrolled: it approves."}
+    made = _asked(asking, LINK, {"name": device, "node": node}, "controller's service")
+    made = made if isinstance(made, Mapping) else {}
+    link, code, expires = (made.get(field) for field in ("link", "code", "expires_at"))
+    if not (isinstance(link, str) and link.startswith("https://") and isinstance(code, str) and type(expires) is int):
+        raise Unhanded(f"The service answered {LINK} out of its form.")
+    said = f"A one-time link for the first passkey of {device} is made."
+    return {"ok": True, "signed": False, "said": said, "link": link, "code": code, "expires_at": expires}
+
+
+def waited(
+    request: Mapping[str, Any],
+    ask: Ask | None = None,
+    sleep: Callable[[float], None] = time.sleep,
+    clock: Callable[[], float] = time.monotonic,
+) -> dict[str, object]:
+    """Steps 8 and 9's wait (card L18h): the devices whose passkeys sign read PAUSE apart, for seconds at most, until
+    the device is one and they are approvers at least; the answer: whether they are, and how many sign."""
+    asking = ask or api_asked
+    device, approvers, seconds = _approvers_request(request)
+    until = clock() + seconds
+    while True:
+        signers = _signers(asking)
+        done = device in signers and len(signers) >= approvers
+        if done or clock() >= until:
+            break
+        sleep(PAUSE)
+    said = f"{len(signers)} device{'s' * (len(signers) != 1)} approve{'s' * (len(signers) == 1)}."
+    return {"ok": True, "done": done, "signers": len(signers), "said": said}
+
+
+def kept(request: Mapping[str, Any], ask: Ask | None = None) -> dict[str, object]:
+    """Step 10's saves (card L18h): root's saves.keep of the computer's recipient, with the recovery key's where one is
+    given; the answer: kept, or not where this computer's is not kept and no recovery key was given."""
+    asking = ask or api_asked
+    computer, recovery = _saves_request(request)
+    params = {"computer": computer, **({"recovery": recovery} if recovery is not None else {})}
+    try:
+        found = asking(KEEP, params)
+    except Refused as refused:
+        if refused.code == UNRECOVERED and recovery is None:
+            return {"ok": True, "kept": False, "said": "This computer's key to the saves is not kept yet."}
+        raise Unhanded(_refusal("controller's service", KEEP, refused)) from None
+    except (OSError, ValueError) as error:
+        raise Unhanded(f"The controller's service was not reached ({type(error).__name__}).") from None
+    changed = found.get("changed") if isinstance(found, Mapping) else None
+    if not isinstance(changed, bool):
+        raise Unhanded(f"The service answered {KEEP} out of its form.")
+    said = "The saves are sealed to this computer's key and the recovery key."
+    return {"ok": True, "kept": True, "changed": changed, "said": said}
+
+
+def _signers(ask: Ask) -> list[str]:
+    found = _asked(ask, SIGNERS, {}, "controller's service")
+    signers = found.get("signers") if isinstance(found, Mapping) else None
+    if not (isinstance(signers, list) and all(isinstance(each, str) for each in signers)):
+        raise Unhanded(f"The service answered {SIGNERS} out of its form.")
+    return signers
+
+
+def _passkey_request(request: Mapping[str, Any]) -> tuple[str, str]:
+    from claude_vm.control.service.keyfiles import DEVICE
+    from claude_vm.control.service.page.guard import STABLE_ID
+
+    device, node = request.get("device"), request.get("node")
+    if set(request) != PASSKEY_FIELDS or not (isinstance(device, str) and DEVICE.fullmatch(device)):
+        raise Unhanded("The passkey's request is not of its form: nothing was done.")
+    if not (isinstance(node, str) and STABLE_ID.fullmatch(node)):
+        raise Unhanded("The passkey's request is not of its form: nothing was done.")
+    return device, node
+
+
+def _approvers_request(request: Mapping[str, Any]) -> tuple[str, int, int]:
+    from claude_vm.control.service.keyfiles import DEVICE
+
+    device, approvers, seconds = (request.get(field) for field in ("device", "approvers", "seconds"))
+    whole = type(approvers) is int and type(seconds) is int and isinstance(device, str)
+    if set(request) != APPROVERS_FIELDS or not whole or not DEVICE.fullmatch(str(device)):
+        raise Unhanded("The wait's request is not of its form: nothing was done.")
+    if not (1 <= int(approvers) <= APPROVERS_MOST and 0 <= int(seconds) <= WAIT_MOST):
+        raise Unhanded("The wait's request is not of its form: nothing was done.")
+    return str(device), int(approvers), int(seconds)
+
+
+def _saves_request(request: Mapping[str, Any]) -> tuple[str, str | None]:
+    from claude_vm.control.job.verbs import RECIPIENT
+
+    computer, recovery = request.get("computer"), request.get("recovery")
+    if set(request) != SAVES_FIELDS or not (isinstance(computer, str) and RECIPIENT.fullmatch(computer)):
+        raise Unhanded("The saves' request is not of its form: nothing was done.")
+    if recovery is not None and not (isinstance(recovery, str) and RECIPIENT.fullmatch(recovery)):
+        raise Unhanded("The saves' request is not of its form: nothing was done.")
+    return computer, recovery
 
 
 def _computer_request(request: Mapping[str, Any]) -> tuple[str, str]:
@@ -369,10 +486,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         request = json.loads(raw) if len(raw) <= REQUEST_MOST else None
         if len(words) != 1 + (words[:1] == [COMPUTER]) or words[0] not in STEPS or not isinstance(request, dict):
             raise Unhanded(f"control's hand-over takes one of {', '.join(STEPS)} and one request: nothing was done.")
-        if words[0] == COMPUTER:
-            answer = enrolled(request, words[1])
-        else:
-            answer = stored(request) if words[0] == STORE else joined(request)
+        steps = {STORE: stored, TAILNET: joined, PASSKEY: linked, APPROVERS: waited, SAVES: kept}
+        answer = enrolled(request, words[1]) if words[0] == COMPUTER else steps[words[0]](request)
     except Unhanded as unhanded:
         answer = {"ok": False, "said": str(unhanded)}
     except ValueError:
