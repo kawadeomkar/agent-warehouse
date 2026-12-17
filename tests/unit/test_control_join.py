@@ -35,6 +35,7 @@ from test_control_words import _public
 from claude_vm.cli import parse
 from claude_vm.control.client import control as client
 from claude_vm.control.client import remote, state
+from claude_vm.control.names import Role
 from claude_vm.control.service import (
     admission,
     api,
@@ -414,7 +415,7 @@ def test_the_guard_s_path_pattern_holds_a_link_s_four_paths_alone() -> None:
 
 @pytest.mark.anyio
 async def test_a_link_ends_with_the_revoke_of_the_device_that_asked_for_it(tmp_path: Path) -> None:
-    async with _joining(tmp_path) as (page, _, _):
+    async with _joining(tmp_path) as (page, _, acting):
         phone = Soft()
         await page.enrol(phone)
         links = [
@@ -427,7 +428,14 @@ async def test_a_link_ends_with_the_revoke_of_the_device_that_asked_for_it(tmp_p
             (await page.get(f"/join/{handle}/", at)).status_code
             for (handle, _), at in zip(links, (PHONE, DESK2), strict=True)
         ]
+        answers = []
+        for (handle, token), node, key in zip(links, ("nPHONE2", "nDESK2"), (None, _key(25)), strict=True):
+            try:
+                answers.append(await acting.joined(handle, token, node, key))
+            except api.Refused as refused:
+                answers.append(refused.code)
         left = await page.rows("SELECT count(*) FROM enrolments WHERE handle IS NOT NULL")
+        unwritten = await page.rows("SELECT count(*) FROM devices WHERE node IN ('nPHONE2', 'nDESK2')")
         await page.store.write(lambda c: c.execute("UPDATE devices SET revoked_at = NULL WHERE name = 'phone1'"))
         assert await page.admission.revoke("phone1")
         gone = await page.rows("SELECT count(*) FROM enrolments WHERE handle IS NOT NULL")
@@ -437,6 +445,7 @@ async def test_a_link_ends_with_the_revoke_of_the_device_that_asked_for_it(tmp_p
         fresh = (await page.post(f"/join/{links[1][0]}/open", computer, DESK2)).status_code
         written = await page.rows("SELECT name FROM devices WHERE revoked_at IS NULL ORDER BY name")
     assert held == left == [(2,)] and unread == [403, 403]
+    assert answers == [controller.JOIN_UNKNOWN] * 2 and unwritten == [(0,)]
     assert gone == [(0,)] and own == opened == fresh == 403 and written == [("editor1",), ("laptop1",)]
 
 
@@ -446,7 +455,8 @@ async def test_the_mint_and_the_open_hold_a_name_and_a_node_their_transaction_fi
         phone = Soft()
         await page.enrol(phone)
         first = (await _approved(page, phone, {"kind": "computer", "name": "laptop8"}, "t1"))["result"]
-        row = (controller._digest("T" * 22), "phone1", "ACDEFG", NOW, NOW + 600, "computer", "laptop8", "f" * 32)
+        held = (controller._digest("T" * 22), "phone1", "ACDEFG", NOW, NOW + 600)
+        row = (*held, "computer", "laptop8", approvals.DESTRUCTIVE, "f" * 32)
         minted = await page.store.write(functools.partial(controller._minted, row, DESK, lambda c, act: None))
         made = await page.rows("SELECT count(*) FROM enrolments WHERE name = 'laptop8'")
         links = [
@@ -461,3 +471,29 @@ async def test_the_mint_and_the_open_hold_a_name_and_a_node_their_transaction_fi
         on_node = await page.rows("SELECT count(*) FROM devices WHERE node = 'nDESK2'")
     assert first["device"] == "laptop8" and minted == controller.TAKEN and made == [(1,)]
     assert isinstance(answers[0], Mapping) and answers[1] == controller.JOIN_NODE and on_node == [(1,)]
+
+
+@pytest.mark.anyio
+async def test_a_revoke_on_the_page_ends_that_device_s_links_alone(tmp_path: Path) -> None:
+    async with _joining(tmp_path) as (page, _, _):
+        phone = Soft()
+        await page.enrol(phone)
+        laptop = api.Caller(frozenset({controller.ADD}), 1000, Role.BRIDGE, "laptop1")
+        asked = api.Request(controller.ADD, {"kind": "phone", "request_id": "l1"})
+        approval = (await page.api.dispatch(asked, laptop))["error"]["data"]["approval"]
+        shown = (await page.post(f"/call/{approvals.GET}", {"approval": approval})).json()["result"]
+        signed = {"approval": approval, "response": phone.asserted(shown["publicKey"]["challenge"], 0)}
+        assert (await page.post(f"/call/{approvals.APPROVE}", signed)).json()["result"]["state"] == approvals.APPROVED
+        theirs = _parts(str((await page.api.dispatch(asked, laptop))["result"]["link"]))
+        ours = _parts(str((await _approved(page, phone, {"kind": "phone"}, "p1"))["result"]["link"]))
+        revoking = (await page.post(f"/call/{passkeys.REVOKE}", {"device": "laptop1", "request_id": "v1"})).json()
+        approval = revoking["error"]["data"]["approval"]
+        shown = (await page.post(f"/call/{approvals.GET}", {"approval": approval})).json()["result"]
+        signed = {"approval": approval, "response": phone.asserted(shown["publicKey"]["challenge"], 0)}
+        await page.post(f"/call/{approvals.APPROVE}", signed)
+        revoked = await page.rows("SELECT count(*) FROM devices WHERE name = 'laptop1' AND revoked_at IS NOT NULL")
+        kept = await page.rows("SELECT handle FROM enrolments WHERE handle IS NOT NULL")
+        drawn = (await page.get(f"/join/{ours[0]}/", PHONE2)).status_code
+        opened = (await page.post(f"/join/{ours[0]}/open", {"link": ours[1]}, PHONE2)).json()
+    assert revoked == [(1,)] and kept == [(ours[0],)] and theirs[0] != ours[0]
+    assert drawn == 200 and "result" in opened
