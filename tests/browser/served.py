@@ -28,7 +28,7 @@ from test_control_screens import _document, _fleet, _item
 
 from claude_vm.control import names
 from claude_vm.control.job import status_read
-from claude_vm.control.service import admission, api, approvals, audit, holder, main, passkeys, setup, store
+from claude_vm.control.service import admission, api, approvals, audit, health, holder, main, passkeys, setup, store
 from claude_vm.control.service.page import app as page_app
 from claude_vm.control.service.page import session
 
@@ -48,10 +48,14 @@ T = TypeVar("T")
 
 @dataclass
 class Keys:
-    """The key holder as the page meets it: sealed or not, the passphrases it was handed, no secret's names."""
+    """The key holder as the page meets it: sealed or not, the passphrases it was handed, no secret's names, each
+    request it was asked besides (the updater's key files too), and each socket outside the scratch folder something
+    tried to reach, which a test must never: the machine's own key holder's and updater's above all."""
 
     sealed: bool = False
     given: list[str] = field(default_factory=list[str])
+    asked: list[tuple[str, ...]] = field(default_factory=list[tuple[str, ...]])
+    reached: list[str] = field(default_factory=list[str])
 
 
 @dataclass
@@ -134,12 +138,13 @@ async def _awaited(made: Awaitable[T]) -> T:
 
 class Forwarding:
     """Tailscale Serve's part: each request handed on with Host localhost, X-Forwarded-Host the control VM's name and
-    X-Forwarded-For the node's address, the client's own of each dropped; and each event stream's answer, which hush
-    keeps open with nothing more of it sent."""
+    X-Forwarded-For the node's address, the client's own of each dropped; each path asked kept, in order; and each
+    event stream's answer, which hush keeps open with nothing more of it sent."""
 
     def __init__(self, app: Callable[..., Awaitable[None]], address: str = PHONE) -> None:
         self.app = app
         self.address = address
+        self.asked: list[str] = []
         self.streams: set[Stream] = set()
 
     def hush(self) -> None:
@@ -150,6 +155,7 @@ class Forwarding:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
+        self.asked.append(str(scope["path"]))
         dropped = (b"host", b"x-forwarded-for", b"x-forwarded-host")
         kept = [(key, value) for key, value in scope["headers"] if key not in dropped]
         given = [(b"host", b"localhost"), (b"x-forwarded-host", NAME.encode())]
@@ -313,6 +319,32 @@ def served() -> Iterator[Served]:
     async def held(self: holder.Holder) -> holder.Names | None:
         return holder.Names(frozenset())
 
+    async def remove(self: holder.Holder, name: str) -> None:
+        keys.asked.append(("remove", name))
+
+    async def put(self: holder.Holder, name: str, value: str) -> None:
+        keys.asked.append(("put", name))
+
+    async def approved(self: holder.Holder, device: str, name: str) -> None:
+        keys.asked.append(("approved", device, name))
+
+    async def shelved(self: holder.Holder, job: str, name: str, value: str) -> None:
+        keys.asked.append(("input", job, name))
+
+    async def sent(files: Mapping[str, object]) -> None:
+        keys.asked.append(("key files", *sorted(files)))
+
+    async def unreported() -> None:
+        keys.asked.append(("report",))
+
+    connect = asyncio.SelectorEventLoop.create_unix_connection
+
+    async def guarded(self: asyncio.SelectorEventLoop, factory: Any, path: Any = None, **given: Any) -> Any:
+        if path is None or not str(path).startswith(scratch):
+            keys.reached.append(str(path))
+            raise ConnectionRefusedError(f"the browser job reaches no socket of the machine's: {path}")
+        return await connect(self, factory, path, **given)
+
     async def whois(address: str) -> str | None:
         return NODES.get(address)
 
@@ -329,7 +361,8 @@ def served() -> Iterator[Served]:
             await opened.write(_put)
             _documents(jobs)
             trail = await audit.Trail.open(opened, str(folder / "journal"))
-            made = main.parts(opened, trail, NAME, "3.1.0", Standing(), lambda grants: Unit(), folder=jobs)
+            made = main.parts(opened, trail, NAME, "3.1.0", Standing(), lambda grants: Unit(), folder=jobs, send=sent)
+            made.health.report = health.Cached(unreported, health.REPORT_FOR, time.monotonic)
             page = dataclasses.replace(made.page, whois=whois)
             forwarding = Forwarding(page_app.application(page))
             settings = main.config(forwarding)
@@ -364,9 +397,10 @@ def served() -> Iterator[Served]:
 
     with pytest.MonkeyPatch.context() as patched, tempfile.TemporaryDirectory(prefix="aw-browser-") as scratch:
         patched.setattr(admission, "accounts", lambda: {})
-        patched.setattr(holder.Holder, "sealed", sealed)
-        patched.setattr(holder.Holder, "unlock", unlock)
-        patched.setattr(holder.Holder, "held", held)
+        stand_ins = {"sealed": sealed, "unlock": unlock, "held": held, "remove": remove, "put": put}
+        for name, stand_in in {**stand_ins, "approved": approved, "input": shelved}.items():
+            patched.setattr(holder.Holder, name, stand_in)
+        patched.setattr(asyncio.SelectorEventLoop, "create_unix_connection", guarded)
         running = threading.Thread(target=thread, args=(Path(scratch),), daemon=True)
         running.start()
         started.wait(WAIT)
