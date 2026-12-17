@@ -49,8 +49,10 @@ def asked(
     register: Register | None = None,
     out: IO[str] | None = None,
     err: IO[str] | None = None,
+    browse: control.Browse | None = None,
 ) -> int:
-    """aw mcp at a client of controller: its exit status. A removal, and a registration shown, enrol nothing."""
+    """aw mcp at a client of controller: its exit status, the enrolment's page opened by browse. A removal, and a
+    registration shown, enrol nothing."""
     out, err = out or sys.stdout, err or sys.stderr
     if values.get("remove") or values.get("show"):
         return (register or registered)(run, values, held_device(controller) or "")
@@ -67,7 +69,9 @@ def asked(
                 return (register or registered)(run, values, held)
             print(SHUT.format(device=held, why=why, **named), file=out)
         before = set(_devices(controller))
-        status = control.asked(controller, control_dir, {control.ADD_DEVICE: KIND}, connect=connect, out=out, err=err)
+        status = control.asked(
+            controller, control_dir, {control.ADD_DEVICE: KIND}, connect=connect, out=out, err=err, browse=browse
+        )
         if status != EXITS["done"]:
             return status
         made = sorted(set(_devices(controller)) - before)

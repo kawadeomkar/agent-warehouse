@@ -541,13 +541,14 @@ passkey, and opens no vault, its runs being the controller's. With a device the 
 a computer's files answer: `deploy` and `destroy` take the host as given, and its `hosts` tool is plain `aw host`, the
 hosts' names, which the agent's seat holds. Its `destroy` sends no `--confirm` and shows no dialog: the names are typed
 on the approval's page, behind the passkey, the one exception to the dialog's code (the repository's MCP rule). A job's
-`approval.required` is said in one line with the approval's ID, its link and what reads it:
-`aw control --approval <id>`, which reads it once with `approval.read`, or, for an agent device's run, the server's
-`approval_read` tool, which runs that command as the device; a spent approval is said as nothing started. A job the
-controller started is the run tool's result, its ID and the line that follows it, since no folder here holds it
-(`cli/mcp_runs.py`'s `Controlled`). A folder put under `controller/agents/` by hand, a copy of the computer's own among
-them, is taken as the device it names: whoever can write the account's files is the computer already, and through a
-shell at the computer an agent is the computer, the approvals' list and the job's `--set` check holding it there
+`approval.required`, which a person's run waits on with its page opened (card L33, below), an agent device's run neither
+opens nor waits on: it is said in one line with the approval's ID, its link and the server's `approval_read` tool, and
+the run ends refused, the approval returned (`remote.awaits`); that tool runs `aw control --approval <id>`, which reads
+it once with `approval.read`, as the device, and says a spent approval as nothing started. A job the controller started
+is the run tool's result, its ID and the line that follows it, since no folder here holds it (`cli/mcp_runs.py`'s
+`Controlled`). A folder put under `controller/agents/` by hand, a copy of the computer's own among them, is taken as the
+device it names: whoever can write the account's files is the computer already, and through a shell at the computer an
+agent is the computer, the approvals' list and the job's `--set` check holding it there
 (`tests/unit/test_control_agents_server.py`).
 
 **The control VM made: `bootstrap.py`** (cards L18 and L18b). `aw control --address <ip>/<prefix> --gateway <ip>`,
