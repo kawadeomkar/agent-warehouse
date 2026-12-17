@@ -41,11 +41,14 @@ from claude_vm.control.service import (
     jobs,
     keyfiles,
     passkeys,
+    saves,
     store,
 )
+from claude_vm.control.service.audit import ADMITTED
 from claude_vm.control.service.keyfiles import ADDRESS, Left
 from claude_vm.control.service.page import app as page_app
 from claude_vm.control.service.page import control, guard, session
+from claude_vm.fleet import sealed as sealing
 
 NOW = 1_800_000_000
 JUMP = "/etc/agent-warehouse/jump_authorized_keys"
@@ -70,6 +73,7 @@ STATE = (
     "SELECT device, machine FROM editor_machines ORDER BY device, machine",
     "SELECT digest, kind, name FROM enrolments ORDER BY digest",
     "SELECT digest, device FROM sessions ORDER BY digest",
+    "SELECT name, value FROM settings ORDER BY name",
 )
 SERVICE = api.Caller(frozenset(), None, Role.SERVICE)
 AGENT = api.Caller(frozenset(), 1000, Role.BRIDGE, "agent1", agent=True)
@@ -120,6 +124,7 @@ class More:
     trail: audit.Trail | None = None
     asked: list[dict[str, object]] = field(default_factory=list[dict[str, object]])
     left: list[Left] = field(default_factory=list[Left])
+    saves: saves.Saves | None = None
 
 
 @contextlib.asynccontextmanager
@@ -168,6 +173,7 @@ async def _control(tmp_path: Path) -> AsyncIterator[tuple[Page, More]]:
         calls = controls.Controls(
             opened, approving, trail.act, writer, ADDRESSES.get, lambda: clock[0], work.counted, work.freeing
         )
+        more.saves = saves.Saves(opened, trail.act, folder / "jobs", approving, lambda: clock[0])
         operations = (
             work.follower(),
             api.Operation(health.HEALTH, None, record),
@@ -175,6 +181,7 @@ async def _control(tmp_path: Path) -> AsyncIterator[tuple[Page, More]]:
             *held.operations(),
             *acting.operations(),
             *calls.operations(),
+            *more.saves.operations(),
         )
         served = api.Api("3.1.0", operations, audit=trail.refused)
         admitted = admission.Admission(served, opened, {}, writer, clock=lambda: clock[0], revoked=nothing)
@@ -275,6 +282,71 @@ async def test_the_page_draws_health_devices_passkeys_trail_and_jobs_and_says_bo
     acts = {"controller.reboot", "device.revoke", "device.machines", "passkey.remove", "device.add"}
     assert {method for method in acts if f'data-method="{method}"' in text} == acts
     assert acts <= admission.PAGE.own
+
+
+@pytest.mark.anyio
+async def test_a_recovery_key_is_removed_at_its_approval_audited_and_a_full_set_makes_room_for_the_hand_over(
+    tmp_path: Path,
+) -> None:
+    """saves.unkeep (card L35d), the page's at its passkey's approval: the page lists each recovery key kept with
+    Remove; a full set refuses a new computer's pair until one is removed, then keeps it; the computer's own key, a
+    fingerprint not kept and the last recovery key are refused, and an agent's or a computer's ask is not admitted; the
+    row names the fingerprint alone; a save sealed after opens with a key left and not with the one removed."""
+    age = sealing.age()
+    ids = [age.x25519.Identity.generate() for _ in range(6)]
+    old, first, second, third, new, fresh = (str(each.to_public()) for each in ids)
+    root = api.Caller(frozenset({saves.KEEP}), 0, Role.ROOT)
+    pair = {"computer": new, "recovery": fresh}
+    async with _control(tmp_path) as (page, more):
+        assert more.saves is not None
+        phone = Soft()
+        await page.enrol(phone)
+        page.clock[0] = NOW - 7200
+        await more.saves.keep((old, first, second, third))
+        page.clock[0] = NOW
+        drawn = (await page.get("/control")).text
+        full = await page.api.dispatch(api.Request(saves.KEEP, pair), root)
+        fp = saves.fingerprint
+        bridged = []
+        seats = admission.table(page.api.operations)
+        desk = api.Caller(seats[Role.BRIDGE, admission.Kind.COMPUTER], 1000, Role.BRIDGE, "desk1")
+        agent = api.Caller(seats[Role.BRIDGE, admission.Kind.AGENT], 1000, Role.BRIDGE, "agent1", agent=True)
+        for caller in (agent, desk):
+            asked = api.Request(saves.UNKEEP, {"fingerprint": fp(third), "request_id": "b1"})
+            bridged.append((await page.api.dispatch(asked, caller))["error"]["data"]["code"])
+        own = await _acted(page, more, phone, saves.UNKEEP, {"fingerprint": fp(old)}, "k1")
+        unknown = await _acted(page, more, phone, saves.UNKEEP, {"fingerprint": "0" * 16}, "k2")
+        removed = await _acted(page, more, phone, saves.UNKEEP, {"fingerprint": fp(third)}, "k3")
+        made = await page.api.dispatch(api.Request(saves.KEEP, pair), root)
+        listed = (await page.post(f"/call/{saves.KEPT}", {})).json()["result"]["recoveries"]
+        kept = await more.saves.recipients()
+        for request, gone in (("k4", fresh), ("k5", first)):
+            await _acted(page, more, phone, saves.UNKEEP, {"fingerprint": fp(gone)}, request)
+        last = await _acted(page, more, phone, saves.UNKEEP, {"fingerprint": fp(second)}, "k6")
+        rows = await page.rows("SELECT outcome, subject FROM audit WHERE operation = ? ORDER BY seq", saves.UNKEEP)
+    sealed = age.encrypt(b"a save", [age.x25519.Recipient.from_str(each) for each in str(kept).split()])
+    assert age.decrypt(sealed, [ids[1]]) == b"a save"
+    with pytest.raises(age.DecryptError):
+        age.decrypt(sealed, [ids[3]])
+    shown = [fp(each) for each in (first, second, third)]
+    assert all(f'value="{each}"' in drawn for each in shown) and drawn.count('data-method="saves.unkeep"') == 3
+    assert control.RECOVERY_NOTE.replace("'", "&#39;") in drawn and drawn.count("<span>Kept ") == 3
+    assert control._recovery({"kept_at": NOW - 7200}, NOW).words == "Kept 2 h ago"
+    assert full["error"]["data"]["code"] == saves.FULL and bridged == [api.NOT_ADMITTED] * 2
+    codes = [one["error"]["data"]["code"] for one in (own, unknown, last)]
+    assert codes == [f"{saves.UNKEEP}.computer", f"{saves.UNKEEP}.unknown", f"{saves.UNKEEP}.last"]
+    answered = {key: value for key, value in removed["result"].items() if key != approvals.APPROVAL}
+    assert answered == {"fingerprint": shown[2], "removed": True}
+    assert made["result"] == {"recipients": [new, fresh, first, second], "changed": True, "recoveries": 3}
+    assert [(one["fingerprint"], one["kept_at"]) for one in listed] == [
+        (fp(fresh), NOW),
+        (shown[0], NOW - 7200),
+        (shown[1], NOW - 7200),
+    ]
+    assert kept == " ".join([new, fresh, first, second])
+    subjects = [f"recovery:{fp(each)}" for each in (third, fresh, first)]
+    assert [subject for outcome, subject in rows if outcome == ADMITTED] == subjects
+    assert not [row for row in rows if any(key in str(row) for key in (old, first, second, third, new, fresh))]
 
 
 @pytest.mark.anyio
@@ -461,6 +533,7 @@ def test_the_trail_says_each_act_in_words_and_counts_the_day_s_refusals_and_a_pa
     assert drawn.notices == (
         "The controller did not answer its devices: gone",
         "The controller did not answer its jobs: no answer",
+        "The controller did not answer its recovery keys: no answer",
     )
     assert control.span(59) == "under a minute" and control.span(7300) == "2 hours" and control.span(86400) == "1 day"
     assert controls.names("beta,alpha,beta,") == ("alpha", "beta") and controls.names("") == ()

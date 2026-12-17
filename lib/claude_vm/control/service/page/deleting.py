@@ -14,7 +14,17 @@ from typing import TYPE_CHECKING, Final
 
 from claude_vm.control import names
 from claude_vm.control.job import verbs
-from claude_vm.control.service import api, approvals, controller, controls, credentials, jobs, passkeys, settings
+from claude_vm.control.service import (
+    api,
+    approvals,
+    controller,
+    controls,
+    credentials,
+    jobs,
+    passkeys,
+    saves,
+    settings,
+)
 from claude_vm.control.service.page import screens
 from claude_vm.fleet import overrides
 from claude_vm.schema import patterns, printer
@@ -71,6 +81,7 @@ ACTED: Final = {
     names.START_SIGNIN: "Start a sign-in on {machine}?",
     settings.SET: "Change the setting {name}?",
     controls.REMOVE: "Remove a passkey?",
+    saves.UNKEEP: "Remove the recovery key {fingerprint}?",
     controls.MACHINES: "Set the machines {device} holds?",
     controls.FREE: "Free the name {name} from the agents' cap?",
     credentials.REPLACE: "Replace the secret {name}?",

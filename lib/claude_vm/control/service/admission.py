@@ -31,7 +31,7 @@ from claude_vm.control.service.health import HEALTH
 from claude_vm.control.service.jobs import CANCEL, FOLLOW
 from claude_vm.control.service.lists import HOST, VAULT
 from claude_vm.control.service.passkeys import LINK, REVOKE, SIGNERS
-from claude_vm.control.service.saves import COLLECTED, KEEP, LIST, NAME
+from claude_vm.control.service.saves import COLLECTED, KEEP, KEPT, LIST, NAME, UNKEEP
 from claude_vm.control.service.schedule import KICK
 from claude_vm.control.service.setup import ANSWER, TASKS
 from claude_vm.control.service.signins import COMPLETE, START
@@ -124,6 +124,7 @@ PAGE: Final = Methods(
         | {REBOOT, ADD, ENROL, DEVICES, TRAIL, RUNNING, MACHINES, REMOVE}
         | {TASKS, ANSWER, names.CHECK_API_KEY}
         | {REPLACE, FREE}
+        | {KEPT, UNKEEP}
     ),
     persons=True,
 )

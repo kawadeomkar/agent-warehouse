@@ -38,6 +38,9 @@ RECORD: Final = "bootstrap.json"
 KEY: Final = "bootstrap_key"
 FORMAT: Final = 1
 SAVED: Final = "saved"
+HANDING: Final = "handing"
+OVER: Final = "handed"
+DENIED: Final = "Permission denied (publickey"
 HOST_KEY: Final = "/etc/ssh/ssh_host_ed25519_key.pub"
 BOOT_FINISHED: Final = "/var/lib/cloud/instance/boot-finished"
 TPM: Final = "tpmstate0"
@@ -82,10 +85,30 @@ UNDER_WAY: Final = (
 GONE: Final = "error: the run stopped: what was made stays, and control run again goes on"
 HANDED: Final = (
     "The control VM {name} (VMID {vmid}) runs at {address}, its host key pinned in {folder}. {installed} {stored}"
-    " {joined} {enrolled} {passkey} {approvers} {saves} The rest of the hand-over (the bootstrap key taken off, the"
-    " control VM marked handed over, the fleet's record naming the controller) is not built yet; once it is, control"
-    " goes on from all of this: {line}"
+    " {joined} {enrolled} {named} {passkey} {approvers} {saves} {handed} The rest of the hand-over (the fleet's record"
+    " naming the controller) is not built yet; once it is, control goes on from all of this: {line}"
 )
+REHANDED: Final = (
+    "The control VM {name} (VMID {vmid}) was handed over by an earlier run of control: {handed} The rest of the"
+    " hand-over (the fleet's record naming the controller) is not built yet; once it is, control goes on from all of"
+    " this: {line}"
+)
+NOW_HANDED: Final = (
+    "The control VM {name} (VMID {vmid}) is handed over by this run of control, its last step sent again: {handed} The"
+    " rest of the hand-over (the fleet's record naming the controller) is not built yet; once it is, control goes on"
+    " from all of this: {line}"
+)
+UNHELD: Final = (
+    "error: this computer's bootstrap key ({key}) is missing, is no ed25519 key, or is not the key {key}.pub names, so"
+    " the last step can be neither sent nor confirmed: what was made stays; put that key back and run control again"
+)
+FORGOTTEN: Final = (
+    "This computer's copy of the bootstrap key is removed, so that a key the control VM's cloud-init writes back"
+    " opens nothing."
+)
+UNHANDED: Final = "error: {folder} names no tailnet name of the controller's: what was made stays"
+KEY_GONE: Final = "The control VM refuses the bootstrap key, which the hand-over removed in an earlier run."
+WAS_OVER: Final = "The controller was handed over, and the bootstrap key removed, in an earlier run."
 WAIT_STEP: Final = 200
 PASSKEY_WAITS: Final = 3
 SECOND_WAITS: Final = 8
@@ -136,6 +159,10 @@ SIGNERS: Final = names.SIGNERS_NAME
 SENT: Final = ("control/names.py", "control/updater/updater.py")
 BRIDGE: Final = "agents0"
 UNJOINED: Final = "{name}.invalid"
+UNNAMED: Final = (
+    "error: the control VM's tailnet answer named no full name for it, which its page and passkeys answer at: turn"
+    " MagicDNS on in the tailnet's DNS settings; what was made stays, and control run again goes on"
+)
 INSTALL_MOST: Final = 3600.0
 CONNECT: Final = 10
 UNRELEASED: Final = (
@@ -255,6 +282,10 @@ class Refused(Exception):
     """The bootstrap stops, in one sentence; what it made before stays, and a run again goes on from it."""
 
 
+class Unanswered(Refused):
+    """Refused where the ssh ended with no answer line: ssh's own words, never the controller's (review 602's L3)."""
+
+
 @dataclass(frozen=True)
 class Plan:
     """What control makes: on host's node, from the base template, the VM name outside pool, its boot disk disk, at
@@ -353,6 +384,32 @@ def bootstrap_key(folder: Path) -> str:
     return said
 
 
+def held_key(folder: Path) -> None:
+    """Refused, saying UNHELD, unless folder's bootstrap key is an ed25519 private key whose public half is the line
+    its .pub holds: what the last step sent again rests on (review 601's M1)."""
+    from cryptography.exceptions import UnsupportedAlgorithm
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import ed25519
+
+    private, public = folder / KEY, folder / f"{KEY}.pub"
+    try:
+        key = serialization.load_ssh_private_key(private.read_bytes(), None)
+        words = public.read_text(encoding="utf-8").split()
+    except (OSError, ValueError, TypeError, UnsupportedAlgorithm):
+        raise Refused(UNHELD.format(key=private)) from None
+    if not isinstance(key, ed25519.Ed25519PrivateKey):
+        raise Refused(UNHELD.format(key=private))
+    said = key.public_key().public_bytes(serialization.Encoding.OpenSSH, serialization.PublicFormat.OpenSSH)
+    if words[:2] != said.decode("ascii").split():
+        raise Refused(UNHELD.format(key=private))
+
+
+def forget_key(folder: Path) -> None:
+    """Both halves of folder's bootstrap key removed, once the controller is marked handed over (review 601's M2)."""
+    (folder / KEY).unlink(missing_ok=True)
+    (folder / f"{KEY}.pub").unlink(missing_ok=True)
+
+
 def _made(private: Path, public: Path) -> None:
     from cryptography.hazmat.primitives import serialization
     from cryptography.hazmat.primitives.asymmetric import ed25519
@@ -403,21 +460,36 @@ def _record(folder: Path, plan: Plan, vmid: int) -> dict[str, Any]:
     return said
 
 
-def _saved(folder: Path) -> None:
-    """The record in folder marked: step 10 passed, the controller keeping this computer's key to the saves."""
+def _saved(folder: Path, mark: str = SAVED) -> None:
+    """The record in folder marked: step 10 passed, the controller keeping this computer's key to the saves (SAVED);
+    the last step sent (HANDING) or answered (OVER)."""
     from .. import store as atomic
 
     said = recorded(folder)
-    if said is not None and said.get(SAVED) is not True:
-        atomic.replace(folder / RECORD, json.dumps({**said, SAVED: True}, indent=2) + "\n", 0o600)
+    if said is not None and said.get(mark) is not True:
+        atomic.replace(folder / RECORD, json.dumps({**said, mark: True}, indent=2) + "\n", 0o600)
 
 
-def _was_saved(folder: Path) -> bool:
+def _was_saved(folder: Path, mark: str = SAVED) -> bool:
     try:
         said = recorded(folder)
     except Refused:
         return False
-    return said is not None and said.get(SAVED) is True
+    return said is not None and said.get(mark) is True
+
+
+def client_name(folder: Path) -> str:
+    """The controller's tailnet name controller.json keeps, which the last step dials again; Refused where none."""
+    from .service.main import NAME as FULL_NAME
+
+    try:
+        said = json.loads((folder / state.FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        said = None
+    address = said.get("address") if isinstance(said, dict) else None
+    if not (isinstance(address, str) and FULL_NAME.fullmatch(address)):
+        raise Refused(UNHANDED.format(folder=folder / state.FILE))
+    return address
 
 
 def _line(kept: Mapping[str, Any]) -> Line:
@@ -886,7 +958,7 @@ def released(root: Path) -> tuple[str, str, str]:
 
 def payload(plan: Plan, root: Path) -> bytes:
     """What STUB reads on the control VM: SENT's files from root's tree, and the updater's FIRST request for root's
-    release, the control VM's placeholder name and bridge (card L18c gives both), and its address."""
+    release, the control VM's placeholder name and bridge (step 7's name gives the one, card L18i), and its address."""
     version, repository, signers = released(root)
     files = {name: (root / "lib" / "claude_vm" / name).read_text(encoding="utf-8") for name in SENT}
     request = {
@@ -984,7 +1056,7 @@ async def _sent(job: Any, words: list[str], given: bytes, most: float, lost: str
     found = answered(out)
     if found is None:
         why = one_line(err.decode(errors="replace"), 300) or f"it ended with exit {process.returncode}"
-        raise Refused(lost.format(why=why))
+        raise Unanswered(lost.format(why=why))
     return found
 
 
@@ -1225,9 +1297,57 @@ def control(run: Any, **values: object) -> int:
             )
             return found, dialled
 
-        async def over(dialled: str, step: str, request: Mapping[str, object]) -> dict[str, Any]:
+        async def over(
+            dialled: str, step: str, request: Mapping[str, object], most: float = HANDOVER_MOST
+        ) -> dict[str, Any]:
             lost = UNTAILED.replace("{at}", dialled)
-            return await handed(ctx.job, folder, plan, step, request, None, program, at=dialled, lost=lost)
+            return await handed(ctx.job, folder, plan, step, request, None, program, most, at=dialled, lost=lost)
+
+        async def renamed(dialled: str, tailnet: Mapping[str, Any]) -> tuple[str, str]:
+            from .service.main import NAME as FULL_NAME
+
+            name = tailnet.get("name")
+            if not (isinstance(name, str) and FULL_NAME.fullmatch(name)):
+                raise Refused(UNNAMED)
+            say(f"Naming the controller {name} on the control VM, so that its page and passkeys answer there.")
+            request = {"name": name, "agents": BRIDGE, "address": plan.ip}
+            return name, one_line(str((await over(dialled, handover.NAME, request, INSTALL_MOST))["said"]), 300)
+
+        async def last(at: str, full: str, before: bool) -> str:
+            if before and await asyncio.to_thread(_was_saved, folder, OVER):
+                await asyncio.to_thread(forget_key, folder)
+                return WAS_OVER
+            if before:
+                await asyncio.to_thread(held_key, folder)
+            await asyncio.to_thread(_saved, folder, HANDING)
+            say("Handing the controller over in this last ssh: the agents' bridge named, the bootstrap key removed.")
+            try:
+                answer = await over(at, handover.HAND, {"name": full, "address": plan.ip}, INSTALL_MOST)
+            except Unanswered as refusal:
+                if not (before and DENIED in str(refusal)):
+                    raise
+                answer = {"said": KEY_GONE}
+            await asyncio.to_thread(_saved, folder, OVER)
+            await asyncio.to_thread(forget_key, folder)
+            return f"{one_line(str(answer['said']), 300)} {FORGOTTEN}"
+
+        async def rehanded() -> int:
+            try:
+                kept = await asyncio.to_thread(prepared, folder, plan)
+                full = await asyncio.to_thread(client_name, folder)
+                handed_said = await last(full, full, before=True)
+            except Refused as refusal:
+                said.append(str(refusal))
+                return EXITS["failed"]
+            except OSError as error:
+                why = one_line(f"{error.filename or folder}: {error.strerror or error}", 300)
+                said.append(UNREACHED.format(why=why))
+                return EXITS["failed"]
+            vmid = (kept or {}).get("vmid")
+            earlier = handed_said == WAS_OVER or handed_said.startswith(KEY_GONE)
+            filled = {"name": plan.name, "vmid": vmid, "handed": handed_said, "line": again}
+            said.append(printer.said(REHANDED if earlier else NOW_HANDED, filled))
+            return EXITS["done"]
 
         async def approved(dialled: str, device: str, approvers: int, waits: int, refused: str) -> str:
             for _ in range(waits):
@@ -1281,6 +1401,8 @@ def control(run: Any, **values: object) -> int:
             ours = printer.said("{line}", {"line": again})
             return f"error: {why}" if ours in why else printer.said(STAGE_AGAIN, {"why": why, "line": again})
 
+        if await asyncio.to_thread(_was_saved, folder, HANDING):
+            return await rehanded()
         stack = contextlib.ExitStack()
         try:
             engine = stack.enter_context(await asyncio.to_thread(engine_host, place, environ))
@@ -1406,8 +1528,10 @@ def control(run: Any, **values: object) -> int:
             device, node = computer.get("device"), computer.get("node")
             if not (isinstance(device, str) and isinstance(node, str)):
                 raise Refused(HANDOVER_LOST.format(why="its computer answer named no device"))
+            full, named_said = await renamed(dialled, tailnet)
             passkey_said, approvers_said = await passkeyed(dialled, device, node)
             saves_said = await recovered(dialled)
+            handed_said = await last(dialled, full, before=False)
         except client_saves.Failed as failed:
             said.append(f"error: {failed}: what was made stays, and control run again goes on")
             return EXITS["failed"]
@@ -1423,9 +1547,11 @@ def control(run: Any, **values: object) -> int:
             "stored": kept_said,
             "joined": joined_said,
             "enrolled": one_line(str(computer["said"]), 300),
+            "named": named_said,
             "passkey": passkey_said,
             "approvers": approvers_said,
             "saves": saves_said,
+            "handed": handed_said,
             "line": again,
         }
         said.append(printer.said(HANDED, filled))

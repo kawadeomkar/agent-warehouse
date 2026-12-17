@@ -1,13 +1,14 @@
 """The saves a destroy job sealed (control/job/verbs.py's Saves), waiting in its job's folder to be collected
 (docs/architecture/engine/11-control.md §16.11): the recipients a job seals to, kept in the store, root's to keep at
-the hand-over; the list a computer
-reads; a save sent down the bridge's bulk channel, a header of its size and digest, then its bytes; and a save removed
-once a computer shows it opened what it sealed."""
+the hand-over, each recovery key's removed by a person at the page behind its approval; the list a computer reads; a
+save sent down the bridge's bulk channel, a header of its size and digest, then its bytes; and a save removed once a
+computer shows it opened what it sealed."""
 
 from __future__ import annotations
 
 import contextlib
 import functools
+import hashlib
 import hmac
 import json
 import os
@@ -16,11 +17,12 @@ import sqlite3
 import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from pathlib import Path
+from types import MappingProxyType
 from typing import IO, TYPE_CHECKING, Final
 
 from claude_vm.control import names
 from claude_vm.control.names import Role
-from claude_vm.control.service import api
+from claude_vm.control.service import api, approvals
 from claude_vm.control.service.audit import ADMITTED
 
 if TYPE_CHECKING:
@@ -40,10 +42,22 @@ KEEPS: Final = {
     ),
     FULL: api.Error(
         api.LIVE,
-        "the recovery keys kept before leave no room for this computer's and a new one: remove the oldest by hand on"
-        " the controller, as section 16.11 of the architecture says",
+        "the recovery keys kept before leave no room for this computer's and a new one: remove one on the controller's"
+        " page, under Recovery keys, at its passkey's approval",
     ),
 }
+KEPT_AT: Final = "saves.kept_at"
+KEPT: Final = "saves.kept"
+UNKEEP: Final = "saves.unkeep"
+FINGERPRINT: Final = re.compile(r"[0-9a-f]{16}")
+RECOVERY: Final = "recovery:"
+UNKEEPS: Final = MappingProxyType(
+    {
+        f"{UNKEEP}.unknown": api.Error(api.LIVE, "no recovery key of that fingerprint is kept"),
+        f"{UNKEEP}.computer": api.Error(api.LIVE, "that is the computer's own key, which its hand-over replaces"),
+        f"{UNKEEP}.last": api.Error(api.LIVE, "the last recovery key kept: the saves would have none"),
+    }
+)
 SENT: Final = "save.sent"
 NAME: Final = re.compile(r"([0-9a-f]{16})-([1-9][0-9]{0,5})")
 RECORD: Final = re.compile(r"save-([1-9][0-9]{0,5})\.json")
@@ -62,14 +76,32 @@ REFUSALS: Final = {
 Act = Callable[[api.Caller, str, str, str | None], Awaitable[None]]
 
 
+def fingerprint(recipient: str) -> str:
+    """An age recipient as the page and the audit trail name it: its SHA-256's first 16 hex digits."""
+    return hashlib.sha256(recipient.encode()).hexdigest()[:16]
+
+
+def _now() -> int:
+    return int(time.time())
+
+
 class Saves:
     """The saves waiting in the jobs' folders under folder, and the recipients kept in store; each act one audit row,
-    written by act (the trail's)."""
+    written by act (the trail's); approving, where given, gates a recovery key's removal."""
 
-    def __init__(self, store: Store, act: Act, folder: Path | str = names.JOBS_STATE) -> None:
+    def __init__(
+        self,
+        store: Store,
+        act: Act,
+        folder: Path | str = names.JOBS_STATE,
+        approving: approvals.Approvals | None = None,
+        clock: Callable[[], int] = _now,
+    ) -> None:
         self.store = store
         self.act = act
         self.folder = Path(folder)
+        self.approving = approving
+        self.clock = clock
 
     async def recipients(self) -> str | None:
         """The age recipients a destroy job seals a save to, as verbs.recipients_of takes them; None where none are
@@ -87,7 +119,7 @@ class Saves:
         joined = " ".join(recipients)
         if not verbs.recipients_of(joined):
             raise ValueError("the keys a save is sealed to are one to four age recipients")
-        await self.store.write(functools.partial(_kept, RECIPIENTS, joined, int(time.time())))
+        await self.store.write(functools.partial(_keeping, tuple(recipients), self.clock()))
         await self.act(caller or api.Caller(frozenset(), None, Role.SERVICE), RECIPIENTS, ADMITTED, joined)
 
     def listed(self) -> list[dict[str, object]]:
@@ -126,7 +158,8 @@ class Saves:
     def operations(self) -> tuple[api.Operation, ...]:
         """save.list, the saves waiting; save.collected, a save removed once the caller names the digest of what it
         seals, which only a computer that opened it knows; saves.keep, root's: the enrolled computer's recipient kept
-        with a recovery key's, unless it is kept already, beside every recovery key kept before."""
+        with a recovery key's, unless it is kept already, beside every recovery key kept before; saves.kept, the
+        recovery keys' fingerprints and when each was kept; with approving, saves.unkeep, one removed at approval."""
         from claude_vm.control.job import verbs
 
         recipient = verbs.RECIPIENT.fullmatch
@@ -135,11 +168,38 @@ class Saves:
             "save": api.Own("value", NAME.fullmatch, needed=True),
             "opened": api.Own("value", DIGEST.fullmatch, needed=True),
         }
-        return (
+        operations = (
             api.Operation(LIST, None, self._list),
             api.Operation(COLLECTED, None, self._collected, refusals=REFUSALS, own=own),
             api.Operation(KEEP, None, self._keep, refusals=KEEPS, own=kept),
+            api.Operation(KEPT, None, self._recoveries),
         )
+        if self.approving is None:
+            return operations
+        removed = {"fingerprint": api.Own("value", FINGERPRINT.fullmatch, needed=True)}
+        act = approvals.Act(self._unkeepable, self._unkept)
+        return (*operations, self.approving.act(UNKEEP, act, removed, UNKEEPS))
+
+    async def _recoveries(self, arguments: Mapping[str, object], caller: api.Caller) -> object:
+        held, at = await self.store.read(_held)
+        listed = [{"fingerprint": fingerprint(each), "kept_at": at.get(each)} for each in held[1:]]
+        return {"recoveries": listed}
+
+    def _unkeepable(self, given: Mapping[str, object], connection: sqlite3.Connection) -> str | None:
+        held, _ = _held(connection)
+        found = [each for each in held if fingerprint(each) == given["fingerprint"]]
+        if not found:
+            return f"{UNKEEP}.unknown"
+        if found[0] == held[0]:
+            return f"{UNKEEP}.computer"
+        if len(held) <= 2:
+            return f"{UNKEEP}.last"
+        _keeping(tuple(each for each in held if each != found[0]), self.clock(), connection)
+        return None
+
+    async def _unkept(self, given: Mapping[str, object], caller: api.Caller) -> Mapping[str, object]:
+        await self.act(caller, UNKEEP, ADMITTED, f"{RECOVERY}{given['fingerprint']}")
+        return {"fingerprint": given["fingerprint"], "removed": True}
 
     async def _keep(self, arguments: Mapping[str, object], caller: api.Caller) -> object:
         from claude_vm.control.job import verbs
@@ -254,6 +314,23 @@ def _read(path: Path, most: int) -> bytes:
 def _setting(name: str, connection: sqlite3.Connection) -> str | None:
     row = connection.execute("SELECT value FROM settings WHERE name = ?", (name,)).fetchone()
     return None if row is None else str(row[0])
+
+
+def _held(connection: sqlite3.Connection) -> tuple[list[str], dict[str, int]]:
+    held = (_setting(RECIPIENTS, connection) or "").split()
+    try:
+        at: object = json.loads(_setting(KEPT_AT, connection) or "{}")
+    except ValueError:
+        at = None
+    found: dict[str, object] = at if isinstance(at, dict) else {}
+    times = {each: found.get(each) for each in held}
+    return held, {each: kept for each, kept in times.items() if isinstance(kept, int) and not isinstance(kept, bool)}
+
+
+def _keeping(recipients: Sequence[str], now: int, connection: sqlite3.Connection) -> None:
+    _, at = _held(connection)
+    _kept(RECIPIENTS, " ".join(recipients), now, connection)
+    _kept(KEPT_AT, json.dumps({each: at.get(each, now) for each in recipients}), now, connection)
 
 
 def _kept(name: str, value: str, now: int, connection: sqlite3.Connection) -> None:

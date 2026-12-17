@@ -684,6 +684,13 @@ yet to keep; another computer not revoked, a device of the name that is no compu
 another device's are refused. A key file not written is said with the row kept, and a run again writes it; each
 refusal is said by the service's own sentence.
 
+Then, over the tailnet as well, the `name` step (card L18i, review 596's M1) installs the release current names
+again by the updater's `first` (`updater.renamed`: its record's version and repository, the machine's own signers
+file) under the full name step 6 answers, so that `--name`, the passkeys' RP ID and the page's host are the tailnet's
+before step 8's link is made; step 4's placeholder `<--name>.invalid` stands only until then. A tailnet answer that
+names no full name (MagicDNS off) is refused `UNNAMED`, what was made staying. The bridge stays step 4's placeholder,
+and the owner's interface the LAN's, until the last step.
+
 Steps 8 to 10 (card L18h) go over the tailnet as step 7, each a hand-over step. Step 8, `passkey`: where root's
 `enrol.signers` (the computers whose passkeys sign, root's alone) does not name this computer, root's `enrol.link`
 mints a first passkey's one-time link for the row `device.first` wrote (that row, its key kept, from its own node
@@ -701,17 +708,42 @@ keys kept; else a recovery key is minted, shown once the same way, and only on a
 recipients kept, audited as root, beside every recovery key kept before (a run again after `saves_key` alone was
 removed: the answer says how many, which still open what is sealed); a no keeps nothing and is refused, and a keep the
 controller refuses is said. Where the kept set leaves no room for the new pair under `RECIPIENTS_MOST` (four, so at
-the third such run), the first call is refused `saves.keep.full`, before any recovery key is minted. Its way out,
-until a rotation of the saves exists: on the controller, as root, the oldest recovery key (the last word of the
-`saves.recipients` setting, in the `settings` table of the service's store,
-`/var/lib/agent-warehouse/service/store.sqlite`) removed by hand, with Python's `sqlite3`, and the hand-over run
-again; that change is no audited one.
+the third such run), the first call is refused `saves.keep.full`, before any recovery key is minted. Its way out
+(card L35d) is the page's: under Recovery keys, `saves.kept` lists each recovery key kept by its fingerprint (the first
+16 hex digits of its recipient's SHA-256) and when it was kept (`saves.kept_at`, written with `saves.recipients`), and
+`saves.unkeep` removes one at its passkey's approval, in the approval's transaction, refusing a fingerprint not kept
+(`saves.unkeep.unknown`), the computer's own key (`saves.unkeep.computer`) and the last recovery key
+(`saves.unkeep.last`), audited with the fingerprint as its subject (`recovery:<fingerprint>`), never a key; then the
+hand-over is run again. Both are the page's alone (admission's `PAGE`). A removal changes the saves sealed from then
+on: a save already waiting was sealed to the key removed and still opens with it until it is collected, since the
+controller holds no identity to seal it again.
 Since the link and the recovery key are shown at the terminal alone, a run whose standard output is no terminal is
 refused `NO_SCREEN` before anything is made (beside `NO_TERMINAL`), until step 10 is passed: the bootstrap's record
 then says `saved` (`tests/unit/test_control_handover.py`, `tests/unit/test_control_bootstrap.py`,
 `tests/unit/test_control_saves.py`, `tests/unit/test_control_passkeys.py`).
-The rest of the hand-over (the bootstrap key taken off and `names.HANDED`, the record naming the controller: card
-L18i) is not built yet, and the run says so.
+The last step, `hand` (card L18i), goes over the tailnet too and is the bootstrap key's last ssh. Where the controller
+is not marked handed over, the updater's `bridged` installs the release again under the tailnet's name with the
+interface holding the control VM's LAN address as the agents' bridge and no owner's interface (review 560's L4: the
+two cannot be one; from here new SSH is answered on the tailnet alone), then writes `names.HANDED` under its lock, after
+which `first` is refused and a release is reached by `control --update` alone (review 560's M1). Then the bootstrap
+account's `~/.ssh/authorized_keys` is removed. The VM's cloud-init `sshkeys` stay as they are: a change of its
+cloud-init configuration (its address, name server, user or keys, or a Proxmox that computes another instance ID)
+makes the next boot a new instance, which writes the host keys again and also the default user's keys and sudo rule,
+so the bootstrap account's line comes back (review 601's M2). The computer's copy is therefore removed, both halves
+(`FORGOTTEN`), once the record says `handed` and never before, so the line that comes back opens nothing for that
+copy. The bootstrap account itself stays: open to sshd, which reads its `~/.ssh/authorized_keys`, with cloud-init's
+sudo rule and no key; so any other copy of the private half, taken before the hand-over (a backup of the computer's
+state folder made between step 2 and the last step), opens root after a new cloud-init instance, over the tailnet
+(review 602's L4). Closing the account in sshd itself at the hand-over is L18j's to weigh. The bootstrap's record is
+marked `handing` before the step is sent and `handed` once it answers; a run again with `handing` asks nothing and
+first checks that `bootstrap_key` is there, is an ed25519 key and is the key its `.pub` names, refused `UNHELD` with
+`handing` kept where it is not (review 601's M1: ssh refuses a missing or another key in the same words as a key the
+controller no longer takes), then goes to the last step alone, at the name `controller.json` keeps, where ssh's own
+refusal of the bootstrap key (`DENIED`, on `_sent`'s road where no answer came, `Unanswered`) is taken as the key
+removed (`KEY_GONE`); a refusal the controller answered, whatever its words, and any other keeps `handing` and the
+key, and with `handed` it sends nothing (`WAS_OVER`). A run again that sends the step itself says so (`NOW_HANDED`); `REHANDED` is for a hand-over an
+earlier run made. The fleet's record
+naming the controller (format 2) is not built yet, and the run says so.
 `--retire` is card L25's.
 
 A job runs in a unit of its own: `lib/claude_vm/control/job/units.py` holds the job socket, which the service's account
@@ -1363,7 +1395,7 @@ its part drawn empty; the rest of the page is drawn. Every act it offers is post
 passkey's approval, as the page's module drives it: it asks with a fresh `request_id`, takes `approval.required`'s
 approval through `approval.get` and the passkey to `approval.approve`, and asks again with the same `request_id` where
 the approval answers `approved`. `controller.reboot` and `device.add` run at that repeat (`asker`), `device.revoke`,
-`passkey.remove`, `device.machines` and `agents.free` at the approval (`approval`); each first ask writes its pending
+`passkey.remove`, `saves.unkeep`, `device.machines` and `agents.free` at the approval (`approval`); each first ask writes its pending
 approval and its audit row, and changes nothing else. `passkey.remove` marks a passkey of a device not revoked removed, in the approval's transaction, refusing the
 last that approves (`passkey.last`), so two removals approved at once leave one; the device's sessions stay open, and
 the page says to revoke the device to end them. The restart's answer waits for the updater, which waits for the jobs
@@ -1442,7 +1474,7 @@ session is sent to `/signin#/approvals/<id>`, whose script opens that approval o
 kind, for a verb's own job (`destroy`, `deploy`) its `aw` line whole, printed from the verb's own fields alone (the host
 the service's `hosted` where the request named none), and those arguments listed, the line too where it cannot be
 printed, never the method alone; for an act of the service's own (verb `approvals.ACTS`: `device.revoke`, `device.add`,
-`controller.update`, `controller.reboot`, `settings.set`, `passkey.remove`, `device.machines`, `agents.free`; one the
+`controller.update`, `controller.reboot`, `settings.set`, `passkey.remove`, `saves.unkeep`, `device.machines`, `agents.free`; one the
 page has no title
 for is `Approve <method>?`) no `aw` line, a title naming the act and every argument stored but the service's own (a
 setting's name and value, a device, a version, a kind); for a destroy, what it does to the sessions and the releases

@@ -1,8 +1,8 @@
-"""The hand-over's steps as root on the control VM (L18c, L18f, L18h; docs/architecture/engine/11-control.md §16.11):
-one step a run, `python -I -m claude_vm.control.handover <step>` from the release current names, its request one JSON
-object on standard input, every secret in it, and its answer one JSON line, ok and said, on standard output. Each step
-reads what is there before it acts, so a run that stopped is run again; no secret it is given is written or put on a
-command line."""
+"""The hand-over's steps as root on the control VM (L18c, L18f, L18h, L18i; docs/architecture/engine/11-control.md
+§16.11): one step a run, `python -I -m claude_vm.control.handover <step>` from the release current names, its request
+one JSON object on standard input, every secret in it, and its answer one JSON line, ok and said, on standard output.
+Each step reads what is there before it acts, so a run that stopped is run again; no secret it is given is written or
+put on a command line."""
 
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ import socket
 import sys
 import time
 from collections.abc import Callable, Mapping, Sequence
+from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Final
 
@@ -29,7 +30,9 @@ COMPUTER: Final = "computer"
 PASSKEY: Final = "passkey"
 APPROVERS: Final = "approvers"
 SAVES: Final = "saves"
-STEPS: Final = (STORE, TAILNET, COMPUTER, PASSKEY, APPROVERS, SAVES)
+NAME: Final = "name"
+HAND: Final = "hand"
+STEPS: Final = (STORE, TAILNET, COMPUTER, NAME, PASSKEY, APPROVERS, SAVES, HAND)
 PEER: Final = '"${SSH_CONNECTION%% *}"'
 REQUEST_MOST: Final = 65_536
 TAILSCALE: Final = ("tailscale",)
@@ -54,6 +57,8 @@ UNRECOVERED: Final = f"{KEEP}.recovery"
 PASSKEY_FIELDS: Final = frozenset({"device", "node"})
 APPROVERS_FIELDS: Final = frozenset({"device", "approvers", "seconds"})
 SAVES_FIELDS: Final = frozenset({"computer", "recovery"})
+NAME_FIELDS: Final = frozenset({"name", "agents", "address"})
+HAND_FIELDS: Final = frozenset({"name", "address"})
 APPROVERS_MOST: Final = 2
 WAIT_MOST: Final = 240
 UNNODED: Final = (
@@ -289,6 +294,67 @@ def waited(
     return {"ok": True, "done": done, "signers": len(signers), "said": said}
 
 
+def named(request: Mapping[str, Any], rename: Callable[..., Mapping[str, Any]] | None = None) -> dict[str, object]:
+    """Step 7's name (card L18i): the release current names installed again by the updater's first under the control
+    VM's full name on the tailnet, so that its page, its passkeys and its links answer there; the bridge and the address
+    as step 4 gave them."""
+    from claude_vm.control.updater import updater
+
+    name, agents, address = _name_request(request)
+    found = (rename or updater.renamed)(updater.Place(), name, agents, address)
+    if found.get("ok") is not True:
+        said = one_line(str(found.get("said")), 600)
+        raise Unhanded(f"The updater did not install the release under the name {name}: {said}")
+    return {"ok": True, "said": f"The controller answers as {name}: {one_line(str(found['said']), 300)}"}
+
+
+def hand(
+    request: Mapping[str, Any],
+    bridge: Callable[..., Mapping[str, Any]] | None = None,
+    place: Any = None,
+    home: Path | None = None,
+) -> dict[str, object]:
+    """The last step (card L18i): unless the controller is marked handed over (place.handed), the release installed
+    again with the LAN interface as the agents' bridge and no owner's interface, then marked; then the bootstrap
+    account's key file removed, so that this ssh is its last."""
+    import os
+    import pwd
+
+    from claude_vm.control.updater import updater
+
+    if set(request) != HAND_FIELDS:
+        raise Unhanded("The hand-over's request is not of its form: nothing was done.")
+    name, _, address = _name_request({**request, "agents": "agents0"})
+    where = place or updater.Place()
+    if not os.path.lexists(where.handed):
+        found = (bridge or updater.bridged)(where, name, address)
+        if found.get("ok") is not True:
+            raise Unhanded(f"The updater did not hand the controller over: {one_line(str(found.get('said')), 600)}")
+    try:
+        keys = (home or Path(pwd.getpwnam(names.BOOTSTRAP).pw_dir)) / ".ssh" / "authorized_keys"
+        keys.unlink(missing_ok=True)
+    except (KeyError, OSError) as error:
+        raise Unhanded(f"The bootstrap account's key was not removed ({type(error).__name__}).") from None
+    said = f"The controller {name} is handed over: the agents' bridge named and the bootstrap account's key removed."
+    return {"ok": True, "said": said, "handed": True}
+
+
+def _name_request(request: Mapping[str, Any]) -> tuple[str, str, str]:
+    from claude_vm.control.service.main import NAME as FULL_NAME
+    from claude_vm.control.upkeep import INTERFACE
+
+    name, agents, address = (request.get(field) for field in ("name", "agents", "address"))
+    if set(request) != NAME_FIELDS or not all(isinstance(each, str) for each in (name, agents, address)):
+        raise Unhanded("The name's request is not of its form: nothing was done.")
+    try:
+        ipaddress.IPv4Address(str(address))
+    except ValueError:
+        raise Unhanded("The name's request is not of its form: nothing was done.") from None
+    if not (FULL_NAME.fullmatch(str(name)) and INTERFACE.fullmatch(str(agents))):
+        raise Unhanded("The name's request is not of its form: nothing was done.")
+    return str(name), str(agents), str(address)
+
+
 def kept(request: Mapping[str, Any], ask: Ask | None = None) -> dict[str, object]:
     """Step 10's saves (card L18h): root's saves.keep of the computer's recipient, with the recovery key's where one is
     given; the answer: kept, saying how many recovery keys are kept, or not where this computer's is not kept and no
@@ -498,7 +564,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         request = json.loads(raw) if len(raw) <= REQUEST_MOST else None
         if len(words) != 1 + (words[:1] == [COMPUTER]) or words[0] not in STEPS or not isinstance(request, dict):
             raise Unhanded(f"control's hand-over takes one of {', '.join(STEPS)} and one request: nothing was done.")
-        steps = {STORE: stored, TAILNET: joined, PASSKEY: linked, APPROVERS: waited, SAVES: kept}
+        steps: dict[str, Callable[[Mapping[str, Any]], dict[str, object]]] = {STORE: stored, TAILNET: joined}
+        steps |= {NAME: named, PASSKEY: linked, APPROVERS: waited, SAVES: kept, HAND: hand}
         answer = enrolled(request, words[1]) if words[0] == COMPUTER else steps[words[0]](request)
     except Unhanded as unhanded:
         answer = {"ok": False, "said": str(unhanded)}
