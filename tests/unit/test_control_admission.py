@@ -57,6 +57,7 @@ TABLE = {
         [
             *FOLLOWS,
             *CONTROLS,
+            "apikey.check",
             "approval.approve",
             "approval.get",
             "device.revoke",

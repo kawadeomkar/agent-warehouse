@@ -166,9 +166,9 @@ TASK_LIST: Final = (
     Task(
         DEFAULTS,
         "Choose VM defaults",
-        "The size and repositories a new VM gets where you give it none: the fleet's own settings, which every"
-        " client's settings shows. Empty puts a setting back to the fleet's default; a change of the repositories"
-        " waits for an approval.",
+        "The size, repositories and Remote Control's permission mode a new VM gets where you give it none: the"
+        " fleet's own settings, which every client's settings shows. Empty puts a setting back to the fleet's"
+        " default; a change of the repositories or of the mode waits for an approval.",
         True,
         (),
         (
@@ -176,6 +176,7 @@ TASK_LIST: Final = (
             Field("vm_memory_mb", "Memory, in MB", default="4096"),
             Field("vm_disk_size", "Disk", default="32G"),
             Field("github_projects", "Repositories (empty: every one of the account's)"),
+            Field("claude_code_remote_control_permission_mode", "Remote Control's permission mode", default="default"),
         ),
         rows=True,
     ),

@@ -255,12 +255,13 @@ Granting = Callable[[str, Mapping[str, object]], "tuple[str, str] | None"]
 def granting() -> Mapping[str, Granting]:
     """Each kind's grant by its method (starter.Grants for that method alone): the kind's own, a sign-in's for its
     machine by its name."""
-    from claude_vm.control.job import github, github_app, github_manifest, images, status_read, verbs
+    from claude_vm.control.job import apikey, github, github_app, github_manifest, images, status_read, verbs
 
     return {
         names.START_SIGNIN: _signin_grant,
         names.COMPLETE_SIGNIN: _signin_grant,
         names.READ_STATUS: status_read.grant,
+        names.CHECK_API_KEY: apikey.grant,
         names.RENEW_GITHUB: github.grant,
         names.MINT_GITHUB: github_app.grant,
         names.MAKE_GITHUB_APP: github_manifest.grant,
@@ -336,7 +337,7 @@ def parts(
     folder under folder, started by units(grants) and done by the job's table (work), and the key files sent by send
     (the updater's request where None); nothing is started. Refused where an operation starts a kind the job's table
     has no work for or no grant is given for."""
-    from claude_vm.control.job import github, github_app, github_manifest, images, status_read, verbs
+    from claude_vm.control.job import apikey, github, github_app, github_manifest, images, status_read, verbs
     from claude_vm.control.job import main as job
     from claude_vm.control.service import (
         admission,
@@ -400,6 +401,7 @@ def parts(
         made.operation(names.RENEW_GITHUB, None, github.PLAN, renew),
         made.operation(names.MINT_GITHUB, None, github_app.PLAN, mint),
         made.operation(names.MAKE_GITHUB_APP, None, github_manifest.PLAN),
+        made.operation(names.CHECK_API_KEY, None, apikey.PLAN),
         *(
             made.operation(kind, None, images.plan(kind, read.seeded), images.ARGUMENTS[kind])
             for kind in (names.BUILD_IMAGES, names.COLLECT_IMAGES)

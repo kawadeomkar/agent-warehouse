@@ -116,6 +116,14 @@ GRANTS = {
         "every_host": True,
         "agent": False,
     },
+    "apikey.check": {
+        "get": [],
+        "put": [],
+        "sign": [],
+        "export": False,
+        "every_host": False,
+        "agent": False,
+    },
     "signin.start": {
         "get": [],
         "put": [],
