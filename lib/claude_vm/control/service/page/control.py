@@ -49,8 +49,16 @@ RESTART_WAIT: Final = (
     "Asked: the updater restarts the controller once no job runs, which can take up to an hour. This page waits for"
     " its answer."
 )
-GUARDED_SAID: Final = "Requests refused by the page's guard in the last day: {count}, the last {ago}"
-LEFT_SAID: Final = "Parts left out of the key files in the last day: {count}; the service's log says which"
+GUARDED_SAID: Final = (
+    "Refusals by the page's guard in the last day, one a minute for each reason and node at most: {count}, the last"
+    " {ago}"
+)
+UNADMITTED_SAID: Final = (
+    "Asks of a method not admitted to their device in the last day, an agent's one a minute for each method at most:"
+    " {counts}"
+)
+LEFT_SAID: Final = "Parts left out of the key files now: {count}; the service's log says which"
+UNWRITTEN_SAID: Final = "{done}; its key file not yet written"
 APPROVE_NOTE: Final = (
     "Each change on this page asks your passkey, which signs that one operation. It is checked by the same service on"
     " the control VM that serves this page."
@@ -225,6 +233,8 @@ def entry(one: Mapping[str, object], now: float) -> Entry:
     noun, done = OPERATIONS.get(operation, (operation, operation))
     if outcome in DONE:
         title, failed = done, False
+    elif outcome in controls.DONE_UNWRITTEN:
+        title, failed = UNWRITTEN_SAID.format(done=done), False
     elif outcome == approvals.REQUIRED:
         title, failed = f"{noun} asked, waiting for a passkey", False
     else:
@@ -269,7 +279,12 @@ def control(
     counts = counted if isinstance(counted, Mapping) else {}
     failed, guarded, left = (_count(counts.get(key)) for key in ("refused", "guarded", "left"))
     summary = [GUARDED_SAID.format(count=guarded, ago=_ago(counts.get("guarded_at"), now) or "at a time unsaid")]
-    summary = (summary if guarded else []) + ([LEFT_SAID.format(count=left)] if left else [])
+    summary = summary if guarded else []
+    unadmitted = counts.get("unadmitted")
+    askers = [one for one in unadmitted if isinstance(one, Mapping)] if isinstance(unadmitted, list) else []
+    named = ", ".join(f"{_text(one.get('device')) or 'no device'} {_count(one.get('count'))}" for one in askers)
+    summary += [UNADMITTED_SAID.format(counts=named)] if named else []
+    summary += [LEFT_SAID.format(count=left)] if left else []
     jobs = tuple(_job(one, now) for one in _listed(answers.get(controls.RUNNING, {}), "jobs"))
     return Control(tuple(notices), card, devices, keys, trail, failed, tuple(summary), jobs)
 

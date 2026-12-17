@@ -39,6 +39,7 @@ PASSKEY: Final = "passkey"
 KINDS: Final = ("passkey", "computer", "agent", "editor")
 BRIDGED: Final = frozenset({"agent", "editor"})
 PAGED: Final = frozenset({*BRIDGED, "computer"})
+NODED: Final = frozenset({PASSKEY, "computer"})
 RELEASE: Final = re.compile(r"v?[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}(-[0-9a-z]+(\.[0-9a-z]+)*)?\Z")
 UPDATER_MOST: Final = 3900.0
 ANSWER_MOST: Final = 1 << 16
@@ -67,7 +68,8 @@ ENROLMENT: Final = MappingProxyType(
         BAD_KEY: api.Error(api.LIVE, "the key is not one SSH public key of the bridge's form, or another device's"),
         OTHER: api.Error(api.LIVE, "a device's link is spent by the device that asked for it alone"),
         NODELESS: api.Error(
-            api.LIVE, "a passkey's link is opened from its device's tailnet node, and this device has none"
+            api.LIVE,
+            "a passkey's or a computer's link is used from its asking device's tailnet node, and this device has none",
         ),
         UNWRITTEN: api.Error(
             api.LIVE,
@@ -182,7 +184,7 @@ class Controller:
         )
 
     async def _noded(self, asked: api.Handler, arguments: Mapping[str, object], caller: api.Caller) -> object:
-        if arguments[KIND] == PASSKEY and await self.store.read(functools.partial(_nodeless, str(caller.device))):
+        if arguments[KIND] in NODED and await self.store.read(functools.partial(_nodeless, str(caller.device))):
             raise api.Refused(NODELESS)
         return await asked(arguments, caller)
 

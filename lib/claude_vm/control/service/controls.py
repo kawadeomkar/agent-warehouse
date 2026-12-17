@@ -29,14 +29,16 @@ TRAIL: Final = "audit.list"
 RUNNING: Final = "job.list"
 TRAIL_MOST: Final = 50
 DAY: Final = 86400
-LEFT: Final = "left"
 RUNNING_MOST: Final = 20
 HELD_MOST: Final = 64
 NAME_MOST: Final = 63
 PASSKEY: Final = re.compile(r"(?:[0-9a-f]{2}){1,1023}")
 USED: Final = (ADMITTED, approvals.APPROVED)
-SIGNED: Final = (passkeys.SIGNIN, passkeys.UNLOCK, approvals.APPROVE)
-UNREFUSED: Final = (*USED, approvals.REQUIRED)
+SIGNED: Final = (passkeys.SIGNIN, approvals.APPROVE)
+UNWRITTEN: Final = "machines.unwritten"
+DONE_UNWRITTEN: Final = (passkeys.UNWRITTEN, UNWRITTEN, controller.UNWRITTEN)
+UNREFUSED: Final = (*USED, approvals.REQUIRED, *DONE_UNWRITTEN, api.NOT_ADMITTED)
+ASKERS_MOST: Final = 5
 SHOWN: Final = (
     passkeys.SIGNIN,
     passkeys.UNLOCK,
@@ -52,7 +54,6 @@ SHOWN: Final = (
     MACHINES,
     REMOVE,
 )
-UNWRITTEN: Final = "machines.unwritten"
 HOLDING: Final = MappingProxyType(
     {
         "machines.device": api.Error(api.LIVE, "no editor device of that name that is not revoked"),
@@ -86,7 +87,7 @@ def names(value: str) -> tuple[str, ...] | None:
 
 class Controls:
     """The page's calls on store: approving's act gates the two acts, act writes an act's row after its approval's
-    transaction, and write is L8's writer, both key files whole from the store."""
+    transaction, write is L8's writer, both key files whole from the store, and address its machines' addresses."""
 
     def __init__(
         self,
@@ -94,12 +95,14 @@ class Controls:
         approving: approvals.Approvals,
         act: Act,
         write: Callable[[], Awaitable[None]],
+        address: keyfiles.Address,
         clock: Callable[[], int] = _now,
     ) -> None:
         self.store = store
         self.approving = approving
         self.act = act
         self.write = write
+        self.address = address
         self.clock = clock
 
     def operations(self) -> tuple[api.Operation, ...]:
@@ -125,7 +128,9 @@ class Controls:
         return {"device": caller.device, "devices": shown, "passkeys": keys}
 
     async def _trail(self, arguments: Mapping[str, object], caller: api.Caller) -> object:
-        return await self.store.read(functools.partial(_trail, self.clock() - DAY))
+        trail = await self.store.read(functools.partial(_trail, self.clock() - DAY))
+        left = keyfiles.files(await self.store.read(keyfiles.kept), self.address).left
+        return {**trail, "left": len(left)}
 
     async def _running(self, arguments: Mapping[str, object], caller: api.Caller) -> object:
         return {"jobs": await self.store.read(_open)}
@@ -201,9 +206,9 @@ def _trail(since: int, connection: sqlite3.Connection) -> dict[str, object]:
     shown, unrefused = (f"({', '.join('?' * len(each))})" for each in (SHOWN, UNREFUSED))
     rows = connection.execute(
         "SELECT audit.at, devices.name, audit.operation, audit.outcome, audit.subject FROM audit "
-        f"LEFT JOIN devices ON devices.id = audit.device WHERE audit.operation IN {shown} "
+        f"LEFT JOIN devices ON devices.id = audit.device WHERE audit.operation IN {shown} AND audit.outcome != ? "
         "ORDER BY audit.seq DESC LIMIT ?",
-        (*SHOWN, TRAIL_MOST),
+        (*SHOWN, api.NOT_ADMITTED, TRAIL_MOST),
     )
     entries = [dict(zip(("at", "device", "operation", "outcome", "subject"), row, strict=True)) for row in rows]
     refused = connection.execute(
@@ -213,10 +218,14 @@ def _trail(since: int, connection: sqlite3.Connection) -> dict[str, object]:
     guarded, guarded_at = connection.execute(
         "SELECT count(*), max(at) FROM audit WHERE at >= ? AND operation = ?", (since, guard.GUARDED)
     ).fetchone()
-    left = connection.execute(
-        "SELECT count(*) FROM audit WHERE at >= ? AND operation = ? AND outcome = ?", (since, keyfiles.REQUEST, LEFT)
-    ).fetchone()[0]
-    return {"entries": entries, "refused": refused, "guarded": guarded, "guarded_at": guarded_at, "left": left}
+    askers = connection.execute(
+        "SELECT devices.name, count(*) FROM audit LEFT JOIN devices ON devices.id = audit.device "
+        "WHERE audit.at >= ? AND audit.outcome = ? GROUP BY devices.name ORDER BY count(*) DESC, devices.name LIMIT ?",
+        (since, api.NOT_ADMITTED, ASKERS_MOST),
+    ).fetchall()
+    unadmitted = [{"device": name, "count": count} for name, count in askers]
+    said = {"entries": entries, "refused": refused, "guarded": guarded, "guarded_at": guarded_at}
+    return {**said, "unadmitted": unadmitted}
 
 
 def _open(connection: sqlite3.Connection) -> list[dict[str, object]]:
