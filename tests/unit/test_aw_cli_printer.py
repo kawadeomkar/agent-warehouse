@@ -1318,12 +1318,6 @@ NAMED_IN_A_SENTENCE = {
     " the module is for: no line to run, so none the printer writes",
     ("lib/claude_vm/cli/main.py", "version"): "aw --version's line, the program, the release that runs and its folder "
     "(aw v3.0.0, installed in <folder>), names a version, not a command: no line to run, so none the printer writes",
-    ("lib/claude_vm/control/updater/updater.py", "_planned"): "the updater's refusal, said on the controller and "
-    "relayed to the person's client in its words, names the person's command there: the controller's updater knows no "
-    "program a person started, so no printer of one",
-    ("lib/claude_vm/control/updater/updater.py", "_newer"): "the updater's refusal, said on the controller and relayed"
-    " to the person's client in its words, names the person's command there: the controller's updater knows no "
-    "program a person started, so no printer of one",
 }
 # The printer's names of the program: as it was started (program, _program) and its constant (PROGRAM). Only the
 # printer names them: help says the program through the check's command, and main.py hands it on by started_as.

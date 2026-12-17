@@ -10,7 +10,8 @@
 # killed past its start limit; a deploy a computer's device asks of the service, under its unit as installed, run to its
 # exit record; and two updates in a row from releases the updater fetches and builds itself, a job
 # started at the first switch refused as a busy controller, after each every unit that runs from a release running
-# from the newest, the second prune taking the first.
+# from the newest, the second prune taking the first; and control's step 4 over the bootstrap account's SSH installing
+# the release an update refused, its own install's file written, and changing nothing run again.
 - name: Verify the control VM
   hosts: localhost
   gather_facts: false

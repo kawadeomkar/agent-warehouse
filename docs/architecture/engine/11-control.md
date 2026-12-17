@@ -405,7 +405,7 @@ makes a path, and removes only what its run made, where the controller refuses t
 answer is lost or another's, it keeps the key and says where, and how to revoke it
 (`tests/unit/test_control_controller.py`).
 
-**The control VM made: `bootstrap.py`** (card L18, its first part). `aw control --address <ip>/<prefix> --gateway <ip>`,
+**The control VM made: `bootstrap.py`** (cards L18 and L18b). `aw control --address <ip>/<prefix> --gateway <ip>`,
 at a computer whose fleet names no controller, makes the control VM (`names.CONTROL_VM` unless `--name`) on the current
 host's `proxmox_node`, a full clone of the base template (`proxmox_template_vmid`, refused before the `yes` unless it
 is a template), in no pool, so that no verb of the fleet's ever counts, changes or destroys it (`pve/outside.py`'s calls, [§16.5](5-pve.md#165-pve--the-typed-proxmox-client-and-the-one-table-of-privileges)). Its
@@ -438,10 +438,32 @@ ed25519 host key read through the agent (`/etc/ssh/ssh_host_ed25519_key.pub`) an
 `known_hosts` by its address, another key there
 refused. The administrator's credential - the password, the one-time code, the ticket and its CSRF value - is held in
 memory for the run alone: nothing written to the control VM's configuration, which cloud-init hands it, nor to the state
-folder holds it (`tests/unit/test_control_bootstrap.py`). The controller's install from its release's signed tag, and
-the hand-over (the store's passphrase and the tokens to the key holder, the tailnet, the first device and the second
-approver, the bootstrap key taken off), are the card's later parts; until then the run says so. `--retire` is card
-L25's.
+folder holds it (`tests/unit/test_control_bootstrap.py`); the login is closed once the VM is made. Then step 4 installs
+the release this program runs (its `release.json` and `release_signers`; a checkout, which has none, and a release of
+a repository that is no `https://` address, which the control VM could not clone, are refused before anything is asked)
+by the updater's own road: one `ssh` to `names.BOOTSTRAP` at the address, by the route a run settles for the host
+([§16.4](4-engine.md): `engine/routes.py`'s `way`, through the host's hop where `vm_ssh_route` says so, its login made
+first, and a jump of the person's own kept, their ssh configuration then read for it, with no configuration read
+otherwise), with the bootstrap key alone, the pinned host key, no master and nothing forwarded first on its line, runs as
+root (`sudo -n`) the distribution's `python3 -I -S` on a
+stub that writes the updater and `names.py` sent on its standard input into a folder of its own and runs the updater's
+`first` on the request sent with them. `first` runs only before the hand-over: once the hand-over's mark
+(`names.HANDED`, card L18c's) stands it refuses, naming `control --update`. Under the updater's lock, it takes the
+computer's tag where `current` names none, the same or an older one, and otherwise the release `current` names (review
+538: a newer release, which an update refuses, is installed here, its whole plan applied); refuses while an update a
+crash cut short stands, which only the controller's own update finishes, and while a job runs; checks a kept release
+again, or fetches the tag as an update does (`_fetched`: the signature against the
+computer's signers, then `_synced`'s walk, every file root's alone); runs the release's own role by its own
+`ansible-playbook` from its own `roles/` and `lib/`, so that the plan is made from the release installed and never from
+a checkout, with a play and configuration of its own, whose task makes `current` where none is (a first install); and
+otherwise only then makes `current` name it by one rename. The control
+VM's name and agents' bridge are placeholders until the hand-over gives them, the owner's interface is the one that
+holds the address, so that the firewall admits this SSH and the next, and `controller_listen` is none. A refusal is said
+as what was made stays; a busy updater and an answer lost, as what a run again goes on from: run again, `first` changes
+nothing
+(`tests/unit/test_control_updater.py`, `molecule/controller/`'s `installs`). The hand-over (the store's passphrase and
+the tokens to the key holder, the tailnet, the first device and the second approver, the bootstrap key taken off) is
+card L18c's; until then the run says so. `--retire` is card L25's.
 
 A job runs in a unit of its own: `lib/claude_vm/control/job/units.py` holds the job socket, which the service's account
 alone may open and which makes one instance of the job's template a connection, and the template, run as the job's
@@ -456,10 +478,12 @@ connections alone stay in its private `/tmp` (`/tmp/cp`, short enough for a 32-c
 directory), which no other job sees. The controller's role refuses a machine whose `/run` lies on no tmpfs (`findmnt
 --target`), naming what it is. Nor does a job's memory reach a disk another way: its unit keeps no core of it or of
 its children (`LimitCORE=0`, and `CoredumpFilter=0` for a core handler that ignores the limit) and gives it no swap
-(`MemorySwapMax=0`). The jobs' slice is bounded, `MemoryMax=` 3072 MiB (`install.JOBS_MEMORY_MIB`), their share of
+(`MemorySwapMax=0`). The jobs' slice is bounded, `MemoryMax=` 3072 MiB (`units.SLICE_MEMORY_MIB`), their share of
 `/run` counted in it: twenty deploy jobs peaked at 2,346 MiB in X17's trial, and the bound leaves 843 MiB of the 3,915
 MiB a 4 GiB VM's kernel gives (about 0.5 GiB used at idle), so a burst past the twenty ends a job, never the service or
-the key holder. Every job runs as
+the key holder. The job's unit takes `OOMPolicy=kill`, so the job the kernel picks goes whole with its children,
+never through its stop as though cancelled, and the service says a unit that left `oom-kill`, where the job wrote no
+outcome or a cancel, as stopped at the jobs' memory bound (`starter.BOUND`). Every job runs as
 the one account, and `ProtectSystem=strict` leaves `/run` writable and `PrivateDevices=` the machine's `/dev/shm`, so
 `/run` is read-only in each unit (`ReadOnlyPaths=`) but for its own runtime directory; every other job's is out of its
 sight, an empty tmpfs over the jobs' runtime folder with its own bound back (`TemporaryFileSystem=`, `BindPaths=`),
@@ -510,7 +534,8 @@ or systemd's SIGTERM, runs one ladder over the children its work started and tho
 (`runs/children.py`): SIGINT to each Ansible child's group, the grace ended as soon as none lives and no window the work
 holds open (`Context.shielded`) is, or at 30 seconds, SIGTERM to the rest, the job's own masters closed with `-O exit`, then the exit record, the base's `job.json`, all well
 within the unit's stop bound. A line on the connection it cannot read ends the job as failed. The record keeps each
-machine's last end among the job's events, its outcome and why (`machine_outcomes`, each why cut at `WHY_MOST`), so a
+machine's last end among the job's events, its outcome, stage and why (`machine_outcomes`, the base's shape, each why
+cut at `WHY_MOST`), and the machines its base runs named (`machines`, `making`, `names`, as the base's record), so a
 deploy's failed task, said in the base's words with its message, is still read once the unit and its runtime directory
 are gone. The program the stop runs,
 `lib/claude_vm/control/job/exit.py`, holds no descriptor of the folder: it writes systemd's result into the file the job
@@ -1049,7 +1074,8 @@ release's own Python makes for the same release from the same inputs in anything
 units' texts and the tree's and the restarts' lists (`updater.differs`): its files, folders, accounts, groups,
 packages, repositories (each vendored key by its SHA-256, which the role checks before it writes the key) or the
 units it starts, the `.pth`, the signers file, a unit's or a tree file's path or mode, or a unit it drops. Those are
-the role's alone, so the refusal names them and `aw control`, before the mark and with nothing changed, and an update
+the role's alone, so the refusal names them and the release that runs on, before the mark and with nothing changed
+(no road past the hand-over installs a whole release yet: review 560's M1, L18c's and L22's), and an update
 never leaves a controller half on a release; a release this update fetched is removed. The running release must be
 root's alone too, as root runs it for its plan, and walked so before its Python runs: each release's Python lies in
 the release or in the Pythons' folder, each folder down to it root's alone. A version that is no release tag, the

@@ -79,7 +79,7 @@ class Refused(Exception):
 class Events:
     """A job's numbered event file, open as handle, which it takes: each event one line, numbered on from the last
     whole line there, read by a follower as soon as add returns; a torn last line is ended first, so what follows is a
-    line of its own. ended keeps each machine's last end, its outcome and why, for the exit record."""
+    line of its own. ended keeps each machine's last end, its outcome, stage and why, for the exit record."""
 
     def __init__(self, handle: int) -> None:
         if not stat.S_ISREG(os.fstat(handle).st_mode):
@@ -89,6 +89,7 @@ class Events:
         self.seq, self.torn = _numbered(handle)
         self.secrets: list[Secret] = []
         self.ended: dict[str, dict[str, object]] = {}
+        self.stages: dict[str, object] = {}
         self.lock = threading.Lock()
 
     @classmethod
@@ -112,10 +113,18 @@ class Events:
                 left = left[os.write(self.handle, left) :]
             self.torn = False
             self.seq += 1
-            if kind == "end" and isinstance(said["machine"], str):
-                outcome = said["data"].get("outcome") if isinstance(said["data"], dict) else None
-                self.ended[said["machine"]] = {"outcome": outcome, "why": one_line(said["text"], WHY_MOST)}
+            if isinstance(said["machine"], str) and isinstance(said["data"], dict):
+                self._noted(kind, said["machine"], str(said["text"]), said["data"])
             return self.seq
+
+    def _noted(self, kind: str, machine: str, text: str, data: Mapping[str, object]) -> None:
+        if kind == "stage":
+            self.stages[machine] = text
+        elif kind == "join" and text in self.stages:
+            self.stages[machine] = self.stages.pop(text)
+        elif kind == "end":
+            stage = data.get("stage", self.stages.get(machine))
+            self.ended[machine] = {"outcome": data.get("outcome"), "stage": stage, "why": one_line(text, WHY_MOST)}
 
     def heard(self, event: runs.Event) -> None:
         """A base run's event (runs.job.Listener), added as it was emitted."""
@@ -604,7 +613,8 @@ class Job:
         self.record.update(outcome=outcome, exit=0, ended=time.time(), why=why)
         self.events.add("end", None, why, outcome=outcome)
         if self.events.ended:
-            self.record["machine_outcomes"] = dict(self.events.ended)
+            named = _runs_named(run.read() for run in self.runs)
+            self.record.update(machine_outcomes=dict(self.events.ended), **named)
         self.events.close()
         self._write()
         notify("STOPPING=1", self.environ)
@@ -612,6 +622,19 @@ class Job:
     def _write(self) -> None:
         said = _said(self.record, self.events.secrets)
         replace(self.folder, runs.RECORD, json.dumps(said, indent=2) + "\n")
+
+
+def _runs_named(records: Iterable[Mapping[str, object]]) -> dict[str, object]:
+    """The machines the base runs' records name, as the base's record names them (§16.11)."""
+    named: dict[str, object] = {"machines": [], "making": {}, "names": {}}
+    for record in records:
+        for field, kept in named.items():
+            found = record.get(field)
+            if isinstance(kept, list) and isinstance(found, list):
+                kept.extend(each for each in found if isinstance(each, str) and each not in kept)
+            elif isinstance(kept, dict) and isinstance(found, dict):
+                kept.update((key, value) for key, value in found.items() if isinstance(value, str))
+    return named
 
 
 def take(environ: Mapping[str, str], pid: int, first: int = FIRST) -> socket.socket:
