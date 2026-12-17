@@ -464,6 +464,41 @@ async def test_the_approval_page_says_an_approval_it_cannot_give_and_the_screens
         assert (await browser.get(f"/approvals/{'0' * 32}")).status_code == 503
 
 
+@pytest.mark.anyio
+async def test_under_typed_the_named_computer_s_page_session_still_asks_its_passkey(tmp_path: Path) -> None:
+    """approvals_cli typed:phone1, the page session's own computer: its Delete, a listed setting and the controller's
+    reboot asked from the page each wait for an approval, and nothing runs; typed is the bridge's alone."""
+    cli = "INSERT INTO settings (name, value, changed_at) VALUES (?, '\"typed:phone1\"', 0)"
+    async with _browser(tmp_path) as browser:
+        await browser.store.write(lambda connection: connection.execute(cli, (approvals.CLI,)))
+        body = "names=alpha&host=pve&confirm=alpha&request_id=typed-1"
+        deleted = await browser.form("/delete", body)
+        setting = await browser.call(
+            settings.SET, json.dumps({"request_id": "typed-2", "name": "vm_user", "value": "x"})
+        )
+        reboot = await browser.call(controller.REBOOT, json.dumps({"request_id": "typed-3"}))
+        asked = await browser.approvals()
+        typed = await browser.store.read(
+            lambda c: c.execute("SELECT count(*) FROM audit WHERE subject = ?", (approvals.BY_TYPED,)).fetchone()
+        )
+    _approval(deleted)
+    assert [answer["error"]["data"]["code"] for answer in (setting, reboot)] == [approvals.REQUIRED] * 2
+    assert browser.unit.started == [] and asked == 3 and typed == (0,)
+
+
+RETURN = re.compile(r'location\.assign\(/(.+?)/\.test\(location\.hash\) \? location\.hash\.slice\(1\) : "/"\);')
+
+
+def test_the_sign_in_returns_to_an_approval_s_own_page_alone() -> None:
+    """ceremony.js's sign-in opens the fragment the signed-out redirect gave only where it is /approvals/ and an ID."""
+    script = (Path(deleting.__file__).parent / "static" / "ceremony.js").read_text()
+    [pattern] = RETURN.findall(script)
+    held = re.compile(pattern.replace("\\/", "/"))
+    assert held.search(f"#/approvals/{'a' * 32}")
+    for fragment in (f"#/approvals/{'a' * 31}", f"#/approvals/{'a' * 32}/x", "#//elsewhere", "#/vm/pve/alpha", "#/"):
+        assert not held.search(fragment), fragment
+
+
 def test_the_delete_path_holds_each_name_and_the_host_to_their_patterns() -> None:
     assert screens.delete_path("dev-2.lab", "pve") == "/delete?names=dev-2.lab&host=pve"
     for name, host in (("a,b", "pve"), ("-x", "pve"), ("alpha", "PVE"), ("a/../b", "pve"), (None, "pve")):

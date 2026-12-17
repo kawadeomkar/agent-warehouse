@@ -921,7 +921,8 @@ class Approvals:
         operation = canonical(method, asked.verb, asked.given, asked.machines, caller.device)
         digest = digest_of(operation)
         named = typed_device(_setting(CLI, connection))
-        at_once = admits_typed(named, asked.reason, asked.given, caller.device, row[1], caller.agent)
+        typed = admits_typed(named, asked.reason, asked.given, caller.device, row[1], caller.agent)
+        at_once = caller.role is Role.BRIDGE and typed
         connection.execute(
             "INSERT INTO approvals (id, device, role, request_id, operation, digest, nonce, state, expires_at) "
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",

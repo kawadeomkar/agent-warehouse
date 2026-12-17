@@ -197,14 +197,32 @@ async def test_approvals_cli_takes_a_passkey_under_both_values_and_typed_runs_th
     tmp_path: Path,
 ) -> None:
     """A change to approvals_cli waits for a passkey under page and under typed alike; typed names an enrolled computer
-    not revoked, and key is refused as not built yet, each before anything is asked; under typed the named computer's
-    change of a listed setting runs at once, its approval spent and its audit row naming approvals_cli:typed."""
+    with a key and not revoked, when asked and again when written, and key is refused as not built yet, each before
+    anything is asked; under typed the named computer's change of a listed setting runs at once, its approval spent and
+    its audit row naming approvals_cli:typed."""
     approve = "UPDATE approvals SET state = 'approved' WHERE id = ?"
+    put = (
+        "INSERT INTO devices (name, kind, public_key, fingerprint, node, added_at, revoked_at)"
+        " VALUES (?, ?, ?, ?, ?, 0, ?)"
+    )
     async with _served(tmp_path) as served:
+        for row in (
+            ("old1", "computer", "ssh-ed25519 old1", "SHA256:old1", None, 1),
+            ("phone2", "computer", None, None, "nPHONE2", None),
+            ("desk1", "computer", "ssh-ed25519 desk1", "SHA256:desk1", None, None),
+        ):
+            await served.opened.write(lambda c, row=row: c.execute(put, row))
         refused = [
             await served.ask(settings.SET, request_id=f"n{n}", name=approvals.CLI, value=value)
-            for n, value in enumerate(("key", "typed:agent1", "typed:nobody", "typed:Laptop1"))
+            for n, value in enumerate(
+                ("key", "typed:agent1", "typed:nobody", "typed:old1", "typed:phone2", "typed:Laptop1")
+            )
         ]
+        desk = await served.ask(settings.SET, request_id="k1", name=approvals.CLI, value="typed:desk1")
+        await served.opened.write(lambda c: c.execute(approve, (desk["error"]["data"]["approval"],)))
+        await served.opened.write(lambda c: c.execute("UPDATE devices SET revoked_at = 2 WHERE name = 'desk1'"))
+        unwritten = await served.ask(settings.SET, request_id="k1", name=approvals.CLI, value="typed:desk1")
+        kept = await served.rows("SELECT count(*) FROM settings")
         first = await served.ask(settings.SET, request_id="c1", name=approvals.CLI, value="typed:laptop1")
         approval = first["error"]["data"]["approval"]
         await served.opened.write(lambda c: c.execute(approve, (approval,)))
@@ -212,7 +230,8 @@ async def test_approvals_cli_takes_a_passkey_under_both_values_and_typed_runs_th
         listed = await served.ask(settings.SET, request_id="l1", name="vm_user", value="dev2")
         back = await served.ask(settings.SET, request_id="c2", name=approvals.CLI, value="page")
         trail = await served.rows("SELECT outcome, subject FROM audit WHERE approval IS NOT NULL ORDER BY seq")
-    assert [_code(reply) for reply in refused] == [settings.NOT_BUILT, *[settings.NO_DEVICE] * 2, settings.VALUE]
+    assert [_code(reply) for reply in refused] == [settings.NOT_BUILT, *[settings.NO_DEVICE] * 4, settings.VALUE]
+    assert (_code(desk), _code(unwritten), kept) == (approvals.REQUIRED, settings.NO_DEVICE, [(0,)])
     assert _code(first) == approvals.REQUIRED and typed["result"]["value"] == "typed:laptop1"
     spent = listed["result"]["approval"]
     assert listed["result"]["set"] is True and isinstance(spent, str)

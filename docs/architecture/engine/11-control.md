@@ -1071,16 +1071,19 @@ the string it relays and the names a person typed (`tests/unit/test_control_appr
 **A terminal's approval (`approvals_cli`, card L33).** The controller's setting `approvals_cli` (a listed one,
 `fleet/registry.py`'s `APPROVALS_CLI`) says how a person at a terminal approves: `page`, the default, where the client
 says the approval's ID and its page's link, opens that page with the sign-in's opener (`guest/signin`'s, started by
-`runs/children.py`'s `start_opener`) where its link is that approval's own `https` page, and reads the approval with
+`runs/children.py`'s `start_opener`) where its link is that approval's own `https` page (the link the controller gave,
+whose host is not compared with anything: the client keeps no origin, and the controller is the one it signed in to
+over the pinned bridge), and reads the approval with
 `approval.read` every 3 s until it is given, then follows the job the approval admitted (`client/remote.py`); a Ctrl-C
-there exits 130 leaving the approval to expire, an approval expired or spent exits 1, and a connection not back in three
+there exits 130, the approval still waiting and its job started if a person approves it before it expires, an approval
+expired or spent exits 1, and a connection not back in three
 tries exits as failed. `typed:<device>`, a stated opt-in, names the one computer whose names typed with the request are
 its approval: the gate (`Approvals.gate`, given the jobs) writes the approval and, in the transaction that writes it,
 admits the job through jobs' own admission and consumes it, auditing `approved` with the subject `approvals_cli:typed`;
-an act whose `RUNS` is `asker` is marked approved there and runs at once. It admits no agent's device and no caller
-under an agents' server, no other device, and never a device added or revoked (`Reason.DEVICE`, `Reason.ENROL`) or a
-change to `approvals_cli` itself, which take a passkey under every value; the service refuses a `typed:` naming no
-computer of the store not revoked (`setting.device`). `key`, a hardware key at the terminal, is X12b's and not built:
+an act whose `RUNS` is `asker` is marked approved there and runs at once. It admits the bridge's caller alone (the
+named computer's page session keeps its passkey), no agent's device, no other device, and never a device added or
+revoked (`Reason.DEVICE`, `Reason.ENROL`) or a change to `approvals_cli` itself, which take a passkey under every value;
+the service refuses a `typed:` naming no computer of the store with a key and not revoked (`setting.device`). `key`, a hardware key at the terminal, is X12b's and not built:
 the client's typing and the service (`setting.not_built`) refuse it (`tests/unit/test_control_approvals.py`,
 `tests/unit/test_control_settings.py`, `tests/unit/test_control_client.py`).
 
