@@ -23,6 +23,9 @@ NOTES: Final = (
     "agent-warehouse's control VM, made by its bootstrap outside the fleet's pool: never one of its machines."
 )
 MARK: Final = "mark="
+AUDIT: Final = "audit"
+AUDITOR: Final = "PVEAuditor"
+AUDIT_NOTE: Final = "agent-warehouse: the control VM's status reads, read-only (control)"
 
 
 def notes(mark: str) -> str:
@@ -96,14 +99,13 @@ def read_file(admin: Administrator, node: str, vmid: int, path: str, deadline: f
     return content
 
 
-def audit_token(admin: Administrator, user: str, name: str, comment: str, role: str) -> Secret:
-    """user's token name made with privilege separation or, where user holds it, its secret regenerated, so that no
-    secret a run stopped before keeping is left good; granted role on /, which separation narrows to user's own: the
-    secret."""
+def audit_token(admin: Administrator, user: str) -> Secret:
+    """user's token AUDIT made with privilege separation, where user holds it deleted first with every grant naming it,
+    so that no secret a run stopped before keeping is left good and no setting or grant of another's is kept; granted
+    AUDITOR on /, which separation narrows to user's own: the secret."""
     held = {token.id for each in admin.users() if each.userid == user for token in each.tokens}
-    if f"{user}!{name}" in held:
-        token = admin.token_regenerate(user, name)
-    else:
-        token = admin.token_make(user, name, comment, True)
-    admin.acl_set("/", role, token.id)
+    if f"{user}!{AUDIT}" in held:
+        admin.token_delete(user, AUDIT)
+    token = admin.token_make(user, AUDIT, AUDIT_NOTE, True)
+    admin.acl_set("/", AUDITOR, token.id)
     return token.secret

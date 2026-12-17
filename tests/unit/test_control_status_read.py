@@ -37,7 +37,7 @@ import pytest
 import test_control_schedule as scheduled
 from aw_machine import LOOPBACK, also_takes, filed, hop, hop_modes, machine, planted, ssh_stand_in
 from fleet_fixture import Template, recorded
-from harness import REPO, _pve
+from harness import ENGINE_USER, REPO, _pve
 from pki import proxmox_pki
 from test_aw_status_pool import API_ONLY, FLEET_VMS, _aw, _made, _report
 
@@ -51,6 +51,7 @@ from claude_vm.control.names import Role
 from claude_vm.control.service import api, attention, jobs, starter
 from claude_vm.fleet import hosts, overrides, paths, vaultkey
 from claude_vm.guest import reader
+from claude_vm.pve import access, outside, pin
 from claude_vm.pve.client import Proxmox
 from claude_vm.runs import job as runs
 from claude_vm.schema import patterns
@@ -63,6 +64,8 @@ LIB = str(REPO / "lib")
 STAND_IN = "stand_in"
 NOLOGIN = "/usr/sbin/nologin"
 READER = api.Caller(frozenset({names.READ_STATUS}), role=Role.ROOT)
+ADMIN = "admin@pve"
+PASSWORD = "unit-test-administrator-password"
 
 
 @pytest.fixture
@@ -95,6 +98,13 @@ def short() -> Iterator[Path]:
         )  # fmt: skip
         assert made.returncode == 0, made.stderr
         yield Path(folder)
+
+
+def _audited(held: Any, pki: Mapping[str, Any]) -> Secret:
+    """The host's audit token as control makes it, as the administrator (pve/outside.py's audit_token): its secret."""
+    _pve(held.base, "PUT", "fake/administrator", userid=ADMIN, password=PASSWORD)
+    with access.login(held.base, pin.kept(pki["ca"]), ADMIN, Secret(PASSWORD), None) as admin:
+        return outside.audit_token(admin, ENGINE_USER)
 
 
 class Holder:
@@ -169,8 +179,9 @@ def _todos(report: Mapping[str, Any]) -> list[tuple[str, str, list[str]]]:
 
 @pytest.mark.anyio
 async def test_a_host_s_read_lands_status_json_s_report_through_get_alone_and_leaves_no_agent(
-    held, home, tmp_path, short
+    held, home, tmp_path, short, pki
 ) -> None:
+    """The settings name the audit token control makes, and its secret alone is read under it."""
     where = paths.home(REPO)
     key = vaultkey.open(where, key_file="", key_command=())
     # alpha converged to what its settings make now, beta to another digest, gamma to none: no, yes and not known.
@@ -181,11 +192,14 @@ async def test_a_host_s_read_lands_status_json_s_report_through_get_alone_and_le
     recorded(held.base, [beta], converged="b" * 64)
     settings = status_given.settings(where, held.host, environ=os.environ, key=key)
     json.dumps(settings)
+    assert settings["pool"]["client"]["token_id"] == f"{ENGINE_USER}!{outside.AUDIT}"
     settings["opts"] = status_given.opts(str(tmp_path / "cache"), only=API_ONLY)
     # A second host whose settings the child does not take: refused in its own line, the first read all the same.
     routed = json.loads(json.dumps(settings))
     routed["opts"] = {"names": 1}
-    token = status_given.token(where, held.host, key)
+    token = _audited(held, pki)
+    log = tmp_path / "fake" / "pve" / "decided.log"
+    made = len(log.read_text().splitlines())
     holder = Holder({store.PROBE_KEY: (short / "probe").read_text(), f"audit_token@{held.host}": token.reveal()})
     given = status_read.arguments({held.host: settings, "routed": routed})
     job, ctx = _context(tmp_path / "jobs", short, given, holder)
@@ -202,7 +216,7 @@ async def test_a_host_s_read_lands_status_json_s_report_through_get_alone_and_le
     [item] = attention.documented({"routed": documents["routed"]})
     assert (item.line["level"], item.line["text"], item.line["command"]) == ("unread", str(refusal), refusal.command)
     assert (short / "seen").read_text().split()[:2] == (short / "probe.pub").read_text().split()[:2]
-    decided = [json.loads(line) for line in (tmp_path / "fake" / "pve" / "decided.log").read_text().splitlines()]
+    decided = [json.loads(line) for line in log.read_text().splitlines()[made:]]
     assert decided and {entry["method"] for entry in decided} == {"GET"}
     document = documents[held.host]
     assert isinstance(document, dict)
@@ -222,7 +236,7 @@ def _options(argv: list[str]) -> list[str]:
 @pytest.mark.skipif(sys.platform != "linux", reason="a job's control folder is a Linux unit's (Context.control)")
 @pytest.mark.anyio
 async def test_a_fleet_routed_through_its_host_is_read_by_the_job_s_own_hop_and_one_it_cannot_use_is_one_line(
-    held, home, tmp_path, short, engine_guard
+    held, home, tmp_path, short, engine_guard, pki
 ) -> None:
     where = paths.home(REPO)
     key = vaultkey.open(where, key_file="", key_command=())
@@ -243,7 +257,7 @@ async def test_a_fleet_routed_through_its_host_is_read_by_the_job_s_own_hop_and_
     settings = status_given.settings(where, held.host, environ=os.environ, key=key)
     settings["fleet"]["route"] = "host"
     settings["opts"] = status_given.opts(str(tmp_path / "cache"), only="sign-ins,system", names="alpha")
-    token = status_given.token(where, held.host, key)
+    token = _audited(held, pki)
     holder = Holder({store.PROBE_KEY: (short / "probe").read_text(), f"audit_token@{held.host}": token.reveal()})
     # The hop opens: alpha is reached by a forward of the job's own hop, and by nothing else.
     job, ctx = _context(tmp_path / "jobs", short, status_read.arguments({held.host: settings}), holder, "o")
@@ -287,7 +301,7 @@ async def test_a_fleet_routed_through_its_host_is_read_by_the_job_s_own_hop_and_
 
 @pytest.mark.anyio
 async def test_each_read_compares_against_the_settings_as_they_are_when_it_starts_never_its_row_s(
-    held, home, tmp_path, short, monkeypatch
+    held, home, tmp_path, short, monkeypatch, pki
 ) -> None:
     """The row is put once, and alpha's inputs change after it: the scheduler's next read says alpha changed since it
     converged, and the read after its deploy says no; each job's settings are worked out as it starts, the row holds
@@ -296,7 +310,7 @@ async def test_each_read_compares_against_the_settings_as_they_are_when_it_start
     where = paths.home(REPO)
     key = vaultkey.open(where, key_file="", key_command=())
     alpha, _, _ = FLEET_VMS
-    token = status_given.token(where, held.host, key)
+    token = _audited(held, pki)
     holder = Holder({store.PROBE_KEY: (short / "probe").read_text(), f"audit_token@{held.host}": token.reveal()})
 
     def settings() -> dict[str, Any]:

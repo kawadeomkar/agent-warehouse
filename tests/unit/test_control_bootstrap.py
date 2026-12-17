@@ -922,9 +922,9 @@ def test_the_hand_over_sends_its_secrets_on_standard_input_alone_and_a_run_again
     assert not [secret for secret in (STORE_PASSPHRASE, TAILNET_KEY, HOST_UUID, audit) if secret in repr(every)]
     with _admin(host, pki) as admin:
         [user] = [each for each in admin.users() if each.userid == FIELDS.token_user]
-        token = f"{FIELDS.token_user}!{control.AUDIT}"
+        token = f"{FIELDS.token_user}!{outside.AUDIT}"
         assert [(each.id, each.privsep) for each in user.tokens] == [(token, True)]
-        assert [(each.path, each.role) for each in admin.acl() if each.subject == token] == [("/", control.AUDITOR)]
+        assert [(each.path, each.role) for each in admin.acl() if each.subject == token] == [("/", outside.AUDITOR)]
     shutil.copytree(tmp_path / "first" / "state", tmp_path / "again" / "state")
     status, asked = _control(host, pki, tmp_path / "again", monkeypatch, login, engine_guard, **given)
     [again] = _store_requests(tmp_path / "again" / "ssh")
@@ -952,27 +952,65 @@ def test_the_hand_over_sends_its_secrets_on_standard_input_alone_and_a_run_again
 def test_an_answer_the_hand_over_cannot_take_is_said_and_nothing_after_it_is_sent(
     host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys, answers, steps, said, sent
 ) -> None:
+    """Passphrases that differ are said before the audit token's secret is made again: the key holder's stays good."""
     login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes"}
     given = {"address": "192.0.2.65/24", "gateway": "192.0.2.1", "name": "control-unhanded"}
+    before = len(_minted(host))
     status, _ = _control(host, pki, tmp_path, monkeypatch, {**answers, **login}, engine_guard, steps=steps, **given)
     assert (status, capsys.readouterr().err.strip()) == (control.EXITS["refused"], said)
     stored = [each["passphrase"] for each in _store_requests(tmp_path / "ssh")]
     assert (stored, [json.loads(each["stdin"])["key"] for each in _calls(tmp_path / "ssh", "tailnet")]) == sent
+    assert bool(len(_minted(host)) - before) is bool(stored)
 
 
+def _minted(host) -> list[dict]:
+    """The fake's requests that make, change or delete the audit token."""
+    token = f"access/users/{FIELDS.token_user}/token/{outside.AUDIT}"
+    requests = _pve_requests(host[1])
+    return [each for each in requests if each["method"] != "GET" and urllib.parse.unquote(each["path"]).endswith(token)]
+
+
+def test_a_held_audit_token_is_deleted_and_made_again_with_separation_and_its_one_grant(host, pki) -> None:
+    """M2 of review 574: a token named so, made without separation and granted more, is never taken as it is; each
+    method the call sends is a row of CONTROL_CALLS, whose privileges lacking checks."""
+    token = f"{FIELDS.token_user}!{outside.AUDIT}"
+    with _admin(host, pki) as admin:
+        if token in {each.id for user in admin.users() for each in user.tokens}:
+            admin.token_delete(FIELDS.token_user, outside.AUDIT)
+        held = admin.token_make(FIELDS.token_user, outside.AUDIT, "made by hand", False)
+        admin.acl_set("/", "Administrator", token)
+        before = len(_pve_requests(host[1]))
+        secret = outside.audit_token(admin, FIELDS.token_user)
+        sent = {each["method"] for each in _pve_requests(host[1])[before:]}
+        assert sent == {call.method for call in privileges.CONTROL_CALLS if call.name == "audit_token"}
+        [user] = [each for each in admin.users() if each.userid == FIELDS.token_user]
+        assert [(each.id, each.privsep) for each in user.tokens] == [(token, True)]
+        assert [(each.path, each.role) for each in admin.acl() if each.subject == token] == [("/", outside.AUDITOR)]
+        assert secret.reveal() != held.secret.reveal()
+
+
+@pytest.mark.parametrize(
+    ("step", "said", "sent", "address"),
+    [
+        ("store", "The passphrase given does not open the store this control VM keeps.", [], "192.0.2.66/24"),
+        ("tailnet", "The control VM's Tailscale is Stopped, so no key was asked.", [None], "192.0.2.67/24"),
+    ],
+)
 def test_a_step_the_control_vm_refuses_is_said_as_what_was_made_stays(
-    host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
+    host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys, step, said, sent, address
 ) -> None:
+    """A tailnet the control VM holds with a login (handover.py's HELD) is said, and no key is asked for it."""
     login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes"}
-    given = {"address": "192.0.2.66/24", "gateway": "192.0.2.1", "name": "control-unstored"}
-    refused = {"ok": False, "said": "The passphrase given does not open the store this control VM keeps."}
-    status, _ = _control(host, pki, tmp_path, monkeypatch, login, engine_guard, steps={"store": [refused]}, **given)
-    said = control.HANDOVER_REFUSED.format(said=refused["said"])
-    assert (status, capsys.readouterr().err.strip(), _calls(tmp_path / "ssh", "tailnet")) == (
+    given = {"address": address, "gateway": "192.0.2.1", "name": f"control-un{step}"}
+    steps = {step: [{"ok": False, "said": said}]}
+    status, asked = _control(host, pki, tmp_path, monkeypatch, login, engine_guard, steps=steps, **given)
+    tailnet = [json.loads(each["stdin"])["key"] for each in _calls(tmp_path / "ssh", "tailnet")]
+    assert (status, capsys.readouterr().err.strip(), tailnet) == (
         control.EXITS["failed"],
-        said,
-        [],
+        control.HANDOVER_REFUSED.format(said=said),
+        sent,
     )
+    assert control.TAILNET_KEY not in asked
 
 
 def test_the_host_s_token_is_read_from_the_vault_and_its_absence_said_before_anything_is_made(tmp_path: Path) -> None:

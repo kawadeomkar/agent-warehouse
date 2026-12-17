@@ -64,6 +64,16 @@ from harness import (
 from claude_vm.pve import privileges
 
 TODAYS = ("ansible@pve!ansible", PVE_SECRET)
+# PVEAuditor's privileges on Proxmox VE 9, as experiment 6 read them on a host (X6-pool-token.md).
+AUDITOR = (
+    "Datastore.Audit",
+    "Mapping.Audit",
+    "Pool.Audit",
+    "SDN.Audit",
+    "Sys.Audit",
+    "VM.Audit",
+    "VM.GuestAgent.Audit",
+)
 ROLE = ["VM.Allocate", "VM.Clone", "VM.Config.CPU", "VM.Config.Cloudinit", "VM.Config.Disk", "VM.Config.Memory"]
 ROLE += ["VM.Config.Network", "VM.Config.Options", "VM.PowerMgmt", "VM.Audit", "Datastore.AllocateSpace"]
 ROLE += ["Datastore.Audit", "SDN.Use"]
@@ -484,7 +494,7 @@ def test_the_built_in_roles_are_there_to_grant_and_never_made_again(fleet: str) 
     _ok(fleet, "POST", "access/users", userid="engine@pve")
     _ok(fleet, "PUT", "access/acl", path="/", roles="PVEAuditor", users="engine@pve")
     whole = _token(fleet, "engine@pve", "whole", privsep=0)
-    audited = {"VM.Audit", "Datastore.Audit", "SDN.Audit", "Sys.Audit"}
+    audited = {*AUDITOR}
     assert set(_permissions(fleet, whole, "/vms/9010")["/vms/9010"]) == audited
     for built_in in ("NoAccess", "Administrator"):
         refused = _call(fleet, "POST", "access/roles", roleid=built_in, privs="VM.Audit")
@@ -2204,17 +2214,14 @@ def test_an_answer_is_the_table_pveum_prints_unless_json_is_asked_for(host: Path
     # A user's permissions: a row a path, a line a privilege by name, (*) where it propagates, and a line that says so.
     _pveum(host, "acl", "modify", "/vms", "--users", CLI_USER, "--roles", "PVEAuditor")
     assert _pveum(host, "user", "permissions", CLI_USER, "--path", "/vms").splitlines() == [
-        "┌" + "─" * 10 + "┬" + "─" * 21 + "┐",
-        "│ ACL path │ Permissions         │",
-        "╞" + "═" * 10 + "╪" + "═" * 21 + "╡",
-        "│ /vms     │ Datastore.Audit (*) │",
-        "│          │ SDN.Audit (*)       │",
-        "│          │ Sys.Audit (*)       │",
-        "│          │ VM.Audit (*)        │",
-        "└" + "─" * 10 + "┴" + "─" * 21 + "┘",
+        "┌" + "─" * 10 + "┬" + "─" * 25 + "┐",
+        f"│ ACL path │ {'Permissions':<23} │",
+        "╞" + "═" * 10 + "╪" + "═" * 25 + "╡",
+        *(f"│ {'/vms' if at == 0 else '':<8} │ {f'{name} (*)':<23} │" for at, name in enumerate(AUDITOR)),
+        "└" + "─" * 10 + "┴" + "─" * 25 + "┘",
         "Permissions marked with '(*)' have the 'propagate' flag set.",
     ]
-    held = dict.fromkeys(["Datastore.Audit", "SDN.Audit", "Sys.Audit", "VM.Audit"], 1)
+    held = dict.fromkeys(AUDITOR, 1)
     assert _pveum(host, "user", "permissions", CLI_USER, "--path", "/vms", *JSON) == {"/vms": held}
     said = _refused_unchanged(host, "pveum", *modify, "--output-format", "xml")
     enumeration = "value 'xml' does not have a value in the enumeration 'text, json, json-pretty, yaml'"
