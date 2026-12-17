@@ -348,7 +348,7 @@ async def test_one_function_makes_and_joins_the_service_s_parts_on_one_store_and
     kinds += ["scheduler.kick", "device.revoke", "enrol.link", "save.collected", "save.list", "setup.answer"]
     kinds += ["setup.tasks", "secret.replace", "enrol.signers", "saves.keep"]
     kinds += [controller.UPDATE, controller.REBOOT, controller.ADD, controller.ENROL, controller.SET, controller.FIRST]
-    kinds += [controls.DEVICES, controls.TRAIL, controls.RUNNING, controls.MACHINES, controls.REMOVE]
+    kinds += [controls.DEVICES, controls.TRAIL, controls.RUNNING, controls.MACHINES, controls.REMOVE, controls.FREE]
     kinds += [*names.JOB_KINDS, status_read.SHOWN, "logs", "settings", "settings.set", "vault", "host"]
     assert sorted(made.api.operations) == sorted(kinds)
     assert isinstance(made.fleet, main.Unopened) and made.watching == set()

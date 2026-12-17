@@ -681,6 +681,7 @@ def test_the_row_and_its_calls() -> None:
     assert {option.field for option in check.options_of(row) if option.until is None} == {
         *making,
         "add_device",
+        "approve",
         "join",
         "update",
         "reboot",
@@ -721,11 +722,12 @@ def test_a_file_is_read_on_the_agent_s_transport_and_only_whole() -> None:
 
 
 def test_the_controller_s_later_words_at_a_computer_and_the_bootstrap_s_options_at_a_client_are_refused(capsys) -> None:
-    """One row, two roads: at a computer whose fleet names no controller, unlock, --add-device, --update and --reboot
-    are refused as L22 refuses them, nothing asked; at a controller's client, the bootstrap's options and --retire are
-    refused before anything is asked of the controller."""
+    """One row, two roads: at a computer whose fleet names no controller, unlock, --add-device, --approve (card L30c),
+    --update and --reboot are refused as L22 refuses them, nothing asked; at a controller's client, the bootstrap's
+    options and --retire are refused before anything is asked of the controller."""
     approval = {"approval": "0123456789abcdef0123456789abcdef"}
-    for values in ({"word": "unlock"}, {"add_device": "agent"}, {"update": "v3.0.0"}, {"reboot": True}, approval):
+    words = ({"word": "unlock"}, {"add_device": "agent"}, {"approve": "every_change"}, {"update": "v3.0.0"})
+    for values in (*words, {"reboot": True}, approval):
         status = control.control(None, address="192.0.2.20/24", gateway="192.0.2.1", **values)
         assert (status, capsys.readouterr().err.strip()) == (1, later.AT_A_COMPUTER)
     controller, asked = types.SimpleNamespace(controller="c"), []

@@ -103,6 +103,7 @@ CREATE TABLE jobs (
     arguments TEXT NOT NULL,
     approval TEXT REFERENCES approvals (id),
     creates TEXT,
+    freed TEXT,
     created_at INTEGER NOT NULL,
     ended_at INTEGER
 ) STRICT;

@@ -32,6 +32,7 @@ from claude_vm.control.names import Role
 from claude_vm.control.service import admission, api, approvals, attention, audit, jobs, settings, signins, store
 from claude_vm.fleet import registry
 from claude_vm.mcp import confirm
+from claude_vm.runs import job as runs_job
 
 RP = "control.example.test"
 ORIGIN = f"https://{RP}"
@@ -107,6 +108,7 @@ class Service:
     unit: Unit
     clock: list[int]
     faults: list[BaseException] = field(default_factory=list[BaseException])
+    work: jobs.Jobs | None = None
 
     async def ask(self, method: str, caller: api.Caller, **params: object) -> dict[str, object]:
         return await self.api.dispatch(api.Request(method, params), caller)
@@ -145,7 +147,7 @@ async def _service(
         starts = () if held is None else held.operations()
         served = api.Api("3.1.0", (*operations, *made.operations(work), *starts), audit=trail.refused)
         try:
-            yield Service(opened, made, served, unit, clock, faults)
+            yield Service(opened, made, served, unit, clock, faults, work)
         finally:
             if held is not None:
                 await held.aclose()
@@ -1139,6 +1141,42 @@ async def test_every_ended_create_counts_until_a_later_destroy_of_it_succeeds_wh
         counted = await _counted(service, fleet)
     assert said == [None, None, None, jobs.CAP, jobs.CAP, jobs.CAP, jobs.CAP, None]
     assert counted == ["lam", "mu", "nu"]
+
+
+@pytest.mark.anyio
+async def test_a_create_whose_record_says_it_started_no_clone_frees_its_names_at_its_end(tmp_path: Path) -> None:
+    """Card L30c: at a create's end its names that its job's exit record says no clone of was started (no clone sent
+    unseen ended, no machine held) are freed, said in the close's audit row; one whose clone was sent, one that holds
+    its VM, and one whose job wrote no word of its clones (the unit's word alone, or no record) still count."""
+    fleet = _Fleet(1, frozenset())
+    async with _service(tmp_path, cap=fleet.cap()) as service:
+        assert service.work is not None
+
+        async def create(request: str, name: str, record: dict[str, object] | None) -> object:
+            said = _code(await service.ask("deploy", AGENT_SEAT, request_id=request, names=[name]))
+            if said is None:
+                job = str((await service.rows("SELECT id FROM jobs WHERE request_id = ?", request))[0][0])
+                if record is not None:
+                    (tmp_path / "state" / "jobs" / job / runs_job.RECORD).write_text(json.dumps(record))
+                service.unit.refused.add(job)
+                assert service.work is not None
+                await service.work.settle(job)
+            return said
+
+        nothing = {"outcome": "failed", "cloning": {}, "making": {"making:0123456789abcdef": "alpha"}, "names": {}}
+        sent = {"outcome": "failed", "cloning": {"beta": {"vmid": 4001}}, "names": {}}
+        said = [await create("a1", "alpha", nothing), await create("a2", "beta", sent)]
+        said.append(await create("a3", "gamma", None))
+        fleet.most = 9
+        said.append(await create("a4", "gamma", {"outcome": "succeeded", "cloning": {}, "names": {"id-g": "gamma"}}))
+        said.append(await create("a5", "delta", {"outcome": "failed"}))
+        said.append(await create("a6", "eps", None))
+        counted = await _counted(service, fleet)
+        freed = await service.rows("SELECT request_id, freed FROM jobs WHERE freed IS NOT NULL")
+        told = await service.rows("SELECT detail FROM audit WHERE detail LIKE 'freed%'")
+    assert said == [None, None, jobs.CAP, None, None, None]
+    assert counted == ["beta", "delta", "eps", "gamma"]
+    assert freed == [("a1", '["alpha"]')] and told == [("freed: alpha",)]
 
 
 @pytest.mark.anyio

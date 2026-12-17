@@ -211,6 +211,10 @@ CASES: dict[str, tuple[list[str], list[str]]] = {
         ["passkey", "phone", "computer", "agent", "editor", ""],
         ["tablet", "Agent", "agent,editor", "laptop", "-a"],
     ),
+    "agent_approve": (
+        ["every_change", "destructive_only", ""],
+        ["Every_change", "every-change", "every_change,destructive_only", "always", "-e"],
+    ),
     # test_just_lists_every_recipe_and_help_names_each_option, help with each recipe's name; the refused this file's
     # own.
     "verb": (
@@ -486,6 +490,7 @@ NEAR_MISSES: dict[str, dict[str, str]] = {
     "release": {"v3.0.0": "v3.0", "3.0.0-rc.1": "3.0.0-RC.1"},
     "control_word": {"unlock": "Unlock"},
     "device_kind": {"agent": "Agent"},
+    "agent_approve": {"every_change": "every-change"},
     "dependency_group": {"mcp": "dev"},
     "release_tree": {".": "..", "~/agent-warehouse": "agent-warehouse"},
     "fleet_id": {FLEET_ID: FLEET_ID.replace("-", "_")},
@@ -524,6 +529,7 @@ SHOWS_NONE = {
     "dependency_group",
     "control_word",
     "device_kind",
+    "agent_approve",
 }
 # The values a reviewer read the words as taking and the text refuses (review/code/H29.md 1, and its probe), with
 # others of the same kind, each by its pattern, and the clause of the words that says why it is refused: the words
