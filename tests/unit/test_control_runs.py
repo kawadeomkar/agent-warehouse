@@ -163,7 +163,7 @@ WAITED = "a" * 32
 
 
 async def _gate(
-    method: str, verb: str | None, given: Mapping[str, object], request: str, caller: api.Caller
+    method: str, verb: str | None, given: Mapping[str, object], request: str, caller: api.Caller, made: jobs.Jobs
 ) -> Mapping[str, object] | None:
     if given.get("repos") == "then-differs":
         raise api.Refused(approvals.THEN_DIFFERS, approval=WAITED)

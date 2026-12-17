@@ -6,6 +6,7 @@ which the person's computer carries out, and any other verb refused."""
 
 from __future__ import annotations
 
+import re
 import secrets
 import sys
 import time
@@ -72,6 +73,22 @@ LOST: Final = (
     "error: the connection to the controller ended while following job {id} ({why}): it goes on. Follow it again:"
     " {follow}"
 )
+APPROVAL: Final = re.compile(r"[0-9a-f]{32}")
+WAIT_STOPPED: Final = "stopped"
+LOST_WAIT: Final = "lost"
+SPENT_CODE: Final = "approval.spent"
+SPENT: Final = (
+    "error: approval {approval} was given, but the controller {controller} began switching to another release as its"
+    " job started: nothing was started, and the approval is spent; ask again"
+)
+UNWAITED: Final = (
+    "Stopped waiting: approval {approval} still waits on the controller {controller}'s page, and its job starts there"
+    " once a person approves it: {list} lists it then"
+)
+WAIT_LOST: Final = (
+    "error: the connection to the controller ended while approval {approval} waited ({why}): its job starts there once"
+    " a person approves it: {list} lists it then"
+)
 
 Connect = Callable[[state.Controller, Path], transport.Session]
 
@@ -96,7 +113,7 @@ def client(
         print(unenrolled, file=sys.stderr)
         return EXITS["refused"]
     assert controller is not None
-    return asked(controller, paths.control_dir(environ), verb, run, values)
+    return asked(controller, paths.control_dir(environ), verb, run, values, browse=control.browse)
 
 
 def asked(
@@ -109,8 +126,10 @@ def asked(
     connect: Connect | None = None,
     out: IO[str] | None = None,
     err: IO[str] | None = None,
+    browse: control.Browse | None = None,
 ) -> int:
-    """verb asked of controller, each line said on out or err: the exit status the same run has at a computer."""
+    """verb asked of controller, each line said on out or err: the exit status the same run has at a computer. A
+    request that waits for an approval says it, its page opened by browse, and is followed once approved."""
     out, err = out or sys.stdout, err or sys.stderr
     command = Line(verb.name, host_flag="")
     plain = {name: value for name, value in values.items() if value is not None}
@@ -121,7 +140,7 @@ def asked(
 
         return status.asked(controller, control_dir, plain, connect=connect, out=out, err=err)
     if verb.name == CONTROL:
-        return control.asked(controller, control_dir, plain, connect=connect, out=out, err=err)
+        return control.asked(controller, control_dir, plain, connect=connect, out=out, err=err, browse=browse)
     if verb.name == "vault":
         from claude_vm.control.client import vault
 
@@ -139,7 +158,7 @@ def asked(
     if verb.name == "settings":
         from claude_vm.control.client import settings
 
-        return settings.asked(controller, control_dir, plain, run, connect=connect, out=out, err=err)
+        return settings.asked(controller, control_dir, plain, run, connect=connect, out=out, err=err, browse=browse)
     if verb.name not in JOBS and not following and not (verb.name == "cancel" and isinstance(job, str)):
         print(printer.said(NOT_YET, {"command": command, "controller": controller.controller}), file=err)
         return EXITS["refused"]
@@ -167,7 +186,18 @@ def asked(
             return _stop(session, job, controller, out, err)
         cancel = False
         if not following:
-            job, session, cancel = _start(verb.name, {**plain, REQUEST_ID: secrets.token_hex(16)}, session, reopen)
+            try:
+                job, session, cancel = _start(verb.name, {**plain, REQUEST_ID: secrets.token_hex(16)}, session, reopen)
+            except transport.Answered as answered:
+                approval = answered.facts.get(control.APPROVAL)
+                if (
+                    answered.code != control.REQUIRED
+                    or not isinstance(approval, str)
+                    or not APPROVAL.fullmatch(approval)
+                ):
+                    raise
+                print(control.waits(approval, answered.facts.get("link"), controller.controller, browse), file=err)
+                job, session = _approved(approval, made[-1], reopen)
             if run.detach:
                 stopped = _stop(session, job, controller, err, err) if cancel else None
                 named = {"id": job, "controller": controller.controller, "follow": _again(job)}
@@ -180,6 +210,8 @@ def asked(
         ended = follow.follow(job, draw, reopen, session, cancel=cancel, say=lambda line: print(line, file=err))
     except Unasked as unasked:
         return _unasked(unasked.cause, command, controller, err)
+    except Unapproved as unapproved:
+        return _unapproved(unapproved, controller, err)
     except Unknown as unknown:
         if unknown.skewed:
             print(unknown.why, file=err)
@@ -307,6 +339,72 @@ def _start(
                 raise (Unknown(lost.why) if written else Unasked(lost)) from None
             pause = follow.BACKOFF * 2 ** (tries - left)
             left -= 1
+
+
+class Unapproved(Exception):
+    """An approval a start waits for that gave no job: expired or another's (approval.unknown), spent, or left by a
+    Ctrl-C or a connection that did not come back (why)."""
+
+    def __init__(self, approval: str, code: str, why: str = "") -> None:
+        super().__init__(approval)
+        self.approval = approval
+        self.code = code
+        self.why = why
+
+
+def _approved(
+    approval: str,
+    session: transport.Session,
+    reopen: Callable[[], transport.Session],
+    tries: int = follow.TRIES,
+    sleep: Callable[[float], None] = time.sleep,
+) -> tuple[str, transport.Session]:
+    """The job approval admits once a person gives it, read with approval.read every POLL seconds, and the session it
+    was read on; Unapproved where it expires or is spent, at a Ctrl-C, or once TRIES reopens in a row fail."""
+    current: transport.Session | None = session
+    left = tries
+    while True:
+        try:
+            sleep(control.POLL)
+            current = current or reopen()
+            answer = current.call(control.READ, {control.APPROVAL: approval})
+        except KeyboardInterrupt:
+            raise Unapproved(approval, WAIT_STOPPED) from None
+        except transport.Answered as answered:
+            raise Unapproved(approval, answered.code) from None
+        except transport.Skewed as skewed:
+            raise Unapproved(approval, LOST_WAIT, str(skewed)) from None
+        except transport.Lost as lost:
+            if current is not None:
+                current.end()
+            current = None
+            if left <= 0:
+                raise Unapproved(approval, LOST_WAIT, lost.why) from None
+            left -= 1
+            continue
+        left = tries
+        if not isinstance(answer, dict) or answer.get("state") != control.APPROVED:
+            continue
+        job = answer.get("job_id")
+        if answer.get("refused") is not None or not isinstance(job, str):
+            raise Unapproved(approval, str(answer.get("refused") or SPENT_CODE))
+        return job, current
+
+
+def _unapproved(unapproved: Unapproved, controller: state.Controller, err: IO[str]) -> int:
+    """Said where a start's approval gave no job: its exit status."""
+    named = {"approval": unapproved.approval, "controller": controller.controller, "list": Line("logs", host_flag="")}
+    if unapproved.code == WAIT_STOPPED:
+        print(printer.said(UNWAITED, named), file=err)
+        return EXITS["cancelled"]
+    if unapproved.code == LOST_WAIT:
+        print(printer.said(WAIT_LOST, {**named, "why": unapproved.why}), file=err)
+        return EXITS["failed"]
+    if unapproved.code == control.UNKNOWN_APPROVAL:
+        print(control.EXPIRED.format(**named), file=err)
+        return EXITS["refused"]
+    print(SPENT.format(**named), file=err)
+    return EXITS["refused"]
 
 
 def _own(run: RunWords) -> dict[str, object]:

@@ -557,6 +557,21 @@ def test_a_child_meant_to_outlive_its_run_is_unmarked_in_a_session_of_its_own_an
         assert process.pid not in children.outliving()
 
 
+def test_a_page_s_opener_no_run_starts_is_unmarked_in_a_session_of_its_own_on_dev_null(tmp_path) -> None:
+    out = tmp_path / "opened"
+    process = children.start_opener(
+        [sys.executable, "-I", "-c", OPENS, str(out)], {**os.environ, children.MARKER: OTHER_JOB}
+    )
+    try:
+        said = _opened(out)
+        assert said["pid"] == process.pid and said["marker"] is None
+        assert said["session"] == process.pid != os.getsid(0) and said["null"] == [True, True, True]
+        assert process.pid in children.outliving()
+    finally:
+        process.kill()
+        process.wait(timeout=60)
+
+
 def test_a_child_meant_to_outlive_its_run_has_every_signal_at_its_default(made, tmp_path) -> None:
     # As every child has: what the run ignored or blocked is not the editor's to keep. Its standard output is
     # /dev/null, so the probe's answer goes to a file it is given.

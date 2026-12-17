@@ -63,8 +63,10 @@ def asked(
     clock: Callable[[], float] = time.monotonic,
     out: IO[str] | None = None,
     err: IO[str] | None = None,
+    browse: control.Browse | None = None,
 ) -> int:
-    """aw settings with values at a client of controller: its exit status, each line said on out or err."""
+    """aw settings with values at a client of controller: its exit status, each line said on out or err, an approval's
+    page opened by browse."""
     out, err = out or sys.stdout, err or sys.stderr
     given = {name: value for name, value in values.items() if value not in (None, False)}
     name = given.get("name")
@@ -78,7 +80,8 @@ def asked(
         print(printer.said(EDIT, {**named, "set": set_line}), file=err)
         return EXITS["refused"]
     if "value" in given or given.get("reset") is True:
-        return _changed(controller, control_dir, given, run, connect or transport.connect, sleep, clock, out, err)
+        opened = connect or transport.connect
+        return _changed(controller, control_dir, given, run, opened, sleep, clock, out, err, browse)
     if not name and given.get("all") is not True and given.get("changed") is not True:
         with contextlib.redirect_stdout(out):
             return settings_verb.usage(given.get("json") is True)
@@ -165,6 +168,7 @@ def _changed(
     clock: Callable[[], float],
     out: IO[str],
     err: IO[str],
+    browse: control.Browse | None = None,
 ) -> int:
     """One setting changed: this computer's own by the base write here; a fleet-wide one by settings.set, typed here
     first as the controller types it again."""
@@ -195,7 +199,7 @@ def _changed(
         params["value"] = value
     else:
         params["reset"] = True
-    acting = control._Acting(controller, control_dir, connect, sleep, clock, err)
+    acting = control._Acting(controller, control_dir, connect, sleep, clock, err, browse)
     try:
         answer = control.acted(acting, SET, params)
     except control.Ended as ended:

@@ -208,6 +208,13 @@ AUTOMATION_ACCOUNT = ValueRule(
 )
 
 
+# test: tests/unit/test_control_approvals.py::test_approvals_cli_is_page_or_one_computer_s_typed_names
+APPROVALS_CLI = ValueRule(
+    r"page|typed:[a-z0-9_]{1,40}",
+    "page; or typed: and the device's name of the one computer whose typed names approve alone (key is not built yet)",
+)
+
+
 # ---------------------------------------------------------------- how a row is written ----
 
 
@@ -1306,6 +1313,19 @@ ADDED: tuple[Row, ...] = (
         "the sign-in attempt's own.",
         least=1,
         most=300,
+    ),
+    _fleet(
+        "approvals_cli",
+        "str",
+        "page",
+        "common",
+        "With a control VM, how a terminal approves what waits for a person's approval: page, the approval's page "
+        "opened in this computer's browser, where a passkey registered at this computer approves it with one touch; "
+        "typed:<device>, the names typed at that one computer (or --confirm) alone, with no passkey, so that whoever "
+        "holds its key, an agent with a shell there included, can destroy VMs and change listed settings with no "
+        "person's gesture. A device added or revoked, and a change to this setting, take a passkey under both. key, "
+        "a FIDO key touched at the terminal, is not built yet. Standalone nothing reads it.",
+        form=APPROVALS_CLI,
     ),
     # Proxmox and the VMs.
     _host(

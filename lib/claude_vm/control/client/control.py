@@ -78,6 +78,15 @@ MADE: Final = (
 )
 RETIRING: Final = "error: control --retire is not built yet (card L25): nothing was asked"
 WAITS: Final = "Approval {approval} waits for a person on the controller {controller}'s page. Ctrl-C stops waiting."
+OPENED: Final = (
+    "Approval {approval} waits for a person on the controller {controller}'s page, opened in this computer's browser"
+    " (Ctrl-C stops waiting): {link}"
+)
+LINKED: Final = (
+    "Approval {approval} waits for a person on the controller {controller}'s page; open it in this computer's browser,"
+    " where its passkey approves it (Ctrl-C stops waiting): {link}"
+)
+LINK: Final = re.compile(r"https://[a-z0-9][a-z0-9.-]{0,252}/approvals/([0-9a-f]{32})")
 LEFT: Final = "Stopped waiting: nothing was done, and approval {approval} expires unsigned."
 LEFT_SIGNED: Final = "Stopped waiting: nothing was done, and approval {approval} expires unrun."
 EXPIRED: Final = "error: approval {approval} expired on the controller {controller} before it ran: nothing was done"
@@ -175,6 +184,36 @@ AT_A_COMPUTER: Final = (
 Connect = Callable[[state.Controller, Path], transport.Session]
 Opened = Callable[[state.Controller, Path], transport.Session]
 Read = Callable[[], str | None]
+Browse = Callable[[str], bool]
+
+
+def browse(link: str) -> bool:
+    """link opened in this computer's browser (guest/signin's opener, a child no run holds): False where no opener is
+    found or it cannot start."""
+    from claude_vm.guest import signin
+    from claude_vm.runs import children
+
+    argv = signin.opener(link, os.environ)
+    if not argv:
+        return False
+    try:
+        children.start_opener(argv, os.environ)
+    except OSError:
+        return False
+    return True
+
+
+def waits(approval: object, link: object, controller: str, browse: Browse | None) -> str:
+    """The line an approval that waits is said in: its ID and its page's link, the page opened by browse where browse
+    is given and the link is the approval's own page; the link left out where it is not."""
+    from claude_vm.text import one_line
+
+    named = {"approval": one_line(str(approval), 64), "controller": controller}
+    found = LINK.fullmatch(link) if isinstance(link, str) else None
+    if found is None or found.group(1) != approval:
+        return WAITS.format(**named)
+    opened = browse is not None and browse(found.group(0))
+    return (OPENED if opened else LINKED).format(link=found.group(0), **named)
 
 
 class _Stopped(Exception):
@@ -203,9 +242,11 @@ def asked(
     clock: Callable[[], float] = time.monotonic,
     out: IO[str] | None = None,
     err: IO[str] | None = None,
+    browse: Browse | None = None,
 ) -> int:
-    """control's word in values asked of controller, each line said on out or err: its exit status. The bootstrap's
-    options (control/bootstrap.py's, MAKING) are refused here, the fleet's controller being made already."""
+    """control's word in values asked of controller, each line said on out or err: its exit status, an approval's page
+    opened by browse. The bootstrap's options (control/bootstrap.py's, MAKING) are refused here, the fleet's controller
+    being made already."""
     out, err = out or sys.stdout, err or sys.stderr
     named = {"controller": controller.controller}
     if values.get("retire") is True:
@@ -231,7 +272,7 @@ def asked(
         params["kind"] = values[word]
         if values[word] == "computer":
             params["name"] = f"computer{secrets.token_hex(4)}"
-    acting = _Acting(controller, control_dir, connect or transport.connect, sleep, clock, err)
+    acting = _Acting(controller, control_dir, connect or transport.connect, sleep, clock, err, browse)
     try:
         answer = acted(acting, METHODS[word], params)
     except Ended as ended:
@@ -392,6 +433,7 @@ class _Acting:
         sleep: Callable[[float], None],
         clock: Callable[[], float],
         err: IO[str],
+        browse: Browse | None = None,
     ) -> None:
         self.controller = controller
         self.control_dir = control_dir
@@ -399,6 +441,7 @@ class _Acting:
         self.sleep = sleep
         self.clock = clock
         self.err = err
+        self.browse = browse
         self.session: transport.Session | None = None
 
     def open(self) -> transport.Session:
@@ -441,7 +484,8 @@ class _Acting:
                     raise
                 else:
                     approval = answered.facts.get(APPROVAL)
-                    print(WAITS.format(approval=approval, controller=self.controller.controller), file=self.err)
+                    link = answered.facts.get("link")
+                    print(waits(approval, link, self.controller.controller, self.browse), file=self.err)
                 unread = False
             except transport.Lost:
                 if asking:

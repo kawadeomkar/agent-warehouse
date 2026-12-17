@@ -192,6 +192,35 @@ async def test_the_list_names_every_setting_that_gives_a_party_something_and_wid
     assert _code(held) == approvals.REQUIRED and unheld["result"]["set"] is True
 
 
+@pytest.mark.anyio
+async def test_approvals_cli_takes_a_passkey_under_both_values_and_typed_runs_the_named_computer_s_listed_change(
+    tmp_path: Path,
+) -> None:
+    """A change to approvals_cli waits for a passkey under page and under typed alike; typed names an enrolled computer
+    not revoked, and key is refused as not built yet, each before anything is asked; under typed the named computer's
+    change of a listed setting runs at once, its approval spent and its audit row naming approvals_cli:typed."""
+    approve = "UPDATE approvals SET state = 'approved' WHERE id = ?"
+    async with _served(tmp_path) as served:
+        refused = [
+            await served.ask(settings.SET, request_id=f"n{n}", name=approvals.CLI, value=value)
+            for n, value in enumerate(("key", "typed:agent1", "typed:nobody", "typed:Laptop1"))
+        ]
+        first = await served.ask(settings.SET, request_id="c1", name=approvals.CLI, value="typed:laptop1")
+        approval = first["error"]["data"]["approval"]
+        await served.opened.write(lambda c: c.execute(approve, (approval,)))
+        typed = await served.ask(settings.SET, request_id="c1", name=approvals.CLI, value="typed:laptop1")
+        listed = await served.ask(settings.SET, request_id="l1", name="vm_user", value="dev2")
+        back = await served.ask(settings.SET, request_id="c2", name=approvals.CLI, value="page")
+        trail = await served.rows("SELECT outcome, subject FROM audit WHERE approval IS NOT NULL ORDER BY seq")
+    assert [_code(reply) for reply in refused] == [settings.NOT_BUILT, *[settings.NO_DEVICE] * 2, settings.VALUE]
+    assert _code(first) == approvals.REQUIRED and typed["result"]["value"] == "typed:laptop1"
+    spent = listed["result"]["approval"]
+    assert listed["result"]["set"] is True and isinstance(spent, str)
+    assert _code(back) == approvals.REQUIRED
+    assert ("admitted", None) in trail and (approvals.APPROVED, approvals.BY_TYPED) in trail
+    assert trail.count((approvals.APPROVED, approvals.BY_TYPED)) == 1
+
+
 class _Session:
     """A session stood in: each call answered by the next answer its method has, recorded."""
 
@@ -256,6 +285,7 @@ def test_a_client_refuses_what_the_controller_does_not_keep_and_writes_its_own_r
         ({"name": "proxmox_node", "value": "pve2"}, "proxmox_node is each host's own"),
         ({"name": "vm_cores", "value": "many"}, "nothing was asked of the controller"),
         ({"name": "git_user_name", "value": "x ghp_" + "c3" * 18}, "the shape of a secret the vault holds"),
+        ({"name": "approvals_cli", "value": "key"}, "key is not built yet"),
     ):
         got, _, err = _asked(tmp_path, values, session)
         assert got == EXITS["refused"] and said in " ".join(err.split()) and "c3c3" not in err and err.count("\n") == 1

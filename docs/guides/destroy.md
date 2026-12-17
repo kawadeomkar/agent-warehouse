@@ -104,11 +104,24 @@ too, should that computer be lost. At a controller one VM's save holds at most 4
 
 On the controller's page, a VM's screen has Delete: it lists what would go, each VM with its host and VM ID and what is
 saved first and released (unless the host's settings turn either off), under a field where you type the names, and
-Continue stays off until they match. Every destroy waits for a passkey's approval, whoever asked: the page then opens
-the approval, which names each VM and its host, the `aw` line that runs, and what it does to the sessions: saved first,
-or deleted unsaved where the request gives `--set destroy_save_sessions=false`, and any `--set
-destroy_allow_unrecorded=true` or `--take-over`. Your passkey approves it. A destroy asked at a terminal or by an agent
-ends at the same page; an agent gives no names, so the page asks you to type them before your passkey.
+Continue stays off until they match. A destroy waits for a passkey's approval, whoever asked (but see `typed` below):
+the page then opens the approval, which names each VM and its host, the `aw` line that runs, and what it does to the
+sessions: saved first, or deleted unsaved where the request gives `--set destroy_save_sessions=false`, and any `--set
+destroy_allow_unrecorded=true` or `--take-over`. Your passkey approves it. A destroy asked by an agent ends at the same
+page; an agent gives no names, so the page asks you to type them before your passkey.
+
+At a terminal, the controller's `approvals_cli` setting says how a destroy you asked is approved:
+
+- `page`, the default: `aw destroy` says the approval's ID and its page's link, opens that page in this computer's
+  browser where it can, and waits there (Ctrl-C stops waiting; the approval then expires unsigned). Approve it with
+  your passkey, and the run is drawn live as it goes on.
+- `typed:<device>`, which you choose: the names you typed, at the one computer whose device it names, are the
+  approval, with no passkey. Any other device, an agent and an agents' server still wait for the page. Choose it only
+  for a computer you alone use: whoever reaches its terminal deletes what they name.
+- `key`, a hardware key touched at the terminal, is not built yet, and is refused.
+
+Under either, adding or revoking a device, and a change to `approvals_cli` itself, take a passkey on the page:
+`aw settings approvals_cli --value typed:laptop1` waits for one.
 
 ## Reaching a VM
 

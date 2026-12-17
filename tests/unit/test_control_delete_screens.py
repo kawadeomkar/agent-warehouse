@@ -438,7 +438,8 @@ async def test_the_delete_screen_says_what_stops_a_deletion_and_refuses_what_is_
         browser.cookie = ""
         assert (await browser.get("/delete?names=alpha&host=pve")).headers["location"] == "/signin"
         assert (await browser.form("/delete", body)).status_code == 401
-        assert (await browser.get(f"/approvals/{'0' * 32}")).headers["location"] == "/signin"
+        assert (await browser.get(f"/approvals/{'0' * 32}")).headers["location"] == f"/signin#/approvals/{'0' * 32}"
+        assert (await browser.get("/approvals/0x")).headers["location"] == "/signin"
 
 
 @pytest.mark.anyio

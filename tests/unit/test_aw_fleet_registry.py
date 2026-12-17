@@ -317,6 +317,7 @@ PLACED = {
     "machine_claims": ("str", "global", "fleet", "inform", ("inform", "refuse")),
     "agents_vm_cap": ("int", "global", "fleet", 5, ()),
     "claude_signin_code_seconds": ("int", "global", "fleet", 120, ()),
+    "approvals_cli": ("str", "global", "fleet", "page", ()),
     "proxmox_audit_scope": ("str", "host", "host", "node", ("node", "pool")),
     "proxmox_template_route": ("str", "host", "host", "ssh", ("ssh", "api")),
     "proxmox_template_file_storage": ("str", "host", "host", "", ()),
@@ -402,7 +403,7 @@ def test_a_path_of_this_computer_s_says_how_it_is_read() -> None:
     )
 
 
-def test_five_rows_are_held_to_more_than_their_type_by_one_rule_each() -> None:
+def test_six_rows_are_held_to_more_than_their_type_by_one_rule_each() -> None:
     # Their readers need more than a type (review 12, D4.md 5): one Proxmox tag, which a , or a ; would make two; a
     # GitHub account's name, as init --github-user takes it; a pool's name as Proxmox makes one, or none (card E5's
     # landing); at least one machine at once; and the two policies of the run's locks. network_proxy is held by
@@ -412,6 +413,7 @@ def test_five_rows_are_held_to_more_than_their_type_by_one_rule_each() -> None:
         "github_username": registry.GITHUB_USER,
         "proxmox_pool": registry.PROXMOX_POOL,
         "vm_automation_user": registry.AUTOMATION_ACCOUNT,
+        "approvals_cli": registry.APPROVALS_CLI,
     }
     assert registry.PROXMOX_TAG.pattern == pve_client.TAG.pattern
     assert registry.GITHUB_USER.pattern == patterns.PATTERNS["github_user"].text
