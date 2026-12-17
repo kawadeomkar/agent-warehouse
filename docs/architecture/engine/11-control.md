@@ -284,15 +284,18 @@ fleet-wide one ask `settings.set`, typed here first, waiting for an approval as 
 yet, the agents' cap aside: the service's `Fleet` (L46a) is to read them as the fleet's layer. `vault` asks the
 controller's `vault` (`lib/claude_vm/control/service/lists.py`), which starts and writes nothing: the entries of the
 vault's closed list the key holder's store keeps, by name only (`Holder.held`, from the key holder's `status`; never an
-entry of the key holder's own, the fleet key's or a token it minted, and never a value), with the fleet's hosts,
-refused `vault.sealed` while the store is sealed and `vault.unreached` where the key holder does not say. The client
-(`client/vault.py`) lists each secret of the closed list set or not set, a host's token once for each host, with
-`--host` that host's alone, and with no `--list` a sentence on why no editor opens. `vault <name>` puts one of the
-fleet's secrets: typed hidden at the terminal or read from `--file`, held to its kind, and handed to the key holder's
-`secret.put` on the bridge's input channel, which the key holder admits from a device of kind `computer` alone and
-which never passes through the service; the value is on that session's standard input alone, never on a command line,
-and no line says it back. A host's token (renewed by `init --host` at a computer), `--remove` and `--rotate` are
-refused with what each is at a controller, and a name with the shape of a secret's value is refused without being said.
+entry of the key holder's own, the fleet key's or a token it minted, and never a value), with the fleet's hosts (null
+while it reads none, which the client says in `host.unread`'s words), refused `vault.sealed` while the store is sealed
+and `vault.unreached` where the key holder does not say. The client (`client/vault.py`) lists each secret of the closed
+list set or not set, a host's token once for each host, with `--host` that host's alone, and with no `--list` a sentence
+on why no editor opens. `vault <name>` puts one of the fleet's secrets: the process made undumpable first
+(`vaultkey.undumpable`, as `control unlock` is before the passphrase), typed hidden at the terminal (`control.py`'s own
+read) or read from `--file`, held to its kind, and handed to the key holder's `secret.put` on the bridge's input
+channel, which the key holder admits from a device of kind `computer` alone and which never passes through the service;
+the value is on that session's standard input alone, never on a command line, and no line says it back. A send whose
+answer is lost or stopped is said unknown: `--list` says set or not set, never which value, so it says to put it again.
+A host's token (renewed by `init --host` at a computer), `--remove` and `--rotate` are refused with what each is at a
+controller, and a name with the shape of a secret's value is refused without being said.
 `host` asks the controller's `host`, the hosts its `Fleet` reads (`host.unread` where it reads none), and lists them by
 name with how a run reaches one; a name made current, `--remove` and the hosts' document (`--json`, `--for`, `--host`)
 are refused, nothing asked. Admission gives both methods to a device of kind `computer` alone (`ROLES`, `KINDS`), never
