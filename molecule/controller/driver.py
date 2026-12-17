@@ -415,8 +415,11 @@ HOP = f"{client_jump.PREFIX}{CONTROLLER}"
 NAMESPACE = "scenario-machine"
 CLIENT = "scenario-client"
 CLIENT_HOME = f"/home/{CLIENT}"
+# L35b: a second address of the machine's, so that an editor's line can lose one and keep the other
+SECOND = "192.0.2.21"
 MACHINE_SSHD = (
-    f"ListenAddress {MACHINE.address}:22\nHostKey /etc/ssh/scenario-machine-host\nPidFile /run/scenario-machine.pid\n"
+    f"ListenAddress {MACHINE.address}:22\nListenAddress {SECOND}:22\nHostKey /etc/ssh/scenario-machine-host\n"
+    "PidFile /run/scenario-machine.pid\n"
     "AuthorizedKeysFile /etc/ssh/scenario-machine-keys\nPasswordAuthentication no\nKbdInteractiveAuthentication no\n"
 )
 # the client's own connections to the machine refused, so only the jump's sshd, as aw-jump, reaches it
@@ -479,6 +482,7 @@ def _machine(container: str, public: str) -> None:
             f"ip netns exec {NAMESPACE} sh -c 'ip addr add {MACHINE.address}/24 dev mach1 && ip link set mach1 up'",
         ):
             docker(container, "sh", "-c", line)
+    docker(container, "ip", "netns", "exec", NAMESPACE, "ip", "addr", "replace", f"{SECOND}/24", "dev", "mach1")
     docker(container, "nft", "-f", "-", given=UNDIALLED.encode())
     docker(container, "sh", "-c", "cat > /etc/ssh/scenario-machine.conf", given=MACHINE_SSHD.encode())
     docker(container, "sh", "-c", "cat > /etc/ssh/scenario-machine-keys", given=f"{public}\n".encode())
@@ -553,6 +557,92 @@ def jump(container: str, failed: list[str]) -> dict[str, object]:
         failed.append(f"the jump did not forward to the machine's port 22: {opened}")
     emptied = {path: [] for path in lines}
     _ask(container, names.UPDATER_SOCKET, {"request": updater.KEYS, "files": emptied}, names.SERVICE)
+    return said
+
+
+# L35b: one forward through the jump held open, the ssh's own pid and its session's group each in a file, its output
+# the machine's banner once the forward is open
+HELD = "/run/scenario-forward-{name}"
+FORWARD = (
+    "echo $$ >{held}.group; sleep 300 | sh -c 'echo $$ >{held}.pid; exec ssh -i {key} -o BatchMode=yes "
+    "-o IdentitiesOnly=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR "
+    f"-W {{address}}:22 {names.JUMP}@127.0.0.1' >{{held}}.out 2>&1"
+)
+EDITOR_ONE, EDITOR_TWO = "/root/scenario-editor", "/root/scenario-editor-two"
+# what ssh -W says where the jump's sshd refuses the forward's channel
+SERVER_REFUSALS = ("open failed", "prohibited", "stdio forwarding failed")
+
+
+def _forward(container: str, name: str, key: str, address: str) -> str:
+    """A forward through the jump to address's port 22, logged in with key and held open: the machine's banner once
+    it is in its output, "ended" once its ssh has ended, or its output after 30 s."""
+    held = HELD.format(name=name)
+    sh(container, f"rm -f {held}.out {held}.pid {held}.group")
+    line = FORWARD.format(held=held, key=key, address=address)
+    subprocess.run(["docker", "exec", "-d", container, "setsid", "sh", "-c", line], check=True, timeout=60)
+    ended = f"[ -s {held}.pid ] && ! kill -0 $(cat {held}.pid) 2>/dev/null && echo ended"
+    found = ""
+    for _ in range(60):
+        found = sh(container, f"head -c 8 {held}.out 2>/dev/null; {ended}")
+        if found.startswith("SSH-2.0-") or found.endswith("ended"):
+            break
+        time.sleep(0.5)
+    return found[:8] if found.startswith("SSH-2.0-") else "ended" if found.endswith("ended") else found
+
+
+def _open(container: str, name: str, tries: int = 60) -> str:
+    """Whether a held forward's ssh still runs: open or gone, looked at until gone, tries times at most."""
+    held = HELD.format(name=name)
+    return _wait(container, f"kill -0 $(cat {held}.pid) 2>/dev/null && echo open || echo gone", "gone", tries)
+
+
+def _keyed(container: str, lines: list[str]) -> dict[str, object]:
+    files = {names.JUMP_AUTHORIZED_KEYS: lines, names.AUTHORIZED_KEYS: []}
+    return _ask(container, names.UPDATER_SOCKET, {"request": updater.KEYS, "files": files}, names.SERVICE)
+
+
+def ends(container: str, failed: list[str]) -> dict[str, object]:
+    """L35b: a rewrite that takes a machine from an editor's line ends each of its forwards through the jump, by their
+    own pids, and its forward to the machine it keeps opens again while the one dropped is refused; a revoke ends the
+    one left, and its next login fails; another editor's forward to the same machine is kept until its own revoke."""
+    sh(container, f"[ -e {EDITOR_TWO} ] || ssh-keygen -q -t ed25519 -N '' -f {EDITOR_TWO}")
+    public = {key: " ".join(docker(container, "cat", f"{key}.pub").split()[:2]) for key in (EDITOR_ONE, EDITOR_TWO)}
+    one, two = (keyfiles.fingerprint(public[key]) for key in (EDITOR_ONE, EDITOR_TWO))
+    kept = keyfiles.jump_line(public[EDITOR_TWO], [MACHINE.address])
+    both = keyfiles.jump_line(public[EDITOR_ONE], [MACHINE.address, SECOND])
+    said: dict[str, object] = {"written": _keyed(container, [both, kept])}
+    opened = {
+        "one-first": _forward(container, "one-first", EDITOR_ONE, MACHINE.address),
+        "one-second": _forward(container, "one-second", EDITOR_ONE, SECOND),
+        "two-first": _forward(container, "two-first", EDITOR_TWO, MACHINE.address),
+    }
+    if set(opened.values()) != {"SSH-2.0-"}:
+        failed.append(f"a forward through the jump did not open: {opened}")
+    said["narrowed"] = _keyed(container, [keyfiles.jump_line(public[EDITOR_ONE], [SECOND]), kept])
+    narrowed = {name: _open(container, name) for name in ("one-first", "one-second")}
+    narrowed["two-first"] = _open(container, "two-first", 1)
+    if said["narrowed"].get("ended") != {one: 2} or said["narrowed"].get("unread") != 0:
+        failed.append(f"the narrowing's answer did not say the editor's two sessions ended: {said['narrowed']}")
+    if narrowed != {"one-first": "gone", "one-second": "gone", "two-first": "open"}:
+        failed.append(f"a narrowing did not end the editor's forwards alone: {narrowed}")
+    again = _forward(container, "one-again", EDITOR_ONE, SECOND)
+    dropped = _forward(container, "one-dropped", EDITOR_ONE, MACHINE.address)
+    refused = sh(container, f"cat {HELD.format(name='one-dropped')}.out")
+    if again != "SSH-2.0-" or dropped != "ended" or not any(said in refused for said in SERVER_REFUSALS):
+        failed.append(f"after the narrowing the machine kept did not open or the one dropped did: {again} {refused}")
+    said["revoked"] = _keyed(container, [kept])
+    revoked = {"one-again": _open(container, "one-again"), "two-first": _open(container, "two-first", 1)}
+    login = _forward(container, "one-revoked", EDITOR_ONE, SECOND)
+    denied = sh(container, f"cat {HELD.format(name='one-revoked')}.out")
+    if said["revoked"].get("ended") != {one: 1} or revoked != {"one-again": "gone", "two-first": "open"}:
+        failed.append(f"a revoke did not end the editor's forward alone: {said['revoked']} {revoked}")
+    if login != "ended" or "Permission denied" not in denied:
+        failed.append(f"a revoked editor logged in at the jump: {login} {denied}")
+    said["emptied"] = _keyed(container, [])
+    if said["emptied"].get("ended") != {two: 1} or _open(container, "two-first") != "gone":
+        failed.append(f"the last editor's revoke did not end its forward: {said['emptied']}")
+    for name in (*opened, "one-again", "one-dropped", "one-revoked"):
+        sh(container, f"kill -- -$(cat {HELD.format(name=name)}.group) 2>/dev/null")
     return said
 
 
@@ -941,6 +1031,7 @@ def verify(container: str) -> dict[str, object]:
     sshd(container, failed)
     said = bridge(container, failed)
     said |= {"jump": jump(container, failed)}
+    said |= {"ends": ends(container, failed)}
     refusals(container, failed)
     said |= services(container, failed)
     said |= {"job": job(container, failed)}

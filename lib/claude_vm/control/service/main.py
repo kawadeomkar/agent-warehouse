@@ -34,7 +34,7 @@ if TYPE_CHECKING:
     from claude_vm.control.service.health import Health
     from claude_vm.control.service.holder import Holder
     from claude_vm.control.service.jobs import Jobs, Starter
-    from claude_vm.control.service.keyfiles import Keyfiles, Left, Send
+    from claude_vm.control.service.keyfiles import Ending, Keyfiles, Left, Send
     from claude_vm.control.service.page.app import Page
     from claude_vm.control.service.page.guard import App
     from claude_vm.control.service.saves import Saves
@@ -419,7 +419,8 @@ def parts(
         return setup.machines(answer)
 
     tasks = setup.Setup(opened, trail.act, keys.held, counted, keys.remove)
-    writer = keyfiles.Keyfiles(opened, send or keyfiles.written, read.address, functools.partial(_left, trail))
+    left, ended = functools.partial(_left, trail), functools.partial(_ended, trail)
+    writer = keyfiles.Keyfiles(opened, send or keyfiles.written, read.address, left, ended=ended)
     acting = controller.Controller(opened, approving, trail.job, writer, keys.push, name, fault=_fault("key holder"))
     page_calls = controls.Controls(opened, approving, trail.act, writer, read.address)
     operations = (
@@ -468,6 +469,17 @@ async def _left(trail: Trail, part: Left) -> None:
     print(f"{names.SERVICE}: {keyfiles.REQUEST}: {one_line(part.device, None)}: {part.part}", file=sys.stderr)
     caller = api.Caller(frozenset(), role=names.Role.SERVICE)
     await trail.act(caller, keyfiles.REQUEST, LEFT, subject=part.device)
+
+
+async def _ended(trail: Trail, part: Ending) -> None:
+    """The jump's sessions the updater ended at a rewrite, or whose key it could not read, said on the service's log
+    with the device and how many, and as an audit row of the device; never a key or an address."""
+    from claude_vm.control.service import keyfiles
+
+    said = f"{one_line(part.device, None) or '-'}: {part.outcome}: {part.sessions}"
+    print(f"{names.SERVICE}: {keyfiles.REQUEST}: {said}", file=sys.stderr)
+    caller = api.Caller(frozenset(), role=names.Role.SERVICE)
+    await trail.act(caller, keyfiles.REQUEST, part.outcome, subject=part.device)
 
 
 async def _said(made: Jobs, job: str) -> list[Mapping[str, object]]:

@@ -34,12 +34,12 @@ WAITING: Final = "Waiting for a restart: {units}."
 DISK: Final = "Under 2 GiB free on the controller's disk."
 REVOKE_NOTE: Final = (
     "Revoking asks your passkey. The device's connections to the controller and its sign-ins here end at once, and its"
-    " next login fails once its key file is rewritten, a moment later. An editor's forward to a machine through the"
-    " jump, open already, runs until it closes."
+    " next login fails once its key file is rewritten, a moment later. An editor's forwards to machines through the"
+    " jump end with that rewrite."
 )
 HELD_NOTE: Final = (
-    "A machine taken from an editor is closed to its next forward once its key file is rewritten; a forward through"
-    " the jump open already runs until it closes."
+    "A machine taken from an editor is closed to it once its key file is rewritten: the editor's forwards through the"
+    " jump end with that rewrite, and it opens again those to the machines it still holds."
 )
 PASSKEY_NOTE: Final = (
     "Removing a passkey stops it signing in, unlocking and approving; its device stays signed in: revoke the device to"

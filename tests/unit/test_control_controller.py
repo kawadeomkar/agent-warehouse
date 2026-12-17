@@ -335,10 +335,10 @@ async def test_a_device_s_link_is_minted_once_approved_and_single_use_and_its_en
     assert page == (None, None) and untried == [(0,)]
     assert _code(other) == controller.OTHER
     assert [_code(each) for each in wrong] == [controller.BAD_KEY] * 2
-    fingerprint = controller.fingerprint(KEY)
+    fingerprint = keyfiles.fingerprint(KEY)
     assert enrolled["result"] == {"device": device, "kind": "agent", "fingerprint": fingerprint, "pushed": True}
     assert _code(again) == controller.UNKNOWN
-    assert row == [("agent", KEY, controller.fingerprint(KEY))]
+    assert row == [("agent", KEY, keyfiles.fingerprint(KEY))]
     assert keyfiles.bridge_line(device, KEY) in [line for lines in acts.sent[-1].values() for line in lines]
     assert acts.pushed == [1]
     assert _code(nodeless) == controller.NODELESS
