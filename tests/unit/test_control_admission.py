@@ -38,6 +38,8 @@ PERSONS = ["cancel", "deploy", "destroy", "hello", "login", "logs", "release", "
 FOLLOWS = sorted([*PERSONS, "health", "job.cancel", "job.follow"])
 READS = sorted([*FOLLOWS, "approval.read"])
 ACTS = ["controller.reboot", "controller.update", "device.add"]
+CONTROLS = ["audit.list", "controller.reboot", "device.add", "device.enrol", "device.list", "device.machines"]
+CONTROLS += ["job.list", "passkey.remove"]
 # The whole table, by role and device kind, over a registry of an operation for every verb of the table of verbs (each
 # its method named for its verb), scheduler.kick and health. (service, None) is the page. A Claude sign-in is started
 # by a computer, an agent or the page, and completed by a computer or the page alone (card L27). The saves a destroy
@@ -51,7 +53,17 @@ TABLE = {
     ("bridge", "agent"): sorted([*READS, "signin.start"]),
     ("bridge", "editor"): ["hello"],
     ("service", None): sorted(
-        [*FOLLOWS, "approval.approve", "approval.get", "device.revoke", "signin.complete", "signin.start"]
+        [
+            *FOLLOWS,
+            *CONTROLS,
+            "approval.approve",
+            "approval.get",
+            "device.revoke",
+            "setup.answer",
+            "setup.tasks",
+            "signin.complete",
+            "signin.start",
+        ]
     ),
 }
 BARRED = {

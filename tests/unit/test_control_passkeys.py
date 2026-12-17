@@ -177,7 +177,7 @@ async def _page(tmp_path: Path) -> AsyncIterator[Page]:
         )
         operations = (work.follower(), *approving.operations(work), *held.operations())
         served = api.Api("3.1.0", operations, audit=trail.refused)
-        writer = keyfiles.Keyfiles(opened, send, lambda name: (), left)
+        writer = keyfiles.Keyfiles(opened, send, lambda machine: None, left)
         roles = {os.getuid(): Role.BRIDGE}
         admitted = admission.Admission(served, opened, roles, writer, clock=lambda: clock[0], revoked=revoked)
         app = page_app.application(page_app.Page(RP, served, admitted, work, holder, trail.act, whois, passkeys=held))

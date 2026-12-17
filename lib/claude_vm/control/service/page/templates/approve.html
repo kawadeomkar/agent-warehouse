@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block main %}
+<p class="brand">agent-warehouse</p>
+<div class="card">
+  {% if asked %}
+  <h2>{{ asked.title }}</h2>
+  <p class="small muted">Asked by {{ asked.device }}, {{ asked.kind }}{% if asked.ends %} · ends at {{ asked.ends }}, in {{ asked.minutes }} min{% endif %}</p>
+  {% for one in asked.going %}<p><b>{{ one.name }}</b> <span class="muted">{% if one.host %}{{ one.host }} · {% endif %}VM {{ one.vmid }}</span></p>{% endfor %}
+  {% if asked.typed %}
+  <label class="field"><span>Names</span><input type="text" id="typed" data-names="{{ asked.names }}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"><small id="differs">{% if asked.agent %}An agent gives no names.{% else %}The request gave no names.{% endif %} Type them, comma-separated, before your passkey approves.</small></label>
+  {% endif %}
+  <div class="row stretch"><button class="btn danger" type="button" id="go" data-approval="{{ asked.approval }}"{% if asked.typed %} disabled{% endif %}>Approve with passkey</button></div>
+  <p class="warnline bad" id="said" role="alert" hidden></p>
+  <p class="okline" id="done" hidden></p>
+  <details class="sect">
+    <summary><b>What exactly is approved</b></summary>
+    <dl class="kv">
+      <dt>Operation</dt><dd>{% if asked.command %}<code>{{ asked.command }}</code>{% else %}{{ asked.method }}{% endif %}</dd>
+      <dt>Machines</dt><dd>{% for one in asked.going %}{{ one.name }} · VM {{ one.vmid }} · id {{ one.identity }}<br>{% else %}none{% endfor %}</dd>
+      <dt>Asked by</dt><dd>{{ asked.device }} ({{ asked.kind }})</dd>
+      <dt>Digest</dt><dd><code title="{{ asked.digest }}">{{ asked.short }}</code></dd>
+      {% if asked.ends %}<dt>Ends</dt><dd>{{ asked.ends }}</dd>{% endif %}
+    </dl>
+  </details>
+  {% else %}
+  <h2>Nothing to approve</h2>
+  <p class="warnline bad">{{ said }}</p>
+  {% endif %}
+</div>
+<p class="note">Your passkey signs this one operation. It is checked by the same service on the control VM that serves this page.</p>
+{% endblock %}

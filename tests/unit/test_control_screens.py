@@ -61,6 +61,7 @@ EVIL = "https://evil.example/claim"
 WARM = re.compile(r"\b(current|currently|live|up to date|up-to-date)\b", re.IGNORECASE)
 HREFS = {
     "/",
+    "/control",
     "/static/page.css",
     "/vm/pve/alpha",
     "/vm/pve/beta",
@@ -68,6 +69,10 @@ HREFS = {
     "/vm/nuc/web",
     screens.REMOTE_CONTROL,
     "/unlock",
+    "/delete?names=alpha&host=pve",
+    "/delete?names=beta&host=pve",
+    "/delete?names=app&host=pve",
+    "/delete?names=web&host=nuc",
 }
 
 
@@ -324,7 +329,7 @@ async def test_every_value_a_machine_supplied_reaches_the_page_as_one_escaped_li
         assert "<script>alert" not in whole and "&lt;script&gt;alert(1)&lt;/script&gt; second line red" in whole
         assert "<img src=x" not in whole and "&lt;img src=x onerror=&#34;go()&#34;&gt;" in whole
         said = _read(whole)
-        assert said.hrefs == {"/static/page.css", "/vm/pve/alpha", screens.REMOTE_CONTROL}
+        assert said.hrefs == {"/control", "/static/page.css", "/vm/pve/alpha", screens.REMOTE_CONTROL}
         assert "aw deploy alpha --only configure" in said.copies
         one = (await shown.page("/vm/pve/alpha")).text
         said, keys = _read(one), status_inputs.ways("alpha", "")["keys"]

@@ -130,7 +130,7 @@ async def _acts(tmp_path: Path, fails: str = "") -> AsyncIterator[Acts]:
             trail = await audit.Trail.open(opened, str(folder / "journal"), lambda: clock[0], lambda error: None)
             made = approvals.Approvals(opened, trail.job, _machines, RP, lambda: clock[0])
             work = jobs.Jobs(opened, Unit(), trail.job, folder / "jobs", 0.01, lambda: clock[0], gate=made.gate)
-            writer = keyfiles.Keyfiles(opened, send, lambda device: (), left)
+            writer = keyfiles.Keyfiles(opened, send, lambda machine: None, left)
             to = str(short / "u.sock")
 
             async def updater_(request: Mapping[str, object]) -> str:
@@ -406,11 +406,12 @@ async def test_an_act_s_reason_says_its_road_and_each_road_refuses_the_other_s(t
     assert approvals.RUNS == runs
 
 
-def test_the_acts_are_a_computer_s_through_the_bridge_and_no_agent_s_editor_s_or_the_page_s() -> None:
+def test_the_acts_are_a_computer_s_through_the_bridge_the_page_s_but_the_update_and_no_agent_s_or_editor_s() -> None:
     operations = {operation.method: operation for operation in _operations()}
     seats = admission.table(operations)
     assert ACTS <= seats[Role.BRIDGE, admission.Kind.COMPUTER]
-    for seat in ((Role.BRIDGE, admission.Kind.AGENT), (Role.BRIDGE, admission.Kind.EDITOR), (Role.SERVICE, None)):
+    assert ACTS & seats[Role.SERVICE, None] == ACTS - {controller.UPDATE}
+    for seat in ((Role.BRIDGE, admission.Kind.AGENT), (Role.BRIDGE, admission.Kind.EDITOR)):
         assert not ACTS & seats[seat], seat
 
 

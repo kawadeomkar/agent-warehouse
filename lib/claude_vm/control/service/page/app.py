@@ -1,23 +1,24 @@
 """The page's application behind the guard: a session read from its cookie and its node, a POST taken only with the
 exact Origin and Sec-Fetch-Site, every request of a method served by the API's one dispatch, a value posted for the
-key holder handed on and kept nowhere, a job's events streamed, and one template environment
-(docs/architecture/engine/11-control.md §16.11)."""
+key holder handed on and kept nowhere, a job's events streamed, the guard's refusals audited, and one template
+environment (docs/architecture/engine/11-control.md §16.11)."""
 
 from __future__ import annotations
 
 import functools
 import time
 import urllib.parse
-from collections.abc import AsyncGenerator, Awaitable, Callable
+from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Protocol, cast
 
 from claude_vm.control.keys.service import DEVICE_METHODS, ERRORS, INPUT_PUT, PUT
+from claude_vm.control.names import Role
 from claude_vm.control.service import api
 from claude_vm.control.service.audit import ADMITTED
 from claude_vm.control.service.jobs import FOLLOW, UNKNOWN
-from claude_vm.control.service.page import ceremony, guard, screens, session, stream
+from claude_vm.control.service.page import ceremony, control, deleting, guard, screens, session, stream, tasks
 
 if TYPE_CHECKING:
     import jinja2
@@ -80,7 +81,7 @@ def refusal(code: str) -> dict[str, object]:
 
 def environment(folder: Path = TEMPLATES) -> jinja2.Environment:
     """The one template environment: autoescape on for every template, whatever its name, an undefined value an
-    error, and machine_path, the one way a template names a path of the page's that holds a value."""
+    error, and machine_path and delete_path, the only ways a template names a path of the page's that holds a value."""
     import jinja2
 
     made = jinja2.Environment(
@@ -90,11 +91,15 @@ def environment(folder: Path = TEMPLATES) -> jinja2.Environment:
         auto_reload=False,
     )
     cast("dict[str, object]", made.globals)["machine_path"] = screens.path
+    cast("dict[str, object]", made.globals)["delete_path"] = screens.delete_path
     return made
 
 
-def form(body: bytes, wanted: tuple[str, ...]) -> dict[str, str] | None:
-    """The fields of a form's body, each of wanted given once and no other; None otherwise."""
+def form(
+    body: bytes, wanted: tuple[str, ...] | Callable[[Mapping[str, str]], tuple[str, ...]]
+) -> dict[str, str] | None:
+    """The fields of a form's body, each of wanted given once and no other, wanted being the names or what gives them
+    from the fields; None otherwise."""
     try:
         pairs = urllib.parse.parse_qsl(
             body.decode("ascii"), keep_blank_values=True, strict_parsing=True, max_num_fields=FIELDS_MOST
@@ -102,7 +107,8 @@ def form(body: bytes, wanted: tuple[str, ...]) -> dict[str, str] | None:
     except (UnicodeDecodeError, ValueError):
         return None
     given = dict(pairs)
-    return given if len(pairs) == len(given) and sorted(given) == sorted(wanted) else None
+    names = wanted(given) if callable(wanted) else wanted
+    return given if len(pairs) == len(given) and sorted(given) == sorted(names) else None
 
 
 def application(page: Page) -> guard.App:
@@ -215,7 +221,19 @@ def application(page: Page) -> guard.App:
     if page.passkeys is not None:
         routes.extend(ceremony.routes(page, page.passkeys, caller_of, posted))
     routes.extend(screens.routes(page, caller_of, time.time))
+    routes.extend(control.routes(page, caller_of, time.time))
+    routes.extend(tasks.routes(page, caller_of, posted, refused))
+    routes.extend(deleting.routes(page, caller_of, posted, time.time))
     app = Starlette(routes=routes, max_body_size=BODY_MOST)
     app.state.templates = Jinja2Templates(env=environment())
     inner = app if page.passkeys is None else ceremony.Gated(app, page.passkeys)
-    return guard.Guard(inner, page.name, page.whois, page.admission.node)
+
+    async def guarded(why: str, node: str | None) -> None:
+        caller = api.Caller(frozenset(), None, Role.SERVICE)
+        try:
+            await page.act(caller, guard.GUARDED, why, None if node is None else f"node:{node}")
+        except Exception as error:
+            if page.fault is not None:
+                page.fault(guard.GUARDED, error)
+
+    return guard.Guard(inner, page.name, page.whois, page.admission.node, guarded)

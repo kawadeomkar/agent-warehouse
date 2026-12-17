@@ -1,0 +1,239 @@
+"""The controller's page's own calls: the devices, their passkeys and the machines each editor device holds; the audit
+trail's sign-ins and changes; the jobs open now; and two acts on the approvals' list, each run at its approval, a
+passkey removed and the machines an editor device holds set, which L8's writer puts in the jump's key file
+(docs/architecture/engine/11-control.md §16.11)."""
+
+from __future__ import annotations
+
+import functools
+import re
+import time
+from collections.abc import Awaitable, Callable, Mapping
+from types import MappingProxyType
+from typing import TYPE_CHECKING, Final
+
+from claude_vm.control.service import api, approvals, controller, jobs, keyfiles, passkeys
+from claude_vm.control.service.audit import ADMITTED
+from claude_vm.control.service.page import guard
+from claude_vm.schema import patterns
+
+if TYPE_CHECKING:
+    import sqlite3
+
+    from claude_vm.control.service.store import Store
+
+DEVICES: Final = "device.list"
+MACHINES: Final = "device.machines"
+REMOVE: Final = "passkey.remove"
+TRAIL: Final = "audit.list"
+RUNNING: Final = "job.list"
+TRAIL_MOST: Final = 50
+DAY: Final = 86400
+RUNNING_MOST: Final = 20
+HELD_MOST: Final = 64
+NAME_MOST: Final = 63
+PASSKEY: Final = re.compile(r"(?:[0-9a-f]{2}){1,1023}")
+USED: Final = (ADMITTED, approvals.APPROVED)
+SIGNED: Final = (passkeys.SIGNIN, approvals.APPROVE)
+UNWRITTEN: Final = "machines.unwritten"
+DONE_UNWRITTEN: Final = (passkeys.UNWRITTEN, UNWRITTEN, controller.UNWRITTEN)
+UNREFUSED: Final = (*USED, approvals.REQUIRED, *DONE_UNWRITTEN, api.NOT_ADMITTED)
+ASKERS_MOST: Final = 5
+SHOWN: Final = (
+    passkeys.SIGNIN,
+    passkeys.UNLOCK,
+    passkeys.ENROL,
+    passkeys.ENDED,
+    passkeys.LINK,
+    passkeys.REVOKE,
+    approvals.APPROVE,
+    controller.ADD,
+    controller.ENROL,
+    controller.REBOOT,
+    controller.UPDATE,
+    MACHINES,
+    REMOVE,
+)
+HOLDING: Final = MappingProxyType(
+    {
+        "machines.device": api.Error(api.LIVE, "no editor device of that name that is not revoked"),
+        UNWRITTEN: api.Error(
+            api.LIVE, "the machines are the editor's, but its key files were not written: the next rewrite writes them"
+        ),
+    }
+)
+REMOVING: Final = MappingProxyType(
+    {
+        "passkey.unknown": api.Error(api.LIVE, "no passkey of that ID, of a device not revoked, that is not removed"),
+        "passkey.last": api.Error(api.LIVE, "the last passkey that approves: enrol another before"),
+    }
+)
+
+Act = Callable[[api.Caller, str, str, str | None], Awaitable[None]]
+
+
+def _now() -> int:
+    return int(time.time())
+
+
+def names(value: str) -> tuple[str, ...] | None:
+    """The machines value names, comma-separated, each a VM's name, once each and in order; None for a value of no such
+    form or of more than HELD_MOST machines. "" names none."""
+    given = [part for part in value.split(",") if part] if value else []
+    if len(given) > HELD_MOST or any(len(part) > NAME_MOST or not patterns.full("vm_name", part) for part in given):
+        return None
+    return tuple(sorted(set(given)))
+
+
+class Controls:
+    """The page's calls on store: approving's act gates the two acts, act writes an act's row after its approval's
+    transaction, write is L8's writer, both key files whole from the store, and address its machines' addresses."""
+
+    def __init__(
+        self,
+        store: Store,
+        approving: approvals.Approvals,
+        act: Act,
+        write: Callable[[], Awaitable[None]],
+        address: keyfiles.Address,
+        clock: Callable[[], int] = _now,
+    ) -> None:
+        self.store = store
+        self.approving = approving
+        self.act = act
+        self.write = write
+        self.address = address
+        self.clock = clock
+
+    def operations(self) -> tuple[api.Operation, ...]:
+        """device.list, audit.list and job.list, the page's reads; device.machines and passkey.remove, acts the
+        approval runs."""
+        device = {"device": api.Own("value", keyfiles.DEVICE.fullmatch, True)}
+        held = {**device, "machines": api.Own("value", lambda value: names(value) is not None, True)}
+        removed = {"passkey": api.Own("value", PASSKEY.fullmatch, True)}
+        return (
+            api.Operation(DEVICES, None, self._devices),
+            api.Operation(TRAIL, None, self._trail),
+            api.Operation(RUNNING, None, self._running),
+            self.approving.act(MACHINES, approvals.Act(_holding, self._held), held, HOLDING),
+            self.approving.act(REMOVE, approvals.Act(self._removable, self._removed), removed, REMOVING),
+        )
+
+    async def _devices(self, arguments: Mapping[str, object], caller: api.Caller) -> object:
+        devices, held, keys = await self.store.read(_listed)
+        shown = [
+            {**one, **({"machines": list(held.get(str(one["name"]), ()))} if one["kind"] == "editor" else {})}
+            for one in devices
+        ]
+        return {"device": caller.device, "devices": shown, "passkeys": keys}
+
+    async def _trail(self, arguments: Mapping[str, object], caller: api.Caller) -> object:
+        trail = await self.store.read(functools.partial(_trail, self.clock() - DAY))
+        left = keyfiles.files(await self.store.read(keyfiles.kept), self.address).left
+        return {**trail, "left": len(left)}
+
+    async def _running(self, arguments: Mapping[str, object], caller: api.Caller) -> object:
+        return {"jobs": await self.store.read(_open)}
+
+    async def _held(self, given: Mapping[str, object], caller: api.Caller) -> Mapping[str, object]:
+        device = str(given["device"])
+        await self.act(caller, MACHINES, ADMITTED, device)
+        try:
+            await self.write()
+        except Exception:
+            await self.act(caller, MACHINES, UNWRITTEN, device)
+            raise api.Refused(UNWRITTEN) from None
+        return {"device": device, "machines": list(names(str(given["machines"])) or ())}
+
+    def _removable(self, given: Mapping[str, object], connection: sqlite3.Connection) -> str | None:
+        passkey = bytes.fromhex(str(given["passkey"]))
+        signing = [one for one, _, _, _ in approvals.usable(connection)]
+        if passkey not in signing:
+            return "passkey.unknown"
+        if signing == [passkey]:
+            return "passkey.last"
+        connection.execute("UPDATE passkeys SET revoked_at = ? WHERE id = ?", (self.clock(), passkey))
+        return None
+
+    async def _removed(self, given: Mapping[str, object], caller: api.Caller) -> Mapping[str, object]:
+        passkey = str(given["passkey"])
+        await self.act(caller, REMOVE, ADMITTED, approvals.subject(bytes.fromhex(passkey)))
+        return {"passkey": passkey, "removed": True}
+
+
+def _holding(given: Mapping[str, object], connection: sqlite3.Connection) -> str | None:
+    row = connection.execute(
+        "SELECT id FROM devices WHERE name = ? AND kind = ? AND revoked_at IS NULL", (given["device"], keyfiles.EDITOR)
+    ).fetchone()
+    if row is None:
+        return "machines.device"
+    connection.execute("DELETE FROM editor_machines WHERE device = ?", (row[0],))
+    connection.executemany(
+        "INSERT INTO editor_machines (device, machine) VALUES (?, ?)",
+        [(row[0], machine) for machine in names(str(given["machines"])) or ()],
+    )
+    return None
+
+
+def _listed(
+    connection: sqlite3.Connection,
+) -> tuple[list[dict[str, object]], Mapping[str, tuple[str, ...]], list[dict[str, object]]]:
+    columns = ("name", "kind", "fingerprint", "page", "added_at", "seen_at")
+    devices = [
+        {**dict(zip(columns, row, strict=True)), "page": bool(row[3])}
+        for row in connection.execute(
+            "SELECT name, kind, fingerprint, node IS NOT NULL, added_at, (SELECT max(created_at) FROM sessions "
+            "WHERE sessions.device = devices.id) FROM devices WHERE revoked_at IS NULL ORDER BY name"
+        )
+    ]
+    used, signed = (f"({', '.join('?' * len(each))})" for each in (USED, SIGNED))
+    said = ("passkey", "device", "added_at", "synced", "used_at")
+    keys = [
+        {**dict(zip(said, row, strict=True)), "passkey": bytes(row[0]).hex(), "synced": bool(row[3])}
+        for row in connection.execute(
+            "SELECT passkeys.id, devices.name, passkeys.added_at, passkeys.backed_up, (SELECT max(at) FROM audit "
+            f"WHERE audit.subject = ? || lower(hex(passkeys.id)) AND audit.outcome IN {used} "
+            f"AND audit.operation IN {signed}) "
+            "FROM passkeys JOIN devices ON devices.id = passkeys.device "
+            "WHERE passkeys.revoked_at IS NULL AND devices.revoked_at IS NULL ORDER BY passkeys.added_at, devices.name",
+            (approvals.PASSKEY, *USED, *SIGNED),
+        )
+    ]
+    return devices, keyfiles.held(connection), keys
+
+
+def _trail(since: int, connection: sqlite3.Connection) -> dict[str, object]:
+    shown, unrefused = (f"({', '.join('?' * len(each))})" for each in (SHOWN, UNREFUSED))
+    rows = connection.execute(
+        "SELECT audit.at, devices.name, audit.operation, audit.outcome, audit.subject FROM audit "
+        f"LEFT JOIN devices ON devices.id = audit.device WHERE audit.operation IN {shown} AND audit.outcome != ? "
+        "ORDER BY audit.seq DESC LIMIT ?",
+        (*SHOWN, api.NOT_ADMITTED, TRAIL_MOST),
+    )
+    entries = [dict(zip(("at", "device", "operation", "outcome", "subject"), row, strict=True)) for row in rows]
+    refused = connection.execute(
+        f"SELECT count(*) FROM audit WHERE at >= ? AND operation IN {shown} AND outcome NOT IN {unrefused}",
+        (since, *SHOWN, *UNREFUSED),
+    ).fetchone()[0]
+    guarded, guarded_at = connection.execute(
+        "SELECT count(*), max(at) FROM audit WHERE at >= ? AND operation = ?", (since, guard.GUARDED)
+    ).fetchone()
+    askers = connection.execute(
+        "SELECT devices.name, count(*) FROM audit LEFT JOIN devices ON devices.id = audit.device "
+        "WHERE audit.at >= ? AND audit.outcome = ? GROUP BY devices.name ORDER BY count(*) DESC, devices.name LIMIT ?",
+        (since, api.NOT_ADMITTED, ASKERS_MOST),
+    ).fetchall()
+    unadmitted = [{"device": name, "count": count} for name, count in askers]
+    said = {"entries": entries, "refused": refused, "guarded": guarded, "guarded_at": guarded_at}
+    return {**said, "unadmitted": unadmitted}
+
+
+def _open(connection: sqlite3.Connection) -> list[dict[str, object]]:
+    states = f"({', '.join('?' * len(jobs.OPEN))})"
+    rows = connection.execute(
+        "SELECT jobs.id, jobs.kind, jobs.state, devices.name, jobs.created_at FROM jobs "
+        f"LEFT JOIN devices ON devices.id = jobs.device WHERE jobs.state IN {states} "
+        "ORDER BY jobs.created_at DESC, jobs.id LIMIT ?",
+        (*jobs.OPEN, RUNNING_MOST),
+    )
+    return [dict(zip(("id", "kind", "state", "device", "created_at"), row, strict=True)) for row in rows]

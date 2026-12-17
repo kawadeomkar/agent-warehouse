@@ -1,17 +1,18 @@
 """The service's side of the key holder: the device table pushed on every connection the service makes to it, a revoke
-told within a bound and followed by a push where it fails, the seal read, and a value the page was posted handed on
-(docs/architecture/engine/11-control.md §16.11)."""
+told within a bound and followed by a push where it fails, the seal and the names read, and a value the page was
+posted handed on or taken out (docs/architecture/engine/11-control.md §16.11)."""
 
 from __future__ import annotations
 
 import contextlib
 import sqlite3
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
 from claude_vm.control import names
-from claude_vm.control.keys.service import DEVICE_REVOKE, DEVICES_SET, INPUT_PUT, PUT, STATUS, UNLOCK
+from claude_vm.control.keys.service import DEVICE_REVOKE, DEVICES_SET, INPUT_PUT, PUT, REMOVE, STATUS, UNLOCK
 from claude_vm.control.keys.store import PASSPHRASE
 from claude_vm.control.service.api import Refused
 
@@ -29,6 +30,14 @@ def devices(connection: sqlite3.Connection) -> list[dict[str, object]]:
     """The store's devices not revoked, as devices.set takes them: the key holder reads a device absent as revoked."""
     rows = connection.execute("SELECT name, kind FROM devices WHERE revoked_at IS NULL ORDER BY name")
     return [{"device": name, "kind": kind, "revoked": False} for name, kind in rows]
+
+
+@dataclass(frozen=True)
+class Names:
+    """What the key holder says it keeps: each secret's name, and the names of those GitHub refused."""
+
+    kept: frozenset[str]
+    refused: frozenset[str] = frozenset()
 
 
 class Holder:
@@ -86,6 +95,21 @@ class Holder:
     async def sealed(self) -> bool:
         """Whether the key holder's store is sealed, by its own word."""
         return (await self._ask(STATUS, {})).get("sealed") is not False
+
+    async def held(self) -> Names | None:
+        """The names of the secrets the key holder's store keeps and of those it says GitHub refused, by its own word,
+        never a value; None while it is sealed; ValueError where an open store's answer lists no names."""
+        said = await self._ask(STATUS, {})
+        if said.get("sealed") is not False:
+            return None
+        secrets, refused = said.get("secrets"), said.get("refused")
+        if not isinstance(secrets, Mapping) or not isinstance(refused, list):
+            raise ValueError("the key holder's status lists no names")
+        return Names(frozenset(str(name) for name in secrets), frozenset(str(name) for name in refused))
+
+    async def remove(self, name: str) -> None:
+        """The secret name taken out of the key holder's store; Refused with the key holder's code."""
+        await self._ask(REMOVE, {"name": name})
 
     async def put(self, name: str, value: str) -> None:
         """A secret the page was posted, put into the key holder's store; Refused with the key holder's code."""

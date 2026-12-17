@@ -50,6 +50,7 @@ p { margin: 0; }
 }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
 .btn.wide { width: 100%; }
+.btn.danger { background: var(--bad); border-color: var(--bad); color: var(--surface); }
 .btn[disabled] { opacity: .45; cursor: not-allowed; }
 .note, .warnline {
   display: flex; gap: 8px; align-items: flex-start; padding: 8px 10px; border-radius: 8px; font-size: 13px;
@@ -161,3 +162,38 @@ details.sect[open] { display: flex; flex-direction: column; gap: 10px; }
   .signins { flex-direction: column; }
   .signins .prov { width: 100%; min-height: 44px; }
 }
+.row.spread { justify-content: space-between; }
+.rows { display: flex; flex-direction: column; }
+.r { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line-2); min-width: 0; }
+.r:first-child { border-top: 0; }
+.r .age { min-width: 64px; }
+.grow { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
+.grow > span { color: var(--muted); font-size: 13px; }
+.btn.sm { min-height: 36px; padding: 4px 12px; font-size: 13px; }
+.held { padding: 0 0 8px; align-items: flex-end; }
+input[type=text], select {
+  font: 16px var(--sans); color: var(--fg); background: var(--surface); border: 1px solid var(--line);
+  border-radius: 9px; padding: 8px 11px; min-height: 44px; width: 100%; min-width: 0;
+}
+@media (max-width: 767px) {
+  .r { flex-wrap: wrap; }
+  .r .btn.sm, .r form { min-height: 44px; }
+}
+.signcard { border: 1px solid var(--accent); }
+.mc.faded { opacity: .62; }
+.pill.bad { color: var(--bad); background: var(--bad-soft); }
+details.task > summary { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.form { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.choices { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.choices legend { font-weight: 600; padding: 0; margin-bottom: 4px; }
+.choice {
+  display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; min-height: 44px;
+  border: 1px solid var(--line); border-radius: 9px;
+}
+.choice > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.choice input { margin-top: 3px; }
+.problem {
+  display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-left: 4px solid var(--bad);
+  border-radius: 6px; background: var(--bad-soft);
+}
+.masked { -webkit-text-security: disc; }

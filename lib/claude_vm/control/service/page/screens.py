@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Final, Protocol, cast
 
 from claude_vm.control.client import status as told
 from claude_vm.control.job.status_read import DEADLINE_MOST, PERIOD, SHOWN
-from claude_vm.control.service import api, attention, schedule
+from claude_vm.control.service import api, attention, schedule, setup
 from claude_vm.schema import patterns, printer
 from claude_vm.schema.words import VERBS, Line
 from claude_vm.status import model
@@ -53,6 +53,8 @@ MISSED: Final = "The newest status read, job {newest}, did not read {host}: what
 UNSAID: Final = "Read at a time its document does not say"
 AHEAD: Final = "{word} at a time to come, by this controller's clock"
 STOPPED_SIGNINS: Final = "not read: it is {state}"
+UNLOCK: Final = "unlock"
+SET_UP: Final = "{done} of {all} setup tasks done."
 
 Caller = Callable[["Request"], Awaitable[api.Caller | None]]
 
@@ -87,7 +89,8 @@ class Signin:
 @dataclass(frozen=True)
 class Age:
     """When a host's document was read: its words, whether it is old (OLD), its job, the time itself (at, ISO 8601, and
-    clock, as a person reads it), and where the newest read did not read the host, the line that says so."""
+    clock, as a person reads it), where the newest read did not read the host, the line that says so, and whether it was
+    read before the service started, said while the store is locked."""
 
     words: str
     old: bool
@@ -95,6 +98,7 @@ class Age:
     at: str = ""
     clock: str = ""
     missed: str = ""
+    before: bool = False
 
 
 @dataclass(frozen=True)
@@ -172,6 +176,14 @@ def path(host: object, name: object) -> str:
     return f"/vm/{urllib.parse.quote(host, safe='')}/{urllib.parse.quote(name, safe='')}"
 
 
+def delete_path(name: object, host: object) -> str:
+    """The page's path of the delete screen for one machine, /delete?names=<name>&host=<host>, the name held to its
+    pattern with no comma and the host to its own; refused with ValueError otherwise."""
+    if not isinstance(host, str) or not isinstance(name, str) or "," in name or not _linked(host, name):
+        raise ValueError("a delete screen is named by a host's name and a VM's")
+    return "/delete?" + urllib.parse.urlencode({"names": name, "host": host})
+
+
 def _linked(host: str, name: str) -> bool:
     return patterns.full("current_host", host) and patterns.full("vm_name", name)
 
@@ -200,10 +212,11 @@ def _line(verb: str, value: str, host: str = "") -> str:
         return ""
 
 
-def _age(at: object, now: float, job: object, tried: bool) -> Age:
+def _age(at: object, now: float, job: object, tried: bool, started: float | None = None) -> Age:
     when, job = _number(at), _text(job)
     if when is None:
         return Age(UNSAID, True, job)
+    before = started is not None and when < started
     try:
         stamp = time.gmtime(when)
         iso, clock = time.strftime("%Y-%m-%dT%H:%M:%SZ", stamp), time.strftime("%d %b %H:%M UTC", stamp)
@@ -211,8 +224,8 @@ def _age(at: object, now: float, job: object, tried: bool) -> Age:
         iso = clock = ""
     word = "Tried" if tried else "Read"
     if when - now > SKEW:
-        return Age(AHEAD.format(word=word), True, job, iso, clock)
-    return Age(f"{word} {told.ago(now - when)}", now - when > OLD, job, iso, clock)
+        return Age(AHEAD.format(word=word), True, job, iso, clock, before=before)
+    return Age(f"{word} {told.ago(now - when)}", now - when > OLD, job, iso, clock, before=before)
 
 
 def _size(vm: Mapping[str, object]) -> str:
@@ -289,12 +302,13 @@ def _group(
     tried: bool = False,
     newest: str = "",
     kept: Sequence[Item] = (),
+    started: float | None = None,
 ) -> Group:
     report = entry.get("report")
     report = report if isinstance(report, Mapping) else {}
     proxmox = report.get("proxmox")
     unread = tried or (isinstance(proxmox, Mapping) and bool(proxmox.get("unread")))
-    age = _age(entry.get("read_at"), now, entry.get("read_job"), unread)
+    age = _age(entry.get("read_at"), now, entry.get("read_job"), unread, started)
     listed = report.get("attention")
     items = [found for one in (listed if isinstance(listed, list) else []) if (found := _said(one)) is not None]
     if newest and age.job != newest:
@@ -323,10 +337,11 @@ def _of(host: str, item: Item) -> bool:
     return any(found.kind == item.kind for found in attention.documented({host: {"attention": [dict(item.line)]}}))
 
 
-def fleet(answer: Mapping[str, object], now: float, listed: Sequence[Item] = ()) -> Fleet:
+def fleet(answer: Mapping[str, object], now: float, listed: Sequence[Item] = (), started: float | None = None) -> Fleet:
     """The fleet from the status operation's answer at now and the attention list's items not dismissed: each host's
     newest document, saying so where the newest read did not read the host, with that read's items of it; else the
-    failed read's line where none succeeded; and the list's items of no document, but the failed read's own."""
+    failed read's line where none succeeded; and the list's items of no document, but the failed read's own. Where
+    started is given, each document read before it says so."""
     shown = [item for item in listed if item.dismissed_at is None]
     result = answer.get("result")
     if not isinstance(result, Mapping):
@@ -352,6 +367,7 @@ def fleet(answer: Mapping[str, object], now: float, listed: Sequence[Item] = ())
             several,
             newest=newest,
             kept=[item for item in documented if _of(str(host), item)],
+            started=started,
         )
         for host in sorted(hosts)
     ]
@@ -362,12 +378,30 @@ def fleet(answer: Mapping[str, object], now: float, listed: Sequence[Item] = ())
         notices.append(Said("problem", (FAILED if groups else TRIED).format(job=job, ago=when), logs, shown=logs))
         tried: Mapping[str, object] = {} if groups else _mapping(failed.get("hosts"))
         groups += [
-            _group(str(host), {"read_job": job, "read_at": ended, "report": tried[host]}, now, len(tried) > 1, True)
+            _group(
+                str(host),
+                {"read_job": job, "read_at": ended, "report": tried[host]},
+                now,
+                len(tried) > 1,
+                True,
+                started=started,
+            )
             for host in sorted(tried)
         ]
     elif not groups:
         notices.append(Said("todo", NONE_READ))
     return Fleet(tuple(notices), tuple(groups))
+
+
+def set_up(answer: Mapping[str, object]) -> str:
+    """The fleet's line on the first run's tasks, from what setup.tasks answers: how many are done while one that may
+    not be left is not; else ""."""
+    result = answer.get("result")
+    tasks = result.get("tasks") if isinstance(result, Mapping) else None
+    if not isinstance(result, Mapping) or result.get("done") is not False or not isinstance(tasks, list):
+        return ""
+    done = sum(isinstance(one, Mapping) and one.get("status") == setup.Status.COMPLETED for one in tasks)
+    return SET_UP.format(done=done, all=len(tasks))
 
 
 def routes(page: Page, caller_of: Caller, clock: Callable[[], float]) -> list[Route]:
@@ -376,23 +410,40 @@ def routes(page: Page, caller_of: Caller, clock: Callable[[], float]) -> list[Ro
     from starlette.responses import PlainTextResponse, RedirectResponse
     from starlette.routing import Route
 
-    async def read(request: Request) -> Fleet | Response:
+    started = clock()
+
+    async def read(request: Request, locked: bool = False) -> Fleet | Response:
         caller = await caller_of(request)
         if caller is None:
             return RedirectResponse("/signin", 303)
         answer = await page.api.dispatch(api.Request(STATUS, {}), caller)
         listed = await page.attention.items() if page.attention is not None else []
-        return fleet(answer, clock(), listed)
+        return fleet(answer, clock(), listed, started if locked else None)
+
+    async def sealed() -> bool:
+        if page.passkeys is None:
+            return False
+        try:
+            return await page.passkeys.sealed()
+        except Exception:
+            return False
+
+    async def left(request: Request) -> str:
+        caller = await caller_of(request)
+        answer = {} if caller is None else await page.api.dispatch(api.Request(setup.TASKS, {}), caller)
+        return set_up(answer)
 
     def shown(request: Request, name: str, code: int = 200, **said: object) -> Response:
         context = {"ceremony": "", **said}
         return request.app.state.templates.TemplateResponse(request, name, context, status_code=code)
 
     async def whole(request: Request) -> Response:
-        found = await read(request)
+        locked = await sealed()
+        found = await read(request, locked)
         if not isinstance(found, Fleet):
             return found
-        return shown(request, "fleet.html", title="Fleet", fleet=found)
+        said = {"title": "Fleet", "fleet": found, "locked": locked, "left": await left(request)}
+        return shown(request, "fleet.html", ceremony=UNLOCK if locked else "", **said)
 
     async def one(request: Request) -> Response:
         host, name = request.path_params["host"], request.path_params["name"]
@@ -402,7 +453,7 @@ def routes(page: Page, caller_of: Caller, clock: Callable[[], float]) -> list[Ro
         if not isinstance(found, Fleet):
             return found
         if not found.answered:
-            return shown(request, "fleet.html", 503, title="Fleet", fleet=found)
+            return shown(request, "fleet.html", 503, title="Fleet", fleet=found, locked=False, left="")
         machines = [m for group in found.groups if group.host == host for m in group.machines if m.name == name]
         if len(machines) != 1:
             return PlainTextResponse("Not found.\n", 404)

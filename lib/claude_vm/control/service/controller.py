@@ -1,6 +1,7 @@
 """The controller's own acts at a client's word, each behind a person's approval (Approvals.act): its update and its
 reboot, each one request the service sends to the updater, and a device added by a single-use link, whose key L8's
-writer puts in the bridge's key file once the device is enrolled (docs/architecture/engine/11-control.md §16.11)."""
+writer puts in the bridge's key file once the device is enrolled, a computer's only where the page enrols it
+(docs/architecture/engine/11-control.md §16.11)."""
 
 from __future__ import annotations
 
@@ -17,6 +18,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Final
 
 from claude_vm.control import names
+from claude_vm.control.names import Role
 from claude_vm.control.service import api, approvals, jobs, keyfiles, passkeys
 from claude_vm.text import one_line
 
@@ -36,6 +38,8 @@ KEY: Final = "key"
 PASSKEY: Final = "passkey"
 KINDS: Final = ("passkey", "computer", "agent", "editor")
 BRIDGED: Final = frozenset({"agent", "editor"})
+PAGED: Final = frozenset({*BRIDGED, "computer"})
+NODED: Final = frozenset({PASSKEY, "computer"})
 RELEASE: Final = re.compile(r"v?[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}(-[0-9a-z]+(\.[0-9a-z]+)*)?\Z")
 UPDATER_MOST: Final = 3900.0
 ANSWER_MOST: Final = 1 << 16
@@ -59,12 +63,13 @@ ENROLMENT: Final = MappingProxyType(
     {
         UNKNOWN: api.Error(api.LIVE, "no enrolment link of that token: never made, used, expired or tried too often"),
         BY_PAGE: api.Error(
-            api.LIVE, "a passkey's or a computer's link is opened on the controller's page, never sent here"
+            api.LIVE, "a passkey's link is opened on the controller's page, and a computer's enrolled there"
         ),
         BAD_KEY: api.Error(api.LIVE, "the key is not one SSH public key of the bridge's form, or another device's"),
         OTHER: api.Error(api.LIVE, "a device's link is spent by the device that asked for it alone"),
         NODELESS: api.Error(
-            api.LIVE, "a passkey's link is opened from its device's tailnet node, and this device has none"
+            api.LIVE,
+            "a passkey's or a computer's link is used from its asking device's tailnet node, and this device has none",
         ),
         UNWRITTEN: api.Error(
             api.LIVE,
@@ -179,7 +184,7 @@ class Controller:
         )
 
     async def _noded(self, asked: api.Handler, arguments: Mapping[str, object], caller: api.Caller) -> object:
-        if arguments[KIND] == PASSKEY and await self.store.read(functools.partial(_nodeless, str(caller.device))):
+        if arguments[KIND] in NODED and await self.store.read(functools.partial(_nodeless, str(caller.device))):
             raise api.Refused(NODELESS)
         return await asked(arguments, caller)
 
@@ -265,7 +270,7 @@ class Controller:
         if row is None:
             return refused(UNKNOWN)
         kind, name, bound = row
-        if kind not in BRIDGED or name is None:
+        if kind not in (PAGED if caller.role is Role.SERVICE else BRIDGED) or name is None:
             return refused(BY_PAGE, f"device:{bound}")
         if bound != caller.device:
             return refused(OTHER, f"device:{name}")

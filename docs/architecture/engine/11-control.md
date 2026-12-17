@@ -97,12 +97,13 @@ the service wrote (a `request.too_long` answer). It runs as `python3 -I -S` with
 reading `names.py` from its own path (`tests/unit/test_control_bridge.py`). The key files `sshd` reads for the
 bridge's and the jump's accounts are made by `lib/claude_vm/control/service/keyfiles.py`: the bridge's a line for each
 device not revoked, its key forced to the bridge with the device's name and nothing else allowed; the jump's a line for
-each editor device, with a forward to port 22 of each of that device's own machines, in order, and no session. `sshd`
+each editor device, with a forward to port 22 of each machine that device holds, at the address the service's `Fleet`
+gives for it, in order, and no session. `sshd`
 takes the first line whose key matches, so an editor's machines are all on its one line, and an editor with no machine
 has none, since a line with no `permitopen` would forward anywhere. A machine's address is one IPv4 address, a string,
 that a machine can have: never a loopback, unspecified, broadcast, multicast, link-local or reserved one. A device
-whose name or key is outside its form, an address outside it, and an editor's jump line where its machines raise or
-give no list or tuple, are left out of the files and given to the writer's report, never the whole kept: an allow list
+whose name or key is outside its form, an address outside it, and a machine whose address raises, is not known or is
+no string, are left out of the files and given to the writer's report, never the whole kept: an allow list
 fails closed by leaving a line out, so one bad row cannot keep a revoked device's lines. The writer makes both files
 whole from the store's devices at send time, under one lock, so a later rewrite never sends older files, and hands
 them to the updater, which writes them as root, since `sshd`'s `StrictModes` refuses a key file the service's account
@@ -114,8 +115,11 @@ same module, which imports the standard library and `names.py` alone, so the upd
 again before it writes (`tests/unit/test_control_keyfiles.py`). The service's parts are given the writer, sending
 through `written`, and call its start before the sockets are served, which sends both files where either differs from
 the store; each part left out is said on its log and in an audit row of the device, never the part (L46,
-`tests/unit/test_control_wiring.py`). The cards to come do the rest: the enrolment refuses a name or key out of form where it enters and holds which machines each editor device
-opens (L35, the service's `Fleet` giving none until then), and the controller's role installs the bridge
+`tests/unit/test_control_wiring.py`). Which machines each editor device holds is the store's `editor_machines`, set on
+the controller's page (L35a, below); the writer reads it with the devices in its one read (`keyfiles.held`), and the
+`Fleet`'s `address(machine)` gives each its address, synchronous and with no call out, `None` for a machine it does not
+know, which is said as left out (the service's `Fleet` knows none until the fleet is opened, L46a). The enrolment
+refuses a name or key out of form where it enters (L35), and the controller's role installs the bridge
 as a wrapper that runs it under `python3 -I -S` and `sshd`'s configuration (L17).
 
 The service's store is `lib/claude_vm/control/service/store.py`: one SQLite file in the service's state directory, on
@@ -426,8 +430,9 @@ words (`controller.refused`, said so at the client), an updater never reached (`
 answer was lost after the request was sent (`controller.unanswered`); an update restarts the service before it answers,
 so the client opens its connection again, for up to 300 s, and holds the run to the release `hello` then says: another
 release says the update did not take or its updater still waits, the journal saying which. `device.add` takes a kind
-(`passkey`, `computer`, `agent`, `editor`); a passkey's is refused unasked where the asking computer has no tailnet
-node, since its link opens from that node alone. It names the device (the asking computer's own for a passkey, else the
+(`passkey`, `computer`, `agent`, `editor`); a passkey's and a computer's are refused unasked (`enrolment.node`) where
+the asking computer has no tailnet node, since the one opens and the other is pasted on the page from that node alone
+(a computer enrolled by `device.enrol` has none until L35c). It names the device (the asking computer's own for a passkey, else the
 kind and eight hex digits, of both the client's and the key files' forms) and answers a single-use link, `https://<the
 control VM's name>/enrol#<token>`, of 128 bits, with a comparison code, good for ten minutes and five tries: a row of
 `enrolments`, the one table of the page's first-passkey link (L35), whose page reads and spends a passkey's rows alone,
@@ -440,9 +445,10 @@ to the key holder, so the key reaches `sshd` only once the device is enrolled; w
 enrolled and the answer says so (`enrolment.unwritten`), and a push that fails goes to the service's fault, the answer
 saying the key holder is not yet told (`pushed`). A passkey's link is said, with its code, to open in this computer's
 browser, from its own tailnet node (the passkey it makes may be a phone's, through the browser), and a computer's on
-that computer: a passkey's enrolment is the controller's page's (L35); a computer's link is taken by the controller's
-enrolment of a computer (L35a), never by the page, which reads a passkey's rows alone, and until it lands nothing takes
-it; `device.enrol` refuses both, counting no try for a passkey's token. An agent's and an editor's key is made at the
+that computer: a passkey's enrolment is the controller's page's (L35), and `device.enrol` refuses its token, counting no
+try; a computer's token, which the terminal prints alone, never as a link, or one the page made, is pasted on the
+controller's page, `/control`, in the asking computer's own browser, beside the new computer's SSH public key (L35a,
+below), and the bridge refuses it (`enrolment.passkey`), counting a try. An agent's and an editor's key is made at the
 client (ed25519, by `cryptography`) and enrolled by the link at once: an agent's in a state folder of its own,
 `controller/agents/<device>/`, of the client's three files, which `client/state.py` reads; the editor's as
 `controller/editor_key`. The client holds the answer to the kind asked and the device's name to both forms before it
@@ -1088,6 +1094,83 @@ constant list in the Claude app, drawn where Remote Control runs, never a URL a 
 value is a whole `machine_path(host, name)`, the environment's one maker of such a path, which holds both to their
 patterns and makes each one segment, and the scan refuses any other (`tests/unit/test_control_screens.py`,
 `tests/unit/test_control_page.py`).
+
+The controller's page, `/control`, is `page/control.py` over one template, served to a session's caller alone, as the
+screens are, and read as that caller through `Api.dispatch`: the health record, and three reads of the page's own in
+`lib/claude_vm/control/service/controls.py`, each a method of admission's `PAGE` alone: `device.list` (the devices not
+revoked with each editor's machines, the session's own named, and the passkeys not removed with when each last signed
+in or approved), `audit.list` (the newest 50 rows of the sign-ins, unlocks, enrolments, revokes, approvals and the
+controller's acts, an ask of a method not admitted left out; the count of those refused in the last day, a revoke, an
+enrolment or an editor's machines whose key file was not written counted done, not refused; and, apart, the day's
+audited refusals of the guard, the day's asks not admitted by device, and the parts of the key files left out now, as
+L8's writer would make them, each drawn as one line) and `job.list` (the jobs open now). An agent's ask of a method
+not admitted is audited once a minute for each device and method at most, 1024 kept, as the guard's refusals are. A read that fails is said and
+its part drawn empty; the rest of the page is drawn. Every act it offers is posted to `/call` and runs only behind a
+passkey's approval, as the page's module drives it: it asks with a fresh `request_id`, takes `approval.required`'s
+approval through `approval.get` and the passkey to `approval.approve`, and asks again with the same `request_id` where
+the approval answers `approved`. `controller.reboot` and `device.add` run at that repeat (`asker`), `device.revoke`,
+`passkey.remove` and `device.machines` at the approval (`approval`); each first ask writes its pending
+approval and its audit row, and changes nothing else. `passkey.remove` marks a passkey of a device not revoked removed, in the approval's transaction, refusing the
+last that approves (`passkey.last`), so two removals approved at once leave one; the device's sessions stay open, and
+the page says to revoke the device to end them. The restart's answer waits for the updater, which waits for the jobs
+running, up to an hour: the page says so while it waits, and gives a refusal in the updater's own words. `device.machines`
+sets the machines an editor device holds, a comma-separated list of VM names, at most 64, and has L8's writer write
+both key files, so the editor gets a jump line for each machine with a known address and none without; a writer that
+fails is audited and answered `machines.unwritten`, the machines kept for the next rewrite. `device.add` of a computer,
+an agent or an editor shows no link, only the field its key is pasted in, its token filled; the page takes a link or
+token from `aw control --add-device computer` there too, and gives it with the key to `device.enrol`, which the asking
+computer's own session alone may spend, the one road by which a computer is enrolled. That computer's passkey and its
+client's state folder, and a second phone's way in, are card L35c, since the guard admits no node that is not yet a
+device. The guard's refusals are audited (operation `page`, outcome `page.host`, `page.node` or `page.device`, with the
+node where one was named), once a minute for each reason and node and at most 1024 kept, so a stranger's requests
+cannot fill the store. Both weaker points of the design's review are said on the page where each bears: beside every
+act, that the passkey's approval is checked by the same service that serves the page (item 8); beside the revoke, that
+the device's connections to the controller and its sessions end at once and its next login fails once its key file is
+rewritten (item 13). Beside the revoke and an editor's machines it also says that an editor's forward through the jump,
+open already, runs until it closes: ending it is card L35b (`tests/unit/test_control_controller_page.py`).
+
+The first run's second leg is the hosting plan's task list, `lib/claude_vm/control/service/setup.py`, served at `/setup`
+by `page/tasks.py`: GitHub, how Claude signs in, the VM defaults, notifications and the first VM, each changeable later.
+The VM defaults are the fleet's own settings (`vm_cores`, `vm_memory_mb`, `vm_disk_size`, `github_projects`), written
+through `settings.set` under the session's caller, so its checks, its audit and the approval a listed or widening one
+waits for hold as at a terminal, the form's request kept so that saving again repeats an approved one. Every other
+answer, which no setting holds, is kept by `setup.answer` in the store's settings as `setup.<task>`, held to that task's
+own choices, a secret's shape refused in any field and never said back, a refusal audited as the answer is; its readers
+are cards still to come: GitHub's and Claude's ways the deploy at a controller (L46a), notifications L42. `setup.tasks`
+works out each status at every read (Not started, In progress, Completed, Cannot start yet, There is a problem) from
+those, the key holder's names and the logins it says GitHub refused, never a value, the machines the newest status
+documents list, and whether the controller sends notifications, which none does yet, so that task cannot start; a task
+that needs another carries that one's reason. Both methods are the page's alone, since no verb at a terminal asks them.
+An API key a choice needs goes to the key holder's `secret.put` once its answer is kept, as any value posted to the page
+does, and into no row; a key with another secret's shape is refused unsaid. A way that leaves the key behind takes it
+out through the key holder's `secret.remove`, the service's alone and for that one name, audited, so the key never
+outranks each VM's own sign-in unseen; where the key holder does not take it out, the task says the key still outranks
+it. The list starts no job: it reads what the controller holds, and the first VM's task leads to `/new`. The first leg
+stays questions at a terminal, and `control` has no `--page`. Where the store did not open by itself, the fleet's screen
+draws the unlock card at its top, the ceremony `/unlock` serves, its machines faded and each document read before the
+service started said to be from before the restart; a key holder that does not answer leaves the attention list's notice
+in its place (`tests/unit/test_control_setup.py`).
+
+
+Deleting, and the page an approval is given on, are `page/deleting.py` over two templates. `/delete` names the machines
+of one host by `names` (comma-separated, each held to its pattern) and `host`, a link a template makes only with
+`delete_path(name, host)`, the environment's second maker of a path that holds a value, which the scan admits by name
+as it does `machine_path`; a machine's screen links to it for a VM, never an adopted machine, which is released. It
+reads the fleet as the screens do and draws each machine with its host, VM ID and state, what is saved first and
+released, the field the names are typed in above them, and the `aw destroy` line; a name no newest document holds, one
+on two hosts, an adopted machine or names on two hosts are said and asked no further. Its form, posted with the page's
+origin and a `request_id` the screen drew, so a reload asks the same approval, is `destroy` through `Api.dispatch` as
+the session's caller with the names as typed for `confirm`, and the service's `approval.required` sends the browser to
+`/approvals/<id>`; any other answer is said on the screen. The script keeps Continue off until the names typed are the
+machines' (commas, `-` and `_` alike, as `approvals.differs` compares them), which the service checks again. That
+page, the link an approval's answer names, so the one a terminal's request and an agent's end at too, draws the
+approval as `approval.get` answers the session's caller - each machine's name, VM ID and identity, the device that
+asked and its kind, the operation's `aw` line, the digest and the expiry - and where a destroy carries no typed names,
+an agent's, asks them in a field beside the passkey's button and says so there (`confirm.needed` otherwise). Its script
+asks `approval.get` for the options at each touch, so a fresh challenge after a refusal, and posts the assertion as the
+browser made it and the names as typed to `approval.approve` through `/call`, the API's one dispatch: no handler of the
+page's reads, re-encodes or computes anything the check reads (`tests/unit/test_control_delete_screens.py`). The page
+draws no Refuse: an approval ends unsigned at its expiry.
 
 The updater is `lib/claude_vm/control/updater/updater.py`, root's one program the service may ask: systemd hands it each
 connection to the updater's socket (`names.UPDATER_SOCKET`), and it answers only a peer the kernel says runs as the

@@ -1,0 +1,434 @@
+"""The controller's page, /control: lib/claude_vm/control/service/page/control.py over
+lib/claude_vm/control/service/controls.py (docs/architecture/engine/11-control.md §16.11).
+
+The page draws the controller's health, its devices with the machines each editor holds, its passkeys, the audit trail's
+sign-ins and changes, and the jobs open now, each read through the API's one dispatch as the session's caller. Every act
+it offers is a method of admission's PAGE posted to /call and run only behind a passkey's approval, as the page's module
+drives it: the restart and a device's link at the asker's repeat once approved, a revoke, a passkey's removal and an
+editor's machines at the approval; each first ask changes nothing, and two removals approved at once leave one passkey.
+A computer's link from the terminal is spent on that computer's own page with the new key. An editor device gets a jump
+line only for a machine it holds whose address is known; the guard's refusals are audited, so many kept at most, and the
+trail's counts are its own queries. Both weaker points of the five-program design are said where they bear. Driven in
+this process through httpx's transport, the software passkey of test_control_approvals.py and a stand-in updater; L41's
+browser job drives the page's module itself.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import sqlite3
+from collections.abc import AsyncIterator, Mapping, MutableMapping
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import httpx2
+import pytest
+from test_control_approvals import COPY, CREDENTIAL, OTHER_SCALAR, RP, Soft, Unit
+from test_control_keyfiles import _key
+from test_control_passkeys import LAPTOP, NODES, PHONE, STRANGER, Holder, Page, _code, _none, _put
+
+from claude_vm.control.names import Role
+from claude_vm.control.service import (
+    admission,
+    api,
+    approvals,
+    audit,
+    controller,
+    controls,
+    health,
+    jobs,
+    keyfiles,
+    passkeys,
+    store,
+)
+from claude_vm.control.service.keyfiles import ADDRESS, Left
+from claude_vm.control.service.page import app as page_app
+from claude_vm.control.service.page import control, guard, session
+
+NOW = 1_800_000_000
+JUMP = "/etc/agent-warehouse/jump_authorized_keys"
+BRIDGE = "/etc/agent-warehouse/authorized_keys"
+EDITOR_KEY = _key(2)
+NEW_KEY = _key(11)
+ADDRESSES = {"alpha": "192.0.2.20", "beta": "192.0.2.3"}
+RECORD = {
+    "release": "3.1.0",
+    "uptime": 6 * 86400 + 5,
+    "sealed": False,
+    "restart_pending": True,
+    "update_pending": False,
+    "restart": [],
+    "disk_free": 10 << 30,
+}
+
+
+STATE = (
+    "SELECT name, kind, public_key, revoked_at FROM devices ORDER BY name",
+    "SELECT id, revoked_at FROM passkeys ORDER BY id",
+    "SELECT device, machine FROM editor_machines ORDER BY device, machine",
+    "SELECT digest, kind, name FROM enrolments ORDER BY digest",
+    "SELECT digest, device FROM sessions ORDER BY digest",
+)
+SERVICE = api.Caller(frozenset(), None, Role.SERVICE)
+AGENT = api.Caller(frozenset(), 1000, Role.BRIDGE, "agent1", agent=True)
+DESK = api.Caller(frozenset({controller.ADD}), 1000, Role.BRIDGE, "desk1")
+
+
+def _agent(connection: sqlite3.Connection) -> None:
+    connection.execute(
+        "INSERT INTO devices (name, kind, public_key, fingerprint, added_at) "
+        "VALUES ('agent1', 'agent', ?, 'SHA256:a', 0)",
+        (_key(12),),
+    )
+
+
+def _desk(connection: sqlite3.Connection) -> None:
+    connection.execute(
+        "INSERT INTO devices (name, kind, public_key, fingerprint, added_at) "
+        "VALUES ('desk1', 'computer', ?, 'SHA256:d', 0)",
+        (_key(13),),
+    )
+
+
+@dataclass
+class More:
+    trail: audit.Trail | None = None
+    asked: list[dict[str, object]] = field(default_factory=list[dict[str, object]])
+    left: list[Left] = field(default_factory=list[Left])
+
+
+@contextlib.asynccontextmanager
+async def _control(tmp_path: Path) -> AsyncIterator[tuple[Page, More]]:
+    folder = tmp_path / "state"
+    (folder / "jobs").mkdir(parents=True)
+    clock = [NOW]
+    sent: list[dict[str, tuple[str, ...]]] = []
+    more, holder = More(), Holder()
+
+    async def whois(address: str) -> str | None:
+        return NODES.get(address)
+
+    async def send(files: keyfiles.Files) -> None:
+        sent.append(dict(files))
+
+    async def left(part: Left) -> None:
+        more.left.append(part)
+
+    async def updater(request: Mapping[str, object]) -> str:
+        more.asked.append(dict(request))
+        return "the controller restarts"
+
+    async def nothing(*given: object) -> None:
+        return None
+
+    async def revoke(device: str) -> bool:
+        return await admitted.revoke(device, marked=True)
+
+    async def record(arguments: Mapping[str, object], caller: api.Caller) -> object:
+        return dict(RECORD)
+
+    async with await store.Store.open(folder / "store.sqlite") as opened:
+        await opened.write(_put)
+        trail = more.trail = await audit.Trail.open(opened, str(folder / "journal"), lambda: clock[0])
+        approving = approvals.Approvals(opened, trail.job, _none, RP, lambda: clock[0])
+        work = jobs.Jobs(opened, Unit(), trail.job, folder / "jobs", 0.01, lambda: clock[0], gate=approving.gate)
+        held = passkeys.Passkeys(
+            opened, approving, trail.job, trail.act, revoke, holder.unlock, holder.sealed, lambda: clock[0]
+        )
+        writer = keyfiles.Keyfiles(opened, send, ADDRESSES.get, left)
+        acting = controller.Controller(opened, approving, trail.job, writer, nothing, RP, updater, lambda: clock[0])
+        calls = controls.Controls(opened, approving, trail.act, writer, ADDRESSES.get, lambda: clock[0])
+        operations = (
+            work.follower(),
+            api.Operation(health.HEALTH, None, record),
+            *approving.operations(work),
+            *held.operations(),
+            *acting.operations(),
+            *calls.operations(),
+        )
+        served = api.Api("3.1.0", operations, audit=trail.refused)
+        admitted = admission.Admission(served, opened, {}, writer, clock=lambda: clock[0], revoked=nothing)
+        app = page_app.application(page_app.Page(RP, served, admitted, work, holder, trail.act, whois, passkeys=held))
+        transport = httpx2.ASGITransport(app=app)
+        try:
+            async with httpx2.AsyncClient(
+                transport=transport, base_url="http://localhost", headers={"x-forwarded-host": RP}
+            ) as client:
+                yield Page(client, app, opened, held, served, admitted, holder, clock, sent, [], folder, [False]), more
+        finally:
+            await work.aclose()
+            await trail.aclose()
+
+
+async def _state(page: Page, more: More) -> tuple[object, ...]:
+    return (*[await page.rows(query) for query in STATE], len(page.sent), len(more.asked))
+
+
+async def _signed(page: Page, soft: Soft, approval: str) -> dict[str, str]:
+    shown = (await page.post(f"/call/{approvals.GET}", {"approval": approval})).json()["result"]
+    return {"approval": approval, "response": soft.asserted(shown["publicKey"]["challenge"], 0)}
+
+
+async def _acted(
+    page: Page, more: More, soft: Soft, method: str, given: Mapping[str, object], request: str
+) -> dict[str, Any]:
+    """What the page's module does for an act: ask it, which answers approval.required with nothing changed, approve
+    the approval it names with the passkey, then ask again where the approval marked it approved."""
+    before = await _state(page, more)
+    asked = (await page.post(f"/call/{method}", {**given, "request_id": request})).json()
+    assert _code(asked) == approvals.REQUIRED and await _state(page, more) == before, (method, asked)
+    signed = await _signed(page, soft, asked["error"]["data"]["approval"])
+    approved = (await page.post(f"/call/{approvals.APPROVE}", signed)).json()
+    if "error" in approved or approved["result"].get("state") != approvals.APPROVED:
+        return approved
+    return (await page.post(f"/call/{method}", {**given, "request_id": request})).json()
+
+
+@pytest.mark.anyio
+async def test_the_page_draws_health_devices_passkeys_trail_and_jobs_and_says_both_weaker_points(
+    tmp_path: Path,
+) -> None:
+    async with _control(tmp_path) as (page, more):
+        await page.enrol(Soft())
+        refused = (await page.get("/control", STRANGER)).status_code
+        assert more.trail is not None
+        await page.store.write(_agent)
+        asked, ticks = api.Request(passkeys.REVOKE, {"device": "laptop1", "request_id": "x1"}), [0.0]
+        page.api.clock = lambda: ticks[0]
+        page.clock[0] = NOW - 2 * controls.DAY
+        await more.trail.act(SERVICE, passkeys.SIGNIN, "signin.none")
+        await more.trail.act(SERVICE, guard.GUARDED, guard.STRANGER, "node:nOLD")
+        await page.api.dispatch(asked, AGENT)
+        page.clock[0], ticks[0] = NOW, api.SAID_EVERY + 1
+        for _ in range(3):
+            await page.api.dispatch(asked, AGENT)
+        await more.trail.act(SERVICE, passkeys.SIGNIN, approvals.COUNTER)
+        await more.trail.act(SERVICE, passkeys.REVOKE, passkeys.UNWRITTEN, "laptop1")
+        await page.post(f"/call/{controller.REBOOT}", {"request_id": "r0"})
+        await page.store.write(
+            lambda connection: connection.execute(
+                "INSERT INTO jobs (id, kind, state, device, request_id, arguments, created_at) VALUES "
+                "('j1', 'deploy', 'running', (SELECT id FROM devices WHERE name = 'phone1'), 'r9', '{}', ?)",
+                (NOW,),
+            )
+        )
+        shown = await page.get("/control")
+        unsigned = await page.client.get("/control", headers={"x-forwarded-for": PHONE})
+    text = " ".join(shown.text.split())
+    assert refused == 403 and unsigned.status_code == 303 and unsigned.headers["location"] == "/signin"
+    assert shown.status_code == 200 and 'data-ceremony="control"' in text
+    for said in (
+        '<b>control</b><span class="pill warn">Needs attention</span>',
+        "Up 6 days · release 3.1.0",
+        control.RESTART,
+        "<b>laptop1</b><span>Computer · key SHA256:laptop1 · uses the page</span>",
+        "<b>editor1</b><span>Editor · opens no machine · key SHA256:editor1</span>",
+        "<b>phone1</b><span>Computer · uses the page · this device</span>",
+        "<b>phone1</b><span>Made",
+        "not used yet",
+        "<b>Passkey enrolled</b><span>passkey 00010203, by phone1</span>",
+        "<b>A sign-in refused</b><span>counter.not_rising</span>",
+        "<b>A restart asked, waiting for a passkey</b><span>by phone1</span>",
+        "<b>Device revoked; its key file not yet written</b><span>laptop1</span>",
+        "Refusals by the page&#39;s guard in the last day, one a minute for each reason and node at most: 1, the last",
+        "an agent&#39;s one a minute for each method at most: agent1 1",
+        "1 refused in the last day",
+        "<b>deploy</b><span>started by phone1",
+        '<form class="row" id="enrol" method="post">',
+        'name="link"',
+        f'data-wait="{control.RESTART_WAIT}"',
+        *(note.replace("'", "&#39;") for note in (control.REVOKE_NOTE, control.HELD_NOTE, control.PASSKEY_NOTE)),
+        control.APPROVE_NOTE,
+    ):
+        assert said in text, said
+    assert "Parts left out" not in text and "nSTRANGER" not in text and "method.not_admitted" not in text
+    acts = {"controller.reboot", "device.revoke", "device.machines", "passkey.remove", "device.add"}
+    assert {method for method in acts if f'data-method="{method}"' in text} == acts
+    assert acts <= admission.PAGE.own
+
+
+@pytest.mark.anyio
+async def test_each_act_runs_through_call_only_behind_its_approval(tmp_path: Path) -> None:
+    async with _control(tmp_path) as (page, more):
+        phone = Soft()
+        await page.enrol(phone)
+        rebooted = await _acted(page, more, phone, controller.REBOOT, {}, "r1")
+        last = await _acted(page, more, phone, controls.REMOVE, {"passkey": CREDENTIAL.hex()}, "p1")
+        registration, options = await page.passkeys.approvals.enrol("laptop1")
+        await page.passkeys.approvals.enrolled(registration, Soft(OTHER_SCALAR, COPY).registered(options))
+        removed = await _acted(page, more, phone, controls.REMOVE, {"passkey": COPY.hex()}, "p2")
+        again = await _acted(page, more, phone, controls.REMOVE, {"passkey": COPY.hex()}, "p3")
+        keys = await page.rows("SELECT id, revoked_at FROM passkeys ORDER BY added_at, id")
+        listed = (await page.post(f"/call/{controls.DEVICES}", {})).json()["result"]["passkeys"]
+        own = await _acted(page, more, phone, controller.ADD, {"kind": "passkey"}, "a1")
+        added = await _acted(page, more, phone, controller.ADD, {"kind": "computer"}, "a2")
+        token = added["result"]["token"]
+        commented = (await page.post(f"/call/{controller.ENROL}", {"token": token, "key": f"{NEW_KEY} me@new"})).json()
+        enrolled = (await page.post(f"/call/{controller.ENROL}", {"token": token, "key": NEW_KEY})).json()
+        written = page.sent[-1][BRIDGE]
+        new = await page.rows("SELECT kind, public_key, node FROM devices WHERE name = ?", added["result"]["device"])
+        laptop = await session.opened(page.store, "laptop1", "nLAPTOP1", clock=lambda: page.clock[0])
+        revoked = await _acted(page, more, phone, passkeys.REVOKE, {"device": "laptop1"}, "v1")
+        gone = await page.admission.page(session.digest(laptop or "") or b"", "nLAPTOP1")
+    assert rebooted["result"]["said"] == "the controller restarts"
+    assert more.asked == [{"request": "reboot", "wait": True}]
+    assert _code(last) == "passkey.last" and removed["result"]["removed"] is True
+    assert _code(again) == "passkey.unknown"
+    assert keys == [(CREDENTIAL, None), (COPY, NOW)] and listed[0]["used_at"] == NOW
+    assert own["result"]["kind"] == "passkey" and own["result"]["device"] == "phone1"
+    assert added["result"]["kind"] == "computer" and str(added["result"]["link"]).startswith(f"https://{RP}/enrol#")
+    assert _code(commented) == controller.BAD_KEY and enrolled["result"]["kind"] == "computer"
+    assert new == [("computer", NEW_KEY, None)]
+    assert any(line.endswith(f'bridge {added["result"]["device"]}" {NEW_KEY}') for line in written)
+    assert revoked["result"]["revoked"] is True and gone is None
+    assert not any("laptop1" in line for line in page.sent[-1][BRIDGE])
+
+
+@pytest.mark.anyio
+async def test_a_computer_s_link_from_the_terminal_is_enrolled_on_that_computer_s_own_page(tmp_path: Path) -> None:
+    terminal = api.Caller(frozenset({controller.ADD}), 1000, Role.BRIDGE, "laptop1")
+    async with _control(tmp_path) as (page, more):
+        phone = Soft()
+        await page.enrol(phone)
+        await page.store.write(_desk)
+        before = await _state(page, more)
+        nodeless = await page.api.dispatch(api.Request(controller.ADD, {"kind": "computer", "request_id": "t0"}), DESK)
+        unchanged = await _state(page, more) == before
+        pending = await page.rows("SELECT count(*) FROM approvals")
+        ask = api.Request(controller.ADD, {"kind": "computer", "request_id": "t1"})
+        asked: Any = await page.api.dispatch(ask, terminal)
+        await page.post(f"/call/{approvals.APPROVE}", await _signed(page, phone, asked["error"]["data"]["approval"]))
+        minted: Any = (await page.api.dispatch(ask, terminal))["result"]
+        given = {"token": str(minted["link"]).rpartition("#")[2], "key": NEW_KEY}
+        other = (await page.post(f"/call/{controller.ENROL}", given)).json()
+        laptop = await session.opened(page.store, "laptop1", "nLAPTOP1", clock=lambda: page.clock[0])
+        page.cookies[LAPTOP] = laptop or ""
+        enrolled = (await page.post(f"/call/{controller.ENROL}", given, LAPTOP)).json()
+        new = await page.rows("SELECT kind, public_key FROM devices WHERE name = ?", minted["device"])
+    assert _code(nodeless) == controller.NODELESS and unchanged and pending == [(0,)]
+    assert _code(other) == controller.OTHER
+    assert enrolled["result"]["device"] == minted["device"] and new == [("computer", NEW_KEY)]
+
+
+@pytest.mark.anyio
+async def test_two_removals_approved_at_once_leave_one_passkey_that_approves(tmp_path: Path) -> None:
+    async with _control(tmp_path) as (page, _):
+        phone, laptop = Soft(), Soft(OTHER_SCALAR, COPY)
+        await page.enrol(phone)
+        registration, options = await page.passkeys.approvals.enrol("laptop1")
+        await page.passkeys.approvals.enrolled(registration, laptop.registered(options))
+        signed = []
+        for passkey, signer, request in ((COPY, phone, "p1"), (CREDENTIAL, laptop, "p2")):
+            asked = await page.post(f"/call/{controls.REMOVE}", {"passkey": passkey.hex(), "request_id": request})
+            signed.append(await _signed(page, signer, asked.json()["error"]["data"]["approval"]))
+        answers = await asyncio.gather(*(page.post(f"/call/{approvals.APPROVE}", one) for one in signed))
+        left = await page.rows("SELECT count(*) FROM passkeys WHERE revoked_at IS NULL")
+    assert sorted("result" in answer.json() for answer in answers) == [False, True] and left == [(1,)]
+
+
+@pytest.mark.anyio
+async def test_an_editor_given_a_machine_gets_its_jump_line_and_none_without_one(tmp_path: Path) -> None:
+    async with _control(tmp_path) as (page, more):
+        phone = Soft()
+        await page.enrol(phone)
+        before = keyfiles.files(await page.store.read(keyfiles.kept), ADDRESSES.get).files[JUMP]
+        machines = {"device": "editor1", "machines": "beta,alpha,ghost"}
+        given = await _acted(page, more, phone, controls.MACHINES, machines, "m1")
+        held = page.sent[-1][JUMP]
+        listed = (await page.post(f"/call/{controls.DEVICES}", {})).json()["result"]
+        shown = " ".join((await page.get("/control")).text.split())
+        taken = await _acted(page, more, phone, controls.MACHINES, {"device": "editor1", "machines": ""}, "m2")
+        none = page.sent[-1][JUMP]
+        laptop = {"device": "laptop1", "machines": "alpha"}
+        computer = await _acted(page, more, phone, controls.MACHINES, laptop, "m3")
+        unformed = {"device": "editor1", "machines": "a,-b", "request_id": "m4"}
+        bad = (await page.post(f"/call/{controls.MACHINES}", unformed)).json()
+    opens = 'permitopen="192.0.2.3:22",permitopen="192.0.2.20:22"'
+    assert before == ()
+    assert given["result"]["device"] == "editor1" and given["result"]["machines"] == ["alpha", "beta", "ghost"]
+    assert held == (f'restrict,port-forwarding,{opens},command="/usr/sbin/nologin" {EDITOR_KEY}',)
+    assert more.left == [Left("editor1", ADDRESS, "ghost")]
+    editor = next(one for one in listed["devices"] if one["name"] == "editor1")
+    listed_laptop = next(one for one in listed["devices"] if one["name"] == "laptop1")
+    assert editor["machines"] == ["alpha", "beta", "ghost"] and "machines" not in listed_laptop
+    assert "Editor · may open alpha, beta, ghost" in shown and 'name="machines" value="alpha,beta,ghost"' in shown
+    assert "Parts left out of the key files now: 1;" in shown
+    assert taken["result"]["machines"] == [] and none == ()
+    assert _code(computer) == "machines.device"
+    assert _code(bad) == "device.machines.machines:value"
+
+
+@pytest.mark.anyio
+async def test_the_guard_s_refusals_are_audited_once_a_minute_for_each_reason_and_node_and_so_many_kept(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    said: list[tuple[str, str | None]] = []
+    clock = [0.0]
+    monkeypatch.setattr(guard, "KEPT_MOST", 3)
+
+    async def app(scope: MutableMapping[str, Any], receive: Any, send: Any) -> None:
+        raise AssertionError(scope)
+
+    async def whois(address: str) -> str | None:
+        return {"100.64.0.10": "nSTRANGER", "100.64.0.11": "nOTHER"}.get(address)
+
+    async def device(node: str) -> str | None:
+        return None
+
+    async def refused(why: str, node: str | None) -> None:
+        said.append((why, node))
+
+    guarded = guard.Guard(app, RP, whois, device, refused, lambda: clock[0])
+    transport = httpx2.ASGITransport(app=guarded)
+    asks = (("100.64.0.10", "other.test"), ("100.64.0.99", RP), ("100.64.0.10", RP), ("100.64.0.10", RP))
+    async with httpx2.AsyncClient(transport=transport, base_url="http://localhost") as client:
+        for address, host in (*asks, ("100.64.0.11", RP)):
+            await client.get("/", headers={"x-forwarded-for": address, "x-forwarded-host": host})
+        clock[0] = guard.SAID_EVERY + 1
+        await client.get("/", headers={"x-forwarded-for": "100.64.0.11", "x-forwarded-host": RP})
+    stranger, other = (guard.STRANGER, "nSTRANGER"), (guard.STRANGER, "nOTHER")
+    assert said == [(guard.HOST, None), (guard.UNNAMED, None), stranger, other]
+
+
+def test_the_trail_says_each_act_in_words_and_counts_the_day_s_refusals_and_a_part_unanswered() -> None:
+    rows = [
+        ({"operation": "signin", "outcome": "admitted", "device": "phone1"}, "Signed in", "by phone1", False),
+        ({"operation": "signin", "outcome": "counter.not_rising"}, "A sign-in refused", "counter.not_rising", True),
+        (
+            {"operation": "device.revoke", "outcome": approvals.REQUIRED, "device": "phone1"},
+            "A revoke asked, waiting for a passkey",
+            "by phone1",
+            False,
+        ),
+        (
+            {"operation": "approval.approve", "outcome": "approved", "subject": "passkey:" + "ab" * 32},
+            "Approved",
+            "passkey abababab",
+            False,
+        ),
+        ({"operation": "device.machines", "outcome": "admitted"}, "Editor's machines set", "", False),
+    ]
+    said = [control.entry({**row, "at": NOW - 60}, NOW) for row, _, _, _ in rows]
+    assert [(one.title, one.words, one.failed) for one in said] == [row[1:] for row in rows]
+    counts = {"refused": 7, "guarded": 0, "guarded_at": None, "left": 2, "unadmitted": [{"device": None, "count": 3}]}
+    trail = {"result": {"entries": [{**row, "at": NOW - 60} for row, _, _, _ in rows], **counts}}
+    sealed = {**RECORD, "sealed": True, "restart_pending": False, "restart": ["aw-service"], "disk_free": 1 << 30}
+    drawn = control.control(
+        "control",
+        {health.HEALTH: {"result": sealed}, controls.TRAIL: trail, controls.DEVICES: {"error": {"message": "gone"}}},
+        NOW,
+    )
+    unadmitted = control.UNADMITTED_SAID.format(counts="no device 3")
+    assert drawn.failed == 7 and len(drawn.trail) == 5
+    assert drawn.summary == (unadmitted, control.LEFT_SAID.format(count=2))
+    assert drawn.health.warnings == (control.LOCKED, "Waiting for a restart: aw-service.", control.DISK)
+    assert drawn.health.sealed and drawn.health.pill == "warn"
+    assert drawn.notices == (
+        "The controller did not answer its devices: gone",
+        "The controller did not answer its jobs: no answer",
+    )
+    assert control.span(59) == "under a minute" and control.span(7300) == "2 hours" and control.span(86400) == "1 day"
+    assert controls.names("beta,alpha,beta,") == ("alpha", "beta") and controls.names("") == ()
+    assert controls.names("a,-b") is None and controls.names(",".join(f"m{n}" for n in range(65))) is None
