@@ -9,11 +9,13 @@ computer's own `client.yml` (at scope `host` in its map `hosts`, by the host's n
 `machines`, by `<host>/<machine>`), or `run`, no file at all: a value given with `--set` for one run alone; its group,
 the role whose variables `settings <role>` lists it with (`common` for a setting that reaches no role's variable, as
 `aw settings` places one); its description, what a person reads of it; whether its value may hold a secret
-(`secret`), so that it is never shown, never said back and never taken for one run; whether an agent may ask to change
-it (`agent`), which the agents' server reads; for such a setting whose type lets more through than an agent may
-give, the values an agent may give it (`values`); and, where its readers need more than its type, the form every value
-of a string must have (`form`) or the least and most an integer may be (`least`, `most`), which fleet/overrides.py
-holds a value to. A row that names a secret and that an agent may change cannot be built.
+(`secret`), so that it is never shown, never said back and never taken for one run; whether its value is never a
+secret (`public`: a public key, a node's name), so that a line printed from values a service holds says it whole;
+whether an agent may ask to change it (`agent`), which the agents' server reads; for such a setting whose type lets
+more through than an agent may give, the values an agent may give it (`values`); and, where its readers need more
+than its type, the form every value of a string must have (`form`) or the least and most an integer may be
+(`least`, `most`), which fleet/overrides.py holds a value to. A row that names a secret and that an agent may
+change, or that is public, cannot be built.
 
 `ROWS` holds the settings the inventory's example file documented, each under its name, with its type and choices
 from the argument spec of the role variable it feeds, its default from the project's defaults or the role's, and its
@@ -89,8 +91,11 @@ class Row:
     form: ValueRule | None = None
     least: int | None = None
     most: int | None = None
+    public: bool = False
 
     def __post_init__(self) -> None:
+        if self.secret and self.public:
+            raise ValueError(f"{self.name} names a secret, so it is never public")
         if self.secret and self.agent:
             raise ValueError(f"{self.name} names a secret, so no agent may change it")
         if self.values is not None and not self.agent:
@@ -221,11 +226,26 @@ def _fleet(
     form: ValueRule | None = None,
     least: int | None = None,
     most: int | None = None,
+    public: bool = False,
 ) -> Row:
     """A setting kept in the fleet's settings.yml: one value for the whole fleet, or at scope machine one for each
     machine, in the file's map machines."""
     return Row(
-        name, type_, choices, default, scope, "fleet", group, description, secret, agent, values, form, least, most
+        name,
+        type_,
+        choices,
+        default,
+        scope,
+        "fleet",
+        group,
+        description,
+        secret,
+        agent,
+        values,
+        form,
+        least,
+        most,
+        public,
     )
 
 
@@ -238,9 +258,10 @@ def _host(
     choices: tuple[str, ...] = (),
     *,
     form: ValueRule | None = None,
+    public: bool = False,
 ) -> Row:
     """A setting kept in each host's settings.yml: each host's own value, which no other host inherits."""
-    return Row(name, type_, choices, default, "host", "host", group, description, form=form)
+    return Row(name, type_, choices, default, "host", "host", group, description, form=form, public=public)
 
 
 def _client(
@@ -276,6 +297,7 @@ ROWS: tuple[Row, ...] = (
         "proxmox_vm",
         "Proxmox node name as shown in the PVE UI: the node that holds the template, where new VMs are cloned. init "
         "writes it in place of the default when the default does not fit the host.",
+        public=True,
     ),
     _host(
         "proxmox_storage",
@@ -372,6 +394,7 @@ ROWS: tuple[Row, ...] = (
         "puts them on a VM it creates, and every configure adds any that is missing and takes none off: a key comes "
         "off by its fingerprint alone, given to --remove-key. Default: this machine's ~/.ssh/id_ed25519.pub; list your "
         "own here if yours is another key.",
+        public=True,
     ),
     _fleet(
         "vm_default_name",
