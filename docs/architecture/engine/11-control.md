@@ -1280,23 +1280,24 @@ secret's row never, and none where the read failed, and changes or resets one th
 approval list answers 202, and the page's script asks the passkey in place and sends the same request again, with the
 request ID it made for that send, which runs once; a save draws the page again. A value with the shape of a secret is
 refused as the operation refuses it, never said back. `/hosts` draws each host's machines, threads, CPU and memory from
-the status read jobs' newest documents with their age, as the fleet's screens do, and no switch of a current host,
-which a client of a controller keeps none of; adding a host is `init`'s line at the computer. `/credentials` says each
-secret of the vault's list, a host's for each host read, set or not set by `Holder.held`, not known where the key
-holder is sealed or silent, never a value. A secret of the fleet's is replaced only behind a passkey: the page's own
+the status read jobs' newest documents with their age, as the fleet's screens do, and no switch of a current host, which
+a client of a controller keeps none of; adding a host is `init`'s line at the computer. `/credentials` says each secret
+of the vault's list, a host's for each host read, set or not set by `Holder.held`, not known where the key holder is
+sealed or silent, never a value. A secret of the fleet's is replaced only behind a passkey: the page's own
 `secret.replace` (`service/credentials.py`, the page's alone, reason `secret`) asks the approval for the entry, never
-the value, which the script sends only once it is approved, at the asker's repeat that spends it, and the page hands
-it to `secret.put` as the shell above does; a host's API token has no road at the controller and says so. `/operations`
-lists each operation of a verb of the persons' the caller may ask, marked where the approval list may hold it, linked
-to its screen written by hand or else its form generated from the verb's JSON Schema (`mcp_backend`'s), posted through
-the same dispatch: a job's answer goes to its run's page, a read's answer and its line are drawn, with the script on as
-off, and a listed one waits for its approval; and each verb barred from the page (`admission.BARRED`) as its line at
-the computer. Each field of every verb is written by hand, generated, or left out with a reason
-(`operations.outcomes`). With Show commands on, a form shows the line it stands for, by the printer, as it is filled
-in: its placeholders where no value is given, free text masked; Copy is offered only for a whole line, which parses
-back to the call it stands for. A line printed from values the service holds says each `--set` whose setting's row is
-`public` (never a secret: a public key, a node's name) whole (`operations.line`); no screen prints such a line yet, the
-page's forms taking `--set` from the person (`tests/unit/test_control_fleetwide.py`).
+the value, which the script sends only once it is approved, at the asker's repeat that spends it (the approval's page
+titles it `Replace the secret <entry>?`), and the page hands it to `secret.put` as the shell above does; a host's API
+token has no road at the controller and says so. `/operations` lists each operation of a verb of the persons' the caller
+may ask, marked where the approval list may hold it, linked to its screen written by hand (`destroy`'s the delete
+screen) or else its form generated from the verb's JSON Schema (`mcp_backend`'s), posted through the same dispatch: a
+job's answer goes to its run's page, a read's answer and its line are drawn, with the script on as off, and a listed one
+waits for its approval; and each verb barred from the page (`admission.BARRED`) as its line at the computer. Each field
+of every verb is written by hand, generated, or left out with a reason (`operations.outcomes`). With Show commands on, a
+form shows the line it stands for, by the printer, as it is filled in: its placeholders where no value is given, free
+text masked; Copy is offered only for a whole line, which parses back to the call it stands for. A line printed from
+values the service holds says each `--set` whose setting's row is `public` (never a secret: a public key, a node's name)
+whole (`operations.line`); no screen prints such a line yet, the page's forms taking `--set` from the person
+(`tests/unit/test_control_fleetwide.py`).
 
 The updater is `lib/claude_vm/control/updater/updater.py`, root's one program the service may ask: systemd hands it each
 connection to the updater's socket (`names.UPDATER_SOCKET`), and it answers only a peer the kernel says runs as the
