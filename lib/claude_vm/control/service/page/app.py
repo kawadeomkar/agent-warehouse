@@ -8,7 +8,7 @@ from __future__ import annotations
 import functools
 import time
 import urllib.parse
-from collections.abc import AsyncGenerator, Awaitable, Callable
+from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Protocol, cast
@@ -94,8 +94,11 @@ def environment(folder: Path = TEMPLATES) -> jinja2.Environment:
     return made
 
 
-def form(body: bytes, wanted: tuple[str, ...]) -> dict[str, str] | None:
-    """The fields of a form's body, each of wanted given once and no other; None otherwise."""
+def form(
+    body: bytes, wanted: tuple[str, ...] | Callable[[Mapping[str, str]], tuple[str, ...]]
+) -> dict[str, str] | None:
+    """The fields of a form's body, each of wanted given once and no other, wanted being the names or what gives them
+    from the fields; None otherwise."""
     try:
         pairs = urllib.parse.parse_qsl(
             body.decode("ascii"), keep_blank_values=True, strict_parsing=True, max_num_fields=FIELDS_MOST
@@ -103,7 +106,8 @@ def form(body: bytes, wanted: tuple[str, ...]) -> dict[str, str] | None:
     except (UnicodeDecodeError, ValueError):
         return None
     given = dict(pairs)
-    return given if len(pairs) == len(given) and sorted(given) == sorted(wanted) else None
+    names = wanted(given) if callable(wanted) else wanted
+    return given if len(pairs) == len(given) and sorted(given) == sorted(names) else None
 
 
 def application(page: Page) -> guard.App:
@@ -217,7 +221,7 @@ def application(page: Page) -> guard.App:
         routes.extend(ceremony.routes(page, page.passkeys, caller_of, posted))
     routes.extend(screens.routes(page, caller_of, time.time))
     routes.extend(control.routes(page, caller_of, time.time))
-    routes.extend(tasks.routes(page, caller_of, posted))
+    routes.extend(tasks.routes(page, caller_of, posted, refused))
     app = Starlette(routes=routes, max_body_size=BODY_MOST)
     app.state.templates = Jinja2Templates(env=environment())
     inner = app if page.passkeys is None else ceremony.Gated(app, page.passkeys)

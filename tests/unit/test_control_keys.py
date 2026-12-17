@@ -97,6 +97,7 @@ TABLE = {
         "input.put",
         "lock",
         "secret.put",
+        "secret.remove",
         "status",
         "unlock",
     ],
@@ -310,7 +311,7 @@ async def test_a_secret_put_while_sealed_is_got_after_the_unlock(tmp_path: Path)
     folder = tmp_path / "keys"
     assert await _ok(Holder({}, folder), ROOT, "slot.add", slot="passphrase", secret=PASSPHRASE) == {}
     holder = _holder(folder)
-    sealed = {"made": True, "sealed": True, "secrets": {}, "slots": ["passphrase"], "grants": 0}
+    sealed = {"made": True, "sealed": True, "secrets": {}, "slots": ["passphrase"], "refused": [], "grants": 0}
     assert await _ok(holder, SERVICE, "status") == sealed
     assert await _ok(holder, BRIDGE, "secret.put", name="audit_token@lab", value=AUDIT) == {"version": 1}
     assert await _ok(holder, SERVICE, "secret.put", name="probe_key", value=PROBE) == {"version": 1}
@@ -321,6 +322,47 @@ async def test_a_secret_put_while_sealed_is_got_after_the_unlock(tmp_path: Path)
     assert await _ok(holder, job, "secret.get", name="probe_key") == {"value": PROBE, "version": 1}
     written = (folder / store.FILE).read_text()
     assert not [canned for canned in CANNED if canned in written]
+
+
+@pytest.mark.anyio
+async def test_the_service_takes_the_api_key_out_sealed_or_not_and_no_other_secret_nor_any_peer_but_it(
+    tmp_path: Path,
+) -> None:
+    """Card L40 (review 568's M2): a choice that leaves the key behind takes it out, its value never said."""
+    folder = tmp_path / "keys"
+    assert await _ok(Holder({}, folder), ROOT, "slot.add", slot="passphrase", secret=PASSPHRASE) == {}
+    holder = _holder(folder)
+    await _ok(holder, SERVICE, "secret.put", name="anthropic_api_key", value=CODE)
+    named = (await _ok(holder, SERVICE, "status"))["secrets"]
+    assert await _ok(holder, SERVICE, "secret.remove", name="anthropic_api_key") == {}
+    left = (await _ok(holder, SERVICE, "status"))["secrets"]
+    asked = [(SERVICE, "anthropic_api_key"), (SERVICE, "probe_key"), (BRIDGE, "anthropic_api_key")]
+    codes = [_code(await _call(holder, peer, "secret.remove", name=name)) for peer, name in asked]
+    assert (named, left) == ({"anthropic_api_key": 1}, {})
+    assert codes == ["secret.unset", "secret.kept", "method.not_admitted"]
+    assert CODE not in (folder / store.FILE).read_text()
+
+
+@pytest.mark.anyio
+async def test_the_status_says_a_github_login_refused_while_its_refusal_stands_and_never_while_sealed(
+    tmp_path: Path,
+) -> None:
+    """Card L40 (review 568's L4): the refusal is the login's SHA-256 as the renewal keeps it (job/github.py)."""
+    from claude_vm.control.job import github
+
+    login = "github.com:\n    oauth_token: l9-canned-login\n"
+    holder = _unsealed(tmp_path / "keys")
+    await _ok(holder, SERVICE, "secret.put", name=store.GITHUB_LOGIN, value=login)
+    unrefused = (await _ok(holder, SERVICE, "status"))["refused"]
+    await _ok(holder, SERVICE, "secret.put", name=store.GITHUB_REFUSED, value=github.digest(login))
+    refused = (await _ok(holder, SERVICE, "status"))["refused"]
+    await _ok(holder, SERVICE, "secret.put", name=store.GITHUB_LOGIN, value=login + "# again\n")
+    again = (await _ok(holder, SERVICE, "status"))["refused"]
+    await _ok(holder, SERVICE, "secret.put", name=store.GITHUB_REFUSED, value=github.digest(login + "# again\n"))
+    assert holder.store is not None
+    holder.store.lock()
+    sealed = (await _ok(holder, SERVICE, "status"))["refused"]
+    assert (unrefused, refused, again, sealed) == ([], [store.GITHUB_LOGIN], [], [])
 
 
 @pytest.mark.anyio
@@ -551,10 +593,12 @@ async def test_no_verb_of_the_service_or_the_bridge_returns_a_value(tmp_path: Pa
     holder = _holder(folder)
     await _ok(holder, ROOT, "slot.add", slot="passphrase", secret=PASSPHRASE)
     await _ok(holder, SERVICE, "secret.put", name="token@lab", value=HOST_UUID)
+    await _ok(holder, SERVICE, "secret.put", name="anthropic_api_key", value=CODE)
     closing = await _opened(holder, "job-3")
     calls = {
         "unlock": {"slot": "passphrase", "secret": PASSPHRASE},
         "secret.put": {"name": "audit_token@lab", "value": AUDIT},
+        "secret.remove": {"name": "anthropic_api_key"},
         "input.put": {"job_id": "job-1", "name": "code", "value": CODE},
         "status": {},
         "grant.open": {"job_id": "job-1", "kind": names.READ_STATUS, "target": "lab", "unit": UNIT_A},
@@ -1153,5 +1197,6 @@ async def test_an_unlock_whose_device_is_revoked_while_its_passphrase_opens_leav
         "sealed": True,
         "secrets": {},
         "slots": ["passphrase"],
+        "refused": [],
         "grants": 0,
     }

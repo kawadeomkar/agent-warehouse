@@ -1129,19 +1129,27 @@ the device's connections to the controller and its sessions end at once and its 
 rewritten (item 13). Beside the revoke and an editor's machines it also says that an editor's forward through the jump,
 open already, runs until it closes: ending it is card L35b (`tests/unit/test_control_controller_page.py`).
 
-The first run's second leg is the hosting plan's task list, `lib/claude_vm/control/service/setup.py`, served at
-`/setup` by `page/tasks.py`: GitHub, how Claude signs in, the VM defaults, notifications and the first VM. Each task's
-answers are the service's, kept in its store's settings and changeable later, and `setup.answer` holds them to that
-task's own fields, each a choice or a deploy option's pattern. `setup.tasks` works out each status at every read (Not
-started, In progress, Completed, Cannot start yet, There is a problem) from those answers, the key holder's names and
-never a value (a GitHub login or App kept, an API key), the machines the newest status documents list, and whether the
-controller sends notifications, which none does yet, so that task cannot start. Both methods are the page's alone, since
-no verb at a terminal asks them. An API key a choice needs goes to the key holder's `secret.put` once its answer is
-kept, as any value posted to the page does, and into no row. The list starts no job: it reads what the controller holds,
-and the first VM's task leads to `/new`. The first leg stays questions at a terminal, and `control` has no `--page`.
-Where the store did not open by itself, the fleet's screen draws the unlock card at its top, the ceremony `/unlock`
-serves, its machines faded and each document read before the service started said to be from before the restart; a key
-holder that does not answer leaves the attention list's notice in its place (`tests/unit/test_control_setup.py`).
+The first run's second leg is the hosting plan's task list, `lib/claude_vm/control/service/setup.py`, served at `/setup`
+by `page/tasks.py`: GitHub, how Claude signs in, the VM defaults, notifications and the first VM, each changeable later.
+The VM defaults are the fleet's own settings (`vm_cores`, `vm_memory_mb`, `vm_disk_size`, `github_projects`), written
+through `settings.set` under the session's caller, so its checks, its audit and the approval a listed or widening one
+waits for hold as at a terminal, the form's request kept so that saving again repeats an approved one. Every other
+answer, which no setting holds, is kept by `setup.answer` in the store's settings as `setup.<task>`, held to that task's
+own choices, a secret's shape refused in any field and never said back, a refusal audited as the answer is; its readers
+are cards still to come: GitHub's and Claude's ways the deploy at a controller (L46a), notifications L42. `setup.tasks`
+works out each status at every read (Not started, In progress, Completed, Cannot start yet, There is a problem) from
+those, the key holder's names and the logins it says GitHub refused, never a value, the machines the newest status
+documents list, and whether the controller sends notifications, which none does yet, so that task cannot start; a task
+that needs another carries that one's reason. Both methods are the page's alone, since no verb at a terminal asks them.
+An API key a choice needs goes to the key holder's `secret.put` once its answer is kept, as any value posted to the page
+does, and into no row; a key with another secret's shape is refused unsaid. A way that leaves the key behind takes it
+out through the key holder's `secret.remove`, the service's alone and for that one name, audited, so the key never
+outranks each VM's own sign-in unseen; where the key holder does not take it out, the task says the key still outranks
+it. The list starts no job: it reads what the controller holds, and the first VM's task leads to `/new`. The first leg
+stays questions at a terminal, and `control` has no `--page`. Where the store did not open by itself, the fleet's screen
+draws the unlock card at its top, the ceremony `/unlock` serves, its machines faded and each document read before the
+service started said to be from before the restart; a key holder that does not answer leaves the attention list's notice
+in its place (`tests/unit/test_control_setup.py`).
 
 The updater is `lib/claude_vm/control/updater/updater.py`, root's one program the service may ask: systemd hands it each
 connection to the updater's socket (`names.UPDATER_SOCKET`), and it answers only a peer the kernel says runs as the
