@@ -284,13 +284,15 @@ def waited(
         if done or clock() >= until:
             break
         sleep(PAUSE)
-    said = f"{len(signers)} device{'s' * (len(signers) != 1)} approve{'s' * (len(signers) == 1)}."
+    among = f"{device} among them" if device in signers else f"{device} not among them yet"
+    said = f"{len(signers)} device{'s' * (len(signers) != 1)} approve{'s' * (len(signers) == 1)}, {among}."
     return {"ok": True, "done": done, "signers": len(signers), "said": said}
 
 
 def kept(request: Mapping[str, Any], ask: Ask | None = None) -> dict[str, object]:
     """Step 10's saves (card L18h): root's saves.keep of the computer's recipient, with the recovery key's where one is
-    given; the answer: kept, or not where this computer's is not kept and no recovery key was given."""
+    given; the answer: kept, saying the recovery keys kept before, or not where this computer's is not kept and no
+    recovery key was given."""
     asking = ask or api_asked
     computer, recovery = _saves_request(request)
     params = {"computer": computer, **({"recovery": recovery} if recovery is not None else {})}
@@ -305,7 +307,15 @@ def kept(request: Mapping[str, Any], ask: Ask | None = None) -> dict[str, object
     changed = found.get("changed") if isinstance(found, Mapping) else None
     if not isinstance(changed, bool):
         raise Unhanded(f"The service answered {KEEP} out of its form.")
+    before = found.get("before", 0) if isinstance(found, Mapping) else None
+    if type(before) is not int or before < 0:
+        raise Unhanded(f"The service answered {KEEP} out of its form.")
     said = "The saves are sealed to this computer's key and the recovery key."
+    if before:
+        said = (
+            "The saves are sealed to this computer's key and the new recovery key, and still to the"
+            f" {before} recovery key{'s' * (before != 1)} written down before, which still open them."
+        )
     return {"ok": True, "kept": True, "changed": changed, "said": said}
 
 

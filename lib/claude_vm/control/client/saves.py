@@ -94,11 +94,12 @@ def minted() -> tuple[str, str]:
     from claude_vm.fleet import sealed
 
     made = sealed.age().x25519.Identity.generate()
-    return str(made), recipient(made)
+    return str(made), _public_of(made)
 
 
-def recipient(key: Identity) -> str:
-    """key's recipient, age1...: what a save is sealed to, which the controller keeps (Saves.keep)."""
+def _public_of(key: Identity) -> str:
+    """key's recipient, age1...: what a save is sealed to, which the controller keeps (Saves.keep); minted's and
+    ensured's alone (the public-half scan, MINTS)."""
     return str(key.to_public())
 
 
@@ -115,7 +116,7 @@ def ensured(folder: Path) -> str:
     found = _identity(path)
     if found is None:
         raise Failed(printer.said(UNREADABLE, {"path": path, "why": "it is gone"}))
-    return recipient(cast("Identity", found))
+    return _public_of(cast("Identity", found))
 
 
 def key_of(data: bytes) -> object:

@@ -197,12 +197,18 @@ LINKS = [
     ({"name": "laptop1", "node": "nPHONE1"}, "device.taken"),
     ({"name": "editor1", "node": "nPHONE1"}, "device.taken"),
     ({"name": "phone1", "node": "nLAPTOP1"}, "node.taken"),
+    ({"name": "laptop0", "node": "nLAPTOP0"}, "device.taken"),
 ]
+REVOKED = (
+    "INSERT INTO devices (name, kind, public_key, fingerprint, node, added_at, revoked_at)"
+    " VALUES ('laptop0', 'computer', ?, 'SHA256:laptop0', 'nLAPTOP0', 0, 1)"
+)
 
 
 @pytest.mark.anyio
 async def test_root_mints_a_first_link_for_a_node_its_device_written_before_the_phone_opens_it(tmp_path: Path) -> None:
     async with _page(tmp_path) as page:
+        await page.store.write(lambda connection: connection.execute(REVOKED, (_key(3),)))
         before = (await page.get("/enrol")).status_code
         refused = [_code(await page.api.dispatch(api.Request(passkeys.LINK, given), ROOT)) for given, _ in LINKS]
         unwritten = await page.rows("SELECT count(*) FROM enrolments")
@@ -248,6 +254,42 @@ async def test_root_links_the_first_passkey_of_the_computer_device_first_wrote_a
     assert before == {"signers": []} and done.json() == {"result": {"device": "laptop1"}}
     assert after == {"signers": ["laptop1"]} and kept == [("computer", LAPTOP_KEY, "nLAPTOP1")]
     assert _code(later) == "enrol.not_first"
+
+
+SIGNERS_ROWS = (
+    ("phone1", "computer", None),
+    ("oldphone", "computer", 1),
+    ("agent1", "agent", None),
+    ("phone2", "computer", None),
+)
+HELD = (("laptop1", None), ("laptop1", None), ("phone1", 1), ("oldphone", None), ("agent1", None))
+
+
+def _signing(connection: sqlite3.Connection, held: tuple[tuple[str, int | None], ...]) -> None:
+    for name, kind, revoked in SIGNERS_ROWS:
+        connection.execute(
+            "INSERT OR IGNORE INTO devices (name, kind, node, added_at, revoked_at) VALUES (?, ?, ?, 0, ?)",
+            (name, kind, f"n{name.upper()}", revoked),
+        )
+    for name, revoked in held:
+        connection.execute(
+            "INSERT INTO passkeys (id, device, credential, counter, backup_eligible, backed_up, added_at, revoked_at)"
+            " SELECT ?, id, ?, 0, 0, 0, 0, ? FROM devices WHERE name = ?",
+            (os.urandom(16), os.urandom(16), revoked, name),
+        )
+
+
+@pytest.mark.anyio
+async def test_the_signers_are_each_live_computer_with_a_live_passkey_once(tmp_path: Path) -> None:
+    """Review 596's H1: two passkeys of one computer count it once; a revoked passkey, a revoked computer's and an
+    agent's never; a computer with none is no signer until its passkey is there."""
+    signers = api.Caller(frozenset({passkeys.SIGNERS}), 0, Role.ROOT)
+    async with _page(tmp_path) as page:
+        await page.store.write(lambda connection: _signing(connection, HELD))
+        before = (await page.api.dispatch(api.Request(passkeys.SIGNERS, {}), signers)).get("result")
+        await page.store.write(lambda connection: _signing(connection, (("phone2", None),)))
+        after = (await page.api.dispatch(api.Request(passkeys.SIGNERS, {}), signers)).get("result")
+    assert (before, after) == ({"signers": ["laptop1"]}, {"signers": ["laptop1", "phone2"]})
 
 
 @pytest.mark.anyio

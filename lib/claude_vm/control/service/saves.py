@@ -33,9 +33,14 @@ COLLECTED: Final = "save.collected"
 RECIPIENTS: Final = "saves.recipients"
 KEEP: Final = "saves.keep"
 UNRECOVERED: Final = f"{KEEP}.recovery"
+FULL: Final = f"{KEEP}.full"
 KEEPS: Final = {
     UNRECOVERED: api.Error(
         api.LIVE, "this computer's key is not kept yet: give a recovery key of its own beside it, once"
+    ),
+    FULL: api.Error(
+        api.LIVE,
+        "the recovery keys written down before, which stay kept, leave no room for this computer's and a new one",
     ),
 }
 SENT: Final = "save.sent"
@@ -120,7 +125,7 @@ class Saves:
     def operations(self) -> tuple[api.Operation, ...]:
         """save.list, the saves waiting; save.collected, a save removed once the caller names the digest of what it
         seals, which only a computer that opened it knows; saves.keep, root's: the enrolled computer's recipient kept
-        with a recovery key's, unless it is kept already."""
+        with a recovery key's, unless it is kept already, beside every recovery key kept before."""
         from claude_vm.control.job import verbs
 
         recipient = verbs.RECIPIENT.fullmatch
@@ -136,14 +141,19 @@ class Saves:
         )
 
     async def _keep(self, arguments: Mapping[str, object], caller: api.Caller) -> object:
+        from claude_vm.control.job import verbs
+
         computer, recovery = str(arguments["computer"]), arguments.get("recovery")
         held = await self.recipients()
         if held is not None and computer in held.split(" "):
             return {"recipients": held.split(" "), "changed": False}
         if not isinstance(recovery, str) or recovery == computer:
             raise api.Refused(UNRECOVERED)
-        await self.keep((computer, recovery), caller)
-        return {"recipients": [computer, recovery], "changed": True}
+        before = [each for each in (held or "").split(" ")[1:] if each and each not in (computer, recovery)]
+        if 2 + len(before) > verbs.RECIPIENTS_MOST:
+            raise api.Refused(FULL)
+        await self.keep((computer, recovery, *before), caller)
+        return {"recipients": [computer, recovery, *before], "changed": True, "before": len(before)}
 
     async def _list(self, arguments: Mapping[str, object], caller: api.Caller) -> object:
         import asyncio
