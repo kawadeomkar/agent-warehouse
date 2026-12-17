@@ -312,7 +312,9 @@ read) or read from `--file`, held to its kind, then its entry's approval asked t
 until a passkey approves it on the page, then the same request asked again, which spends it and has the service tell
 the key holder `secret.approved` for this device and entry; stopped, refused or expired, nothing is sent), and only
 then handed to the key holder's `secret.put` on the bridge's input channel, which the key holder admits from a device
-of kind `computer` alone, once for that approval, and which never passes through the service;
+of kind `computer` alone, once for that approval, and which never passes through the service; under `approvals_cli`
+typed (card L33) the one typed computer's `secret.replace` from its terminal is approved there with no passkey, as its
+other listed requests are, the owner's opt-in for that computer, and the key holder is told as after a passkey;
 the value is on that session's standard input alone, never on a command line, and no line says it back. A send whose
 answer is lost or stopped is said unknown: `--list` says set or not set, never which value, so it says to put it again.
 A host's token (renewed by `init --host` at a computer), `--remove` and `--rotate` are refused with what each is at a
@@ -1418,8 +1420,9 @@ sealed or silent, never a value. A secret of the fleet's is replaced only behind
 (`service/credentials.py`, the page's and a computer's, reason `secret`) asks the approval for the entry, never
 the value, which the script sends only once it is approved, at the asker's repeat that spends it (the approval's page
 titles it `Replace the secret <entry>?`), and the page hands it to `secret.put` as the shell above does and says it kept
-in place; an empty value never asks, and one of another kind than its entry's is said not taken before the approval
-is spent; a host's API token has no road at the controller and says so. `/operations` lists
+in place; an empty value never asks, one of another kind than its entry's is said not taken before the approval is
+spent, and one sent under a request whose approval is not approved and unspent is refused and makes none (card L21j),
+as on `/secret`; a host's API token has no road at the controller and says so. `/operations` lists
 each operation of a verb of the persons' the caller may ask, marked where the approval list may hold it, linked to its
 screen written by hand (`destroy`'s the fleet's, where each machine has its Delete) or else its form generated from the
 verb's JSON Schema (`mcp_backend`'s), posted through the same dispatch: a job's answer goes to its run's page, a read's
