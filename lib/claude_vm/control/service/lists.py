@@ -7,10 +7,13 @@ from __future__ import annotations
 
 import functools
 from collections.abc import Awaitable, Callable, Mapping, Sequence
-from typing import Final
+from typing import TYPE_CHECKING, Final
 
 from claude_vm.control.service import api
 from claude_vm.fleet import secrets
+
+if TYPE_CHECKING:
+    from claude_vm.control.service.holder import Names
 
 VAULT: Final = "vault"
 HOST: Final = "host"
@@ -26,7 +29,7 @@ HOST_REFUSALS: Final[Mapping[str, api.Error]] = {
     UNREAD: api.Error(api.LIVE, NO_FLEET),
 }
 
-Held = Callable[[], Awaitable[frozenset[str] | None]]
+Held = Callable[[], Awaitable["Names | None"]]
 Hosts = Callable[[], Awaitable[Sequence[str] | None]]
 
 
@@ -51,13 +54,13 @@ def listed(entry: str) -> bool:
 async def _vault(held: Held, hosts: Hosts, given: Mapping[str, object], caller: api.Caller) -> object:
     try:
         names = await held()
-    except (OSError, api.Refused):
+    except (OSError, ValueError, api.Refused):
         raise api.Refused(UNREACHED) from None
     if names is None:
         raise api.Refused(SEALED)
     found = await hosts()
     return {
-        "secrets": sorted(entry for entry in names if listed(entry)),
+        "secrets": sorted(entry for entry in names.kept if listed(entry)),
         "hosts": None if found is None else sorted(found),
     }
 

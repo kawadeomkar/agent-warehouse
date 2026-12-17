@@ -42,14 +42,16 @@ LAPTOP = api.Caller(frozenset({lists.VAULT, lists.HOST}), 1000, Role.BRIDGE, "la
 async def test_the_controller_lists_the_closed_list_s_names_it_keeps_and_its_hosts_never_a_value() -> None:
     """The service's vault over a Holder over a stand-in key holder: its status's names of the closed list alone, the
     key holder's own (the fleet key, a probe key, a minted token, an audit token) left out, its hosts null while the
-    fleet is unread; sealed is vault.sealed, a key holder that does not answer or answers an error vault.unreached; host
-    the fleet's hosts, host.unread while none is read."""
+    fleet is unread; sealed is vault.sealed, a key holder that does not answer, answers an error or lists no names
+    vault.unreached; host the fleet's hosts, host.unread while none is read."""
     said: list[dict[str, object]] = [
         {
             "sealed": False,
             "secrets": {"github_token": 2, "token@lab": 1, "fleet_ssh_key": 1, "probe_key": 1, "github_login": 3},
+            "refused": ["github_token"],
         },
-        {"sealed": True, "secrets": {"github_token": 2}},
+        {"sealed": True, "secrets": {"github_token": 2}, "refused": []},
+        {"sealed": False, "secrets": {"github_token": 2}, "refused": []},
         {"sealed": False, "secrets": {"github_token": 2}},
     ]
     read: list[Sequence[str] | None] = [["nuc", "lab"], None, ["nuc", "lab"], None]
@@ -65,7 +67,7 @@ async def test_the_controller_lists_the_closed_list_s_names_it_keeps_and_its_hos
     async def fleet_hosts() -> Sequence[str] | None:
         return read.pop(0)
 
-    async def internal() -> frozenset[str] | None:
+    async def internal() -> holder.Names | None:
         raise api.Refused("internal")
 
     with tempfile.TemporaryDirectory(prefix="l21h-", dir="/tmp") as folder:
@@ -73,7 +75,7 @@ async def test_the_controller_lists_the_closed_list_s_names_it_keeps_and_its_hos
             keys = holder.Holder(opened, Path(folder) / "k", wait=2)
             served = api.Api("3.1.0", lists.operations(keys.held, fleet_hosts))
             async with await asyncio.start_unix_server(answered, str(Path(folder) / "k")):
-                replies = [await served.dispatch(api.Request(lists.VAULT, {}), LAPTOP) for _ in range(3)]
+                replies = [await served.dispatch(api.Request(lists.VAULT, {}), LAPTOP) for _ in range(4)]
             replies.append(await served.dispatch(api.Request(lists.VAULT, {}), LAPTOP))
             replies += [await served.dispatch(api.Request(lists.HOST, {}), LAPTOP) for _ in range(2)]
             replies.append(await served.dispatch(api.Request(lists.VAULT, {"name": "github_token"}), LAPTOP))
@@ -81,9 +83,9 @@ async def test_the_controller_lists_the_closed_list_s_names_it_keeps_and_its_hos
             replies.append(await erring.dispatch(api.Request(lists.VAULT, {}), LAPTOP))
     assert replies[0] == {"result": {"secrets": ["github_token", "token@lab"], "hosts": ["lab", "nuc"]}}
     assert replies[2] == {"result": {"secrets": ["github_token"], "hosts": None}}
-    assert [_code(reply) for reply in (replies[1], replies[3])] == [lists.SEALED, lists.UNREACHED]
-    assert replies[4] == {"result": {"hosts": ["lab", "nuc"]}}
-    assert [_code(reply) for reply in replies[5:]] == [lists.UNREAD, "vault:unknown", lists.UNREACHED]
+    assert [_code(reply) for reply in (replies[1], *replies[3:5])] == [lists.SEALED, lists.UNREACHED, lists.UNREACHED]
+    assert replies[5] == {"result": {"hosts": ["lab", "nuc"]}}
+    assert [_code(reply) for reply in replies[6:]] == [lists.UNREAD, "vault:unknown", lists.UNREACHED]
 
 
 def _code(reply: Mapping[str, object]) -> object:
