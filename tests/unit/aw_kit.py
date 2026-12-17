@@ -83,6 +83,7 @@ import harness
 import pytest
 
 from claude_vm.fleet import paths
+from claude_vm.schema import words
 from claude_vm.secret import Secret
 
 AW = harness.REPO / "tools" / "aw"
@@ -451,6 +452,35 @@ def pytest_runtest_call(item: pytest.Item):
     guard = item.stash.get(GUARD, None)
     if guard is not None:
         guard.held("as its call ended")
+    return result
+
+
+# The one table of verbs as this process imported it, which every test leaves as it found it (table_left).
+TABLE = tuple(words.VERBS.items())
+
+
+def table_left() -> str | None:
+    """None where words.VERBS holds TABLE's rows in TABLE's order; else the table put back as TABLE, and what was left
+    said: a row gone, added, other or moved, as monkeypatch.delitem's undo moves the row it puts back to the end."""
+    left = tuple(words.VERBS.items())
+    if left == TABLE:
+        return None
+    words.VERBS.clear()
+    words.VERBS.update(TABLE)
+    return (
+        "this test left the table of verbs (words.VERBS) changed, which help's listing and every later test in this"
+        f" process read in its order: its rows were {', '.join(name for name, _ in left)}; put back as imported"
+    )
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_teardown(item: pytest.Item, nextitem: pytest.Item | None):
+    """Every test, once its fixtures and its own monkeypatch have ended: one that left the table of verbs changed fails
+    at its teardown, the table put back first, so that it alone fails and never a later test (table_left)."""
+    result = yield
+    said = table_left()
+    if said is not None:
+        pytest.fail(said)
     return result
 
 

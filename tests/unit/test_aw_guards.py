@@ -77,6 +77,7 @@ from test_aw_transport import _imports
 from claude_vm.cli import dispatch, main
 from claude_vm.fleet import paths, vault_verb, vaultkey
 from claude_vm.guest import bundle
+from claude_vm.schema.words import VERBS
 from claude_vm.secret import MARK, Secret
 
 UNIT = REPO / "tests" / "unit"
@@ -633,6 +634,19 @@ def test_reaches_past_loopback_and_swallows_the_refusal():
 
 def test_finds_the_sessions_variable_gone(aw_home):
     assert "GH_TOKEN" not in os.environ and os.environ["HOME"] == str(aw_home)
+
+
+def test_moves_a_row_of_the_table_by_monkeypatch(monkeypatch):
+    from claude_vm.schema import words
+
+    monkeypatch.delitem(words.VERBS, "control")
+
+
+def test_then_reads_the_table_as_imported():
+    import aw_kit
+    from claude_vm.schema import words
+
+    assert tuple(words.VERBS.items()) == aw_kit.TABLE
 """
 CHILD_TODAY = """
 import os
@@ -683,11 +697,38 @@ def test_an_engine_test_s_own_process_meets_the_stand_ins_and_its_own_environmen
     said = ran.stdout + ran.stderr
     assert ran.returncode == 1, said
     # ssh by name met the refusing stand-in, and a connection past loopback failed its test though it was swallowed.
-    assert _said(said, "ERROR") == {"test_runs_ssh_by_name", "test_reaches_past_loopback_and_swallows_the_refusal"}
+    assert _said(said, "ERROR") == {
+        "test_runs_ssh_by_name",
+        "test_reaches_past_loopback_and_swallows_the_refusal",
+        "test_moves_a_row_of_the_table_by_monkeypatch",
+    }
     assert re.search(r"(?m)^E\s+ssh -V\s*$", said) and "tests/molecule/" in said, said
+    # A row of the table of verbs that monkeypatch's undo put back at its end fails the test that moved it, and the
+    # next test reads the table as imported (aw_kit.table_left).
+    assert "this test left the table of verbs (words.VERBS) changed" in said, said
     # The session's own variable is gone from an engine test, and a test of today's keeps it, its PATH untouched: each
-    # test's call passed, and two failed once they had ended.
-    assert _said(said, "FAILED") == set() and re.search(r"\b4 passed, 2 errors\b", said), said
+    # test's call passed, and three failed once they had ended.
+    assert _said(said, "FAILED") == set() and re.search(r"\b6 passed, 3 errors\b", said), said
+
+
+@pytest.mark.parametrize("change", ["moved", "gone", "added", "other"])
+def test_the_table_of_verbs_left_changed_is_said_and_put_back(change) -> None:
+    """A64: monkeypatch.delitem's undo put the control row back at the table's end, where help's listing showed it in
+    the process's later tests, and aw help's own listing, the table's order, differed from it under load's schedules.
+    aw_kit.table_left says a table left with a row moved, gone, added or other, and puts the imported one back."""
+    assert aw_kit.table_left() is None
+    verbs, help_row = VERBS, VERBS["help"]
+    if change == "moved":
+        verbs["help"] = verbs.pop("help")
+    elif change == "gone":
+        del verbs["help"]
+    elif change == "added":
+        verbs["made-up"] = help_row
+    else:
+        verbs["help"] = dataclasses.replace(help_row, doc="made up")
+    said = aw_kit.table_left()
+    assert said is not None and "words.VERBS" in said and tuple(verbs.items()) == aw_kit.TABLE
+    assert aw_kit.table_left() is None
 
 
 # An engine test's file whose tests take the stand-ins off their own PATH, each its own way, or keep the guard through

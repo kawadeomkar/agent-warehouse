@@ -162,7 +162,11 @@ are a `MonkeyPatch` of its own, undone at its own teardown, so a test's `monkeyp
 `aw_home` sets `AGENT_WAREHOUSE_HOME` the same way. As a test's call ends, before its own `monkeypatch` is undone, and
 again at its teardown, a `PATH` that finds this machine's own programs ahead of the stand-ins fails it: a folder of the
 test's own programs, a stand-in `ssh` say, goes first in its own process by `engine_guard.first_on_path(dir)`, held to
-the test's own directory as a run's `first_on_path=` is. pytest makes a fixture wider than one test before the guard
+the test's own directory as a run's `first_on_path=` is. Every test, an engine test's or another, leaves the one
+table of verbs, `words.VERBS`, as it found it, its rows and their order: one that left it changed - a row taken out by
+`monkeypatch.delitem`, whose undo puts it back at the table's end, say - fails once its own fixtures have ended, the
+table put back first, so that it alone fails and never a later test in its process that reads the table's order, as
+help's listing does (`aw_kit.table_left`). pytest makes a fixture wider than one test before the guard
 holds and ends it after the guard lets go, so every such fixture of an engine file is named, with why, in
 `test_aw_guards.py`'s `WIDER_THAN_A_TEST`. One such is `worker_fleet`, in each module that makes a fleet with
 `tests/unit/fleet_fixture.py`'s `whole_fleet`, itself or through `test_aw_create.py`'s `_making` or
