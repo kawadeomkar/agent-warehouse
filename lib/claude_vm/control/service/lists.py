@@ -1,7 +1,7 @@
 """aw vault's and aw host's lists at a controller (§16.11): VAULT, the entries of the vault's closed list the key
-holder's store keeps, by name only and never a value, with the fleet's hosts, refused while the store is sealed or its
-key holder does not say; HOST, the fleet's hosts, refused while the controller reads none. Neither starts or writes
-anything, and neither takes an argument."""
+holder's store keeps, by name only and never a value, with the fleet's hosts (null while it reads none, NO_FLEET),
+refused while the store is sealed or its key holder does not say; HOST, the fleet's hosts, refused while the controller
+reads none. Neither starts or writes anything, and neither takes an argument."""
 
 from __future__ import annotations
 
@@ -17,12 +17,13 @@ HOST: Final = "host"
 SEALED: Final = "vault.sealed"
 UNREACHED: Final = "vault.unreached"
 UNREAD: Final = "host.unread"
+NO_FLEET: Final = "the controller has opened no fleet, so it reads no host"
 VAULT_REFUSALS: Final[Mapping[str, api.Error]] = {
     SEALED: api.Error(api.LIVE, "the controller's store is sealed: which secrets are set is said once it is unlocked"),
     UNREACHED: api.Error(api.LIVE, "the controller's key holder did not say which secrets it keeps"),
 }
 HOST_REFUSALS: Final[Mapping[str, api.Error]] = {
-    UNREAD: api.Error(api.LIVE, "the controller has opened no fleet, so it reads no host"),
+    UNREAD: api.Error(api.LIVE, NO_FLEET),
 }
 
 Held = Callable[[], Awaitable[frozenset[str] | None]]
@@ -54,7 +55,11 @@ async def _vault(held: Held, hosts: Hosts, given: Mapping[str, object], caller: 
         raise api.Refused(UNREACHED) from None
     if names is None:
         raise api.Refused(SEALED)
-    return {"secrets": sorted(entry for entry in names if listed(entry)), "hosts": sorted(await hosts() or ())}
+    found = await hosts()
+    return {
+        "secrets": sorted(entry for entry in names if listed(entry)),
+        "hosts": None if found is None else sorted(found),
+    }
 
 
 async def _hosts(hosts: Hosts, given: Mapping[str, object], caller: api.Caller) -> object:

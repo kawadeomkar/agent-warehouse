@@ -18,7 +18,6 @@ from claude_vm.schema.words import EXITS, PLACEHOLDER, Line
 
 VAULT: Final = lists.VAULT
 PUT: Final = "secret.put"
-INPUT: Final = "input"
 UNLOCK: Final = Line("control", {control.WORD: control.UNLOCK}, host_flag="")
 ASK: Final = "{secret}, typed hidden, then Enter: "
 NO_EDITOR: Final = (
@@ -49,6 +48,9 @@ EMPTY: Final = "error: nothing was typed, and a secret is never empty: nothing w
 NOT_TEXT: Final = "error: what was typed is not UTF-8 text: nothing was sent"
 NOT_OF_ITS_KIND: Final = "error: that value of {name} is not {kind}: nothing was sent"
 NO_SUCH_HOST: Final = "error: the controller {controller} keeps no host {host}: {hosts} lists them"
+NO_HOST_READ: Final = (
+    "error: " + lists.NO_FLEET + ", and the vault of the controller {controller} keeps nothing for the host {host}"
+)
 SEALED: Final = (
     "error: the controller {controller} is locked: which secrets are set is said once it is unlocked, with {unlock}"
 )
@@ -56,10 +58,11 @@ PUT_DONE: Final = "Put {secret} in the vault of the controller {controller}."
 REFUSED: Final = "error: the controller {controller}'s key holder refused {secret}: {message}"
 SENT_LOST: Final = (
     "error: the connection to the controller {controller} ended after {secret} was sent ({why}): whether it was put"
-    " is not known here, and {list} says whether it is set"
+    " is not known here: {list} says whether it is set, never which value it keeps, so put it again to be sure"
 )
 SENT_STOPPED: Final = (
-    "Stopped after {secret} was sent: the controller {controller} may have put it, and {list} says whether it is set"
+    "Stopped after {secret} was sent: the controller {controller} may have put it. {list} says whether it is set,"
+    " never which value it keeps, so put it again to be sure"
 )
 UNREAD: Final = "error: the controller {controller} answered {command} in a form this aw does not read"
 
@@ -97,7 +100,8 @@ def asked(
             return EXITS["refused"]
     if isinstance(name, str):
         file = given.get("file")
-        return _put(controller, control_dir, name, host, file, opened or _input, read or _hidden, out, err)
+        read = read or control._hidden
+        return _put(controller, control_dir, name, host, file, opened or control._input, read, out, err)
     return _listed(controller, control_dir, host, given.get("list") is True, connect or transport.connect, out, err)
 
 
@@ -112,7 +116,7 @@ def _put(
     out: IO[str],
     err: IO[str],
 ) -> int:
-    from claude_vm.fleet import vault_verb
+    from claude_vm.fleet import vault_verb, vaultkey
 
     named = {"controller": controller.controller, "name": name}
     each = secrets.row(name)
@@ -126,6 +130,11 @@ def _put(
     if each.scope == "host":
         init = Line("init", {"host": host if isinstance(host, str) else PLACEHOLDER}, host_flag="")
         print(printer.said(EACH_HOST, {**named, "init": init}), file=err)
+        return EXITS["refused"]
+    try:
+        vaultkey.undumpable()
+    except vaultkey.Failed as failed:
+        print(failed, file=err)
         return EXITS["refused"]
     secret = {**named, "secret": each.name, "list": Line(VAULT, {"list": True}, host_flag="")}
     try:
@@ -209,17 +218,20 @@ def _listed(
     if isinstance(answer, int):
         return answer
     kept, hosts = answer
-    if isinstance(host, str) and host not in hosts and not any(owner == host for _, owner in kept):
-        print(printer.said(NO_SUCH_HOST, {**named, "host": host, "hosts": Line("host", host_flag="")}), file=err)
+    if isinstance(host, str) and host not in (hosts or ()) and not any(owner == host for _, owner in kept):
+        sentence = NO_SUCH_HOST if hosts is not None else NO_HOST_READ
+        print(printer.said(sentence, {**named, "host": host, "hosts": Line("host", host_flag="")}), file=err)
         return EXITS["refused"]
     lines: list[tuple[str, str]] = []
     for each in secrets.ROWS:
         if each.scope == "global" and not isinstance(host, str):
             lines.append((each.name, "set" if (each.name, None) in kept else "not set"))
         elif each.scope == "host":
-            owners = [host] if isinstance(host, str) else _owners(each.name, kept, hosts)
+            owners = [host] if isinstance(host, str) else _owners(each.name, kept, hosts or [])
             lines += [(each.name, _state(each.name, owner, kept)) for owner in owners]
-            if not owners:
+            if hosts is None and not isinstance(host, str):
+                lines.append((each.name, f"not known{' for any other host' if owners else ''}: {lists.NO_FLEET}"))
+            elif not owners:
                 lines.append((each.name, "not set: the controller has no host yet"))
     widest = max(len(name) for name, _ in lines)
     for name, said in lines:
@@ -241,9 +253,9 @@ def _state(name: str, owner: str, kept: frozenset[tuple[str, str | None]]) -> st
 
 def _asked(
     controller: state.Controller, control_dir: Path, command: Line, connect: Connect, err: IO[str]
-) -> tuple[frozenset[tuple[str, str | None]], list[str]] | int:
-    """The entries the controller's vault keeps, each its name and owner, and its hosts, each read as the closed list
-    and a host's name take it; or the exit status asking it ended with, said on err."""
+) -> tuple[frozenset[tuple[str, str | None]], list[str] | None] | int:
+    """The entries the controller's vault keeps, each its name and owner, and its hosts (None while it reads none), each
+    read as the closed list and a host's name take it; or the exit status asking it ended with, said on err."""
     try:
         session = connect(controller, control_dir)
     except (KeyboardInterrupt, transport.Skewed, transport.Lost) as cause:
@@ -268,33 +280,13 @@ def _asked(
     session.close()
     entries = answer.get("secrets") if isinstance(answer, dict) else None
     hosts = answer.get("hosts") if isinstance(answer, dict) else None
-    if not isinstance(entries, list) or not isinstance(hosts, list):
+    if not isinstance(entries, list) or not (hosts is None or isinstance(hosts, list)):
         print(printer.said(UNREAD, {"controller": controller.controller, "command": command}), file=err)
         return EXITS["failed"]
     kept = frozenset(
         (row.name, owner)
         for row, owner in (secrets.parsed(entry) for entry in entries if isinstance(entry, str) and lists.listed(entry))
     )
+    if hosts is None:
+        return kept, None
     return kept, [each for each in hosts if isinstance(each, str) and patterns.full("current_host", each)]
-
-
-def _input(controller: state.Controller, control_dir: Path) -> transport.Session:
-    """A session on the bridge's input channel, the key holder's, on the master made sure of: no hello there."""
-    transport.master(controller, control_dir)
-    return transport.Session.open(controller, control_dir, channel=INPUT)
-
-
-def _hidden(prompt: str) -> str | None:
-    """One line typed at standard input's terminal with its echo off, after prompt; None where standard input is none.
-    UnicodeDecodeError where it is not UTF-8 text."""
-    from claude_vm.fleet import editor, vault_verb
-    from claude_vm.runs import ask
-
-    fd = ask.terminal()
-    if fd is None:
-        return None
-    try:
-        with editor.quit_as_ctrl_c():
-            return vault_verb._typed(fd, prompt)
-    except vault_verb._Refused:
-        raise UnicodeDecodeError("utf-8", b"", 0, 1, "not text") from None
