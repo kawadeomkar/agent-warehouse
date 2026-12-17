@@ -252,22 +252,27 @@ the controller keeps in its store's `settings` table (`lib/claude_vm/control/ser
 every one kept of the names `settings.set` takes (another row of the table, the saves' recipients, is never read
 as one), and `settings.set` changes or resets one row that `settings_verb.settable` takes whose home is the fleet's and
 whose scope is not each host's, the value typed at the service as `overrides.typed` types it; a value with the shape of
-a secret the vault holds (a GitHub token, `ghp_` or `github_pat_` and their kin, a Tailscale key, `tskey-`, an age key),
-as typed or once typed, is refused `setting.secret` and never kept or said back. The rules rest on the check before the
+a secret the vault holds (a GitHub token, `ghp_` or `github_pat_` and their kin, a Tailscale key, `tskey-`, an
+Anthropic key, `sk-ant-`, an age key), as typed or once typed, is refused `setting.secret` and never kept or said back;
+the Proxmox token's UUID, `vm_password` and the OAuth client's ID have no shape to refuse. The rules rest on the check before the
 list is asked, the agents' with the asking device (by its kind and the caller's flag), held again where the approval
 is spent and in the transaction that writes; a device of kind `agent` changes only a row its agents' server lets it,
 and each operation names its MCP tool at the API (`settings`, `settings_set`; `Operation.tool`), so an agent is held to
-that tool's refusals alone. Each change (outcome `set` or `reset`) and each refusal of `settings.set` is an audit row
-in the transaction that checks or writes it, naming the setting, never its value. It is an act of the list's (`Approvals.act` with the verb
-`settings`, the reason `setting`, run at the asker's repeat) only where the list names the change: a setting of
+that tool's refusals alone. A caller whose device no row holds unrevoked (revoked in flight) is refused
+`method.not_admitted` there. Each change (outcome `set` or `reset`, naming the approval it spent where it waited for
+one) and each refusal of `settings.set`'s own is an audit row in the transaction that checks or writes it, naming the
+setting, never its value; the API's own refusals before it (a verb's rule, a pattern, a missing `request_id`) are not
+audited, as for every operation. It is an act of the list's (`Approvals.act` with the verb `settings`, the reason `setting`, run at the asker's repeat) only where the list names the change: a setting of
 `approvals.LISTED`, or a role's option passed through (`listed_setting`), changed or reset, or one that widens
 repositories under the opt-in; any other runs at once. `LISTED` is every name `control/job/verbs.py`'s `DEPLOY_REFUSED`
 leaves to the fleet's settings (the repositories' and the GitHub App's widening names aside, which the opt-in lists),
-`tls_ca_file` and `claude_code_settings`: whatever gives a party what it did not have, a key or account that may log
+with `tls_ca_file` and `github_app_api_url`, which decide whom the App's JWT is sent to: whatever gives a party what it did not have, a key or account that may log
 in, a package, image or flag that runs as root, a login server, tag or route that changes whose a machine is or where
 a secret goes, what a machine's agent may do unasked, or how a person's consent is taken, listed rather than refused;
 a name `DEPLOY_REFUSED` holds that is neither listed nor widening (a program, file or ssh option on the machine a job
-runs on) is refused `setting.refused`. The client (`client/settings.py`) shows the base's forms with the controller's values
+runs on) is refused `setting.refused`. `LISTED` is read only for the names `settings.set` takes: those of it that are
+each host's rows (`proxmox_node`, `proxmox_pool`) or this computer's (`tls_ca_file`, `network_proxy`, `run_lock`) are
+never taken here. The client (`client/settings.py`) shows the base's forms with the controller's values
 as the fleet's layer (`Read`'s `layers`, `overrides.resolve`'s), this computer's client rows beside them, the vault left
 unopened with a note and a row each host keeps said to be each host's, with no change line; `--value` and `--reset` of a client row write this computer's file as at a computer, and of a
 fleet-wide one ask `settings.set`, typed here first, waiting for an approval as `control`'s words wait; `--host`,
@@ -863,9 +868,8 @@ refused `approval.unnamed_list`; a change to `github_projects`, which widens eve
 machine with no list of its own, or to `github_projects_exclude`, subtracted from every machine's list, its own
 included; a change to `github_username`, which moves every mint to another account's installation; a change to
 `github_app_api_url` or `tls_ca_file`, which decide whom the App's JWT is sent to, and a server that holds one mints
-for every installation of the App's (`network_proxy` is not listed: a proxy sees no more than the server's name, the
-TLS still checked against the trust anchors); the opt-in turned
-off, which hands every machine the controller's login; and the settings opened to edit. The list reads the opt-in and
+for every installation of the App's (each of the two also a setting of `approvals.LISTED`, waiting whatever the
+opt-in says); the opt-in turned off, which hands every machine the controller's login; and the settings opened to edit. The list reads the opt-in and
 the fleet's machines through the `fleet` port at the ask, and only for the rows that use them (a deploy that gives
 `repos`, and `settings`, the setting by the word's field `name`), any other row given the fleet unread, never one
 whose opt-in is off: the machines are every VM the fleet's pools hold at that ask, a half-made one included, never
