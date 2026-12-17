@@ -454,6 +454,7 @@ def parts(
         attention=listed,
         signins=held,
         code_seconds=functools.partial(settings.whole, opened, settings.CODE_SECONDS, read.code_seconds),
+        hosts=read.hosts,
     )
     parted = (served, admitted, page, held, approving, listed, read, writer, waiting, watching)
     return Parts(opened, trail, keys, made, scheduler, record, *parted)
