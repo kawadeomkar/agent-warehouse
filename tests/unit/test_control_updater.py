@@ -110,7 +110,7 @@ PLAY = (
     "from pathlib import Path\n"
     "here = Path(__file__).parent\n"
     "given = json.loads(Path(sys.argv[sys.argv.index('-e') + 1][1:]).read_text())\n"
-    "config = Path(os.environ['ANSIBLE_CONFIG']).read_text()\n"
+    "config = next(Path(sys.argv[-1]).parent.glob('*.cfg')).read_text()\n"
     "seen = {'argv': sys.argv[1:], 'cwd': os.getcwd(), 'config': config, 'given': given, 'home': os.environ['HOME']}\n"
     "with open(here / 'played', 'a') as played:\n"
     "    played.write(json.dumps(seen) + '\\n')\n"
