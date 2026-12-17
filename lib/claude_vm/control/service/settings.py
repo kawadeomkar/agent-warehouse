@@ -61,7 +61,9 @@ REFUSALS: Final[Mapping[str, api.Error]] = {
         " half): page and typed:<a computer's device> are",
     ),
     NO_DEVICE: api.Error(
-        api.LIVE, "approvals_cli: typed names one computer enrolled at the controller and not revoked, by its device"
+        api.LIVE,
+        "approvals_cli: typed names one computer that reaches the controller with its SSH key (a terminal's device, not"
+        " a page's) and is not revoked, by its device's name",
     ),
 }
 

@@ -530,7 +530,8 @@ def test_a_start_that_waits_for_an_approval_says_it_opens_its_page_and_follows_i
 ) -> None:
     """approvals_cli page: a destroy the controller answers approval.required says the approval's ID and its link,
     opens that page in this computer's browser, reads the approval until a person gives it and follows the job it
-    admitted; or stops, saying so, where it expires, is spent, a Ctrl-C comes or the connection does not come back."""
+    admitted, its connection opened again up to three times in a row between reads; or stops, saying so, where it
+    expires, is spent, a Ctrl-C comes or the connection does not come back."""
     monkeypatch.setattr(control, "POLL", 0.0)
     opened: list[str] = []
 
@@ -543,6 +544,11 @@ def test_a_start_that_waits_for_an_approval_says_it_opens_its_page_and_follows_i
     assert got == EXITS["done"] and out == "step: step 1\n" and opened == [PAGE]
     assert err.splitlines()[0] == control.OPENED.format(approval=APPROVAL, controller=CONTROLLER, link=PAGE)
     assert [method for method, _ in session.calls] == ["destroy", "approval.read", "approval.read", follow.FOLLOW]
+    gone = transport.Lost("gone")
+    flaky = [gone] * (follow.TRIES - 1) + [PENDING] + [gone] * (follow.TRIES - 1) + [GIVEN]
+    session = Fake([_event(1), _ended("succeeded")], answers={"destroy": REQUIRED, "approval.read": flaky})
+    got, out, _, opened_again = _asked(tmp_path, "destroy", {"names": ["alpha"]}, session)
+    assert (got, out, len(opened_again)) == (EXITS["done"], "step: step 1\n", 1 + 2 * (follow.TRIES - 1))
     named = {"approval": APPROVAL, "controller": CONTROLLER}
     lost = Fake([], answers={"destroy": REQUIRED, "approval.read": transport.Lost("gone")})
     for answers, status, last in (

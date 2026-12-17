@@ -1309,24 +1309,29 @@ async def test_an_agent_at_every_change_waits_for_each_change_and_one_at_destruc
 
 TYPED = "typed:laptop1"
 DEVICE, ENROL, SETTING_, CONTROLLER_ = (approvals.Reason[name] for name in ("DEVICE", "ENROL", "SETTING", "CONTROLLER"))
-# Each: approvals_cli's device, the reason, the arguments, the asking device, its kind and the caller's agent flag, and
-# whether typed admits it with no passkey.
+# Each: approvals_cli's device, the reason, the arguments, the asking device, its kind, the caller's agent flag and
+# its role (the bridge's, B; the page's is the service's), and whether typed admits it with no passkey.
+B = Role.BRIDGE
 AT_ONCE = [
-    ("laptop1", approvals.Reason.DESTROY, {"names": ["alpha"]}, "laptop1", "computer", False, True),
-    ("laptop1", approvals.Reason.FLEET, {}, "laptop1", "computer", False, True),
-    ("laptop1", START, {}, "laptop1", "computer", False, True),
-    ("laptop1", REPOSITORIES, {}, "laptop1", "computer", False, True),
-    ("laptop1", PUSH, {}, "laptop1", "computer", False, True),
-    ("laptop1", CONTROLLER_, {}, "laptop1", "computer", False, True),
-    ("laptop1", SETTING_, {"name": "vm_user"}, "laptop1", "computer", False, True),
-    ("laptop1", SETTING_, {"name": approvals.CLI}, "laptop1", "computer", False, False),
-    ("laptop1", DEVICE, {}, "laptop1", "computer", False, False),
-    ("laptop1", ENROL, {}, "laptop1", "computer", False, False),
-    ("laptop1", approvals.Reason.DESTROY, {}, "phone1", "computer", False, False),
-    ("laptop1", approvals.Reason.DESTROY, {}, "laptop1", "computer", True, False),
-    ("agent1", approvals.Reason.DESTROY, {}, "agent1", "agent", False, False),
-    ("laptop1", approvals.Reason.DESTROY, {}, None, "computer", False, False),
-    (None, approvals.Reason.DESTROY, {}, "laptop1", "computer", False, False),
+    ("laptop1", approvals.Reason.DESTROY, {"names": ["alpha"]}, "laptop1", "computer", False, B, True),
+    ("laptop1", approvals.Reason.FLEET, {}, "laptop1", "computer", False, B, True),
+    ("laptop1", START, {}, "laptop1", "computer", False, B, True),
+    ("laptop1", REPOSITORIES, {}, "laptop1", "computer", False, B, True),
+    ("laptop1", PUSH, {}, "laptop1", "computer", False, B, True),
+    ("laptop1", CONTROLLER_, {}, "laptop1", "computer", False, B, True),
+    ("laptop1", SETTING_, {"name": "vm_user"}, "laptop1", "computer", False, B, True),
+    ("laptop1", SETTING_, {"name": approvals.CLI}, "laptop1", "computer", False, B, False),
+    ("laptop1", DEVICE, {}, "laptop1", "computer", False, B, False),
+    ("laptop1", ENROL, {}, "laptop1", "computer", False, B, False),
+    ("laptop1", approvals.Reason.DESTROY, {}, "phone1", "computer", False, B, False),
+    ("laptop1", approvals.Reason.DESTROY, {}, "laptop1", "computer", True, B, False),
+    ("agent1", approvals.Reason.DESTROY, {}, "agent1", "agent", False, B, False),
+    ("laptop1", approvals.Reason.DESTROY, {}, None, "computer", False, B, False),
+    (None, approvals.Reason.DESTROY, {}, "laptop1", "computer", False, B, False),
+    ("laptop1", approvals.Reason.DESTROY, {}, "laptop1", "computer", False, Role.SERVICE, False),
+    ("laptop1", SETTING_, {"name": "vm_user"}, "laptop1", "computer", False, Role.SERVICE, False),
+    ("laptop1", approvals.Reason.DESTROY, {}, "laptop1", "computer", False, Role.JOB, False),
+    ("agent1", approvals.Reason.CHANGE, {}, "agent1", "agent", True, B, False),
 ]
 
 
@@ -1348,8 +1353,8 @@ def test_approvals_cli_is_page_or_one_computer_s_typed_names() -> None:
     assert settings._check({"name": approvals.CLI, "value": "key"}) == settings.NOT_BUILT
     assert [approvals.typed_device(value) for value in ("page", TYPED, "typed:", None)] == [None, "laptop1", None, None]
     assert approvals.CLI in approvals.LISTED and approvals.ALWAYS == {DEVICE, ENROL}
-    said = [approvals.admits_typed(*case[:6]) for case in AT_ONCE]
-    assert said == [case[6] for case in AT_ONCE]
+    said = [approvals.admits_typed(*case[:7]) for case in AT_ONCE]
+    assert said == [case[7] for case in AT_ONCE]
 
 
 @pytest.mark.anyio

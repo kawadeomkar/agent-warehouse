@@ -86,7 +86,7 @@ LINKED: Final = (
     "Approval {approval} waits for a person on the controller {controller}'s page; open it in this computer's browser,"
     " where its passkey approves it (Ctrl-C stops waiting): {link}"
 )
-LINK: Final = re.compile(r"https://[a-z0-9][a-z0-9.-]{0,252}/approvals/([0-9a-f]{32})")
+APPROVAL_LINK: Final = re.compile(r"https://[a-z0-9][a-z0-9.-]{0,252}/approvals/([0-9a-f]{32})")
 LEFT: Final = "Stopped waiting: nothing was done, and approval {approval} expires unsigned."
 LEFT_SIGNED: Final = "Stopped waiting: nothing was done, and approval {approval} expires unrun."
 EXPIRED: Final = "error: approval {approval} expired on the controller {controller} before it ran: nothing was done"
@@ -209,7 +209,7 @@ def waits(approval: object, link: object, controller: str, browse: Browse | None
     from claude_vm.text import one_line
 
     named = {"approval": one_line(str(approval), 64), "controller": controller}
-    found = LINK.fullmatch(link) if isinstance(link, str) else None
+    found = APPROVAL_LINK.fullmatch(link) if isinstance(link, str) else None
     if found is None or found.group(1) != approval:
         return WAITS.format(**named)
     opened = browse is not None and browse(found.group(0))

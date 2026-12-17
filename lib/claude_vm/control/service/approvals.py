@@ -152,11 +152,18 @@ def typed_device(value: object) -> str | None:
 
 
 def admits_typed(
-    named: str | None, reason: Reason, given: Mapping[str, object], device: str | None, kind: str, agent: bool
+    named: str | None,
+    reason: Reason,
+    given: Mapping[str, object],
+    device: str | None,
+    kind: str,
+    agent: bool,
+    role: Role | None,
 ) -> bool:
-    """Whether a listed request is admitted with no passkey under approvals_cli typed: asked by the one device it
-    names, a computer's, for no agent, and never a device added or revoked or a change to approvals_cli itself."""
-    if named is None or device != named or kind != APPROVER or agent or reason in ALWAYS:
+    """Whether a listed request is admitted with no passkey under approvals_cli typed: asked through the bridge (never
+    the page) by the one device it names, a computer's, for no agent, and never a device added or revoked or a change
+    to approvals_cli itself."""
+    if role is not Role.BRIDGE or named is None or device != named or kind != APPROVER or agent or reason in ALWAYS:
         return False
     return not (reason is Reason.SETTING and given.get(SETTING) == CLI)
 
@@ -921,8 +928,7 @@ class Approvals:
         operation = canonical(method, asked.verb, asked.given, asked.machines, caller.device)
         digest = digest_of(operation)
         named = typed_device(_setting(CLI, connection))
-        typed = admits_typed(named, asked.reason, asked.given, caller.device, row[1], caller.agent)
-        at_once = caller.role is Role.BRIDGE and typed
+        at_once = admits_typed(named, asked.reason, asked.given, caller.device, row[1], caller.agent, caller.role)
         connection.execute(
             "INSERT INTO approvals (id, device, role, request_id, operation, digest, nonce, state, expires_at) "
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
