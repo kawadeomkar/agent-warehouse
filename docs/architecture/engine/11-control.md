@@ -877,11 +877,13 @@ Nothing else of GitHub's answer is kept but the account it names the App's owner
 dropped), and neither the code nor the key is in an event, a file or a sentence; the browser is then sent to the App's
 install page, which the job says too, to install it on that account (or `github_username`'s where GitHub names none) on
 the repositories the machines list, saying so where the two differ, since a private App is installed on its own account
-alone. A run with an App kept makes none and says what replaces it: the key holder has no verb that unsets one, so the
-new App's ID and key are put through the service's `secret.put`. Once GitHub's redirect has come, every failure ends the
-run naming the App to delete at `<web>/settings/apps`, and the browser is answered so: a code GitHub refuses, a
-conversion that fails in any way, a key the key holder does not take; where it takes the key and refuses the ID, the key
-is left, never read without an ID, and the next make puts its own over it. A redirect that never comes ends the run
+alone. A run with an App kept makes none unless it is asked to replace it (its one argument, `replace`, true), and says
+so: an App deleted at GitHub, or whose key is lost, is replaced by that run, admitted as a make is, which puts the new
+App's key and ID over the kept ones on the same grant, never by a device's put of the two, which the key holder refuses.
+Once GitHub's redirect has come, every failure ends the run naming the App to delete at `<web>/settings/apps`, and the
+browser is answered so: a code GitHub refuses, a conversion that fails in any way, a key the key holder does not take;
+where it takes the key and refuses the ID, the key is left, never read without an ID, and the next make puts its own
+over it (a replacing run's key is left beside the kept App's ID, so no mint works until a run replaces it again). A redirect that never comes ends the run
 naming the same page, where an App made after the fifteen minutes is left. One run at a time holds the lock
 `github-app`, which no mint takes. What starts the kind and hands it the fleet's settings is the wiring's, as for the
 mint; until then it refuses before anything is read, the key holder included.
@@ -1627,10 +1629,14 @@ service; a value posted to the service's own page reaches it through the service
 road is a device's, and a device's put or removal (each one that is neither a grant's nor root's) names a secret of the
 vault's closed list for the whole fleet, or is refused `secret.device` with nothing written: the key holder's own
 entries (the fleet key, the probe key, each host's audit token, the GitHub sign-in's and the App's) and a host's own
-token are written only by its own roads, root's at the hand-over (card L18c) and the grants of the jobs that renew
-them, so no enrolled device replaces the fleet key. Each such put or removal, admitted or refused, is a line of the
-release log with the role, the device the bridge attached (none for the service's, whose audit row names the page's
-device), the name where it is one the store keeps, the version and the refusal, never the value. A job's
+token are written only by its own roads, root's (card L18c: `keys.make`, which makes the fleet key and the probe key,
+and the hand-over's puts, the only writer of a host's token) and a job's grant (the GitHub sign-in's renewal, the App's
+make), so no enrolled device replaces the fleet key. Each write of no grant's (a device's put or removal, root's put or
+`keys.make`), admitted or refused, is a line of the release log with the role, the device the bridge attached (none for
+the service's, whose audit row names the page's device, and root's), the name, the version and the refusal, never the
+value: the name where the store keeps it, a host's row alone (`token@`) where the host is not of the host's pattern,
+else none, so that a value typed as a name is never logged. The log is opened and checked before the store is touched,
+so a write that cannot be logged is refused with nothing written. A job's
 account may only redeem a grant, and only from the unit `grant.open` named, an instance of the job's template as the
 system manager names a socket's per-connection instance (which instance runs which job is the service's to say): the
 peer's control group, found by its pid as the connection is accepted in the `cgroup.procs` of each unit under the jobs
@@ -1643,8 +1649,9 @@ kind and target allow (the status read job's kind: the audit token of any host a
 module), takes an input once, and, where its kind allows, puts a secret, has a JWT signed or takes the store's
 ciphertext. The grant ends with the connection, and what is left on the input shelf for its job (held in memory, each
 input with a life of ten minutes) is dropped. Every release, every refusal on a grant (an unknown verb too, logged
-without its name), each grant's open, redeem and close and each device's put or removal is a line of the release log, an append-only file of JSON
-lines in the key holder's state directory, a regular file at 0600 opened without following a link (any other is refused,
+without its name), each grant's open, redeem and close and each write of no grant's is a line of the release log, an
+append-only file of JSON lines in the key holder's state directory, a regular file at 0600 opened without following a
+link (any other is refused,
 and nothing is released), with the time, a digest of the grant (never its ID, which is a capability until redeemed), the
 job, the kind, the name, the version and the verb, never a value. Wrong unlocks are counted per slot in a file, each
 doubling the wait from one second to fifteen minutes, so a restart keeps the wait; unlocks run one at a time, an unlock
