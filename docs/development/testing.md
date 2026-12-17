@@ -143,19 +143,29 @@ tools/env-run pytest tests/browser
 What it holds:
 
 - the passkey ceremonies, with Chromium's virtual authenticator, which sets the user-verification flag: a first passkey
-  made from its link, the code compared and the fragment dropped from the address, a sign-in by it, one refused where
-  the user is not verified, and the unlock;
-- every screen at 360, 384, 402 and 767 px (the widest below 768 px), its folded sections open: nothing scrolls
-  sideways, one column, every control at least 44 px each way, text fields at 16 px, a name field the keyboard never
-  changes, the policy headers on each document, and no console error or violation of the policy;
+  made from its link, the code compared and the fragment dropped from the address, a sign-in by it, one the browser
+  refuses where the user is not verified, the unlock, and an approval of a delete signed by it;
+- every form the browser posts by itself (the delete's, a new VM's, `/setup`'s) past the guard with the page's own
+  `Origin`, which the referrer policy, `same-origin`, keeps;
+- Trusted Types: no policy but the worker's, made once, no default, no markup or worker by a string, and the worker's
+  policy refusing any other script's URL;
+- every screen at 360, 384, 402 and 767 px (the widest below 768 px), its folded sections open: the fleet, each
+  machine, a new VM, the runs and a run, the delete and its approval's page, the settings, hosts, credentials, every
+  operation `/operations` lists, the controller with an editor's machines, `/setup` with its later tasks open, the
+  sign-in, unlock and first-passkey screens, a one-time link's page and the offline page: nothing scrolls sideways
+  past the viewport (`clientWidth`), one column, every control at least 44 px each way, text fields at 16 px, a name
+  field the keyboard never changes, the policy headers on each document, and no console error or violation of the
+  policy;
 - the screens' scripts: Copy, a machine's card, a folded section, the delete's Continue, and markup in a value shown
   as text;
-- a run's stream after the page sleeps through events, and after a fresh load while behind: every event once;
+- a run's stream: one left open but silent while the page sleeps reopens by the 35 s stale rule, one cut reopens by
+  its error within seconds, and a fresh load while behind draws from the start: every event once;
 - the installed page: a manifest Chromium finds installable, the worker that keeps the offline page and the
-  stylesheet alone, and that page in place of every screen while the control VM is out of reach, never a fleet document;
-- axe-core's WCAG 2.2 A and AA rules on every screen, at a phone's width and the desktop's, light and dark. axe-core is
-  one vendored file, `tests/browser/axe.min.js`, whose SHA-256 the tests hold: a new release is its file and its hash
-  in one change.
+  stylesheet alone in a cache named for them, that page in place of every screen while the control VM is out of
+  reach, never a fleet document, its Try again the screen asked for, and no worker under a one-time link;
+- axe-core's WCAG 2.2 A and AA rules on the same screens, at a phone's width and the desktop's, light and dark.
+  axe-core is one vendored file, `tests/browser/axe.min.js`, whose SHA-256 `tests/unit/test_control_phone.py` holds: a
+  new release is its file and its hash in one change.
 
 What only a phone settles stays a list checked by hand for each release, on an iPhone on the tailnet, and on an
 Android phone where one is at hand (optional, never a release's gate):

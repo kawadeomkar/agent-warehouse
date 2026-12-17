@@ -21,6 +21,19 @@ AXE = REPO / "tests" / "browser" / "axe.min.js"
 # axe-core 4.14.1's axe.min.js, as npm's tarball holds it (its integrity checked when it was vendored).
 AXE_SHA256 = "29348999450cdf2849a8e70b7912fc2da85a849da39c0d0d5394f51d4a9ed95c"
 SHELL = ["/offline", "/static/page.css"]
+# Every answer's headers, whole: Trusted Types required with the worker's one policy, and the referrer to the page's
+# own origin alone, so that a form the browser posts by itself carries its Origin (review 595 C1).
+POLICY = {
+    "content-security-policy": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; "
+    "connect-src 'self'; manifest-src 'self'; worker-src 'self'; form-action 'self'; base-uri 'none'; "
+    "frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types page-worker",
+    "x-content-type-options": "nosniff",
+    "referrer-policy": "same-origin",
+    "cross-origin-opener-policy": "same-origin",
+    "cross-origin-resource-policy": "same-origin",
+    "permissions-policy": "publickey-credentials-get=(self), publickey-credentials-create=(self)",
+    "cache-control": "no-store",
+}
 
 
 def _png_size(data: bytes) -> tuple[int, int]:
@@ -48,9 +61,9 @@ def test_the_manifest_names_the_whole_page_standalone_and_its_icons_are_the_size
     shell = re.search(r"^const SHELL = \[OFFLINE, (.*)\];$", worker, re.MULTILINE)
     assert shell is not None and ['"/offline"', *shell.group(1).split(", ")] == [f'"{path}"' for path in SHELL]
     assert "cache.put" not in worker and worker.count("caches.match(") == 2
-    policy = dict(guard.POLICY)[b"content-security-policy"].decode()
+    assert {key.decode(): value.decode() for key, value in guard.POLICY} == POLICY
     script = (ceremony.STATIC / "ceremony.js").read_text()
-    assert "trusted-types page-worker" in policy and 'createPolicy("page-worker"' in script
+    assert 'createPolicy("page-worker"' in script
     assert f'const WORKER = "/static/{ceremony.WORKER}";' in script
 
 
@@ -68,6 +81,13 @@ async def test_the_installed_page_s_files_are_served_by_their_types_and_its_offl
     assert types == ceremony.FILES
     allowed = {name: answer.headers.get("service-worker-allowed") for name, answer in served.items()}
     assert allowed == dict.fromkeys(ceremony.FILES) | {ceremony.WORKER: "/"}
+    templates = ceremony.STATIC.parent / "templates"
+    shell = b"".join((templates / name).read_bytes() for name in ("base.html", "offline.html"))
+    kept = served["page.css"].content + shell
+    named = f'const CACHE = "page-shell-{hashlib.sha256(kept).hexdigest()[:16]}";'
+    files = {name: (ceremony.STATIC / name).read_bytes() for name in ceremony.FILES}
+    changed = ceremony.worker(files | {"page.css": files["page.css"] + b"p {}"})
+    assert named in served[ceremony.WORKER].text and named.encode() not in changed and b"page-shell-" in changed
     assert offline.status_code == 200 and "<h1>Cannot reach the control VM</h1>" in offline.text
     assert offline.headers["cache-control"] == "no-store" and stranger.status_code == 403
     assert '<link rel="manifest" href="/static/manifest.webmanifest">' in signin.text

@@ -5,6 +5,7 @@ path (docs/architecture/engine/11-control.md §16.11)."""
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Awaitable, Callable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Protocol
@@ -24,6 +25,7 @@ if TYPE_CHECKING:
     from claude_vm.control.service.passkeys import Passkeys
 
 STATIC: Final = Path(__file__).parent / "static"
+KEPT: Final = tuple(Path(__file__).parent / "templates" / name for name in ("base.html", "offline.html"))
 JOINED_FILES: Final = ("page.css", "ceremony.js")
 FILES: Final = {
     "page.css": "text/css; charset=utf-8",
@@ -36,6 +38,7 @@ FILES: Final = {
 }
 WORKER: Final = "sw.js"
 WORKER_SCOPE: Final = {"service-worker-allowed": "/"}
+SHELL_CACHE: Final = b'"page-shell"'
 JSON: Final = "application/json"
 ENROLLING: Final = frozenset({"/enrol", "/enrol/begin", "/enrol/done", "/enrol/end"})
 
@@ -92,6 +95,13 @@ class Gated:
         await self.app(scope, receive, send)
 
 
+def worker(files: Mapping[str, bytes]) -> bytes:
+    """files' sw.js with its cache named for what it keeps, the stylesheet and the offline page's templates, so that a
+    release that changes either has every installed page install afresh."""
+    kept = hashlib.sha256(files["page.css"] + b"".join(path.read_bytes() for path in KEPT)).hexdigest()[:16]
+    return files[WORKER].replace(SHELL_CACHE, f'"page-shell-{kept}"'.encode())
+
+
 def routes(page: Page, held: Passkeys, caller_of: Caller, posted: Posted) -> list[Route]:
     """The routes of held's ceremonies and, where page has joins, a one-time link's; caller_of reading a request's
     session and posted checking a POST's origin and type, as the rest of the page does."""
@@ -101,6 +111,7 @@ def routes(page: Page, held: Passkeys, caller_of: Caller, posted: Posted) -> lis
     from claude_vm.control.service.page.app import refusal
 
     files = {name: (STATIC / name).read_bytes() for name in FILES}
+    files[WORKER] = worker(files)
 
     def refused(status: int) -> Response:
         return PlainTextResponse("Not admitted.\n" if status in (401, 403) else "Refused.\n", status)

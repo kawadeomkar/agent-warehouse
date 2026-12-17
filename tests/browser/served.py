@@ -23,21 +23,24 @@ from pathlib import Path
 from typing import Any, TypeVar
 
 import pytest
+from test_control_approvals import Unit
 from test_control_screens import _document, _fleet, _item
 
 from claude_vm.control import names
 from claude_vm.control.job import status_read
-from claude_vm.control.service import admission, api, audit, holder, main, passkeys, store
+from claude_vm.control.service import admission, api, approvals, audit, holder, main, passkeys, setup, store
 from claude_vm.control.service.page import app as page_app
 from claude_vm.control.service.page import session
 
 NAME = "control.stand-in.ts.net"
 ORIGIN = f"https://{NAME}"
-PHONE, PHONE2 = "100.64.0.7", "100.64.0.11"
-NODES = {PHONE: "nPHONE1", PHONE2: "nPHONE2"}
+PHONE, PHONE2, STRANGER = "100.64.0.7", "100.64.0.11", "100.64.0.13"
+NODES = {PHONE: "nPHONE1", PHONE2: "nPHONE2", STRANGER: "nSTRANGER"}
 ROOT = api.Caller(frozenset({passkeys.LINK}), 0, names.Role.ROOT)
 READ_JOB, OLDER_JOB = "3f9a0c1e7b2d4a58", "0a1b2c3d4e5f6071"
-RUN_JOB = "5c6d7e8f9a0b1c2d"
+RUN_JOB, QUIET_JOB = "5c6d7e8f9a0b1c2d", "6d7e8f9a0b1c2d3e"
+HANDLE = "9e1f" * 8
+VMS = {"alpha": 101, "beta": 102, "app": 103, "web": 201}
 MARKUP = '<img src="/x"> said <b>bold</b>'
 WAIT = 20.0
 T = TypeVar("T")
@@ -100,6 +103,30 @@ class Served:
         """Every tunnel the proxy holds ended, and the proxy leading nowhere while down, as a phone off its tailnet."""
         self.loop.call_soon_threadsafe(self.tunnels.cut, down)
 
+    def hush(self) -> None:
+        """Each event stream open now kept open with nothing more of it sent, as iOS can leave one looking open."""
+        self.loop.call_soon_threadsafe(self.forwarding.hush)
+
+    def phone1(self) -> api.Caller:
+        """phone1's caller, as the page's admission states it for a session of phone1's."""
+        token = self.session()
+        caller = self.run(self.parts.admission.page(session.digest(token) or b"", "nPHONE1"))
+        assert caller is not None
+        return caller
+
+    def approval(self) -> str:
+        """The page of a new approval of phone1's delete of alpha."""
+        asked = {"names": ["alpha"], "host": "pve", "confirm": "alpha", "request_id": f"r{time.monotonic_ns()}"}
+        answer = self.run(self.parts.api.dispatch(api.Request(names.DESTROY, asked), self.phone1()))
+        made = answer["error"]["data"][approvals.APPROVAL]
+        return f"{approvals.PAGE}{made}"
+
+    def answer(self, task: str, **given: str) -> None:
+        """phone1's answers to a task of /setup's, kept."""
+        asked = api.Request(setup.ANSWER, {"task": task, **given})
+        answer = self.run(self.parts.api.dispatch(asked, self.phone1()))
+        assert "result" in answer, answer
+
 
 async def _awaited(made: Awaitable[T]) -> T:
     return await made
@@ -107,19 +134,59 @@ async def _awaited(made: Awaitable[T]) -> T:
 
 class Forwarding:
     """Tailscale Serve's part: each request handed on with Host localhost, X-Forwarded-Host the control VM's name and
-    X-Forwarded-For the node's address, the client's own of each dropped."""
+    X-Forwarded-For the node's address, the client's own of each dropped; and each event stream's answer, which hush
+    keeps open with nothing more of it sent."""
 
     def __init__(self, app: Callable[..., Awaitable[None]], address: str = PHONE) -> None:
         self.app = app
         self.address = address
+        self.streams: set[Stream] = set()
+
+    def hush(self) -> None:
+        for stream in self.streams:
+            stream.hushed = True
 
     async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
-        if scope["type"] == "http":
-            dropped = (b"host", b"x-forwarded-for", b"x-forwarded-host")
-            kept = [(key, value) for key, value in scope["headers"] if key not in dropped]
-            given = [(b"host", b"localhost"), (b"x-forwarded-host", NAME.encode())]
-            scope = {**scope, "headers": [*kept, *given, (b"x-forwarded-for", self.address.encode())]}
-        await self.app(scope, receive, send)
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        dropped = (b"host", b"x-forwarded-for", b"x-forwarded-host")
+        kept = [(key, value) for key, value in scope["headers"] if key not in dropped]
+        given = [(b"host", b"localhost"), (b"x-forwarded-host", NAME.encode())]
+        scope = {**scope, "headers": [*kept, *given, (b"x-forwarded-for", self.address.encode())]}
+        if not str(scope["path"]).endswith("/events"):
+            await self.app(scope, receive, send)
+            return
+        stream = Stream()
+        self.streams.add(stream)
+
+        async def sent(message: dict[str, Any]) -> None:
+            if not (stream.hushed and message["type"] == "http.response.body"):
+                await send(message)
+
+        try:
+            await self.app(scope, receive, sent)
+        finally:
+            self.streams.discard(stream)
+
+
+@dataclass(eq=False)
+class Stream:
+    """One event stream's answer, and whether nothing more of it is sent."""
+
+    hushed: bool = False
+
+
+class Standing(main.Unopened):
+    """The fleet as the status documents say it: its two hosts, and the machines a request names by their VM IDs."""
+
+    async def hosts(self) -> tuple[str, ...]:
+        return ("nuc", "pve")
+
+    async def machines(self, verb: str, arguments: Mapping[str, object]) -> list[approvals.Machine]:
+        named = arguments.get("names")
+        given = [str(one) for one in named] if isinstance(named, list) else []
+        return [approvals.Machine(one, f"4a1f0c3e-0000-4000-8000-{VMS[one]:012d}", VMS[one]) for one in given]
 
 
 class Tunnels:
@@ -193,11 +260,18 @@ def _certificate(folder: Path) -> str:
 
 
 def _put(connection: Any) -> None:
-    """phone1, a computer on its node with an SSH key, so no link's device; two status reads of the fleet's two hosts;
-    a run of deploy."""
+    """phone1, a computer on its node with an SSH key, so no link's device, and editor1, an editor; phone1's live link
+    for a phone, phone3; two status reads of the fleet's two hosts; two runs of deploy."""
+    for name, kind, node in (("phone1", "computer", "nPHONE1"), ("editor1", "editor", None)):
+        connection.execute(
+            "INSERT INTO devices (name, kind, node, public_key, fingerprint, added_at) VALUES (?, ?, ?, ?, ?, 0)",
+            (name, kind, node, f"ssh-ed25519 AAAA{name}", f"SHA256:{name}"),
+        )
+    link = (hashlib.sha256(b"phone3").digest(), int(time.time()), int(time.time()) + 3600, HANDLE)
     connection.execute(
-        "INSERT INTO devices (name, kind, node, public_key, fingerprint, added_at)"
-        " VALUES ('phone1', 'computer', 'nPHONE1', 'ssh-ed25519 AAAA', 'SHA256:phone1', 0)"
+        "INSERT INTO enrolments (digest, device, code, attempts, made_at, expires_at, kind, name, handle)"
+        " VALUES (?, 1, 'KXTRMP', 0, ?, ?, 'phone', 'phone3', ?)",
+        link,
     )
     given = json.dumps(status_read.arguments(dict.fromkeys(("nuc", "pve"), {})))
     now = int(time.time())
@@ -207,11 +281,12 @@ def _put(connection: Any) -> None:
             " VALUES (?, ?, 'succeeded', ?, ?, ?, ?)",
             (job, names.READ_STATUS, job, given, ended - 30, ended),
         )
-    connection.execute(
-        "INSERT INTO jobs (id, kind, state, request_id, arguments, created_at, device)"
-        " VALUES (?, 'deploy', 'running', 'r-run', '{\"names\": [\"delta\"]}', ?, 1)",
-        (RUN_JOB, now - 30),
-    )
+    for job in (RUN_JOB, QUIET_JOB):
+        connection.execute(
+            "INSERT INTO jobs (id, kind, state, request_id, arguments, created_at, device)"
+            " VALUES (?, 'deploy', 'running', ?, '{\"names\": [\"delta\"]}', ?, 1)",
+            (job, f"r-{job}", now - 30),
+        )
 
 
 def _documents(folder: Path) -> None:
@@ -254,7 +329,7 @@ def served() -> Iterator[Served]:
             await opened.write(_put)
             _documents(jobs)
             trail = await audit.Trail.open(opened, str(folder / "journal"))
-            made = main.parts(opened, trail, NAME, "3.1.0", folder=jobs)
+            made = main.parts(opened, trail, NAME, "3.1.0", Standing(), lambda grants: Unit(), folder=jobs)
             page = dataclasses.replace(made.page, whois=whois)
             forwarding = Forwarding(page_app.application(page))
             settings = main.config(forwarding)

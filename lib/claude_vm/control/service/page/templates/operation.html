@@ -11,7 +11,7 @@
   {% if asks %}<input type="hidden" name="request_id" value="{{ request_id }}">{% endif %}
   {% for f in fields %}
   {% if f.kind == "check" %}<label class="ck"><input type="checkbox" name="{{ f.name }}">{{ f.label }}</label><small class="muted">{{ f.help }}</small>
-  {% elif f.kind == "list" %}<label class="field"><span>{{ f.label }}{% if f.needed %} (needed){% endif %}</span><textarea name="{{ f.name }}" rows="2" autocapitalize="off" spellcheck="false"></textarea><small class="muted">{{ f.help }} One a line.</small></label>
+  {% elif f.kind == "list" %}<label class="field"><span>{{ f.label }}{% if f.needed %} (needed){% endif %}</span><textarea name="{{ f.name }}" rows="2" autocapitalize="off" autocorrect="off" spellcheck="false"></textarea><small class="muted">{{ f.help }} One a line.</small></label>
   {% else %}<label class="field"><span>{{ f.label }}{% if f.needed %} (needed){% endif %}</span><input type="text" name="{{ f.name }}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"{% if f.needed %} required{% endif %}><small class="muted">{{ f.help }}</small></label>
   {% endif %}
   {% endfor %}

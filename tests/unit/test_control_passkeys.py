@@ -423,6 +423,8 @@ async def test_a_sign_in_opens_a_session_of_the_node_s_device_by_that_device_s_o
         trail = await page.rows("SELECT outcome, subject FROM audit WHERE operation = 'signin' ORDER BY seq")
     assert NO_PASSKEY not in shown[0] and NO_PASSKEY in shown[1] and none == "signin.none"
     assert allowed == [_b64(CREDENTIAL)]
+    asked = [one["publicKey"]["userVerification"] for one in (begun, unlocking)]
+    assert asked == ["required", "required"]
     assert signed.json() == {"result": {"device": "phone1"}} and session.COOKIE in signed.headers["set-cookie"]
     assert [replayed, purpose, another, elsewhere] == [*["signin.unknown"] * 2, "assertion.invalid", "signin.unknown"]
     assert bounded == "signin.unknown" and kept == passkeys.HELD_MOST

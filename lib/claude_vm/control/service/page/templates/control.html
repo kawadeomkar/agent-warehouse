@@ -27,7 +27,7 @@
     {% if d.editor %}
     <form method="post" class="act row held" data-method="device.machines">
       <input type="hidden" name="device" value="{{ d.name }}">
-      <label class="field grow"><span>Machines {{ d.name }} may open, comma-separated</span><input type="text" name="machines" value="{{ d.machines }}" autocomplete="off" spellcheck="false"></label>
+      <label class="field grow"><span>Machines {{ d.name }} may open, comma-separated</span><input type="text" name="machines" value="{{ d.machines }}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
       <button class="btn sm" type="submit">Set</button>
     </form>
     {% endif %}

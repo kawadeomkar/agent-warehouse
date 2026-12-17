@@ -1246,8 +1246,10 @@ is a device's not revoked, looked up at every request, so a revoke holds at once
 a live one-time link's own paths alone (L35c, above). Only a clear answer is kept 60
 seconds, a node or `peer not found`; any other failure is asked again at the next request. Every
 answer, a refusal too, carries the policy headers (a content security policy of the page's own origin with Trusted
-Types required and one policy of them allowed, `page-worker`, by which the page registers its worker, `nosniff`, no referrer, the opener and resource policies of the same origin, passkeys to the page
-alone, `no-store`). A session is a random token in a `__Host-` cookie (`Secure`, `HttpOnly`, `SameSite=Strict`,
+Types required and one policy of them allowed, `page-worker`, by which the page registers its worker; `nosniff`; the
+referrer sent to the page's own origin alone, `same-origin`, since under `no-referrer` a form the browser posts by
+itself sends `Origin: null`, which the check below refuses; the opener and resource policies of the same origin,
+passkeys to the page alone, `no-store`). A session is a random token in a `__Host-` cookie (`Secure`, `HttpOnly`, `SameSite=Strict`,
 `Path=/`, twelve hours), stored by its SHA-256 with its device and the node it was made from, and a request is its
 session's only from that node, its device being that node's. A POST is taken only with the exact `Origin`, `https://`
 and the name, and `Sec-Fetch-Site: same-origin`, and its own content type; nothing changes on a GET; a body is at most
@@ -1278,8 +1280,11 @@ manifest, `static/manifest.webmanifest`, standalone, its scope and start the who
 `static/ceremony.js` registers one service worker, `static/sw.js`, served with `Service-Worker-Allowed: /` (the script
 URL passes through the `page-worker` policy, which takes that one URL alone). The worker keeps two answers, the offline
 page, `/offline`, which says the control VM cannot be reached, and the stylesheet; a page loaded fails over to that
-page alone, and the worker keeps nothing else: never a fleet document, a run or a ceremony's answer. The browser job,
-`tests/browser/`, holds each of these in a real Chromium ([Testing § the browser job](../../development/testing.md#the-browser-job)).
+page alone, whose Try again reloads the screen asked for, and the worker keeps nothing else: never a fleet document, a
+run or a ceremony's answer. Its cache is named, as `sw.js` is served, by the SHA-256 of the stylesheet and the offline
+page's templates (`ceremony.worker`), so a release that changes either has each installed page install afresh. The
+browser job, `tests/browser/`, holds each of these in a real Chromium
+([Testing § the browser job](../../development/testing.md#the-browser-job)).
 
 The page's ceremonies are `lib/claude_vm/control/service/passkeys.py`, served by `page/ceremony.py` with one stylesheet
 and one ES module of the page's own, every assertion checked by the approvals' one check above, in the process that
