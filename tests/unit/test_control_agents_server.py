@@ -552,8 +552,9 @@ def test_an_approval_read_says_its_job_once_approved_and_the_controller_s_refusa
 def test_an_agent_device_s_approval_line_names_the_approval_read_tool_and_a_person_s_is_no_such_line(
     tmp_path: Path,
 ) -> None:
-    """Review 590's L2: an agents' server's run names the tool it reads its approval with, as aw control --approval
-    at a terminal is the computer's; a person's run waits on its approval instead (card L33), said no such line."""
+    """Review 590's L2: an agents' server's run names the tool it reads its approval with, as the approval option
+    of control at a terminal is the computer's; a person's run waits on its approval instead (card L33), said no such
+    line."""
     approval = "b" * 32
     answered = transport.Answered(control.REQUIRED, "waits", {"approval": approval, "link": "https://x/a"})
     computer = state.Controller(CONTROLLER, ADDRESS, COMPUTER, tmp_path / state.FOLDER)
