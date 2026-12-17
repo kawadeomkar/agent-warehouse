@@ -50,6 +50,7 @@ from claude_vm.control.service import (
     listing,
     lists,
     main,
+    notices,
     passkeys,
     saves,
     schedule,
@@ -122,6 +123,7 @@ OPERATIONS = sorted(
         setup.TASKS,
         setup.ANSWER,
         credentials.REPLACE,
+        notices.SUBSCRIBE,
         *names.JOB_KINDS,
     }
 )

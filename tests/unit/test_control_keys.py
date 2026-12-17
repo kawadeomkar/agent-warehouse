@@ -498,6 +498,28 @@ async def test_a_device_puts_and_takes_out_the_fleet_s_secrets_of_the_closed_lis
     assert [value for value in (*OWN.values(), *FLEETS.values()) if value in written] == []
 
 
+@pytest.mark.anyio
+async def test_an_agent_s_refused_writes_are_logged_once_a_minute_for_its_device_and_method_and_a_person_s_each_time(
+    tmp_path: Path,
+) -> None:
+    """Card L42 (review 587's L4): an agent's refused puts, a thousand in a minute, write one line of the release log
+    for its device and method, as the service's trail writes one row; a person's device's refusals are each a line."""
+    now = [1000.0]
+    folder = tmp_path / "keys"
+    holder = _unsealed(folder, clock=lambda: now[0])
+    agent = Peer(102, Role.BRIDGE, device="phone")
+    own = next(iter(OWN))
+    for _ in range(3):
+        assert _code(await _call(holder, agent, "secret.put", name="github_token", value=CODE)) == "method.not_admitted"
+        assert _code(await _call(holder, BRIDGE, "secret.put", name=own, value=CODE)) == "secret.device"
+    assert _code(await _call(holder, agent, "secret.remove", name="github_token")) == "method.not_admitted"
+    now[0] += api.SAID_EVERY
+    assert _code(await _call(holder, agent, "secret.put", name="github_token", value=CODE)) == "method.not_admitted"
+    said = [(line["device"], line["verb"]) for line in _log(folder)]
+    put, remove = ("phone", "secret.put"), ("phone", "secret.remove")
+    assert said == [put, ("laptop", "secret.put"), ("laptop", "secret.put"), ("laptop", "secret.put"), remove, put]
+
+
 NAMED = {
     HOST_UUID: None,
     CODE: None,

@@ -324,6 +324,7 @@ def units(release: str, name: str, systemd: int) -> dict[str, str]:
             f"StateDirectory={names.SERVICE_STATE_DIRECTORY}\n"
             "StateDirectoryMode=0700\n"
             f"ReadWritePaths={names.in_unit(names.JOBS_STATE)}\n"
+            f"ImportCredential={names.PUSH_CREDENTIAL_NAME}\n"
             "Restart=on-failure\n"
             "RestartSec=1\n" + _sandbox()
         ),

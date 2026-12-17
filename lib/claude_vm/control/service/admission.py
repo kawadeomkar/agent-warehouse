@@ -30,6 +30,7 @@ from claude_vm.control.service.credentials import REPLACE
 from claude_vm.control.service.health import HEALTH
 from claude_vm.control.service.jobs import CANCEL, FOLLOW
 from claude_vm.control.service.lists import HOST, VAULT
+from claude_vm.control.service.notices import SUBSCRIBE
 from claude_vm.control.service.passkeys import LINK, REVOKE, SIGNERS
 from claude_vm.control.service.saves import COLLECTED, KEEP, KEPT, LIST, NAME, UNKEEP
 from claude_vm.control.service.schedule import KICK
@@ -122,7 +123,7 @@ PAGE: Final = Methods(
     frozenset(
         {HELLO, HEALTH, GET, APPROVE, START, COMPLETE, FOLLOW, CANCEL, REVOKE}
         | {REBOOT, ADD, ENROL, DEVICES, TRAIL, RUNNING, MACHINES, REMOVE}
-        | {TASKS, ANSWER, names.CHECK_API_KEY}
+        | {TASKS, ANSWER, names.CHECK_API_KEY, SUBSCRIBE}
         | {REPLACE, FREE}
         | {KEPT, UNKEEP}
     ),

@@ -15,7 +15,7 @@
   {% elif not t.task.fields %}
   <a class="btn primary" href="/new">Create your first VM</a>
   {% else %}
-  <form class="form" method="post" action="/setup">
+  <form class="form" method="post" action="/setup"{% if t.task.name == "notifications" and push_key %} data-push="{{ push_key }}"{% endif %}>
     <input type="hidden" name="task" value="{{ t.task.name }}">
     {% if t.task.rows or t.task.secret %}<input type="hidden" name="request" value="{{ request_id }}">{% endif %}
     {% for f in t.fields %}{% set value = t.answers.get(f.name, f.default) %}
@@ -29,9 +29,11 @@
     {% endif %}
     {% endfor %}
     {% if t.task.secret %}<label class="field"><span>The API key, where you choose one</span><input type="text" class="masked" name="secret" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></label>{% endif %}
+    {% if t.task.name == "notifications" and push_key %}<p class="warnline bad" id="push-said" role="alert" hidden></p>{% endif %}
     <div class="row end"><button class="btn primary" type="submit">{% if t.answers %}Change{% else %}Save{% endif %}</button></div>
   </form>
   {% endif %}
 </details>
 {% endfor %}
+{% if push_key %}<script type="module" src="/static/push.js"></script>{% endif %}
 {% endblock %}

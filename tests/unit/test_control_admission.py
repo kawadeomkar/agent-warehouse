@@ -61,6 +61,7 @@ TABLE = {
             "approval.approve",
             "approval.get",
             "device.revoke",
+            "push.subscribe",
             "saves.kept",
             "saves.unkeep",
             "secret.replace",

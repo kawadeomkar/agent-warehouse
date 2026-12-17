@@ -24,6 +24,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     import uvicorn
+    from cryptography.hazmat.primitives.asymmetric import ec
 
     from claude_vm.control.job.main import Work
     from claude_vm.control.service import approvals
@@ -35,8 +36,10 @@ if TYPE_CHECKING:
     from claude_vm.control.service.holder import Holder
     from claude_vm.control.service.jobs import Jobs, Starter
     from claude_vm.control.service.keyfiles import Ending, Keyfiles, Left, Send
+    from claude_vm.control.service.notices import Notices
     from claude_vm.control.service.page.app import Page
     from claude_vm.control.service.page.guard import App
+    from claude_vm.control.service.push import Send as Push
     from claude_vm.control.service.saves import Saves
     from claude_vm.control.service.schedule import Scheduler
     from claude_vm.control.service.signins import Signins
@@ -299,9 +302,8 @@ def _units(granted: Grants) -> Starter:
 class Parts:
     """The service's parts on one store: its audit trail, its side of the key holder, the jobs and their units, the
     scheduler, the health record, the API with every operation, admission and the page; the sign-ins, the approvals,
-    the attention list, the fleet they read, the key files' writer, the saves destroy jobs sealed, and the service's own
-    watches: each status read's
-    end, which makes the list forget, and the fleet's changes, which put the rows again."""
+    the attention list, the fleet they read, the key files' writer, the saves destroy jobs sealed, the notifications,
+    and the service's own watches: each status read's end, which makes the list forget, and the fleet's changes."""
 
     store: Store
     trail: Trail
@@ -318,6 +320,7 @@ class Parts:
     fleet: Fleet
     keyfiles: Keyfiles
     saves: Saves
+    notices: Notices
     watching: set[asyncio.Task[None]] = field(default_factory=set["asyncio.Task[None]"])
 
 
@@ -331,12 +334,14 @@ def parts(
     work: Mapping[str, Work] | None = None,
     folder: Path | str = names.JOBS_STATE,
     send: Send | None = None,
+    key: ec.EllipticCurvePrivateKey | None = None,
+    pushes: Push | None = None,
 ) -> Parts:
-    """The one place the service's parts are made and joined, on the running loop, over the store opened and its
-    trail, for the control VM's name and the release, the fleet it reads (Unopened where none), the jobs, each with its
-    folder under folder, started by units(grants) and done by the job's table (work), and the key files sent by send
-    (the updater's request where None); nothing is started. Refused where an operation starts a kind the job's table
-    has no work for or no grant is given for."""
+    """The service's parts made and joined on the running loop, over the store opened and its trail, for the control
+    VM's name and release, the fleet it reads (Unopened where none), the jobs, each with its folder under folder,
+    started by units(grants) and done by the job's table (work), the key files sent by send (the updater's where None),
+    a push signed by key and sent by pushes (none where either is None); nothing is started. Refused where an operation
+    starts a kind the job's table has no work for or no grant is given for."""
     from claude_vm.control.job import apikey, github, github_app, github_manifest, images, status_read, verbs
     from claude_vm.control.job import main as job
     from claude_vm.control.service import (
@@ -352,7 +357,9 @@ def parts(
         keyfiles,
         listing,
         lists,
+        notices,
         passkeys,
+        push,
         saves,
         schedule,
         settings,
@@ -360,7 +367,7 @@ def parts(
         signins,
     )
     from claude_vm.control.service.page import app as page_app
-    from claude_vm.control.service.page import guard
+    from claude_vm.control.service.page import guard, stream
 
     try:
         roles = admission.accounts()
@@ -380,7 +387,11 @@ def parts(
         return (await read.approving()).machines
 
     capping = jobs.Cap(functools.partial(settings.cap, opened, read.agents_cap), fleet_machines)
-    made = jobs.Jobs(opened, starting, trail.job, folder, fault=_fault("jobs"), gate=approving.gate, cap=capping)
+    streams = stream.Streams()
+    told = notices.Notices(opened, trail.act, name, streams.watched, key, pushes, fault=_fault("notices"))
+    made = jobs.Jobs(
+        opened, starting, trail.job, folder, fault=_fault("jobs"), gate=approving.gate, cap=capping, ended=told.ended
+    )
 
     async def cancel(job_id: str, by: str) -> bool:
         return await starting.cancel(job_id, by)
@@ -421,7 +432,7 @@ def parts(
         answer = await shown.handler({}, api.Caller(frozenset(), role=names.Role.SERVICE))
         return setup.machines(answer)
 
-    tasks = setup.Setup(opened, trail.act, keys.held, counted, keys.remove)
+    tasks = setup.Setup(opened, trail.act, keys.held, counted, keys.remove, notifies=told.on)
     left, ended = functools.partial(_left, trail), functools.partial(_ended, trail)
     writer = keyfiles.Keyfiles(opened, send or keyfiles.written, read.address, left, ended=ended)
     acting = controller.Controller(opened, approving, trail.job, writer, keys.push, name, fault=_fault("key holder"))
@@ -445,6 +456,7 @@ def parts(
         *page_calls.operations(),
         *waiting.operations(),
         *tasks.operations(),
+        *told.operations(),
     )
     served = api.Api(release, operations, _fault("operation"), trail.refused)
     admitted = admission.Admission(served, opened, roles, writer, revoked=keys.revoked)
@@ -465,8 +477,10 @@ def parts(
         held=keys.held,
         joins=acting,
         ready=credentials.ready(approving),
+        streams=streams,
+        push_key=push.public(key) if key is not None and told.on else None,
     )
-    parted = (served, admitted, page, held, approving, listed, read, writer, waiting, watching)
+    parted = (served, admitted, page, held, approving, listed, read, writer, waiting, told, watching)
     return Parts(opened, trail, keys, made, scheduler, record, *parted)
 
 
@@ -619,8 +633,8 @@ async def _rowed(made: Parts) -> None:
 
 
 async def stopped(made: Parts) -> None:
-    """The parts ended: the scheduler, the watches a status read made, the sign-ins' watches, the jobs', the key
-    holder's connection and the trail."""
+    """The parts ended: the scheduler, the watches a status read made, the sign-ins' watches, the jobs', the pushes
+    being sent, the key holder's connection and the trail."""
     import asyncio
 
     await made.scheduler.aclose()
@@ -629,6 +643,7 @@ async def stopped(made: Parts) -> None:
     await asyncio.gather(*made.watching, return_exceptions=True)
     await made.signins.aclose()
     await made.jobs.aclose()
+    await made.notices.aclose()
     await made.keys.aclose()
     await made.trail.aclose()
 
@@ -646,7 +661,7 @@ async def run(name: str, release: str, sockets: Mapping[str, socket.socket], env
     for number in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(number, stop.set)
     async with await _store() as opened:
-        made = parts(opened, await _trail(opened), name, release)
+        made = parts(opened, await _trail(opened), name, release, key=signing(environ))
         try:
             await started(made)
             ready = functools.partial(notify, "READY=1", environ)
@@ -654,6 +669,23 @@ async def run(name: str, release: str, sockets: Mapping[str, socket.socket], env
             await serve(made.api, made.admission.admit, made.page, sockets, stop, ready, stopping, made.saves.send)
         finally:
             await stopped(made)
+
+
+def signing(environ: Mapping[str, str]) -> ec.EllipticCurvePrivateKey | None:
+    """The push's signing key, the unit's credential of names.PUSH_CREDENTIAL_NAME in the folder systemd names in
+    environ; None, said on standard error where it is there but unread, where there is none."""
+    from pathlib import Path
+
+    from claude_vm.control.service import push
+
+    folder = environ.get("CREDENTIALS_DIRECTORY")
+    if not folder or not (Path(folder) / names.PUSH_CREDENTIAL_NAME).exists():
+        return None
+    try:
+        return push.loaded((Path(folder) / names.PUSH_CREDENTIAL_NAME).read_bytes())
+    except (OSError, push.Unfit) as error:
+        print(f"{names.SERVICE}: no push is made: the push's signing key cannot be read: {error}", file=sys.stderr)
+        return None
 
 
 async def _store() -> Store:

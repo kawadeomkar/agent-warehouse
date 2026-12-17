@@ -1433,10 +1433,12 @@ asked only where VMs sign in to Claude, since an API key turns Remote Control of
 nothing waiting or refused is marked by `setup.answer` as `setup.defaults` with no answer, audited, and the task is
 Completed once that mark or any of its settings is kept. Every other answer, which no setting holds, is kept by `setup.answer` in the store's settings as `setup.<task>`, held to that task's
 own choices, a secret's shape refused in any field and never said back, a refusal audited as the answer is; its readers
-are cards still to come: GitHub's and Claude's ways the deploy at a controller (L46a), notifications L42. `setup.tasks`
+are cards still to come: GitHub's and Claude's ways the deploy at a controller (L46a); notifications' answer is read by
+the service's notices (below). `setup.tasks`
 works out each status at every read (Not started, In progress, Completed, Cannot start yet, There is a problem) from
 those, the key holder's names and the logins it says GitHub refused, never a value, the machines the newest status
-documents list, and whether the controller sends notifications, which none does yet, so that task cannot start; a task
+documents list, and whether the controller sends notifications, which it does only with a signing key and a way to send
+(open point 17, not chosen yet), so that task cannot start until then; a task
 that needs another carries that one's reason. Both methods are the page's alone, since no verb at a terminal asks them.
 An API key a choice on `/setup` needs is checked first: the page starts a job of `apikey.check`
 (`lib/claude_vm/control/job/apikey.py`, the page's method alone, its grant none of the store's secrets) with no
@@ -1530,6 +1532,31 @@ client's `request_id` in the chain's form, `signin:<job>:<n>`. A paste is held t
 the script and again by `signin.complete`, before anything reaches claude, which ends an attempt at the first code it
 refuses; a refused code leaves the attempt `failed` with claude's own words and Start a new sign-in offered
 (`tests/unit/test_control_runs.py`).
+
+Notifications (card L42) are `service/notices.py` over `service/push.py`. A run a device started that ends (each state
+`jobs.settle` closes it in) while `/setup`'s notifications are on and no page of that device's holds the run's stream is
+told to that device by one push, the store sealed or not: no secret of the key holder's is read. A run of the
+scheduler's (no device), a key's check (`apikey.check`), a revoked device or one with no subscription is told nothing,
+and a push says the words of its state (A run is done, failed, was cancelled, declined, lost) and opens the run's page,
+never a word of the run's: WebKit's declarative push, `{"web_push": 8030, "notification": {title, navigate, tag,
+lang}}`, which the iPhone shows with no worker's code (experiment X18). `push.py`, about 120 lines over `cryptography`,
+makes the one request: the message encrypted as RFC 8291 has it in RFC 8188's `aes128gcm` as one record, and signed by
+RFC 8292's VAPID, an ES256 token for the endpoint's origin, 12 hours long, its contact the controller's own URL, with a
+TTL of 12 hours, urgency high and one topic, so an undelivered push is replaced by the next;
+`tests/unit/test_control_push.py` holds it to those RFCs' own examples byte for byte and decrypts each request a
+stand-in push service records. The signing key is a credential of the service's unit, `agent-warehouse-push` by
+`ImportCredential=` (no separate unit for notifications), which `main.signing` reads from the unit's credentials folder;
+none, or one that is no P-256 private key, is said once and no push is made. The request leaves the controller by a send
+function alone, which is open point 17 (from the VM itself, or by a host's relay), not chosen here: until it is, the
+service runs with none, `setup.tasks` says notifications cannot start and `/setup` draws no form for them. Where both
+are given, a save of `/setup`'s notifications with Turn on chosen asks the system's permission in its tap, subscribes
+through the page's push manager (`window.pushManager`, WebKit's declarative one, or the worker's) with the controller's
+public key and sends the subscription with `push.subscribe` (the page's alone, admission `PAGE`), which keeps one
+subscription for the caller's device in place of the last, its endpoint an https URL of Apple's, Google's or Mozilla's
+push service with no port or user and its keys a P-256 point and a 16-octet secret, else `push.subscription`, audited
+either way; the answer is kept after it. A push the push service answers 404 or 410 takes the subscription out; any
+other failure is said on the service's standard error with its job. A run's page closes its stream as it is hidden and
+opens it again from its cursor as it is shown, so the stream a page holds is the service's word that the run is in view.
 
 The fleet-wide screens, `/settings`, `/hosts` and `/credentials`, are `page/fleetwide.py`, and All operations,
 `/operations`, is `page/operations.py`; each is served to a session's caller alone and asks the service through
@@ -1787,7 +1814,9 @@ value: the name where the store keeps it, a host's row alone (`token@`) where th
 else none, so that a value typed as a name is logged only where it is of a host's form after a host's row. The log is
 opened and checked before the store is touched, for these writes and a grant's put alike, and a line is noted for each
 entry as it is put (`keys.make`'s two keys each), so a write that cannot be logged is refused with nothing written, and
-one refused after an entry landed (`keys.make` whose agent takes no key) still names it. A job's
+one refused after an entry landed (`keys.make` whose agent takes no key) still names it. An agent's refused write is
+a line once a minute for its device and method at most (`api.SAID_EVERY`, `api.KEPT_MOST` kept), as the service audits
+it, so a loop of refusals cannot fill the log (review 587's L4); a person's device's is a line each time. A job's
 account may only redeem a grant, and only from the unit `grant.open` named, an instance of the job's template as the
 system manager names a socket's per-connection instance (which instance runs which job is the service's to say): the
 peer's control group, found by its pid as the connection is accepted in the `cgroup.procs` of each unit under the jobs

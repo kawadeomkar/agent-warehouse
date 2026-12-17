@@ -347,6 +347,7 @@ async def test_one_function_makes_and_joins_the_service_s_parts_on_one_store_and
     kinds = ["approval.approve", "approval.get", "approval.read", "health", "hello", "job.cancel", "job.follow"]
     kinds += ["scheduler.kick", "device.revoke", "enrol.link", "save.collected", "save.list", "setup.answer"]
     kinds += ["setup.tasks", "secret.replace", "enrol.signers", "saves.keep", "saves.kept", "saves.unkeep"]
+    kinds += ["push.subscribe"]
     kinds += [controller.UPDATE, controller.REBOOT, controller.ADD, controller.ENROL, controller.SET, controller.FIRST]
     kinds += [controls.DEVICES, controls.TRAIL, controls.RUNNING, controls.MACHINES, controls.REMOVE, controls.FREE]
     kinds += [*names.JOB_KINDS, status_read.SHOWN, "logs", "settings", "settings.set", "vault", "host"]
@@ -363,6 +364,7 @@ async def test_one_function_makes_and_joins_the_service_s_parts_on_one_store_and
     assert isinstance(made.jobs.starter, starter.Units) and made.jobs.audit == trail.job
     assert (made.page.name, made.page.api, made.page.jobs, made.page.holder) == (NAME, made.api, made.jobs, made.keys)
     assert made.scheduler.held
+    assert not made.notices.on and made.page.push_key is None and made.page.streams.watched == made.notices.shown
 
 
 class KeyHolder:
