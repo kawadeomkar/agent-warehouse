@@ -61,6 +61,7 @@ OUT_OF_FORM: Final = "The updater answered out of form."
 FINGERPRINT: Final = re.compile(r"SHA256:[A-Za-z0-9+/]{43}")
 ENDED: Final = "jump.ended"
 UNREAD: Final = "jump.unread"
+MISSED: Final = "jump.missed"
 
 Files = Mapping[str, tuple[str, ...]]
 Address = Callable[[str], object]
@@ -71,7 +72,11 @@ class Refused(ValueError):
 
 
 class Unwritten(Exception):
-    """The updater wrote no key file: its own words, or OUT_OF_FORM."""
+    """The updater wrote no key file, or not each: its own words, or OUT_OF_FORM, and the jump's sessions it ended."""
+
+    def __init__(self, said: str, ended: Ended | None = None) -> None:
+        super().__init__(said)
+        self.ended = ended or Ended(MappingProxyType({}), 0)
 
 
 class Left(NamedTuple):
@@ -85,15 +90,17 @@ class Left(NamedTuple):
 
 class Ended(NamedTuple):
     """What the updater ended at a rewrite that took an address from a key's jump line: the jump's sessions of each
-    such key, by its fingerprint, and how many sessions of the jump whose key it could not read."""
+    such key, by its fingerprint, how many sessions of the jump whose key it could not read, and how many of such a
+    key whose end failed."""
 
     sessions: Mapping[str, int]
     unread: int
+    missed: int = 0
 
 
 class Ending(NamedTuple):
     """An audit row of the jump's sessions ended: the device whose key they were (None where no device has it), ENDED,
-    and how many; or, the device None, UNREAD and how many sessions' keys were not read."""
+    and how many; or, the device None, UNREAD or MISSED and how many sessions' keys were not read or ends failed."""
 
     device: str | None
     outcome: str
@@ -247,16 +254,24 @@ def _forwards(lines: Iterable[str]) -> dict[str, frozenset[str]]:
     for line in lines:
         held = JUMP_LINE.fullmatch(line)
         if held is not None:
-            found[held["key"]] = frozenset(OPENED.findall(held["opened"]))
+            found.setdefault(held["key"], frozenset(OPENED.findall(held["opened"])))
     return found
+
+
+def _printed(key: str) -> str | None:
+    try:
+        return fingerprint(key)
+    except (ValueError, IndexError):
+        return None
 
 
 def lost(before: Iterable[str], after: Iterable[str]) -> frozenset[str]:
     """The fingerprints of the keys whose jump line in before forwards to an address their line in after does not, or
-    that after has no line for; a line of the jump's shape is read whole, its one form or not, and one of no such shape
-    as no line."""
+    that after has no line for; a key's first line of the jump's shape is read whole, its one form or not, as sshd
+    reads it, one of no such shape as no line, and a key that has no fingerprint as none."""
     was, now = _forwards(before), _forwards(after)
-    return frozenset(fingerprint(key) for key, opened in was.items() if not opened <= now.get(key, frozenset()))
+    taken = (_printed(key) for key, opened in was.items() if not opened <= now.get(key, frozenset()))
+    return frozenset(key for key in taken if key is not None)
 
 
 def text(lines: Sequence[str]) -> str:
@@ -266,8 +281,8 @@ def text(lines: Sequence[str]) -> str:
 
 async def written(files: Files, path: str = names.UPDATER_SOCKET, seconds: float = ASKED) -> Ended:
     """files given to the updater's request on its socket at path, which writes each file that differs as root, within
-    seconds: the jump's sessions it ended; Unwritten where it refuses or answers out of form (a line past ANSWER_MOST
-    too), OSError or TimeoutError where it cannot be asked."""
+    seconds: the jump's sessions it ended; Unwritten, with those, where it refuses or answers out of form (a line past
+    ANSWER_MOST too), OSError or TimeoutError where it cannot be asked."""
     import asyncio
 
     asked = {"request": REQUEST, "files": {each: list(lines) for each, lines in files.items()}}
@@ -286,16 +301,19 @@ async def written(files: Files, path: str = names.UPDATER_SOCKET, seconds: float
         said = json.loads(line)
     except ValueError:
         said = None
+    ended = _ended(said) if isinstance(said, dict) else Ended(MappingProxyType({}), 0)
     if isinstance(said, dict) and said.get("ok") is True:
-        return _ended(said.get("ended"), said.get("unread"))
+        return ended
     refusal = said.get("said") if isinstance(said, dict) and said.get("ok") is False else None
-    raise Unwritten(refusal if isinstance(refusal, str) else OUT_OF_FORM)
+    raise Unwritten(refusal if isinstance(refusal, str) else OUT_OF_FORM, ended)
 
 
-def _ended(sessions: object, unread: object) -> Ended:
+def _ended(said: dict[str, object]) -> Ended:
+    sessions, counts = said.get("ended"), [said.get("unread"), said.get("missed")]
     given = sessions.items() if isinstance(sessions, dict) else ()
     kept = {key: count for key, count in given if FINGERPRINT.fullmatch(key) and type(count) is int and count > 0}
-    return Ended(MappingProxyType(kept), unread if type(unread) is int and unread > 0 else 0)
+    unread, missed = (count if type(count) is int and count > 0 else 0 for count in counts)
+    return Ended(MappingProxyType(kept), unread, missed)
 
 
 def _owners(keys: Sequence[str], connection: sqlite3.Connection) -> dict[str, str]:
@@ -372,16 +390,22 @@ class Keyfiles:
         async with self._lock:
             made = files(await self.store.read(kept), self.address)
             stale = tuple(path for path, lines in made.files.items() if every or self.read(path) != text(lines))
-            ended = await self.send(made.files) if stale else None
+            try:
+                ended = await self.send(made.files) if stale else None
+            except Unwritten as unwritten:
+                await self._told(unwritten.ended)
+                raise
             for part in made.left:
                 await self.left(part)
-            if ended is not None and self.ended is not None:
-                await self._told(ended, self.ended)
+            await self._told(ended)
         return stale
 
-    async def _told(self, ended: Ended, told: Callable[[Ending], Awaitable[None]]) -> None:
+    async def _told(self, ended: Ended | None) -> None:
+        if ended is None or self.ended is None:
+            return
         owners = await self.store.read(functools.partial(_owners, tuple(ended.sessions))) if ended.sessions else {}
         for key, count in ended.sessions.items():
-            await told(Ending(owners.get(key), ENDED, count))
-        if ended.unread:
-            await told(Ending(None, UNREAD, ended.unread))
+            await self.ended(Ending(owners.get(key), ENDED, count))
+        for outcome, count in ((UNREAD, ended.unread), (MISSED, ended.missed)):
+            if count:
+                await self.ended(Ending(None, outcome, count))

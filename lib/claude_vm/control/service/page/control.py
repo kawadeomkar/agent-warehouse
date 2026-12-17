@@ -39,7 +39,7 @@ REVOKE_NOTE: Final = (
 )
 HELD_NOTE: Final = (
     "A machine taken from an editor is closed to it once its key file is rewritten: the editor's forwards through the"
-    " jump end with that rewrite, and it opens again those to the machines it still holds."
+    " jump end with that rewrite, those to the machines it still holds too, which it can open again."
 )
 PASSKEY_NOTE: Final = (
     "Removing a passkey stops it signing in, unlocking and approving; its device stays signed in: revoke the device to"
