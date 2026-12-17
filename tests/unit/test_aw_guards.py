@@ -792,7 +792,7 @@ def test_path_home_is_the_test_s_own_without_asking_for_home(aw_home) -> None:
 
 
 def test_an_engine_test_s_own_process_keeps_the_names_listed_alone(engine_guard, aw_home) -> None:
-    kit = {*aw_kit.home_variables(aw_home), "BROWSER", aw_kit.PYTEST_OWN}
+    kit = {*aw_kit.home_variables(aw_home), "BROWSER", "GIT_CONFIG_NOSYSTEM", aw_kit.PYTEST_OWN}
     assert [name for name in os.environ if name not in PASSED_ON | kit and not name.startswith("LC_")] == []
     assert os.environ["BROWSER"] == str(engine_guard.stand_ins / ".desktop" / "open")
 
@@ -1609,10 +1609,12 @@ def test_a_run_inherits_the_names_listed_and_the_home_s_alone(home, monkeypatch)
         "XDG_CACHE_HOME",
         "XDG_RUNTIME_DIR",
         "BROWSER",
+        "GIT_CONFIG_NOSYSTEM",
     }
     assert [name for name in env if name not in PASSED_ON | kit and not name.startswith("LC_")] == []
     assert env[paths.VARIABLE] == env["HOME"] == str(home)
-    assert all(Path(env[name]).is_relative_to(home) for name in kit - {"BROWSER", "XDG_RUNTIME_DIR"})
+    elsewhere = {"BROWSER", "XDG_RUNTIME_DIR", "GIT_CONFIG_NOSYSTEM"}
+    assert all(Path(env[name]).is_relative_to(home) for name in kit - elsewhere) and env["GIT_CONFIG_NOSYSTEM"] == "1"
     assert env["XDG_RUNTIME_DIR"] == str(aw_kit.runtime(home))
 
 
@@ -1635,6 +1637,33 @@ def test_a_stand_in_is_first_on_path_and_a_run_that_reached_it_fails_its_test(ho
 def _forget_the_calls(root: Path) -> None:
     for folder in (".desktop", ".refused"):
         (root / folder / "calls.log").unlink(missing_ok=True)
+
+
+def test_no_git_of_an_engine_test_s_reads_a_system_config_so_none_asks_this_computer_s_keychain(home, tmp_path) -> None:
+    """macOS's git names its login keychain's credential helper, osxkeychain, in a system config (Xcode's in a file
+    GIT_CONFIG_SYSTEM leaves read) and runs it for a credential it is handed: an engine test's own process and a run of
+    the kit's give git GIT_CONFIG_NOSYSTEM, as a stand-in machine's commands have it, checked before git runs. A system
+    config of the test's own naming a recording stand-in by its path is then never read."""
+    stand_in = harness._executable(tmp_path / "git-credential-osxkeychain", harness.DESKTOP_STAND_IN)
+    (tmp_path / "gitconfig").write_text(f"[credential]\n\thelper = {stand_in}\n")
+    handed = "protocol=https\nhost=github.com\nusername=x-access-token\npassword=made-up\n\n"
+    approve = ["git", "credential", "approve"]
+    for each in (dict(os.environ), environment(home)):
+        assert each.get("GIT_CONFIG_NOSYSTEM") == "1"
+        env = {**each, "GIT_CONFIG_SYSTEM": str(tmp_path / "gitconfig")}
+        done = subprocess.run(approve, input=handed, env=env, cwd=tmp_path, capture_output=True, text=True, check=False)
+        assert done.returncode == 0 and harness._text(tmp_path / "calls.log") == "", done.stderr
+
+
+CREDENTIAL = re.compile(r"credential\.\S*helper|credential (?:fill|approve|reject)|git-credential|x-access-token")
+
+
+def test_only_an_engine_test_hands_git_a_credential() -> None:
+    """A git handed a credential or a credential helper is an engine test's (conftest.ENGINE_FILES), which reads no
+    system config: no other test file names one."""
+    files = sorted((REPO / "tests" / "unit").glob("test_*.py"))
+    outside = [path for path in files if not path.name.startswith(ENGINE_FILES)]
+    assert [path.name for path in outside if CREDENTIAL.search(path.read_text())] == []
 
 
 @pytest.mark.parametrize("name", ["PATH", "HOME", "BROWSER", paths.VARIABLE, "XDG_CONFIG_HOME", "XDG_RUNTIME_DIR"])

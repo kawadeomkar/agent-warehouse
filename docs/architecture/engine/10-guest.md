@@ -1602,7 +1602,9 @@ with no terminal: in a session of its own (so `/dev/tty` fails at once), out of 
 keeper forked away from it, which the system then holds, carrying nothing of the stand-in's environment, as `sshd`'s
 process carries nothing of its caller's - a run's mark among it, which the run's end follows ([§16.8](8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run)) - starts the
 command, waits for it and hands its status back on a pipe), on pipes the stand-in holds, with that home, its `bin/`
-first on `PATH` and the test's own failing stand-ins next, and nothing else of the test's environment; its standard
+first on `PATH` and the test's own failing stand-ins next, `GIT_CONFIG_NOSYSTEM`, since a VM's git reads no system
+config of this computer's (its credential helper, macOS's login keychain), and nothing else of the test's environment;
+its standard
 input is copied to the command's whole, and the
 command's output and error to its own until both end, whatever ends its caller hands it: one it left nonblocking, or
 one socket for input and output, as an `rsync` hands its `-e` command, is waited on where it would block, as `ssh`
