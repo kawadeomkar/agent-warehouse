@@ -380,6 +380,22 @@ def _decoded(process: Any, said: tuple[bytes, bytes]) -> tuple[int, str, str]:
     return process.returncode, said[0].decode(errors="replace"), said[1].decode(errors="replace")
 
 
+CONTROLLED = re.compile(r"^Job [0-9a-f]{16} runs on the controller ", re.MULTILINE)
+
+
+class Controlled(Exception):
+    """A run asked of a controller, which said its job there (control/client/remote.py's DETACHED, CONTROLLED here)
+    and ended 0, a job no folder here holds: what it said, the call's result (L30a)."""
+
+    def __init__(self, out: str, err: str) -> None:
+        super().__init__(out)
+        self.out = out
+        self.err = err
+
+    def result(self, server: Any, tool: str) -> str:
+        return told(text_result(f"{server.head()} · {server.backend.said(tool)}", visible_text(self.out)), self.err)
+
+
 def _said_job(server: Any, rc: int, out: str) -> jobs.Job | None:
     """The job a starter said, its ID the first line of its output where it ended 0."""
     found = next((line for line in out.splitlines() if full("job_id", line)), None) if rc == 0 else None
@@ -486,6 +502,8 @@ async def _started(
                 stopped(said)
         raise
     job = _said_job(server, rc, out)
+    if job is None and rc == 0 and CONTROLLED.search(out):
+        raise Controlled(out, err)
     if job is None:
         raise ToolError(error_result(f"{server.head()} · {server.backend.said(tool)}: exit {rc}, no run", err + out))
     return job, err
@@ -721,7 +739,10 @@ def tools(server: Any) -> "list[Tool]":
         return cap_refusal(report, wanted, cap, host, under_way(records, named))
 
     async def run(tool: str, argv: list[str], wait_seconds: int | None, ctx: Context) -> str:
-        job, said = await started(server, tool, argv, ctx)
+        try:
+            job, said = await started(server, tool, argv, ctx)
+        except Controlled as controlled:
+            return controlled.result(server, tool)
         return await followed(server, ctx, job, said, wait_seconds)
 
     async def deploy(
@@ -758,7 +779,10 @@ def tools(server: Any) -> "list[Tool]":
             refusal = await capped(names, on, on or current_host(listed))
             if refusal:
                 raise ToolError(refusal)
-            job, said = await started(server, "deploy", argv, ctx)
+            try:
+                job, said = await started(server, "deploy", argv, ctx)
+            except Controlled as controlled:
+                return controlled.result(server, "deploy")
         return await followed(server, ctx, job, said, wait_seconds)
 
     async def login(

@@ -176,7 +176,7 @@ launcher.
 | &emsp;`<job>` | One job's log, by its ID as logs lists it; none lists the jobs, newest first [a job's ID: sixteen lower-case hex digits, e.g. 3f9a0c1e7b2d4a58], held to `[0-9a-f]{16}` |
 | `aw cancel [<job>]` | Stop a job by its ID, from any terminal, as Ctrl-C stops it at its own |
 | &emsp;`<job>` | The job to stop, by its ID as logs lists it; none stops the one job that runs [a job's ID: sixteen lower-case hex digits, e.g. 3f9a0c1e7b2d4a58], held to `[0-9a-f]{16}` |
-| `aw control [<word>]` | Make a control VM on the Proxmox host as its administrator; then unlock the controller after a reboot, add a device to it, or update or reboot it, each behind an approval |
+| `aw control [<word>]` | Make a control VM on the Proxmox host as its administrator; then unlock the controller after a reboot, add a device to it, or update or reboot it, each behind an approval, or read an approval asked for |
 | &emsp;`--address <address>` | The control VM's static address with its prefix's length, which cloud-init sets: no DHCP answer re-points it [an IP address and its prefix's length, joined by /, e.g. 192.0.2.20/24], held to `[0-9A-Fa-f.:]*(/[0-9]{1,3})?` |
 | &emsp;`--gateway <address>` | The control VM's gateway, an IP address [a host's name or an IP address: letters, digits, dots, colons and hyphens, e.g. 192.0.2.1], held to `[A-Za-z0-9.:-]*` |
 | &emsp;`--nameserver <address>` | The control VM's name server, an IP address: its gateway where not given [a host's name or an IP address: letters, digits, dots, colons and hyphens, e.g. 192.0.2.1], held to `[A-Za-z0-9.:-]*` |
@@ -186,6 +186,7 @@ launcher.
 | &emsp;`--join` | On a new computer with the fleet's folder copied: read a computer's single-use link at the terminal, join the controller by it and make this computer's client folder; its passkey comes next |
 | &emsp;`--update <version>` | Update the controller to that release, once a person approves it [a release as its tag names it: three numbers of 1 to 9 digits joined by dots, with or without a v before them, e.g. v3.0.0], held to `(v?[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}(-[0-9a-z]+(\.[0-9a-z]+)*)?)?` |
 | &emsp;`--reboot` | Reboot the controller, once a person approves it |
+| &emsp;`--approval <approval>` | Read an approval this device asked for, by its ID: whether it waits, and its job once approved [an approval's ID: thirty-two lower-case hex digits, e.g. 3f9a0c1e7b2d4a583f9a0c1e7b2d4a58], held to `[0-9a-f]{32}` |
 | &emsp;`<word>` | unlock: the controller's passphrase, typed hidden here, to its key holder after a reboot [unlock], held to `(unlock)?` |
 | `aw mcp` | Let Claude Code sessions in any project run these commands, through an MCP server |
 | &emsp;`--any-branch` | In a checkout, let the server run it on any branch, or with tracked changes; without it, main with no tracked change only; the installed program always runs its own release |

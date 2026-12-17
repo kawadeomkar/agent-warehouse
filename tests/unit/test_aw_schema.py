@@ -198,6 +198,11 @@ CASES: dict[str, tuple[list[str], list[str]]] = {
         ["0123456789abcdef", "9f3c2a1b7d4e6f80"],
         ["0123456789ABCDEF", "0123456789abcde", "0123456789abcdef0", "../0123456789abc", ""],
     ),
+    # This file's own: no recipe takes an approval's ID.
+    "approval_id": (
+        ["0123456789abcdef0123456789abcdef"],
+        ["0123456789ABCDEF0123456789ABCDEF", "0123456789abcdef", "0123456789abcdef0123456789abcdef0", ""],
+    ),
     # test_code_passes_an_editor_as_its_own_json_extra_var;
     # test_code_refuses_an_editor_it_cannot_open_before_the_playbook.
     "editor": (["vscode", "zed", ""], ["emacs", "VSCode", "vscode,zed", '"}', "$(x)", "-e"]),
@@ -460,6 +465,7 @@ NEAR_MISSES: dict[str, dict[str, str]] = {
     "session": {"0a608ad8-1b2c-4d3e-8f90-123456789abc": "0A608AD8-1B2C-4D3E-8F90-123456789ABC"},
     "setting_name": {"vm_cores": "vm-cores"},
     "job_id": {"3f9a0c1e7b2d4a58": "3f9a0c1e7b2d4a5"},
+    "approval_id": {"3f9a0c1e7b2d4a583f9a0c1e7b2d4a58": "3f9a0c1e7b2d4a583f9a0c1e7b2d4a5"},
     "editor": {"zed": "Zed"},
     "verb": {"deploy": "Deploy"},
     "text": {"two words": "two\nlines"},
