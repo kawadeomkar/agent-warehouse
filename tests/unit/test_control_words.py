@@ -108,7 +108,9 @@ def test_the_words_literals_are_the_key_holder_s_and_the_service_s() -> None:
     assert control.KEYED < set(acts.KINDS) and set(control.WHERE) == set(acts.KINDS) - control.KEYED
     assert (control.BY_UPDATER, control.UNANSWERED) == (acts.REFUSED, acts.UNANSWERED)
     assert (
-        control.UNLOADED in keys_service.ERRORS and passkeys.LINK_LIFE == 600 and "within ten minutes" in control.LINK
+        control.UNLOADED in keys_service.ERRORS
+        and passkeys.LINK_LIFE == 600
+        and all("within ten minutes" in said for said in control.WHERE.values())
     )
     assert control.NAME.pattern == "[a-z0-9]{1,40}"
     assert (control.READ, control.APPROVAL, control.APPROVED) == (
@@ -504,10 +506,10 @@ def test_a_passkey_s_or_a_computer_s_link_is_said_and_nothing_is_written(tmp_pat
     passkey = _ask(controller, {"add_device": "passkey"}, _added("passkey"))
     computer = _ask(controller, {"add_device": "computer"}, _added("computer"))
     assert passkey[0] == computer[0] == EXITS["done"] and sorted(controller.folder.iterdir()) == before
-    where = control.WHERE["passkey"].format(device="laptop1", code="ACD EFG")
-    assert passkey[1] == control.LINK.format(where=where, link=LINK) + "\n"
+    assert passkey[1] == control.WHERE["passkey"].format(device="laptop1", code="ACD EFG", link=LINK) + "\n"
     assert "in this computer's browser (its tailnet node)" in passkey[1] and "approves for laptop1" in passkey[1]
-    assert DEVICE in computer[1] and "on the controller's page, /control, in this computer's browser" in computer[1]
+    assert DEVICE in computer[1] and "on the controller's page, /control, in this computer's own browser" in computer[1]
+    assert LINK not in computer[1] and LINK.rpartition("#")[2] in computer[1]
 
 
 def test_a_client_hands_control_to_its_words(tmp_path: Path) -> None:

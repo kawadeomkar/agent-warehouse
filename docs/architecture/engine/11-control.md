@@ -430,8 +430,9 @@ words (`controller.refused`, said so at the client), an updater never reached (`
 answer was lost after the request was sent (`controller.unanswered`); an update restarts the service before it answers,
 so the client opens its connection again, for up to 300 s, and holds the run to the release `hello` then says: another
 release says the update did not take or its updater still waits, the journal saying which. `device.add` takes a kind
-(`passkey`, `computer`, `agent`, `editor`); a passkey's is refused unasked where the asking computer has no tailnet
-node, since its link opens from that node alone. It names the device (the asking computer's own for a passkey, else the
+(`passkey`, `computer`, `agent`, `editor`); a passkey's and a computer's are refused unasked (`enrolment.node`) where
+the asking computer has no tailnet node, since the one opens and the other is pasted on the page from that node alone
+(a computer enrolled by `device.enrol` has none until L35c). It names the device (the asking computer's own for a passkey, else the
 kind and eight hex digits, of both the client's and the key files' forms) and answers a single-use link, `https://<the
 control VM's name>/enrol#<token>`, of 128 bits, with a comparison code, good for ten minutes and five tries: a row of
 `enrolments`, the one table of the page's first-passkey link (L35), whose page reads and spends a passkey's rows alone,
@@ -445,9 +446,9 @@ enrolled and the answer says so (`enrolment.unwritten`), and a push that fails g
 saying the key holder is not yet told (`pushed`). A passkey's link is said, with its code, to open in this computer's
 browser, from its own tailnet node (the passkey it makes may be a phone's, through the browser), and a computer's on
 that computer: a passkey's enrolment is the controller's page's (L35), and `device.enrol` refuses its token, counting no
-try; a computer's link, the terminal's or one the page made, is pasted on the controller's page, `/control`, in the
-asking computer's own browser, beside the new computer's SSH public key (L35a, below), and the bridge refuses it
-(`enrolment.passkey`), counting a try; the terminal says so. An agent's and an editor's key is made at the
+try; a computer's token, which the terminal prints alone, never as a link, or one the page made, is pasted on the
+controller's page, `/control`, in the asking computer's own browser, beside the new computer's SSH public key (L35a,
+below), and the bridge refuses it (`enrolment.passkey`), counting a try. An agent's and an editor's key is made at the
 client (ed25519, by `cryptography`) and enrolled by the link at once: an agent's in a state folder of its own,
 `controller/agents/<device>/`, of the client's three files, which `client/state.py` reads; the editor's as
 `controller/editor_key`. The client holds the answer to the kind asked and the device's name to both forms before it
@@ -1098,9 +1099,12 @@ The controller's page, `/control`, is `page/control.py` over one template, serve
 screens are, and read as that caller through `Api.dispatch`: the health record, and three reads of the page's own in
 `lib/claude_vm/control/service/controls.py`, each a method of admission's `PAGE` alone: `device.list` (the devices not
 revoked with each editor's machines, the session's own named, and the passkeys not removed with when each last signed
-in, unlocked or approved), `audit.list` (the newest 50 rows of the sign-ins, unlocks, enrolments, revokes, approvals and
-the controller's acts, the count of those refused in the last day, and, apart, the counts of the guard's refusals and
-of the key files' parts left out in the last day, each drawn as one line) and `job.list` (the jobs open now). A read that fails is said and
+in or approved), `audit.list` (the newest 50 rows of the sign-ins, unlocks, enrolments, revokes, approvals and the
+controller's acts, an ask of a method not admitted left out; the count of those refused in the last day, a revoke, an
+enrolment or an editor's machines whose key file was not written counted done, not refused; and, apart, the day's
+audited refusals of the guard, the day's asks not admitted by device, and the parts of the key files left out now, as
+L8's writer would make them, each drawn as one line) and `job.list` (the jobs open now). An agent's ask of a method
+not admitted is audited once a minute for each device and method at most, 1024 kept, as the guard's refusals are. A read that fails is said and
 its part drawn empty; the rest of the page is drawn. Every act it offers is posted to `/call` and runs only behind a
 passkey's approval, as the page's module drives it: it asks with a fresh `request_id`, takes `approval.required`'s
 approval through `approval.get` and the passkey to `approval.approve`, and asks again with the same `request_id` where

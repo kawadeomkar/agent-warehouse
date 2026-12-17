@@ -403,7 +403,7 @@ def parts(
         raise Refused(f"No grant is given for {', '.join(ungranted)}, which an operation starts.")
     writer = keyfiles.Keyfiles(opened, send or keyfiles.written, read.address, functools.partial(_left, trail))
     acting = controller.Controller(opened, approving, trail.job, writer, keys.push, name, fault=_fault("key holder"))
-    page_calls = controls.Controls(opened, approving, trail.act, writer)
+    page_calls = controls.Controls(opened, approving, trail.act, writer, read.address)
     operations = (
         made.follower(),
         made.canceller(cancel),

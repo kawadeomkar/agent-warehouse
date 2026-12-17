@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import sqlite3
 from collections.abc import AsyncIterator, Mapping, MutableMapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -39,7 +40,6 @@ from claude_vm.control.service import (
     health,
     jobs,
     keyfiles,
-    main,
     passkeys,
     store,
 )
@@ -72,6 +72,24 @@ STATE = (
     "SELECT digest, device FROM sessions ORDER BY digest",
 )
 SERVICE = api.Caller(frozenset(), None, Role.SERVICE)
+AGENT = api.Caller(frozenset(), 1000, Role.BRIDGE, "agent1", agent=True)
+DESK = api.Caller(frozenset({controller.ADD}), 1000, Role.BRIDGE, "desk1")
+
+
+def _agent(connection: sqlite3.Connection) -> None:
+    connection.execute(
+        "INSERT INTO devices (name, kind, public_key, fingerprint, added_at) "
+        "VALUES ('agent1', 'agent', ?, 'SHA256:a', 0)",
+        (_key(12),),
+    )
+
+
+def _desk(connection: sqlite3.Connection) -> None:
+    connection.execute(
+        "INSERT INTO devices (name, kind, public_key, fingerprint, added_at) "
+        "VALUES ('desk1', 'computer', ?, 'SHA256:d', 0)",
+        (_key(13),),
+    )
 
 
 @dataclass
@@ -121,7 +139,7 @@ async def _control(tmp_path: Path) -> AsyncIterator[tuple[Page, More]]:
         )
         writer = keyfiles.Keyfiles(opened, send, ADDRESSES.get, left)
         acting = controller.Controller(opened, approving, trail.job, writer, nothing, RP, updater, lambda: clock[0])
-        calls = controls.Controls(opened, approving, trail.act, writer, lambda: clock[0])
+        calls = controls.Controls(opened, approving, trail.act, writer, ADDRESSES.get, lambda: clock[0])
         operations = (
             work.follower(),
             api.Operation(health.HEALTH, None, record),
@@ -176,11 +194,18 @@ async def test_the_page_draws_health_devices_passkeys_trail_and_jobs_and_says_bo
         await page.enrol(Soft())
         refused = (await page.get("/control", STRANGER)).status_code
         assert more.trail is not None
+        await page.store.write(_agent)
+        asked, ticks = api.Request(passkeys.REVOKE, {"device": "laptop1", "request_id": "x1"}), [0.0]
+        page.api.clock = lambda: ticks[0]
         page.clock[0] = NOW - 2 * controls.DAY
         await more.trail.act(SERVICE, passkeys.SIGNIN, "signin.none")
-        page.clock[0] = NOW
+        await more.trail.act(SERVICE, guard.GUARDED, guard.STRANGER, "node:nOLD")
+        await page.api.dispatch(asked, AGENT)
+        page.clock[0], ticks[0] = NOW, api.SAID_EVERY + 1
+        for _ in range(3):
+            await page.api.dispatch(asked, AGENT)
         await more.trail.act(SERVICE, passkeys.SIGNIN, approvals.COUNTER)
-        await more.trail.act(SERVICE, keyfiles.REQUEST, controls.LEFT, "editor1")
+        await more.trail.act(SERVICE, passkeys.REVOKE, passkeys.UNWRITTEN, "laptop1")
         await page.post(f"/call/{controller.REBOOT}", {"request_id": "r0"})
         await page.store.write(
             lambda connection: connection.execute(
@@ -206,17 +231,19 @@ async def test_the_page_draws_health_devices_passkeys_trail_and_jobs_and_says_bo
         "<b>Passkey enrolled</b><span>passkey 00010203, by phone1</span>",
         "<b>A sign-in refused</b><span>counter.not_rising</span>",
         "<b>A restart asked, waiting for a passkey</b><span>by phone1</span>",
-        "Requests refused by the page&#39;s guard in the last day: 1, the last",
-        "Parts left out of the key files in the last day: 1;",
+        "<b>Device revoked; its key file not yet written</b><span>laptop1</span>",
+        "Refusals by the page&#39;s guard in the last day, one a minute for each reason and node at most: 1, the last",
+        "an agent&#39;s one a minute for each method at most: agent1 1",
         "1 refused in the last day",
         "<b>deploy</b><span>started by phone1",
+        '<form class="row" id="enrol" method="post">',
         'name="link"',
         f'data-wait="{control.RESTART_WAIT}"',
         *(note.replace("'", "&#39;") for note in (control.REVOKE_NOTE, control.HELD_NOTE, control.PASSKEY_NOTE)),
         control.APPROVE_NOTE,
     ):
         assert said in text, said
-    assert "Left out" not in text and "nSTRANGER" not in text
+    assert "Parts left out" not in text and "nSTRANGER" not in text and "method.not_admitted" not in text
     acts = {"controller.reboot", "device.revoke", "device.machines", "passkey.remove", "device.add"}
     assert {method for method in acts if f'data-method="{method}"' in text} == acts
     assert acts <= admission.PAGE.own
@@ -262,9 +289,14 @@ async def test_each_act_runs_through_call_only_behind_its_approval(tmp_path: Pat
 @pytest.mark.anyio
 async def test_a_computer_s_link_from_the_terminal_is_enrolled_on_that_computer_s_own_page(tmp_path: Path) -> None:
     terminal = api.Caller(frozenset({controller.ADD}), 1000, Role.BRIDGE, "laptop1")
-    async with _control(tmp_path) as (page, _):
+    async with _control(tmp_path) as (page, more):
         phone = Soft()
         await page.enrol(phone)
+        await page.store.write(_desk)
+        before = await _state(page, more)
+        nodeless = await page.api.dispatch(api.Request(controller.ADD, {"kind": "computer", "request_id": "t0"}), DESK)
+        unchanged = await _state(page, more) == before
+        pending = await page.rows("SELECT count(*) FROM approvals")
         ask = api.Request(controller.ADD, {"kind": "computer", "request_id": "t1"})
         asked: Any = await page.api.dispatch(ask, terminal)
         await page.post(f"/call/{approvals.APPROVE}", await _signed(page, phone, asked["error"]["data"]["approval"]))
@@ -275,6 +307,7 @@ async def test_a_computer_s_link_from_the_terminal_is_enrolled_on_that_computer_
         page.cookies[LAPTOP] = laptop or ""
         enrolled = (await page.post(f"/call/{controller.ENROL}", given, LAPTOP)).json()
         new = await page.rows("SELECT kind, public_key FROM devices WHERE name = ?", minted["device"])
+    assert _code(nodeless) == controller.NODELESS and unchanged and pending == [(0,)]
     assert _code(other) == controller.OTHER
     assert enrolled["result"]["device"] == minted["device"] and new == [("computer", NEW_KEY)]
 
@@ -321,6 +354,7 @@ async def test_an_editor_given_a_machine_gets_its_jump_line_and_none_without_one
     listed_laptop = next(one for one in listed["devices"] if one["name"] == "laptop1")
     assert editor["machines"] == ["alpha", "beta", "ghost"] and "machines" not in listed_laptop
     assert "Editor · may open alpha, beta, ghost" in shown and 'name="machines" value="alpha,beta,ghost"' in shown
+    assert "Parts left out of the key files now: 1;" in shown
     assert taken["result"]["machines"] == [] and none == ()
     assert _code(computer) == "machines.device"
     assert _code(bad) == "device.machines.machines:value"
@@ -378,7 +412,7 @@ def test_the_trail_says_each_act_in_words_and_counts_the_day_s_refusals_and_a_pa
     ]
     said = [control.entry({**row, "at": NOW - 60}, NOW) for row, _, _, _ in rows]
     assert [(one.title, one.words, one.failed) for one in said] == [row[1:] for row in rows]
-    counts = {"refused": 7, "guarded": 0, "guarded_at": None, "left": 2}
+    counts = {"refused": 7, "guarded": 0, "guarded_at": None, "left": 2, "unadmitted": [{"device": None, "count": 3}]}
     trail = {"result": {"entries": [{**row, "at": NOW - 60} for row, _, _, _ in rows], **counts}}
     sealed = {**RECORD, "sealed": True, "restart_pending": False, "restart": ["aw-service"], "disk_free": 1 << 30}
     drawn = control.control(
@@ -386,8 +420,9 @@ def test_the_trail_says_each_act_in_words_and_counts_the_day_s_refusals_and_a_pa
         {health.HEALTH: {"result": sealed}, controls.TRAIL: trail, controls.DEVICES: {"error": {"message": "gone"}}},
         NOW,
     )
-    assert drawn.failed == 7 and len(drawn.trail) == 5 and drawn.summary == (control.LEFT_SAID.format(count=2),)
-    assert controls.LEFT == main.LEFT
+    unadmitted = control.UNADMITTED_SAID.format(counts="no device 3")
+    assert drawn.failed == 7 and len(drawn.trail) == 5
+    assert drawn.summary == (unadmitted, control.LEFT_SAID.format(count=2))
     assert drawn.health.warnings == (control.LOCKED, "Waiting for a restart: aw-service.", control.DISK)
     assert drawn.health.sealed and drawn.health.pill == "warn"
     assert drawn.notices == (

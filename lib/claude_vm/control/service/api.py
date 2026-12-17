@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from collections.abc import Awaitable, Callable, Coroutine, Mapping
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Final
@@ -28,6 +29,9 @@ EXTENSIONS: Final[tuple[str, ...]] = ("job.cancel",)
 JSONRPC: Final = "2.0"
 HELLO: Final = "hello"
 ATTACH: Final = "bridge.attach"
+NOT_ADMITTED: Final = "method.not_admitted"
+SAID_EVERY: Final = 60.0
+KEPT_MOST: Final = 1024
 
 PARSE: Final = -32700
 INVALID: Final = -32600
@@ -209,8 +213,9 @@ class Operation:
 
 class Api:
     """The registry of operations, hello among them, and the table of errors made from it; audit is given each refusal
-    of admission, the caller, the method and the code. Raises ValueError for a method out of its form, given twice or
-    bridge.attach, a verb the table has not got, or a refusal of a code in the table or of a class but live state's."""
+    of admission, an agent's at most once a minute for its device and method by clock. Raises ValueError for a method
+    out of its form, given twice or bridge.attach, a verb the table has not got, or a refusal of a code in the table or
+    of a class but live state's."""
 
     def __init__(
         self,
@@ -222,6 +227,8 @@ class Api:
         self.release = release
         self.fault = fault
         self.audit = audit
+        self.clock: Callable[[], float] = time.monotonic
+        self._said: dict[tuple[str | None, str], float] = {}
         self.operations: dict[str, Operation] = {}
         self.errors: dict[str, Error] = dict(ERRORS)
         for operation in (Operation(HELLO, None, self._hello), *operations):
@@ -282,9 +289,17 @@ class Api:
         return {"error": self.error("internal")}
 
     async def not_admitted(self, caller: Caller, method: str) -> None:
-        """A refusal of admission's, method.not_admitted, given to audit."""
-        if self.audit is not None:
-            await self.audit(caller, method, "method.not_admitted")
+        """A refusal of admission's, method.not_admitted, given to audit: an agent's once a minute for its device and
+        method, at most KEPT_MOST kept, so its asks cannot fill the page's trail."""
+        if self.audit is None:
+            return
+        if caller.agent:
+            now = self.clock()
+            self._said = {key: at for key, at in self._said.items() if now - at < SAID_EVERY}
+            if (caller.device, method) in self._said or len(self._said) >= KEPT_MOST:
+                return
+            self._said[caller.device, method] = now
+        await self.audit(caller, method, NOT_ADMITTED)
 
     async def answer(self, line: bytes, caller: Caller) -> bytes | None:
         """The line that answers one line read off the socket: its reply, with the request's ID where it has one of
