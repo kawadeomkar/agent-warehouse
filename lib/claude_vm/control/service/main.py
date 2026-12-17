@@ -386,7 +386,7 @@ def parts(
 
     scheduler = schedule.Scheduler(opened, keys.sealed, fault=_fault("schedule"))
     record = health.Health(opened, scheduler, keys.sealed, release, _no_backup)
-    held = signins.Signins(opened, made, trail.job, read.machines, fault=_fault("signins"))
+    held = signins.Signins(opened, made, trail.job, read.machines, fault=_fault("signins"), changing=approving)
     listed = attention.Attention(
         opened, status_read.Documents(folder), keys.sealed, said=functools.partial(_said, made)
     )

@@ -74,7 +74,8 @@ The page holds no method of no verb but `hello`, `health`, `approval.get`, `appr
 stream's, below) and `job.cancel`, and the bridge's
 computers and agents `hello`, `health`, `job.follow`, `job.cancel` and `approval.read`, a read of the device's own
 approval, so that no device of the bridge's, an agent least of all, ever gives an approval; a computer's alone also asks
-the controller's own acts, `controller.update`, `controller.reboot`, `device.add` and `device.enrol` (below): one
+the controller's own acts, `controller.update`, `controller.reboot`, `device.add`, `device.enrol` and `device.set`
+(below): one
 that a person sends is put into their sets by the card that adds it, and a job's, root's and an enrolment's never are.
 Each refusal of admission is answered `method.not_admitted` and given to the API's audit. A revoke marks the device,
 closes its open connections, a connection being its device's from before its attach reads the store (an attach whose
@@ -173,11 +174,25 @@ naming the device that asked; `hello` lists it among the extensions, so a client
 list. A device of kind `agent` gives no argument its tool refuses (`--push`, `--adopt`, `--set`, `-v` and every other
 of `words.py`'s refusals, `api.refused_to_agents`), whatever the opt-in says: the one dispatch refuses it with
 `<method>.<argument>:agent` before any handler runs, the MCP's gate held again at the API
-(`tests/unit/test_control_api.py`). The cap on the VMs agents make, `agents_vm_cap` (0 for none), is held at admission,
+(`tests/unit/test_control_api.py`). Every refusal of an agent's request is a row of the audit trail: the dispatch
+writes it for a method there is none of (under `method`, never the name the agent sent, so an agent's asks are never
+rows of the page's own operations), an argument refused at the decode and a handler's refusal, but not for one its
+handler wrote in the refusing transaction (`api.Audited`), so none is written twice; and once a minute for a device and
+method, at most 1024 kept, so its asks cannot fill the trail. The cap on the VMs agents make, `agents_vm_cap` (0 for
+none), is held at admission,
 in the transaction that writes the job, from the job rows, which record the device that asked: a `deploy` a device of
 kind `agent` asks that names a VM the fleet does not hold records those names on its row (`creates`), and is refused
 `agents.cap`, audited and with nothing started, where they and the names agents' rows record that the fleet still
-holds, or whose job is open, are more than the setting: every host's VMs together, the fleet's cap. A listed create is
+holds, or whose job is open, are more than the setting: every host's VMs together, the fleet's cap. A name is
+compared exactly, as a run finds and makes a VM (`Web` beside `web` is a VM of its own): only the approvals list folds
+case, `-` and `_`, where the fold makes more wait for a person. An ended create, whatever it ended in (a cancelled,
+failed or lost run leaves its clone to land after it), counts until a destroy that names it has succeeded after it,
+whatever the listing says: the listing is read outside the transaction that judges it, so a read older than another
+ask's may lack a VM that is there, and none passes the cap while the listing lags the job's end (X30); a person's VM
+made later under that name is never the agents'. A name made that never landed counts until L30c frees it. A name the
+listing still holds past a destroy of it that succeeded is a create all the same until a job of a creating verb,
+anyone's, has succeeded after that destroy naming it (`jobs._stale`), so a person's VM made again is a configure. A
+listed create is
 held to it at the ask too, so none past it is put to a person, and again at its approval, which does not lift it; a
 person's own create is not counted, and a configure of a VM the fleet holds, a dry run and a repeat of an admitted
 request are not creates. A `deploy` of an agent's that may create (no `check`, `only` none or `provision`) and names no
@@ -265,8 +280,10 @@ and each operation names its MCP tool at the API (`settings`, `settings_set`; `O
 that tool's refusals alone. A caller whose device no row holds unrevoked (revoked in flight) is refused
 `method.not_admitted` there. Each change (outcome `set` or `reset`, naming the approval it spent where it waited for
 one) and each refusal of `settings.set`'s own is an audit row in the transaction that checks or writes it, naming the
-setting, never its value; the API's own refusals before it (a verb's rule, a pattern, a missing `request_id`) are not
-audited, as for every operation. It is an act of the list's (`Approvals.act` with the verb `settings`, the reason `setting`, run at the asker's repeat) only where the list names the change: a setting of
+setting, never its value, and raised `api.Audited`, so the dispatch writes it no second row; the API's own refusals
+before it (a verb's rule, a pattern, a missing `request_id`) are audited only for an agent, as for every operation. It
+is an act of the list's (`Approvals.act` with the verb `settings`, the reason `setting`, run at the asker's repeat)
+only where the list names the change, or an agent's device at `every_change` asks it (the reason `change`): a setting of
 `approvals.LISTED`, or a role's option passed through (`listed_setting`), changed or reset, or one that widens
 repositories under the opt-in; any other runs at once. `LISTED` is every name `control/job/verbs.py`'s `DEPLOY_REFUSED`
 leaves to the fleet's settings (the repositories' and the GitHub App's widening names aside, which the opt-in lists),
@@ -447,15 +464,19 @@ words (`controller.refused`, said so at the client), an updater never reached (`
 answer was lost after the request was sent (`controller.unanswered`); an update restarts the service before it answers,
 so the client opens its connection again, for up to 300 s, and holds the run to the release `hello` then says: another
 release says the update did not take or its updater still waits, the journal saying which. `device.add` takes a kind
-(`passkey`, `computer`, `agent`, `editor`); a passkey's and a computer's are refused unasked (`enrolment.node`) where
-the asking computer has no tailnet node, since the one opens and the other is pasted on the page from that node alone
-(a computer enrolled by `device.enrol` has none until L35c). It names the device (the asking computer's own for a passkey, else the
+(`passkey`, `computer`, `agent`, `editor`) and, for an agent's alone (`enrolment.approve`), its `approve`,
+`every_change` or `destructive_only`, the default, kept on the link's row and written on the device's, so the passkey
+that approves the device added signs which it is; a passkey's and a computer's are refused unasked (`enrolment.node`)
+where the asking computer has no tailnet node, since the one opens and the other is pasted on the page from that node
+alone (a computer enrolled by `device.enrol` has none until L35c). It names the device (the asking computer's own for a passkey, else the
 kind and eight hex digits, of both the client's and the key files' forms) and answers a single-use link, `https://<the
 control VM's name>/enrol#<token>`, of 128 bits, with a comparison code, good for ten minutes and five tries: a row of
 `enrolments`, the one table of the page's first-passkey link (L35), whose page reads and spends a passkey's rows alone,
 keeping the token's SHA-256 alone, the device it is bound to (the passkey's own, or the computer that asked, which alone
 may spend a keyed link), the code, the tries, when it was made and when it ends, and of this card's the `kind` and, for
-a device still to make, its `name`; a row past its time or its tries is deleted, and a link spent is deleted.
+a device still to make, its `name` and `approve`; a row past its time or its tries is deleted, and a link spent is
+deleted. `device.set` changes an agent's device's `approve`, an act on the list run at its approval (`approval`), so a
+person's passkey alone changes it, and refused `device.not_agent` there for any device but an agent's not revoked.
 `device.enrol` takes that token and an SSH public key held to the key files' form (a key of another device refused, a
 try counted): it writes the device's row, has L8's writer rewrite both key files from the store and pushes the devices
 to the key holder, so the key reaches `sshd` only once the device is enrolled; where the writer fails the device stays
@@ -816,7 +837,8 @@ mint; until then it refuses before anything is read, the key holder included.
 
 The audit trail is `lib/claude_vm/control/service/audit.py`. Every act the service admits or refuses, from the API or
 from the page, is one row of the store's `audit` table, written in the act's own transaction: a job admitted, refused or
-ended through the jobs' hook, a refusal of admission's in a transaction of its own through the API's. A row holds its
+ended through the jobs' hook, a refusal of admission's, and one of an agent's request no handler wrote, in a
+transaction of its own through the API's. A row holds its
 sequence, its time, the asking device's row, the peer's account (the service's own for its own acts and the page's, a
 peer's uid where its account has no role), the method, what it acted on, the job, the approval, the outcome (admitted, a
 refusal's code, or the state the job ended in) and a detail of the service's own words: never a secret a request
@@ -914,11 +936,17 @@ calls at once share one answer, and a failure is kept as none for as long), so t
 updater's root work more often (reviews 465 and 467, card L18c; `tests/unit/test_control_schedule.py`).
 
 Approvals are `lib/claude_vm/control/service/approvals.py`. A request on the list waits for a person's approval, whoever
-asked: an agent asks exactly where the page or a terminal does, and can never give one. The list keys on the verb and
-its arguments: a destroy, a change to the whole fleet with no names (`deploy --only configure` or `--tags` with no
-name), the start of a stopped VM (`--start`), and, while the GitHub App opt-in is on, a change to the repositories a
-machine's token reaches: `deploy --repos` naming a machine the fleet holds, `-` and `_` alike as a run takes a name (a
-first list, for a machine it does not hold yet, is no change), or naming none, which reaches the default VM, whichever
+asked: an agent asks exactly where the page or a terminal does, and can never give one. An agent's device at
+`every_change` (its `approve`, given at its enrolment or by `device.set`, both behind a passkey) waits for one on each
+change it asks besides, the reason `change`: a request of a verb whose run is a job (`Verb.changes`) that is no dry
+run, a create and a configure of named VMs among them, a setting changed or reset (`settings.set`, an act whose list
+names no reason, taken the reason `change`), and a sign-in's start (`signin.start`, held as an act, its
+asker's repeat running it once approved, and a repeat of a start that ran answered as anyone's is); one at
+`destructive_only`, the default, waits on the list alone. The list keys on the verb and its arguments: a destroy, a
+change to the whole fleet with no names (`deploy --only configure` or `--tags` with no name), the start of a stopped VM
+(`--start`), and, while the GitHub App opt-in is on, a change to the repositories a machine's token reaches: `deploy
+--repos` naming a machine the fleet holds, `-`, `_` and case alike, wider than a run takes a name (a first list, for a
+machine it does not hold yet, is no change), or naming none, which reaches the default VM, whichever
 the fleet's `vm_default_name` or the request's own `--set` names, and is refused `approval.unnamed_list` at the ask,
 since no approval is made that names none; `deploy --push on` (the reason `push`), for any machine, held or not, since
 push is never a machine's default and every grant of it is the owner's, refused `approval.unnamed_list` naming none as a

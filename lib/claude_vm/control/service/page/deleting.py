@@ -67,6 +67,8 @@ ACTED: Final = {
     controller.ADD: "Add a device of kind {kind}?",
     controller.UPDATE: "Update the controller to {version}?",
     controller.REBOOT: "Reboot the controller?",
+    controller.SET: "Set {device} to wait for a person on {approve}?",
+    names.START_SIGNIN: "Start a sign-in on {machine}?",
     settings.SET: "Change the setting {name}?",
     controls.REMOVE: "Remove a passkey?",
     controls.MACHINES: "Set the machines {device} holds?",

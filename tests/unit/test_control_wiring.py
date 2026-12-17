@@ -105,6 +105,7 @@ OPERATIONS = sorted(
         controller.REBOOT,
         controller.ADD,
         controller.ENROL,
+        controller.SET,
         controls.DEVICES,
         controls.TRAIL,
         controls.RUNNING,

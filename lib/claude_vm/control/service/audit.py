@@ -245,7 +245,8 @@ class Trail:
             self._loop.call_soon_threadsafe(self._kick)
 
     async def refused(self, caller: Caller, method: str, code: str) -> None:
-        """The API's Audit: a refusal of admission's, its row in a transaction of its own, then its copy sent."""
+        """The API's Audit: a refusal of admission's, or of an agent's request that its handler wrote no row of, its
+        row in a transaction of its own, then its copy sent."""
         await self.act(caller, method, code)
 
     async def act(self, caller: Caller, method: str, outcome: str, subject: str | None = None) -> None:

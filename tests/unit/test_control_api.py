@@ -23,6 +23,9 @@ from pathlib import Path
 
 import pytest
 
+from claude_vm.control import names
+from claude_vm.control.job import verbs
+from claude_vm.control.names import Role
 from claude_vm.control.service import api
 from claude_vm.schema import patterns
 from claude_vm.schema.words import VERBS, Option, fate
@@ -478,3 +481,99 @@ async def test_an_agent_never_gives_an_argument_its_tool_refuses_whatever_the_op
     assert {("deploy", "push"), ("deploy", "adopt"), ("deploy", "verbosity")} <= checked, checked
     plain = await served.dispatch(api.Request("deploy", {"names": ["alpha"]}), agent)
     assert plain == {"result": {"names": ["alpha"]}}
+
+
+class _Made:
+    """jobs.Jobs's making of an operation, stood in: its handler answers what it was given."""
+
+    def operation(self, method: str, verb: str, plan: object, own: Mapping[str, api.Own]) -> api.Operation:
+        return api.Operation(method, verb, _echo, own={**own, "request_id": api.Own("value")})
+
+
+@pytest.mark.anyio
+async def test_an_agent_s_refusals_are_audited_once_a_minute_and_a_person_s_where_admission_refused() -> None:
+    """X30's case 3 and review 569's M1 (card L30b): an agent's request refused leaves a row of the trail - a method
+    there is none of, under method alone, an argument its tool refuses or the method does not take, a refusal its
+    handler made - once a minute for its device and method, none where its handler wrote its own (api.Audited); a
+    person's, only admission's."""
+    rows: list[tuple[object, str, str]] = []
+
+    async def audit(caller: api.Caller, method: str, code: str) -> None:
+        rows.append((caller.device, method, code))
+
+    async def unopened() -> list[str] | None:
+        return None
+
+    async def audited(arguments: Mapping[str, object], caller: api.Caller) -> object:
+        raise api.Audited("lock.held", holder=HOLDER, resource=RESOURCE, kind="deploy")
+
+    hidden = api.Operation("hidden", None, _echo)
+    unhosted = verbs.operation(_Made(), unopened)  # type: ignore[arg-type]
+    operations = (unhosted, api.Operation("locked", None, audited), hidden)
+    served = api.Api(RELEASE, operations, audit=audit)
+    now = [0.0]
+    served.clock = lambda: now[0]
+    methods = frozenset({names.DEPLOY, "locked"})
+    agents = [api.Caller(methods, 1000, Role.BRIDGE, device, agent=True) for device in ("agent1", "agent2")]
+    person = api.Caller(methods, 1000, Role.BRIDGE, "laptop1")
+    deploy = names.DEPLOY
+    asks = [
+        (agents[0], "signin", {}),
+        (agents[0], "Settings!", {}),
+        (agents[0], deploy, {"names": ["x30-d1"], "set": ["agents_vm_cap=50"]}),
+        (agents[0], deploy, {"names": ["x30-d1"], "agents_vm_cap": 50}),
+        (agents[1], "signin", {}),
+        (None, "", {}),
+        (agents[0], deploy, {"names": ["x30-d1"]}),
+        (agents[0], "locked", {}),
+        (agents[0], "hidden", {}),
+        (person, "signin", {}),
+        (person, deploy, {"names": ["x30-d1"], "set": ["agents_vm_cap=50"]}),
+        (person, "locked", {}),
+        (person, "hidden", {}),
+    ]
+    said = []
+    for caller, method, given in asks:
+        if caller is None:
+            now[0] += api.SAID_EVERY
+            continue
+        reply = await served.dispatch(api.Request(method, given), caller)
+        said.append(reply["error"]["data"]["code"])  # type: ignore[index]
+    unknown, refused = "method.unknown", f"{deploy}.unopened"
+    assert said == [unknown, unknown, f"{deploy}.set:agent", f"{deploy}:unknown", unknown, refused, "lock.held"] + [
+        "method.not_admitted",
+        unknown,
+        refused,
+        "lock.held",
+        "method.not_admitted",
+    ]
+    assert rows == [
+        ("agent1", api.UNNAMED, unknown),
+        ("agent1", deploy, f"{deploy}.set:agent"),
+        ("agent2", api.UNNAMED, unknown),
+        ("agent1", deploy, refused),
+        ("agent1", "hidden", "method.not_admitted"),
+        ("laptop1", "hidden", "method.not_admitted"),
+    ]
+
+
+@pytest.mark.anyio
+async def test_an_agent_s_refusals_past_kept_most_keys_are_not_written_until_one_ages_out(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Review 575's L2 (card L30b): the throttle keeps at most KEPT_MOST keys of device and method, a refusal past them
+    written only once one is a minute old, so no number of agents' devices grows it or fills the trail."""
+    rows: list[tuple[object, str, str]] = []
+
+    async def audit(caller: api.Caller, method: str, code: str) -> None:
+        rows.append((caller.device, method, code))
+
+    monkeypatch.setattr(api, "KEPT_MOST", 2)
+    served = api.Api(RELEASE, (), audit=audit)
+    now = [0.0]
+    served.clock = lambda: now[0]
+    for device in ("agent1", "agent2", "agent3"):
+        await served.dispatch(api.Request("signin", {}), api.Caller(frozenset(), 1000, Role.BRIDGE, device, agent=True))
+    now[0] += api.SAID_EVERY
+    await served.dispatch(api.Request("signin", {}), api.Caller(frozenset(), 1000, Role.BRIDGE, "agent3", agent=True))
+    assert [device for device, _, _ in rows] == ["agent1", "agent2", "agent3"]
