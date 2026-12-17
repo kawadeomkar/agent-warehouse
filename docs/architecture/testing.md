@@ -142,7 +142,9 @@ its sweep lists and deletes nothing of the machine's own; failing stand-ins firs
 `security` and Linux's `secret-tool` (`harness._refused`), with `BROWSER` one of them; `GIT_CONFIG_NOSYSTEM`, as every
 command of a stand-in machine has it, since macOS's git names the login keychain's credential helper, `osxkeychain`, in
 a system config (Xcode's in a file of its own, which `GIT_CONFIG_SYSTEM` leaves read) and runs it for every credential
-it is handed, and no test file but an engine test's hands git one (`tests/unit/test_aw_guards.py`); every variable removed but
+it is handed: a test that lifts it fails as its call ends, a run's `env=` never sets it but as itself, a mapping a
+test builds from nothing for a process of its own names it or stands with why in `FROM_NOTHING`, and no test file
+but an engine test's hands git a credential (`tests/unit/test_aw_guards.py`); every variable removed but
 `harness.PASSED_ON`'s names, the locale's, the kit's own and pytest's `PYTEST_CURRENT_TEST`; and `socket.getaddrinfo`
 and a socket's `connect` refused for anything over IP that is not loopback, with a sentence that names the fakes. Once
 the test ends, a stand-in that was reached or a connection that was refused fails it, even where the code swallowed

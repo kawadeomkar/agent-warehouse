@@ -92,9 +92,12 @@ LAUNCHER = harness.REPO / "aw"
 ENTRY = "claude_vm.cli.main"
 # A module imports_of is asked about: a dotted name, each part an identifier, held whole before it goes into -c.
 MODULE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*")
-# What a test's env= never sets, beside every XDG_ variable: what points a run at its home or finds the stand-ins. The
-# home is home=, and a program of the test's own goes first on PATH by first_on_path.
-HELD = frozenset({"PATH", "HOME", "BROWSER", paths.VARIABLE})
+# What a test's env= never sets, beside every XDG_ variable: what points a run at its home or finds the stand-ins, and
+# GIT_CONFIG_NOSYSTEM, which keeps git off this computer's system config and its credential helper. The home is home=,
+# a program of the test's own goes first on PATH by first_on_path, and GIT_CONFIG_NOSYSTEM may be said again as itself.
+HELD = frozenset({"PATH", "HOME", "BROWSER", paths.VARIABLE, "GIT_CONFIG_NOSYSTEM"})
+# What a held name may be set to all the same: the value the kit gives it already.
+HELD_AS = {"GIT_CONFIG_NOSYSTEM": "1"}
 # pytest's own, which it sets again for each phase of a test: kept in an engine test's process, never passed to a run.
 PYTEST_OWN = "PYTEST_CURRENT_TEST"
 
@@ -320,7 +323,14 @@ class Guard:
 
     def held(self, when: str) -> None:
         """Fail the test where its own process's PATH no longer finds every tool a stand-in stands in for at the
-        stand-in, or at a folder the test put first: a PATH of the test's own took the stand-ins away."""
+        stand-in, or at a folder the test put first: a PATH of the test's own took the stand-ins away. Or where its
+        process no longer has GIT_CONFIG_NOSYSTEM=1: its git would read this computer's system config again, and
+        macOS's names the login keychain's credential helper."""
+        if os.environ.get("GIT_CONFIG_NOSYSTEM") != "1":
+            pytest.fail(
+                f"{when}, this test's own process had no GIT_CONFIG_NOSYSTEM=1, which the guard gave it: never lift"
+                " it - a git of the test's would read this computer's system config and run its credential helper"
+            )
         found = off_path(os.environ.get("PATH", ""), self.stand_ins, self.first)
         if found:
             pytest.fail(
@@ -460,16 +470,19 @@ def environment(
 ) -> dict[str, str]:
     """The environment of a run of tools/aw from home: the names harness.PASSED_ON lists (and LC_*) from this process,
     home's variables over them, first_on_path's folders first on PATH - each a folder of the test's own directory,
-    home's parent - the stand-ins next and BROWSER one of them; then env, a test's own, which never sets what HELD
-    names or an XDG_ variable: that would lift a guard unsaid."""
+    home's parent - the stand-ins next and BROWSER one of them; GIT_CONFIG_NOSYSTEM; then env, a test's own, which
+    never sets what HELD names, but to the value HELD_AS gives it, or an XDG_ variable: that would lift a guard
+    unsaid."""
     first_on_path = [_own_folder(folder, home.parent) for folder in first_on_path]
     given = dict(env or {})
-    held = sorted(name for name in given if name in HELD or name.startswith("XDG_"))
+    held = sorted(
+        name for name in given if (name in HELD and given[name] != HELD_AS.get(name)) or name.startswith("XDG_")
+    )
     if held:
         pytest.fail(
-            f"env= never sets {', '.join(held)}, which would take the kit's home or stand-ins away: a program of the"
-            " test's own goes first on PATH by first_on_path=(dir, ...), ahead of the stand-ins, which it keeps,"
-            " and the home is home="
+            f"env= never sets {', '.join(held)}, which would take the kit's home, its stand-ins or git's want of a"
+            " system config away: a program of the test's own goes first on PATH by first_on_path=(dir, ...), ahead"
+            " of the stand-ins, which it keeps, and the home is home="
         )
     root = stand_ins(home)
     built = {name: value for name, value in os.environ.items() if _passed_on(name)}
