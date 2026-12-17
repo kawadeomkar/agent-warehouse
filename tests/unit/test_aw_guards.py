@@ -103,6 +103,9 @@ REVEALS: dict[str, str] = {
     " VM user's sudo password, read when the"
     " engine asks for one and sent on the probe's standard input alone (password_of), and Tailscale's key read for its"
     " kind alone (_vm), never kept or said",
+    "lib/claude_vm/control/bootstrap.py": "the store's passphrase, the host's two tokens and the tailnet's key, read"
+    " when the hand-over sends them on the control VM's ssh's standard input alone (card L18c), and the passphrase"
+    " typed twice compared in _passphrase: never in a file, a command's words or said",
     "lib/claude_vm/fleet/settings_verb.py": "each secret the vault holds, read in _hunted alone for its length, so that"
     " a write looks for none shorter than four characters in a value, as 2.x's settings tool did, and the key that"
     " opened it, read there for its data, which no value may hold: never sent on, written or said",
