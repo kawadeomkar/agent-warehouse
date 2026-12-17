@@ -272,6 +272,11 @@ class Unshown(Exception):
     """What a question shows was not shown, nor the question asked: the sentence says why."""
 
 
+def shows() -> bool:
+    """Whether what a question shows would be shown: standard output is a terminal."""
+    return _at_terminal(sys.stdout)
+
+
 def _at_terminal(out: IO[str]) -> bool:
     try:
         return os.isatty(out.fileno())

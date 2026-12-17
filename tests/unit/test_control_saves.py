@@ -227,7 +227,7 @@ async def test_root_keeps_the_computer_s_key_with_a_recovery_key_once_and_a_run_
     """saves.keep (card L18h), root's at the hand-over: refused while this computer's recipient is not kept and no
     recovery key, or the computer's own, comes with it; kept with one, audited as root; then answered unchanged. A new
     computer's key (its saves_key removed) keeps each recovery key kept before beside the new pair (review 596's M2),
-    while RECIPIENTS_MOST leaves room."""
+    while RECIPIENTS_MOST leaves room; then refused full at its first call, before a recovery key is made (597's M1)."""
     laptop, recovery, both = keys
     computer, kept = str(laptop.to_public()), str(recovery.to_public())
     again = [str(sealed.age().x25519.Identity.generate().to_public()) for _ in range(6)]
@@ -249,14 +249,16 @@ async def test_root_keeps_the_computer_s_key_with_a_recovery_key_once_and_a_run_
         made = await asked(computer=computer, recovery=kept)
         unchanged = await asked(computer=computer)
         recipients = await held.recipients()
-        later = [await asked(computer=again[n], recovery=again[n + 1]) for n in (0, 2, 4)]
+        later = [await asked(computer=again[n], recovery=again[n + 1]) for n in (0, 2)]
+        full = [await asked(computer=again[4]), await asked(computer=again[4], recovery=again[5])]
+        counted = await asked(computer=again[2])
         last = await held.recipients()
     codes = [reply["error"]["data"]["code"] for reply in (*refused, unformed)]  # type: ignore[index]
     assert codes == [waiting.UNRECOVERED, waiting.UNRECOVERED, "saves.keep.recovery:value"]
-    assert made["result"] == {"recipients": [computer, kept], "changed": True, "before": 0} and recipients == both
-    assert unchanged["result"] == {"recipients": [computer, kept], "changed": False}
-    assert [reply.get("result", {}).get("before") for reply in later[:2]] == [1, 2]
-    assert later[2]["error"]["data"]["code"] == waiting.FULL  # type: ignore[index]
+    assert made["result"] == {"recipients": [computer, kept], "changed": True, "recoveries": 1} and recipients == both
+    assert unchanged["result"] == {"recipients": [computer, kept], "changed": False, "recoveries": 1}
+    assert [reply.get("result", {}).get("recoveries") for reply in (*later, counted)] == [2, 3, 3]
+    assert [reply["error"]["data"]["code"] for reply in full] == [waiting.FULL] * 2  # type: ignore[index]
     assert last == " ".join([again[2], again[3], again[1], kept])
     assert rows[0] == (Role.ROOT, waiting.RECIPIENTS, ADMITTED, both) and len(rows) == 3
 

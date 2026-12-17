@@ -331,7 +331,8 @@ ROWS: tuple[Row, ...] = (
         ),
         what=(
             "what `aw control` makes the control VM with: the VMID it took, with the plan it took it for (the host,"
-            " node, name, address, gateway, name server and TPM) and the mark its clone's notes carry, the key its"
+            " node, name, address, gateway, name server and TPM), the mark its clone's notes carry and, once the"
+            " controller keeps this computer's key to the saves, that it does (card L18h), the key its"
             " bootstrap account takes, and the control VM's host key, pinned by its address and by the controller's"
             " ID; then this computer's client folder: the controller's ID, its tailnet name and this computer's device"
             " in `controller.json`, the device's own key, and its key to the controller's saves (age's identity file,"
