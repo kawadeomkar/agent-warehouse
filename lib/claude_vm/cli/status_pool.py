@@ -645,7 +645,8 @@ class Pool:
     def _template(self, run: Any, shown: dict[str, Any], results: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         """The template's row, the guest at the base template's ID (status/model.py's base_template), its drift
         pve/template.py's judgement alone, as aw deploy's: what differs, or nothing where it is as its settings would
-        build it or is refused, which its own line says. None at that ID is the row's missing, which deploy builds."""
+        build it or is refused, which its own line says, or a cut build's VM, said with the line that removes it and
+        builds. None at that ID is the row's missing, which deploy builds."""
         entry = next((one for one in self.listing if one.get("vmid") == self.base.template_id), None)
         if shown.get("missing") or self.custom or entry is None:
             return shown
@@ -670,6 +671,9 @@ class Pool:
         shown["drift"] = list(compared.differences)
         if compared.refused:
             self.said.append(_item("todo", "template", _plain(compared.said(), 400)))
+        if compared.outcome == template.CUT:
+            line = printer.line("deploy", {"only": "template"}, refused=False, host_flag=self.host_flag)
+            self.said.append(_item("todo", "template", _plain(compared.said(), 400), line))
         return shown
 
     def _jobs(self, vms: Sequence[Mapping[str, Any]]) -> list[dict[str, str]]:

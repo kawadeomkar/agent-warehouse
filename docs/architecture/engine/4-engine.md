@@ -96,7 +96,10 @@ template's ID (`pve/commands.py`'s `pvesh` reads, which give what the API gives,
 notes among it, where `qm config` prints neither), and judges them by `pve/template.py`'s functions, root seeing what
 the token may not: a guest there that is no template of this engine's, outside the pool or on another node is refused as
 `compare` refuses it and never touched; the same template is left as it is, and so is one whose difference
-`proxmox_template_rebuild: false` keeps; a template of the person's own is never built. Then, on this computer, the
+`proxmox_template_rebuild: false` keeps; a template of the person's own is never built; a cut build's VM (16.5's
+`cut`) is removed further on, as a template that differs is, but only where the run its record names is one of this
+computer's jobs that no longer runs (16.8's `state`: neither `running` nor `cancelling`), and is otherwise refused with
+`qm destroy` as the way on. Then, on this computer, the
 image's SHA-256 from its checksum list, verified by `vendors/downloads.py` (16.7) by Ubuntu's key or the person's own,
 from an unsigned list, or as the checksum gives it. On the host, each step one argument list of `pve/commands.py`'s
 through the SSH runner, nothing on its standard input: the image fetched by the host's `curl` into the engine's own
@@ -114,10 +117,16 @@ again just before it is destroyed, the listing and the configuration read anew: 
 differs, with its record, its name, its node and the pool, under the SMBIOS UUID first judged (`Compared.identity`); one
 taken out of the pool, stripped of its record, renamed or replaced in the minutes the image took is left as it is and
 said with the judgement's sentence; a refusal of Proxmox's for a template a linked clone uses said with
-`proxmox_template_rebuild: false` as the way on; `qm create` with the template's settings, the SMBIOS UUID made here, the
-record as its notes and the fleet's pool; the disk imported; the cloud-init drive, the boot order and DHCP, with no
-`ciupgrade`; `qm template`; and the template read back and judged again, which must find it as its settings would build
-it. The customised copy is removed whatever happens. What the build leaves on the host is recorded in `host.yml`'s
+`proxmox_template_rebuild: false` as the way on; a cut build's VM removed the same way, judged again just before, still
+that run's under its UUID; `qm create` with the template's settings, the SMBIOS UUID made here, the build's record as
+its notes (kind `build`, naming that UUID and the run's job: the mark that makes it this run's build from its first
+write) and the fleet's pool; the disk imported; the cloud-init drive, the boot order and DHCP, with no `ciupgrade`; the
+template's record written over the build's (`described`); `qm template`; and the template read back and judged again,
+which must find it as its settings would build it. The run's stop is asked before each step from `qm create` on. Where
+a step from `qm create` on fails or the run is cut, the VM at the ID is removed (`qm destroy`) where it is still no
+template under the UUID this build made, read as root just before, and left otherwise; the failure says what is at the
+ID, and a cut says it as the seed route's does and is raised again; one that could not be removed is the next run's
+`cut`. The customised copy is removed whatever happens. What the build leaves on the host is recorded in `host.yml`'s
 `made` through `fleet/hosts.py`'s one writer as it is made (16.9): each image file it downloaded (`file`), the template
 by its ID, and each package of the image tool this run installed (`package`), none that was there before, so that a
 cleanup removes exactly that.
@@ -135,7 +144,10 @@ nothing on the host; an image whose digest differs is removed and both digests a
 `pve/commands.py`'s, nothing on its standard input, under the section's lock; a template a linked clone uses is said
 with the way on; a template with no record of the build and a guest outside the pool are never removed, and nor is a
 template that, after it was judged to differ, was taken out of the pool, moved to another, stripped of its record,
-renamed or given another UUID; an image outside the Debian family, a custom image with no checksum of its own and a
+renamed or given another UUID; a build that fails or is stopped after `qm create` removes the VM it made, and one cut
+short whose VM is left is removed by the run again, which then builds, while a cut build's VM whose run still runs or
+is no job of this computer's, and a VM there that no build marked as its own, are left and refused; an image outside
+the Debian family, a custom image with no checksum of its own and a
 template of the person's own build nothing; and the image tool's packages are recorded only where this run installed
 them: a package held is left as it is, one dpkg says is not installed is installed, and one half configured or whose
 read failed stops the build before apt runs.
@@ -144,8 +156,10 @@ read failed stops the build before apt runs.
 `template` stage. It compares first. A template a VM may be cloned from as it is (`usable`: the same, a difference
 `proxmox_template_rebuild: false` keeps, a person's own lacking nothing) is said and left; this engine's, where its
 configuration has no cloud-init drive, which the judgement does not read (`pve/template.py`'s `cloud_init`, the check
-`create.py` makes before a clone), is refused with the way on rather than called the same. A refused template, a cut
-build's VM at the ID among them, is refused with the judgement's sentence, never built over or retried. Otherwise it
+`create.py` makes before a clone), is refused with the way on rather than called the same. A refused template, a VM at
+the ID that no build marked as its own among them, is refused with the judgement's sentence, never built over or
+retried; a cut build's VM is built over where `build` would remove it, and refused with its sentence where its run
+still runs or is no job of this computer's, or on the seed route, which does not remove it. Otherwise it
 asks for a standing way to build: root SSH that answers in batch mode, one connection that runs nothing but `true`.
 Where it answers, `build` runs, at a terminal or with nobody there. Where it does not, nothing is created: at a terminal
 (`runs/ask.py`'s `terminal`, decided before the run draws) the sentence says what would give one (the account's key on
@@ -157,7 +171,8 @@ run clones from a template that is to be built and was not. A refusal exits 1; a
 (`Failed`) exits 2. `tests/unit/test_aw_engine_template.py` holds it through `aw deploy --only template` against the fake
 with standard input `/dev/null` and a refusing `ssh`: missing, or differing, with root SSH refused, the sentence, exit 1,
 no write, one connection in batch mode, NEXT STEPS and the fleet's lock exclusive; the same template and a kept
-difference said and left, root SSH never asked; a template with no drive refused; a cut build's VM handed on; another
+difference said and left, root SSH never asked; a template with no drive refused; a VM no build marked handed on;
+another
 stage still refused; and in process, on the stand-in host, the build run where root SSH answers, and at a terminal with
 it refused, what would give one, nothing run on the host.
 
@@ -666,7 +681,8 @@ the section is let go before `build_by_api` takes it. Every refusal of `build_by
 earlier image and seed on the storage, since the token may not delete a file there (`Datastore.Allocate` reaches every
 file of the storage): after the build the run says each `aw-image-` or `aw-seed-` volume the storage held before that
 the new template was not built from, for an administrator's `pvesm free`. A build VM a cut run left at the ID is
-`build_by_api`'s own to remove (card E16).
+`build_by_api`'s own to remove (card E16); one its removal could not remove is the judgement's `cut`, which the route
+refuses with `qm destroy`, or the SSH route, as the way on (card L18g).
 
 **A computer's key put on VMs: `init --rekey`, `rekey.py`** (card D16, the add-on's, on base-next). On a computer that
 holds the fleet's folder but no key its VMs take, a replacement computer above all, `aw init --rekey <names>` adds this

@@ -525,14 +525,14 @@ answer is lost or another's, it keeps the key and says where, and how to revoke 
 at a computer whose fleet names no controller, makes the control VM (`names.CONTROL_VM` unless `--name`) on the current
 host's `proxmox_node`, a full clone of the base template (`proxmox_template_vmid`, or the template `proxmox_template_custom` names, card L18d:
 judged before the `yes` by the template stage's own `foreseen` on the host opened as a run opens it, with the fleet's
-vault and `fleet.json`, before the administrator is asked, so that a guest there that is no usable template - a VM, a
-cut build's among them, a container, another node's guest, a template not this fleet's - is refused with the stage's
+vault and `fleet.json`, before the administrator is asked, so that a guest there that is no usable template - a VM no
+build marked as its own, a cut build's whose run still runs, a container, another node's guest, a template not this fleet's - is refused with the stage's
 sentence, as `deploy` refuses it, its way on naming `control`'s own line to run again; where the stage would build it,
 the build and its route said in the question, root's SSH or, on the seed route, the token, and a template of the
 fleet's that differs said to be removed and built again at its ID; after the `yes` a line says the build has begun and
 where its text log is, `ensure` builds it, as `deploy --only template` builds it, and the control VM's VMID is asked of
-Proxmox only then; on the seed route a build cut short is removed and finished by running again, and on the SSH route its VM is left and
-refused, card L18g), in no pool, so that no verb of the fleet's ever counts, changes or destroys it (`pve/outside.py`'s calls, [§16.5](5-pve.md#165-pve--the-typed-proxmox-client-and-the-one-table-of-privileges)). Its
+Proxmox only then; a build cut short is removed and finished by running again on either route, and on the SSH route a
+run again also removes a cut build's VM its own run could not remove, card L18g), in no pool, so that no verb of the fleet's ever counts, changes or destroys it (`pve/outside.py`'s calls, [§16.5](5-pve.md#165-pve--the-typed-proxmox-client-and-the-one-table-of-privileges)). Its
 values are held to their forms before anything is asked (an IPv4 address, a name Proxmox takes); a run without a
 terminal asks nothing, and `control` offers no `--detach` (`Verb.detach`: a job that asks at the terminal it was
 typed at), its row a job's (`changes`) for the bootstrap's run. Under the fleet's lock the administrator
