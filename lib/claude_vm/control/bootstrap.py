@@ -10,7 +10,7 @@ import json
 import os
 import time
 import urllib.parse
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
@@ -28,6 +28,7 @@ if TYPE_CHECKING:
     from ..engine import routes
     from ..pve.access import Administrator
     from ..runs.attached import Context
+    from ..secret import Secret
 
 NAME: Final = names.CONTROL_VM
 RECORD: Final = "bootstrap.json"
@@ -72,8 +73,9 @@ UNDER_WAY: Final = (
 )
 GONE: Final = "error: the run stopped: what was made stays, and control run again goes on"
 HANDED: Final = (
-    "The control VM {name} (VMID {vmid}) runs at {address}, its host key pinned in {folder}. {installed} The hand-over"
-    " is not built yet (card L18c); once it is, control goes on from all of this: {line}"
+    "The control VM {name} (VMID {vmid}) runs at {address}, its host key pinned in {folder}. {installed} {stored}"
+    " {joined} The rest of the hand-over (this computer and the phone enrolled, the second approver, the bootstrap key"
+    " taken off) is not built yet; once it is, control goes on from all of this: {line}"
 )
 SSH: Final = "ssh"
 PORT: Final = 22
@@ -104,6 +106,41 @@ UNCLONED: Final = (
 INSTALL_LOST: Final = (
     "error: the control VM's install of the release did not answer ({why}): what was made stays, and control run again"
     " goes on"
+)
+HANDOVER: Final = ("sudo", "-n", f"{names.CURRENT}/.venv/bin/python", "-I", "-m", "claude_vm.control.handover")
+HANDOVER_MOST: Final = 300.0
+HANDOVER_LOST: Final = (
+    "error: the control VM's hand-over did not answer ({why}): what was made stays, and control run again goes on"
+)
+HANDOVER_REFUSED: Final = "error: the control VM's hand-over stopped: {said} What was made stays"
+AUDIT: Final = "audit"
+AUDITOR: Final = "PVEAuditor"
+AUDIT_NOTE: Final = "agent-warehouse: the control VM's status reads, read-only (control)"
+UNTOKENED: Final = (
+    "error: control hands the host {host}'s token to the control VM, and the vault holds none for it: {vault} puts it;"
+    " nothing was made"
+)
+PASSPHRASE: Final = "The store's passphrase on the control VM, asked after a restart where no machine slot opens it:"
+AGAIN: Final = "The passphrase again:"
+UNMATCHED: Final = "error: the two passphrases differ: nothing was sent, and control run again asks them again"
+UNTYPED: Final = (
+    "error: the store's passphrase is one line of text, at most 1024 characters: nothing was sent, and control run"
+    " again asks it again"
+)
+HTTPS_ASKED: Final = (
+    "Tailscale Serve gives the control VM's page an HTTPS address on your tailnet alone: turn HTTPS on in your"
+    " tailnet's admin console first (DNS, HTTPS Certificates). Its certificate puts {name}'s full name and your"
+    " tailnet's in public Certificate Transparency logs. Serve the page? (yes/no)"
+)
+UNSERVED: Final = (
+    "error: the page, and with it every passkey and approver, needs HTTPS: nothing more was done, and control run"
+    " again asks again"
+)
+TAILNET_KEY: Final = (
+    "A Tailscale auth key for the control VM, single-use, tagged and pre-authorised (pasted; never kept or shown):"
+)
+UNKEYED: Final = (
+    "error: that is no Tailscale auth key (tskey-auth-...): nothing was sent, and control run again asks it again"
 )
 STUB: Final = (
     "import json, os, shutil, subprocess, sys, tempfile\n"
@@ -626,10 +663,12 @@ def payload(plan: Plan, root: Path) -> bytes:
     return json.dumps({"files": files, "request": request}).encode()
 
 
-def argv(folder: Path, ip: str, way: routes.Way | None = None, ssh: str = SSH) -> list[str]:
-    """ssh to the bootstrap account at ip and PORT that runs STUB as root: the bootstrap key alone, the host key pinned
-    in folder's known_hosts by ip, nothing forwarded and no master, then way's words (routes.way); no configuration read
-    but where way is a jump of the person's own, which theirs resolves."""
+def argv(
+    folder: Path, ip: str, way: routes.Way | None = None, ssh: str = SSH, remote: Sequence[str] | None = None
+) -> list[str]:
+    """ssh to the bootstrap account at ip and PORT that runs remote as root, STUB by default: the bootstrap key alone,
+    the host key pinned in folder's known_hosts by ip, nothing forwarded and no master, then way's words (routes.way);
+    no configuration read but where way is a jump of the person's own, which theirs resolves."""
     import shlex
 
     from ..checks import vm_ssh_word
@@ -661,7 +700,7 @@ def argv(folder: Path, ip: str, way: routes.Way | None = None, ssh: str = SSH) -
     taken = way or routes.Way(())
     unread = [] if taken.own else ["-F", "none"]
     place = ["-p", str(PORT), f"{names.BOOTSTRAP}@{ip}"]
-    return [ssh, *unread, "-T", *options, *taken.words, *place, shlex.join([*SUDO, STUB])]
+    return [ssh, *unread, "-T", *options, *taken.words, *place, shlex.join(remote or [*SUDO, STUB])]
 
 
 def answered(out: bytes) -> dict[str, Any] | None:
@@ -673,6 +712,35 @@ def answered(out: bytes) -> dict[str, Any] | None:
         return None
     if not (isinstance(found, dict) and isinstance(found.get("ok"), bool) and isinstance(found.get("said"), str)):
         return None
+    return found
+
+
+async def _sent(job: Any, words: list[str], given: bytes, most: float, lost: str) -> dict[str, Any]:
+    """The answer of the ssh words, given on its standard input, within most seconds; Refused, saying lost with why,
+    where it did not start, took longer or answered no line of the form."""
+    import asyncio
+
+    from ..runs import children
+    from ..ssh import runner
+
+    pipe = asyncio.subprocess.PIPE
+    try:
+        process = await children.start(job, words, children.GROUP, dict(os.environ), pipe, pipe, pipe, children.PROGRAM)
+    except OSError as error:
+        raise Refused(lost.format(why=f"it did not start: {error.strerror or error}")) from None
+    try:
+        out, err = await asyncio.wait_for(process.communicate(given), most)
+    except TimeoutError:
+        runner._kill(process)
+        await process.wait()
+        raise Refused(lost.format(why=f"it took longer than {most:g} s")) from None
+    except BaseException:
+        runner._kill(process)
+        raise
+    found = answered(out)
+    if found is None:
+        why = one_line(err.decode(errors="replace"), 300) or f"it ended with exit {process.returncode}"
+        raise Refused(lost.format(why=why))
     return found
 
 
@@ -688,36 +756,62 @@ async def installed(
     """Step 4 (§16.11): root's release, PROGRAM_ROOT's by default, installed on the control VM by its updater's FIRST,
     over the bootstrap account's SSH by way, the ssh program ssh: what it said; Refused, saying what was made stays,
     where it refused or did not answer in most."""
-    import asyncio
-
-    from ..runs import children
-    from ..ssh import runner
-
     given = payload(plan, root or PROGRAM_ROOT)
-    pipe = asyncio.subprocess.PIPE
-    try:
-        process = await children.start(
-            job, argv(folder, plan.ip, way, ssh), children.GROUP, dict(os.environ), pipe, pipe, pipe, children.PROGRAM
-        )
-    except OSError as error:
-        raise Refused(INSTALL_LOST.format(why=f"it did not start: {error.strerror or error}")) from None
-    try:
-        out, err = await asyncio.wait_for(process.communicate(given), most)
-    except TimeoutError:
-        runner._kill(process)
-        await process.wait()
-        raise Refused(INSTALL_LOST.format(why=f"it took longer than {most:g} s")) from None
-    except BaseException:
-        runner._kill(process)
-        raise
-    found = answered(out)
-    if found is None:
-        why = one_line(err.decode(errors="replace"), 300) or f"it ended with exit {process.returncode}"
-        raise Refused(INSTALL_LOST.format(why=why))
+    found = await _sent(job, argv(folder, plan.ip, way, ssh), given, most, INSTALL_LOST)
     if not found["ok"]:
         refused = INSTALL_BUSY if found.get("busy") is True else INSTALL_REFUSED
         raise Refused(refused.format(said=one_line(found["said"], 600)))
     return one_line(found["said"], 300)
+
+
+async def handed(
+    job: Any,
+    folder: Path,
+    plan: Plan,
+    step: str,
+    request: Mapping[str, object],
+    way: routes.Way | None = None,
+    ssh: str = SSH,
+    most: float = HANDOVER_MOST,
+) -> dict[str, Any]:
+    """One step of the hand-over (handover.py) run as root on the control VM by the release current names, over the
+    bootstrap account's SSH by way, request on its standard input alone: its answer; Refused, saying what was made
+    stays, where it refused or did not answer in most."""
+    remote = [*HANDOVER, step]
+    given = json.dumps(request).encode()
+    found = await _sent(job, argv(folder, plan.ip, way, ssh, remote), given, most, HANDOVER_LOST)
+    if not found["ok"]:
+        raise Refused(HANDOVER_REFUSED.format(said=one_line(found["said"], 600)))
+    return found
+
+
+def fleet_token(place: _Place, environ: Mapping[str, str]) -> Secret:
+    """The secret of the host's one token, from the vault; Refused, saying UNTOKENED, where the vault holds none."""
+    from ..fleet import overrides, sealed, secrets, vaultkey
+
+    key_file, key_command = overrides.vault_key(place.values)
+    key = vaultkey.open(place.home, key_file=key_file, key_command=key_command, environ=environ, terminal=False)
+    found = (sealed.read(place.home, key) or {}).get(secrets.entry("token", host=place.host))
+    if found is None:
+        line_out = Line("vault", {"name": "token", "host": place.host})
+        raise Refused(printer.said(UNTOKENED, {"host": place.host, "vault": line_out}))
+    return found
+
+
+async def _passphrase(ctx: Context) -> Secret | str:
+    """The store's passphrase, asked hidden twice at the terminal: the passphrase, or the refusal to say."""
+    from ..fleet.secrets import KINDS
+    from ..runs import ask
+    from ..secret import Secret
+
+    first = await ask.ask(ctx, PASSPHRASE, Secret(""), hidden=True)
+    plain = first if isinstance(first, str) else first.reveal()
+    if not KINDS["password"].allows(plain):
+        return UNTYPED
+    second = await ask.ask(ctx, AGAIN, Secret(""), hidden=True)
+    if (second if isinstance(second, str) else second.reveal()) != plain:
+        return UNMATCHED
+    return Secret(plain)
 
 
 def _refused(sentence: str) -> int:
@@ -766,9 +860,11 @@ def control(run: Any, **values: object) -> int:
     import sys
 
     from .. import runs
-    from ..fleet import hosts, opened, overrides, paths
+    from ..fleet import hosts, opened, overrides, paths, sealed
+    from ..fleet.secrets import entry
     from ..runs import ask, textlog
     from .client import control as later
+    from .keys import store as store_names
 
     if any(values.get(field) not in (None, False, "") for field in later.FIELDS):
         return later.computer(run, **values)
@@ -812,13 +908,43 @@ def control(run: Any, **values: object) -> int:
 
         from ..engine import init as engine_init
         from ..engine import init_api, report, routes
+        from ..fleet.secrets import KINDS
+        from ..pve import outside
         from ..pve.answers import ProxmoxError
+        from ..secret import Secret as Hidden
         from ..vendors.transport import TransportError
+        from . import handover
 
         loop = asyncio.get_running_loop()
 
         def say(text: str) -> None:
             loop.call_soon_threadsafe(report.say, ctx, None, MATTER, text, "")
+
+        async def stored(way: routes.Way, secrets: dict[str, str]) -> str | None:
+            typed = await _passphrase(ctx)
+            if isinstance(typed, str):
+                said.append(typed)
+                return None
+            request = {"passphrase": typed.reveal(), "machine": plan.tpm, "secrets": secrets}
+            say("Making the key holder's store on the control VM, and giving it the host's two tokens.")
+            answer = await handed(ctx.job, folder, plan, handover.STORE, request, way, program)
+            return one_line(str(answer["said"]), 300)
+
+        async def joined(way: routes.Way) -> str | None:
+            if await ask.ask(ctx, HTTPS_ASKED.format(name=plan.name), "no", ("yes", "no")) != "yes":
+                said.append(UNSERVED)
+                return None
+            request: dict[str, object] = {"key": None, "hostname": plan.name, "https": True}
+            answer = await handed(ctx.job, folder, plan, handover.TAILNET, request, way, program)
+            if answer.get("joined") is not True:
+                key = await ask.ask(ctx, TAILNET_KEY, Hidden(""), hidden=True)
+                plain = key if isinstance(key, str) else key.reveal()
+                if not KINDS["auth_key"].allows(plain):
+                    said.append(UNKEYED)
+                    return None
+                say(f"Joining the control VM to the tailnet as {plan.name}, and serving its page there.")
+                answer = await handed(ctx.job, folder, plan, handover.TAILNET, {**request, "key": plain}, way, program)
+            return one_line(str(answer["said"]), 300)
 
         try:
             login = await init_api.signed_in(
@@ -838,7 +964,8 @@ def control(run: Any, **values: object) -> int:
             try:
                 kept = await asyncio.to_thread(prepared, folder, plan)
                 await asyncio.to_thread(based, login.admin, plan)
-            except Refused as refusal:
+                token = await asyncio.to_thread(fleet_token, place, environ)
+            except (Refused, sealed.Refused, overrides.Refused) as refusal:
                 said.append(str(refusal))
                 return EXITS["refused"]
             try:
@@ -868,6 +995,10 @@ def control(run: Any, **values: object) -> int:
                 say=say,
                 waits=waits,
             )
+            say(f"Making the status reads' read-only token {place.fields.token_user}!{AUDIT}, as the administrator.")
+            audited = await asyncio.to_thread(
+                outside.audit_token, login.admin, place.fields.token_user, AUDIT, AUDIT_NOTE, AUDITOR
+            )
         except Refused as refusal:
             said.append(str(refusal))
             return EXITS["failed"]
@@ -888,6 +1019,16 @@ def control(run: Any, **values: object) -> int:
                 return EXITS["failed"]
             say("Installing this program's release on the control VM over the bootstrap account's SSH.")
             put = await installed(ctx.job, folder, plan, way, ssh=program)
+            secrets = {
+                entry("token", host=place.host): token.reveal(),
+                f"{store_names.AUDIT_TOKEN}@{place.host}": audited.reveal(),
+            }
+            kept_said = await stored(way, secrets)
+            if kept_said is None:
+                return EXITS["refused"]
+            joined_said = await joined(way)
+            if joined_said is None:
+                return EXITS["refused"]
         except Refused as refusal:
             said.append(str(refusal))
             return EXITS["failed"]
@@ -898,7 +1039,7 @@ def control(run: Any, **values: object) -> int:
             "control", {key: value for key, value in values.items() if value not in (None, False)}, host_flag=""
         )
         filled: dict[str, object] = {"name": plan.name, "vmid": done.vmid, "address": plan.ip, "folder": folder}
-        filled |= {"installed": put, "line": again}
+        filled |= {"installed": put, "stored": kept_said, "joined": joined_said, "line": again}
         said.append(printer.said(HANDED, filled))
         return EXITS["done"]
 

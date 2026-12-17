@@ -35,7 +35,7 @@ from claude_vm.control import bootstrap as control
 from claude_vm.control import names
 from claude_vm.control.client import control as later
 from claude_vm.engine import routes
-from claude_vm.fleet import hosts, overrides, paths
+from claude_vm.fleet import hosts, overrides, paths, record, sealed, vaultkey
 from claude_vm.pve import access, client, outside, pin, privileges
 from claude_vm.pve.answers import Malformed, ProxmoxError
 from claude_vm.runs import ask
@@ -57,21 +57,42 @@ INSTALLED = {
     "release": "v1.0.0",
     "changed": 3,
 }
-# A stand-in ssh: its words and what it read put beside it, then the answer file's output, error and exit status.
+# A stand-in ssh: each call's words and what it read added to calls.jsonl, the stub's also put in argv.json and stdin;
+# then the first left of its step's answers (the stub's, or the hand-over's store or tailnet), the last kept.
 STAND_IN = (
     "import json, sys\n"
     "from pathlib import Path\n"
     "here = Path(__file__).parent\n"
     "if sys.argv[1:2] == ['-G']:\n"
     "    sys.exit(0)\n"
-    "(here / 'argv.json').write_text(json.dumps(sys.argv[1:]))\n"
-    "(here / 'stdin').write_bytes(sys.stdin.buffer.read())\n"
-    "answer = json.loads((here / 'answer').read_text())\n"
+    "given = sys.stdin.buffer.read()\n"
+    "step = sys.argv[-1].split()[-1] if sys.argv[-1].split()[-1] in ('store', 'tailnet') else 'stub'\n"
+    "with open(here / 'calls.jsonl', 'a') as calls:\n"
+    "    calls.write(json.dumps({'step': step, 'argv': sys.argv[1:], 'stdin': given.decode()}) + '\\n')\n"
+    "if step == 'stub':\n"
+    "    (here / 'argv.json').write_text(json.dumps(sys.argv[1:]))\n"
+    "    (here / 'stdin').write_bytes(given)\n"
+    "answers = json.loads((here / 'answers.json').read_text())\n"
+    "answer = answers[step][0]\n"
+    "if len(answers[step]) > 1:\n"
+    "    answers[step].pop(0)\n"
+    "    (here / 'answers.json').write_text(json.dumps(answers))\n"
     "if answer['out'] is not None:\n"
     "    print('a line before', json.dumps(answer['out']), sep='\\n')\n"
     "sys.stderr.write(answer['err'])\n"
     "sys.exit(answer['status'])\n"
 )
+STORED = {"ok": True, "said": "The key holder's store is made with its passphrase, with no machine slot.", "made": True}
+JOINED = {"ok": True, "joined": True, "served": True, "said": "The control VM is on the tailnet, the page served."}
+UNJOINED = {"ok": True, "joined": False, "said": "The control VM is not on the tailnet yet."}
+STORE_PASSPHRASE = "made up store passphrase l18c"
+HOST_UUID = "01234567-89ab-cdef-0123-456789abcdef"
+TAILNET_KEY = "tskey-auth-unitTestsOnlyNotAKey-000000000000"
+HANDING = {
+    "opens it:": Secret(STORE_PASSPHRASE),
+    "passphrase again:": Secret(STORE_PASSPHRASE),
+    "shown):": Secret(TAILNET_KEY),
+}
 NODE, TEMPLATE, POOL, STORAGE = "pve", 9000, "aw-fleet", "local-lvm"
 PUBLIC = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBootstrapKeyOfTheUnitTestsOnly000000000000 aw-bootstrap"
 WAITS = control._Waits(sleep=lambda _: None)
@@ -123,6 +144,7 @@ def host(tmp_path_factory, pki):
     for base in fake_fleet(directory, certificate=(pki["cert"], pki["key"])):
         _pve(base, "PUT", "fake/administrator", userid=ADMIN, password=PASSWORD)
         _pve(base, "PUT", "fake/agent-ready-after", polls=0)
+        _pve(base, "POST", "access/users", userid=FIELDS.token_user)
         yield base, directory
 
 
@@ -242,6 +264,7 @@ def test_the_record_keeps_the_plan_and_the_bootstrap_key_is_kept_across_runs(tmp
 def test_the_privileges_the_calls_ask_are_checked_on_the_root() -> None:
     every = {privilege for call in privileges.CONTROL_CALLS for privilege in call.privileges}
     assert "Datastore.AllocateSpace" in every and "VM.Config.Disk" in every
+    assert {"User.Modify", "Permissions.Modify"} <= every
 
     def admin(held: set[str]):
         found = types.SimpleNamespace(privileges=dict.fromkeys(held, 1))
@@ -667,38 +690,57 @@ def _released(root: Path) -> Path:
     return root
 
 
-def _ssh(folder: Path, guard, answer: object, status: int = 0, said: str = "") -> Path:
-    """A stand-in ssh first on PATH: the words it is given and what it reads put in folder, then answer said as one line
-    on its output, said on its error, and status its exit."""
+def _ssh(folder: Path, guard, answer: object, status: int = 0, said: str = "", **steps: list[object]) -> Path:
+    """A stand-in ssh first on PATH: the words it is given and what it reads put in folder, then, for the stub, answer
+    said as one line on its output, said on its error, and status its exit; for each hand-over step, its answers in
+    turn (STORED and JOINED unless given), each a line on its output."""
     (folder / "bin").mkdir(parents=True, exist_ok=True)
     (folder / "ssh.py").write_text(STAND_IN)
-    (folder / "answer").write_text(json.dumps({"out": answer, "err": said, "status": status}))
+    answers = {"stub": [answer], "store": [STORED], "tailnet": [JOINED], **steps}
+    told = {
+        step: [
+            {"out": each, "err": said if step == "stub" else "", "status": status if step == "stub" else 0}
+            for each in listed
+        ]
+        for step, listed in answers.items()
+    }
+    (folder / "answers.json").write_text(json.dumps(told))
     (folder / "bin" / "ssh").write_text(f'#!/bin/sh\nexec {shlex.quote(sys.executable)} -I {folder / "ssh.py"} "$@"\n')
     (folder / "bin" / "ssh").chmod(0o755)
     guard.first_on_path(folder / "bin")
     return folder
 
 
+def _calls(folder: Path, step: str) -> list[dict]:
+    """The stand-in ssh's calls for step, in turn."""
+    if not (folder / "calls.jsonl").exists():
+        return []
+    return [each for each in map(json.loads, (folder / "calls.jsonl").read_text().splitlines()) if each["step"] == step]
+
+
 def _control(
-    host, pki, tmp_path: Path, monkeypatch, answers: dict, guard, release: bool = True, **values
+    host, pki, tmp_path: Path, monkeypatch, answers: dict, guard, release: bool = True, steps=None, **values
 ) -> tuple[int, list[str]]:
     """control's handler run in this process with the real run, at a terminal stood in, against the fake, in a home of
-    its own at tmp_path (a run's locks are its process's for as long as it lives): the current host's place given, each
-    question answered by the first of answers whose label ends it, else its default; this program a release (or not),
-    and the control VM's updater a stand-in ssh that answers INSTALLED."""
+    its own at tmp_path (a run's locks are its process's for as long as it lives): the current host's place given, its
+    vault's token HOST_UUID, each question answered by the first of answers, then HANDING, whose label ends it, else
+    its default; this program a release (or not), and the control VM a stand-in ssh that answers INSTALLED, then each
+    hand-over step's answers of steps (STORED and JOINED unless given)."""
     tmp_path.mkdir(parents=True, exist_ok=True)
     root = _released(tmp_path / "release") if release else tmp_path
     monkeypatch.setattr(control, "PROGRAM_ROOT", root)
-    _ssh(tmp_path / "ssh", guard, INSTALLED)
+    _ssh(tmp_path / "ssh", guard, INSTALLED, **(steps or {}))
     home = paths.Home(tmp_path, tmp_path / "state", tmp_path / "key", "variable")
     place = control._Place(home, "pve", "pve", host[0], pin.kept(pki["ca"]), None, SETTINGS, FIELDS, VALUES)
     monkeypatch.setattr(control, "_place", lambda _environ: place)
+    monkeypatch.setattr(control, "fleet_token", lambda _place, _environ: Secret(HOST_UUID))
     monkeypatch.setattr(ask, "terminal", lambda: 0)
     asked: list[str] = []
+    labels = {**answers, **{label: answer for label, answer in HANDING.items() if label not in answers}}
 
     async def answered(_running, text, default, choices=(), hidden=False, **_kwargs):
         asked.append(text)
-        return next((answer for label, answer in answers.items() if text.endswith(label)), default)
+        return next((answer for label, answer in labels.items() if text.endswith(label)), default)
 
     monkeypatch.setattr(ask, "ask", answered)
     return control.control(None, **values), asked
@@ -753,7 +795,7 @@ def test_control_asks_the_yes_after_the_login_and_files_the_vmid_before_the_clon
     assert status == 0 and [each["address"] for each in seen] == ["192.0.2.30/24"]
     vmid = seen[0]["vmid"]
     assert out.startswith(f"The control VM control-asked (VMID {vmid}) runs at 192.0.2.30")
-    assert f"{INSTALLED['said']} The hand-over is not built yet (card L18c)" in out
+    assert f"{INSTALLED['said']} {STORED['said']} {JOINED['said']} The rest of the hand-over" in out
     # Step 4's ssh, once the login is closed, takes the words way gave, a jump of the person's own read with their
     # configuration (review 563's M1).
     sent = json.loads((tmp_path / "yes" / "ssh" / "argv.json").read_text())
@@ -841,6 +883,119 @@ def test_a_run_again_after_the_clone_s_answer_was_lost_goes_on_from_its_clone(
     assert [entry["vmid"] for entry in named] == [kept["vmid"]]
     assert outside.marked(_config(base, kept["vmid"])["description"], kept["mark"])
     capsys.readouterr()
+
+
+def _store_requests(folder: Path) -> list[dict]:
+    return [json.loads(each["stdin"]) for each in _calls(folder, "store")]
+
+
+def test_the_hand_over_sends_its_secrets_on_standard_input_alone_and_a_run_again_goes_on(
+    host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
+) -> None:
+    """Steps 5 and 6 (card L18c) after step 4, each the hand-over as root over the bootstrap account's SSH: the
+    passphrase asked hidden twice, the host's token and the status reads' token, made as the administrator, read-only,
+    on standard input with it; the HTTPS yes, then the tailnet's key asked only where it is not joined. A run again
+    finds the token there and gives it a new secret, and asks no key once joined."""
+    login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes"}
+    given = {"address": "192.0.2.64/24", "gateway": "192.0.2.1", "name": "control-handed"}
+    status, asked = _control(
+        host, pki, tmp_path / "first", monkeypatch, login, engine_guard, steps={"tailnet": [UNJOINED, JOINED]}, **given
+    )
+    out = capsys.readouterr().out
+    assert status == 0 and f"{STORED['said']} {JOINED['said']}" in out
+    after = asked[asked.index(next(text for text in asked if text.startswith("control makes"))) + 1 :]
+    assert after == [
+        control.PASSPHRASE,
+        control.AGAIN,
+        control.HTTPS_ASKED.format(name="control-handed"),
+        control.TAILNET_KEY,
+    ]
+    ssh = tmp_path / "first" / "ssh"
+    [request] = _store_requests(ssh)
+    audit = request["secrets"].pop("audit_token@pve")
+    assert request == {"passphrase": STORE_PASSPHRASE, "machine": True, "secrets": {"token@pve": HOST_UUID}}
+    assert len(audit) == 36 and audit != HOST_UUID
+    tailnet = _calls(ssh, "tailnet")
+    assert [json.loads(each["stdin"])["key"] for each in tailnet] == [None, TAILNET_KEY]
+    assert [each["argv"][-1] for each in tailnet] == [shlex.join([*control.HANDOVER, "tailnet"])] * 2
+    every = json.loads(json.dumps([each["argv"] for each in _calls(ssh, "store") + tailnet]))
+    assert not [secret for secret in (STORE_PASSPHRASE, TAILNET_KEY, HOST_UUID, audit) if secret in repr(every)]
+    with _admin(host, pki) as admin:
+        [user] = [each for each in admin.users() if each.userid == FIELDS.token_user]
+        token = f"{FIELDS.token_user}!{control.AUDIT}"
+        assert [(each.id, each.privsep) for each in user.tokens] == [(token, True)]
+        assert [(each.path, each.role) for each in admin.acl() if each.subject == token] == [("/", control.AUDITOR)]
+    shutil.copytree(tmp_path / "first" / "state", tmp_path / "again" / "state")
+    status, asked = _control(host, pki, tmp_path / "again", monkeypatch, login, engine_guard, **given)
+    [again] = _store_requests(tmp_path / "again" / "ssh")
+    assert status == 0 and control.TAILNET_KEY not in asked and again["secrets"]["audit_token@pve"] != audit
+    capsys.readouterr()
+
+
+@pytest.mark.parametrize(
+    ("answers", "steps", "said", "sent"),
+    [
+        ({"passphrase again:": Secret("another passphrase")}, {}, control.UNMATCHED, ([], [])),
+        ({"Serve the page? (yes/no)": "no"}, {}, control.UNSERVED, ([STORE_PASSPHRASE], [])),
+        (
+            {"shown):": Secret("tskey-api-notAKeyOfAnyKind")},
+            {"tailnet": [UNJOINED]},
+            control.UNKEYED,
+            (
+                [STORE_PASSPHRASE],
+                [None],
+            ),
+        ),
+    ],
+    ids=["passphrases-differ", "https-refused", "no-auth-key"],
+)
+def test_an_answer_the_hand_over_cannot_take_is_said_and_nothing_after_it_is_sent(
+    host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys, answers, steps, said, sent
+) -> None:
+    login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes"}
+    given = {"address": "192.0.2.65/24", "gateway": "192.0.2.1", "name": "control-unhanded"}
+    status, _ = _control(host, pki, tmp_path, monkeypatch, {**answers, **login}, engine_guard, steps=steps, **given)
+    assert (status, capsys.readouterr().err.strip()) == (control.EXITS["refused"], said)
+    stored = [each["passphrase"] for each in _store_requests(tmp_path / "ssh")]
+    assert (stored, [json.loads(each["stdin"])["key"] for each in _calls(tmp_path / "ssh", "tailnet")]) == sent
+
+
+def test_a_step_the_control_vm_refuses_is_said_as_what_was_made_stays(
+    host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
+) -> None:
+    login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes"}
+    given = {"address": "192.0.2.66/24", "gateway": "192.0.2.1", "name": "control-unstored"}
+    refused = {"ok": False, "said": "The passphrase given does not open the store this control VM keeps."}
+    status, _ = _control(host, pki, tmp_path, monkeypatch, login, engine_guard, steps={"store": [refused]}, **given)
+    said = control.HANDOVER_REFUSED.format(said=refused["said"])
+    assert (status, capsys.readouterr().err.strip(), _calls(tmp_path / "ssh", "tailnet")) == (
+        control.EXITS["failed"],
+        said,
+        [],
+    )
+
+
+def test_the_host_s_token_is_read_from_the_vault_and_its_absence_said_before_anything_is_made(tmp_path: Path) -> None:
+    home = paths.Home(tmp_path, tmp_path / "state", tmp_path / "key", "variable")
+    unset = {"vault_key_file": "", "vault_key_command": []}
+    values = {**VALUES, **{name: overrides.Value(name, value, overrides.CLIENT) for name, value in unset.items()}}
+    place = control._Place(home, "pve", "pve", "https://pve.invalid:8006", None, None, SETTINGS, FIELDS, values)
+    record.write(home, record.first(record.new_id()))
+    key = vaultkey.make_key(home.key_file)
+    sealed.create(home, key)
+    sealed.write(home, key, {"vm_password": Secret(PASSWORD)}, expect={})
+    with pytest.raises(control.Refused) as refused:
+        control.fleet_token(place, {})
+    assert str(refused.value).startswith("error: control hands the host pve's token") and "aw vault" in str(
+        refused.value
+    )
+    sealed.write(
+        home,
+        key,
+        {"vm_password": Secret(PASSWORD), "token@pve": Secret(HOST_UUID)},
+        expect=sealed.read(home, key) or {},
+    )
+    assert control.fleet_token(place, {}).reveal() == HOST_UUID
 
 
 def test_a_hop_gone_after_the_wait_is_said_before_step_4_s_ssh_and_what_was_made_stays(

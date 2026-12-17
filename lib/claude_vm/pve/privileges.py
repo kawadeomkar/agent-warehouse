@@ -303,6 +303,10 @@ CONTROL_CALLS = (
         ("VM.GuestAgent.FileRead", "VM.GuestAgent.Unrestricted"),
         "vm",
     ),
+    Call("audit_token", "GET", "/access/users", None, None),
+    Call("audit_token", "POST", TOKEN, "User.Modify", "user"),
+    Call("audit_token", "PUT", TOKEN, "User.Modify", "user"),
+    Call("audit_token", "PUT", "/access/acl", "Permissions.Modify", "acl"),
 )
 ENGINE_ROWS = (*CALLS, *STORAGE_CALLS)
 ROWS = (*CALLS, *ACCESS_CALLS, *STORAGE_CALLS)

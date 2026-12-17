@@ -759,6 +759,7 @@ async def test_the_health_record_says_each_of_its_parts(tmp_path: Path) -> None:
             report=report,
             slot=slot,
             uptime=lambda: next(times),
+            report_for=0.0,
         )
         said = await record.record()
         reboot.write_text("")
@@ -803,6 +804,33 @@ async def test_the_health_record_says_each_of_its_parts(tmp_path: Path) -> None:
     assert health.REBOOT_REQUIRED == updater.REBOOT_REQUIRED
     assert health.listening((tcp,), 80) == ["127.0.0.1"]
     assert (health.listening((tmp_path / "absent",)), health.listening((tmp_path / "absent", tcp), 99)) == (None, [])
+
+
+@pytest.mark.anyio
+async def test_the_updater_s_report_is_asked_once_in_its_time_however_many_health_calls_come() -> None:
+    """Reviews 465 and 467 (card L18c): calls at once share one report, one within REPORT_FOR seconds of it is
+    answered from it, a failure is kept as none for as long, and the record asks through the cache by default."""
+    asked: list[float] = []
+    now = [0.0]
+
+    async def report() -> Mapping[str, object] | None:
+        asked.append(now[0])
+        await asyncio.sleep(0)
+        if len(asked) == 3:
+            raise OSError("the updater does not answer")
+        return {"ok": True, "firewall": True}
+
+    cached = health.Cached(report, health.REPORT_FOR, lambda: now[0])
+    said = await asyncio.gather(*(cached() for _ in range(5)))
+    assert asked == [0.0] and said == [{"ok": True, "firewall": True}] * 5
+    now[0] = health.REPORT_FOR - 0.1
+    assert await cached() == {"ok": True, "firewall": True} and asked == [0.0]
+    now[0] = health.REPORT_FOR
+    await cached()
+    now[0] = 2 * health.REPORT_FOR
+    assert (await cached(), await cached(), len(asked)) == (None, None, 3)
+    made = health.Health(None, None, None, "3.1.0", None, report=report)
+    assert isinstance(made.report, health.Cached) and made.report.seconds == health.REPORT_FOR == 15.0
 
 
 @pytest.mark.anyio

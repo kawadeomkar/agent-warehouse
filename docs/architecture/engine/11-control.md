@@ -531,9 +531,27 @@ VM's name and agents' bridge are placeholders until the hand-over gives them, th
 holds the address, so that the firewall admits this SSH and the next, and `controller_listen` is none. A refusal is said
 as what was made stays; a busy updater and an answer lost, as what a run again goes on from: run again, `first` changes
 nothing
-(`tests/unit/test_control_updater.py`, `molecule/controller/`'s `installs`). The hand-over (the store's passphrase and
-the tokens to the key holder, the tailnet, the first device and the second approver, the bootstrap key taken off) is
-card L18c's; until then the run says so. `--retire` is card L25's.
+(`tests/unit/test_control_updater.py`, `molecule/controller/`'s `installs`).
+
+The hand-over's first steps (card L18c) follow, each one `ssh` as step 4's but running, as root, the release `current`
+names (`python -I -m claude_vm.control.handover <step>`, `lib/claude_vm/control/handover.py`), its request one JSON
+object on its standard input alone, which holds every secret, and its answer one line. Before the yes the host's token
+is read from the computer's vault (none there is refused, naming `aw vault`), and with the login still open the status
+reads' read-only token is made as the administrator (`outside.audit_token`: `audit` of the host's token user, with
+privilege separation, `PVEAuditor` on `/`, which separation narrows to the user's own; where it is there, its secret
+regenerated, so that a stopped run leaves no secret good that nothing keeps). Step 5, `store`: the store's passphrase
+asked hidden twice at the terminal; the store made with it (`slot.add passphrase`) or, where it is made, opened by it
+(`unlock`, a passphrase that does not open it refused); the machine slot made where the plan has a TPM and none is;
+`keys.make`; then both tokens put (`secret.put`, `token@<host>` and `audit_token@<host>`). Step 6, `tailnet`: HTTPS
+asked first, with what Serve's certificate puts in public logs (a no stops the run: the page, and every passkey with it,
+needs it); then the key, single-use, tagged and pre-authorised, which the person pastes, hidden, asked only where the
+control VM is not on the tailnet, sent to `tailscale up --auth-key=file:/dev/stdin` and never put on a command line,
+written or kept, and no Tailscale API credential asked for; a node joined with no tag is logged out again and refused;
+then Serve to the page's socket where `serve status` names none. Each step reads what is there before it acts, so a
+stop at either is finished by running again (`tests/unit/test_control_handover.py`,
+`tests/unit/test_control_bootstrap.py`). The rest of the hand-over (the first computer's row and enrolment, the second
+approver, the record naming the controller, the bootstrap key taken off) is not built yet, and the run says so.
+`--retire` is card L25's.
 
 A job runs in a unit of its own: `lib/claude_vm/control/job/units.py` holds the job socket, which the service's account
 alone may open and which makes one instance of the job's template a connection, and the template, run as the job's
@@ -874,7 +892,9 @@ time and check, when the newest status read ended, sealed or not, free disk in t
 addresses a socket listens on at `sshd`'s port by the kernel's tables, whether a restart is pending, the key the
 machine slot rests on, and, from the updater's report, whether an update was cut short (`update_pending`), which may
 have left the job socket stopped until the updater's next request; a part that raises or cannot be read is null, and an agent's device is not told the oldest open
-job, which may be another device's.
+job, which may be another device's. The updater's report is asked once in 15 seconds however many calls come (`Cached`:
+calls at once share one answer, and a failure is kept as none for as long), so that no device's polling starts the
+updater's root work more often (reviews 465 and 467, card L18c; `tests/unit/test_control_schedule.py`).
 
 Approvals are `lib/claude_vm/control/service/approvals.py`. A request on the list waits for a person's approval, whoever
 asked: an agent asks exactly where the page or a terminal does, and can never give one. The list keys on the verb and
@@ -1409,7 +1429,10 @@ is (one JSON-RPC 2.0 request a line, at most 262,144 bytes), with an error table
 back. A verb is admitted by the peer's account, read when the connection is accepted: the service may unlock, put a
 secret, put an input, ask the state, lock, give the devices, revoke one, and open a grant for one job (its ID, its kind,
 its target and its unit) or end one; the bridge may unlock, put a secret and put an input; root may add and remove a
-slot and re-key; and none of the service's or the bridge's verbs answers with a value. The bridge's first line on the
+slot, re-key, ask the state, unlock, put a secret, and make the keys the hand-over makes (`keys.make`, card L18c: the
+fleet key and the probe key, each made in the key holder where the store keeps none, never again, its public line
+alone answered and the fleet key loaded in the agent); and none of the service's or the bridge's verbs answers with a
+value. The bridge's first line on the
 socket is its attach, as on the API but by the device's name alone (the bridge's account can read the key file, so its
 fingerprint would add nothing), never answered: the device it states must be one the service gave the key holder
 (`devices.set`, at the service's start, and `device.revoke`, from a hook admission's revoke calls before the key file is
