@@ -51,7 +51,7 @@ TABLE = {
         [*READS, *ACTS, "device.enrol", "save.collected", "save.list", "signin.complete", "signin.start"]
         + ["host", "secret.replace", "vault"]
     ),
-    ("bridge", "agent"): sorted([*READS, "signin.start"]),
+    ("bridge", "agent"): sorted([*READS, "host", "signin.start"]),
     ("bridge", "editor"): ["hello"],
     ("service", None): sorted(
         [

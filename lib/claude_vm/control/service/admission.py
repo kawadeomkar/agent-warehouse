@@ -114,7 +114,7 @@ KINDS: Final = MappingProxyType(
             | {VAULT, HOST, REPLACE},
             persons=True,
         ),
-        Kind.AGENT: Methods(frozenset({HELLO, FOLLOW, CANCEL, HEALTH, START, READ}), persons=True),
+        Kind.AGENT: Methods(frozenset({HELLO, FOLLOW, CANCEL, HEALTH, START, READ, HOST}), persons=True),
         Kind.EDITOR: Methods(frozenset({HELLO})),
     }
 )

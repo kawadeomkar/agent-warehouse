@@ -298,7 +298,8 @@ def job_of_log(listing: str, file: str) -> str | None:
 
 def tools(server: Any) -> "list[Tool]":
     """The tools of the server over the program: mcp/server.py's reads served as they are, and logs, log and
-    approval_read (control --approval's read, as the server's agent device), each with the table's schema."""
+    approval_read (control --approval's read, as the server's agent device), each with the table's schema; with an agent
+    device, hosts is plain aw host, the controller's list, there being no document of this computer's to read."""
     from mcp.server.mcpserver.exceptions import ToolError
     from mcp.server.mcpserver.tools.base import Tool
 
@@ -356,10 +357,21 @@ def tools(server: Any) -> "list[Tool]":
             raise ToolError(error_result(first, err + out))
         return text_result(first, out)
 
-    kept = [tool for tool in shared.tools(server) if tool.name in SHARED_TOOLS]
+    async def hosts() -> str:
+        server.check(vault=False)
+        words = printer.argv("host", {}, refused=False, host_flag="")
+        rc, out, err = await mcp_runs.asked(server, [*server.backend.registered.starts(), *words[1:]])
+        first = f"{server.head()} · the controller's hosts"
+        if rc:
+            raise ToolError(error_result(first, err + out))
+        return text_result(first, out)
+
+    ownhosts = mcp_runs.device(server) != ""
+    shown = [name for name in SHARED_TOOLS if not (ownhosts and name == "hosts")]
+    kept = [tool for tool in shared.tools(server) if tool.name in shown]
     own = [
         Tool.from_function(fn, name=fn.__name__, annotations=shared.READ_ONLY, structured_output=False)
-        for fn in (logs, log, approval_read)
+        for fn in (logs, log, approval_read, *((hosts,) if ownhosts else ()))
     ]
     return [
         tool.model_copy(

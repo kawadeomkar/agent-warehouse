@@ -396,6 +396,18 @@ class Controlled(Exception):
         return told(text_result(f"{server.head()} · {server.backend.said(tool)}", visible_text(self.out)), self.err)
 
 
+def device(server: Any) -> str:
+    """The agent device the server's runs ask a controller as (mcp_serve.py's --device), "" at a computer."""
+    return str(getattr(getattr(server.backend, "registered", None), "device", "") or "")
+
+
+def unconfirmed(argv: list[str]) -> list[str]:
+    """argv without its --confirm and the names it carries: an agent device's destroy, whose names a person types on
+    the approval's page."""
+    at = argv.index("--confirm")
+    return [*argv[:at], *argv[at + 2 :]]
+
+
 def _said_job(server: Any, rc: int, out: str) -> jobs.Job | None:
     """The job a starter said, its ID the first line of its output where it ended 0."""
     found = next((line for line in out.splitlines() if full("job_id", line)), None) if rc == 0 else None
@@ -765,7 +777,7 @@ def tools(server: Any) -> "list[Tool]":
         arguments |= {"cores": cores, "memory": memory, "disk": disk, "repos": repos, "project": project, "host": host}
         argv = command("deploy", arguments)
         unplaced, listed = False, None
-        if names and not host and not check and only in ("", "provision"):
+        if names and not host and not check and only in ("", "provision") and not device(server):
             listed = await hosts_for(names)
             where = listed.get("where")
             unplaced = shared.many_hosts(listed) and isinstance(where, dict) and bool(where.get("unplaced"))
@@ -848,6 +860,8 @@ def tools(server: Any) -> "list[Tool]":
             raise ToolError("destroy deletes the VMs named, and none were: name them")
         command("destroy", {"names": named, "host": host}, {"confirm": ",".join(named)})
         ready("destroy", ctx, destroy_line(named, host))
+        if device(server):
+            return named, host
         return named, shared.run_host(await hosts_for(named, host))
 
     def destroy_code(named: list[str], where: str) -> str:
@@ -855,7 +869,9 @@ def tools(server: Any) -> "list[Tool]":
 
     async def ask_destroy(
         about: Annotated[tuple[list[str], str], Resolve(destroyed)], host: str = ""
-    ) -> Elicit[shared.Typed]:
+    ) -> Elicit[shared.Typed] | None:
+        if device(server):
+            return None
         named, where = about
         arguments = {"names": named, "only": "vms,work", "host": where or host}
         report, _ = await server.report("status", arguments, {0, 1, 2})
@@ -870,6 +886,9 @@ def tools(server: Any) -> "list[Tool]":
         wait_seconds: int | None = None,
     ) -> str:
         named, where = await destroyed(ctx, names, host)
+        argv = command("destroy", {"names": named, "host": where or host}, {"confirm": ",".join(named)})
+        if device(server):
+            return await run("destroy", unconfirmed(argv), wait_seconds, ctx)
         shown = about[1]
         refused, on = shared.answered(answer, destroy_code(named, shown)), shown
         if not refused and where != shown:
@@ -877,7 +896,6 @@ def tools(server: Any) -> "list[Tool]":
         if refused:
             said = {"why": refused, "line": destroy_line(named, on or host)}
             raise ToolError(printer.said("Nothing was deleted: {why}. At a terminal: {line}", said))
-        argv = command("destroy", {"names": named, "host": where or host}, {"confirm": ",".join(named)})
         return await run("destroy", argv, wait_seconds, ctx)
 
     def releasing(ctx: Context, name: str = "") -> str:

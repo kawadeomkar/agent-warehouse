@@ -72,8 +72,9 @@ enrolment and an export's import, what carries a secret or a code, the computer'
 the table and refused by the one dispatch, so that a bug in the page's handling runs in the process that refuses it.
 The page holds no method of no verb but `hello`, `health`, `approval.get`, `approval.approve`, `job.follow` (its
 stream's, below) and `job.cancel`, and the bridge's
-computers and agents `hello`, `health`, `job.follow`, `job.cancel` and `approval.read`, a read of the device's own
-approval, so that no device of the bridge's, an agent least of all, ever gives an approval; a computer's alone also asks
+computers and agents `hello`, `health`, `job.follow`, `job.cancel`, `host` (the hosts' names, which an agents'
+server's `hosts` tool reads, card L30a) and `approval.read`, a read of the device's own approval, so that no device of
+the bridge's, an agent least of all, ever gives an approval; a computer's alone also asks
 the controller's own acts, `controller.update`, `controller.reboot`, `device.add`, `device.enrol` and `device.set`
 (below): one
 that a person sends is put into their sets by the card that adds it, and a job's, root's and an enrolment's never are.
@@ -530,16 +531,24 @@ answer is lost or another's, it keeps the key and says where, and how to revoke 
 **The agents' server at a client** (card L30a). An agents' server's run is never the computer's device: `tools/mcp`
 gives every run it starts `state.AGENT_DEVICE`, the agent device `aw mcp` registered it with (`--device`), or none, and
 `remote.client` then reads that device's own folder, `controller/agents/<device>/`, in place of the computer's, or
-refuses the verb with nothing asked, naming `aw mcp`, where the variable names no device or that folder is not whole. So
-its runs ride that device's own master and reach the service as a device of kind `agent`, `caller.agent` set by
-admission's own attach: it approves nothing, and its listed requests wait for a person as any agent's device's do. `aw
-mcp` at a client (`client/agents.py`) registers the server with the newest agent device whose whole folder is there, or
-enrols one first by `--add-device agent`'s road, behind a person's passkey, and opens no vault, its runs being the
-controller's. A job's `approval.required` is said in one line with the approval's ID, its link and `aw control
---approval <id>`, which reads it once with `approval.read` and is what the server's `approval_read` tool runs; a job the
+refuses the verb with nothing asked, naming `aw mcp`, where the variable names no device or that folder is not whole or
+names another device. So its runs ride that device's own master and reach the service as a device of kind `agent`,
+`caller.agent` set by admission's own attach: it approves nothing, and its listed requests wait for a person as any
+agent's device's do. `aw mcp` at a client (`client/agents.py`), one at a time by the computer's folder's lock
+(`runs/locks.py`'s `folder_held`), registers the server with the newest agent device whose whole folder is there once
+that device's hello is answered, or else, saying why, enrols one by `--add-device agent`'s road, behind a person's
+passkey, and opens no vault, its runs being the controller's. With a device the server asks no `host --json`, which only
+a computer's files answer: `deploy` and `destroy` take the host as given, and its `hosts` tool is plain `aw host`, the
+hosts' names, which the agent's seat holds. Its `destroy` sends no `--confirm` and shows no dialog: the names are typed
+on the approval's page, behind the passkey, the one exception to the dialog's code (the repository's MCP rule). A job's
+`approval.required` is said in one line with the approval's ID, its link and what reads it:
+`aw control --approval <id>`, which reads it once with `approval.read`, or, for an agent device's run, the server's
+`approval_read` tool, which runs that command as the device; a spent approval is said as nothing started. A job the
 controller started is the run tool's result, its ID and the line that follows it, since no folder here holds it
-(`cli/mcp_runs.py`'s `Controlled`). Through a shell at the computer an agent is the computer: the approvals' list and
-the job's `--set` check hold it there (`tests/unit/test_control_agents_server.py`).
+(`cli/mcp_runs.py`'s `Controlled`). A folder put under `controller/agents/` by hand, a copy of the computer's own among
+them, is taken as the device it names: whoever can write the account's files is the computer already, and through a
+shell at the computer an agent is the computer, the approvals' list and the job's `--set` check holding it there
+(`tests/unit/test_control_agents_server.py`).
 
 **The control VM made: `bootstrap.py`** (cards L18 and L18b). `aw control --address <ip>/<prefix> --gateway <ip>`,
 at a computer whose fleet names no controller, makes the control VM (`names.CONTROL_VM` unless `--name`) on the current

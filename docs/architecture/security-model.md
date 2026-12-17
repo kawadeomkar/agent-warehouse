@@ -496,7 +496,9 @@ the same locks and opens the vault as a terminal's run does
   Code's `requiresUserInteraction` prompt, which no hook of the calling project's can answer and which `-p` and
   `dontAsk` deny, and run only for Claude Code 2.1.309 or later. `destroy`, `release` and `settings_set` then show what
   is at stake in a dialog that wants a code with the names: a project's `Elicitation` hook can answer a dialog, so the
-  prompt is the gate and the code keeps a generic hook from passing it. `aw destroy --confirm <names>` answers the
+  prompt is the gate and the code keeps a generic hook from passing it. With a control VM, `destroy` shows no dialog
+  and sends no names: the person types them on the approval's page, behind a passkey, which is the gate there
+  ([§16.11](engine/11-control.md)). `aw destroy --confirm <names>` answers the
   question only for the VMs it names, and `aw release --confirm <name>` only for the one machine; an agent's release
   never goes past a marker of another fleet's or a controller's, or one that cannot be read: only a person types its
   name, at a terminal. `settings_set` writes only an allow list's settings - never where a credential is sent, what runs on every

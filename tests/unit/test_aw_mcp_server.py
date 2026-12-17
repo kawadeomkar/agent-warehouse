@@ -160,7 +160,7 @@ if verb == "logs":
     say(named[0] + ".log")
     sys.exit(0)
 if words[:1] == ["control"]:
-    print("Approval waits for a person on the controller.")
+    print("Approval waits for a person on the controller.\\x1b[2J")
     sys.exit(0)
 sys.stderr.write(f"the stand-in aw has no verb in {words!r}\\n")
 sys.exit(2)
@@ -733,6 +733,7 @@ def test_a_registered_agent_device_is_every_run_s_and_the_approval_read_tool_rea
     run = _runs(world)
     assert len(run) == 1 and run[0]["argv"][0] == "control" and _value(run[0]["argv"], "--approval") == approval
     assert run[0]["env"][AGENT_DEVICE] == "agent0a1b2c3d" and "Approval waits for a person" in said
+    assert "\x1b" not in said
     assert mcp_serve.Program(plain).env(plain_config, {})[AGENT_DEVICE] == ""
     assert bad.startswith("the server's registered command") and "--device=Agent 1 is no device's name" in bad
 
