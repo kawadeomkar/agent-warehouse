@@ -774,39 +774,61 @@ async def test_the_owner_s_browser_makes_the_app_and_a_mint_works_after_it_with_
     assert fake.reached(_held(alpha)) == ["alpha"]
 
 
-@pytest.mark.anyio
-async def test_a_run_asked_to_replace_puts_a_new_app_over_the_kept_one_and_says_a_key_left_beside_its_id(
-    tmp_path: Path,
-) -> None:
-    """A run asked to replace serves its page with an App kept, never asking for it, and GitHub's redirect puts the new
-    App's key, then its ID, over the kept ones on the make's grant; where the ID's put is refused after the key's, the
-    run says that the new key is left beside the kept ID, so no mint works until a run replaces it again."""
-    kept = {store.GITHUB_APP_ID: "1", store.GITHUB_APP_KEY: "the kept App's key"}
-    keys, stub = Keys(kept, names.MAKE_GITHUB_APP), Converting(PEM)
+async def _replacing(folder: Path, keys: Keys) -> tuple[int, str, BaseException | None]:
+    """A run asked to replace, its job's folders in folder and its key holder keys, through to GitHub's redirect with
+    a code: the status and page the browser is answered, and how the run failed, None where it succeeded."""
 
     async def settings(ctx: main.Context) -> Mapping[str, object]:
         return {}
 
-    async with _context(tmp_path, keys, replace=True) as ctx:
-        run = asyncio.ensure_future(github_manifest.Make(settings=settings, client=stub, port=0, wait=30)(ctx))
-        action, said = _form((await asyncio.to_thread(_get, await asyncio.to_thread(_waiting, tmp_path)))[2])
+    folder.mkdir(exist_ok=True)
+    async with _context(folder, keys, replace=True) as ctx:
+        work = github_manifest.Make(settings=settings, client=Converting(PEM), port=0, wait=30)
+        run = asyncio.ensure_future(work(ctx))
+        action, said = _form((await asyncio.to_thread(_get, await asyncio.to_thread(_waiting, folder)))[2])
         state = urllib.parse.parse_qs(urllib.parse.urlsplit(action).query)["state"][0]
-        back = await asyncio.to_thread(_get, f"{said['redirect_url']}?code=c0de4&state={state}")
-        assert await run == "succeeded"
-    assert back[0] == 303 and stub.codes == ["c0de4"]
+        status, _, page = await asyncio.to_thread(_get, f"{said['redirect_url']}?code=c0de4&state={state}")
+        try:
+            await run
+        except github.Failed as failed:
+            return status, html.unescape(page), failed
+    return status, html.unescape(page), None
+
+
+@pytest.mark.anyio
+async def test_a_run_asked_to_replace_puts_a_new_app_over_the_kept_one_and_says_what_is_left_where_a_put_fails(
+    tmp_path: Path,
+) -> None:
+    """A run asked to replace serves its page with an App kept, and GitHub's redirect puts the new App's key, then its
+    ID, over the kept ones on the make's grant. Where the ID's put is refused after the key's, it says the new key is
+    left beside the kept ID, so no mint works until a run replaces it again, or, with no App kept, that the key is
+    never read without an ID; where the key's is refused, it says to make it again with replace."""
+    kept = {store.GITHUB_APP_ID: "987654321", store.GITHUB_APP_KEY: "the kept App's key"}
+    keys = Keys(kept, names.MAKE_GITHUB_APP)
+    status, _, failed = await _replacing(tmp_path / "replaced", keys)
+    assert (status, failed) == (303, None)
     assert keys.kept == {store.GITHUB_APP_KEY: PEM, store.GITHUB_APP_ID: APP}
-    assert keys.asked == [("secret.put", store.GITHUB_APP_KEY), ("secret.put", store.GITHUB_APP_ID)]
-    refused = Keys(kept, names.MAKE_GITHUB_APP, refused=frozenset({store.GITHUB_APP_ID}))
-    (tmp_path / "refused").mkdir()
-    async with _context(tmp_path / "refused", refused, replace=True) as ctx:
-        done = asyncio.get_running_loop().create_future()
-        flow = github_manifest.Flow(github_manifest.Make(), ctx, stub, {}, github_manifest.GITHUB_WEB, done)
-        answer = await flow.routed("GET", f"{github_manifest.BACK}?code=c0de5&state={flow.state}")
-    left = flow.done.exception()
-    assert answer.status == 502 and isinstance(left, github.Failed) and str(left) in html.unescape(answer.body)
-    assert "put in the key holder over the kept App's, but its ID was not kept" in str(left)
-    assert str(left).endswith("then make it again with replace")
-    assert refused.kept == {store.GITHUB_APP_ID: "1", store.GITHUB_APP_KEY: PEM}
+    assert keys.asked == [
+        ("secret.get", store.GITHUB_APP_ID),
+        ("secret.put", store.GITHUB_APP_KEY),
+        ("secret.put", store.GITHUB_APP_ID),
+    ]
+    beside = Keys(kept, names.MAKE_GITHUB_APP, refused=frozenset({store.GITHUB_APP_ID}))
+    unkept = Keys({}, names.MAKE_GITHUB_APP, refused=frozenset({store.GITHUB_APP_ID}))
+    keyless = Keys(kept, names.MAKE_GITHUB_APP, refused=frozenset({store.GITHUB_APP_KEY}))
+    runs = {"beside": beside, "unkept": unkept, "keyless": keyless}
+    said = {name: await _replacing(tmp_path / name, each) for name, each in runs.items()}
+    assert all(status == 502 and str(failed) in page for status, page, failed in said.values()), said
+    assert "put in the key holder over the kept App's, but its ID was not kept" in str(said["beside"][2])
+    assert str(said["beside"][2]).endswith("then make it again with replace")
+    assert "the key left is never read without an ID" in str(said["unkept"][2])
+    assert "over the kept App's" not in str(said["unkept"][2])
+    assert str(said["keyless"][2]).endswith(
+        "its key was not kept on the controller: delete it at https://github.com/settings/apps/agent-warehouse-x,"
+        " then make it again with replace"
+    )
+    assert (beside.kept, unkept.kept) == ({**kept, store.GITHUB_APP_KEY: PEM}, {store.GITHUB_APP_KEY: PEM})
+    assert keyless.kept == kept
 
 
 def _refused_browser(tmp_path: Path) -> tuple[tuple[int, str], tuple[int, str]]:

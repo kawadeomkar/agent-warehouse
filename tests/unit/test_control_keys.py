@@ -34,7 +34,7 @@ import os
 import socket
 import tempfile
 import time
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator, Callable, Mapping
 from pathlib import Path
 from types import MappingProxyType
 
@@ -461,7 +461,7 @@ async def test_a_write_of_no_grant_s_logs_no_value_given_as_a_name_root_s_too_an
 ) -> None:
     """Card L21i (review 587's M1, L1, L2, L3): a value sent as a device's name is never in the release log, a host's
     row named alone where its host is not of the host's pattern; root's puts are lines too; and where the log cannot be
-    written, a device's or root's write is refused with nothing put or taken out."""
+    written, a device's, root's or a grant's write is refused with nothing put or taken out."""
     folder = tmp_path / "keys"
     holder = _unsealed(folder)
     codes = [
@@ -489,6 +489,8 @@ async def test_a_write_of_no_grant_s_logs_no_value_given_as_a_name_root_s_too_an
     assert HOST_UUID not in (folder / service.LOG).read_text() and CODE not in (folder / service.LOG).read_text()
     assert holder.store is not None
     held = holder.store.names()
+    job = await _redeemed(holder, "job-1", names.MAKE_GITHUB_APP)
+    logged = len(_log(folder))
     (folder / service.LOG).chmod(0o644)
     unlogged = [
         await _call(holder, BRIDGE, "secret.put", name="vm_password", value=CODE),
@@ -496,10 +498,11 @@ async def test_a_write_of_no_grant_s_logs_no_value_given_as_a_name_root_s_too_an
         await _call(holder, SERVICE, "secret.remove", name="anthropic_api_key"),
         await _call(holder, ROOT, "secret.put", name="token@nuc", value=HOST_UUID),
         await _call(holder, ROOT, "keys.make"),
+        await _call(holder, job, "secret.put", name="github_app_id", value="12345"),
     ]
-    assert [_code(answer) for answer in unlogged] == ["internal"] * 5
+    assert [_code(answer) for answer in unlogged] == ["internal"] * 6
     assert holder.store.names() == held == {"token@lab": 1, "anthropic_api_key": 1}
-    assert len(_log(folder)) == len(lines)
+    assert len(_log(folder)) == logged
 
 
 @pytest.mark.anyio
@@ -855,9 +858,11 @@ async def test_root_adds_and_removes_slots_and_a_rekey_keeps_every_secret(tmp_pa
 
 @pytest.mark.anyio
 async def test_root_s_keys_make_makes_the_fleet_key_and_the_probe_key_once_and_only_while_unsealed(
-    tmp_path: Path, quick: None
+    tmp_path: Path, quick: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The hand-over's (card L18c): both keys made in the key holder alone, once, their secrets never said."""
+    """The hand-over's (card L18c): both keys made in the key holder alone, once, their secrets never said; each key
+    put is a line of the release log, though the run is then refused (an agent that takes no key, a store full at the
+    second key: card L21i)."""
     folder = tmp_path / "keys"
     holder = Holder({}, folder)
     assert _code(await _call(holder, ROOT, "keys.make")) == "store.none"
@@ -884,6 +889,39 @@ async def test_root_s_keys_make_makes_the_fleet_key_and_the_probe_key_once_and_o
         ("service", "keys.make", None, None, "method.not_admitted"),
     ]
     assert store.ARMOR not in (folder / service.LOG).read_text()
+    unloaded, full = _unsealed(tmp_path / "unloaded", agent=Unloading()), _unsealed(tmp_path / "full")
+    assert full.store is not None
+    monkeypatch.setattr(full.store, "put", functools.partial(_full_at_the_probe_key, full.store.put))
+    codes = [_code(await _call(holder, ROOT, "keys.make")) for holder in (unloaded, full)]
+    assert codes == ["agent.unloaded", "store.full"]
+    assert unloaded.store is not None and unloaded.store.names() == {store.FLEET_KEY: 1, store.PROBE_KEY: 1}
+    assert full.store.names() == {store.FLEET_KEY: 1}
+    lines = {
+        name: [tuple(line.get(member) for member in members) for line in _log(tmp_path / name)]
+        for name in ("unloaded", "full")
+    }
+    assert lines == {
+        "unloaded": [
+            ("root", "keys.make", store.FLEET_KEY, 1, None),
+            ("root", "keys.make", store.PROBE_KEY, 1, None),
+            ("root", "keys.make", None, None, "agent.unloaded"),
+        ],
+        "full": [("root", "keys.make", store.FLEET_KEY, 1, None), ("root", "keys.make", None, None, "store.full")],
+    }
+
+
+class Unloading:
+    """OpenSSH's agent, stood in, taking no key."""
+
+    def load(self, key: Secret | None) -> None:
+        raise OSError("the agent took no key")
+
+
+def _full_at_the_probe_key(put: Callable[[str, Secret], int], entry: str, value: Secret) -> int:
+    """put, refused store.full for the probe key alone, as a store near its size would."""
+    if entry == store.PROBE_KEY:
+        raise api.Refused("store.full")
+    return put(entry, value)
 
 
 OPEN = {"job_id": "job-1", "kind": names.READ_STATUS, "target": "lab", "unit": UNIT_A}
