@@ -1151,7 +1151,6 @@ draws the unlock card at its top, the ceremony `/unlock` serves, its machines fa
 service started said to be from before the restart; a key holder that does not answer leaves the attention list's notice
 in its place (`tests/unit/test_control_setup.py`).
 
-
 Deleting, and the page an approval is given on, are `page/deleting.py` over two templates. `/delete` names the machines
 of one host by `names` (comma-separated, each held to its pattern) and `host`, a link a template makes only with
 `delete_path(name, host)`, the environment's second maker of a path that holds a value, which the scan admits by name as
@@ -1170,17 +1169,18 @@ the link an approval's answer names, so the one a terminal's request and an agen
 kind, for a verb's own job (`destroy`, `deploy`) its `aw` line whole, printed from the verb's own fields alone (the host
 the service's `hosted` where the request named none), and those arguments listed, the line too where it cannot be
 printed, never the method alone; for an act of the service's own (verb `approvals.ACTS`: `device.revoke`, `device.add`,
-`controller.update`, `controller.reboot`, `settings.set`) no `aw` line, a title naming the act and every argument stored
-but the service's own (a setting's name and value, a device, a version, a kind); for a destroy, what it does to the
-sessions and the releases (each `--set` of `destroy_save_sessions`, `destroy_release` and `destroy_allow_unrecorded` as
-`overrides.run_values` reads it, the host's settings otherwise, `--take-over`, and where the run refuses the `--set`
-words, that it deletes nothing), the digest and the expiry - and where a destroy carries no typed names, an agent's,
-asks them in a field beside the passkey's button and says so there (`confirm.needed` otherwise). Its script asks
-`approval.get` for the options at each touch, so a fresh challenge after a refusal, and posts the assertion as the
-browser made it and the names as typed to `approval.approve` through `/call`, the API's one dispatch: no handler of the
-page's reads, re-encodes or computes anything the check reads (`tests/unit/test_control_delete_screens.py`). An approval
-no longer waiting is said as given already, ended or never made (404), a fault of the service's as 503. The page draws
-no Refuse: an approval ends unsigned at its expiry.
+`controller.update`, `controller.reboot`, `settings.set`, `passkey.remove`, `device.machines`; one the page has no title
+for is `Approve <method>?`) no `aw` line, a title naming the act and every argument stored but the service's own (a
+setting's name and value, a device, a version, a kind); for a destroy, what it does to the sessions and the releases
+(each `--set` of `destroy_save_sessions`, `destroy_release` and `destroy_allow_unrecorded` as `overrides.run_values`
+reads it, the host's settings otherwise, `--take-over`, and where the run refuses the `--set` words, that it deletes
+nothing), the digest and the expiry - and where a destroy carries no typed names, an agent's, asks them in a field
+beside the passkey's button and says so there (`confirm.needed` otherwise). Its script asks `approval.get` for the
+options at each touch, so a fresh challenge after a refusal, and posts the assertion as the browser made it and the
+names as typed to `approval.approve` through `/call`, the API's one dispatch: no handler of the page's reads, re-encodes
+or computes anything the check reads (`tests/unit/test_control_delete_screens.py`). An approval no longer waiting is
+said as given already, ended or never made (404), a fault of the service's as 503. The page draws no Refuse: an approval
+ends unsigned at its expiry.
 
 The updater is `lib/claude_vm/control/updater/updater.py`, root's one program the service may ask: systemd hands it each
 connection to the updater's socket (`names.UPDATER_SOCKET`), and it answers only a peer the kernel says runs as the

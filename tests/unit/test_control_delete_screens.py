@@ -29,7 +29,18 @@ from test_control_approvals import RP, Soft, Unit
 from claude_vm.control import names
 from claude_vm.control.job import verbs
 from claude_vm.control.names import Role
-from claude_vm.control.service import admission, api, approvals, audit, controller, jobs, passkeys, settings, store
+from claude_vm.control.service import (
+    admission,
+    api,
+    approvals,
+    audit,
+    controller,
+    controls,
+    jobs,
+    passkeys,
+    settings,
+    store,
+)
 from claude_vm.control.service.page import app as page_app
 from claude_vm.control.service.page import deleting, screens, session
 
@@ -43,7 +54,9 @@ FLEET = {
 }
 AGENT = api.Caller(frozenset({names.DESTROY}), 1000, Role.BRIDGE, "agent1", agent=True)
 LAPTOP = api.Caller(frozenset({names.DESTROY}), 1000, Role.BRIDGE, "laptop1")
-ACTING = frozenset({passkeys.REVOKE, controller.ADD, controller.UPDATE, controller.REBOOT})
+ACTING = frozenset(
+    {passkeys.REVOKE, controller.ADD, controller.UPDATE, controller.REBOOT, controls.REMOVE, controls.MACHINES}
+)
 SETTING = api.Caller(frozenset({settings.SET}), 1000, Role.BRIDGE, "agent1", agent=True)
 LONG = [f"machine-with-a-rather-long-name-{at:05d}" for at in range(8)]
 APPROVAL = re.compile(r"/approvals/([0-9a-f]{32})")
@@ -171,6 +184,8 @@ async def _browser(tmp_path: Path, fleet: Sequence[str] = ("pve", "nuc")) -> Asy
                 {},
             ),
             made.act(controller.REBOOT, approvals.Act(free, ran, approvals.Reason.CONTROLLER), {}, {}),
+            made.act(controls.REMOVE, approvals.Act(free, ran), {"passkey": value}, {}),
+            made.act(controls.MACHINES, approvals.Act(free, ran), {"device": value, "machines": value}, {}),
         )
         operations = (
             api.Operation(screens.STATUS, "status", status),
@@ -361,6 +376,8 @@ async def test_an_act_s_approval_is_titled_by_the_act_and_lists_what_it_approves
         controller.ADD: ({controller.KIND: "agent"}, laptop, "Add a device of kind agent?"),
         controller.UPDATE: ({controller.VERSION: "3.1.1"}, laptop, "Update the controller to 3.1.1?"),
         controller.REBOOT: ({}, laptop, "Reboot the controller?"),
+        controls.REMOVE: ({"passkey": "ab" * 32}, laptop, "Remove a passkey?"),
+        controls.MACHINES: ({"device": "editor1", "machines": "alpha,beta"}, laptop, "Set the machines editor1 holds?"),
     }
     async with _browser(tmp_path) as browser:
         for number, (method, (given, caller, title)) in enumerate(acts.items()):
