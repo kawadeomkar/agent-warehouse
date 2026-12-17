@@ -150,6 +150,9 @@ PATTERNS: dict[str, Pattern] = {
     # A job's ID, which logs and cancel take: sixteen hex digits, as runs/job.py makes one. No recipe of the justfile
     # takes one.
     "job_id": Pattern("[0-9a-f]{16}", "a job's ID: sixteen lower-case hex digits", ("3f9a0c1e7b2d4a58",)),
+    "approval_id": Pattern(
+        "[0-9a-f]{32}", "an approval's ID: thirty-two lower-case hex digits", ("3f9a0c1e7b2d4a583f9a0c1e7b2d4a58",)
+    ),
     # code's --editor: the editors it can open.
     "editor": Pattern("(vscode|zed)?", "vscode or zed", ("zed",), shown=False),
     # help's word: a verb.

@@ -1,7 +1,8 @@
 """A client's state folder, `controller/` in the fleet's state folder: `controller.json` names the controller, its
 address and this computer's device; `key` is the device's private key and `known_hosts` the controller's pinned host
-key; `editor_key` is the editor device's key, and `agents/<device>/` an agent device's own folder of the same three.
-The folder is the account's alone, and is read only where the fleet's record names that controller (§16.11)."""
+key; `editor_key` is the editor device's key, and `agents/<device>/` an agent device's own folder of the same three,
+which a run an agents' server started reaches the controller by, never the computer's. The folder is the account's
+alone, and is read only where the fleet's record names that controller (§16.11)."""
 
 from __future__ import annotations
 
@@ -14,7 +15,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
 from claude_vm.control import names
-from claude_vm.schema import patterns
+from claude_vm.schema import patterns, printer
+from claude_vm.schema.words import Line
 
 if TYPE_CHECKING:
     from claude_vm.fleet.paths import Home
@@ -26,6 +28,7 @@ KEY: Final = "key"
 EDITOR_KEY: Final = "editor_key"
 KNOWN_HOSTS: Final = "known_hosts"
 AGENTS: Final = "agents"
+AGENT_DEVICE: Final = "AGENT_WAREHOUSE_MCP_DEVICE"
 FORMAT: Final = 1
 FIELDS: Final = frozenset({"format", "controller", "address", "device"})
 FILE_MOST: Final = 4096
@@ -34,6 +37,11 @@ DEVICE: Final = re.compile(r"[a-z0-9][a-z0-9-]{0,62}")
 UNENROLLED: Final = (
     "error: the fleet's record names the controller {controller}, and {folder} does not say how this computer reaches"
     " it ({why}): nothing is run"
+)
+
+AGENTLESS: Final = (
+    "error: the fleet's record names the controller {controller}, and this agents' server has no agent device there"
+    " to ask it as, which {mcp} at this computer enrols behind a person's approval: nothing is run"
 )
 
 
@@ -68,14 +76,23 @@ def folder(where: Home) -> Path:
     return where.state / FOLDER
 
 
-def switch(where: Home, record: FleetRecord | None) -> Controller | None:
-    """The controller record names, read from where's state folder; None where record names none. Unenrolled where the
-    folder is missing, not the account's alone, or names another controller."""
+def switch(where: Home, record: FleetRecord | None, agent: str | None = None) -> Controller | None:
+    """The controller record names, read from where's state folder, or from agent's own folder in it where agent is
+    given (an agents' server's run); None where record names none. Unenrolled where the folder is missing, not the
+    account's alone, names another controller or another device, or agent is given and names no device."""
     from claude_vm.fleet.record import NONE
 
     if record is None or record.controller == NONE:
         return None
-    return read(folder(where), record.controller)
+    if agent is None:
+        return read(folder(where), record.controller)
+    if not DEVICE.fullmatch(agent):
+        raise Unenrolled(printer.said(AGENTLESS, {"controller": record.controller, "mcp": Line("mcp")}))
+    found = read(folder(where) / AGENTS / agent, record.controller)
+    if found.device != agent:
+        why = "it names another device"
+        raise Unenrolled(UNENROLLED.format(controller=record.controller, folder=found.folder, why=why))
+    return found
 
 
 def read(at: Path, controller: str) -> Controller:

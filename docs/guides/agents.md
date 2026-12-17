@@ -20,6 +20,7 @@ the same name, with the same options, as a program of its own: every rule and re
 | `settings_set` | `aw settings <name> --value <value>`, or `--reset` | changes one setting of a short list, once you confirmed twice |
 | `init` | `aw init --no-prompt --detach` | sets this fleet up with the values given, never a secret; Claude Code asks you first |
 | `jobs`, `job` | - | the jobs; one followed to its next wait for you, or its end |
+| `approval_read` | `aw control --approval <id>` | with a control VM, one approval a request of the server's waits for: still waiting for you, or approved with its job |
 | `cancel` | `aw cancel <job>` | stops a run this server started, as Ctrl-C at a terminal |
 
 `aw vault`, the token's secret, the Tailscale auth key, and pasting Claude's sign-in code stay at the terminal: no
@@ -136,7 +137,7 @@ an agent that reaches for Bash to run `aw destroy`, `aw release` or `aw settings
 "permissions": {
   "allow": ["mcp__agent-warehouse__status", "mcp__agent-warehouse__settings", "mcp__agent-warehouse__logs",
             "mcp__agent-warehouse__log", "mcp__agent-warehouse__jobs", "mcp__agent-warehouse__job",
-            "mcp__agent-warehouse__hosts"],
+            "mcp__agent-warehouse__hosts", "mcp__agent-warehouse__approval_read"],
   "ask": ["mcp__agent-warehouse__deploy", "mcp__agent-warehouse__login", "mcp__agent-warehouse__code",
           "mcp__agent-warehouse__cancel", "Bash(aw destroy:*)", "Bash(aw release:*)", "Bash(aw settings:*)"]
 }
@@ -196,15 +197,22 @@ any. The installed program has no branch: the server runs its release.
 With a control VM, the controller holds what an agent may do, by who asks: an agent's device is a device of kind
 `agent`, and nothing it holds approves anything.
 
+- **The agents' server is a device of its own.** Run `aw mcp` at your computer once the fleet has a control VM: it
+  enrols the server's own agent device, behind your passkey, as `aw control --add-device agent` does, or uses the one it
+  enrolled before, and registers the server with it. Every tool then asks the controller as that device, never as your
+  computer, so nothing the server holds approves anything. A server registered before the fleet had a control VM, or
+  with no device, is refused every tool that reaches the controller, naming `aw mcp`. A run the controller started
+  answers with its job's ID, which `logs` and `log` read. Through a shell on your computer, though, an agent is your
+  computer: what holds it there is the list below and a job's own check of `--set`.
 - **A listed request waits for you.** A destroy, a change to the whole fleet with no names (`deploy` with
   `only="configure"` or `tags`, and no names), and the start of a stopped VM (`deploy` with `start`) are refused
-  `approval.required`, with the approval's ID, the link to the page it is approved on, the operation and its digest,
-  and the sentence that a person approves it on the page or at a terminal and an agent cannot. You approve it with
-  your passkey, and a destroy only once you have typed the names of the VMs it deletes: an agent's request never
-  carries them. The agent polls the approval by its ID and, once you have approved it, reads `approved` with the job's
-  ID. A request that says it is approved (`approve`, `state`) waits all the same: the controller drops those fields
-  unread. A create, or a configure of VMs it names, starts at once; a deploy that would create and names no VM is
-  refused, as standalone: the default VM is never implied for an agent.
+  `approval.required`, with the approval's ID, the link to the page it is approved on, the operation and its digest, and
+  the sentence that a person approves it on the page or at a terminal and an agent cannot. You approve it with your
+  passkey, and a destroy only once you have typed the names of the VMs it deletes: an agent's request never carries
+  them. The agent polls the approval by its ID and, once you have approved it, reads `approved` with the job's ID. A
+  request that says it is approved (`approve`, `state`) waits all the same: the controller drops those fields unread.
+  The `approval_read` tool is that poll. A create, or a configure of VMs it names, starts at once; a deploy that would
+  create and names no VM is refused, as standalone: the default VM is never implied for an agent.
 - **An agent's device can wait for you on every change.** A device enrolled as `every_change` waits for your approval on
   each change it asks - a create, a configure, a sign-in's start, a setting changed or reset - as on a listed request; a
   dry run (`check`) does not. The default, `destructive_only`, waits on the list above alone. Which one a device is, is

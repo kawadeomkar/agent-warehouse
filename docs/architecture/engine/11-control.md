@@ -527,6 +527,20 @@ makes a path, and removes only what its run made, where the controller refuses t
 answer is lost or another's, it keeps the key and says where, and how to revoke it
 (`tests/unit/test_control_controller.py`).
 
+**The agents' server at a client** (card L30a). An agents' server's run is never the computer's device: `tools/mcp`
+gives every run it starts `state.AGENT_DEVICE`, the agent device `aw mcp` registered it with (`--device`), or none, and
+`remote.client` then reads that device's own folder, `controller/agents/<device>/`, in place of the computer's, or
+refuses the verb with nothing asked, naming `aw mcp`, where the variable names no device or that folder is not whole. So
+its runs ride that device's own master and reach the service as a device of kind `agent`, `caller.agent` set by
+admission's own attach: it approves nothing, and its listed requests wait for a person as any agent's device's do. `aw
+mcp` at a client (`client/agents.py`) registers the server with the newest agent device whose whole folder is there, or
+enrols one first by `--add-device agent`'s road, behind a person's passkey, and opens no vault, its runs being the
+controller's. A job's `approval.required` is said in one line with the approval's ID, its link and `aw control
+--approval <id>`, which reads it once with `approval.read` and is what the server's `approval_read` tool runs; a job the
+controller started is the run tool's result, its ID and the line that follows it, since no folder here holds it
+(`cli/mcp_runs.py`'s `Controlled`). Through a shell at the computer an agent is the computer: the approvals' list and
+the job's `--set` check hold it there (`tests/unit/test_control_agents_server.py`).
+
 **The control VM made: `bootstrap.py`** (cards L18 and L18b). `aw control --address <ip>/<prefix> --gateway <ip>`,
 at a computer whose fleet names no controller, makes the control VM (`names.CONTROL_VM` unless `--name`) on the current
 host's `proxmox_node`, a full clone of the base template (`proxmox_template_vmid`, or the template `proxmox_template_custom` names, card L18d:

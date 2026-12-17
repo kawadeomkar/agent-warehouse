@@ -657,6 +657,7 @@ def test_the_row_and_its_calls() -> None:
         "join",
         "update",
         "reboot",
+        "approval",
     }
     assert set(later.MAKING) == making
     functions = {
@@ -696,7 +697,8 @@ def test_the_controller_s_later_words_at_a_computer_and_the_bootstrap_s_options_
     """One row, two roads: at a computer whose fleet names no controller, unlock, --add-device, --update and --reboot
     are refused as L22 refuses them, nothing asked; at a controller's client, the bootstrap's options and --retire are
     refused before anything is asked of the controller."""
-    for values in ({"word": "unlock"}, {"add_device": "agent"}, {"update": "v3.0.0"}, {"reboot": True}):
+    approval = {"approval": "0123456789abcdef0123456789abcdef"}
+    for values in ({"word": "unlock"}, {"add_device": "agent"}, {"update": "v3.0.0"}, {"reboot": True}, approval):
         status = control.control(None, address="192.0.2.20/24", gateway="192.0.2.1", **values)
         assert (status, capsys.readouterr().err.strip()) == (1, later.AT_A_COMPUTER)
     controller, asked = types.SimpleNamespace(controller="c"), []

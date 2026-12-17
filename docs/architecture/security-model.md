@@ -504,14 +504,14 @@ the same locks and opens the vault as a terminal's run does
   `agents_vm_cap` VMs (5 by default) that an agent's run made.
 - **What an agent may start, and what the rules ask.** In auto mode, without an `ask` rule, Claude Code's classifier
   alone decides whether an agent deploys, signs in or opens a VM, so `aw mcp` prints permission rules for the person to
-  add: the seven tools the rules allow (`status`, `settings`, `logs`, `log`, `jobs`, `job`, `hosts`), and `ask`
-  before `deploy`, `login`, `code` and `cancel`, and before `Bash(aw destroy:*)`, `Bash(aw release:*)` and
-  `Bash(aw settings:*)`
-  (`lib/claude_vm/engine/mcp.py`). An agent with Bash in another project could run `aw` itself, which MCP's own gates
-  never see. The rules ask before a Bash `aw destroy`, `aw release` or `aw settings`, and never before a Bash `aw deploy`, `aw login`
-  or `aw code`: such a run is the person's own command, which the agents' cap does not count, and an `ask` rule for it
-  is the person's to add (review 399). `install` asks every time, in Claude Code's own prompt, and runs for no other
-  client. A run takes the same locks as a terminal's ([§4.16](lifecycle.md#416-a-run-one-process-its-job-its-locks-and-its-end)).
+  add: the eight tools the rules allow (`status`, `settings`, `logs`, `log`, `jobs`, `job`, `hosts`, `approval_read`),
+  and `ask` before `deploy`, `login`, `code` and `cancel`, and before `Bash(aw destroy:*)`, `Bash(aw release:*)` and
+  `Bash(aw settings:*)` (`lib/claude_vm/engine/mcp.py`). An agent with Bash in another project could run `aw` itself,
+  which MCP's own gates never see. The rules ask before a Bash `aw destroy`, `aw release` or `aw settings`, and never
+  before a Bash `aw deploy`, `aw login` or `aw code`: such a run is the person's own command, which the agents' cap does
+  not count, and an `ask` rule for it is the person's to add (review 399). `install` asks every time, in Claude Code's
+  own prompt, and runs for no other client. A run takes the same locks as a terminal's
+  ([§4.16](lifecycle.md#416-a-run-one-process-its-job-its-locks-and-its-end)).
 - **Pages open only for a person.** A run of the server's opens a sign-in page here only where `aw mcp --attended=1`
   registered it, or the session is an interactive one on this computer.
 - **One more write on this computer.** `aw mcp` has Claude Code's own command line write the server's entry into
