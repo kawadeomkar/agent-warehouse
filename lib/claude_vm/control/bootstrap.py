@@ -11,7 +11,7 @@ import os
 import time
 import urllib.parse
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
@@ -26,6 +26,7 @@ if TYPE_CHECKING:
     import threading
 
     from ..engine import routes
+    from ..fleet.opened import Host
     from ..pve.access import Administrator
     from ..runs.attached import Context
     from ..secret import Secret
@@ -98,6 +99,16 @@ INSTALL_BUSY: Final = (
 )
 UNREACHED: Final = "error: {why}: what was made stays"
 UNSETTLED: Final = "error: {why}: nothing was changed"
+TEMPLATE_BUILT: Final = "{found} The template stage builds it first on {host}, as a deploy's builds it: {how}."
+BUILT_OVER_SSH: Final = (
+    "over root's SSH to {host}, the image fetched into its image folder, the image tool installed by apt where"
+    " proxmox_template_manage_libguestfs is on and it is not there, then qm create in the fleet's pool, the disk"
+    " imported and qm template"
+)
+BUILT_BY_API: Final = (
+    "through the API with the fleet's token, the image and its seed put on {storage}, the build VM made in the fleet's"
+    " pool from them and made the template"
+)
 UNCLONED: Final = (
     "error: {folder} is a release of {repository}, which the control VM cannot clone with no key of its own: control"
     " installs there the release this program runs, so install it from the repository's https:// address with"
@@ -241,15 +252,18 @@ def given(values: Mapping[str, object]) -> tuple[str, str, str, str, bool]:
     return address, gateway, nameserver, name, values.get("no_tpm") is not True
 
 
-def lines(plan: Plan, vmid: int) -> list[str]:
-    """The plan as the yes is asked of it."""
+def lines(plan: Plan, vmid: int | None, built: str = "") -> list[str]:
+    """The plan as the yes is asked of it: built first, where the base template is built first, and vmid None where
+    it is asked once the template is built."""
     tpm = (
         f"  a virtual TPM's state volume on {plan.storage}, which the store's machine slot is sealed to"
         if plan.tpm
         else "  no virtual TPM: the store opens by its passphrase alone, asked after every restart"
     )
+    at = f"VMID {vmid}" if vmid is not None else "at the VMID Proxmox gives as free once the template is built"
     return [
-        f"control makes the control VM {plan.name}, VMID {vmid}, on {plan.node}, as the administrator:",
+        *([built] if built else []),
+        f"control makes the control VM {plan.name}, {at}, on {plan.node}, as the administrator:",
         f"  a full clone of the base template {plan.template}, in no pool, never one of {plan.pool}'s machines",
         f"  {SIZE.cores} cores and {SIZE.memory // 1024} GiB of memory at least, its disk {plan.disk} grown to"
         f" {SIZE.disk} GiB",
@@ -584,6 +598,31 @@ def based(admin: Administrator, plan: Plan) -> None:
         raise Refused(f"error: VMID {plan.template} on {plan.node} is no template: control clones the base template")
 
 
+def building(host: Host, at: object) -> str:
+    """How the template stage builds the base template on host, as the question says it: on the seed route (at its
+    ByApi) through the API with the token, else over root's SSH."""
+    from ..engine import template
+
+    if isinstance(at, template.ByApi):
+        return BUILT_BY_API.format(storage=at.storage)
+    return BUILT_OVER_SSH.format(host=host.name)
+
+
+def _settings(host: Host) -> dict[str, object]:
+    """Every row's value for a run against host, as the template stage takes them (deploy's _template)."""
+    return {name: value.value for name, value in host.values.items()}
+
+
+def engine_host(place: _Place, environ: Mapping[str, str]) -> Host:
+    """The current host opened as a run opens it, with the vault's token (engine/fleet.py's open_for_run), for the
+    template stage; its modules' Refused otherwise. A context manager that closes its client."""
+    import contextlib
+
+    from ..engine import fleet
+
+    return fleet.open_for_run(place.home, place.reached, (), environ, aside=contextlib.nullcontext)
+
+
 def made(
     admin: Administrator,
     plan: Plan,
@@ -838,6 +877,7 @@ class _Place:
     settings: Mapping[str, object]
     fields: Any
     values: Mapping[str, Any]
+    reached: Any = None
 
 
 def _place(environ: Mapping[str, str]) -> _Place:
@@ -851,14 +891,15 @@ def _place(environ: Mapping[str, str]) -> _Place:
     url, pinned_to, through = opened.reaching(reached.fields, reached.anchor, settings, environ)
     values = {name: setting.value for name, setting in settings.items()}
     fields = reached.fields
-    return _Place(home, reached.host.name, fields.address, url, pinned_to, through, values, fields, settings)
+    return _Place(home, reached.host.name, fields.address, url, pinned_to, through, values, fields, settings, reached)
 
 
 def control(run: Any, **values: object) -> int:
     """control's handler (words.py's row) at a computer whose fleet names no controller: the plan from the current
-    host's settings, then, under the fleet's lock, the administrator's login, the privileges checked, the yes asked at
-    the terminal, the control VM made and this program's release installed there (§16.11); the controller's later
-    words refused (client/control.py's computer). The exit status."""
+    host's settings, then, under the fleet's lock, the administrator's login, the privileges checked, the base template
+    judged by the template stage, the yes asked at the terminal, the template built where the stage builds it, the
+    control VM made and this program's release installed there (§16.11); the controller's later words refused
+    (client/control.py's computer). The exit status."""
     import sys
 
     from .. import runs
@@ -911,9 +952,10 @@ def control(run: Any, **values: object) -> int:
 
     async def body(ctx: Context) -> int:
         import asyncio
+        import contextlib
 
+        from ..engine import fleet, init_api, report, routes, template
         from ..engine import init as engine_init
-        from ..engine import init_api, report, routes
         from ..fleet.secrets import KINDS
         from ..pve import outside
         from ..pve.answers import ProxmoxError
@@ -948,6 +990,7 @@ def control(run: Any, **values: object) -> int:
                 answer = await handed(ctx.job, folder, plan, handover.TAILNET, {**request, "key": plain}, way, program)
             return one_line(str(answer["said"]), 300)
 
+        stack = contextlib.ExitStack()
         try:
             login = await init_api.signed_in(
                 engine_init._Asking(ctx), place.url, place.pinned, place.through, place.address
@@ -965,10 +1008,14 @@ def control(run: Any, **values: object) -> int:
                 return EXITS["refused"]
             try:
                 kept = await asyncio.to_thread(prepared, folder, plan)
-                await asyncio.to_thread(based, login.admin, plan)
+                engine = stack.enter_context(await asyncio.to_thread(engine_host, place, environ))
+                found, at = await template.foreseen(ctx, engine, _settings(engine), terminal=True)
                 token = await asyncio.to_thread(fleet_token, place, environ)
-            except (Refused, sealed.Refused, overrides.Refused) as refusal:
-                said.append(str(refusal))
+            except (Refused, template.Refused) as refusal:
+                said.append(f"error: {one_line(str(refusal), None).removeprefix('error: ')}")
+                return EXITS["refused"]
+            except (fleet.Refused, overrides.Refused, sealed.Refused, paths.Refused) as error:
+                said.append(f"error: {one_line(str(error), None).removeprefix('error: ')}")
                 return EXITS["refused"]
             try:
                 way = await routes.way(ctx, place.host, place.fields, place.values, environ, place.home, machine)
@@ -976,19 +1023,36 @@ def control(run: Any, **values: object) -> int:
                 said.append(UNSETTLED.format(why=refusal.sentence.removeprefix("error: ").rstrip(".")))
                 return EXITS["refused"]
             fresh = kept is None
-            vmid = int(kept["vmid"]) if kept is not None else await asyncio.to_thread(login.admin.next_id)
-            question = "\n".join([*lines(plan, vmid), "Make it? (yes/no)"])
+            built = (
+                ""
+                if at is None
+                else TEMPLATE_BUILT.format(found=found.said(), host=plan.host, how=building(engine, at))
+            )
+            based_on = replace(plan, template=found.template_id or plan.template)
+            vmid = int(kept["vmid"]) if kept is not None else None
+            if vmid is None and at is None:
+                vmid = await asyncio.to_thread(login.admin.next_id)
+            question = "\n".join([*lines(based_on, vmid, built), "Make it? (yes/no)"])
             if await ask.ask(ctx, question, "no", ("yes", "no")) != "yes":
                 said.append(LEFT)
                 return EXITS["refused"]
             public = await asyncio.to_thread(bootstrap_key, folder)
+            if at is not None:
+                try:
+                    found = await template.ensure(ctx, engine, _settings(engine), terminal=True)
+                except template.Refused as refusal:
+                    said.append(f"error: {one_line(str(refusal), None)}")
+                    return EXITS["failed" if isinstance(refusal, template.Failed) else "refused"]
+                based_on = replace(plan, template=found.template_id or plan.template)
+            if vmid is None:
+                vmid = await asyncio.to_thread(login.admin.next_id)
             if kept is None:
                 kept = await asyncio.to_thread(_record, folder, plan, vmid)
             waits = _Waits(stop=ctx.stopping)
             done = await asyncio.to_thread(
                 made,
                 login.admin,
-                plan,
+                based_on,
                 folder,
                 vmid,
                 public=public,
@@ -1020,6 +1084,7 @@ def control(run: Any, **values: object) -> int:
             said.append(f"error: {why}: what was made stays, and control run again goes on")
             return EXITS["failed"]
         finally:
+            stack.close()
             login.admin.close()
             del login
         try:
