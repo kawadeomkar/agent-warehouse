@@ -319,11 +319,12 @@ def _setting(name: str, connection: sqlite3.Connection) -> str | None:
 def _held(connection: sqlite3.Connection) -> tuple[list[str], dict[str, int]]:
     held = (_setting(RECIPIENTS, connection) or "").split()
     try:
-        at = json.loads(_setting(KEPT_AT, connection) or "{}")
+        at: object = json.loads(_setting(KEPT_AT, connection) or "{}")
     except ValueError:
-        at = {}
-    found = at if isinstance(at, dict) else {}
-    return held, {each: found[each] for each in held if type(found.get(each)) is int}
+        at = None
+    found: dict[str, object] = at if isinstance(at, dict) else {}
+    times = {each: found.get(each) for each in held}
+    return held, {each: kept for each, kept in times.items() if isinstance(kept, int) and not isinstance(kept, bool)}
 
 
 def _keeping(recipients: Sequence[str], now: int, connection: sqlite3.Connection) -> None:
