@@ -93,6 +93,19 @@ REHANDED: Final = (
     " hand-over (the fleet's record naming the controller) is not built yet; once it is, control goes on from all of"
     " this: {line}"
 )
+NOW_HANDED: Final = (
+    "The control VM {name} (VMID {vmid}) is handed over by this run of control, its last step sent again: {handed} The"
+    " rest of the hand-over (the fleet's record naming the controller) is not built yet; once it is, control goes on"
+    " from all of this: {line}"
+)
+UNHELD: Final = (
+    "error: this computer's bootstrap key ({key}) is missing, or is not the key {key}.pub names, so the last step can"
+    " be neither sent nor confirmed: what was made stays; put that key back and run control again"
+)
+FORGOTTEN: Final = (
+    "This computer's copy of the bootstrap key is removed, so that a key the control VM's cloud-init writes back"
+    " opens nothing."
+)
 UNHANDED: Final = "error: {folder} names no tailnet name of the controller's: what was made stays"
 KEY_GONE: Final = "The control VM refuses the bootstrap key, which the hand-over removed in an earlier run."
 WAS_OVER: Final = "The controller was handed over, and the bootstrap key removed, in an earlier run."
@@ -365,6 +378,32 @@ def bootstrap_key(folder: Path) -> str:
     if len(said.split()) < 2 or "\n" in said:
         raise Refused(f"error: {public} holds no one public key: remove it and its private half, and run control again")
     return said
+
+
+def held_key(folder: Path) -> None:
+    """Refused, saying UNHELD, unless folder's bootstrap key is an ed25519 private key whose public half is the line
+    its .pub holds: what the last step sent again rests on (review 601's M1)."""
+    from cryptography.exceptions import UnsupportedAlgorithm
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import ed25519
+
+    private, public = folder / KEY, folder / f"{KEY}.pub"
+    try:
+        key = serialization.load_ssh_private_key(private.read_bytes(), None)
+        words = public.read_text(encoding="utf-8").split()
+    except (OSError, ValueError, TypeError, UnsupportedAlgorithm):
+        raise Refused(UNHELD.format(key=private)) from None
+    if not isinstance(key, ed25519.Ed25519PrivateKey):
+        raise Refused(UNHELD.format(key=private))
+    said = key.public_key().public_bytes(serialization.Encoding.OpenSSH, serialization.PublicFormat.OpenSSH)
+    if words[:2] != said.decode("ascii").split():
+        raise Refused(UNHELD.format(key=private))
+
+
+def forget_key(folder: Path) -> None:
+    """Both halves of folder's bootstrap key removed, once the controller is marked handed over (review 601's M2)."""
+    (folder / KEY).unlink(missing_ok=True)
+    (folder / f"{KEY}.pub").unlink(missing_ok=True)
 
 
 def _made(private: Path, public: Path) -> None:
@@ -1272,7 +1311,10 @@ def control(run: Any, **values: object) -> int:
 
         async def last(at: str, full: str, before: bool) -> str:
             if before and await asyncio.to_thread(_was_saved, folder, OVER):
+                await asyncio.to_thread(forget_key, folder)
                 return WAS_OVER
+            if before:
+                await asyncio.to_thread(held_key, folder)
             await asyncio.to_thread(_saved, folder, HANDING)
             say("Handing the controller over in this last ssh: the agents' bridge named, the bootstrap key removed.")
             try:
@@ -1282,7 +1324,8 @@ def control(run: Any, **values: object) -> int:
                     raise
                 answer = {"said": KEY_GONE}
             await asyncio.to_thread(_saved, folder, OVER)
-            return one_line(str(answer["said"]), 300)
+            await asyncio.to_thread(forget_key, folder)
+            return f"{one_line(str(answer['said']), 300)} {FORGOTTEN}"
 
         async def rehanded() -> int:
             try:
@@ -1297,7 +1340,9 @@ def control(run: Any, **values: object) -> int:
                 said.append(UNREACHED.format(why=why))
                 return EXITS["failed"]
             vmid = (kept or {}).get("vmid")
-            said.append(printer.said(REHANDED, {"name": plan.name, "vmid": vmid, "handed": handed_said, "line": again}))
+            earlier = handed_said == WAS_OVER or handed_said.startswith(KEY_GONE)
+            filled = {"name": plan.name, "vmid": vmid, "handed": handed_said, "line": again}
+            said.append(printer.said(REHANDED if earlier else NOW_HANDED, filled))
             return EXITS["done"]
 
         async def approved(dialled: str, device: str, approvers: int, waits: int, refused: str) -> str:

@@ -2434,8 +2434,8 @@ def test_the_first_install_holds_the_updater_s_lock_refuses_while_a_job_runs_and
 def test_the_installed_release_is_installed_again_under_the_tailnet_s_name_and_handed_over_once(forge: Forge) -> None:
     """renamed and bridged (card L18i): with no release installed, refused, nothing run; with one, current's release
     checked against the machine's signers file and its role run again under the name given, nothing switched; bridged
-    names the address's interface the agents' bridge and none the owner's, then marks the controller, and is refused
-    once it is marked."""
+    names the address's interface the agents' bridge and none the owner's, then marks the controller, which a role
+    that fails leaves unmarked, and is refused once it is marked."""
     host = forge.host
     ip = host.root / "ip"
     ip.write_text(f"#!/bin/sh\necho '2: eth0    inet {ADDRESS}/24 brd 192.0.2.255 scope global eth0'\n")
@@ -2460,9 +2460,13 @@ def test_the_installed_release_is_installed_again_under_the_tailnet_s_name_and_h
         "controller_listen": [],
     }
     assert (host.place.releases / "v1.0.0").stat().st_ino == kept
+    (host.root / "role-exit").write_text("2")
+    failed = updater.bridged(place, named, ADDRESS)
+    assert failed["ok"] is False and not os.path.lexists(host.place.handed), failed
+    (host.root / "role-exit").unlink()
     (host.root / "role-changed").write_text("1")
     bridged = updater.bridged(place, named, ADDRESS)
-    assert bridged["ok"] is True and _played(forge)[1]["given"] == {
+    assert bridged["ok"] is True and _played(forge)[2]["given"] == {
         "controller_release": "v1.0.0",
         "controller_name": named,
         "controller_bridge": "eth0",
@@ -2471,7 +2475,7 @@ def test_the_installed_release_is_installed_again_under_the_tailnet_s_name_and_h
     }
     assert json.loads(host.place.handed.read_text()) == {"name": named}
     assert updater.bridged(place, named, ADDRESS)["said"].startswith("This controller was handed over")
-    assert len(_played(forge)) == 2
+    assert len(_played(forge)) == 3
 
 
 def test_the_first_install_runs_only_before_the_hand_over_and_names_control_update_after_it(forge: Forge) -> None:
