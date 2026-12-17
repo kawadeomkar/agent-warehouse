@@ -43,10 +43,20 @@ AGENTLESS: Final = (
     "error: the fleet's record names the controller {controller}, and this agents' server has no agent device there"
     " to ask it as, which {mcp} at this computer enrols behind a person's approval: nothing is run"
 )
+AGENT_UNREAD: Final = (
+    "error: the fleet's record names the controller {controller}, and this agents' server's agent device {device} has"
+    " no whole folder at {folder} ({why}): {mcp} at this computer enrols another behind a person's approval: nothing is"
+    " run"
+)
 
 
 class Unenrolled(ValueError):
-    """The record names a controller this computer has no whole state folder for: the sentence says why."""
+    """The record names a controller this computer has no whole state folder for: the sentence says why, and why the
+    reason alone."""
+
+    def __init__(self, sentence: str, why: str = "") -> None:
+        super().__init__(sentence)
+        self.why = why
 
 
 @dataclass(frozen=True)
@@ -88,18 +98,24 @@ def switch(where: Home, record: FleetRecord | None, agent: str | None = None) ->
         return read(folder(where), record.controller)
     if not DEVICE.fullmatch(agent):
         raise Unenrolled(printer.said(AGENTLESS, {"controller": record.controller, "mcp": Line("mcp")}))
-    found = read(folder(where) / AGENTS / agent, record.controller)
-    if found.device != agent:
+    at = folder(where) / AGENTS / agent
+    try:
+        found = read(at, record.controller)
+    except Unenrolled as unread:
+        why = unread.why
+    else:
+        if found.device == agent:
+            return found
         why = "it names another device"
-        raise Unenrolled(UNENROLLED.format(controller=record.controller, folder=found.folder, why=why))
-    return found
+    named = {"controller": record.controller, "device": agent, "folder": at, "why": why, "mcp": Line("mcp")}
+    raise Unenrolled(printer.said(AGENT_UNREAD, named))
 
 
 def read(at: Path, controller: str) -> Controller:
     """The controller at says, held to be controller; Unenrolled with the reason otherwise."""
 
     def unenrolled(why: str) -> Unenrolled:
-        return Unenrolled(UNENROLLED.format(controller=controller, folder=at, why=why))
+        return Unenrolled(UNENROLLED.format(controller=controller, folder=at, why=why), why)
 
     if any(ch in str(at) for ch in '%"') or any(ord(ch) < 32 or ord(ch) == 127 for ch in str(at)):
         raise unenrolled("its path holds a %, a double quote or a control character, which ssh cannot be given")

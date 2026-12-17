@@ -58,6 +58,7 @@ AWAITS: Final = (
     "error: {command} waits for a person's approval {approval} on the controller {controller}: a person approves it at"
     " {link} or at a terminal, and an agent cannot. Whether it is approved, and its job once it is: {read}"
 )
+TOOL_READS: Final = "the agents' server's approval_read tool, with approval_id {approval}"
 UNKNOWN_JOB: Final = (
     "error: the connection to the controller ended after {command} was asked of it ({why}): it may run there, and its"
     " job is not known here"
@@ -467,7 +468,8 @@ def awaits(answered: transport.Answered, command: Line, controller: state.Contro
     if answered.code != REQUIRED or not (isinstance(approval, str) and patterns.full("approval_id", approval)):
         return ""
     named = {"command": command, "approval": approval, "controller": controller.controller}
-    read = Line(CONTROL, {control.APPROVAL: approval})
+    agents = controller.folder.parent.name == state.AGENTS
+    read = TOOL_READS.format(approval=approval) if agents else Line(CONTROL, {control.APPROVAL: approval})
     return printer.said(AWAITS, {**named, "link": one_line(answered.facts.get("link"), 200), "read": read})
 
 

@@ -8,26 +8,33 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import fcntl
 import hashlib
 import io
 import json
+import os
+import re
+import socket
 import sqlite3
 import threading
+import time
 import types
 from collections.abc import Coroutine, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any, TypeVar
 
 import pytest
+from test_aw_mcp_jobs import World, _call, _serve, _text, made_world
 
 from claude_vm.cli import mcp_runs, mcp_serve
 from claude_vm.control.client import agents, control, remote, state, transport
 from claude_vm.control.names import Role
-from claude_vm.control.service import admission, api, approvals, audit, jobs, store
+from claude_vm.control.service import admission, api, approvals, audit, jobs, lists, store
 from claude_vm.fleet import record
+from claude_vm.runs import locks
 from claude_vm.schema import check
 from claude_vm.schema.patterns import full
-from claude_vm.schema.words import EXITS, VERBS, fate
+from claude_vm.schema.words import EXITS, VERBS, Line, fate
 
 CONTROLLER = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b"
 FLEET = "11111111-2222-4333-8444-555555555555"
@@ -120,7 +127,8 @@ class _Served:
         work = jobs.Jobs(self.store, _Unit(), trail.job, folder / "jobs", 0.01, lambda: NOW, gate=made.gate)
         self.stack.push_async_callback(work.aclose)
         operations = (work.operation("destroy", "destroy", PLAN), work.operation("deploy", "deploy", PLAN))
-        self.api = api.Api("3.1.0", (*operations, *made.operations(work)), audit=trail.refused)
+        listed = lists.operations(_unheld, _hosts)
+        self.api = api.Api("3.1.0", (*operations, *listed, *made.operations(work)), audit=trail.refused)
         self.admitted = admission.Admission(self.api, self.store, {BRIDGE_UID: Role.BRIDGE}, _rewrite, lambda: NOW)
 
     def close(self) -> None:
@@ -135,6 +143,14 @@ class _Served:
     def connect(self, controller: state.Controller, control_dir: Path) -> _Bridged:
         self.sessions.append(_Bridged(self, controller, control_dir))
         return self.sessions[-1]
+
+
+async def _unheld() -> None:
+    return None
+
+
+async def _hosts() -> list[str]:
+    return ["attic", "lab2"]
 
 
 def _devices(connection: sqlite3.Connection) -> None:
@@ -227,6 +243,7 @@ def test_an_agents_server_s_runs_ask_as_its_agent_device_through_its_own_master_
     _folder(folder / state.AGENTS / "agent0000beef", AGENT)
     unnamed = _client(tmp_path, served, monkeypatch, "deploy", {"names": ["mine"]}, **{state.AGENT_DEVICE: ""})
     other = _client(tmp_path, served, monkeypatch, "deploy", {}, **{state.AGENT_DEVICE: "agent0000beef"})
+    missing = _client(tmp_path, served, monkeypatch, "deploy", {}, **{state.AGENT_DEVICE: "agent0000dead"})
     asked_before = len(served.sessions)
     as_agent = _client(tmp_path, served, monkeypatch, "deploy", {"names": ["mine"]}, **{state.AGENT_DEVICE: AGENT})
     agent = served.sessions[-1]
@@ -238,7 +255,8 @@ def test_an_agents_server_s_runs_ask_as_its_agent_device_through_its_own_master_
     )
     assert unnamed[0] == EXITS["refused"] and asked_before == 0
     assert "aw mcp" in unnamed[2] and "agent device" in unnamed[2] and unnamed[1] == ""
-    assert other[0] == EXITS["refused"] and "it names another device" in other[2]
+    assert other[0] == EXITS["refused"] and "it names another device" in other[2] and "aw mcp" in other[2]
+    assert missing[0] == EXITS["refused"] and "(it is missing)" in missing[2] and "aw mcp" in missing[2]
     assert as_agent[0] == EXITS["done"] and f"runs on the controller {CONTROLLER}" in as_agent[1]
     assert mcp_runs.CONTROLLED.search(as_agent[1]) is not None
     assert (agent.device, agent.controller.device) == (AGENT, AGENT)
@@ -269,10 +287,156 @@ def test_an_agents_server_s_listed_request_says_its_approval_which_its_poll_read
     still = served.rows("SELECT id, state FROM approvals")
     assert destroyed[0] == EXITS["refused"] and len(pending) == 1 and full("approval_id", approval)
     assert f"approval {approval}" in destroyed[2] and f"https://{RP}/approvals/{approval}" in destroyed[2]
-    assert f"aw control --approval {approval}" in " ".join(destroyed[2].split())
+    assert f"approval_read tool, with approval_id {approval}" in " ".join(destroyed[2].split())
     assert read[0] == EXITS["done"] and reader.device == AGENT
     assert f"Approval {approval} waits for a person" in read[1] and f"https://{RP}/approvals/{approval}" in read[1]
     assert approving.value.code == "method.not_admitted" and still == pending
+
+
+# A run of the agents' server, the program it registers: aw's own parse of its words, then the client as dispatch hands
+# it a controller's record, every session over the test's bridge socket to the test's own service.
+CHILD = r"""
+import hashlib, json, os, socket, sys, time, types
+from pathlib import Path
+sys.path.insert(0, @LIB@)
+CONTROL = Path(@CONTROL@)
+with open(CONTROL / "runs" / f"{time.time_ns()}-{os.getpid()}.json", "w") as note:
+    json.dump({"kind": "program", "argv": sys.argv[1:], "device": os.environ.get("@VARIABLE@")}, note)
+from claude_vm.cli import before, habits, parse
+from claude_vm.control.client import remote, transport
+from claude_vm.fleet import record
+from claude_vm.schema.words import VERBS
+
+
+class Bridged:
+    hello = transport.Hello("3.1.0", 1, frozenset())
+
+    def __init__(self, controller, control_dir):
+        self.wire = socket.socket(socket.AF_UNIX)
+        self.wire.connect(str(CONTROL / "bridge"))
+        self.lines = self.wire.makefile("rwb")
+        if not self.say({"key": hashlib.sha256(controller.key.read_bytes()).hexdigest()}).get("attached"):
+            raise transport.Lost("it refused this connection")
+        self.answers = {}
+
+    def say(self, message):
+        self.lines.write(json.dumps(message).encode() + b"\n")
+        self.lines.flush()
+        return json.loads(self.lines.readline())
+
+    def send(self, method, params):
+        self.answers[len(self.answers)] = self.say({"method": method, "params": dict(params)})
+        return len(self.answers) - 1
+
+    def answer(self, ident):
+        reply = self.answers.pop(ident)
+        error = reply.get("error")
+        if isinstance(error, dict):
+            data = error.get("data") if isinstance(error.get("data"), dict) else {}
+            facts = {str(key): str(value) for key, value in data.items() if key != "code"}
+            raise transport.Answered(str(data.get("code", "")), str(error.get("message", "")), facts)
+        return reply["result"]
+
+    def call(self, method, params):
+        return self.answer(self.send(method, params))
+
+    def close(self):
+        self.wire.close()
+
+    end = close
+
+
+transport.connect = Bridged
+reading = parse.read(sys.argv[1:])
+verb = VERBS[reading.verb]
+values, _ = habits.names(verb, reading.values)
+run, values = before.run_words(reading.before, values, os.environ)
+controlled = record.FleetRecord(record.CONTROLLED, @FLEET@, dict(record.KNOWN), @CONTROLLER@)
+where = types.SimpleNamespace(state=CONTROL / "fleet-state")
+sys.exit(remote.client(where, controlled, verb, run, values, environ=dict(os.environ)))
+"""
+
+
+class _Bridge:
+    """The bridge's socket, stood in: each connection attached as the key its first line names, as the bridge's key
+    file does, then each line one call of the service's API, answered as the API answers it."""
+
+    def __init__(self, served: _Served, path: Path) -> None:
+        self.served = served
+        self.listening = socket.socket(socket.AF_UNIX)
+        self.listening.bind(str(path))
+        self.listening.listen()
+        self.attached: list[api.Caller] = []
+        threading.Thread(target=self._accept, daemon=True).start()
+
+    def _accept(self) -> None:
+        with contextlib.suppress(OSError):
+            while True:
+                connection, _ = self.listening.accept()
+                threading.Thread(target=self._serve, args=(connection,), daemon=True).start()
+
+    def _serve(self, connection: socket.socket) -> None:
+        with connection, connection.makefile("rwb") as lines:
+            first = json.loads(lines.readline())
+            device = self.served.keys.get(first["key"], "")
+            stated = {"device": device, "key": f"SHA256:{device}", "from": "100.64.0.7", "channel": "api"}
+            line = json.dumps({"jsonrpc": "2.0", "method": api.ATTACH, "params": stated}).encode() + b"\n"
+            caller = self.served.run(self.served.admitted.attach(line, _Connection(), BRIDGE_UID)) if device else None
+            lines.write(json.dumps({"attached": caller is not None}).encode() + b"\n")
+            lines.flush()
+            if caller is None:
+                return
+            self.attached.append(caller)
+            for asked in lines:
+                message = json.loads(asked)
+                request = api.Request(message["method"], message["params"])
+                reply = self.served.run(self.served.api.dispatch(request, caller))
+                lines.write(json.dumps(reply, default=str).encode() + b"\n")
+                lines.flush()
+
+    def close(self) -> None:
+        self.listening.close()
+
+
+def test_the_agents_server_s_tools_reach_the_controller_as_its_device_and_its_destroy_waits_for_a_person(
+    tmp_path: Path, home: Path, served: _Served, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review 590's H1 and H2, through tools/mcp registered with --device: no run asks host --json; hosts is plain aw
+    host, the controller's hosts by name; destroy shows no dialog, sends no --confirm and is answered its approval,
+    which approval_read reads pending as the agent device; every run is the agent device's, never the computer's."""
+    filled = {"@VARIABLE@": state.AGENT_DEVICE, "@FLEET@": repr(FLEET), "@CONTROLLER@": repr(CONTROLLER)}
+    child = CHILD
+    for mark, value in filled.items():
+        child = child.replace(mark, value)
+    monkeypatch.setattr(World, "args", lambda self, given=World.args: [*given(self), f"--device={AGENT}"])
+    with made_world(tmp_path / "server", home, child) as world:
+        folder = _folder(world.control / "fleet-state" / state.FOLDER, COMPUTER)
+        _folder(folder / state.AGENTS / AGENT, AGENT)
+        bridge = _Bridge(served, world.control / "bridge")
+
+        async def script(client: Any) -> list[Any]:
+            hosts = await _call(client, "hosts", {})
+            destroyed = await _call(client, "destroy", {"names": ["alpha"]})
+            found = re.search(r"approval ([0-9a-f]{32})", _text(destroyed))
+            read = await _call(client, "approval_read", {"approval_id": found[1] if found else "0" * 32})
+            return [hosts, destroyed, read]
+
+        try:
+            hosts, destroyed, read = _serve(world, script)
+        finally:
+            bridge.close()
+        runs = world.notes("program")
+    pending = served.rows("SELECT approvals.id, devices.name FROM approvals JOIN devices ON devices.id = device")
+    assert not hosts.is_error and "lab2" in _text(hosts) and "attic" in _text(hosts), _text(hosts)
+    assert destroyed.is_error and f"https://{RP}/approvals/{pending[0][0]}" in _text(destroyed), _text(destroyed)
+    assert "approval_read tool" in " ".join(_text(destroyed).split())
+    assert not read.is_error and f"Approval {pending[0][0]} waits for a person" in _text(read), _text(read)
+    assert len(pending) == 1 and pending[0][1] == AGENT and served.rows("SELECT count(*) FROM jobs") == [(0,)]
+    assert [run["device"] for run in runs] == [AGENT] * 3 and len(bridge.attached) == 3
+    assert all(caller.agent for caller in bridge.attached)
+    verbs = [word for run in runs for word in ("host", "destroy", "control") if word in run["argv"]]
+    assert verbs == ["host", "destroy", "control"]
+    assert not any("--json" in run["argv"] or "--confirm" in run["argv"] for run in runs)
 
 
 def test_each_word_the_server_fills_for_an_agent_is_refused_from_its_device_or_never_asked(
@@ -305,12 +469,14 @@ def test_each_word_the_server_fills_for_an_agent_is_refused_from_its_device_or_n
 
 def test_an_approval_read_says_its_job_once_approved_and_the_controller_s_refusal_otherwise(tmp_path: Path) -> None:
     """control --approval's read, once, of the answers approval.read gives: approved with its job and its state, an
-    act's approval with none, and an unknown ID refused."""
+    act's approval with none, a spent one as nothing started (review 590's L1), and an unknown ID refused."""
     controller = state.Controller(CONTROLLER, ADDRESS, AGENT, tmp_path)
     approval = "a" * 32
     answers: list[object] = [
         {"approval": approval, "operation": {"method": "destroy"}, "state": "approved", "job_id": "0123456789abcdef"},
         {"approval": approval, "operation": {"method": "settings.set"}, "state": "approved", "job_id": None},
+        {"approval": approval, "operation": {"method": "destroy"}, "state": "approved", "job_id": "0123456789abcdef"}
+        | {"job_state": "failed", "refused": approvals.SPENT},
         transport.Answered("approval.unknown", "no approval of yours has that ID", {}),
     ]
 
@@ -328,47 +494,108 @@ def test_an_approval_read_says_its_job_once_approved_and_the_controller_s_refusa
             pass
 
     said = []
-    for _ in range(3):
+    for _ in range(4):
         out, err = io.StringIO(), io.StringIO()
         given = {"approval": approval}
         status = control.asked(controller, tmp_path, given, connect=lambda *_: Session(), out=out, err=err)
         said.append((status, out.getvalue(), err.getvalue()))
     assert said[0][0] == EXITS["done"] and "destroy runs as job 0123456789abcdef (unknown)" in said[0][1]
     assert said[1][0] == EXITS["done"] and "settings.set runs at its asker's repeat" in said[1][1]
-    assert said[2][0] == EXITS["refused"] and "no approval of yours has that ID" in said[2][2]
+    assert said[2][0] == EXITS["done"] and "it is spent" in said[2][1] and "nothing was started" in said[2][1]
+    assert said[3][0] == EXITS["refused"] and "no approval of yours has that ID" in said[3][2]
+    assert control.SPENT == approvals.SPENT and "runs as job" not in said[2][1]
 
 
-def test_aw_mcp_at_a_client_registers_the_agent_device_it_enrols_or_the_newest_it_holds_and_never_the_computer(
+def test_an_approval_line_names_the_approval_read_tool_for_an_agent_device_and_the_command_for_the_computer(
     tmp_path: Path,
 ) -> None:
-    """L30a's Build: aw mcp at a client enrols an agent device behind its approval by --add-device agent's road where
-    none is held, else names the newest whole one held; a removal enrols nothing."""
+    """Review 590's L2: an agents' server's run names the tool it reads its approval with, as aw control --approval
+    at a terminal is the computer's and answers approval.unknown for an agent's approval."""
+    approval = "b" * 32
+    answered = transport.Answered(remote.REQUIRED, "waits", {"approval": approval, "link": "https://x/a"})
+    computer = state.Controller(CONTROLLER, ADDRESS, COMPUTER, tmp_path / state.FOLDER)
+    agent = state.Controller(CONTROLLER, ADDRESS, AGENT, tmp_path / state.FOLDER / state.AGENTS / AGENT)
+    command = Line("destroy", host_flag="")
+    by_agent, by_person = (" ".join(remote.awaits(answered, command, each).split()) for each in (agent, computer))
+    assert f"approval_read tool, with approval_id {approval}" in by_agent and "aw control" not in by_agent
+    assert f"aw control --approval {approval}" in by_person and "approval_read" not in by_person
+
+
+def test_aw_mcp_at_a_client_registers_the_newest_agent_device_the_controller_lets_in_or_enrols_one(
+    tmp_path: Path,
+) -> None:
+    """L30a's Build, and review 590's M2, L5 and L7: aw mcp at a client registers the newest whole agent folder held
+    whose device the controller lets in at its hello, else says why and enrols one behind its approval by --add-device
+    agent's road; a removal enrols nothing; a folder naming another device is no device's; an enrolment that leaves
+    other than one new folder registers none; and one aw mcp enrols at a time."""
     folder = _folder(tmp_path / state.FOLDER, COMPUTER)
     computer = state.Controller(CONTROLLER, ADDRESS, COMPUTER, folder)
     registered: list[tuple[Mapping[str, object], str]] = []
+    made = iter(("agent00000001", "agent00000003", "agent00000004 agent00000005"))
+    shut = {"agent00000002": transport.Lost("it refused this connection (device.revoked: revoked)")}
+    hellos: list[str] = []
 
     def register(run: object, values: Mapping[str, object], device: str) -> int:
         registered.append((dict(values), device))
         return EXITS["done"]
 
-    enrolled: list[Mapping[str, object]] = []
-
     def enrol(controller: state.Controller, control_dir: Path, values: Mapping[str, object], **rest: object) -> int:
-        enrolled.append(dict(values))
-        _folder(controller.folder / state.AGENTS / "agent00000001", "agent00000001")
+        assert controller.device == COMPUTER and dict(values) == {control.ADD_DEVICE: "agent"}
+        for name in next(made).split():
+            _folder(controller.folder / state.AGENTS / name, name)
         return EXITS["done"]
 
-    out, err = io.StringIO(), io.StringIO()
+    class Greeted:
+        def close(self) -> None:
+            pass
+
+    def connect(controller: state.Controller, control_dir: Path) -> Greeted:
+        hellos.append(controller.device)
+        if controller.device in shut:
+            raise shut[controller.device]
+        return Greeted()
+
+    def asked(values: Mapping[str, object]) -> tuple[int, str, str]:
+        out, err = io.StringIO(), io.StringIO()
+        status = agents.asked(computer, tmp_path, RUN, values, connect=connect, register=register, out=out, err=err)
+        return status, out.getvalue(), err.getvalue()
+
+    base = int(time.time()) - 1000
+
+    def aged(name: str, seconds: int, device: str | None = None) -> None:
+        _folder(folder / state.AGENTS / name, device or name)
+        os.utime(folder / state.AGENTS / name / state.FILE, (seconds, seconds))
+
     with pytest.MonkeyPatch.context() as patched:
         patched.setattr(control, "asked", enrol)
-        first = agents.asked(computer, tmp_path, RUN, {"attended": "1"}, register=register, out=out, err=err)
-        again = agents.asked(computer, tmp_path, RUN, {}, register=register, out=out, err=err)
-        removed = agents.asked(computer, tmp_path, RUN, {"remove": True}, register=register, out=out, err=err)
-    (folder / state.AGENTS / "agent00000002").mkdir(mode=0o700)
-    held = agents.held_device(computer)
-    assert (first, again, removed) == (EXITS["done"],) * 3 and enrolled == [{control.ADD_DEVICE: "agent"}]
-    assert [device for _, device in registered] == ["agent00000001"] * 3 and registered[0][0] == {"attended": "1"}
-    assert held == "agent00000001" and "enrolled here already" in out.getvalue()
+        removed = asked({"remove": True})
+        first = asked({"attended": "1"})
+        os.utime(folder / state.AGENTS / "agent00000001" / state.FILE, (base - 20, base - 20))
+        again = asked({})
+        aged("agent0000beef", base, device="agent00000001")
+        aged("agent00000002", base - 10)
+        revoked = asked({})
+        os.utime(folder / state.AGENTS / "agent00000003" / state.FILE, (base - 30, base - 30))
+        unmade = asked({})
+        with open(folder / locks.FOLDER_LOCK, "a") as held:
+            fcntl.flock(held, fcntl.LOCK_EX)
+            busy = asked({})
+    assert removed[0] == first[0] == again[0] == revoked[0] == EXITS["done"]
+    assert [device for _, device in registered] == ["", "agent00000001", "agent00000001", "agent00000003"]
+    assert registered[1][0] == {"attended": "1"} and "enrolled here already" in again[1]
+    assert hellos == ["agent00000001", "agent00000002", "agent00000002"]
+    assert "agent00000002" in revoked[1] and "device.revoked" in revoked[1] and "enrolling another" in revoked[1]
+    assert unmade[0] == EXITS["failed"] and "no new one is here to name" in unmade[2] and len(registered) == 4
+    assert busy[0] == EXITS["refused"] and "another aw mcp" in busy[2] and len(registered) == 4
+
+
+def test_aw_mcp_at_a_client_hands_on_every_field_of_the_mcp_row() -> None:
+    """Review 590's L6: engine/mcp.py's FIELDS, what agents.py hands aw mcp's handler, are the mcp row's own."""
+    from claude_vm.engine import mcp
+
+    row = VERBS["mcp"]
+    fields = {option.field for option in check.options_of(row)} | ({row.words.field} if row.words else set())
+    assert set(mcp.FIELDS) == fields and len(mcp.FIELDS) == len(fields)
 
 
 def test_aw_mcp_at_a_client_is_agents_py_s_and_asks_as_the_computer(

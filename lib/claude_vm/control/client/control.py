@@ -80,6 +80,11 @@ PENDS: Final = (
 )
 RAN: Final = "Approval {approval} is approved on the controller {controller}: {operation} runs as job {job} ({state})."
 GIVEN: Final = "Approval {approval} is approved on the controller {controller}: {operation} runs at its asker's repeat."
+SPENT: Final = "approval.spent"
+SPENT_SAID: Final = (
+    "Approval {approval} was approved on the controller {controller}, but it is spent: the controller began switching"
+    " to another release as {operation} started, so nothing was started. Ask for the request again."
+)
 # §16.11
 MAKING: Final = ("address", "gateway", "nameserver", "name", "no_tpm")
 MADE: Final = (
@@ -557,7 +562,9 @@ def _read(
         print(PENDS.format(link=one_line(_field(answer, "link"), 200), expires=ends, **said), file=out)
         return EXITS["done"]
     job = _field(answer, JOB_ID)
-    if job:
+    if _field(answer, "refused") == SPENT:
+        print(SPENT_SAID.format(**said), file=out)
+    elif job:
         ended = one_line(_field(answer, "job_state") or "unknown", 32)
         print(RAN.format(job=one_line(job, 64), state=ended, **said), file=out)
     else:

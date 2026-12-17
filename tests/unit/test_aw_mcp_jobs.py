@@ -756,6 +756,22 @@ def test_a_run_asked_of_a_controller_answers_what_its_client_said_of_its_job_the
     assert world.notes("run") == [] and jobs.find(world.jobs_dir, "0123456789abcdef") is None
 
 
+def test_a_create_by_an_agent_device_s_server_asks_no_host_document_and_keeps_the_host_as_given(
+    world, monkeypatch
+) -> None:
+    """Review 590's H1: with an agent device registered (a controller's client), deploy asks no aw host --json, which
+    only a computer's files answer: the run goes with the host as given, the controller saying which it reaches."""
+    monkeypatch.setattr(World, "args", lambda self, given=World.args: [*given(self), "--device=agent0a1b2c3d"])
+    said = "Job 0123456789abcdef runs on the controller c0. Follow it: aw logs 0123456789abcdef --follow\n"
+    (world.control / "controlled").write_text(said)
+    (result,) = _calls(world, ("deploy", {"names": ["alpha"]}))
+    text = _text(result)
+    argvs = [note["argv"] for note in world.notes("program")]
+    assert not result.is_error and "Job 0123456789abcdef runs on the controller c0." in text, text
+    assert not [argv for argv in argvs if "host" in argv] and any("deploy" in argv for argv in argvs), argvs
+    assert "--host" not in next(argv for argv in argvs if "deploy" in argv)
+
+
 @pytest.mark.parametrize(
     ("client", "said"), [(("claude-ai", "1.0"), "claude-ai 1.0"), (("claude-code", "2.1.308"), "claude-code 2.1.308")]
 )
