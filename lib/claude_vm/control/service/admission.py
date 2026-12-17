@@ -122,7 +122,7 @@ PAGE: Final = Methods(
     frozenset(
         {HELLO, HEALTH, GET, APPROVE, START, COMPLETE, FOLLOW, CANCEL, REVOKE}
         | {REBOOT, ADD, ENROL, DEVICES, TRAIL, RUNNING, MACHINES, REMOVE}
-        | {TASKS, ANSWER}
+        | {TASKS, ANSWER, names.CHECK_API_KEY}
         | {REPLACE}
     ),
     persons=True,

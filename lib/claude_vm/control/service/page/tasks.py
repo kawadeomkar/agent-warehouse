@@ -1,18 +1,21 @@
 """The first run's second leg on the page, /setup: the task list with each task's status, and one form a task: the VM
 defaults written through settings.set, each other task's answers kept through setup.answer, under the session's
-caller, and a secret a choice needs handed to the key holder's secret.put and kept nowhere
-(docs/architecture/engine/11-control.md §16.11)."""
+caller, and a secret a choice needs checked first by a job of names.CHECK_API_KEY, its input, then handed to the key
+holder's secret.put and kept nowhere (docs/architecture/engine/11-control.md §16.11)."""
 
 from __future__ import annotations
 
+import contextlib
 import re
 import secrets
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Final
 
-from claude_vm.control.keys.service import DEVICE_METHODS, PUT
-from claude_vm.control.service import api, approvals, settings, setup
+from claude_vm.control import names
+from claude_vm.control.job import apikey
+from claude_vm.control.keys.service import DEVICE_METHODS, INPUT_PUT, PUT
+from claude_vm.control.service import api, approvals, jobs, settings, setup
 from claude_vm.control.service.audit import ADMITTED
 
 if TYPE_CHECKING:
@@ -32,6 +35,11 @@ FOREIGN: Final = (
 WAITS: Final = "{label} waits for a person's approval ({approval}): once it is approved, save again."
 UNKEPT: Final = "{label}: not kept: {message}."
 UNREAD: Final = "The controller did not answer what the tasks are: {said}"
+CHECKS: Final = 60.0
+UNSTARTED: Final = "The key's check did not start, so the key was not kept: {message}."
+UNHANDED: Final = "The key holder did not take the key for its check, so it was not kept: {message}."
+UNANSWERED: Final = "The key's check ended with no answer, so the key was not kept: paste it again."
+LATE: Final = "The key's check did not end within {seconds:.0f} seconds, so the key was not kept: paste it again."
 PILLS: Final = {setup.Status.COMPLETED: "ok", setup.Status.PROBLEM: "bad", setup.Status.IN_PROGRESS: "warn"}
 
 Caller = Callable[["Request"], Awaitable[api.Caller | None]]
@@ -104,9 +112,23 @@ def kept(line: Mapping[str, object]) -> dict[str, str]:
     return {str(key): str(value) for key, value in answers.items()} if isinstance(answers, Mapping) else {}
 
 
+async def verdict(following: AsyncIterator[jobs.Notice]) -> tuple[str, str] | None:
+    """The first verdict a job of names.CHECK_API_KEY says, and its text; None where its job ends with none. A loop of
+    its own, out of the with that closes following (test_aw_back_edges.py)."""
+    async for notice in following:
+        event = notice.event
+        data = event.get("data")
+        said = data.get("verdict") if isinstance(data, Mapping) else None
+        if event.get("kind") == apikey.EVENT and said in apikey.VERDICTS:
+            return str(said), str(event.get("text") or "")
+    return None
+
+
 def routes(page: Page, caller_of: Caller, posted: Posted, refused: Refused) -> list[Route]:
     """GET /setup, the list as the session's caller reads it through setup.tasks; POST /setup, one task's form, its
     settings set through settings.set or its answers kept through setup.answer as that caller, then the list again."""
+    import asyncio
+
     from starlette.responses import RedirectResponse
     from starlette.routing import Route
 
@@ -149,6 +171,38 @@ def routes(page: Page, caller_of: Caller, posted: Posted, refused: Refused) -> l
         message = refusal(outcome)["message"]
         return "" if outcome == ADMITTED else f"The controller's store did not take the key: {message}."
 
+    async def heard(job: str) -> tuple[str, str] | None:
+        async with contextlib.aclosing(page.jobs.follow(job)) as following:
+            return await verdict(following)
+
+    async def checked(caller: api.Caller, key: str) -> str:
+        asked = {jobs.REQUEST_ID: secrets.token_hex(8)}
+        answer = await page.api.dispatch(api.Request(names.CHECK_API_KEY, asked), caller)
+        result, said = answer.get("result"), answer.get("error")
+        job = result.get("id") if isinstance(result, Mapping) else None
+        if not isinstance(job, str):
+            message = said.get("message") if isinstance(said, Mapping) else None
+            return UNSTARTED.format(message=message if isinstance(message, str) else "no job")
+        try:
+            await page.holder.input(job, apikey.INPUT, key)
+            outcome = ADMITTED
+        except api.Refused as error:
+            outcome = error.code
+        except Exception as error:
+            outcome = INTERNAL
+            if page.fault is not None:
+                page.fault(INPUT_PUT, error)
+        await page.act(caller, INPUT_PUT, outcome, apikey.INPUT if outcome == ADMITTED else None)
+        if outcome != ADMITTED:
+            return UNHANDED.format(message=refusal(outcome)["message"])
+        try:
+            verdict = await asyncio.wait_for(heard(job), CHECKS)
+        except TimeoutError:
+            return LATE.format(seconds=CHECKS)
+        if verdict is None:
+            return UNANSWERED
+        return "" if verdict[0] == apikey.ACCEPTED else verdict[1] or UNANSWERED
+
     async def settled(request: Request, caller: api.Caller, task: setup.Task, given: dict[str, str]) -> Response:
         asking = given.pop(REQUEST)
         if not REQUESTS.fullmatch(asking):
@@ -161,8 +215,8 @@ def routes(page: Page, caller_of: Caller, posted: Posted, refused: Refused) -> l
         waits: list[str] = []
         problems: list[str] = []
         for one in task.fields:
-            value = given[one.name]
-            if value == held.get(one.name, ""):
+            value, before = given[one.name], held.get(one.name)
+            if value == before or (before is None and value in ("", one.default)):
                 continue
             asked: dict[str, object] = {"name": one.name, "request_id": f"{asking}.{one.name}"}
             asked |= {"value": value} if value else {"reset": True}
@@ -197,12 +251,15 @@ def routes(page: Page, caller_of: Caller, posted: Posted, refused: Refused) -> l
         handing = task.secret is not None and given.get("way") == task.secret[0]
         if handing:
             kind = None if caller.device is None else await page.admission.kind(caller.device)
-            if kind is None or PUT not in DEVICE_METHODS[kind]:
+            if kind is None or not {PUT, INPUT_PUT} <= DEVICE_METHODS[kind]:
                 return refused(403)
             if not secret:
                 return await drawn(request, caller, {task.name: PASTE})
             if setup.foreign(secret):
                 return await drawn(request, caller, {task.name: FOREIGN})
+            problem = await checked(caller, secret)
+            if problem:
+                return await drawn(request, caller, {task.name: problem})
         answer = await page.api.dispatch(api.Request(setup.ANSWER, given), caller)
         said = answer.get("error")
         if isinstance(said, Mapping):

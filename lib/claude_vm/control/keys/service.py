@@ -190,6 +190,7 @@ TAILSCALE_API: Final = frozenset({"tailscale_api_token", "tailscale_oauth_client
 GRANTS: Final[Mapping[str, Allowed]] = MappingProxyType(
     {
         names.READ_STATUS: Allowed(frozenset({store.AUDIT_TOKEN, store.PROBE_KEY}), every_host=True),
+        names.CHECK_API_KEY: Allowed(frozenset()),
         names.START_SIGNIN: Allowed(frozenset(), agent=True),
         names.COMPLETE_SIGNIN: Allowed(frozenset(), agent=True),
         names.RENEW_GITHUB: Allowed(
