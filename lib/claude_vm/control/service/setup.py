@@ -8,6 +8,7 @@ from __future__ import annotations
 import enum
 import functools
 import json
+import re
 import sqlite3
 import time
 from collections.abc import Awaitable, Callable, Mapping
@@ -36,6 +37,7 @@ DEFAULTS: Final = "defaults"
 NOTIFICATIONS: Final = "notifications"
 FIRST_VM: Final = "first_vm"
 NEW: Final = "/new"
+MODE: Final = re.compile(r"[A-Za-z]{1,32}")
 REFUSALS: Final = {
     FIELDS: api.Error(api.LIVE, "the answers given are not that task's own, each held to its form"),
     SECRET: settings.REFUSALS[settings.SECRET],
@@ -77,12 +79,15 @@ class Choice:
 @dataclass(frozen=True)
 class Field:
     """One answer of a task: its name (a fleet setting's where its task's are rows), its label, the choices it takes,
-    and its default, the registry's own where it is a setting."""
+    its default, the registry's own where it is a setting, the form a value of it takes where one is given, and the
+    task and way whose answer leaves it unasked."""
 
     name: str
     label: str
     choices: tuple[Choice, ...] = ()
     default: str = ""
+    shape: re.Pattern[str] | None = None
+    off: tuple[str, str] | None = None
 
     def holds(self, value: str) -> bool:
         """Whether value is one of the field's choices."""
@@ -93,7 +98,8 @@ class Field:
 class Task:
     """One task of the list: its name, its title, what it is, whether it may be left, the tasks it needs completed, its
     answers, the secret a choice of its own hands to the key holder (the choice, the secret's name), if any, and
-    whether its answers are fleet settings, which settings.set writes and setup.answer never keeps."""
+    whether its answers are fleet settings, which settings.set writes and setup.answer keeps only the mark of: a save
+    of its form, with no answer."""
 
     name: str
     title: str
@@ -168,7 +174,8 @@ TASK_LIST: Final = (
         "Choose VM defaults",
         "The size, repositories and Remote Control's permission mode a new VM gets where you give it none: the"
         " fleet's own settings, which every client's settings shows. Empty puts a setting back to the fleet's"
-        " default; a change of the repositories or of the mode waits for an approval.",
+        " default; a change of the repositories or of the mode waits for an approval. The mode is asked only where VMs"
+        " sign in to Claude, since an API key turns Remote Control off.",
         True,
         (),
         (
@@ -176,7 +183,13 @@ TASK_LIST: Final = (
             Field("vm_memory_mb", "Memory, in MB", default="4096"),
             Field("vm_disk_size", "Disk", default="32G"),
             Field("github_projects", "Repositories (empty: every one of the account's)"),
-            Field("claude_code_remote_control_permission_mode", "Remote Control's permission mode", default="default"),
+            Field(
+                "claude_code_remote_control_permission_mode",
+                "Remote Control's permission mode",
+                default="default",
+                shape=MODE,
+                off=(CLAUDE, "key"),
+            ),
         ),
         rows=True,
     ),
@@ -223,6 +236,11 @@ class Facts:
     rows: Mapping[str, object] = field(default_factory=dict[str, object])
 
 
+def asked(task: Task, answers: Mapping[str, Mapping[str, str]]) -> tuple[Field, ...]:
+    """The fields of task asked given each task's answers: each but those whose task's way leaves them unasked."""
+    return tuple(one for one in task.fields if one.off is None or answers.get(one.off[0], {}).get("way") != one.off[1])
+
+
 def status(task: Task, facts: Facts) -> tuple[Status, str]:
     """task's status from facts, and the line that says why where one is due."""
     for need in task.needs:
@@ -236,7 +254,7 @@ def status(task: Task, facts: Facts) -> tuple[Status, str]:
             return Status.NOT_STARTED, NONE_READ
         return (Status.COMPLETED, "") if facts.machines else (Status.NOT_STARTED, "")
     if task.rows:
-        kept = any(one.name in facts.rows for one in task.fields)
+        kept = task.name in facts.answers or any(one.name in facts.rows for one in task.fields)
         return (Status.COMPLETED, "") if kept else (Status.NOT_STARTED, "")
     answers = facts.answers.get(task.name)
     if answers is None:
@@ -350,7 +368,8 @@ class Setup:
 
     def operations(self) -> tuple[api.Operation, ...]:
         """setup.tasks, the list; setup.answer, one task's answers kept, each held to its field and all of them that
-        task's own, a refusal of a value audited as the answer is."""
+        task's own (none for a task of settings, whose save it marks), a refusal of a value audited as the answer
+        is."""
         own = {"task": api.Own("value", needed=True)} | {name: api.Own("value") for name in FORMS}
         return (
             api.Operation(TASKS, None, self._listed),
@@ -369,7 +388,7 @@ class Setup:
         fields = {} if task is None or task.rows else {one.name: one for one in task.fields}
         if (
             task is None
-            or not fields
+            or not (fields or task.rows)
             or given.keys() != fields.keys()
             or not all(fields[n].holds(v) for n, v in given.items())
         ):

@@ -58,6 +58,7 @@ CANNED = "sk-ant-canned-0123456789"
 REFUSED = "sk-ant-refused-0123456789"
 SILENT = "sk-ant-silent-0123456789"
 UNHANDED = "sk-ant-unhanded-0123456789"
+UNCHECKED = "sk-ant-unchecked-0123456789"
 MODE = "claude_code_remote_control_permission_mode"
 TOKEN = "ghp_" + "l40canned" * 4
 JOB = "3f9a0c1e7b2d4a58"
@@ -97,7 +98,8 @@ STATUSES = [
     ("claude", _facts(EACH), (S.PROBLEM, setup.OUTRANKS)),
     ("claude", _facts(KEY), (S.COMPLETED, "")),
     ("claude", _facts(KEY, frozenset({GITHUB_LOGIN})), (S.PROBLEM, setup.NO_KEY)),
-    ("defaults", _facts({"defaults": {"vm_cores": "4"}}), (S.NOT_STARTED, "")),
+    ("defaults", _facts(), (S.NOT_STARTED, "")),
+    ("defaults", _facts({"defaults": {}}), (S.COMPLETED, "")),
     ("defaults", _facts(rows={"github_projects": []}), (S.COMPLETED, "")),
     ("notifications", _facts({"notifications": {"on": "on"}}), (S.COMPLETED, "")),
     ("notifications", _facts({"notifications": {"on": "on"}}, notifies=False), (S.CANNOT, setup.NO_NOTICES)),
@@ -209,9 +211,12 @@ class Keys:
         if value == UNHANDED:
             raise api.Refused("arguments")
         self.inputs.append((job, name, value))
-        verdict = {REFUSED: apikey.REFUSED, SILENT: None}.get(value, apikey.ACCEPTED)
+        verdict = {REFUSED: apikey.REFUSED, SILENT: None, UNCHECKED: apikey.UNCHECKED}.get(value, apikey.ACCEPTED)
         if verdict is not None:
-            text = apikey.REFUSED_SAID.format(why="401 authentication_error") if verdict == apikey.REFUSED else ""
+            text = {
+                apikey.REFUSED: apikey.REFUSED_SAID.format(why="401 authentication_error"),
+                apikey.UNCHECKED: apikey.UNCHECKED_SAID.format(why="529 overloaded_error"),
+            }.get(verdict, "")
             said = {"seq": 1, "kind": apikey.EVENT, "machine": None, "text": text, "data": {"verdict": verdict}}
             (self.folder / job / jobs.EVENTS).write_text(json.dumps(said) + "\n")
 
@@ -447,7 +452,9 @@ async def test_an_answer_is_the_service_s_kept_changeable_audited_and_refused_ou
     assert answers == [
         ("github", "admitted"),
         ("claude", "admitted"),
+        ("defaults", "admitted"),
         ("github", "admitted"),
+        ("defaults", "admitted"),
         ("claude", "setup.fields"),
         ("github", "setup.secret"),
         ("first_vm", "setup.fields"),
@@ -467,6 +474,7 @@ async def test_an_answer_is_the_service_s_kept_changeable_audited_and_refused_ou
     assert sorted(stored) == [
         "github_projects",
         "setup.claude",
+        "setup.defaults",
         "setup.github",
         "vm_cores",
         "vm_disk_size",
@@ -654,11 +662,13 @@ async def test_a_pasted_key_is_checked_by_its_job_and_one_the_api_refuses_is_sai
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The card's Done when: a key the API refuses is said refused, and neither the key nor the answer is kept; a check
-    that ends with no answer, or not in time, or whose key the key holder did not take, keeps nothing either. The job
-    is started with no argument but its request, so the key is in no row, input file or argument."""
+    that says the key unchecked, or ends with no answer, or not in time, or whose key the key holder did not take,
+    keeps nothing either. The job is started with no argument but its request: the key is in no row, file or
+    argument."""
     monkeypatch.setattr(tasks, "CHECKS", 0.05)
     async with _shown(tmp_path) as shown:
         refused = await shown.answer(f"task=claude&way=key&secret={REFUSED}")
+        unchecked = await shown.answer(f"task=claude&way=key&secret={UNCHECKED}")
         silent = await shown.answer(f"task=claude&way=key&secret={SILENT}")
         unhanded = await shown.answer(f"task=claude&way=key&secret={UNHANDED}")
         shown.starter.lives = True
@@ -670,15 +680,17 @@ async def test_a_pasted_key_is_checked_by_its_job_and_one_the_api_refuses_is_sai
         rows = await shown.rows("SELECT operation, subject, outcome FROM audit WHERE operation != 'apikey.check'")
         started = await shown.rows("SELECT kind, arguments FROM jobs ORDER BY rowid")
         dumped = await shown.store.read(lambda connection: "\n".join(connection.iterdump()))
-    assert [answer.status_code for answer in (refused, silent, unhanded, late)] == [400] * 4
+    assert [answer.status_code for answer in (refused, unchecked, silent, unhanded, late)] == [400] * 5
     assert _escaped(apikey.REFUSED_SAID.format(why="401 authentication_error")) in refused.text
+    assert _escaped(apikey.UNCHECKED_SAID.format(why="529 overloaded_error")) in unchecked.text
     assert _escaped(tasks.UNANSWERED) in silent.text
     assert _escaped(tasks.UNHANDED.format(message=page_app.refusal("arguments")["message"])) in unhanded.text
     assert _escaped(tasks.LATE.format(seconds=0.05)) in late.text
     assert (accepted.status_code, unkept, kept) == (303, [], [("setup.claude",)])
     assert shown.keys.given == [(setup.API_KEY, CANNED)]
-    assert [value for _, _, value in shown.keys.inputs] == [REFUSED, SILENT, SILENT, CANNED]
+    assert [value for _, _, value in shown.keys.inputs] == [REFUSED, UNCHECKED, SILENT, SILENT, CANNED]
     assert rows == [
+        ("input.put", apikey.INPUT, "admitted"),
         ("input.put", apikey.INPUT, "admitted"),
         ("input.put", apikey.INPUT, "admitted"),
         ("input.put", None, "arguments"),
@@ -687,9 +699,9 @@ async def test_a_pasted_key_is_checked_by_its_job_and_one_the_api_refuses_is_sai
         ("setup.answer", "claude", "admitted"),
         ("secret.put", setup.API_KEY, "admitted"),
     ]
-    assert started == [(names.CHECK_API_KEY, "{}")] * 5 and shown.starter.started == [{}] * 5
+    assert started == [(names.CHECK_API_KEY, "{}")] * 6 and shown.starter.started == [{}] * 6
     written = "".join(path.read_text() for path in sorted((tmp_path / "jobs").rglob("*")) if path.is_file())
-    for key in (REFUSED, SILENT, UNHANDED, CANNED):
+    for key in (REFUSED, UNCHECKED, SILENT, UNHANDED, CANNED):
         assert key not in dumped and key not in written
 
 
@@ -697,19 +709,33 @@ async def test_a_pasted_key_is_checked_by_its_job_and_one_the_api_refuses_is_sai
 async def test_remote_control_s_permission_mode_is_asked_with_its_registry_s_default_and_its_change_waits(
     tmp_path: Path,
 ) -> None:
-    """Hosting plan 19.5's task 9: the mode with its default, the registry's; its row has no choices, so the mode is a
-    field any value Claude Code takes; a change waits for an approval, as the row is listed, and the form left as drawn
-    asks none."""
+    """Hosting plan 19.5's task 9: the mode with its default, the registry's; its row has no choices, so the page holds
+    it to one word of letters; a change waits for an approval, as the row is listed. The form saved as drawn writes no
+    setting, asks none and marks the task Completed; the mode is not asked once an API key turns Remote Control off."""
     async with _shown(tmp_path) as shown:
         drawn = await shown.client.get("/setup", headers=shown.headers)
         untouched = await shown.answer(_defaults("2", "4096", "32G", "", await shown.request_id()))
+        after = await shown.client.get("/setup", headers=shown.headers)
+        unshaped = await shown.answer(_defaults("2", "4096", "32G", "", await shown.request_id(), mode="--yolo"))
         asking = await shown.request_id()
         waits = await shown.answer(_defaults("2", "4096", "32G", "", asking, mode="acceptEdits"))
-        changes = await shown.rows("SELECT subject, outcome FROM audit WHERE operation = 'settings.set'")
         approval = (await shown.rows("SELECT id FROM approvals"))[0][0]
+        keyed = await shown.answer(f"task=claude&way=key&secret={CANNED}")
+        unasked = await shown.client.get("/setup", headers=shown.headers)
+        left = "task=defaults&vm_cores=3&vm_memory_mb=4096&vm_disk_size=32G&github_projects="
+        left += f"&request={await shown.request_id()}"
+        saved = await shown.answer(left)
+        changes = await shown.rows("SELECT subject, outcome FROM audit WHERE operation = 'settings.set'")
+        marks = await shown.rows("SELECT subject, outcome FROM audit WHERE operation = 'setup.answer'")
+        stored = await shown.rows("SELECT name FROM settings ORDER BY name")
     field_drawn = f'<input type="text" name="{MODE}" value="default"'
     assert field_drawn in drawn.text and f'name="{MODE}" value="acceptEdits"' in waits.text
     assert (untouched.status_code, untouched.headers.get("location")) == (303, "/setup")
+    assert _pills(after.text)[2] == ' ok">Completed' and "1 of 5 done" in after.text
     label = setup.BY_NAME["defaults"].fields[4].label
+    assert unshaped.status_code == 400 and _escaped(tasks.UNSHAPED.format(label=label)) in unshaped.text
     assert waits.status_code == 400 and _escaped(tasks.WAITS.format(label=label, approval=approval)) in waits.text
-    assert changes == [(None, approvals.REQUIRED)]
+    assert (keyed.status_code, saved.status_code) == (303, 303) and f'name="{MODE}"' not in unasked.text
+    assert changes == [(None, approvals.REQUIRED), ("vm_cores", "set")]
+    assert marks == [("defaults", "admitted"), ("claude", "admitted"), ("defaults", "admitted")]
+    assert stored == [("setup.claude",), ("setup.defaults",), ("vm_cores",)]

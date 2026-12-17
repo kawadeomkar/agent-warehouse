@@ -34,6 +34,7 @@ FOREIGN: Final = (
 )
 WAITS: Final = "{label} waits for a person's approval ({approval}): once it is approved, save again."
 UNKEPT: Final = "{label}: not kept: {message}."
+UNSHAPED: Final = "{label}: not kept: one word of letters alone, at most 32."
 UNREAD: Final = "The controller did not answer what the tasks are: {said}"
 CHECKS: Final = 60.0
 UNSTARTED: Final = "The key's check did not start, so the key was not kept: {message}."
@@ -50,7 +51,7 @@ Refused = Callable[[int], "Response"]
 @dataclass(frozen=True)
 class Shown:
     """A task as the list draws it: its definition, its status and pill, why, its answers, the problem its last answer
-    met, and whether it opens in place."""
+    met, whether it opens in place, and the fields it asks."""
 
     task: setup.Task
     status: str
@@ -59,16 +60,17 @@ class Shown:
     answers: Mapping[str, str] = field(default_factory=dict[str, str])
     problem: str = ""
     opened: bool = False
+    fields: tuple[setup.Field, ...] = ()
 
 
 def wanted(given: Mapping[str, str]) -> tuple[str, ...]:
-    """The names a form of the task given names holds: its fields, its secret's and, for settings, its request's;
-    none for no task."""
+    """The names a form of the task given names holds: its fields (one another answer may leave unasked, where given),
+    its secret's and, for settings, its request's; none for no task."""
     task = setup.BY_NAME.get(given.get("task", ""))
     if task is None:
         return ()
     more = (SECRET,) if task.secret else (REQUEST,) if task.rows else ()
-    return ("task", *(one.name for one in task.fields), *more)
+    return ("task", *(one.name for one in task.fields if one.off is None or one.name in given), *more)
 
 
 def shown(answer: Mapping[str, object], problem: Mapping[str, str] | None = None) -> tuple[list[Shown], str, int]:
@@ -81,6 +83,7 @@ def shown(answer: Mapping[str, object], problem: Mapping[str, str] | None = None
         message = said.get("message") if isinstance(said, Mapping) else None
         return [], UNREAD.format(said=message if isinstance(message, str) else "no answer"), 0
     by_task = {str(line.get("task")): line for line in lines if isinstance(line, Mapping)}
+    answers = {name: kept(line) for name, line in by_task.items()}
     problem = problem or {}
     drawn: list[Shown] = []
     for task in setup.TASK_LIST:
@@ -94,6 +97,7 @@ def shown(answer: Mapping[str, object], problem: Mapping[str, str] | None = None
                 str(line.get("why") or ""),
                 kept(line),
                 problem.get(task.name, ""),
+                fields=setup.asked(task, answers),
             )
         )
     first = next((at for at, one in enumerate(drawn) if one.problem), None)
@@ -210,13 +214,16 @@ def routes(page: Page, caller_of: Caller, posted: Posted, refused: Refused) -> l
         before = await page.api.dispatch(api.Request(setup.TASKS, {}), caller)
         result = before.get("result")
         lines = result.get("tasks") if isinstance(result, Mapping) else None
-        line = next((one for one in lines or () if isinstance(one, Mapping) and one.get("task") == task.name), {})
-        held = kept(line)
+        answers = {str(one.get("task")): kept(one) for one in lines or () if isinstance(one, Mapping)}
+        held = answers.get(task.name, {})
         waits: list[str] = []
         problems: list[str] = []
-        for one in task.fields:
-            value, before = given[one.name], held.get(one.name)
-            if value == before or (before is None and value in ("", one.default)):
+        for one in setup.asked(task, answers):
+            value, before = given.get(one.name), held.get(one.name)
+            if value is None or value == before or (before is None and value in ("", one.default)):
+                continue
+            if value and one.shape is not None and not one.shape.fullmatch(value):
+                problems.append(UNSHAPED.format(label=one.label))
                 continue
             asked: dict[str, object] = {"name": one.name, "request_id": f"{asking}.{one.name}"}
             asked |= {"value": value} if value else {"reset": True}
@@ -230,8 +237,12 @@ def routes(page: Page, caller_of: Caller, posted: Posted, refused: Refused) -> l
             else:
                 problems.append(UNKEPT.format(label=one.label, message=said.get("message")))
         if not waits and not problems:
-            return RedirectResponse("/setup", 303)
-        echoed = None if problems else (task.name, {one.name: given[one.name] for one in task.fields}, asking)
+            marked = await page.api.dispatch(api.Request(setup.ANSWER, {"task": task.name}), caller)
+            said = marked.get("error")
+            if not isinstance(said, Mapping):
+                return RedirectResponse("/setup", 303)
+            problems.append(UNKEPT.format(label=task.title, message=said.get("message")))
+        echoed = None if problems else (task.name, {name: given[name] for name in given if name != "task"}, asking)
         return await drawn(request, caller, {task.name: " ".join([*problems, *waits])}, echoed)
 
     async def answered(request: Request) -> Response:
