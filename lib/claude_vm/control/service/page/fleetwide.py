@@ -1,0 +1,454 @@
+"""The fleet-wide screens, /settings, /hosts and /credentials: the settings the controller keeps, each changed or reset
+through settings.set behind the approval its list names; each host's machines, CPU and memory from the status read
+jobs' newest documents; and each secret of the vault's list, said set or not set and never its value, a new one sent
+only once secret.replace's approval is spent, to the key holder's secret.put, and kept in no row, log line or audit
+row (docs/architecture/engine/11-control.md §16.11)."""
+
+from __future__ import annotations
+
+import json
+import secrets
+from collections.abc import Awaitable, Callable, Mapping, Sequence
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Final
+
+from claude_vm.control.keys.service import DEVICE_METHODS, PUT
+from claude_vm.control.service import api, approvals
+from claude_vm.control.service import credentials as secret
+from claude_vm.control.service import settings as kept
+from claude_vm.control.service.audit import ADMITTED
+from claude_vm.control.service.page import screens
+from claude_vm.schema import patterns, printer
+from claude_vm.schema.words import PLACEHOLDER
+from claude_vm.text import one_line
+
+if TYPE_CHECKING:
+    from starlette.requests import Request
+    from starlette.responses import Response
+    from starlette.routing import Route
+
+    from claude_vm.control.service.holder import Names
+    from claude_vm.control.service.page.app import Page
+    from claude_vm.fleet.registry import Row
+
+SETTINGS: Final = "/settings"
+HOSTS: Final = "/hosts"
+CREDENTIALS: Final = "/credentials"
+CHANGE: Final = ("name", "value", "do", "request_id")
+REPLACE: Final = ("name", "value", "do", "request_id")
+ASK: Final = "ask"
+SET: Final = "set"
+RESET: Final = "reset"
+JSON: Final = "application/json"
+ABOUT_MOST: Final = 400
+VALUE_MOST: Final = 200
+WORKED_OUT: Final = "worked out at each run"
+UNASKED: Final = "The controller did not answer which settings it keeps: {said}"
+WAITS: Final = "This change waits for an approval: give it with your passkey, and the same request runs once."
+SCRIPTED: Final = "The page's script asks the passkey: open this page with scripts allowed, then save again."
+NOW: Final = "{name} is {value} now."
+DEFAULT: Final = "{name} is at its default now."
+STORE_UNREAD: Final = "The key holder did not say which secrets it keeps: each is shown as not known."
+TAKEN: Final = "{name} is kept: this page never shows it again."
+NOT_TAKEN: Final = "The key holder did not take it: {said}. Nothing was kept."
+ASKED: Final = "Replacing {name} waits for your passkey: the new value is sent only once you approve."
+UNAPPROVED: Final = "Not approved, so nothing was sent: {said}."
+UNSENT: Final = "Approved, but no value came with it, so nothing was kept: replace it again."
+HOSTS_UNREAD: Final = "The hosts were not read, so no host's token is listed: {said}"
+TOKEN: Final = "token"
+HOST_TOKEN: Final = (
+    "Made for each host by control at your computer, which holds the administrator's credential: no road at the"
+    " controller makes a new one yet."
+)
+
+Caller = Callable[["Request"], Awaitable[api.Caller | None]]
+Posted = Callable[["Request", str], "int | None"]
+
+
+@dataclass(frozen=True)
+class Setting:
+    """A setting as its row draws it, every string one line: its value and where it is set, whether a change waits for
+    an approval or an agent may make it, the three lines: the one that sets the value the controller holds (none
+    where it holds none), the form --value takes, and the reset; and its form's own request ID."""
+
+    name: str
+    about: str
+    value: str
+    held: bool
+    listed: bool
+    agent: bool
+    held_line: str
+    value_form: str
+    reset_line: str
+    request_id: str
+
+
+@dataclass(frozen=True)
+class Group:
+    """A role's settings, and how many of them the controller holds a value of."""
+
+    role: str
+    settings: tuple[Setting, ...]
+    changed: int
+
+
+@dataclass(frozen=True)
+class Host:
+    """A host as its card draws it: its age, its machines and how many run, and its nodes' CPU and memory where read."""
+
+    name: str
+    age: screens.Age
+    machines: int
+    running: int
+    threads: int
+    busy: int
+    memory: str
+    used: int
+    read: bool
+
+
+@dataclass(frozen=True)
+class Credential:
+    """A secret of the vault's list as its row draws it: its entry, name and host, what it is for, its kind, whether
+    the key holder keeps it (None where it did not say), whether this page takes a new one, and its form's request
+    ID."""
+
+    entry: str
+    name: str
+    host: str
+    about: str
+    kind: str
+    set: bool | None
+    taken: bool
+    request_id: str
+
+
+def _value_text(row: Row, value: object) -> str | None:
+    """value as --value types it for row, where the controller would type it back the same; None otherwise."""
+    if isinstance(value, bool):
+        text = "true" if value else "false"
+    elif isinstance(value, (list, dict)):
+        text = json.dumps(value, separators=(", ", ": "))
+    elif isinstance(value, (str, int)):
+        text = str(value)
+    else:
+        return None
+    try:
+        return text if kept.typed(row, text) == value else None
+    except (kept.Secret, ValueError):
+        return None
+
+
+def _shown_value(row: Row, value: object, held: bool) -> str:
+    if not held and callable(row.default):
+        return WORKED_OUT
+    if isinstance(value, (list, dict, bool)):
+        return one_line(json.dumps(value), VALUE_MOST)
+    return one_line(value, VALUE_MOST) if isinstance(value, (str, int)) else ""
+
+
+def _line(values: Mapping[str, object], refused: bool) -> str:
+    try:
+        return printer.line("settings", values, refused=refused)
+    except ValueError:
+        return ""
+
+
+def setting(row: Row, held: Mapping[str, object]) -> Setting:
+    """row as /settings draws it, held what the controller keeps."""
+    from claude_vm.fleet import registry
+
+    has = row.name in held
+    value = held[row.name] if has else registry.plain(row.default)
+    text = _value_text(row, value) if has else None
+    return Setting(
+        name=row.name,
+        about=one_line(printer.said(row.description), ABOUT_MOST),
+        value=_shown_value(row, value, has),
+        held=has,
+        listed=approvals.listed_setting(row.name),
+        agent=row.agent,
+        held_line="" if text is None else _line({"name": row.name, "value": text}, False),
+        value_form=_line({"name": row.name, "value": PLACEHOLDER}, True),
+        reset_line=_line({"name": row.name, "reset": True}, False),
+        request_id=secrets.token_hex(16),
+    )
+
+
+def groups(held: Mapping[str, object]) -> tuple[Group, ...]:
+    """Every fleet-wide setting the controller keeps or may keep, by role in the table's order."""
+    from claude_vm.fleet import registry
+
+    found: dict[str, list[Setting]] = {}
+    for row in registry.rows():
+        if kept.row_of(row.name) is row and not row.secret:
+            found.setdefault(row.group, []).append(setting(row, held))
+    return tuple(Group(role, tuple(rows), sum(one.held for one in rows)) for role, rows in found.items())
+
+
+def hosts(answer: Mapping[str, object], now: float) -> tuple[tuple[Host, ...], tuple[screens.Said, ...]]:
+    """Each host of the status operation's answer at now, and the fleet's notices."""
+    fleet = screens.fleet(answer, now)
+    result = answer.get("result")
+    documents = screens._mapping(result.get("hosts")) if isinstance(result, Mapping) else {}
+    shown = []
+    for group in fleet.groups:
+        report = screens._mapping(screens._mapping(documents.get(group.host)).get("report"))
+        nodes = report.get("capacity")
+        read = [
+            node
+            for node in (nodes if isinstance(nodes, list) else [])
+            if isinstance(node, Mapping) and node.get("read") is True
+        ]
+        threads = sum(int(screens._number(node.get("threads")) or 0) for node in read)
+        busy = sum(
+            (screens._number(node.get("cpu")) or 0) * (screens._number(node.get("threads")) or 0) for node in read
+        )
+        memory = sum(screens._number(node.get("memory")) or 0 for node in read)
+        used = sum(screens._number(node.get("memory_used")) or 0 for node in read)
+        shown.append(
+            Host(
+                name=group.host,
+                age=group.age,
+                machines=len(group.machines),
+                running=sum(machine.state == "Running" for machine in group.machines),
+                threads=threads,
+                busy=round(100 * busy / threads) if threads else 0,
+                memory=f"{_gib(used)} of {_gib(memory)} GiB used" if memory else "",
+                used=round(100 * used / memory) if memory else 0,
+                read=bool(read),
+            )
+        )
+    return tuple(shown), fleet.notices
+
+
+def _gib(value: float) -> str:
+    from claude_vm.status import model
+
+    return model.fmt_gib(value)
+
+
+def add_line() -> str:
+    """The form of init's line that adds a host, at a computer: its name and address as their placeholders."""
+    return _verb_line("init", {"host": PLACEHOLDER, "address": PLACEHOLDER})
+
+
+def _verb_line(verb: str, values: Mapping[str, object]) -> str:
+    try:
+        return printer.line(verb, values, refused=True)
+    except ValueError:
+        return ""
+
+
+def credentials(names: Names | None, host_names: Sequence[str], put: bool) -> tuple[Credential, ...]:
+    """Each secret of the vault's list: the fleet's once, a host's for each host named, by the key holder's names (None
+    where it said none, sealed or silent), put whether the session's device may hand the key holder a new one."""
+    from claude_vm.fleet import secrets as listed
+
+    found = []
+    for row in listed.ROWS:
+        for host in sorted(host_names) if row.scope == "host" else [""]:
+            entry = listed.entry(row.name, host=host or None)
+            found.append(
+                Credential(
+                    entry=entry,
+                    name=row.name,
+                    host=host,
+                    about=one_line(row.description, ABOUT_MOST),
+                    kind=row.kind,
+                    set=None if names is None else entry in names.kept,
+                    taken=put and entry in secret.entries(),
+                    request_id=secrets.token_hex(16),
+                )
+            )
+    return tuple(found)
+
+
+def routes(page: Page, caller_of: Caller, posted: Posted, clock: Callable[[], float]) -> list[Route]:
+    """The three screens' routes, each served to a session's caller alone, every request of the service's made through
+    the API's one dispatch as that caller, and a new secret handed to the key holder's put where the session's device
+    kind may put one and its replacement's approval was spent at this request."""
+    from starlette.responses import JSONResponse, PlainTextResponse, RedirectResponse
+    from starlette.routing import Route
+
+    from claude_vm.control.service.page.app import FORM, INTERNAL, form, refusal
+
+    def refused(status: int) -> Response:
+        return PlainTextResponse("Not admitted.\n" if status in (401, 403) else "Refused.\n", status)
+
+    def shown(request: Request, name: str, code: int = 200, **said: object) -> Response:
+        context = {"ceremony": "", **said}
+        return request.app.state.templates.TemplateResponse(request, name, context, status_code=code)
+
+    def scripted(request: Request) -> bool:
+        return request.headers.get("accept") == JSON
+
+    async def settings_drawn(
+        request: Request, caller: api.Caller, said: str = "", opened: str = "", code: int = 200
+    ) -> Response:
+        answer = await page.api.dispatch(api.Request(kept.SHOWN, {}), caller)
+        result = answer.get("result")
+        held = screens._mapping(result.get("settings")) if isinstance(result, Mapping) else None
+        notice = ""
+        if held is None:
+            message = screens._mapping(answer.get("error")).get("message")
+            notice = UNASKED.format(said=screens._text(message) or "no answer")
+        return shown(
+            request,
+            "settings.html",
+            code if held is not None else 503,
+            title="Settings",
+            groups=() if held is None else groups(held),
+            notice=notice,
+            said=said,
+            opened=opened,
+        )
+
+    async def settings_page(request: Request) -> Response:
+        caller = await caller_of(request)
+        if caller is None:
+            return RedirectResponse("/signin", 303)
+        return await settings_drawn(request, caller)
+
+    async def settings_changed(request: Request) -> Response:
+        caller = await caller_of(request)
+        if caller is None:
+            return refused(401)
+        status = posted(request, FORM)
+        if status is not None:
+            return refused(status)
+        given = form(await request.body(), CHANGE)
+        if given is None or given["do"] not in (SET, RESET) or kept.row_of(given["name"]) is None:
+            return refused(400)
+        name = given["name"]
+        params: dict[str, object] = {"name": name, "request_id": given["request_id"]}
+        params |= {"value": given["value"]} if given["do"] == SET else {"reset": True}
+        answer = await page.api.dispatch(api.Request(kept.SET, params), caller)
+        result, error = answer.get("result"), screens._mapping(answer.get("error"))
+        if isinstance(result, Mapping):
+            go = f"{SETTINGS}#{name}"
+            if scripted(request):
+                return JSONResponse({"go": go})
+            return RedirectResponse(go, 303)
+        data = screens._mapping(error.get("data"))
+        approval = data.get(approvals.APPROVAL)
+        if data.get("code") == approvals.REQUIRED and isinstance(approval, str) and approvals._ID.fullmatch(approval):
+            if scripted(request):
+                return JSONResponse({"approval": approval, "said": WAITS}, 202)
+            return await settings_drawn(request, caller, f"{WAITS} {SCRIPTED}", name, 202)
+        said = f"{name}: {screens._text(error.get('message'), screens.LINE_MOST) or 'refused'}"
+        if scripted(request):
+            return JSONResponse({"said": said}, 422)
+        return await settings_drawn(request, caller, said, name, 422)
+
+    async def hosts_page(request: Request) -> Response:
+        caller = await caller_of(request)
+        if caller is None:
+            return RedirectResponse("/signin", 303)
+        answer = await page.api.dispatch(api.Request(screens.STATUS, {}), caller)
+        found, notices = hosts(answer, clock())
+        code = 200 if isinstance(answer.get("result"), Mapping) else 503
+        return shown(request, "hosts.html", code, title="Hosts", hosts=found, notices=notices, add_line=add_line())
+
+    async def may_put(caller: api.Caller) -> bool:
+        kind = None if caller.device is None else await page.admission.kind(caller.device)
+        return kind is not None and PUT in DEVICE_METHODS[kind]
+
+    async def credentials_drawn(request: Request, caller: api.Caller, said: str = "", code: int = 200) -> Response:
+        answer = await page.api.dispatch(api.Request(screens.STATUS, {}), caller)
+        result = answer.get("result")
+        named = screens._mapping(result.get("hosts")) if isinstance(result, Mapping) else {}
+        names: Names | None = None
+        notices = []
+        if not isinstance(result, Mapping):
+            message = screens._text(screens._mapping(answer.get("error")).get("message"), screens.LINE_MOST)
+            notices.append(HOSTS_UNREAD.format(said=message or "no answer"))
+            code = max(code, 503)
+        try:
+            names = None if page.held is None else await page.held()
+        except Exception as error:
+            if page.fault is not None:
+                page.fault(CREDENTIALS, error)
+        if names is None:
+            notices.append(STORE_UNREAD)
+        hosted = [str(host) for host in named if patterns.full("current_host", str(host))]
+        made = credentials(names, hosted, await may_put(caller))
+        return shown(
+            request,
+            "credentials.html",
+            code,
+            title="Credentials",
+            credentials=made,
+            notices=notices,
+            said=said,
+            host_token=HOST_TOKEN,
+        )
+
+    async def credentials_page(request: Request) -> Response:
+        caller = await caller_of(request)
+        if caller is None:
+            return RedirectResponse("/signin", 303)
+        return await credentials_drawn(request, caller)
+
+    def said_back(request: Request, said: str, code: int) -> Response | None:
+        return JSONResponse({"said": said}, code) if scripted(request) else None
+
+    async def credential_replaced(request: Request) -> Response:
+        caller = await caller_of(request)
+        if caller is None:
+            return refused(401)
+        status = posted(request, FORM)
+        if status is not None:
+            return refused(status)
+        if not await may_put(caller):
+            return refused(403)
+        given = form(await request.body(), REPLACE)
+        if given is None or given["name"] not in secret.entries() or given["do"] not in (ASK, SET):
+            return refused(400)
+        name, value, asking = given["name"], given["value"], given["do"] == ASK
+        if not approvals._ID.fullmatch(given["request_id"]) or (asking and value):
+            return refused(400)
+        if not asking and not value:
+            said = NOT_TAKEN.format(said="nothing was pasted")
+            return said_back(request, said, 422) or await credentials_drawn(request, caller, said, 422)
+        params = {secret.NAME: name, "request_id": given["request_id"]}
+        answer = await page.api.dispatch(api.Request(secret.REPLACE, params), caller)
+        result, error = answer.get("result"), screens._mapping(answer.get("error"))
+        data = screens._mapping(error.get("data"))
+        approval = data.get(approvals.APPROVAL)
+        message = screens._text(error.get("message"), screens.LINE_MOST) or "no answer"
+        if data.get("code") == approvals.REQUIRED and isinstance(approval, str) and approvals._ID.fullmatch(approval):
+            if asking and scripted(request):
+                return JSONResponse({"approval": approval, "said": ASKED.format(name=name)}, 202)
+            said = ASKED.format(name=name) if asking else UNAPPROVED.format(said="it waits for your passkey")
+            said = f"{said} {SCRIPTED}"
+            return said_back(request, said, 409) or await credentials_drawn(request, caller, said, 409)
+        if not isinstance(result, Mapping):
+            said = UNAPPROVED.format(said=message)
+            return said_back(request, said, 422) or await credentials_drawn(request, caller, said, 422)
+        if asking:
+            return said_back(request, UNSENT, 409) or await credentials_drawn(request, caller, UNSENT, 409)
+        try:
+            await page.holder.put(name, value)
+            outcome = ADMITTED
+        except api.Refused as error:
+            outcome = error.code
+        except Exception as error:
+            outcome = INTERNAL
+            if page.fault is not None:
+                page.fault(PUT, error)
+        await page.act(caller, PUT, outcome, name if outcome == ADMITTED else None)
+        if outcome == ADMITTED:
+            if scripted(request):
+                return JSONResponse({"said": TAKEN.format(name=name), "kept": name})
+            return await credentials_drawn(request, caller, TAKEN.format(name=name))
+        said = NOT_TAKEN.format(said=screens._text(refusal(outcome)["message"], screens.LINE_MOST))
+        return said_back(request, said, 422) or await credentials_drawn(request, caller, said, 422)
+
+    return [
+        Route(SETTINGS, settings_page, methods=["GET"]),
+        Route(SETTINGS, settings_changed, methods=["POST"]),
+        Route(HOSTS, hosts_page, methods=["GET"]),
+        Route(CREDENTIALS, credentials_page, methods=["GET"]),
+        Route(CREDENTIALS, credential_replaced, methods=["POST"]),
+    ]

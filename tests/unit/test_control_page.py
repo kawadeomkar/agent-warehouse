@@ -628,13 +628,18 @@ def test_the_one_environment_escapes_every_value_and_refuses_an_undefined_one(tm
     for approval in ("C" * 32, "../" + "c" * 29, None):
         with pytest.raises(ValueError):
             env.from_string("{{ approval_path(approval) }}").render(approval=approval)
+    assert env.from_string("{{ operation_path('logs') }}").render() == "/operations/logs"
+    assert env.from_string("{{ operation_path('settings.set') }}").render() == "/settings"
+    for method in ("../logs", "javascript:go()", "Logs", None):
+        with pytest.raises(ValueError):
+            env.from_string("{{ operation_path(method) }}").render(method=method)
     with pytest.raises(jinja2.UndefinedError):
         env.get_template("base.html").render()
 
 
 EXPRESSION = re.compile(r"\{\{|\{%")
 UNSAFE = re.compile(r"\|\s*safe\b|\bautoescape\s+false\b|\bMarkup\b")
-PATHED = re.compile(r"\{\{ *(?:machine_path|delete_path|run_path|approval_path)\([\w., ]*\) *\}\}")
+PATHED = re.compile(r"\{\{ *(?:machine_path|delete_path|run_path|approval_path|operation_path)\([\w., ]*\) *\}\}")
 URL_ATTRIBUTES = frozenset(
     {"href", "src", "action", "formaction", "srcset", "poster", "data", "cite", "background", "manifest", "ping"}
 )
@@ -667,7 +672,7 @@ class _Scan(HTMLParser):
 def scanned(text: str) -> list[str]:
     """Where a template puts a value that escaping for HTML does not hold: |safe or autoescape off anywhere, or a
     value inside a script, a style, a style or event attribute, or an attribute that is a URL, but a path of the page's
-    own that machine_path, delete_path, run_path or approval_path makes whole."""
+    own that machine_path, delete_path, run_path, approval_path or operation_path makes whole."""
     scan = _Scan()
     scan.feed(text)
     scan.close()
@@ -680,13 +685,18 @@ def test_no_template_marks_a_value_safe_or_puts_one_in_a_script_style_or_url_pos
         "approve.html",
         "base.html",
         "control.html",
+        "credentials.html",
         "delete.html",
         "enrol.html",
         "fleet.html",
+        "hosts.html",
         "machine.html",
         "new.html",
+        "operation.html",
+        "operations.html",
         "run.html",
         "runs.html",
+        "settings.html",
         "setup.html",
         "signin.html",
         "unlock.html",
@@ -719,5 +729,8 @@ def test_no_template_marks_a_value_safe_or_puts_one_in_a_script_style_or_url_pos
         '<a href="{{ delete_path(machine.name, machine.host) }}">a</a>': [],
         '<a href="{{ delete_path(machine.name, machine.host) }},{{ said }}">a</a>': ["<a href>"],
         '<a href="/delete?names={{ said }}">a</a>': ["<a href>"],
+        '<form action="{{ operation_path(method) }}"></form>': [],
+        '<a href="/operations/{{ method }}">a</a>': ["<a href>"],
+        '<a href="{{ operation_path(method) }}?go={{ said }}">a</a>': ["<a href>"],
     }
     assert {text: scanned(text) for text in bad} == bad

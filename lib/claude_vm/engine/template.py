@@ -1318,9 +1318,11 @@ async def foreseen(
     *,
     terminal: bool,
     target: runner.Target | None = None,
+    again: Line | None = None,
 ) -> tuple[Compared, runner.Target | ByApi | None]:
     """The base template on host as ensure finds it, nothing built: usable, with None; or to be built, with the host's
-    root SSH it is built over, or on the seed route ByApi. Refused where ensure would refuse it before its build."""
+    root SSH it is built over, or on the seed route ByApi. Refused where ensure would refuse it before its build; the
+    way on names again, where given (control's own line), as the line to run again, else the template's deploy line."""
     import asyncio
 
     from .access import API_ROUTE
@@ -1344,7 +1346,9 @@ async def foreseen(
             ungranted = f"The token would put them on {files}, where it lacks the seed route's grant ({lacking})"
             raise _no_files(found, host, f"{ungranted}, which init offers only on the storage the setting names.")
         if lacking:
-            raise _ungranted(found, host, lacking, terminal)
+            raise _ungranted(
+                found if again is None else dataclasses.replace(found, line=again), host, lacking, terminal
+            )
         if unusable:
             raise Refused(f"{found.said()} {unusable}")
         return found, ByApi(files)
@@ -1352,14 +1356,19 @@ async def foreseen(
     if why and not terminal:
         raise Refused(found.unbuilt(host.name, why))
     if why or at is None:
-        raise Refused(_no_way(found, host, why))
+        raise Refused(_no_way(found if again is None else dataclasses.replace(found, line=again), host, why))
     return found, at
 
 
 async def _ensured(
-    ctx: Context, host: Host, settings: Mapping[str, object], terminal: bool, target: runner.Target | None
+    ctx: Context,
+    host: Host,
+    settings: Mapping[str, object],
+    terminal: bool,
+    target: runner.Target | None,
+    again: Line | None = None,
 ) -> Compared:
-    found, at = await foreseen(ctx, host, settings, terminal=terminal, target=target)
+    found, at = await foreseen(ctx, host, settings, terminal=terminal, target=target, again=again)
     if at is None:
         report.say(ctx, None, STAGE, found.said(), "")
         return found
@@ -1372,25 +1381,32 @@ async def _ensured(
 
 
 async def ensure(
-    ctx: Context, host: Host, settings: Mapping[str, object], *, terminal: bool, target: runner.Target | None = None
+    ctx: Context,
+    host: Host,
+    settings: Mapping[str, object],
+    *,
+    terminal: bool,
+    target: runner.Target | None = None,
+    again: Line | None = None,
 ) -> Compared:
     """The base template on host made what a VM may be cloned from, as the run's template stage (see the module's
     docstring): the run's settings against host, every row's value, as compare takes them; terminal, whether a person
     is there to read what would give a standing way to build (runs/ask.py's terminal, decided before the run draws);
-    target the host's root SSH, routes.py's unless given. Returns the template as it is now: usable. Refused, with the
-    sentence, before anything is built, said as the stage's failure, and after it a report that points to it with the
-    run's NEXT STEPS line, the printer's `aw deploy --only template` with the host's flag, or `aw init` where init's
-    line answers it (the seed route's grant or storage); Failed where the build, or the seed route's removal, began."""
+    target the host's root SSH, routes.py's unless given; again, foreseen's. Returns the template as it is now: usable.
+    Refused, with the sentence, before anything is built, said as the stage's failure, and after it a report that
+    points to it with the run's NEXT STEPS line, the printer's `aw deploy --only template` with the host's flag, or
+    `aw init` where init's line answers it (the seed route's grant or storage); Failed where the build, or the seed
+    route's removal, began."""
     ctx.emit("stage", None, STAGE)
     try:
-        found = await _ensured(ctx, host, settings, terminal, target)
+        found = await _ensured(ctx, host, settings, terminal, target, again)
     except Refused as error:
         ctx.emit("stage", None, STAGE, outcome="failed", why=str(error))
         if isinstance(error, Ungranted):
             report.say(ctx, None, STAGE, NOT_MADE.format(host=host.name), error.line)
         elif not isinstance(error, Failed):
-            again = printer.line("deploy", {"only": STAGE}, refused=False, host_flag=host.host_flag)
-            report.say(ctx, None, STAGE, NOT_MADE.format(host=host.name), again)
+            deploy = printer.line("deploy", {"only": STAGE}, refused=False, host_flag=host.host_flag)
+            report.say(ctx, None, STAGE, NOT_MADE.format(host=host.name), deploy)
         raise
     ctx.emit("stage", None, STAGE, outcome="done")
     return found

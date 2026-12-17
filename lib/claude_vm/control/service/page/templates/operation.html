@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block shape %}main{% endblock %}
+{% block main %}
+<p class="small"><a href="/operations">All operations</a></p>
+<header class="ph"><h1 class="mono">{{ method }}</h1><label class="switch"><input type="checkbox" id="show-commands">Show commands</label></header>
+<p class="sub muted">{{ about }}. A form made from the operation's schema.{% if waits %} <span class="tag">may wait for your passkey</span>{% endif %}</p>
+{% if said %}<p class="warnline" role="status">{{ said }}</p>{% endif %}
+{% if ran %}<div class="cline"><code>{{ ran }}</code>{% if ran_whole %}<button class="copy" type="button" data-copy="{{ ran }}">Copy</button>{% endif %}</div>{% endif %}
+{% if answer %}<pre class="answer">{{ answer }}</pre>{% endif %}
+<form class="card asks lined" method="post" action="{{ operation_path(method) }}">
+  {% if asks %}<input type="hidden" name="request_id" value="{{ request_id }}">{% endif %}
+  {% for f in fields %}
+  {% if f.kind == "check" %}<label class="ck"><input type="checkbox" name="{{ f.name }}">{{ f.label }}</label><small class="muted">{{ f.help }}</small>
+  {% elif f.kind == "list" %}<label class="field"><span>{{ f.label }}{% if f.needed %} (needed){% endif %}</span><textarea name="{{ f.name }}" rows="2" autocapitalize="off" spellcheck="false"></textarea><small class="muted">{{ f.help }} One a line.</small></label>
+  {% else %}<label class="field"><span>{{ f.label }}{% if f.needed %} (needed){% endif %}</span><input type="text" name="{{ f.name }}" autocomplete="off" autocapitalize="off" spellcheck="false"{% if f.needed %} required{% endif %}><small class="muted">{{ f.help }}</small></label>
+  {% endif %}
+  {% endfor %}
+  <div class="row"><button class="btn primary" type="submit">Run</button></div>
+  <div class="cline ifcmd filled"><code>{{ line }}</code><button class="copy" type="button" data-copy="{{ line }}"{% if not whole %} hidden{% endif %}>Copy</button></div>
+  <p class="warnline said" role="status" hidden></p>
+  <div class="cline ran" hidden><code></code><button class="copy" type="button" data-copy="" hidden>Copy</button></div>
+  <pre class="answer" hidden></pre>
+</form>
+{% endblock %}

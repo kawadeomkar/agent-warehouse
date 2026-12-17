@@ -44,6 +44,7 @@ from claude_vm.control.service import (
     audit,
     controller,
     controls,
+    credentials,
     jobs,
     keyfiles,
     listing,
@@ -113,6 +114,7 @@ OPERATIONS = sorted(
         saves.COLLECTED,
         setup.TASKS,
         setup.ANSWER,
+        credentials.REPLACE,
         *names.JOB_KINDS,
     }
 )

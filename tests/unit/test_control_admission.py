@@ -60,6 +60,7 @@ TABLE = {
             "approval.approve",
             "approval.get",
             "device.revoke",
+            "secret.replace",
             "setup.answer",
             "setup.tasks",
             "signin.complete",

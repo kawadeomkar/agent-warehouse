@@ -26,6 +26,7 @@ from claude_vm.control.service.api import ATTACH, HELLO, Caller, Operation
 from claude_vm.control.service.approvals import APPROVE, GET, READ
 from claude_vm.control.service.controller import ADD, ENROL, REBOOT, UPDATE
 from claude_vm.control.service.controls import DEVICES, MACHINES, REMOVE, RUNNING, TRAIL
+from claude_vm.control.service.credentials import REPLACE
 from claude_vm.control.service.health import HEALTH
 from claude_vm.control.service.jobs import CANCEL, FOLLOW
 from claude_vm.control.service.lists import HOST, VAULT
@@ -122,6 +123,7 @@ PAGE: Final = Methods(
         {HELLO, HEALTH, GET, APPROVE, START, COMPLETE, FOLLOW, CANCEL, REVOKE}
         | {REBOOT, ADD, ENROL, DEVICES, TRAIL, RUNNING, MACHINES, REMOVE}
         | {TASKS, ANSWER}
+        | {REPLACE}
     ),
     persons=True,
 )

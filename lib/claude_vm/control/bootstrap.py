@@ -28,6 +28,7 @@ if TYPE_CHECKING:
     from ..engine import routes
     from ..fleet.opened import Host
     from ..pve.access import Administrator
+    from ..pve.template import Compared
     from ..runs.attached import Context
     from ..secret import Secret
 
@@ -100,6 +101,16 @@ INSTALL_BUSY: Final = (
 UNREACHED: Final = "error: {why}: what was made stays"
 UNSETTLED: Final = "error: {why}: nothing was changed"
 TEMPLATE_BUILT: Final = "{found} The template stage builds it first on {host}, as a deploy's builds it: {how}."
+TEMPLATE_REBUILT: Final = (
+    "{found} The template stage first removes it and builds it again at its ID, {template}, on {host}, as a deploy's"
+    " rebuilds it: {how}."
+)
+BUILDING: Final = (
+    "Building the base template {template} on {host} now, which takes minutes, the image fetched and imported among"
+    " them: its steps are written to {log}."
+)
+UNLOGGED: Final = "this run's record"
+STAGE_AGAIN: Final = "error: {why} Then run {line} again."
 BUILT_OVER_SSH: Final = (
     "over root's SSH to {host}, the image fetched into its image folder, the image tool installed by apt where"
     " proxmox_template_manage_libguestfs is on and it is not there, then qm create in the fleet's pool, the disk"
@@ -598,14 +609,19 @@ def based(admin: Administrator, plan: Plan) -> None:
         raise Refused(f"error: VMID {plan.template} on {plan.node} is no template: control clones the base template")
 
 
-def building(host: Host, at: object) -> str:
-    """How the template stage builds the base template on host, as the question says it: on the seed route (at its
-    ByApi) through the API with the token, else over root's SSH."""
+def building(host: Host, found: Compared, at: object) -> str:
+    """The question's first line where the template stage builds the base template on host: what it found, a template
+    of the fleet's that differs removed first, and how: on the seed route (at its ByApi) through the API with the
+    token, else over root's SSH."""
     from ..engine import template
+    from ..pve.template import DIFFERENT
 
     if isinstance(at, template.ByApi):
-        return BUILT_BY_API.format(storage=at.storage)
-    return BUILT_OVER_SSH.format(host=host.name)
+        how = BUILT_BY_API.format(storage=at.storage)
+    else:
+        how = BUILT_OVER_SSH.format(host=host.name)
+    said = TEMPLATE_REBUILT if found.outcome == DIFFERENT else TEMPLATE_BUILT
+    return said.format(found=found.said(), template=found.template_id, host=host.name, how=how)
 
 
 def _settings(host: Host) -> dict[str, object]:
@@ -949,6 +965,7 @@ def control(run: Any, **values: object) -> int:
     program = str(place.values["ssh_executable"].value or SSH)
     machine = (f"the control VM {plan.name}", plan.ip, names.BOOTSTRAP, program, PORT)
     environ = dict(os.environ)
+    again = Line("control", {key: value for key, value in values.items() if value not in (None, False)}, host_flag="")
 
     async def body(ctx: Context) -> int:
         import asyncio
@@ -990,15 +1007,27 @@ def control(run: Any, **values: object) -> int:
                 answer = await handed(ctx.job, folder, plan, handover.TAILNET, {**request, "key": plain}, way, program)
             return one_line(str(answer["said"]), 300)
 
+        def stage_refused(refusal: template.Refused) -> str:
+            why = one_line(str(refusal), None).removeprefix("error: ")
+            ours = printer.said("{line}", {"line": again})
+            return f"error: {why}" if ours in why else printer.said(STAGE_AGAIN, {"why": why, "line": again})
+
         stack = contextlib.ExitStack()
+        try:
+            engine = stack.enter_context(await asyncio.to_thread(engine_host, place, environ))
+        except (fleet.Refused, overrides.Refused, sealed.Refused, paths.Refused) as error:
+            said.append(f"error: {one_line(str(error), None).removeprefix('error: ')}")
+            return EXITS["refused"]
         try:
             login = await init_api.signed_in(
                 engine_init._Asking(ctx), place.url, place.pinned, place.through, place.address
             )
         except engine_init.Refused as refusal:
+            stack.close()
             said.append(f"error: {refusal.sentence.removeprefix('error: ')}")
             return EXITS["refused"]
         if login is None:
+            stack.close()
             said.append(LEFT)
             return EXITS["refused"]
         try:
@@ -1008,13 +1037,15 @@ def control(run: Any, **values: object) -> int:
                 return EXITS["refused"]
             try:
                 kept = await asyncio.to_thread(prepared, folder, plan)
-                engine = stack.enter_context(await asyncio.to_thread(engine_host, place, environ))
-                found, at = await template.foreseen(ctx, engine, _settings(engine), terminal=True)
+                found, at = await template.foreseen(ctx, engine, _settings(engine), terminal=True, again=again)
                 token = await asyncio.to_thread(fleet_token, place, environ)
-            except (Refused, template.Refused) as refusal:
+            except Refused as refusal:
                 said.append(f"error: {one_line(str(refusal), None).removeprefix('error: ')}")
                 return EXITS["refused"]
-            except (fleet.Refused, overrides.Refused, sealed.Refused, paths.Refused) as error:
+            except template.Refused as refusal:
+                said.append(stage_refused(refusal))
+                return EXITS["refused"]
+            except (overrides.Refused, sealed.Refused) as error:
                 said.append(f"error: {one_line(str(error), None).removeprefix('error: ')}")
                 return EXITS["refused"]
             try:
@@ -1023,11 +1054,7 @@ def control(run: Any, **values: object) -> int:
                 said.append(UNSETTLED.format(why=refusal.sentence.removeprefix("error: ").rstrip(".")))
                 return EXITS["refused"]
             fresh = kept is None
-            built = (
-                ""
-                if at is None
-                else TEMPLATE_BUILT.format(found=found.said(), host=plan.host, how=building(engine, at))
-            )
+            built = "" if at is None else building(engine, found, at)
             based_on = replace(plan, template=found.template_id or plan.template)
             vmid = int(kept["vmid"]) if kept is not None else None
             if vmid is None and at is None:
@@ -1038,10 +1065,13 @@ def control(run: Any, **values: object) -> int:
                 return EXITS["refused"]
             public = await asyncio.to_thread(bootstrap_key, folder)
             if at is not None:
+                log = textlog.of(ctx.job)
+                where = {"template": found.template_id, "host": plan.host, "log": UNLOGGED if log is None else log.path}
+                print(BUILDING.format(**where), file=sys.stderr, flush=True)
                 try:
-                    found = await template.ensure(ctx, engine, _settings(engine), terminal=True)
+                    found = await template.ensure(ctx, engine, _settings(engine), terminal=True, again=again)
                 except template.Refused as refusal:
-                    said.append(f"error: {one_line(str(refusal), None)}")
+                    said.append(stage_refused(refusal))
                     return EXITS["failed" if isinstance(refusal, template.Failed) else "refused"]
                 based_on = replace(plan, template=found.template_id or plan.template)
             if vmid is None:
@@ -1108,9 +1138,6 @@ def control(run: Any, **values: object) -> int:
         except OSError as error:
             said.append(UNREACHED.format(why=one_line(f"{error.filename or folder}: {error.strerror or error}", 300)))
             return EXITS["failed"]
-        again = Line(
-            "control", {key: value for key, value in values.items() if value not in (None, False)}, host_flag=""
-        )
         filled: dict[str, object] = {"name": plan.name, "vmid": done.vmid, "address": plan.ip, "folder": folder}
         filled |= {"installed": put, "stored": kept_said, "joined": joined_said, "line": again}
         said.append(printer.said(HANDED, filled))

@@ -477,11 +477,13 @@ answer is lost or another's, it keeps the key and says where, and how to revoke 
 at a computer whose fleet names no controller, makes the control VM (`names.CONTROL_VM` unless `--name`) on the current
 host's `proxmox_node`, a full clone of the base template (`proxmox_template_vmid`, or the template `proxmox_template_custom` names, card L18d:
 judged before the `yes` by the template stage's own `foreseen` on the host opened as a run opens it, with the fleet's
-vault, so that a guest there that is no usable template - a VM, a cut build's among them, a container, another node's
-guest, a template not this fleet's - is refused with the stage's sentence, as `deploy` refuses it; where the stage
-would build it, the build and its route said in the question, root's SSH or, on the seed route, the token, and after
-the `yes` built by `ensure`, as `deploy --only template` builds it, the control VM's VMID asked of Proxmox only then;
-on the seed route a build cut short is removed and finished by running again, and on the SSH route its VM is left and
+vault and `fleet.json`, before the administrator is asked, so that a guest there that is no usable template - a VM, a
+cut build's among them, a container, another node's guest, a template not this fleet's - is refused with the stage's
+sentence, as `deploy` refuses it, its way on naming `control`'s own line to run again; where the stage would build it,
+the build and its route said in the question, root's SSH or, on the seed route, the token, and a template of the
+fleet's that differs said to be removed and built again at its ID; after the `yes` a line says the build has begun and
+where its text log is, `ensure` builds it, as `deploy --only template` builds it, and the control VM's VMID is asked of
+Proxmox only then; on the seed route a build cut short is removed and finished by running again, and on the SSH route its VM is left and
 refused, card L18g), in no pool, so that no verb of the fleet's ever counts, changes or destroys it (`pve/outside.py`'s calls, [§16.5](5-pve.md#165-pve--the-typed-proxmox-client-and-the-one-table-of-privileges)). Its
 values are held to their forms before anything is asked (an IPv4 address, a name Proxmox takes); a run without a
 terminal asks nothing, and `control` offers no `--detach` (`Verb.detach`: a job that asks at the terminal it was
@@ -1270,6 +1272,32 @@ client's `request_id` in the chain's form, `signin:<job>:<n>`. A paste is held t
 the script and again by `signin.complete`, before anything reaches claude, which ends an attempt at the first code it
 refuses; a refused code leaves the attempt `failed` with claude's own words and Start a new sign-in offered
 (`tests/unit/test_control_runs.py`).
+
+The fleet-wide screens, `/settings`, `/hosts` and `/credentials`, are `page/fleetwide.py`, and All operations,
+`/operations`, is `page/operations.py`; each is served to a session's caller alone and asks the service through
+`Api.dispatch` as that caller. `/settings` lists the fleet-wide settings the controller keeps (`settings`), by role, a
+secret's row never, and none where the read failed, and changes or resets one through `settings.set`: a setting of the
+approval list answers 202, and the page's script asks the passkey in place and sends the same request again, with the
+request ID it made for that send, which runs once; a save draws the page again. A value with the shape of a secret is
+refused as the operation refuses it, never said back. `/hosts` draws each host's machines, threads, CPU and memory from
+the status read jobs' newest documents with their age, as the fleet's screens do, and no switch of a current host, which
+a client of a controller keeps none of; adding a host is `init`'s line at the computer. `/credentials` says each secret
+of the vault's list, a host's for each host read, set or not set by `Holder.held`, not known where the key holder is
+sealed or silent, never a value. A secret of the fleet's is replaced only behind a passkey: the page's own
+`secret.replace` (`service/credentials.py`, the page's alone, reason `secret`) asks the approval for the entry, never
+the value, which the script sends only once it is approved, at the asker's repeat that spends it (the approval's page
+titles it `Replace the secret <entry>?`), and the page hands it to `secret.put` as the shell above does and says it kept
+in place; an empty value never asks; a host's API token has no road at the controller and says so. `/operations` lists
+each operation of a verb of the persons' the caller may ask, marked where the approval list may hold it, linked to its
+screen written by hand (`destroy`'s the fleet's, where each machine has its Delete) or else its form generated from the
+verb's JSON Schema (`mcp_backend`'s), posted through the same dispatch: a job's answer goes to its run's page, a read's
+answer and its line are drawn, with the script on as off, and a listed one waits for its approval; and each verb barred
+from the page (`admission.BARRED`) as its line at the computer. Each field of every verb is written by hand, generated,
+or left out with a reason (`operations.outcomes`). With Show commands on, a form shows the line it stands for, by the
+printer, as it is filled in: its placeholders where no value is given, free text masked; Copy is offered only for a
+whole line, which parses back to the call it stands for. A line printed from values the service holds says each `--set`
+whose setting's row is `public` (never a secret: a public key, a node's name) whole (`operations.line`); no screen
+prints such a line yet, the page's forms taking `--set` from the person (`tests/unit/test_control_fleetwide.py`).
 
 The updater is `lib/claude_vm/control/updater/updater.py`, root's one program the service may ask: systemd hands it each
 connection to the updater's socket (`names.UPDATER_SOCKET`), and it answers only a peer the kernel says runs as the
