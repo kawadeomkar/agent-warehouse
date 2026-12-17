@@ -10,6 +10,7 @@ import asyncio
 import hashlib
 import io
 import json
+import shlex
 import shutil
 import subprocess
 import sys
@@ -478,7 +479,7 @@ def test_the_computer_s_node_is_its_connection_s_by_whois_and_root_s_device_firs
 
 
 def _refused_api(method: str, params: Mapping[str, str]) -> object:
-    raise Refused("first.taken")
+    raise handover.Said("first.unwritten", "the computer is written, but the key file was not", device="laptop")
 
 
 @pytest.mark.parametrize(
@@ -502,7 +503,8 @@ def _refused_api(method: str, params: Mapping[str, str]) -> object:
             PEER,
             (0, PERSON, b""),
             _refused_api,
-            "The controller's service refused device.first: first.taken.",
+            "The controller's service refused device.first: the computer is written, but the key file was not"
+            " (first.unwritten; device: laptop).",
         ),
         (
             {"device": "laptop", "key": LAPTOP},
@@ -542,7 +544,7 @@ def test_root_asks_the_api_s_socket_one_line_and_reads_its_result_or_its_refusal
         {
             "jsonrpc": "2.0",
             "id": 1,
-            "error": {"code": -32001, "message": "m", "data": {"code": "node.taken", "a": "b"}},
+            "error": {"code": -32001, "message": "a sentence", "data": {"code": "first.taken", "a": "b"}},
         },
     ]
     heard: list[dict] = []
@@ -567,8 +569,21 @@ def test_root_asks_the_api_s_socket_one_line_and_reads_its_result_or_its_refusal
         serving.join(5.0)
         server.close()
         shutil.rmtree(folder)
-    assert (refused.value.code, refused.value.facts) == ("node.taken", {"a": "b"})
+    assert (refused.value.code, refused.value.sentence, refused.value.facts) == (
+        "first.taken",
+        "a sentence",
+        {"a": "b"},
+    )
     assert heard == [{"jsonrpc": "2.0", "id": 1, "method": "device.first", "params": {"name": "laptop"}}] * 2
+
+
+def test_the_remote_shell_gives_the_step_the_connection_s_first_address_alone_and_none_where_unset() -> None:
+    # Review 588's M2: PEER as the bootstrap's remote line puts it, expanded by the account's shell.
+    connections = ("100.64.0.7 51234 100.64.0.9 22", "fd7a:115c:a1e0::7 51234 fd7a:115c:a1e0::9 22")
+    line = shlex.join(["printf", "[%s]"]) + f" {handover.PEER}; echo"
+    script = "".join(f"SSH_CONNECTION={shlex.quote(each)}; {line}; " for each in connections)
+    done = subprocess.run(["/bin/sh", "-c", f"{script}unset SSH_CONNECTION; {line}"], capture_output=True, check=True)
+    assert done.stdout.decode().splitlines() == ["[100.64.0.7]", "[fd7a:115c:a1e0::7]", "[]"]
 
 
 def test_the_program_gives_the_computer_s_step_the_connection_s_address_and_refuses_it_without(

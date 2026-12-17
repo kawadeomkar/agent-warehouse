@@ -14,6 +14,7 @@ import base64
 import contextlib
 import json
 import shutil
+import sqlite3
 import tempfile
 from collections.abc import AsyncIterator, Mapping
 from dataclasses import dataclass, field
@@ -462,45 +463,61 @@ ROOT = api.Caller(frozenset({controller.FIRST}), 0, Role.ROOT)
 
 
 @pytest.mark.anyio
-@pytest.mark.parametrize("fails", ["", "write"])
+@pytest.mark.parametrize("fails", ["", "write", "push"])
 async def test_root_writes_the_first_computer_s_row_with_its_key_and_node_once_and_none_once_a_passkey_signs(
     tmp_path: Path, fails: str
 ) -> None:
-    """Review 553's M1 (card L18f): device.first writes the first computer's row - its key, fingerprint and tailnet
-    node - and its key line; the same again changes nothing; another key, name or node is refused; a key line not
-    written is said with the row kept; once a passkey signs, nothing is written."""
+    """Review 553's M1 (card L18f), 588's: device.first writes the first computer's row - its key, fingerprint and
+    tailnet node - and its key line, the key holder told; the same again changes nothing, a passkey signing or not;
+    before one, the row's new key or node replaces it; another computer, a key another device holds, refused; a key
+    line not written is said with the row kept; once a passkey signs, nothing else is written."""
+    third = _key(3)
     async with _acts(tmp_path, fails, signed=False) as acts:
+
+        def put(connection: sqlite3.Connection) -> None:
+            connection.execute("DELETE FROM devices WHERE kind = 'computer'")
+            connection.execute(
+                "INSERT INTO devices (name, kind, public_key, fingerprint, added_at) VALUES (?, 'agent', ?, ?, 0)",
+                ("agent2", third, keyfiles.fingerprint(third)),
+            )
+
+        await acts.store.write(put)
         first = await acts.ask(controller.FIRST, ROOT, name="laptop", node="nLAPTOP", key=KEY)
         again = await acts.ask(controller.FIRST, ROOT, name="laptop", node="nLAPTOP", key=KEY)
         refused = [
             _code(await acts.ask(controller.FIRST, ROOT, name=name, node=node, key=key))
             for name, node, key in (
-                ("laptop", "nLAPTOP", OTHER),
-                ("laptop", "nOTHER", KEY),
-                ("desk", "nOTHER", KEY),
-                ("desk", "nLAPTOP", OTHER),
-                ("desk", "nOTHER", "ssh-ed25519 AAAA"),
+                ("desk", "nDESK", OTHER),
+                ("laptop", "nLAPTOP", third),
+                ("laptop", "nLAPTOP", "ssh-ed25519 AAAA"),
+                ("agent1", "nAGENT", OTHER),
             )
         ]
+        moved = await acts.ask(controller.FIRST, ROOT, name="laptop", node="nOTHER", key=OTHER)
         rows = await acts.rows("SELECT name, kind, public_key, fingerprint, node FROM devices WHERE node IS NOT NULL")
-        await acts.store.write(lambda connection: connection.execute("DELETE FROM devices WHERE name = 'laptop'"))
-        registration, options = await acts.approving.enrol("laptop1")
+        registration, options = await acts.approving.enrol("laptop")
         await acts.approving.enrolled(registration, Soft().registered(options))
-        late = _code(await acts.ask(controller.FIRST, ROOT, name="laptop", node="nLAPTOP", key=KEY))
-        audited = await acts.rows(
-            "SELECT operation, outcome, subject, detail FROM audit WHERE operation = ?", controller.FIRST
-        )
-    assert rows == [("laptop", "computer", KEY, keyfiles.fingerprint(KEY), "nLAPTOP")]
-    taken, node, key = controller.FIRST_TAKEN, controller.FIRST_NODE, controller.FIRST_KEY
-    assert refused == [taken, taken, key, node, key]
-    assert late == controller.SIGNED and audited == [(controller.FIRST, "admitted", "device:laptop", "nLAPTOP")]
-    if fails:
-        assert _code(first) == _code(again) == controller.FIRST_UNWRITTEN and acts.sent == []
+        signed = await acts.ask(controller.FIRST, ROOT, name="laptop", node="nOTHER", key=OTHER)
+        late = [
+            _code(await acts.ask(controller.FIRST, ROOT, name=name, node=node, key=OTHER))
+            for name, node in (("laptop", "nLAPTOP"), ("desk", "nDESK"))
+        ]
+        audited = await acts.rows("SELECT operation, outcome, detail FROM audit WHERE operation = ?", controller.FIRST)
+    assert rows == [("laptop", "computer", OTHER, keyfiles.fingerprint(OTHER), "nOTHER")]
+    taken, key = controller.FIRST_TAKEN, controller.FIRST_KEY
+    assert refused == [taken, key, key, taken] and late == [controller.SIGNED] * 2
+    assert audited == [(controller.FIRST, "admitted", node) for node in ("nLAPTOP", "nOTHER")]
+    if fails == "write":
+        assert {_code(each) for each in (first, again, moved, signed)} == {controller.FIRST_UNWRITTEN}
+        assert acts.sent == [] and acts.pushed == []
         return
     shown = {"device": "laptop", "kind": "computer", "node": "nLAPTOP", "fingerprint": keyfiles.fingerprint(KEY)}
-    assert first["result"] == again["result"] == {**shown, "pushed": True}
-    assert [line for line in acts.sent[-1][names.AUTHORIZED_KEYS] if line.endswith(KEY)] == [
-        keyfiles.bridge_line("laptop", KEY)
+    told = {**shown, "node": "nOTHER", "fingerprint": keyfiles.fingerprint(OTHER), "pushed": fails != "push"}
+    assert first["result"] == again["result"] == {**shown, "pushed": fails != "push"}
+    assert moved["result"] == signed["result"] == told
+    assert (acts.pushed, len(acts.faults)) == (([], 4) if fails else ([1, 2, 3, 4], 0))
+    assert [line for line in acts.sent[-1][names.AUTHORIZED_KEYS] if line.endswith((KEY, OTHER))] == [
+        keyfiles.bridge_line("laptop", OTHER)
     ]
 
 

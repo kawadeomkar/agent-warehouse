@@ -1,7 +1,8 @@
-"""The controller's own acts at a client's word, each behind a person's approval (Approvals.act): its update and its
+"""The controller's own acts: at a client's word, each behind a person's approval (Approvals.act), its update and its
 reboot, each one request the service sends to the updater; a device added by a single-use link: an agent's or an
 editor's key enrolled by it, and a phone or a computer joining by its own node, which alone the page's guard admits to
-that link's path, once; and an agent's device's approve set (docs/architecture/engine/11-control.md §16.11)."""
+that link's path, once; and an agent's device's approve set. Root's alone, before any passkey signs: the first
+computer's row, its key and its node (docs/architecture/engine/11-control.md §16.11)."""
 
 from __future__ import annotations
 
@@ -110,14 +111,14 @@ ENROLMENT: Final = MappingProxyType(
 
 SIGNED: Final = "first.signed"
 FIRST_TAKEN: Final = "first.taken"
-FIRST_NODE: Final = "first.node"
 FIRST_KEY: Final = "first.key"
 FIRST_UNWRITTEN: Final = "first.unwritten"
 FIRSTS: Final = MappingProxyType(
     {
         SIGNED: api.Error(api.LIVE, "a passkey is enrolled already: the first computer is written only before one"),
-        FIRST_TAKEN: api.Error(api.LIVE, "a device of that name holds another key or node, or was revoked"),
-        FIRST_NODE: api.Error(api.LIVE, "that node is another device's"),
+        FIRST_TAKEN: api.Error(
+            api.LIVE, "another computer is written already, or a device of that name is no computer or was revoked"
+        ),
         FIRST_KEY: api.Error(
             api.LIVE, "the key is not one SSH public key of the bridge's form, or is another device's"
         ),
@@ -198,10 +199,10 @@ async def asked(request: Mapping[str, object], path: str = names.UPDATER_SOCKET,
 
 
 class Controller:
-    """The four operations on store: approving's act gates the three a person asks, the updater is asked by send, the
-    link is https:// and rp_id, and an enrolment ends with write (L8's writer, both key files whole from the store)
-    and push (the key holder's devices, a failure given to fault); audit writes each act's row in its transaction, and
-    host_key gives the control VM's ed25519 host key line a computer joining is told."""
+    """The six operations on store: approving's act gates the four a person asks, root's first none; the updater is
+    asked by send, the link is https:// and rp_id, and an enrolment ends with write (L8's writer, both key files whole
+    from the store) and push (the key holder's devices, a failure given to fault); audit writes each act's row in its
+    transaction, and host_key gives the control VM's ed25519 host key line a computer joining is told."""
 
     def __init__(
         self,
@@ -379,22 +380,31 @@ class Controller:
     def _firsted(
         self, name: str, node: str, key: str, held: str, role: str | None, now: int, connection: sqlite3.Connection
     ) -> str | None:
-        if connection.execute(passkeys.SIGNING + " LIMIT 1").fetchone() is not None:
-            return SIGNED
         found = connection.execute(
             "SELECT id, kind, public_key, node, revoked_at FROM devices WHERE name = ?", (name,)
         ).fetchone()
-        if found is not None:
-            return None if found[1:] == (COMPUTER, key, node, None) else FIRST_TAKEN
-        if connection.execute("SELECT 1 FROM devices WHERE fingerprint = ?", (held,)).fetchone() is not None:
+        if found is not None and found[1:] == (COMPUTER, key, node, None):
+            return None
+        if connection.execute(passkeys.SIGNING + " LIMIT 1").fetchone() is not None:
+            return SIGNED
+        other = "SELECT 1 FROM devices WHERE kind = ? AND revoked_at IS NULL AND name != ?"
+        if connection.execute(other, (COMPUTER, name)).fetchone() is not None:
+            return FIRST_TAKEN
+        if found is not None and found[1:2] + found[4:] != (COMPUTER, None):
+            return FIRST_TAKEN
+        if connection.execute("SELECT 1 FROM devices WHERE fingerprint = ? AND name != ?", (held, name)).fetchone():
             return FIRST_KEY
-        if connection.execute("SELECT 1 FROM devices WHERE node = ? AND revoked_at IS NULL", (node,)).fetchone():
-            return FIRST_NODE
-        made = connection.execute(
-            "INSERT INTO devices (name, kind, public_key, fingerprint, node, added_at) VALUES (?, ?, ?, ?, ?, ?)",
-            (name, COMPUTER, key, held, node, now),
-        )
-        self.audit(connection, jobs.Act(made.lastrowid, role, FIRST, None, "admitted", None, f"device:{name}", node))
+        if found is not None:
+            connection.execute(
+                "UPDATE devices SET public_key = ?, fingerprint = ?, node = ? WHERE id = ?", (key, held, node, found[0])
+            )
+            device = found[0]
+        else:
+            device = connection.execute(
+                "INSERT INTO devices (name, kind, public_key, fingerprint, node, added_at) VALUES (?, ?, ?, ?, ?, ?)",
+                (name, COMPUTER, key, held, node, now),
+            ).lastrowid
+        self.audit(connection, jobs.Act(device, role, FIRST, None, "admitted", None, f"device:{name}", node))
         return None
 
     def _enrolled(

@@ -138,6 +138,11 @@ HANDOVER_MOST: Final = 300.0
 HANDOVER_LOST: Final = (
     "error: the control VM's hand-over did not answer ({why}): what was made stays, and control run again goes on"
 )
+UNTAILED: Final = (
+    "error: this computer did not reach the control VM over the tailnet at {at} ({why}): it must be on the tailnet as"
+    " you, and the tailnet's policy must let it reach the control VM's port 22; what was made stays, and control run"
+    " again goes on"
+)
 HANDOVER_REFUSED: Final = "error: the control VM's hand-over stopped: {said} What was made stays"
 AUDIT_TAKEN: Final = (
     "error: the host {host}'s token is {token}, the name control gives the status reads' read-only token, which"
@@ -951,18 +956,19 @@ async def handed(
     ssh: str = SSH,
     most: float = HANDOVER_MOST,
     at: str | None = None,
+    lost: str = HANDOVER_LOST,
 ) -> dict[str, Any]:
     """One step of the hand-over (handover.py) run as root on the control VM by the release current names, over the
     bootstrap account's SSH by way, or at the tailnet's address at, request on its standard input alone: its answer;
-    Refused, saying what was made stays, where it refused or did not answer in most. The computer's step is given the
-    address its connection came from (handover.PEER)."""
+    Refused, saying what was made stays, where it refused or did not answer in most (lost). The computer's step is
+    given the address its connection came from (handover.PEER)."""
     import shlex
 
     from . import handover
 
     remote = shlex.join([*HANDOVER, step]) + (f" {handover.PEER}" if step == handover.COMPUTER else "")
     given = json.dumps(request).encode()
-    found = await _sent(job, argv(folder, plan.ip, way, ssh, remote, at), given, most, HANDOVER_LOST)
+    found = await _sent(job, argv(folder, plan.ip, way, ssh, remote, at), given, most, lost)
     if not found["ok"]:
         raise Refused(HANDOVER_REFUSED.format(said=one_line(found["said"], 600)))
     return found
@@ -1148,7 +1154,10 @@ def control(run: Any, **values: object) -> int:
                 raise Refused(UNCLIENTED.format(folder=folder, why=str(unenrolled))) from None
             say(f"Enrolling this computer as the controller's device {device}, over the tailnet from its own node.")
             request = {"device": device, "key": public}
-            found = await handed(ctx.job, folder, plan, handover.COMPUTER, request, None, program, at=dialled)
+            lost = UNTAILED.replace("{at}", dialled)
+            found = await handed(
+                ctx.job, folder, plan, handover.COMPUTER, request, None, program, at=dialled, lost=lost
+            )
             return one_line(str(found["said"]), 300)
 
         def stage_refused(refusal: template.Refused) -> str:

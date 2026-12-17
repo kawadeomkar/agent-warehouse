@@ -617,22 +617,29 @@ stop at either is finished by running again (`tests/unit/test_control_handover.p
 `tests/unit/test_control_bootstrap.py`).
 
 Step 7, `computer` (card L18f), enrols this computer as the controller's client, and from it on the bootstrap's `ssh`
-goes over the tailnet: to the first IPv4 address step 6 answers, the host key still checked as pinned by the LAN
-address, with no configuration of the person's read. First this computer's client folder is made whole in the state
-folder's `controller/`, each file where it is not there and kept across runs (control/client/state.py's form): the
-device key `key`, ed25519, made in process; `controller.json`, naming the controller's ID (`fleet/record.py`'s
-`new_id`, made once), its tailnet name, and this computer's device (its host name's first label in lowercase letters
-and digits, or `computer`); and the host key filed in `known_hosts` under that ID too, which is what the client's
-transport checks (`HostKeyAlias`, review 582's item 5). Then the step runs as root with the address its connection
-came from (`handover.PEER`, `SSH_CONNECTION`'s first word, which sshd sets and the computer cannot): `tailscale whois`
-names the node, a person's alone (a tagged node, or an address that is no node, is refused), and root's `device.first`
-on the API's socket writes the computer's row with its key, fingerprint and node and the bridge's key file from the
-store (review 553's M1: `enrol.link` writes a keyless device and `device.add` needs an approver, so neither can).
-`device.first` is root's alone (admission's `ROLES`), refused once a passkey signs (`first.signed`), changes nothing
-where the same row is there, and refuses another key, name or node; a key file not written is said with the row kept,
-and a run again writes it. The rest of the hand-over (the first passkey's link and the second approver, the recovery
-key, the bootstrap key taken off and `names.HANDED`, the record naming the controller) is not built yet, and the run
-says so.
+goes over the tailnet, directly whatever route the host's VMs take (through the host, whois would name the host's
+node): to the first IPv4 address step 6 answers, the host key still checked as pinned by the LAN address, with no
+configuration of the person's read; one that does not answer is said as this computer not reaching the control VM
+over the tailnet, which it must be on as the person, its policy letting it reach port 22. First this computer's
+client folder is made whole in the state folder's `controller/` (control/client/state.py's form): the device key
+`key`, ed25519, made in process where it is not there; `controller.json`, naming the controller's ID
+(`fleet/record.py`'s `new_id`, made once and kept), its tailnet name, and this computer's device (its host name's
+first label in lowercase letters and digits, or `computer`, kept), written again at each run; and the host key filed
+in `known_hosts` under that ID too, which is what the client's transport checks (`HostKeyAlias`, review 582's item
+5). Then the step runs as root with the address its connection came from (`handover.PEER`, `SSH_CONNECTION`'s first
+word, which sshd sets and the computer cannot, expanded by the account's shell): `tailscale whois` names the node, a
+person's alone (a tagged node, or an address that is no node, is refused), and root's `device.first` on the API's
+socket writes the computer's row with its key, fingerprint and node and the bridge's key file from the store (review
+553's M1: `enrol.link` writes a keyless device and `device.add` needs an approver, so neither can). `device.first` is
+root's alone (admission's `ROLES`). Where the same row (a computer, that key, that node, not revoked) is there it
+changes nothing, a passkey signing or not, so a run again after the first passkey goes on (review 588's M1); else,
+once a passkey signs, it is refused (`first.signed`). Before one, a row of the same name whose key or node changed (a
+key made again, a node logged in again) is replaced, audited, and its key line with it, since no approver is there
+yet to keep; another computer not revoked, a device of the name that is no computer or is revoked, and a key that is
+another device's are refused. A key file not written is said with the row kept, and a run again writes it; each
+refusal is said by the service's own sentence. The rest of the hand-over (the first passkey's link and the second
+approver, the recovery key, the bootstrap key taken off and `names.HANDED`, the record naming the controller: card
+L18h) is not built yet, and the run says so.
 `--retire` is card L25's.
 
 A job runs in a unit of its own: `lib/claude_vm/control/job/units.py` holds the job socket, which the service's account

@@ -1,7 +1,8 @@
 """The hand-over's steps as root on the control VM (L18c, L18f; docs/architecture/engine/11-control.md §16.11): one step
 a run, `python -I -m claude_vm.control.handover <step>` from the release current names, its request one JSON object on
 standard input, every secret in it, and its answer one JSON line, ok and said, on standard output. Each step reads what
-is there before it acts, so a run that stopped is run again; nothing it is given is written or put on a command line."""
+is there before it acts, so a run that stopped is run again; no secret it is given is written or put on a command
+line."""
 
 from __future__ import annotations
 
@@ -17,6 +18,7 @@ from typing import TYPE_CHECKING, Any, Final
 from claude_vm.control import names
 from claude_vm.control.keys import slots
 from claude_vm.control.service.api import Refused
+from claude_vm.text import one_line
 
 if TYPE_CHECKING:
     import subprocess
@@ -147,6 +149,9 @@ def _opened(ask: Ask, passphrase: str) -> None:
 def _asked(ask: Ask, method: str, params: Mapping[str, str], who: str = "key holder") -> Any:
     try:
         return ask(method, params)
+    except Said as said:
+        facts = "".join(f"; {name}: {one_line(value, 300)}" for name, value in said.facts.items())
+        raise Unhanded(f"The {who} refused {method}: {said.sentence} ({said.code}{facts}).") from None
     except Refused as refused:
         raise Unhanded(f"The {who} refused {method}: {refused.code}.") from None
     except (OSError, ValueError) as error:
@@ -241,9 +246,17 @@ def _computer_request(request: Mapping[str, Any]) -> tuple[str, str]:
     return device, key
 
 
+class Said(Refused):
+    """A refusal the service answered: its code, its sentence and its string facts."""
+
+    def __init__(self, code: str, sentence: str, **facts: str) -> None:
+        super().__init__(code, **facts)
+        self.sentence = sentence
+
+
 def api_asked(method: str, params: Mapping[str, str], path: str = names.API_SOCKET, seconds: float = API_MOST) -> Any:
-    """method's result, asked with params as root on the service's API socket at path; Refused with the error's code
-    and string facts."""
+    """method's result, asked with params as root on the service's API socket at path; Said with the error's code,
+    its sentence and its string facts."""
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as asking:
         asking.settimeout(seconds)
         asking.connect(path)
@@ -257,7 +270,7 @@ def api_asked(method: str, params: Mapping[str, str], path: str = names.API_SOCK
         data = error.get("data")
         data = data if isinstance(data, dict) else {}
         facts = {name: value for name, value in data.items() if name != "code" and isinstance(value, str)}
-        raise Refused(str(data.get("code") or "internal"), **facts)
+        raise Said(str(data.get("code") or "internal"), one_line(str(error.get("message") or ""), 300), **facts)
     if not (isinstance(said, dict) and "result" in said):
         raise ValueError(method)
     return said["result"]
