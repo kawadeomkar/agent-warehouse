@@ -281,11 +281,25 @@ as the fleet's layer (`Read`'s `layers`, `overrides.resolve`'s), this computer's
 unopened with a note and a row each host keeps said to be each host's, with no change line; `--value` and `--reset` of a client row write this computer's file as at a computer, and of a
 fleet-wide one ask `settings.set`, typed here first, waiting for an approval as `control`'s words wait; `--host`,
 `edit` and a row each host keeps are refused with nothing asked. Jobs at the controller do not read the kept settings
-yet, the agents' cap aside: the service's `Fleet` (L46a) is to read them as the fleet's layer. `vault` and `host` are
-refused in a sentence that says what each is at a controller: the fleet's secrets are the key holder's, which hands none
-back, and its hosts are the controller's, which `status` shows. `code` and `mcp` are refused at a client until the
+yet, the agents' cap aside: the service's `Fleet` (L46a) is to read them as the fleet's layer. `vault` asks the
+controller's `vault` (`lib/claude_vm/control/service/lists.py`), which starts and writes nothing: the entries of the
+vault's closed list the key holder's store keeps, by name only (`Holder.held`, from the key holder's `status`; never an
+entry of the key holder's own, the fleet key's or a token it minted, and never a value), with the fleet's hosts,
+refused `vault.sealed` while the store is sealed and `vault.unreached` where the key holder does not say. The client
+(`client/vault.py`) lists each secret of the closed list set or not set, a host's token once for each host, with
+`--host` that host's alone, and with no `--list` a sentence on why no editor opens. `vault <name>` puts one of the
+fleet's secrets: typed hidden at the terminal or read from `--file`, held to its kind, and handed to the key holder's
+`secret.put` on the bridge's input channel, which the key holder admits from a device of kind `computer` alone and
+which never passes through the service; the value is on that session's standard input alone, never on a command line,
+and no line says it back. A host's token (renewed by `init --host` at a computer), `--remove` and `--rotate` are
+refused with what each is at a controller, and a name with the shape of a secret's value is refused without being said.
+`host` asks the controller's `host`, the hosts its `Fleet` reads (`host.unread` where it reads none), and lists them by
+name with how a run reaches one; a name made current, `--remove` and the hosts' document (`--json`, `--for`, `--host`)
+are refused, nothing asked. Admission gives both methods to a device of kind `computer` alone (`ROLES`, `KINDS`), never
+to the page. Not built: the report's approval before a put (the key holder takes a computer's put as it takes its
+unlock), a removal at a client, and a device's default host. `code` and `mcp` are refused at a client until the
 controller serves them (`tests/unit/test_control_client.py`, `tests/unit/test_control_logs.py`,
-`tests/unit/test_control_settings.py`).
+`tests/unit/test_control_settings.py`, `tests/unit/test_control_vault.py`).
 
 **The editor's road to a machine at a client.** `lib/claude_vm/control/client/jump.py` gives a machine its alias in the
 managed SSH config as `lib/claude_vm/engine/aliases.py` writes every alias, under its rules (one plain word, `ssh -G`
