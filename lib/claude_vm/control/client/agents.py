@@ -59,8 +59,13 @@ def asked(
     browse: control.Browse | None = None,
 ) -> int:
     """aw mcp at a client of controller: its exit status, the enrolment's page opened by browse. A removal, and a
-    registration shown, enrol nothing."""
+    registration shown, enrol nothing, and are refused beside --approve."""
     out, err = out or sys.stdout, err or sys.stderr
+    if values.get(APPROVE) and (values.get("remove") or values.get("show")):
+        from claude_vm.engine import mcp
+
+        print(mcp.UNENROLLING, file=err)
+        return EXITS["refused"]
     if values.get("remove") or values.get("show"):
         return (register or registered)(run, values, held_device(controller) or "")
     named = {"controller": controller.controller}

@@ -191,10 +191,12 @@ failed or lost run leaves its clone to land after it), counts until a destroy th
 whatever the listing says: the listing is read outside the transaction that judges it, so a read older than another
 ask's may lack a VM that is there, and none passes the cap while the listing lags the job's end (X30); a person's VM
 made later under that name is never the agents'. A name freed is no longer counted, by the job's own word or a
-person's: a create's names its exit record says no clone of was started (no key of its `cloning`, the clones its base
-runs sent that none saw end, and no value of its `names`, the machines its runs hold), written by the job at its end,
-are freed as the service closes it (`freed` on its row, said in the close's audit row), never inferred from the
-listing; a record the job wrote no `cloning` in (a job killed, a unit's word alone, no record) frees nothing; and
+person's: a create's names its exit record says no clone was sent for (no key of its `cloning`, the clones its base
+runs sent that none saw end, none of its `sent`, each name they sent a clone for whatever its end, and no value of its
+`names`, the machines its runs hold), written by the job at its end, are freed as the service closes it (`freed` on
+its row, said in the close's audit row), never inferred from the listing: a clone sent and seen failed counts on,
+since a VM Proxmox failed to clean up may be there. A record the job wrote no `cloning` or `sent` in (a job killed, a
+unit's word alone, no record, or a base run's record without either, unread among them) frees nothing; and
 `agents.free`, an act of the page's run at its approval, frees a name only ended creates count on each such row,
 audited (`agents.running` where an open one counts it, `agents.uncounted` where none does). A name the
 listing still holds past a destroy of it that succeeded is a create all the same until a job of a creating verb,
@@ -783,7 +785,8 @@ holds open (`Context.shielded`) is, or at 30 seconds, SIGTERM to the rest, the j
 within the unit's stop bound. A line on the connection it cannot read ends the job as failed. The record keeps each
 machine's last end among the job's events, its outcome, stage and why (`machine_outcomes`, the base's shape, each why
 cut at `WHY_MOST`), and, at every end, the machines its base runs named (`machines`, `making`, `names`, as the base's
-record) and the clones they sent that none saw end (`cloning`), which the agents' cap reads (above), so a
+record), the clones they sent that none saw end (`cloning`) and each name they sent a clone for (`sent`), neither of
+the two where a run's record lacks either, which the agents' cap reads (above), so a
 deploy's failed task, said in the base's words with its message, is still read once the unit and its runtime directory
 are gone. The program the stop runs,
 `lib/claude_vm/control/job/exit.py`, holds no descriptor of the folder: it writes systemd's result into the file the job

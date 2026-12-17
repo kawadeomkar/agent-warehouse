@@ -111,6 +111,7 @@ FIELDS = (
     "unlogged",  # §16.8
     "waiting",  # what it waits for, {"machine", "text", "since", ...}, or None
     "cloning",  # §16.8
+    "sent",  # §16.8
     "next",  # NEXT STEPS: [{"machine", "matter", "line"}], a line removed once nothing is left
     "machine_outcomes",  # each machine's end: {machine: {"outcome", "stage", "why"}}
     "outcome",  # the run's outcome, at its end
@@ -121,7 +122,7 @@ FIELDS = (
 
 # What only `create` writes: the job's ID, and the run's process and start, which a person reads and `cancel` signals.
 CREATED = ("id", "pid", "started")
-OWN_WRITER = ("cloning",)  # §16.8
+OWN_WRITER = ("cloning", "sent")  # §16.8
 
 _HELD: dict[str, int] = {}  # §16.8
 
@@ -188,6 +189,13 @@ def _key(folder: Path) -> str:
 
 def _is_id(name: object) -> bool:
     return isinstance(name, str) and patterns.full("job_id", name)
+
+
+def _sent(record: Record, name: str) -> list[str]:
+    """The names a run's record says a clone was sent for (`sent`), name among them once."""
+    kept = record.get("sent")
+    names = [each for each in kept if isinstance(each, str)] if isinstance(kept, list) else []
+    return names if name in names else [*names, name]
 
 
 def _word(value: object) -> bool:
@@ -314,7 +322,7 @@ class Job:
             raise ValueError(f"a job's {', '.join(fixed)} is written by create alone, never changed")
         own = sorted(name for name in fields if name in OWN_WRITER)
         if own:
-            raise ValueError(f"a job's {', '.join(own)} is written by Job.{own[0]} alone, never by update")
+            raise ValueError(f"a job's {', '.join(own)} is written by Job.cloning or Job.uncloned alone, not update")
         unknown = sorted(name for name in fields if name not in FIELDS)
         if unknown:
             raise ValueError(f"a job's record has no field {', '.join(unknown)} that may be written")
@@ -324,8 +332,9 @@ class Job:
 
     def cloning(self, name: str, *, vmid: int, node: str, source: int, upid: str = "") -> Record:
         """The clone of the VM name, of source onto vmid on node, written into this run's record before it is sent, and
-        its UPID once its call answers ("" before), under `cloning`, the time of its first write kept (`at`); the record
-        as written. Only the run that made the job writes it; a value of no clone's form is refused, nothing written."""
+        its UPID once its call answers ("" before), under `cloning`, the time of its first write kept (`at`), an entry
+        of another VMID it replaces kept by its name in `sent`; the record as written. Only the run that made the job
+        writes it; a value of no clone's form is refused, nothing written."""
         if self._held_here() is None:
             raise RuntimeError(f"job {self.id} is not this process's: only the run that made a job records its clones")
         if not all(_word(each) for each in (name, node)):
@@ -342,13 +351,15 @@ class Job:
             same = isinstance(before, dict) and before.get("vmid") == vmid and before.get("node") == node
             at = before.get("at") if same and isinstance(before, dict) else time.time()
             entries[name] = {"vmid": vmid, "node": node, "source": source, "upid": upid, "at": at}
-            return {**record, "cloning": entries}
+            replaced = isinstance(before, dict) and before.get("vmid") != vmid
+            return {**record, "cloning": entries, **({"sent": _sent(record, name)} if replaced else {})}
 
         return self._change(change)
 
-    def uncloned(self, name: str, vmid: int) -> Record:
+    def uncloned(self, name: str, vmid: int, *, sent: bool = False) -> Record:
         """The clone of the VM name taken out of this run's record (`cloning`) where it names vmid, as one Proxmox
-        refused, so that nothing was sent; the record as written. Only the run that made the job writes it."""
+        refused, so that nothing was sent, or, sent, as one whose end the run saw, its name then kept in `sent`; the
+        record as written. Only the run that made the job writes it."""
         if self._held_here() is None:
             raise RuntimeError(f"job {self.id} is not this process's: only the run that made a job records its clones")
 
@@ -358,7 +369,7 @@ class Job:
             before = entries.get(name)
             if isinstance(before, dict) and before.get("vmid") == vmid:
                 del entries[name]
-            return {**record, "cloning": entries}
+            return {**record, "cloning": entries, **({"sent": _sent(record, name)} if sent else {})}
 
         return self._change(change)
 
@@ -703,6 +714,7 @@ def create(
         "log": None,
         "waiting": None,
         "cloning": {},
+        "sent": [],
         "next": [],
         "machine_outcomes": {},
     }

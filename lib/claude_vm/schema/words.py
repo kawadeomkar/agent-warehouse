@@ -1189,7 +1189,8 @@ _VERBS: tuple[Verb, ...] = (
                 "agent_approve",
                 "when",
                 "At a controller's client: the agent device the server asks as waits for a person on every_change, or "
-                "on destructive_only; one it enrols is given it, and one held here is set to it behind an approval",
+                "on destructive_only; one it enrols is given it, and with one held here the controller lets in, it is "
+                "refused and nothing is registered",
                 refused(NO_TOOL_MCP),
             ),
             _flag("remove", "Take the server out of Claude Code again", refused(NO_TOOL_MCP)),

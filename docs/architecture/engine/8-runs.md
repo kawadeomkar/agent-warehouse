@@ -32,6 +32,7 @@ fleet's folders (`fleet/files.py`).
 | `unlogged` | Why a run given a `LOG_DIR` keeps no log: whatever kept the run from holding that folder or opening its log there (a link, another home's, a folder moved or replaced while it was held, an error of the file system such as a folder it may not enter), written only then |
 | `waiting` | What it waits for, such as a page in the browser, or nothing |
 | `cloning` | Each clone a deploy sends, by the VM's name, `{"vmid", "node", "source", "upid", "at"}`: the new VMID, its node and the source's VMID written before the clone is sent, its UPID once its call answers (`""` before), and when it was first written; taken out where Proxmox refused the clone, so that nothing was made, or once the run saw its end; what finds the clone of a run that no longer runs (16.4) |
+| `sent` | The name of each clone a deploy sent, whatever its end, once: written as the run sees its end (`uncloned(..., sent=True)`) or as a later clone of the same name replaces its entry unseen ended, never where Proxmox refused it; what a controller's job counts a name on the agents' cap by (16.11) |
 | `next` | NEXT STEPS, records `{machine, matter, line}`, a line removed once nothing is left |
 | `machine_outcomes` | Each machine's outcome, the stage it reached, and why |
 | `outcome`, `exit`, `ended`, `why` | At the end: `succeeded`, `failed`, `cancelled` or `declined` (the person's answer ended it, never a failure), the exit status, when, and why |
@@ -39,8 +40,9 @@ fleet's folders (`fleet/files.py`).
 `update(**fields)` reads the record, merges the fields and replaces it whole with `store.replace` under the record's
 short lock (`locks.short`, below), so the run and another process recording a stop lose neither change; `cloning(name, vmid=, node=,
 source=, upid=)` writes one clone's entry the same way, by the run that made the job alone, keeping the time of its first write
-for the same VMID, and refusing a value of no clone's form; `uncloned(name, vmid)` takes it out where it names that
-VMID. A name `FIELDS` lacks is refused, and so is `cloning` (`OWN_WRITER`), which only those two write,
+for the same VMID, and refusing a value of no clone's form; `uncloned(name, vmid, sent=)` takes it out where it names
+that VMID, keeping the name in `sent` where the clone was sent. A name `FIELDS` lacks is refused, and so are `cloning`
+and `sent` (`OWN_WRITER`), which only those two write,
 and so are `id`, `pid` and `started` (`CREATED`), which only `create` writes: `cancel` signals the recorded pid only
 while the job's lock is held, which holds only while nothing else writes it. Only `create` writes a record from
 nothing. A change reads the record strictly: where it is gone (the job dropped) or is no record (it does not parse, is

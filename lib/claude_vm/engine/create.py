@@ -647,14 +647,14 @@ class Making:
                 try:
                     status = await self.call(client.follow, task, None, None)
                 except Exists:
-                    await self._uncloned(newid)
+                    await self._uncloned(newid, sent=True)
                     continue
                 except (TaskFailed, SourceLocked):
-                    await self._uncloned(newid)
+                    await self._uncloned(newid, sent=True)
                     raise
                 self._warned(status)
                 await self._own(task)
-                await self._uncloned(newid)
+                await self._uncloned(newid, sent=True)
             break
         else:
             raise Failed(f"{self.name} was not cloned: each of {ATTEMPTS} free VMIDs was taken before its clone landed")
@@ -757,13 +757,13 @@ class Making:
         self.key, self.owned, self.created = owned.identity, owned, True
         self.target = await self._read()
 
-    async def _uncloned(self, newid: int) -> None:
+    async def _uncloned(self, newid: int, *, sent: bool = False) -> None:
         """The clone onto newid taken out of this run's job record, where Proxmox refused it or this run saw its end
-        (and recorded the VM it made); an error writing it said."""
+        (and recorded the VM it made), its name then kept as one a clone was sent for; an error writing it said."""
         from ..runs import job as jobs
 
         try:
-            await self.call(self.ctx.job.uncloned, self.name, newid)
+            await self.call(self.ctx.job.uncloned, self.name, newid, sent=sent)
         except (OSError, jobs.Gone) as error:
             report.say(self.ctx, self.key, "vm", one_line(str(error), 200), "")
 

@@ -231,9 +231,9 @@ With a control VM, the controller holds what an agent may do, by who asks: an ag
   refuses a create past `agents_vm_cap` when it is asked, before you are asked to approve it, and again when you
   approve it. A VM made counts from its create on, however its run ended and whatever the fleet's list of VMs says,
   until a destroy of it succeeds. A name is compared exactly, as a run makes a VM: `Web` and `web` are two. Your
-  own creates are not counted. A name whose run ended without starting its clone - its record says no clone of it
+  own creates are not counted. A name whose run ended without sending its clone - its record says no clone of it
   was sent and no VM holds it, such as a create that failed before its clone - is freed at the run's end; one whose
-  clone was sent counts on, since the VM may be there. The controller's page shows the count beside `agents_vm_cap`
+  clone was sent counts on, even one that failed, since the VM may be there. The controller's page shows the count beside `agents_vm_cap`
   and each name it counts, and frees a name whose create has ended that you know was never made, behind your
   passkey, on the record.
 - **Every refusal is on the record.** Whatever the controller refuses an agent's device - a method it has not got, an
