@@ -374,7 +374,7 @@ tests/
                                   file of the package's to
   browser/                        the browser job (docs/development/testing.md): the controller's page in a real Chromium
                                   at a phone's widths, served in-process by served.py; axe.min.js, axe-core vendored
-                                  whole, its SHA-256 held by test_page_on_a_phone.py and test_control_phone.py
+                                  whole, its SHA-256 held by tests/unit/test_control_phone.py
   molecule/                       shared fakes (§11.4): fake_pve_api.py, the PVE API and its guest agent;
                                   fake_qm.sh, fake_virt_customize.sh and fake_virt_cat.sh, the template's tools; fake_pve_cli.py,
                                   the host's commands the access script runs; fake_github_api.py and

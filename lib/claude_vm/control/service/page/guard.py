@@ -34,7 +34,7 @@ POLICY: Final = (
         b"require-trusted-types-for 'script'; trusted-types page-worker",
     ),
     (b"x-content-type-options", b"nosniff"),
-    (b"referrer-policy", b"no-referrer"),
+    (b"referrer-policy", b"same-origin"),
     (b"cross-origin-opener-policy", b"same-origin"),
     (b"cross-origin-resource-policy", b"same-origin"),
     (b"permissions-policy", b"publickey-credentials-get=(self), publickey-credentials-create=(self)"),

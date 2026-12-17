@@ -1,27 +1,28 @@
 """The browser job: the controller's page in a real Chromium, driven by Playwright for Python through
 tests/browser/served.py (docs/architecture/engine/11-control.md §16.11; the hosting plan's sections 17.5 and 17.7):
-its passkey ceremonies with Chromium's virtual authenticator, which sets the user-verification flag (X12); the policy
-headers and no violation of them; each phone rule at 360, 384, 402 and 767 px, by tests/browser/rules.js; a run's stream
-after a sleep and after a fresh load while behind (X18); the installed page, its worker and its offline page; and
-axe-core's checks in light and dark.
+its passkey ceremonies and an approval with Chromium's virtual authenticator, which sets the user-verification flag
+(X12); the policy headers, no violation of them and each refusal of Trusted Types; every form the browser posts by
+itself past the guard; each phone rule at 360, 384, 402 and 767 px, by tests/browser/rules.js; a run's stream after a
+sleep, by each way it reopens, and after a fresh load while behind (X18); the installed page, its worker and its offline
+page, none under a one-time link; and axe-core's checks in light and dark. axe-core's file is held to its hash by
+tests/unit/test_control_phone.py.
 """
 
 from __future__ import annotations
 
-import hashlib
+import re
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 import pytest
-from playwright.sync_api import Browser, BrowserContext, Page, expect, sync_playwright
-from served import MARKUP, NAME, ORIGIN, PHONE, PHONE2, RUN_JOB, Served, served
+from playwright.sync_api import Browser, BrowserContext, Page, Request, expect, sync_playwright
+from served import HANDLE, MARKUP, NAME, ORIGIN, PHONE, PHONE2, QUIET_JOB, RUN_JOB, Served, served
 
-from claude_vm.control.service.page import guard, session
+from claude_vm.control.service.page import ceremony, guard, session
 
 AXE = Path(__file__).with_name("axe.min.js")
-AXE_SHA256 = "29348999450cdf2849a8e70b7912fc2da85a849da39c0d0d5394f51d4a9ed95c"
 WIDTHS = (360, 384, 402, 767)
 DESKTOP = 1280
 POLICY = {key.decode(): value.decode() for key, value in guard.POLICY}
@@ -38,11 +39,11 @@ SCREENS = (
     "/hosts",
     "/credentials",
     "/operations",
-    "/operations/deploy",
     "/control",
     "/setup",
     "/signin",
     "/unlock",
+    "/enrol",
     "/offline",
 )
 WATCHED = """
@@ -52,6 +53,40 @@ document.addEventListener("securitypolicyviolation", (event) => {
 });
 """
 RULES = (Path(__file__).parent / "rules.js").read_text()
+# Each policy the page makes kept, so a test can ask the worker's policy for another script's URL.
+POLICIES = """
+if (window.trustedTypes) {
+  const made = trustedTypes.createPolicy.bind(trustedTypes);
+  window.__aw_policies = [];
+  trustedTypes.createPolicy = (name, rules) => {
+    const policy = made(name, rules);
+    window.__aw_policies.push(policy);
+    return policy;
+  };
+}
+"""
+# Each sink and policy Trusted Types holds, tried once on one screen: the name of what each threw, or "ran".
+REFUSALS = """async () => {
+  const tries = {
+    another: () => trustedTypes.createPolicy("another", { createScriptURL: (url) => url }),
+    twice: () => trustedTypes.createPolicy("page-worker", { createScriptURL: (url) => url }),
+    default: () => trustedTypes.createPolicy("default", { createHTML: (text) => text }),
+    html: () => { document.createElement("div").innerHTML = "<b>bold</b>"; },
+    worker: () => navigator.serviceWorker.register("/static/sw.js", { scope: "/" }),
+    other: () => window.__aw_policies[0].createScriptURL("/static/other.js"),
+  };
+  const said = {};
+  for (const [name, tried] of Object.entries(tries)) {
+    try {
+      await tried();
+      said[name] = "ran";
+    } catch (failure) {
+      said[name] = failure.name;
+    }
+  }
+  const kept = window.__aw_policies.map((policy) => policy.name);
+  return { said, kept, worker: String(window.__aw_policies[0].createScriptURL("/static/sw.js")) };
+}"""
 
 
 @pytest.fixture(scope="module")
@@ -84,6 +119,23 @@ class Watched:
         return said
 
 
+@pytest.fixture(scope="module")
+def screens(page_served: Served, chromium: Browser) -> tuple[str, ...]:
+    """SCREENS, and those the stand-in makes: every operation /operations lists, an approval's page and a phone's
+    one-time link's; and /setup with its Claude task answered, so its later tasks are open."""
+    page_served.answer("claude", way="each")
+    watched = _context(chromium, page_served, DESKTOP)
+    page = watched.context.new_page()
+    page.goto(f"{ORIGIN}/operations")
+    listed = page.locator('main a[href^="/operations/"]').evaluate_all(
+        "(links) => links.map((link) => link.getAttribute('href'))"
+    )
+    watched.context.close()
+    operations = sorted(set(listed))
+    assert "/operations/deploy" in operations, operations
+    return (*SCREENS, *operations, page_served.approval(), f"/join/{HANDLE}/")
+
+
 def _context(chromium: Browser, running: Served, width: int, scheme: str = "light", **more: Any) -> Watched:
     """A context at width, a phone's below 768 px, with a session of phone1's, watched."""
     phone = width < 768
@@ -107,16 +159,13 @@ def _watched(context: BrowserContext) -> Watched:
     return watched
 
 
-def test_the_vendored_axe_core_is_the_file_its_hash_names() -> None:
-    assert hashlib.sha256(AXE.read_bytes()).hexdigest() == AXE_SHA256
-
-
 def test_a_first_passkey_is_made_by_its_link_then_signs_in_and_unlocks_with_user_verification(
     page_served: Served, chromium: Browser
 ) -> None:
     """The ceremonies through the browser's own WebAuthn: the link's fragment read and dropped from the address, the
     code compared, the passkey made resident and verified, the session's cookie set as the hosting plan's 17.6 says;
-    a sign-in by it, one refused where the authenticator cannot verify the user, and the unlock, which asks it again."""
+    a sign-in by it, one refused by the browser where the authenticator cannot verify the user, the unlock, which asks
+    it again, and an approval of phone1's delete, which posts its assertion to /call."""
     page_served.forwarding.address = PHONE2
     try:
         watched = _watched(chromium.new_context(viewport={"width": 360, "height": 800}, is_mobile=True, has_touch=True))
@@ -147,7 +196,8 @@ def test_a_first_passkey_is_made_by_its_link_then_signs_in_and_unlocks_with_user
             if verified:
                 page.wait_for_url(f"{ORIGIN}/")
             else:
-                expect(page.locator("#said")).to_be_visible()
+                # The browser refuses, as the begin asks verification: had it asked less, the controller would.
+                expect(page.locator("#said")).to_have_text("The passkey was not used: NotAllowedError.")
             return any(one["name"] == session.COOKIE for one in context.cookies())
 
         assert signed_in(True)
@@ -159,6 +209,9 @@ def test_a_first_passkey_is_made_by_its_link_then_signs_in_and_unlocks_with_user
         page.locator("#go").click()
         page.locator("#done").wait_for()
         assert page_served.keys.given == ["canned-L41-passphrase"] and not page_served.keys.sealed
+        page.goto(f"{ORIGIN}{page_served.approval()}")
+        page.locator("#go").click()
+        expect(page.locator("#done")).to_have_text(re.compile(r"^Approved: job [0-9a-f]{16} runs\.$"))
         assert watched.broken(page) == []
         context.close()
     finally:
@@ -166,8 +219,66 @@ def test_a_first_passkey_is_made_by_its_link_then_signs_in_and_unlocks_with_user
         page_served.keys.sealed = False
 
 
-def test_every_screen_at_a_phone_s_widths_keeps_the_phone_rules_and_every_answer_its_policy(
+def test_every_form_the_browser_posts_by_itself_carries_its_origin_past_the_guard(
     page_served: Served, chromium: Browser
+) -> None:
+    """The delete's, a new VM's and /setup's forms, which no script sends: each post carries the page's Origin, which
+    the referrer policy keeps (review 595 C1), so the guard's exact check passes it to its screen."""
+    watched = _context(chromium, page_served, WIDTHS[0])
+    page = watched.context.new_page()
+    posts: dict[str, str | None] = {}
+
+    def sent(request: Request) -> None:
+        if request.method == "POST":
+            posts[request.url.removeprefix(ORIGIN)] = request.headers.get("origin")
+
+    page.on("request", sent)
+    page.goto(f"{ORIGIN}/delete?names=alpha&host=pve")
+    page.locator("#typed").fill("alpha")
+    page.locator("#go").click()
+    page.wait_for_url(re.compile(r"/approvals/[0-9a-zA-Z_-]+$"))
+    expect(page.locator("h2").first).to_contain_text("alpha")
+    expect(page.locator("#go")).to_have_text("Approve with passkey")
+    page.goto(f"{ORIGIN}/new")
+    page.locator('#new input[name="name"]').fill("delta2")
+    with page.expect_navigation() as went:
+        page.locator("#create").click()
+    created = went.value
+    assert created is not None and created.status in (200, 400), created and created.status
+    assert page.locator("#new, #log").count() == 1, page.content()[:300]
+    page.goto(f"{ORIGIN}/setup")
+    task = page.locator("details#claude")
+    task.evaluate("(folded) => { folded.open = true; }")
+    task.locator('input[value="each"]').check()
+    with page.expect_navigation() as went:
+        task.locator('button[type="submit"]').click()
+    assert went.value is not None and went.value.status == 200 and page.url == f"{ORIGIN}/setup"
+    assert page.locator('details#first_vm a[href="/new"]').count() == 1
+    natives = {path: origin for path, origin in posts.items() if path in ("/delete", "/new", "/setup")}
+    assert natives == dict.fromkeys(("/delete", "/new", "/setup"), ORIGIN) and set(posts.values()) == {ORIGIN}
+    assert watched.broken(page) == []
+    watched.context.close()
+
+
+def test_trusted_types_hold_every_sink_and_policy_and_the_worker_s_policy_takes_its_own_url_alone(
+    page_served: Served, chromium: Browser
+) -> None:
+    """The policy's Trusted Types (review 595 M1): no policy of another name, the worker's made once, no default, no
+    markup by a string, no worker by a string, and the worker's policy refusing any other script's URL."""
+    watched = _context(chromium, page_served, WIDTHS[0])
+    watched.context.add_init_script(POLICIES)
+    page = watched.context.new_page()
+    page.goto(f"{ORIGIN}/")
+    expect(page.locator("main")).to_contain_text("alpha")
+    tried = page.evaluate(REFUSALS)
+    assert tried["said"] == dict.fromkeys(("another", "twice", "default", "html", "worker", "other"), "TypeError")
+    assert tried["kept"] == ["page-worker"] and tried["worker"] == "/static/sw.js"
+    watched.broken(page)
+    watched.context.close()
+
+
+def test_every_screen_at_a_phone_s_widths_keeps_the_phone_rules_and_every_answer_its_policy(
+    page_served: Served, chromium: Browser, screens: tuple[str, ...]
 ) -> None:
     """The plan's 17.5 at 360, 384, 402 and 767 px on every screen, its folded sections open, and 17.6's headers on each
     document, with no console error and no violation of the policy: every rule broken is listed, by width and screen."""
@@ -175,7 +286,7 @@ def test_every_screen_at_a_phone_s_widths_keeps_the_phone_rules_and_every_answer
     for width in WIDTHS:
         watched = _context(chromium, page_served, width)
         page = watched.context.new_page()
-        for path in SCREENS:
+        for path in screens:
             answer = page.goto(f"{ORIGIN}{path}")
             assert answer is not None and answer.status == 200, (path, answer and answer.status)
             headers = answer.headers
@@ -223,16 +334,25 @@ def _logged(page: Page) -> list[str]:
     return [line for line in str(page.locator("#log").text_content()).split("\n") if line]
 
 
-def test_a_run_s_stream_takes_up_from_its_cursor_after_a_sleep_and_a_fresh_load_behind_draws_every_event_once(
-    page_served: Served, chromium: Browser
-) -> None:
-    """The plan's 17.4 as X18 found it on the iPhone: a page frozen while its stream is cut and events go on reopens
-    from its own cursor (its clock run past 35 s, the stale mark), and a page loaded afresh while behind draws from the
-    start; neither loses or doubles an event, and the end closes it."""
+def _declared(page_served: Served, job: str) -> None:
     stages = [{"key": "provision", "label": "Create and start"}]
     data = {"title": "Create delta", "stages": stages}
-    declared = {"kind": "run.declared", "machine": None, "text": "", "data": data}
-    page_served.said(RUN_JOB, declared, *_reports(1, 5))
+    page_served.said(job, {"kind": "run.declared", "machine": None, "text": "", "data": data}, *_reports(1, 5))
+
+
+def _cut(watched: Watched, page: Page) -> list[str]:
+    """What broke beyond the stream's own connection, which the browser says failed when it is cut."""
+    return [said for said in watched.broken(page) if not said.startswith("Failed to load resource: net::ERR_")]
+
+
+def test_a_run_s_stream_stalled_while_asleep_reopens_from_its_cursor_by_the_stale_rule_and_a_reload_draws_once(
+    page_served: Served, chromium: Browser
+) -> None:
+    """The plan's 17.4 as X18 found it on the iPhone: a page frozen while its stream stays open but says nothing more
+    and events go on reopens from its own cursor by the stale rule alone, its clock run past 35 s (no error to reopen
+    it); a page loaded afresh while behind draws from the start; neither loses or doubles an event; the end closes
+    it."""
+    _declared(page_served, RUN_JOB)
     watched = _context(chromium, page_served, WIDTHS[0])
     page = watched.context.new_page()
     page.clock.install()
@@ -240,14 +360,14 @@ def test_a_run_s_stream_takes_up_from_its_cursor_after_a_sleep_and_a_fresh_load_
     expect(page.locator("#log")).to_contain_text("line 5")
     devtools = watched.context.new_cdp_session(page)
     devtools.send("Page.setWebLifecycleState", {"state": "frozen"})
-    page_served.cut(False)
+    page_served.hush()
     page_served.said(RUN_JOB, *_reports(6, 10))
     devtools.send("Page.setWebLifecycleState", {"state": "active"})
-    page.clock.run_for(36_000)
+    page.clock.run_for(30_000)
+    assert _logged(page) == [f"line {at}" for at in range(1, 6)]
+    page.clock.run_for(6_000)
     expect(page.locator("#log")).to_contain_text("line 10")
-    assert _logged(page) == [f"line {at}" for at in range(1, 11)]
-    cut = [said for said in watched.broken(page) if not said.startswith("Failed to load resource: net::ERR_")]
-    assert cut == []
+    assert _logged(page) == [f"line {at}" for at in range(1, 11)] and _cut(watched, page) == []
     page.goto(f"{ORIGIN}/runs")
     page_served.said(RUN_JOB, *_reports(11, 15))
     page.goto(f"{ORIGIN}/runs/{RUN_JOB}")
@@ -260,12 +380,31 @@ def test_a_run_s_stream_takes_up_from_its_cursor_after_a_sleep_and_a_fresh_load_
     watched.context.close()
 
 
+def test_a_run_s_stream_cut_reopens_from_its_cursor_after_its_error_well_before_the_stale_rule(
+    page_served: Served, chromium: Browser
+) -> None:
+    """A stream whose connection ends, as a phone off its tailnet for a moment: its error reopens it from its cursor
+    within seconds, its clock run 4 s of the stale rule's 35, and no event is lost or doubled."""
+    _declared(page_served, QUIET_JOB)
+    watched = _context(chromium, page_served, WIDTHS[0])
+    page = watched.context.new_page()
+    page.clock.install()
+    page.goto(f"{ORIGIN}/runs/{QUIET_JOB}")
+    expect(page.locator("#log")).to_contain_text("line 5")
+    page_served.cut(False)
+    page_served.said(QUIET_JOB, *_reports(6, 10))
+    page.clock.run_for(4_000)
+    expect(page.locator("#log")).to_contain_text("line 10")
+    assert _logged(page) == [f"line {at}" for at in range(1, 11)] and _cut(watched, page) == []
+    watched.context.close()
+
+
 def test_the_page_installs_and_its_worker_serves_the_offline_page_alone_never_a_fleet_document(
     page_served: Served, chromium: Browser
 ) -> None:
     """The plan's 17.5: a manifest Chromium reads with no error and finds installable, a worker for the whole page that
     keeps the offline page and the stylesheet alone, and, with the control VM out of reach, that page in place of every
-    screen, a machine's too, until it is reached again."""
+    screen, a machine's too, until it is reached again, when its Try again reloads the screen asked for."""
     watched = _context(chromium, page_served, WIDTHS[0])
     page = watched.context.new_page()
     page.goto(f"{ORIGIN}/")
@@ -283,27 +422,47 @@ def test_the_page_installs_and_its_worker_serves_the_offline_page_alone_never_a_
         ".then((each) => each.flat().map((request) => request.url).sort())"
     )
     assert kept == [f"{ORIGIN}/offline", f"{ORIGIN}/static/page.css"]
+    files = {name: (ceremony.STATIC / name).read_bytes() for name in ceremony.FILES}
+    named = re.search(r'^const CACHE = "(page-shell-[0-9a-f]{16})";$', ceremony.worker(files).decode(), re.MULTILINE)
+    assert named is not None and page.evaluate("caches.keys()") == [named.group(1)]
     page_served.cut(True)
     try:
-        for path in ("/vm/pve/alpha", "/"):
+        for path in ("/", "/vm/pve/alpha"):
             page.goto(f"{ORIGIN}{path}")
             assert page.locator("h1").text_content() == "Cannot reach the control VM", path
             assert "alpha" not in str(page.locator("body").text_content())
             assert page.evaluate("getComputedStyle(document.body).backgroundColor") == "rgb(231, 235, 239)"
     finally:
         page_served.cut(False)
-    page.goto(f"{ORIGIN}/")
-    assert "alpha" in str(page.locator("main").text_content())
+    page.get_by_role("link", name="Try again").click()
+    expect(page.locator("h1")).to_have_text("alpha")
+    assert page.url == f"{ORIGIN}/vm/pve/alpha"
     watched.context.close()
 
 
+def test_a_one_time_link_s_page_registers_no_worker(page_served: Served, chromium: Browser) -> None:
+    """A phone opening its link, no device yet: its page asks for no worker, so none is kept for the whole page."""
+    page_served.forwarding.address = PHONE2
+    try:
+        watched = _watched(chromium.new_context(viewport={"width": 360, "height": 800}, is_mobile=True, has_touch=True))
+        page = watched.context.new_page()
+        asked: list[str] = []
+        page.on("request", lambda request: asked.append(request.url))
+        page.goto(f"{ORIGIN}/join/{HANDLE}/")
+        page.wait_for_load_state("networkidle")
+        assert page.evaluate("navigator.serviceWorker.getRegistrations().then((each) => each.length)") == 0
+        assert [url for url in asked if url.endswith("/sw.js")] == [] and watched.broken(page) == []
+        watched.context.close()
+    finally:
+        page_served.forwarding.address = PHONE
+
+
 def test_axe_core_finds_nothing_on_any_screen_at_a_phone_s_width_and_the_desktop_s_in_light_and_dark(
-    page_served: Served, chromium: Browser
+    page_served: Served, chromium: Browser, screens: tuple[str, ...]
 ) -> None:
     """axe-core's WCAG 2.2 A and AA rules on every screen, its folded sections open; its one file injected in a context
     that bypasses the page's policy, which holds the page's own scripts alone."""
     source = AXE.read_text()
-    assert hashlib.sha256(source.encode()).hexdigest() == AXE_SHA256
     tags = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22a", "wcag22aa"]
     found: list[str] = []
     for width in (WIDTHS[0], DESKTOP):
@@ -311,7 +470,7 @@ def test_axe_core_finds_nothing_on_any_screen_at_a_phone_s_width_and_the_desktop
             watched = _context(chromium, page_served, width, scheme, bypass_csp=True)
             watched.context.add_init_script(source)
             page = watched.context.new_page()
-            for path in SCREENS:
+            for path in screens:
                 page.goto(f"{ORIGIN}{path}")
                 page.evaluate("document.querySelectorAll('details').forEach((folded) => { folded.open = true; })")
                 answer = page.evaluate("(tags) => axe.run(document, {runOnly: {type: 'tag', values: tags}})", tags)
