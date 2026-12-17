@@ -656,9 +656,9 @@ async def adopting(ctx: Context, host: fleet.Host, asked: Asked) -> Adopting | N
             refused = adoption.Outcome.REFUSE, adoption.Question.REFUSED, text, EXITS["machine_refused"]
             decisions.append(adoption.Decision(decision.state, *refused))
             continue
-        if decision.sentence:
-            report.say(ctx, target.identity, "vm", decision.sentence, "" if decision.outcome is ADOPTED else again)
-        if decision.outcome is adoption.Outcome.ADOPT:
+        if decision.sentence and decision.outcome is not ADOPTED:
+            report.say(ctx, target.identity, "vm", decision.sentence, again)
+        if decision.outcome is ADOPTED:
             data = marker.render(target.name, datetime.datetime.now().date(), fleet_id)
             password = remote.Password(lambda: host.password)
             written = await marker.write(ctx.job, at, data, env=env, password=password)
@@ -667,6 +667,7 @@ async def adopting(ctx: Context, host: fleet.Host, asked: Asked) -> Adopting | N
                 _stopped(ctx, target.identity, NOT_WRITTEN.format(name=target.name, why=why))
                 failed += 1
                 continue
+            report.say(ctx, target.identity, "vm", decision.sentence, "")
             if given is adoption.Asked.TYPED:
                 failed += await _retired(ctx, host, target, at, read)
             if given is adoption.Asked.TYPED and isinstance(read, marker.Fields) and read.controller != marker.NONE:
