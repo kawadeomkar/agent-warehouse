@@ -333,8 +333,8 @@ async def test_a_computer_s_put_is_taken_once_and_only_after_the_service_says_a_
     tmp_path: Path,
 ) -> None:
     """Card L21j: a bridge's secret.put is taken only where the service said (secret.approved, the service's alone) that
-    a passkey approved that entry for the bridge's device, once, within APPROVED_LIFE; a value its entry refuses spends
-    nothing; no value is said, and none is in the key holder's files but sealed."""
+    a passkey approved that entry for the bridge's device, once, within APPROVED_LIFE, each refusal a refused write's
+    line; a value its entry refuses, or a log that cannot be written, spends nothing; no value is said or left bare."""
     now = [1_000_000.0]
     folder = tmp_path / "keys"
     holder = _unsealed(folder, clock=lambda: now[0])
@@ -358,12 +358,19 @@ async def test_a_computer_s_put_is_taken_once_and_only_after_the_service_says_a_
         await _call(holder, SERVICE, "secret.approved", device="not a device", name="github_token"),
         await _call(holder, SERVICE, "secret.approved", device="laptop", name="no_such"),
     ]
+    await _ok(holder, SERVICE, "secret.approved", **approve)
+    (folder / service.LOG).chmod(0o644)
+    said.append(await _call(holder, BRIDGE, "secret.put", **put))
+    (folder / service.LOG).chmod(0o600)
+    assert await _ok(holder, BRIDGE, "secret.put", **put) == {"version": 2}
     unapproved = "secret.unapproved"
     assert [_code(reply) for reply in said] == [
         *(unapproved, "method.not_admitted", unapproved, unapproved, "secret.value", unapproved, unapproved),
-        *("arguments", "secret.unknown"),
+        *("arguments", "secret.unknown", "internal"),
     ]
-    assert holder.store is not None and holder.store.kept["github_token"].version == 1
+    refused = [(line["role"], line["device"]) for line in _log(folder) if line.get("refused") == unapproved]
+    assert refused == [("bridge", "laptop")] * 2 + [("bridge", "desk")] + [("bridge", "laptop")] * 2
+    assert holder.store is not None and holder.store.kept["github_token"].version == 2
     assert holder.approved == {} and TOKEN not in json.dumps(said)
     assert not any(TOKEN.encode() in path.read_bytes() for path in folder.rglob("*") if path.is_file())
 
@@ -460,6 +467,8 @@ async def test_a_device_puts_and_takes_out_the_fleet_s_secrets_of_the_closed_lis
     assert holder.store is not None and holder.store.names() == {}
     for peer in (BRIDGE, SERVICE):
         for name, value in FLEETS.items():
+            if peer is BRIDGE:
+                await _ok(holder, SERVICE, "secret.approved", device="laptop", name=name)
             assert "version" in await _ok(holder, peer, "secret.put", name=name, value=value), (peer, name)
     assert holder.store.names() == dict.fromkeys(FLEETS, 2)
     assert await _ok(holder, SERVICE, "secret.remove", name="anthropic_api_key") == {}
@@ -1278,7 +1287,7 @@ async def test_a_bridge_attaches_on_its_first_line_unanswered_and_nothing_is_rea
     holder = Holder({ME: Role.BRIDGE}, tmp_path / "keys")
     holder.store = store.Store.create(tmp_path / "keys", {})
     holder.devices = dict(DEVICES)
-    await _ok(holder, SERVICE, "secret.approved", device="laptop", name="probe_key")
+    await _ok(holder, SERVICE, "secret.approved", device="laptop", name="github_token")
     async with _listening(holder) as path:
         reader, writer = await asyncio.open_unix_connection(path)
         writer.write(_attach("laptop"))

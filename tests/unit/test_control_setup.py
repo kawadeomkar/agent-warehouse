@@ -19,6 +19,7 @@ import contextlib
 import json
 import logging
 import re
+import secrets
 import sqlite3
 import tempfile
 from collections.abc import AsyncIterator, Mapping
@@ -39,6 +40,7 @@ from claude_vm.control.service import (
     approvals,
     attention,
     audit,
+    credentials,
     holder,
     jobs,
     main,
@@ -279,12 +281,24 @@ class Shown:
     listed: Listed
     headers: dict[str, str]
     starter: Starter
+    asked: list[httpx2.Response] = field(default_factory=list[httpx2.Response])
 
     async def rows(self, query: str) -> list[tuple[object, ...]]:
         return await self.store.read(lambda connection: connection.execute(query).fetchall())
 
     async def answer(self, body: str, **more: str) -> httpx2.Response:
+        """body posted; claude's form with a request of its own, a key's post approved once it asks and posted again,
+        as a person's passkey and second save would (card L21j); the first answer kept in asked."""
         headers = {**self.headers, "origin": ORIGIN, "sec-fetch-site": "same-origin", "content-type": page_app.FORM}
+        request = secrets.token_hex(8)
+        if body.startswith("task=claude") and "request=" not in body:
+            body = f"{body}&request={request}"
+        posted = await self.client.post("/setup", headers={**headers, **more}, content=body)
+        if "way=key" not in body or "Replacing the API key waits" not in posted.text:
+            return posted
+        self.asked.append(posted)
+        query = "UPDATE approvals SET state = 'approved' WHERE request_id = ?"
+        await self.store.write(lambda connection: connection.execute(query, (f"{request}.{setup.API_KEY}",)))
         return await self.client.post("/setup", headers={**headers, **more}, content=body)
 
     async def call(self, method: str, params: Mapping[str, object]) -> dict[str, Any]:
@@ -303,6 +317,10 @@ def _fleet(read_at: int) -> dict[str, Any]:
     vms = [{"name": "alpha", "vmid": 101, "kind": "vm", "state": "stopped", "status": "stopped", "needs_ssh": False}]
     report = {"proxmox": {"nodes": ["pve"]}, "vms": vms, "attention": [], "now": NOW}
     return {"now": NOW, "read_job": JOB, "hosts": {"pve": {"read_job": JOB, "read_at": read_at, "report": report}}}
+
+
+async def _untold(device: str, name: str) -> None:
+    raise AssertionError("the page's spend tells the key holder of no device's put")
 
 
 async def _no_machines(verb: str, given: Mapping[str, object]) -> list[approvals.Machine]:
@@ -334,13 +352,23 @@ async def _shown(tmp_path: Path, read_at: int = NOW - 120) -> AsyncIterator[Show
         listing = approvals.Approvals(opened, trail.job, _no_machines, NAME, lambda: NOW)
         started = jobs.Jobs(opened, starter, trail.job, keys.folder, step=0.01)
         checking = started.operation(names.CHECK_API_KEY, None, apikey.PLAN)
-        operations = (*made.operations(), *settings.operations(opened, listing), checking)
+        replacing = credentials.operation(listing, _untold)
+        operations = (*made.operations(), *settings.operations(opened, listing), checking, replacing)
         served = api.Api("3.1.0", (api.Operation(screens.STATUS, "status", status), *operations))
         admitted = admission.Admission(served, opened, {}, rewrite, clock=lambda: NOW)
         listed = Listed()
         passkeys = cast(Any, holding)
         page = page_app.Page(
-            NAME, served, admitted, started, keys, trail.act, whois, passkeys=passkeys, attention=listed
+            NAME,
+            served,
+            admitted,
+            started,
+            keys,
+            trail.act,
+            whois,
+            passkeys=passkeys,
+            attention=listed,
+            ready=credentials.ready(listing),
         )
         token = await session.opened(opened, "phone1", "nPHONE1", clock=lambda: NOW)
         assert token is not None
@@ -514,6 +542,7 @@ async def test_an_api_key_goes_to_the_key_holder_alone_after_its_answer_is_kept_
         barred = await shown.answer(f"task=claude&way=key&secret={CANNED}")
         query = "SELECT operation, subject, outcome FROM audit WHERE operation != ? ORDER BY seq"
         rows = await shown.store.read(lambda connection: connection.execute(query, (names.CHECK_API_KEY,)).fetchall())
+        asked = await shown.rows("SELECT operation FROM approvals ORDER BY rowid")
         dumped = await shown.store.read(lambda connection: "\n".join(connection.iterdump()))
     field_drawn = '<input type="text" class="masked" name="secret" autocomplete="off"'
     assert field_drawn in drawn.text and 'type="password"' not in drawn.text
@@ -528,18 +557,21 @@ async def test_an_api_key_goes_to_the_key_holder_alone_after_its_answer_is_kept_
     assert _pills(outranked.text)[1] == ' bad">There is a problem' and _escaped(setup.OUTRANKS) in outranked.text
     assert shown.keys.given == [(setup.API_KEY, CANNED)] and shown.keys.removed == [setup.API_KEY]
     assert rows == [
+        ("secret.replace", None, approvals.REQUIRED),
         ("input.put", apikey.INPUT, "admitted"),
+        ("secret.replace", None, approvals.REQUIRED),
         ("input.put", apikey.INPUT, "admitted"),
         ("setup.answer", "claude", "admitted"),
+        ("secret.replace", setup.API_KEY, "admitted"),
         ("secret.put", setup.API_KEY, "admitted"),
-        ("input.put", apikey.INPUT, "admitted"),
-        ("setup.answer", "claude", "admitted"),
-        ("secret.put", None, "secret.value"),
         ("setup.answer", "claude", "admitted"),
         ("secret.remove", setup.API_KEY, "admitted"),
         ("setup.answer", "claude", "admitted"),
         ("secret.remove", setup.API_KEY, "internal"),
     ]
+    waits = _escaped(tasks.KEY_WAITS.split("(")[0])
+    assert [waits in answer.text and answer.status_code == 400 for answer in shown.asked] == [True, True]
+    assert [json.loads(row[0])["arguments"] for row in asked] == [{"name": setup.API_KEY}] * 2
     printed = capfd.readouterr()
     assert CANNED not in dumped and CANNED not in printed.out + printed.err + caplog.text
     assert CANNED.encode() not in (tmp_path / "store.sqlite").read_bytes()
@@ -677,7 +709,8 @@ async def test_a_pasted_key_is_checked_by_its_job_and_one_the_api_refuses_is_sai
         unkept = await shown.rows("SELECT name FROM settings")
         accepted = await shown.answer(f"task=claude&way=key&secret={CANNED}")
         kept = await shown.rows("SELECT name FROM settings")
-        rows = await shown.rows("SELECT operation, subject, outcome FROM audit WHERE operation != 'apikey.check'")
+        left = "('apikey.check', 'secret.replace')"
+        rows = await shown.rows(f"SELECT operation, subject, outcome FROM audit WHERE operation NOT IN {left}")
         started = await shown.rows("SELECT kind, arguments FROM jobs ORDER BY rowid")
         dumped = await shown.store.read(lambda connection: "\n".join(connection.iterdump()))
     assert [answer.status_code for answer in (refused, unchecked, silent, unhanded, late)] == [400] * 5

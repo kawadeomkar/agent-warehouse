@@ -411,6 +411,9 @@ def routes(page: Page, caller_of: Caller, posted: Posted, clock: Callable[[], fl
         if not asking and not value:
             said = NOT_TAKEN.format(said="nothing was pasted")
             return said_back(request, said, 422) or await credentials_drawn(request, caller, said, 422)
+        if not asking and not secret.fits(name, value):
+            said = NOT_TAKEN.format(said=screens._text(refusal("secret.value")["message"], screens.LINE_MOST))
+            return said_back(request, said, 422) or await credentials_drawn(request, caller, said, 422)
         params = {secret.NAME: name, "request_id": given["request_id"]}
         answer = await page.api.dispatch(api.Request(secret.REPLACE, params), caller)
         result, error = answer.get("result"), screens._mapping(answer.get("error"))

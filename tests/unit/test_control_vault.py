@@ -115,7 +115,7 @@ async def test_a_computer_s_put_is_refused_until_a_passkey_s_approval_of_its_ent
     """Card L21j, the bridge's road whole: a computer's secret.replace asks the approval of its entry; the key holder
     refuses the bridge's put (secret.unapproved) until a passkey approved it and its repeat spent it, which tells the
     key holder through the service's Holder, and then takes it once; the page's spend tells it nothing; the approval
-    and its audit rows name the entry, never a value; a spend the key holder was not told of is secret.untold."""
+    and each spend's audit row name the entry, never a value; a spend the key holder was not told of is untold."""
     asking = api.Caller(frozenset({credentials.REPLACE}), 1000, Role.BRIDGE, "laptop1")
     paged = api.Caller(frozenset({credentials.REPLACE}), None, Role.SERVICE, "laptop1")
     bridge = key_holder.Peer(1000, Role.BRIDGE, device="laptop1")
@@ -176,6 +176,8 @@ async def test_a_computer_s_put_is_refused_until_a_passkey_s_approval_of_its_ent
             untold = await unheard.dispatch(api.Request(credentials.REPLACE, given), asking)
             kept = await opened.read(lambda connected: connected.execute("SELECT operation FROM approvals").fetchall())
             rows = await opened.read(lambda connected: connected.execute("SELECT * FROM audit").fetchall())
+            query = "SELECT subject, outcome FROM audit WHERE operation = ? ORDER BY seq"
+            named = await opened.read(lambda connected: connected.execute(query, (credentials.REPLACE,)).fetchall())
             await trail.aclose()
     assert _code(first) == approvals.REQUIRED
     assert puts == ["secret.unapproved", "secret.unapproved", {"version": 1}, "secret.unapproved"]
@@ -184,6 +186,7 @@ async def test_a_computer_s_put_is_refused_until_a_passkey_s_approval_of_its_ent
     assert json.loads(json.dumps(by_page))["result"]["name"] == "github_token" and told_nothing == {}
     assert _code(untold) == credentials.UNTOLD
     assert [json.loads(row[0])["arguments"] for row in kept] == [{"name": "github_token"}] * 3
+    assert [row for row in named if row[1] == "admitted"] == [("github_token", "admitted")] * 3
     assert VALUE not in repr(kept) + repr(rows) + json.dumps([first, spent, by_page, untold])
 
 

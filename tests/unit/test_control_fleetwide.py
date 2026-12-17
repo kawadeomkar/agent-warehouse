@@ -428,7 +428,8 @@ async def test_a_credential_is_said_set_or_not_never_its_value_and_a_new_one_goe
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A secret is replaced only behind a passkey's approval of its entry: the value is sent once it is approved, at
-    the repeat that spends it, and kept in no table of the service's (review 576's H1)."""
+    the repeat that spends it, and kept in no table of the service's (review 576's H1); one of another kind than its
+    entry's is said not taken before the approval is spent (card L21j)."""
     async with _shown(tmp_path, ["github_token", "token@pve"]) as shown:
         page = await shown.get("/credentials")
         text = _words(page.text)
@@ -463,6 +464,13 @@ async def test_a_credential_is_said_set_or_not_never_its_value_and_a_new_one_goe
         refused = await shown.post("/credentials", {**again, "value": TOKEN_VALUE, "do": "set"})
         assert refused.status_code == 422 and TOKEN_VALUE not in refused.text
         assert shown.acts[-1][1:] == (PUT, "secret.value", None)
+        unfit = {**ask, "request_id": "6" * 32}
+        await shown.approve((await shown.post("/credentials", unfit, SCRIPTED)).json()["approval"])
+        acts = len(shown.acts)
+        mistyped = await shown.post("/credentials", {**unfit, "value": "two words", "do": "set"}, SCRIPTED)
+        assert (mistyped.status_code, len(shown.acts)) == (422, acts) and "two words" not in mistyped.text
+        kept = await shown.post("/credentials", {**unfit, "value": TOKEN_VALUE, "do": "set"}, SCRIPTED)
+        assert kept.status_code == 422 and shown.acts[-1][1:] == (PUT, "secret.value", None) and len(shown.acts) > acts
         for entry in OWN_ENTRIES:
             assert (await shown.post("/credentials", {**ask, "name": entry})).status_code == 400, entry
             assert (await shown.post("/credentials", {**given, "name": entry})).status_code == 400, entry

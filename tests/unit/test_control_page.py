@@ -136,6 +136,11 @@ class Shell:
         approval = answer.json()["error"]["data"]["approval"]
         await self.store.write(lambda connection: connection.execute(query, (approval,)))
 
+    async def ask(self, token: str, name: str, request: str) -> httpx2.Response:
+        """secret.replace asked for name under request, with no value, as the page's script asks it."""
+        body = json.dumps({"name": name, "request_id": request}).encode()
+        return await self.client.post(f"/call/{credentials.REPLACE}", headers=_posting(token), content=body)
+
 
 async def _machines(verb: str, given: Mapping[str, object]) -> list[approvals.Machine]:
     return []
@@ -189,6 +194,7 @@ async def _shell(
             heartbeat,
             lambda method, error: faults.append((method, error)),
             stream.Streams(most),
+            ready=credentials.ready(listing),
         )
         transport = httpx2.ASGITransport(app=page_app.application(page))
         headers = {"x-forwarded-for": PHONE, "x-forwarded-host": NAME}
@@ -381,15 +387,17 @@ async def test_every_method_the_page_asks_is_the_api_s_one_dispatch_with_its_ref
 
 @pytest.mark.anyio
 async def test_a_secret_posted_goes_to_the_key_holder_alone_and_into_no_row_log_line_or_audit_row(
-    tmp_path: Path, capfd: pytest.CaptureFixture[str], caplog: pytest.LogCaptureFixture
+    tmp_path: Path, capfd: pytest.CaptureFixture[str], caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Card L21j: a secret posted to /secret is put only at the repeat that spends secret.replace's approval of its
-    entry; posted before, again after, or under a name no fleet secret has, nothing is put; the key holder's refusal
-    and a failure are said in the API's error shape; the value is in no row, log line or audit row."""
+    """Card L21j: a secret posted to /secret is put only at the repeat that spends the approval secret.replace asked
+    for its entry with no value; posted before it is approved (making none), again after, of another kind (spending
+    nothing), under a name no fleet secret has, or where the spend is refused after all, nothing is put; the spend's
+    row names the entry; refusals and a failure are said in the API's error shape; the value is in no row or log."""
     caplog.set_level(logging.DEBUG)
     form = {"content-type": page_app.FORM}
     async with _shell(tmp_path) as shell:
-        headers = _posting(await shell.token(), **form)
+        token = await shell.token()
+        headers = _posting(token, **form)
 
         async def post(path: str, body: str) -> httpx2.Response:
             return await shell.client.post(path, headers=headers, content=body)
@@ -397,33 +405,50 @@ async def test_a_secret_posted_goes_to_the_key_holder_alone_and_into_no_row_log_
         def put(name: str, request: str, value: str = CANNED) -> str:
             return f"name={name}&value={value}&request_id={request * 32}"
 
-        early = [await post("/secret", put(name, str(number))) for number, name in enumerate(ENTRIES)]
-        for asked in early:
+        unasked = await post("/secret", put("github_token", "9"))
+        made = await shell.rows("SELECT request_id FROM approvals")
+        asks = [*ENTRIES, "github_token", "github_token"]
+        early = [await shell.ask(token, name, number * 32) for number, name in zip("01267", asks, strict=True)]
+        for asked in early[:3] + early[4:]:
             await shell.approve(asked)
         answers = [
+            unasked,
+            await post("/secret", put("github_token", "6")),
             await post("/secret", put("github_token", "0")),
             await post("/secret", put("github_token", "0")),
             await post("/secret", put("tailscale_auth_key", "1")),
             await post("/secret", put("anthropic_api_key", "2")),
             await post("/secret", put("unknown_name", "3")),
+            await post("/secret", put("github_token", "7", "two+words")),
             await post("/input", f"job_id={JOB}&name=code&value={CANNED}"),
             await post("/secret", f"{put('github_token', '4')}&value=again"),
             await post("/secret", f"name=github_token&value={CANNED}"),
             await post("/secret", put("github_token", "4", "")),
         ]
         rows = await shell.rows("SELECT operation, subject, outcome FROM audit ORDER BY seq")
+        kept = await shell.rows(f"SELECT state FROM approvals WHERE request_id = '{'7' * 32}'")
         dumped = await shell.store.read(lambda connection: "\n".join(connection.iterdump()))
-    assert [asked.json()["error"]["data"]["code"] for asked in early] == [approvals.REQUIRED] * 3
-    assert [answer.status_code for answer in answers] == [200] * 6 + [400] * 3
-    assert [answer.json() for answer in answers[:6]] == [
+
+        async def raced(*given: object) -> bool:
+            return True
+
+        monkeypatch.setattr(approvals.Approvals, "ready", raced)
+        unspent = await post("/secret", put("github_token", "8"))
+    assert made == [] and kept == [("approved",)]
+    assert unspent.json()["error"]["data"]["code"] == approvals.REQUIRED
+    assert [asked.json()["error"]["data"]["code"] for asked in early] == [approvals.REQUIRED] * 5
+    assert [answer.status_code for answer in answers] == [200] * 9 + [400] * 3
+    assert [answer.json() for answer in answers[:9]] == [
+        {"error": page_app.refusal("secret.unapproved")},
+        {"error": page_app.refusal("secret.unapproved")},
         {"result": {}},
-        {"error": shell.page.api.error("request.reused")},
+        {"error": page_app.refusal("secret.unapproved")},
         {"error": page_app.refusal("secret.value")},
         {"error": shell.page.api.error("internal")},
-        answers[4].json(),
+        {"error": page_app.refusal("secret.unknown")},
+        {"error": page_app.refusal("secret.value")},
         {"result": {}},
     ]
-    assert answers[4].json()["error"]["code"] == api.ARGUMENTS and "approval" not in answers[4].text
     unknown = keys_service.ERRORS["secret.unknown"]
     assert page_app.refusal("secret.unknown") == {
         "code": unknown.number,
@@ -435,16 +460,21 @@ async def test_a_secret_posted_goes_to_the_key_holder_alone_and_into_no_row_log_
     assert shell.keys.inputs == [(JOB, "code", CANNED)]
     assert [(method, type(error).__name__) for method, error in shell.faults] == [("secret.put", "RuntimeError")]
     assert [row for row in rows if row[0] != credentials.REPLACE] == [
+        ("secret.put", None, "secret.unapproved"),
+        ("secret.put", None, "secret.unapproved"),
         ("secret.put", "github_token", "admitted"),
+        ("secret.put", None, "secret.unapproved"),
         ("secret.put", None, "secret.value"),
         ("secret.put", None, "internal"),
+        ("secret.put", None, "secret.unknown"),
+        ("secret.put", None, "secret.value"),
         ("input.put", "code", "admitted"),
     ]
     assert [row for row in rows if row[0] == credentials.REPLACE] == [
-        *[(credentials.REPLACE, None, approvals.REQUIRED)] * 3,
-        (credentials.REPLACE, None, "admitted"),
-        (credentials.REPLACE, None, "request.reused"),
-        *[(credentials.REPLACE, None, "admitted")] * 2,
+        *[(credentials.REPLACE, None, approvals.REQUIRED)] * 5,
+        (credentials.REPLACE, "github_token", "admitted"),
+        (credentials.REPLACE, "tailscale_auth_key", "admitted"),
+        (credentials.REPLACE, "anthropic_api_key", "admitted"),
     ]
     printed = capfd.readouterr()
     assert CANNED not in dumped
@@ -507,7 +537,7 @@ async def test_a_value_is_handed_on_only_for_a_kind_the_key_holder_lets_post_it(
     async with _shell(tmp_path) as shell:
         headers = _posting(await shell.token(), **{"content-type": page_app.FORM})
         body = f"name=github_token&value=v&request_id={'5' * 32}"
-        await shell.approve(await shell.client.post("/secret", headers=headers, content=body))
+        await shell.approve(await shell.ask(await shell.token(), "github_token", "5" * 32))
         admitted = shell.page.admission
         page = admitted.page
         said = {}

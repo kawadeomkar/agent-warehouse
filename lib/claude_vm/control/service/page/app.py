@@ -69,8 +69,8 @@ class Page:
     """What the page serves from: the control VM's name, the API, admission, the jobs, the key holder, the audit trail's
     act for what the page serves itself, whois, the stream's beat in seconds, the fault hook for a value handed on, the
     streams open, the passkeys' ceremonies, the fleet's attention list, a run's sign-in attempts, how soon its card says
-    to paste Claude's code, the fleet's hosts, the key holder's names (Holder.held), and the one-time links of a phone
-    or a computer joining: each None not served or read."""
+    to paste Claude's code, the fleet's hosts, the key holder's names (Holder.held), the one-time links of a phone or a
+    computer joining, and whether a secret's replace waits approved (credentials.ready): each None not served."""
 
     name: str
     api: api.Api
@@ -89,6 +89,7 @@ class Page:
     hosts: Callable[[], Awaitable[Sequence[str] | None]] | None = None
     held: Callable[[], Awaitable[Names | None]] | None = None
     joins: ceremony.Joins | None = None
+    ready: credentials.Ready | None = None
 
 
 def refusal(code: str) -> dict[str, object]:
@@ -170,6 +171,20 @@ def application(page: Page) -> guard.App:
             return JSONResponse({"error": page.api.error(error.code)})
         return JSONResponse(await page.api.dispatch(api.Request(request.path_params["method"], params), caller))
 
+    async def replaced(caller: api.Caller, name: str, value: str, asking: str) -> dict[str, object] | None:
+        if name not in credentials.entries():
+            outcome = "secret.unknown"
+        elif not credentials.fits(name, value):
+            outcome = "secret.value"
+        elif page.ready is None or not await page.ready(caller, name, asking):
+            outcome = "secret.unapproved"
+        else:
+            params = {credentials.NAME: name, REQUEST_ID: asking}
+            spent = await page.api.dispatch(api.Request(credentials.REPLACE, params), caller)
+            return None if "result" in spent else spent
+        await page.act(caller, PUT, outcome, None)
+        return {"error": refusal(outcome)}
+
     async def handed(request: Request, method: str, wanted: tuple[str, ...]) -> Response:
         caller = await caller_of(request)
         if caller is None:
@@ -184,10 +199,9 @@ def application(page: Page) -> guard.App:
         if given is None or (method == PUT and not given["value"]):
             return refused(400)
         if method == PUT:
-            params = {credentials.NAME: given["name"], REQUEST_ID: given[REQUEST_ID]}
-            spent = await page.api.dispatch(api.Request(credentials.REPLACE, params), caller)
-            if "result" not in spent:
-                return JSONResponse(spent)
+            unspent = await replaced(caller, given["name"], given["value"], given[REQUEST_ID])
+            if unspent is not None:
+                return JSONResponse(unspent)
         try:
             if method == PUT:
                 await page.holder.put(given["name"], given["value"])

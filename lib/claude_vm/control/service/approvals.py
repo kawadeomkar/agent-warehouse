@@ -380,12 +380,14 @@ ACTS: Final = "control"
 class Act:
     """An act of the service's own on the list, run when RUNS says for its reason: check, in the transaction that
     admits it (the approval's or the asker's repeat's), the refusal's code that stops it, None where it may run; run,
-    after that transaction, its answer; named, whether run is given the approval it spent, under APPROVAL."""
+    after that transaction, its answer; named, whether run is given the approval it spent, under APPROVAL; subject,
+    the argument the asker's spend's audit row names as its subject."""
 
     check: Callable[[Mapping[str, object], sqlite3.Connection], str | None]
     run: Callable[[Mapping[str, object], api.Caller], Awaitable[Mapping[str, object]]]
     reason: Reason = Reason.DEVICE
     named: bool = False
+    subject: str | None = None
 
 
 @dataclass(frozen=True)
@@ -528,6 +530,17 @@ def _device(name: str | None, connection: sqlite3.Connection) -> tuple[int, str,
     return connection.execute("SELECT id, kind, revoked_at FROM devices WHERE name = ?", (name,)).fetchone()
 
 
+def _ready(method: str, said: str, request: str, device: str | None, now: int, connection: sqlite3.Connection) -> bool:
+    query = (
+        "SELECT approvals.operation FROM approvals JOIN devices ON devices.id = approvals.device "
+        "WHERE devices.name = ? AND devices.revoked_at IS NULL AND approvals.request_id = ? AND approvals.state = ? "
+        "AND approvals.expires_at > ?"
+    )
+    row = connection.execute(query, (device, request, APPROVED, now)).fetchone()
+    kept = None if row is None else json.loads(row[0])
+    return kept is not None and kept["method"] == method and _said(kept["arguments"]) == said
+
+
 def _said(arguments: Mapping[str, object]) -> str:
     return json.dumps(dict(arguments), sort_keys=True, separators=(",", ":"))
 
@@ -650,6 +663,11 @@ class Approvals:
 
         taken = {**own, jobs.REQUEST_ID: api.Own("value", api._ID.fullmatch, True)}
         return api.Operation(method, verb, asked, refusals, taken)
+
+    async def ready(self, method: str, given: Mapping[str, object], request: str, caller: api.Caller) -> bool:
+        """Whether caller's request of the act method with given waits approved, so that its repeat spends it."""
+        ready = functools.partial(_ready, method, _said(given), request, caller.device, self.clock())
+        return await self.store.read(ready)
 
     async def gate(
         self,
@@ -972,7 +990,8 @@ class Approvals:
         if stopped is not None:
             return refused(stopped, approval)
         connection.execute("UPDATE approvals SET state = ?, consumed_at = ? WHERE id = ?", (CONSUMED, now, approval))
-        self.audit(connection, jobs.Act(device, role, asked.method, None, "admitted", approval))
+        named = None if act.subject is None else str(asked.given.get(act.subject))
+        self.audit(connection, jobs.Act(device, role, asked.method, None, "admitted", approval, named))
         return _Spent(approval)
 
     def _approved(
