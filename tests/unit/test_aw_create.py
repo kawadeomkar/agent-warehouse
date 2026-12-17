@@ -1437,6 +1437,34 @@ def _in_process(recorded: _Recorder) -> Iterator[tuple[create.Making, list[tuple
         yield making, emitted
 
 
+def test_a_clone_whose_task_found_its_vmid_taken_keeps_its_name_as_sent(made, monkeypatch) -> None:
+    """Review 600's L1: a clone sent whose task then found its VMID taken (Exists at the follow) is taken out of the
+    job's record with its name kept as one a clone was sent for, as is the next clone's once its end is seen."""
+    monkeypatch.setattr(locks, "section", _open)
+    made.stand_in("one", FIRST)
+    made.stand_in("two", FIRST + 1)
+    followed = Proxmox.follow
+    seen: list[int] = []
+
+    def taken(
+        self: Proxmox, task: answers.Task, deadline: float | None = None, stop: threading.Event | None = None
+    ) -> object:
+        seen.append(task.vmid)
+        ended = followed(self, task, deadline, stop)
+        if len(seen) == 1:
+            # Another's guest at that VMID, as Proxmox's task would find it.
+            _pve(made.base, "PUT", f"nodes/pve/qemu/{task.vmid}/config", name="another")
+            raise Exists(task.vmid)
+        return ended
+
+    monkeypatch.setattr(Proxmox, "follow", taken)
+    recorded = _Recorder(JOB)
+    with _in_process(recorded) as (making, _):
+        asyncio.run(making._clone())
+    assert seen[0] == FIRST and len(seen) == 2 and recorded.removed == [("delta", FIRST), ("delta", seen[1])]
+    assert recorded.sent == ["delta", "delta"]
+
+
 def test_a_clone_whose_vmid_cannot_be_recorded_is_never_sent(made, monkeypatch) -> None:
     # Review 182's finding 6: the run's job record cannot be written: a sentence, never a traceback, nothing sent.
     monkeypatch.setattr(locks, "section", _open)
@@ -1554,6 +1582,8 @@ def test_a_clone_proxmox_refused_is_taken_out_of_the_job_record_but_where_its_an
         else:
             with pytest.raises(create.Failed):
                 asyncio.run(making._made())
+    # Review 600's L1: a refusal keeps no name as sent, the second clone's seen end does; a 5xx's entry stays.
+    assert recorded.sent == (["delta"] if answer == "Exists" else [])
     if answer == "Exists":
         # Taken out once refused, and again once the second clone's end was seen and its VM recorded.
         assert recorded.entries[0] == ("delta", FIRST, "pve", "") and recorded.removed == [("delta", FIRST)] * 2
