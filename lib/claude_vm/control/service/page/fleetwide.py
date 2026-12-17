@@ -1,8 +1,8 @@
 """The fleet-wide screens, /settings, /hosts and /credentials: the settings the controller keeps, each changed or reset
 through settings.set behind the approval its list names; each host's machines, CPU and memory from the status read
-jobs' newest documents; and each secret of the vault's list, said set or not set and never its value, a new one handed
-to the key holder's secret.put and kept in no row, log line or audit row (docs/architecture/engine/11-control.md
-§16.11)."""
+jobs' newest documents; and each secret of the vault's list, said set or not set and never its value, a new one sent
+only once secret.replace's approval is spent, to the key holder's secret.put, and kept in no row, log line or audit
+row (docs/architecture/engine/11-control.md §16.11)."""
 
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Final
 
 from claude_vm.control.keys.service import DEVICE_METHODS, PUT
 from claude_vm.control.service import api, approvals
+from claude_vm.control.service import credentials as secret
 from claude_vm.control.service import settings as kept
 from claude_vm.control.service.audit import ADMITTED
 from claude_vm.control.service.page import screens
@@ -34,7 +35,8 @@ SETTINGS: Final = "/settings"
 HOSTS: Final = "/hosts"
 CREDENTIALS: Final = "/credentials"
 CHANGE: Final = ("name", "value", "do", "request_id")
-REPLACE: Final = ("name", "value")
+REPLACE: Final = ("name", "value", "do", "request_id")
+ASK: Final = "ask"
 SET: Final = "set"
 RESET: Final = "reset"
 JSON: Final = "application/json"
@@ -49,6 +51,10 @@ DEFAULT: Final = "{name} is at its default now."
 STORE_UNREAD: Final = "The key holder did not say which secrets it keeps: each is shown as not known."
 TAKEN: Final = "{name} is kept: this page never shows it again."
 NOT_TAKEN: Final = "The key holder did not take it: {said}. Nothing was kept."
+ASKED: Final = "Replacing {name} waits for your passkey: the new value is sent only once you approve."
+UNAPPROVED: Final = "Not approved, so nothing was sent: {said}."
+UNSENT: Final = "Approved, but no value came with it, so nothing was kept: replace it again."
+HOSTS_UNREAD: Final = "The hosts were not read, so no host's token is listed: {said}"
 TOKEN: Final = "token"
 HOST_TOKEN: Final = (
     "Made for each host by control at your computer, which holds the administrator's credential: no road at the"
@@ -62,8 +68,8 @@ Posted = Callable[["Request", str], "int | None"]
 @dataclass(frozen=True)
 class Setting:
     """A setting as its row draws it, every string one line: its value and where it is set, whether a change waits for
-    an approval or an agent may make it, and the three lines: the one that sets the value the controller holds (none
-    where it holds none), the form --value takes, and the reset."""
+    an approval or an agent may make it, the three lines: the one that sets the value the controller holds (none
+    where it holds none), the form --value takes, and the reset; and its form's own request ID."""
 
     name: str
     about: str
@@ -74,6 +80,7 @@ class Setting:
     held_line: str
     value_form: str
     reset_line: str
+    request_id: str
 
 
 @dataclass(frozen=True)
@@ -103,7 +110,8 @@ class Host:
 @dataclass(frozen=True)
 class Credential:
     """A secret of the vault's list as its row draws it: its entry, name and host, what it is for, its kind, whether
-    the key holder keeps it (None where it did not say), and whether this page takes a new one."""
+    the key holder keeps it (None where it did not say), whether this page takes a new one, and its form's request
+    ID."""
 
     entry: str
     name: str
@@ -112,6 +120,7 @@ class Credential:
     kind: str
     set: bool | None
     taken: bool
+    request_id: str
 
 
 def _value_text(row: Row, value: object) -> str | None:
@@ -162,6 +171,7 @@ def setting(row: Row, held: Mapping[str, object]) -> Setting:
         held_line="" if text is None else _line({"name": row.name, "value": text}, False),
         value_form=_line({"name": row.name, "value": PLACEHOLDER}, True),
         reset_line=_line({"name": row.name, "reset": True}, False),
+        request_id=secrets.token_hex(16),
     )
 
 
@@ -247,7 +257,8 @@ def credentials(names: Names | None, host_names: Sequence[str], put: bool) -> tu
                     about=one_line(row.description, ABOUT_MOST),
                     kind=row.kind,
                     set=None if names is None else entry in names.kept,
-                    taken=put and row.scope != "host",
+                    taken=put and entry in secret.entries(),
+                    request_id=secrets.token_hex(16),
                 )
             )
     return tuple(found)
@@ -256,7 +267,7 @@ def credentials(names: Names | None, host_names: Sequence[str], put: bool) -> tu
 def routes(page: Page, caller_of: Caller, posted: Posted, clock: Callable[[], float]) -> list[Route]:
     """The three screens' routes, each served to a session's caller alone, every request of the service's made through
     the API's one dispatch as that caller, and a new secret handed to the key holder's put where the session's device
-    kind may put one."""
+    kind may put one and its replacement's approval was spent at this request."""
     from starlette.responses import JSONResponse, PlainTextResponse, RedirectResponse
     from starlette.routing import Route
 
@@ -287,11 +298,10 @@ def routes(page: Page, caller_of: Caller, posted: Posted, clock: Callable[[], fl
             "settings.html",
             code if held is not None else 503,
             title="Settings",
-            groups=groups(held or {}),
+            groups=() if held is None else groups(held),
             notice=notice,
             said=said,
             opened=opened,
-            request_id=secrets.token_hex(16),
         )
 
     async def settings_page(request: Request) -> Response:
@@ -349,14 +359,18 @@ def routes(page: Page, caller_of: Caller, posted: Posted, clock: Callable[[], fl
         result = answer.get("result")
         named = screens._mapping(result.get("hosts")) if isinstance(result, Mapping) else {}
         names: Names | None = None
-        notice = ""
+        notices = []
+        if not isinstance(result, Mapping):
+            message = screens._text(screens._mapping(answer.get("error")).get("message"), screens.LINE_MOST)
+            notices.append(HOSTS_UNREAD.format(said=message or "no answer"))
+            code = max(code, 503)
         try:
             names = None if page.held is None else await page.held()
         except Exception as error:
             if page.fault is not None:
                 page.fault(CREDENTIALS, error)
         if names is None:
-            notice = STORE_UNREAD
+            notices.append(STORE_UNREAD)
         hosted = [str(host) for host in named if patterns.full("current_host", str(host))]
         made = credentials(names, hosted, await may_put(caller))
         return shown(
@@ -365,7 +379,7 @@ def routes(page: Page, caller_of: Caller, posted: Posted, clock: Callable[[], fl
             code,
             title="Credentials",
             credentials=made,
-            notice=notice,
+            notices=notices,
             said=said,
             host_token=HOST_TOKEN,
         )
@@ -375,6 +389,9 @@ def routes(page: Page, caller_of: Caller, posted: Posted, clock: Callable[[], fl
         if caller is None:
             return RedirectResponse("/signin", 303)
         return await credentials_drawn(request, caller)
+
+    def said_back(request: Request, said: str, code: int) -> Response | None:
+        return JSONResponse({"said": said}, code) if scripted(request) else None
 
     async def credential_replaced(request: Request) -> Response:
         caller = await caller_of(request)
@@ -386,13 +403,33 @@ def routes(page: Page, caller_of: Caller, posted: Posted, clock: Callable[[], fl
         if not await may_put(caller):
             return refused(403)
         given = form(await request.body(), REPLACE)
-        if given is None or given["name"] not in {one.entry for one in credentials(None, [], True) if one.taken}:
+        if given is None or given["name"] not in secret.entries() or given["do"] not in (ASK, SET):
             return refused(400)
-        name = given["name"]
-        if not given["value"]:
-            return await credentials_drawn(request, caller, NOT_TAKEN.format(said="nothing was pasted"), 422)
+        name, value, asking = given["name"], given["value"], given["do"] == ASK
+        if not approvals._ID.fullmatch(given["request_id"]) or (asking and value):
+            return refused(400)
+        if not asking and not value:
+            said = NOT_TAKEN.format(said="nothing was pasted")
+            return said_back(request, said, 422) or await credentials_drawn(request, caller, said, 422)
+        params = {secret.NAME: name, "request_id": given["request_id"]}
+        answer = await page.api.dispatch(api.Request(secret.REPLACE, params), caller)
+        result, error = answer.get("result"), screens._mapping(answer.get("error"))
+        data = screens._mapping(error.get("data"))
+        approval = data.get(approvals.APPROVAL)
+        message = screens._text(error.get("message"), screens.LINE_MOST) or "no answer"
+        if data.get("code") == approvals.REQUIRED and isinstance(approval, str) and approvals._ID.fullmatch(approval):
+            if asking and scripted(request):
+                return JSONResponse({"approval": approval, "said": ASKED.format(name=name)}, 202)
+            said = ASKED.format(name=name) if asking else UNAPPROVED.format(said="it waits for your passkey")
+            said = f"{said} {SCRIPTED}"
+            return said_back(request, said, 409) or await credentials_drawn(request, caller, said, 409)
+        if not isinstance(result, Mapping):
+            said = UNAPPROVED.format(said=message)
+            return said_back(request, said, 422) or await credentials_drawn(request, caller, said, 422)
+        if asking:
+            return said_back(request, UNSENT, 409) or await credentials_drawn(request, caller, UNSENT, 409)
         try:
-            await page.holder.put(name, given["value"])
+            await page.holder.put(name, value)
             outcome = ADMITTED
         except api.Refused as error:
             outcome = error.code
@@ -402,9 +439,11 @@ def routes(page: Page, caller_of: Caller, posted: Posted, clock: Callable[[], fl
                 page.fault(PUT, error)
         await page.act(caller, PUT, outcome, name if outcome == ADMITTED else None)
         if outcome == ADMITTED:
+            if scripted(request):
+                return JSONResponse({"go": f"{CREDENTIALS}#{name}"})
             return await credentials_drawn(request, caller, TAKEN.format(name=name))
-        message = screens._text(refusal(outcome)["message"], screens.LINE_MOST)
-        return await credentials_drawn(request, caller, NOT_TAKEN.format(said=message), 422)
+        said = NOT_TAKEN.format(said=screens._text(refusal(outcome)["message"], screens.LINE_MOST))
+        return said_back(request, said, 422) or await credentials_drawn(request, caller, said, 422)
 
     return [
         Route(SETTINGS, settings_page, methods=["GET"]),

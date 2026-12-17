@@ -335,6 +335,7 @@ lib/claude_vm/control/            the add-on's, with a control VM only: nothing 
                                   controller and collected at a computer (L23);
                                   service/page/, the page: its guard, session, stream, templates and screens, a new VM's and the runs';
                                   service/setup.py, the first run's task list the page draws at /setup (L40);
+                                  service/credentials.py, a fleet secret replaced at the page behind its approval (L39);
                                   updater/updater.py, root's one program the service may ask, on the distribution's
                                   python3 with the standard library alone: a signed release installed beside the last,
                                   and the weekly patch of its Python; upkeep.py, the firewall's table and the upkeep's

@@ -15,7 +15,7 @@
     <p class="small muted">{{ s.about }}</p>
     {% if s.held_line %}<div class="cline ifcmd"><code>{{ s.held_line }}</code><button class="copy" type="button" data-copy="{{ s.held_line }}">Copy</button></div>{% endif %}
     <form class="asks" method="post" action="/settings">
-      <input type="hidden" name="name" value="{{ s.name }}"><input type="hidden" name="request_id" value="{{ request_id }}">
+      <input type="hidden" name="name" value="{{ s.name }}"><input type="hidden" name="request_id" value="{{ s.request_id }}">
       <label class="field"><span>New value</span><input type="text" name="value" autocomplete="off" autocapitalize="off" spellcheck="false"><small class="muted">Never a secret: those are on <a href="/credentials">Credentials</a>.</small></label>
       <div class="row"><button class="btn primary" type="submit" name="do" value="set">Save</button><button class="btn" type="submit" name="do" value="reset">Back to the default</button></div>
       <div class="cline ifcmd"><code>{{ s.value_form }}</code></div>
