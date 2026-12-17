@@ -1,5 +1,5 @@
 """The agents' server's tools that change something, over the program: each run aw <verb> --detach followed by its
-job, destroy, release and settings_set once the person's dialog is answered, and jobs, job and cancel (§16.3).
+job, destroy, release and settings_set once a person's dialog or page answers, and jobs, job and cancel (§16.3).
 
 Imports nothing of engine/, pve/ or fleet/; the MCP SDK, asyncio and subprocess inside the functions that serve.
 """
@@ -83,6 +83,19 @@ DESCRIBED = {
     "job": "",
     "cancel": "Only a run this server started: it ends as Ctrl-C ends it at a terminal.",
 }
+APPROVAL_READ = "the user approves it on the page its link opens, and approval_read reads it, then its job's ID"
+# §16.11
+DEVICE_DESCRIBED = {
+    "destroy": "The user confirms in Claude Code's prompt; the controller then answers with an approval, which the "
+    f"user gives on its page by typing the VMs' names, with their passkey: tell them; {APPROVAL_READ}. {BUSY}",
+    "release": "Not asked of the fleet's controller: the user releases a machine at a terminal.",
+    "settings_set": "Only the VMs' size, the editor, which repositories are cloned, a run's switches and the VMs' "
+    f"tools; the user confirms in Claude Code's prompt, then a dialog. A setting the controller lists waits for them: "
+    f"{APPROVAL_READ}. Anything else is the user's, at a terminal.",
+    "jobs": "This computer's own runs: a job on the fleet's controller is read with logs and log.",
+    "job": "This computer's own runs: a job on the fleet's controller is followed with logs and log.",
+}
+RELEASED = "release is not asked of the fleet's controller: the user releases the machine at a terminal: {line}"
 
 
 def jobs_dir(server: Any) -> Path:
@@ -661,8 +674,8 @@ async def follow(
 
 
 def tools(server: Any) -> "list[Tool]":
-    """The run tools, each with the table's schema, destroy, release and settings_set behind their dialog, and jobs, job
-    and cancel."""
+    """The run tools, each with the table's schema, destroy, release and settings_set behind their dialog (with an
+    agent device, destroy behind its approval's page and release refused), and jobs, job and cancel."""
     import asyncio
 
     from mcp.server.mcpserver import Context, Elicit, ElicitationResult, Resolve
@@ -905,6 +918,8 @@ def tools(server: Any) -> "list[Tool]":
             raise ToolError("release lets go of the one machine named, and none was: name it")
         command("release", {"name": name}, {"confirm": name})
         ready("release", ctx, release_line(name))
+        if device(server):
+            raise ToolError(printer.said(RELEASED, {"line": release_line(name)}))
         return name
 
     def release_code(name: str) -> str:
@@ -1060,7 +1075,7 @@ def tools(server: Any) -> "list[Tool]":
         meta = shared.GATED if name in GATED_TOOLS else None
         structured = None if name == "settings_set" else False
         tool = Tool.from_function(fn, name=name, annotations=annotations, meta=meta, structured_output=structured)
-        extra = DESCRIBED[name]
+        extra = DEVICE_DESCRIBED.get(name, DESCRIBED[name]) if device(server) else DESCRIBED[name]
         described = f"{made[name].description.rstrip('.')}. {extra}" if extra else made[name].description
         built.append(tool.model_copy(update={"parameters": made[name].schema, "description": described}))
     return built

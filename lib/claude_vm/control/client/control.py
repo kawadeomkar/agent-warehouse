@@ -231,6 +231,14 @@ def waits(approval: object, link: object, controller: str, browse: Browse | None
     return (OPENED if opened else LINKED).format(link=found.group(0), **named)
 
 
+class Unwaited(Exception):
+    """An act answered approval.required by an asker that waits on none (an agents' server's run): the answer."""
+
+    def __init__(self, answered: transport.Answered) -> None:
+        super().__init__(answered.code)
+        self.answered = answered
+
+
 class _Stopped(Exception):
     def __init__(self, approval: str | None, unread: bool, signed: bool) -> None:
         super().__init__(approval)
@@ -451,8 +459,10 @@ class _Acting:
         clock: Callable[[], float],
         err: IO[str],
         browse: Browse | None = None,
+        wait: bool = True,
     ) -> None:
         self.controller = controller
+        self.wait = wait
         self.control_dir = control_dir
         self.connect = connect
         self.sleep = sleep
@@ -499,6 +509,8 @@ class _Acting:
                     signed = False
                 elif answered.code != REQUIRED:
                     raise
+                elif not self.wait:
+                    raise Unwaited(answered) from None
                 else:
                     approval = answered.facts.get(APPROVAL)
                     link = answered.facts.get("link")

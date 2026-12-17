@@ -1,7 +1,7 @@
 """aw settings at a controller's client (§16.11): a read shows the fleet's settings as the controller keeps them, with
 this computer's own (client.yml's) beside them; --value and --reset change a fleet-wide one on the controller through
-settings.set, waiting for its approval where the list names one, and one of this computer's own here, as at a computer.
-"""
+settings.set, waiting for its approval where the list names one (an agents' server's run says it and waits on none),
+and one of this computer's own here, as at a computer; --json says a change as the base's write does."""
 
 from __future__ import annotations
 
@@ -199,11 +199,18 @@ def _changed(
         params["value"] = value
     else:
         params["reset"] = True
-    acting = control._Acting(controller, control_dir, connect, sleep, clock, err, browse)
+    waits = not remote.agents_device(controller)
+    acting = control._Acting(controller, control_dir, connect, sleep, clock, err, browse, waits)
     try:
         answer = control.acted(acting, SET, params)
     except control.Ended as ended:
         return ended.status
+    except control.Unwaited as unwaited:
+        said = remote.awaits(unwaited.answered, Line(SHOWN, {"name": name}, host_flag=""), controller)
+        if not said:
+            return control._refused(unwaited.answered, {"controller": controller.controller}, err)
+        print(said, file=err)
+        return EXITS["refused"]
     finally:
         acting.close()
     if answer is None:
@@ -212,9 +219,18 @@ def _changed(
     if not isinstance(answer, dict) or not isinstance(answer.get("set"), bool):
         print(printer.said(UNREAD, {**named, "command": Line(SHOWN, {"name": name}, host_flag="")}), file=err)
         return EXITS["failed"]
-    approval = answer.get("approval")
+    approval = answer.get("approval") if isinstance(answer.get("approval"), str) else None
     said = printer.said(NOW if answer["set"] else RESET, {**named, "value": settings_verb.shown(_row(answer))})
-    print(said + (APPROVED.format(approval=approval) if isinstance(approval, str) else ""), file=out)
+    said += APPROVED.format(approval=approval) if approval else ""
+    if given.get("json") is True:
+        result: dict[str, object] = {"asked": name, "name": name, "approval": approval, **named}
+        key = "wrote" if answer["set"] else "reset"
+        changed: dict[str, object] = {"value": answer.get("value")} if answer["set"] else {"removed": [name]}
+        now = {"name": name, **_row(answer)}
+        report = {key: {**result, **changed}, "now": now, "notes": [said]}
+        print(json.dumps(report, indent=2, ensure_ascii=False), file=out)
+        return EXITS["done"]
+    print(said, file=out)
     return EXITS["done"]
 
 

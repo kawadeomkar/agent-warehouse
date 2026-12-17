@@ -363,17 +363,19 @@ ROWS: tuple[Row, ...] = (
     Row(
         id="controller_devices",
         path="a controller's client's state folder, `controller/` in the fleet's state folder: an agent device's own"
-        " folder, `agents/<device>/`, and the editor device's key, `editor_key`",
+        " folder, `agents/<device>/`, the editor device's key, `editor_key`, and `.held`",
         what=(
             "a device the client enrolled at the controller by its single-use link: an agent's key, its"
             " `controller.json` and the controller's pinned host key, each 0600 in a folder 0700; or the editor"
-            " device's key, 0600"
+            " device's key, 0600; and `.held`, the empty lock file `aw mcp` holds while it asks and enrols, one at a"
+            " time (runs/locks.py's `folder_held`), 0600"
         ),
         writer=(
-            "the control verb's `--add-device agent` or `--add-device editor` at a client (control/client/control.py)"
+            "the control verb's `--add-device agent` or `--add-device editor` at a client (control/client/control.py),"
+            " and `aw mcp` at a client (control/client/agents.py), which enrols an agent device by that road"
         ),
-        when="each such enrolment; nothing is kept where the controller refuses it",
-        removed_by="you, once the device is revoked at the controller",
+        when="each such enrolment; nothing is kept where the controller refuses it; `.held` at the first `aw mcp`",
+        removed_by="you, once the device is revoked at the controller; `.held` never, as no lock file is",
         sources=("lib/claude_vm/control/client/control.py",),
     ),
     Row(

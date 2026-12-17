@@ -200,13 +200,14 @@ With a control VM, the controller holds what an agent may do, by who asks: an ag
 - **The agents' server is a device of its own.** Run `aw mcp` at your computer once the fleet has a control VM: it
   enrols the server's own agent device, behind your passkey, as `aw control --add-device agent` does, or uses the one it
   enrolled before once the controller still lets it in (one revoked, or whose enrolment never finished, is said and
-  another enrolled), and registers the server with it. Every tool then asks the controller as that device, never as your
-  computer, so nothing the server holds approves anything. A server registered before the fleet had a control VM, with
-  no device, or whose device's folder here is not whole, is refused every tool that reaches the controller, naming
-  `aw mcp`. The `hosts` tool lists the controller's hosts by name, and `deploy` and `destroy` take the host as the agent
-  gives it, or the fleet's one host: the controller says which a run reaches when it is asked. A run the controller
-  started answers with its job's ID, which `logs` and `log` read. Through a shell on your computer, though, an agent is
-  your computer: what holds it there is the list below and a job's own check of `--set`.
+  another enrolled; a controller it cannot reach is said, and nothing enrolled), and registers the server with it. Every
+  tool then asks the controller as that device, never as your computer, so nothing the server holds approves anything. A
+  server registered before the fleet had a control VM, with no device, or whose device's folder here is not whole, is
+  refused every tool that reaches the controller, naming `aw mcp`. The `hosts` tool lists the controller's hosts by
+  name, and `deploy` and `destroy` take the host as the agent gives it, or the fleet's one host: the controller says
+  which a run reaches when it is asked. A run the controller started answers with its job's ID, which `logs` and `log`
+  read; `release` is yours, at a terminal. Through a shell on your computer, though, an agent is your computer: what
+  holds it there is the list below and a job's own check of `--set`.
 - **A listed request waits for you.** A destroy, a change to the whole fleet with no names (`deploy` with
   `only="configure"` or `tags`, and no names), and the start of a stopped VM (`deploy` with `start`) are refused
   `approval.required`, with the approval's ID, the link to the page it is approved on, the operation and its digest, and
