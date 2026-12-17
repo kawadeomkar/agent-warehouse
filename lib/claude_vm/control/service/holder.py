@@ -87,6 +87,15 @@ class Holder:
         """Whether the key holder's store is sealed, by its own word."""
         return (await self._ask(STATUS, {})).get("sealed") is not False
 
+    async def held(self) -> frozenset[str] | None:
+        """The names of the secrets the key holder's store keeps, by its own word, never a value; None while it is
+        sealed."""
+        said = await self._ask(STATUS, {})
+        secrets = said.get("secrets")
+        if said.get("sealed") is not False or not isinstance(secrets, Mapping):
+            return None
+        return frozenset(str(name) for name in secrets)
+
     async def put(self, name: str, value: str) -> None:
         """A secret the page was posted, put into the key holder's store; Refused with the key holder's code."""
         await self._ask(PUT, {"name": name, "value": value})

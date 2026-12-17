@@ -334,6 +334,7 @@ lib/claude_vm/control/            the add-on's, with a control VM only: nothing 
                                   service/saves.py and client/saves.py, the sessions a destroy sealed, waiting on the
                                   controller and collected at a computer (L23);
                                   service/page/, the page: its guard, session, stream, templates and screens;
+                                  service/setup.py, the first run's task list the page draws at /setup (L40);
                                   updater/updater.py, root's one program the service may ask, on the distribution's
                                   python3 with the standard library alone: a signed release installed beside the last,
                                   and the weekly patch of its Python; upkeep.py, the firewall's table and the upkeep's
