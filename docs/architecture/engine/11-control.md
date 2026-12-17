@@ -1286,18 +1286,18 @@ of the vault's list, a host's for each host read, set or not set by `Holder.held
 sealed or silent, never a value. A secret of the fleet's is replaced only behind a passkey: the page's own
 `secret.replace` (`service/credentials.py`, the page's alone, reason `secret`) asks the approval for the entry, never
 the value, which the script sends only once it is approved, at the asker's repeat that spends it (the approval's page
-titles it `Replace the secret <entry>?`), and the page hands it to `secret.put` as the shell above does; a host's API
-token has no road at the controller and says so. `/operations` lists each operation of a verb of the persons' the caller
-may ask, marked where the approval list may hold it, linked to its screen written by hand (`destroy`'s the delete
-screen) or else its form generated from the verb's JSON Schema (`mcp_backend`'s), posted through the same dispatch: a
-job's answer goes to its run's page, a read's answer and its line are drawn, with the script on as off, and a listed one
-waits for its approval; and each verb barred from the page (`admission.BARRED`) as its line at the computer. Each field
-of every verb is written by hand, generated, or left out with a reason (`operations.outcomes`). With Show commands on, a
-form shows the line it stands for, by the printer, as it is filled in: its placeholders where no value is given, free
-text masked; Copy is offered only for a whole line, which parses back to the call it stands for. A line printed from
-values the service holds says each `--set` whose setting's row is `public` (never a secret: a public key, a node's name)
-whole (`operations.line`); no screen prints such a line yet, the page's forms taking `--set` from the person
-(`tests/unit/test_control_fleetwide.py`).
+titles it `Replace the secret <entry>?`), and the page hands it to `secret.put` as the shell above does and says it kept
+in place; an empty value never asks; a host's API token has no road at the controller and says so. `/operations` lists
+each operation of a verb of the persons' the caller may ask, marked where the approval list may hold it, linked to its
+screen written by hand (`destroy`'s the fleet's, where each machine has its Delete) or else its form generated from the
+verb's JSON Schema (`mcp_backend`'s), posted through the same dispatch: a job's answer goes to its run's page, a read's
+answer and its line are drawn, with the script on as off, and a listed one waits for its approval; and each verb barred
+from the page (`admission.BARRED`) as its line at the computer. Each field of every verb is written by hand, generated,
+or left out with a reason (`operations.outcomes`). With Show commands on, a form shows the line it stands for, by the
+printer, as it is filled in: its placeholders where no value is given, free text masked; Copy is offered only for a
+whole line, which parses back to the call it stands for. A line printed from values the service holds says each `--set`
+whose setting's row is `public` (never a secret: a public key, a node's name) whole (`operations.line`); no screen
+prints such a line yet, the page's forms taking `--set` from the person (`tests/unit/test_control_fleetwide.py`).
 
 The updater is `lib/claude_vm/control/updater/updater.py`, root's one program the service may ask: systemd hands it each
 connection to the updater's socket (`names.UPDATER_SOCKET`), and it answers only a peer the kernel says runs as the
