@@ -24,6 +24,10 @@ COLUMNS: Final = ("JOB", "STATE", "STARTED", "LENGTH", "COMMAND", "ASKED BY")
 PAGES_MOST: Final = 4096
 NONE: Final = "-"
 FOR_ONE: Final = "error: {flag} is for one job: give its ID, as {command} lists the jobs"
+ONE_OF: Final = (
+    "error: {command}: --follow and --save are one at a time at a client of the controller {controller}: follow the"
+    " job, then save its log, so nothing was asked of it"
+)
 EMPTY: Final = "No jobs on the controller {controller}."
 UNREAD: Final = "error: the controller {controller} answered {command} in a form this aw does not read"
 SAVED: Final = "A copy of job {id}'s log, as the controller {controller} holds it now, is kept at {path}"
@@ -52,6 +56,9 @@ def asked(
     if job is None and (follow or save):
         named = {"flag": "--follow" if follow else "--save", "command": Line(LOGS, host_flag="")}
         print(printer.said(FOR_ONE, named), file=err)
+        return EXITS["refused"]
+    if follow and save:
+        print(printer.said(ONE_OF, {"command": command, "controller": controller.controller}), file=err)
         return EXITS["refused"]
     try:
         session = (connect or transport.connect)(controller, control_dir)
@@ -134,8 +141,8 @@ def _row(each: Mapping[str, object], now: float, one_line: Callable[[object, int
 
 
 def _read(session: transport.Session, job: str, out: IO[str] | None) -> tuple[list[str], Mapping[str, object] | None]:
-    """job's events read page by page from its first, each said as its line (printed on out where given): the lines,
-    and the last answer, None where one is not of LOGS's form."""
+    """job's events read page by page from its first, each said as its line: printed on out where given, else kept;
+    the lines kept, and the last answer, None where one is not of LOGS's form."""
     lines: list[str] = []
     at, last = 0, None
     for _ in range(PAGES_MOST):
@@ -148,10 +155,10 @@ def _read(session: transport.Session, job: str, out: IO[str] | None) -> tuple[li
         last = answer
         for each in page:
             line = line_of(each.get("event") if isinstance(each, dict) else None)
-            if line is not None:
+            if line is not None and out is not None:
+                print(line, file=out, flush=True)
+            elif line is not None:
                 lines.append(line)
-                if out is not None:
-                    print(line, file=out, flush=True)
         if after == at:
             break
         at = after

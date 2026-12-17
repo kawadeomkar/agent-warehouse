@@ -196,13 +196,15 @@ class Own:
 class Operation:
     """An operation of the registry: its method; the verb of the table whose options and words are its arguments, or
     None for none; its handler, given the arguments decoded and the caller; the codes it refuses with from live state,
-    each with its error; and the arguments it takes of its own, by name."""
+    each with its error; the arguments it takes of its own, by name; and the MCP tool it is, whose refusals alone an
+    agent is held to (refused_to_agents), every tool of its verb's where None."""
 
     method: str
     verb: str | None
     handler: Handler
     refusals: Mapping[str, Error] = field(default_factory=dict[str, Error])
     own: Mapping[str, Own] = field(default_factory=dict[str, Own])
+    tool: str | None = None
 
 
 class Api:
@@ -482,9 +484,11 @@ def _arguments(operation: Operation) -> dict[str, Error]:
     return codes
 
 
-def refused_to_agents(row: Verb) -> frozenset[str]:
-    """The arguments of row an agent never gives: each its tool refuses, or every one where no tool runs the verb."""
+def refused_to_agents(row: Verb, tool: str | None = None) -> frozenset[str]:
+    """The arguments of row an agent never gives: each its tool refuses (tool's alone, where given and one of row's),
+    or every one where no tool runs the verb."""
     tools = row.tools if isinstance(row.tools, tuple) else ()
+    tools = (tool,) if tool in tools else tools
     fields = _fields(row)
     return frozenset(
         name for name, item in fields.items() if not tools or any(fate(item.agent, t).kind == "refused" for t in tools)
@@ -494,7 +498,7 @@ def refused_to_agents(row: Verb) -> frozenset[str]:
 def _agents(operation: Operation, decoded: Mapping[str, object]) -> None:
     if operation.verb is None:
         return
-    for name in sorted(refused_to_agents(VERBS[operation.verb])):
+    for name in sorted(refused_to_agents(VERBS[operation.verb], operation.tool)):
         if decoded.get(name):
             raise Refused(f"{operation.method}.{name}:agent")
 

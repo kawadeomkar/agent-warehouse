@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import IO, Any, Final, override
 
 from claude_vm.control.client import control, remote, state, transport
-from claude_vm.fleet import overrides, paths, settings_verb
+from claude_vm.fleet import overrides, paths, registry, settings_verb
 from claude_vm.schema import printer
 from claude_vm.schema.words import EXITS, PLACEHOLDER, Line
 
@@ -35,7 +35,11 @@ EACH_HOST: Final = (
     " asked of it"
 )
 UNTYPED: Final = "error: {why}: nothing was asked of the controller {controller}"
-AGE_KEY: Final = "{name} would hold an age key in the clear"
+SECRET_SHAPED: Final = (
+    "{name}'s value has the shape of a secret the vault holds (a GitHub token, a Tailscale key or an age key), which no"
+    " setting keeps; it was not printed, but your shell's history may keep it"
+)
+EACH_HOST_SAID: Final = "each host's own, which the controller {controller} keeps no value of"
 NOW: Final = "{name} is now {value}, on the controller {controller}."
 RESET: Final = "{name} is at its default now, on the controller {controller}."
 APPROVED: Final = " (approval {approval})"
@@ -123,6 +127,15 @@ class Controlled(settings_verb.Read):
         client = overrides.read(home, None, environ=environ).client
         super().__init__(home, None, False, environ, overrides.Layers(fleet, None, client))
         self.where[overrides.FLEET] = str(named)
+        self.controller = controller
+
+    @override
+    def row(self, each: registry.Row) -> dict[str, Any]:
+        """A row as the base's, a host's own said to be each host's at the controller, with no change of it here."""
+        found = super().row(each)
+        if each.home == overrides.HOST or (each.home == overrides.FLEET and each.scope == "host"):
+            found |= {"set_in": printer.said(EACH_HOST_SAID, {"controller": self.controller}), "change": None}
+        return found
 
     @override
     def open_vault(self) -> None:
@@ -173,11 +186,11 @@ def _changed(
     if isinstance(value, str):
         try:
             kept.typed(row, value)
+        except kept.Secret:
+            print(printer.said(UNTYPED, {**named, "why": printer.said(SECRET_SHAPED, named)}), file=err)
+            return EXITS["refused"]
         except overrides.Refused as refused:
             print(printer.said(UNTYPED, {**named, "why": str(refused).removeprefix("error: ")}), file=err)
-            return EXITS["refused"]
-        except ValueError:
-            print(printer.said(UNTYPED, {**named, "why": printer.said(AGE_KEY, named)}), file=err)
             return EXITS["refused"]
         params["value"] = value
     else:

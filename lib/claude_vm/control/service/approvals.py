@@ -156,23 +156,96 @@ WIDENS: Final = frozenset(
 LISTED: Final = frozenset(
     {
         "agents_vm_cap",
+        "claude_code_global_instructions",
         "claude_code_login_args",
+        "claude_code_remote_control_dir",
+        "claude_code_remote_control_name",
         "claude_code_remote_control_permission_mode",
+        "claude_code_remote_control_service",
+        "claude_code_remote_control_spawn",
         "claude_code_settings",
+        "claude_code_version",
+        "claude_ssh_config",
+        "claude_ssh_config_include",
+        "claude_ssh_forward_agent",
+        "claude_ssh_host_domain",
+        "configure_wait_for_cloud_init",
+        "destroy_allow_unrecorded",
+        "destroy_confirm",
+        "destroy_sessions_max_size",
+        "editor_files_dir",
+        "git_user_email",
+        "git_user_name",
         "github_auth",
         "github_auth_method",
+        "github_login_scopes",
+        "github_projects_api_url",
+        "github_projects_clone_protocol",
+        "github_projects_home",
+        "github_projects_include_archived",
+        "github_projects_include_forks",
+        "login_desktop",
+        "machine_claims",
+        "network_proxy",
+        "proxmox_audit_scope",
+        "proxmox_bridge",
+        "proxmox_nic",
+        "proxmox_node",
+        "proxmox_pool",
+        "proxmox_storage",
+        "proxmox_template_bridge",
+        "proxmox_template_cores",
+        "proxmox_template_cpu_type",
         "proxmox_template_custom",
+        "proxmox_template_customize_packages",
+        "proxmox_template_file_storage",
+        "proxmox_template_golden",
+        "proxmox_template_golden_cores",
+        "proxmox_template_golden_disk_size",
+        "proxmox_template_golden_memory_mb",
+        "proxmox_template_image_checksum",
+        "proxmox_template_image_dir",
+        "proxmox_template_image_fingerprint",
+        "proxmox_template_image_key",
+        "proxmox_template_image_signature",
+        "proxmox_template_image_url",
+        "proxmox_template_install_guest_agent",
+        "proxmox_template_manage_libguestfs",
+        "proxmox_template_memory_mb",
+        "proxmox_template_name",
+        "proxmox_template_ostype",
+        "proxmox_template_rebuild",
+        "proxmox_template_route",
+        "proxmox_template_storage",
+        "proxmox_template_vmid",
+        "proxmox_vm_disk",
+        "repo_sync_exclude",
+        "run_detached_limit",
+        "run_lock",
+        "tailscale_accept_dns",
+        "tailscale_accept_routes",
         "tailscale_advertise_tags",
         "tailscale_api_auth_method",
         "tailscale_auth_method",
         "tailscale_daemon_flags",
+        "tailscale_hostname",
         "tailscale_login_server",
         "tailscale_ssh",
         "tailscale_up_args",
+        "tailscale_upload_logs",
+        "tls_ca_file",
+        "vm_automation_user",
         "vm_extra_packages",
+        "vm_first_boot_upgrade",
+        "vm_ipconfig",
+        "vm_nameservers",
+        "vm_projects_dir",
+        "vm_searchdomain",
         "vm_ssh_public_keys",
         "vm_ssh_route",
         "vm_user",
+        "vpn",
+        "vscode_remote",
     }
 )
 SETTING: Final = "name"
@@ -223,7 +296,20 @@ def _settings(arguments: Mapping[str, object], fleet: Fleet) -> Reason | None:
     widens = name == "edit" or (changes and name in WIDENS)
     if fleet.app and widens:
         return Reason.REPOSITORIES
-    return Reason.SETTING if changes and name in LISTED else None
+    return Reason.SETTING if changes and isinstance(name, str) and listed_setting(name) else None
+
+
+def listed_setting(name: str) -> bool:
+    """Whether a change of name waits for an approval whatever the opt-in says: one of LISTED, or a role's option passed
+    through, which runs on every machine as its role does."""
+    return name in LISTED or name in _passed()
+
+
+@functools.cache
+def _passed() -> frozenset[str]:
+    from claude_vm.fleet import passthrough
+
+    return frozenset(option.name for option in passthrough.options() if option.refused is None)
 
 
 LIST: Final = MappingProxyType({"destroy": _destroy, "deploy": _deploy, "settings": _settings})

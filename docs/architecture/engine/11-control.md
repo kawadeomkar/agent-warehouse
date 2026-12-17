@@ -246,19 +246,30 @@ follows); with a job, that job's events from a byte offset of its `events.jsonl`
 lines alone, with the next offset, a line longer than a page passed over, and a job past what the caller may
 follow is `logs.unknown`, as `job.follow` refuses it. `client/logs.py` draws the list in `aw logs`' columns with who asked,
 and a job's events as its run said them (a line said on a stream as it is, any other as `-v` says it), page by page to
-the file's end; with `--save` it keeps that copy in this computer's logs folder (`runs/textlog.py`'s, a new file
+the file's end (`--follow` and `--save` together are refused, nothing asked); with `--save` it keeps that copy in this computer's logs folder (`runs/textlog.py`'s, a new file
 `<start>-job-<id>.log`, 0600, never through a link) and says where. `settings` reads and changes the fleet-wide settings
 the controller keeps in its store's `settings` table (`lib/claude_vm/control/service/settings.py`): `settings` answers
-every one kept, and `settings.set` changes or resets one row that `settings_verb.settable` takes whose home is the
-fleet's and whose scope is not each host's, the value typed at the service as `overrides.typed` types it, an age key
-refused. Its check runs before the list is asked, where the approval is spent and in the transaction that writes, and a
-device of kind `agent` changes only a row its agents' server lets it. It is an act of the list's (`Approvals.act` with
-the verb `settings`, the reason `setting`, run at the asker's repeat) only where the list names the change: a setting of
-`approvals.LISTED` (the VMs' user, keys, packages and route, the GitHub and Tailscale settings that decide a machine's
-reach, Claude Code's, a custom template, `agents_vm_cap`) changed or reset, or one that widens repositories under the
-opt-in; any other runs at once. The client (`client/settings.py`) shows the base's forms with the controller's values
+every one kept of the names `settings.set` takes (another row of the table, the saves' recipients, is never read
+as one), and `settings.set` changes or resets one row that `settings_verb.settable` takes whose home is the fleet's and
+whose scope is not each host's, the value typed at the service as `overrides.typed` types it; a value with the shape of
+a secret the vault holds (a GitHub token, `ghp_` or `github_pat_` and their kin, a Tailscale key, `tskey-`, an age key),
+as typed or once typed, is refused `setting.secret` and never kept or said back. The rules rest on the check before the
+list is asked, the agents' with the asking device (by its kind and the caller's flag), held again where the approval
+is spent and in the transaction that writes; a device of kind `agent` changes only a row its agents' server lets it,
+and each operation names its MCP tool at the API (`settings`, `settings_set`; `Operation.tool`), so an agent is held to
+that tool's refusals alone. Each change (outcome `set` or `reset`) and each refusal of `settings.set` is an audit row
+in the transaction that checks or writes it, naming the setting, never its value. It is an act of the list's (`Approvals.act` with the verb
+`settings`, the reason `setting`, run at the asker's repeat) only where the list names the change: a setting of
+`approvals.LISTED`, or a role's option passed through (`listed_setting`), changed or reset, or one that widens
+repositories under the opt-in; any other runs at once. `LISTED` is every name `control/job/verbs.py`'s `DEPLOY_REFUSED`
+leaves to the fleet's settings (the repositories' and the GitHub App's widening names aside, which the opt-in lists),
+`tls_ca_file` and `claude_code_settings`: whatever gives a party what it did not have, a key or account that may log
+in, a package, image or flag that runs as root, a login server, tag or route that changes whose a machine is or where
+a secret goes, what a machine's agent may do unasked, or how a person's consent is taken, listed rather than refused;
+a name `DEPLOY_REFUSED` holds that is neither listed nor widening (a program, file or ssh option on the machine a job
+runs on) is refused `setting.refused`. The client (`client/settings.py`) shows the base's forms with the controller's values
 as the fleet's layer (`Read`'s `layers`, `overrides.resolve`'s), this computer's client rows beside them, the vault left
-unopened with a note; `--value` and `--reset` of a client row write this computer's file as at a computer, and of a
+unopened with a note and a row each host keeps said to be each host's, with no change line; `--value` and `--reset` of a client row write this computer's file as at a computer, and of a
 fleet-wide one ask `settings.set`, typed here first, waiting for an approval as `control`'s words wait; `--host`,
 `edit` and a row each host keeps are refused with nothing asked. Jobs at the controller do not read the kept settings
 yet, the agents' cap aside: the service's `Fleet` (L46a) is to read them as the fleet's layer. `vault` and `host` are

@@ -291,7 +291,7 @@ APP_LISTED = [
     ("settings", {"name": "vm_cores", "value": "4"}, HELD, None),
     ("settings", {"name": "github_app_api_url", "value": "https://elsewhere.example.test"}, HELD, REPOSITORIES),
     ("settings", {"name": "tls_ca_file", "value": "/etc/ssl/other.crt"}, HELD, REPOSITORIES),
-    ("settings", {"name": "network_proxy", "value": "none"}, HELD, None),
+    ("settings", {"name": "network_proxy", "value": "none"}, HELD, approvals.Reason.SETTING),
     # Review 518's L1: an empty value is a change, the exclude emptied (overrides.typed), not one left out.
     ("settings", {"name": "github_projects_exclude", "value": ""}, HELD, REPOSITORIES),
     ("deploy", {"names": ["alpha"], "push": "on"}, HELD, PUSH),

@@ -15,6 +15,7 @@ from claude_vm.control import names
 from claude_vm.control.service import api, jobs
 from claude_vm.schema import check, patterns, printer
 from claude_vm.schema.words import VERBS
+from claude_vm.text import one_line
 
 if TYPE_CHECKING:
     from claude_vm.control.service.store import Store
@@ -24,6 +25,7 @@ JOB: Final = VERBS[LOGS].words.field if VERBS[LOGS].words else ""
 AT: Final = "at"
 LISTED_MOST: Final = 200
 PAGE_MOST: Final = 1 << 17
+COMMAND_MOST: Final = 400
 HERE: Final = "logs.here"
 UNKNOWN: Final = "logs.unknown"
 REFUSALS: Final[Mapping[str, api.Error]] = {
@@ -124,6 +126,6 @@ def _said(kind: str, arguments: str) -> str:
     fields = {option.field for option in check.options_of(verb)} | ({verb.words.field} if verb.words else set())
     values = {name: value for name, value in given.items() if name in fields} if isinstance(given, dict) else {}
     try:
-        return printer.line(kind, values, refused=True, host_flag="")
+        return one_line(printer.line(kind, values, refused=True, host_flag=""), COMMAND_MOST)
     except (KeyError, TypeError, ValueError):
         return kind
