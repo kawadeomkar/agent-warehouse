@@ -235,7 +235,7 @@ class Controller:
         """The link of handle and token used, once, from node, no device's: its device written with node (a computer's
         with key), the link spent and a passkey's link minted for that device's browser; Refused with a JOINS code,
         the use audited either way and never the token."""
-        stamp = fingerprint(key) if key is not None and _keyed(key) else None
+        stamp = keyfiles.fingerprint(key) if key is not None and _keyed(key) else None
         line = None if key is None else self.host_key()
         if key is not None and line is None:
             raise api.Refused(JOIN_HOST)
@@ -403,7 +403,7 @@ def _host_key(path: str) -> str | None:
 def _keyed(key: str) -> bool:
     try:
         keyfiles.bridge_line("device", key)
-        fingerprint(key)
+        keyfiles.fingerprint(key)
     except (keyfiles.Refused, binascii.Error, IndexError):
         return False
     return True
@@ -424,6 +424,9 @@ def _taken(name: str, now: int, connection: sqlite3.Connection) -> bool:
     return connection.execute(live, (name, now, passkeys.ATTEMPTS)).fetchone() is not None
 
 
+ASKED: Final = "FROM enrolments JOIN devices ON devices.id = enrolments.device AND devices.revoked_at IS NULL"
+
+
 def _swept(now: int, audit: jobs.Audit, connection: sqlite3.Connection) -> None:
     """Each phone's or computer's link past its time or its tries deleted, its expiry audited, never its token."""
     gone = connection.execute(
@@ -438,7 +441,7 @@ def _swept(now: int, audit: jobs.Audit, connection: sqlite3.Connection) -> None:
 
 def _joining(handle: str, now: int, audit: jobs.Audit, connection: sqlite3.Connection) -> bool:
     _swept(now, audit, connection)
-    return connection.execute("SELECT 1 FROM enrolments WHERE handle = ?", (handle,)).fetchone() is not None
+    return connection.execute(f"SELECT 1 {ASKED} WHERE enrolments.handle = ?", (handle,)).fetchone() is not None
 
 
 def _minted(
@@ -476,7 +479,9 @@ def _joined(
     handle, digest, node, key, stamp, passkey, now = given
     _swept(now, audit, connection)
     row = connection.execute(
-        "SELECT digest, device, code, kind, name FROM enrolments WHERE handle = ?", (handle,)
+        "SELECT enrolments.digest, enrolments.device, enrolments.code, enrolments.kind, enrolments.name "
+        f"{ASKED} WHERE enrolments.handle = ?",
+        (handle,),
     ).fetchone()
 
     def refused(code: str, kind: str | None = None, name: str | None = None) -> api.Refused:

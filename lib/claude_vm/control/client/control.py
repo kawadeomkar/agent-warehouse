@@ -118,6 +118,7 @@ JOIN_HELD: Final = (
     "error: this computer has a client folder for a controller already, {folder}: nothing was asked; remove it only"
     " where its device is revoked"
 )
+JOIN_ALONE: Final = "error: --join takes no other word of control with it: nothing was sent"
 JOIN_UNTYPED: Final = (
     "error: --join reads the one-time link at a terminal, and standard input is none: nothing was sent"
 )
@@ -571,6 +572,7 @@ def joined(
     where: Path,
     controller: str,
     *,
+    values: Mapping[str, object] | None = None,
     read: Read | None = None,
     post: Post | None = None,
     out: IO[str] | None = None,
@@ -580,6 +582,9 @@ def joined(
     made here and sent with it to the page's /join/<handle>/open, then the client folder where written whole from the
     answer (the controller's address the link's host, its host key the answer's), and the passkey's link said."""
     out, err = out or sys.stdout, err or sys.stderr
+    if any(value not in (None, False, "") for field, value in (values or {}).items() if field != JOIN):
+        print(JOIN_ALONE, file=err)
+        return EXITS["refused"]
     if _taken(where):
         print(JOIN_HELD.format(folder=where), file=err)
         return EXITS["refused"]

@@ -371,6 +371,24 @@ ROWS: tuple[Row, ...] = (
         removed_by="you, once the device is revoked at the controller",
         sources=("lib/claude_vm/control/client/control.py",),
     ),
+    Row(
+        id="controller_join",
+        path=(
+            "a controller's client's state folder, `controller/` in the fleet's state folder, on a new computer:"
+            " `controller.json`, `key` and `known_hosts`"
+        ),
+        what=(
+            "this computer's own client of the controller, joined by a computer's one-time link: the controller's ID,"
+            " its address (the link's host) and this computer's device in `controller.json`, the device's private key,"
+            " and the controller's host key pinned under its ID; each 0600 in a folder 0700"
+        ),
+        writer=(
+            "the control verb's `--join` at a new computer whose fleet names a controller (control/client/control.py)"
+        ),
+        when="each `--join` the controller admits, where no such folder is there; nothing is kept where it refuses",
+        removed_by="you, once the device is revoked at the controller",
+        sources=("lib/claude_vm/control/client/control.py",),
+    ),
 )
 
 # What else the computer holds of a run's, which no row is: other programs' own folders.
