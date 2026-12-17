@@ -307,8 +307,14 @@ and `vault.unreached` where the key holder does not say. The client (`client/vau
 list set or not set, a host's token once for each host, with `--host` that host's alone, and with no `--list` a sentence
 on why no editor opens. `vault <name>` puts one of the fleet's secrets: the process made undumpable first
 (`vaultkey.undumpable`, as `control unlock` is before the passphrase), typed hidden at the terminal (`control.py`'s own
-read) or read from `--file`, held to its kind, and handed to the key holder's `secret.put` on the bridge's input
-channel, which the key holder admits from a device of kind `computer` alone and which never passes through the service;
+read) or read from `--file`, held to its kind, then its entry's approval asked through the service's `secret.replace`
+(the entry alone, with a request ID) and waited for as `control`'s acts wait (`control._Acting`: the approval read
+until a passkey approves it on the page, then the same request asked again, which spends it and has the service tell
+the key holder `secret.approved` for this device and entry; stopped, refused or expired, nothing is sent), and only
+then handed to the key holder's `secret.put` on the bridge's input channel, which the key holder admits from a device
+of kind `computer` alone, once for that approval, and which never passes through the service; under `approvals_cli`
+typed (card L33) the one typed computer's `secret.replace` from its terminal is approved there with no passkey, as its
+other listed requests are, the owner's opt-in for that computer, and the key holder is told as after a passkey;
 the value is on that session's standard input alone, never on a command line, and no line says it back. A send whose
 answer is lost or stopped is said unknown: `--list` says set or not set, never which value, so it says to put it again.
 A host's token (renewed by `init --host` at a computer), `--remove` and `--rotate` are refused with what each is at a
@@ -525,14 +531,14 @@ answer is lost or another's, it keeps the key and says where, and how to revoke 
 at a computer whose fleet names no controller, makes the control VM (`names.CONTROL_VM` unless `--name`) on the current
 host's `proxmox_node`, a full clone of the base template (`proxmox_template_vmid`, or the template `proxmox_template_custom` names, card L18d:
 judged before the `yes` by the template stage's own `foreseen` on the host opened as a run opens it, with the fleet's
-vault and `fleet.json`, before the administrator is asked, so that a guest there that is no usable template - a VM, a
-cut build's among them, a container, another node's guest, a template not this fleet's - is refused with the stage's
+vault and `fleet.json`, before the administrator is asked, so that a guest there that is no usable template - a VM no
+build marked as its own, a cut build's whose run still runs, a container, another node's guest, a template not this fleet's - is refused with the stage's
 sentence, as `deploy` refuses it, its way on naming `control`'s own line to run again; where the stage would build it,
 the build and its route said in the question, root's SSH or, on the seed route, the token, and a template of the
 fleet's that differs said to be removed and built again at its ID; after the `yes` a line says the build has begun and
 where its text log is, `ensure` builds it, as `deploy --only template` builds it, and the control VM's VMID is asked of
-Proxmox only then; on the seed route a build cut short is removed and finished by running again, and on the SSH route its VM is left and
-refused, card L18g), in no pool, so that no verb of the fleet's ever counts, changes or destroys it (`pve/outside.py`'s calls, [§16.5](5-pve.md#165-pve--the-typed-proxmox-client-and-the-one-table-of-privileges)). Its
+Proxmox only then; a build cut short is removed and finished by running again on either route, and on the SSH route a
+run again also removes a cut build's VM its own run could not remove, card L18g), in no pool, so that no verb of the fleet's ever counts, changes or destroys it (`pve/outside.py`'s calls, [§16.5](5-pve.md#165-pve--the-typed-proxmox-client-and-the-one-table-of-privileges)). Its
 values are held to their forms before anything is asked (an IPv4 address, a name Proxmox takes); a run without a
 terminal asks nothing, and `control` offers no `--detach` (`Verb.detach`: a job that asks at the terminal it was
 typed at), its row a job's (`changes`) for the bootstrap's run. Under the fleet's lock the administrator
@@ -877,11 +883,14 @@ Nothing else of GitHub's answer is kept but the account it names the App's owner
 dropped), and neither the code nor the key is in an event, a file or a sentence; the browser is then sent to the App's
 install page, which the job says too, to install it on that account (or `github_username`'s where GitHub names none) on
 the repositories the machines list, saying so where the two differ, since a private App is installed on its own account
-alone. A run with an App kept makes none and says what replaces it: the key holder has no verb that unsets one, so the
-new App's ID and key are put through the service's `secret.put`. Once GitHub's redirect has come, every failure ends the
-run naming the App to delete at `<web>/settings/apps`, and the browser is answered so: a code GitHub refuses, a
-conversion that fails in any way, a key the key holder does not take; where it takes the key and refuses the ID, the key
-is left, never read without an ID, and the next make puts its own over it. A redirect that never comes ends the run
+alone. A run with an App kept makes none unless it is asked to replace it (its one argument, `replace`, true), and says
+so: an App deleted at GitHub, or whose key is lost, is replaced by that run, admitted as a make is, which puts the new
+App's key and ID over the kept ones on the same grant, never by a device's put of the two, which the key holder refuses.
+Once GitHub's redirect has come, every failure ends the run naming the App to delete at `<web>/settings/apps`, and the
+browser is answered so: a code GitHub refuses, a conversion that fails in any way, a key the key holder does not take;
+where it takes the key and refuses the ID, the key is left, never read without an ID, and the next make puts its own
+over it (where an App was kept and the run replaces it, the new key is left beside the kept App's ID, so no mint
+works until a run replaces it again, and a failure of either put says to make it again with `replace`). A redirect that never comes ends the run
 naming the same page, where an App made after the fifteen minutes is left. One run at a time holds the lock
 `github-app`, which no mint takes. What starts the kind and hands it the fleet's settings is the wiring's, as for the
 mint; until then it refuses before anything is read, the key holder included.
@@ -1191,7 +1200,13 @@ their audit rows hold for the page as for the socket. A value posted for the key
 handed to its `secret.put` or `input.put` only where the key holder's own table of methods by device kind gives the
 session's device that method (the service reaches the key holder under its own role, so the key holder's check by kind
 never runs for the page), and kept in no row, log line or audit row: the act's row names the secret, its value never;
-a refusal is answered in the API's error shape, and a failure's type name given to the service's fault line. A job's
+a refusal is answered in the API's error shape, and a failure's type name given to the service's fault line. A secret
+posted to `/secret` (its name, its value and a request ID; card L21j) is put only at the repeat that spends
+`secret.replace`'s approval of that entry, which a script asks first with no value (`/call/secret.replace`, the same
+request ID): a value of another kind than its entry's is refused `secret.value` before anything is spent, and one
+posted under a request ID whose approval is not approved (never asked, still waiting, or spent) is refused
+`secret.unapproved` and makes no approval; empty, or under a name no fleet secret has, nothing is put, and every
+refusal drops the value. The spend's audit row names the entry, never the value. A job's
 events stream as server-sent events written by hand from the follower in the same process, admitted as `job.follow`
 is: a retry, numbered frames, a heartbeat every 15 seconds as a real event, and the job's end with its state, resumed
 from the browser's `Last-Event-ID`, or else the query's `after`. A stream is held under its device as the bridge's
@@ -1308,7 +1323,11 @@ words; a key not accepted, unchecked too, is said so and neither the answer nor 
 as a mint opens GitHub's, through the proxy the fleet's `network_proxy` chooses and with `tls_ca_file`'s
 certificates, from the settings its table gives it; until the fleet's settings reach a job it is given none, so it goes
 through the environment's proxy and the computer's certificates. An accepted key goes to the key holder's `secret.put`
-once its answer is kept, as any value posted to the page does, and into no row, argument or event; a key with another
+once its answer is kept and `secret.replace`'s approval of `anthropic_api_key` is spent (card L21j: a page session is
+opened only by a passkey's enrolment or sign-in, so `/setup` always has a passkey to approve with): the form's first
+save of a key asks the approval under the form's request and drops the key, saying it waits; once approved, the key
+pasted and saved again under the same request is checked, its answer kept, the approval spent and the key put. It goes
+into no row, argument or event; a key with another
 secret's shape is refused unsaid, never checked. The check is `/setup`'s alone: the page's own `POST /secret` and a
 computer's `vault anthropic_api_key` through the bridge keep a key unchecked. A way that leaves the key behind takes it
 out through the key holder's `secret.remove`, the service's alone and for that one name, audited, so the key never
@@ -1397,11 +1416,13 @@ refused as the operation refuses it, never said back. `/hosts` draws each host's
 the status read jobs' newest documents with their age, as the fleet's screens do, and no switch of a current host, which
 a client of a controller keeps none of; adding a host is `init`'s line at the computer. `/credentials` says each secret
 of the vault's list, a host's for each host read, set or not set by `Holder.held`, not known where the key holder is
-sealed or silent, never a value. A secret of the fleet's is replaced only behind a passkey: the page's own
-`secret.replace` (`service/credentials.py`, the page's alone, reason `secret`) asks the approval for the entry, never
+sealed or silent, never a value. A secret of the fleet's is replaced only behind a passkey: `secret.replace`
+(`service/credentials.py`, the page's and a computer's, reason `secret`) asks the approval for the entry, never
 the value, which the script sends only once it is approved, at the asker's repeat that spends it (the approval's page
 titles it `Replace the secret <entry>?`), and the page hands it to `secret.put` as the shell above does and says it kept
-in place; an empty value never asks; a host's API token has no road at the controller and says so. `/operations` lists
+in place; an empty value never asks, one of another kind than its entry's is said not taken before the approval is
+spent, and one sent under a request whose approval is not approved and unspent is refused and makes none (card L21j),
+as on `/secret`; a host's API token has no road at the controller and says so. `/operations` lists
 each operation of a verb of the persons' the caller may ask, marked where the approval list may hold it, linked to its
 screen written by hand (`destroy`'s the fleet's, where each machine has its Delete) or else its form generated from the
 verb's JSON Schema (`mcp_backend`'s), posted through the same dispatch: a job's answer goes to its run's page, a read's
@@ -1609,8 +1630,9 @@ package that manages a repository, each repository's component and architecture,
 The key holder is `lib/claude_vm/control/keys/service.py`, one process behind the key holder's socket, framed as the API
 is (one JSON-RPC 2.0 request a line, at most 262,144 bytes), with an error table of its own that never says the input
 back. A verb is admitted by the peer's account, read when the connection is accepted: the service may unlock, put a
-secret, put an input, ask the state, lock, give the devices, revoke one, and open a grant for one job (its ID, its kind,
-its target and its unit) or end one; the bridge may unlock, put a secret and put an input; root may add and remove a
+secret, put an input, say a device's put approved (`secret.approved`), ask the state, lock, give the devices, revoke
+one, and open a grant for one job (its ID, its kind, its target and its unit) or end one; the bridge may unlock, put a
+secret and put an input; root may add and remove a
 slot, re-key, ask the state, unlock, put a secret, and make the keys the hand-over makes (`keys.make`, card L18c: the
 fleet key and the probe key, each made in the key holder where the store keeps none, never again, its public line
 alone answered and the fleet key loaded in the agent); and none of the service's or the bridge's verbs answers with a
@@ -1620,17 +1642,27 @@ fingerprint would add nothing), never answered: the device it states must be one
 (`devices.set`, at the service's start, and `device.revoke`, from a hook admission's revoke calls before the key file is
 rewritten, the rewrite made whether or not the hook raises), known and not revoked, or the connection is closed, and
 nothing is read before it; the device's kind narrows the three verbs (a computer all three, an agent an input alone, an
-editor none), and a revoke, or a device left out, closes its connections; a put or an unlock checks its peer again once
+editor none), and a revoke, or a device left out, closes its connections; a bridge's put (card L21j) is taken only once
+the service has said a passkey approved that entry for that device, once, within `APPROVED_LIFE` (two minutes), and is
+otherwise refused `secret.unapproved` (a refused write's line of the release log, as any), the approval spent only
+once its name and value are checked, the log opened and the store held, so a value of the wrong kind or a log that
+cannot be written spends nothing; a put or an unlock checks its peer again once
 it holds the store, and an unlock once more after its passphrase opens the identity and before the identity is held, so
 nothing lands after a revoke. What a person types on a device, the bridge relays to the key holder, never through the
 service; a value posted to the service's own page reaches it through the service's `secret.put` and `input.put`. Either
 road is a device's, and a device's put or removal (each one that is neither a grant's nor root's) names a secret of the
 vault's closed list for the whole fleet, or is refused `secret.device` with nothing written: the key holder's own
 entries (the fleet key, the probe key, each host's audit token, the GitHub sign-in's and the App's) and a host's own
-token are written only by its own roads, root's at the hand-over (card L18c) and the grants of the jobs that renew
-them, so no enrolled device replaces the fleet key. Each such put or removal, admitted or refused, is a line of the
-release log with the role, the device the bridge attached (none for the service's, whose audit row names the page's
-device), the name where it is one the store keeps, the version and the refusal, never the value. A job's
+token are written only by its own roads, root's (card L18c: `keys.make`, which makes the fleet key and the probe key,
+and the hand-over's puts, the only writer of a host's token) and a job's grant (the GitHub sign-in's renewal, the App's
+make), so no enrolled device replaces the fleet key. Each write of no grant's (a device's put or removal, root's put or
+`keys.make`), admitted or refused, is a line of the release log with the role, the device the bridge attached (none for
+the service's, whose audit row names the page's device, and root's), the name, the version and the refusal, never the
+value: the name where the store keeps it, a host's row alone (`token@`) where the host is not of the host's pattern,
+else none, so that a value typed as a name is logged only where it is of a host's form after a host's row. The log is
+opened and checked before the store is touched, for these writes and a grant's put alike, and a line is noted for each
+entry as it is put (`keys.make`'s two keys each), so a write that cannot be logged is refused with nothing written, and
+one refused after an entry landed (`keys.make` whose agent takes no key) still names it. A job's
 account may only redeem a grant, and only from the unit `grant.open` named, an instance of the job's template as the
 system manager names a socket's per-connection instance (which instance runs which job is the service's to say): the
 peer's control group, found by its pid as the connection is accepted in the `cgroup.procs` of each unit under the jobs
@@ -1643,8 +1675,9 @@ kind and target allow (the status read job's kind: the audit token of any host a
 module), takes an input once, and, where its kind allows, puts a secret, has a JWT signed or takes the store's
 ciphertext. The grant ends with the connection, and what is left on the input shelf for its job (held in memory, each
 input with a life of ten minutes) is dropped. Every release, every refusal on a grant (an unknown verb too, logged
-without its name), each grant's open, redeem and close and each device's put or removal is a line of the release log, an append-only file of JSON
-lines in the key holder's state directory, a regular file at 0600 opened without following a link (any other is refused,
+without its name), each grant's open, redeem and close and each write of no grant's is a line of the release log, an
+append-only file of JSON lines in the key holder's state directory, a regular file at 0600 opened without following a
+link (any other is refused,
 and nothing is released), with the time, a digest of the grant (never its ID, which is a capability until redeemed), the
 job, the kind, the name, the version and the verb, never a value. Wrong unlocks are counted per slot in a file, each
 doubling the wait from one second to fifteen minutes, so a restart keeps the wait; unlocks run one at a time, an unlock

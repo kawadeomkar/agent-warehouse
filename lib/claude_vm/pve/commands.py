@@ -17,10 +17,11 @@ names the setting's part, never its value.
   the JSON of /cluster/resources, as the API's own listing gives it (pve/answers.py's `resources`).
 - `config(node, guest)` is a guest's configuration, as the API gives it, with its digest and its notes decoded
   (pve/answers.py's `config`): qm config prints neither.
-- `create(...)` is qm create with the template's settings, its SMBIOS UUID, its record as its description and its pool:
-  the template's first write, made before the template exists, so that its record names its UUID from the start
-  (engine/record.py: only a VM's first form names none) and no client can send it. The notes are pve/record.py's
-  `render`, bounded, and nothing else (`tests/unit/test_aw_record.py`'s scan names this module).
+- `create(...)` is qm create with the template's settings, its SMBIOS UUID, the build's record as its description and
+  its pool: the template's first write, made before the template exists, so that its record names its UUID from the
+  start (engine/record.py: only a VM's first form names none) and marks it the build's of one run, and no client can
+  send it; `described` writes the template's record over it before `template`. The notes are pve/record.py's `render`,
+  bounded, and nothing else (`tests/unit/test_aw_record.py`'s scan names this module).
 - `import_disk`, `cloud_init` and `template` make it what a clone starts as: the disk imported, the cloud-init drive,
   the boot order and DHCP, with no `ciupgrade`, so that a clone's first boot upgrades its packages by Proxmox's own
   default (card O15, item 5), and the template made; `destroy` removes one, which Proxmox refuses while a linked clone
@@ -49,6 +50,7 @@ __all__ = [
     "copied",
     "create",
     "customised",
+    "described",
     "destroy",
     "digest_of",
     "fetch",
@@ -234,10 +236,8 @@ def create(
     notes: str,
     pool: str,
 ) -> list[str]:
-    """qm create of the template at guest, with the template's settings, the SMBIOS UUID made for it, the record as
-    its description (notes, pve/record.py's render) and the fleet's pool, of which it is a member from the start."""
-    if not isinstance(notes, str) or not notes or notes.startswith("-"):
-        raise ValueError("a template's notes are its record, as pve/record.py renders it")
+    """qm create of the template at guest, with the template's settings, the SMBIOS UUID made for it, the build's record
+    as its description (notes, pve/record.py's render) and the fleet's pool, of which it is a member from the start."""
     return [
         "qm",
         "create",
@@ -265,10 +265,21 @@ def create(
         "--smbios1",
         f"uuid={_held(uuid, UUID, 'the template UUID')}",
         "--description",
-        notes,
+        _notes(notes),
         "--pool",
         _named(pool, "pool"),
     ]
+
+
+def _notes(notes: object) -> str:
+    if not isinstance(notes, str) or not notes or notes.startswith("-"):
+        raise ValueError("a template's notes are its record, as pve/record.py renders it")
+    return notes
+
+
+def described(guest: int, notes: str) -> list[str]:
+    """The template's record written as guest's description (notes, pve/record.py's render), over the build's."""
+    return ["qm", "set", _id(guest), "--description", _notes(notes)]
 
 
 def import_disk(guest: int, storage: str, image: str) -> list[str]:

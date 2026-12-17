@@ -1429,7 +1429,7 @@ def test_on_the_seed_route_a_build_stopped_short_is_finished_by_running_again(
 def test_a_guest_at_the_template_s_vmid_that_is_no_template_is_refused_with_the_stage_s_sentence_before_the_yes(
     unbuilt, pki, tmp_path: Path, monkeypatch, engine_guard, capsys, vmid: int, sentence: str
 ) -> None:
-    """Review 577's H1 and M2: a VM in the fleet's pool, as a cut build on the SSH route leaves one, another node's
+    """Review 577's H1 and M2: a VM in the fleet's pool that no build marked as its own (card L18g), another node's
     guest and a container are each judged by the template stage, said as deploy says them, nothing filed or built."""
     (base, directory), _ = unbuilt
     if vmid == 9010:

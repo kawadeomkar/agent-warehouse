@@ -4,7 +4,8 @@ A request reaches the page only from a tailnet node that `tailscale whois --json
 whose stable ID is a device's and not a tagged node's; it is served only with a session made from that node, and a POST
 only with the exact Origin and Sec-Fetch-Site; every response carries the policy headers. A method is served by the
 API's one dispatch, so the page meets admission's refusals in the process that refuses them. A value posted for the key
-holder is handed on and kept in no row, log line or audit row. A job's events stream by hand from the follower in the
+holder is handed on and kept in no row, log line or audit row, a secret only at the repeat that spends its entry's
+approval. A job's events stream by hand from the follower in the
 same process, a heartbeat a real event, resumed from the browser's cursor. The templates' one environment escapes every
 value and refuses an undefined one, and no template puts a value where escaping for HTML does not hold. The client is
 httpx's, which Starlette's test client is built on, driven on the test's own loop so that the store and the follower
@@ -37,7 +38,7 @@ from test_control_keys import CODE, OWN, _listening
 from claude_vm.control.keys import service as keys_service
 from claude_vm.control.keys import store as keys_store
 from claude_vm.control.names import Role
-from claude_vm.control.service import admission, api, audit, holder, jobs, store
+from claude_vm.control.service import admission, api, approvals, audit, credentials, holder, jobs, store
 from claude_vm.control.service.page import app as page_app
 from claude_vm.control.service.page import guard, session, stream
 
@@ -47,6 +48,7 @@ ORIGIN = f"https://{NAME}"
 PHONE = "100.64.0.7"
 JOB = "3f9a0c1e7b2d4a58"
 CANNED = "canned-L34-secret-9f2c"
+ENTRIES = ("github_token", "tailscale_auth_key", "anthropic_api_key")
 DEVICES = {
     "phone1": ("computer", None, "nPHONE1", None),
     "laptop1": ("computer", "SHA256:laptop1", "nLAPTOP1", None),
@@ -100,9 +102,9 @@ class Keys:
     inputs: list[tuple[str, str, str]] = field(default_factory=list)
 
     async def put(self, name: str, value: str) -> None:
-        if name == "unknown_name":
-            raise api.Refused("secret.unknown")
-        if name == "broken_name":
+        if name == "tailscale_auth_key":
+            raise api.Refused("secret.value")
+        if name == "anthropic_api_key":
             raise RuntimeError(value)
         self.put_given.append((name, value))
 
@@ -128,6 +130,25 @@ class Shell:
     async def rows(self, query: str) -> list[tuple[object, ...]]:
         return await self.store.read(lambda connection: connection.execute(query).fetchall())
 
+    async def approve(self, answer: httpx2.Response) -> None:
+        """The approval answer asks, approved in the store as a passkey's assertion would."""
+        query = "UPDATE approvals SET state = 'approved' WHERE id = ?"
+        approval = answer.json()["error"]["data"]["approval"]
+        await self.store.write(lambda connection: connection.execute(query, (approval,)))
+
+    async def ask(self, token: str, name: str, request: str) -> httpx2.Response:
+        """secret.replace asked for name under request, with no value, as the page's script asks it."""
+        body = json.dumps({"name": name, "request_id": request}).encode()
+        return await self.client.post(f"/call/{credentials.REPLACE}", headers=_posting(token), content=body)
+
+
+async def _machines(verb: str, given: Mapping[str, object]) -> list[approvals.Machine]:
+    return []
+
+
+async def _untold(device: str, name: str) -> None:
+    raise AssertionError("the page's spend tells the key holder of no device's put")
+
 
 @contextlib.asynccontextmanager
 async def _shell(
@@ -152,7 +173,13 @@ async def _shell(
         await opened.write(_put)
         trail = await audit.Trail.open(opened, path=str(tmp_path / "no-journal"), clock=lambda: NOW)
         made = jobs.Jobs(opened, Starter(), trail.job, folder=folder, step=0.02, clock=lambda: NOW)
-        operations = (made.follower(), api.Operation("vault", "vault", _echo), api.Operation("status", "status", _echo))
+        listing = approvals.Approvals(opened, trail.job, _machines, ORIGIN, lambda: NOW)
+        operations = (
+            made.follower(),
+            api.Operation("vault", "vault", _echo),
+            api.Operation("status", "status", _echo),
+            credentials.operation(listing, _untold),
+        )
         served = api.Api("3.1.0", operations, audit=trail.refused)
         admitted = admission.Admission(served, opened, {}, rewrite, clock=lambda: NOW)
         handed = keys(opened)
@@ -167,6 +194,7 @@ async def _shell(
             heartbeat,
             lambda method, error: faults.append((method, error)),
             stream.Streams(most),
+            ready=credentials.ready(listing),
         )
         transport = httpx2.ASGITransport(app=page_app.application(page))
         headers = {"x-forwarded-for": PHONE, "x-forwarded-host": NAME}
@@ -359,27 +387,67 @@ async def test_every_method_the_page_asks_is_the_api_s_one_dispatch_with_its_ref
 
 @pytest.mark.anyio
 async def test_a_secret_posted_goes_to_the_key_holder_alone_and_into_no_row_log_line_or_audit_row(
-    tmp_path: Path, capfd: pytest.CaptureFixture[str], caplog: pytest.LogCaptureFixture
+    tmp_path: Path, capfd: pytest.CaptureFixture[str], caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Card L21j: a secret posted to /secret is put only at the repeat that spends the approval secret.replace asked
+    for its entry with no value; posted before it is approved (making none), again after, of another kind (spending
+    nothing), under a name no fleet secret has, or where the spend is refused after all, nothing is put; the spend's
+    row names the entry; refusals and a failure are said in the API's error shape; the value is in no row or log."""
     caplog.set_level(logging.DEBUG)
     form = {"content-type": page_app.FORM}
     async with _shell(tmp_path) as shell:
-        headers = _posting(await shell.token(), **form)
+        token = await shell.token()
+        headers = _posting(token, **form)
+
+        async def post(path: str, body: str) -> httpx2.Response:
+            return await shell.client.post(path, headers=headers, content=body)
+
+        def put(name: str, request: str, value: str = CANNED) -> str:
+            return f"name={name}&value={value}&request_id={request * 32}"
+
+        unasked = await post("/secret", put("github_token", "9"))
+        made = await shell.rows("SELECT request_id FROM approvals")
+        asks = [*ENTRIES, "github_token", "github_token"]
+        early = [await shell.ask(token, name, number * 32) for number, name in zip("01267", asks, strict=True)]
+        for asked in early[:3] + early[4:]:
+            await shell.approve(asked)
         answers = [
-            await shell.client.post("/secret", headers=headers, content=f"name=github_token&value={CANNED}"),
-            await shell.client.post("/secret", headers=headers, content=f"name=unknown_name&value={CANNED}"),
-            await shell.client.post("/input", headers=headers, content=f"job_id={JOB}&name=code&value={CANNED}"),
-            await shell.client.post("/secret", headers=headers, content=f"name=broken_name&value={CANNED}"),
-            await shell.client.post("/secret", headers=headers, content=f"name=a&value={CANNED}&value=again"),
+            unasked,
+            await post("/secret", put("github_token", "6")),
+            await post("/secret", put("github_token", "0")),
+            await post("/secret", put("github_token", "0")),
+            await post("/secret", put("tailscale_auth_key", "1")),
+            await post("/secret", put("anthropic_api_key", "2")),
+            await post("/secret", put("unknown_name", "3")),
+            await post("/secret", put("github_token", "7", "two+words")),
+            await post("/input", f"job_id={JOB}&name=code&value={CANNED}"),
+            await post("/secret", f"{put('github_token', '4')}&value=again"),
+            await post("/secret", f"name=github_token&value={CANNED}"),
+            await post("/secret", put("github_token", "4", "")),
         ]
         rows = await shell.rows("SELECT operation, subject, outcome FROM audit ORDER BY seq")
+        kept = await shell.rows(f"SELECT state FROM approvals WHERE request_id = '{'7' * 32}'")
         dumped = await shell.store.read(lambda connection: "\n".join(connection.iterdump()))
-    assert [answer.status_code for answer in answers] == [200, 200, 200, 200, 400]
-    assert [answer.json() for answer in answers[:4]] == [
+
+        async def raced(*given: object) -> bool:
+            return True
+
+        monkeypatch.setattr(approvals.Approvals, "ready", raced)
+        unspent = await post("/secret", put("github_token", "8"))
+    assert made == [] and kept == [("approved",)]
+    assert unspent.json()["error"]["data"]["code"] == approvals.REQUIRED
+    assert [asked.json()["error"]["data"]["code"] for asked in early] == [approvals.REQUIRED] * 5
+    assert [answer.status_code for answer in answers] == [200] * 9 + [400] * 3
+    assert [answer.json() for answer in answers[:9]] == [
+        {"error": page_app.refusal("secret.unapproved")},
+        {"error": page_app.refusal("secret.unapproved")},
         {"result": {}},
-        {"error": page_app.refusal("secret.unknown")},
-        {"result": {}},
+        {"error": page_app.refusal("secret.unapproved")},
+        {"error": page_app.refusal("secret.value")},
         {"error": shell.page.api.error("internal")},
+        {"error": page_app.refusal("secret.unknown")},
+        {"error": page_app.refusal("secret.value")},
+        {"result": {}},
     ]
     unknown = keys_service.ERRORS["secret.unknown"]
     assert page_app.refusal("secret.unknown") == {
@@ -391,11 +459,22 @@ async def test_a_secret_posted_goes_to_the_key_holder_alone_and_into_no_row_log_
     assert shell.keys.put_given == [("github_token", CANNED)]
     assert shell.keys.inputs == [(JOB, "code", CANNED)]
     assert [(method, type(error).__name__) for method, error in shell.faults] == [("secret.put", "RuntimeError")]
-    assert rows == [
+    assert [row for row in rows if row[0] != credentials.REPLACE] == [
+        ("secret.put", None, "secret.unapproved"),
+        ("secret.put", None, "secret.unapproved"),
         ("secret.put", "github_token", "admitted"),
-        ("secret.put", None, "secret.unknown"),
-        ("input.put", "code", "admitted"),
+        ("secret.put", None, "secret.unapproved"),
+        ("secret.put", None, "secret.value"),
         ("secret.put", None, "internal"),
+        ("secret.put", None, "secret.unknown"),
+        ("secret.put", None, "secret.value"),
+        ("input.put", "code", "admitted"),
+    ]
+    assert [row for row in rows if row[0] == credentials.REPLACE] == [
+        *[(credentials.REPLACE, None, approvals.REQUIRED)] * 5,
+        (credentials.REPLACE, "github_token", "admitted"),
+        (credentials.REPLACE, "tailscale_auth_key", "admitted"),
+        (credentials.REPLACE, "anthropic_api_key", "admitted"),
     ]
     printed = capfd.readouterr()
     assert CANNED not in dumped
@@ -407,35 +486,42 @@ async def test_a_secret_posted_goes_to_the_key_holder_alone_and_into_no_row_log_
 async def test_the_page_puts_no_secret_the_key_holder_keeps_for_itself_and_audits_each_refusal_never_its_value(
     tmp_path: Path,
 ) -> None:
-    """Card L21i: /secret reaches a real key holder through the service's side of it, which puts a secret of the
-    vault's list for the whole fleet alone; the service's removal (the setup's road) neither, and the page's audit row
-    and the key holder's own line each say the refusal, never the value."""
+    """Card L21i: the service's side of a real key holder puts a secret of the vault's list for the whole fleet alone,
+    and /secret reaches it only for such a secret, once its approval is spent (card L21j); the service's removal (the
+    setup's road) neither, and the page's audit row and the key holder's own line each say the refusal, never the
+    value."""
     folder = tmp_path / "keys"
     kept = keys_service.Holder({os.getuid(): Role.SERVICE}, folder)
     kept.store = keys_store.Store.create(folder, {})
     posted = {**OWN, "github_token": CODE}
     async with _listening(kept) as path, _shell(tmp_path, keys=lambda opened: holder.Holder(opened, path)) as shell:
-        headers = _posting(await shell.token(), **{"content-type": page_app.FORM})
+        token = await shell.token()
+        headers = _posting(token, **{"content-type": page_app.FORM})
+        await shell.approve(await shell.ask(token, "github_token", "1" * 32))
         answers = {}
         for name, value in posted.items():
-            body = urllib.parse.urlencode({"name": name, "value": value})
+            body = urllib.parse.urlencode({"name": name, "value": value, "request_id": "1" * 32})
             answers[name] = (await shell.client.post("/secret", headers=headers, content=body)).json()
-        removed = []
+        put, removed = [], []
+        for name, value in OWN.items():
+            with pytest.raises(api.Refused) as refused:
+                await shell.keys.put(name, value)
+            put.append(refused.value.code)
         for name in OWN:
             with pytest.raises(api.Refused) as refused:
                 await shell.keys.remove(name)
             removed.append(refused.value.code)
-        rows = await shell.rows("SELECT operation, subject, outcome FROM audit ORDER BY seq")
-    refusal = {"error": page_app.refusal("secret.device")}
+        rows = await shell.rows("SELECT operation, subject, outcome FROM audit WHERE operation = 'secret.put'")
+    refusal = {"error": page_app.refusal("secret.unknown")}
     assert answers == {**dict.fromkeys(OWN, refusal), "github_token": {"result": {}}}
-    assert removed == ["secret.device"] * len(OWN) and shell.faults == []
-    assert rows == [*[("secret.put", None, "secret.device")] * len(OWN), ("secret.put", "github_token", "admitted")]
+    assert put == removed == ["secret.device"] * len(OWN) and shell.faults == []
+    assert rows == [*[("secret.put", None, "secret.unknown")] * len(OWN), ("secret.put", "github_token", "admitted")]
     assert kept.store.names() == {"github_token": 1}
     lines = [json.loads(line) for line in (folder / keys_service.LOG).read_text().splitlines()]
     said = [(line["role"], line["device"], line["verb"], line["name"], line.get("refused")) for line in lines]
     assert said == [
-        *[("service", None, "secret.put", name, "secret.device") for name in OWN],
         ("service", None, "secret.put", "github_token", None),
+        *[("service", None, "secret.put", name, "secret.device") for name in OWN],
         *[("service", None, "secret.remove", name, "secret.device") for name in OWN],
     ]
     written = (folder / keys_service.LOG).read_text() + json.dumps(rows)
@@ -450,6 +536,8 @@ async def test_a_value_is_handed_on_only_for_a_kind_the_key_holder_lets_post_it(
     ever made, the page hands on only what the key holder's own table gives that kind."""
     async with _shell(tmp_path) as shell:
         headers = _posting(await shell.token(), **{"content-type": page_app.FORM})
+        body = f"name=github_token&value=v&request_id={'5' * 32}"
+        await shell.approve(await shell.ask(await shell.token(), "github_token", "5" * 32))
         admitted = shell.page.admission
         page = admitted.page
         said = {}
@@ -460,7 +548,7 @@ async def test_a_value_is_handed_on_only_for_a_kind_the_key_holder_lets_post_it(
                 return None if caller is None else dataclasses.replace(caller, device=device)
 
             monkeypatch.setattr(admitted, "page", as_device)
-            posts = {"/secret": "name=github_token&value=v", "/input": f"job_id={JOB}&name=code&value=v"}
+            posts = {"/secret": body, "/input": f"job_id={JOB}&name=code&value=v"}
             said[device] = [
                 (await shell.client.post(path, headers=headers, content=body)).status_code
                 for path, body in posts.items()

@@ -1,11 +1,13 @@
 """aw vault at a controller's client (§16.11): the vault's closed list, each secret set or not set, as the controller's
 vault answers it by name, with no name a sentence on why no editor opens; vault <name> one of the fleet's, typed hidden
-or read from --file, handed to the key holder's secret.put on the bridge's input channel, never on a command line and
-never said back; a host's token, --remove and --rotate refused with what each is at a controller, nothing asked."""
+or read from --file, then its entry's approval asked and waited for, then the value handed to the key holder's
+secret.put on the bridge's input channel, never on a command line and never said back; a host's token, --remove and
+--rotate refused with what each is at a controller, nothing asked."""
 
 from __future__ import annotations
 
 import sys
+import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import IO, Final
@@ -78,12 +80,14 @@ def asked(
     connect: Connect | None = None,
     opened: Connect | None = None,
     read: Read | None = None,
+    sleep: Callable[[float], None] = time.sleep,
+    clock: Callable[[], float] = time.monotonic,
     out: IO[str] | None = None,
     err: IO[str] | None = None,
 ) -> int:
     """aw vault with values at a client of controller: its exit status, each line said on out or err. read gives the
     value typed hidden after its prompt, None with no terminal; opened gives the input channel's session, connect the
-    API's."""
+    API's; sleep and clock pace the wait for a put's approval."""
     from claude_vm.control.service import settings
 
     out, err = out or sys.stdout, err or sys.stderr
@@ -99,9 +103,8 @@ def asked(
             print(printer.said(sentence, {**named, "command": command}), file=err)
             return EXITS["refused"]
     if isinstance(name, str):
-        file = given.get("file")
-        read = read or control._hidden
-        return _put(controller, control_dir, name, host, file, opened or control._input, read, out, err)
+        sessions, reading = (connect or transport.connect, opened or control._input), read or control._hidden
+        return _put(controller, control_dir, name, host, given.get("file"), sessions, reading, (sleep, clock), out, err)
     return _listed(controller, control_dir, host, given.get("list") is True, connect or transport.connect, out, err)
 
 
@@ -111,11 +114,15 @@ def _put(
     name: str,
     host: object,
     file: object,
-    opened: Connect,
+    sessions: tuple[Connect, Connect],
     read: Read,
+    paced: tuple[Callable[[float], None], Callable[[], float]],
     out: IO[str],
     err: IO[str],
 ) -> int:
+    from secrets import token_hex
+
+    from claude_vm.control.service import credentials
     from claude_vm.fleet import vault_verb, vaultkey
 
     named = {"controller": controller.controller, "name": name}
@@ -159,7 +166,14 @@ def _put(
     if not secrets.held(each, value):
         print(printer.said(NOT_OF_ITS_KIND, {**named, "kind": secrets.KINDS[each.kind].said}), file=err)
         return EXITS["refused"]
-    return _sent(controller, control_dir, opened, each.name, value, secret, out, err)
+    acting = control._Acting(controller, control_dir, sessions[0], *paced, err)
+    try:
+        control.acted(acting, credentials.REPLACE, {credentials.NAME: each.name, control.REQUEST_ID: token_hex(16)})
+    except control.Ended as ended:
+        return ended.status
+    finally:
+        acting.close()
+    return _sent(controller, control_dir, sessions[1], each.name, value, secret, out, err)
 
 
 def _sent(

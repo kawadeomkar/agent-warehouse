@@ -54,6 +54,7 @@ NOT_TAKEN: Final = "The key holder did not take it: {said}. Nothing was kept."
 ASKED: Final = "Replacing {name} waits for your passkey: the new value is sent only once you approve."
 UNAPPROVED: Final = "Not approved, so nothing was sent: {said}."
 UNSENT: Final = "Approved, but no value came with it, so nothing was kept: replace it again."
+UNASKED: Final = "no approval of it waits approved and unspent: ask, approve it with your passkey, then send it"
 HOSTS_UNREAD: Final = "The hosts were not read, so no host's token is listed: {said}"
 TOKEN: Final = "token"
 HOST_TOKEN: Final = (
@@ -411,6 +412,12 @@ def routes(page: Page, caller_of: Caller, posted: Posted, clock: Callable[[], fl
         if not asking and not value:
             said = NOT_TAKEN.format(said="nothing was pasted")
             return said_back(request, said, 422) or await credentials_drawn(request, caller, said, 422)
+        if not asking and not secret.fits(name, value):
+            said = NOT_TAKEN.format(said=screens._text(refusal("secret.value")["message"], screens.LINE_MOST))
+            return said_back(request, said, 422) or await credentials_drawn(request, caller, said, 422)
+        if not asking and (page.ready is None or not await page.ready(caller, name, given["request_id"])):
+            said = UNAPPROVED.format(said=UNASKED)
+            return said_back(request, said, 409) or await credentials_drawn(request, caller, said, 409)
         params = {secret.NAME: name, "request_id": given["request_id"]}
         answer = await page.api.dispatch(api.Request(secret.REPLACE, params), caller)
         result, error = answer.get("result"), screens._mapping(answer.get("error"))

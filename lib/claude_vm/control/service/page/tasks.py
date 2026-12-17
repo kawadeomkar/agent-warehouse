@@ -1,7 +1,7 @@
 """The first run's second leg on the page, /setup: the task list with each task's status, and one form a task: the VM
 defaults written through settings.set, each other task's answers kept through setup.answer, under the session's
 caller, and a secret a choice needs checked first by a job of names.CHECK_API_KEY, its input, then handed to the key
-holder's secret.put and kept nowhere (docs/architecture/engine/11-control.md §16.11)."""
+holder's secret.put once secret.replace's approval of it is spent, and kept nowhere (§16.11)."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Final
 from claude_vm.control import names
 from claude_vm.control.job import apikey
 from claude_vm.control.keys.service import DEVICE_METHODS, INPUT_PUT, PUT
-from claude_vm.control.service import api, approvals, jobs, settings, setup
+from claude_vm.control.service import api, approvals, credentials, jobs, settings, setup
 from claude_vm.control.service.audit import ADMITTED
 
 if TYPE_CHECKING:
@@ -33,6 +33,12 @@ FOREIGN: Final = (
     "That is not an Anthropic API key: it has the shape of another secret, so it was neither kept nor said back."
 )
 WAITS: Final = "{label} waits for a person's approval ({approval}): once it is approved, save again."
+KEY_WAITS: Final = (
+    "Replacing the API key waits for a person's approval ({approval}), so it was not kept: once it is approved, paste"
+    " it and save again."
+)
+UNSPENT: Final = "The key was not kept: {message}."
+UNFIT: Final = "The controller's store did not take the key: {message}."
 UNKEPT: Final = "{label}: not kept: {message}."
 UNSHAPED: Final = "{label}: not kept: one word of letters alone, at most 32."
 UNREAD: Final = "The controller did not answer what the tasks are: {said}"
@@ -69,7 +75,7 @@ def wanted(given: Mapping[str, str]) -> tuple[str, ...]:
     task = setup.BY_NAME.get(given.get("task", ""))
     if task is None:
         return ()
-    more = (SECRET,) if task.secret else (REQUEST,) if task.rows else ()
+    more = (SECRET, REQUEST) if task.secret else (REQUEST,) if task.rows else ()
     return ("task", *(one.name for one in task.fields if one.off is None or one.name in given), *more)
 
 
@@ -173,7 +179,18 @@ def routes(page: Page, caller_of: Caller, posted: Posted, refused: Refused) -> l
                 page.fault(PUT, error)
         await page.act(caller, PUT, outcome, name if outcome == ADMITTED else None)
         message = refusal(outcome)["message"]
-        return "" if outcome == ADMITTED else f"The controller's store did not take the key: {message}."
+        return "" if outcome == ADMITTED else UNFIT.format(message=message)
+
+    async def replaced(caller: api.Caller, name: str, asking: str) -> str:
+        params = {credentials.NAME: name, jobs.REQUEST_ID: asking}
+        said = (await page.api.dispatch(api.Request(credentials.REPLACE, params), caller)).get("error")
+        if not isinstance(said, Mapping):
+            return ""
+        facts = said.get("data")
+        if isinstance(facts, Mapping) and facts.get("code") == approvals.REQUIRED:
+            return KEY_WAITS.format(approval=facts.get(approvals.APPROVAL))
+        message = said.get("message")
+        return UNSPENT.format(message=message if isinstance(message, str) else "no answer")
 
     async def heard(job: str) -> tuple[str, str] | None:
         async with contextlib.aclosing(page.jobs.follow(job)) as following:
@@ -258,16 +275,28 @@ def routes(page: Page, caller_of: Caller, posted: Posted, refused: Refused) -> l
         task = setup.BY_NAME[given["task"]]
         if task.rows:
             return await settled(request, caller, task, given)
-        secret = given.pop(SECRET, "")
-        handing = task.secret is not None and given.get("way") == task.secret[0]
-        if handing:
+        secret, asking = given.pop(SECRET, ""), given.pop(REQUEST, "")
+        handing, due = task.secret is not None and given.get("way") == task.secret[0], False
+        if task.secret is not None and not REQUESTS.fullmatch(asking):
+            return refused(400)
+        if handing and task.secret is not None:
             kind = None if caller.device is None else await page.admission.kind(caller.device)
             if kind is None or not {PUT, INPUT_PUT} <= DEVICE_METHODS[kind]:
                 return refused(403)
+            name, replacing = task.secret[1], f"{asking}.{task.secret[1]}"
             if not secret:
                 return await drawn(request, caller, {task.name: PASTE})
             if setup.foreign(secret):
                 return await drawn(request, caller, {task.name: FOREIGN})
+            if not credentials.fits(name, secret):
+                unfit = UNFIT.format(message=refusal("secret.value")["message"])
+                return await drawn(request, caller, {task.name: unfit})
+            due = page.ready is not None and await page.ready(caller, name, replacing)
+            if not due:
+                problem = await replaced(caller, name, replacing)
+                if problem:
+                    echoed = (task.name, {one: given[one] for one in given if one != "task"}, asking)
+                    return await drawn(request, caller, {task.name: problem}, echoed)
             problem = await checked(caller, secret)
             if problem:
                 return await drawn(request, caller, {task.name: problem})
@@ -276,7 +305,8 @@ def routes(page: Page, caller_of: Caller, posted: Posted, refused: Refused) -> l
         if isinstance(said, Mapping):
             return await drawn(request, caller, {task.name: f"Not kept: {said.get('message')}."})
         if handing and task.secret is not None:
-            problem = await handed(caller, task.secret[1], secret)
+            problem = await replaced(caller, task.secret[1], f"{asking}.{task.secret[1]}") if due else ""
+            problem = problem or await handed(caller, task.secret[1], secret)
             if problem:
                 return await drawn(request, caller, {task.name: problem})
         return RedirectResponse("/setup", 303)

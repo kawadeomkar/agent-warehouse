@@ -78,6 +78,10 @@ def _status() -> dict[str, object]:
     return {"now": NOW, "read_job": JOB, "hosts": hosts, "failed": None}
 
 
+async def _untold(device: str, name: str) -> None:
+    raise AssertionError("no approval of a secret is spent here")
+
+
 async def _machines(verb: str, arguments: Mapping[str, object]) -> Sequence[approvals.Machine]:
     named = arguments.get("names")
     return [FLEET[str(one)] for one in (named if isinstance(named, list) else [])]
@@ -188,7 +192,7 @@ async def _browser(tmp_path: Path, fleet: Sequence[str] = ("pve", "nuc")) -> Asy
             made.act(controller.REBOOT, approvals.Act(free, ran, approvals.Reason.CONTROLLER), {}, {}),
             made.act(controls.REMOVE, approvals.Act(free, ran), {"passkey": value}, {}),
             made.act(controls.MACHINES, approvals.Act(free, ran), {"device": value, "machines": value}, {}),
-            credentials.operation(made),
+            credentials.operation(made, _untold),
             made.act(controller.SET, approvals.Act(free, ran), {"device": value, "approve": value}, {}),
             made.act(names.START_SIGNIN, approvals.Act(free, ran, approvals.Reason.CHANGE), {"machine": value}, {}),
         )

@@ -1,7 +1,7 @@
 """The page's application behind the guard: a session read from its cookie and its node, a POST taken only with the
 exact Origin and Sec-Fetch-Site, every request of a method served by the API's one dispatch, a value posted for the
-key holder handed on and kept nowhere, a job's events streamed, the guard's refusals audited, and one template
-environment (docs/architecture/engine/11-control.md §16.11)."""
+key holder handed on and kept nowhere (a secret only at the repeat that spends its approval), a job's events
+streamed, the guard's refusals audited, and one template environment (docs/architecture/engine/11-control.md §16.11)."""
 
 from __future__ import annotations
 
@@ -15,10 +15,10 @@ from typing import TYPE_CHECKING, Final, Protocol, cast
 
 from claude_vm.control.keys.service import DEVICE_METHODS, ERRORS, INPUT_PUT, PUT
 from claude_vm.control.names import Role
-from claude_vm.control.service import api
+from claude_vm.control.service import api, credentials
 from claude_vm.control.service.audit import ADMITTED
 from claude_vm.control.service.holder import Names
-from claude_vm.control.service.jobs import FOLLOW, UNKNOWN
+from claude_vm.control.service.jobs import FOLLOW, REQUEST_ID, UNKNOWN
 from claude_vm.control.service.page import (
     ceremony,
     control,
@@ -69,8 +69,8 @@ class Page:
     """What the page serves from: the control VM's name, the API, admission, the jobs, the key holder, the audit trail's
     act for what the page serves itself, whois, the stream's beat in seconds, the fault hook for a value handed on, the
     streams open, the passkeys' ceremonies, the fleet's attention list, a run's sign-in attempts, how soon its card says
-    to paste Claude's code, the fleet's hosts, the key holder's names (Holder.held), and the one-time links of a phone
-    or a computer joining: each None not served or read."""
+    to paste Claude's code, the fleet's hosts, the key holder's names (Holder.held), the one-time links of a phone or a
+    computer joining, and whether a secret's replace waits approved (credentials.ready): each None not served."""
 
     name: str
     api: api.Api
@@ -89,6 +89,7 @@ class Page:
     hosts: Callable[[], Awaitable[Sequence[str] | None]] | None = None
     held: Callable[[], Awaitable[Names | None]] | None = None
     joins: ceremony.Joins | None = None
+    ready: credentials.Ready | None = None
 
 
 def refusal(code: str) -> dict[str, object]:
@@ -170,6 +171,20 @@ def application(page: Page) -> guard.App:
             return JSONResponse({"error": page.api.error(error.code)})
         return JSONResponse(await page.api.dispatch(api.Request(request.path_params["method"], params), caller))
 
+    async def replaced(caller: api.Caller, name: str, value: str, asking: str) -> dict[str, object] | None:
+        if name not in credentials.entries():
+            outcome = "secret.unknown"
+        elif not credentials.fits(name, value):
+            outcome = "secret.value"
+        elif page.ready is None or not await page.ready(caller, name, asking):
+            outcome = "secret.unapproved"
+        else:
+            params = {credentials.NAME: name, REQUEST_ID: asking}
+            spent = await page.api.dispatch(api.Request(credentials.REPLACE, params), caller)
+            return None if "result" in spent else spent
+        await page.act(caller, PUT, outcome, None)
+        return {"error": refusal(outcome)}
+
     async def handed(request: Request, method: str, wanted: tuple[str, ...]) -> Response:
         caller = await caller_of(request)
         if caller is None:
@@ -181,8 +196,12 @@ def application(page: Page) -> guard.App:
         if kind is None or method not in DEVICE_METHODS[kind]:
             return refused(403)
         given = form(await request.body(), wanted)
-        if given is None:
+        if given is None or (method == PUT and not given["value"]):
             return refused(400)
+        if method == PUT:
+            unspent = await replaced(caller, given["name"], given["value"], given[REQUEST_ID])
+            if unspent is not None:
+                return JSONResponse(unspent)
         try:
             if method == PUT:
                 await page.holder.put(given["name"], given["value"])
@@ -236,7 +255,7 @@ def application(page: Page) -> guard.App:
 
     routes = [
         Route("/call/{method}", call, methods=["POST"]),
-        Route("/secret", functools.partial(handed, method=PUT, wanted=("name", "value")), methods=["POST"]),
+        Route("/secret", functools.partial(handed, method=PUT, wanted=("name", "value", REQUEST_ID)), methods=["POST"]),
         Route(
             "/input", functools.partial(handed, method=INPUT_PUT, wanted=("job_id", "name", "value")), methods=["POST"]
         ),

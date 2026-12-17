@@ -337,6 +337,7 @@ class Pool:
         self.base: template.Base = given["base"]
         self.want: Mapping[str, str] = given["want"]
         self.custom = bool(given["custom"])
+        self.seed = bool(given["seed"])
         self.known_hosts = str(given["known_hosts"])
         self.jobs = str(given["jobs"])
         self.vault_keys: frozenset[str] = given["vault_keys"]
@@ -645,7 +646,8 @@ class Pool:
     def _template(self, run: Any, shown: dict[str, Any], results: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         """The template's row, the guest at the base template's ID (status/model.py's base_template), its drift
         pve/template.py's judgement alone, as aw deploy's: what differs, or nothing where it is as its settings would
-        build it or is refused, which its own line says. None at that ID is the row's missing, which deploy builds."""
+        build it or is refused, which its own line says, or a cut build's VM, as _cut says it. None at that ID is the
+        row's missing, which deploy builds."""
         entry = next((one for one in self.listing if one.get("vmid") == self.base.template_id), None)
         if shown.get("missing") or self.custom or entry is None:
             return shown
@@ -670,7 +672,32 @@ class Pool:
         shown["drift"] = list(compared.differences)
         if compared.refused:
             self.said.append(_item("todo", "template", _plain(compared.said(), 400)))
+        if compared.outcome == template.CUT:
+            self.said.extend(self._cut(compared))
         return shown
+
+    def _cut(self, compared: template.Compared) -> list[dict[str, str]]:
+        """A cut build's VM, as engine/template.py's _ended and _seed_cut judge it: nothing while its run still runs;
+        where that run, one of this computer's, has ended, the line that removes it and builds, or on the seed route
+        that route's way on; else the judgement's sentence with qm destroy."""
+        vmid = compared.template_id
+        try:
+            here = jobs.find(self.jobs, compared.job)
+            state = jobs.state(here) if here is not None else None
+        except (OSError, ValueError) as error:
+            why = f"this computer's jobs could not be read ({_plain(str(error), 200).rstrip('.')})"
+        else:
+            if state in ("running", "cancelling"):
+                return []
+            why = "that run is no run of this computer's" if state is None else ""
+        said = _plain(compared.said(), 400)
+        if why:
+            return [_item("todo", "template", f"{said} It is left, since {why}: remove it (qm destroy {vmid}).")]
+        if self.seed:
+            way = f"remove it (qm destroy {vmid}), or set proxmox_template_route to ssh"
+            return [_item("todo", "template", f"{said} On the seed route it is not removed through the API: {way}.")]
+        line = printer.line("deploy", {"only": "template"}, refused=False, host_flag=self.host_flag)
+        return [_item("todo", "template", said, line)]
 
     def _jobs(self, vms: Sequence[Mapping[str, Any]]) -> list[dict[str, str]]:
         """A line for each VM whose record names another computer's run (a run from <computer> since <time>, its job

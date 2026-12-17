@@ -1,6 +1,7 @@
 """The kind names.MAKE_GITHUB_APP: the owner's GitHub App made by GitHub's manifest flow at the controller, a page on
 its loopback that the owner's browser posts to GitHub, and GitHub's redirect back to it with a code, converted for the
-App's ID and key, which go into the key holder alone; then the App's install page is said (§16.11)."""
+App's ID and key, which go into the key holder alone, over a kept App's only where the run is asked to replace it;
+then the App's install page is said (§16.11)."""
 
 from __future__ import annotations
 
@@ -49,10 +50,11 @@ WAITING: Final = (
     "open {page} in a browser whose port {port} reaches the controller's loopback (an SSH forward to it) and make the"
     " App at GitHub's page it posts to: GitHub sends the browser back here"
 )
+REPLACE: Final = "replace"
 KEPT: Final = (
-    "a GitHub App is kept on the controller already, and no other is made: the key holder has no verb that unsets one,"
-    " so an App deleted at GitHub, or whose key is lost, is replaced by putting the new App's ID and key in the key"
-    " holder as github_app_id and github_app_key, through the service's secret.put"
+    "a GitHub App is kept on the controller already, and no other is made unless asked: an App deleted at GitHub, or"
+    f" whose key is lost, is replaced by this run asked to replace one ({names.MAKE_GITHUB_APP} with {REPLACE}), which"
+    " puts the new App's ID and key over the kept ones"
 )
 OTHER: Final = "this redirect is not the one of the controller's page, its state another: nothing is made of it"
 MORE: Final = "{more} more redirects of another state were refused, none of them said"
@@ -74,12 +76,18 @@ UNCONVERTED: Final = (
 )
 UNKEPT: Final = (
     "the GitHub App {slug} is made, but its key was not kept on the controller: delete it at"
-    " {web}/settings/apps/{slug}, then make it again"
+    " {web}/settings/apps/{slug}, then make it again{again}"
 )
+AGAIN: Final = f" with {REPLACE}"
 UNKEPT_ID: Final = (
     "the GitHub App {slug} is made and its key put in the key holder, but its ID was not kept, so no mint finds it:"
     " delete it at {web}/settings/apps/{slug}, then make it again; the key left is never read without an ID, and the"
     " next make puts its own over it"
+)
+UNREPLACED_ID: Final = (
+    "the GitHub App {slug} is made and its key put in the key holder over the kept App's, but its ID was not kept, so"
+    " no mint works until both are the new App's: delete it at {web}/settings/apps/{slug}, then make it again with"
+    f" {REPLACE}"
 )
 UNANSWERED: Final = (
     "GitHub's redirect did not come back within {minutes} minutes, so no App's key is kept: an App made at GitHub's"
@@ -141,7 +149,8 @@ class Answer:
 class Flow:
     """One run's page and GitHub's redirect to it: the work, its job's context, the client of the App's API opened
     before the page is served, the settings, GitHub's web address, the state GitHub hands back, the page's own path,
-    the redirects of another state refused, and done, the App's install page once it is made and kept."""
+    the redirects of another state refused, done, the App's install page once it is made and kept, and whether it
+    replaces an App kept."""
 
     def __init__(
         self,
@@ -151,8 +160,10 @@ class Flow:
         settings: Mapping[str, object],
         web: str,
         done: asyncio.Future[str],
+        replacing: bool = False,
     ) -> None:
         self.make, self.ctx, self.hub, self.settings, self.web, self.done = make, ctx, hub, settings, web, done
+        self.replacing = replacing
         self.state = secrets.token_urlsafe(NONCE_BYTES)
         self.page = "/" + secrets.token_urlsafe(NONCE_BYTES)
         self.port = 0
@@ -226,11 +237,13 @@ class Flow:
             try:
                 await self.ctx.put(store.GITHUB_APP_KEY, key)
             except Exception:
-                raise github.Failed(UNKEPT.format(slug=made.slug, web=self.web)) from None
+                again = AGAIN if self.replacing else ""
+                raise github.Failed(UNKEPT.format(slug=made.slug, web=self.web, again=again)) from None
             try:
                 await self.ctx.put(store.GITHUB_APP_ID, Secret(str(made.id)))
             except Exception:
-                raise github.Failed(UNKEPT_ID.format(slug=made.slug, web=self.web)) from None
+                unkept = UNREPLACED_ID if self.replacing else UNKEPT_ID
+                raise github.Failed(unkept.format(slug=made.slug, web=self.web)) from None
         install = f"{self.web}/apps/{made.slug}/installations/new"
         named = self.settings.get("github_username")
         user = named if isinstance(named, str) and named else None
@@ -269,7 +282,7 @@ class Make:
     async def __call__(self, ctx: Context) -> str:
         import asyncio
 
-        asked(ctx.arguments)
+        replacing = asked(ctx.arguments)
         settings = await self.settings(ctx)
         api = str(settings.get("github_app_api_url") or github_app.API)
         web = website(api)
@@ -280,9 +293,10 @@ class Make:
         except Exception as error:
             raise github.Failed(UNUSABLE.format(api=api, why=error)) from None
         with hub:
-            if await kept(ctx):
+            app = await kept(ctx)
+            if app and not replacing:
                 raise github.Failed(KEPT)
-            flow = Flow(self, ctx, hub, settings, web, asyncio.get_running_loop().create_future())
+            flow = Flow(self, ctx, hub, settings, web, asyncio.get_running_loop().create_future(), app)
             try:
                 server = await asyncio.start_server(flow.answer, LOOPBACK, self.port, limit=LINE_MOST)
             except OSError as error:
@@ -343,10 +357,11 @@ async def kept(ctx: Context) -> bool:
     return True
 
 
-def asked(arguments: Mapping[str, object]) -> None:
-    """Failed for any arguments: the kind takes none."""
-    if arguments:
-        raise github.Failed(f"{names.MAKE_GITHUB_APP} takes no arguments")
+def asked(arguments: Mapping[str, object]) -> bool:
+    """Whether the run replaces an App kept; Failed for any other argument."""
+    if not set(arguments) <= {REPLACE} or not isinstance(arguments.get(REPLACE, False), bool):
+        raise github.Failed(f"{names.MAKE_GITHUB_APP} takes {REPLACE} alone, true or false")
+    return bool(arguments.get(REPLACE, False))
 
 
 def website(api: str) -> str:

@@ -877,9 +877,10 @@ def _pool(
     known_hosts: str,
     client: Proxmox,
 ) -> dict[str, object]:
-    """What aw status's reader of the fleet reads by (lib/claude_vm/cli/status_pool.py): the host's client, its pool,
-    what the token may read beyond it, the base template the settings name with what a build of it makes, this
-    computer's known-hosts file and its folder of jobs, and the host a line names ("" where the fleet has one host)."""
+    """What aw status's reader of the fleet reads by (lib/claude_vm/cli/status_pool.py): the host's client, its
+    pool, what the token may read beyond it, the base template the settings name with what a build of it makes and
+    its route (seed: the API's), this computer's known-hosts file and its folder of jobs, and the host a line names
+    ("" where the fleet has one host)."""
     value = {key: one.value for key, one in values.items()}
     return {
         "client": client,
@@ -890,6 +891,7 @@ def _pool(
         "base": template.Base.of(value, pool=str(value["proxmox_pool"]), host_flag=host),
         "want": template.wanted(value),
         "custom": bool(value["proxmox_template_custom"]),
+        "seed": value.get("proxmox_template_route") == "api",
         "known_hosts": known_hosts,
         "jobs": str(paths.jobs_dir(home)),
     }

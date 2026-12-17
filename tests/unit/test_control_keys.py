@@ -13,8 +13,8 @@ the key holder's ProtectProc= hides), redeems its grant once on a connection of 
 its kind and target allow and takes an input once; the grant ends with that connection, and what was left on the shelf
 for its job is dropped. Root adds and removes slots and re-keys. A put seals the value to the store's recipient, kept in
 clear, so it works while sealed; an unlock that finds the recipient changed says so, never counting it. Every release,
-every refusal on a grant and every put or removal a device sends is a line of the release log, naming the grant by a
-digest or the device by its name and never holding a value.
+every refusal on a grant and every write of no grant's (a device's, root's) is a line of the release log, naming the
+grant by a digest or the device by its name and never holding a value; a write that cannot be logged lands nothing.
 Wrong unlocks are counted per slot in a file, each doubling the wait from one second to a ceiling, one tried at a time,
 so a restart keeps the wait. The peers are given in this process (Peer), and through a real socket the test is its own
 peer, its control group given by a stand-in.
@@ -34,7 +34,7 @@ import os
 import socket
 import tempfile
 import time
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator, Callable, Mapping
 from pathlib import Path
 from types import MappingProxyType
 
@@ -99,6 +99,7 @@ TABLE = {
         "grant.open",
         "input.put",
         "lock",
+        "secret.approved",
         "secret.put",
         "secret.remove",
         "status",
@@ -298,7 +299,7 @@ async def _redeemed(holder: Holder, job_id: str = "job-1", kind: str = names.REA
 
 
 def _kept(holder: Holder, entries: Mapping[str, str]) -> None:
-    """Each of entries put in holder's store by the key holder's own road (root's, a grant's), never a device's."""
+    """Each of entries put straight into holder's store, as root's or a grant's put would, with no peer."""
     assert holder.store is not None
     for name, value in entries.items():
         holder.store.put(name, Secret(value))
@@ -324,6 +325,56 @@ def test_the_table_of_verbs_by_peer_is_this_literal() -> None:
     assert set(service.PARAMS) == set().union(*service.METHODS.values(), service.GRANTED)
 
 
+TOKEN = "ghp_" + "Zq9" * 12
+
+
+@pytest.mark.anyio
+async def test_a_computer_s_put_is_taken_once_and_only_after_the_service_says_a_passkey_approved_its_entry(
+    tmp_path: Path,
+) -> None:
+    """Card L21j: a bridge's secret.put is taken only where the service said (secret.approved, the service's alone) that
+    a passkey approved that entry for the bridge's device, once, within APPROVED_LIFE, each refusal a refused write's
+    line; a value its entry refuses, or a log that cannot be written, spends nothing; no value is said or left bare."""
+    now = [1_000_000.0]
+    folder = tmp_path / "keys"
+    holder = _unsealed(folder, clock=lambda: now[0])
+    holder.devices["desk"] = Device(Kind.COMPUTER, False)
+    desk = Peer(103, Role.BRIDGE, device="desk")
+    put = {"name": "github_token", "value": TOKEN}
+    approve = {"device": "laptop", "name": "github_token"}
+    said = [await _call(holder, BRIDGE, "secret.put", **put), await _call(holder, BRIDGE, "secret.approved", **approve)]
+    assert await _ok(holder, SERVICE, "secret.approved", **approve) == {}
+    said += [
+        await _call(holder, BRIDGE, "secret.put", name="tailscale_auth_key", value="tskey-auth-" + "k" * 20),
+        await _call(holder, desk, "secret.put", **put),
+        await _call(holder, BRIDGE, "secret.put", name="github_token", value="a\tb"),
+    ]
+    assert await _ok(holder, BRIDGE, "secret.put", **put) == {"version": 1}
+    said.append(await _call(holder, BRIDGE, "secret.put", **put))
+    await _ok(holder, SERVICE, "secret.approved", **approve)
+    now[0] += service.APPROVED_LIFE
+    said.append(await _call(holder, BRIDGE, "secret.put", **put))
+    said += [
+        await _call(holder, SERVICE, "secret.approved", device="not a device", name="github_token"),
+        await _call(holder, SERVICE, "secret.approved", device="laptop", name="no_such"),
+    ]
+    await _ok(holder, SERVICE, "secret.approved", **approve)
+    (folder / service.LOG).chmod(0o644)
+    said.append(await _call(holder, BRIDGE, "secret.put", **put))
+    (folder / service.LOG).chmod(0o600)
+    assert await _ok(holder, BRIDGE, "secret.put", **put) == {"version": 2}
+    unapproved = "secret.unapproved"
+    assert [_code(reply) for reply in said] == [
+        *(unapproved, "method.not_admitted", unapproved, unapproved, "secret.value", unapproved, unapproved),
+        *("arguments", "secret.unknown", "internal"),
+    ]
+    refused = [(line["role"], line["device"]) for line in _log(folder) if line.get("refused") == unapproved]
+    assert refused == [("bridge", "laptop")] * 2 + [("bridge", "desk")] + [("bridge", "laptop")] * 2
+    assert holder.store is not None and holder.store.kept["github_token"].version == 2
+    assert holder.approved == {} and TOKEN not in json.dumps(said)
+    assert not any(TOKEN.encode() in path.read_bytes() for path in folder.rglob("*") if path.is_file())
+
+
 @pytest.mark.anyio
 async def test_a_secret_put_while_sealed_is_got_after_the_unlock(tmp_path: Path) -> None:
     folder = tmp_path / "keys"
@@ -331,6 +382,7 @@ async def test_a_secret_put_while_sealed_is_got_after_the_unlock(tmp_path: Path)
     holder = _holder(folder)
     sealed = {"made": True, "sealed": True, "secrets": {}, "slots": ["passphrase"], "refused": [], "grants": 0}
     assert await _ok(holder, SERVICE, "status") == sealed
+    assert await _ok(holder, SERVICE, "secret.approved", device="laptop", name="github_token") == {}
     assert await _ok(holder, BRIDGE, "secret.put", name="github_token", value=CODE) == {"version": 1}
     assert await _ok(holder, SERVICE, "secret.put", name="vm_password", value=CODE) == {"version": 1}
     _kept(holder, {"audit_token@lab": AUDIT, "probe_key": PROBE})
@@ -353,13 +405,15 @@ async def test_the_service_takes_the_api_key_out_sealed_or_not_and_no_other_secr
     assert await _ok(Holder({}, folder), ROOT, "slot.add", slot="passphrase", secret=PASSPHRASE) == {}
     holder = _holder(folder)
     await _ok(holder, SERVICE, "secret.put", name="anthropic_api_key", value=CODE)
+    await _ok(holder, SERVICE, "secret.put", name="vm_password", value=CODE)
     named = (await _ok(holder, SERVICE, "status"))["secrets"]
     assert await _ok(holder, SERVICE, "secret.remove", name="anthropic_api_key") == {}
     left = (await _ok(holder, SERVICE, "status"))["secrets"]
-    asked = [(SERVICE, "anthropic_api_key"), (SERVICE, "probe_key"), (BRIDGE, "anthropic_api_key")]
+    asked = [(SERVICE, "anthropic_api_key"), (SERVICE, "vm_password"), (SERVICE, "probe_key"), (BRIDGE, "vm_password")]
     codes = [_code(await _call(holder, peer, "secret.remove", name=name)) for peer, name in asked]
-    assert (named, left) == ({"anthropic_api_key": 1}, {})
-    assert codes == ["secret.unset", "secret.device", "method.not_admitted"]
+    kept = (await _ok(holder, SERVICE, "status"))["secrets"]
+    assert (named, left, kept) == ({"anthropic_api_key": 1, "vm_password": 1}, {"vm_password": 1}, {"vm_password": 1})
+    assert codes == ["secret.unset", "secret.kept", "secret.device", "method.not_admitted"]
     assert CODE not in (folder / store.FILE).read_text()
 
 
@@ -413,6 +467,8 @@ async def test_a_device_puts_and_takes_out_the_fleet_s_secrets_of_the_closed_lis
     assert holder.store is not None and holder.store.names() == {}
     for peer in (BRIDGE, SERVICE):
         for name, value in FLEETS.items():
+            if peer is BRIDGE:
+                await _ok(holder, SERVICE, "secret.approved", device="laptop", name=name)
             assert "version" in await _ok(holder, peer, "secret.put", name=name, value=value), (peer, name)
     assert holder.store.names() == dict.fromkeys(FLEETS, 2)
     assert await _ok(holder, SERVICE, "secret.remove", name="anthropic_api_key") == {}
@@ -440,6 +496,67 @@ async def test_a_device_puts_and_takes_out_the_fleet_s_secrets_of_the_closed_lis
     ]
     written = (folder / service.LOG).read_text()
     assert [value for value in (*OWN.values(), *FLEETS.values()) if value in written] == []
+
+
+NAMED = {
+    HOST_UUID: None,
+    CODE: None,
+    f"token@{HOST_UUID}": "token@",
+    f"audit_token@-{CODE}": "audit_token@",
+    "token@lab": "token@lab",
+    f"vm_password@{HOST_UUID}": None,
+    f"{HOST_UUID}@lab": None,
+}
+
+
+@pytest.mark.anyio
+async def test_a_write_of_no_grant_s_logs_no_value_given_as_a_name_root_s_too_and_none_lands_where_it_cannot_be_logged(
+    tmp_path: Path,
+) -> None:
+    """Card L21i (review 587's M1, L1, L2, L3): a value sent as a device's name is never in the release log, a host's
+    row named alone where its host is not of the host's pattern; root's puts are lines too; and where the log cannot be
+    written, a device's, root's or a grant's write is refused with nothing put or taken out."""
+    folder = tmp_path / "keys"
+    holder = _unsealed(folder)
+    codes = [
+        _code(await _call(holder, peer, method, name=name, **({"value": CODE} if method == "secret.put" else {})))
+        for name in NAMED
+        for peer in (BRIDGE, SERVICE)
+        for method in ("secret.put", "secret.remove")
+    ]
+    assert codes == [
+        code if (peer, method) != ("bridge", "secret.remove") else "method.not_admitted"
+        for name in NAMED
+        for code in ["secret.device" if name == "token@lab" else "secret.unknown"]
+        for peer in ("bridge", "service")
+        for method in ("secret.put", "secret.remove")
+    ]
+    assert await _ok(holder, ROOT, "secret.put", name="token@lab", value=HOST_UUID) == {"version": 1}
+    assert await _ok(holder, SERVICE, "secret.put", name="anthropic_api_key", value=CODE) == {"version": 1}
+    lines = _log(folder)
+    assert [line["name"] for line in lines[: 4 * len(NAMED)]] == [name for name in NAMED.values() for _ in range(4)]
+    members = ("role", "device", "verb", "name", "version")
+    assert [tuple(line.get(member) for member in members) for line in lines[-2:]] == [
+        ("root", None, "secret.put", "token@lab", 1),
+        ("service", None, "secret.put", "anthropic_api_key", 1),
+    ]
+    assert HOST_UUID not in (folder / service.LOG).read_text() and CODE not in (folder / service.LOG).read_text()
+    assert holder.store is not None
+    held = holder.store.names()
+    job = await _redeemed(holder, "job-1", names.MAKE_GITHUB_APP)
+    logged = len(_log(folder))
+    (folder / service.LOG).chmod(0o644)
+    unlogged = [
+        await _call(holder, BRIDGE, "secret.put", name="vm_password", value=CODE),
+        await _call(holder, SERVICE, "secret.put", name="github_token", value=CODE),
+        await _call(holder, SERVICE, "secret.remove", name="anthropic_api_key"),
+        await _call(holder, ROOT, "secret.put", name="token@nuc", value=HOST_UUID),
+        await _call(holder, ROOT, "keys.make"),
+        await _call(holder, job, "secret.put", name="github_app_id", value="12345"),
+    ]
+    assert [_code(answer) for answer in unlogged] == ["internal"] * 6
+    assert holder.store.names() == held == {"token@lab": 1, "anthropic_api_key": 1}
+    assert len(_log(folder)) == logged
 
 
 @pytest.mark.anyio
@@ -696,6 +813,7 @@ async def test_no_verb_of_the_service_or_the_bridge_returns_a_value(tmp_path: Pa
     calls = {
         "unlock": {"slot": "passphrase", "secret": PASSPHRASE},
         "secret.put": {"name": "github_token", "value": CODE},
+        "secret.approved": {"device": "laptop", "name": "github_token"},
         "secret.remove": {"name": "anthropic_api_key"},
         "input.put": {"job_id": "job-1", "name": "code", "value": CODE},
         "status": {},
@@ -795,9 +913,11 @@ async def test_root_adds_and_removes_slots_and_a_rekey_keeps_every_secret(tmp_pa
 
 @pytest.mark.anyio
 async def test_root_s_keys_make_makes_the_fleet_key_and_the_probe_key_once_and_only_while_unsealed(
-    tmp_path: Path, quick: None
+    tmp_path: Path, quick: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The hand-over's (card L18c): both keys made in the key holder alone, once, their secrets never said."""
+    """The hand-over's (card L18c): both keys made in the key holder alone, once, their secrets never said; each key
+    put is a line of the release log, though the run is then refused (an agent that takes no key, a store full at the
+    second key: card L21i)."""
     folder = tmp_path / "keys"
     holder = Holder({}, folder)
     assert _code(await _call(holder, ROOT, "keys.make")) == "store.none"
@@ -814,6 +934,49 @@ async def test_root_s_keys_make_makes_the_fleet_key_and_the_probe_key_once_and_o
     assert holder.store is not None and holder.store.names() == {store.FLEET_KEY: 1, store.PROBE_KEY: 1}
     assert _code(await _call(Holder({}, folder), ROOT, "keys.make")) == "store.sealed"
     assert _code(await _call(holder, SERVICE, "keys.make")) == "method.not_admitted"
+    members = ("role", "verb", "name", "version", "refused")
+    said = [tuple(line.get(member) for member in members) for line in _log(folder)]
+    assert said == [
+        ("root", "keys.make", None, None, "store.sealed"),
+        ("root", "keys.make", store.FLEET_KEY, 1, None),
+        ("root", "keys.make", store.PROBE_KEY, 1, None),
+        ("root", "keys.make", None, None, "store.sealed"),
+        ("service", "keys.make", None, None, "method.not_admitted"),
+    ]
+    assert store.ARMOR not in (folder / service.LOG).read_text()
+    unloaded, full = _unsealed(tmp_path / "unloaded", agent=Unloading()), _unsealed(tmp_path / "full")
+    assert full.store is not None
+    monkeypatch.setattr(full.store, "put", functools.partial(_full_at_the_probe_key, full.store.put))
+    codes = [_code(await _call(holder, ROOT, "keys.make")) for holder in (unloaded, full)]
+    assert codes == ["agent.unloaded", "store.full"]
+    assert unloaded.store is not None and unloaded.store.names() == {store.FLEET_KEY: 1, store.PROBE_KEY: 1}
+    assert full.store.names() == {store.FLEET_KEY: 1}
+    lines = {
+        name: [tuple(line.get(member) for member in members) for line in _log(tmp_path / name)]
+        for name in ("unloaded", "full")
+    }
+    assert lines == {
+        "unloaded": [
+            ("root", "keys.make", store.FLEET_KEY, 1, None),
+            ("root", "keys.make", store.PROBE_KEY, 1, None),
+            ("root", "keys.make", None, None, "agent.unloaded"),
+        ],
+        "full": [("root", "keys.make", store.FLEET_KEY, 1, None), ("root", "keys.make", None, None, "store.full")],
+    }
+
+
+class Unloading:
+    """OpenSSH's agent, stood in, taking no key."""
+
+    def load(self, key: Secret | None) -> None:
+        raise OSError("the agent took no key")
+
+
+def _full_at_the_probe_key(put: Callable[[str, Secret], int], entry: str, value: Secret) -> int:
+    """put, refused store.full for the probe key alone, as a store near its size would."""
+    if entry == store.PROBE_KEY:
+        raise api.Refused("store.full")
+    return put(entry, value)
 
 
 OPEN = {"job_id": "job-1", "kind": names.READ_STATUS, "target": "lab", "unit": UNIT_A}
@@ -1032,6 +1195,7 @@ async def test_the_store_keeps_a_key_of_its_own_never_the_vault_s_and_never_says
     said = [await _call(holder, ROOT, "slot.add", slot="passphrase", secret=PASSPHRASE)]
     held = holder.store
     assert held is not None and held.recipient != str(vault.to_public())
+    await _ok(holder, SERVICE, "secret.approved", device="laptop", name="github_token")
     said.append(await _call(holder, BRIDGE, "secret.put", name="github_token", value=CODE))
     _kept(holder, {"probe_key": PROBE})
     said.append(await _call(holder, BRIDGE, "input.put", job_id="job-1", name="code", value=CODE))
@@ -1123,6 +1287,7 @@ async def test_a_bridge_attaches_on_its_first_line_unanswered_and_nothing_is_rea
     holder = Holder({ME: Role.BRIDGE}, tmp_path / "keys")
     holder.store = store.Store.create(tmp_path / "keys", {})
     holder.devices = dict(DEVICES)
+    await _ok(holder, SERVICE, "secret.approved", device="laptop", name="github_token")
     async with _listening(holder) as path:
         reader, writer = await asyncio.open_unix_connection(path)
         writer.write(_attach("laptop"))
@@ -1146,6 +1311,7 @@ async def test_an_unlock_that_finds_the_recipient_changed_says_so_and_counts_not
     document = json.loads((folder / store.FILE).read_text())
     (folder / store.FILE).write_text(json.dumps({**document, "recipient": str(swapper.to_public())}))
     holder = _holder(folder, fault=lambda method, error: faults.append((method, type(error))))
+    await _ok(holder, SERVICE, "secret.approved", device="laptop", name="github_token")
     assert await _ok(holder, BRIDGE, "secret.put", name="github_token", value=CODE) == {"version": 1}
     assert holder.store is not None
     opened = json.loads(sealed.age().decrypt(holder.store.kept["github_token"].age.encode(), [swapper]))
@@ -1267,6 +1433,7 @@ async def test_a_put_or_an_unlock_waiting_on_the_store_lands_nothing_after_its_p
     grant = await _opened(holder, "job-1", "test.put")
     job = _job(GROUP_A)
     await _ok(holder, job, "grant.redeem", grant=grant)
+    await _ok(holder, SERVICE, "secret.approved", device="laptop", name="github_token")
     peer, name = (job, "audit_token@lab") if ending == "grant.close" else (BRIDGE, "github_token")
     ends = {
         "device.revoke": {"device": "laptop"},

@@ -496,16 +496,20 @@ of `engine/` and not the client.
   wrong form that it passes is judged as it stands. `listed(base, entry, readable=)` is the part the listing alone
   decides, and none where the guest's configuration is to be read, so that a reader reads one only where it is judged:
   a qemu guest at the ID, in the pool, on `proxmox_node`. `custom` judges a template of the person's own.
-- The six outcomes. `missing`: nothing has the ID, said only where the token may read it, which Proxmox says (GET
+- The seven outcomes. `missing`: nothing has the ID, said only where the token may read it, which Proxmox says (GET
   /access/permissions), not the setting, so a token that holds less than its setting says reads `unseen`. `unseen`:
   under `proxmox_audit_scope: pool` a guest outside the pool is invisible, so missing cannot be told from another's
   guest, and the build asks the host over root SSH first. `same`, and `different` with a line for each difference,
   `<field> <has> → <wanted>`, from `proxmox.py`'s `proxmox_template_drift`, which is handed the record's
   template fields as the line of notes it reads; the image's digest is kept and never compared. Under
   `proxmox_template_rebuild: false` a difference is only said, with the `deploy --only template` line, printed by the
-  printer of a command, and the template is kept and cloned from as it is (`usable`). `refused`: a container
-  at the ID, a guest that is no member of the fleet's pool, a template on another node than `proxmox_node`, a VM that
-  is no template, a template of another name, and a template whose notes hold no record of this engine's build, one
+  printer of a command, and the template is kept and cloned from as it is (`usable`). `cut`: the VM a build of this
+  engine's made at the ID and was cut short before it ended: no template, in the pool on `proxmox_node`, named the
+  template's name, its notes the build's record (kind `build`) naming its own UUID and the job of the run that made it
+  (`Compared.job`), which a build over root SSH removes first where that run is one of this computer's that has ended
+  (16.4); `aw status` gives deploy's line for it only there, nothing while that run still runs, on the seed route that
+  route's way on, and `qm destroy` otherwise. `refused`: a container at the ID, a guest that is no member of the fleet's pool, a template on another node
+  than `proxmox_node`, a VM that is no template and no cut build's, a template of another name, and a template whose notes hold no record of this engine's build, one
   that cannot be read, a copy, or a record of another kind, each said in one sentence with the way on and left as it
   is, never rebuilt: so no VM of the new engine stands on a template it may not rebuild, and a person's own template at
   the ID is never destroyed. `custom`: `proxmox_template_custom` names a template of the person's own, only read and
@@ -523,9 +527,10 @@ listing and a guest's configuration, as JSON as the API gives them; `qm create`,
 `dpkg-query` and `apt-get`. Every value is held to its form before a list is made, so no setting's word is read as
 another option, a second word or a path outside the one meant: a guest's ID in Proxmox's range, a path absolute and of
 plain parts, none `.` or `..` or beginning with a dash, a node, storage, bridge and pool as `checks.proxmox_name` holds
-them, a package as Debian names one, and a URL one word of http or https. `create`'s notes are the record
-`pve/record.py` renders, the template's first write, made before it exists so that its record names its UUID from the
-start; `test_aw_record.py`'s scan names this module for it.
+them, a package as Debian names one, and a URL one word of http or https. `create`'s notes are the build's record
+`pve/record.py` renders, kind `build` with the run's job, the template's first write, made before it exists so that its
+record names its UUID from the start and marks it one run's build; `described` writes the template's record over it
+just before `template`; `test_aw_record.py`'s scan names this module for it.
 
 `status` moves onto the client in its own workstream. `tests/unit/test_aw_pve_reads.py` runs every read against the fake
 Proxmox, which serves a node's certificate from `tests/unit/pki.py` (`harness.fake_fleet`'s `certificate`), with the

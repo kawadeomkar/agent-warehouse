@@ -13,7 +13,7 @@ found, and a machine with no choice made pushes nothing.
 The App is made by GitHub's manifest flow: the job serves a page on the controller's loopback, the owner's browser posts
 it to GitHub, and GitHub's redirect brings a code back to the page, which the job converts for the App's ID and key and
 puts in the key holder alone. A redirect of another state is never converted, a refused code keeps nothing, and a run
-with an App kept makes none.
+with an App kept makes none unless it is asked to replace it, when it puts the new App's key and ID over the kept ones.
 
 GitHub is tests/molecule/fake_github_api.py with --app and --manifest, answering as GitHub did in X15; the owner's
 browser is stood in by the test over HTTP; the machine is F30's stand-in (tests/unit/aw_machine.py), reached through
@@ -774,6 +774,63 @@ async def test_the_owner_s_browser_makes_the_app_and_a_mint_works_after_it_with_
     assert fake.reached(_held(alpha)) == ["alpha"]
 
 
+async def _replacing(folder: Path, keys: Keys) -> tuple[int, str, BaseException | None]:
+    """A run asked to replace, its job's folders in folder and its key holder keys, through to GitHub's redirect with
+    a code: the status and page the browser is answered, and how the run failed, None where it succeeded."""
+
+    async def settings(ctx: main.Context) -> Mapping[str, object]:
+        return {}
+
+    folder.mkdir(exist_ok=True)
+    async with _context(folder, keys, replace=True) as ctx:
+        work = github_manifest.Make(settings=settings, client=Converting(PEM), port=0, wait=30)
+        run = asyncio.ensure_future(work(ctx))
+        action, said = _form((await asyncio.to_thread(_get, await asyncio.to_thread(_waiting, folder)))[2])
+        state = urllib.parse.parse_qs(urllib.parse.urlsplit(action).query)["state"][0]
+        status, _, page = await asyncio.to_thread(_get, f"{said['redirect_url']}?code=c0de4&state={state}")
+        try:
+            await run
+        except github.Failed as failed:
+            return status, html.unescape(page), failed
+    return status, html.unescape(page), None
+
+
+@pytest.mark.anyio
+async def test_a_run_asked_to_replace_puts_a_new_app_over_the_kept_one_and_says_what_is_left_where_a_put_fails(
+    tmp_path: Path,
+) -> None:
+    """A run asked to replace serves its page with an App kept, and GitHub's redirect puts the new App's key, then its
+    ID, over the kept ones on the make's grant. Where the ID's put is refused after the key's, it says the new key is
+    left beside the kept ID, so no mint works until a run replaces it again, or, with no App kept, that the key is
+    never read without an ID; where the key's is refused, it says to make it again with replace."""
+    kept = {store.GITHUB_APP_ID: "987654321", store.GITHUB_APP_KEY: "the kept App's key"}
+    keys = Keys(kept, names.MAKE_GITHUB_APP)
+    status, _, failed = await _replacing(tmp_path / "replaced", keys)
+    assert (status, failed) == (303, None)
+    assert keys.kept == {store.GITHUB_APP_KEY: PEM, store.GITHUB_APP_ID: APP}
+    assert keys.asked == [
+        ("secret.get", store.GITHUB_APP_ID),
+        ("secret.put", store.GITHUB_APP_KEY),
+        ("secret.put", store.GITHUB_APP_ID),
+    ]
+    beside = Keys(kept, names.MAKE_GITHUB_APP, refused=frozenset({store.GITHUB_APP_ID}))
+    unkept = Keys({}, names.MAKE_GITHUB_APP, refused=frozenset({store.GITHUB_APP_ID}))
+    keyless = Keys(kept, names.MAKE_GITHUB_APP, refused=frozenset({store.GITHUB_APP_KEY}))
+    runs = {"beside": beside, "unkept": unkept, "keyless": keyless}
+    said = {name: await _replacing(tmp_path / name, each) for name, each in runs.items()}
+    assert all(status == 502 and str(failed) in page for status, page, failed in said.values()), said
+    assert "put in the key holder over the kept App's, but its ID was not kept" in str(said["beside"][2])
+    assert str(said["beside"][2]).endswith("then make it again with replace")
+    assert "the key left is never read without an ID" in str(said["unkept"][2])
+    assert "over the kept App's" not in str(said["unkept"][2])
+    assert str(said["keyless"][2]).endswith(
+        "its key was not kept on the controller: delete it at https://github.com/settings/apps/agent-warehouse-x,"
+        " then make it again with replace"
+    )
+    assert (beside.kept, unkept.kept) == ({**kept, store.GITHUB_APP_KEY: PEM}, {store.GITHUB_APP_KEY: PEM})
+    assert keyless.kept == kept
+
+
 def _refused_browser(tmp_path: Path) -> tuple[tuple[int, str], tuple[int, str]]:
     """A redirect to the page with another state, then one with the page's state and a code GitHub does not hold: what
     the page answers each."""
@@ -881,7 +938,7 @@ def _request(given: bytes) -> tuple[str, str] | None:
 
 def test_the_make_s_kind_grant_lock_and_what_it_reads_and_answers() -> None:
     """The job's table holds the kind; its grant gets the App's ID and puts it and the key, never gets the key or signs;
-    its lock is the App's own, held by no mint; it takes no arguments and refuses before anything is read until the
+    its lock is the App's own, held by no mint; it takes replace alone and refuses before anything is read until the
     fleet's settings reach a job. GitHub's web address follows its API's; the manifest is X15's; a conversion's answer
     is an App only with an ID, a slug and an RSA key, its rule the key holder's, and an owner's login only GitHub's;
     the page reads one HTTP/1 request with its headers bounded. The conversion and its two puts end within a stop's
@@ -897,9 +954,11 @@ def test_the_make_s_kind_grant_lock_and_what_it_reads_and_answers() -> None:
     assert github_manifest.grant(names.MINT_GITHUB, {"machine": "m"}) is None
     assert github_manifest.PLAN.locks({}) == {github_manifest.LOCK: jobs.Mode.EXCLUSIVE}
     assert github_manifest.LOCK not in {github.LOCK, github_app.lock("m"), jobs.machine("m")}
-    github_manifest.asked({})
-    with pytest.raises(github.Failed, match="takes no arguments"):
-        github_manifest.asked({"port": 1})
+    asked = [github_manifest.asked(given) for given in ({}, {"replace": False}, {"replace": True})]
+    assert asked == [False, False, True]
+    for wrong in ({"port": 1}, {"replace": "yes"}, {"replace": 1}, {"replace": True, "port": 1}):
+        with pytest.raises(github.Failed, match="takes replace alone, true or false"):
+            github_manifest.asked(wrong)
     with pytest.raises(github.Failed, match="do not reach a job yet"):
         asyncio.run(github_manifest.unsettled(None))  # type: ignore[arg-type]
     for api_url, expected in WEBSITES:
@@ -1042,7 +1101,7 @@ async def test_a_run_with_an_app_kept_a_port_taken_no_redirect_and_a_stop_each_e
         assert keys.asked == [] and "https://127.0.0.1:1" in str(bad.value)
         with pytest.raises(github.Failed, match="kept on the controller already") as kept:
             await github_manifest.Make(settings=settings, client=stub, port=0)(ctx)
-    assert "github_app_id and github_app_key, through the service's secret.put" in str(kept.value)
+    assert f"replaced by this run asked to replace one ({names.MAKE_GITHUB_APP} with replace)" in str(kept.value)
     assert keys.asked == [("secret.get", store.GITHUB_APP_ID)] and keys.kept == {store.GITHUB_APP_ID: APP}
     empty = Keys({}, names.MAKE_GITHUB_APP)
     with socket.socket() as taken:

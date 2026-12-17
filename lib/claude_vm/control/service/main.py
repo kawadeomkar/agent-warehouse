@@ -400,7 +400,7 @@ def parts(
         _forgetting(status_read.operation(made, read.fresh), made, listed, watching),
         made.operation(names.RENEW_GITHUB, None, github.PLAN, renew),
         made.operation(names.MINT_GITHUB, None, github_app.PLAN, mint),
-        made.operation(names.MAKE_GITHUB_APP, None, github_manifest.PLAN),
+        made.operation(names.MAKE_GITHUB_APP, None, github_manifest.PLAN, {github_manifest.REPLACE: api.Own("flag")}),
         made.operation(names.CHECK_API_KEY, None, apikey.PLAN),
         *(
             made.operation(kind, None, images.plan(kind, read.seeded), images.ARGUMENTS[kind])
@@ -435,7 +435,7 @@ def parts(
         listing.operation(opened, folder),
         *lists.operations(keys.held, read.hosts),
         *settings.operations(opened, approving),
-        credentials.operation(approving),
+        credentials.operation(approving, keys.approved),
         *kinds,
         *approving.operations(made),
         *ceremonies.operations(),
@@ -462,6 +462,7 @@ def parts(
         hosts=read.hosts,
         held=keys.held,
         joins=acting,
+        ready=credentials.ready(approving),
     )
     parted = (served, admitted, page, held, approving, listed, read, writer, waiting, watching)
     return Parts(opened, trail, keys, made, scheduler, record, *parted)
