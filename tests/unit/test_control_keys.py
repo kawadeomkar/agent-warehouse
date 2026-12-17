@@ -706,6 +706,9 @@ async def test_root_s_keys_make_makes_the_fleet_key_and_the_probe_key_once_and_o
     holder = Holder({}, folder)
     assert _code(await _call(holder, ROOT, "keys.make")) == "store.none"
     await _ok(holder, ROOT, "slot.add", slot="passphrase", secret=PASSPHRASE)
+    assert _code(await _call(Holder({}, folder), ROOT, "keys.make")) == "store.sealed"
+    unmade = store.Store.load(folder)
+    assert unmade is not None and unmade.names() == {}
     first = await _ok(holder, ROOT, "keys.make")
     assert first["made"] == [store.FLEET_KEY, store.PROBE_KEY]
     public = first["public"]

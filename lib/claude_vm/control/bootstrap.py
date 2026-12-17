@@ -113,9 +113,6 @@ HANDOVER_LOST: Final = (
     "error: the control VM's hand-over did not answer ({why}): what was made stays, and control run again goes on"
 )
 HANDOVER_REFUSED: Final = "error: the control VM's hand-over stopped: {said} What was made stays"
-AUDIT: Final = "audit"
-AUDITOR: Final = "PVEAuditor"
-AUDIT_NOTE: Final = "agent-warehouse: the control VM's status reads, read-only (control)"
 UNTOKENED: Final = (
     "error: control hands the host {host}'s token to the control VM, and the vault holds none for it: {vault} puts it;"
     " nothing was made"
@@ -704,7 +701,7 @@ def argv(
 
 
 def answered(out: bytes) -> dict[str, Any] | None:
-    """The updater's answer, the last line of out, where it is one: ok, said, and on ok the release and its count."""
+    """A step's answer on the control VM, the last line of out, where it is one: ok and said."""
     lines = out.decode(errors="replace").strip().splitlines()
     try:
         found = json.loads(lines[-1]) if lines else None
@@ -920,11 +917,7 @@ def control(run: Any, **values: object) -> int:
         def say(text: str) -> None:
             loop.call_soon_threadsafe(report.say, ctx, None, MATTER, text, "")
 
-        async def stored(way: routes.Way, secrets: dict[str, str]) -> str | None:
-            typed = await _passphrase(ctx)
-            if isinstance(typed, str):
-                said.append(typed)
-                return None
+        async def stored(way: routes.Way, typed: Hidden, secrets: dict[str, str]) -> str:
             request = {"passphrase": typed.reveal(), "machine": plan.tpm, "secrets": secrets}
             say("Making the key holder's store on the control VM, and giving it the host's two tokens.")
             answer = await handed(ctx.job, folder, plan, handover.STORE, request, way, program)
@@ -995,10 +988,13 @@ def control(run: Any, **values: object) -> int:
                 say=say,
                 waits=waits,
             )
-            say(f"Making the status reads' read-only token {place.fields.token_user}!{AUDIT}, as the administrator.")
-            audited = await asyncio.to_thread(
-                outside.audit_token, login.admin, place.fields.token_user, AUDIT, AUDIT_NOTE, AUDITOR
-            )
+            typed = await _passphrase(ctx)
+            if isinstance(typed, str):
+                said.append(typed)
+                return EXITS["refused"]
+            said_token = f"{place.fields.token_user}!{outside.AUDIT}"
+            say(f"Making the status reads' read-only token {said_token}, as the administrator.")
+            audited = await asyncio.to_thread(outside.audit_token, login.admin, place.fields.token_user)
         except Refused as refusal:
             said.append(str(refusal))
             return EXITS["failed"]
@@ -1023,9 +1019,7 @@ def control(run: Any, **values: object) -> int:
                 entry("token", host=place.host): token.reveal(),
                 f"{store_names.AUDIT_TOKEN}@{place.host}": audited.reveal(),
             }
-            kept_said = await stored(way, secrets)
-            if kept_said is None:
-                return EXITS["refused"]
+            kept_said = await stored(way, typed, secrets)
             joined_said = await joined(way)
             if joined_said is None:
                 return EXITS["refused"]

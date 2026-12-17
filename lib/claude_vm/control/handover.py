@@ -7,7 +7,9 @@ from __future__ import annotations
 
 import json
 import sys
+import time
 from collections.abc import Callable, Mapping, Sequence
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Final
 
 from claude_vm.control import names
@@ -23,6 +25,10 @@ STEPS: Final = (STORE, TAILNET)
 REQUEST_MOST: Final = 65_536
 TAILSCALE: Final = ("tailscale",)
 RUNNING: Final = "Running"
+UNSETTLED: Final = ("NoState", "Starting")
+KEYLESS: Final = ("NeedsLogin", "NoState")
+SETTLE_MOST: Final = 30.0
+PAUSE: Final = 1.0
 HTTPS: Final = 443
 JOIN_MOST: Final = 120.0
 CALL_MOST: Final = 30.0
@@ -38,6 +44,18 @@ UNTAGGED: Final = (
     " tagged and pre-authorised (the guide, A control VM), and run control again with it."
 )
 UNSERVED: Final = "Tailscale Serve did not take the page's socket: {why}"
+HELD: Final = "The control VM's Tailscale is {state}, so no key was asked: {way}"
+HELD_WAYS: Final = MappingProxyType(
+    {
+        "Stopped": "it has a login and is stopped; start it there (tailscale up), and run control again.",
+        "NeedsMachineAuth": "its device waits to be approved in the tailnet's admin console; approve it, and run"
+        " control again.",
+        "NeedsLogin": "it has a node key, a login that ended; a key is never given to a node with a login, so log it"
+        " out there (tailscale logout), and run control again.",
+    }
+)
+UNJOINED: Final = "tailscale up ended, and the control VM's tailnet state is {state}."
+UNHELD_WAY: Final = "the hand-over joins only a node with no login; see to it there, and run control again."
 
 type Ask = Callable[[str, Mapping[str, str]], object]
 type Run = Callable[..., subprocess.CompletedProcess[bytes]]
@@ -122,22 +140,27 @@ def _asked(ask: Ask, method: str, params: Mapping[str, str]) -> Any:
 def joined(
     request: Mapping[str, Any], tailscale: Sequence[str] = TAILSCALE, run: Run | None = None
 ) -> dict[str, object]:
-    """Step 6's tailnet: joined with the single-use key given on tailscale's standard input where it is not, as a tagged
-    node or logged out again; Serve to the page's socket where https and it has none. The answer: whether it is joined,
-    its name, stable node ID and addresses, and whether Serve is on; not joined, with no key given, asks for one."""
+    """Step 6's tailnet, its state settled first: joined with the single-use key on tailscale's standard input from a
+    state with no login alone, as a tagged node or logged out again, any other state not running refused (HELD); Serve
+    to the page's socket where https and it has none. The answer: joined, its name, stable node ID and addresses, and
+    whether Serve is on; or, with no key given and none held, not joined, which asks for one."""
     import subprocess
 
     run = run or subprocess.run
     key, hostname, https = _tailnet_request(request)
-    found = _status(tailscale, run)
-    if found.get("BackendState") != RUNNING:
+    found = _settled(tailscale, run)
+    if _state(found) != RUNNING:
+        if not _keyless(found):
+            raise Unhanded(_held(found))
         if key is None:
             return {"ok": True, "joined": False, "said": "The control VM is not on the tailnet yet."}
         words = [*tailscale, "up", "--auth-key=file:/dev/stdin", f"--hostname={hostname}"]
         _ran(run, words, key.encode(), JOIN_MOST, "tailscale up")
-        found = _status(tailscale, run)
-        if found.get("BackendState") != RUNNING:
-            raise Unhanded(f"tailscale up ended, and the control VM's tailnet state is {found.get('BackendState')}.")
+        found = _settled(tailscale, run)
+        if _keyless(found):
+            raise Unhanded(UNJOINED.format(state=_state(found)))
+        if _state(found) != RUNNING:
+            raise Unhanded(_held(found))
     node = _node(found)
     if not node["tags"]:
         _ran(run, [*tailscale, "logout"], b"", CALL_MOST, "tailscale logout")
@@ -151,6 +174,28 @@ def joined(
             raise Unhanded(UNSERVED.format(why=f"serve status names no {node['name']}:{HTTPS}."))
     said = f"The control VM is on the tailnet as {node['name']}" + (", the page served there." if served else ".")
     return {"ok": True, "joined": True, "served": served, "said": said, **node}
+
+
+def _state(found: Mapping[str, Any]) -> str:
+    return str(found.get("BackendState") or "NoState")
+
+
+def _keyless(found: Mapping[str, Any]) -> bool:
+    return _state(found) in KEYLESS and found.get("HaveNodeKey") is not True
+
+
+def _held(found: Mapping[str, Any]) -> str:
+    return HELD.format(state=_state(found), way=HELD_WAYS.get(_state(found), UNHELD_WAY))
+
+
+def _settled(tailscale: Sequence[str], run: Run) -> dict[str, Any]:
+    """tailscale status read until it is neither NoState nor Starting, PAUSE apart, for SETTLE_MOST at most."""
+    until = time.monotonic() + SETTLE_MOST
+    found = _status(tailscale, run)
+    while _state(found) in UNSETTLED and time.monotonic() < until:
+        time.sleep(PAUSE)
+        found = _status(tailscale, run)
+    return found
 
 
 def _tailnet_request(request: Mapping[str, Any]) -> tuple[str | None, str, bool]:
