@@ -1199,6 +1199,30 @@ or computes anything the check reads (`tests/unit/test_control_delete_screens.py
 said as given already, ended or never made (404), a fault of the service's as 503. The page draws no Refuse: an approval
 ends unsigned at its expiry.
 
+A new VM and the runs, `/new`, `/runs` and `/runs/<id>`, are `page/runs.py` over three templates and one script,
+`static/runs.js`, each served to a session's caller alone and acting as that caller through `Api.dispatch`, so the page
+adds no method of its own. The form is written by hand and held before the fact by the `deploy` operation itself, asked
+with `validate_only` as each field changes: a value off its pattern is said under its field in the pattern's own words, a
+host the fleet has not under the host, a lock another job holds above the form, and Create waits while any is said; the
+command the form makes is shown as the printer writes it, with Copy. Create asks `deploy` with the form's own
+`request_id`, so a second tap is the same job, and `then: signin` while its box is ticked (the default); its answer is a
+303 to the run's screen. `/runs` lists what `logs` answers, newest first, and a run's screen is one job the caller may
+follow, its link a whole `run_path(id)`, the environment's second maker of a path, which holds the ID to a job's
+pattern. The script draws the run from its stream through `textContent` alone: the steps `run.declared` lists, each
+marked as its `stage` events say, the line now running and the last lines of its output. It counts the named heartbeat
+(`hb`, every 15 s) and opens the stream again from its own cursor after 35 s without an event or a beat, as the page
+comes back to the front (`visibilitychange`, `pageshow`) and after an error, so a phone that slept takes up where it
+left, none lost or doubled. Cancel is drawn only while the job is admitted or running. The same screen reads, from
+`/runs/<id>/signins`, the sign-in attempts the create started or the job acted on, the newest of each machine, so the
+create, the sign-in card and its paste field are one screen with no further tap: three taps, New VM, Create and the
+sign-in's link, reach claude.ai. The link is drawn only where it is the page claude printed and opens in a new tab, the
+run's screen staying where it was; beside the paste field the card says to paste the code within
+`claude_signin_code_seconds` of Claude showing it (120 by default, at most 300: Claude took a code at 119 s and refused
+one at 308 s), and the attempt's own `expires_at` stays how long the link works. A paste is held to the code's form,
+`<code>#<state>`, in the script and again by `signin.complete`, before anything reaches claude, which ends an attempt at
+the first code it refuses; a refused code leaves the attempt `failed` with claude's own words and Start a new sign-in
+offered (`tests/unit/test_control_runs.py`).
+
 The updater is `lib/claude_vm/control/updater/updater.py`, root's one program the service may ask: systemd hands it each
 connection to the updater's socket (`names.UPDATER_SOCKET`), and it answers only a peer the kernel says runs as the
 service's account (`SO_PEERCRED`). From that connection it reads one JSON line, a request of five (`update` to a release

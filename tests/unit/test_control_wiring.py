@@ -154,6 +154,9 @@ class Fleet:
     async def agents_cap(self) -> int:
         return 5
 
+    async def code_seconds(self) -> int:
+        return 120
+
     async def minted(self) -> Sequence[str] | None:
         return self.minting
 
@@ -459,7 +462,7 @@ async def test_the_service_runs_a_job_of_each_kind_to_its_end_each_granted_and_r
         )
         asked = (
             (signins.START, {signins.MACHINE: "alpha", jobs.REQUEST_ID: "r-start"}),
-            (signins.COMPLETE, {signins.CODE: "a-code", jobs.REQUEST_ID: "r-complete"}),
+            (signins.COMPLETE, {signins.CODE: "a-code#a-state", jobs.REQUEST_ID: "r-complete"}),
             *((names.READ_STATUS, {jobs.REQUEST_ID: f"r-read-{each}"}) for each in range(3)),
             (names.RENEW_GITHUB, {"signin": True, jobs.REQUEST_ID: "r-renew"}),
             (names.MINT_GITHUB, {"machine": IDENTITY, jobs.REQUEST_ID: "r-mint"}),

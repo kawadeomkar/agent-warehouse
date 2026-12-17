@@ -313,6 +313,7 @@ PLACED = {
     "run_detached_limit": ("int", "global", "fleet", 120, ()),
     "machine_claims": ("str", "global", "fleet", "inform", ("inform", "refuse")),
     "agents_vm_cap": ("int", "global", "fleet", 5, ()),
+    "claude_signin_code_seconds": ("int", "global", "fleet", 120, ()),
     "proxmox_audit_scope": ("str", "host", "host", "node", ("node", "pool")),
     "proxmox_template_route": ("str", "host", "host", "ssh", ("ssh", "api")),
     "proxmox_template_file_storage": ("str", "host", "host", "", ()),
@@ -429,6 +430,11 @@ def test_five_rows_are_held_to_more_than_their_type_by_one_rule_each() -> None:
         "run_detached_limit": 0,
         "agents_vm_cap": 0,
         "github_projects_clone_jobs": 1,
+        "claude_signin_code_seconds": 1,
+    }
+    # And the most: how soon the sign-in card says to paste Claude's code, which Claude took at 119 s, not at 308 s.
+    assert {each.name: each.most for each in registry.rows() if each.most is not None} == {
+        "claude_signin_code_seconds": 300
     }
     assert registry.row("run_lock").choices == locks.POLICIES
 

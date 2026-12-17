@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block shape %}main{% endblock %}
+{% block main %}
+<p class="small"><a href="/">Fleet</a></p>
+<header class="ph"><h1>New VM</h1></header>
+{% for said in form.said %}<p class="warnline bad" role="alert">{{ said }}</p>{% endfor %}
+<form class="card" id="new" method="post" action="/new" novalidate>
+  <input type="hidden" name="request_id" value="{{ form.request }}">
+  <label class="field"><span>Name</span><input type="text" name="name" value="{{ form.values.name }}" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off" inputmode="text"{% if "name" in form.refused %} class="bad" aria-invalid="true"{% endif %}><small data-for="name"{% if "name" in form.refused %} class="err"{% endif %}>{{ form.refused.get("name", form.hints.name) }}</small></label>
+  {% if form.hosts %}<label class="field"><span>Host</span><select name="host">{% for host in form.hosts %}<option value="{{ host }}"{% if host == form.values.host %} selected{% endif %}>{{ host }}</option>{% endfor %}</select><small data-for="host"{% if "host" in form.refused %} class="err"{% endif %}>{{ form.refused.get("host", form.hints.host) }}</small></label>
+  {% else %}<label class="field"><span>Host</span><input type="text" name="host" value="{{ form.values.host }}" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off"{% if "host" in form.refused %} class="bad" aria-invalid="true"{% endif %}><small data-for="host"{% if "host" in form.refused %} class="err"{% endif %}>{{ form.refused.get("host", form.hints.host) }}</small></label>{% endif %}
+  <details class="more"{% if form.opened %} open{% endif %}><summary><b>Size, repositories and options</b></summary>
+    <div class="morebody">
+      <div class="grid3">
+        {% for name, label, mode in (("cores", "Cores", "numeric"), ("memory", "Memory", "text"), ("disk", "Disk", "text")) %}<label class="field"><span>{{ label }}</span><input type="text" name="{{ name }}" value="{{ form.values[name] }}" inputmode="{{ mode }}" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off"{% if name in form.refused %} class="bad" aria-invalid="true"{% endif %}><small data-for="{{ name }}"{% if name in form.refused %} class="err"{% endif %}>{{ form.refused.get(name, form.hints[name]) }}</small></label>{% endfor %}
+      </div>
+      <label class="field"><span>Repositories</span><input type="text" name="repos" value="{{ form.values.repos }}" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off"{% if "repos" in form.refused %} class="bad" aria-invalid="true"{% endif %}><small data-for="repos"{% if "repos" in form.refused %} class="err"{% endif %}>{{ form.refused.get("repos", form.hints.repos) }}</small></label>
+      <label class="ck"><input type="checkbox" name="signin" value="on"{% if form.signin %} checked{% endif %}>Sign in to Claude when it is ready</label>
+    </div>
+  </details>
+  <div class="act">
+    <button class="btn primary" type="submit" id="create"{% if form.refused %} disabled{% endif %}>Create</button>
+    <div class="cline"><code id="line">{{ form.line }}</code><button class="copy" type="button" id="copyline" data-copy="{{ form.line }}">Copy</button></div>
+  </div>
+  <p class="small muted" id="said" role="alert" hidden></p>
+</form>
+<script type="module" src="/static/runs.js"></script>
+{% endblock %}

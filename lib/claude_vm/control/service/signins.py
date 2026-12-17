@@ -67,6 +67,7 @@ SAID_MOST: Final = 1000
 LASTS_MOST: Final = 86_400
 WAIT: Final = 10.0
 _ATTEMPT: Final = re.compile(r"[0-9a-f]{32}")
+CODE_FORM: Final = re.compile(r"[!-\"$-~]{1,2047}#[!-\"$-~]{1,2047}")
 _INVOCATION: Final = re.compile(r"(?:[0-9a-f]{32})?")
 _UNIT: Final = re.compile(r"[A-Za-z0-9@_.:-]{0,255}")
 _PAGE: Final = re.compile(PAGE_PATTERN)
@@ -241,7 +242,7 @@ class Signins:
         """The start, a machine's name; and the complete, an attempt's ID and its code; each with a request_id."""
         request = api.Own("value", api._ID.fullmatch, True)
         machine = api.Own("value", functools.partial(patterns.full, "vm_name"), True)
-        attempt, code = api.Own("value", _ATTEMPT.fullmatch, True), api.Own("value", KINDS["word"].allows, True)
+        attempt, code = api.Own("value", _ATTEMPT.fullmatch, True), api.Own("value", coded, True)
         start = api.Operation(START, None, self._start, STARTS, {MACHINE: machine, jobs.REQUEST_ID: request})
         own = {ATTEMPT: attempt, CODE: code, jobs.REQUEST_ID: request}
         return start, api.Operation(COMPLETE, None, self._complete, COMPLETES, own)
@@ -298,6 +299,15 @@ class Signins:
         found = await self.store.read(functools.partial(_attempt, attempt))
         return None if found is None else found.shown(self.clock())
 
+    async def of_job(self, job: str) -> list[dict[str, object]]:
+        """The attempts job acted on, or its create started (then: signin), each the newest attempt of its machine begun
+        since, as every device shows it (Attempt.shown), in the order they began."""
+        return [
+            found.shown(self.clock())
+            for found in await self.store.read(functools.partial(_of_job, job))
+            if found is not None
+        ]
+
     async def recover(self) -> None:
         """Each attempt the service's last run left starting or completing watched again from its job's first event."""
         for attempt, job in await self.store.read(_unsettled):
@@ -350,7 +360,7 @@ class Signins:
             found = await self.machines("login", {"names": list(named)})
             for index, machine in enumerate(found):
                 with contextlib.suppress(api.Refused):
-                    await self.start(machine.name, machine.identity, f"{SIGNIN}:{job}:{index}", caller)
+                    await self.start(machine.name, machine.identity, f"{chain(job)}{index}", caller)
         except Exception as error:
             self._said(job, error)
 
@@ -469,6 +479,38 @@ class Signins:
         if self.fault is not None:
             with contextlib.suppress(Exception):
                 self.fault(attempt, error)
+
+
+def coded(value: str) -> bool:
+    """Whether value has the form of the code claude.ai shows, `<code>#<state>`, and is one word: a paste of anything
+    else is refused before it reaches claude, which ends an attempt at the first code it refuses."""
+    return KINDS["word"].allows(value) and CODE_FORM.fullmatch(value) is not None
+
+
+def chain(job: str) -> str:
+    """The start of each request_id job's create gives the attempts it starts (then: signin)."""
+    return f"{SIGNIN}:{job}:"
+
+
+def _of_job(job: str, connection: sqlite3.Connection) -> list[Attempt | None]:
+    rows = connection.execute(
+        "SELECT arguments FROM jobs WHERE (id = ? AND kind IN (?, ?)) OR (kind = ? AND substr(request_id, 1, ?) = ?) "
+        "ORDER BY created_at, rowid",
+        (job, START, COMPLETE, START, len(chain(job)), chain(job)),
+    ).fetchall()
+    attempts: list[str] = []
+    for (given,) in rows:
+        said = json.loads(given)
+        attempt = said.get(ATTEMPT) if isinstance(said, dict) else None
+        if isinstance(attempt, str) and attempt not in attempts:
+            attempts.append(attempt)
+    newest = (
+        "SELECT later.id FROM signins AS first JOIN signins AS later ON later.identity = first.identity "
+        "AND (later.created_at, later.rowid) >= (first.created_at, first.rowid) WHERE first.id = ? "
+        "ORDER BY later.created_at DESC, later.rowid DESC LIMIT 1"
+    )
+    shown = [row[0] for attempt in attempts if (row := connection.execute(newest, (attempt,)).fetchone())]
+    return [_attempt(attempt, connection) for attempt in dict.fromkeys(shown)]
 
 
 async def _then(handler: api.Handler, unnamed: str, arguments: Mapping[str, object], caller: api.Caller) -> object:
