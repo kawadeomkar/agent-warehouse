@@ -560,8 +560,8 @@ memory, X17's trial size of 2 cores and 4 GiB, where it has fewer); its disk `pr
 (Proxmox's refusal, a read out of time and a connection refused or reset are "not yet", a VM not running is not
 waited on); and only then is its
 ed25519 host key read through the agent (`/etc/ssh/ssh_host_ed25519_key.pub`) and pinned in the state folder's
-`known_hosts` by its address, another key there
-refused. The administrator's credential - the password, the one-time code, the ticket and its CSRF value - is held in
+`known_hosts` by its address, another key filed for that address refused (the file's line for the address alone is
+read, review 552's L6: step 7 files the controller's own line beside it). The administrator's credential - the password, the one-time code, the ticket and its CSRF value - is held in
 memory for the run alone: nothing written to the control VM's configuration, which cloud-init hands it, nor to the state
 folder holds it (`tests/unit/test_control_bootstrap.py`); the login is closed once the VM is made. Then step 4 installs
 the release this program runs (its `release.json` and `release_signers`; a checkout, which has none, and a release of
@@ -614,8 +614,25 @@ given one (tailscale#19501). The key is sent to `tailscale up --auth-key=file:/d
 line, written or kept, and no Tailscale API credential asked for; after `up` the state is settled again, and one not
 `Running` is refused saying the key was given; a node joined with no tag is logged out again and refused; then Serve to the page's socket where `serve status` names none. Each step reads what is there before it acts, so a
 stop at either is finished by running again (`tests/unit/test_control_handover.py`,
-`tests/unit/test_control_bootstrap.py`). The rest of the hand-over (the first computer's row and enrolment, the second
-approver, the record naming the controller, the bootstrap key taken off) is not built yet, and the run says so.
+`tests/unit/test_control_bootstrap.py`).
+
+Step 7, `computer` (card L18f), enrols this computer as the controller's client, and from it on the bootstrap's `ssh`
+goes over the tailnet: to the first IPv4 address step 6 answers, the host key still checked as pinned by the LAN
+address, with no configuration of the person's read. First this computer's client folder is made whole in the state
+folder's `controller/`, each file where it is not there and kept across runs (control/client/state.py's form): the
+device key `key`, ed25519, made in process; `controller.json`, naming the controller's ID (`fleet/record.py`'s
+`new_id`, made once), its tailnet name, and this computer's device (its host name's first label in lowercase letters
+and digits, or `computer`); and the host key filed in `known_hosts` under that ID too, which is what the client's
+transport checks (`HostKeyAlias`, review 582's item 5). Then the step runs as root with the address its connection
+came from (`handover.PEER`, `SSH_CONNECTION`'s first word, which sshd sets and the computer cannot): `tailscale whois`
+names the node, a person's alone (a tagged node, or an address that is no node, is refused), and root's `device.first`
+on the API's socket writes the computer's row with its key, fingerprint and node and the bridge's key file from the
+store (review 553's M1: `enrol.link` writes a keyless device and `device.add` needs an approver, so neither can).
+`device.first` is root's alone (admission's `ROLES`), refused once a passkey signs (`first.signed`), changes nothing
+where the same row is there, and refuses another key, name or node; a key file not written is said with the row kept,
+and a run again writes it. The rest of the hand-over (the first passkey's link and the second approver, the recovery
+key, the bootstrap key taken off and `names.HANDED`, the record naming the controller) is not built yet, and the run
+says so.
 `--retire` is card L25's.
 
 A job runs in a unit of its own: `lib/claude_vm/control/job/units.py` holds the job socket, which the service's account

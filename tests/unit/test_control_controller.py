@@ -22,6 +22,7 @@ from pathlib import Path
 import pytest
 from test_control_approvals import NOW, RP, Soft, _put
 
+from claude_vm.control import names
 from claude_vm.control.names import Role
 from claude_vm.control.service import admission, api, approvals, audit, controller, jobs, keyfiles, passkeys, store
 from claude_vm.control.updater import updater
@@ -84,7 +85,7 @@ async def _machines(verb: str, arguments: Mapping[str, object]) -> list[approval
 
 
 @contextlib.asynccontextmanager
-async def _acts(tmp_path: Path, fails: str = "") -> AsyncIterator[Acts]:
+async def _acts(tmp_path: Path, fails: str = "", signed: bool = True) -> AsyncIterator[Acts]:
     folder = tmp_path / "state"
     (folder / "jobs").mkdir(parents=True)
     clock = [NOW]
@@ -143,8 +144,9 @@ async def _acts(tmp_path: Path, fails: str = "") -> AsyncIterator[Acts]:
             )
             stand_in = made.act(REVOKE, approvals.Act(_free, revoking), {"device": api.Own("value", None, True)}, {})
             served = api.Api("3.1.0", (*made.operations(work), *acting.operations(), stand_in))
-            registration, options = await made.enrol("laptop1")
-            await made.enrolled(registration, Soft().registered(options))
+            if signed:
+                registration, options = await made.enrol("laptop1")
+                await made.enrolled(registration, Soft().registered(options))
             try:
                 yield Acts(opened, served, made, clock, asked, answers, sent, pushed, faults, revoked)
             finally:
@@ -454,6 +456,52 @@ async def test_an_agent_s_device_is_given_every_change_at_its_enrolment_behind_a
     assert changed["result"] == {"approval": setting, "device": other["device"], "approve": approvals.EVERY}
     assert _code(refused) == controller.NO_AGENT and kept == [(approvals.DESTRUCTIVE,)]
     assert _code(unset) == controller.NO_AGENT and still == [(approvals.EVERY,)]
+
+
+ROOT = api.Caller(frozenset({controller.FIRST}), 0, Role.ROOT)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("fails", ["", "write"])
+async def test_root_writes_the_first_computer_s_row_with_its_key_and_node_once_and_none_once_a_passkey_signs(
+    tmp_path: Path, fails: str
+) -> None:
+    """Review 553's M1 (card L18f): device.first writes the first computer's row - its key, fingerprint and tailnet
+    node - and its key line; the same again changes nothing; another key, name or node is refused; a key line not
+    written is said with the row kept; once a passkey signs, nothing is written."""
+    async with _acts(tmp_path, fails, signed=False) as acts:
+        first = await acts.ask(controller.FIRST, ROOT, name="laptop", node="nLAPTOP", key=KEY)
+        again = await acts.ask(controller.FIRST, ROOT, name="laptop", node="nLAPTOP", key=KEY)
+        refused = [
+            _code(await acts.ask(controller.FIRST, ROOT, name=name, node=node, key=key))
+            for name, node, key in (
+                ("laptop", "nLAPTOP", OTHER),
+                ("laptop", "nOTHER", KEY),
+                ("desk", "nOTHER", KEY),
+                ("desk", "nLAPTOP", OTHER),
+                ("desk", "nOTHER", "ssh-ed25519 AAAA"),
+            )
+        ]
+        rows = await acts.rows("SELECT name, kind, public_key, fingerprint, node FROM devices WHERE node IS NOT NULL")
+        await acts.store.write(lambda connection: connection.execute("DELETE FROM devices WHERE name = 'laptop'"))
+        registration, options = await acts.approving.enrol("laptop1")
+        await acts.approving.enrolled(registration, Soft().registered(options))
+        late = _code(await acts.ask(controller.FIRST, ROOT, name="laptop", node="nLAPTOP", key=KEY))
+        audited = await acts.rows(
+            "SELECT operation, outcome, subject, detail FROM audit WHERE operation = ?", controller.FIRST
+        )
+    assert rows == [("laptop", "computer", KEY, keyfiles.fingerprint(KEY), "nLAPTOP")]
+    taken, node, key = controller.FIRST_TAKEN, controller.FIRST_NODE, controller.FIRST_KEY
+    assert refused == [taken, taken, key, node, key]
+    assert late == controller.SIGNED and audited == [(controller.FIRST, "admitted", "device:laptop", "nLAPTOP")]
+    if fails:
+        assert _code(first) == _code(again) == controller.FIRST_UNWRITTEN and acts.sent == []
+        return
+    shown = {"device": "laptop", "kind": "computer", "node": "nLAPTOP", "fingerprint": keyfiles.fingerprint(KEY)}
+    assert first["result"] == again["result"] == {**shown, "pushed": True}
+    assert [line for line in acts.sent[-1][names.AUTHORIZED_KEYS] if line.endswith(KEY)] == [
+        keyfiles.bridge_line("laptop", KEY)
+    ]
 
 
 def test_the_acts_are_a_computer_s_through_the_bridge_the_page_s_but_the_update_and_no_agent_s_or_editor_s() -> None:

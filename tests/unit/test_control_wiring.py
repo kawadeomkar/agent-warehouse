@@ -106,6 +106,7 @@ OPERATIONS = sorted(
         controller.ADD,
         controller.ENROL,
         controller.SET,
+        controller.FIRST,
         controls.DEVICES,
         controls.TRAIL,
         controls.RUNNING,

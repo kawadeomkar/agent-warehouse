@@ -1,7 +1,8 @@
-"""control's bootstrap at a computer (cards L18, L18b; docs/architecture/engine/11-control.md §16.11): the plan and the
-yes; as the administrator, the control VM cloned outside the fleet's pool, configured, started, its host key pinned;
-then, over the bootstrap account's SSH, this program's release installed there by the updater's road. Each step reads
-what is there before it acts, so a run that stopped is run again; the administrator's credential never leaves memory."""
+"""control's bootstrap at a computer (cards L18 to L18f; docs/architecture/engine/11-control.md §16.11): the plan and
+the yes; as the administrator, the control VM cloned outside the fleet's pool, configured, started, its host key pinned;
+over the bootstrap account's SSH, this program's release installed there, its store and the tailnet, then this computer
+enrolled as its client over the tailnet. Each step reads what is there before it acts, so a run that stopped is run
+again; the administrator's credential never leaves memory."""
 
 from __future__ import annotations
 
@@ -76,8 +77,11 @@ UNDER_WAY: Final = (
 GONE: Final = "error: the run stopped: what was made stays, and control run again goes on"
 HANDED: Final = (
     "The control VM {name} (VMID {vmid}) runs at {address}, its host key pinned in {folder}. {installed} {stored}"
-    " {joined} The rest of the hand-over (this computer and the phone enrolled, the second approver, the bootstrap key"
-    " taken off) is not built yet; once it is, control goes on from all of this: {line}"
+    " {joined} {enrolled} The rest of the hand-over (the passkeys and the second approver, the bootstrap key taken off,"
+    " the fleet's record naming the controller) is not built yet; once it is, control goes on from all of this: {line}"
+)
+UNCLIENTED: Final = (
+    "error: {folder} is no whole client's folder ({why}): what was made stays, and control run again goes on"
 )
 SSH: Final = "ssh"
 PORT: Final = 22
@@ -425,9 +429,17 @@ def wanted(plan: Plan, config: Mapping[str, Any], public: str) -> dict[str, str]
     return changes
 
 
+def _filed(folder: Path) -> list[str]:
+    try:
+        return (folder / state.KNOWN_HOSTS).read_text(encoding="utf-8").splitlines()
+    except FileNotFoundError:
+        return []
+
+
 def pinned(folder: Path, ip: str, said: str) -> str:
-    """The host key said, an ed25519 key line, filed for ip in folder's known_hosts; Refused where it is no such line,
-    or another key is filed there already."""
+    """The host key said, an ed25519 key line, filed for ip in folder's known_hosts, whose line for ip alone is read
+    (review 552's L6: the controller's own line beside it); Refused where it is no such line, or another key is filed
+    for ip already."""
     from .. import store as atomic
     from ..guest import keys
 
@@ -435,20 +447,121 @@ def pinned(folder: Path, ip: str, said: str) -> str:
     key = keys.parsed(" ".join(words[:2])) if len(words) >= 2 and "\n" not in said.strip() else None
     if key is None or key.type != "ssh-ed25519":
         raise Refused(f"error: the control VM's agent read no ed25519 host key at {HOST_KEY}: nothing was pinned")
-    entry = f"{ip} {key.type} {key.data}\n"
+    entry = f"{ip} {key.type} {key.data}"
     filed = folder / state.KNOWN_HOSTS
-    try:
-        held = filed.read_text(encoding="utf-8")
-    except FileNotFoundError:
-        held = None
-    if held is not None and held != entry:
+    held = _filed(folder)
+    own = [row for row in held if row.split(" ", 1)[0] == ip]
+    if own and own != [entry]:
         raise Refused(
             f"error: the control VM's host key, {key.fingerprint}, is not the one {filed} pins: nothing was changed."
             " Remove that file only where the control VM was made again"
         )
-    if held is None:
-        atomic.replace(filed, entry, 0o600)
+    if not own:
+        atomic.replace(filed, "".join(f"{row}\n" for row in [*held, entry]), 0o600)
     return key.fingerprint
+
+
+def named(folder: Path, ip: str, controller: str) -> None:
+    """folder's known_hosts with the control VM's host key, the one pinned for ip, filed under the controller's ID too,
+    as the client's transport checks it (HostKeyAlias); Refused where none is pinned for ip."""
+    from .. import store as atomic
+
+    held = _filed(folder)
+    own = [row.split(" ", 1)[1] for row in held if row.split(" ", 1)[0] == ip and " " in row]
+    if len(own) != 1:
+        raise Refused(f"error: {folder / state.KNOWN_HOSTS} pins no one host key for {ip}: run control again")
+    kept = [row for row in held if row.split(" ", 1)[0] != controller]
+    if kept != held or f"{controller} {own[0]}" not in held:
+        atomic.replace(
+            folder / state.KNOWN_HOSTS, "".join(f"{row}\n" for row in [*kept, f"{controller} {own[0]}"]), 0o600
+        )
+
+
+def device_name(hostname: str | None = None) -> str:
+    """This computer's device name: its host name's first label in lowercase letters and digits, 40 at most, or
+    "computer" where none is left."""
+    import socket
+    import string
+
+    label = (socket.gethostname() if hostname is None else hostname).split(".")[0].lower()
+    return "".join(ch for ch in label if ch in string.ascii_lowercase + string.digits)[:40] or "computer"
+
+
+def client_key(folder: Path) -> str:
+    """This computer's device key's public half, its type and base64: the private half in folder's KEY, an ed25519 key
+    made there at 0600 where none is; Refused where the file there is no such key."""
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import ed25519
+
+    from .. import store as atomic
+
+    path = folder / state.KEY
+    try:
+        key = serialization.load_ssh_private_key(path.read_bytes(), None)
+    except FileNotFoundError:
+        key = ed25519.Ed25519PrivateKey.generate()
+        kept = key.private_bytes(
+            serialization.Encoding.PEM, serialization.PrivateFormat.OpenSSH, serialization.NoEncryption()
+        )
+        atomic.replace(path, kept.decode("ascii"), 0o600)
+    except (ValueError, TypeError, OSError):
+        key = None
+    if not isinstance(key, ed25519.Ed25519PrivateKey):
+        raise Refused(f"error: {path} holds no ed25519 key of this computer's: remove it, and run control again")
+    said = key.public_key().public_bytes(serialization.Encoding.OpenSSH, serialization.PublicFormat.OpenSSH)
+    return said.decode("ascii")
+
+
+def client_kept(folder: Path) -> tuple[str, str] | None:
+    """The controller's ID and this computer's device name its controller.json keeps, where it is one of the client's
+    form (state.py's); None where there is none."""
+    from ..schema import patterns
+    from .client.control import NAME
+
+    try:
+        said = json.loads((folder / state.FILE).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError):
+        said = None
+    if not (isinstance(said, dict) and set(said) == state.FIELDS and said["format"] == state.FORMAT):
+        raise Refused(f"error: {folder / state.FILE} is no client's record: remove it, and run control again")
+    controller, device = said["controller"], said["device"]
+    if not (isinstance(controller, str) and patterns.full("fleet_id", controller)):
+        raise Refused(f"error: {folder / state.FILE} names no controller's ID: remove it, and run control again")
+    if not (isinstance(device, str) and NAME.fullmatch(device)):
+        raise Refused(f"error: {folder / state.FILE} names no device: remove it, and run control again")
+    return controller, device
+
+
+def client_written(folder: Path, controller: str, address: str, device: str) -> None:
+    """folder's controller.json, in the form the client reads (state.py's), naming controller at address and this
+    computer's device, 0600."""
+    from .. import store as atomic
+
+    said = {"format": state.FORMAT, "controller": controller, "address": address, "device": device}
+    atomic.replace(folder / state.FILE, json.dumps(said, indent=2) + "\n", 0o600)
+
+
+def reached_at(answer: Mapping[str, Any]) -> tuple[str, str]:
+    """The tailnet's answer's (handover.joined's) first IPv4 address, which the bootstrap's SSH dials from here on, and
+    the name controller.json keeps: its DNS name where it is a host's name, else that address; Refused where it names
+    no IPv4 address."""
+    from ..schema import patterns
+
+    addresses = answer.get("addresses")
+    found = [each for each in addresses if isinstance(each, str) and _ipv4(each)] if isinstance(addresses, list) else []
+    if not found:
+        raise Refused("error: the control VM's tailnet answer named no IPv4 address: what was made stays")
+    name = answer.get("name")
+    return found[0], name if isinstance(name, str) and patterns.full("address", name) else found[0]
+
+
+def _ipv4(text: str) -> bool:
+    try:
+        return ipaddress.ip_address(text).version == 4
+    except ValueError:
+        return False
 
 
 @dataclass(frozen=True)
@@ -721,11 +834,17 @@ def payload(plan: Plan, root: Path) -> bytes:
 
 
 def argv(
-    folder: Path, ip: str, way: routes.Way | None = None, ssh: str = SSH, remote: Sequence[str] | None = None
+    folder: Path,
+    ip: str,
+    way: routes.Way | None = None,
+    ssh: str = SSH,
+    remote: Sequence[str] | str | None = None,
+    at: str | None = None,
 ) -> list[str]:
-    """ssh to the bootstrap account at ip and PORT that runs remote as root, STUB by default: the bootstrap key alone,
-    the host key pinned in folder's known_hosts by ip, nothing forwarded and no master, then way's words (routes.way);
-    no configuration read but where way is a jump of the person's own, which theirs resolves."""
+    """ssh to the bootstrap account at ip and PORT, or at the address at, that runs remote as root (its words, or a line
+    as it is), STUB by default: the bootstrap key alone, the host key pinned in folder's known_hosts by ip, nothing
+    forwarded and no master, then way's words (routes.way); no configuration read but where way is a jump of the
+    person's own, which theirs resolves."""
     import shlex
 
     from ..checks import vm_ssh_word
@@ -756,8 +875,9 @@ def argv(
     options = [word for name, value in pairs.items() for word in ("-o", f"{name}={value}")]
     taken = way or routes.Way(())
     unread = [] if taken.own else ["-F", "none"]
-    place = ["-p", str(PORT), f"{names.BOOTSTRAP}@{ip}"]
-    return [ssh, *unread, "-T", *options, *taken.words, *place, shlex.join(remote or [*SUDO, STUB])]
+    place = ["-p", str(PORT), f"{names.BOOTSTRAP}@{at or ip}"]
+    words = remote if isinstance(remote, str) else shlex.join(remote or [*SUDO, STUB])
+    return [ssh, *unread, "-T", *options, *taken.words, *place, words]
 
 
 def answered(out: bytes) -> dict[str, Any] | None:
@@ -830,13 +950,19 @@ async def handed(
     way: routes.Way | None = None,
     ssh: str = SSH,
     most: float = HANDOVER_MOST,
+    at: str | None = None,
 ) -> dict[str, Any]:
     """One step of the hand-over (handover.py) run as root on the control VM by the release current names, over the
-    bootstrap account's SSH by way, request on its standard input alone: its answer; Refused, saying what was made
-    stays, where it refused or did not answer in most."""
-    remote = [*HANDOVER, step]
+    bootstrap account's SSH by way, or at the tailnet's address at, request on its standard input alone: its answer;
+    Refused, saying what was made stays, where it refused or did not answer in most. The computer's step is given the
+    address its connection came from (handover.PEER)."""
+    import shlex
+
+    from . import handover
+
+    remote = shlex.join([*HANDOVER, step]) + (f" {handover.PEER}" if step == handover.COMPUTER else "")
     given = json.dumps(request).encode()
-    found = await _sent(job, argv(folder, plan.ip, way, ssh, remote), given, most, HANDOVER_LOST)
+    found = await _sent(job, argv(folder, plan.ip, way, ssh, remote, at), given, most, HANDOVER_LOST)
     if not found["ok"]:
         raise Refused(HANDOVER_REFUSED.format(said=one_line(found["said"], 600)))
     return found
@@ -914,8 +1040,8 @@ def control(run: Any, **values: object) -> int:
     """control's handler (words.py's row) at a computer whose fleet names no controller: the plan from the current
     host's settings, then, under the fleet's lock, the administrator's login, the privileges checked, the base template
     judged by the template stage, the yes asked at the terminal, the template built where the stage builds it, the
-    control VM made and this program's release installed there (§16.11); the controller's later words refused
-    (client/control.py's computer). The exit status."""
+    control VM made, this program's release installed there, the hand-over's store and tailnet, and this computer
+    enrolled (§16.11); the controller's later words refused (client/control.py's computer). The exit status."""
     import sys
 
     from .. import runs
@@ -991,7 +1117,7 @@ def control(run: Any, **values: object) -> int:
             answer = await handed(ctx.job, folder, plan, handover.STORE, request, way, program)
             return one_line(str(answer["said"]), 300)
 
-        async def joined(way: routes.Way) -> str | None:
+        async def joined(way: routes.Way) -> dict[str, Any] | None:
             if await ask.ask(ctx, HTTPS_ASKED.format(name=plan.name), "no", ("yes", "no")) != "yes":
                 said.append(UNSERVED)
                 return None
@@ -1005,7 +1131,25 @@ def control(run: Any, **values: object) -> int:
                     return None
                 say(f"Joining the control VM to the tailnet as {plan.name}, and serving its page there.")
                 answer = await handed(ctx.job, folder, plan, handover.TAILNET, {**request, "key": plain}, way, program)
-            return one_line(str(answer["said"]), 300)
+            return answer
+
+        async def enrolled(answer: Mapping[str, Any]) -> str:
+            from ..fleet.record import new_id
+
+            dialled, address = reached_at(answer)
+            kept = await asyncio.to_thread(client_kept, folder)
+            controller, device = kept if kept is not None else (new_id(), device_name())
+            public = await asyncio.to_thread(client_key, folder)
+            await asyncio.to_thread(client_written, folder, controller, address, device)
+            await asyncio.to_thread(named, folder, plan.ip, controller)
+            try:
+                state.read(folder, controller)
+            except state.Unenrolled as unenrolled:
+                raise Refused(UNCLIENTED.format(folder=folder, why=str(unenrolled))) from None
+            say(f"Enrolling this computer as the controller's device {device}, over the tailnet from its own node.")
+            request = {"device": device, "key": public}
+            found = await handed(ctx.job, folder, plan, handover.COMPUTER, request, None, program, at=dialled)
+            return one_line(str(found["said"]), 300)
 
         def stage_refused(refusal: template.Refused) -> str:
             why = one_line(str(refusal), None).removeprefix("error: ")
@@ -1129,9 +1273,11 @@ def control(run: Any, **values: object) -> int:
                 f"{store_names.AUDIT_TOKEN}@{place.host}": audited.reveal(),
             }
             kept_said = await stored(way, typed, secrets)
-            joined_said = await joined(way)
-            if joined_said is None:
+            tailnet = await joined(way)
+            if tailnet is None:
                 return EXITS["refused"]
+            joined_said = one_line(str(tailnet["said"]), 300)
+            enrolled_said = await enrolled(tailnet)
         except Refused as refusal:
             said.append(str(refusal))
             return EXITS["failed"]
@@ -1139,7 +1285,13 @@ def control(run: Any, **values: object) -> int:
             said.append(UNREACHED.format(why=one_line(f"{error.filename or folder}: {error.strerror or error}", 300)))
             return EXITS["failed"]
         filled: dict[str, object] = {"name": plan.name, "vmid": done.vmid, "address": plan.ip, "folder": folder}
-        filled |= {"installed": put, "stored": kept_said, "joined": joined_said, "line": again}
+        filled |= {
+            "installed": put,
+            "stored": kept_said,
+            "joined": joined_said,
+            "enrolled": enrolled_said,
+            "line": again,
+        }
         said.append(printer.said(HANDED, filled))
         return EXITS["done"]
 
