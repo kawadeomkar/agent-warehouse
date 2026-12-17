@@ -11,8 +11,6 @@ Nothing here reads or writes anything.
 
 from __future__ import annotations
 
-import base64
-import binascii
 import json
 import os
 import re
@@ -417,17 +415,24 @@ def ssh_found(
     if "keys" in user:
         found["keys"] = _part(user, "keys", keys_found, unread) or {"unread": unread.pop("keys")}
     if "adopted" in user:
-        found["unfinished"] = unfinished(user["adopted"], str(settings.get("fleet_id") or ""))
+        found["marker"] = held(user["adopted"], str(settings.get("fleet_id") or ""))
+        found["unfinished"] = found["marker"] == {"state": marker.THIS, "unfinished": True}
     return found
 
 
-def unfinished(encoded: object, fleet: str) -> bool:
-    """Whether the marker the probe read of a listed machine (its bytes in base64) is fleet's and names no first whole
-    configure (guest/marker.py's unfinished): false for none, and for anything it cannot be read as."""
-    if not isinstance(encoded, str) or not fleet:
-        return False
-    try:
-        data = base64.b64decode(encoded.encode("ascii"), validate=True)
-    except (UnicodeEncodeError, binascii.Error):
-        return False
-    return marker.unfinished(fleet, marker.parse(data))
+def held(answer: object, fleet: str) -> dict[str, object] | None:
+    """What the probe's read of a listed machine's marker (status_probe.py's adopted) says for the fleet fleet, by
+    guest/marker.py's read_line and state: its state, and the values a person is shown (§16.4: the reason, IDs held
+    to their pattern, never a byte of it); for this fleet's, whether it is unfinished. None for no fleet, or an answer
+    of no such shape."""
+    read = marker.read_line(answer)
+    if not fleet or isinstance(read, marker.NotReached):
+        return None
+    state = marker.state(fleet, read)
+    if isinstance(read, marker.Unreadable):
+        return {"state": state, "reason": read.reason}
+    if state == marker.THIS:
+        return {"state": state, "unfinished": marker.unfinished(fleet, read)}
+    if isinstance(read, marker.Fields):
+        return {"state": state, "fleet": read.fleet, "controller": read.controller}
+    return {"state": state}

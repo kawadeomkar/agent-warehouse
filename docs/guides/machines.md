@@ -174,8 +174,11 @@ A fleet with a Proxmox host and machines takes each by name:
 
 - `aw deploy` and `aw deploy --only configure` with no names reach the VMs alone, and `aw login` with none reports
   the VMs': name each machine (`aw deploy pi build-box --only configure`), or a VM and a machine in one run.
-- `aw status` reads every machine `machines.yml` lists beside the VMs, as its own account, and says whether each is
-  adopted.
+- `aw status` reads every machine `machines.yml` lists beside the VMs, as its own account, and says on each machine
+  what its marker says wherever a run would refuse it, with the deploy that takes it: not adopted, a thing to do
+  (`aw deploy pi` at a terminal, or `aw deploy pi --adopt`); another fleet's, one that names a control VM, one that
+  cannot be read, with why, or something standing in its way, each a problem, so the report ends 1; and an adoption
+  whose first whole configure has not succeeded yet.
 - A machine takes no `--host`, `--cores`, `--memory`, `--disk`, `--start` or `--repos`, and `aw destroy` refuses it.
 - A machine is reached at its own address, never through the Proxmox host, and runs with no Proxmox call.
 

@@ -69,11 +69,11 @@ class Question(enum.StrEnum):
 
 
 class State(enum.StrEnum):
-    ABSENT = "absent"
-    THIS = "this-fleet"
-    OTHER = "other-fleet"
-    CONTROLLER = "controller"
-    UNREADABLE = "unreadable"
+    ABSENT = marker.ABSENT
+    THIS = marker.THIS
+    OTHER = marker.OTHER
+    CONTROLLER = marker.CONTROLLER
+    UNREADABLE = marker.UNREADABLE
 
 
 @dataclasses.dataclass(frozen=True)
@@ -176,9 +176,7 @@ def state_of(fleet: str, read: marker.Absent | marker.Fields | marker.Unreadable
         raise ValueError("a marker's fields are IDs held to their pattern")
     if read.controller != marker.NONE and not patterns.full("fleet_id", read.controller):
         raise ValueError("a marker's fields are IDs held to their pattern")
-    if read.controller != marker.NONE:
-        return State.CONTROLLER
-    return State.THIS if read.fleet == fleet else State.OTHER
+    return State(marker.state(fleet, read))
 
 
 def _values(fleet: str, read: object, machine: str) -> dict[str, object]:

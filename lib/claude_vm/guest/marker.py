@@ -1,8 +1,8 @@
 """A machine's adoption marker: its three lines, and the fourth once its first whole configure succeeded (`render`,
-`parse`, `unfinished`), read, written and removed by the helper's verbs marker-read, marker-write and marker-remove
-through guest/remote.py's helper alone, and its base read by base-read (docs/architecture/engine/10-guest.md §16.10).
-A read is Absent, Fields, Unreadable or NotReached; a change Done, Refused, SudoRefused or NotReached: an ID held to
-its pattern, a fixed word, sudo's words, remote.py's sentence, or ssh's or the machine's words in one line."""
+`parse`, `unfinished`), its state for a fleet (`state`), read, written and removed by the helper's verbs through
+guest/remote.py's helper alone, its base read by base-read (docs/architecture/engine/10-guest.md §16.10). A read is
+Absent, Fields, Unreadable or NotReached; a change Done, Refused, SudoRefused or NotReached: an ID held to its
+pattern, a fixed word, sudo's words, remote.py's sentence, or ssh's or the machine's words in one line."""
 
 from __future__ import annotations
 
@@ -62,6 +62,9 @@ BASE = "base-read"
 FAMILIES = frozenset({"debian", "ubuntu"})
 MACHINES = frozenset({"x86_64", "aarch64"})
 _WORD = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
+# §16.4
+ABSENT, THIS, OTHER, CONTROLLER, UNREADABLE = "absent", "this-fleet", "other-fleet", "controller", "unreadable"
+STATES = (ABSENT, THIS, OTHER, CONTROLLER, UNREADABLE)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -201,6 +204,17 @@ def unfinished(fleet: str, read: Read) -> bool:
     return isinstance(read, Fields) and read.fleet == fleet and read.controller == NONE and read.configured is None
 
 
+def state(fleet: str, read: Absent | Fields | Unreadable) -> str:
+    """Which of STATES read is in for the fleet fleet: a well-formed marker's by its controller, then its fleet."""
+    if isinstance(read, Absent):
+        return ABSENT
+    if isinstance(read, Unreadable):
+        return UNREADABLE
+    if read.controller != NONE:
+        return CONTROLLER
+    return THIS if read.fleet == fleet else OTHER
+
+
 def _one(outcome: remote.Outcome) -> tuple[int, dict[str, object]] | NotReached:
     """The verb's status and its one line, a JSON object; NotReached for every other outcome."""
     if isinstance(outcome, remote.NotAnswered):
@@ -222,6 +236,14 @@ def read_outcome(outcome: remote.Outcome) -> Read:
         return one
     status, line = one
     if status != 0:
+        return NotReached(BAD_ANSWER)
+    return read_line(line)
+
+
+def read_line(line: object) -> Read:
+    """What marker-read's one line (or status's probe's answer, status_probe.py's adopted) says of the marker, held to
+    its fixed words and parse; NotReached(BAD_ANSWER) for a line of no such shape."""
+    if not isinstance(line, dict):
         return NotReached(BAD_ANSWER)
     if line == {"state": "absent"}:
         return Absent()

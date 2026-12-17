@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import errno
 import hashlib
 import json
 import os
@@ -45,6 +46,15 @@ UNLISTED_MOST = 64
 # §16.10
 MARKER_MOST = 4096
 MARKER_READING = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_NOCTTY | os.O_CLOEXEC
+MARKER_OWNER = 0
+MARKER_KINDS = {
+    stat.S_IFLNK: "link",
+    stat.S_IFIFO: "fifo",
+    stat.S_IFDIR: "directory",
+    stat.S_IFCHR: "char-device",
+    stat.S_IFBLK: "block-device",
+    stat.S_IFSOCK: "socket",
+}
 SAID_MOST = 512
 INST = re.compile(r"^Inst (\S+) .*\(([^)]*)\)")
 # §7.7
@@ -109,24 +119,60 @@ def _file(path: str) -> str | None:
         return None
 
 
-def adopted(path: str) -> str | None:
-    """The adoption marker at path in base64, opened as J5's read opens it (no link at its name, never waiting, a
-    regular file by fstat) and read to MARKER_MOST + 1 bytes; None for anything else, or past MARKER_MOST."""
+def _unadopted(reason: str) -> dict[str, str]:
+    return {"state": "unreadable", "reason": reason}
+
+
+def _marker_refusal(found: os.stat_result) -> str | None:
+    """Why what stat found at the marker's name is no marker to read, in J5's words; None for a regular file of
+    MARKER_OWNER's that it alone may write, at most MARKER_MOST bytes."""
+    if not stat.S_ISREG(found.st_mode):
+        return MARKER_KINDS.get(stat.S_IFMT(found.st_mode), "not-a-regular-file")
+    if found.st_uid != MARKER_OWNER or found.st_mode & 0o022:
+        return "not-root-only"
+    return "too-big" if found.st_size > MARKER_MOST else None
+
+
+def adopted(path: str) -> dict[str, str]:
+    """J5's read of the adoption marker at path, as the account, in its answer's words (guest/helper/marker.py's read):
+    absent; unreadable and why; or present, its bytes in base64. The name alone is looked at with lstat, then opened
+    only as a regular file (MARKER_READING) and confirmed the same by fstat."""
+    try:
+        seen = os.lstat(path)
+    except FileNotFoundError:
+        return {"state": "absent"}
+    except NotADirectoryError:
+        return _unadopted("not-a-regular-file")
+    except PermissionError:
+        return _unadopted("permission")
+    except OSError:
+        return _unadopted("io-error")
+    if why := _marker_refusal(seen):
+        return _unadopted(why)
     try:
         descriptor = os.open(path, MARKER_READING)
-    except OSError:
-        return None
+    except PermissionError:
+        return _unadopted("permission")
+    except (FileNotFoundError, NotADirectoryError):
+        return _unadopted("changed")
+    except OSError as error:
+        return _unadopted("changed" if error.errno in (errno.ELOOP, errno.ENXIO) else "io-error")
     try:
-        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
-            return None
+        now = os.fstat(descriptor)
+        if (now.st_dev, now.st_ino) != (seen.st_dev, seen.st_ino):
+            return _unadopted("changed")
+        if why := _marker_refusal(now):
+            return _unadopted(why)
         data = b""
         while len(data) <= MARKER_MOST and (more := os.read(descriptor, MARKER_MOST + 1 - len(data))):
             data += more
     except OSError:
-        return None
+        return _unadopted("io-error")
     finally:
         os.close(descriptor)
-    return base64.b64encode(data).decode("ascii") if len(data) <= MARKER_MOST else None
+    if len(data) > MARKER_MOST:
+        return _unadopted("too-big")
+    return {"state": "present", "data": base64.b64encode(data).decode("ascii")}
 
 
 def _exists(path: str) -> bool:

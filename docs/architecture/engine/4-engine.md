@@ -833,7 +833,10 @@ record, and nothing read from a machine is written into `fleet.json` or decides 
 fleet's ID in full, the marker's values only as `Fields` holds them (IDs that matched `fleet_id`), an unreadable
 marker's reason from the reader's fixed words, never a byte of the marker; each refusal ends in its way out, a command
 the printer writes (`aw deploy <machine>`) to run at a terminal and the answer to give there. `status_line` is what
-`status` says of a marker that is not this fleet's: the refusal's sentence up to that way out. `run_exit` gives a run's
+`init --check`, a take's question and `release` say of a marker that is not this fleet's: the refusal's sentence up to
+that way out. Which state a marker is in is `guest/marker.py`'s `state`, which `state_of` returns as a `State` once it
+has held the read to its patterns, and which `aw status`, loading no workflow, reads for its own line of each (16.3,
+card J21). `run_exit` gives a run's
 status, `EXITS`' `failed` (2) where a machine failed (`failed=`: not reached, or its change failed after its
 decision); else `machine_refused` (3)
 where its marker refused one; else `left_out` (4) where a run with no names left one with no marker out; else `done`.
@@ -913,11 +916,12 @@ name typed, spaces and tabs alone trimmed around it, or J7's `y`, takes the mach
 again at the answer gives the token the question was asked on (J6a's `adoption.token_of`: the same bytes, or the same
 reason where none were read; reviews 381 and 382); otherwise its line says the marker changed while the question was
 asked, and the machine is decided again on the new read as the run was asked, with no second question. With no terminal
-only `--adopt` adopts or takes, and an agent's run is `agent`. Each decision's sentence is said for its machine first, a
-take's naming what it takes the machine from (the other fleet's ID, the control VM's, or the reader's reason) and by
-what (its name typed, or `--adopt`), a refusal's with its line; then a yes, `--adopt` or a take writes the marker
-`render` makes, the machine's name, the date it is adopted on, this fleet's ID and `controller=none`, by J5's write under sudo with
-the VMs' password; a write that fails is named, the machine said not taken, and skipped. A machine's first configure
+only `--adopt` adopts or takes, and an agent's run is `agent`. A refusal's sentence is said for its machine with its
+line; a yes, `--adopt` or a take writes the marker `render` makes, the machine's name, the date it is adopted on, this
+fleet's ID and `controller=none`, by J5's write under sudo with the VMs' password, and only once that write succeeded is
+its sentence said, naming what it takes the machine from (the other fleet's ID, the control VM's, or the reader's
+reason) and by what (its name typed, or `--adopt`); a write that fails is named, the machine said not taken and never
+said adopted (card J21), and skipped. A machine's first configure
 in this fleet is whole (card J7d, review 526): an adoption or a take beside `--tags` naming fewer than the six parts,
 which only `--adopt` can be since `--tags` makes the run a configure that asks nothing, is refused (3) before its
 write, naming `aw deploy <name> --adopt` and saying that the line leaves out the run's `--set` values

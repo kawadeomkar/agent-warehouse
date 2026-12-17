@@ -641,13 +641,13 @@ def test_at_a_terminal_the_typed_name_alone_takes_each_marker_it_is_asked_for_af
     _marker(machines["gone"]).mkdir(parents=True)
     heard: list[jobs.Event] = []
     job.listen(heard.append)
-    written_after: dict[str, str] = {}
+    written_at: dict[str, int] = {}
     writing = marker.write
 
     names = {runner.listed_identity(name): name for name in machines}
 
     async def watched(job, target, *args, **more):
-        written_after[names[target.identity]] = _reports(heard)[-1]
+        written_at[names[target.identity]] = len(_reports(heard))
         return await writing(job, target, *args, **more)
 
     monkeypatch.setattr(marker, "write", watched)
@@ -728,15 +728,20 @@ def test_at_a_terminal_the_typed_name_alone_takes_each_marker_it_is_asked_for_af
     assert f"fleet {THIRD}" in decisions["swap"].sentence, decisions["swap"].sentence
     assert decisions["vanish"].state is adoption.State.ABSENT, decisions["vanish"].sentence
     assert f"fleet {OTHER}" in decisions["late"].sentence and mine in decisions["late"].sentence
-    assert _marker(machines["gone"]).is_dir() and sorted(written_after) == sorted(taken)
+    assert _marker(machines["gone"]).is_dir() and sorted(written_at) == sorted(taken)
     assert [_writes(machines[name]) > 0 for name in machines] == [name in taken for name in machines]
-    assert written_after == {
+    # Card J21 (X77's g5): each take's sentence is said once its marker's write is done, never before it.
+    sentences = {
         "pi": f"pi: taken from fleet {OTHER}, no controller (its name typed), into this fleet, {mine}.",
         "old": f"old: taken into this fleet, {mine} (its name typed), from a marker that could not be read (content).",
         "held": f"held: taken from fleet {mine}, controller {CONTROLLER} (its name typed), into this fleet, {mine},"
         " controller none.",
         "fresh": f"fresh: adopted into this fleet, {mine}: it carried no marker.",
     }
+    reports = _reports(heard)
+    for name, sentence in sentences.items():
+        at = written_at[name]
+        assert sentence not in reports[:at] and sentence in reports[at:], (name, reports)
     assert decisions["nas"].sentence.endswith("type nas when it asks.") and "A y" not in decisions["nas"].sentence
     assert "A y does not take it: a machine is in one fleet at a time" in decisions["box"].sentence
     gone = decisions["gone"]
@@ -1345,6 +1350,8 @@ def test_with_no_terminal_a_write_that_fails_and_a_machine_not_reached_are_named
     assert ran.returncode == EXITS["failed"], said[-3000:]
     unwritten = "pi: its marker could not be written, so it was not taken into this fleet and nothing was changed"
     assert unwritten in said, said[-3000:]
+    # Card J21 (X77's g5): a write that fails says that alone, never "adopted" above it.
+    assert "pi: adopted into this fleet" not in said, said[-3000:]
     assert "nas: no SSH host key of it is filed here, and this run files none" in said, said[-3000:]
     assert machines["nas"].calls() == [], machines["nas"].calls()
     assert not any(_marker(one).exists() for one in machines.values())

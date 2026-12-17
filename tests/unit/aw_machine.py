@@ -239,7 +239,8 @@ sys.exit(status)
 
 # aw status's probe on a machine: the script on its standard input given to the bootstrap the line carried, argv[2],
 # what it is asked pointed at the machine's directory, argv[1], as test_status_vms.py's _vms points its probe's (its
-# adoption marker under slash/, the folder that stands for its / where the marker's helper reads it), and
+# adoption marker under slash/, the folder that stands for its / where the marker's helper reads it, owned by this
+# account in place of root, as the helper's STAND_IN owner is), and
 # apt's simulation, which would be this computer's, answered with nothing to install, and sshd -T asked of the machine's
 # stand-in sshd in place of this computer's.
 STATUS_PROBE = r"""
@@ -260,7 +261,8 @@ if "adopted" in asked:
     asked["adopted"] = os.path.join(machine, "slash", asked["adopted"].lstrip("/"))
 apt = "_last.apt_key = lambda: 'none'\n_last.upgrades = lambda timeout: {'upgrades': 0, 'security': 0}\n"
 sshd = f"_last.SSHD = {json.dumps(os.path.join(machine, 'bin', 'sshd'))}\n"
-sys.stdin = io.StringIO(f"{program}{apt}{sshd}_last.main(json.loads({json.dumps(json.dumps(asked))}))\n")
+owner = f"_last.MARKER_OWNER = {os.getuid()}\n"
+sys.stdin = io.StringIO(f"{program}{apt}{sshd}{owner}_last.main(json.loads({json.dumps(json.dumps(asked))}))\n")
 exec(bootstrap, {"__name__": "__main__"})
 """
 
