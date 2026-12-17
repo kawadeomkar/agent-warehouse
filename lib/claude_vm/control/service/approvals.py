@@ -98,8 +98,8 @@ _ID: Final = re.compile(r"[0-9a-f]{32}")
 class Reason(enum.StrEnum):
     """Why a request is on the list: a VM destroyed, a change to the whole fleet with no names, a stopped VM started,
     under the GitHub App opt-in a change to the repositories a machine's token reaches, or a push given it; and an act
-    of the service's own (Approvals.act): a device revoked, the controller's update or reboot, a device added, or a
-    setting of LISTED changed."""
+    of the service's own (Approvals.act): a device revoked, the controller's update or reboot, a device added, a
+    setting of LISTED changed, or a fleet secret replaced at the page."""
 
     DESTROY = "destroy"
     FLEET = "fleet"
@@ -110,6 +110,7 @@ class Reason(enum.StrEnum):
     CONTROLLER = "controller"
     ENROL = "enrol"
     SETTING = "setting"
+    SECRET = "secret"
 
 
 class Runs(enum.StrEnum):
@@ -121,7 +122,13 @@ class Runs(enum.StrEnum):
 
 
 RUNS: Final = MappingProxyType(
-    {Reason.DEVICE: Runs.APPROVAL, Reason.CONTROLLER: Runs.ASKER, Reason.ENROL: Runs.ASKER, Reason.SETTING: Runs.ASKER}
+    {
+        Reason.DEVICE: Runs.APPROVAL,
+        Reason.CONTROLLER: Runs.ASKER,
+        Reason.ENROL: Runs.ASKER,
+        Reason.SETTING: Runs.ASKER,
+        Reason.SECRET: Runs.ASKER,
+    }
 )
 
 

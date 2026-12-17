@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import re
 import secrets
+import shlex
 import urllib.parse
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
@@ -70,8 +71,8 @@ Item = Option | Words
 
 @dataclass(frozen=True)
 class Field:
-    """A generated form's field, from one property of its schema: its name, what it is (check, number, list or text),
-    its label and help, and whether the operation needs it."""
+    """A generated form's field, from one property of its schema: its name, what it is (check, list or text), its label
+    and help, and whether the operation needs it."""
 
     name: str
     kind: str
@@ -82,21 +83,26 @@ class Field:
 
 @dataclass(frozen=True)
 class Listed:
-    """An operation as /operations lists it: its method, its verb's sentence, and the form of its command line."""
+    """An operation as /operations lists it: its method, its verb's sentence, the form of its command line, whether
+    that line is whole (so offered with Copy), and whether the approval list may hold it."""
 
     method: str
     about: str
     line: str
+    whole: bool
+    waits: bool
 
 
 @dataclass(frozen=True)
 class Elsewhere:
-    """A verb the page may not ask, as /operations lists it at the computer: its sentence, why, and its line's form."""
+    """A verb the page may not ask, as /operations lists it at the computer: its sentence, why, its line's form, and
+    whether that line is whole."""
 
     verb: str
     about: str
     why: str
     line: str
+    whole: bool
 
 
 def fields(row: Verb) -> dict[str, Item]:
@@ -150,7 +156,7 @@ def generated(made: Mapping[str, object]) -> tuple[Field, ...]:
     needed = {str(name) for name in required} if isinstance(required, list) else set[str]()
     shown = []
     for name, one in properties.items():
-        kind = {"boolean": "check", "integer": "number", "array": "list"}.get(str(one.get("type")), "text")
+        kind = {"boolean": "check", "array": "list"}.get(str(one.get("type")), "text")
         label = name.replace("_", " ").capitalize()
         shown.append(Field(name, kind, label, str(one.get("description") or ""), name in needed))
     return tuple(shown)
@@ -158,7 +164,7 @@ def generated(made: Mapping[str, object]) -> tuple[Field, ...]:
 
 def arguments(made: Mapping[str, object], posted: Mapping[str, str]) -> dict[str, object]:
     """A posted generated form's values as made's properties take them, a field left empty not given: a check given
-    as true, a number as a whole number where it is one, a list one item a line."""
+    as true, a list one item a line, any other its text."""
     properties = cast("Mapping[str, Mapping[str, object]]", made.get("properties") or {})
     given: dict[str, object] = {}
     for name, one in properties.items():
@@ -167,9 +173,6 @@ def arguments(made: Mapping[str, object], posted: Mapping[str, str]) -> dict[str
         if kind == "boolean":
             if text:
                 given[name] = True
-        elif kind == "integer":
-            if text.strip():
-                given[name] = int(text) if text.strip().isdigit() else text
         elif kind == "array":
             items = [line.strip() for line in text.splitlines() if line.strip()]
             if items:
@@ -195,6 +198,21 @@ def line(verb: str, values: Mapping[str, object], held: bool = False) -> str:
         return printer.line(verb, values, refused=not whole, host_flag=flag)
     except ValueError:
         return ""
+
+
+def whole(verb: str, values: Mapping[str, object], shown: str) -> bool:
+    """Whether shown, a line of verb's, parses back to values, every field given and none other: a line to copy."""
+    from claude_vm.cli import parse
+
+    try:
+        read = parse.read(shlex.split(shown)[1:]) if shown else None
+    except (parse.Refused, ValueError, SystemExit):
+        return False
+    return read is not None and read.verb == verb and _given(read.values) == _given(values)
+
+
+def _given(values: Mapping[str, object]) -> dict[str, object]:
+    return {name: value for name, value in values.items() if value not in (None, False, [], (), 0, "")}
 
 
 def _shared(verb: str) -> bool:
@@ -228,12 +246,15 @@ def listed(page: Page, caller: api.Caller) -> tuple[tuple[Listed, ...], tuple[El
     for method, operation in sorted(page.api.operations.items()):
         if operation.verb is None or method not in caller.methods:
             continue
-        here.append(Listed(method, printer.said(VERBS[operation.verb].doc), form_line(operation.verb)))
+        of = operation.verb
+        shown = form_line(of)
+        here.append(Listed(method, printer.said(VERBS[of].doc), shown, whole(of, {}, shown), of in approvals.LIST))
     away = []
     for verb, row in VERBS.items():
         kind = barred(verb)
         if kind is not None:
-            away.append(Elsewhere(verb, printer.said(row.doc), COMPUTER[kind], form_line(verb)))
+            shown = form_line(verb)
+            away.append(Elsewhere(verb, printer.said(row.doc), COMPUTER[kind], shown, whole(verb, {}, shown)))
     return tuple(here), tuple(away)
 
 
@@ -279,10 +300,16 @@ def routes(page: Page, caller_of: Caller, posted: Posted) -> list[Route]:
         return operation
 
     def drawn(
-        request: Request, operation: api.Operation, code: int = 200, said: str = "", answer: str = "", ran: str = ""
+        request: Request,
+        operation: api.Operation,
+        code: int = 200,
+        said: str = "",
+        answer: str = "",
+        values: Mapping[str, object] | None = None,
     ) -> Response:
         verb = str(operation.verb)
         made = schema(verb)
+        ran = "" if values is None else line(verb, values, held=bool(answer))
         return shown(
             request,
             "operation.html",
@@ -294,7 +321,10 @@ def routes(page: Page, caller_of: Caller, posted: Posted) -> list[Route]:
             asks=jobs.REQUEST_ID in operation.own,
             request_id=secrets.token_hex(16),
             line=form_line(verb),
+            whole=whole(verb, {}, form_line(verb)),
+            waits=verb in approvals.LIST,
             ran=ran,
+            ran_whole=values is not None and whole(verb, values, ran),
             said=said,
             answer=answer,
         )
@@ -335,22 +365,43 @@ def routes(page: Page, caller_of: Caller, posted: Posted) -> list[Route]:
             return JSONResponse({"go": go}) if scripted else RedirectResponse(go, 303)
         if isinstance(result, Mapping) or isinstance(result, list):
             text = json.dumps(result, indent=2, sort_keys=True)[:SHOWN_MOST]
+            ran = line(verb, values, held=True)
             if scripted:
-                return JSONResponse({"go": path(operation.method)})
-            return drawn(request, operation, answer=text, ran=line(verb, values, held=True))
+                return JSONResponse({"answer": text, "ran": ran, "whole": whole(verb, values, ran)})
+            return drawn(request, operation, answer=text, values=values)
         data = screens._mapping(error.get("data"))
         approval = data.get(approvals.APPROVAL)
         if data.get("code") == approvals.REQUIRED and isinstance(approval, str) and approvals._ID.fullmatch(approval):
             if scripted:
                 return JSONResponse({"approval": approval, "said": WAITS}, 202)
-            return drawn(request, operation, 202, f"{WAITS} {SCRIPTED}", ran=line(verb, values))
+            return drawn(request, operation, 202, f"{WAITS} {SCRIPTED}", values=values)
         said = UNREAD.format(said=screens._text(error.get("message"), screens.LINE_MOST) or "no answer")
         if scripted:
             return JSONResponse({"said": said}, 422)
-        return drawn(request, operation, 422, said, ran=line(verb, values))
+        return drawn(request, operation, 422, said, values=values)
+
+    async def filled(request: Request) -> Response:
+        caller = await caller_of(request)
+        if caller is None:
+            return refused(401)
+        status = posted(request, FORM)
+        if status is not None:
+            return refused(status)
+        operation = operation_of(request, caller)
+        if operation is None:
+            return PlainTextResponse("Not found.\n", 404)
+        verb = str(operation.verb)
+        made = schema(verb)
+        given = _posted(await request.body(), {**cast("Mapping[str, object]", made["properties"]), "request_id": 0})
+        if given is None:
+            return refused(400)
+        values = arguments(made, given)
+        shown = line(verb, values)
+        return JSONResponse({"line": shown, "whole": whole(verb, values, shown)})
 
     return [
         Route(OPERATIONS, every, methods=["GET"]),
+        Route(f"{OPERATIONS}/{{method}}/line", filled, methods=["POST"]),
         Route(f"{OPERATIONS}/{{method}}", one, methods=["GET"]),
         Route(f"{OPERATIONS}/{{method}}", run, methods=["POST"]),
     ]

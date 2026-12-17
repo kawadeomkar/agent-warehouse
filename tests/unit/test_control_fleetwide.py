@@ -3,9 +3,10 @@
 
 /settings reads and changes the settings the controller keeps through the real settings operations, as the session's
 caller, a listed one waiting for its approval; /hosts draws each host's machines, CPU and memory from the status
-operation's documents, with their age; /credentials says each secret of the vault's list set or not set, never its
-value, and hands a new one to the key holder's put alone; /operations generates a form from each verb's schema and lists
-every verb the page may not ask as its command line. Every field of every verb is written by hand, generated, or left
+operation's documents, with their age; /credentials says each secret of the vault's list set, not set or not known,
+never its value, and hands a new one to the key holder's put alone, once a passkey approved its entry; /operations
+generates a form from each verb's schema, its line drawn as it is filled in, and lists every verb the page may not ask
+as its command line. Every field of every verb is written by hand, generated, or left
 out with a reason, and every line the page offers to copy parses back to the call it stands for. The status, logs and
 deploy operations are stand-ins in their shapes, driven in the test's own process.
 """
@@ -28,7 +29,7 @@ import pytest
 
 from claude_vm.cli import mcp_backend, parse
 from claude_vm.control.keys.service import PUT
-from claude_vm.control.service import admission, api, approvals, audit, store
+from claude_vm.control.service import admission, api, approvals, audit, credentials, store
 from claude_vm.control.service import settings as kept
 from claude_vm.control.service.audit import ADMITTED
 from claude_vm.control.service.holder import Names
@@ -118,6 +119,17 @@ class Shown:
 
     page: page_app.Page
 
+    async def approve(self, approval: str) -> None:
+        query = "UPDATE approvals SET state = 'approved' WHERE id = ?"
+        await self.opened.write(lambda connection: connection.execute(query, (approval,)))
+
+    async def dumped(self) -> str:
+        def every(connection: Any) -> list[object]:
+            tables = [row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")]
+            return [connection.execute(f"SELECT * FROM {table}").fetchall() for table in tables]
+
+        return repr(await self.opened.read(every))
+
     async def get(self, path: str) -> httpx2.Response:
         return await self.client.get(path, headers={**FORWARDED, **self.cookie})
 
@@ -180,6 +192,7 @@ async def _shown(tmp_path: Path, names: Sequence[str] | None = None) -> AsyncIte
                 api.Operation("logs", "logs", stand_in("logs")),
                 api.Operation("deploy", "deploy", stand_in("deploy"), own=request),
                 *kept.operations(opened, listing),
+                credentials.operation(listing),
             ),
         )
         admitted = admission.Admission(served, opened, {}, rewrite, clock=lambda: NOW)
@@ -203,6 +216,8 @@ class _Read(HTMLParser):
         self.codes: list[str] = []
         self.names: set[str] = set()
         self.buttons: set[str] = set()
+        self.requests: list[str] = []
+        self.forms = 0
         self.text: list[str] = []
         self._code = False
 
@@ -212,6 +227,9 @@ class _Read(HTMLParser):
             self.copies.append(str(said["data-copy"]))
         if tag in ("input", "textarea") and said.get("name"):
             self.names.add(str(said["name"]))
+        if said.get("name") == "request_id":
+            self.requests.append(str(said.get("value")))
+        self.forms += tag == "form"
         if tag == "button" and said.get("name") == "do":
             self.buttons.add(str(said.get("value")))
         self._code = tag == "code"
@@ -259,7 +277,9 @@ def test_every_field_of_every_verb_is_written_by_hand_generated_or_left_out_with
 
 
 @pytest.mark.anyio
-async def test_the_forms_hold_each_field_written_by_hand_or_generated_and_no_other(tmp_path: Path) -> None:
+async def test_the_forms_hold_each_field_written_by_hand_or_generated_and_no_other(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     async with _shown(tmp_path) as shown:
         settings_page = _read((await shown.get("/settings")).text)
         assert settings_page.names == {"name", "value", "request_id"} and settings_page.buttons == {"set", "reset"}
@@ -274,6 +294,21 @@ async def test_the_forms_hold_each_field_written_by_hand_or_generated_and_no_oth
             assert operations.form_line(verb) and operations.form_line(verb) in listed
         for method in ("settings.set", "status", "settings", "nothing", "hello"):
             assert (await shown.get(f"/operations/{method}")).status_code == 404
+        _narrowed(shown, monkeypatch, lambda caller: dataclasses.replace(caller, methods=caller.methods - {"logs"}))
+        assert 'href="/operations/logs"' not in (await shown.get("/operations")).text
+        assert (await shown.get("/operations/logs")).status_code == 404
+        assert (await shown.post("/operations/logs", {"job": JOB})).status_code == 404
+
+
+def _narrowed(shown: Shown, monkeypatch: pytest.MonkeyPatch, narrow: Any) -> None:
+    admitted = shown.page.admission
+    page = admitted.page
+
+    async def narrowed(digest: bytes, node: str) -> api.Caller | None:
+        caller = await page(digest, node)
+        return None if caller is None else narrow(caller)
+
+    monkeypatch.setattr(admitted, "page", narrowed)
 
 
 @pytest.mark.anyio
@@ -300,14 +335,28 @@ async def test_a_line_the_page_shows_parses_back_to_the_call_it_stands_for(tmp_p
                 parse.read(shlex.split(form)[1:])
         ran = await shown.post("/operations/logs", {"job": JOB})
         assert ran.status_code == 200 and f"aw logs {JOB}" in _read(ran.text).codes
+        assert f"aw logs {JOB}" in _read(ran.text).copies
         assert _given(f"aw logs {JOB}") == ("logs", {"job": JOB}) and shown.asked[-1] == ("logs", {"job": JOB})
+        read = (await shown.post("/operations/logs", {"job": JOB}, SCRIPTED)).json()
+        assert read["ran"] == f"aw logs {JOB}" and read["whole"] is True and JOB in read["answer"]
+        filled = (await shown.post("/operations/deploy/line", {"names": "alpha\nbeta", "request_id": ""})).json()
+        assert filled == {"line": "aw deploy alpha beta", "whole": True}
+        assert _given(filled["line"]) == ("deploy", {"names": ["alpha", "beta"]})
+        masked = (await shown.post("/operations/deploy/line", {"set": f"github_token={TOKEN_VALUE}"})).json()
+        assert masked["whole"] is False and TOKEN_VALUE not in masked["line"]
+        listed = _read((await shown.get("/operations")).text)
+        assert listed.copies and all(operations.whole(_given(line)[0], {}, line) for line in listed.copies)
 
 
 @pytest.mark.anyio
-async def test_settings_are_read_and_changed_through_the_api_as_the_session_s_caller(tmp_path: Path) -> None:
+async def test_settings_are_read_and_changed_through_the_api_as_the_session_s_caller(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     async with _shown(tmp_path) as shown:
         opened = await shown.get("/settings")
         assert opened.status_code == 200
+        drawn = _read(opened.text)
+        assert len(set(drawn.requests)) == len(drawn.requests) == drawn.forms > 1
         text = _words(opened.text)
         assert "vm_cores default" in text and "agents_vm_cap default · a change waits for your passkey" in text
         answer = await shown.post("/settings", {"name": "vm_cores", "value": "6", "do": "set", "request_id": "c" * 32})
@@ -325,8 +374,19 @@ async def test_settings_are_read_and_changed_through_the_api_as_the_session_s_ca
         assert (await shown.post("/settings", {**secret, "name": "vault_key_file"})).status_code == 400
         assert (await shown.post("/settings", secret, {**FORM, "origin": "https://evil.example"})).status_code == 403
         assert (await shown.client.get("/settings", headers=FORWARDED)).status_code == 303
+        saved = {"name": "vm_cores", "value": "7", "do": "set", "request_id": "9" * 32}
+        assert (await shown.post("/settings", saved, SCRIPTED)).json() == {"go": "/settings#vm_cores"}
         rows = await shown.opened.read(lambda connection: connection.execute("SELECT name FROM settings").fetchall())
         assert rows == [("vm_cores",)]
+        dispatch = shown.page.api.dispatch
+
+        async def unread(request: api.Request, caller: api.Caller) -> dict[str, object]:
+            refused = {"error": shown.page.api.error("internal")}
+            return refused if request.method == kept.SHOWN else await dispatch(request, caller)
+
+        monkeypatch.setattr(shown.page.api, "dispatch", unread)
+        failed = await shown.get("/settings")
+        assert failed.status_code == 503 and "vm_cores" not in _words(failed.text) and not _read(failed.text).forms
 
 
 @pytest.mark.anyio
@@ -343,42 +403,58 @@ async def test_hosts_say_each_host_s_machines_cpu_and_memory_with_the_age_of_the
         assert (await shown.get("/hosts")).status_code == 503
 
 
+OWN_ENTRIES = ("fleet_ssh_key", "probe_key", "github_app_key", "audit_token@pve", "vault_key", "token@pve")
+
+
 @pytest.mark.anyio
 async def test_a_credential_is_said_set_or_not_never_its_value_and_a_new_one_goes_to_the_key_holder_alone(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """A secret is replaced only behind a passkey's approval of its entry: the value is sent once it is approved, at
+    the repeat that spends it, and kept in no table of the service's (review 576's H1)."""
     async with _shown(tmp_path, ["github_token", "token@pve"]) as shown:
         page = await shown.get("/credentials")
         text = _words(page.text)
         assert "github_token word Set" in text and "tailscale_auth_key auth_key Not set" in text
         assert "token pve uuid Set" in text and "token nuc uuid Not set" in text and fleetwide.HOST_TOKEN in text
-        assert _read(page.text).names == {"name", "value"} and 'value="token@pve"' not in page.text
-        given = {"name": "github_token", "value": TOKEN_VALUE}
-        replaced = await shown.post("/credentials", given)
-        assert replaced.status_code == 200 and TOKEN_VALUE not in replaced.text
+        assert _read(page.text).names == {"name", "value", "do", "request_id"} and 'value="token@pve"' not in page.text
+        ask = {"name": "github_token", "value": "", "do": "ask", "request_id": "2" * 32}
+        asked = await shown.post("/credentials", ask, SCRIPTED)
+        assert asked.status_code == 202 and approvals._ID.fullmatch(approval := asked.json()["approval"])
+        given = {**ask, "value": TOKEN_VALUE, "do": "set"}
+        assert (await shown.post("/credentials", {**ask, "value": TOKEN_VALUE})).status_code == 400
+        early = await shown.post("/credentials", given, SCRIPTED)
+        assert early.status_code == 409 and shown.keys.put_ == [] and TOKEN_VALUE not in early.text
+        await shown.approve(approval)
+        replaced = await shown.post("/credentials", given, SCRIPTED)
+        assert replaced.json() == {"go": "/credentials#github_token"}
         assert shown.keys.put_ == [("github_token", TOKEN_VALUE)]
         assert [said[1:] for said in shown.acts] == [(PUT, ADMITTED, "github_token")]
+        assert TOKEN_VALUE not in await shown.dumped() and "github_token" in await shown.dumped()
         assert all(TOKEN_VALUE not in repr(said) for said in shown.acts)
         shown.keys.refuse = "secret.value"
-        refused = await shown.post("/credentials", given)
+        again = {**ask, "request_id": "3" * 32}
+        await shown.approve((await shown.post("/credentials", again, SCRIPTED)).json()["approval"])
+        refused = await shown.post("/credentials", {**again, "value": TOKEN_VALUE, "do": "set"})
         assert refused.status_code == 422 and TOKEN_VALUE not in refused.text
         assert shown.acts[-1][1:] == (PUT, "secret.value", None)
-        assert (await shown.post("/credentials", {"name": "token@pve", "value": "x"})).status_code == 400
-        admitted = shown.page.admission
-        page = admitted.page
-
-        async def as_editor(digest: bytes, node: str) -> api.Caller | None:
-            caller = await page(digest, node)
-            return None if caller is None else dataclasses.replace(caller, device="editor1")
-
-        monkeypatch.setattr(admitted, "page", as_editor)
+        for entry in OWN_ENTRIES:
+            assert (await shown.post("/credentials", {**ask, "name": entry})).status_code == 400, entry
+            assert (await shown.post("/credentials", {**given, "name": entry})).status_code == 400, entry
+        assert len(shown.keys.put_) == 1
+        shown.answers["status"] = api.Refused("internal")
+        unread = await shown.get("/credentials")
+        assert unread.status_code == 503 and "The hosts were not read" in _words(unread.text)
+        assert "github_token word Set" in _words(unread.text)
+        _narrowed(shown, monkeypatch, lambda caller: dataclasses.replace(caller, device="editor1"))
         editor = await shown.get("/credentials")
-        assert editor.status_code == 200 and "name" not in _read(editor.text).names
+        assert "value" not in _read(editor.text).names
         assert (await shown.post("/credentials", given)).status_code == 403
-        assert shown.keys.put_ == [("github_token", TOKEN_VALUE)]
+        assert len(shown.keys.put_) == 1
     (tmp_path / "unsaid").mkdir()
     async with _shown(tmp_path / "unsaid") as shown:
-        assert fleetwide.STORE_UNREAD in _words((await shown.get("/credentials")).text)
+        silent = _words((await shown.get("/credentials")).text)
+        assert fleetwide.STORE_UNREAD in silent and "github_token word Not known" in silent
 
 
 @pytest.mark.anyio
@@ -387,7 +463,8 @@ async def test_a_generated_form_is_posted_through_the_api_a_job_goes_to_its_run_
 ) -> None:
     async with _shown(tmp_path) as shown:
         listed = _words((await shown.get("/operations")).text)
-        assert "deploy" in listed and "logs" in listed and "settings.set" in listed
+        assert "deploy may wait for your passkey" in listed and "logs" in listed and "settings.set" in listed
+        assert "logs may wait" not in listed
         shown.answers["deploy"] = {"id": JOB}
         started = await shown.post("/operations/deploy", {"names": "alpha\nbeta", "cores": "4", "request_id": "f" * 32})
         assert started.status_code == 303 and started.headers["location"] == f"/runs/{JOB}"

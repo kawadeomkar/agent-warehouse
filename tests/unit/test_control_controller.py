@@ -403,6 +403,7 @@ async def test_an_act_s_reason_says_its_road_and_each_road_refuses_the_other_s(t
     asker, approval = approvals.Runs.ASKER, approvals.Runs.APPROVAL
     reason = approvals.Reason
     runs = {reason.DEVICE: approval, reason.CONTROLLER: asker, reason.ENROL: asker, reason.SETTING: asker}
+    runs |= {reason.SECRET: asker}
     assert approvals.RUNS == runs
 
 

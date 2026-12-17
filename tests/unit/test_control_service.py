@@ -329,7 +329,7 @@ async def test_one_function_makes_and_joins_the_service_s_parts_on_one_store_and
             await trail.aclose()
     kinds = ["approval.approve", "approval.get", "approval.read", "health", "hello", "job.cancel", "job.follow"]
     kinds += ["scheduler.kick", "device.revoke", "enrol.link", "save.collected", "save.list", "setup.answer"]
-    kinds += ["setup.tasks"]
+    kinds += ["setup.tasks", "secret.replace"]
     kinds += [controller.UPDATE, controller.REBOOT, controller.ADD, controller.ENROL]
     kinds += [controls.DEVICES, controls.TRAIL, controls.RUNNING, controls.MACHINES, controls.REMOVE]
     kinds += [*names.JOB_KINDS, status_read.SHOWN, "logs", "settings", "settings.set", "vault", "host"]
@@ -342,7 +342,7 @@ async def test_one_function_makes_and_joins_the_service_s_parts_on_one_store_and
     read = await made.api.dispatch(api.Request(names.READ_STATUS, {jobs.REQUEST_ID: "r1"}), reading)
     assert read["error"]["data"] == {"code": main.UNOPENED}, read  # type: ignore[index]
     assert made.api.audit == trail.refused and made.admission.revoked == made.keys.revoked
-    assert made.page.fault is not None
+    assert made.page.fault is not None and made.page.held == made.keys.held
     assert isinstance(made.jobs.starter, starter.Units) and made.jobs.audit == trail.job
     assert (made.page.name, made.page.api, made.page.jobs, made.page.holder) == (NAME, made.api, made.jobs, made.keys)
     assert made.scheduler.held

@@ -6,7 +6,7 @@
   <summary><b>On the controller</b> <span class="muted">{{ here|length }}</span></summary>
   <div class="items">
   {% for op in here %}
-    <div class="item"><div class="grow"><b><a href="{{ operation_path(op.method) }}">{{ op.method }}</a></b> <span class="small muted">{{ op.about }}</span></div><div class="cline ifcmd"><code>{{ op.line }}</code></div></div>
+    <div class="item"><div class="grow"><b><a href="{{ operation_path(op.method) }}">{{ op.method }}</a></b>{% if op.waits %} <span class="tag">may wait for your passkey</span>{% endif %} <span class="small muted">{{ op.about }}</span></div><div class="cline ifcmd"><code>{{ op.line }}</code>{% if op.whole %}<button class="copy" type="button" data-copy="{{ op.line }}">Copy</button>{% endif %}</div></div>
   {% endfor %}
   </div>
 </details>
@@ -14,7 +14,7 @@
   <summary><b>On your computer</b> <span class="muted">{{ away|length }}</span></summary>
   <div class="items">
   {% for verb in away %}
-    <div class="item"><div class="grow"><b class="mono">{{ verb.verb }}</b> <span class="small muted">{{ verb.about }}: {{ verb.why }}</span></div><div class="cline"><code>{{ verb.line }}</code></div></div>
+    <div class="item"><div class="grow"><b class="mono">{{ verb.verb }}</b> <span class="small muted">{{ verb.about }}: {{ verb.why }}</span></div><div class="cline"><code>{{ verb.line }}</code>{% if verb.whole %}<button class="copy" type="button" data-copy="{{ verb.line }}">Copy</button>{% endif %}</div></div>
   {% endfor %}
   </div>
 </details>
