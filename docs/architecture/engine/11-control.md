@@ -1212,27 +1212,28 @@ job still holds the lock, so a second tap or a reload while the create runs reac
 run's screen. A refusal that is the request's own, its `request_id` taken already with other arguments
 (`request.reused`) or its approval asked with another `then` (`approval.then_differs`), draws the form again with a
 fresh `request_id`, said to be sent as a new request. A create that waits for a person's approval is said so, with a
-link to the approval's page, a whole `approval_path(id)`. `/runs` lists what `logs` answers, newest first, a command
-drawn only for a kind that is a verb, and a run's screen is one job the caller may follow, titled by `logs` of that job,
-its link a whole `run_path(id)`, a maker of a path beside `machine_path`, which holds the ID to a job's pattern. The
-script draws the run from its stream through `textContent` alone: the steps `run.declared` lists, each marked as its
-`stage` events say, the line now running and the last lines of its output. It counts the named heartbeat (`hb`, every 15
-s) and opens the stream again from its own cursor after 35 s without an event or a beat, as the page comes back to the
-front (`visibilitychange`, `pageshow`) and after an error, so a phone that slept takes up where it left, none lost or
-doubled. Cancel is drawn only while the job is admitted or running. The same screen reads, from `/runs/<id>/signins`,
-the sign-in attempts the create started or the job acted on, the newest of each machine, so the create, the sign-in card
-and its paste field are one screen with no further tap: three taps, New VM, Create and the sign-in's link, reach
-claude.ai. The link is drawn only where it is the page claude printed and opens in a new tab, the run's screen staying
-where it was; beside the paste field the card says to paste the code within `claude_signin_code_seconds` of Claude
-showing it (120 by default, at most 300: Claude took a code at 119 s and refused one at 308 s), as the controller keeps
-it (`settings.whole`; a change waits for an approval, as every guard setting's does), and the attempt's own `expires_at`
-stays how long the link works. The `aw login` and `aw code` lines the card offers name the machine's host by the
-create's rule: none in a fleet of one host; in a fleet of several, the host the create named, or, for a sign-in started
-on its own, the one host of the fleet whose status holds the machine, and no line where that cannot be told. Only the
-chain's own starts are drawn as the create's: `signin.start` refuses a client's `request_id` in the chain's form,
-`signin:<job>:<n>`. A paste is held to the code's form, `<code>#<state>`, in the script and again by `signin.complete`,
-before anything reaches claude, which ends an attempt at the first code it refuses; a refused code leaves the attempt
-`failed` with claude's own words and Start a new sign-in offered (`tests/unit/test_control_runs.py`).
+link to the approval's page, a whole `approval_path(id)`, the page the approval is given on. `/runs` lists what `logs`
+answers, newest first, a command drawn only for a kind that is a verb, and a run's screen is one job the caller may
+follow, titled by `logs` of that job, its link a whole `run_path(id)`, a maker of a path beside `machine_path` and
+`delete_path`, which holds the ID to a job's pattern. The script draws the run from its stream through `textContent`
+alone: the steps `run.declared` lists, each marked as its `stage` events say, the line now running and the last lines of
+its output. It counts the named heartbeat (`hb`, every 15 s) and opens the stream again from its own cursor after 35 s
+without an event or a beat, as the page comes back to the front (`visibilitychange`, `pageshow`) and after an error, so
+a phone that slept takes up where it left, none lost or doubled. Cancel is drawn only while the job is admitted or
+running. The same screen reads, from `/runs/<id>/signins`, the sign-in attempts the create started or the job acted on,
+the newest of each machine, so the create, the sign-in card and its paste field are one screen with no further tap:
+three taps, New VM, Create and the sign-in's link, reach claude.ai. The link is drawn only where it is the page claude
+printed and opens in a new tab, the run's screen staying where it was; beside the paste field the card says to paste the
+code within `claude_signin_code_seconds` of Claude showing it (120 by default, at most 300: Claude took a code at 119 s
+and refused one at 308 s), as the controller keeps it (`settings.whole`; a change waits for an approval, as every guard
+setting's does), and the attempt's own `expires_at` stays how long the link works. The `aw login` and `aw code` lines
+the card offers name the machine's host by the create's rule: none in a fleet of one host; in a fleet of several, the
+host the create named, or, for a sign-in started on its own, the one host of the fleet whose status holds the machine,
+and no line where that cannot be told. Only the chain's own starts are drawn as the create's: `signin.start` refuses a
+client's `request_id` in the chain's form, `signin:<job>:<n>`. A paste is held to the code's form, `<code>#<state>`, in
+the script and again by `signin.complete`, before anything reaches claude, which ends an attempt at the first code it
+refuses; a refused code leaves the attempt `failed` with claude's own words and Start a new sign-in offered
+(`tests/unit/test_control_runs.py`).
 
 The updater is `lib/claude_vm/control/updater/updater.py`, root's one program the service may ask: systemd hands it each
 connection to the updater's socket (`names.UPDATER_SOCKET`), and it answers only a peer the kernel says runs as the

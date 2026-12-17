@@ -171,12 +171,11 @@ details.sect[open] { display: flex; flex-direction: column; gap: 10px; }
 .grow > span { color: var(--muted); font-size: 13px; }
 .btn.sm { min-height: 36px; padding: 4px 12px; font-size: 13px; }
 .held { padding: 0 0 8px; align-items: flex-end; }
-.pill.busy { color: var(--accent); background: var(--accent-soft); }
-.pill.bad { color: var(--bad); background: var(--bad-soft); }
-.field input[type=text], .field select {
+input[type=text], select {
   font: 16px var(--sans); color: var(--fg); background: var(--surface); border: 1px solid var(--line);
   border-radius: 9px; padding: 8px 11px; min-height: 44px; width: 100%; min-width: 0;
 }
+.pill.busy { color: var(--accent); background: var(--accent-soft); }
 input.bad { border-color: var(--bad); }
 .field small { color: var(--muted); font-size: 12.5px; }
 .field small.err { color: var(--bad); }
