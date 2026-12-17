@@ -37,7 +37,7 @@ ME = os.getuid()
 PERSONS = ["cancel", "deploy", "destroy", "hello", "login", "logs", "release", "settings", "status"]
 FOLLOWS = sorted([*PERSONS, "health", "job.cancel", "job.follow"])
 READS = sorted([*FOLLOWS, "approval.read"])
-ACTS = ["controller.reboot", "controller.update", "device.add"]
+ACTS = ["controller.reboot", "controller.update", "device.add", "device.set"]
 CONTROLS = ["audit.list", "controller.reboot", "device.add", "device.enrol", "device.list", "device.machines"]
 CONTROLS += ["job.list", "passkey.remove"]
 # The whole table, by role and device kind, over a registry of an operation for every verb of the table of verbs (each

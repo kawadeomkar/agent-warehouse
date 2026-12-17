@@ -1,11 +1,12 @@
 """The controller's own acts at a client's word, each behind a person's approval (Approvals.act): its update and its
-reboot, each one request the service sends to the updater, and a device added by a single-use link, whose key L8's
-writer puts in the bridge's key file once the device is enrolled, a computer's only where the page enrols it
-(docs/architecture/engine/11-control.md §16.11)."""
+reboot, each one request the service sends to the updater; a device added by a single-use link, whose key L8's writer
+puts in the bridge's key file once the device is enrolled, a computer's only where the page enrols it; and an agent's
+device's approve set (docs/architecture/engine/11-control.md §16.11)."""
 
 from __future__ import annotations
 
 import binascii
+import dataclasses
 import functools
 import hashlib
 import json
@@ -30,10 +31,13 @@ UPDATE: Final = "controller.update"
 REBOOT: Final = "controller.reboot"
 ADD: Final = "device.add"
 ENROL: Final = "device.enrol"
+SET: Final = "device.set"
 VERSION: Final = "version"
 KIND: Final = "kind"
 TOKEN: Final = "token"
 KEY: Final = "key"
+APPROVE: Final = "approve"
+DEVICE: Final = "device"
 PASSKEY: Final = "passkey"
 KINDS: Final = ("passkey", "computer", "agent", "editor")
 BRIDGED: Final = frozenset({"agent", "editor"})
@@ -51,6 +55,12 @@ BAD_KEY: Final = "enrolment.key"
 OTHER: Final = "enrolment.device"
 NODELESS: Final = "enrolment.node"
 UNWRITTEN: Final = "enrolment.unwritten"
+UNAGENT: Final = "enrolment.approve"
+NO_AGENT: Final = "device.not_agent"
+ADDS: Final = MappingProxyType(
+    {UNAGENT: api.Error(api.LIVE, "approve is an agent's device's alone: every_change or destructive_only")}
+)
+SETS: Final = MappingProxyType({NO_AGENT: api.Error(api.LIVE, "no agent's device of that name that is not revoked")})
 UPDATER: Final = MappingProxyType(
     {
         REFUSED: api.Error(api.LIVE, "the controller's updater refused the request", ("said",)),
@@ -160,23 +170,29 @@ class Controller:
         self.fault = fault
 
     def operations(self) -> tuple[api.Operation, ...]:
-        """controller.update, controller.reboot and device.add, acts the asker's repeat runs once approved, and
-        device.enrol."""
+        """controller.update, controller.reboot and device.add, acts the asker's repeat runs once approved,
+        device.enrol, and device.set, an act the approval runs."""
         version = {VERSION: api.Own("value", RELEASE.match, True)}
-        kind = {KIND: api.Own("value", KINDS.__contains__, True)}
+        approve = api.Own("value", approvals.APPROVES.__contains__)
+        kind = {KIND: api.Own("value", KINDS.__contains__, True), APPROVE: approve}
+        device = api.Own("value", keyfiles.DEVICE.fullmatch, True)
+        named = {DEVICE: device, APPROVE: dataclasses.replace(approve, needed=True)}
         enrol = {TOKEN: api.Own("value", passkeys.TOKEN.fullmatch, True), KEY: api.Own("value", None, True)}
         controller = approvals.Reason.CONTROLLER
         update = approvals.Act(_free, functools.partial(self._updater, UPDATE), controller)
         reboot = approvals.Act(_free, functools.partial(self._updater, REBOOT), controller)
-        added = self.approving.act(ADD, approvals.Act(_free, self._add, approvals.Reason.ENROL), kind, {})
+        added = self.approving.act(ADD, approvals.Act(_free, self._add, approvals.Reason.ENROL), kind, ADDS)
         return (
             self.approving.act(UPDATE, update, version, UPDATER),
             self.approving.act(REBOOT, reboot, {}, {}),
             api.Operation(ADD, None, functools.partial(self._noded, added.handler), added.refusals, added.own),
             api.Operation(ENROL, None, self._enrol, ENROLMENT, enrol),
+            self.approving.act(SET, approvals.Act(_settable, _set), named, SETS),
         )
 
     async def _noded(self, asked: api.Handler, arguments: Mapping[str, object], caller: api.Caller) -> object:
+        if APPROVE in arguments and arguments[KIND] != approvals.AGENT:
+            raise api.Refused(UNAGENT)
         if arguments[KIND] in NODED and await self.store.read(functools.partial(_nodeless, str(caller.device))):
             raise api.Refused(NODELESS)
         return await asked(arguments, caller)
@@ -193,13 +209,12 @@ class Controller:
         return {"said": one_line(said, 512)}
 
     async def _add(self, given: Mapping[str, object], caller: api.Caller) -> Mapping[str, object]:
-        kind = str(given[KIND])
+        kind, approve = str(given[KIND]), str(given.get(APPROVE, approvals.DESTRUCTIVE))
         name = None if kind == PASSKEY else f"{kind}{secrets.token_hex(4)}"
         token, said, now = secrets.token_urlsafe(passkeys.LINK_BYTES), passkeys.code(), self.clock()
         expires = now + passkeys.LINK_LIFE
-        await self.store.write(
-            functools.partial(_minted, (_digest(token), str(caller.device), said, now, expires, kind, name))
-        )
+        minted = (_digest(token), str(caller.device), said, now, expires, kind, name, approve)
+        await self.store.write(functools.partial(_minted, minted))
         link = f"{self.origin}/enrol#{token}"
         return {
             "device": name or caller.device,
@@ -252,17 +267,17 @@ class Controller:
                     "UPDATE enrolments SET attempts = attempts + 1 WHERE digest = ? AND kind != 'passkey'", (digest,)
                 )
             self.audit(connection, jobs.Act(device, role, ENROL, None, code, None, subject))
-            return api.Refused(code)
+            return api.Audited(code)
 
         connection.execute("DELETE FROM enrolments WHERE expires_at <= ? OR attempts >= ?", (now, passkeys.ATTEMPTS))
         row = connection.execute(
-            "SELECT enrolments.kind, enrolments.name, devices.name FROM enrolments "
+            "SELECT enrolments.kind, enrolments.name, devices.name, enrolments.approve FROM enrolments "
             "JOIN devices ON devices.id = enrolments.device WHERE enrolments.digest = ? AND devices.revoked_at IS NULL",
             (digest,),
         ).fetchone()
         if row is None:
             return refused(UNKNOWN)
-        kind, name, bound = row
+        kind, name, bound, approve = row
         if kind not in (PAGED if caller.role is Role.SERVICE else BRIDGED) or name is None:
             return refused(BY_PAGE, f"device:{bound}")
         if bound != caller.device:
@@ -274,8 +289,8 @@ class Controller:
         if held is None or taken:
             return refused(BAD_KEY, f"device:{name}")
         connection.execute(
-            "INSERT INTO devices (name, kind, public_key, fingerprint, added_at) VALUES (?, ?, ?, ?, ?)",
-            (name, kind, key, held, now),
+            "INSERT INTO devices (name, kind, public_key, fingerprint, added_at, approve) VALUES (?, ?, ?, ?, ?, ?)",
+            (name, kind, key, held, now, approve),
         )
         connection.execute("DELETE FROM enrolments WHERE digest = ?", (digest,))
         self.audit(connection, jobs.Act(device, role, ENROL, None, "admitted", None, f"device:{name}", kind))
@@ -296,13 +311,23 @@ def _nodeless(device: str, connection: sqlite3.Connection) -> bool:
 
 
 def _minted(row: tuple[object, ...], connection: sqlite3.Connection) -> None:
-    digest, asker, said, now, expires, kind, name = row
+    digest, asker, said, now, expires, kind, name, approve = row
     if kind == PASSKEY:
         connection.execute(
             "DELETE FROM enrolments WHERE kind = ? AND device = (SELECT id FROM devices WHERE name = ?)", (kind, asker)
         )
     connection.execute(
-        "INSERT INTO enrolments (digest, device, code, attempts, made_at, expires_at, kind, name) "
-        "SELECT ?, devices.id, ?, 0, ?, ?, ?, ? FROM devices WHERE devices.name = ?",
-        (digest, said, now, expires, kind, name, asker),
+        "INSERT INTO enrolments (digest, device, code, attempts, made_at, expires_at, kind, name, approve) "
+        "SELECT ?, devices.id, ?, 0, ?, ?, ?, ?, ? FROM devices WHERE devices.name = ?",
+        (digest, said, now, expires, kind, name, approve, asker),
     )
+
+
+def _settable(given: Mapping[str, object], connection: sqlite3.Connection) -> str | None:
+    query = "UPDATE devices SET approve = ? WHERE name = ? AND kind = ? AND revoked_at IS NULL"
+    changed = connection.execute(query, (given[APPROVE], given[DEVICE], approvals.AGENT)).rowcount
+    return None if changed else NO_AGENT
+
+
+async def _set(given: Mapping[str, object], caller: api.Caller) -> Mapping[str, object]:
+    return {DEVICE: given[DEVICE], APPROVE: given[APPROVE]}

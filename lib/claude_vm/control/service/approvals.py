@@ -24,6 +24,7 @@ from claude_vm.control.names import Role
 from claude_vm.control.service import api, jobs
 from claude_vm.runs import job as runs
 from claude_vm.schema import patterns, rules
+from claude_vm.schema.words import VERBS
 
 if TYPE_CHECKING:
     from fido2.server import Fido2Server
@@ -57,6 +58,9 @@ TTL: Final = 300
 NONCE: Final = 32
 USER_ID: Final = 16
 TYPED: Final = frozenset({"destroy"})
+EVERY: Final = "every_change"
+DESTRUCTIVE: Final = "destructive_only"
+APPROVES: Final = (DESTRUCTIVE, EVERY)
 REFUSALS: Final = MappingProxyType(
     {
         "approval.unknown": api.Error(api.LIVE, "no pending approval of that ID: never made, or expired unsigned"),
@@ -97,9 +101,10 @@ _ID: Final = re.compile(r"[0-9a-f]{32}")
 
 class Reason(enum.StrEnum):
     """Why a request is on the list: a VM destroyed, a change to the whole fleet with no names, a stopped VM started,
-    under the GitHub App opt-in a change to the repositories a machine's token reaches, or a push given it; and an act
-    of the service's own (Approvals.act): a device revoked, the controller's update or reboot, a device added, a
-    setting of LISTED changed, or a fleet secret replaced at the page."""
+    under the GitHub App opt-in a change to the repositories a machine's token reaches, or a push given it; any change
+    an agent's device at every_change asks; and an act of the service's own (Approvals.act): a device revoked or
+    changed, the controller's update or reboot, a device added, a setting of LISTED changed, or a fleet secret replaced
+    at the page."""
 
     DESTROY = "destroy"
     FLEET = "fleet"
@@ -111,6 +116,7 @@ class Reason(enum.StrEnum):
     ENROL = "enrol"
     SETTING = "setting"
     SECRET = "secret"
+    CHANGE = "change"
 
 
 class Runs(enum.StrEnum):
@@ -128,6 +134,7 @@ RUNS: Final = MappingProxyType(
         Reason.ENROL: Runs.ASKER,
         Reason.SETTING: Runs.ASKER,
         Reason.SECRET: Runs.ASKER,
+        Reason.CHANGE: Runs.ASKER,
     }
 )
 
@@ -142,7 +149,8 @@ class Fleet:
     machines: frozenset[str] | None
 
     def holds(self, name: object) -> bool:
-        """Whether the fleet holds a machine of that name, - and _ and case alike, as a run takes a name."""
+        """Whether the fleet holds a machine of that name, - and _ and case alike: a run takes a name exactly, so the
+        fold only widens what waits for a person, where the agents' cap, a count, compares names exactly (jobs)."""
         if self.machines is None:
             return True
         return _taken(str(name)) in {_taken(each) for each in self.machines}
@@ -259,16 +267,13 @@ LISTED: Final = frozenset(
 SETTING: Final = "name"
 ON: Final = "on"
 NAMES_ONE: Final = frozenset({Reason.REPOSITORIES, Reason.PUSH})
-READS: Final = frozenset({"settings"})
+SETTINGS: Final = "settings"
+READS: Final = frozenset({SETTINGS})
 
 
 async def unread() -> Fleet:
     """No fleet read: what Approvals is given until the service's wiring reads the fleet's settings and machines."""
     return UNREAD
-
-
-def _taken(name: str) -> str:
-    return name.lower().replace("_", "-")
 
 
 def reads(verb: str | None, arguments: Mapping[str, object]) -> bool:
@@ -299,7 +304,7 @@ def _deploy(arguments: Mapping[str, object], fleet: Fleet) -> Reason | None:
 
 
 def _settings(arguments: Mapping[str, object], fleet: Fleet) -> Reason | None:
-    changes = arguments.get("value") is not None or arguments.get("reset") is True
+    changes = _sets(arguments)
     name = arguments.get(SETTING)
     widens = name == "edit" or (changes and name in WIDENS)
     if fleet.app and widens:
@@ -390,6 +395,23 @@ def listed(verb: str | None, arguments: Mapping[str, object], fleet: Fleet) -> R
     return None if row is None else row(arguments, fleet)
 
 
+def _taken(name: str) -> str:
+    return name.lower().replace("_", "-")
+
+
+def _sets(arguments: Mapping[str, object]) -> bool:
+    return arguments.get("value") is not None or arguments.get("reset") is True
+
+
+def changes(verb: str | None, arguments: Mapping[str, object]) -> bool:
+    """Whether a request of verb with arguments changes anything: a setting's, a value or a reset; another's, its
+    verb's run is a job, and it is no dry run."""
+    if verb == SETTINGS:
+        return _sets(arguments)
+    row = None if verb is None else VERBS.get(verb)
+    return row is not None and row.changes and arguments.get("check") is not True
+
+
 def differs(typed: str, names: Sequence[str]) -> str | None:
     """The first name that differs between the names a person typed, comma-separated and - and _ alike as aw destroy
     compares them, and the machines' names: a name typed that is no machine's, else a machine's not typed; None where
@@ -452,6 +474,24 @@ def usable(connection: sqlite3.Connection) -> list[tuple[bytes, bytes, int, int]
             (APPROVER,),
         )
     ]
+
+
+def _every(name: str | None, connection: sqlite3.Connection) -> bool:
+    query = "SELECT 1 FROM devices WHERE name = ? AND kind = ? AND revoked_at IS NULL AND approve = ?"
+    return connection.execute(query, (name, AGENT, EVERY)).fetchone() is not None
+
+
+def _written(caller: api.Caller, request: str, connection: sqlite3.Connection) -> bool:
+    device = jobs._asker(caller, connection)[0]
+    return connection.execute(jobs._REPEAT, (device or 0, request)).fetchone() is not None
+
+
+def _unchecked(given: Mapping[str, object], connection: sqlite3.Connection) -> str | None:
+    return None
+
+
+async def _unrun(given: Mapping[str, object], caller: api.Caller) -> Mapping[str, object]:
+    return {}
 
 
 def _device(name: str | None, connection: sqlite3.Connection) -> tuple[int, str, int | None] | None:
@@ -555,15 +595,18 @@ class Approvals:
     ) -> api.Operation:
         """The operation of an act on the list: its arguments own (with verb, that verb's too) and a request_id, each
         ask answered as gate answers a listed job's; run by approval.approve once its approval is given, or by its
-        asker's repeat once approved, as RUNS says for its reason. With verb, one the list names no reason for runs now.
-        """
+        asker's repeat once approved, as RUNS says for its reason. With verb, one the list names no reason for runs now,
+        but a change an agent's device at every_change asks (reason change)."""
         self.acts[method] = act
 
         async def asked(arguments: Mapping[str, object], caller: api.Caller) -> object:
             given = {name: value for name, value in arguments.items() if name != jobs.REQUEST_ID}
+            reason = act.reason
             if verb is not None and listed(verb, given, await self.fleet() if reads(verb, given) else UNREAD) is None:
-                return {APPROVAL: None, **await act.run(given, caller)}
-            answer = await self._ask(method, ACTS, given, str(arguments[jobs.REQUEST_ID]), caller, act.reason)
+                if not (changes(verb, given) and await self.every(caller)):
+                    return {APPROVAL: None, **await act.run(given, caller)}
+                reason = Reason.CHANGE
+            answer = await self._ask(method, ACTS, given, str(arguments[jobs.REQUEST_ID]), caller, reason)
             if not isinstance(answer, _Spent):
                 raise api.Refused("request.reused")
             return {APPROVAL: answer.approval, **await act.run(_spending(act, given, answer.approval), caller)}
@@ -577,6 +620,8 @@ class Approvals:
         """jobs' Gate: None where the request is not listed; else the job a repeat of its request_id made, or a
         refusal: approval.required with the approval it waits for, written where it is the first ask."""
         reason = listed(verb, given, await self.fleet() if reads(verb, given) else UNREAD)
+        if reason is None and changes(verb, given) and await self.every(caller):
+            reason = Reason.CHANGE
         if reason is None or verb is None:
             return None
         answer = await self._ask(method, verb, given, request, caller, reason)
@@ -593,13 +638,30 @@ class Approvals:
         caller: api.Caller,
         reason: Reason,
     ) -> Mapping[str, object] | _Spent:
-        machines = () if reason in RUNS else tuple(await self.machines(verb, given))
+        machines = () if verb == ACTS else tuple(await self.machines(verb, given))
         asked = _Asked(method, verb, dict(given), request, caller, machines, reason)
         approval, nonce = secrets.token_hex(16), secrets.token_bytes(NONCE)
         answer = await self.store.write(functools.partial(self._requested, asked, approval, nonce, self.clock()))
         if isinstance(answer, api.Refused):
             raise answer
         return answer
+
+    async def every(self, caller: api.Caller) -> bool:
+        """Whether caller is an agent's device at every_change, each change it asks waiting for a person."""
+        return caller.agent and await self.store.read(functools.partial(_every, caller.device))
+
+    def changing(self, method: str) -> Callable[[Mapping[str, object], str, api.Caller], Awaitable[None]]:
+        """The hold on method, an operation of no verb that changes something: for a device at every_change, its ask
+        answered as an act's (approval.required, then, once a person approved it, its repeat let through once, and a
+        repeat of one whose job is written let through to method's own answer); for any other caller, nothing."""
+        self.acts[method] = Act(_unchecked, _unrun, Reason.CHANGE)
+
+        async def held(given: Mapping[str, object], request: str, caller: api.Caller) -> None:
+            if not await self.every(caller) or await self.store.read(functools.partial(_written, caller, request)):
+                return
+            await self._ask(method, ACTS, given, request, caller, Reason.CHANGE)
+
+        return held
 
     async def enrol(self, device: str) -> tuple[str, Mapping[str, object]]:
         """A registration of a passkey for device, a computer's not revoked: its ID and the options the browser makes
@@ -752,12 +814,12 @@ class Approvals:
 
         def refused(code: str, kept: str | None = None) -> api.Refused:
             self.audit(connection, jobs.Act(device, role, method, None, code, kept, detail=str(asked.reason)))
-            return api.Refused(code, **({} if kept is None else {APPROVAL: kept}))
+            return api.Audited(code, **({} if kept is None else {APPROVAL: kept}))
 
         def required(kept: str, digest: bytes) -> api.Refused:
             self.audit(connection, jobs.Act(device, role, method, None, REQUIRED, kept, detail=str(asked.reason)))
             facts = {"link": self.link(kept), "operation": method, "digest": digest.hex()}
-            return api.Refused(REQUIRED, **{APPROVAL: kept}, **facts)
+            return api.Audited(REQUIRED, **{APPROVAL: kept}, **facts)
 
         if caller.device is None:
             return refused(UNATTENDED)
@@ -846,7 +908,7 @@ class Approvals:
         def refused(code: str, detail: str | None = None, passkey: bytes | None = None) -> api.Refused:
             named = None if passkey is None else subject(passkey)
             self.audit(connection, jobs.Act(device, role, APPROVE, None, code, approval, named, detail))
-            return api.Refused(code)
+            return api.Audited(code)
 
         if approver is None or approver[2] is not None or approver[1] != APPROVER:
             return refused("method.not_admitted")

@@ -64,6 +64,12 @@ _REPEAT: Final = "SELECT id, kind, arguments, state FROM jobs WHERE coalesce(dev
 CAP: Final = "agents.cap"
 UNNAMED: Final = "agents.unnamed"
 CREATES: Final = frozenset({"deploy"})
+DESTROYS: Final = "destroy"
+SUCCEEDED: Final = "succeeded"
+_MADE: Final = (
+    "SELECT jobs.rowid, jobs.creates, jobs.state FROM jobs JOIN devices ON devices.id = jobs.device "
+    "WHERE devices.kind = ? AND jobs.creates IS NOT NULL ORDER BY jobs.rowid"
+)
 DEFAULTED: Final = frozenset({None, "", "provision"})
 AGENT: Final = "agent"
 
@@ -121,11 +127,14 @@ class Cap:
 
 @dataclass(frozen=True)
 class Capped:
-    """A creating request's cap as read at its ask: most, the fleet's machines held, and the names it gives."""
+    """A creating request's cap as read at its ask: most, the fleet's machines held, the names it gives, the methods
+    whose job, once succeeded, has deleted the VMs it names, and those whose job, once succeeded, has made them."""
 
     most: int
     held: frozenset[str] | None
     names: tuple[str, ...]
+    destroys: frozenset[str] = frozenset()
+    makes: frozenset[str] = frozenset()
 
 
 Audit = Callable[[sqlite3.Connection, Act], None]
@@ -324,11 +333,13 @@ class Jobs:
         """The cap a request of method with given is held to at its admission, read now: None where its verb makes no
         VM, it is a dry run, it names none or no cap is given."""
         named = given.get("names")
-        names = tuple(_taken(str(name)) for name in named) if isinstance(named, list) else ()
+        names = tuple(str(name) for name in named) if isinstance(named, list) else ()
         if self.cap is None or self.verbs.get(method) not in CREATES or given.get("check") is True or not names:
             return None
         held = await self.cap.held()
-        return Capped(await self.cap.most(), None if held is None else frozenset(map(_taken, held)), names)
+        destroys = frozenset(each for each, verb in self.verbs.items() if verb == DESTROYS)
+        makes = frozenset(each for each, verb in self.verbs.items() if verb in CREATES)
+        return Capped(await self.cap.most(), held, names, destroys, makes)
 
     def admitted(
         self,
@@ -351,7 +362,7 @@ class Jobs:
         admit = (self.audit, job, method, said, request, locks, caller, now, connection, approval, capped, self._busy)
         taken = _admit(*admit)
         if isinstance(taken, _Refusal):
-            return api.Refused(taken.code, **taken.facts)
+            return api.Audited(taken.code, **taken.facts)
         return None if taken.made else api.Refused("request.reused")
 
     async def launch(
@@ -398,7 +409,7 @@ class Jobs:
         if capped is not None and self.gate is not None:
             over = await self.store.write(functools.partial(_over, self.audit, method, request, caller, capped))
             if over is not None:
-                raise api.Refused(over.code, **over.facts)
+                raise api.Audited(over.code, **over.facts)
         if self.gate is not None:
             answered = await self.gate(method, verb, given, request, caller)
             if answered is not None:
@@ -409,7 +420,7 @@ class Jobs:
         admit = functools.partial(admit, capped=capped, busy=self._busy)
         taken = await self.store.write(admit)
         if isinstance(taken, _Refusal):
-            raise api.Refused(taken.code, **taken.facts)
+            raise api.Audited(taken.code, **taken.facts)
         if not taken.made:
             return self.followed({"id": taken.job, "state": taken.state}, given, caller)
         return self.followed(await self.launch(job, method, own, agent=caller.agent), given, caller)
@@ -669,28 +680,47 @@ def _checked(caller: api.Caller, locks: Locks, connection: sqlite3.Connection) -
     ]
 
 
-def _taken(name: str) -> str:
-    return name.replace("_", "-")
-
-
-def _agents_made(held: frozenset[str] | None, connection: sqlite3.Connection) -> set[str]:
-    query = (
-        "SELECT jobs.creates, jobs.state FROM jobs JOIN devices ON devices.id = jobs.device "
-        "WHERE devices.kind = ? AND jobs.creates IS NOT NULL"
-    )
-    made: set[str] = set()
-    for creates, state in connection.execute(query, (AGENT,)):
-        made |= {name for name in json.loads(creates) if held is None or state in OPEN or name in held}
+def _agents_made(capped: Capped, connection: sqlite3.Connection) -> set[str]:
+    """The names agents' rows record that count, compared exactly, as a run finds a VM: an open job's, and an ended
+    job's, whatever it ended in, until a destroy of the name succeeds after it; the listing is no way out, being read
+    outside the transaction that judges it."""
+    made, gone = set[str](), _named(capped.destroys, connection)
+    for row, creates, state in connection.execute(_MADE, (AGENT,)).fetchall():
+        names = set(json.loads(creates))
+        made |= names if state in OPEN else {name for name in names if gone.get(name, 0) < row}
     return made
 
 
+def _named(methods: frozenset[str], connection: sqlite3.Connection) -> dict[str, int]:
+    """Each name a job of methods that succeeded named, with the last such job's row."""
+    if not methods:
+        return {}
+    marks = ", ".join("?" * len(methods))
+    query = f"SELECT rowid, arguments FROM jobs WHERE state = ? AND kind IN ({marks}) ORDER BY rowid"
+    named: dict[str, int] = {}
+    for row, arguments in connection.execute(query, (SUCCEEDED, *sorted(methods))).fetchall():
+        given = json.loads(arguments).get("names")
+        named |= {str(name): row for name in (given if isinstance(given, list) else ())}
+    return named
+
+
+def _stale(capped: Capped, connection: sqlite3.Connection) -> set[str]:
+    """Each name a succeeded destroy named that no job, anyone's, has made again since: a job of capped's makes that
+    succeeded after it, naming it. The listing may hold such a name still, the VM gone."""
+    made = _named(capped.makes, connection)
+    return {name for name, row in _named(capped.destroys, connection).items() if made.get(name, 0) < row}
+
+
 def _creates(capped: Capped | None, device: int | None, connection: sqlite3.Connection) -> list[str] | None:
-    """The names capped makes, recorded on device's job: none where device is no agent's; None past the cap."""
+    """The names capped makes, recorded on device's job: none where device is no agent's; None past the cap. A name
+    the listing holds is a create still where a destroy of it succeeded that no job has made it again since."""
     kind = None if device is None else connection.execute("SELECT kind FROM devices WHERE id = ?", (device,)).fetchone()
     if capped is None or kind != (AGENT,):
         return []
-    creates = sorted({name for name in capped.names if capped.held is None or name not in capped.held})
-    if capped.most and creates and len(_agents_made(capped.held, connection) | set(creates)) > capped.most:
+    held = capped.held
+    stale: set[str] = set() if held is None else _stale(capped, connection)
+    creates = sorted({name for name in capped.names if held is None or name not in held or name in stale})
+    if capped.most and creates and len(_agents_made(capped, connection) | set(creates)) > capped.most:
         return None
     return creates
 

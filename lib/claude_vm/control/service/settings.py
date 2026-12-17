@@ -1,7 +1,7 @@
 """aw settings at a controller (§16.11): SHOWN, the fleet's settings the controller keeps in its store, each a name of
 a fleet-wide row and its value; SET, one changed or reset, behind the approval the list names for it (approvals.LIST),
 and an agent's only where the agents' server lets an agent change it. Each change and each refusal of SET's own is
-audited, naming the setting, never its value (the API's refusals before it, as for every operation, are not).
+audited, naming the setting, never its value, in the transaction that refuses it (api.Audited).
 cap reads agents_vm_cap from them."""
 
 from __future__ import annotations
@@ -68,7 +68,7 @@ def operations(opened: Store, approving: approvals.Approvals) -> tuple[api.Opera
     async def checked(given: Mapping[str, object], caller: api.Caller) -> object:
         refused = await opened.write(functools.partial(_audited, approving.audit, given, caller))
         if refused is not None:
-            raise api.Refused(refused)
+            raise api.Audited(refused)
         return await asked.handler(given, caller)
 
     return shown, dataclasses.replace(asked, handler=checked, tool=SET_TOOL)
@@ -205,7 +205,7 @@ async def _set(
 ) -> Mapping[str, object]:
     written = await opened.write(functools.partial(_written, audit, given, caller))
     if isinstance(written, str):
-        raise api.Refused(written)
+        raise api.Audited(written)
     return written
 
 
