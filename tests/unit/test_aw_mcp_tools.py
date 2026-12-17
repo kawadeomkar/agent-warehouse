@@ -54,6 +54,7 @@ TOOLS = {
     "release": "release",
     "init": "init",
     "install": "install",
+    "approval_read": None,
 }
 # The verbs no tool runs.
 NO_TOOL = {"help", "vault", "mcp", "control"}
@@ -152,7 +153,7 @@ def _unfated() -> list[str]:
 def test_the_tools_are_the_tables_and_the_servers_own_reads() -> None:
     listed = tools()
     assert {tool.name: tool.verb for tool in listed} == TOOLS
-    assert len(listed) == len(TOOLS) == 16
+    assert len(listed) == len(TOOLS) == 17
     assert mcp_backend.runs() == {tool: verb for tool, verb in TOOLS.items() if verb is not None}
     for tool in listed:
         assert tool.schema == schema(tool.name)

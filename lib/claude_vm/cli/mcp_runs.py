@@ -1,5 +1,5 @@
 """The agents' server's tools that change something, over the program: each run aw <verb> --detach followed by its
-job, destroy, release and settings_set once the person's dialog is answered, and jobs, job and cancel (§16.3).
+job, destroy, release and settings_set once a person's dialog or page answers, and jobs, job and cancel (§16.3).
 
 Imports nothing of engine/, pve/ or fleet/; the MCP SDK, asyncio and subprocess inside the functions that serve.
 """
@@ -83,6 +83,19 @@ DESCRIBED = {
     "job": "",
     "cancel": "Only a run this server started: it ends as Ctrl-C ends it at a terminal.",
 }
+APPROVAL_READ = "the user approves it on the page its link opens, and approval_read reads it, then its job's ID"
+# §16.11
+DEVICE_DESCRIBED = {
+    "destroy": "The user confirms in Claude Code's prompt; the controller then answers with an approval, which the "
+    f"user gives on its page by typing the VMs' names, with their passkey: tell them; {APPROVAL_READ}. {BUSY}",
+    "release": "Not asked of the fleet's controller: the user releases a machine at a terminal.",
+    "settings_set": "Only the VMs' size, the editor, which repositories are cloned, a run's switches and the VMs' "
+    f"tools; the user confirms in Claude Code's prompt, then a dialog. A setting the controller lists waits for them: "
+    f"{APPROVAL_READ}. Anything else is the user's, at a terminal.",
+    "jobs": "This computer's own runs: a job on the fleet's controller is read with logs and log.",
+    "job": "This computer's own runs: a job on the fleet's controller is followed with logs and log.",
+}
+RELEASED = "release is not asked of the fleet's controller: the user releases the machine at a terminal: {line}"
 
 
 def jobs_dir(server: Any) -> Path:
@@ -380,6 +393,34 @@ def _decoded(process: Any, said: tuple[bytes, bytes]) -> tuple[int, str, str]:
     return process.returncode, said[0].decode(errors="replace"), said[1].decode(errors="replace")
 
 
+CONTROLLED = re.compile(r"^Job [0-9a-f]{16} runs on the controller ", re.MULTILINE)
+
+
+class Controlled(Exception):
+    """A run asked of a controller, which said its job there (control/client/remote.py's DETACHED, CONTROLLED here)
+    and ended 0, a job no folder here holds: what it said, the call's result (L30a)."""
+
+    def __init__(self, out: str, err: str) -> None:
+        super().__init__(out)
+        self.out = out
+        self.err = err
+
+    def result(self, server: Any, tool: str) -> str:
+        return told(text_result(f"{server.head()} · {server.backend.said(tool)}", visible_text(self.out)), self.err)
+
+
+def device(server: Any) -> str:
+    """The agent device the server's runs ask a controller as (mcp_serve.py's --device), "" at a computer."""
+    return str(getattr(getattr(server.backend, "registered", None), "device", "") or "")
+
+
+def unconfirmed(argv: list[str]) -> list[str]:
+    """argv without its --confirm and the names it carries: an agent device's destroy, whose names a person types on
+    the approval's page."""
+    at = argv.index("--confirm")
+    return [*argv[:at], *argv[at + 2 :]]
+
+
 def _said_job(server: Any, rc: int, out: str) -> jobs.Job | None:
     """The job a starter said, its ID the first line of its output where it ended 0."""
     found = next((line for line in out.splitlines() if full("job_id", line)), None) if rc == 0 else None
@@ -486,6 +527,8 @@ async def _started(
                 stopped(said)
         raise
     job = _said_job(server, rc, out)
+    if job is None and rc == 0 and CONTROLLED.search(out):
+        raise Controlled(out, err)
     if job is None:
         raise ToolError(error_result(f"{server.head()} · {server.backend.said(tool)}: exit {rc}, no run", err + out))
     return job, err
@@ -631,8 +674,8 @@ async def follow(
 
 
 def tools(server: Any) -> "list[Tool]":
-    """The run tools, each with the table's schema, destroy, release and settings_set behind their dialog, and jobs, job
-    and cancel."""
+    """The run tools, each with the table's schema, destroy, release and settings_set behind their dialog (with an
+    agent device, destroy behind its approval's page and release refused), and jobs, job and cancel."""
     import asyncio
 
     from mcp.server.mcpserver import Context, Elicit, ElicitationResult, Resolve
@@ -721,7 +764,10 @@ def tools(server: Any) -> "list[Tool]":
         return cap_refusal(report, wanted, cap, host, under_way(records, named))
 
     async def run(tool: str, argv: list[str], wait_seconds: int | None, ctx: Context) -> str:
-        job, said = await started(server, tool, argv, ctx)
+        try:
+            job, said = await started(server, tool, argv, ctx)
+        except Controlled as controlled:
+            return controlled.result(server, tool)
         return await followed(server, ctx, job, said, wait_seconds)
 
     async def deploy(
@@ -744,7 +790,7 @@ def tools(server: Any) -> "list[Tool]":
         arguments |= {"cores": cores, "memory": memory, "disk": disk, "repos": repos, "project": project, "host": host}
         argv = command("deploy", arguments)
         unplaced, listed = False, None
-        if names and not host and not check and only in ("", "provision"):
+        if names and not host and not check and only in ("", "provision") and not device(server):
             listed = await hosts_for(names)
             where = listed.get("where")
             unplaced = shared.many_hosts(listed) and isinstance(where, dict) and bool(where.get("unplaced"))
@@ -758,7 +804,10 @@ def tools(server: Any) -> "list[Tool]":
             refusal = await capped(names, on, on or current_host(listed))
             if refusal:
                 raise ToolError(refusal)
-            job, said = await started(server, "deploy", argv, ctx)
+            try:
+                job, said = await started(server, "deploy", argv, ctx)
+            except Controlled as controlled:
+                return controlled.result(server, "deploy")
         return await followed(server, ctx, job, said, wait_seconds)
 
     async def login(
@@ -824,6 +873,8 @@ def tools(server: Any) -> "list[Tool]":
             raise ToolError("destroy deletes the VMs named, and none were: name them")
         command("destroy", {"names": named, "host": host}, {"confirm": ",".join(named)})
         ready("destroy", ctx, destroy_line(named, host))
+        if device(server):
+            return named, host
         return named, shared.run_host(await hosts_for(named, host))
 
     def destroy_code(named: list[str], where: str) -> str:
@@ -831,7 +882,9 @@ def tools(server: Any) -> "list[Tool]":
 
     async def ask_destroy(
         about: Annotated[tuple[list[str], str], Resolve(destroyed)], host: str = ""
-    ) -> Elicit[shared.Typed]:
+    ) -> Elicit[shared.Typed] | None:
+        if device(server):
+            return None
         named, where = about
         arguments = {"names": named, "only": "vms,work", "host": where or host}
         report, _ = await server.report("status", arguments, {0, 1, 2})
@@ -846,6 +899,9 @@ def tools(server: Any) -> "list[Tool]":
         wait_seconds: int | None = None,
     ) -> str:
         named, where = await destroyed(ctx, names, host)
+        argv = command("destroy", {"names": named, "host": where or host}, {"confirm": ",".join(named)})
+        if device(server):
+            return await run("destroy", unconfirmed(argv), wait_seconds, ctx)
         shown = about[1]
         refused, on = shared.answered(answer, destroy_code(named, shown)), shown
         if not refused and where != shown:
@@ -853,7 +909,6 @@ def tools(server: Any) -> "list[Tool]":
         if refused:
             said = {"why": refused, "line": destroy_line(named, on or host)}
             raise ToolError(printer.said("Nothing was deleted: {why}. At a terminal: {line}", said))
-        argv = command("destroy", {"names": named, "host": where or host}, {"confirm": ",".join(named)})
         return await run("destroy", argv, wait_seconds, ctx)
 
     def releasing(ctx: Context, name: str = "") -> str:
@@ -863,6 +918,8 @@ def tools(server: Any) -> "list[Tool]":
             raise ToolError("release lets go of the one machine named, and none was: name it")
         command("release", {"name": name}, {"confirm": name})
         ready("release", ctx, release_line(name))
+        if device(server):
+            raise ToolError(printer.said(RELEASED, {"line": release_line(name)}))
         return name
 
     def release_code(name: str) -> str:
@@ -1018,7 +1075,7 @@ def tools(server: Any) -> "list[Tool]":
         meta = shared.GATED if name in GATED_TOOLS else None
         structured = None if name == "settings_set" else False
         tool = Tool.from_function(fn, name=name, annotations=annotations, meta=meta, structured_output=structured)
-        extra = DESCRIBED[name]
+        extra = DEVICE_DESCRIBED.get(name, DESCRIBED[name]) if device(server) else DESCRIBED[name]
         described = f"{made[name].description.rstrip('.')}. {extra}" if extra else made[name].description
         built.append(tool.model_copy(update={"parameters": made[name].schema, "description": described}))
     return built

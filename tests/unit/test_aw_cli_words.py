@@ -302,6 +302,7 @@ PATTERN_OF: dict[str, dict[str, str]] = {
         "--name": "vm_name",
         "--add-device": "device_kind",
         "--update": "release",
+        "--approval": "approval_id",
     },
     "mcp": {
         "--attended": "attended",
@@ -379,6 +380,7 @@ EXAMPLE_OF: dict[str, dict[str, str | None]] = {
         "--name": "aw-control",
         "--add-device": None,
         "--update": "v3.0.0",
+        "--approval": "3f9a0c1e7b2d4a583f9a0c1e7b2d4a58",
     },
     "mcp": {
         "--attended": None,

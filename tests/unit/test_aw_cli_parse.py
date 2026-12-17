@@ -78,6 +78,7 @@ SAMPLES = {
     "session": "0a608ad8-1b2c-4d3e-8f90-123456789abc",
     "setting_name": "vm_cores",
     "job_id": "0123456789abcdef",
+    "approval_id": "0123456789abcdef0123456789abcdef",
     "editor": "zed",
     "verb": "deploy",
     "text": "two words",

@@ -585,6 +585,19 @@ def test_the_terminal_s_config_and_state_folders_are_recorded_where_they_are_not
     assert "--state-home" not in command and "relative" not in command
 
 
+def test_an_agent_device_is_registered_and_no_vault_is_opened_for_it(home, checkout, fleet, monkeypatch):
+    """Card L30a: at a controller's client, aw mcp registers the agent device it enrolled (--device), and opens no vault
+    here: a run of the server's is asked of the controller."""
+    monkeypatch.setattr(vaultkey, "open", lambda *args, **kwargs: pytest.fail("the vault was opened"))
+    environ = {"PATH": f"{_claude(home)}{os.pathsep}/usr/bin{os.pathsep}/bin", "HOME": str(home)}
+    environ[paths.VARIABLE] = str(home)
+    out, err = io.StringIO(), io.StringIO()
+    asked = mcp.Asked(any_branch=True, device="agent0a1b2c3d")
+    assert mcp.register(asked, root=checkout, python=sys.executable, environ=environ, out=out, err=err) == 0, err
+    [add] = _adds(home)
+    assert "--device=agent0a1b2c3d" in _registered(add)
+
+
 def test_any_branch_is_taken_only_from_a_checkout(home, checkout, fleet):
     release = home / ".local/share/agent-warehouse/releases/v3.0.0"
     release.parent.mkdir(parents=True)

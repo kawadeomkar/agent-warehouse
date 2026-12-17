@@ -35,6 +35,7 @@ from harness import GIT_ENV, REPO
 from test_aw_host_verb import PROMISED_KEYS
 
 from claude_vm.cli import mcp_backend, mcp_runs, mcp_serve
+from claude_vm.cli.mcp_serve import AGENT_DEVICE
 from claude_vm.fleet import paths, vaultkey
 from claude_vm.mcp import checkout as checkout_state
 from claude_vm.mcp import environment, server
@@ -46,7 +47,7 @@ from claude_vm.schema.patterns import PATTERNS
 
 SERVER = REPO / "tools" / "mcp"
 LIB = REPO / "lib"
-READS = {"status", "settings", "hosts", "logs", "log"}
+READS = {"status", "settings", "hosts", "logs", "log", "approval_read"}
 # The tools that change something, and those that follow and stop a job (cli/mcp_runs.py, test_aw_mcp_jobs.py),
 # destroy, release and settings_set behind their dialog (test_aw_mcp_confirm.py).
 RUNS = {"deploy", "login", "code", "install", "init", "destroy", "release", "settings_set", "cancel"}
@@ -157,6 +158,9 @@ if verb == "logs":
         sys.stderr.write("error: there is no job " + named[0] + "\\n")
         sys.exit(2)
     say(named[0] + ".log")
+    sys.exit(0)
+if words[:1] == ["control"]:
+    print("Approval waits for a person on the controller.\\x1b[2J")
     sys.exit(0)
 sys.stderr.write(f"the stand-in aw has no verb in {words!r}\\n")
 sys.exit(2)
@@ -367,7 +371,8 @@ def test_a_run_gets_its_words_on_the_command_line_and_nothing_of_the_session_s_e
     assert _value(status[:verb], "--attended") == "0"
     for run in runs:
         env = run["env"]
-        allowed = {"PATH", "HOME", "SHELL", "TERM", "NO_COLOR", paths.VARIABLE, vaultkey.VARIABLE}
+        # The agent device the server's runs ask a controller as (card L30a): "" where none is registered.
+        allowed = {"PATH", "HOME", "SHELL", "TERM", "NO_COLOR", paths.VARIABLE, vaultkey.VARIABLE, AGENT_DEVICE}
         allowed |= set(environment.PASSED) | SHELL_OWN | set(PLATFORM_OWN)
         assert sorted(name for name in env if name not in allowed and not name.startswith("LC_")) == []
         # None of the session's values: the registration's fleet, key file, PATH and HOME, and the account's shell.
@@ -707,6 +712,30 @@ def test_the_server_gives_the_variables_to_a_run_alone_and_opens_no_file() -> No
 
 def _metadata(parameter: inspect.Parameter) -> tuple:
     return getattr(parameter.annotation, "__metadata__", ())
+
+
+def test_a_registered_agent_device_is_every_run_s_and_the_approval_read_tool_reads_through_control_as_it(world) -> None:
+    """Card L30a: --device, the agent device aw mcp enrolled at a controller, is given every run as AGENT_DEVICE,
+    "" where none was registered (which the client then refuses); a name of no device's form is the refusal every tool
+    answers; the approval_read tool runs aw control --approval <id> as that device and says what it said."""
+    from mcp.server.mcpserver.exceptions import ToolError
+
+    approval = "b" * 32
+    registered, config, refusal = mcp_serve.configured(_args(world, device="agent0a1b2c3d"))
+    plain, plain_config, _ = mcp_serve.configured(_args(world))
+    _, _, bad = mcp_serve.configured(_args(world, device="Agent 1"))
+    assert registered is not None and config is not None and plain is not None and plain_config is not None
+    served = Server(config, refusal, _env(world), backend=mcp_serve.Program(registered))
+    tool = next(each for each in mcp_serve.tools(served) if each.name == "approval_read")
+    said = asyncio.run(tool.fn(approval_id=approval))
+    with pytest.raises(ToolError):
+        asyncio.run(tool.fn(approval_id="not-an-id"))
+    run = _runs(world)
+    assert len(run) == 1 and run[0]["argv"][0] == "control" and _value(run[0]["argv"], "--approval") == approval
+    assert run[0]["env"][AGENT_DEVICE] == "agent0a1b2c3d" and "Approval waits for a person" in said
+    assert "\x1b" not in said
+    assert mcp_serve.Program(plain).env(plain_config, {})[AGENT_DEVICE] == ""
+    assert bad.startswith("the server's registered command") and "--device=Agent 1 is no device's name" in bad
 
 
 def test_each_tool_takes_its_schema_s_properties_and_refuses_any_other_argument(world) -> None:

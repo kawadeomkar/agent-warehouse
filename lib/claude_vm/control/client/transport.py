@@ -57,11 +57,13 @@ Start = Callable[..., Process]
 
 
 class Lost(Exception):
-    """The connection ended, or never opened: why says what ssh said last."""
+    """The connection ended, or never opened: why says what ssh said last; refusal, the code the controller refused it
+    with at hello (refused's), "" where it was never answered."""
 
-    def __init__(self, why: str) -> None:
+    def __init__(self, why: str, refusal: str = "") -> None:
         super().__init__(why)
         self.why = why
+        self.refusal = refusal
 
 
 class Answered(Exception):
@@ -409,7 +411,8 @@ def refused(answered: Answered) -> Lost:
     not admitted), as the connection's own end, never a verb's refusal."""
     from claude_vm.text import one_line
 
-    return Lost(f"it refused this connection ({one_line(answered.code, 64)}: {one_line(answered.message)})")
+    code = one_line(answered.code, 64)
+    return Lost(f"it refused this connection ({code}: {one_line(answered.message)})", code or "refused")
 
 
 def _answered(message: Mapping[str, object]) -> Answered | None:

@@ -72,8 +72,9 @@ enrolment and an export's import, what carries a secret or a code, the computer'
 the table and refused by the one dispatch, so that a bug in the page's handling runs in the process that refuses it.
 The page holds no method of no verb but `hello`, `health`, `approval.get`, `approval.approve`, `job.follow` (its
 stream's, below) and `job.cancel`, and the bridge's
-computers and agents `hello`, `health`, `job.follow`, `job.cancel` and `approval.read`, a read of the device's own
-approval, so that no device of the bridge's, an agent least of all, ever gives an approval; a computer's alone also asks
+computers and agents `hello`, `health`, `job.follow`, `job.cancel`, `host` (the hosts' names, which an agents'
+server's `hosts` tool reads, card L30a) and `approval.read`, a read of the device's own approval, so that no device of
+the bridge's, an agent least of all, ever gives an approval; a computer's alone also asks
 the controller's own acts, `controller.update`, `controller.reboot`, `device.add`, `device.enrol` and `device.set`
 (below): one
 that a person sends is put into their sets by the card that adds it, and a job's, root's and an enrolment's never are.
@@ -527,6 +528,34 @@ makes a path, and removes only what its run made, where the controller refuses t
 answer is lost or another's, it keeps the key and says where, and how to revoke it
 (`tests/unit/test_control_controller.py`).
 
+**The agents' server at a client** (card L30a). An agents' server's run is never the computer's device: `tools/mcp`
+gives every run it starts `state.AGENT_DEVICE`, the agent device `aw mcp` registered it with (`--device`), or none, and
+`remote.client` then reads that device's own folder, `controller/agents/<device>/`, in place of the computer's, or
+refuses the verb with nothing asked, naming `aw mcp`, where the variable names no device or that folder is not whole or
+names another device. So its runs ride that device's own master and reach the service as a device of kind `agent`,
+`caller.agent` set by admission's own attach: it approves nothing, and its listed requests wait for a person as any
+agent's device's do. `aw mcp` at a client (`client/agents.py`), one at a time by the computer's folder's lock
+(`runs/locks.py`'s `folder_held`), registers the server with the newest agent device whose whole folder is there once
+that device's hello is answered; where the controller refuses it there (`transport.Lost`'s `refusal`), or none is here,
+it says why and enrols one by `--add-device agent`'s road, behind a person's passkey, the page opened as for that
+command; an unreachable or skewed controller is said and nothing enrolled. It opens no vault, its runs being the
+controller's. With a device the server asks no `host --json`, which only a computer's files answer: `deploy` and
+`destroy` take the host as given, and its `hosts` tool is plain `aw host`, the hosts' names, which the agent's seat
+holds. Its `destroy` sends no `--confirm` and shows no dialog: the names are typed on the approval's page, behind the
+passkey, the one exception to the dialog's code (the repository's MCP rule). A job's `approval.required`, which a
+person's run waits on with its page opened (card L33, below), an agent device's run neither opens nor waits on: it is
+said in one line with the approval's ID, its link and the server's `approval_read` tool, and the run ends refused, the
+approval returned (`remote.awaits`); that tool runs `aw control --approval <id>`, which reads it once with
+`approval.read`, as the device, and says a spent approval as nothing started. Its `settings_set` of a setting the list
+names is answered the same way, never waited on (`control._Acting`'s `wait`, `control.Unwaited`), and the client's set
+says its change as the base's write does under `--json` (`wrote` or `reset`, `now`), which the tool reads. Its `release`
+is refused before its dialog, a terminal's, and its instructions and tools' descriptions say the controller's road
+(`mcp_serve.DEVICE_INSTRUCTIONS`, `mcp_runs.DEVICE_DESCRIBED`). A job the controller started is the run tool's result,
+its ID and the line that follows it, since no folder here holds it (`cli/mcp_runs.py`'s `Controlled`). A folder put
+under `controller/agents/` by hand, a copy of the computer's own among them, is taken as the device it names: whoever
+can write the account's files is the computer already, and through a shell at the computer an agent is the computer, the
+approvals' list and the job's `--set` check holding it there (`tests/unit/test_control_agents_server.py`).
+
 **The control VM made: `bootstrap.py`** (cards L18 and L18b). `aw control --address <ip>/<prefix> --gateway <ip>`,
 at a computer whose fleet names no controller, makes the control VM (`names.CONTROL_VM` unless `--name`) on the current
 host's `proxmox_node`, a full clone of the base template (`proxmox_template_vmid`, or the template `proxmox_template_custom` names, card L18d:
@@ -643,9 +672,23 @@ once a passkey signs, it is refused (`first.signed`). Before one, a row of the s
 key made again, a node logged in again) is replaced, audited, and its key line with it, since no approver is there
 yet to keep; another computer not revoked, a device of the name that is no computer or is revoked, and a key that is
 another device's are refused. A key file not written is said with the row kept, and a run again writes it; each
-refusal is said by the service's own sentence. The rest of the hand-over (the first passkey's link and the second
-approver, the recovery key, the bootstrap key taken off and `names.HANDED`, the record naming the controller: card
-L18h) is not built yet, and the run says so.
+refusal is said by the service's own sentence.
+
+Steps 8 to 10 (card L18h) go over the tailnet as step 7, each a hand-over step. Step 8, `passkey`: where root's
+`enrol.signers` (the computers whose passkeys sign, root's alone) does not name this computer, root's `enrol.link`
+mints a first passkey's one-time link for the row `device.first` wrote (that row, its key kept, from its own node
+only), and the run says the link and its comparison code for this computer's browser; then `approvers`, a wait of
+`WAIT_STEP` seconds at most a call (the step reads `enrol.signers` a `PAUSE` apart), until it signs. Step 9 waits the
+same way for a second approver, the phone added by L35c's road (`device.add`, its QR code, approved by the first
+passkey), saying the way only where it is missing. Waits that end in vain are refused, what was made staying; a run
+again makes a new link where no passkey signs yet. Step 10: this computer's key to the saves (`saves_key`, age's
+identity file, 0600) is made in its client folder where none is (`client/saves.py`'s `ensured`), and its recipient
+given to root's `saves.keep` (`service/saves.py`): where the controller keeps it, nothing changes; else a recovery key
+is minted, shown once at the terminal beside its question alone (`ask`'s `shown`, in no event, record or log), and
+only on a yes that it is written down are both recipients kept, audited as root; a no keeps nothing and is refused
+(`tests/unit/test_control_handover.py`, `tests/unit/test_control_bootstrap.py`, `tests/unit/test_control_saves.py`).
+The rest of the hand-over (the bootstrap key taken off and `names.HANDED`, the record naming the controller: card
+L18i) is not built yet, and the run says so.
 `--retire` is card L25's.
 
 A job runs in a unit of its own: `lib/claude_vm/control/job/units.py` holds the job socket, which the service's account

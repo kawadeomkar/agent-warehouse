@@ -1,8 +1,8 @@
 """A verb at a controller's client (cli/dispatch.py hands it here where the fleet's record names a controller): a job's
-verb asked as its method with a fresh request_id, followed to its end, drawn as at a computer (control/job/drawn.py),
-exiting as the run would, a destroy's saves then collected (client/saves.py); cancel as job.cancel; logs <job> --follow
-as job.follow; status, control, settings, vault, host and the logs' list as their client modules ask them; release,
-which the person's computer carries out, and any other verb refused."""
+verb asked as its method, followed to its end, drawn as at a computer (control/job/drawn.py), a destroy's saves then
+collected (client/saves.py); cancel as job.cancel; logs <job> --follow as job.follow; status, control, settings, vault,
+host, mcp and the logs' list as their client modules ask them; release and any other verb refused. An agents' server's
+run asks as the agent device it names (state.AGENT_DEVICE) or is refused, opens no page and waits on no approval."""
 
 from __future__ import annotations
 
@@ -30,6 +30,7 @@ DECLARING: Final = frozenset({"deploy", "destroy"})
 JOB: Final = VERBS["cancel"].words.field if VERBS["cancel"].words else ""
 JOBS: Final = frozenset({"deploy", "destroy", "login"})
 CONTROL: Final = "control"
+MCP: Final = "mcp"
 EXIT_OF: Final = {
     "succeeded": EXITS["done"],
     "failed": EXITS["failed"],
@@ -52,6 +53,11 @@ TEMPLATE_HELD: Final = (
 DETACHED: Final = "Job {id} runs on the controller {controller}. Follow it: {follow}"
 STOPPED: Final = "Stopped following job {id}: it goes on. Follow it again: {follow}"
 UNASKED: Final = "Stopped before {command} was asked of the controller: nothing was asked of it"
+AWAITS: Final = (
+    "error: {command} waits for a person's approval {approval} on the controller {controller}: a person approves it at"
+    " {link} or at a terminal, and an agent cannot. Whether it is approved, and its job once it is: {read}"
+)
+TOOL_READS: Final = "the agents' server's approval_read tool, with approval_id {approval}"
 UNKNOWN_JOB: Final = (
     "error: the connection to the controller ended after {command} was asked of it ({why}): it may run there, and its"
     " job is not known here"
@@ -108,12 +114,13 @@ def client(
     if verb.name == CONTROL and values.get(control.JOIN) is True:
         return control.joined(state.folder(where), record.controller, values=values)
     try:
-        controller = state.switch(where, record)
+        controller = state.switch(where, record, environ.get(state.AGENT_DEVICE))
     except state.Unenrolled as unenrolled:
         print(unenrolled, file=sys.stderr)
         return EXITS["refused"]
     assert controller is not None
-    return asked(controller, paths.control_dir(environ), verb, run, values, browse=control.browse)
+    browse = None if agents_device(controller) else control.browse
+    return asked(controller, paths.control_dir(environ), verb, run, values, browse=browse)
 
 
 def asked(
@@ -141,6 +148,10 @@ def asked(
         return status.asked(controller, control_dir, plain, connect=connect, out=out, err=err)
     if verb.name == CONTROL:
         return control.asked(controller, control_dir, plain, connect=connect, out=out, err=err, browse=browse)
+    if verb.name == MCP:
+        from claude_vm.control.client import agents
+
+        return agents.asked(controller, control_dir, run, plain, connect=connect, out=out, err=err, browse=browse)
     if verb.name == "vault":
         from claude_vm.control.client import vault
 
@@ -194,6 +205,7 @@ def asked(
                     answered.code != control.REQUIRED
                     or not isinstance(approval, str)
                     or not APPROVAL.fullmatch(approval)
+                    or agents_device(controller)
                 ):
                     raise
                 print(control.waits(approval, answered.facts.get("link"), controller.controller, browse), file=err)
@@ -226,7 +238,7 @@ def asked(
         print(printer.said(UNSAID, {"command": command}), file=err)
         return EXITS["cancelled"]
     except transport.Answered as answered:
-        print(refusal(answered, command, controller, session), file=err)
+        print(awaits(answered, command, controller) or refusal(answered, command, controller, session), file=err)
         return EXITS["refused"]
     except transport.Lost as lost:
         print(printer.said(UNKNOWN_JOB, {"command": command, "why": lost.why}), file=err)
@@ -445,6 +457,26 @@ def _unreached(controller: state.Controller, lost: transport.Lost) -> str:
 
 def _again(job: str) -> Line:
     return Line("logs", {JOB: job, "follow": True})
+
+
+def agents_device(controller: state.Controller) -> bool:
+    """Whether controller is an agents' server's agent device's (state.switch's controller/agents/<device>/)."""
+    return controller.folder.parent.name == state.AGENTS
+
+
+def awaits(answered: transport.Answered, command: Line, controller: state.Controller) -> str:
+    """Where an agent device's command waits for a person's approval, the one line that says it, with no page opened
+    and no wait: the approval's ID, its link and the tool that reads it; "" for any other refusal or asker."""
+    from claude_vm.text import one_line
+
+    approval = answered.facts.get(control.APPROVAL)
+    if answered.code != control.REQUIRED or not (isinstance(approval, str) and APPROVAL.fullmatch(approval)):
+        return ""
+    if not agents_device(controller):
+        return ""
+    named = {"command": command, "approval": approval, "controller": controller.controller}
+    read = TOOL_READS.format(approval=approval)
+    return printer.said(AWAITS, {**named, "link": one_line(answered.facts.get("link"), 200), "read": read})
 
 
 def refusal(

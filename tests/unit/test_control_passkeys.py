@@ -224,6 +224,33 @@ async def test_root_mints_a_first_link_for_a_node_its_device_written_before_the_
 
 
 @pytest.mark.anyio
+async def test_root_links_the_first_passkey_of_the_computer_device_first_wrote_and_reads_whose_passkeys_sign(
+    tmp_path: Path,
+) -> None:
+    """Card L18h: enrol.link takes the computer row device.first wrote, its key kept, from its own node alone; root's
+    enrol.signers names the computers whose passkeys sign, none before and that one after."""
+    signers = api.Caller(frozenset({passkeys.SIGNERS}), 0, Role.ROOT)
+    async with _page(tmp_path) as page:
+
+        async def signing() -> object:
+            reply = await page.api.dispatch(api.Request(passkeys.SIGNERS, {}), signers)
+            return reply.get("result")
+
+        before = await signing()
+        token = await page.link("laptop1", "nLAPTOP1")
+        opened = (await page.post("/enrol/begin", {"link": token}, LAPTOP)).json()["result"]
+        response = Soft().registered(opened["publicKey"])
+        made = {"link": token, "registration": opened["registration"], "response": response}
+        done = await page.post("/enrol/done", made, LAPTOP)
+        after = await signing()
+        kept = await page.rows("SELECT kind, public_key, node FROM devices WHERE name = 'laptop1'")
+        later = await page.api.dispatch(api.Request(passkeys.LINK, {"name": "laptop1", "node": "nLAPTOP1"}), ROOT)
+    assert before == {"signers": []} and done.json() == {"result": {"device": "laptop1"}}
+    assert after == {"signers": ["laptop1"]} and kept == [("computer", LAPTOP_KEY, "nLAPTOP1")]
+    assert _code(later) == "enrol.not_first"
+
+
+@pytest.mark.anyio
 async def test_a_link_enrols_one_passkey_from_its_own_node_once_and_opens_the_device_s_session(tmp_path: Path) -> None:
     async with _page(tmp_path) as page:
         token = await page.link()

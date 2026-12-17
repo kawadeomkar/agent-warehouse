@@ -90,6 +90,8 @@ REVEALS: dict[str, str] = {
     "lib/claude_vm/guest/desired.py": "the VMs' password and the host's token, read in keyed alone into an HMAC, whose"
     " digest alone leaves it (card F28)",
     "lib/claude_vm/vendors/transport.py": "a request's header or form value, a token's above all, read in _plain alone",
+    "lib/claude_vm/runs/ask.py": "what a question shows, the recovery key a hand-over mints above all, written at the"
+    " terminal alone and never an event (card L18h)",
     "lib/claude_vm/ssh/runner.py": "a child's standard input, a password or a sign-in's code above all, read in _bytes"
     " alone and written to the child",
     "lib/claude_vm/fleet/sealed.py": "the vault's plaintext and its key, each value read in _plain and the key in"

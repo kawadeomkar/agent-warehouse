@@ -1041,7 +1041,7 @@ _VERBS: tuple[Verb, ...] = (
         group="use",
         doc=(
             "Make a control VM on the Proxmox host as its administrator; then unlock the controller after a reboot, add"
-            " a device to it, or update or reboot it, each behind an approval"
+            " a device to it, or update or reboot it, each behind an approval, or read an approval asked for"
         ),
         words=Words(
             "word",
@@ -1112,6 +1112,13 @@ _VERBS: tuple[Verb, ...] = (
                 refused(NO_TOOL_CONTROL),
             ),
             _flag("reboot", "Reboot the controller, once a person approves it", refused(NO_TOOL_CONTROL)),
+            _value(
+                "approval",
+                "approval_id",
+                "approval",
+                "Read an approval this device asked for, by its ID: whether it waits, and its job once approved",
+                refused(NO_TOOL_CONTROL),
+            ),
             _flag(
                 "retire",
                 "Give the fleet back to this computer and remove the control VM",

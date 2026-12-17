@@ -1,8 +1,8 @@
 """control's later words at a controller's client (§16.11): unlock hands the passphrase, read hidden, to the key
 holder through the bridge's input channel; --update and --reboot ask the service for the updater's two requests;
---add-device asks for a single-use link, then makes and enrols an agent's or an editor's key here; each of the three
-waits for a person's approval, read until it is given, then asked again by its request_id, or until it expires; and
---join, on a new computer, spends a computer's link over the controller's page to make this computer's client folder."""
+--add-device asks for a single-use link, then makes and enrols an agent's or an editor's key here, each of the three
+waiting for a person's approval; --join, on a new computer, spends a computer's link to make this computer's client
+folder; --approval reads one approval this device asked for, once, as the agents' server's approval_read tool does."""
 
 from __future__ import annotations
 
@@ -26,7 +26,8 @@ WORD: Final = "word"
 ADD_DEVICE: Final = "add_device"
 UPDATE: Final = "update"
 REBOOT: Final = "reboot"
-FIELDS: Final = (WORD, ADD_DEVICE, UPDATE, REBOOT)
+APPROVAL: Final = "approval"
+FIELDS: Final = (WORD, ADD_DEVICE, UPDATE, REBOOT, APPROVAL)
 JOIN: Final = "join"
 UNLOCK: Final = "unlock"
 SLOT: Final = "passphrase"
@@ -34,8 +35,9 @@ INPUT: Final = "input"
 REQUEST_ID: Final = "request_id"
 REQUIRED: Final = "approval.required"
 READ: Final = "approval.read"
-APPROVAL: Final = "approval"
 APPROVED: Final = "approved"
+PENDING: Final = "pending"
+JOB_ID: Final = "job_id"
 UNKNOWN_APPROVAL: Final = "approval.unknown"
 REUSED: Final = "request.reused"
 UNWRITTEN: Final = "enrolment.unwritten"
@@ -69,7 +71,20 @@ UPDATER_REFUSED: Final = "error: the controller {controller}'s updater refused i
 UPDATER_LOST: Final = (
     "error: the controller {controller} asked its updater, and its answer was lost: what it did is not known here"
 )
-ONE: Final = "error: control takes one of unlock, --add-device, --update and --reboot at a time: nothing was asked"
+ONE: Final = (
+    "error: control takes one of unlock, --add-device, --update, --reboot and --approval at a time: nothing was asked"
+)
+PENDS: Final = (
+    "Approval {approval} waits for a person on the controller {controller}: {operation}, approved at {link} or at a"
+    " terminal, until {expires}."
+)
+RAN: Final = "Approval {approval} is approved on the controller {controller}: {operation} runs as job {job} ({state})."
+GIVEN: Final = "Approval {approval} is approved on the controller {controller}: {operation} runs at its asker's repeat."
+SPENT: Final = "approval.spent"
+SPENT_SAID: Final = (
+    "Approval {approval} was approved on the controller {controller}, but it is spent: the controller began switching"
+    " to another release as {operation} started, so nothing was started. Ask for the request again."
+)
 # §16.11
 MAKING: Final = ("address", "gateway", "nameserver", "name", "no_tpm")
 MADE: Final = (
@@ -216,6 +231,14 @@ def waits(approval: object, link: object, controller: str, browse: Browse | None
     return (OPENED if opened else LINKED).format(link=found.group(0), **named)
 
 
+class Unwaited(Exception):
+    """An act answered approval.required by an asker that waits on none (an agents' server's run): the answer."""
+
+    def __init__(self, answered: transport.Answered) -> None:
+        super().__init__(answered.code)
+        self.answered = answered
+
+
 class _Stopped(Exception):
     def __init__(self, approval: str | None, unread: bool, signed: bool) -> None:
         super().__init__(approval)
@@ -261,6 +284,8 @@ def asked(
         return EXITS["refused"]
     if given == [WORD]:
         return _unlock(controller, control_dir, opened or _input, read or _hidden, out, err)
+    if given == [APPROVAL]:
+        return _read(controller, control_dir, str(values[APPROVAL]), connect or transport.connect, out, err)
     word = given[0]
     if word == ADD_DEVICE and values[word] == "editor" and _taken(controller.folder / state.EDITOR_KEY):
         print(HELD.format(path=controller.folder / state.EDITOR_KEY), file=err)
@@ -434,8 +459,10 @@ class _Acting:
         clock: Callable[[], float],
         err: IO[str],
         browse: Browse | None = None,
+        wait: bool = True,
     ) -> None:
         self.controller = controller
+        self.wait = wait
         self.control_dir = control_dir
         self.connect = connect
         self.sleep = sleep
@@ -482,6 +509,8 @@ class _Acting:
                     signed = False
                 elif answered.code != REQUIRED:
                     raise
+                elif not self.wait:
+                    raise Unwaited(answered) from None
                 else:
                     approval = answered.facts.get(APPROVAL)
                     link = answered.facts.get("link")
@@ -510,6 +539,49 @@ class _Acting:
         if self.session is not None:
             self.session.close()
             self.session = None
+
+
+def _read(
+    controller: state.Controller, control_dir: Path, approval: str, connect: Connect, out: IO[str], err: IO[str]
+) -> int:
+    """approval.read of approval, once, said on out: waiting, with its link and end, or approved, with its job."""
+    import datetime
+
+    from claude_vm.text import one_line
+
+    named = {"controller": controller.controller, "approval": approval}
+    session: transport.Session | None = None
+    try:
+        session = connect(controller, control_dir)
+        answer = session.call(READ, {APPROVAL: approval})
+    except transport.Skewed as skewed:
+        print(skewed, file=err)
+        return EXITS["refused"]
+    except transport.Answered as answered:
+        return _refused(answered, named, err)
+    except transport.Lost as lost:
+        print(LOST.format(why=lost.why, **named), file=err)
+        return EXITS["failed"]
+    finally:
+        if session is not None:
+            session.close()
+    operation = answer.get("operation") if isinstance(answer, dict) else None
+    said = {**named, "operation": one_line(_field(operation, "method") or "a request", 64)}
+    if _field(answer, "state") == PENDING:
+        expires = answer.get("expires_at") if isinstance(answer, dict) else None
+        when = datetime.datetime.fromtimestamp(expires, datetime.UTC) if isinstance(expires, int) else None
+        ends = when.strftime("%Y-%m-%d %H:%M UTC") if when is not None else "it expires"
+        print(PENDS.format(link=one_line(_field(answer, "link"), 200), expires=ends, **said), file=out)
+        return EXITS["done"]
+    job = _field(answer, JOB_ID)
+    if _field(answer, "refused") == SPENT:
+        print(SPENT_SAID.format(**said), file=out)
+    elif job:
+        ended = one_line(_field(answer, "job_state") or "unknown", 32)
+        print(RAN.format(job=one_line(job, 64), state=ended, **said), file=out)
+    else:
+        print(GIVEN.format(**said), file=out)
+    return EXITS["done"]
 
 
 def _field(answer: object, name: str) -> str:
