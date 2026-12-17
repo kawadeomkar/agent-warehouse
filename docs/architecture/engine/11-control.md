@@ -178,9 +178,10 @@ held to it at the ask too, so none past it is put to a person, and again at its 
 person's own create is not counted, and a configure of a VM the fleet holds, a dry run and a repeat of an admitted
 request are not creates. A `deploy` of an agent's that may create (no `check`, `only` none or `provision`) and names no
 VM is refused `agents.unnamed` before the gate, in the words the MCP server refuses it with standalone: the default VM
-is never implied for an agent. The setting and the fleet's machines are read through the service's `Fleet` at the ask:
-until the controller's fleet is opened (L46) the setting is its default and every name an agent's deploy gives is
-counted as one it makes (`tests/unit/test_control_approvals.py`).
+is never implied for an agent. The setting is read at the ask from the settings the controller keeps (`settings.set`,
+below), and the service's `Fleet`'s where it keeps none; the fleet's machines through that `Fleet`: until the
+controller's fleet is opened (L46) its setting is the default and every name an agent's deploy gives is counted as one
+it makes (`tests/unit/test_control_approvals.py`, `tests/unit/test_control_settings.py`).
 
 **The command line as a client.** Where the fleet's record names a controller, `cli/dispatch.py` hands every verb but
 `init` and `install` to `lib/claude_vm/control/client/remote.py`, loaded by name as a verb's handler is, so nothing of
@@ -235,8 +236,52 @@ is not current, and `--json`'s top keys are the first host's); `--only` and name
 of every host, where a computer reads only those sections and names on the current host; and the attention list is
 kept whole under `--only`. `release` is
 refused at a client: the controller holds no command that writes or removes a marker, and a release is carried out at
-the person's computer. Every other verb is refused at a client until
-the controller serves it (`tests/unit/test_control_client.py`).
+the person's computer.
+
+**`logs`, `settings`, `vault` and `host` at a client.** `logs` with no job, and `logs <job>` without `--follow`, ask the
+controller's `logs` (`lib/claude_vm/control/service/listing.py`), which starts and writes nothing: with no job, the jobs
+the caller may follow, newest first, 200 at most, each with its kind, state, start, end, the device that asked and its
+command as the printer writes it from the job's arguments (a device of kind `agent` lists its own alone, as `job.follow`
+follows); with a job, that job's events from a byte offset of its `events.jsonl` on, 128 KiB a page at most and whole
+lines alone, with the next offset, a line longer than a page passed over, and a job past what the caller may
+follow is `logs.unknown`, as `job.follow` refuses it. `client/logs.py` draws the list in `aw logs`' columns with who asked,
+and a job's events as its run said them (a line said on a stream as it is, any other as `-v` says it), page by page to
+the file's end (`--follow` and `--save` together are refused, nothing asked); with `--save` it keeps that copy in this computer's logs folder (`runs/textlog.py`'s, a new file
+`<start>-job-<id>.log`, 0600, never through a link) and says where. `settings` reads and changes the fleet-wide settings
+the controller keeps in its store's `settings` table (`lib/claude_vm/control/service/settings.py`): `settings` answers
+every one kept of the names `settings.set` takes (another row of the table, the saves' recipients, is never read
+as one), and `settings.set` changes or resets one row that `settings_verb.settable` takes whose home is the fleet's and
+whose scope is not each host's, the value typed at the service as `overrides.typed` types it; a value with the shape of
+a secret the vault holds (a GitHub token, `ghp_` or `github_pat_` and their kin, a Tailscale key, `tskey-`, an
+Anthropic key, `sk-ant-`, an age key), as typed or once typed, is refused `setting.secret` and never kept or said back;
+the Proxmox token's UUID, `vm_password` and the OAuth client's ID have no shape to refuse. The rules rest on the check before the
+list is asked, the agents' with the asking device (by its kind and the caller's flag), held again where the approval
+is spent and in the transaction that writes; a device of kind `agent` changes only a row its agents' server lets it,
+and each operation names its MCP tool at the API (`settings`, `settings_set`; `Operation.tool`), so an agent is held to
+that tool's refusals alone. A caller whose device no row holds unrevoked (revoked in flight) is refused
+`method.not_admitted` there. Each change (outcome `set` or `reset`, naming the approval it spent where it waited for
+one) and each refusal of `settings.set`'s own is an audit row in the transaction that checks or writes it, naming the
+setting, never its value; the API's own refusals before it (a verb's rule, a pattern, a missing `request_id`) are not
+audited, as for every operation. It is an act of the list's (`Approvals.act` with the verb `settings`, the reason `setting`, run at the asker's repeat) only where the list names the change: a setting of
+`approvals.LISTED`, or a role's option passed through (`listed_setting`), changed or reset, or one that widens
+repositories under the opt-in; any other runs at once. `LISTED` is every name `control/job/verbs.py`'s `DEPLOY_REFUSED`
+leaves to the fleet's settings (the repositories' and the GitHub App's widening names aside, which the opt-in lists),
+with `tls_ca_file` and `github_app_api_url`, which decide whom the App's JWT is sent to: whatever gives a party what it did not have, a key or account that may log
+in, a package, image or flag that runs as root, a login server, tag or route that changes whose a machine is or where
+a secret goes, what a machine's agent may do unasked, or how a person's consent is taken, listed rather than refused;
+a name `DEPLOY_REFUSED` holds that is neither listed nor widening (a program, file or ssh option on the machine a job
+runs on) is refused `setting.refused`. `LISTED` is read only for the names `settings.set` takes: those of it that are
+each host's rows (`proxmox_node`, `proxmox_pool`) or this computer's (`tls_ca_file`, `network_proxy`, `run_lock`) are
+never taken here. The client (`client/settings.py`) shows the base's forms with the controller's values
+as the fleet's layer (`Read`'s `layers`, `overrides.resolve`'s), this computer's client rows beside them, the vault left
+unopened with a note and a row each host keeps said to be each host's, with no change line; `--value` and `--reset` of a client row write this computer's file as at a computer, and of a
+fleet-wide one ask `settings.set`, typed here first, waiting for an approval as `control`'s words wait; `--host`,
+`edit` and a row each host keeps are refused with nothing asked. Jobs at the controller do not read the kept settings
+yet, the agents' cap aside: the service's `Fleet` (L46a) is to read them as the fleet's layer. `vault` and `host` are
+refused in a sentence that says what each is at a controller: the fleet's secrets are the key holder's, which hands none
+back, and its hosts are the controller's, which `status` shows. `code` and `mcp` are refused at a client until the
+controller serves them (`tests/unit/test_control_client.py`, `tests/unit/test_control_logs.py`,
+`tests/unit/test_control_settings.py`).
 
 **The editor's road to a machine at a client.** `lib/claude_vm/control/client/jump.py` gives a machine its alias in the
 managed SSH config as `lib/claude_vm/engine/aliases.py` writes every alias, under its rules (one plain word, `ssh -G`
@@ -442,10 +487,12 @@ folder holds it (`tests/unit/test_control_bootstrap.py`); the login is closed on
 the release this program runs (its `release.json` and `release_signers`; a checkout, which has none, and a release of
 a repository that is no `https://` address, which the control VM could not clone, are refused before anything is asked)
 by the updater's own road: one `ssh` to `names.BOOTSTRAP` at the address, by the route a run settles for the host
-([§16.4](4-engine.md): `engine/routes.py`'s `way`, through the host's hop where `vm_ssh_route` says so, its login made
-first, and a jump of the person's own kept, their ssh configuration then read for it, with no configuration read
-otherwise), with the bootstrap key alone, the pinned host key, no master and nothing forwarded first on its line, runs as
-root (`sudo -n`) the distribution's `python3 -I -S` on a
+([§16.4](4-engine.md): `engine/routes.py`'s `way`, settled before the yes: under any route a jump of the person's own,
+from their `vm_ssh_options` or their ssh configuration, kept, that configuration then read for it; else nothing more
+where the route is direct, and through the host the hop's `ProxyCommand`, its login and a forward made first, the hop
+made sure of again before the `ssh`, with no configuration read but for a jump), its `ssh` the host's `ssh_executable`
+and its port named, with the bootstrap key alone, the pinned host key, no master and nothing forwarded first on its
+line, runs as root (`sudo -n`) the distribution's `python3 -I -S` on a
 stub that writes the updater and `names.py` sent on its standard input into a folder of its own and runs the updater's
 `first` on the request sent with them. `first` runs only before the hand-over: once the hand-over's mark
 (`names.HANDED`, card L18c's) stands it refuses, naming `control --update`. Under the updater's lock, it takes the
@@ -821,9 +868,8 @@ refused `approval.unnamed_list`; a change to `github_projects`, which widens eve
 machine with no list of its own, or to `github_projects_exclude`, subtracted from every machine's list, its own
 included; a change to `github_username`, which moves every mint to another account's installation; a change to
 `github_app_api_url` or `tls_ca_file`, which decide whom the App's JWT is sent to, and a server that holds one mints
-for every installation of the App's (`network_proxy` is not listed: a proxy sees no more than the server's name, the
-TLS still checked against the trust anchors); the opt-in turned
-off, which hands every machine the controller's login; and the settings opened to edit. The list reads the opt-in and
+for every installation of the App's (each of the two also a setting of `approvals.LISTED`, waiting whatever the
+opt-in says); the opt-in turned off, which hands every machine the controller's login; and the settings opened to edit. The list reads the opt-in and
 the fleet's machines through the `fleet` port at the ask, and only for the rows that use them (a deploy that gives
 `repos`, and `settings`, the setting by the word's field `name`), any other row given the fleet unread, never one
 whose opt-in is off: the machines are every VM the fleet's pools hold at that ask, a half-made one included, never

@@ -181,26 +181,9 @@ def asked(
         params["kind"] = values[word]
     acting = _Acting(controller, control_dir, connect or transport.connect, sleep, clock, err)
     try:
-        answer = acting.act(METHODS[word], params)
-    except _Stopped as stopped:
-        if stopped.unread:
-            print(MAY_RUN.format(act=METHODS[word], **named), file=err)
-        elif stopped.approval is None:
-            print(UNASKED, file=err)
-        else:
-            print((LEFT_SIGNED if stopped.signed else LEFT).format(approval=stopped.approval), file=err)
-        return EXITS["cancelled"]
-    except _Expired as expired:
-        print(EXPIRED.format(approval=expired.approval, **named), file=err)
-        return EXITS["refused"]
-    except transport.Skewed as skewed:
-        print(skewed, file=err)
-        return EXITS["refused"]
-    except transport.Lost as lost:
-        print(LOST.format(why=lost.why, **named), file=err)
-        return EXITS["failed"]
-    except transport.Answered as answered:
-        return _refused(answered, named, err)
+        answer = acted(acting, METHODS[word], params)
+    except Ended as ended:
+        return ended.status
     if word == UPDATE:
         return _updated(acting, str(values[word]), answer, out, err)
     if answer is None:
@@ -210,6 +193,41 @@ def asked(
         print(SAID.format(said=_field(answer, "said"), **named), file=out)
         return EXITS["done"]
     return _added(acting, str(values[word]), answer, out, err)
+
+
+class Ended(Exception):
+    """An act that ended unanswered, its end said: the exit status it ends the run with."""
+
+    def __init__(self, status: int) -> None:
+        super().__init__(status)
+        self.status = status
+
+
+def acted(acting: _Acting, method: str, params: Mapping[str, object]) -> object:
+    """method's answer, asked by acting and waited for through its approval; Ended where it ends otherwise, said on
+    acting's err."""
+    named, err = {"controller": acting.controller.controller}, acting.err
+    try:
+        return acting.act(method, params)
+    except _Stopped as stopped:
+        if stopped.unread:
+            print(MAY_RUN.format(act=method, **named), file=err)
+        elif stopped.approval is None:
+            print(UNASKED, file=err)
+        else:
+            print((LEFT_SIGNED if stopped.signed else LEFT).format(approval=stopped.approval), file=err)
+        raise Ended(EXITS["cancelled"]) from None
+    except _Expired as expired:
+        print(EXPIRED.format(approval=expired.approval, **named), file=err)
+        raise Ended(EXITS["refused"]) from None
+    except transport.Skewed as skewed:
+        print(skewed, file=err)
+        raise Ended(EXITS["refused"]) from None
+    except transport.Lost as lost:
+        print(LOST.format(why=lost.why, **named), file=err)
+        raise Ended(EXITS["failed"]) from None
+    except transport.Answered as answered:
+        raise Ended(_refused(answered, named, err)) from None
 
 
 def computer(run: object, **values: object) -> int:

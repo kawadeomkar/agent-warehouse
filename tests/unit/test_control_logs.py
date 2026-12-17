@@ -1,0 +1,174 @@
+"""aw logs at a controller's client (docs/architecture/engine/11-control.md §16.11, card L21d): the controller's logs,
+control/service/listing.py, lists the jobs its caller may follow, newest first, and answers a job's events page by page
+from a byte offset; the client, control/client/logs.py, draws the list and a job's events as its run said them, and
+with --save keeps that copy in this computer's logs folder.
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import os
+import time
+import types
+from pathlib import Path
+
+import pytest
+
+from claude_vm.control.client import remote, state, transport
+from claude_vm.control.names import Role
+from claude_vm.control.service import api, listing, store
+from claude_vm.fleet import paths
+from claude_vm.runs import listing as runs_listing
+from claude_vm.runs import textlog
+from claude_vm.schema.words import EXITS, VERBS
+
+OLDER, NEWER, THEIRS = "000000000000000a", "000000000000000b", "000000000000000c"
+CONTROLLER = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b"
+LAPTOP = api.Caller(frozenset({listing.LOGS}), role=Role.BRIDGE, device="laptop1")
+AGENT = api.Caller(frozenset({listing.LOGS}), role=Role.BRIDGE, device="agent1")
+RUN = types.SimpleNamespace(detach=False, detached_run=False, set=(), verbosity=0)
+
+
+def _line(seq: int, kind: str, text: str, data: dict[str, object] | None = None) -> bytes:
+    event = {"seq": seq, "time": 0, "kind": kind, "machine": None, "text": text, "data": data or {}}
+    return json.dumps(event).encode() + b"\n"
+
+
+def _filled(connection: object) -> None:
+    execute = connection.execute  # type: ignore[attr-defined]
+    for name, kind in (("laptop1", "computer"), ("agent1", "agent")):
+        execute(
+            "INSERT INTO devices (name, kind, public_key, fingerprint, added_at) VALUES (?, ?, ?, ?, 0)",
+            (name, kind, f"ssh-ed25519 {name}", f"SHA256:{name}"),
+        )
+    for job, kind, made, device, given in (
+        (OLDER, "deploy", 10, 1, {"names": ["box"], "request_id": "r1"}),
+        (NEWER, "status-read", 30, 1, {}),
+        (THEIRS, "deploy", 20, 2, {}),
+    ):
+        execute(
+            "INSERT INTO jobs (id, kind, state, device, request_id, arguments, created_at, ended_at)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (job, kind, "succeeded" if made < 30 else "running", device, job, json.dumps(given), made, made + 5),
+        )
+
+
+@pytest.mark.anyio
+async def test_the_controller_lists_the_jobs_its_caller_may_follow_and_pages_a_job_s_events(tmp_path: Path) -> None:
+    folder = tmp_path / "jobs"
+    (folder / OLDER).mkdir(parents=True)
+    said = _line(1, "run.said", "made box", {"stream": "stdout"})
+    long = b"x" * (listing.PAGE_MOST + 9) + b"\n"
+    (folder / OLDER / "events.jsonl").write_bytes(said + long + _line(2, "step", "two"))
+    async with await store.Store.open(tmp_path / "store.sqlite") as opened:
+        await opened.write(_filled)
+        served = api.Api("3.1.0", (listing.operation(opened, folder),))
+
+        async def ask(caller: api.Caller, **params: object) -> dict[str, object]:
+            return await served.dispatch(api.Request(listing.LOGS, params), caller)
+
+        everyone = (await ask(LAPTOP))["result"]
+        own = (await ask(AGENT))["result"]
+        first = (await ask(LAPTOP, job=OLDER))["result"]
+        inside = (await ask(LAPTOP, job=OLDER, at=first["at"]))["result"]
+        passed = (await ask(LAPTOP, job=OLDER, at=inside["at"]))["result"]
+        refused = [await ask(AGENT, job=OLDER), await ask(LAPTOP, job=OLDER, follow=True)]
+        await opened.write(_many)
+        most = (await ask(LAPTOP))["result"]["jobs"]
+    assert [each["id"] for each in everyone["jobs"]] == [NEWER, THEIRS, OLDER]
+    assert everyone["jobs"][2] | {"command": None} == {
+        "id": OLDER, "kind": "deploy", "state": "succeeded", "started": 10, "ended": 15, "device": "laptop1",
+        "command": None,
+    }  # fmt: skip
+    assert everyone["jobs"][2]["command"] == "aw deploy box"
+    assert [each["id"] for each in own["jobs"]] == [THEIRS]
+    event = json.loads(said)
+    del event["seq"]
+    assert (first["events"], first["at"]) == ([{"seq": 1, "event": event}], len(said))
+    assert (inside["events"], inside["at"]) == ([], len(said) + listing.PAGE_MOST)
+    assert [each["seq"] for each in passed["events"]] == [2]
+    assert [reply["error"]["data"]["code"] for reply in refused] == [listing.UNKNOWN, listing.HERE]
+    assert len(most) == listing.LISTED_MOST and max(len(each["command"]) for each in most) <= listing.COMMAND_MOST
+
+
+def _many(connection: object) -> None:
+    named = json.dumps({"names": [f"box-{n:04}" for n in range(400)]})
+    query = (
+        "INSERT INTO jobs (id, kind, state, request_id, arguments, created_at) VALUES (?, 'deploy', 'running', ?, ?, ?)"
+    )
+    execute = connection.execute  # type: ignore[attr-defined]
+    execute(query, ("f" * 16, "big", named, 40))
+    for n in range(197):
+        execute(query, (f"e{n:015x}", f"r{n}", "{}", 50))
+
+
+class _Session:
+    """A session stood in: each call answered by the next of answers, recorded."""
+
+    def __init__(self, *answers: object) -> None:
+        self.hello = transport.Hello("3.1.0", 1, frozenset())
+        self.answers, self.calls, self.closed = list(answers), [], False
+
+    def call(self, method: str, params: dict[str, object]) -> object:
+        self.calls.append((method, dict(params)))
+        answer = self.answers.pop(0)
+        if isinstance(answer, BaseException):
+            raise answer
+        return answer
+
+    def close(self) -> None:
+        self.closed = True
+
+    def end(self) -> None:
+        self.closed = True
+
+
+def _asked(tmp_path: Path, values: dict[str, object], session: _Session) -> tuple[int, str, str]:
+    out, err = io.StringIO(), io.StringIO()
+    controller = state.Controller(CONTROLLER, "ctl.example", "laptop1", tmp_path)
+    got = remote.asked(controller, tmp_path, VERBS["logs"], RUN, values, connect=lambda *_: session, out=out, err=err)
+    return got, out.getvalue(), err.getvalue()
+
+
+def test_a_client_lists_the_controller_s_jobs_and_says_one_job_s_log_as_its_run_said_it(tmp_path: Path) -> None:
+    listed = {"jobs": [{"id": OLDER, "kind": "deploy", "state": "succeeded", "started": 10, "ended": 15,
+                        "device": "laptop1", "command": "aw deploy box\x1b[2J"}]}  # fmt: skip
+    got, out, _ = _asked(tmp_path, {}, _Session(listed))
+    assert got == EXITS["done"]
+    head, row = out.splitlines()
+    assert head.split() == ["JOB", "STATE", "STARTED", "LENGTH", "COMMAND", "ASKED", "BY"]
+    assert row.split()[:2] == [OLDER, "succeeded"] and "aw deploy box" in row and "\x1b" not in row
+    said = _line(1, "run.said", "made \x1b[2Jb\rox", {"stream": "stdout"})
+    events = [said, _line(2, "step", "t\x1b[2Jw\ro", {"n": 1})]
+    page = {"events": [{"seq": n, "event": json.loads(line)} for n, line in enumerate(events, 1)], "at": 90}
+    end = {"events": [], "at": 90}
+    session = _Session(page, end)
+    got, out, _ = _asked(tmp_path, {"job": OLDER}, session)
+    assert (got, out) == (EXITS["done"], "made box\nstep: two · n=1\n")
+    assert [params["at"] for _, params in session.calls] == [0, 90]
+    folder = textlog.default_folder(paths.home(runs_listing.PROGRAM_ROOT, os.environ))
+    folder.mkdir(parents=True, exist_ok=True)
+    named = f"{time.strftime(textlog.STAMP, time.localtime(10))}-job-{OLDER}"
+    (folder / f"{named}.log").write_text("keep\n")
+    (tmp_path / "target").write_text("mine\n")
+    (folder / f"{named}-2.log").symlink_to(tmp_path / "target")
+    session = _Session(page | {"started": 10}, end | {"started": 10})
+    got, out, _ = _asked(tmp_path, {"job": OLDER, "save": True}, session)
+    kept = Path(out.rsplit(" is kept at ", 1)[1].strip())
+    assert got == EXITS["done"] and kept.read_text() == "made box\nstep: two · n=1\n"
+    assert kept.name == f"{named}-3.log" and kept.stat().st_mode & 0o777 == 0o600
+    assert (folder / f"{named}.log").read_text() == "keep\n" and (tmp_path / "target").read_text() == "mine\n"
+
+
+def test_a_client_refuses_save_without_a_job_and_says_a_refusal_or_an_answer_out_of_form(tmp_path: Path) -> None:
+    session = _Session()
+    got, _, err = _asked(tmp_path, {"save": True}, session)
+    assert (got, session.calls) == (EXITS["refused"], []) and "--save is for one job" in err
+    got, _, err = _asked(tmp_path, {"job": OLDER, "follow": True, "save": True}, session)
+    assert (got, session.calls) == (EXITS["refused"], []) and "one at a time" in err
+    unknown = transport.Answered(listing.UNKNOWN, "no job of that ID", {})
+    got, _, err = _asked(tmp_path, {"job": OLDER}, _Session(unknown))
+    assert got == EXITS["refused"] and "no job of that ID" in err and err.count("\n") == 1
+    got, _, err = _asked(tmp_path, {"job": OLDER}, _Session({"events": "no", "at": 0}))
+    assert got == EXITS["failed"] and "in a form this aw does not read" in err

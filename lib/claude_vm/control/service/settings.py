@@ -1,0 +1,224 @@
+"""aw settings at a controller (§16.11): SHOWN, the fleet's settings the controller keeps in its store, each a name of
+a fleet-wide row and its value; SET, one changed or reset, behind the approval the list names for it (approvals.LIST),
+and an agent's only where the agents' server lets an agent change it. Each change and each refusal of SET's own is
+audited, naming the setting, never its value (the API's refusals before it, as for every operation, are not).
+cap reads agents_vm_cap from them."""
+
+from __future__ import annotations
+
+import dataclasses
+import functools
+import json
+import os
+import re
+import sqlite3
+import time
+from collections.abc import Awaitable, Callable, Mapping
+from typing import TYPE_CHECKING, Final
+
+from claude_vm.control.service import api, approvals, jobs
+
+if TYPE_CHECKING:
+    from claude_vm.control.service.store import Store
+    from claude_vm.fleet.registry import Row
+
+SHOWN: Final = "settings"
+SET: Final = "settings.set"
+SHOWN_TOOL: Final = "settings"
+SET_TOOL: Final = "settings_set"
+CAP: Final = "agents_vm_cap"
+UNKNOWN: Final = "setting.unknown"
+VALUE: Final = "setting.value"
+SECRET: Final = "setting.secret"
+AGENT: Final = "setting.agent"
+UNCHANGED: Final = "setting.unchanged"
+REFUSED: Final = "setting.refused"
+NOT_ADMITTED: Final = "method.not_admitted"
+CHANGED: Final = "set"
+RESET: Final = "reset"
+SHAPES: Final = re.compile(
+    r"gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|tskey-[A-Za-z0-9-]{10,}|sk-ant-[A-Za-z0-9_-]{20,}"
+)
+REFUSALS: Final[Mapping[str, api.Error]] = {
+    UNKNOWN: api.Error(api.LIVE, "that is no setting the controller keeps: the fleet's, one value for every host"),
+    VALUE: api.Error(api.LIVE, "that value is not one the setting takes"),
+    SECRET: api.Error(
+        api.LIVE,
+        "that value has the shape of a secret the vault holds (a GitHub token, a Tailscale key, an Anthropic key or an"
+        " age key), which no setting keeps: it was neither kept nor said back",
+    ),
+    AGENT: api.Error(api.LIVE, "an agent changes only the settings the agents' server lets it"),
+    UNCHANGED: api.Error(api.LIVE, "settings.set takes --value or --reset"),
+    REFUSED: api.Error(
+        api.LIVE, "that setting names a program, a file or ssh's options on the machine a job runs on: no job takes it"
+    ),
+}
+
+
+def operations(opened: Store, approving: approvals.Approvals) -> tuple[api.Operation, api.Operation]:
+    """SHOWN, every setting the controller keeps; SET, one changed (value, typed as the row takes it) or reset. The
+    rules rest on the check before the list is asked, the agents' with the caller's device; the spend's (no caller) and
+    the write's hold them again where the arguments reach them some other way. Each tool its MCP tool's at the API."""
+    shown = api.Operation(SHOWN, "settings", functools.partial(_shown, opened), tool=SHOWN_TOOL)
+    run = functools.partial(_set, opened, approving.audit)
+    act = approvals.Act(_spent, run, approvals.Reason.SETTING, named=True)
+    asked = approving.act(SET, act, {}, REFUSALS, verb="settings")
+
+    async def checked(given: Mapping[str, object], caller: api.Caller) -> object:
+        refused = await opened.write(functools.partial(_audited, approving.audit, given, caller))
+        if refused is not None:
+            raise api.Refused(refused)
+        return await asked.handler(given, caller)
+
+    return shown, dataclasses.replace(asked, handler=checked, tool=SET_TOOL)
+
+
+async def cap(opened: Store, otherwise: Callable[[], Awaitable[int]]) -> int:
+    """agents_vm_cap as the controller keeps it; otherwise's where it keeps none."""
+    found = await opened.read(functools.partial(_held, CAP))
+    return found if isinstance(found, int) and not isinstance(found, bool) and found >= 0 else await otherwise()
+
+
+async def _shown(opened: Store, given: Mapping[str, object], caller: api.Caller) -> object:
+    rows = await opened.read(lambda connection: connection.execute("SELECT name, value FROM settings").fetchall())
+    return {"settings": {name: json.loads(value) for name, value in sorted(rows) if row_of(name) is not None}}
+
+
+def _held(name: str, connection: sqlite3.Connection) -> object:
+    row = connection.execute("SELECT value FROM settings WHERE name = ?", (name,)).fetchone()
+    return None if row is None else json.loads(row[0])
+
+
+def row_of(name: object) -> Row | None:
+    """The fleet-wide row name is, where settable takes it: one a client's settings --value changes here."""
+    from claude_vm.fleet import overrides, settings_verb
+
+    if not isinstance(name, str) or name == settings_verb.EDIT:
+        return None
+    row, _, _ = settings_verb.settable(name)
+    return row if row is not None and row.home == overrides.FLEET and row.scope != "host" else None
+
+
+class Secret(ValueError):
+    """A value with the shape of a secret the vault holds; never says the value."""
+
+
+def secret(texts: list[str]) -> bool:
+    """Whether any of texts holds a secret's shape: a GitHub token, a Tailscale key, an Anthropic key (SHAPES) or an age
+    key."""
+    from claude_vm.fleet import secrets
+
+    return secrets.typed_in(texts) or any(SHAPES.search(text) for text in texts)
+
+
+def typed(row: Row, text: str) -> object:
+    """text as row takes it (overrides.typed): Secret where it holds a secret's shape, as typed or once typed."""
+    from claude_vm.fleet import overrides
+
+    if secret([text]):
+        raise Secret()
+    value = overrides.typed(row, text, environ=os.environ)
+    if secret(overrides.strings(value)):
+        raise Secret()
+    return value
+
+
+def _check(given: Mapping[str, object], agent: bool = False) -> str | None:
+    """The code that refuses the change given, None where it may be made: a pure function of given and agent, which
+    reads no state, so the spend's check (approvals.Act's, given a connection) is it with agent False."""
+    from claude_vm.control.job import verbs
+    from claude_vm.fleet import overrides
+
+    name = given.get("name")
+    if isinstance(name, str) and name in verbs.DEPLOY_REFUSED and name not in approvals.WIDENS:
+        if not approvals.listed_setting(name):
+            return REFUSED
+    row = row_of(name)
+    if row is None:
+        return UNKNOWN
+    if agent and not row.agent:
+        return AGENT
+    value = given.get("value")
+    if isinstance(value, str):
+        try:
+            typed(row, value)
+        except Secret:
+            return SECRET
+        except overrides.Refused:
+            return VALUE
+    elif given.get("reset") is not True:
+        return UNCHANGED
+    return None
+
+
+def _asker(caller: api.Caller, connection: sqlite3.Connection) -> tuple[int | None, bool]:
+    """The asking device's row, and whether it is an agent's (by its kind or the caller's flag)."""
+    query = "SELECT id, kind FROM devices WHERE name = ? AND revoked_at IS NULL"
+    found = connection.execute(query, (caller.device,)).fetchone() if caller.device is not None else None
+    return (None if found is None else int(found[0])), caller.agent or (found is not None and found[1] == "agent")
+
+
+def _audit(
+    audit: jobs.Audit,
+    caller: api.Caller,
+    given: Mapping[str, object],
+    outcome: str,
+    device: int | None,
+    connection: sqlite3.Connection,
+) -> None:
+    name, spent = given.get("name"), given.get(approvals.APPROVAL)
+    subject = name if isinstance(name, str) and row_of(name) is not None else None
+    role = None if caller.role is None else str(caller.role)
+    approval = spent if isinstance(spent, str) else None
+    audit(connection, jobs.Act(device, role, SET, None, outcome, approval, subject=subject))
+
+
+def _audited(
+    audit: jobs.Audit, given: Mapping[str, object], caller: api.Caller, connection: sqlite3.Connection
+) -> str | None:
+    """The code that refuses given, audited where it refuses; None where it may be asked. A caller naming a device no
+    row holds unrevoked (revoked in flight) is refused as the API refuses it, method.not_admitted."""
+    device, agent = _asker(caller, connection)
+    refused = NOT_ADMITTED if caller.device is not None and device is None else _check(given, agent=agent)
+    if refused is not None:
+        _audit(audit, caller, given, refused, device, connection)
+    return refused
+
+
+def _spent(given: Mapping[str, object], connection: sqlite3.Connection) -> str | None:
+    return _check(given)
+
+
+async def _set(
+    opened: Store, audit: jobs.Audit, given: Mapping[str, object], caller: api.Caller
+) -> Mapping[str, object]:
+    written = await opened.write(functools.partial(_written, audit, given, caller))
+    if isinstance(written, str):
+        raise api.Refused(written)
+    return written
+
+
+def _written(
+    audit: jobs.Audit, given: Mapping[str, object], caller: api.Caller, connection: sqlite3.Connection
+) -> Mapping[str, object] | str:
+    """The change made and audited (set or reset), or the code that refuses it, audited."""
+    refused = _audited(audit, given, caller, connection)
+    if refused is not None:
+        return refused
+    name, value, row = str(given["name"]), given.get("value"), row_of(given["name"])
+    device = _asker(caller, connection)[0]
+    if given.get("reset") is True and value is None:
+        connection.execute("DELETE FROM settings WHERE name = ?", (name,))
+        _audit(audit, caller, given, RESET, device, connection)
+        return {"name": name, "value": None, "set": False}
+    if not isinstance(value, str) or row is None:
+        _audit(audit, caller, given, UNCHANGED, device, connection)
+        return UNCHANGED
+    kept = typed(row, value)
+    connection.execute(
+        "INSERT INTO settings (name, value, changed_at) VALUES (?, ?, ?)"
+        " ON CONFLICT (name) DO UPDATE SET value = excluded.value, changed_at = excluded.changed_at",
+        (name, json.dumps(kept, sort_keys=True), int(time.time())),
+    )
+    _audit(audit, caller, given, CHANGED, device, connection)
+    return {"name": name, "value": kept, "set": True}

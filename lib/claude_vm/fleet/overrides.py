@@ -943,6 +943,7 @@ def resolve(
     *,
     machine: str | None = None,
     environ: Mapping[str, str] | None = None,
+    layers: Layers | None = None,
 ) -> dict[str, Value]:
     """Every row's value for a run against host (and, for a row of scope machine, machine), with the layer that set
     it: the value run gives (`run_values`' result), else the one its home's file sets, else the table's default. A
@@ -950,9 +951,9 @@ def resolve(
     computer's user home, or the home's key file. With no machine named, a default made from the machine's name is None:
     it has a value only for a machine. In the table's order; after the rows, each role's option passed through that the
     run or the fleet's file sets, in fleet/passthrough.py's order: one set nowhere has no value here, since its role's
-    own default applies where the role runs."""
+    own default applies where the role runs. layers, given, are read in place of the files."""
     env = os.environ if environ is None else environ
-    layers = read(home, host, environ=env)
+    layers = read(home, host, environ=env) if layers is None else layers
     if host is not None and machine is not None:
         _machine_key(host, machine)
     given: dict[str, object] = {}

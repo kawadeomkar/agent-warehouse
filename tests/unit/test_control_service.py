@@ -313,15 +313,16 @@ async def test_one_function_makes_and_joins_the_service_s_parts_on_one_store_and
         async with await store.Store.open(folder / "store.sqlite") as opened:
             trail = await audit.Trail.open(opened, path=str(folder / "no-journal"))
             made = main.parts(opened, trail, NAME, "3.1.0")
+            most = await made.jobs.cap.most() if made.jobs.cap is not None else None
             await trail.aclose()
     kinds = ["approval.approve", "approval.get", "approval.read", "health", "hello", "job.cancel", "job.follow"]
     kinds += ["scheduler.kick", "device.revoke", "enrol.link", "save.collected", "save.list"]
     kinds += [controller.UPDATE, controller.REBOOT, controller.ADD, controller.ENROL]
-    kinds += [*names.JOB_KINDS, status_read.SHOWN]
+    kinds += [*names.JOB_KINDS, status_read.SHOWN, "logs", "settings", "settings.set"]
     assert sorted(made.api.operations) == sorted(kinds)
     assert isinstance(made.fleet, main.Unopened) and made.watching == set()
     assert await made.approvals.fleet() == approvals.UNREAD
-    assert made.jobs.cap is not None and await made.jobs.cap.held() is None and await made.jobs.cap.most() == 5
+    assert made.jobs.cap is not None and await made.jobs.cap.held() is None and most == 5
     assert await main.rows(made) == [] and made.fleet.editors("editor1") == ()
     reading = api.Caller(frozenset({names.READ_STATUS}), role=Role.SERVICE)
     read = await made.api.dispatch(api.Request(names.READ_STATUS, {jobs.REQUEST_ID: "r1"}), reading)

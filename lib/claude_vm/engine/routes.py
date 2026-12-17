@@ -53,7 +53,7 @@ from __future__ import annotations
 
 import dataclasses
 import shlex
-from collections.abc import Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Protocol
 
@@ -222,11 +222,18 @@ async def _settled(run: Run, host: _Held, vms: bool) -> Route:
 
 @dataclasses.dataclass(frozen=True)
 class Way:
-    """The route's words for one ssh of its own (way): none where it is direct; a jump of the person's own (own), which
-    their ssh configuration resolves; or the hop's ProxyCommand to its address."""
+    """The route's words for one ssh of its own (way): a jump of the person's own (own), which their ssh configuration
+    resolves; none where it is direct; or the hop's ProxyCommand to its address, made sure of again by ready."""
 
     words: tuple[str, ...]
     own: bool = False
+    settled_by: Route | None = dataclasses.field(default=None, compare=False, repr=False)
+
+    async def ready(self) -> str:
+        """Why the hop's shared connection cannot be made sure of again before the ssh (Route.ready), after a wait; ""
+        where it can, or where no hop is taken."""
+        master = None if self.own or self.settled_by is None else await self.settled_by.ready()
+        return "" if master is None or master.ok else master.said
 
 
 def _jump_words(jump: str) -> list[str]:
@@ -242,26 +249,30 @@ async def way(
     values: Mapping[str, overrides.Value],
     environ: Mapping[str, str],
     home: paths.Home,
-    machine: tuple[str, str, str, str],
+    machine: tuple[str, str, str, str, int],
 ) -> Way:
-    """The route to one machine an ssh of its own reaches outside the runner - machine its name as said, its address,
-    account and ssh program (control's step 4, §16.11) - settled as settle settles a run's against host name: a jump
-    vm_ssh_options or ssh -G for its address gives kept, else through the host the hop's ProxyCommand to its address,
-    the login made first. Unusable or Refused as settle's."""
-    said_as, address, account, program = machine
+    """The route to one machine an ssh of its own reaches outside the runner - its name as said, address, account, ssh
+    program and port (control's step 4, §16.11) - settled as settle settles a run's against host name: under any route
+    a jump vm_ssh_options or ssh -G for its address gives, kept; else none where direct, and through the host the hop's
+    ProxyCommand to its address, after the login and the forward a run makes. Unusable or Refused as settle's."""
+    said_as, address, account, program, port = machine
     found = await _settled(run, _Held(name, "", fields, values, environ, home), False)
-    if not found.through:
-        return Way(())
     given = _words(values[OPTIONS].value)
     try:
-        jump = route.ssh_jump(given) or await found.connections.configured(run.job, program, address, account, given)
+        jump = route.ssh_jump(given) or await found.connections.configured(
+            run.job, program, address, account, given, port
+        )
     except runner.Refused as refused:
         raise Refused(f"{said_as} cannot be reached: {one_line(str(refused), None)}") from None
     if jump:
-        found.say(OWN_JUMP.format(name=said_as, jump=one_line(jump, 200), label=found.label))
+        if found.through:
+            found.say(OWN_JUMP.format(name=said_as, jump=one_line(jump, 200), label=found.label))
         return Way(tuple(_jump_words(jump)), own=True)
+    if not found.through:
+        return Way(())
     await found.login()
-    return Way(tuple(shlex.split(route.vm_hop(dict(found.settled), address)["option"])))
+    await found._forward_at(said_as, address, lambda: found.connections.forward_at(address, port, found.settled))
+    return Way(tuple(shlex.split(route.vm_hop(dict(found.settled), address)["option"])), settled_by=found)
 
 
 def own_options(
@@ -363,6 +374,10 @@ class Route:
             self.logged_in = True
 
     async def _forward(self, name: str, target: runner.Target) -> None:
+        """The run's one forward to target (_forward_at)."""
+        await self._forward_at(name, target.address, lambda: self.connections.forward(target, self.settled))
+
+    async def _forward_at(self, name: str, address: str, made: Callable[[], Awaitable[route.Verdict]]) -> None:
         """One forward of its own through the hop to target, the first machine by name that takes it, once a run: the
         run stops where the host refuses to forward there or ssh cannot use it as a hop, and a machine that said
         nothing, or a login for the forward that did not finish, is said. Made once a verdict came back: one a
@@ -373,18 +388,18 @@ class Route:
         verdict: Mapping[str, object] = {}
         async with self.lock:
             if not self.forwarded:
-                verdict = await self.connections.forward(target, self.settled)
+                verdict = await made()
                 self.forwarded = True
-                machine = f"{name} at {target.address}"
+                machine = f"{name} at {address}"
                 why = verdict.get("why")
                 if why == "prohibited":
                     self.stopped = self._prohibited(machine, verdict)
                 elif why in STOPS:
-                    self.stopped = one_line(route.forward_said(dict(self.settled), name, target.address, verdict), None)
+                    self.stopped = one_line(route.forward_said(dict(self.settled), name, address, verdict), None)
         if self.stopped:
             raise Unusable(self.stopped)
         if why in SAYS:
-            self.say(one_line(route.forward_said(dict(self.settled), name, target.address, verdict), None))
+            self.say(one_line(route.forward_said(dict(self.settled), name, address, verdict), None))
 
     def _prohibited(self, machine: str, verdict: Mapping[str, object]) -> str:
         return PROHIBITED.format(

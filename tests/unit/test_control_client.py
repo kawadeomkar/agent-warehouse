@@ -469,12 +469,23 @@ def test_cancel_and_a_followed_log_are_the_job_s_own_calls_and_every_other_verb_
     logged = Fake([_event(1), _ended("succeeded")])
     assert _asked(tmp_path, "logs", {"job": JOB, "follow": True, "save": False}, logged)[0] == EXITS["done"]
     assert logged.calls == [(follow.FOLLOW, {"id": JOB, "after": 0})]
-    for verb, values in (("release", {}), ("logs", {"job": JOB}), ("cancel", {}), ("settings", {}), ("code", {})):
+    for verb, values in (("release", {}), ("cancel", {}), ("code", {}), ("mcp", {})):
         got, _, err, opened = _asked(tmp_path, verb, values, Fake([]))
         command = f"aw {verb}"
         assert (got, opened) == (EXITS["refused"], [])
         said = f"error: {command} is not built yet at a client of the controller {CONTROLLER}: nothing was asked of it"
         assert err == said + "\n"
+
+
+def test_vault_and_host_at_a_client_say_what_each_is_at_a_controller_and_ask_nothing(tmp_path: Path) -> None:
+    for verb, values, said in (
+        ("vault", {"name": "github_token"}, "the fleet's secrets are its key holder's"),
+        ("host", {}, "the fleet's hosts are the controller's"),
+    ):
+        got, out, err, opened = _asked(tmp_path, verb, values, Fake([]))
+        assert (got, out, opened) == (EXITS["refused"], "", [])
+        assert said in err and f"the controller {CONTROLLER}" in err and "not built yet" not in err
+        assert err.count("\n") == 1 and err.endswith("nothing was asked of it\n")
 
 
 def test_a_refusal_an_unreachable_or_skewed_controller_a_stop_and_a_lost_follow_each_say_one_line(

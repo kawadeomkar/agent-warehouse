@@ -98,7 +98,8 @@ _ID: Final = re.compile(r"[0-9a-f]{32}")
 class Reason(enum.StrEnum):
     """Why a request is on the list: a VM destroyed, a change to the whole fleet with no names, a stopped VM started,
     under the GitHub App opt-in a change to the repositories a machine's token reaches, or a push given it; and an act
-    of the service's own (Approvals.act): a device revoked, the controller's update or reboot, or a device added."""
+    of the service's own (Approvals.act): a device revoked, the controller's update or reboot, a device added, or a
+    setting of LISTED changed."""
 
     DESTROY = "destroy"
     FLEET = "fleet"
@@ -108,6 +109,7 @@ class Reason(enum.StrEnum):
     DEVICE = "device"
     CONTROLLER = "controller"
     ENROL = "enrol"
+    SETTING = "setting"
 
 
 class Runs(enum.StrEnum):
@@ -118,7 +120,9 @@ class Runs(enum.StrEnum):
     ASKER = "asker"
 
 
-RUNS: Final = MappingProxyType({Reason.DEVICE: Runs.APPROVAL, Reason.CONTROLLER: Runs.ASKER, Reason.ENROL: Runs.ASKER})
+RUNS: Final = MappingProxyType(
+    {Reason.DEVICE: Runs.APPROVAL, Reason.CONTROLLER: Runs.ASKER, Reason.ENROL: Runs.ASKER, Reason.SETTING: Runs.ASKER}
+)
 
 
 @dataclass(frozen=True)
@@ -147,6 +151,101 @@ WIDENS: Final = frozenset(
         "github_projects_exclude",
         "github_username",
         "tls_ca_file",
+    }
+)
+LISTED: Final = frozenset(
+    {
+        "agents_vm_cap",
+        "claude_code_global_instructions",
+        "claude_code_login_args",
+        "claude_code_remote_control_dir",
+        "claude_code_remote_control_name",
+        "claude_code_remote_control_permission_mode",
+        "claude_code_remote_control_service",
+        "claude_code_remote_control_spawn",
+        "claude_code_version",
+        "claude_ssh_config",
+        "claude_ssh_config_include",
+        "claude_ssh_forward_agent",
+        "claude_ssh_host_domain",
+        "configure_wait_for_cloud_init",
+        "destroy_allow_unrecorded",
+        "destroy_confirm",
+        "destroy_sessions_max_size",
+        "editor_files_dir",
+        "git_user_email",
+        "git_user_name",
+        "github_auth",
+        "github_auth_method",
+        "github_login_scopes",
+        "github_app_api_url",
+        "github_projects_api_url",
+        "github_projects_clone_protocol",
+        "github_projects_home",
+        "github_projects_include_archived",
+        "github_projects_include_forks",
+        "login_desktop",
+        "machine_claims",
+        "network_proxy",
+        "proxmox_audit_scope",
+        "proxmox_bridge",
+        "proxmox_nic",
+        "proxmox_node",
+        "proxmox_pool",
+        "proxmox_storage",
+        "proxmox_template_bridge",
+        "proxmox_template_cores",
+        "proxmox_template_cpu_type",
+        "proxmox_template_custom",
+        "proxmox_template_customize_packages",
+        "proxmox_template_file_storage",
+        "proxmox_template_golden",
+        "proxmox_template_golden_cores",
+        "proxmox_template_golden_disk_size",
+        "proxmox_template_golden_memory_mb",
+        "proxmox_template_image_checksum",
+        "proxmox_template_image_dir",
+        "proxmox_template_image_fingerprint",
+        "proxmox_template_image_key",
+        "proxmox_template_image_signature",
+        "proxmox_template_image_url",
+        "proxmox_template_install_guest_agent",
+        "proxmox_template_manage_libguestfs",
+        "proxmox_template_memory_mb",
+        "proxmox_template_name",
+        "proxmox_template_ostype",
+        "proxmox_template_rebuild",
+        "proxmox_template_route",
+        "proxmox_template_storage",
+        "proxmox_template_vmid",
+        "proxmox_vm_disk",
+        "repo_sync_exclude",
+        "run_detached_limit",
+        "run_lock",
+        "tailscale_accept_dns",
+        "tailscale_accept_routes",
+        "tailscale_advertise_tags",
+        "tailscale_api_auth_method",
+        "tailscale_auth_method",
+        "tailscale_daemon_flags",
+        "tailscale_hostname",
+        "tailscale_login_server",
+        "tailscale_ssh",
+        "tailscale_up_args",
+        "tailscale_upload_logs",
+        "tls_ca_file",
+        "vm_automation_user",
+        "vm_extra_packages",
+        "vm_first_boot_upgrade",
+        "vm_ipconfig",
+        "vm_nameservers",
+        "vm_projects_dir",
+        "vm_searchdomain",
+        "vm_ssh_public_keys",
+        "vm_ssh_route",
+        "vm_user",
+        "vpn",
+        "vscode_remote",
     }
 )
 SETTING: Final = "name"
@@ -195,7 +294,26 @@ def _settings(arguments: Mapping[str, object], fleet: Fleet) -> Reason | None:
     changes = arguments.get("value") is not None or arguments.get("reset") is True
     name = arguments.get(SETTING)
     widens = name == "edit" or (changes and name in WIDENS)
-    return Reason.REPOSITORIES if fleet.app and widens else None
+    if fleet.app and widens:
+        return Reason.REPOSITORIES
+    return Reason.SETTING if changes and isinstance(name, str) and listed_setting(name) else None
+
+
+def _spending(act: Act, given: Mapping[str, object], approval: str) -> Mapping[str, object]:
+    return {**given, APPROVAL: approval} if act.named else given
+
+
+def listed_setting(name: str) -> bool:
+    """Whether a change of name waits for an approval whatever the opt-in says: one of LISTED, or a role's option passed
+    through, which runs on every machine as its role does."""
+    return name in LISTED or name in _passed()
+
+
+@functools.cache
+def _passed() -> frozenset[str]:
+    from claude_vm.fleet import passthrough
+
+    return frozenset(option.name for option in passthrough.options() if option.refused is None)
 
 
 LIST: Final = MappingProxyType({"destroy": _destroy, "deploy": _deploy, "settings": _settings})
@@ -219,11 +337,12 @@ ACTS: Final = "control"
 class Act:
     """An act of the service's own on the list, run when RUNS says for its reason: check, in the transaction that
     admits it (the approval's or the asker's repeat's), the refusal's code that stops it, None where it may run; run,
-    after that transaction, its answer."""
+    after that transaction, its answer; named, whether run is given the approval it spent, under APPROVAL."""
 
     check: Callable[[Mapping[str, object], sqlite3.Connection], str | None]
     run: Callable[[Mapping[str, object], api.Caller], Awaitable[Mapping[str, object]]]
     reason: Reason = Reason.DEVICE
+    named: bool = False
 
 
 @dataclass(frozen=True)
@@ -419,22 +538,30 @@ class Approvals:
         return f"{self.origin}{PAGE}{approval}"
 
     def act(
-        self, method: str, act: Act, own: Mapping[str, api.Own], refusals: Mapping[str, api.Error]
+        self,
+        method: str,
+        act: Act,
+        own: Mapping[str, api.Own],
+        refusals: Mapping[str, api.Error],
+        verb: str | None = None,
     ) -> api.Operation:
-        """The operation of an act on the list: its arguments own and a request_id, each ask answered as gate answers
-        a listed job's; run by approval.approve once its approval is given, or by its asker's repeat once approved, as
-        RUNS says for its reason."""
+        """The operation of an act on the list: its arguments own (with verb, that verb's too) and a request_id, each
+        ask answered as gate answers a listed job's; run by approval.approve once its approval is given, or by its
+        asker's repeat once approved, as RUNS says for its reason. With verb, one the list names no reason for runs now.
+        """
         self.acts[method] = act
 
         async def asked(arguments: Mapping[str, object], caller: api.Caller) -> object:
             given = {name: value for name, value in arguments.items() if name != jobs.REQUEST_ID}
+            if verb is not None and listed(verb, given, await self.fleet() if reads(verb, given) else UNREAD) is None:
+                return {APPROVAL: None, **await act.run(given, caller)}
             answer = await self._ask(method, ACTS, given, str(arguments[jobs.REQUEST_ID]), caller, act.reason)
             if not isinstance(answer, _Spent):
                 raise api.Refused("request.reused")
-            return {APPROVAL: answer.approval, **await act.run(given, caller)}
+            return {APPROVAL: answer.approval, **await act.run(_spending(act, given, answer.approval), caller)}
 
         taken = {**own, jobs.REQUEST_ID: api.Own("value", api._ID.fullmatch, True)}
-        return api.Operation(method, None, asked, refusals, taken)
+        return api.Operation(method, verb, asked, refusals, taken)
 
     async def gate(
         self, method: str, verb: str | None, given: Mapping[str, object], request: str, caller: api.Caller
@@ -571,7 +698,7 @@ class Approvals:
             return {APPROVAL: approval, "state": APPROVED}
         act = self.acts.get(answer.method)
         if act is not None:
-            return {APPROVAL: approval, **await act.run(answer.given, answer.caller)}
+            return {APPROVAL: approval, **await act.run(_spending(act, answer.given, approval), answer.caller)}
         try:
             launched = await made.launch(job, answer.method, answer.given, answer.approved)
         except api.Refused as refused:

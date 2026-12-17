@@ -757,6 +757,9 @@ def test_held_takes_the_hop_s_command_and_a_jump_of_the_machine_s_own(home, tmp_
     _held(conns, _target(conns, made, _machine(tmp_path, short_dir), settled, jump), settled)
     _config(home, f"Host {OTHER_ADDRESS}\n  ProxyJump jumper@jump.example.test\n")
     _held(conns, _target(conns, made, _machine(tmp_path, short_dir, OTHER_ADDRESS), settled), settled)
+    # A configuration's jump for a machine given an option too: held finds it under the key target_for kept it by.
+    alive = {"ServerAliveInterval": "15"}
+    _held(conns, _target(conns, made, _machine(tmp_path, short_dir, OTHER_ADDRESS), settled, alive), settled)
     direct = _route(conns, "direct", _host(short_dir))
     _held(conns, _target(conns, made, _machine(tmp_path, short_dir), direct), direct)
     assert not _dialled(stand_in, ADDRESS) and not _dialled(stand_in, OTHER_ADDRESS)
