@@ -45,7 +45,7 @@ CONTROLS += ["job.list", "passkey.remove"]
 # by a computer, an agent or the page, and completed by a computer or the page alone (card L27). The saves a destroy
 # sealed are listed and collected by a computer alone (card L23).
 TABLE = {
-    ("root", None): ["enrol.link", "hello", "scheduler.kick"],
+    ("root", None): ["device.first", "enrol.link", "hello", "scheduler.kick"],
     ("job", None): ["hello"],
     ("bridge", "computer"): sorted(
         [*READS, *ACTS, "device.enrol", "save.collected", "save.list", "signin.complete", "signin.start"]

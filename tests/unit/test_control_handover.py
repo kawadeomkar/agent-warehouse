@@ -1,7 +1,8 @@
 """The hand-over's steps as root on the control VM (lib/claude_vm/control/handover.py, card L18c; §16.11), in this
 process against the key holder served as root's peer: the store made or opened by its passphrase, its two keys made
 once, its tokens put, the machine slot made only where asked and none is; the tailnet joined with the key on
-tailscale's standard input alone, as a tagged node or logged out again, Serve set once; the program's one line."""
+tailscale's standard input alone, as a tagged node or logged out again, Serve set once; the computer's step (card L18f),
+its node by whois of the connection's address and its row by root's device.first; the program's one line."""
 
 from __future__ import annotations
 
@@ -9,6 +10,7 @@ import asyncio
 import hashlib
 import io
 import json
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -435,3 +437,149 @@ async def test_a_wrong_passphrase_s_backoff_is_said_with_its_seconds_through_the
             server.close()
             await server.wait_closed()
     assert said == [handover.UNOPENED, handover.WAITS.format(seconds="1")]
+
+
+LAPTOP = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILaptopKeyOfTheUnitTestsOnly00000000000000"
+PEER = "100.64.0.7"
+PERSON = {"Node": {"StableID": "nLAPTOP", "Tags": None}, "UserProfile": {"LoginName": "person@example.invalid"}}
+TAGGED = {"Node": {"StableID": "nTAGGED", "Tags": ["tag:ci"]}, "UserProfile": {"LoginName": "tagged-devices"}}
+
+
+def _whois(code: int = 0, said: object = PERSON, err: bytes = b""):
+    calls: list[list[str]] = []
+
+    def run(words: list[str], **given: object) -> subprocess.CompletedProcess[bytes]:
+        calls.append(words)
+        return subprocess.CompletedProcess(words, code, json.dumps(said).encode(), err)
+
+    return run, calls
+
+
+def test_the_computer_s_node_is_its_connection_s_by_whois_and_root_s_device_first_writes_its_row() -> None:
+    """Step 7 (card L18f; review 553's M1): the node the bootstrap's SSH came from, read by whois, and the row root's
+    device.first writes with the computer's device name and key."""
+    run, calls = _whois()
+    asked: list[tuple[str, Mapping[str, str]]] = []
+
+    def ask(method: str, params: Mapping[str, str]) -> object:
+        asked.append((method, params))
+        return {"device": "laptop", "node": "nLAPTOP", "fingerprint": "SHA256:unit", "pushed": True}
+
+    answer = handover.enrolled({"device": "laptop", "key": LAPTOP}, PEER, run=run, ask=ask)
+    assert calls == [["tailscale", "whois", "--json", PEER]]
+    assert asked == [(handover.FIRST, {"name": "laptop", "node": "nLAPTOP", "key": LAPTOP})]
+    assert answer == {
+        "ok": True,
+        "said": "This computer is the controller's device laptop, from its tailnet node nLAPTOP.",
+        "device": "laptop",
+        "node": "nLAPTOP",
+        "fingerprint": "SHA256:unit",
+    }
+
+
+def _refused_api(method: str, params: Mapping[str, str]) -> object:
+    raise Refused("first.taken")
+
+
+@pytest.mark.parametrize(
+    ("request_", "peer", "whois", "ask", "said"),
+    [
+        ({"device": "laptop", "key": LAPTOP}, PEER, (0, TAGGED, b""), None, handover.UNNODED.format(peer=PEER)),
+        (
+            {"device": "laptop", "key": LAPTOP},
+            PEER,
+            (1, {}, b"peer not found\n"),
+            None,
+            handover.UNNODED.format(peer=PEER),
+        ),
+        ({"device": "laptop", "key": LAPTOP}, PEER, (2, {}, b"no daemon"), None, handover.UNWHOIS.format(peer=PEER)),
+        ({"device": "laptop", "key": LAPTOP}, "not-an-address", (0, PERSON, b""), None, "is no IP address"),
+        ({"device": "Laptop!", "key": LAPTOP}, PEER, (0, PERSON, b""), None, "not of its form"),
+        ({"device": "laptop", "key": LAPTOP, "more": "x"}, PEER, (0, PERSON, b""), None, "not of its form"),
+        ({"device": "laptop", "key": ""}, PEER, (0, PERSON, b""), None, "not of its form"),
+        (
+            {"device": "laptop", "key": LAPTOP},
+            PEER,
+            (0, PERSON, b""),
+            _refused_api,
+            "The controller's service refused device.first: first.taken.",
+        ),
+        (
+            {"device": "laptop", "key": LAPTOP},
+            PEER,
+            (0, PERSON, b""),
+            lambda method, params: {"device": "laptop"},
+            "out of its form",
+        ),
+    ],
+    ids=["tagged", "no-node", "whois-fails", "peer", "device", "field", "key", "refused", "unshaped"],
+)
+def test_a_computer_from_no_person_s_node_or_a_request_or_answer_out_of_form_is_refused(
+    request_, peer, whois, ask, said
+) -> None:
+    run, _ = _whois(*whois)
+    asked: list[str] = []
+
+    def unasked(method: str, params: Mapping[str, str]) -> object:
+        asked.append(method)
+        return {}
+
+    with pytest.raises(handover.Unhanded) as refused:
+        handover.enrolled(request_, peer, run=run, ask=ask or unasked)
+    assert said in str(refused.value) and asked == []
+
+
+def test_root_asks_the_api_s_socket_one_line_and_reads_its_result_or_its_refusal() -> None:
+    """api_asked against a stand-in service on a unix socket: the request's one line, a result, and an error's code
+    and string facts as a Refused."""
+    import socket
+    import threading
+
+    folder = Path(tempfile.mkdtemp(prefix="api", dir="/tmp"))
+    path = str(folder / "api.sock")
+    answers = [
+        {"jsonrpc": "2.0", "id": 1, "result": {"device": "laptop"}},
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "error": {"code": -32001, "message": "m", "data": {"code": "node.taken", "a": "b"}},
+        },
+    ]
+    heard: list[dict] = []
+    server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    server.bind(path)
+    server.listen(2)
+
+    def serve() -> None:
+        for answer in answers:
+            connection, _ = server.accept()
+            with connection, connection.makefile("rb") as lines:
+                heard.append(json.loads(lines.readline()))
+                connection.sendall(json.dumps(answer).encode() + b"\n")
+
+    serving = threading.Thread(target=serve)
+    serving.start()
+    try:
+        assert handover.api_asked("device.first", {"name": "laptop"}, path, 5.0) == {"device": "laptop"}
+        with pytest.raises(Refused) as refused:
+            handover.api_asked("device.first", {"name": "laptop"}, path, 5.0)
+    finally:
+        serving.join(5.0)
+        server.close()
+        shutil.rmtree(folder)
+    assert (refused.value.code, refused.value.facts) == ("node.taken", {"a": "b"})
+    assert heard == [{"jsonrpc": "2.0", "id": 1, "method": "device.first", "params": {"name": "laptop"}}] * 2
+
+
+def test_the_program_gives_the_computer_s_step_the_connection_s_address_and_refuses_it_without(
+    monkeypatch, capsys
+) -> None:
+    given: list[tuple[dict, str]] = []
+    monkeypatch.setattr(
+        handover, "enrolled", lambda request, peer: given.append((request, peer)) or {"ok": True, "said": "in"}
+    )
+    for words, status in ((["computer", PEER], 0), (["computer"], 1), (["store", PEER], 1)):
+        monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(b'{"device": "laptop", "key": "k"}')))
+        assert handover.main(words) == status
+        assert json.loads(capsys.readouterr().out)["ok"] is (status == 0)
+    assert given == [({"device": "laptop", "key": "k"}, PEER)]

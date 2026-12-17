@@ -316,7 +316,7 @@ class Passkeys:
         self, name: str, node: str, held: bytes, said: str, now: int, role: str | None, connection: sqlite3.Connection
     ) -> str | None:
         _swept(now, connection)
-        if connection.execute(_SIGNING + " LIMIT 1").fetchone() is not None:
+        if connection.execute(SIGNING + " LIMIT 1").fetchone() is not None:
             return "enrol.not_first"
         row = connection.execute("SELECT id, kind, public_key, node, revoked_at FROM devices WHERE name = ?", (name,))
         found = row.fetchone()
@@ -348,7 +348,7 @@ class Passkeys:
         row = connection.execute("SELECT id FROM devices WHERE name = ? AND revoked_at IS NULL", (name,)).fetchone()
         if row is None:
             return "device.unknown"
-        signing = {owner for (owner,) in connection.execute(_SIGNING)}
+        signing = {owner for (owner,) in connection.execute(SIGNING)}
         if signing == {row[0]}:
             return "device.last"
         connection.execute("UPDATE devices SET revoked_at = ? WHERE id = ?", (self.clock(), row[0]))
@@ -365,7 +365,7 @@ class Passkeys:
         return {"device": name, "revoked": True}
 
 
-_SIGNING: Final = (
+SIGNING: Final = (
     "SELECT passkeys.device FROM passkeys JOIN devices ON devices.id = passkeys.device "
     "WHERE passkeys.revoked_at IS NULL AND devices.revoked_at IS NULL AND devices.kind = 'computer'"
 )
