@@ -81,7 +81,7 @@ async def test_the_controller_lists_the_jobs_its_caller_may_follow_and_pages_a_j
     assert (first["events"], first["at"]) == ([{"seq": 1, "event": event}], len(said))
     assert (inside["events"], inside["at"]) == ([], len(said) + listing.PAGE_MOST)
     assert [each["seq"] for each in passed["events"]] == [2]
-    assert [reply["error"]["data"]["code"] for reply in refused] == ["job.unknown", listing.HERE]
+    assert [reply["error"]["data"]["code"] for reply in refused] == [listing.UNKNOWN, listing.HERE]
 
 
 class _Session:
@@ -138,7 +138,7 @@ def test_a_client_refuses_save_without_a_job_and_says_a_refusal_or_an_answer_out
     session = _Session()
     got, _, err = _asked(tmp_path, {"save": True}, session)
     assert (got, session.calls) == (EXITS["refused"], []) and "--save is for one job" in err
-    unknown = transport.Answered("job.unknown", "no job of that ID", {})
+    unknown = transport.Answered(listing.UNKNOWN, "no job of that ID", {})
     got, _, err = _asked(tmp_path, {"job": OLDER}, _Session(unknown))
     assert got == EXITS["refused"] and "no job of that ID" in err and err.count("\n") == 1
     got, _, err = _asked(tmp_path, {"job": OLDER}, _Session({"events": "no", "at": 0}))

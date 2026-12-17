@@ -47,8 +47,8 @@ def asked(
 ) -> int:
     """aw logs with values asked of controller: the list, or one job's log printed on out, or with save kept here."""
     out, err = out or sys.stdout, err or sys.stderr
-    job, save, follow = values.get("job"), values.get("save") is True, values.get("follow") is True
-    command = Line(LOGS, {} if job is None else {"job": job}, host_flag="")
+    job, save, follow = values.get(remote.JOB), values.get("save") is True, values.get("follow") is True
+    command = Line(LOGS, {} if job is None else {remote.JOB: job}, host_flag="")
     if job is None and (follow or save):
         named = {"flag": "--follow" if follow else "--save", "command": Line(LOGS, host_flag="")}
         print(printer.said(FOR_ONE, named), file=err)
@@ -139,9 +139,10 @@ def _read(session: transport.Session, job: str, out: IO[str] | None) -> tuple[li
     lines: list[str] = []
     at, last = 0, None
     for _ in range(PAGES_MOST):
-        answer = session.call(LOGS, {"job": job, "at": at})
-        page = answer.get("events") if isinstance(answer, dict) else None
-        after = answer.get("at") if isinstance(answer, dict) else None
+        answer = session.call(LOGS, {remote.JOB: job, "at": at})
+        if not isinstance(answer, dict):
+            return lines, None
+        page, after = answer.get("events"), answer.get("at")
         if not isinstance(page, list) or not isinstance(after, int) or isinstance(after, bool) or after < at:
             return lines, None
         last = answer
