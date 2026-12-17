@@ -18,7 +18,7 @@
   <form class="form" method="post" action="/setup">
     <input type="hidden" name="task" value="{{ t.task.name }}">
     {% if t.task.rows %}<input type="hidden" name="request" value="{{ request_id }}">{% endif %}
-    {% for f in t.task.fields %}{% set value = t.answers.get(f.name, f.default) %}
+    {% for f in t.fields %}{% set value = t.answers.get(f.name, f.default) %}
     {% if f.choices %}
     <fieldset class="choices"><legend>{{ f.label }}</legend>
       {% for c in f.choices %}<label class="choice"><input type="radio" name="{{ f.name }}" value="{{ c.value }}"{% if c.value == value %} checked{% endif %}><span><b>{{ c.label }}</b>{% if c.said %} <span class="small muted">{{ c.said }}</span>{% endif %}</span></label>

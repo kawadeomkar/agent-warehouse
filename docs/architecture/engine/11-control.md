@@ -1242,26 +1242,32 @@ end with that rewrite (`tests/unit/test_control_controller_page.py`).
 The first run's second leg is the hosting plan's task list, `lib/claude_vm/control/service/setup.py`, served at `/setup`
 by `page/tasks.py`: GitHub, how Claude signs in, the VM defaults, notifications and the first VM, each changeable later.
 The VM defaults are the fleet's own settings (`vm_cores`, `vm_memory_mb`, `vm_disk_size`, `github_projects` and
-Remote Control's `claude_code_remote_control_permission_mode`, each field's default and choices the registry's: the
-mode's row has none, so any mode Claude Code takes), written through `settings.set` under the session's caller, so its
-checks, its audit and the approval a listed or widening one waits for hold as at a terminal, the form's request kept so
-that saving again repeats an approved one; a value the form drew left as it was (the kept one, or the default where
-none is kept) is no change and asks nothing. Every other
-answer, which no setting holds, is kept by `setup.answer` in the store's settings as `setup.<task>`, held to that task's
+Remote Control's `claude_code_remote_control_permission_mode`, each field's default and choices the registry's), written
+through `settings.set` under the session's caller, so its checks, its audit and the approval a listed or widening one
+waits for hold as at a terminal, the form's request kept so that saving again repeats an approved one; a value the form
+drew left as it was (the kept one, or the default where none is kept) is no change and asks nothing. The mode's row has
+no choices yet, so the page holds a mode to one word of letters, at most 32, and Claude Code checks it at the VM; it is
+asked only where VMs sign in to Claude, since an API key turns Remote Control off. A save of the form that leaves
+nothing waiting or refused is marked by `setup.answer` as `setup.defaults` with no answer, audited, and the task is
+Completed once that mark or any of its settings is kept. Every other answer, which no setting holds, is kept by `setup.answer` in the store's settings as `setup.<task>`, held to that task's
 own choices, a secret's shape refused in any field and never said back, a refusal audited as the answer is; its readers
 are cards still to come: GitHub's and Claude's ways the deploy at a controller (L46a), notifications L42. `setup.tasks`
 works out each status at every read (Not started, In progress, Completed, Cannot start yet, There is a problem) from
 those, the key holder's names and the logins it says GitHub refused, never a value, the machines the newest status
 documents list, and whether the controller sends notifications, which none does yet, so that task cannot start; a task
 that needs another carries that one's reason. Both methods are the page's alone, since no verb at a terminal asks them.
-An API key a choice needs is checked first: the page starts a job of `apikey.check`
+An API key a choice on `/setup` needs is checked first: the page starts a job of `apikey.check`
 (`lib/claude_vm/control/job/apikey.py`, the page's method alone, its grant none of the store's secrets) with no
 argument but its request, hands the key to the key holder as that job's input, audited as `input.put`, and waits for
-the job's one event; the job takes it, asks Anthropic's Messages API once (its token count, which costs nothing) and
-says accepted, refused (a 401 or a 403) or unchecked (any other answer, or none), never the API's own words; a key not
-accepted is said so and neither the answer nor the key is kept. An accepted key goes to the key holder's `secret.put`
+the job's one event; the job takes it, asks Anthropic's API once for its list of models (which costs nothing and names
+no model) and says accepted, refused (a 401 or a 403) or unchecked (any other answer, or none), never the API's own
+words; a key not accepted, unchecked too, is said so and neither the answer nor the key is kept. The job opens the API
+as a mint opens GitHub's, through the proxy the fleet's `network_proxy` chooses and with `tls_ca_file`'s
+certificates, from the settings its table gives it; until the fleet's settings reach a job it is given none, so it goes
+through the environment's proxy and the computer's certificates. An accepted key goes to the key holder's `secret.put`
 once its answer is kept, as any value posted to the page does, and into no row, argument or event; a key with another
-secret's shape is refused unsaid, never checked. A way that leaves the key behind takes it
+secret's shape is refused unsaid, never checked. The check is `/setup`'s alone: the page's own `POST /secret` and a
+computer's `vault anthropic_api_key` through the bridge keep a key unchecked. A way that leaves the key behind takes it
 out through the key holder's `secret.remove`, the service's alone and for that one name, audited, so the key never
 outranks each VM's own sign-in unseen; where the key holder does not take it out, the task says the key still outranks
 it. The list starts no job: it reads what the controller holds, and the first VM's task leads to `/new`. The first leg
