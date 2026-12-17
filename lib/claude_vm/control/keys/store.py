@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import hashlib
 import json
 import re
 from collections.abc import Mapping
@@ -196,6 +197,22 @@ class Store:
         version = self.kept[entry].version + 1 if entry in self.kept else 1
         self._write(kept={**self.kept, entry: Kept(version, _sealed(self.recipient, entry, version, plain))})
         return version
+
+    def remove(self, entry: str) -> None:
+        """entry taken out, whether the store is sealed or not; Refused secret.unknown where entry is no name kept,
+        secret.unset where it holds no value."""
+        rule(entry)
+        if entry not in self.kept:
+            raise Refused("secret.unset")
+        self._write(kept={name: kept for name, kept in self.kept.items() if name != entry})
+
+    def refused(self) -> list[str]:
+        """The logins kept whose refusal GitHub gave stands: github_login where github_refused is its SHA-256; none
+        while sealed."""
+        if self.sealed or GITHUB_LOGIN not in self.kept or GITHUB_REFUSED not in self.kept:
+            return []
+        login, refusal = self.get(GITHUB_LOGIN)[0].reveal(), self.get(GITHUB_REFUSED)[0].reveal()
+        return [GITHUB_LOGIN] if hashlib.sha256(login.encode()).hexdigest() == refusal else []
 
     def get(self, entry: str) -> tuple[Secret, int]:
         """entry's value and version; Refused store.sealed or secret.unset; Unreadable where its ciphertext does not

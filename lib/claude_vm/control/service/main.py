@@ -408,7 +408,7 @@ def parts(
         answer = await shown.handler({}, api.Caller(frozenset(), role=names.Role.SERVICE))
         return setup.machines(answer)
 
-    tasks = setup.Setup(opened, trail.act, keys.held, counted)
+    tasks = setup.Setup(opened, trail.act, keys.held, counted, keys.remove)
     writer = keyfiles.Keyfiles(opened, send or keyfiles.written, read.address, functools.partial(_left, trail))
     acting = controller.Controller(opened, approving, trail.job, writer, keys.push, name, fault=_fault("key holder"))
     page_calls = controls.Controls(opened, approving, trail.act, writer, read.address)

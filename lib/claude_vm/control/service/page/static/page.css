@@ -195,3 +195,4 @@ details.task > summary { display: flex; flex-wrap: wrap; align-items: center; ga
   display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-left: 4px solid var(--bad);
   border-radius: 6px; background: var(--bad-soft);
 }
+.masked { -webkit-text-security: disc; }

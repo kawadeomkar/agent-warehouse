@@ -17,6 +17,7 @@
   {% else %}
   <form class="form" method="post" action="/setup">
     <input type="hidden" name="task" value="{{ t.task.name }}">
+    {% if t.task.rows %}<input type="hidden" name="request" value="{{ request_id }}">{% endif %}
     {% for f in t.task.fields %}{% set value = t.answers.get(f.name, f.default) %}
     {% if f.choices %}
     <fieldset class="choices"><legend>{{ f.label }}</legend>
@@ -27,7 +28,7 @@
     <label class="field"><span>{{ f.label }}</span><input type="text" name="{{ f.name }}" value="{{ value }}" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
     {% endif %}
     {% endfor %}
-    {% if t.task.secret %}<label class="field"><span>The API key, where you choose one</span><input type="password" name="secret" autocomplete="off"></label>{% endif %}
+    {% if t.task.secret %}<label class="field"><span>The API key, where you choose one</span><input type="text" class="masked" name="secret" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></label>{% endif %}
     <div class="row end"><button class="btn primary" type="submit">{% if t.answers %}Change{% else %}Save{% endif %}</button></div>
   </form>
   {% endif %}

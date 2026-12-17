@@ -47,6 +47,7 @@ if TYPE_CHECKING:
 
 UNLOCK: Final = "unlock"
 PUT: Final = "secret.put"
+REMOVE: Final = "secret.remove"
 INPUT_PUT: Final = "input.put"
 STATUS: Final = "status"
 LOCK: Final = "lock"
@@ -69,7 +70,7 @@ KEY_ROLES: Final = (Role.SERVICE, Role.JOB, Role.BRIDGE, Role.ROOT)
 METHODS: Final[Mapping[Role, frozenset[str]]] = MappingProxyType(
     {
         Role.SERVICE: frozenset(
-            {UNLOCK, PUT, INPUT_PUT, STATUS, LOCK, OPEN, CLOSE, DEVICES_SET, DEVICE_REVOKE, AGENT_LOAD}
+            {UNLOCK, PUT, REMOVE, INPUT_PUT, STATUS, LOCK, OPEN, CLOSE, DEVICES_SET, DEVICE_REVOKE, AGENT_LOAD}
         ),
         Role.BRIDGE: frozenset({UNLOCK, PUT, INPUT_PUT}),
         Role.JOB: frozenset({REDEEM}),
@@ -84,10 +85,12 @@ DEVICE_METHODS: Final[Mapping[Kind, frozenset[str]]] = MappingProxyType(
     }
 )
 GRANTED: Final = frozenset({GET, PUT, INPUT_TAKE, SIGN, EXPORT})
+REMOVABLE: Final = frozenset({"anthropic_api_key"})
 PARAMS: Final[Mapping[str, frozenset[str]]] = MappingProxyType(
     {
         UNLOCK: frozenset({"slot", "secret"}),
         PUT: frozenset({"name", "value"}),
+        REMOVE: frozenset({"name"}),
         INPUT_PUT: frozenset({"job_id", "name", "value"}),
         STATUS: frozenset(),
         LOCK: frozenset(),
@@ -153,6 +156,7 @@ ERRORS: Final[Mapping[str, Error]] = MappingProxyType(
         "secret.unknown": Error(LIVE, "no secret the store keeps has that name"),
         "secret.value": Error(ARGUMENTS, "a value that is not of its secret's kind"),
         "secret.unset": Error(LIVE, "that secret is not set"),
+        "secret.kept": Error(LIVE, "that secret is never taken out"),
         "grant.kind": Error(LIVE, "no kind of job the key holder grants"),
         "grant.unknown": Error(LIVE, "no grant of that ID waits to be redeemed"),
         "grant.unit": Error(LIVE, "the peer is not in the unit the grant names"),
@@ -384,6 +388,7 @@ class Holder:
         self._handlers: dict[str, Handler] = {
             UNLOCK: self._unlock,
             PUT: self._put,
+            REMOVE: self._remove,
             INPUT_PUT: self._input_put,
             STATUS: self._status,
             LOCK: self._lock_store,
@@ -731,6 +736,14 @@ class Holder:
             self.log(peer.grant, PUT, entry, version)
         return {"version": version}
 
+    async def _remove(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
+        if given["name"] not in REMOVABLE:
+            raise Refused("secret.kept")
+        async with self._serial():
+            self._still(REMOVE, peer)
+            self._made().remove(given["name"])
+        return {}
+
     async def _input_put(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
         job_id, name = given["job_id"], given["name"]
         if not (api._ID.fullmatch(job_id) and INPUT.fullmatch(name) and KINDS["word"].allows(given["value"])):
@@ -746,6 +759,7 @@ class Holder:
             "sealed": held is None or held.sealed,
             "secrets": {} if held is None else held.names(),
             "slots": [] if held is None else sorted(held.slots),
+            "refused": [] if held is None else held.refused(),
             "grants": len(self.grants),
         }
 
