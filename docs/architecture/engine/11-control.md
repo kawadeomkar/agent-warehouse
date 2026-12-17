@@ -438,21 +438,29 @@ ed25519 host key read through the agent (`/etc/ssh/ssh_host_ed25519_key.pub`) an
 `known_hosts` by its address, another key there
 refused. The administrator's credential - the password, the one-time code, the ticket and its CSRF value - is held in
 memory for the run alone: nothing written to the control VM's configuration, which cloud-init hands it, nor to the state
-folder holds it (`tests/unit/test_control_bootstrap.py`). Then step 4 installs the release this program runs (its
-`release.json` and `release_signers`; a checkout, which has none, is refused before anything is asked) by the
-updater's own road: one `ssh` to `names.BOOTSTRAP` at the address, with no configuration read, the bootstrap key alone,
-the pinned host key, no master and nothing forwarded, runs as root (`sudo -n`) the distribution's `python3 -I -S` on a
+folder holds it (`tests/unit/test_control_bootstrap.py`); the login is closed once the VM is made. Then step 4 installs
+the release this program runs (its `release.json` and `release_signers`; a checkout, which has none, and a release of
+a repository that is no `https://` address, which the control VM could not clone, are refused before anything is asked)
+by the updater's own road: one `ssh` to `names.BOOTSTRAP` at the address, by the route a run settles for the host
+([§16.4](4-engine.md): `engine/routes.py`'s `way`, through the host's hop where `vm_ssh_route` says so, its login made
+first, and a jump of the person's own kept, their ssh configuration then read for it, with no configuration read
+otherwise), with the bootstrap key alone, the pinned host key, no master and nothing forwarded first on its line, runs as
+root (`sudo -n`) the distribution's `python3 -I -S` on a
 stub that writes the updater and `names.py` sent on its standard input into a folder of its own and runs the updater's
-`first` on the request sent with them. `first`, under the updater's lock, takes the computer's tag where `current` names
-none, the same or an older one, and otherwise the release `current` names (review 538: a newer release, which an update
-refuses, is installed here, its whole plan applied); refuses naming `control --update` while an update a crash cut
-short stands; checks a kept release again, or fetches the tag as an update does (`_fetched`: the signature against the
+`first` on the request sent with them. `first` runs only before the hand-over: once the hand-over's mark
+(`names.HANDED`, card L18c's) stands it refuses, naming `control --update`. Under the updater's lock, it takes the
+computer's tag where `current` names none, the same or an older one, and otherwise the release `current` names (review
+538: a newer release, which an update refuses, is installed here, its whole plan applied); refuses while an update a
+crash cut short stands, which only the controller's own update finishes, and while a job runs; checks a kept release
+again, or fetches the tag as an update does (`_fetched`: the signature against the
 computer's signers, then `_synced`'s walk, every file root's alone); runs the release's own role by its own
 `ansible-playbook` from its own `roles/` and `lib/`, so that the plan is made from the release installed and never from
-a checkout, with a play and configuration of its own; and only then makes `current` name it by one rename. The control
+a checkout, with a play and configuration of its own, whose task makes `current` where none is (a first install); and
+otherwise only then makes `current` name it by one rename. The control
 VM's name and agents' bridge are placeholders until the hand-over gives them, the owner's interface is the one that
-holds the address, so that the firewall admits this SSH and the next, and `controller_listen` is none. A refusal or an
-answer lost is said as what was made stays, and a run again goes on: run again, `first` changes nothing
+holds the address, so that the firewall admits this SSH and the next, and `controller_listen` is none. A refusal is said
+as what was made stays; a busy updater and an answer lost, as what a run again goes on from: run again, `first` changes
+nothing
 (`tests/unit/test_control_updater.py`, `molecule/controller/`'s `installs`). The hand-over (the store's passphrase and
 the tokens to the key holder, the tailnet, the first device and the second approver, the bootstrap key taken off) is
 card L18c's; until then the run says so. `--retire` is card L25's.
@@ -1066,7 +1074,8 @@ release's own Python makes for the same release from the same inputs in anything
 units' texts and the tree's and the restarts' lists (`updater.differs`): its files, folders, accounts, groups,
 packages, repositories (each vendored key by its SHA-256, which the role checks before it writes the key) or the
 units it starts, the `.pth`, the signers file, a unit's or a tree file's path or mode, or a unit it drops. Those are
-the role's alone, so the refusal names them and `aw control`, before the mark and with nothing changed, and an update
+the role's alone, so the refusal names them and the release that runs on, before the mark and with nothing changed
+(no road past the hand-over installs a whole release yet: review 560's M1, L18c's and L22's), and an update
 never leaves a controller half on a release; a release this update fetched is removed. The running release must be
 root's alone too, as root runs it for its plan, and walked so before its Python runs: each release's Python lies in
 the release or in the Pythons' folder, each folder down to it root's alone. A version that is no release tag, the

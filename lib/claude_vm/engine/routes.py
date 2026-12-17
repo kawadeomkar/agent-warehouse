@@ -52,6 +52,7 @@ Standard library, ssh/, fleet/, schema/ and route.py at import; asyncio inside t
 from __future__ import annotations
 
 import dataclasses
+import shlex
 from collections.abc import Mapping, Sequence
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Protocol
@@ -67,9 +68,10 @@ from . import fleet, report
 if TYPE_CHECKING:
     import asyncio
 
+    from ..fleet import hosts
     from ..runs.job import Job
 
-__all__ = ["Refused", "Route", "Unusable", "host_target", "own_options", "settle"]
+__all__ = ["Refused", "Route", "Unusable", "Way", "host_target", "own_options", "settle", "way"]
 
 # The settings the route is made from: how this computer reaches the host's machines, and the person's own options for
 # a machine's connections.
@@ -160,6 +162,26 @@ async def settle(run: Run, host: fleet.Host, *, vms: bool = True) -> Route:
     settings or the control directory are not what a connection is made from. Says the route's line once, where it goes
     through the host, and the connections' notes. vms False: the run reaches listed machines alone, which never take
     the hop, so no login is made at its start (card J3)."""
+    held = _Held(host.name, host.host_flag, host.fields, host.values, host.environ, host.home, host.proxmox)
+    return await _settled(run, held, vms)
+
+
+@dataclasses.dataclass(frozen=True)
+class _Held:
+    """What a route is settled from: the host's name and flag, its host.yml, the run's values, environment and home,
+    and whether there is a Proxmox host."""
+
+    name: str
+    flag: str
+    fields: hosts.HostFile
+    values: Mapping[str, overrides.Value] = dataclasses.field(repr=False)
+    environ: Mapping[str, str] = dataclasses.field(repr=False)
+    home: paths.Home
+    proxmox: bool = True
+
+
+async def _settled(run: Run, host: _Held, vms: bool) -> Route:
+    """settle's route, for what host holds."""
     import asyncio
 
     setting = host.values[SETTING].value
@@ -168,7 +190,7 @@ async def settle(run: Run, host: fleet.Host, *, vms: bool = True) -> Route:
         made = connections.Connections(paths.control_dir(host.environ), host.environ)
         if host.proxmox:
             reached = host_target(fields.address, fields.ssh_user, fields.ssh_port, host.values, host.environ)
-            settled = await made.route(str(setting or "auto"), reached, jump=host.fields.jump, name=host.name)
+            settled = await made.route(str(setting or "auto"), reached, jump=fields.jump, name=host.name)
         else:
             settled = _direct(str(setting or "auto"))
     except route.HopRefused as refused:
@@ -180,7 +202,7 @@ async def settle(run: Run, host: fleet.Host, *, vms: bool = True) -> Route:
     found = Route(
         run=run,
         host=host.name,
-        host_flag=host.host_flag,
+        host_flag=host.flag,
         settled=MappingProxyType(dict(settled)),
         connections=made,
         home=host.home,
@@ -190,12 +212,56 @@ async def settle(run: Run, host: fleet.Host, *, vms: bool = True) -> Route:
     )
     found.say_notes()
     if found.through:
-        found.say(said(THROUGH, {"label": found.label, "status": Line("status", {}, host_flag=host.host_flag)}))
+        found.say(said(THROUGH, {"label": found.label, "status": Line("status", {}, host_flag=host.flag)}))
         # The login at the run's start, where what every machine is given holds no jump: a hop that cannot be used then
         # stops the run before anything else of it. Otherwise the first machine that takes the hop makes it.
         if vms and not route.ssh_jump(_words(host.values[OPTIONS].value)):
             await found.login()
     return found
+
+
+@dataclasses.dataclass(frozen=True)
+class Way:
+    """The route's words for one ssh of its own (way): none where it is direct; a jump of the person's own (own), which
+    their ssh configuration resolves; or the hop's ProxyCommand to its address."""
+
+    words: tuple[str, ...]
+    own: bool = False
+
+
+def _jump_words(jump: str) -> list[str]:
+    """A jump as route.ssh_jump says it, `-J value` or `Option value`, as the words of an ssh line."""
+    option, _, value = jump.partition(" ")
+    return [option, value] if option == "-J" else ["-o", f"{option}={value}"]
+
+
+async def way(
+    run: Run,
+    name: str,
+    fields: hosts.HostFile,
+    values: Mapping[str, overrides.Value],
+    environ: Mapping[str, str],
+    home: paths.Home,
+    machine: tuple[str, str, str, str],
+) -> Way:
+    """The route to one machine an ssh of its own reaches outside the runner - machine its name as said, its address,
+    account and ssh program (control's step 4, §16.11) - settled as settle settles a run's against host name: a jump
+    vm_ssh_options or ssh -G for its address gives kept, else through the host the hop's ProxyCommand to its address,
+    the login made first. Unusable or Refused as settle's."""
+    said_as, address, account, program = machine
+    found = await _settled(run, _Held(name, "", fields, values, environ, home), False)
+    if not found.through:
+        return Way(())
+    given = _words(values[OPTIONS].value)
+    try:
+        jump = route.ssh_jump(given) or await found.connections.configured(run.job, program, address, account, given)
+    except runner.Refused as refused:
+        raise Refused(f"{said_as} cannot be reached: {one_line(str(refused), None)}") from None
+    if jump:
+        found.say(OWN_JUMP.format(name=said_as, jump=one_line(jump, 200), label=found.label))
+        return Way(tuple(_jump_words(jump)), own=True)
+    await found.login()
+    return Way(tuple(shlex.split(route.vm_hop(dict(found.settled), address)["option"])))
 
 
 def own_options(

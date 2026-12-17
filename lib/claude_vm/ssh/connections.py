@@ -477,21 +477,28 @@ class Connections:
         return dataclasses.replace(candidate, routed_as=mark, routed_from=runner.decided_from(candidate))
 
     def _key(self, target: runner.Target) -> tuple[object, ...]:
-        return (target.ssh, target.address, target.account, target.port, target.given)
+        return (target.ssh, target.address, target.account, target.port, tuple(runner.given_words(target)))
 
     async def _configured_jump(self, job: Job, target: runner.Target) -> str:
-        """The jump the person's own ssh configuration gives target's address, as ssh -G resolves it with the person's
-        own options for it on the line, -l and -p: read once a run for each machine. runner.Refused, with ssh's words,
+        """The jump the person's own ssh configuration gives target's address (configured), read once a run for each
+        machine."""
+        given = runner.given_words(target)
+        return await self.configured(job, target.ssh, target.address, target.account, given, target.port)
+
+    async def configured(
+        self, job: Job, ssh: str, address: str, account: str, given: Sequence[str] = (), port: int = 22
+    ) -> str:
+        """The jump the person's own ssh configuration gives address, as ssh -G resolves it with given (their options'
+        words), -l and -p on the line: `Option value`, "" for none, read once a run. runner.Refused, with ssh's words,
         where ssh could not read it: the connection would read the same configuration."""
-        key = self._key(target)
+        key = (ssh, address, account, port, tuple(given))
         if key not in self._configured:
-            words = [target.ssh, "-G", *runner.given_words(target), "-l", target.account, "-p", str(target.port)]
-            ended = await self._child(job, [*words, "--", target.address], route.LIMITS["config"])
+            words = [ssh, "-G", *given, "-l", account, "-p", str(port)]
+            ended = await self._child(job, [*words, "--", address], route.LIMITS["config"])
             if ended.status != 0:
                 why = ended.said or (f"no answer within {route.LIMITS['config']} s" if ended.killed else "")
                 raise runner.Refused(
-                    f"ssh -G could not read your ssh configuration for {target.address}: "
-                    f"{why or f'it exited {ended.status}'}"
+                    f"ssh -G could not read your ssh configuration for {address}: {why or f'it exited {ended.status}'}"
                 )
             self._configured[key] = _shown(ended.out)
         return self._configured[key]

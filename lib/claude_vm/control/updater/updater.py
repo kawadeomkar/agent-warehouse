@@ -143,6 +143,10 @@ class Refused(Exception):
     """A request the updater does not carry out, said in one sentence that copies nothing of the request."""
 
 
+class Busy(Refused):
+    """A request refused since another holds the lock it takes: asked again once that one ends, it is carried out."""
+
+
 def _call(argv: list[str], cwd: Path | str, env: dict[str, str] | None = None, seconds: float = STEP):
     """argv's exit status, output and error, run in cwd with env (ENV by default) within seconds; Refused where it did
     not start or end in time."""
@@ -203,6 +207,7 @@ class Place:
     mounts: Path = Path("/proc/self/mountinfo")
     group: int = dataclasses.field(default_factory=os.getegid)
     ip: str = "ip"
+    handed: Path = Path(names.HANDED)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -557,7 +562,7 @@ def _locked(place: Place, folder: Path, gone: str, busy: str) -> Generator[int]:
             try:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
-                raise Refused(busy) from None
+                raise Busy(busy) from None
             yield handle
         finally:
             os.close(lock)
@@ -765,7 +770,7 @@ def update(place: Place, version: str, wait: bool = False) -> str:
     it ends. An update cut short is PENDING, and the next one finishes it."""
     running = _record(place.current)
     if running is None:
-        raise Refused(f"{place.current} names no release the updater installed: install the first one with control.")
+        raise Refused(f"{place.current} names no release the updater installed: nothing is changed.")
     pending, before = _pending(place), running["version"]
     if version == before:
         if pending is None:
@@ -855,6 +860,8 @@ def installing(line: bytes, place: Place) -> dict[str, Any]:
     installed and how many of its role's tasks changed something; or not ok and why."""
     try:
         return first(place, _first_request(line))
+    except Busy as busy:
+        return {"ok": False, "said": str(busy), "busy": True}
     except Refused as refused:
         return {"ok": False, "said": str(refused)}
     except OSError as error:
@@ -886,24 +893,34 @@ def _first_request(line: bytes) -> dict[str, str]:
 
 
 def first(place: Place, request: Mapping[str, str]) -> dict[str, Any]:
-    """control's install over the bootstrap account's SSH (§16.11): request's version, or the release current names
-    where that is newer, kept and checked again or fetched, each checked against request's signers as an update checks
-    one; its role run by its own ansible-playbook; then current switched to it by one rename. Refused while an update
-    cut short is pending or a job runs."""
+    """control's install before the hand-over (§16.11): request's version, or current's where newer, kept and checked
+    again or fetched, checked against request's signers; its role run by its own ansible-playbook, which makes current
+    where none is; else current switched to it by one rename. Refused once handed over (place.handed), while an update
+    cut short is pending, or while a job runs."""
     import tempfile
 
     _made(place, place.releases)
     with _held(place), tempfile.TemporaryDirectory(prefix="first-") as scratch:
+        if os.path.lexists(place.handed):
+            raise Refused(
+                f"This controller was handed over: control --update {request['version']} asks it for a release;"
+                " nothing is installed."
+            )
         running = _record(place.current)
         if _pending(place) is not None:
-            raise Refused("An update was cut short: control --update to its release finishes it; nothing is installed.")
-        if running is not None:
-            _idle(place, False)
+            raise Refused(
+                "An update was cut short here, which only the controller's own update finishes once the hand-over"
+                " opens it: nothing is installed."
+            )
+        busy = _jobs(place) if running is not None else []
+        if busy:
+            raise Refused(
+                f"A job runs ({_plain(', '.join(busy))}): nothing is installed; run control again once it has ended."
+            )
         version, here = request["version"], Path(scratch)
         if running is not None and running["version"] != version and not _newer(version, running["version"]):
-            version, repository = running["version"], running["repository"]
-        else:
-            repository = request["repository"]
+            version = running["version"]
+        repository = request["repository"]
         signers = here / names.SIGNERS_NAME
         signers.write_text(request["signers"], encoding="utf-8")
         checking, folder = dataclasses.replace(place, signers=signers), place.releases / version
@@ -918,10 +935,11 @@ def first(place: Place, request: Mapping[str, str]) -> dict[str, Any]:
             "controller_owner_interface": _interface(place, request["address"]),
             "controller_listen": [],
         }
+        before = os.path.realpath(place.current) == os.path.realpath(folder)
         changed = _role(folder, version, variables, here)
-        moved = os.path.realpath(place.current) != os.path.realpath(folder)
-        if moved:
+        if os.path.realpath(place.current) != os.path.realpath(folder):
             switch(place, version)
+        moved = not before
     if not (changed or moved):
         said = f"{version} runs, installed as its role has it: nothing changed."
     else:
@@ -978,7 +996,7 @@ def _planned(place: Place, folder: Path, version: str, running: str) -> Plan:
             told = f"{', '.join(parts[:-1])} and {parts[-1]}" if len(parts) > 1 else parts[0]
             raise Refused(
                 f"{version}'s install differs from {running}'s in {_plain(told)}, which an update does not apply: "
-                f"nothing is changed; install {version} with aw control."
+                f"nothing is changed, and {running} runs on."
             )
     return plan
 
@@ -1069,7 +1087,7 @@ def _inputs(place: Place) -> dict[str, Any]:
     except (OSError, ValueError):
         given = None
     if not isinstance(given, dict) or not isinstance(given.get("name"), str):
-        raise Refused(f"{place.inputs} names no control VM: install the release that runs again with control.")
+        raise Refused(f"{place.inputs} names no control VM: nothing is changed.")
     return given
 
 
@@ -1575,7 +1593,7 @@ def _newer(tag: str, running: str) -> bool:
     """Whether tag is newer than running; Refused where either is no release tag, which no order places."""
     for each in (tag, running):
         if not RELEASE.match(each):
-            raise Refused(f"{_plain(each)} is no release tag the updater can order: install a release with aw control.")
+            raise Refused(f"{_plain(each)} is no release tag the updater can order: ask for one by its tag, as v1.2.3.")
     return order(tag) > order(running)
 
 

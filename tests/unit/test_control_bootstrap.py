@@ -7,7 +7,9 @@ again, a VMID that holds another's guest given up and one named as the plan but 
 the run's stop, and no credential of the administrator's reaching the control VM; and its handler, in this process: the
 login, its refusal, the yes, the template and the record before the clone, and a run again after a lost answer. Step 4,
 against a stand-in ssh: a checkout refused first, the one ssh call's options, what it sends and the answer said, a
-refusal and a lost answer each said as what a run again goes on from, and the stub the control VM runs as root."""
+refusal said as what was made stays and a busy updater and a lost answer as what a run again goes on from, and the
+stub the control VM runs as root, its folder gone however it ends. And review 560's: step 4 after the login is closed,
+by the route's words (routes.way), and a release of a repository the control VM cannot clone refused first."""
 
 from __future__ import annotations
 
@@ -31,7 +33,8 @@ from pki import proxmox_pki
 from claude_vm.control import bootstrap as control
 from claude_vm.control import names
 from claude_vm.control.client import control as later
-from claude_vm.fleet import paths
+from claude_vm.engine import routes
+from claude_vm.fleet import hosts, overrides, paths
 from claude_vm.pve import access, client, outside, pin, privileges
 from claude_vm.pve.answers import Malformed, ProxmoxError
 from claude_vm.runs import ask
@@ -69,6 +72,10 @@ STAND_IN = (
 NODE, TEMPLATE, POOL, STORAGE = "pve", 9000, "aw-fleet", "local-lvm"
 PUBLIC = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBootstrapKeyOfTheUnitTestsOnly000000000000 aw-bootstrap"
 WAITS = control._Waits(sleep=lambda _: None)
+# The host's host.yml and the settings the route to its VMs is settled from: direct, as every harness pins it.
+FIELDS = hosts.HostFile(address="127.0.0.1", token_user="aw@pve", token_id="aw")
+ROUTED = {"vm_ssh_route": "direct", "vm_ssh_options": {}, "ssh_executable": None, "ssh_identity_file": None}
+VALUES = {name: overrides.Value(name, value, overrides.CLIENT) for name, value in ROUTED.items()}
 SETTINGS = {
     "proxmox_node": NODE,
     "proxmox_template_vmid": TEMPLATE,
@@ -681,7 +688,7 @@ def _control(
     monkeypatch.setattr(control, "PROGRAM_ROOT", root)
     _ssh(tmp_path / "ssh", guard, INSTALLED)
     home = paths.Home(tmp_path, tmp_path / "state", tmp_path / "key", "variable")
-    place = control._Place(home, "pve", "pve", host[0], pin.kept(pki["ca"]), None, SETTINGS)
+    place = control._Place(home, "pve", "pve", host[0], pin.kept(pki["ca"]), None, SETTINGS, FIELDS, VALUES)
     monkeypatch.setattr(control, "_place", lambda _environ: place)
     monkeypatch.setattr(ask, "terminal", lambda: 0)
     asked: list[str] = []
@@ -717,9 +724,25 @@ def test_control_asks_the_yes_after_the_login_and_files_the_vmid_before_the_clon
         return cloned(admin, node, source, newid, name, mark)
 
     monkeypatch.setattr(outside, "clone", clone)
+    order: list[object] = []
+    closing, settling = access.Administrator.close, routes.way
+
+    def close(admin) -> None:
+        order.append("closed")
+        closing(admin)
+
+    async def way(run, name, fields, values, environ, home, machine) -> routes.Way:
+        order.append((name, fields, values, machine))
+        return await settling(run, name, fields, values, environ, home, machine)
+
+    monkeypatch.setattr(access.Administrator, "close", close)
+    monkeypatch.setattr(routes, "way", way)
     status, asked = _control(
         host, pki, tmp_path / "yes", monkeypatch, {**login, "(yes/no)": "yes"}, engine_guard, **given, no_tpm=True
     )
+    # Step 4 runs once the administrator's login is closed, by the route its VMs are reached by (review 560's L3, H1).
+    machine = ("the control VM control-asked", "192.0.2.30", names.BOOTSTRAP, control.SSH)
+    assert order[-2:] == ["closed", ("pve", FIELDS, VALUES, machine)]
     out = capsys.readouterr().out.strip().splitlines()[-1]
     assert status == 0 and [each["address"] for each in seen] == ["192.0.2.30/24"]
     vmid = seen[0]["vmid"]
@@ -834,6 +857,13 @@ def test_control_refuses_before_anything_is_asked_where_this_program_is_no_insta
     (tmp_path / control.RELEASE_FILE).write_text(json.dumps({"version": "v1.0.0", "repository": ORIGIN}))
     with pytest.raises(control.Refused, match="is no installed release"):
         control.released(tmp_path)
+    # A release of a repository the control VM cannot clone, an SSH origin's, is refused as early (review 560's L5).
+    (tmp_path / control.SIGNERS).write_text(SIGNERS)
+    assert control.released(tmp_path) == ("v1.0.0", ORIGIN, SIGNERS)
+    ssh_origin = {"version": "v1.0.0", "repository": "git@forge.invalid:a.git"}
+    (tmp_path / control.RELEASE_FILE).write_text(json.dumps(ssh_origin))
+    with pytest.raises(control.Refused, match="cannot clone with no key of its own: .* from the repository's https://"):
+        control.released(tmp_path)
     status, asked = _control(
         host,
         pki,
@@ -856,7 +886,7 @@ def test_step_4_runs_the_stub_as_root_over_the_bootstrap_key_and_the_pinned_host
     master and nothing forwarded, to the bootstrap account, running STUB as root; on its standard input the updater and
     names.py of this release's tree and FIRST's request for this release, the control VM's address and placeholders for
     its name and bridge. The updater's answer said; its refusal, and an answer lost, each said as what control run again
-    goes on from."""
+    goes on from; the busy updater's alone as what it goes on from."""
     root, folder = _released(tmp_path / "release"), tmp_path / "state"
     plan = _plan("control-four", address="192.0.2.70/24")
     home = paths.Home(tmp_path, tmp_path / "home-state", tmp_path / "key", "variable")
@@ -896,16 +926,36 @@ def test_step_4_runs_the_stub_as_root_over_the_bootstrap_key_and_the_pinned_host
             "agents": control.BRIDGE,
             "address": "192.0.2.70",
         }
-        refused = {"ok": False, "said": "Another request to the updater is under way: ask again when it has ended."}
+        busy = {"ok": False, "said": "Another request to the updater is under way: ask again when it has ended."}
+        with pytest.raises(control.Refused) as caught:
+            installed({**busy, "busy": True})
+        assert str(caught.value) == control.INSTALL_BUSY.format(said=busy["said"])
+        # A refusal a run again meets again says what was made stays, and no more (review 560's L1).
+        refused = {"ok": False, "said": "v1.0.0's tag is signed by no key of the signers given."}
         with pytest.raises(control.Refused) as caught:
             installed(refused)
         assert str(caught.value) == control.INSTALL_REFUSED.format(said=refused["said"])
+        assert str(caught.value).endswith("What was made stays")
         with pytest.raises(control.Refused) as caught:
             installed(None, 255, "ssh: connect to host 192.0.2.70 port 22: Connection refused\n")
         why = "ssh: connect to host 192.0.2.70 port 22: Connection refused"
         assert str(caught.value) == control.INSTALL_LOST.format(why=why)
     finally:
         jobs.drop(job)
+
+
+@pytest.mark.parametrize("own", [False, True])
+def test_step_4_s_ssh_takes_the_route_s_words_after_its_own_and_the_person_s_configuration_for_their_jump_alone(
+    tmp_path: Path, own: bool
+) -> None:
+    """Through the host, the hop's ProxyCommand to the control VM's address; with a jump of the person's own, that jump,
+    their ssh configuration read for it (routes.way): each after the bootstrap key, the pin and no forwarding, which ssh
+    takes first (review 560's H1)."""
+    words = ("-o", "ProxyJump=jump.invalid") if own else ("-o", "ProxyCommand=ssh -W %h:%p root@192.0.2.1")
+    plain, routed = control.argv(tmp_path, "192.0.2.70"), control.argv(tmp_path, "192.0.2.70", routes.Way(words, own))
+    assert plain[1:3] == ["-F", "none"]
+    kept = [plain[0], *plain[3:]] if own else plain
+    assert routed == [*kept[:-2], *words, *kept[-2:]]
 
 
 def test_the_stub_writes_what_it_is_sent_runs_the_updater_it_was_sent_on_the_request_and_leaves_nothing(
@@ -939,4 +989,15 @@ def test_the_stub_writes_what_it_is_sent_runs_the_updater_it_was_sent_on_the_req
         "names": "BOOTSTRAP = 'aw-bootstrap'\n",
         "flags": [1, 1],
     }
+    assert list((tmp_path / "tmp").iterdir()) == []
+    # A request it cannot run on fails, and its folder goes all the same (review 560's P7).
+    failed = subprocess.run(
+        [sys.executable, "-I", "-S", "-c", control.STUB],
+        input=json.dumps(given).encode(),
+        capture_output=True,
+        env={"PATH": "/usr/bin:/bin", "TMPDIR": str(tmp_path / "tmp")},
+        timeout=60,
+        check=False,
+    )
+    assert failed.returncode != 0 and b"KeyError" in failed.stderr
     assert list((tmp_path / "tmp").iterdir()) == []
