@@ -1079,6 +1079,37 @@ def installing(line: bytes, place: Place) -> dict[str, Any]:
         return {"ok": False, "said": f"The updater failed: {_plain(str(error))}."}
 
 
+def renamed(place: Place, name: str, agents: str, address: str) -> dict[str, Any]:
+    """The release current names installed again by first under the control VM's full name on the tailnet, name, with
+    agents and address as first takes them (card L18i): the answer as installing's, not ok where none is installed."""
+    return _again(place, {"name": name, "agents": agents, "address": address}, handing=False)
+
+
+def bridged(place: Place, name: str, address: str) -> dict[str, Any]:
+    """The hand-over's install (card L18i): first's under name, the interface holding address the agents' bridge and
+    no owner's interface, then the controller marked handed over; the answer as installing's."""
+    return _again(place, {"name": name, "agents": "", "address": address}, handing=True)
+
+
+def _again(place: Place, given: Mapping[str, str], handing: bool) -> dict[str, Any]:
+    running = _record(place.current)
+    try:
+        signers = place.signers.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        signers = ""
+    if running is None or not signers.strip():
+        return {"ok": False, "said": "No release of control's is installed here: control installs one first."}
+    request = {"version": running["version"], "repository": running["repository"], "signers": signers, **given}
+    try:
+        return first(place, request, handing)
+    except Busy as busy:
+        return {"ok": False, "said": str(busy), "busy": True}
+    except Refused as refused:
+        return {"ok": False, "said": str(refused)}
+    except OSError as error:
+        return {"ok": False, "said": f"The updater failed: {_plain(str(error))}."}
+
+
 def _first_request(line: bytes) -> dict[str, str]:
     """line held to FIRST's one form: a JSON object of FIRST_TAKES' strings alone, no member twice, its version a
     release's tag and its address an IPv4 address; Refused otherwise, in words that never copy the line."""
@@ -1103,11 +1134,11 @@ def _first_request(line: bytes) -> dict[str, str]:
     return request
 
 
-def first(place: Place, request: Mapping[str, str]) -> dict[str, Any]:
+def first(place: Place, request: Mapping[str, str], handing: bool = False) -> dict[str, Any]:
     """control's install before the hand-over (§16.11): request's version, or current's where newer, kept and checked
     again or fetched, checked against request's signers; its role run by its own ansible-playbook, which makes current
-    where none is; else current switched to it by one rename. Refused once handed over (place.handed), while an update
-    cut short is pending, or while a job runs."""
+    where none is; else current switched to it by one rename; where handing, bridged's. Refused once handed over
+    (place.handed), while an update cut short is pending, or while a job runs."""
     import tempfile
 
     _made(place, place.releases)
@@ -1146,10 +1177,15 @@ def first(place: Place, request: Mapping[str, str]) -> dict[str, Any]:
             "controller_owner_interface": _interface(place, request["address"]),
             "controller_listen": [],
         }
+        if handing:
+            variables |= {"controller_bridge": variables["controller_owner_interface"]}
+            variables |= {"controller_owner_interface": ""}
         before = os.path.realpath(place.current) == os.path.realpath(folder)
         changed = _role(folder, version, variables, here)
         if os.path.realpath(place.current) != os.path.realpath(folder):
             switch(place, version)
+        if handing:
+            _installed(place, place.handed, (json.dumps({"name": request["name"]}) + "\n").encode())
         moved = not before
     if not (changed or moved):
         said = f"{version} runs, installed as its role has it: nothing changed."

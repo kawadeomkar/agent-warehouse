@@ -684,6 +684,13 @@ yet to keep; another computer not revoked, a device of the name that is no compu
 another device's are refused. A key file not written is said with the row kept, and a run again writes it; each
 refusal is said by the service's own sentence.
 
+Then, over the tailnet as well, the `name` step (card L18i, review 596's M1) installs the release current names
+again by the updater's `first` (`updater.renamed`: its record's version and repository, the machine's own signers
+file) under the full name step 6 answers, so that `--name`, the passkeys' RP ID and the page's host are the tailnet's
+before step 8's link is made; step 4's placeholder `<--name>.invalid` stands only until then. A tailnet answer that
+names no full name (MagicDNS off) is refused `UNNAMED`, what was made staying. The bridge stays step 4's placeholder,
+and the owner's interface the LAN's, until the last step.
+
 Steps 8 to 10 (card L18h) go over the tailnet as step 7, each a hand-over step. Step 8, `passkey`: where root's
 `enrol.signers` (the computers whose passkeys sign, root's alone) does not name this computer, root's `enrol.link`
 mints a first passkey's one-time link for the row `device.first` wrote (that row, its key kept, from its own node
@@ -710,8 +717,17 @@ Since the link and the recovery key are shown at the terminal alone, a run whose
 refused `NO_SCREEN` before anything is made (beside `NO_TERMINAL`), until step 10 is passed: the bootstrap's record
 then says `saved` (`tests/unit/test_control_handover.py`, `tests/unit/test_control_bootstrap.py`,
 `tests/unit/test_control_saves.py`, `tests/unit/test_control_passkeys.py`).
-The rest of the hand-over (the bootstrap key taken off and `names.HANDED`, the record naming the controller: card
-L18i) is not built yet, and the run says so.
+The last step, `hand` (card L18i), goes over the tailnet too and is the bootstrap key's last ssh. Where the controller
+is not marked handed over, the updater's `bridged` installs the release again under the tailnet's name with the
+interface holding the control VM's LAN address as the agents' bridge and no owner's interface (review 560's L4: the
+two cannot be one; from here new SSH is answered on the tailnet alone), then writes `names.HANDED` under its lock, after
+which `first` is refused and a release is reached by `control --update` alone (review 560's M1). Then the bootstrap
+account's `~/.ssh/authorized_keys` is removed. The VM's cloud-init `sshkeys` stay as they are: a change of its
+cloud-init configuration makes the next boot a new instance, which writes the host keys again. The bootstrap's
+record is marked `handing` before the step is sent and `handed` once it answers; a run again with `handing` asks
+nothing and goes to the last step alone, at the name `controller.json` keeps, where a refusal of the bootstrap key
+(`DENIED`) is taken as the key removed (`KEY_GONE`), and with `handed` it sends nothing (`WAS_OVER`). The fleet's record
+naming the controller (format 2) is not built yet, and the run says so.
 `--retire` is card L25's.
 
 A job runs in a unit of its own: `lib/claude_vm/control/job/units.py` holds the job socket, which the service's account
