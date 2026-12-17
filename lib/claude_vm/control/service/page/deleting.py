@@ -13,10 +13,12 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
 from claude_vm.control import names
-from claude_vm.control.service import api, approvals
+from claude_vm.control.job import verbs
+from claude_vm.control.service import api, approvals, controller, controls, jobs, passkeys, settings
 from claude_vm.control.service.page import screens
+from claude_vm.fleet import overrides
 from claude_vm.schema import patterns, printer
-from claude_vm.schema.words import Line
+from claude_vm.schema.words import VERBS, Line
 from claude_vm.text import one_line
 
 if TYPE_CHECKING:
@@ -36,6 +38,39 @@ SEVERAL: Final = "{name} is on more than one host: delete it from its own machin
 ADOPTED: Final = "{name} is an adopted machine: it is released, never deleted"
 HOSTS: Final = "The names are on more than one host: delete each host's machines apart"
 UNANSWERED: Final = "The controller did not answer what its status reads found, so nothing is named to delete"
+UNWAITING: Final = "No approval waits under that ID: given already, ended or never made"
+STARTED: Final = "The controller started job {job}."
+SAVE: Final = "destroy_save_sessions"
+RELEASE: Final = "destroy_release"
+UNRECORDED: Final = "destroy_allow_unrecorded"
+TAKE_OVER: Final = "take_over"
+SAVED: Final = (
+    "Claude Code sessions and their auto memory: saved first, sealed on the controller for your computer to collect,"
+    " unless the host's destroy_save_sessions is off"
+)
+SAVED_SET: Final = (
+    "Claude Code sessions and their auto memory: saved first, sealed on the controller for your computer to collect"
+    " (--set {said})"
+)
+UNSAVED: Final = "Claude Code sessions and their auto memory: deleted unsaved (--set {said})"
+RELEASED: Final = "Released from Claude, GitHub and Tailscale, unless the host's destroy_release is off"
+RELEASED_SET: Final = "Released from Claude, GitHub and Tailscale (--set {said})"
+UNRELEASED: Final = "Not released from Claude, GitHub or Tailscale (--set {said})"
+GIVEN: Final = "{said}, given for this run"
+UNRECORDED_SET: Final = "A VM with no record of this fleet's is deleted too (--set {said})"
+TAKEN_OVER: Final = "Goes on where another computer's run is recorded on a machine (--take-over)"
+STOPPED: Final = "started for the save unless destroy_save_sessions is off, then deleted"
+UNREAD_SET: Final = "The run refuses this request's --set words as given ({said}), so it deletes nothing"
+SERVICE_OWN: Final = frozenset({verbs.HOSTED, verbs.MANY, verbs.SEALED, jobs.THEN})
+ACTED: Final = {
+    passkeys.REVOKE: "Revoke {device}?",
+    controller.ADD: "Add a device of kind {kind}?",
+    controller.UPDATE: "Update the controller to {version}?",
+    controller.REBOOT: "Reboot the controller?",
+    settings.SET: "Change the setting {name}?",
+    controls.REMOVE: "Remove a passkey?",
+    controls.MACHINES: "Set the machines {device} holds?",
+}
 DIGEST_SHOWN: Final = 16
 
 Caller = Callable[["Request"], Awaitable[api.Caller | None]]
@@ -56,7 +91,7 @@ class Going:
 @dataclass(frozen=True)
 class Delete:
     """The delete screen: the names asked, their host, the machines found, what stops the deletion, the aw line, the
-    request's ID and what the controller said of the last try."""
+    request's ID, what the controller refused of the last try or the job it started, and what goes with each VM."""
 
     names: tuple[str, ...]
     host: str
@@ -65,13 +100,16 @@ class Delete:
     command: str
     request: str
     said: str = ""
+    started: str = ""
+    effects: tuple[str, ...] = (SAVED, RELEASED)
+    stopped: str = STOPPED
 
 
 @dataclass(frozen=True)
 class Asked:
-    """An approval as its page draws it: its ID, a title, the asking device and its kind's words, the machines, the
-    operation's aw line, the digest whole and shortened, its end, whether the person types the names, and the names
-    they are compared with."""
+    """An approval as its page draws it: its ID, a title (an act's by the act), the asking device and its kind's words,
+    the machines, the aw line of a verb's own job, its arguments listed, what a destroy does to the sessions and the
+    releases, the digest whole and shortened, its end, whether the person types the names, and the names compared."""
 
     approval: str
     title: str
@@ -81,6 +119,8 @@ class Asked:
     going: tuple[Going, ...]
     command: str
     method: str
+    arguments: tuple[str, ...]
+    effects: tuple[str, ...]
     digest: str
     short: str
     ends: str
@@ -97,6 +137,49 @@ def named(value: object) -> tuple[str, ...] | None:
     if len(set(parts)) != len(parts) or not all(patterns.full("vm_name", part) for part in parts):
         return None
     return parts
+
+
+def _told(said: tuple[str, str] | None, unset: str, on: str, off: str) -> str:
+    if said is None:
+        return unset
+    value, word = said
+    chosen = on if value in overrides.TRUE else off if value in overrides.FALSE else GIVEN
+    return chosen.format(said=word)
+
+
+def effects(arguments: Mapping[str, object]) -> tuple[str, ...]:
+    """What a destroy's arguments do to the sessions and the releases: each --set of a setting a destroy takes as the
+    run reads it (overrides.run_values), the host's settings where none is, and --take-over; where the run refuses the
+    --set words, that alone."""
+    given = arguments.get("set")
+    words = [str(word) for word in given] if isinstance(given, list) else []
+    try:
+        read = overrides.run_values(words, secrets=(), environ={})
+    except (overrides.Refused, KeyError, TypeError, ValueError):
+        return (UNREAD_SET.format(said=one_line(" ".join(words), None)),)
+    told: dict[str, tuple[str, str]] = {}
+    for word in words:
+        name = word.partition("=")[0]
+        value = read.get(name)
+        told[name] = ("true" if value is True else "false" if value is False else "", one_line(word, None))
+    said = [
+        _told(told.get(SAVE), SAVED, SAVED_SET, UNSAVED),
+        _told(told.get(RELEASE), RELEASED, RELEASED_SET, UNRELEASED),
+    ]
+    if UNRECORDED in told:
+        said.append(_told(told[UNRECORDED], "", UNRECORDED_SET, GIVEN))
+    if arguments.get(TAKE_OVER) is True:
+        said.append(TAKEN_OVER)
+    return tuple(one for one in said if one)
+
+
+def _listed(arguments: Mapping[str, object]) -> tuple[str, ...]:
+    listed = []
+    for name in sorted(arguments):
+        value = arguments[name]
+        shown = ", ".join(map(str, value)) if isinstance(value, list) else "yes" if value is True else str(value)
+        listed.append(one_line(f"{name}: {shown}", None))
+    return tuple(listed)
 
 
 def _destroy_line(names_given: Sequence[str], host: str) -> str:
@@ -135,6 +218,14 @@ def found(fleet: screens.Fleet, names_given: Sequence[str], host: str) -> tuple[
     return tuple(going), tuple(problems)
 
 
+def _titled(method: str, arguments: Mapping[str, object]) -> str:
+    said = {name: screens._text(value) for name, value in arguments.items()}
+    try:
+        return ACTED[method].format_map(said)
+    except KeyError:
+        return f"Approve {method}?"
+
+
 def asked(result: Mapping[str, object], kind: str | None, now: float) -> Asked:
     """The approval's page from approval.get's result and the asking device's kind (None where it is gone), at now."""
     operation = result.get("operation")
@@ -142,7 +233,10 @@ def asked(result: Mapping[str, object], kind: str | None, now: float) -> Asked:
     arguments = operation.get("arguments")
     arguments = arguments if isinstance(arguments, Mapping) else {}
     verb, method = screens._text(operation.get("verb")), screens._text(operation.get("method"))
-    host = screens._text(arguments.get(printer.HOST))
+    host = screens._text(arguments.get(printer.HOST)) or screens._text(arguments.get(verbs.HOSTED))
+    jobbed = verb in VERBS and verb == method and verb != approvals.ACTS
+    fields = api._fields(VERBS[verb]) if jobbed else {}
+    own = {key: value for key, value in arguments.items() if (key in fields if jobbed else key not in SERVICE_OWN)}
     listed = operation.get("machines")
     going = tuple(
         Going(
@@ -158,10 +252,10 @@ def asked(result: Mapping[str, object], kind: str | None, now: float) -> Asked:
     if verb in approvals.TYPED:
         title = f"An agent asks to delete {what}{on}" if agent else f"Delete {what}{on}?"
     else:
-        title = f"Approve {method}?"
-    values = {key: value for key, value in arguments.items() if key != printer.HOST}
+        title = _titled(method, own) if not jobbed else f"Approve {method}?"
+    values = {key: value for key, value in own.items() if key != printer.HOST}
     try:
-        command = one_line(printer.line(verb, values, refused=False, host_flag=host or None), screens.LINE_MOST)
+        command = one_line(printer.line(verb, values, refused=False, host_flag=host or None), None) if jobbed else ""
     except (KeyError, TypeError, ValueError):
         command = ""
     digest = screens._text(result.get("digest"), 64)
@@ -179,6 +273,8 @@ def asked(result: Mapping[str, object], kind: str | None, now: float) -> Asked:
         going=going,
         command=command,
         method=method,
+        arguments=_listed({**own, **({printer.HOST: host} if host else {})}),
+        effects=effects(own) if verb in approvals.TYPED else (),
         digest=digest,
         short=f"{short} …" if digest else "",
         ends=ends,
@@ -203,14 +299,19 @@ def routes(page: Page, caller_of: Caller, posted: Posted, clock: Callable[[], fl
         return PlainTextResponse("Not admitted.\n" if status in (401, 403) else "Refused.\n", status)
 
     async def drawn(
-        request: Request, caller: api.Caller, names_given: tuple[str, ...], host: str, said: str = "", code: int = 200
+        request: Request,
+        caller: api.Caller,
+        names_given: tuple[str, ...],
+        host: str,
+        said: str = "",
+        code: int = 200,
+        started: str = "",
     ) -> Response:
         fleet = screens.fleet(await page.api.dispatch(api.Request(screens.STATUS, {}), caller), clock())
         going, problems = found(fleet, names_given, host)
         host = going[0].host if going and not problems else host
-        delete = Delete(
-            names_given, host, going, problems, _destroy_line(names_given, host), secrets.token_hex(16), said
-        )
+        command, request_id = _destroy_line(names_given, host), secrets.token_hex(16)
+        delete = Delete(names_given, host, going, problems, command, request_id, said, started)
         code = code if fleet.answered else 503
         title = names_given[0] if len(names_given) == 1 else f"{len(names_given)} machines"
         return shown(request, "delete.html", code, ceremony="delete", title=f"Delete {title}", delete=delete)
@@ -249,8 +350,9 @@ def routes(page: Page, caller_of: Caller, posted: Posted, clock: Callable[[], fl
             return RedirectResponse(f"{approvals.PAGE}{approval}", 303)
         said = screens._text(error.get("message"), screens.LINE_MOST) if isinstance(error, Mapping) else ""
         result = answer.get("result")
-        job = screens._text(result.get("id")) if isinstance(result, Mapping) else ""
-        said = said or f"The controller started job {job}."
+        job = screens._text(result.get("id")) if isinstance(result, Mapping) and not error else ""
+        if job:
+            return await drawn(request, caller, names_given, given["host"], started=STARTED.format(job=job))
         return await drawn(request, caller, names_given, given["host"], said, 422 if error else 200)
 
     async def approval_page(request: Request) -> Response:
@@ -265,8 +367,9 @@ def routes(page: Page, caller_of: Caller, posted: Posted, clock: Callable[[], fl
         if not isinstance(result, Mapping):
             data = error.get("data") if isinstance(error, Mapping) else None
             code = data.get("code") if isinstance(data, Mapping) else None
-            status = {"approval.unknown": 404, "method.not_admitted": 403}.get(str(code), 409)
+            status = {"approval.unknown": 404, "method.not_admitted": 403, "internal": 503}.get(str(code), 409)
             said = screens._text(error.get("message"), screens.LINE_MOST) if isinstance(error, Mapping) else ""
+            said = UNWAITING if code == "approval.unknown" else said
             return shown(request, "approve.html", status, ceremony="", title="Approve", asked=None, said=said)
         operation = result.get("operation")
         device = operation.get("device") if isinstance(operation, Mapping) else None

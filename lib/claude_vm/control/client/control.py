@@ -250,7 +250,14 @@ def _refused(answered: transport.Answered, named: Mapping[str, str], err: IO[str
 def _unlock(
     controller: state.Controller, control_dir: Path, opened: Opened, read: Read, out: IO[str], err: IO[str]
 ) -> int:
+    from claude_vm.fleet import vaultkey
+
     named = {"controller": controller.controller}
+    try:
+        vaultkey.undumpable()
+    except vaultkey.Failed as failed:
+        print(failed, file=err)
+        return EXITS["refused"]
     try:
         secret = read()
     except UnicodeDecodeError:
@@ -304,8 +311,9 @@ def _input(controller: state.Controller, control_dir: Path) -> transport.Session
     return transport.Session.open(controller, control_dir, channel=INPUT)
 
 
-def _hidden() -> str | None:
-    """The passphrase typed at standard input's terminal with its echo off; None where standard input is none."""
+def _hidden(prompt: str = PROMPT) -> str | None:
+    """One line typed at standard input's terminal with its echo off, after prompt, the passphrase's unless given; None
+    where standard input is none. UnicodeDecodeError where it is not UTF-8 text (aw vault's put at a client too)."""
     from claude_vm.fleet import editor, vault_verb
     from claude_vm.runs import ask
 
@@ -314,7 +322,7 @@ def _hidden() -> str | None:
         return None
     try:
         with editor.quit_as_ctrl_c():
-            return vault_verb._typed(fd, PROMPT)
+            return vault_verb._typed(fd, prompt)
     except vault_verb._Refused:
         raise UnicodeDecodeError("utf-8", b"", 0, 1, "not text") from None
 

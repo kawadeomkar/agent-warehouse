@@ -122,6 +122,11 @@ class Machine:
     size: str
     age: Age
 
+    @property
+    def deletable(self) -> bool:
+        """Whether the delete screen is linked: a VM, never an adopted machine, linked and named with no comma."""
+        return self.linked and not self.adopted and "," not in self.name
+
 
 @dataclass(frozen=True)
 class Group:

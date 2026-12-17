@@ -4,21 +4,21 @@
 <p class="small"><a href="/">Fleet</a></p>
 <header class="ph"><h1>{{ title }}</h1></header>
 <div class="card">
+  {% if delete.started %}<p class="okline">{{ delete.started }}</p>{% endif %}
+  {% if delete.said %}<p class="warnline bad" role="alert">{{ delete.said }}</p>{% endif %}
   {% for problem in delete.problems %}<p class="warnline bad">{{ problem }}</p>{% endfor %}
-  {% if delete.going and not delete.problems %}
+  {% if delete.going and not delete.problems and not delete.started %}
   <form method="post" action="/delete" id="asked">
     <label class="field"><span>Type the names to delete</span><input type="text" name="confirm" id="typed" data-names="{{ delete.names|join(',') }}" placeholder="{{ delete.names|join(',') }}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" required><small id="differs">Compared exactly. Several names: separate them with commas.</small></label>
     <input type="hidden" name="names" value="{{ delete.names|join(',') }}">
     <input type="hidden" name="host" value="{{ delete.host }}">
     <input type="hidden" name="request_id" value="{{ delete.request }}">
-    {% if delete.said %}<p class="warnline bad" role="alert">{{ delete.said }}</p>{% endif %}
     {% for one in delete.going %}
     <details class="sect" open>
       <summary><b>{{ one.name }}</b> <span class="muted">{{ one.host }} · VM {{ one.vmid }}</span></summary>
       <dl class="kv">
-        <dt>Saved first</dt><dd>Its Claude Code sessions and their auto memory, sealed on the controller for your computer to collect (destroy_save_sessions)</dd>
-        <dt>Released</dt><dd>Claude, GitHub and Tailscale (destroy_release)</dd>
-        <dt>State</dt><dd>{{ one.state }}{% if one.state == "Stopped" %}: started for the save, then deleted{% endif %}</dd>
+        <dt>With it</dt>{% for said in delete.effects %}<dd>{{ said }}</dd>{% endfor %}
+        <dt>State</dt><dd>{{ one.state }}{% if one.state == "Stopped" %}: {{ delete.stopped }}{% endif %}</dd>
       </dl>
     </details>
     {% endfor %}

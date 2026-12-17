@@ -477,17 +477,6 @@ def test_cancel_and_a_followed_log_are_the_job_s_own_calls_and_every_other_verb_
         assert err == said + "\n"
 
 
-def test_vault_and_host_at_a_client_say_what_each_is_at_a_controller_and_ask_nothing(tmp_path: Path) -> None:
-    for verb, values, said in (
-        ("vault", {"name": "github_token"}, "the fleet's secrets are its key holder's"),
-        ("host", {}, "the fleet's hosts are the controller's"),
-    ):
-        got, out, err, opened = _asked(tmp_path, verb, values, Fake([]))
-        assert (got, out, opened) == (EXITS["refused"], "", [])
-        assert said in err and f"the controller {CONTROLLER}" in err and "not built yet" not in err
-        assert err.count("\n") == 1 and err.endswith("nothing was asked of it\n")
-
-
 def test_a_refusal_an_unreachable_or_skewed_controller_a_stop_and_a_lost_follow_each_say_one_line(
     tmp_path: Path,
 ) -> None:
@@ -692,6 +681,11 @@ for line in sys.stdin:
                 sys.stderr.write("Connection closed by remote host\\n")
                 sys.exit(255)
         say({"method": "job.ended", "params": {"id": params["id"], "state": "succeeded"}})
+    elif method == "secret.put":
+        import hashlib
+        digest = hashlib.sha256(params["value"].encode()).hexdigest()
+        open(os.path.join(here, "put"), "w").write(digest + " " + params["name"])
+        say({"id": ident, "result": {"version": 1}})
 """
 
 
@@ -767,6 +761,29 @@ def test_through_ssh_a_master_is_opened_once_hello_comes_first_and_a_job_is_foll
     assert (status, err.getvalue()) == (EXITS["done"], "")
     assert out.getvalue() == "step: step 1\nstep: step 2\nstep: step 3\n"
     assert len(sessions) == (2 if mode == "drop" else 1)
+
+
+def test_through_ssh_a_secret_put_is_on_the_input_channel_s_standard_input_alone(
+    tmp_path: Path, stand_in: tuple[Path, Path]
+) -> None:
+    """Card L21h: vault <name> at a client sends secret.put on the bridge's input channel, opened on the master; the
+    value is on no ssh's command line, in no file the run leaves, and said on neither stream."""
+    from claude_vm.control.client import vault
+
+    bin_, control_dir = stand_in
+    (bin_ / "mode").write_text("ok")
+    value = "tskey-api-" + "Sq7" * 10
+    out, err = io.StringIO(), io.StringIO()
+    controller = _keyed(tmp_path / "state" / "controller")
+    named = {"name": "tailscale_api_token"}
+    status = vault.asked(controller, control_dir, named, read=lambda _: value, out=out, err=err)
+    assert (status, err.getvalue()) == (EXITS["done"], "") and value not in out.getvalue()
+    calls = _calls(bin_)
+    assert [call[-1] for call in calls if "ControlMaster=no" in call] == ["input"]
+    assert not any(value in word for call in calls for word in call)
+    assert (bin_ / "put").read_text() == f"{hashlib.sha256(value.encode()).hexdigest()} tailscale_api_token"
+    left = [path for root in (tmp_path, control_dir) for path in root.rglob("*") if path.is_file()]
+    assert left and not any(value.encode() in path.read_bytes() for path in left)
 
 
 def test_a_control_directory_others_may_write_in_is_refused_and_nothing_is_run(
@@ -893,6 +910,7 @@ def test_the_client_imports_nothing_the_add_on_s_group_brings() -> None:
         "for name in ('fido2', 'segno', 'starlette', 'uvicorn', 'pydantic'):\n"
         "    sys.modules[name] = None\n"
         "import claude_vm.control.client.remote, claude_vm.control.client.follow, claude_vm.control.client.status\n"
+        "import claude_vm.control.client.vault, claude_vm.control.client.hosts\n"
         "import claude_vm.status.model, claude_vm.status.hosts, claude_vm.status.engine, claude_vm.tui.status\n"
         "import claude_vm.cli.status_inputs\n"
     )

@@ -281,11 +281,28 @@ as the fleet's layer (`Read`'s `layers`, `overrides.resolve`'s), this computer's
 unopened with a note and a row each host keeps said to be each host's, with no change line; `--value` and `--reset` of a client row write this computer's file as at a computer, and of a
 fleet-wide one ask `settings.set`, typed here first, waiting for an approval as `control`'s words wait; `--host`,
 `edit` and a row each host keeps are refused with nothing asked. Jobs at the controller do not read the kept settings
-yet, the agents' cap aside: the service's `Fleet` (L46a) is to read them as the fleet's layer. `vault` and `host` are
-refused in a sentence that says what each is at a controller: the fleet's secrets are the key holder's, which hands none
-back, and its hosts are the controller's, which `status` shows. `code` and `mcp` are refused at a client until the
+yet, the agents' cap aside: the service's `Fleet` (L46a) is to read them as the fleet's layer. `vault` asks the
+controller's `vault` (`lib/claude_vm/control/service/lists.py`), which starts and writes nothing: the entries of the
+vault's closed list the key holder's store keeps, by name only (`Holder.held`, from the key holder's `status`; never an
+entry of the key holder's own, the fleet key's or a token it minted, and never a value), with the fleet's hosts (null
+while it reads none, which the client says in `host.unread`'s words), refused `vault.sealed` while the store is sealed
+and `vault.unreached` where the key holder does not say. The client (`client/vault.py`) lists each secret of the closed
+list set or not set, a host's token once for each host, with `--host` that host's alone, and with no `--list` a sentence
+on why no editor opens. `vault <name>` puts one of the fleet's secrets: the process made undumpable first
+(`vaultkey.undumpable`, as `control unlock` is before the passphrase), typed hidden at the terminal (`control.py`'s own
+read) or read from `--file`, held to its kind, and handed to the key holder's `secret.put` on the bridge's input
+channel, which the key holder admits from a device of kind `computer` alone and which never passes through the service;
+the value is on that session's standard input alone, never on a command line, and no line says it back. A send whose
+answer is lost or stopped is said unknown: `--list` says set or not set, never which value, so it says to put it again.
+A host's token (renewed by `init --host` at a computer), `--remove` and `--rotate` are refused with what each is at a
+controller, and a name with the shape of a secret's value is refused without being said.
+`host` asks the controller's `host`, the hosts its `Fleet` reads (`host.unread` where it reads none), and lists them by
+name with how a run reaches one; a name made current, `--remove` and the hosts' document (`--json`, `--for`, `--host`)
+are refused, nothing asked. Admission gives both methods to a device of kind `computer` alone (`ROLES`, `KINDS`), never
+to the page. Not built: the report's approval before a put (the key holder takes a computer's put as it takes its
+unlock), a removal at a client, and a device's default host. `code` and `mcp` are refused at a client until the
 controller serves them (`tests/unit/test_control_client.py`, `tests/unit/test_control_logs.py`,
-`tests/unit/test_control_settings.py`).
+`tests/unit/test_control_settings.py`, `tests/unit/test_control_vault.py`).
 
 **The editor's road to a machine at a client.** `lib/claude_vm/control/client/jump.py` gives a machine its alias in the
 managed SSH config as `lib/claude_vm/engine/aliases.py` writes every alias, under its rules (one plain word, `ssh -G`
@@ -1151,26 +1168,36 @@ draws the unlock card at its top, the ceremony `/unlock` serves, its machines fa
 service started said to be from before the restart; a key holder that does not answer leaves the attention list's notice
 in its place (`tests/unit/test_control_setup.py`).
 
-
 Deleting, and the page an approval is given on, are `page/deleting.py` over two templates. `/delete` names the machines
 of one host by `names` (comma-separated, each held to its pattern) and `host`, a link a template makes only with
-`delete_path(name, host)`, the environment's second maker of a path that holds a value, which the scan admits by name
-as it does `machine_path`; a machine's screen links to it for a VM, never an adopted machine, which is released. It
-reads the fleet as the screens do and draws each machine with its host, VM ID and state, what is saved first and
-released, the field the names are typed in above them, and the `aw destroy` line; a name no newest document holds, one
-on two hosts, an adopted machine or names on two hosts are said and asked no further. Its form, posted with the page's
-origin and a `request_id` the screen drew, so a reload asks the same approval, is `destroy` through `Api.dispatch` as
-the session's caller with the names as typed for `confirm`, and the service's `approval.required` sends the browser to
-`/approvals/<id>`; any other answer is said on the screen. The script keeps Continue off until the names typed are the
-machines' (commas, `-` and `_` alike, as `approvals.differs` compares them), which the service checks again. That
-page, the link an approval's answer names, so the one a terminal's request and an agent's end at too, draws the
-approval as `approval.get` answers the session's caller - each machine's name, VM ID and identity, the device that
-asked and its kind, the operation's `aw` line, the digest and the expiry - and where a destroy carries no typed names,
-an agent's, asks them in a field beside the passkey's button and says so there (`confirm.needed` otherwise). Its script
-asks `approval.get` for the options at each touch, so a fresh challenge after a refusal, and posts the assertion as the
-browser made it and the names as typed to `approval.approve` through `/call`, the API's one dispatch: no handler of the
-page's reads, re-encodes or computes anything the check reads (`tests/unit/test_control_delete_screens.py`). The page
-draws no Refuse: an approval ends unsigned at its expiry.
+`delete_path(name, host)`, the environment's second maker of a path that holds a value, which the scan admits by name as
+it does `machine_path`; a machine's screen links to it for a VM, never an adopted machine, which is released. It reads
+the fleet as the screens do and draws each machine with its host, VM ID and state, what goes with it as the settings
+make it (saved first and released unless the host's `destroy_save_sessions` or `destroy_release` is off, the page
+reading neither), the field the names are typed in above them, and the `aw destroy` line; a name no newest document
+holds, one on two hosts, an adopted machine or names on two hosts are said and asked no further. Its form, posted with
+the page's origin and a `request_id` the screen drew, so a reload asks the same approval, is `destroy` through
+`Api.dispatch` as the session's caller with the names as typed for `confirm`, and the service's `approval.required`
+sends the browser to `/approvals/<id>`; any other answer is said above whatever stops the deletion, and a job started
+(the form resent once approved) is said with no form. The script keeps Continue off until the names typed are the
+machines' (commas, `-` and `_` alike, as `approvals.differs` compares them), which the service checks again. That page,
+the link an approval's answer names, so the one a terminal's request and an agent's end at too, draws the approval as
+`approval.get` answers the session's caller - each machine's name, VM ID and identity, the device that asked and its
+kind, for a verb's own job (`destroy`, `deploy`) its `aw` line whole, printed from the verb's own fields alone (the host
+the service's `hosted` where the request named none), and those arguments listed, the line too where it cannot be
+printed, never the method alone; for an act of the service's own (verb `approvals.ACTS`: `device.revoke`, `device.add`,
+`controller.update`, `controller.reboot`, `settings.set`, `passkey.remove`, `device.machines`; one the page has no title
+for is `Approve <method>?`) no `aw` line, a title naming the act and every argument stored but the service's own (a
+setting's name and value, a device, a version, a kind); for a destroy, what it does to the sessions and the releases
+(each `--set` of `destroy_save_sessions`, `destroy_release` and `destroy_allow_unrecorded` as `overrides.run_values`
+reads it, the host's settings otherwise, `--take-over`, and where the run refuses the `--set` words, that it deletes
+nothing), the digest and the expiry - and where a destroy carries no typed names, an agent's, asks them in a field
+beside the passkey's button and says so there (`confirm.needed` otherwise). Its script asks `approval.get` for the
+options at each touch, so a fresh challenge after a refusal, and posts the assertion as the browser made it and the
+names as typed to `approval.approve` through `/call`, the API's one dispatch: no handler of the page's reads, re-encodes
+or computes anything the check reads (`tests/unit/test_control_delete_screens.py`). An approval no longer waiting is
+said as given already, ended or never made (404), a fault of the service's as 503. The page draws no Refuse: an approval
+ends unsigned at its expiry.
 
 The updater is `lib/claude_vm/control/updater/updater.py`, root's one program the service may ask: systemd hands it each
 connection to the updater's socket (`names.UPDATER_SOCKET`), and it answers only a peer the kernel says runs as the
