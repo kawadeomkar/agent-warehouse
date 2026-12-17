@@ -1360,21 +1360,27 @@ account that may read it could lock (`tests/unit/test_control_updater.py`).
 
 A rewrite ends no session of `sshd`'s (experiment X10's A2), and a session's `permitopen` is the line its login read, so
 one left open after its key's line loses an address could still open a forward there, whichever machine it forwards to
-now. So, under the same lock, the updater reads the jump's file it replaces, and once the new one is written, `lost` of
-the check's module names the keys whose line forwards to an address the new line does not, or which have no line now (a
-revoke, an editor's machines narrowed, an address changed). An old line of the jump's shape is read whole, in its one
-form or not, since `sshd` reads it all the same. It then ends every session of the jump's logged in with such a key, by
-its own pid: a session is a process all of whose uids are the jump's account's, whose parent is root's, both running the
+now. So, under the same lock, the updater reads the jump's file it replaces, and once the new one is written (or renamed
+into place before a later step failed), `lost` of the check's module names the keys whose line forwards to an address
+the new line does not, or which have no line now: a revoke, an editor's machines narrowed, an address changed, and a
+machine whose address the fleet could not give at that rewrite, which then ends every forward of each editor that holds
+it. A key's first line of the jump's shape is read whole, in its one form or not, as `sshd` reads it; a key with no
+fingerprint (not base64) is passed over. It then ends every session of the jump's logged in with such a key, by its own
+pid: a session is a process all of whose uids are the jump's account's, whose parent is root's alone, both running the
 same OpenSSH server program of a fixed list (`sshd`, or `sshd-session` from 9.8); its key is the fingerprint of the
-newest `Accepted publickey for aw-jump` line journald holds from that parent, root's (`_UID=0`), which logs it before it
-starts the session's process, so the newest such line of a parent with such a child is that login's own. The session's
-process is held by a pidfd, checked again, and sent `SIGTERM`, never a process found by its name alone. It looks twice,
-a second apart, so that a login that read the old file and started its process after the first look is ended too. The
-editor's other forwards end with it, and its client opens again those to the machines it still holds, which the new line
-allows. The answer gives the sessions ended by each key's fingerprint and how many sessions' keys could not be read; the
-service audits each as a row of the device that holds that fingerprint, revoked or not (`jump.ended`), and the unread as
-one row (`jump.unread`), never a key or an address (`tests/unit/test_control_updater.py`,
-`tests/unit/test_control_keyfiles.py`, the `controller` scenario's jump case).
+newest `Accepted publickey for aw-jump` line, whole, that journald holds of this boot from that parent, root's
+(`_UID=0`), and logged since the parent started (its start in `/proc`, less the time the host was suspended), which
+`sshd` logs before it starts the session's process. A parent with no such line (journald dropped or has not yet written
+it, or cannot be read) leaves its session unread: counted, never ended. The session's process is held by a pidfd,
+checked again, and sent `SIGTERM`, never a process found by its name alone; an end that fails is tried again at each
+look, then counted. It looks a second apart, twice, and then again while a login of such a key has no process of its own
+yet (a root `sshd` under the listener that is no process's parent: its PAM session step still runs), ten looks at most,
+within the service's wait. The editor's other forwards end with it; its client may open again those to the machines it
+still holds, which the new line allows, and one that does not reconnect leaves them closed. The answer gives the
+sessions ended by each key's fingerprint, how many sessions' keys could not be read and how many ends failed, in a
+refusal too; the service audits each as a row of the device that holds that fingerprint, revoked or not (`jump.ended`),
+the unread and the failed as one row each (`jump.unread`, `jump.missed`), never a key or an address
+(`tests/unit/test_control_updater.py`, `tests/unit/test_control_keyfiles.py`, the `controller` scenario's jump case).
 
 The controller's upkeep is `lib/claude_vm/control/upkeep.py`, the text of each file the controller's role writes for it,
 and the updater's `patch`. **The interpreter** is patched by a weekly timer (`names.PATCH_TIMER`, randomised by six

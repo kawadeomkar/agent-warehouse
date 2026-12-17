@@ -621,7 +621,8 @@ def ends(container: str, failed: list[str]) -> dict[str, object]:
     said["narrowed"] = _keyed(container, [keyfiles.jump_line(public[EDITOR_ONE], [SECOND]), kept])
     narrowed = {name: _open(container, name) for name in ("one-first", "one-second")}
     narrowed["two-first"] = _open(container, "two-first", 1)
-    if said["narrowed"].get("ended") != {one: 2} or said["narrowed"].get("unread") != 0:
+    counted = (said["narrowed"].get("unread"), said["narrowed"].get("missed"))
+    if said["narrowed"].get("ended") != {one: 2} or counted != (0, 0):
         failed.append(f"the narrowing's answer did not say the editor's two sessions ended: {said['narrowed']}")
     if narrowed != {"one-first": "gone", "one-second": "gone", "two-first": "open"}:
         failed.append(f"a narrowing did not end the editor's forwards alone: {narrowed}")
