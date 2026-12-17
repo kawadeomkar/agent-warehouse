@@ -39,9 +39,8 @@ from claude_vm.cli import status, status_inputs, status_pool
 from claude_vm.engine import adoption, configure
 from claude_vm.fleet import hosts, paths, sealed, vaultkey
 from claude_vm.fleet import record as fleet_record
+from claude_vm.guest import bundle, marker
 from claude_vm.guest import keys as guest_keys
-from claude_vm.guest import marker
-from claude_vm.guest.helper import marker as helper_marker
 from claude_vm.runs import children
 from claude_vm.secret import Secret
 from claude_vm.ssh import runner
@@ -572,61 +571,13 @@ def test_a_machine_s_lines_name_its_own_account_and_port_never_proxmox_or_a_conf
 PROBE = load_module("lib/claude_vm/guest/helper/status_probe.py", "status_probe_of_machines", register=False)
 
 
-def test_the_probe_reads_the_marker_as_j5_s_helper_does_answer_for_answer(tmp_path, monkeypatch) -> None:
-    # Card J21 (review 529's L3 before it): the probe's read of a listed machine's marker is a copy of J5's helper's
-    # (guest/helper/marker.py's read), which the probe cannot carry beside its writer: each stand-in at the marker's
-    # name gets the same answer from both, reason for reason, and the one written here. Owned by this account in place
-    # of root, as the helper's STAND_IN owner is; a file it may not open (0) stands for root's own 0600, as an account.
-    assert PROBE.MARKER_MOST == marker.MOST == helper_marker.MOST
-    assert PROBE.MARKER_KINDS == helper_marker.KINDS
-    assert PROBE.MARKER_READING == helper_marker.READING
-    assert not PROBE.MARKER_READING & (os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND)
-    owner = (os.getuid(), os.getgid())
-    monkeypatch.setattr(PROBE, "MARKER_OWNER", owner[0])
-    text = marker.render("pi", datetime.date.today(), "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b")
-    (tmp_path / "elsewhere").write_bytes(text)
-
-    def shut(at: Path) -> None:
-        at.write_bytes(text)
-        at.chmod(0)
-
-    def shared(at: Path) -> None:
-        at.write_bytes(text)
-        at.chmod(0o664)
-
-    def coded(data: bytes) -> dict:
-        return {"state": "present", "data": base64.b64encode(data).decode("ascii")}
-
-    def unreadable(reason: str) -> dict:
-        return {"state": "unreadable", "reason": reason}
-
-    cases = {
-        "absent": (lambda at: None, {"state": "absent"}),
-        "marker": (lambda at: at.write_bytes(text), coded(text)),
-        "edge": (lambda at: at.write_bytes(b"x" * marker.MOST), coded(b"x" * marker.MOST)),
-        "content": (lambda at: at.write_bytes(b"hello\n"), coded(b"hello\n")),
-        "big": (lambda at: at.write_bytes(b"x" * (marker.MOST + 1)), unreadable("too-big")),
-        "link": (lambda at: at.symlink_to(tmp_path / "elsewhere"), unreadable("link")),
-        "fifo": (lambda at: os.mkfifo(at), unreadable("fifo")),
-        "folder": (lambda at: at.mkdir(), unreadable("directory")),
-        "shared": (shared, unreadable("not-root-only")),
-        "shut": (shut, unreadable("permission")),
-        "in the way": (lambda at: None, unreadable("not-a-regular-file")),
-    }
-    previous = os.umask(0o022)
-    try:
-        for name, (put, wanted) in cases.items():
-            root = tmp_path / name.replace(" ", "-")
-            at = root / marker.PATH.lstrip("/")
-            if name == "in the way":
-                at.parent.parent.mkdir(parents=True)
-                at.parent.write_text("a file where the marker's folder goes\n")
-            else:
-                at.parent.mkdir(parents=True)
-            put(at)
-            assert PROBE.adopted(str(at)) == helper_marker.read(str(root), owner) == wanted, name
-    finally:
-        os.umask(previous)
+def test_the_probe_reads_the_marker_by_j5_s_own_read_for_root() -> None:
+    # Card J21 (review 557's H1, its F2): no copy of J5's read: the probe carries guest/helper/marker_read.py, the
+    # marker verbs' own reading half, and asks it of root's marker, which tests/unit/test_aw_marker.py holds case for
+    # case. Only the stand-in machines' probe names another owner (tests/unit/aw_machine.py).
+    assert PROBE.MARKER_OWNER == 0
+    assert PROBE.marker_at is sys.modules["ansible.module_utils.marker_read"].at
+    assert "marker_read" in bundle.PROBE and "marker_read" in bundle.NEEDS["marker"]
 
 
 # Card J21: the fleet's ID, another's and a controller's, and the marker's bytes of each, as J6's table classes them.
@@ -716,7 +667,8 @@ def test_a_listed_machine_s_marker_says_j6_s_state_and_each_state_a_run_refuses_
     # status/found.py's held, is J6's state of it (adoption.state_of, by guest/marker.py's state, read_line deploy's
     # own), with what a person is shown and never a byte of it; each state a run refuses is a line of the machine's,
     # the deploy that takes it its way, no marker and this fleet's unfinished one a thing to do and every other a
-    # problem (exit 1); this fleet's finished marker, none. No fleet's ID, or an answer of no such shape, says nothing.
+    # problem (exit 1); this fleet's finished marker, none; no fleet's ID, nothing. Review 557's L1: a read the probe
+    # reports failed, or an answer of no such shape, is unread, as a machine not reached is (exit 2), never dropped.
     assert marker.STATES == tuple(adoption.State)
     assert set(model.MARKER_LINES) == {*marker.STATES, marker.CONTENT, *adoption.IN_THE_WAY} - {marker.THIS}
     settings = {"fleet_id": MINE, "claude": {}, "github": {}, "tailscale": {}, "projects_dir": "", "vpn": "off"}
@@ -738,8 +690,15 @@ def test_a_listed_machine_s_marker_says_j6_s_state_and_each_state_a_run_refuses_
         assert report["exit"] == (1 if level == "problem" else 0), (name, report["exit"])
         assert not {"Proxmox", "configure", "dev@", "VM"} & set(f"{text} {command}".split()), (name, said)
     assert found.held(_answer(marker.render("pi", DAY, MINE)), "") is None
+    failed = {"failed": True, "msg": "it took longer than 25 s"}
     shapeless = ({"state": "present"}, {"state": "unreadable", "reason": "x"}, None)
-    assert [found.held(each, MINE) for each in shapeless] == [None] * 3
+    for answer, why in ((failed, failed["msg"]), *((each, marker.BAD_ANSWER) for each in shapeless)):
+        part = found.ssh_found({"user": {"adopted": answer}, "root": {}}, settings, "pi", "pi", (), False)
+        assert (part["marker"], part["unfinished"]) == ({"unread": why}, False), answer
+        ssh = {"reached": True, "marker": part["marker"], "unfinished": False}
+        report = model.status_report({"localhost": {"fleet": fleet}, "pi": {"ssh": ssh}}, commands=model.LINE_LIMIT)
+        said = [(item["level"], item["text"], item["command"]) for item in report["attention"] if item["vm"] == "pi"]
+        assert said == [("unread", f"its marker was not read: {why}", "")] and report["exit"] == 2, (answer, said)
 
 
 def test_a_machine_s_keys_lines_name_its_configure_as_a_vm_s_do() -> None:

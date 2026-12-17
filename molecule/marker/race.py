@@ -2,9 +2,10 @@
 (docs/architecture/testing.md §11.3).
 
 `race.py <account> <seconds>`: two writers replace the marker with A and with C as fast as they can, each through the
-helper's own marker.py's write, while a reader as the account reads it through its read, for the seconds given. One
-line of JSON: how many reads and writes, what the reads saw (A, C, or `changed`, the name replaced between the look and
-the open), how many saw anything else, the names left in the marker's folder, and which marker stands last.
+helper's own marker.py's write, while a reader as the account reads it through marker_read.py's read, the one the
+helper's marker-read and aw status's probe make, for the seconds given. One line of JSON: how many reads and writes,
+what the reads saw (A, C, or `changed`, the name replaced between the look and the open), how many saw anything else,
+the names left in the marker's folder, and which marker stands last.
 """
 
 from __future__ import annotations
@@ -17,6 +18,13 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+# marker.py imports its reading half as the helper's script defines it.
+for _package in ("ansible", "ansible.module_utils"):
+    sys.modules[_package] = type(sys)(_package)
+
+import marker_read
+
+sys.modules["ansible.module_utils.marker_read"] = marker_read
 
 import marker
 
@@ -61,7 +69,7 @@ def _reader(account: str, until: float):
         reads = half = 0
         seen: set[str] = set()
         while time.monotonic() < until:
-            got = marker.read()
+            got = marker_read.read()
             reads += 1
             if got["state"] == "present":
                 label = NAMES.get(base64.b64decode(got["data"]), "other")

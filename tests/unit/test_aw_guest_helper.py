@@ -2,7 +2,7 @@
 docs/architecture/engine/10-guest.md §16.10).
 
 - Its sources: each parses as Python 3.10 and imports nothing but the standard library and the script's own modules;
-  `sources()` reads the probe's four files from guest/helper/, whatever the working directory, and no function of
+  `sources()` reads the probe's five files from guest/helper/, whatever the working directory, and no function of
   lib/claude_vm/ names a module_utils folder (a scan, with its samples).
 - The script: one text under 200 KB, itself Python 3.10, behind its mark's line with its length. Run by `python3 -I -B
   -c <bootstrap>` against today's stand-in VMs (tests/unit/test_status_vms.py's), it prints the bootstrap's first line,
@@ -56,7 +56,7 @@ from test_status_vms import CASES, EDITORS, _calls, _files, _vms
 
 from claude_vm.fleet import paths
 from claude_vm.guest import bundle, reader
-from claude_vm.guest.helper import keylines_read
+from claude_vm.guest.helper import keylines_read, marker_read
 from claude_vm.runs import job as jobs
 from claude_vm.ssh import runner
 from claude_vm.status import reach
@@ -389,7 +389,7 @@ def test_every_source_of_the_helper_is_python_3_10_and_imports_the_standard_libr
 def test_the_probe_s_sources_are_today_s_files_read_where_they_are_whatever_the_working_directory(
     tmp_path, monkeypatch
 ) -> None:
-    # The same four, in the same order, as today's bundler packs: reach.probe_script is held equal to this one.
+    # The same five, in the same order, as today's bundler packs: reach.probe_script is held equal to this one.
     assert bundle.PROBE == reach.SOURCES
     monkeypatch.chdir(tmp_path)
     packed = bundle.sources()
@@ -1252,17 +1252,18 @@ def test_today_s_rule_holds_the_probe_s_literal_reads_and_git_s_by_subcommand() 
     assert _starts(bundle.script(["probe"], {})) == []
 
 
-# The flags each carried file's os.open is given, by the module: the key lines' reader's, none of them a writer's.
+# The flags each carried file's os.open is given, by the module: the key lines' and the marker's readers', none of
+# them a writer's.
 OS_OPENS = {
     "ansible.module_utils.keylines_read": ("READING", "OPENING"),
-    "ansible.module_utils.status_probe": ("MARKER_READING",),
+    "ansible.module_utils.marker_read": ("READING",),
 }
 
 
 def test_each_carried_file_opens_every_file_to_read() -> None:
-    assert not any(
-        getattr(keylines_read, name) & WRITE_FLAGS for name in OS_OPENS["ansible.module_utils.keylines_read"]
-    )
+    for half in (keylines_read, marker_read):
+        named = OS_OPENS[f"ansible.module_utils.{half.__name__.rpartition('.')[2]}"]
+        assert not any(getattr(half, name) & WRITE_FLAGS for name in named)
     for module, source in _carried(bundle.script(["probe"], {})).items():
         for node in _calls(source, "open"):
             if getattr(node.func, "attr", "") == "fdopen":

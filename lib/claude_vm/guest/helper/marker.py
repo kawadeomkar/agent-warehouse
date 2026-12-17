@@ -1,12 +1,11 @@
 """The helper's verbs marker-read, marker-write and marker-remove, the adoption marker read by its own name as the
-account, written and removed as root through a temporary file and a rename, and base-read, what layer 1's raw base
-check reads of the machine (docs/architecture/engine/10-guest.md §16.10). Each prints one JSON line and is its exit
-status: DONE, IN_THE_WAY, FAILED or BAD; LATE, with no line, once DEADLINE has passed. Python 3.10 and the standard
-library alone."""
+account (marker_read.py's read), written and removed as root through a temporary file and a rename, and base-read,
+what layer 1's raw base check reads of the machine (docs/architecture/engine/10-guest.md §16.10). Each prints one JSON
+line and is its exit status: DONE, IN_THE_WAY, FAILED or BAD; LATE, with no line, once DEADLINE has passed. Python
+3.10 and the standard library alone."""
 
 from __future__ import annotations
 
-import base64
 import errno
 import json
 import os
@@ -16,24 +15,21 @@ import struct
 import sys
 from collections.abc import Mapping
 
-FOLDER = ("var", "lib", "agent-warehouse")
-NAME = "adopted"
-MOST = 4096
+from ansible.module_utils.marker_read import (  # pyrefly: ignore[missing-import]
+    FOLDER,
+    KINDS,
+    MOST,
+    NAME,
+    OTHER,
+    READING,
+    contents,
+    read,
+)
+
 DEADLINE = 5.0
 DONE, IN_THE_WAY, FAILED, BAD, LATE = 0, 4, 5, 6, 9
-READING = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_NOCTTY | os.O_CLOEXEC
 WRITING = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
 OPENING = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
-KINDS = {
-    stat.S_IFLNK: "link",
-    stat.S_IFIFO: "fifo",
-    stat.S_IFDIR: "directory",
-    stat.S_IFCHR: "char-device",
-    stat.S_IFBLK: "block-device",
-    stat.S_IFSOCK: "socket",
-}
-OTHER = "not-a-regular-file"
-REASONS = (*KINDS.values(), OTHER, "not-root-only", "permission", "too-big", "changed", "io-error")
 FOLDER_KINDS = {errno.ELOOP: "link", errno.ENOTDIR: "not-a-directory"}
 PRINTABLE = frozenset(b"\n" + bytes(range(0x20, 0x7F)))
 MARKER_MODE = 0o644
@@ -44,76 +40,8 @@ ROOT = ("/", (0, 0))
 PENDING: list[tuple[int, str]] = []
 
 
-def _unreadable(reason: str) -> dict[str, str]:
-    return {"state": "unreadable", "reason": reason}
-
-
 def _named(error: OSError) -> str:
     return errno.errorcode.get(error.errno or errno.EIO, "EIO")
-
-
-def refusal(mode: int, uid: int, size: int, owner: int) -> str | None:
-    """Why what stat found at the name is no marker to read, from REASONS; None for a regular file of owner's that
-    owner alone may write, at most MOST bytes."""
-    if not stat.S_ISREG(mode):
-        return KINDS.get(stat.S_IFMT(mode), OTHER)
-    if uid != owner or mode & 0o022:
-        return "not-root-only"
-    if size > MOST:
-        return "too-big"
-    return None
-
-
-def _bytes(descriptor: int) -> bytes:
-    data = b""
-    while len(data) <= MOST:
-        chunk = os.read(descriptor, MOST + 1 - len(data))
-        if not chunk:
-            break
-        data += chunk
-    return data
-
-
-def read(root: str = "/", owner: tuple[int, int] = (0, 0)) -> dict[str, str]:
-    """What stands at the marker's name under root: absent; unreadable, and why (REASONS); or present, its bytes in
-    base64. The name alone is looked at with lstat, then opened only as a regular file and confirmed the same."""
-    path = os.path.join(root, *FOLDER, NAME)
-    try:
-        seen = os.lstat(path)
-    except FileNotFoundError:
-        return {"state": "absent"}
-    except NotADirectoryError:
-        return _unreadable(OTHER)
-    except PermissionError:
-        return _unreadable("permission")
-    except OSError:
-        return _unreadable("io-error")
-    why = refusal(seen.st_mode, seen.st_uid, seen.st_size, owner[0])
-    if why:
-        return _unreadable(why)
-    try:
-        descriptor = os.open(path, READING)
-    except PermissionError:
-        return _unreadable("permission")
-    except (FileNotFoundError, NotADirectoryError):
-        return _unreadable("changed")
-    except OSError as error:
-        return _unreadable("changed" if error.errno in (errno.ELOOP, errno.ENXIO) else "io-error")
-    try:
-        now = os.fstat(descriptor)
-        if (now.st_dev, now.st_ino) != (seen.st_dev, seen.st_ino):
-            return _unreadable("changed")
-        why = refusal(now.st_mode, now.st_uid, now.st_size, owner[0])
-        if why:
-            return _unreadable(why)
-        data = _bytes(descriptor)
-    except OSError:
-        return _unreadable("io-error")
-    finally:
-        os.close(descriptor)
-    if len(data) > MOST:
-        return _unreadable("too-big")
-    return {"state": "present", "data": base64.b64encode(data).decode("ascii")}
 
 
 def _folder(root: str, owner: tuple[int, int], make: bool) -> int | tuple[int, dict[str, object]]:
@@ -159,7 +87,7 @@ def _same(folder: int, content: bytes, owner: tuple[int, int]) -> bool:
         return False
     try:
         now = os.fstat(descriptor)
-        return (now.st_dev, now.st_ino) == (seen.st_dev, seen.st_ino) and _bytes(descriptor) == content
+        return (now.st_dev, now.st_ino) == (seen.st_dev, seen.st_ino) and contents(descriptor) == content
     except OSError:
         return False
     finally:

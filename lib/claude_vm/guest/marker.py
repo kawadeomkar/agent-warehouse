@@ -241,8 +241,8 @@ def read_outcome(outcome: remote.Outcome) -> Read:
 
 
 def read_line(line: object) -> Read:
-    """What marker-read's one line (or status's probe's answer, status_probe.py's adopted) says of the marker, held to
-    its fixed words and parse; NotReached(BAD_ANSWER) for a line of no such shape."""
+    """What marker-read's one line (or status's probe's answer, guest/helper/marker_read.py's at) says of the marker,
+    held to its fixed words and parse; NotReached(BAD_ANSWER) for a line of no such shape."""
     if not isinstance(line, dict):
         return NotReached(BAD_ANSWER)
     if line == {"state": "absent"}:

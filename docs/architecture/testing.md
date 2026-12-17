@@ -686,7 +686,8 @@ that the idempotence stage holds a second write of the same bytes to none. `veri
 root's at 0644 under a umask of 0077, read back as the account; a link at the name replaced, its target's bytes and
 time kept; a FIFO replaced; a directory refused, written or removed; a link's remove refused; a character device, a
 block device and root's 0600 marker unreadable to the account; and `molecule/marker/race.py`, the helper's own
-`marker.py` copied in, two writers replacing the marker as fast as they can while the account reads it, no read
+`marker.py` and its reading half `marker_read.py` copied in, two writers replacing the marker as fast as they can while
+the account reads it by `marker_read.py`'s read, aw status's probe's too, no read
 seeing anything but one marker whole or the name replaced between its look and its open, and no temporary file left.
 It runs on the one image of every scenario; `MOLECULE_IMAGE` runs it on Ubuntu 22.04's or Debian 12's.
 

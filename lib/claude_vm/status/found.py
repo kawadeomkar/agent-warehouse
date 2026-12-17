@@ -421,12 +421,16 @@ def ssh_found(
 
 
 def held(answer: object, fleet: str) -> dict[str, object] | None:
-    """What the probe's read of a listed machine's marker (status_probe.py's adopted) says for the fleet fleet, by
-    guest/marker.py's read_line and state: its state, and the values a person is shown (§16.4: the reason, IDs held
-    to their pattern, never a byte of it); for this fleet's, whether it is unfinished. None for no fleet, or an answer
-    of no such shape."""
+    """What the probe's read of a listed machine's marker (guest/helper/marker_read.py's at) says for the fleet fleet,
+    by guest/marker.py's read_line and state: its state and the values a person is shown (§16.4: the reason, IDs held
+    to their pattern, never a byte of it), for this fleet's whether it is unfinished; why it was not read, for a read
+    that failed or an answer of no such shape (card J21, review 557's L1). None for no fleet."""
     read = marker.read_line(answer)
-    if not fleet or isinstance(read, marker.NotReached):
+    if isinstance(read, marker.NotReached):
+        if isinstance(answer, dict) and answer.get("failed"):
+            return {"unread": str(answer.get("msg") or "it failed")}
+        return {"unread": read.why}
+    if not fleet:
         return None
     state = marker.state(fleet, read)
     if isinstance(read, marker.Unreadable):
