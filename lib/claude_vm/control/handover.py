@@ -1,11 +1,14 @@
-"""The hand-over's steps as root on the control VM (card L18c; docs/architecture/engine/11-control.md §16.11): one step
+"""The hand-over's steps as root on the control VM (L18c, L18f; docs/architecture/engine/11-control.md §16.11): one step
 a run, `python -I -m claude_vm.control.handover <step>` from the release current names, its request one JSON object on
 standard input, every secret in it, and its answer one JSON line, ok and said, on standard output. Each step reads what
-is there before it acts, so a run that stopped is run again; nothing it is given is written or put on a command line."""
+is there before it acts, so a run that stopped is run again; no secret it is given is written or put on a command
+line."""
 
 from __future__ import annotations
 
+import ipaddress
 import json
+import socket
 import sys
 import time
 from collections.abc import Callable, Mapping, Sequence
@@ -15,13 +18,16 @@ from typing import TYPE_CHECKING, Any, Final
 from claude_vm.control import names
 from claude_vm.control.keys import slots
 from claude_vm.control.service.api import Refused
+from claude_vm.text import one_line
 
 if TYPE_CHECKING:
     import subprocess
 
 STORE: Final = "store"
 TAILNET: Final = "tailnet"
-STEPS: Final = (STORE, TAILNET)
+COMPUTER: Final = "computer"
+STEPS: Final = (STORE, TAILNET, COMPUTER)
+PEER: Final = '"${SSH_CONNECTION%% *}"'
 REQUEST_MOST: Final = 65_536
 TAILSCALE: Final = ("tailscale",)
 RUNNING: Final = "Running"
@@ -34,6 +40,15 @@ JOIN_MOST: Final = 120.0
 CALL_MOST: Final = 30.0
 STORE_FIELDS: Final = frozenset({"passphrase", "machine", "secrets"})
 TAILNET_FIELDS: Final = frozenset({"key", "hostname", "https"})
+COMPUTER_FIELDS: Final = frozenset({"device", "key"})
+KEY_MOST: Final = 1024
+API_MOST: Final = 60.0
+FIRST: Final = "device.first"
+UNNODED: Final = (
+    "The computer's connection came from {peer}, which is no person's tailnet node: control enrols the computer it runs"
+    " at from that computer's own node, so put it on the tailnet as yourself, and run control again."
+)
+UNWHOIS: Final = "tailscale whois did not say which node {peer} is: run control again."
 UNOPENED: Final = (
     "The passphrase given does not open the store this control VM keeps: give the one it was made with, and run control"
     " again."
@@ -131,13 +146,16 @@ def _opened(ask: Ask, passphrase: str) -> None:
         raise Unhanded(f"The key holder was not reached ({type(error).__name__}).") from None
 
 
-def _asked(ask: Ask, method: str, params: Mapping[str, str]) -> Any:
+def _asked(ask: Ask, method: str, params: Mapping[str, str], who: str = "key holder") -> Any:
     try:
         return ask(method, params)
+    except Said as said:
+        facts = "".join(f"; {name}: {one_line(value, 300)}" for name, value in said.facts.items())
+        raise Unhanded(f"The {who} refused {method}: {said.sentence} ({said.code}{facts}).") from None
     except Refused as refused:
-        raise Unhanded(f"The key holder refused {method}: {refused.code}.") from None
+        raise Unhanded(f"The {who} refused {method}: {refused.code}.") from None
     except (OSError, ValueError) as error:
-        raise Unhanded(f"The key holder was not reached ({type(error).__name__}).") from None
+        raise Unhanded(f"The {who} was not reached ({type(error).__name__}).") from None
 
 
 def joined(
@@ -176,6 +194,86 @@ def joined(
             raise Unhanded(UNSERVED.format(why=f"serve status names no {node['name']}:{HTTPS}."))
     said = f"The control VM is on the tailnet as {node['name']}" + (", the page served there." if served else ".")
     return {"ok": True, "joined": True, "served": served, "said": said, **node}
+
+
+def enrolled(
+    request: Mapping[str, Any],
+    peer: str,
+    tailscale: Sequence[str] = TAILSCALE,
+    run: Run | None = None,
+    ask: Ask | None = None,
+) -> dict[str, object]:
+    """Step 7's computer (card L18f): the tailnet node peer, the address the bootstrap's SSH came from, is by tailscale
+    whois, a person's node alone; then root's device.first writes the computer's row, its device name, key and node.
+    The answer: the device, its node and its key's fingerprint."""
+    import subprocess
+
+    from claude_vm.control.service.page import guard
+
+    run = run or subprocess.run
+    device, key = _computer_request(request)
+    try:
+        address = str(ipaddress.ip_address(peer))
+    except ValueError:
+        raise Unhanded("The connection's address is no IP address: nothing was done.") from None
+    words = [*tailscale, "whois", "--json", address]
+    try:
+        done = run(words, input=b"", capture_output=True, timeout=CALL_MOST, check=False)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise Unhanded(f"tailscale whois did not run: {type(error).__name__}.") from None
+    heard = guard.heard(done.returncode, done.stdout, done.stderr)
+    if heard is None:
+        raise Unhanded(UNWHOIS.format(peer=address))
+    node = heard[0]
+    if node is None:
+        raise Unhanded(UNNODED.format(peer=address))
+    found = _asked(ask or api_asked, FIRST, {"name": device, "node": node, "key": key}, "controller's service")
+    fingerprint = found.get("fingerprint") if isinstance(found, Mapping) else None
+    if not isinstance(fingerprint, str):
+        raise Unhanded(f"The service answered {FIRST} out of its form.")
+    said = f"This computer is the controller's device {device}, from its tailnet node {node}."
+    return {"ok": True, "said": said, "device": device, "node": node, "fingerprint": fingerprint}
+
+
+def _computer_request(request: Mapping[str, Any]) -> tuple[str, str]:
+    from claude_vm.control.service.keyfiles import DEVICE
+
+    device, key = request.get("device"), request.get("key")
+    if set(request) != COMPUTER_FIELDS or not (isinstance(device, str) and DEVICE.fullmatch(device)):
+        raise Unhanded("The computer's request is not of its form: nothing was done.")
+    if not (isinstance(key, str) and 0 < len(key) <= KEY_MOST):
+        raise Unhanded("The computer's request is not of its form: nothing was done.")
+    return device, key
+
+
+class Said(Refused):
+    """A refusal the service answered: its code, its sentence and its string facts."""
+
+    def __init__(self, code: str, sentence: str, **facts: str) -> None:
+        super().__init__(code, **facts)
+        self.sentence = sentence
+
+
+def api_asked(method: str, params: Mapping[str, str], path: str = names.API_SOCKET, seconds: float = API_MOST) -> Any:
+    """method's result, asked with params as root on the service's API socket at path; Said with the error's code,
+    its sentence and its string facts."""
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as asking:
+        asking.settimeout(seconds)
+        asking.connect(path)
+        asking.sendall(
+            json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": dict(params)}).encode() + b"\n"
+        )
+        with asking.makefile("rb") as answers:
+            said = json.loads(answers.readline(REQUEST_MOST))
+    error = said.get("error") if isinstance(said, dict) else None
+    if isinstance(error, dict):
+        data = error.get("data")
+        data = data if isinstance(data, dict) else {}
+        facts = {name: value for name, value in data.items() if name != "code" and isinstance(value, str)}
+        raise Said(str(data.get("code") or "internal"), one_line(str(error.get("message") or ""), 300), **facts)
+    if not (isinstance(said, dict) and "result" in said):
+        raise ValueError(method)
+    return said["result"]
 
 
 def _state(found: Mapping[str, Any]) -> str:
@@ -269,9 +367,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     raw = sys.stdin.buffer.read(REQUEST_MOST + 1)
     try:
         request = json.loads(raw) if len(raw) <= REQUEST_MOST else None
-        if len(words) != 1 or words[0] not in STEPS or not isinstance(request, dict):
+        if len(words) != 1 + (words[:1] == [COMPUTER]) or words[0] not in STEPS or not isinstance(request, dict):
             raise Unhanded(f"control's hand-over takes one of {', '.join(STEPS)} and one request: nothing was done.")
-        answer = stored(request) if words[0] == STORE else joined(request)
+        if words[0] == COMPUTER:
+            answer = enrolled(request, words[1])
+        else:
+            answer = stored(request) if words[0] == STORE else joined(request)
     except Unhanded as unhanded:
         answer = {"ok": False, "said": str(unhanded)}
     except ValueError:

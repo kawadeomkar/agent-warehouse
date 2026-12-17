@@ -33,7 +33,7 @@ from pki import proxmox_pki
 from test_aw_destroy import ALPHA, GAMMA, Fake, _fleet, _join, _record, _uuid
 from test_control_job import INVOCATION, UNIT, _events, _handed, _opened, _said
 from test_control_job import _asked as _handshake
-from test_control_keys import AUDIT, HOST_UUID, SERVICE, _call, _code, _ok, _redeemed, _unsealed
+from test_control_keys import AUDIT, HOST_UUID, _call, _code, _kept, _ok, _redeemed, _unsealed
 from test_control_verbs import Made, a_minute_on, unclocked
 
 from claude_vm.control import names
@@ -533,8 +533,7 @@ async def test_a_destroy_s_grant_gives_its_host_s_token_and_what_a_release_reads
     holder = _unsealed(tmp_path / "keys")
     given = {"token@lab": HOST_UUID, "vm_password": "a-password", "github_token": "gho_x", "tailscale_api_token": "t"}
     others = {"token@nuc": HOST_UUID, "audit_token@lab": AUDIT}
-    for name, value in {**given, **others}.items():
-        await _ok(holder, SERVICE, "secret.put", name=name, value=value)
+    _kept(holder, {**given, **others})
     unread = (*others, "anthropic_api_key", "tailscale_auth_key", "token@other")
     peer = await _redeemed(holder, "job-1", names.DESTROY)
     for name, value in given.items():

@@ -1,7 +1,8 @@
-"""The controller's own acts at a client's word, each behind a person's approval (Approvals.act): its update and its
+"""The controller's own acts: at a client's word, each behind a person's approval (Approvals.act), its update and its
 reboot, each one request the service sends to the updater; a device added by a single-use link: an agent's or an
 editor's key enrolled by it, and a phone or a computer joining by its own node, which alone the page's guard admits to
-that link's path, once; and an agent's device's approve set (docs/architecture/engine/11-control.md §16.11)."""
+that link's path, once; and an agent's device's approve set. Root's alone, before any passkey signs: the first
+computer's row, its key and its node (docs/architecture/engine/11-control.md §16.11)."""
 
 from __future__ import annotations
 
@@ -19,6 +20,7 @@ from typing import TYPE_CHECKING, Final
 
 from claude_vm.control import names
 from claude_vm.control.service import api, approvals, jobs, keyfiles, passkeys
+from claude_vm.control.service.page.guard import STABLE_ID
 from claude_vm.text import one_line
 
 if TYPE_CHECKING:
@@ -31,6 +33,8 @@ REBOOT: Final = "controller.reboot"
 ADD: Final = "device.add"
 ENROL: Final = "device.enrol"
 SET: Final = "device.set"
+FIRST: Final = "device.first"
+NODE: Final = "node"
 VERSION: Final = "version"
 KIND: Final = "kind"
 TOKEN: Final = "token"
@@ -105,6 +109,27 @@ ENROLMENT: Final = MappingProxyType(
     }
 )
 
+SIGNED: Final = "first.signed"
+FIRST_TAKEN: Final = "first.taken"
+FIRST_KEY: Final = "first.key"
+FIRST_UNWRITTEN: Final = "first.unwritten"
+FIRSTS: Final = MappingProxyType(
+    {
+        SIGNED: api.Error(api.LIVE, "a passkey is enrolled already: the first computer is written only before one"),
+        FIRST_TAKEN: api.Error(
+            api.LIVE, "another computer is written already, or a device of that name is no computer or was revoked"
+        ),
+        FIRST_KEY: api.Error(
+            api.LIVE, "the key is not one SSH public key of the bridge's form, or is another device's"
+        ),
+        FIRST_UNWRITTEN: api.Error(
+            api.LIVE,
+            "the computer is written, but the bridge's key file was not: the next rewrite writes it",
+            ("device", "said"),
+        ),
+    }
+)
+
 Send = Callable[[Mapping[str, object]], Awaitable[str]]
 
 
@@ -174,10 +199,10 @@ async def asked(request: Mapping[str, object], path: str = names.UPDATER_SOCKET,
 
 
 class Controller:
-    """The four operations on store: approving's act gates the three a person asks, the updater is asked by send, the
-    link is https:// and rp_id, and an enrolment ends with write (L8's writer, both key files whole from the store)
-    and push (the key holder's devices, a failure given to fault); audit writes each act's row in its transaction, and
-    host_key gives the control VM's ed25519 host key line a computer joining is told."""
+    """The six operations on store: approving's act gates the four a person asks, root's first none; the updater is
+    asked by send, the link is https:// and rp_id, and an enrolment ends with write (L8's writer, both key files whole
+    from the store) and push (the key holder's devices, a failure given to fault); audit writes each act's row in its
+    transaction, and host_key gives the control VM's ed25519 host key line a computer joining is told."""
 
     def __init__(
         self,
@@ -204,8 +229,9 @@ class Controller:
         self.host_key = host_key
 
     def operations(self) -> tuple[api.Operation, ...]:
-        """controller.update, controller.reboot and device.add, acts the asker's repeat runs once approved,
-        device.enrol, and device.set, an act the approval runs."""
+        """controller.update, controller.reboot and device.add, acts the asker's repeat runs once approved;
+        device.enrol; device.set, an act the approval runs; and device.first, root's: the first computer's row, its
+        key and its tailnet node (§16.11)."""
         version = {VERSION: api.Own("value", RELEASE.match, True)}
         approve = api.Own("value", approvals.APPROVES.__contains__)
         named_kind = {NAME: api.Own("value", DEVICE_NAME.fullmatch)}
@@ -213,6 +239,11 @@ class Controller:
         device = api.Own("value", keyfiles.DEVICE.fullmatch, True)
         named = {DEVICE: device, APPROVE: dataclasses.replace(approve, needed=True)}
         enrol = {TOKEN: api.Own("value", passkeys.TOKEN.fullmatch, True), KEY: api.Own("value", None, True)}
+        first = {
+            NAME: api.Own("value", keyfiles.DEVICE.fullmatch, True),
+            NODE: api.Own("value", STABLE_ID.fullmatch, True),
+            KEY: api.Own("value", None, True),
+        }
         controller = approvals.Reason.CONTROLLER
         update = approvals.Act(_free, functools.partial(self._updater, UPDATE), controller)
         reboot = approvals.Act(_free, functools.partial(self._updater, REBOOT), controller)
@@ -223,6 +254,7 @@ class Controller:
             api.Operation(ADD, None, functools.partial(self._checked, added.handler), added.refusals, added.own),
             api.Operation(ENROL, None, self._enrol, ENROLMENT, enrol),
             self.approving.act(SET, approvals.Act(_settable, _set), named, SETS),
+            api.Operation(FIRST, None, self._first, FIRSTS, first),
         )
 
     async def joining(self, handle: str) -> bool:
@@ -321,6 +353,59 @@ class Controller:
             self.fault(error)
             return {"device": name, KIND: kind, "fingerprint": held, "pushed": False}
         return {"device": name, KIND: kind, "fingerprint": held, "pushed": True}
+
+    async def _first(self, arguments: Mapping[str, object], caller: api.Caller) -> object:
+        name, node, key = (str(arguments[field]) for field in (NAME, NODE, KEY))
+        try:
+            keyfiles.bridge_line(name, key)
+            held = keyfiles.fingerprint(key)
+        except (keyfiles.Refused, binascii.Error, IndexError):
+            raise api.Refused(FIRST_KEY) from None
+        role = None if caller.role is None else str(caller.role)
+        refused = await self.store.write(functools.partial(self._firsted, name, node, key, held, role, self.clock()))
+        if refused is not None:
+            raise api.Refused(refused)
+        try:
+            await self.write()
+        except Exception as error:
+            said = one_line(str(error) or type(error).__name__, 512)
+            raise api.Refused(FIRST_UNWRITTEN, device=name, said=said) from None
+        try:
+            await self.push()
+        except Exception as error:
+            self.fault(error)
+            return {"device": name, KIND: COMPUTER, NODE: node, "fingerprint": held, "pushed": False}
+        return {"device": name, KIND: COMPUTER, NODE: node, "fingerprint": held, "pushed": True}
+
+    def _firsted(
+        self, name: str, node: str, key: str, held: str, role: str | None, now: int, connection: sqlite3.Connection
+    ) -> str | None:
+        found = connection.execute(
+            "SELECT id, kind, public_key, node, revoked_at FROM devices WHERE name = ?", (name,)
+        ).fetchone()
+        if found is not None and found[1:] == (COMPUTER, key, node, None):
+            return None
+        if connection.execute(passkeys.SIGNING + " LIMIT 1").fetchone() is not None:
+            return SIGNED
+        other = "SELECT 1 FROM devices WHERE kind = ? AND revoked_at IS NULL AND name != ?"
+        if connection.execute(other, (COMPUTER, name)).fetchone() is not None:
+            return FIRST_TAKEN
+        if found is not None and found[1:2] + found[4:] != (COMPUTER, None):
+            return FIRST_TAKEN
+        if connection.execute("SELECT 1 FROM devices WHERE fingerprint = ? AND name != ?", (held, name)).fetchone():
+            return FIRST_KEY
+        if found is not None:
+            connection.execute(
+                "UPDATE devices SET public_key = ?, fingerprint = ?, node = ? WHERE id = ?", (key, held, node, found[0])
+            )
+            device = found[0]
+        else:
+            device = connection.execute(
+                "INSERT INTO devices (name, kind, public_key, fingerprint, node, added_at) VALUES (?, ?, ?, ?, ?, ?)",
+                (name, COMPUTER, key, held, node, now),
+            ).lastrowid
+        self.audit(connection, jobs.Act(device, role, FIRST, None, "admitted", None, f"device:{name}", node))
+        return None
 
     def _enrolled(
         self,

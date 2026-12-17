@@ -560,8 +560,8 @@ memory, X17's trial size of 2 cores and 4 GiB, where it has fewer); its disk `pr
 (Proxmox's refusal, a read out of time and a connection refused or reset are "not yet", a VM not running is not
 waited on); and only then is its
 ed25519 host key read through the agent (`/etc/ssh/ssh_host_ed25519_key.pub`) and pinned in the state folder's
-`known_hosts` by its address, another key there
-refused. The administrator's credential - the password, the one-time code, the ticket and its CSRF value - is held in
+`known_hosts` by its address, another key filed for that address refused (the file's line for the address alone is
+read, review 552's L6: step 7 files the controller's own line beside it). The administrator's credential - the password, the one-time code, the ticket and its CSRF value - is held in
 memory for the run alone: nothing written to the control VM's configuration, which cloud-init hands it, nor to the state
 folder holds it (`tests/unit/test_control_bootstrap.py`); the login is closed once the VM is made. Then step 4 installs
 the release this program runs (its `release.json` and `release_signers`; a checkout, which has none, and a release of
@@ -614,8 +614,32 @@ given one (tailscale#19501). The key is sent to `tailscale up --auth-key=file:/d
 line, written or kept, and no Tailscale API credential asked for; after `up` the state is settled again, and one not
 `Running` is refused saying the key was given; a node joined with no tag is logged out again and refused; then Serve to the page's socket where `serve status` names none. Each step reads what is there before it acts, so a
 stop at either is finished by running again (`tests/unit/test_control_handover.py`,
-`tests/unit/test_control_bootstrap.py`). The rest of the hand-over (the first computer's row and enrolment, the second
-approver, the record naming the controller, the bootstrap key taken off) is not built yet, and the run says so.
+`tests/unit/test_control_bootstrap.py`).
+
+Step 7, `computer` (card L18f), enrols this computer as the controller's client, and from it on the bootstrap's `ssh`
+goes over the tailnet, directly whatever route the host's VMs take (through the host, whois would name the host's
+node): to the first IPv4 address step 6 answers, the host key still checked as pinned by the LAN address, with no
+configuration of the person's read; one that does not answer is said as this computer not reaching the control VM
+over the tailnet, which it must be on as the person, its policy letting it reach port 22. First this computer's
+client folder is made whole in the state folder's `controller/` (control/client/state.py's form): the device key
+`key`, ed25519, made in process where it is not there; `controller.json`, naming the controller's ID
+(`fleet/record.py`'s `new_id`, made once and kept), its tailnet name, and this computer's device (its host name's
+first label in lowercase letters and digits, or `computer`, kept), written again at each run; and the host key filed
+in `known_hosts` under that ID too, which is what the client's transport checks (`HostKeyAlias`, review 582's item
+5). Then the step runs as root with the address its connection came from (`handover.PEER`, `SSH_CONNECTION`'s first
+word, which sshd sets and the computer cannot, expanded by the account's shell): `tailscale whois` names the node, a
+person's alone (a tagged node, or an address that is no node, is refused), and root's `device.first` on the API's
+socket writes the computer's row with its key, fingerprint and node and the bridge's key file from the store (review
+553's M1: `enrol.link` writes a keyless device and `device.add` needs an approver, so neither can). `device.first` is
+root's alone (admission's `ROLES`). Where the same row (a computer, that key, that node, not revoked) is there it
+changes nothing, a passkey signing or not, so a run again after the first passkey goes on (review 588's M1); else,
+once a passkey signs, it is refused (`first.signed`). Before one, a row of the same name whose key or node changed (a
+key made again, a node logged in again) is replaced, audited, and its key line with it, since no approver is there
+yet to keep; another computer not revoked, a device of the name that is no computer or is revoked, and a key that is
+another device's are refused. A key file not written is said with the row kept, and a run again writes it; each
+refusal is said by the service's own sentence. The rest of the hand-over (the first passkey's link and the second
+approver, the recovery key, the bootstrap key taken off and `names.HANDED`, the record naming the controller: card
+L18h) is not built yet, and the run says so.
 `--retire` is card L25's.
 
 A job runs in a unit of its own: `lib/claude_vm/control/job/units.py` holds the job socket, which the service's account
@@ -1044,6 +1068,25 @@ the string it relays and the names a person typed (`tests/unit/test_control_appr
 `control`, which `just install` syncs
 ([§13](../toolchain.md)), so the cases that verify run wherever the add-on lands.
 
+**A terminal's approval (`approvals_cli`, card L33).** The controller's setting `approvals_cli` (a listed one,
+`fleet/registry.py`'s `APPROVALS_CLI`) says how a person at a terminal approves: `page`, the default, where the client
+says the approval's ID and its page's link, opens that page with the sign-in's opener (`guest/signin`'s, started by
+`runs/children.py`'s `start_opener`) where its link is that approval's own `https` page (the link the controller gave,
+whose host is not compared with anything: the client keeps no origin, and the controller is the one it signed in to
+over the pinned bridge), and reads the approval with
+`approval.read` every 3 s until it is given, then follows the job the approval admitted (`client/remote.py`); a Ctrl-C
+there exits 130, the approval still waiting and its job started if a person approves it before it expires, an approval
+expired or spent exits 1, and a connection not back in three
+tries exits as failed. `typed:<device>`, a stated opt-in, names the one computer whose names typed with the request are
+its approval: the gate (`Approvals.gate`, given the jobs) writes the approval and, in the transaction that writes it,
+admits the job through jobs' own admission and consumes it, auditing `approved` with the subject `approvals_cli:typed`;
+an act whose `RUNS` is `asker` is marked approved there and runs at once. It admits the bridge's caller alone (the
+named computer's page session keeps its passkey), no agent's device, no other device, and never a device added or
+revoked (`Reason.DEVICE`, `Reason.ENROL`) or a change to `approvals_cli` itself, which take a passkey under every value;
+the service refuses a `typed:` naming no computer of the store with a key and not revoked (`setting.device`). `key`, a hardware key at the terminal, is X12b's and not built:
+the client's typing and the service (`setting.not_built`) refuse it (`tests/unit/test_control_approvals.py`,
+`tests/unit/test_control_settings.py`, `tests/unit/test_control_client.py`).
+
 Claude's sign-in is a resource of the service's, `lib/claude_vm/control/service/signins.py`, finished from any device.
 `signin.start` names a machine; in one transaction of the store, once the caller is checked, it refuses a name no
 machine has (`signin.no_machine`) and a machine whose attempt is still starting, waiting or completing (`signin.taken`,
@@ -1289,7 +1332,8 @@ the page's origin and a `request_id` the screen drew, so a reload asks the same 
 sends the browser to `/approvals/<id>`; any other answer is said above whatever stops the deletion, and a job started
 (the form resent once approved) is said with no form. The script keeps Continue off until the names typed are the
 machines' (commas, `-` and `_` alike, as `approvals.differs` compares them), which the service checks again. That page,
-the link an approval's answer names, so the one a terminal's request and an agent's end at too, draws the approval as
+the link an approval's answer names, so the one a terminal's request and an agent's end at too (a browser with no
+session is sent to `/signin#/approvals/<id>`, whose script opens that approval once signed in, L33), draws it as
 `approval.get` answers the session's caller - each machine's name, VM ID and identity, the device that asked and its
 kind, for a verb's own job (`destroy`, `deploy`) its `aw` line whole, printed from the verb's own fields alone (the host
 the service's `hosted` where the request named none), and those arguments listed, the line too where it cannot be
@@ -1579,7 +1623,14 @@ nothing is read before it; the device's kind narrows the three verbs (a computer
 editor none), and a revoke, or a device left out, closes its connections; a put or an unlock checks its peer again once
 it holds the store, and an unlock once more after its passphrase opens the identity and before the identity is held, so
 nothing lands after a revoke. What a person types on a device, the bridge relays to the key holder, never through the
-service; a value posted to the service's own page reaches it through the service's `secret.put` and `input.put`. A job's
+service; a value posted to the service's own page reaches it through the service's `secret.put` and `input.put`. Either
+road is a device's, and a device's put or removal (each one that is neither a grant's nor root's) names a secret of the
+vault's closed list for the whole fleet, or is refused `secret.device` with nothing written: the key holder's own
+entries (the fleet key, the probe key, each host's audit token, the GitHub sign-in's and the App's) and a host's own
+token are written only by its own roads, root's at the hand-over (card L18c) and the grants of the jobs that renew
+them, so no enrolled device replaces the fleet key. Each such put or removal, admitted or refused, is a line of the
+release log with the role, the device the bridge attached (none for the service's, whose audit row names the page's
+device), the name where it is one the store keeps, the version and the refusal, never the value. A job's
 account may only redeem a grant, and only from the unit `grant.open` named, an instance of the job's template as the
 system manager names a socket's per-connection instance (which instance runs which job is the service's to say): the
 peer's control group, found by its pid as the connection is accepted in the `cgroup.procs` of each unit under the jobs
@@ -1592,7 +1643,7 @@ kind and target allow (the status read job's kind: the audit token of any host a
 module), takes an input once, and, where its kind allows, puts a secret, has a JWT signed or takes the store's
 ciphertext. The grant ends with the connection, and what is left on the input shelf for its job (held in memory, each
 input with a life of ten minutes) is dropped. Every release, every refusal on a grant (an unknown verb too, logged
-without its name) and each grant's open, redeem and close is a line of the release log, an append-only file of JSON
+without its name), each grant's open, redeem and close and each device's put or removal is a line of the release log, an append-only file of JSON
 lines in the key holder's state directory, a regular file at 0600 opened without following a link (any other is refused,
 and nothing is released), with the time, a digest of the grant (never its ID, which is a capability until redeemed), the
 job, the kind, the name, the version and the verb, never a value. Wrong unlocks are counted per slot in a file, each

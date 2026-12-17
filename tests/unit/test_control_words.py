@@ -531,3 +531,34 @@ def test_a_client_hands_control_to_its_words(tmp_path: Path) -> None:
     row = VERBS[reading.verb]
     status = remote.asked(controller, tmp_path, row, run, reading.values, connect=connect, out=out, err=err)  # type: ignore[arg-type]
     assert status == EXITS["done"] and fake.calls[0][0] == acts.REBOOT
+
+
+PAGE = f"https://ctl.example/approvals/{APPROVAL}"
+# Each: the link the controller gave, what browse answers (None: no browse given), and the sentence said.
+WAITS_SAID = [
+    (PAGE, True, control.OPENED),
+    (PAGE, False, control.LINKED),
+    (PAGE, None, control.LINKED),
+    (None, True, control.WAITS),
+    (f"https://ctl.example/approvals/{'b' * 32}", True, control.WAITS),
+    (f"http://ctl.example/approvals/{APPROVAL}", True, control.WAITS),
+    (f"https://ctl.example/enrol/{APPROVAL}", True, control.WAITS),
+    (f"https://ctl.example/approvals/{APPROVAL}\n", True, control.WAITS),
+    (f"https://ctl.example\x1b/approvals/{APPROVAL}", True, control.WAITS),
+    (f"https://-x;open/approvals/{APPROVAL}", True, control.WAITS),
+]
+
+
+def test_an_approval_that_waits_is_said_with_its_link_and_its_own_page_alone_is_opened() -> None:
+    """The waiting line says the approval and its page's link, opened in this computer's browser where an opener is
+    found; a link that is not that approval's own page on https is neither said nor opened."""
+    for link, answer, sentence in WAITS_SAID:
+        opened: list[str] = []
+
+        def browse(page: str, opened: list[str] = opened, answer: bool | None = answer) -> bool:
+            opened.append(page)
+            return bool(answer)
+
+        said = control.waits(APPROVAL, link, CONTROLLER, None if answer is None else browse)
+        assert said == sentence.format(approval=APPROVAL, controller=CONTROLLER, link=link), link
+        assert opened == ([PAGE] if sentence is not control.WAITS and answer is not None else []), link

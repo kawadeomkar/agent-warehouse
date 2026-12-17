@@ -14,6 +14,7 @@ import sqlite3
 import types
 from collections.abc import AsyncIterator, Mapping
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -192,6 +193,61 @@ async def test_the_list_names_every_setting_that_gives_a_party_something_and_wid
     assert _code(held) == approvals.REQUIRED and unheld["result"]["set"] is True
 
 
+@pytest.mark.anyio
+async def test_approvals_cli_takes_a_passkey_under_both_values_and_typed_runs_the_named_computer_s_listed_change(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A change to approvals_cli waits for a passkey under page and under typed alike; typed names an enrolled computer
+    with a key and not revoked, when asked and again in the write's own transaction, and key is refused as not built
+    yet, each before anything is asked; under typed the named computer's change of a listed setting runs at once, its
+    approval spent and its audit row naming approvals_cli:typed."""
+    approve = "UPDATE approvals SET state = 'approved' WHERE id = ?"
+    put = (
+        "INSERT INTO devices (name, kind, public_key, fingerprint, node, added_at, revoked_at)"
+        " VALUES (?, ?, ?, ?, ?, 0, ?)"
+    )
+    async with _served(tmp_path) as served:
+        for row in (
+            ("old1", "computer", "ssh-ed25519 old1", "SHA256:old1", None, 1),
+            ("phone2", "computer", None, None, "nPHONE2", None),
+            ("desk1", "computer", "ssh-ed25519 desk1", "SHA256:desk1", None, None),
+        ):
+            await served.opened.write(lambda c, row=row: c.execute(put, row))
+        refused = [
+            await served.ask(settings.SET, request_id=f"n{n}", name=approvals.CLI, value=value)
+            for n, value in enumerate(
+                ("key", "typed:agent1", "typed:nobody", "typed:old1", "typed:phone2", "typed:Laptop1")
+            )
+        ]
+        desk = await served.ask(settings.SET, request_id="k1", name=approvals.CLI, value="typed:desk1")
+        await served.opened.write(lambda c: c.execute(approve, (desk["error"]["data"]["approval"],)))
+        written = settings._written
+
+        def revoked(*given: Any) -> object:
+            given[-1].execute("UPDATE devices SET revoked_at = 2 WHERE name = 'desk1'")
+            return written(*given)
+
+        monkeypatch.setattr(settings, "_written", revoked)
+        unwritten = await served.ask(settings.SET, request_id="k1", name=approvals.CLI, value="typed:desk1")
+        monkeypatch.setattr(settings, "_written", written)
+        kept = await served.rows("SELECT count(*) FROM settings")
+        first = await served.ask(settings.SET, request_id="c1", name=approvals.CLI, value="typed:laptop1")
+        approval = first["error"]["data"]["approval"]
+        await served.opened.write(lambda c: c.execute(approve, (approval,)))
+        typed = await served.ask(settings.SET, request_id="c1", name=approvals.CLI, value="typed:laptop1")
+        listed = await served.ask(settings.SET, request_id="l1", name="vm_user", value="dev2")
+        back = await served.ask(settings.SET, request_id="c2", name=approvals.CLI, value="page")
+        trail = await served.rows("SELECT outcome, subject FROM audit WHERE approval IS NOT NULL ORDER BY seq")
+    assert [_code(reply) for reply in refused] == [settings.NOT_BUILT, *[settings.NO_DEVICE] * 4, settings.VALUE]
+    assert (_code(desk), _code(unwritten), kept) == (approvals.REQUIRED, settings.NO_DEVICE, [(0,)])
+    assert _code(first) == approvals.REQUIRED and typed["result"]["value"] == "typed:laptop1"
+    spent = listed["result"]["approval"]
+    assert listed["result"]["set"] is True and isinstance(spent, str)
+    assert _code(back) == approvals.REQUIRED
+    assert ("admitted", None) in trail and (approvals.APPROVED, approvals.BY_TYPED) in trail
+    assert trail.count((approvals.APPROVED, approvals.BY_TYPED)) == 1
+
+
 class _Session:
     """A session stood in: each call answered by the next answer its method has, recorded."""
 
@@ -256,6 +312,7 @@ def test_a_client_refuses_what_the_controller_does_not_keep_and_writes_its_own_r
         ({"name": "proxmox_node", "value": "pve2"}, "proxmox_node is each host's own"),
         ({"name": "vm_cores", "value": "many"}, "nothing was asked of the controller"),
         ({"name": "git_user_name", "value": "x ghp_" + "c3" * 18}, "the shape of a secret the vault holds"),
+        ({"name": "approvals_cli", "value": "key"}, "key is not built yet"),
     ):
         got, _, err = _asked(tmp_path, values, session)
         assert got == EXITS["refused"] and said in " ".join(err.split()) and "c3c3" not in err and err.count("\n") == 1

@@ -14,6 +14,7 @@ import base64
 import contextlib
 import json
 import shutil
+import sqlite3
 import tempfile
 from collections.abc import AsyncIterator, Mapping
 from dataclasses import dataclass, field
@@ -22,6 +23,7 @@ from pathlib import Path
 import pytest
 from test_control_approvals import NOW, RP, Soft, _put
 
+from claude_vm.control import names
 from claude_vm.control.names import Role
 from claude_vm.control.service import admission, api, approvals, audit, controller, jobs, keyfiles, passkeys, store
 from claude_vm.control.updater import updater
@@ -84,7 +86,7 @@ async def _machines(verb: str, arguments: Mapping[str, object]) -> list[approval
 
 
 @contextlib.asynccontextmanager
-async def _acts(tmp_path: Path, fails: str = "") -> AsyncIterator[Acts]:
+async def _acts(tmp_path: Path, fails: str = "", signed: bool = True) -> AsyncIterator[Acts]:
     folder = tmp_path / "state"
     (folder / "jobs").mkdir(parents=True)
     clock = [NOW]
@@ -143,8 +145,9 @@ async def _acts(tmp_path: Path, fails: str = "") -> AsyncIterator[Acts]:
             )
             stand_in = made.act(REVOKE, approvals.Act(_free, revoking), {"device": api.Own("value", None, True)}, {})
             served = api.Api("3.1.0", (*made.operations(work), *acting.operations(), stand_in))
-            registration, options = await made.enrol("laptop1")
-            await made.enrolled(registration, Soft().registered(options))
+            if signed:
+                registration, options = await made.enrol("laptop1")
+                await made.enrolled(registration, Soft().registered(options))
             try:
                 yield Acts(opened, served, made, clock, asked, answers, sent, pushed, faults, revoked)
             finally:
@@ -454,6 +457,86 @@ async def test_an_agent_s_device_is_given_every_change_at_its_enrolment_behind_a
     assert changed["result"] == {"approval": setting, "device": other["device"], "approve": approvals.EVERY}
     assert _code(refused) == controller.NO_AGENT and kept == [(approvals.DESTRUCTIVE,)]
     assert _code(unset) == controller.NO_AGENT and still == [(approvals.EVERY,)]
+
+
+ROOT = api.Caller(frozenset({controller.FIRST}), 0, Role.ROOT)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("fails", ["", "write", "push"])
+async def test_root_writes_the_first_computer_s_row_with_its_key_and_node_once_and_none_once_a_passkey_signs(
+    tmp_path: Path, fails: str
+) -> None:
+    """Review 553's M1 (card L18f), 588's: device.first writes the first computer's row - its key, fingerprint and
+    tailnet node - and its key line, the key holder told; the same again changes nothing, a passkey signing or not;
+    before one, the row's new key or node replaces it; another computer, a key another device holds, refused; a key
+    line not written is said with the row kept; once a passkey signs, nothing else is written."""
+    third = _key(3)
+    async with _acts(tmp_path, fails, signed=False) as acts:
+
+        def put(connection: sqlite3.Connection) -> None:
+            connection.execute("DELETE FROM devices WHERE kind = 'computer'")
+            connection.execute(
+                "INSERT INTO devices (name, kind, public_key, fingerprint, added_at) VALUES (?, 'agent', ?, ?, 0)",
+                ("agent2", third, keyfiles.fingerprint(third)),
+            )
+
+        await acts.store.write(put)
+        first = await acts.ask(controller.FIRST, ROOT, name="laptop", node="nLAPTOP", key=KEY)
+        again = await acts.ask(controller.FIRST, ROOT, name="laptop", node="nLAPTOP", key=KEY)
+        refused = [
+            _code(await acts.ask(controller.FIRST, ROOT, name=name, node=node, key=key))
+            for name, node, key in (
+                ("desk", "nDESK", OTHER),
+                ("laptop", "nLAPTOP", third),
+                ("laptop", "nLAPTOP", "ssh-ed25519 AAAA"),
+                ("agent1", "nAGENT", OTHER),
+            )
+        ]
+        moved = await acts.ask(controller.FIRST, ROOT, name="laptop", node="nOTHER", key=OTHER)
+        rows = await acts.rows("SELECT name, kind, public_key, fingerprint, node FROM devices WHERE node IS NOT NULL")
+        registration, options = await acts.approving.enrol("laptop")
+        await acts.approving.enrolled(registration, Soft().registered(options))
+        signed = await acts.ask(controller.FIRST, ROOT, name="laptop", node="nOTHER", key=OTHER)
+        late = [
+            _code(await acts.ask(controller.FIRST, ROOT, name=name, node=node, key=OTHER))
+            for name, node in (("laptop", "nLAPTOP"), ("desk", "nDESK"))
+        ]
+        audited = await acts.rows("SELECT operation, outcome, detail FROM audit WHERE operation = ?", controller.FIRST)
+    assert rows == [("laptop", "computer", OTHER, keyfiles.fingerprint(OTHER), "nOTHER")]
+    taken, key = controller.FIRST_TAKEN, controller.FIRST_KEY
+    assert refused == [taken, key, key, taken] and late == [controller.SIGNED] * 2
+    assert audited == [(controller.FIRST, "admitted", node) for node in ("nLAPTOP", "nOTHER")]
+    if fails == "write":
+        assert {_code(each) for each in (first, again, moved, signed)} == {controller.FIRST_UNWRITTEN}
+        assert acts.sent == [] and acts.pushed == []
+        return
+    shown = {"device": "laptop", "kind": "computer", "node": "nLAPTOP", "fingerprint": keyfiles.fingerprint(KEY)}
+    told = {**shown, "node": "nOTHER", "fingerprint": keyfiles.fingerprint(OTHER), "pushed": fails != "push"}
+    assert first["result"] == again["result"] == {**shown, "pushed": fails != "push"}
+    assert moved["result"] == signed["result"] == told
+    assert (acts.pushed, len(acts.faults)) == (([], 4) if fails else ([1, 2, 3, 4], 0))
+    assert [line for line in acts.sent[-1][names.AUTHORIZED_KEYS] if line.endswith((KEY, OTHER))] == [
+        keyfiles.bridge_line("laptop", OTHER)
+    ]
+
+
+@pytest.mark.anyio
+async def test_under_typed_a_device_added_or_revoked_waits_for_a_passkey_and_a_reboot_runs_at_once(
+    tmp_path: Path,
+) -> None:
+    """approvals_cli typed:laptop1: laptop1's device added and device revoked each wait for a passkey, nothing minted
+    or revoked; its reboot, an act run at its asker, runs at once, audited approvals_cli:typed."""
+    cli = "INSERT INTO settings (name, value, changed_at) VALUES (?, '\"typed:laptop1\"', 0)"
+    async with _acts(tmp_path) as acts:
+        await acts.store.write(lambda connection: connection.execute(cli, (approvals.CLI,)))
+        added = await acts.ask(controller.ADD, kind="agent", request_id="a1")
+        revoke = await acts.ask(REVOKE, REVOKER, device="phone1", request_id="r1")
+        reboot = await acts.ask(controller.REBOOT, request_id="b1")
+        minted = await acts.rows("SELECT count(*) FROM enrolments")
+        typed = await acts.rows("SELECT operation FROM audit WHERE subject = ?", approvals.BY_TYPED)
+    assert (_code(added), _code(revoke), acts.revoked, minted) == (approvals.REQUIRED, approvals.REQUIRED, [], [(0,)])
+    assert reboot["result"]["said"] == "Done." and len(acts.asked) == 1 and typed == [(controller.REBOOT,)]
 
 
 def test_the_acts_are_a_computer_s_through_the_bridge_the_page_s_but_the_update_and_no_agent_s_or_editor_s() -> None:

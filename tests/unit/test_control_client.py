@@ -32,11 +32,12 @@ import pytest
 from aw_kit import Guard
 
 from claude_vm.cli import dispatch
-from claude_vm.control.client import follow, remote, state, transport
+from claude_vm.control.client import control, follow, remote, state, transport
 from claude_vm.control.service import api
 from claude_vm.fleet import paths, record
 from claude_vm.runs import locks
-from claude_vm.schema.words import EXITS, VERBS
+from claude_vm.schema import printer
+from claude_vm.schema.words import EXITS, VERBS, Line
 
 REPO = Path(__file__).resolve().parents[2]
 JOB = "0123456789abcdef"
@@ -87,6 +88,8 @@ class Fake:
     def answer(self, ident: int) -> object:
         method = self.calls[ident - 1][0]
         answer = self.answers.get(method, {"sent": True} if method == follow.CANCEL else {})
+        if isinstance(answer, list):
+            answer = answer.pop(0) if len(answer) > 1 else answer[0]
         if isinstance(answer, KeyboardInterrupt):
             self.answers[method] = {}
             raise answer
@@ -401,6 +404,7 @@ def _asked(
     verb: str,
     values: Mapping[str, object],
     session: Fake | BaseException | list[Fake | BaseException],
+    browse: control.Browse | None = None,
     **run: object,
 ) -> tuple[int, str, str, list[int]]:
     """verb asked through remote.asked, each connect the next of session (the one session, where not a list, again
@@ -417,7 +421,9 @@ def _asked(
 
     words = types.SimpleNamespace(**{**vars(RUN), **run})
     controller = _controller(tmp_path)
-    status = remote.asked(controller, tmp_path, VERBS[verb], words, values, connect=connect, out=out, err=err)
+    status = remote.asked(
+        controller, tmp_path, VERBS[verb], words, values, connect=connect, out=out, err=err, browse=browse
+    )
     return status, out.getvalue(), err.getvalue(), opened
 
 
@@ -510,6 +516,52 @@ def test_a_refusal_an_unreachable_or_skewed_controller_a_stop_and_a_lost_follow_
     drawn = {"jsonrpc": "2.0", "method": follow.EVENT, "params": {"id": JOB, "seq": 1, "event": odd}}
     got, out, _, _ = _asked(tmp_path, "login", {}, Fake([drawn, _ended("succeeded")], answers=answered))
     assert got == EXITS["done"] and len(out.splitlines()) == 1 and "\x1b" not in out
+
+
+APPROVAL = "a" * 32
+PAGE = f"https://ctl.example/approvals/{APPROVAL}"
+REQUIRED = transport.Answered(control.REQUIRED, "waits for a person", {"approval": APPROVAL, "link": PAGE})
+PENDING = {"approval": APPROVAL, "state": "pending", "link": PAGE}
+GIVEN = {"approval": APPROVAL, "state": "approved", "job_id": JOB, "job_state": "running"}
+
+
+def test_a_start_that_waits_for_an_approval_says_it_opens_its_page_and_follows_its_job_once_given(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """approvals_cli page: a destroy the controller answers approval.required says the approval's ID and its link,
+    opens that page in this computer's browser, reads the approval until a person gives it and follows the job it
+    admitted, its connection opened again up to three times in a row between reads; or stops, saying so, where it
+    expires, is spent, a Ctrl-C comes or the connection does not come back."""
+    monkeypatch.setattr(control, "POLL", 0.0)
+    opened: list[str] = []
+
+    def browse(link: str) -> bool:
+        opened.append(link)
+        return True
+
+    session = Fake([_event(1), _ended("succeeded")], answers={"destroy": REQUIRED, "approval.read": [PENDING, GIVEN]})
+    got, out, err, _ = _asked(tmp_path, "destroy", {"names": ["alpha"]}, session, browse)
+    assert got == EXITS["done"] and out == "step: step 1\n" and opened == [PAGE]
+    assert err.splitlines()[0] == control.OPENED.format(approval=APPROVAL, controller=CONTROLLER, link=PAGE)
+    assert [method for method, _ in session.calls] == ["destroy", "approval.read", "approval.read", follow.FOLLOW]
+    gone = transport.Lost("gone")
+    flaky = [gone] * (follow.TRIES - 1) + [PENDING] + [gone] * (follow.TRIES - 1) + [GIVEN]
+    session = Fake([_event(1), _ended("succeeded")], answers={"destroy": REQUIRED, "approval.read": flaky})
+    got, out, _, opened_again = _asked(tmp_path, "destroy", {"names": ["alpha"]}, session)
+    assert (got, out, len(opened_again)) == (EXITS["done"], "step: step 1\n", 1 + 2 * (follow.TRIES - 1))
+    named = {"approval": APPROVAL, "controller": CONTROLLER}
+    lost = Fake([], answers={"destroy": REQUIRED, "approval.read": transport.Lost("gone")})
+    for answers, status, last in (
+        (KeyboardInterrupt(), EXITS["cancelled"], remote.UNWAITED),
+        (transport.Answered(control.UNKNOWN_APPROVAL, "no pending approval", {}), EXITS["refused"], control.EXPIRED),
+        ({**GIVEN, "refused": remote.SPENT_CODE}, EXITS["refused"], remote.SPENT),
+        (None, EXITS["failed"], remote.WAIT_LOST),
+    ):
+        stopped = lost if answers is None else Fake([], answers={"destroy": REQUIRED, "approval.read": answers})
+        got, out, err, _ = _asked(tmp_path, "destroy", {"names": ["alpha"]}, stopped)
+        line = printer.said(last, {**named, "list": Line("logs", host_flag=""), "why": "gone"})
+        assert (got, out, err.splitlines()[-1]) == (status, "", line)
+        assert err.splitlines()[0] == control.LINKED.format(link=PAGE, **named)
 
 
 def test_a_start_whose_answer_is_lost_or_interrupted_is_asked_again_with_its_request_id_and_followed(

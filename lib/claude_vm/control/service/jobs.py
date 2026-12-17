@@ -138,7 +138,9 @@ class Capped:
 
 
 Audit = Callable[[sqlite3.Connection, Act], None]
-Gate = Callable[[str, str | None, Mapping[str, object], str, api.Caller], Awaitable[Mapping[str, object] | None]]
+Gate = Callable[
+    [str, str | None, Mapping[str, object], str, api.Caller, "Jobs"], Awaitable[Mapping[str, object] | None]
+]
 Follows = Callable[[str, Mapping[str, object], api.Caller], None]
 
 
@@ -191,7 +193,8 @@ class Jobs:
     """The jobs of store, each with its folder under folder, started by starter; audit writes an act's row in the act's
     own transaction; step is how long an open job's watch and a follower wait before they look again; fault is given
     each exception a watch or a follower goes on past, with its job, and one fault raises is passed over; gate, where
-    given, answers or refuses a job-starting request before its admission, or returns None to let it be admitted."""
+    given, answers or refuses a job-starting request before its admission (or admits and starts it through these jobs),
+    or returns None to let it be admitted."""
 
     def __init__(
         self,
@@ -411,7 +414,7 @@ class Jobs:
             if over is not None:
                 raise api.Audited(over.code, **over.facts)
         if self.gate is not None:
-            answered = await self.gate(method, verb, given, request, caller)
+            answered = await self.gate(method, verb, given, request, caller, self)
             if answered is not None:
                 return self.followed(answered, given, caller)
         job = secrets.token_hex(runs.ID_HEX // 2)

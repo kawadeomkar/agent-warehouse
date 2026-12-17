@@ -47,8 +47,9 @@ from harness import (
 from pki import proxmox_pki
 
 from claude_vm.control import bootstrap as control
-from claude_vm.control import names
+from claude_vm.control import handover, names
 from claude_vm.control.client import control as later
+from claude_vm.control.client import state as client_state
 from claude_vm.engine import fleet, routes, template
 from claude_vm.fleet import hosts, overrides, paths, record, registry, sealed, vaultkey
 from claude_vm.pve import access, client, outside, pin, privileges
@@ -76,7 +77,7 @@ INSTALLED = {
     "changed": 3,
 }
 # A stand-in ssh: each call's words and what it read added to calls.jsonl, the stub's also put in argv.json and stdin;
-# then the first left of its step's answers (the stub's, or the hand-over's store or tailnet), the last kept.
+# then the first left of its step's answers (the stub's, or the hand-over's store, tailnet or computer), the last kept.
 STAND_IN = (
     "import json, sys\n"
     "from pathlib import Path\n"
@@ -84,7 +85,7 @@ STAND_IN = (
     "if sys.argv[1:2] == ['-G']:\n"
     "    sys.exit(0)\n"
     "given = sys.stdin.buffer.read()\n"
-    "step = sys.argv[-1].split()[-1] if sys.argv[-1].split()[-1] in ('store', 'tailnet') else 'stub'\n"
+    "step = next((w for w in ('store', 'tailnet', 'computer') if w in sys.argv[-1].split()), 'stub')\n"
     "with open(here / 'calls.jsonl', 'a') as calls:\n"
     "    calls.write(json.dumps({'step': step, 'argv': sys.argv[1:], 'stdin': given.decode()}) + '\\n')\n"
     "if step == 'stub':\n"
@@ -101,7 +102,18 @@ STAND_IN = (
     "sys.exit(answer['status'])\n"
 )
 STORED = {"ok": True, "said": "The key holder's store is made with its passphrase, with no machine slot.", "made": True}
-JOINED = {"ok": True, "joined": True, "served": True, "said": "The control VM is on the tailnet, the page served."}
+TAILNET_IP = "100.64.0.9"
+JOINED = {
+    "ok": True,
+    "joined": True,
+    "served": True,
+    "said": "The control VM is on the tailnet, the page served.",
+    "name": "aw-control.tail0000.ts.net",
+    "node": "nCONTROL",
+    "addresses": ["fd7a:115c:a1e0::9", TAILNET_IP],
+    "tags": ["tag:aw-control"],
+}
+COMPUTED = {"ok": True, "said": "This computer is the controller's device laptop, from its tailnet node nLAPTOP."}
 UNJOINED = {"ok": True, "joined": False, "said": "The control VM is not on the tailnet yet."}
 STORE_PASSPHRASE = "made up store passphrase l18c"
 HOST_UUID = "01234567-89ab-cdef-0123-456789abcdef"
@@ -299,17 +311,26 @@ def test_the_privileges_the_calls_ask_are_checked_on_the_root() -> None:
     assert control.lacking(admin(unread)) == ["SDN.Use", "VM.GuestAgent.FileRead"]
 
 
-def test_the_host_key_is_pinned_once_and_another_is_refused(tmp_path: Path) -> None:
+def test_the_host_key_is_pinned_once_another_refused_and_the_controller_s_line_beside_it_never_read(
+    tmp_path: Path,
+) -> None:
     import base64
 
     blob = b"\x00\x00\x00\x0bssh-ed25519\x00\x00\x00\x20" + bytes(range(32))
     key = f"ssh-ed25519 {base64.b64encode(blob).decode()} root@control\n"
     other = f"ssh-ed25519 {base64.b64encode(blob[:-1] + b'x').decode()}\n"
     fingerprint = control.pinned(tmp_path, "192.0.2.20", key)
-    assert (tmp_path / "known_hosts").read_text() == f"192.0.2.20 {' '.join(key.split()[:2])}\n"
+    line = " ".join(key.split()[:2])
+    assert (tmp_path / "known_hosts").read_text() == f"192.0.2.20 {line}\n"
+    # Review 552's L6: the controller's own line beside the VM's, which alone is read.
+    control.named(tmp_path, "192.0.2.20", HOST_UUID)
+    control.named(tmp_path, "192.0.2.20", HOST_UUID)
+    assert (tmp_path / "known_hosts").read_text() == f"192.0.2.20 {line}\n{HOST_UUID} {line}\n"
     assert control.pinned(tmp_path, "192.0.2.20", key) == fingerprint
     with pytest.raises(control.Refused, match="is not the one"):
         control.pinned(tmp_path, "192.0.2.20", other)
+    with pytest.raises(control.Refused, match="pins no one host key for 192.0.2.21"):
+        control.named(tmp_path, "192.0.2.21", HOST_UUID)
     for said in ("", "ssh-rsa AAAAB3NzaC1yc2E= x", f"{key}{key}"):
         with pytest.raises(control.Refused, match="no ed25519 host key"):
             control.pinned(tmp_path / "none", "192.0.2.20", said)
@@ -714,10 +735,10 @@ def _released(root: Path) -> Path:
 def _ssh(folder: Path, guard, answer: object, status: int = 0, said: str = "", **steps: list[object]) -> Path:
     """A stand-in ssh first on PATH: the words it is given and what it reads put in folder, then, for the stub, answer
     said as one line on its output, said on its error, and status its exit; for each hand-over step, its answers in
-    turn (STORED and JOINED unless given), each a line on its output."""
+    turn (STORED, JOINED and COMPUTED unless given), each a line on its output."""
     (folder / "bin").mkdir(parents=True, exist_ok=True)
     (folder / "ssh.py").write_text(STAND_IN)
-    answers = {"stub": [answer], "store": [STORED], "tailnet": [JOINED], **steps}
+    answers = {"stub": [answer], "store": [STORED], "tailnet": [JOINED], "computer": [COMPUTED], **steps}
     told = {
         step: [
             {"out": each, "err": said if step == "stub" else "", "status": status if step == "stub" else 0}
@@ -835,7 +856,7 @@ def test_control_asks_the_yes_after_the_login_and_files_the_vmid_before_the_clon
     assert status == 0 and [each["address"] for each in seen] == ["192.0.2.30/24"]
     vmid = seen[0]["vmid"]
     assert out.startswith(f"The control VM control-asked (VMID {vmid}) runs at 192.0.2.30")
-    assert f"{INSTALLED['said']} {STORED['said']} {JOINED['said']} The rest of the hand-over" in out
+    assert f"{INSTALLED['said']} {STORED['said']} {JOINED['said']} {COMPUTED['said']} The rest of the hand-over" in out
     # Step 4's ssh, once the login is closed, takes the words way gave, a jump of the person's own read with their
     # configuration (review 563's M1).
     sent = json.loads((tmp_path / "yes" / "ssh" / "argv.json").read_text())
@@ -972,6 +993,58 @@ def test_the_hand_over_sends_its_secrets_on_standard_input_alone_and_a_run_again
     capsys.readouterr()
 
 
+def test_this_computer_is_enrolled_over_the_tailnet_from_its_own_node_and_its_client_folder_is_whole(
+    host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
+) -> None:
+    """Step 7 (card L18f; review 553's M1, 582's item 5): after the tailnet, the hand-over's computer step over the
+    bootstrap account's SSH to the control VM's tailnet address, its host key checked as pinned, given the address the
+    connection came from and, on standard input, this computer's device and its key's public half; the client's folder
+    whole before it: controller.json naming a new controller's ID at its tailnet name, the key, and the host key under
+    that ID; dialled directly under a route through the host (review 588's M2). A run again keeps the ID, the device
+    and the key, and a tailnet that does not answer is said as this computer's (588's L4)."""
+    login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes"}
+    given = {"address": "192.0.2.68/24", "gateway": "192.0.2.1", "name": "control-enrolled"}
+    hop = routes.Way(("-o", "ProxyCommand=ssh -W %h:%p pve.invalid"))
+
+    async def way(*_args) -> routes.Way:
+        return hop
+
+    monkeypatch.setattr(routes, "way", way)
+    monkeypatch.setattr(control, "device_name", lambda: "laptop")
+    status, _ = _control(host, pki, tmp_path / "first", monkeypatch, login, engine_guard, **given)
+    assert status == 0 and COMPUTED["said"] in capsys.readouterr().out
+    folder = tmp_path / "first" / "state" / "controller"
+    said = json.loads((folder / "controller.json").read_text())
+    controller = said["controller"]
+    assert said == {"format": 1, "controller": controller, "address": JOINED["name"], "device": "laptop"}
+    held = client_state.read(folder, controller)
+    filed = (folder / "known_hosts").read_text().splitlines()
+    assert [each.split(" ", 1)[0] for each in filed] == ["192.0.2.68", controller]
+    assert filed[0].split(" ", 1)[1] == filed[1].split(" ", 1)[1]
+    private = serialization.load_ssh_private_key(held.key.read_bytes(), None)
+    public = private.public_key().public_bytes(serialization.Encoding.OpenSSH, serialization.PublicFormat.OpenSSH)
+    [call] = _calls(tmp_path / "first" / "ssh", "computer")
+    assert json.loads(call["stdin"]) == {"device": "laptop", "key": public.decode()}
+    options = dict(each.split("=", 1) for each in call["argv"][4:-4:2])
+    assert (options["HostKeyAlias"], call["argv"][-2]) == ("192.0.2.68", f"{names.BOOTSTRAP}@{TAILNET_IP}")
+    assert call["argv"][:2] == ["-F", "none"] and options["UserKnownHostsFile"] == f'"{folder / "known_hosts"}"'
+    assert call["argv"][-1] == f"{shlex.join([*control.HANDOVER, 'computer'])} {handover.PEER}"
+    [stored] = _calls(tmp_path / "first" / "ssh", "store")
+    assert hop.words[1] in stored["argv"] and hop.words[1] not in call["argv"]
+    shutil.copytree(tmp_path / "first" / "state", tmp_path / "again" / "state")
+    monkeypatch.setattr(control, "device_name", lambda: "another")
+    steps = {"computer": [None]}
+    status, _ = _control(host, pki, tmp_path / "again", monkeypatch, login, engine_guard, steps=steps, **given)
+    [again] = _calls(tmp_path / "again" / "ssh", "computer")
+    kept = json.loads((tmp_path / "again" / "state" / "controller" / "controller.json").read_text())
+    assert (
+        status == control.EXITS["failed"] and json.loads(again["stdin"]) == json.loads(call["stdin"]) and kept == said
+    )
+    head, tail = control.UNTAILED.replace("{at}", TAILNET_IP).split("{why}")
+    err = capsys.readouterr().err.strip()
+    assert err.startswith(head) and err.endswith(tail)
+
+
 @pytest.mark.parametrize(
     ("answers", "steps", "said", "sent"),
     [
@@ -1034,6 +1107,7 @@ def test_a_held_audit_token_is_deleted_and_made_again_with_separation_and_its_on
     [
         ("store", "The passphrase given does not open the store this control VM keeps.", [], "192.0.2.66/24"),
         ("tailnet", "The control VM's Tailscale is Stopped, so no key was asked.", [None], "192.0.2.67/24"),
+        ("computer", handover.UNNODED.format(peer="192.0.2.9"), [None], "192.0.2.69/24"),
     ],
 )
 def test_a_step_the_control_vm_refuses_is_said_as_what_was_made_stays(

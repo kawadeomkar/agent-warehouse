@@ -24,7 +24,7 @@ from claude_vm.control.names import Role
 from claude_vm.control.service import api
 from claude_vm.control.service.api import ATTACH, HELLO, Caller, Operation
 from claude_vm.control.service.approvals import APPROVE, GET, READ
-from claude_vm.control.service.controller import ADD, ENROL, REBOOT, SET, UPDATE
+from claude_vm.control.service.controller import ADD, ENROL, FIRST, REBOOT, SET, UPDATE
 from claude_vm.control.service.controls import DEVICES, MACHINES, REMOVE, RUNNING, TRAIL
 from claude_vm.control.service.credentials import REPLACE
 from claude_vm.control.service.health import HEALTH
@@ -94,7 +94,7 @@ class Methods:
 
 ROLES: Final = MappingProxyType(
     {
-        Role.ROOT: Methods(frozenset({HELLO, KICK, LINK})),
+        Role.ROOT: Methods(frozenset({HELLO, KICK, LINK, FIRST})),
         Role.JOB: Methods(frozenset({HELLO})),
         Role.BRIDGE: Methods(
             frozenset(

@@ -360,9 +360,10 @@ def routes(page: Page, caller_of: Caller, posted: Posted, clock: Callable[[], fl
 
     async def approval_page(request: Request) -> Response:
         caller = await caller_of(request)
-        if caller is None:
-            return RedirectResponse("/signin", 303)
         approval = request.path_params["approval"]
+        if caller is None:
+            back = f"#{approvals.PAGE}{approval}" if approvals._ID.fullmatch(approval) else ""
+            return RedirectResponse(f"/signin{back}", 303)
         if approvals._ID.fullmatch(approval) is None:
             return PlainTextResponse("Not found.\n", 404)
         answer = await page.api.dispatch(api.Request(approvals.GET, {approvals.APPROVAL: approval}), caller)

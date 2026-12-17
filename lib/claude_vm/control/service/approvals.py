@@ -6,6 +6,7 @@ consumes the approval, writes its audit row and admits the job in one transactio
 
 from __future__ import annotations
 
+import dataclasses
 import enum
 import functools
 import hashlib
@@ -137,6 +138,34 @@ RUNS: Final = MappingProxyType(
         Reason.CHANGE: Runs.ASKER,
     }
 )
+CLI: Final = "approvals_cli"
+TYPED_AT: Final = "typed:"
+BY_TYPED: Final = f"{CLI}:typed"
+ALWAYS: Final = frozenset({Reason.DEVICE, Reason.ENROL})
+
+
+def typed_device(value: object) -> str | None:
+    """The one device approvals_cli's value names under typed (typed:<device>); None under page."""
+    if isinstance(value, str) and value.startswith(TYPED_AT):
+        return value[len(TYPED_AT) :] or None
+    return None
+
+
+def admits_typed(
+    named: str | None,
+    reason: Reason,
+    given: Mapping[str, object],
+    device: str | None,
+    kind: str,
+    agent: bool,
+    role: Role | None,
+) -> bool:
+    """Whether a listed request is admitted with no passkey under approvals_cli typed: asked through the bridge (never
+    the page) by the one device it names, a computer's, for no agent, and never a device added or revoked or a change
+    to approvals_cli itself."""
+    if role is not Role.BRIDGE or named is None or device != named or kind != APPROVER or agent or reason in ALWAYS:
+        return False
+    return not (reason is Reason.SETTING and given.get(SETTING) == CLI)
 
 
 @dataclass(frozen=True)
@@ -171,6 +200,7 @@ WIDENS: Final = frozenset(
 LISTED: Final = frozenset(
     {
         "agents_vm_cap",
+        "approvals_cli",
         "claude_code_global_instructions",
         "claude_code_login_args",
         "claude_code_remote_control_dir",
@@ -532,6 +562,13 @@ class _Admitted:
     caller: api.Caller
 
 
+@dataclass(frozen=True)
+class _Typed:
+    made: jobs.Jobs
+    job: str
+    admitted: _Admitted
+
+
 class Approvals:
     """The approvals of store, verified for the relying party rp_id at its one origin, https:// and rp_id; audit
     writes an act's row in the act's own transaction; machines gives the machines a listed request reaches; an
@@ -615,16 +652,23 @@ class Approvals:
         return api.Operation(method, verb, asked, refusals, taken)
 
     async def gate(
-        self, method: str, verb: str | None, given: Mapping[str, object], request: str, caller: api.Caller
+        self,
+        method: str,
+        verb: str | None,
+        given: Mapping[str, object],
+        request: str,
+        caller: api.Caller,
+        made: jobs.Jobs | None = None,
     ) -> Mapping[str, object] | None:
-        """jobs' Gate: None where the request is not listed; else the job a repeat of its request_id made, or a
-        refusal: approval.required with the approval it waits for, written where it is the first ask."""
+        """jobs' Gate: None where the request is not listed; else the job a repeat of its request_id made, or one
+        approvals_cli typed admits and made starts, or a refusal: approval.required with the approval it waits for,
+        written where it is the first ask."""
         reason = listed(verb, given, await self.fleet() if reads(verb, given) else UNREAD)
         if reason is None and changes(verb, given) and await self.every(caller):
             reason = Reason.CHANGE
         if reason is None or verb is None:
             return None
-        answer = await self._ask(method, verb, given, request, caller, reason)
+        answer = await self._ask(method, verb, given, request, caller, reason, made)
         if isinstance(answer, _Spent):
             raise api.Refused("request.reused")
         return answer
@@ -637,14 +681,27 @@ class Approvals:
         request: str,
         caller: api.Caller,
         reason: Reason,
+        made: jobs.Jobs | None = None,
     ) -> Mapping[str, object] | _Spent:
         machines = () if verb == ACTS else tuple(await self.machines(verb, given))
         asked = _Asked(method, verb, dict(given), request, caller, machines, reason)
         approval, nonce = secrets.token_hex(16), secrets.token_bytes(NONCE)
-        answer = await self.store.write(functools.partial(self._requested, asked, approval, nonce, self.clock()))
+        job = secrets.token_hex(runs.ID_HEX // 2)
+        requested = functools.partial(self._requested, asked, approval, nonce, self.clock(), made=made, job=job)
+        answer = await self.store.write(requested)
         if isinstance(answer, api.Refused):
             raise answer
-        return answer
+        if not isinstance(answer, _Typed):
+            return answer
+        admitted = answer.admitted
+        try:
+            return await answer.made.launch(answer.job, admitted.method, admitted.given, admitted.approved)
+        except api.Refused as refused:
+            if refused.code != api.BUSY:
+                raise
+            spent = jobs.Act(None, None, method, answer.job, SPENT, approval)
+            await self.store.write(lambda connection: self.audit(connection, spent))
+            raise api.Refused(SPENT) from None
 
     async def every(self, caller: api.Caller) -> bool:
         """Whether caller is an agent's device at every_change, each change it asks waiting for a person."""
@@ -804,8 +861,16 @@ class Approvals:
         return Asserted(passkey, flags.counter, held[passkey][1], present, flags.is_backed_up())
 
     def _requested(
-        self, asked: _Asked, approval: str, nonce: bytes, now: int, connection: sqlite3.Connection
-    ) -> Mapping[str, object] | _Spent | api.Refused:
+        self,
+        asked: _Asked,
+        approval: str,
+        nonce: bytes,
+        now: int,
+        connection: sqlite3.Connection,
+        *,
+        made: jobs.Jobs | None = None,
+        job: str = "",
+    ) -> Mapping[str, object] | _Spent | _Typed | api.Refused:
         _sweep(now, connection)
         caller, method = asked.caller, asked.method
         role = None if caller.role is None else str(caller.role)
@@ -862,12 +927,35 @@ class Approvals:
             return refused("request.reused")
         operation = canonical(method, asked.verb, asked.given, asked.machines, caller.device)
         digest = digest_of(operation)
+        named = typed_device(_setting(CLI, connection))
+        at_once = admits_typed(named, asked.reason, asked.given, caller.device, row[1], caller.agent, caller.role)
         connection.execute(
             "INSERT INTO approvals (id, device, role, request_id, operation, digest, nonce, state, expires_at) "
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (approval, row[0], role, asked.request, operation, digest, nonce, PENDING, now + self.ttl),
         )
-        return required(approval, digest)
+        if not at_once:
+            return required(approval, digest)
+        by_typed = jobs.Act(device, role, method, None, APPROVED, approval, BY_TYPED, str(asked.reason))
+        if act is not None and asker:
+            connection.execute("UPDATE approvals SET state = ? WHERE id = ?", (APPROVED, approval))
+            spent = self._spent(act, asked, approval, now, device, role, refused, connection)
+            if isinstance(spent, _Spent):
+                self.audit(connection, by_typed)
+            return spent
+        if made is None or act is not None:
+            return required(approval, digest)
+        own = jobs.owned(asked.given)
+        refusal = made.admitted(job, method, own, asked.request, caller, approval, connection)
+        if refusal is not None:
+            connection.execute("DELETE FROM approvals WHERE id = ?", (approval,))
+            return refusal
+        connection.execute("UPDATE approvals SET state = ?, consumed_at = ? WHERE id = ?", (CONSUMED, now, approval))
+        self.audit(connection, dataclasses.replace(by_typed, job=job))
+        reached = [{"name": one.name, "identity": one.identity, "vmid": one.vmid} for one in asked.machines]
+        approved = {APPROVAL: approval, "machines": reached}
+        admitted = _Admitted(method, _confirmed(asked.verb, own, reached), approved, asked.given, caller)
+        return _Typed(made, job, admitted)
 
     def _spent(
         self,
@@ -966,11 +1054,23 @@ class Approvals:
         )
         made_job = None if act is not None else job
         self.audit(connection, jobs.Act(device, role, APPROVE, made_job, APPROVED, approval, subject(passkey), detail))
-        given_job = dict(own)
-        if kept["verb"] in TYPED:
-            given_job[CONFIRM] = ",".join(one["name"] for one in kept["machines"])
         approved = {APPROVAL: approval, "machines": kept["machines"], **({jobs.AGENT: True} if kind == "agent" else {})}
-        return _Admitted(kept["method"], given_job, approved, kept["arguments"], asking)
+        return _Admitted(
+            kept["method"], _confirmed(kept["verb"], own, kept["machines"]), approved, kept["arguments"], asking
+        )
+
+
+def _confirmed(verb: str, own: Mapping[str, object], machines: Sequence[Mapping[str, Any]]) -> dict[str, object]:
+    """A job's arguments as approved: a destroy's confirm the names of the machines the approval names."""
+    given = dict(own)
+    if verb in TYPED:
+        given[CONFIRM] = ",".join(str(one["name"]) for one in machines)
+    return given
+
+
+def _setting(name: str, connection: sqlite3.Connection) -> object:
+    row = connection.execute("SELECT value FROM settings WHERE name = ?", (name,)).fetchone()
+    return None if row is None else json.loads(row[0])
 
 
 def _typed(kept: Mapping[str, Any], typed: str | None) -> str | None:

@@ -34,6 +34,8 @@ SECRET: Final = "setting.secret"
 AGENT: Final = "setting.agent"
 UNCHANGED: Final = "setting.unchanged"
 REFUSED: Final = "setting.refused"
+NOT_BUILT: Final = "setting.not_built"
+NO_DEVICE: Final = "setting.device"
 NOT_ADMITTED: Final = "method.not_admitted"
 CHANGED: Final = "set"
 RESET: Final = "reset"
@@ -52,6 +54,16 @@ REFUSALS: Final[Mapping[str, api.Error]] = {
     UNCHANGED: api.Error(api.LIVE, "settings.set takes --value or --reset"),
     REFUSED: api.Error(
         api.LIVE, "that setting names a program, a file or ssh's options on the machine a job runs on: no job takes it"
+    ),
+    NOT_BUILT: api.Error(
+        api.LIVE,
+        "approvals_cli: key, a FIDO key touched at the terminal, is not built yet (it waits for experiment 12's second"
+        " half): page and typed:<a computer's device> are",
+    ),
+    NO_DEVICE: api.Error(
+        api.LIVE,
+        "approvals_cli: typed names one computer that reaches the controller with its SSH key (a terminal's device, not"
+        " a page's) and is not revoked, by its device's name",
     ),
 }
 
@@ -150,6 +162,8 @@ def _check(given: Mapping[str, object], agent: bool = False) -> str | None:
     if agent and not row.agent:
         return AGENT
     value = given.get("value")
+    if name == approvals.CLI and value == "key":
+        return NOT_BUILT
     if isinstance(value, str):
         try:
             typed(row, value)
@@ -191,9 +205,18 @@ def _audited(
     row holds unrevoked (revoked in flight) is refused as the API refuses it, method.not_admitted."""
     device, agent = _asker(caller, connection)
     refused = NOT_ADMITTED if caller.device is not None and device is None else _check(given, agent=agent)
+    if refused is None and given.get("name") == approvals.CLI and not _computer(given.get("value"), connection):
+        refused = NO_DEVICE
     if refused is not None:
         _audit(audit, caller, given, refused, device, connection)
     return refused
+
+
+def _computer(value: object, connection: sqlite3.Connection) -> bool:
+    """Whether approvals_cli's value names no device, or one computer enrolled with a key and not revoked."""
+    named = approvals.typed_device(value)
+    query = "SELECT 1 FROM devices WHERE name = ? AND kind = ? AND public_key IS NOT NULL AND revoked_at IS NULL"
+    return named is None or connection.execute(query, (named, approvals.APPROVER)).fetchone() is not None
 
 
 def _spent(given: Mapping[str, object], connection: sqlite3.Connection) -> str | None:
