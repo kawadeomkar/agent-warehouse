@@ -823,9 +823,10 @@ NAMES_A_DESCRIPTION = {
     " to no VM",
     "lib/claude_vm/cli/mcp_backend.py": "the agents' tools' JSON Schemas, each property with the description a model"
     " reads: no VM's, and nothing sent",
-    "lib/claude_vm/pve/commands.py": "qm create of the base template over root SSH, the record its build made as its"
-    " first notes, rendered by pve/record.py: the template's first write, before it exists, so that no client can send"
-    " it (card E12, tests/unit/test_aw_engine_template.py)",
+    "lib/claude_vm/pve/commands.py": "qm create of the base template over root SSH, the build's record as its first"
+    " notes, and qm set of the template's record before qm template, each rendered by pve/record.py: the template's"
+    " writes before it is one, so that no client can send them (cards E12 and L18g,"
+    " tests/unit/test_aw_engine_template.py)",
     "lib/claude_vm/pve/storage.py": "the add-on's create of the seed route's VM, which sends a description as its"
     " caller gives it, as the client's clone does, the record rendered by pve/record.py (card B15)",
     "lib/claude_vm/engine/template.py": "the API route's create of the base template's build VM, which carries"

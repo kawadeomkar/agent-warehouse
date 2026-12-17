@@ -452,6 +452,26 @@ def test_the_template_said_is_the_guest_at_proxmox_template_vmid_in_the_judge_s_
     assert item["text"].startswith("ID 9003 holds a container"), item
 
 
+def test_a_cut_build_s_vm_at_proxmox_template_vmid_is_said_with_the_line_that_removes_it_and_builds(
+    made, home, tmp_path
+) -> None:
+    """Card L18g: at 9100, a VM of the template's name whose notes are the build's record of a run's, naming its own
+    UUID, as a build over root SSH that was cut short leaves it: status says it in the judge's words, with the deploy
+    line that removes it and builds."""
+    where = paths.home(REPO)
+    overrides.set(where, "proxmox_template_vmid", 9100, HOST, overrides.read(where, HOST).host.digest)
+    _pve_vm(made.base, 9100, "ubuntu-24.04-cloudinit", description="")
+    identity = proxmox.smbios_uuid(_pve(made.base, "GET", "nodes/pve/qemu/9100/config")["data"])
+    marked = block.render("", {"kind": "build", "uuid": identity, "job": "c0ffee00c0ffee00"})
+    _pve(made.base, "PUT", "nodes/pve/qemu/9100/config", description=marked)
+    _pve(made.base, "PUT", "pools", poolid=ENGINE_POOL, vms="9100")
+    report = _report(_aw(made, home, tmp_path, "--json", "--only", "storage"))
+    [item] = [item for item in report["attention"] if item["vm"] == "template"]
+    assert item["text"].startswith("ID 9100 holds the VM a build of the base template"), item
+    assert "(job c0ffee00c0ffee00): a build over root SSH removes it first" in item["text"], item
+    assert item["level"] == "todo" and item["command"].endswith("/aw deploy --only template"), item
+
+
 def test_a_job_another_computer_left_on_a_vm_is_said_with_its_logs_line(made, home, tmp_path) -> None:
     job = "0123456789abcdef"
     recorded(made.base, (9012,), job=job)
