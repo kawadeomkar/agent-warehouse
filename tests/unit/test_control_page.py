@@ -18,8 +18,10 @@ import contextlib
 import dataclasses
 import json
 import logging
+import os
 import re
 import sqlite3
+import urllib.parse
 from collections.abc import AsyncIterator, Callable, Mapping
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
@@ -30,9 +32,12 @@ import httpx2
 import jinja2
 import pytest
 from harness import FAKES
+from test_control_keys import CODE, OWN, _listening
 
 from claude_vm.control.keys import service as keys_service
-from claude_vm.control.service import admission, api, audit, jobs, store
+from claude_vm.control.keys import store as keys_store
+from claude_vm.control.names import Role
+from claude_vm.control.service import admission, api, audit, holder, jobs, store
 from claude_vm.control.service.page import app as page_app
 from claude_vm.control.service.page import guard, session, stream
 
@@ -125,7 +130,12 @@ class Shell:
 
 
 @contextlib.asynccontextmanager
-async def _shell(tmp_path: Path, heartbeat: float = stream.HEARTBEAT, most: int = stream.MOST) -> AsyncIterator[Shell]:
+async def _shell(
+    tmp_path: Path,
+    heartbeat: float = stream.HEARTBEAT,
+    most: int = stream.MOST,
+    keys: Callable[[store.Store], Any] = lambda opened: Keys(),
+) -> AsyncIterator[Shell]:
     asked: list[str] = []
     faults: list[tuple[str, BaseException]] = []
 
@@ -145,13 +155,13 @@ async def _shell(tmp_path: Path, heartbeat: float = stream.HEARTBEAT, most: int 
         operations = (made.follower(), api.Operation("vault", "vault", _echo), api.Operation("status", "status", _echo))
         served = api.Api("3.1.0", operations, audit=trail.refused)
         admitted = admission.Admission(served, opened, {}, rewrite, clock=lambda: NOW)
-        keys = Keys()
+        handed = keys(opened)
         page = page_app.Page(
             NAME,
             served,
             admitted,
             made,
-            keys,
+            handed,
             trail.act,
             whois,
             heartbeat,
@@ -161,7 +171,7 @@ async def _shell(tmp_path: Path, heartbeat: float = stream.HEARTBEAT, most: int 
         transport = httpx2.ASGITransport(app=page_app.application(page))
         headers = {"x-forwarded-for": PHONE, "x-forwarded-host": NAME}
         async with httpx2.AsyncClient(transport=transport, base_url="http://localhost", headers=headers) as client:
-            yield Shell(client, opened, keys, asked, folder, page, faults)
+            yield Shell(client, opened, handed, asked, folder, page, faults)
         await trail.aclose()
 
 
@@ -391,6 +401,45 @@ async def test_a_secret_posted_goes_to_the_key_holder_alone_and_into_no_row_log_
     assert CANNED not in dumped
     assert CANNED not in printed.out + printed.err + caplog.text
     assert CANNED.encode() not in (tmp_path / "store.sqlite").read_bytes()
+
+
+@pytest.mark.anyio
+async def test_the_page_puts_no_secret_the_key_holder_keeps_for_itself_and_audits_each_refusal_never_its_value(
+    tmp_path: Path,
+) -> None:
+    """Card L21i: /secret reaches a real key holder through the service's side of it, which puts a secret of the
+    vault's list for the whole fleet alone; the service's removal (the setup's road) neither, and the page's audit row
+    and the key holder's own line each say the refusal, never the value."""
+    folder = tmp_path / "keys"
+    kept = keys_service.Holder({os.getuid(): Role.SERVICE}, folder)
+    kept.store = keys_store.Store.create(folder, {})
+    posted = {**OWN, "github_token": CODE}
+    async with _listening(kept) as path, _shell(tmp_path, keys=lambda opened: holder.Holder(opened, path)) as shell:
+        headers = _posting(await shell.token(), **{"content-type": page_app.FORM})
+        answers = {}
+        for name, value in posted.items():
+            body = urllib.parse.urlencode({"name": name, "value": value})
+            answers[name] = (await shell.client.post("/secret", headers=headers, content=body)).json()
+        removed = []
+        for name in OWN:
+            with pytest.raises(api.Refused) as refused:
+                await shell.keys.remove(name)
+            removed.append(refused.value.code)
+        rows = await shell.rows("SELECT operation, subject, outcome FROM audit ORDER BY seq")
+    refusal = {"error": page_app.refusal("secret.device")}
+    assert answers == {**dict.fromkeys(OWN, refusal), "github_token": {"result": {}}}
+    assert removed == ["secret.device"] * len(OWN) and shell.faults == []
+    assert rows == [*[("secret.put", None, "secret.device")] * len(OWN), ("secret.put", "github_token", "admitted")]
+    assert kept.store.names() == {"github_token": 1}
+    lines = [json.loads(line) for line in (folder / keys_service.LOG).read_text().splitlines()]
+    said = [(line["role"], line["device"], line["verb"], line["name"], line.get("refused")) for line in lines]
+    assert said == [
+        *[("service", None, "secret.put", name, "secret.device") for name in OWN],
+        ("service", None, "secret.put", "github_token", None),
+        *[("service", None, "secret.remove", name, "secret.device") for name in OWN],
+    ]
+    written = (folder / keys_service.LOG).read_text() + json.dumps(rows)
+    assert [value for value in posted.values() if value in written] == []
 
 
 @pytest.mark.anyio

@@ -1623,7 +1623,14 @@ nothing is read before it; the device's kind narrows the three verbs (a computer
 editor none), and a revoke, or a device left out, closes its connections; a put or an unlock checks its peer again once
 it holds the store, and an unlock once more after its passphrase opens the identity and before the identity is held, so
 nothing lands after a revoke. What a person types on a device, the bridge relays to the key holder, never through the
-service; a value posted to the service's own page reaches it through the service's `secret.put` and `input.put`. A job's
+service; a value posted to the service's own page reaches it through the service's `secret.put` and `input.put`. Either
+road is a device's, and a device's put or removal (each one that is neither a grant's nor root's) names a secret of the
+vault's closed list for the whole fleet, or is refused `secret.device` with nothing written: the key holder's own
+entries (the fleet key, the probe key, each host's audit token, the GitHub sign-in's and the App's) and a host's own
+token are written only by its own roads, root's at the hand-over (card L18c) and the grants of the jobs that renew
+them, so no enrolled device replaces the fleet key. Each such put or removal, admitted or refused, is a line of the
+release log with the role, the device the bridge attached (none for the service's, whose audit row names the page's
+device), the name where it is one the store keeps, the version and the refusal, never the value. A job's
 account may only redeem a grant, and only from the unit `grant.open` named, an instance of the job's template as the
 system manager names a socket's per-connection instance (which instance runs which job is the service's to say): the
 peer's control group, found by its pid as the connection is accepted in the `cgroup.procs` of each unit under the jobs
@@ -1636,7 +1643,7 @@ kind and target allow (the status read job's kind: the audit token of any host a
 module), takes an input once, and, where its kind allows, puts a secret, has a JWT signed or takes the store's
 ciphertext. The grant ends with the connection, and what is left on the input shelf for its job (held in memory, each
 input with a life of ten minutes) is dropped. Every release, every refusal on a grant (an unknown verb too, logged
-without its name) and each grant's open, redeem and close is a line of the release log, an append-only file of JSON
+without its name), each grant's open, redeem and close and each device's put or removal is a line of the release log, an append-only file of JSON
 lines in the key holder's state directory, a regular file at 0600 opened without following a link (any other is refused,
 and nothing is released), with the time, a digest of the grant (never its ID, which is a capability until redeemed), the
 job, the kind, the name, the version and the verb, never a value. Wrong unlocks are counted per slot in a file, each
