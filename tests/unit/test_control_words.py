@@ -393,8 +393,8 @@ def _added(kind: str, enrolled: object = None) -> Fake:
         "token": "T" * 22,
         "code": "ACD EFG",
     }
-    if kind == "editor":
-        minted["device"] = "editor0a1b2c3d"
+    if kind in ("editor", "phone"):
+        minted["device"] = f"{kind}0a1b2c3d"
     enrol = [enrolled or {"device": minted["device"]}]
     return Fake({acts.ADD: [REQUIRED, minted], acts.ENROL: enrol, approvals.READ: [SIGNED]})
 
@@ -500,16 +500,25 @@ def test_an_editor_key_another_run_writes_during_the_wait_is_kept_and_nothing_en
     ]
 
 
-def test_a_passkey_s_or_a_computer_s_link_is_said_and_nothing_is_written(tmp_path: Path) -> None:
+def test_a_passkey_s_a_phone_s_or_a_computer_s_link_is_said_and_nothing_is_written(tmp_path: Path) -> None:
     controller = _keyed(tmp_path / "controller")
     before = sorted(controller.folder.iterdir())
     passkey = _ask(controller, {"add_device": "passkey"}, _added("passkey"))
-    computer = _ask(controller, {"add_device": "computer"}, _added("computer"))
-    assert passkey[0] == computer[0] == EXITS["done"] and sorted(controller.folder.iterdir()) == before
+    phone = _ask(controller, {"add_device": "phone"}, _added("phone"))
+    named = _added("computer")
+    sent = named.answers[acts.ADD][1]
+    named.answers[acts.ADD][1] = lambda: {**sent, "device": named.calls[-1][1]["name"]}  # type: ignore[dict-item]
+    computer = _ask(controller, {"add_device": "computer"}, named)
+    asked = named.calls[0][1]
+    unnamed = _ask(controller, {"add_device": "computer"}, _added("computer"))
+    assert passkey[0] == phone[0] == computer[0] == EXITS["done"] and sorted(controller.folder.iterdir()) == before
     assert passkey[1] == control.WHERE["passkey"].format(device="laptop1", code="ACD EFG", link=LINK) + "\n"
     assert "in this computer's browser (its tailnet node)" in passkey[1] and "approves for laptop1" in passkey[1]
-    assert DEVICE in computer[1] and "on the controller's page, /control, in this computer's own browser" in computer[1]
-    assert LINK not in computer[1] and LINK.rpartition("#")[2] in computer[1]
+    assert "in the new phone's browser" in phone[1] and LINK in phone[1] and "phone0a1b2c3d" in phone[1]
+    assert control.NAME.fullmatch(str(asked["name"])) and str(asked["name"]).startswith("computer")
+    assert f"as the device {asked['name']}" in computer[1] and "control --join" in computer[1]
+    assert LINK in computer[1] and "{join}" not in computer[1]
+    assert unnamed[0] == EXITS["failed"] and "out of form" in unnamed[2]
 
 
 def test_a_client_hands_control_to_its_words(tmp_path: Path) -> None:

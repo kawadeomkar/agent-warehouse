@@ -230,7 +230,10 @@ PATTERNS: dict[str, Pattern] = {
     ),
     "control_word": Pattern("(unlock)?", "unlock", ("unlock",), shown=False),
     "device_kind": Pattern(
-        "(passkey|computer|agent|editor)?", "one of passkey, computer, agent, editor", ("agent",), shown=False
+        "(passkey|phone|computer|agent|editor)?",
+        "one of passkey, phone, computer, agent, editor",
+        ("agent",),
+        shown=False,
     ),
     # install's --without: the optional part an installed program goes without.
     "dependency_group": Pattern("(mcp)?", "mcp", ("mcp",), shown=False),

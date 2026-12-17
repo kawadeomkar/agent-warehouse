@@ -690,6 +690,7 @@ def test_no_template_marks_a_value_safe_or_puts_one_in_a_script_style_or_url_pos
         "enrol.html",
         "fleet.html",
         "hosts.html",
+        "join.html",
         "machine.html",
         "new.html",
         "operation.html",

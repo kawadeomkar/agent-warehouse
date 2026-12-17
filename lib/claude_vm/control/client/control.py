@@ -1,11 +1,14 @@
 """control's later words at a controller's client (§16.11): unlock hands the passphrase, read hidden, to the key
-holder through the bridge's input channel; --update and --reboot ask the service for the updater's two requests; and
---add-device asks for a single-use link, then makes and enrols an agent's or an editor's key here. Each of the three
-waits for a person's approval, read until it is given, then asked again by its request_id, or until it expires."""
+holder through the bridge's input channel; --update and --reboot ask the service for the updater's two requests;
+--add-device asks for a single-use link, then makes and enrols an agent's or an editor's key here; each of the three
+waits for a person's approval, read until it is given, then asked again by its request_id, or until it expires; and
+--join, on a new computer, spends a computer's link over the controller's page to make this computer's client folder."""
 
 from __future__ import annotations
 
 import contextlib
+import functools
+import json
 import os
 import re
 import secrets
@@ -16,6 +19,7 @@ from pathlib import Path
 from typing import IO, Final
 
 from claude_vm.control.client import state, transport
+from claude_vm.schema import printer
 from claude_vm.schema.words import EXITS
 
 WORD: Final = "word"
@@ -23,6 +27,7 @@ ADD_DEVICE: Final = "add_device"
 UPDATE: Final = "update"
 REBOOT: Final = "reboot"
 FIELDS: Final = (WORD, ADD_DEVICE, UPDATE, REBOOT)
+JOIN: Final = "join"
 UNLOCK: Final = "unlock"
 SLOT: Final = "passphrase"
 INPUT: Final = "input"
@@ -39,12 +44,16 @@ BY_UPDATER: Final = "controller.refused"
 UNANSWERED: Final = "controller.unanswered"
 UNLOADED: Final = "unlock.unloaded"
 NAME: Final = re.compile(r"[a-z0-9]{1,40}")
+LINK: Final = re.compile(r"https://([a-z0-9][a-z0-9.-]{0,252})/join/([0-9a-f]{32})/#([A-Za-z0-9_-]{22})")
+HOST_KEY: Final = re.compile(r"ssh-ed25519 [A-Za-z0-9+/]{68}")
+JOINED_KINDS: Final = frozenset({"phone", "computer"})
 METHODS: Final = {UPDATE: "controller.update", REBOOT: "controller.reboot", ADD_DEVICE: "device.add"}
 ENROL: Final = "device.enrol"
 KEYED: Final = frozenset({"agent", "editor"})
 POLL: Final = 3.0
 RECONNECT: Final = 300.0
 PROMPT: Final = "The controller's passphrase: "
+LINK_PROMPT: Final = "The one-time link: "
 NO_TERMINAL: Final = "error: unlock reads the passphrase at a terminal, and standard input is none: nothing was sent"
 EMPTY: Final = "error: no passphrase was typed: nothing was sent"
 NOT_TEXT: Final = "error: what was typed is not UTF-8 text: nothing was sent"
@@ -96,11 +105,52 @@ WHERE: Final = {
         "Use this link once, within ten minutes, in this computer's browser (its tailnet node), whose page shows the"
         " code {code}; the passkey it makes, here or on a phone through the browser, approves for {device}: {link}"
     ),
+    "phone": (
+        "Open this link once, within ten minutes, in the new phone's browser, on its tailnet: it adds the phone as the"
+        " device {device}, and the page it opens shows the code {code}: {link}"
+    ),
     "computer": (
-        "Paste this token once, within ten minutes, on the controller's page, /control, in this computer's own browser,"
-        " beside the SSH public key of the computer to enrol as the device {device}: {token}"
+        "On the new computer, with this fleet's folder copied to it, run {join} once, within ten minutes, and give it"
+        " this link: it adds that computer as the device {device}, and its browser shows the code {code}: {link}"
     ),
 }
+JOIN_HELD: Final = (
+    "error: this computer has a client folder for a controller already, {folder}: nothing was asked; remove it only"
+    " where its device is revoked"
+)
+JOIN_UNTYPED: Final = (
+    "error: --join reads the one-time link at a terminal, and standard input is none: nothing was sent"
+)
+JOIN_NOT_LINK: Final = (
+    "error: that is not a computer's one-time link, https://<the controller>/join/<32 hex digits>/#<its token>:"
+    " nothing was sent"
+)
+JOIN_REFUSED: Final = "error: the controller {host} refused the link: {message}"
+JOIN_UNADMITTED: Final = (
+    "error: the controller {host}'s page did not admit this computer ({status}): the link is used, expired or never"
+    " made, or this computer is not on the tailnet as a person's node"
+)
+JOIN_UNREACHED: Final = "error: the controller {host}'s page could not be reached: {why}. Nothing was spent"
+JOIN_UNKNOWN: Final = (
+    "error: the link was sent to the controller {host} and no answer came back ({why}): whether this computer joined is"
+    " not known here; where its devices list it, revoke it and ask for a new link"
+)
+JOIN_OUT: Final = (
+    "error: the controller {host} answered the link out of form ({why}): nothing was written here; revoke the device"
+    " it may have added and ask for a new link"
+)
+JOIN_UNWRITABLE: Final = (
+    "error: {path} could not be written here ({why}): the controller {host} added this computer as {device}; revoke"
+    " it on the page and ask for a new link"
+)
+JOINED: Final = (
+    "This computer is the device {device} of the controller {controller}; its client folder is {folder}. Open this"
+    " link once, within ten minutes, in this computer's browser to make its passkey; the page shows the code {code}:"
+    " {link}"
+)
+JOINED_UNWRITTEN: Final = (
+    "The controller wrote no key file for {device} yet: its next rewrite does, and aw reaches it then."
+)
 ADDED: Final = "The {kind} device {device} is enrolled; its key is {path}."
 UNWRITTEN_SAID: Final = "error: the {kind} device {device} is enrolled, but the controller wrote no key file ({said})"
 NOT_TOLD: Final = "The controller's key holder learns of {device} at its next connection."
@@ -178,6 +228,8 @@ def asked(
         params["version"] = values[word]
     elif word == ADD_DEVICE:
         params["kind"] = values[word]
+        if values[word] == "computer":
+            params["name"] = f"computer{secrets.token_hex(4)}"
     acting = _Acting(controller, control_dir, connect or transport.connect, sleep, clock, err)
     try:
         answer = acted(acting, METHODS[word], params)
@@ -191,7 +243,7 @@ def asked(
     if word == REBOOT:
         print(SAID.format(said=_field(answer, "said"), **named), file=out)
         return EXITS["done"]
-    return _added(acting, str(values[word]), answer, out, err)
+    return _added(acting, str(values[word]), answer, out, err, params.get("name"))
 
 
 class Ended(Exception):
@@ -442,19 +494,21 @@ def _updated(acting: _Acting, version: str, answer: object, out: IO[str], err: I
     return EXITS["done"]
 
 
-def _added(acting: _Acting, asked: str, answer: object, out: IO[str], err: IO[str]) -> int:
+def _added(acting: _Acting, asked: str, answer: object, out: IO[str], err: IO[str], name: object = None) -> int:
     """A device's link said, or, for an agent or an editor, its key made and written here, then enrolled by the link:
     an agent's in a state folder of its own, an editor's as the client's editor_key; what this run made removed where
     the controller refuses it, kept and said where its answer is lost."""
     named = {"controller": acting.controller.controller}
     kind, device, link, token, code = (_field(answer, name) for name in ("kind", "device", "link", "token", "code"))
-    why = _out_of_form(asked, kind, device)
+    why = _out_of_form(asked, kind, device, name)
     if why:
         acting.close()
         print(OUT_OF_FORM.format(act=METHODS[ADD_DEVICE], why=why, **named), file=err)
         return EXITS["failed"]
     if kind not in KEYED:
-        print(WHERE.get(kind, "").format(device=device, code=code, link=link, token=token), file=out)
+        joining = printer.line("control", {JOIN: True}, refused=False)
+        filled = {"device": device, "code": code, "link": link, "join": joining}
+        print(printer.said(WHERE.get(kind, ""), filled), file=out)
         acting.close()
         return EXITS["done"]
     private, public = _made(device)
@@ -501,12 +555,135 @@ def _added(acting: _Acting, asked: str, answer: object, out: IO[str], err: IO[st
     return EXITS["done"]
 
 
-def _out_of_form(asked: str, kind: str, device: str) -> str:
+def _out_of_form(asked: str, kind: str, device: str, name: object = None) -> str:
     if kind != asked:
         return f"the kind {kind!r}, where {asked!r} was asked"
-    if not NAME.fullmatch(device) or (kind in KEYED and not device.startswith(kind)):
+    named = device == name if name is not None else kind not in (*KEYED, "phone") or device.startswith(kind)
+    if not NAME.fullmatch(device) or not named:
         return f"the device {device!r}"
     return ""
+
+
+Post = Callable[[str, str, Mapping[str, object]], tuple[int, object]]
+
+
+def joined(
+    where: Path,
+    controller: str,
+    *,
+    read: Read | None = None,
+    post: Post | None = None,
+    out: IO[str] | None = None,
+    err: IO[str] | None = None,
+) -> int:
+    """--join on a new computer whose fleet's record names controller: the one-time link read at the terminal, a key
+    made here and sent with it to the page's /join/<handle>/open, then the client folder where written whole from the
+    answer (the controller's address the link's host, its host key the answer's), and the passkey's link said."""
+    out, err = out or sys.stdout, err or sys.stderr
+    if _taken(where):
+        print(JOIN_HELD.format(folder=where), file=err)
+        return EXITS["refused"]
+    try:
+        given = (read or functools.partial(_hidden, LINK_PROMPT))()
+    except (UnicodeDecodeError, KeyboardInterrupt):
+        print(UNASKED, file=err)
+        return EXITS["cancelled"]
+    if given is None:
+        print(JOIN_UNTYPED, file=err)
+        return EXITS["refused"]
+    parts = LINK.fullmatch(given.strip())
+    if parts is None:
+        print(JOIN_NOT_LINK, file=err)
+        return EXITS["refused"]
+    host, handle, token = parts.groups()
+    private, public = _made("")
+    try:
+        status, said = (post or _posted)(host, f"/join/{handle}/open", {"link": token, "key": public})
+    except _Unsent as unsent:
+        print(JOIN_UNREACHED.format(host=host, why=unsent), file=err)
+        return EXITS["failed"]
+    except _Unanswered as unanswered:
+        print(JOIN_UNKNOWN.format(host=host, why=unanswered), file=err)
+        return EXITS["failed"]
+    if status != 200:
+        print(JOIN_UNADMITTED.format(host=host, status=status), file=err)
+        return EXITS["refused"]
+    error = said.get("error") if isinstance(said, dict) else None
+    if isinstance(error, dict):
+        print(JOIN_REFUSED.format(host=host, message=error.get("message")), file=err)
+        return EXITS["refused"]
+    result = said.get("result") if isinstance(said, dict) else None
+    device, line, link, code = (_field(result, name) for name in ("device", "host_key", "link", "code"))
+    why = _joined_out_of_form(result, host, device, line, link)
+    if why:
+        print(JOIN_OUT.format(host=host, why=why), file=err)
+        return EXITS["failed"]
+    record = {"format": state.FORMAT, "controller": controller, "address": host, "device": device}
+    made: list[Path] = []
+    try:
+        os.makedirs(where.parent, mode=0o700, exist_ok=True)
+        os.mkdir(where, 0o700)
+        made.append(where)
+        for name, data in (
+            (state.FILE, json.dumps(record).encode()),
+            (state.KEY, private),
+            (state.KNOWN_HOSTS, f"{controller} {line}\n".encode()),
+        ):
+            _write(where / name, data)
+            made.append(where / name)
+    except OSError as failed:
+        _removed(made)
+        path = failed.filename or where
+        print(JOIN_UNWRITABLE.format(path=path, why=failed.strerror or failed, host=host, device=device), file=err)
+        return EXITS["failed"]
+    print(JOINED.format(device=device, controller=controller, folder=where, code=code, link=link), file=out)
+    if isinstance(result, dict) and result.get("written") is False:
+        print(JOINED_UNWRITTEN.format(device=device), file=out)
+    return EXITS["done"]
+
+
+def _joined_out_of_form(result: object, host: str, device: str, line: str, link: str) -> str:
+    if not isinstance(result, dict) or result.get("kind") != "computer":
+        return "not a computer's enrolment"
+    if not NAME.fullmatch(device):
+        return f"the device {device!r}"
+    if not HOST_KEY.fullmatch(line):
+        return "its host key"
+    if re.fullmatch(rf"https://{re.escape(host)}/enrol#[A-Za-z0-9_-]{{22}}", link) is None:
+        return "its passkey's link"
+    return ""
+
+
+class _Unsent(Exception):
+    """The link could not be sent: nothing was spent."""
+
+
+class _Unanswered(Exception):
+    """The link was sent and no answer came: what the controller did is not known."""
+
+
+def _posted(host: str, path: str, body: Mapping[str, object]) -> tuple[int, object]:
+    """body posted as JSON to the page of host at path as its own module posts, verified by the vendors' context: the
+    status and the JSON answered, None where it is not JSON; _Unsent or _Unanswered where it failed."""
+    from claude_vm.vendors import transport as https
+    from claude_vm.vendors import trust
+
+    try:
+        client = https.Transport(f"https://{host}", context=trust.context(), user_agent="agent-warehouse")
+    except (ValueError, OSError) as failed:
+        raise _Unsent(str(failed)) from None
+    origin = {"origin": f"https://{host}", "sec-fetch-site": "same-origin"}
+    try:
+        with client:
+            answer = client.request("POST", path, headers=origin, json=dict(body))
+    except https.Unknown as unknown:
+        raise _Unanswered(str(unknown)) from None
+    except https.TransportError as failed:
+        raise _Unsent(str(failed)) from None
+    try:
+        return answer.status, json.loads(answer.body)
+    except ValueError:
+        return answer.status, None
 
 
 def _made(device: str) -> tuple[bytes, str]:
@@ -536,8 +713,6 @@ def _write(path: Path, data: bytes) -> None:
 def _agent(controller: state.Controller, folder: Path, device: str, made: list[Path]) -> None:
     """An agent device's state folder, the client's own form: its controller.json and the controller's pinned host
     key, each put in made once made; its key is written next."""
-    import json
-
     os.makedirs(folder.parent, mode=0o700, exist_ok=True)
     os.mkdir(folder, 0o700)
     made.append(folder)

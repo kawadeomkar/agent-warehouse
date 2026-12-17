@@ -1,15 +1,17 @@
 """The ceremonies' screens and requests: /signin, /enrol and /unlock, served from the service's passkeys behind the
-guard, with the page's one stylesheet and one ES module (docs/architecture/engine/11-control.md §16.11)."""
+guard, with the page's one stylesheet and one ES module; and /join/<handle>/, a phone's or a computer's one-time link,
+its page and files under its own path (docs/architecture/engine/11-control.md §16.11)."""
 
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Mapping
 from pathlib import Path
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, Protocol
 
 from claude_vm.control.keys.service import DEVICE_METHODS
 from claude_vm.control.keys.service import UNLOCK as KEY_UNLOCK
-from claude_vm.control.service import api, approvals, passkeys
+from claude_vm.control.names import Role
+from claude_vm.control.service import api, approvals, controller, passkeys
 from claude_vm.control.service.page import guard, session
 
 if TYPE_CHECKING:
@@ -31,6 +33,23 @@ ENROLLING: Final = frozenset({"/enrol", "/enrol/begin", "/enrol/done", "/enrol/e
 
 Caller = Callable[["Request"], Awaitable[api.Caller | None]]
 Posted = Callable[["Request", str], "int | None"]
+Act = Callable[[api.Caller, str, str, str | None], Awaitable[None]]
+
+
+class Joins(Protocol):
+    """A phone's or a computer's one-time link: whether its handle is live and unused, and its one use."""
+
+    async def joining(self, handle: str) -> bool: ...
+
+    async def joined(self, handle: str, token: str, node: str, key: str | None) -> Mapping[str, object]: ...
+
+
+def join_error(code: str) -> dict[str, object]:
+    """The error object of a one-time link's refusal, in the API's shape; internal for a code no table of its holds."""
+    known = controller.JOINS.get(code) or controller.ENROLMENT.get(code)
+    if known is None:
+        return passkeys.error(code)
+    return {"code": known.number, "message": known.message, "data": {"code": code}}
 
 
 def fields(body: bytes, wanted: tuple[str, ...]) -> dict[str, str] | None:
@@ -54,8 +73,9 @@ class Gated:
 
     async def __call__(self, scope: guard.Scope, receive: guard.Receive, send: guard.Send) -> None:
         path = str(scope.get("path", ""))
-        if scope["type"] == "http" and path not in ENROLLING and not path.startswith("/static/"):
-            if await self.held.pending(scope["state"][guard.DEVICE]):
+        device = scope.get("state", {}).get(guard.DEVICE)
+        if scope["type"] == "http" and path not in ENROLLING and not path.startswith("/static/") and device is not None:
+            if await self.held.pending(device):
                 await send(
                     {"type": "http.response.start", "status": 403, "headers": [(b"content-type", b"text/plain")]}
                 )
@@ -65,8 +85,8 @@ class Gated:
 
 
 def routes(page: Page, held: Passkeys, caller_of: Caller, posted: Posted) -> list[Route]:
-    """The routes of held's ceremonies, caller_of reading a request's session and posted checking a POST's origin
-    and type, as the rest of the page does."""
+    """The routes of held's ceremonies and, where page has joins, a one-time link's; caller_of reading a request's
+    session and posted checking a POST's origin and type, as the rest of the page does."""
     from starlette.responses import JSONResponse, PlainTextResponse, RedirectResponse, Response
     from starlette.routing import Route
 
@@ -170,6 +190,34 @@ def routes(page: Page, held: Passkeys, caller_of: Caller, posted: Posted) -> lis
             return body
         return answered({"ended": await held.ended(body["link"], who(request)[1])})
 
+    async def join_page(request: Request) -> Response:
+        templates = request.app.state.templates
+        return templates.TemplateResponse(request, "join.html", {"title": "Add this device", "ceremony": "join"})
+
+    async def join_file(request: Request) -> Response:
+        name = request.url.path.rpartition("/")[2]
+        return Response(files[name], media_type=FILES[name])
+
+    async def join_open(request: Request) -> Response:
+        status = posted(request, JSON)
+        if status is not None:
+            return refused(status)
+        body = await request.body()
+        found = fields(body, ("link", "key")) or fields(body, ("link",))
+        if found is None or page.joins is None:
+            return refused(400)
+        state = request.scope["state"]
+        device, node = state[guard.DEVICE], state[guard.NODE]
+        if device is not None:
+            caller = api.Caller(frozenset(), None, Role.SERVICE, device)
+            await page.act(caller, controller.JOIN, controller.JOIN_DEVICE, f"node:{node}")
+            return JSONResponse({"error": join_error(controller.JOIN_DEVICE)})
+        try:
+            made = await page.joins.joined(request.path_params["handle"], found["link"], node, found.get("key"))
+        except api.Refused as error:
+            return JSONResponse({"error": join_error(error.code)})
+        return answered(made)
+
     async def unlock_page(request: Request) -> Response:
         if await caller_of(request) is None:
             return RedirectResponse("/signin", 303)
@@ -213,4 +261,7 @@ def routes(page: Page, held: Passkeys, caller_of: Caller, posted: Posted) -> lis
         Route("/unlock", unlock_page, methods=["GET"]),
         Route("/unlock/begin", unlock_begin, methods=["POST"]),
         Route("/unlock", unlock, methods=["POST"]),
+        Route("/join/{handle}/", join_page, methods=["GET"]),
+        *(Route(f"/join/{{handle}}/{name}", join_file, methods=["GET"]) for name in FILES),
+        Route("/join/{handle}/open", join_open, methods=["POST"]),
     ]
