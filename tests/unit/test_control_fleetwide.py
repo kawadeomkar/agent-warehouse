@@ -51,7 +51,12 @@ FORWARDED = {"x-forwarded-for": PHONE, "x-forwarded-host": NAME}
 NOT_GENERATED = {
     ("deploy", "detach"),
     ("deploy", "verbosity"),
+    ("destroy", "confirm"),
     ("destroy", "detach"),
+    ("destroy", "host"),
+    ("destroy", "names"),
+    ("destroy", "set"),
+    ("destroy", "take_over"),
     ("destroy", "verbosity"),
     ("login", "detach"),
     ("login", "verbosity"),
@@ -269,7 +274,8 @@ def test_every_field_of_every_verb_is_written_by_hand_generated_or_left_out_with
         assert kind != operations.LEFT_OUT or operations.barred(verb) is not None or (verb, name) in NOT_GENERATED
     persons = {key for key, (kind, _) in found.items() if operations.barred(key[0]) is None}
     assert {key for key in persons if found[key][0] != operations.GENERATED} == NOT_GENERATED
-    assert {said for kind, said in found.values() if kind == operations.HAND} == {fleetwide.SETTINGS}
+    assert {said for kind, said in found.values() if kind == operations.HAND} == {fleetwide.SETTINGS, "/delete"}
+    assert operations.path("destroy") == "/delete" and operations.schema("destroy")["properties"] == {}
     for verb in VERBS:
         made = operations.schema(verb)["properties"]
         assert isinstance(made, Mapping)

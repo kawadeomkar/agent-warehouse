@@ -36,8 +36,11 @@ JSON: Final = "application/json"
 SHOWN_MOST: Final = 1 << 16
 FIELDS_MOST: Final = 64
 METHOD: Final = re.compile(r"[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*")
-SCREENS: Final = {"status": "/", "settings": "/settings", "settings.set": "/settings"}
-WRITTEN: Final = {"settings": {"name": "/settings", "value": "/settings", "reset": "/settings"}}
+SCREENS: Final = {"status": "/", "settings": "/settings", "settings.set": "/settings", "destroy": "/delete"}
+WRITTEN: Final = {
+    "settings": {"name": "/settings", "value": "/settings", "reset": "/settings"},
+    "destroy": {"names": "/delete", "host": "/delete", "confirm": "/delete"},
+}
 EVERY_VERB: Final = {
     "json": "the page draws what the operation answers: JSON is a terminal's way to read it",
     "verbosity": "how much the system layer says is a terminal's: a run's page follows its job's events whole",
@@ -48,6 +51,10 @@ ONE_VERB: Final = {
         "all": "/settings lists every setting the controller keeps",
         "changed": "/settings counts each role's changed settings",
         "host": "the controller keeps the fleet's settings, one value for every host",
+    },
+    "destroy": {
+        "set": "the delete screen gives a run no --set: a destroy that needs one is asked at the computer",
+        "take_over": "the delete screen takes over no other computer's run: that is asked at the computer",
     },
     "logs": {
         "follow": "a run's page follows its job's events",

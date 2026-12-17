@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Final
 
 from claude_vm.control import names
 from claude_vm.control.job import verbs
-from claude_vm.control.service import api, approvals, controller, controls, jobs, passkeys, settings
+from claude_vm.control.service import api, approvals, controller, controls, credentials, jobs, passkeys, settings
 from claude_vm.control.service.page import screens
 from claude_vm.fleet import overrides
 from claude_vm.schema import patterns, printer
@@ -70,6 +70,7 @@ ACTED: Final = {
     settings.SET: "Change the setting {name}?",
     controls.REMOVE: "Remove a passkey?",
     controls.MACHINES: "Set the machines {device} holds?",
+    credentials.REPLACE: "Replace the secret {name}?",
 }
 DIGEST_SHOWN: Final = 16
 
