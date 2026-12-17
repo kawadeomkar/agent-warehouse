@@ -1145,9 +1145,10 @@ async def test_every_ended_create_counts_until_a_later_destroy_of_it_succeeds_wh
 
 @pytest.mark.anyio
 async def test_a_create_whose_record_says_it_started_no_clone_frees_its_names_at_its_end(tmp_path: Path) -> None:
-    """Card L30c: at a create's end its names that its job's exit record says no clone of was started (no clone sent
-    unseen ended, no machine held) are freed, said in the close's audit row; one whose clone was sent, one that holds
-    its VM, and one whose job wrote no word of its clones (the unit's word alone, or no record) still count."""
+    """Card L30c: at a create's end its names its job's exit record says no clone was sent for (none in `cloning` or
+    `sent`, no machine held) are freed, said in the close's audit row, and count again once made again (review 598's
+    L4); one whose clone was sent and failed, one that holds a VM it adopted, and one whose job wrote no word of its
+    clones (the unit's word alone, or no record) still count."""
     fleet = _Fleet(1, frozenset())
     async with _service(tmp_path, cap=fleet.cap()) as service:
         assert service.work is not None
@@ -1163,19 +1164,22 @@ async def test_a_create_whose_record_says_it_started_no_clone_frees_its_names_at
                 await service.work.settle(job)
             return said
 
-        nothing = {"outcome": "failed", "cloning": {}, "making": {"making:0123456789abcdef": "alpha"}, "names": {}}
-        sent = {"outcome": "failed", "cloning": {"beta": {"vmid": 4001}}, "names": {}}
-        said = [await create("a1", "alpha", nothing), await create("a2", "beta", sent)]
-        said.append(await create("a3", "gamma", None))
+        making = {"making:0123456789abcdef": "alpha"}
+        nothing = {"outcome": "failed", "cloning": {}, "sent": [], "making": making, "names": {}}
+        failed = {"outcome": "failed", "cloning": {}, "sent": ["beta"], "names": {}}
+        said = [await create("a1", "alpha", nothing), await create("a2", "alpha", None)]
+        said.append(await create("a3", "beta", failed))
         fleet.most = 9
-        said.append(await create("a4", "gamma", {"outcome": "succeeded", "cloning": {}, "names": {"id-g": "gamma"}}))
-        said.append(await create("a5", "delta", {"outcome": "failed"}))
-        said.append(await create("a6", "eps", None))
+        said.append(await create("a4", "beta", failed))
+        adopted = {"outcome": "succeeded", "cloning": {}, "sent": [], "names": {"id-g": "gamma"}}
+        said.append(await create("a5", "gamma", adopted))
+        said.append(await create("a6", "delta", {"outcome": "failed"}))
+        said.append(await create("a7", "eps", None))
         counted = await _counted(service, fleet)
         freed = await service.rows("SELECT request_id, freed FROM jobs WHERE freed IS NOT NULL")
         told = await service.rows("SELECT detail FROM audit WHERE detail LIKE 'freed%'")
-    assert said == [None, None, jobs.CAP, None, None, None]
-    assert counted == ["beta", "delta", "eps", "gamma"]
+    assert said == [None, None, jobs.CAP, None, None, None, None]
+    assert counted == ["alpha", "beta", "delta", "eps", "gamma"]
     assert freed == [("a1", '["alpha"]')] and told == [("freed: alpha",)]
 
 

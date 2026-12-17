@@ -60,8 +60,8 @@ UNADMITTED_SAID: Final = (
 AGENTS_SAID: Final = "{count} of agents_vm_cap's {most}"
 NO_CAP: Final = "{count}; agents_vm_cap is 0, no cap"
 FREE_NOTE: Final = (
-    "A name counts from an agent's create until a destroy of it succeeds, or the run's own record says it started no"
-    " clone of it. Free one that was never made: it asks your passkey."
+    "A name counts from an agent's create until a destroy of it succeeds, or the run's own record says it sent no"
+    " clone for it. Free one that was never made: it asks your passkey."
 )
 LEFT_SAID: Final = "Parts left out of the key files now: {count}; the service's log says which"
 UNWRITTEN_SAID: Final = "{done}; its key file not yet written"

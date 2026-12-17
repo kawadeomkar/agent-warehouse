@@ -25,6 +25,10 @@ READS = ("status", "settings", "logs", "log", "jobs", "job", "hosts", "approval_
 ASKED = ("deploy", "login", "code", "cancel")
 BY_HAND = ("destroy", "release", "settings")
 FIELDS = ("any_branch", "approve", "attended", "browser", "project_dir", "remove", "show", "vault_key_file", "extra")
+UNENROLLING = (
+    "error: --approve is given to an agent device this command enrols, and --remove and --show enrol none: nothing was"
+    " registered or removed"
+)
 UNCONTROLLED = (
     "error: --approve says what an agent device at a controller's client waits for a person on, and this computer's"
     " fleet names no controller: nothing was registered"
@@ -64,7 +68,10 @@ def mcp(
     device: str = "",
 ) -> int:
     """aw mcp: the exit status; device, the agent device at a controller the server's runs ask as (client/agents.py),
-    which approve is client/agents.py's alone."""
+    which approve is client/agents.py's alone, never beside remove or show."""
+    if approve and (remove or show):
+        print(UNENROLLING, file=sys.stderr)
+        return EXITS["refused"]
     if approve and not device:
         print(UNCONTROLLED, file=sys.stderr)
         return EXITS["refused"]

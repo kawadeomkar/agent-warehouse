@@ -693,8 +693,9 @@ def test_aw_mcp_at_a_client_registers_the_newest_agent_device_the_controller_let
 def test_aw_mcp_s_approve_goes_to_the_device_it_enrols_and_is_refused_for_one_held_or_with_no_controller(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Review 590's M3 (card L30c): aw mcp --approve every_change at a client enrols its device with it; with a device
-    held here that the controller lets in, which it cannot change, it registers nothing; standalone it is refused."""
+    """Review 590's M3 (card L30c): aw mcp --approve every_change at a client enrols its device with it, as it does
+    where the controller shuts out the one held here (review 598's L5); with a device held here that the controller
+    lets in, which it cannot change, it registers nothing; beside --remove or --show (L2), and standalone, refused."""
     from claude_vm.engine import mcp
 
     folder = _folder(tmp_path / state.FOLDER, COMPUTER)
@@ -704,33 +705,47 @@ def test_aw_mcp_s_approve_goes_to_the_device_it_enrols_and_is_refused_for_one_he
 
     def enrol(controller: state.Controller, control_dir: Path, values: Mapping[str, object], **rest: object) -> int:
         asked.append(dict(values))
-        _folder(controller.folder / state.AGENTS / "agent00000001", "agent00000001")
+        made = f"agent0000000{len(asked)}"
+        _folder(controller.folder / state.AGENTS / made, made)
         return EXITS["done"]
 
     class Greeted:
         def close(self) -> None:
             pass
 
+    shut: list[str] = []
+
+    def connect(*_: object) -> Greeted:
+        if shut:
+            raise transport.Lost(shut[0], "revoked")
+        return Greeted()
+
     def register(run: object, values: Mapping[str, object], device: str) -> int:
         registered.append(device)
         return EXITS["done"]
 
-    def ask() -> tuple[int, str]:
+    def ask(**more: object) -> tuple[int, str]:
         err = io.StringIO()
-        given = {"approve": "every_change"}
+        given = {"approve": "every_change", **more}
         status = agents.asked(
-            computer, tmp_path, RUN, given, connect=lambda *_: Greeted(), register=register, out=io.StringIO(), err=err
+            computer, tmp_path, RUN, given, connect=connect, register=register, out=io.StringIO(), err=err
         )
         return status, err.getvalue()
 
     with pytest.MonkeyPatch.context() as patched:
         patched.setattr(control, "asked", enrol)
         first, held = ask(), ask()
-    standalone = mcp.mcp(RUN, approve="every_change")
-    assert first[0] == EXITS["done"] and asked == [{control.ADD_DEVICE: "agent", control.APPROVE: "every_change"}]
+        unenrolling = [ask(remove=True), ask(show=True)]
+        shut.append("it revoked this device")
+        replaced = ask()
+    standalone = [mcp.mcp(RUN, approve="every_change", remove=True), mcp.mcp(RUN, approve="every_change")]
+    assert first[0] == EXITS["done"] and replaced == (EXITS["done"], "")
+    assert asked == [{control.ADD_DEVICE: "agent", control.APPROVE: "every_change"}] * 2
     assert held[0] == EXITS["refused"] and "agent00000001 held here was enrolled" in held[1]
-    assert "without --approve" in held[1] and registered == ["agent00000001"]
-    assert standalone == EXITS["refused"] and capsys.readouterr().err == mcp.UNCONTROLLED + "\n"
+    assert "without --approve" in held[1] and registered == ["agent00000001", "agent00000002"]
+    assert unenrolling == [(EXITS["refused"], mcp.UNENROLLING + "\n")] * 2
+    assert standalone == [EXITS["refused"]] * 2
+    assert capsys.readouterr().err == mcp.UNENROLLING + "\n" + mcp.UNCONTROLLED + "\n"
 
 
 def test_aw_mcp_at_a_client_hands_on_every_field_of_the_mcp_row() -> None:

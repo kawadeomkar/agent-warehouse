@@ -831,12 +831,14 @@ async def _open(*_: object, **__: object) -> AsyncIterator[None]:
 
 class _Recorder:
     """A run's job in this process, as _clone writes it: its ID, each clone recorded (runs/job.py's cloning) and each
-    taken out (uncloned); fails, the error each write raises once, its VMID's ("vmid") or its UPID's ("upid")."""
+    taken out (uncloned) and each name kept as sent; fails, the error each write raises once, its VMID's ("vmid") or
+    its UPID's ("upid")."""
 
     def __init__(self, job_id: str, **fails: Exception) -> None:
         self.id = job_id
         self.entries: list[tuple[str, int, str, str]] = []
         self.removed: list[tuple[str, int]] = []
+        self.sent: list[str] = []
         self.fails = fails
 
     def cloning(self, name: str, *, vmid: int, node: str, source: int, upid: str = "") -> None:
@@ -845,8 +847,9 @@ class _Recorder:
             raise failure
         self.entries.append((name, vmid, node, upid))
 
-    def uncloned(self, name: str, vmid: int) -> None:
+    def uncloned(self, name: str, vmid: int, *, sent: bool = False) -> None:
         self.removed.append((name, vmid))
+        self.sent += [name] if sent else []
 
 
 @pytest.mark.parametrize("fixture", ["made", "pooled"])
@@ -1465,6 +1468,7 @@ def test_a_clone_whose_upid_cannot_be_recorded_is_followed_and_recorded_on_the_v
     with _in_process(recorded) as (making, emitted):
         asyncio.run(making._clone())
     assert recorded.entries == [("delta", FIRST, "pve", "")] and recorded.removed == [("delta", FIRST)]
+    assert recorded.sent == ["delta"]
     found = made.record(FIRST)
     assert (found.stage, found.uuid) == ("unfinished", stand_in.uuid)
     reports = [args[2] for args in emitted if args[0] == "report"]
@@ -1474,12 +1478,15 @@ def test_a_clone_whose_upid_cannot_be_recorded_is_followed_and_recorded_on_the_v
 
 @pytest.mark.parametrize("ends", ["well", "failed"])
 def test_a_clone_whose_end_the_run_saw_is_taken_out_of_its_job_record(made, ends) -> None:
-    # Review 185's finding 1: only a clone whose end no run saw is left in a record, to be read past its deadline.
+    """Review 185's finding 1: only a clone whose end no run saw is left in a record, to be read past its deadline.
+    Review 598's H1 (P2): its name is kept as one a clone was sent for (`sent`), whatever its end, which a controller's
+    job record of the run counts on the agents' cap (test_control_verbs.py)."""
     stand_in = made.stand_in("one", FIRST)
     if ends == "failed":
         _pve(made.base, "PUT", "fake/task-fail", error="clone failed: the storage is full", type="qmclone")
     _ok(made.deploy("delta"), EXITS["failed"] if ends == "failed" else 0)
-    assert _last_job()["cloning"] == {}
+    record = _last_job()
+    assert (record["cloning"], record["sent"]) == ({}, ["delta"])
     if ends == "well":
         assert made.record(FIRST).uuid == stand_in.uuid
 

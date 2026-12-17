@@ -71,6 +71,7 @@ _MADE: Final = (
     "WHERE devices.kind = ? AND jobs.creates IS NOT NULL ORDER BY jobs.rowid"
 )
 CLONING: Final = "cloning"
+SENT: Final = "sent"
 FREE: Final = "agents.free"
 UNCOUNTED: Final = "agents.uncounted"
 RUNNING: Final = "agents.running"
@@ -602,22 +603,19 @@ def _record(folder: Path) -> Mapping[str, object] | None:
     return record if isinstance(record, dict) else None
 
 
-def _exit(folder: Path) -> str | None:
-    return _outcome(_record(folder))
-
-
 def _outcome(record: Mapping[str, object] | None) -> str | None:
     outcome = None if record is None else record.get("outcome")
     return outcome if isinstance(outcome, str) and outcome in runs.OUTCOMES else None
 
 
 def cloned(record: Mapping[str, object] | None) -> frozenset[str] | None:
-    """The names a job's exit record says a clone of was started or a machine is held by: each its end found sent and
-    unseen ended (cloning) and each it names a machine by (names); None where the job wrote no word of its clones."""
-    sent, held = (None, None) if record is None else (record.get(CLONING), record.get("names"))
-    if not isinstance(sent, dict) or not isinstance(held, dict):
+    """The names a job's exit record says a clone was sent for or a machine is held by: each of a clone no run saw end
+    (cloning), each of a clone sent whatever its end (sent) and each it names a machine by (names); None where the job
+    wrote no word of its clones."""
+    unseen, sent, held = (None, None, None) if record is None else (record.get(k) for k in (CLONING, SENT, "names"))
+    if not isinstance(unseen, dict) or not isinstance(sent, list) or not isinstance(held, dict):
         return None
-    return frozenset({*map(str, sent), *map(str, held.values())})
+    return frozenset({*map(str, unseen), *map(str, sent), *map(str, held.values())})
 
 
 def _tail(folder: Path, start: int, most: int) -> bytes:

@@ -714,13 +714,13 @@ async def test_a_job_s_folder_is_its_group_s_whatever_the_umask_and_nothing_in_i
     sizes: list[str | None] = []
     for size in (jobs.RECORD_MOST, jobs.RECORD_MOST + 1):
         (padded / runs.RECORD).write_text(json.dumps({"outcome": "succeeded"}).ljust(size))
-        sizes.append(jobs._exit(padded))
+        sizes.append(jobs._outcome(jobs._record(padded)))
     with tempfile.TemporaryDirectory(prefix="jobs-", dir="/tmp") as where:
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as bound:
             bound.bind(str(Path(where) / runs.RECORD))
-            unopened = jobs._exit(Path(where))
-    assert jobs._exit(elsewhere) == "succeeded"
-    assert [jobs._exit(where) for where in (linked, piped, swapped, shut)] + [unopened] == [None] * 5
+            unopened = jobs._outcome(jobs._record(Path(where)))
+    assert jobs._outcome(jobs._record(elsewhere)) == "succeeded"
+    assert [jobs._outcome(jobs._record(where)) for where in (linked, piped, swapped, shut)] + [unopened] == [None] * 5
     assert [jobs._tail(where, 0, 100) for where in (linked, piped, swapped)] == [b""] * 3
     assert sizes == ["succeeded", None]
     assert json.loads(outside.read_text()) == {"seq": 1, "outcome": "succeeded"}

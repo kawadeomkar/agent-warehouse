@@ -25,7 +25,7 @@ from typing import IO, TYPE_CHECKING, Final, Protocol
 
 from claude_vm.control import names
 from claude_vm.control.job import apikey, github, github_app, github_manifest, images, signin, status_read, units, verbs
-from claude_vm.control.service.jobs import AGENT, CLONING, EVENTS, INPUTS, RECORD_MOST
+from claude_vm.control.service.jobs import AGENT, CLONING, EVENTS, INPUTS, RECORD_MOST, SENT
 from claude_vm.runs import children
 from claude_vm.runs import job as runs
 from claude_vm.schema import patterns
@@ -626,10 +626,13 @@ class Job:
 
 
 def _runs_named(records: Iterable[Mapping[str, object]]) -> dict[str, object]:
-    """The machines the base runs' records name, as the base's record names them, and each clone they sent that no
-    run saw end (cloning), by its name (§16.11)."""
-    named: dict[str, object] = {"machines": [], "making": {}, "names": {}, CLONING: {}}
+    """The machines the base runs' records name, as the base's record names them, each clone they sent that no run saw
+    end (cloning), by its name, and each name they sent a clone for (sent); neither of the last two where a record
+    lacks either (§16.11)."""
+    named: dict[str, object] = {"machines": [], "making": {}, "names": {}, CLONING: {}, SENT: []}
+    whole = True
     for record in records:
+        whole = whole and isinstance(record.get(CLONING), dict) and isinstance(record.get(SENT), list)
         for field, kept in named.items():
             found = record.get(field)
             if isinstance(kept, list) and isinstance(found, list):
@@ -638,7 +641,7 @@ def _runs_named(records: Iterable[Mapping[str, object]]) -> dict[str, object]:
                 kept.update((str(key), value) for key, value in found.items())
             elif isinstance(kept, dict) and isinstance(found, dict):
                 kept.update((key, value) for key, value in found.items() if isinstance(value, str))
-    return named
+    return named if whole else {field: kept for field, kept in named.items() if field not in (CLONING, SENT)}
 
 
 def take(environ: Mapping[str, str], pid: int, first: int = FIRST) -> socket.socket:
