@@ -207,7 +207,18 @@ async def _shown(tmp_path: Path, names: Sequence[str] | None = None) -> AsyncIte
         )
         admitted = admission.Admission(served, opened, {}, rewrite, clock=lambda: NOW)
         keys = Keys()
-        page = page_app.Page(NAME, served, admitted, Any, keys, act, whois, held=held)  # type: ignore[arg-type]
+        ready = credentials.ready(listing)
+        page = page_app.Page(
+            NAME,
+            served,
+            admitted,
+            Any,  # type: ignore[arg-type]
+            keys,
+            act,
+            whois,
+            held=held,
+            ready=ready,
+        )
         token = await session.opened(opened, "phone1", "nPHONE1", clock=lambda: NOW)
         assert token is not None
         transport = httpx2.ASGITransport(app=page_app.application(page))
@@ -429,7 +440,7 @@ async def test_a_credential_is_said_set_or_not_never_its_value_and_a_new_one_goe
 ) -> None:
     """A secret is replaced only behind a passkey's approval of its entry: the value is sent once it is approved, at
     the repeat that spends it, and kept in no table of the service's (review 576's H1); one of another kind than its
-    entry's is said not taken before the approval is spent (card L21j)."""
+    entry's is said not taken before the approval is spent, and one with no approved approval makes none (L21j)."""
     async with _shown(tmp_path, ["github_token", "token@pve"]) as shown:
         page = await shown.get("/credentials")
         text = _words(page.text)
@@ -442,19 +453,23 @@ async def test_a_credential_is_said_set_or_not_never_its_value_and_a_new_one_goe
         assert asked.status_code == 202 and approvals._ID.fullmatch(approval := asked.json()["approval"])
         given = {**ask, "value": TOKEN_VALUE, "do": "set"}
         assert (await shown.post("/credentials", {**ask, "value": TOKEN_VALUE})).status_code == 400
+        unasked = await shown.post("/credentials", {**given, "request_id": "8" * 32}, SCRIPTED)
+        made = await shown.opened.read(lambda connection: connection.execute("SELECT id FROM approvals").fetchall())
         early = await shown.post("/credentials", given, SCRIPTED)
-        assert early.status_code == 409 and shown.keys.put_ == [] and TOKEN_VALUE not in early.text
+        refusal = {"said": fleetwide.UNAPPROVED.format(said=fleetwide.UNASKED)}
+        assert unasked.status_code == early.status_code == 409 and unasked.json() == early.json() == refusal
+        assert made == [(approval,)] and shown.keys.put_ == [] and TOKEN_VALUE not in early.text
         await shown.approve(approval)
         replaced = await shown.post("/credentials", given, SCRIPTED)
         assert replaced.json() == {"said": fleetwide.TAKEN.format(name="github_token"), "kept": "github_token"}
         assert shown.keys.put_ == [("github_token", TOKEN_VALUE)]
         spent = await shown.post("/credentials", given, SCRIPTED)
-        assert spent.status_code == 422 and len(shown.keys.put_) == 1
+        assert spent.status_code == 409 and len(shown.keys.put_) == 1
         other = {**ask, "request_id": "4" * 32}
         await shown.approve((await shown.post("/credentials", other, SCRIPTED)).json()["approval"])
         other_set = {**other, "name": "tailscale_auth_key", "value": TOKEN_VALUE, "do": "set"}
         elsewhere = await shown.post("/credentials", other_set)
-        assert elsewhere.status_code == 422 and len(shown.keys.put_) == 1
+        assert elsewhere.status_code == 409 and len(shown.keys.put_) == 1
         assert [said[1:] for said in shown.acts] == [(PUT, ADMITTED, "github_token")]
         assert TOKEN_VALUE not in await shown.dumped() and "github_token" in await shown.dumped()
         assert all(TOKEN_VALUE not in repr(said) for said in shown.acts)

@@ -9,6 +9,7 @@ spent approval. Every other form is refused with what it is at a controller, not
 from __future__ import annotations
 
 import asyncio
+import functools
 import hashlib
 import io
 import json
@@ -115,7 +116,8 @@ async def test_a_computer_s_put_is_refused_until_a_passkey_s_approval_of_its_ent
     """Card L21j, the bridge's road whole: a computer's secret.replace asks the approval of its entry; the key holder
     refuses the bridge's put (secret.unapproved) until a passkey approved it and its repeat spent it, which tells the
     key holder through the service's Holder, and then takes it once; the page's spend tells it nothing; the approval
-    and each spend's audit row name the entry, never a value; a spend the key holder was not told of is untold."""
+    and each spend's audit row name the entry, never a value; a spend the key holder was not told of is untold; under
+    approvals_cli typed, the typed computer's own replace is approved at its terminal and told as after a passkey."""
     asking = api.Caller(frozenset({credentials.REPLACE}), 1000, Role.BRIDGE, "laptop1")
     paged = api.Caller(frozenset({credentials.REPLACE}), None, Role.SERVICE, "laptop1")
     bridge = key_holder.Peer(1000, Role.BRIDGE, device="laptop1")
@@ -165,6 +167,10 @@ async def test_a_computer_s_put_is_refused_until_a_passkey_s_approval_of_its_ent
                     puts += [await put(), await put()]
                     await approve(await asked("2" * 32, paged))
                     by_page = await asked("2" * 32, paged)
+                    await opened.write(functools.partial(_typed, "typed:laptop1"))
+                    typed = await asked("5" * 32)
+                    puts.append(await put())
+                    await opened.write(functools.partial(_typed, None))
                 finally:
                     server.close()
                     server.abort_clients()
@@ -180,14 +186,22 @@ async def test_a_computer_s_put_is_refused_until_a_passkey_s_approval_of_its_ent
             named = await opened.read(lambda connected: connected.execute(query, (credentials.REPLACE,)).fetchall())
             await trail.aclose()
     assert _code(first) == approvals.REQUIRED
-    assert puts == ["secret.unapproved", "secret.unapproved", {"version": 1}, "secret.unapproved"]
+    assert puts == ["secret.unapproved", "secret.unapproved", {"version": 1}, "secret.unapproved", {"version": 2}]
     approval = json.loads(json.dumps(first))["error"]["data"]["approval"]
     assert spent == {"result": {"approval": approval, "name": "github_token"}}
     assert json.loads(json.dumps(by_page))["result"]["name"] == "github_token" and told_nothing == {}
     assert _code(untold) == credentials.UNTOLD
-    assert [json.loads(row[0])["arguments"] for row in kept] == [{"name": "github_token"}] * 3
-    assert [row for row in named if row[1] == "admitted"] == [("github_token", "admitted")] * 3
+    assert [json.loads(row[0])["arguments"] for row in kept] == [{"name": "github_token"}] * 4
+    assert [row for row in named if row[1] == "admitted"] == [("github_token", "admitted")] * 4
+    assert json.loads(json.dumps(typed))["result"]["name"] == "github_token"
     assert VALUE not in repr(kept) + repr(rows) + json.dumps([first, spent, by_page, untold])
+
+
+def _typed(value: str | None, connection: sqlite3.Connection) -> None:
+    connection.execute("DELETE FROM settings WHERE name = ?", (approvals.CLI,))
+    if value is not None:
+        query = "INSERT INTO settings (name, value, changed_at) VALUES (?, ?, 0)"
+        connection.execute(query, (approvals.CLI, json.dumps(value)))
 
 
 # ---------------------------------------------------------------- the client ----
