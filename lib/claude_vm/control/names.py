@@ -170,6 +170,7 @@ CURRENT_NAME: Final = "current"
 BRIDGE_COMMAND_NAME: Final = "bridge"
 SIGNERS_NAME: Final = "release_signers"
 INPUTS_NAME: Final = "install.json"
+HANDED_NAME: Final = "handed.json"
 AUTHORIZED_KEYS_NAME: Final = "authorized_keys"
 JUMP_AUTHORIZED_KEYS_NAME: Final = "jump_authorized_keys"
 DROP_IN_NAME: Final = f"50-{DIRECTORY}.conf"
@@ -182,6 +183,7 @@ CURRENT: Final = f"{INSTALL}/{CURRENT_NAME}"
 BRIDGE_COMMAND: Final = f"{PROGRAMS}/{BRIDGE_COMMAND_NAME}"
 SIGNERS: Final = f"{CONFIG}/{SIGNERS_NAME}"
 INPUTS: Final = f"{CONFIG}/{INPUTS_NAME}"
+HANDED: Final = f"{CONFIG}/{HANDED_NAME}"
 AUTHORIZED_KEYS: Final = f"{CONFIG}/{AUTHORIZED_KEYS_NAME}"
 JUMP_AUTHORIZED_KEYS: Final = f"{CONFIG}/{JUMP_AUTHORIZED_KEYS_NAME}"
 SSHD_DROP_IN: Final = f"/etc/ssh/sshd_config.d/{DROP_IN_NAME}"
@@ -198,6 +200,7 @@ FILES: Final = (
     BRIDGE_COMMAND,
     SIGNERS,
     INPUTS,
+    HANDED,
     AUTHORIZED_KEYS,
     JUMP_AUTHORIZED_KEYS,
     SSHD_DROP_IN,

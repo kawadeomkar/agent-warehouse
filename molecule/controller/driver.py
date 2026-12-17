@@ -833,8 +833,8 @@ def updates(container: str, failed: list[str]) -> dict[str, object]:
     by the updater's switch, a job the service starts the moment the link moves refused as a busy controller, the
     second by its stopped road (a mark an update cut short left), from the release the first fetched: after each, every
     unit that runs from a release runs from the newest, the job socket listens again, and the second prune takes the
-    first alone. L17b: a third, whose install adds a file, refused naming control, nothing marked, switched or written,
-    and the release it fetched removed."""
+    first alone. L17b: a third, whose install adds a file, refused, the running release named, nothing marked,
+    switched or written, and the release it fetched removed."""
     sh(container, f"[ -e {SIGNING} ] || ssh-keygen -q -t ed25519 -N '' -C scenario -f {SIGNING}")
     public = " ".join(docker(container, "cat", f"{SIGNING}.pub").split()[:2])
     allowed = f'{PRINCIPAL} namespaces="git" {public}\n'.encode()
@@ -872,8 +872,8 @@ def updates(container: str, failed: list[str]) -> dict[str, object]:
     _tagged(container, REFUSED, public, ADDED)
     said[REFUSED] = _ask(container, names.UPDATER_SOCKET, {"request": "update", "version": REFUSED}, names.SERVICE)
     told = (
-        f"{REFUSED}'s install differs from {before}'s in files, which an update does not apply: nothing is changed; "
-        f"install {REFUSED} with aw control."
+        f"{REFUSED}'s install differs from {before}'s in files, which an update does not apply: nothing is changed, "
+        f"and {before} runs on."
     )
     if said[REFUSED] != {"ok": False, "said": told}:
         failed.append(f"the update to {REFUSED}, whose install adds a file: {said[REFUSED]}")

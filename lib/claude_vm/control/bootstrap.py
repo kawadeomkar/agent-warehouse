@@ -25,6 +25,7 @@ from .client import state
 if TYPE_CHECKING:
     import threading
 
+    from ..engine import routes
     from ..pve.access import Administrator
     from ..runs.attached import Context
 
@@ -87,9 +88,16 @@ UNRELEASED: Final = (
     "error: {folder} is no installed release (its record and signers file): control installs on the control VM"
     " the release this program runs, so install one first with {install}; nothing was made"
 )
-INSTALL_REFUSED: Final = (
+INSTALL_REFUSED: Final = "error: the control VM's updater did not install the release: {said} What was made stays"
+INSTALL_BUSY: Final = (
     "error: the control VM's updater did not install the release: {said} What was made stays, and control run again"
     " goes on"
+)
+UNREACHED: Final = "error: {why}: what was made stays"
+UNCLONED: Final = (
+    "error: {folder} is a release of {repository}, which the control VM cannot clone with no key of its own: control"
+    " installs there the release this program runs, so install it from the repository's https:// address with"
+    " {install}; nothing was made"
 )
 INSTALL_LOST: Final = (
     "error: the control VM's install of the release did not answer ({why}): what was made stays, and control run again"
@@ -594,6 +602,9 @@ def released(root: Path) -> tuple[str, str, str]:
         record = None
     if record is None or not signers.strip():
         raise Refused(printer.said(UNRELEASED, {"folder": root, "install": Line("install", {})}))
+    if not record["repository"].startswith("https://"):
+        filled = {"folder": root, "repository": record["repository"], "install": Line("install", {})}
+        raise Refused(printer.said(UNCLONED, filled))
     return record["version"], record["repository"], signers
 
 
@@ -613,12 +624,14 @@ def payload(plan: Plan, root: Path) -> bytes:
     return json.dumps({"files": files, "request": request}).encode()
 
 
-def argv(folder: Path, ip: str) -> list[str]:
-    """The ssh to the bootstrap account at ip that runs STUB as root: no configuration read, the bootstrap key alone,
-    the host key pinned in folder's known_hosts by ip, nothing forwarded and no master."""
+def argv(folder: Path, ip: str, way: routes.Way | None = None) -> list[str]:
+    """The ssh to the bootstrap account at ip that runs STUB as root: the bootstrap key alone, the host key pinned in
+    folder's known_hosts by ip, nothing forwarded and no master, then way's words (routes.way); no configuration read
+    but where way is a jump of the person's own, which theirs resolves."""
     import shlex
 
     from ..checks import vm_ssh_word
+    from ..engine import routes
 
     pairs = {
         "BatchMode": "yes",
@@ -643,7 +656,9 @@ def argv(folder: Path, ip: str) -> list[str]:
         "ControlPath": "none",
     }
     options = [word for name, value in pairs.items() for word in ("-o", f"{name}={value}")]
-    return [SSH, "-F", "none", "-T", *options, f"{names.BOOTSTRAP}@{ip}", shlex.join([*SUDO, STUB])]
+    taken = way or routes.Way(())
+    unread = [] if taken.own else ["-F", "none"]
+    return [SSH, *unread, "-T", *options, *taken.words, f"{names.BOOTSTRAP}@{ip}", shlex.join([*SUDO, STUB])]
 
 
 def answered(out: bytes) -> dict[str, Any] | None:
@@ -658,10 +673,17 @@ def answered(out: bytes) -> dict[str, Any] | None:
     return found
 
 
-async def installed(job: Any, folder: Path, plan: Plan, root: Path | None = None, most: float = INSTALL_MOST) -> str:
+async def installed(
+    job: Any,
+    folder: Path,
+    plan: Plan,
+    way: routes.Way | None = None,
+    root: Path | None = None,
+    most: float = INSTALL_MOST,
+) -> str:
     """Step 4 (§16.11): root's release, PROGRAM_ROOT's by default, installed on the control VM by its updater's FIRST,
-    over the bootstrap account's SSH: what it said; Refused, saying what was made stays, where it refused or did not
-    answer in most."""
+    over the bootstrap account's SSH by way: what it said; Refused, saying what was made stays, where it refused or did
+    not answer in most."""
     import asyncio
 
     from ..runs import children
@@ -671,7 +693,7 @@ async def installed(job: Any, folder: Path, plan: Plan, root: Path | None = None
     pipe = asyncio.subprocess.PIPE
     try:
         process = await children.start(
-            job, argv(folder, plan.ip), children.GROUP, dict(os.environ), pipe, pipe, pipe, children.PROGRAM
+            job, argv(folder, plan.ip, way), children.GROUP, dict(os.environ), pipe, pipe, pipe, children.PROGRAM
         )
     except OSError as error:
         raise Refused(INSTALL_LOST.format(why=f"it did not start: {error.strerror or error}")) from None
@@ -689,7 +711,8 @@ async def installed(job: Any, folder: Path, plan: Plan, root: Path | None = None
         why = one_line(err.decode(errors="replace"), 300) or f"it ended with exit {process.returncode}"
         raise Refused(INSTALL_LOST.format(why=why))
     if not found["ok"]:
-        raise Refused(INSTALL_REFUSED.format(said=one_line(found["said"], 600)))
+        refused = INSTALL_BUSY if found.get("busy") is True else INSTALL_REFUSED
+        raise Refused(refused.format(said=one_line(found["said"], 600)))
     return one_line(found["said"], 300)
 
 
@@ -703,7 +726,8 @@ def _refused(sentence: str) -> int:
 @dataclass(frozen=True)
 class _Place:
     """Where control runs: the fleet's home, the current host's name, the address its record gives, how its API is
-    reached (its URL, pin and proxy), and its settings' values by name."""
+    reached (its URL, pin and proxy), its settings' values by name, and what the route to its VMs is settled from: its
+    host.yml and its settings as overrides resolves them."""
 
     home: Any
     host: str
@@ -712,6 +736,8 @@ class _Place:
     pinned: Any
     through: str | None
     settings: Mapping[str, object]
+    fields: Any
+    values: Mapping[str, Any]
 
 
 def _place(environ: Mapping[str, str]) -> _Place:
@@ -724,7 +750,8 @@ def _place(environ: Mapping[str, str]) -> _Place:
     settings = overrides.resolve(home, reached.host.name, {}, environ=environ)
     url, pinned_to, through = opened.reaching(reached.fields, reached.anchor, settings, environ)
     values = {name: setting.value for name, setting in settings.items()}
-    return _Place(home, reached.host.name, reached.fields.address, url, pinned_to, through, values)
+    fields = reached.fields
+    return _Place(home, reached.host.name, fields.address, url, pinned_to, through, values, fields, settings)
 
 
 def control(run: Any, **values: object) -> int:
@@ -777,7 +804,7 @@ def control(run: Any, **values: object) -> int:
         import asyncio
 
         from ..engine import init as engine_init
-        from ..engine import init_api, report
+        from ..engine import init_api, report, routes
         from ..pve.answers import ProxmoxError
         from ..vendors.transport import TransportError
 
@@ -829,8 +856,6 @@ def control(run: Any, **values: object) -> int:
                 say=say,
                 waits=waits,
             )
-            say("Installing this program's release on the control VM over the bootstrap account's SSH.")
-            put = await installed(ctx.job, folder, plan)
         except Refused as refusal:
             said.append(str(refusal))
             return EXITS["failed"]
@@ -844,6 +869,21 @@ def control(run: Any, **values: object) -> int:
         finally:
             login.admin.close()
             del login
+        try:
+            machine = (f"the control VM {plan.name}", plan.ip, names.BOOTSTRAP, SSH)
+            environ = dict(os.environ)
+            way = await routes.way(ctx, place.host, place.fields, place.values, environ, place.home, machine)
+            say("Installing this program's release on the control VM over the bootstrap account's SSH.")
+            put = await installed(ctx.job, folder, plan, way)
+        except routes.Refused as refusal:
+            said.append(UNREACHED.format(why=refusal.sentence.removeprefix("error: ").rstrip(".")))
+            return EXITS["failed"]
+        except Refused as refusal:
+            said.append(str(refusal))
+            return EXITS["failed"]
+        except OSError as error:
+            said.append(UNREACHED.format(why=one_line(f"{error.filename or folder}: {error.strerror or error}", 300)))
+            return EXITS["failed"]
         again = Line(
             "control", {key: value for key, value in values.items() if value not in (None, False)}, host_flag=""
         )

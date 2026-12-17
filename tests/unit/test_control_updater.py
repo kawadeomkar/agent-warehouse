@@ -19,7 +19,9 @@ an equal file left; a second such request at once is refused, and an update unde
 only root may open, never a folder another may read. control's first install (card L18b) takes the computer's release
 by its tag, checked and synced as an update's, runs the release's own role by its own ansible-playbook and switches
 once; run again it changes nothing, finishes a stop at each step, takes the newer of the computer's and current's, and
-refuses an update cut short, another's tag, a failed role and a request out of its form.
+refuses an update cut short, another's tag, a failed role and a request out of its form. And review 560's: the tag
+checked against the computer's signers whatever the machine's file holds, a kept release changed refused, the lock, a
+job, two interfaces, the role making current, and no first install once the hand-over's mark stands.
 """
 
 from __future__ import annotations
@@ -104,7 +106,8 @@ INSTALL = (
 )
 PLAYBOOK = "ansible-playbook"
 # A release's ansible-playbook as the first install runs it: what it was given, put in played beside it, and the recap
-# of a run whose count of changes and exit status are those files' beside it.
+# of a run whose count of changes and exit status are those files' beside it; where role-links names current, current
+# made a link to the release where none is, as the real role's task does.
 PLAY = (
     "import json, os, sys\n"
     "from pathlib import Path\n"
@@ -114,6 +117,8 @@ PLAY = (
     "seen = {'argv': sys.argv[1:], 'cwd': os.getcwd(), 'config': config, 'given': given, 'home': os.environ['HOME']}\n"
     "with open(here / 'played', 'a') as played:\n"
     "    played.write(json.dumps(seen) + '\\n')\n"
+    "if (here / 'role-links').exists() and not os.path.lexists((here / 'role-links').read_text()):\n"
+    "    os.symlink(Path(sys.argv[1]).parents[2], (here / 'role-links').read_text())\n"
     "status = int((here / 'role-exit').read_text()) if (here / 'role-exit').exists() else 0\n"
     "changed = (here / 'role-changed').read_text() if (here / 'role-changed').exists() else '0'\n"
     "print('TASK [controller : a task] ***\\nPLAY RECAP ***')\n"
@@ -252,6 +257,7 @@ def host(tmp_path: Path) -> Iterator[Host]:
         tree=tmp_path / "tree",
         inputs=tmp_path / "etc" / names.INPUTS_NAME,
         mounts=tmp_path / "mountinfo",
+        handed=tmp_path / "etc" / names.HANDED_NAME,
         group=os.getegid(),
     )
     try:
@@ -894,7 +900,7 @@ def test_the_plan_is_applied_only_where_every_folder_and_source_is_root_s_alone(
     ("inputs", "mode", "said"),
     [
         ('{"name": "control.tailnet.ts.net"}', 0o664, "is not a file of the updater's own that no other may write"),
-        ('{"other": 1}', 0o644, "names no control VM: install the release that runs again with control."),
+        ('{"other": 1}', 0o644, "names no control VM: nothing is changed."),
         ("[]", 0o644, "names no control VM"),
     ],
 )
@@ -952,7 +958,7 @@ def test_a_release_whose_install_differs_beyond_what_an_update_applies_is_refuse
     host.calls.clear()
     told = (
         f"v1.1.0's install differs from v1.0.0's in files, started and the units it drops ({names.KEYS_UNIT}), which "
-        "an update does not apply: nothing is changed; install v1.1.0 with aw control."
+        "an update does not apply: nothing is changed, and v1.0.0 runs on."
     )
     assert host.ask(request="update", version="v1.1.0") == {"ok": False, "said": told}
     assert host.place.current.resolve().name == "v1.0.0" and not (releases / updater.PENDING).exists()
@@ -960,7 +966,7 @@ def test_a_release_whose_install_differs_beyond_what_an_update_applies_is_refuse
     assert sorted(each.name for each in releases.iterdir()) == [updater.LOCK, "v1.0.0"]
     said = host.ask(request="update", version="v1.2.0")["said"]
     tree = "v1.2.0's install differs from v1.0.0's in the forms of its tree, which an update does not apply: nothing"
-    assert said == f"{tree} is changed; install v1.2.0 with aw control."
+    assert said == f"{tree} is changed, and v1.0.0 runs on."
     spoiled = releases / "v1.0.0" / "lib" / "claude_vm" / "control" / "install.py"
     spoiled.chmod(0o664)
     imported.unlink()
@@ -1080,7 +1086,7 @@ def test_a_running_release_no_order_places_is_refused_before_anything_is_fetched
     from it is refused, never taken for newer, nothing fetched or switched."""
     host.made("dev", host.root / "store.sqlite", 1)
     updater.switch(host.place, "dev")
-    said = "dev is no release tag the updater can order: install a release with aw control."
+    said = "dev is no release tag the updater can order: ask for one by its tag, as v1.2.3."
     assert host.ask(request="update", version="v1.0.0") == {"ok": False, "said": said}
     assert sorted(each.name for each in host.place.releases.iterdir()) == [updater.LOCK, "dev"]
     assert host.place.current.resolve().name == "dev"
@@ -2002,11 +2008,13 @@ def test_the_first_install_takes_the_release_by_its_tag_checked_and_synced_runs_
 ) -> None:
     """control's install of the computer's release on a machine with none (card L18b): fetched by its signed tag and
     synced as an update's is, root's alone, its role run by the release's own ansible-playbook from its own roles/ with
-    the control VM's values, the owner's interface the one ip says holds its address, then current made its link; run
+    the control VM's values, the owner's interface the one ip says holds its address, its role making current; run
     again, the kept release is checked again, its role run again and nothing switched."""
     host, releases = forge.host, forge.host.place.releases
     forge.release("v1.0.0", 1)
     (host.root / "role-changed").write_text("7")
+    # The real role makes current where none is, so the answer says it runs now with no switch (review 560's L2).
+    (host.root / "role-links").write_text(str(host.place.current))
     assert _first(forge, "v1.0.0") == {
         "ok": True,
         "said": "v1.0.0 is installed: 7 of its role's tasks changed something; it runs now.",
@@ -2094,14 +2102,14 @@ def test_a_run_again_takes_the_newer_of_the_computer_s_release_and_the_one_curre
 def test_the_first_install_refuses_an_update_cut_short_a_tag_its_signers_do_not_vouch_for_and_a_failed_role(
     forge: Forge,
 ) -> None:
-    """Each refused in the updater's words, current left as it was: an update a crash cut short names control
-    --update; a tag another key signed is never checked out; a role that fails says its last words."""
+    """Each refused in the updater's words, current left as it was: an update a crash cut short names what finishes
+    it; a tag another key signed is never checked out; a role that fails says its last words."""
     host = forge.host
     forge.release("v1.0.0", 1)
     forge.release("v1.1.0", 1, key=_key(host.root, "another"))
     (host.place.releases / updater.PENDING).write_text(json.dumps({"from": "v0.9.0", "to": "v1.0.0"}))
     answered = _first(forge, "v1.0.0")
-    assert answered["ok"] is False and "control --update to its release finishes it" in str(answered["said"])
+    assert answered["ok"] is False and "only the controller's own update finishes" in str(answered["said"])
     assert not (host.place.releases / "v1.0.0").exists() and not host.place.current.exists()
     (host.place.releases / updater.PENDING).unlink()
     answered = _first(forge, "v1.1.0")
@@ -2118,12 +2126,88 @@ def test_the_first_install_refuses_an_update_cut_short_a_tag_its_signers_do_not_
         ({"version": "main"}, "first names a release by its tag"),
         ({"address": "192.0.2.300"}, "first names the control VM's address"),
         ({"name": 3}, "first takes version, repository, signers, name, agents, address"),
+        ({"bridge": "agents0"}, "first takes version, repository, signers, name, agents, address"),
+        ({"agents": None}, "first takes version, repository, signers, name, agents, address"),
     ],
 )
 def test_a_first_request_out_of_its_form_is_refused_before_anything_is_fetched(
     host: Host, changed: dict[str, object], said: str
 ) -> None:
     request = {"version": "v1.0.0", "repository": "r", "signers": "s", "name": NAME, "agents": "b", "address": ADDRESS}
-    answered = updater.installing(json.dumps({**request, **changed}).encode(), host.place)
+    given = {key: value for key, value in {**request, **changed}.items() if value is not None}
+    answered = updater.installing(json.dumps(given).encode(), host.place)
     assert answered["ok"] is False and str(answered["said"]).startswith(said), answered
     assert list(host.place.releases.iterdir()) == []
+
+
+def test_the_first_install_checks_the_tag_against_the_computer_s_signers_whatever_the_machine_s_file_holds(
+    forge: Forge,
+) -> None:
+    """A fresh control VM has no signers file of its own, its role writes it, and one that holds another key decides
+    nothing: the request's signers vouch for the tag (review 560's H2, P1 and P1b)."""
+    host = forge.host
+    forge.release("v1.0.0", 1)
+    host.place.signers.unlink()
+    assert _first(forge, "v1.0.0")["ok"] is True
+    shutil.rmtree(host.place.releases)
+    host.place.current.unlink()
+    another = _key(host.root, "another")
+    public = (another.parent / f"{another.name}.pub").read_text().split()
+    host.place.signers.write_text(f'{PRINCIPAL} namespaces="git" {public[0]} {public[1]}\n')
+    assert _first(forge, "v1.0.0")["ok"] is True
+
+
+def test_a_kept_release_whose_tracked_file_changed_is_refused_and_its_role_not_run(forge: Forge) -> None:
+    """A kept release is checked again before its own role runs as root: one changed from its tag is refused (review
+    560's H2, P2)."""
+    forge.release("v1.0.0", 1)
+    assert _first(forge, "v1.0.0")["ok"] is True
+    tracked = forge.host.place.releases / "v1.0.0" / "lib" / "claude_vm" / "control" / "install.py"
+    with tracked.open("a") as changed:
+        changed.write("# changed\n")
+    answered = _first(forge, "v1.0.0")
+    assert answered["ok"] is False and "changed from its tag" in str(answered["said"]), answered
+    assert len(_played(forge)) == 1
+
+
+def test_the_first_install_holds_the_updater_s_lock_refuses_while_a_job_runs_and_takes_one_interface(
+    forge: Forge,
+) -> None:
+    """Another request holding the lock is said as busy, nothing fetched; a job that runs leaves current as it was; an
+    address two interfaces hold is refused (review 560's M2, P3, P4 and P5)."""
+    host = forge.host
+    forge.release("v1.0.0", 1)
+    forge.release("v1.1.0", 1)
+    updater._made(host.place, host.place.releases)
+    with updater._held(host.place):
+        answered = _first(forge, "v1.0.0")
+    assert answered == {"ok": False, "said": answered["said"], "busy": True} and "under way" in str(answered["said"])
+    assert not (host.place.releases / "v1.0.0").exists()
+    forge.install("v1.0.0")
+    host.listed[:] = [[(JOB, "active")]]
+    answered = _first(forge, "v1.1.0")
+    assert answered["ok"] is False and str(answered["said"]).startswith("A job runs"), answered
+    assert host.place.current.resolve().name == "v1.0.0" and not (host.place.releases / "v1.1.0").exists()
+    host.listed[:] = []
+    ip = host.root / "ip"
+    two = f"2: eth0    inet {ADDRESS}/24 scope global eth0\n3: eth1    inet {ADDRESS}/24 scope global eth1\n"
+    ip.write_text(f"#!/bin/sh\nprintf '{two}'\n")
+    place = dataclasses.replace(host.place, ip=str(ip))
+    request = {"version": "v1.1.0", "repository": str(forge.bare), "signers": forge.signers, "name": NAME}
+    request |= {"agents": "agents0", "address": ADDRESS}
+    answered = updater.installing(json.dumps(request).encode(), place)
+    assert answered["ok"] is False and str(answered["said"]).startswith("No one interface"), answered
+
+
+def test_the_first_install_runs_only_before_the_hand_over_and_names_control_update_after_it(forge: Forge) -> None:
+    """Once the hand-over marks the controller (place.handed, card L18c), the first install refuses, nothing fetched
+    and current as it was, naming the road that is open then (review 560's M1)."""
+    host = forge.host
+    forge.release("v1.0.0", 1)
+    forge.release("v1.1.0", 1)
+    forge.install("v1.0.0")
+    host.place.handed.write_text("{}\n")
+    answered = _first(forge, "v1.1.0")
+    said = "This controller was handed over: control --update v1.1.0 asks it for a release; nothing is installed."
+    assert answered == {"ok": False, "said": said}
+    assert host.place.current.resolve().name == "v1.0.0" and not (host.place.releases / "v1.1.0").exists()

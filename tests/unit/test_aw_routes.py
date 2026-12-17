@@ -27,7 +27,9 @@ runner connects to no machine's Target whose address, account, port, ssh program
 marked it, straight, by a jump of its own or through the hop. The rules with a test of their own: every fleet a test
 makes pins vm_ssh_route: direct before anything reads it, each maker read back; and no module of the new engine but
 routes.py and ssh/'s own makes a Target, or changes one's route after it was made, by any name a scan can see, so every
-runner call takes the arguments routes.py made.
+runner call takes the arguments routes.py made. And review 560's (L18b): an ssh of its own outside the runner, control's
+step 4, takes the route's words (routes.way): none where it is direct, the hop's ProxyCommand after its login, and a
+jump of the person's own, from their options or their configuration, with no login.
 """
 
 from __future__ import annotations
@@ -561,6 +563,43 @@ def test_a_jump_every_vm_is_given_puts_the_login_off_and_never_makes_it(made_fle
 
     assert all(at.hop is None for at in asyncio.run(body()))
     assert stand_ins.pve.calls() == []
+
+
+async def _way(run, short: Path, made_machine: Machine) -> routes.Way:
+    """routes.way for made_machine, as control's step 4 asks it for the control VM."""
+    with _host(short) as host:
+        machine_ = ("the control VM", made_machine.address, made_machine.account, "ssh")
+        return await routes.way(run, host.name, host.fields, host.values, host.environ, host.home, machine_)
+
+
+def test_an_ssh_of_its_own_takes_the_hop_s_proxycommand_through_the_host_after_its_login(
+    made_fleet, short, run, stand_ins
+):
+    # Control's step 4 reaches the control VM outside the runner, by the route a run settles (review 560's H1).
+    assert asyncio.run(_way(run, short, stand_ins.alpha)) == routes.Way(())
+    assert stand_ins.pve.calls() == []
+    _set(ROUTE, "host")
+    found = asyncio.run(_way(run, short, stand_ins.alpha))
+    cp = str(short / ".ansible" / "cp")
+    hop_ = route.hop_settings(user="root", host=LOOPBACK, port=22, control_dir=cp, pinned=True)
+    proxy = " ".join(route.hop_argv(hop_, stand_ins.alpha.address, "accept-new"))
+    assert found == routes.Way(("-o", f"ProxyCommand={proxy}"))
+    assert "a master, opened" in _outcomes(stand_ins.pve) and stand_ins.alpha.calls() == []
+
+
+@pytest.mark.parametrize("where", ["options", "configuration"])
+def test_an_ssh_of_its_own_keeps_a_jump_of_the_person_s_own_and_makes_no_login(
+    made_fleet, short, run, heard, stand_ins, where
+):
+    _set(ROUTE, "host")
+    if where == "options":
+        _set("vm_ssh_options", {"ProxyJump": "jump.invalid"})
+    else:
+        _config(f"Host {stand_ins.alpha.address}\n  ProxyJump jump.invalid\n", short)
+    assert asyncio.run(_way(run, short, stand_ins.alpha)) == routes.Way(("-o", "ProxyJump=jump.invalid"), own=True)
+    assert stand_ins.pve.calls() == []
+    said = f"the control VM is reached by the jump it is given (ProxyJump jump.invalid), not through {LABEL}."
+    assert said in _reports(heard)
 
 
 def test_a_hop_login_that_failed_is_kept_as_the_run_s_stop_and_never_tried_again() -> None:
