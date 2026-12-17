@@ -40,7 +40,8 @@ KEEPS: Final = {
     ),
     FULL: api.Error(
         api.LIVE,
-        "the recovery keys written down before, which stay kept, leave no room for this computer's and a new one",
+        "the recovery keys kept before leave no room for this computer's and a new one: remove the oldest by hand on"
+        " the controller, as section 16.11 of the architecture says",
     ),
 }
 SENT: Final = "save.sent"
@@ -144,16 +145,16 @@ class Saves:
         from claude_vm.control.job import verbs
 
         computer, recovery = str(arguments["computer"]), arguments.get("recovery")
-        held = await self.recipients()
-        if held is not None and computer in held.split(" "):
-            return {"recipients": held.split(" "), "changed": False}
-        if not isinstance(recovery, str) or recovery == computer:
-            raise api.Refused(UNRECOVERED)
-        before = [each for each in (held or "").split(" ")[1:] if each and each not in (computer, recovery)]
+        held = (await self.recipients() or "").split()
+        if computer in held:
+            return {"recipients": held, "changed": False, "recoveries": len(held) - 1}
+        before = [each for each in held[1:] if each not in (computer, recovery)]
         if 2 + len(before) > verbs.RECIPIENTS_MOST:
             raise api.Refused(FULL)
+        if not isinstance(recovery, str) or recovery == computer:
+            raise api.Refused(UNRECOVERED)
         await self.keep((computer, recovery, *before), caller)
-        return {"recipients": [computer, recovery, *before], "changed": True, "before": len(before)}
+        return {"recipients": [computer, recovery, *before], "changed": True, "recoveries": 1 + len(before)}
 
     async def _list(self, arguments: Mapping[str, object], caller: api.Caller) -> object:
         import asyncio

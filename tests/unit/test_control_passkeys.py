@@ -262,15 +262,23 @@ SIGNERS_ROWS = (
     ("agent1", "agent", None),
     ("phone2", "computer", None),
 )
+WRITTEN = (
+    "SELECT devices.name, passkeys.revoked_at IS NOT NULL FROM passkeys JOIN devices ON devices.id = passkeys.device"
+)
 HELD = (("laptop1", None), ("laptop1", None), ("phone1", 1), ("oldphone", None), ("agent1", None))
 
 
-def _signing(connection: sqlite3.Connection, held: tuple[tuple[str, int | None], ...]) -> None:
+def _devices(connection: sqlite3.Connection) -> None:
     for name, kind, revoked in SIGNERS_ROWS:
+        node, key = (f"n{name.upper()}", None) if kind == "computer" else (None, f"ssh-ed25519 {name}")
         connection.execute(
-            "INSERT OR IGNORE INTO devices (name, kind, node, added_at, revoked_at) VALUES (?, ?, ?, 0, ?)",
-            (name, kind, f"n{name.upper()}", revoked),
+            "INSERT INTO devices (name, kind, public_key, fingerprint, node, added_at, revoked_at)"
+            " VALUES (?, ?, ?, ?, ?, 0, ?)",
+            (name, kind, key, key and f"SHA256:{name}", node, revoked),
         )
+
+
+def _signing(connection: sqlite3.Connection, held: tuple[tuple[str, int | None], ...]) -> None:
     for name, revoked in held:
         connection.execute(
             "INSERT INTO passkeys (id, device, credential, counter, backup_eligible, backed_up, added_at, revoked_at)"
@@ -282,14 +290,18 @@ def _signing(connection: sqlite3.Connection, held: tuple[tuple[str, int | None],
 @pytest.mark.anyio
 async def test_the_signers_are_each_live_computer_with_a_live_passkey_once(tmp_path: Path) -> None:
     """Review 596's H1: two passkeys of one computer count it once; a revoked passkey, a revoked computer's and an
-    agent's never; a computer with none is no signer until its passkey is there."""
+    agent's (its row in the store's own shape, review 597's L1) never; a computer with none is no signer until its
+    passkey is there."""
     signers = api.Caller(frozenset({passkeys.SIGNERS}), 0, Role.ROOT)
     async with _page(tmp_path) as page:
+        await page.store.write(_devices)
         await page.store.write(lambda connection: _signing(connection, HELD))
+        written = await page.store.read(lambda connection: connection.execute(WRITTEN).fetchall())
         before = (await page.api.dispatch(api.Request(passkeys.SIGNERS, {}), signers)).get("result")
         await page.store.write(lambda connection: _signing(connection, (("phone2", None),)))
         after = (await page.api.dispatch(api.Request(passkeys.SIGNERS, {}), signers)).get("result")
     assert (before, after) == ({"signers": ["laptop1"]}, {"signers": ["laptop1", "phone2"]})
+    assert sorted(written) == sorted((name, revoked is not None) for name, revoked in HELD)
 
 
 @pytest.mark.anyio

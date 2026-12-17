@@ -683,14 +683,22 @@ seconds at most a call (the step reads `enrol.signers` a `PAUSE` apart; `WAIT_ST
 with one call's `API_MOST`, under the ssh's), until it signs. `enrol.signers` names each computer not revoked with a
 passkey not revoked once, never an agent. Step 9 waits the same way for a second signer beside this computer, the
 phone added by L35c's road (`device.add`, its QR code, approved by the first passkey), saying the way only where it
-is missing. A no, and waits that end in vain, are refused, what was made staying; a run again makes a new link where
-no passkey signs yet. Step 10: this computer's key to the saves (`saves_key`, age's identity file, 0600) is made in its
-client folder where none is (`client/saves.py`'s `ensured`), and its recipient given to root's `saves.keep`
-(`service/saves.py`): where the controller keeps it, nothing changes; else a recovery key is minted, shown once the
-same way, and only on a yes that it is written down are both recipients kept, audited as root, beside every recovery
-key kept before (a run again after `saves_key` alone was removed: the answer says how many, which still open what is
-sealed; refused `saves.keep.full` past `RECIPIENTS_MOST`); a no keeps nothing and is refused, and a keep the
-controller refuses is said (`tests/unit/test_control_handover.py`, `tests/unit/test_control_bootstrap.py`,
+is missing. A no (said as no wait) and waits that end in vain are refused, what was made staying; a run again makes a
+new link where no passkey signs yet. Step 10: this computer's key to the saves (`saves_key`, age's identity file, 0600)
+is made in its client folder where none is (`client/saves.py`'s `ensured`), and its recipient given to root's
+`saves.keep` (`service/saves.py`): where the controller keeps it, nothing changes, and the answer counts the recovery
+keys kept; else a recovery key is minted, shown once the same way, and only on a yes that it is written down are both
+recipients kept, audited as root, beside every recovery key kept before (a run again after `saves_key` alone was
+removed: the answer says how many, which still open what is sealed); a no keeps nothing and is refused, and a keep the
+controller refuses is said. Where the kept set leaves no room for the new pair under `RECIPIENTS_MOST` (four, so at
+the third such run), the first call is refused `saves.keep.full`, before any recovery key is minted. Its way out,
+until a rotation of the saves exists: on the controller, as root, the oldest recovery key (the last word of the
+`saves.recipients` setting, in the `settings` table of the service's store,
+`/var/lib/agent-warehouse/service/store.sqlite`) removed by hand, with Python's `sqlite3`, and the hand-over run
+again; that change is no audited one.
+Since the link and the recovery key are shown at the terminal alone, a run whose standard output is no terminal is
+refused `NO_SCREEN` before anything is made (beside `NO_TERMINAL`), until step 10 is passed: the bootstrap's record
+then says `saved` (`tests/unit/test_control_handover.py`, `tests/unit/test_control_bootstrap.py`,
 `tests/unit/test_control_saves.py`, `tests/unit/test_control_passkeys.py`).
 The rest of the hand-over (the bootstrap key taken off and `names.HANDED`, the record naming the controller: card
 L18i) is not built yet, and the run says so.

@@ -618,7 +618,8 @@ def _service(*signers: list[str], kept: str | None = None):
             return {"device": "laptop", "link": "https://ctl.invalid/enrol#T", "code": "ACD EFG", "expires_at": 600}
         if params["computer"] != kept and "recovery" not in params:
             raise handover.Said(handover.UNRECOVERED, "this computer's key is not kept yet")
-        return {"recipients": [params["computer"], params.get("recovery")], "changed": params["computer"] != kept}
+        changed = params["computer"] != kept
+        return {"recipients": [params["computer"], params.get("recovery")], "changed": changed, "recoveries": 1}
 
     return ask, asked
 
@@ -660,7 +661,10 @@ def test_the_wait_reads_the_signers_a_pause_apart_until_the_device_and_enough_si
 
 
 def _kept_before(method: str, params: Mapping[str, object]) -> object:
-    return {"recipients": [params["computer"], params["recovery"], "age1" + "z" * 58], "changed": True, "before": 1}
+    earlier = ["age1" + "z" * 58, "age1" + "y" * 58]
+    if "recovery" not in params:
+        return {"recipients": [params["computer"], *earlier], "changed": False, "recoveries": 2}
+    return {"recipients": [params["computer"], params["recovery"], earlier[0]], "changed": True, "recoveries": 2}
 
 
 def test_the_saves_step_keeps_a_recovery_key_only_beside_this_computer_s_and_answers_where_none_is_kept() -> None:
@@ -677,10 +681,12 @@ def test_the_saves_step_keeps_a_recovery_key_only_beside_this_computer_s_and_ans
         {"computer": RECIPIENT},
     ]
     before = handover.kept({"computer": RECIPIENT, "recovery": RECOVERY}, ask=_kept_before)
+    unchanged = handover.kept({"computer": RECIPIENT, "recovery": None}, ask=_kept_before)
     assert before["said"] == (
         "The saves are sealed to this computer's key and the new recovery key, and still to the 1 recovery key written"
         " down before, which still open them."
     )
+    assert unchanged["said"] == "The saves are sealed to this computer's key and the 2 recovery keys written down."
 
 
 def _refusing(method: str, params: Mapping[str, object]) -> object:
@@ -689,6 +695,10 @@ def _refusing(method: str, params: Mapping[str, object]) -> object:
 
 def _unrecovered(method: str, params: Mapping[str, object]) -> object:
     raise handover.Said(handover.UNRECOVERED, "this computer's key is not kept yet")
+
+
+def _full(method: str, params: Mapping[str, object]) -> object:
+    raise handover.Said("saves.keep.full", "the keys kept before leave no room")
 
 
 @pytest.mark.parametrize(
@@ -714,8 +724,17 @@ def _unrecovered(method: str, params: Mapping[str, object]) -> object:
             _unrecovered,
             "The controller's service refused saves.keep: this computer's key is not kept yet (saves.keep.recovery).",
         ),
+        (
+            handover.kept,
+            {"computer": RECIPIENT, "recovery": None},
+            _full,
+            "The controller's service refused saves.keep: the keys kept before leave no room (saves.keep.full).",
+        ),
     ],
-    ids=["device", "node", "approvers", "seconds", "flag", "recipient", "field", "refused", "unshaped", "unrecovered"],
+    ids=[
+        *("device", "node", "approvers", "seconds", "flag", "recipient", "field", "refused", "unshaped"),
+        *("unrecovered", "full"),
+    ],
 )
 def test_a_hand_over_step_s_request_or_answer_out_of_form_or_refused_is_said(step, request_, ask, said) -> None:
     asked: list[str] = []
