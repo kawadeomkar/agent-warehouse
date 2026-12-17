@@ -91,15 +91,15 @@ HELD: Final = (
     "error: an editor device's key is here already, {path}: nothing was asked; where its device is not enrolled, or"
     " is revoked, remove the file and ask again"
 )
-LINK: Final = "Open this link once, within ten minutes, {where}; the page shows the code {code}: {link}"
+LINK: Final = "Use this link once, within ten minutes, {where}: {link}"
 WHERE: Final = {
     "passkey": (
-        "in this computer's browser (its tailnet node); the passkey it makes, here or on a phone through the browser,"
-        " approves for {device}"
+        "in this computer's browser (its tailnet node), whose page shows the code {code}; the passkey it makes, here or"
+        " on a phone through the browser, approves for {device}"
     ),
     "computer": (
-        "on the computer to enrol as the device {device}, by the controller's enrolment of a computer, not its passkey"
-        " page"
+        "on the controller's page, /control, in this computer's browser: paste it there beside the SSH public key of"
+        " the computer to enrol as the device {device}"
     ),
 }
 ADDED: Final = "The {kind} device {device} is enrolled; its key is {path}."
@@ -447,7 +447,7 @@ def _added(acting: _Acting, asked: str, answer: object, out: IO[str], err: IO[st
         print(OUT_OF_FORM.format(act=METHODS[ADD_DEVICE], why=why, **named), file=err)
         return EXITS["failed"]
     if kind not in KEYED:
-        print(LINK.format(where=WHERE.get(kind, "").format(device=device), link=link, code=code), file=out)
+        print(LINK.format(where=WHERE.get(kind, "").format(device=device, code=code), link=link), file=out)
         acting.close()
         return EXITS["done"]
     private, public = _made(device)

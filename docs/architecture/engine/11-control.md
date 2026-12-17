@@ -445,8 +445,9 @@ enrolled and the answer says so (`enrolment.unwritten`), and a push that fails g
 saying the key holder is not yet told (`pushed`). A passkey's link is said, with its code, to open in this computer's
 browser, from its own tailnet node (the passkey it makes may be a phone's, through the browser), and a computer's on
 that computer: a passkey's enrolment is the controller's page's (L35), and `device.enrol` refuses its token, counting no
-try; a computer's link is enrolled on the controller's page, `/control`, by the asking computer's person, who pastes
-the new computer's SSH public key (L35a, below), and the bridge refuses it (`enrolment.passkey`), counting a try. An agent's and an editor's key is made at the
+try; a computer's link, the terminal's or one the page made, is pasted on the controller's page, `/control`, in the
+asking computer's own browser, beside the new computer's SSH public key (L35a, below), and the bridge refuses it
+(`enrolment.passkey`), counting a try; the terminal says so. An agent's and an editor's key is made at the
 client (ed25519, by `cryptography`) and enrolled by the link at once: an agent's in a state folder of its own,
 `controller/agents/<device>/`, of the client's three files, which `client/state.py` reads; the editor's as
 `controller/editor_key`. The client holds the answer to the kind asked and the device's name to both forms before it
@@ -1096,26 +1097,33 @@ patterns and makes each one segment, and the scan refuses any other (`tests/unit
 The controller's page, `/control`, is `page/control.py` over one template, served to a session's caller alone, as the
 screens are, and read as that caller through `Api.dispatch`: the health record, and three reads of the page's own in
 `lib/claude_vm/control/service/controls.py`, each a method of admission's `PAGE` alone: `device.list` (the devices not
-revoked with each editor's machines, the session's own named, and the passkeys not removed with when each last signed),
-`audit.list` (the newest 50 rows of the sign-ins, unlocks, enrolments, revokes, approvals, the controller's acts, the
-key files' parts left out and the guard's refusals) and `job.list` (the jobs open now). A read that fails is said and
+revoked with each editor's machines, the session's own named, and the passkeys not removed with when each last signed
+in, unlocked or approved), `audit.list` (the newest 50 rows of the sign-ins, unlocks, enrolments, revokes, approvals and
+the controller's acts, the count of those refused in the last day, and, apart, the counts of the guard's refusals and
+of the key files' parts left out in the last day, each drawn as one line) and `job.list` (the jobs open now). A read that fails is said and
 its part drawn empty; the rest of the page is drawn. Every act it offers is posted to `/call` and runs only behind a
 passkey's approval, as the page's module drives it: it asks with a fresh `request_id`, takes `approval.required`'s
 approval through `approval.get` and the passkey to `approval.approve`, and asks again with the same `request_id` where
 the approval answers `approved`. `controller.reboot` and `device.add` run at that repeat (`asker`), `device.revoke`,
-`passkey.remove` and `device.machines` at the approval (`approval`). `passkey.remove` marks a passkey of a device not
-revoked removed, refusing the last that approves (`passkey.last`); the device's sessions stay open. `device.machines`
+`passkey.remove` and `device.machines` at the approval (`approval`); each first ask writes its pending
+approval and its audit row, and changes nothing else. `passkey.remove` marks a passkey of a device not revoked removed, in the approval's transaction, refusing the
+last that approves (`passkey.last`), so two removals approved at once leave one; the device's sessions stay open, and
+the page says to revoke the device to end them. The restart's answer waits for the updater, which waits for the jobs
+running, up to an hour: the page says so while it waits, and gives a refusal in the updater's own words. `device.machines`
 sets the machines an editor device holds, a comma-separated list of VM names, at most 64, and has L8's writer write
 both key files, so the editor gets a jump line for each machine with a known address and none without; a writer that
 fails is audited and answered `machines.unwritten`, the machines kept for the next rewrite. `device.add` of a computer,
-an agent or an editor shows its link and code, then takes the device's pasted key to `device.enrol`, the one road by
-which a computer is enrolled; that computer's passkey and its client's state folder are still to come, since the guard
-admits no node that is not yet a device. The guard's refusals are audited (operation `page`, outcome `page.host`,
-`page.node` or `page.device`, with the node where one was named), once a minute for each reason and node and at most
-1024 kept, so a stranger's requests cannot fill the trail. Both weaker points of the design's review are said on the
-page where each bears: beside every act, that the passkey's approval is checked by the same service that serves the
-page (item 8); beside the revoke, that the device's connections end at once and its next login fails once its key
-file is rewritten (item 13) (`tests/unit/test_control_controller_page.py`).
+an agent or an editor shows no link, only the field its key is pasted in, its token filled; the page takes a link or
+token from `aw control --add-device computer` there too, and gives it with the key to `device.enrol`, which the asking
+computer's own session alone may spend, the one road by which a computer is enrolled. That computer's passkey and its
+client's state folder, and a second phone's way in, are card L35c, since the guard admits no node that is not yet a
+device. The guard's refusals are audited (operation `page`, outcome `page.host`, `page.node` or `page.device`, with the
+node where one was named), once a minute for each reason and node and at most 1024 kept, so a stranger's requests
+cannot fill the store. Both weaker points of the design's review are said on the page where each bears: beside every
+act, that the passkey's approval is checked by the same service that serves the page (item 8); beside the revoke, that
+the device's connections to the controller and its sessions end at once and its next login fails once its key file is
+rewritten (item 13). Beside the revoke and an editor's machines it also says that an editor's forward through the jump,
+open already, runs until it closes: ending it is card L35b (`tests/unit/test_control_controller_page.py`).
 
 The updater is `lib/claude_vm/control/updater/updater.py`, root's one program the service may ask: systemd hands it each
 connection to the updater's socket (`names.UPDATER_SOCKET`), and it answers only a peer the kernel says runs as the

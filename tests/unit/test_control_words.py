@@ -504,10 +504,10 @@ def test_a_passkey_s_or_a_computer_s_link_is_said_and_nothing_is_written(tmp_pat
     passkey = _ask(controller, {"add_device": "passkey"}, _added("passkey"))
     computer = _ask(controller, {"add_device": "computer"}, _added("computer"))
     assert passkey[0] == computer[0] == EXITS["done"] and sorted(controller.folder.iterdir()) == before
-    where = control.WHERE["passkey"].format(device="laptop1")
-    assert passkey[1] == control.LINK.format(where=where, code="ACD EFG", link=LINK) + "\n"
+    where = control.WHERE["passkey"].format(device="laptop1", code="ACD EFG")
+    assert passkey[1] == control.LINK.format(where=where, link=LINK) + "\n"
     assert "in this computer's browser (its tailnet node)" in passkey[1] and "approves for laptop1" in passkey[1]
-    assert DEVICE in computer[1] and "enrolment of a computer, not its passkey page" in computer[1]
+    assert DEVICE in computer[1] and "on the controller's page, /control, in this computer's browser" in computer[1]
 
 
 def test_a_client_hands_control_to_its_words(tmp_path: Path) -> None:
