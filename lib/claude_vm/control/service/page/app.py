@@ -67,7 +67,7 @@ class Page:
     trail's act for what the page serves itself, whois, the stream's heartbeat in seconds, the fault hook given each
     failure behind a value handed on, the streams open, the passkeys' ceremonies, none served where None, the
     attention list the fleet's screens read, none read where None, the sign-in attempts a run's screen shows, none
-    where None, and how soon the sign-in card says to paste Claude's code, in seconds."""
+    where None, and how soon the sign-in card says to paste Claude's code, in seconds, said nowhere where None."""
 
     name: str
     api: api.Api
@@ -82,7 +82,7 @@ class Page:
     passkeys: Passkeys | None = None
     attention: screens.Listed | None = None
     signins: Signins | None = None
-    code_seconds: Callable[[], Awaitable[int]] = runs.code_seconds
+    code_seconds: Callable[[], Awaitable[int]] | None = None
 
 
 def refusal(code: str) -> dict[str, object]:
@@ -95,8 +95,8 @@ def refusal(code: str) -> dict[str, object]:
 
 def environment(folder: Path = TEMPLATES) -> jinja2.Environment:
     """The one template environment: autoescape on for every template, whatever its name, an undefined value an
-    error, and machine_path, delete_path and run_path, the only ways a template names a path of the page's that holds
-    a value."""
+    error, and machine_path, delete_path, run_path and approval_path, the only ways a template names a path of the
+    page's that holds a value."""
     import jinja2
 
     made = jinja2.Environment(
@@ -108,6 +108,7 @@ def environment(folder: Path = TEMPLATES) -> jinja2.Environment:
     cast("dict[str, object]", made.globals)["machine_path"] = screens.path
     cast("dict[str, object]", made.globals)["delete_path"] = screens.delete_path
     cast("dict[str, object]", made.globals)["run_path"] = runs.path
+    cast("dict[str, object]", made.globals)["approval_path"] = runs.approval_path
     return made
 
 

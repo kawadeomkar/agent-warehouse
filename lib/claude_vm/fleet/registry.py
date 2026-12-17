@@ -101,6 +101,8 @@ class Row:
             raise ValueError(f"{self.name} has a least value, which only an integer's is held to")
         if self.most is not None and (self.type != "int" or self.least is not None and self.most < self.least):
             raise ValueError(f"{self.name} has a most value, which only an integer's is held to, at its least or above")
+        if self.most is not None and isinstance(self.default, int) and self.default > self.most:
+            raise ValueError(f"{self.name}'s default is past its most")
 
 
 # ---------------------------------------------------------------- the defaults that are worked out ----

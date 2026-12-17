@@ -164,6 +164,7 @@ LISTED: Final = frozenset(
         "claude_code_remote_control_service",
         "claude_code_remote_control_spawn",
         "claude_code_version",
+        "claude_signin_code_seconds",
         "claude_ssh_config",
         "claude_ssh_config_include",
         "claude_ssh_forward_agent",

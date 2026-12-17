@@ -5,6 +5,7 @@ and one run, which the page's script draws from its stream, with the sign-in att
 
 from __future__ import annotations
 
+import json
 import secrets
 import urllib.parse
 from collections.abc import Awaitable, Callable, Mapping
@@ -13,30 +14,29 @@ from typing import TYPE_CHECKING, Final
 
 from claude_vm.control import names
 from claude_vm.control.client import status as told
-from claude_vm.control.service import api, jobs
+from claude_vm.control.service import api, approvals, jobs, listing
 from claude_vm.control.service.page import screens
-from claude_vm.fleet import registry
 from claude_vm.schema import patterns, printer
 from claude_vm.schema.words import VERBS, Line
 from claude_vm.text import one_line
 
 if TYPE_CHECKING:
+    import sqlite3
+
     from starlette.requests import Request
     from starlette.responses import Response
     from starlette.routing import Route
 
     from claude_vm.control.service.page.app import Page
 
-LOGS: Final = "logs"
+LOGS: Final = listing.LOGS
 DEPLOY: Final = names.DEPLOY
-CODE_SECONDS: Final = "claude_signin_code_seconds"
 FORM: Final = "application/x-www-form-urlencoded"
 FIELDS: Final = ("name", "host", "cores", "memory", "disk", "repos")
 SIZES: Final = ("cores", "memory", "disk", "repos")
 TAKEN: Final = (*FIELDS, "signin", "request_id")
 ON: Final = "on"
 SIGNIN: Final = "signin"
-PATTERN: Final = {"name": "vm_name", "host": "current_host", "cores": "cores", "memory": "memory", "disk": "disk"}
 FIELD_OF: Final = {
     "names": "name",
     "host": "host",
@@ -53,7 +53,9 @@ HINTS: Final = {
     "disk": "A number with G or T. Empty: the host's vm_disk_size setting.",
     "repos": "Comma-separated. Empty: the github_projects setting.",
 }
-UNNAMED: Final = "Name the VM to create."
+UNNAMED: Final = "Name the VM to sign in to: a create with no name makes the fleet's default VM, which signs in alone."
+LOCK: Final = "lock.held"
+WAITING: Final = "The create waits for a person's approval, on its own page: approve it there and it starts."
 HOSTS: Final = {
     f"{DEPLOY}.host_unknown": "No host of the fleet's has that name.",
     f"{DEPLOY}.unhosted": "The fleet has several hosts: choose one.",
@@ -80,7 +82,6 @@ KINDS: Final = {
     names.COMPLETE_SIGNIN: "Send Claude's code",
     names.READ_STATUS: "Read status",
 }
-LISTED_MOST: Final = 200
 TEXT_MOST: Final = 400
 
 Caller = Callable[["Request"], Awaitable[api.Caller | None]]
@@ -100,6 +101,7 @@ class Form:
     request: str = ""
     signin: bool = True
     opened: bool = False
+    approval: str = ""
     hints: Mapping[str, str] = field(default_factory=lambda: dict(HINTS))
 
 
@@ -120,18 +122,20 @@ class Run:
     open: bool
 
 
-async def code_seconds() -> int:
-    """claude_signin_code_seconds at its default, where no fleet is read."""
-    seconds = registry.row(CODE_SECONDS).default
-    return seconds if isinstance(seconds, int) else 0
-
-
 def path(job: object) -> str:
     """The page's path of a run's screen, /runs/<id>, the ID held to a job's pattern; refused with ValueError
     otherwise."""
     if not isinstance(job, str) or not patterns.full("job_id", job):
         raise ValueError("a run's screen is named by a job's ID")
     return f"/runs/{job}"
+
+
+def approval_path(approval: object) -> str:
+    """The page's path of an approval's own page, /approvals/<id>, the ID held to an approval's; refused with
+    ValueError otherwise."""
+    if not isinstance(approval, str) or approvals._ID.fullmatch(approval) is None:
+        raise ValueError("an approval's page is named by an approval's ID")
+    return f"{approvals.PAGE}{approval}"
 
 
 def taken(body: bytes) -> dict[str, str] | None:
@@ -167,11 +171,16 @@ def line(made: Mapping[str, object]) -> str:
 
 def refusals(answer: Mapping[str, object]) -> tuple[dict[str, str], list[str]]:
     """What an answer of the deploy operation refuses: by the form's field where it names one, the pattern's own words
-    for a value, else the answer's message; and validate_only's lock refusals, each as said."""
+    for a value; a lock held, as validate_only lists it or the admission refuses it, in HELD's words; else the answer's
+    message; and an approval waited for in WAITING's words, its page drawn from waits(answer)."""
     error = answer.get("error")
     if isinstance(error, Mapping):
         data = error.get("data")
         code = str(data.get("code")) if isinstance(data, Mapping) else ""
+        if code == LOCK and isinstance(data, Mapping):
+            return {}, [_held(data)]
+        if code == approvals.REQUIRED:
+            return {}, [WAITING]
         if code in HOSTS:
             return {"host": HOSTS[code]}, []
         if code == f"{DEPLOY}.{jobs.THEN}:value":
@@ -185,12 +194,21 @@ def refusals(answer: Mapping[str, object]) -> tuple[dict[str, str], list[str]]:
         return {}, [one_line(error.get("message"), TEXT_MOST) or "The controller refused it."]
     result = answer.get("result")
     held = result.get("refusals") if isinstance(result, Mapping) else None
-    said = [
-        HELD.format(**{key: one_line(one.get(key), TEXT_MOST) for key in ("holder", "kind", "resource")})
-        for one in (held if isinstance(held, list) else [])
-        if isinstance(one, Mapping)
-    ]
-    return {}, said
+    return {}, [_held(one) for one in (held if isinstance(held, list) else []) if isinstance(one, Mapping)]
+
+
+def _held(one: Mapping[str, object]) -> str:
+    return HELD.format(**{key: one_line(one.get(key), TEXT_MOST) for key in ("holder", "kind", "resource")})
+
+
+def waits(answer: Mapping[str, object]) -> str:
+    """The approval a refused create waits for, by the ID the API names; "" where it waits for none."""
+    error = answer.get("error")
+    data = error.get("data") if isinstance(error, Mapping) else None
+    if not isinstance(data, Mapping) or data.get("code") != approvals.REQUIRED:
+        return ""
+    approval = data.get(approvals.APPROVAL)
+    return approval if isinstance(approval, str) and approvals._ID.fullmatch(approval) else ""
 
 
 def _pattern(field_name: str) -> str:
@@ -215,7 +233,7 @@ def _run(one: Mapping[str, object], now: float) -> Run:
         id=ident,
         linked=patterns.full("job_id", ident),
         title=KINDS.get(kind, kind),
-        command=one_line(one.get("command"), TEXT_MOST),
+        command=one_line(one.get("command"), TEXT_MOST) if kind in VERBS else "",
         device=one_line(one.get("device"), 64),
         ago=told.ago(now - started) if isinstance(started, (int, float)) and told.number(started) else "",
         state=state,
@@ -233,15 +251,15 @@ def listed(answer: Mapping[str, object], now: float) -> tuple[list[Run], str]:
         error = answer.get("error")
         message = error.get("message") if isinstance(error, Mapping) else None
         return [], UNLISTED.format(said=one_line(message, TEXT_MOST) or "no answer")
-    return [_run(one, now) for one in found[:LISTED_MOST] if isinstance(one, Mapping)], ""
+    return [_run(one, now) for one in found[: listing.LISTED_MOST] if isinstance(one, Mapping)], ""
 
 
-def _said(verb: str, value: str, **extra: object) -> str:
+def _said(verb: str, value: str, host: str = "", **extra: object) -> str:
     words = VERBS[verb].words
     if words is None or words.pattern is None or not patterns.full(words.pattern, value):
         return ""
     try:
-        return printer.as_aw(Line(verb, {words.field: [value] if words.plural else value, **extra}, ""))
+        return printer.as_aw(Line(verb, {words.field: [value] if words.plural else value, **extra}, host))
     except ValueError:
         return ""
 
@@ -253,10 +271,10 @@ def minutes(seconds: int) -> str:
     return f"{seconds} second{'s' if seconds != 1 else ''}"
 
 
-def attempt(shown: Mapping[str, object], now: float) -> dict[str, object]:
+def attempt(shown: Mapping[str, object], now: float, host: str = "") -> dict[str, object]:
     """An attempt as the run's screen draws it: its ID, machine, state and claude's words, its link only where it is
     the page claude printed and holds whole, the seconds its link still works, whether a start is offered again, and
-    the machine's login and code lines."""
+    the machine's login and code lines, host their --host where one is given (a fleet of several)."""
     from claude_vm.control.service import signins
 
     page, expires = shown.get("page"), shown.get("expires_at")
@@ -271,8 +289,8 @@ def attempt(shown: Mapping[str, object], now: float) -> dict[str, object]:
         "left": left,
         "said": one_line(shown.get("said"), signins.SAID_MOST),
         "offered": shown.get("offered") == signins.START,
-        "login": _said("login", machine, only="claude"),
-        "code": _said("code", machine),
+        "login": _said("login", machine, host, only="claude"),
+        "code": _said("code", machine, host),
     }
 
 
@@ -297,15 +315,11 @@ def routes(page: Page, caller_of: Caller, posted: Posted, clock: Callable[[], fl
         message = error.get("message") if isinstance(error, Mapping) else None
         return (), [UNREAD_HOSTS.format(said=one_line(message, TEXT_MOST) or "no answer")]
 
-    async def checked(caller: api.Caller, given: Mapping[str, str]) -> tuple[dict[str, object], Form]:
-        made = arguments(given)
+    def drawn(given: Mapping[str, str], answer: Mapping[str, object]) -> Form:
         values = {name: one_line(given.get(name, ""), TEXT_MOST) for name in FIELDS}
-        form = Form(values, (), line=line(made), signin=given.get(SIGNIN) == ON)
-        if not values["name"]:
-            return made, Form(values, (), {"name": UNNAMED}, line=form.line, signin=form.signin)
-        params = {**made, jobs.VALIDATE_ONLY: True}
-        refused_fields, said = refusals(await page.api.dispatch(api.Request(DEPLOY, params), caller))
-        return made, Form(values, (), refused_fields, tuple(said), form.line, signin=form.signin)
+        fields, said = refusals(answer)
+        signin = given.get(SIGNIN) == ON
+        return Form(values, (), fields, tuple(said), line(arguments(given)), signin=signin, approval=waits(answer))
 
     async def new(request: Request) -> Response:
         caller = await caller_of(request)
@@ -331,7 +345,9 @@ def routes(page: Page, caller_of: Caller, posted: Posted, clock: Callable[[], fl
         got = await form_of(request)
         if not isinstance(got, tuple):
             return got
-        _, form = await checked(*got)
+        caller, given = got
+        params = {**arguments(given), jobs.VALIDATE_ONLY: True}
+        form = drawn(given, await page.api.dispatch(api.Request(DEPLOY, params), caller))
         return JSONResponse({"line": form.line, "refused": dict(form.refused), "said": list(form.said)})
 
     async def create(request: Request) -> Response:
@@ -339,17 +355,14 @@ def routes(page: Page, caller_of: Caller, posted: Posted, clock: Callable[[], fl
         if not isinstance(got, tuple):
             return got
         caller, given = got
-        made, form = await checked(caller, given)
         request_id = given.get("request_id", "")
-        if not form.refused and not form.said:
-            params = {**made, jobs.REQUEST_ID: request_id}
-            answer = await page.api.dispatch(api.Request(DEPLOY, params), caller)
-            result = answer.get("result")
-            job = result.get("id") if isinstance(result, Mapping) else None
-            if isinstance(job, str) and patterns.full("job_id", job):
-                return RedirectResponse(path(job), 303)
-            fields, said = refusals(answer) if "error" in answer else ({}, [WAITS.format(said="no job was named")])
-            form = Form(form.values, (), fields, tuple(said), form.line, signin=form.signin)
+        params = {**arguments(given), jobs.REQUEST_ID: request_id}
+        answer = await page.api.dispatch(api.Request(DEPLOY, params), caller)
+        result = answer.get("result")
+        job = result.get("id") if isinstance(result, Mapping) else None
+        if isinstance(job, str) and patterns.full("job_id", job):
+            return RedirectResponse(path(job), 303)
+        form = drawn(given, answer if "error" in answer else {"error": {"message": WAITS.format(said="no job")}})
         found, unread = await hosts(caller)
         again = Form(
             form.values,
@@ -360,6 +373,7 @@ def routes(page: Page, caller_of: Caller, posted: Posted, clock: Callable[[], fl
             request_id if api._ID.fullmatch(request_id) else secrets.token_hex(16),
             form.signin,
             opened=bool(set(form.refused) & set(SIZES)),
+            approval=form.approval,
         )
         return shown(request, "new.html", 400, title="New VM", form=again)
 
@@ -380,11 +394,12 @@ def routes(page: Page, caller_of: Caller, posted: Posted, clock: Callable[[], fl
         if await page.jobs.followable(job, caller) is not None:
             return PlainTextResponse("Not found.\n", 404)
         state = await page.jobs.state(job) or ""
-        found, _ = listed(await page.api.dispatch(api.Request(LOGS, {}), caller), clock())
-        mine = [run for run in found if run.id == job]
-        words, pill = STATES.get(state, (state.capitalize(), "warn"))
-        run = mine[0] if mine else Run(job, True, "Run", "", "", "", state, words, pill, state in OPEN_STATES)
-        run = Run(run.id, True, run.title, run.command, run.device, run.ago, state, words, pill, state in OPEN_STATES)
+        answer = await page.api.dispatch(api.Request(LOGS, {listing.JOB: job}), caller)
+        result = answer.get("result")
+        one = {**result, "state": state} if isinstance(result, Mapping) else {"id": job, "state": state}
+        run = _run({**one, "kind": one.get("kind", ""), "command": ""}, clock())
+        title = run.title or "Run"
+        run = Run(job, True, title, "", "", run.ago, state, run.words, run.pill, run.open)
         lines = {verb: _said(verb, job) for verb in ("cancel", LOGS)}
         follow = _said(LOGS, job, follow=True)
         methods = {"cancel": jobs.CANCEL, "start": names.START_SIGNIN, "complete": names.COMPLETE_SIGNIN}
@@ -399,9 +414,28 @@ def routes(page: Page, caller_of: Caller, posted: Posted, clock: Callable[[], fl
             return PlainTextResponse("Not found.\n", 404)
         now = clock()
         found: list[dict[str, object]] = [] if page.signins is None else await page.signins.of_job(job)
-        seconds = await page.code_seconds()
-        said = [attempt(each, now) for each in found]
+        seconds = 0 if page.code_seconds is None else await page.code_seconds()
+        host = await page.jobs.store.read(lambda connection: _hosted(job, connection)) if found else None
+        if found and host is None:
+            host = await located(caller, {str(each.get("machine")) for each in found})
+        said = [attempt(each, now, (host or {}).get(str(each.get("machine")), "")) for each in found]
         return JSONResponse({"attempts": said, "paste": minutes(seconds) if seconds > 0 else ""})
+
+    async def located(caller: api.Caller, machines: set[str]) -> dict[str, str]:
+        answer = await page.api.dispatch(api.Request(screens.STATUS, {}), caller)
+        result = answer.get("result")
+        hosts = result.get("hosts") if isinstance(result, Mapping) else None
+        if not isinstance(hosts, Mapping) or len(hosts) < 2:
+            return {}
+        found: dict[str, list[str]] = {}
+        for host, read in hosts.items():
+            report = read.get("report") if isinstance(read, Mapping) else None
+            vms = report.get("vms") if isinstance(report, Mapping) else None
+            for vm in vms if isinstance(vms, list) else []:
+                name = vm.get("name") if isinstance(vm, Mapping) else None
+                if name in machines and patterns.full("current_host", str(host)):
+                    found.setdefault(str(name), []).append(str(host))
+        return {name: where[0] for name, where in found.items() if len(where) == 1}
 
     return [
         Route("/new", new, methods=["GET"]),
@@ -415,3 +449,19 @@ def routes(page: Page, caller_of: Caller, posted: Posted, clock: Callable[[], fl
 
 def _said_logs() -> str:
     return printer.as_aw(Line(LOGS, {}, ""))
+
+
+def _hosted(job: str, connection: sqlite3.Connection) -> dict[str, str] | None:
+    from claude_vm.control.job import verbs
+    from claude_vm.control.service import signins
+
+    row = connection.execute("SELECT request_id, arguments FROM jobs WHERE id = ?", (job,)).fetchone()
+    if row is not None and str(row[0]).startswith(f"{signins.SIGNIN}:"):
+        created = str(row[0]).split(":")[1]
+        row = connection.execute("SELECT request_id, arguments FROM jobs WHERE id = ?", (created,)).fetchone()
+    given = json.loads(row[1]) if row is not None else None
+    if not isinstance(given, dict) or not isinstance(given.get(verbs.HOSTED), str):
+        return None
+    named = given.get("names")
+    host = str(given[verbs.HOSTED]) if given.get(verbs.MANY) is True else ""
+    return {str(name): host for name in named} if isinstance(named, list) else {}

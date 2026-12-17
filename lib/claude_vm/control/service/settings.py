@@ -27,6 +27,7 @@ SET: Final = "settings.set"
 SHOWN_TOOL: Final = "settings"
 SET_TOOL: Final = "settings_set"
 CAP: Final = "agents_vm_cap"
+CODE_SECONDS: Final = "claude_signin_code_seconds"
 UNKNOWN: Final = "setting.unknown"
 VALUE: Final = "setting.value"
 SECRET: Final = "setting.secret"
@@ -75,8 +76,18 @@ def operations(opened: Store, approving: approvals.Approvals) -> tuple[api.Opera
 
 async def cap(opened: Store, otherwise: Callable[[], Awaitable[int]]) -> int:
     """agents_vm_cap as the controller keeps it; otherwise's where it keeps none."""
-    found = await opened.read(functools.partial(_held, CAP))
-    return found if isinstance(found, int) and not isinstance(found, bool) and found >= 0 else await otherwise()
+    return await whole(opened, CAP, otherwise)
+
+
+async def whole(opened: Store, name: str, otherwise: Callable[[], Awaitable[int]]) -> int:
+    """The whole-number setting name as the controller keeps it, within its row's least and most; otherwise's where it
+    keeps none or one past them."""
+    from claude_vm.fleet import registry
+
+    found, row = await opened.read(functools.partial(_held, name)), registry.row(name)
+    within = isinstance(found, int) and not isinstance(found, bool)
+    within = within and (row.least is None or found >= row.least) and (row.most is None or found <= row.most)
+    return found if within and isinstance(found, int) else await otherwise()
 
 
 async def _shown(opened: Store, given: Mapping[str, object], caller: api.Caller) -> object:
