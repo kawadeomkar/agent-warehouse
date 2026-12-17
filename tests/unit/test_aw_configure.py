@@ -674,6 +674,28 @@ def test_the_vms_password_reaches_layer_1_as_become_and_the_play_by_its_lookup_n
     assert BECOME not in json.dumps([[event.text, dict(event.data)] for event in heard])
 
 
+def test_a_password_sudo_refuses_in_the_run_is_never_handed_to_layer_1(made, job, heard, swapped, monkeypatch) -> None:
+    # Card J22, X77's point 5: Ansible's sudo, handed a wrong password, fails at "Sorry, try again." and then reads its
+    # closed input, two failures where PAM counts them. Configure proves the vault's password by sudo first, one
+    # failure, and where sudo refused it the VM fails at its system step and layer 1 is never started.
+    _vm_password(BECOME)
+    [(_, machine)] = _provisioned(made, "delta").values()
+    swapped.machines[machine.identity] = machine
+    record = json.loads((machine.directory / "machine.json").read_text())
+    record["sudo"] = hashlib.sha256(b"the machine's own, not the vault's").hexdigest()
+    (machine.directory / "machine.json").write_text(json.dumps(record))
+    # The stand-in machine's sudo, which its PATH finds: /usr/bin/sudo would be this computer's, which it refuses.
+    monkeypatch.setattr(configure, "SUDO", "sudo")
+    before = len(machine.sudo_calls())
+    [done] = _configured(("delta",), configure.Plan.read(), job)
+    sentence = configure.BECOME_REFUSED.format(name="delta", account=machine.account)
+    assert done.outcome == "failed" and swapped.calls == [], _ends(heard)
+    assert sentence in _ends(heard)[-1][1], _ends(heard)
+    failed = [event for event in heard if event.kind == "step" and event.data.get("outcome") == "failed"]
+    assert [event.text for event in failed] == ["system"], failed
+    assert machine.failures() == ["wrong"] and [call["S"] for call in machine.sudo_calls()[before:]] == [False]
+
+
 def test_tags_common_runs_that_part_alone_and_tags_with_no_names_finds_every_vm(made, job, heard, swapped) -> None:
     found = _provisioned(made, "delta", "echo")
     for _, machine in found.values():

@@ -210,7 +210,8 @@ def test_the_four_sudo_lines_against_stand_in_machines(alone, job, home, tmp_pat
     monkeypatch.setattr(printer, "_program", printer.PROGRAM)
     monkeypatch.setattr(marker, "read", read)
     monkeypatch.setattr(init_machines, "BECOME", "sudo")
-    # A wrong password's session waits till REFUSAL_GRACE before the call's end: a call of six seconds, not twenty.
+    # A call of six seconds, not twenty: a wrong password's session ends at sudo's asking again (card J22), and one
+    # whose sudo says other words REFUSAL_GRACE before the call's end.
     monkeypatch.setattr(init_machines, "LIMITS", runner.Limits(seconds=6, silent=None))
     monkeypatch.setattr(init_machines, "password_of", lambda host, name: held.get(name))
     # Review 493's F6: the fleet's vault holds vaulted's key, which this computer files none of.
@@ -226,7 +227,8 @@ def test_the_four_sudo_lines_against_stand_in_machines(alone, job, home, tmp_pat
         " put the machines' sudo password in it with aw vault vm_password",
     ], lines
     wrong = "  !!   wrong: sudo asks a password, and refused with the one the vault holds ("
-    assert len(sudo) == 4 and sudo[3].startswith(wrong) and "1 incorrect password attempt" in sudo[3], lines
+    assert len(sudo) == 4 and sudo[3].startswith(wrong) and "Sorry, try again." in sudo[3], lines
+    assert stood["wrong"].failures() == ["wrong"], stood["wrong"].failures()
     assert re.fullmatch(r"  !!   gone: not reached \(.+\)", next(line for line in lines if "gone" in line)), lines
     assert [line for line in lines if "unkeyed" in line] == [
         "  !!   unkeyed: no host key of it is filed here, so it is not reached: aw deploy unkeyed at a terminal shows"

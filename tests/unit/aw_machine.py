@@ -172,13 +172,15 @@ SSH_FOLDER = ".ssh-stand-in"
 # and no further, as sudo's tgetpass reads one: a right one runs the command, with the rest of standard input
 # untouched; a wrong one is followed by "Sorry, try again." and the next line, up to sudo's three attempts
 # (passwd_tries), and the third ends with sudo's words, as experiment M-2 saw sudo 1.9.9 to 1.9.15 do. A standard
-# input that ends first is "no password was provided" (read from sudo's source, not run). Where it asks none, -S reads
-# nothing, as sudo does. The command runs as sudo's env_reset and secure_path leave it: HOME the target's (root/, or the
-# account's home for -u <account>), PATH the machine's (its bin/, the test's failing stand-ins, the system's folders)
-# whatever the caller's was, USER and LOGNAME the target, SUDO_USER the account, and STAND_IN, the stand-ins' own, and
-# GIT_CONFIG_NOSYSTEM, the machine's, kept; -E keeps the caller's variables but PATH, and --preserve-env=<names> those
-# named. -l lists, -v validates, -k and -K with no command end at once, and the long options are sudo's; -i and -s, a
-# shell, are refused.
+# input that ends first is "no password was provided" (read from sudo's source, not run). Each failed attempt is a
+# line of the machine's failed.log, as pam_faillock counts them (experiment X77): a wrong line, kept before "Sorry, try
+# again." is said, and an attempt whose input ended, which PAM counts too. Where it asks none, -S reads
+# nothing, as sudo does. The command runs as sudo's env_reset and secure_path leave it: HOME the target's (root/, or
+# the account's home for -u <account>), PATH the machine's (its bin/, the test's failing stand-ins, the system's
+# folders) whatever the caller's was, USER and LOGNAME the target, SUDO_USER the account, and STAND_IN, the stand-ins'
+# own, and GIT_CONFIG_NOSYSTEM, the machine's, kept; -E keeps the caller's variables but PATH, and
+# --preserve-env=<names> those named. -l lists, -v validates, -k and -K with no command end at once, and the long
+# options are sudo's; -i and -s, a shell, are refused.
 # The stand-in timeout, coreutils' `timeout DURATION COMMAND...` as the runner's far end uses it (runner.bounded), on
 # every system, macOS's having none: the command run in a group of timeout's own, the signals timeout passes on passed
 # on to it and the group; at DURATION seconds SIGTERM sent to both and 124 the status; else the command's status, or
@@ -233,7 +235,8 @@ except subprocess.TimeoutExpired:
     child.wait()
     sys.exit(124)
 if status < 0:
-    signal.signal(-status, signal.SIG_DFL)
+    if -status not in (signal.SIGKILL, signal.SIGSTOP):
+        signal.signal(-status, signal.SIG_DFL)
     os.kill(os.getpid(), -status)
 sys.exit(status)
 """
@@ -312,6 +315,11 @@ def log(entry):
 def said(text):
     sys.stderr.write(text + "\n")
     sys.stderr.flush()
+
+
+def failed(why):
+    with open(os.path.join(machine, "failed.log"), "a") as out:
+        out.write(why + "\n")
 
 
 def ended(entry, outcome, *words):
@@ -402,12 +410,14 @@ if asks is not None:
             sys.stderr.flush()
         given = line()
         if given is None:
-            failed = attempt - 1
-            counted = [f"sudo: {failed} incorrect password attempt{'s' if failed != 1 else ''}"] if failed else []
+            failed("ended")
+            wrong = attempt - 1
+            counted = [f"sudo: {wrong} incorrect password attempt{'s' if wrong != 1 else ''}"] if wrong else []
             ended(entry, "refused: no password", "sudo: no password was provided", *counted)
         entry["read"] = attempt
         if hashlib.sha256(given).hexdigest() == asks:
             break
+        failed("wrong")
     else:
         ended(entry, "refused: a wrong password", f"sudo: {TRIES} incorrect password attempts")
 home = os.path.join(machine, "home" if user == account else "root")
@@ -1122,6 +1132,12 @@ class Machine:
     def sudo_calls(self) -> list[dict]:
         """Every call of its sudo, in order: its -n and -S, the lines it read, and its outcome."""
         return harness._json_lines(self.directory / "sudo.log")
+
+    def failures(self) -> list[str]:
+        """Each failed attempt its sudo took, as pam_faillock counts them: "wrong" for a wrong line, "ended" for an
+        attempt whose input ended."""
+        held = self.directory / "failed.log"
+        return held.read_text().splitlines() if held.exists() else []
 
 
 def unbounded(word: str) -> str:

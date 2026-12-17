@@ -19,8 +19,13 @@ of the test's where a machine's root has put another program in its place.
   never asked; one that asks, in sudo's words or sudo-rs's, is sent it once, with -S, its line alone and the script
   only once the program runs; a wrong one costs one attempt and is sent to the machine no more in the run, which says so
   once, however its session ended (by itself, by the call's time, with none to say anything in) and however many calls
-  were under way side by side; a refusal for another reason sends none; a sudo password is a Secret, given as the
-  run's Password, and a Secret never follows the helper as the verb's input; and a password a machine says back - on
+  were under way side by side; where sudo asks again (sudo's "Sorry, try again.", sudo-rs's words: a table of lines,
+  in-process), its process, named by its shell's line and never by a line a login printed, is ended there by SIGKILL,
+  one failure counted where PAM counts them and the call ended at once (card J22), and where it says other words the
+  session ends by the call's time, two counted (a real Ubuntu 24.04 sudo under pam_faillock's deny=3, in a container
+  where docker has its image: two wrong runs leave it unlocked, a third locks it); a refusal for another reason sends
+  none; a sudo password is a Secret, given as the run's Password, and a Secret never follows the helper as the verb's
+  input; and a password a machine says back - on
   its standard error as it read it, in JSON's escapes, as a C string and a shell's printf %q, cut by the bound five
   bytes in; as a string, escaped, a key or a number - is in no field of the outcome, of the states' record, or of the
   job's folder, a password with a quote, a control character or a space at its end too.
@@ -39,6 +44,7 @@ import json
 import os
 import pwd
 import shlex
+import shutil
 import subprocess
 import sys
 import time
@@ -133,6 +139,33 @@ with open(os.path.join(sys.argv[1], "sent.log"), "a") as out:
     out.write("sent\n")
 time.sleep(60)
 """
+# A sudo whose sudoers sets another badpass_message: under -S, a wrong line read is followed by that message and the
+# next line, each failure kept in failed.log as the machine's stand-in sudo keeps them (an input that ended counted
+# too), then sudo's own count of them.
+OWN_WORDS_SUDO = r"""
+import os, sys
+if "-n" in sys.argv[2:]:
+    sys.stderr.write("sudo: a password is required\n")
+    sys.exit(1)
+def line():
+    got, byte = b"", b""
+    while (byte := os.read(0, 1)) not in (b"", b"\n"):
+        got += byte
+    return got if byte else None
+def failed(why):
+    with open(os.path.join(sys.argv[1], "failed.log"), "a") as out:
+        out.write(why + "\n")
+line()
+failed("wrong")
+sys.stderr.write("That is not it.\n")
+sys.stderr.flush()
+if line() is None:
+    failed("ended")
+sys.stderr.write("sudo: 1 incorrect password attempt\n")
+sys.exit(1)
+"""
+# A process no machine runs, which a line a login prints may name in place of sudo's.
+NO_PROCESS = 2147483646
 # A sudo that, under -S, reads the password's line, waits, and says whether anything was already there after it; then
 # the bootstrap's line, and it keeps what follows, which a program would read. Every other call the machine's own.
 PEEKING_SUDO = f"""
@@ -670,32 +703,65 @@ def test_a_sudo_that_asks_is_sent_the_password_once_after_its_refusal(tmp_path, 
     ]
 
 
-def test_a_wrong_password_costs_one_attempt_and_is_sent_to_no_machine_again_in_the_run(tmp_path, engine_guard, job):
+def test_a_wrong_password_costs_one_failure_ends_the_call_at_once_and_is_sent_to_no_machine_again(
+    tmp_path, engine_guard, job
+):
+    # Card J22, X77's point 5: sudo says "Sorry, try again." and reads its input again, a second failure where PAM
+    # counts them however that read ends (its end, SIGTERM, SIGHUP, SIGINT), and the call held it for the time to say
+    # anything, 20 s. A login's line naming another process is never the one ended.
     root = tmp_path / "machines"
     alpha, beta = (machine(root, name, **CASES["ready"], sudo_password=RIGHT) for name in ("alpha", "beta"))
     for made in (alpha, beta):
         filed(made)
     engine_guard.first_on_path(ssh_stand_in(root, [alpha, beta]))
+    (alpha.home / ".bashrc").write_text(f'echo "{remote.PROCESS} {NO_PROCESS}"\n')
     asked: list[int] = []
     password = remote.Password(lambda: asked.append(1) or Secret(WRONG))
-    # sudo is given the time to say anything to run the program with it: 3 s here.
-    limits = runner.Limits(silent=3)
-    answer = _helper(job, alpha, asked={}, as_root=True, password=password, limits=limits)
-    assert isinstance(answer, remote.NotRun) and answer.sudo, answer
-    assert answer.said.endswith(f"sudo: 1 incorrect password attempt - {remote.NOT_TAKEN}"), answer
-    # One -S, one attempt: the password's line alone, and nothing more until the program runs, which it never did.
+    began = time.monotonic()
+    answer = _helper(job, alpha, asked={}, as_root=True, password=password)
+    took = time.monotonic() - began
+    assert answer == remote.NotRun(f"Sorry, try again. - {remote.NOT_TAKEN}", sudo=True), answer
     assert asked == [1] and password.refused
-    assert alpha.sudo_calls() == [
-        {"n": True, "S": False, "read": 0, "outcome": "refused: a password is required"},
-        {"n": False, "S": True, "read": 1, "outcome": "refused: no password"},
-    ]
+    # One failure, and the call ended at sudo's asking again, its process ended by SIGKILL before it logged an end of
+    # its own, from a connection of the account's own.
+    assert alpha.failures() == ["wrong"] and took < runner.LIMITS.silent / 2, (alpha.failures(), took)
+    assert alpha.sudo_calls() == [{"n": True, "S": False, "read": 0, "outcome": "refused: a password is required"}]
+    lines = [unbounded(call["argv"][-1]) for call in alpha.calls()]
+    assert len(lines) == 3 and " -S " in lines[1] and lines[2].startswith("/bin/sh -c 'kill -s KILL "), lines
+    assert not lines[2].endswith(str(NO_PROCESS)), lines
     # Said once: the run's next calls, on the machine and on another, take sudo -n's refusal and send nothing.
     for made in (alpha, beta):
-        again = _helper(job, made, asked={}, as_root=True, password=password, limits=limits)
+        again = _helper(job, made, asked={}, as_root=True, password=password)
         assert again == remote.NotRun("sudo: a password is required", sudo=True, asked=True), again
-    assert asked == [1] and [entry["S"] for entry in alpha.sudo_calls()] == [False, True, False]
+    assert asked == [1] and [entry["S"] for entry in alpha.sudo_calls()] == [False, False]
     assert beta.sudo_calls() == [{"n": True, "S": False, "read": 0, "outcome": "refused: a password is required"}]
-    assert [len(made.calls()) for made in (alpha, beta)] == [3, 1]
+    assert [len(made.calls()) for made in (alpha, beta)] == [4, 1] and alpha.failures() == ["wrong"]
+
+
+@pytest.mark.parametrize(
+    ("line", "again"),
+    [
+        ("Sorry, try again.", True),
+        ("sudo: Authentication failed, try again.", True),
+        ("sudo-rs: Authentication failed, try again.", True),
+        ("sudo: 1 incorrect password attempt", False),
+        ("sudo: no password was provided", False),
+        ("sudo: PAM error: Permission denied", False),
+        ("We trust you have received the usual lecture from the local System", False),
+        ("Sorry, try again. Or not.", False),
+    ],
+)
+def test_sudo_s_asking_again_is_its_own_line_alone(line, again) -> None:
+    # The lines sudo 1.9.15 and sudo-rs 0.2.13 said on Ubuntu 24.04 and 26.04 (card J22's probe): only a line that asks
+    # again ends sudo, never its lecture before the first read or a refusal that ends it by itself.
+    assert bool(remote.ASKED_AGAIN.fullmatch(line)) is again
+
+
+def test_the_shell_s_line_names_sudo_s_process_by_its_number_alone() -> None:
+    process = remote.PROCESS_LINE.fullmatch(f"{remote.PROCESS} 4242")
+    assert process is not None and process[1] == "4242"
+    for line in (f"{remote.PROCESS} 0", f"{remote.PROCESS} 42 and more", f"{remote.PROCESS} -1", remote.PROCESS):
+        assert remote.PROCESS_LINE.fullmatch(line) is None, line
 
 
 def test_the_password_s_line_goes_alone_and_the_script_only_once_the_program_runs(tmp_path, engine_guard, job) -> None:
@@ -801,13 +867,16 @@ def test_a_wrong_password_is_marked_refused_however_its_session_ends(tmp_path, e
     alpha = _reached(tmp_path, engine_guard, sudo_password=RIGHT)
     limits = runner.Limits(seconds=6, silent=None)
     password = remote.Password(lambda: Secret(WRONG))
+    # A sudo that says other words than "Sorry, try again.": its standard input closed REFUSAL_GRACE before the call's
+    # end, it read its end and said its own refusal in time, two failures counted.
+    _sudo(alpha, OWN_WORDS_SUDO)
     began = time.monotonic()
     answer = _helper(job, alpha, asked={}, as_root=True, password=password, limits=limits)
     took = time.monotonic() - began
-    # Its standard input closed REFUSAL_GRACE before the call's end: sudo read its end and said its own refusal in time.
-    assert isinstance(answer, remote.NotRun) and answer.sudo, answer
-    assert answer.said.endswith(f"sudo: 1 incorrect password attempt - {remote.NOT_TAKEN}"), answer
-    assert password.refused and took < 6, took
+    assert answer == remote.NotRun(
+        f"That is not it. sudo: 1 incorrect password attempt - {remote.NOT_TAKEN}", sudo=True
+    ), answer
+    assert password.refused and took < 6 and alpha.failures() == ["wrong", "ended"], (took, alpha.failures())
     # A sudo that never ends once it has the line: the session ends by the call's time, and is marked all the same.
     _sudo(alpha, HANGING_SUDO)
     hanging = remote.Password(lambda: Secret(WRONG))
@@ -820,7 +889,8 @@ def test_a_wrong_password_is_marked_refused_however_its_session_ends(tmp_path, e
     for given in (password, password, hanging, hanging):
         again = _helper(job, alpha, asked={}, as_root=True, password=given, limits=limits)
         assert again == remote.NotRun("sudo: a password is required", sudo=True, asked=True), again
-    assert [entry["S"] for entry in alpha.sudo_calls()] == [False, True]
+    sent = [call for call in alpha.calls() if " -S " in unbounded(call["argv"][-1])]
+    assert len(sent) == 2, alpha.calls()
     assert _text(alpha.directory / "sent.log") == "sent\n"
 
 
@@ -861,10 +931,11 @@ def test_calls_side_by_side_send_a_wrong_password_once_in_all(tmp_path, engine_g
     password = remote.Password(lambda: asked.append(1) or Secret(WRONG))
     outcomes = _side_by_side(job, [alpha, alpha, alpha, alpha, beta, beta], password, runner.Limits(silent=3))
     assert asked == [1] and password.refused
+    # One -S in all, ended at sudo's asking again: one failure, on one machine.
     sent = [entry for made in (alpha, beta) for entry in made.sudo_calls() if entry["S"]]
-    assert sent == [{"n": False, "S": True, "read": 1, "outcome": "refused: no password"}], sent
+    assert sent == [] and alpha.failures() + beta.failures() == ["wrong"], (sent, alpha.failures(), beta.failures())
     said = [outcome for outcome in outcomes if remote.NOT_TAKEN in repr(outcome)]
-    assert len(said) == 1 and said[0].said.endswith(f"1 incorrect password attempt - {remote.NOT_TAKEN}"), outcomes
+    assert said == [remote.NotRun(f"Sorry, try again. - {remote.NOT_TAKEN}", sudo=True)], outcomes
     assert [outcome for outcome in outcomes if outcome not in said] == [
         remote.NotRun("sudo: a password is required", sudo=True, asked=True)
     ] * 5
@@ -1361,3 +1432,92 @@ def test_a_layer_2_step_asks_whether_claude_is_signed_in_with_no_ansible_loaded(
     assert (ran.returncode, ran.stderr) == (0, ""), ran.stderr[-3000:]
     assert json.loads(ran.stdout) == {"signed_in": CASES[name]["login"], "ansible": []}
     assert [call["outcome"] for call in alpha.calls()] == ["ran"] and alpha.sudo_calls() == []
+
+
+# ---------------------------------------------------------------- a real sudo's failures, counted ----
+
+# Ubuntu 24.04 with sudo 1.9 and pam_faillock, pinned; pulled on a lane, the test skipped where it is not.
+FAILLOCK_IMAGE = (
+    "geerlingguy/docker-ubuntu2404-ansible@sha256:29e6f9d736c3401815d98f626a41c55a54a4ef1edb9d1d1223018746d3acba14"
+)
+FAILLOCK_ACCOUNT = "owner"
+# The account, its password and its sudo, and X77's PAM stack: deny=3, the tally kept for unlock_time.
+FAILLOCK_SETUP = rf"""
+set -e
+useradd -m -s /bin/bash {FAILLOCK_ACCOUNT}
+echo '{FAILLOCK_ACCOUNT}:{RIGHT}' | chpasswd
+echo '{FAILLOCK_ACCOUNT} ALL=(ALL) ALL' > /etc/sudoers.d/{FAILLOCK_ACCOUNT}
+chmod 440 /etc/sudoers.d/{FAILLOCK_ACCOUNT}
+cat > /etc/pam.d/common-auth <<'PAM'
+auth required pam_faillock.so preauth deny=3 unlock_time=600
+auth [success=1 default=ignore] pam_unix.so nullok
+auth [default=die] pam_faillock.so authfail deny=3 unlock_time=600
+auth sufficient pam_faillock.so authsucc deny=3 unlock_time=600
+auth requisite pam_deny.so
+auth required pam_permit.so
+PAM
+sed -i '1i account required pam_faillock.so' /etc/pam.d/common-account
+"""
+
+
+@pytest.fixture
+def faillocked(tmp_path, engine_guard) -> Iterator[tuple[runner.Target, Path, str]]:
+    """A container of FAILLOCK_IMAGE, set up by FAILLOCK_SETUP, with no network, removed after the test; and a Target
+    whose ssh, first on this test's PATH, runs the command it is given in it as FAILLOCK_ACCOUNT; docker; its name."""
+    docker = shutil.which("docker")
+    inspected = [docker or "docker", "image", "inspect", FAILLOCK_IMAGE]
+    if not docker or subprocess.run(inspected, capture_output=True, timeout=60).returncode != 0:
+        pytest.skip(f"no docker with {FAILLOCK_IMAGE} pulled here (a Linux lane has it)")
+    name = f"aw-j22-faillock-{os.getpid()}-{time.monotonic_ns()}"
+    started = [docker, "run", "-d", "--rm", "--network", "none", "--name", name, "--entrypoint", "sleep"]
+    subprocess.run([*started, FAILLOCK_IMAGE, "infinity"], check=True, capture_output=True, timeout=120)
+    try:
+        subprocess.run([docker, "exec", "-i", name, "sh"], input=FAILLOCK_SETUP.encode(), check=True, timeout=120)
+        folder = tmp_path / "ssh"
+        folder.mkdir()
+        # ssh's last word is the command it hands the account's shell.
+        given = f'exec {docker} exec -i -u {FAILLOCK_ACCOUNT} {name} sh -c "$command"'
+        _executable(folder / "ssh", f"#!/bin/sh\nfor word; do command=$word; done\n{given}\n")
+        engine_guard.first_on_path(folder)
+        at = runner.machine(runner.listed_identity("box"), "192.0.2.77", FAILLOCK_ACCOUNT, tmp_path / "cp")
+        yield _direct(at), Path(docker), name
+    finally:
+        subprocess.run([docker, "rm", "-f", name], capture_output=True, timeout=120)
+
+
+def test_a_real_sudo_under_deny_3_is_not_locked_by_two_wrong_runs_and_is_by_three(faillocked, job) -> None:
+    # Card J22: each run whose password sudo refuses costs pam_faillock one failure, not the two that sudo's asking
+    # again would cost, so deny=3 locks the account at a third wrong run, as it says, and never at a second.
+    at, docker, name = faillocked
+
+    def tally() -> int:
+        said = subprocess.run(
+            [str(docker), "exec", name, "faillock", "--user", FAILLOCK_ACCOUNT], capture_output=True, text=True
+        )
+        return sum(1 for line in said.stdout.splitlines() if line.strip()[:4].isdigit())
+
+    def run(given: str) -> runner.Result | remote.NotRun:
+        password = remote.Password(lambda: Secret(given))
+        began = time.monotonic()
+        limits = runner.Limits(seconds=60)
+        ran = asyncio.run(remote.run_as_root(job, at, ("true",), None, limits, dict(os.environ), password=password))
+        assert time.monotonic() - began < 30, ran
+        return ran
+
+    def refused() -> None:
+        # sudo's own words first, where it has any (a host name it cannot resolve, with no network).
+        ran = run(WRONG)
+        assert isinstance(ran, remote.NotRun) and ran.sudo, ran
+        assert ran.said.endswith(f"Sorry, try again. - {remote.NOT_TAKEN}"), ran
+        counted.append(tally())
+
+    counted: list[int] = []
+    for _ in range(2):
+        refused()
+    right = run(RIGHT)
+    assert counted == [1, 2] and isinstance(right, runner.Done) and right.status == 0, (counted, right)
+    # The right password's success cleared the tally; three wrong runs, and the right one is refused at the lock.
+    for _ in range(3):
+        refused()
+    locked = run(RIGHT)
+    assert counted == [1, 2, 1, 2, 3] and isinstance(locked, remote.NotRun) and locked.sudo, (counted, locked)

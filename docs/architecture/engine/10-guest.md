@@ -147,14 +147,24 @@ on them; so no word of the verb's, nothing it is asked and nothing of its input 
 sudo's words are its own: `sudo -n` first, and only where that is refused for want of a password - a line of its
 standard error that is sudo's `sudo: a password is required` or sudo-rs's `interactive authentication is required`,
 Ubuntu's sudo from 25.10, under either name it says itself by - and the run's `Password` gives one, a `Secret`, a second
-session with `sudo -S -p ''`, held ([§16.6](6-ssh.md#166-ssh--the-runner-over-openssh)'s `hold`): the password's line alone, then nothing until the bootstrap's line
-says the program runs, within the time to say anything and two seconds (`REFUSAL_GRACE`) before the call's end, where
-standard input is closed so that sudo says its own refusal in time, and only then the script and the verb's input. So a
-wrong password costs one of sudo's attempts, never three, and no line of the script is ever read by sudo as a password;
-and where it was sent and the bootstrap's line never came, however the session ended (by itself, by the call's time, cut
-or not reached), the machine's `Password` is marked refused, and the run sends it to that machine no more: that call's
-outcome says so, once, and every later one takes `sudo -n`'s refusal as it is, since a password sent on every read could
-lock the account where PAM counts the failures. A right password that sudo is slow to take is so withheld too: it costs
+session with `sudo -S -p ''`, held ([§16.6](6-ssh.md#166-ssh--the-runner-over-openssh)'s `hold`), started by `/bin/sh` saying first the process it then becomes, sudo
+(`PROCESS`, `exec`): the password's line alone, then nothing until the bootstrap's line says the program runs, within
+the time to say anything and two seconds (`REFUSAL_GRACE`) before the call's end, where standard input is closed so that
+sudo says its own refusal in time, and only then the script and the verb's input. No line of the script is ever read by
+sudo as a password. **A wrong password costs one failure and ends the call at once** (card J22, from X77's point 5):
+sudo 1.9 says `Sorry, try again.` on its standard error after a wrong password and asks again (sudo-rs says
+`Authentication failed, try again.`, `ASKED_AGAIN`), and its second read is a second failure where PAM counts them
+(pam_faillock) however it ends - the input's end, SIGTERM, SIGHUP and SIGINT each count it, measured on Ubuntu 24.04's
+sudo 1.9.15 and pam 1.5.3, where an SSH login does not clear the count, so a second wrong run would lock an account at
+`deny=3`. So where that line comes before the bootstrap's, the process the shell named is ended by SIGKILL, which it
+cannot catch, from a connection of the account's own (`_end_sudo`, `END_SECONDS` at most), while its second read waits
+on the input the session still holds; then the session ends. A machine whose sudoers changes `badpass_message` or sets
+`insults` says another line, and its wrong password costs two, the session ending by the call's time as before. And
+where it was sent and the bootstrap's line never came, however the session ended (by itself, at sudo's asking again,
+by the call's time, cut or not reached), the machine's `Password` is marked refused, and the run sends it to that machine
+no more: that call's outcome says so, once, and every later one takes `sudo -n`'s refusal as it is, since a password sent
+on every read could lock the account where PAM counts the failures. A right password that sudo is slow to take is so
+withheld too: it costs
 a read, never the account. The run's first send settles it: calls side by side wait for that send, within their own
 time, and then send it only where sudo took it. `Password(source)` is made once by a run for a machine and handed to
 each call on it: its source is asked at the first call that needs it, and never again. Where sudo asks nothing, no
@@ -192,7 +202,9 @@ reused as it stands, one name taken from it, and no module of Ansible is loaded.
 above, the tree of a verb out of its time ended (`claude_vm.proc`'s), the command line held to the bootstrap with every
 canary of a verb's words, its ask, its input and the password in no word of `ssh`'s and no file of the machine's,
 `sudo`'s rule call by call, a wrong password sent once however its session ended and however many calls were under way
-side by side, a password a stand-in `sudo` says back in each form above, a quote, a control character and a space at its
+side by side, one failure counted and the call ended at once where sudo asks again (the stand-in `sudo` keeps each
+failure in its machine's `failed.log`, as pam_faillock counts them), and on a real Ubuntu 24.04 container with
+pam_faillock at `deny=3` two wrong runs leaving the account unlocked and a third locking it, a password a stand-in `sudo` says back in each form above, a quote, a control character and a space at its
 end among them, and cut by the bound five bytes in, in no field of an outcome, of the states' record or of the job's
 folder, a `.bashrc` that prints, the states equal to `found.py`'s records of status's probe on the same machine, and a
 layer-2 step that asks whether Claude is signed in, in a Python of its own, with no Ansible loaded.
@@ -472,7 +484,12 @@ code passes the test-only connection or its folder of collections.
 
 **The one secret that can reach a play** is the become password of a machine whose `sudo` asks: the VMs' password,
 D7's `vm_password`, which configure hands `layer1.run` as `become` wherever the vault holds one, as 2.x's
-`group_vars/all` sets `ansible_become_password` whatever `common_user_passwordless_sudo` says. It is one line, not
+`group_vars/all` sets `ansible_become_password` whatever `common_user_passwordless_sudo` says, and only once the run's
+`Password` for the machine was not refused (card J22): Ansible's sudo, handed a wrong one, fails at `Sorry, try again.`
+and sudo then reads its closed input, two failures where PAM counts them, so before the first play of a run configure
+proves it by `run_as_root` of `true` where nothing of the run has seen sudo take or refuse it (`sudo -n` first, the held
+session after, one failure at most), and where it was refused fails the machine at that step with
+`configure.BECOME_REFUSED`, layer 1 not started (`tests/unit/test_aw_configure.py`). It is one line, not
 empty, or refused before anything is written, and joins the run's redaction list before the child starts. The child is
 given no value of it: its inventory names `ansible_become_password` and `common_user_password` each as the lookup
 `{{ lookup('aw_secret', 'become') }}` (`layer1.ASKED`), never in the variables file, which takes neither name. While

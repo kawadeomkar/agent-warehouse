@@ -809,7 +809,9 @@ def test_a_wrong_password_is_tried_once_and_a_refusal_is_said_in_sudo_s_words(tm
     again = asyncio.run(marker.remove(job, target(alpha), **given, password=password))
     none = asyncio.run(marker.remove(job, target(alpha), **given, password=None))
     assert again == none == marker.SudoRefused("sudo: a password is required")
-    assert asked == [1] and [entry["S"] for entry in alpha.sudo_calls()] == [False, True, False, False]
+    # The one -S ended at sudo's asking again (card J22): one failure, no end of its own logged.
+    assert asked == [1] and [entry["S"] for entry in alpha.sudo_calls()] == [False, False, False]
+    assert alpha.failures() == ["wrong"], alpha.failures()
     assert not name.parent.exists()
 
 

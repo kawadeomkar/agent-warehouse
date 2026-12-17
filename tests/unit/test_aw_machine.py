@@ -1445,6 +1445,9 @@ OWN_SSH: dict[str, str] = {
     "test_aw_repo_sync.py": "a recording ssh that keeps every word git send-pack hands it from GIT_SSH_COMMAND, a line"
     " git runs through a shell: that each word of the run's own line, one with a space and a $, reaches ssh whole, not"
     " a machine (card G54)",
+    "test_aw_guest_remote.py": "an ssh that runs the command it is given by docker exec in a container of Ubuntu"
+    " 24.04, whose real sudo and pam_faillock count a wrong password's failures and lock the account at deny=3, which"
+    " no stand-in plays (card J22)",
     "test_control_job.py": "a recording ssh that keeps the words a job's end hands it to close its own masters with"
     " -O exit, and when: what the job sends, not a machine (card L13)",
 }
