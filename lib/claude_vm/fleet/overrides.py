@@ -256,6 +256,8 @@ def _held(row: Row, value: object, environ: Mapping[str, str]) -> object:
             raise takes
         if row.least is not None and value < row.least:
             raise _Off(f"takes {_takes(row)} of at least {row.least}")
+        if row.most is not None and value > row.most:
+            raise _Off(f"takes {_takes(row)} of at most {row.most}")
         return value
     if kind == "list[str]":
         if not isinstance(value, (list, tuple)) or not all(isinstance(item, str) for item in value):

@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block shape %}main{% endblock %}
+{% block main %}
+<p class="small"><a href="/runs">Runs</a></p>
+<div class="run" id="run" data-job="{{ run.id }}" data-state="{{ run.state }}" data-cancel="{{ methods.cancel }}" data-start="{{ methods.start }}" data-complete="{{ methods.complete }}">
+<header class="ph"><h1 id="title">{{ run.title }}</h1><span class="pill {{ run.pill }}" id="pill">{{ run.words }}</span></header>
+<p class="sub muted small">{% if run.device %}Started by {{ run.device }}{% else %}Started by the controller{% endif %}{% if run.ago %} {{ run.ago }}{% endif %} · job {{ run.id }}</p>
+<section class="card signcard" id="signin" aria-live="polite" hidden></section>
+<div class="card">
+  <ol class="steps" id="steps"></ol>
+  <p class="small muted" id="now" hidden></p>
+  <ul class="nexts" id="next" hidden></ul>
+  <div class="row spread">
+    <button class="btn" type="button" id="cancel"{% if not run.open %} hidden{% endif %}>Cancel</button>
+    <span class="small muted" id="live">{% if run.open %}Opening the run's stream{% else %}{{ run.words }}{% endif %}</span>
+  </div>
+  <details class="more"><summary><b>Full output</b> <span class="muted">last lines</span></summary><div class="morebody"><pre class="log" id="log"></pre></div></details>
+</div>
+<div class="cline"><code>{{ follow }}</code><button class="copy" type="button" data-copy="{{ follow }}">Copy</button></div>
+{% if run.open %}<div class="cline" id="cancelline"><code>{{ lines.cancel }}</code><button class="copy" type="button" data-copy="{{ lines.cancel }}">Copy</button></div>{% endif %}
+</div>
+<script type="module" src="/static/runs.js"></script>
+{% endblock %}
