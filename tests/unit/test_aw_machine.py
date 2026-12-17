@@ -723,11 +723,11 @@ def test_a_machine_s_command_has_its_own_environment_and_meets_the_stand_ins_fir
     assert isinstance(got, runner.Done) and got.status == 0, got
     at = got.lines.index("-- found")
     variables = dict(line.split("=", 1) for line in got.lines[:at] if "=" in line)
-    # What a shell, or macOS for each process, sets for itself aside: the machine's HOME, its PATH and today's
-    # stand-ins' STAND_IN alone.
+    # What a shell, or macOS for each process, sets for itself aside: the machine's HOME, its PATH, today's stand-ins'
+    # STAND_IN and GIT_CONFIG_NOSYSTEM alone, so that its git never runs this computer's credential helper.
     itself = {"PWD", "OLDPWD", "SHLVL", "_", "__CF_USER_TEXT_ENCODING"}
-    assert set(variables) - itself == {"HOME", "PATH", "STAND_IN"}, sorted(variables)
-    assert variables["HOME"] == variables["STAND_IN"] == str(alpha.home)
+    assert set(variables) - itself == {"HOME", "PATH", "STAND_IN", "GIT_CONFIG_NOSYSTEM"}, sorted(variables)
+    assert variables["HOME"] == variables["STAND_IN"] == str(alpha.home) and variables["GIT_CONFIG_NOSYSTEM"] == "1"
     assert variables["PATH"].split(os.pathsep)[0] == str(alpha.bin)
     found = dict(zip([*DESKTOP, *REFUSED, *OWN], got.lines[at + 1 :], strict=True))
     standing = engine_guard.stand_ins
@@ -1228,6 +1228,7 @@ def test_under_sudo_a_command_has_sudo_s_home_and_secure_path_whatever_the_calle
         "LOGNAME": "root",
         "SUDO_USER": alpha.account,
         "STAND_IN": str(alpha.home),
+        "GIT_CONFIG_NOSYSTEM": "1",
     }
     # As the machine's own account, its home; -E keeps the caller's variables but PATH; --preserve-env those named.
     own = _run(made, at, ["sh", "-c", f"sudo -n -u {alpha.account} env"])

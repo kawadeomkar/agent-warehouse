@@ -14,7 +14,6 @@ import os
 import pwd
 import re
 import shutil
-import stat
 import subprocess
 import sys
 import threading
@@ -37,14 +36,14 @@ from ansible.module_utils.keylines_read import (  # pyrefly: ignore[missing-impo
     spec_for,
 )
 from ansible.module_utils.keylines_read import listed as key_lines  # pyrefly: ignore[missing-import]
+from ansible.module_utils.marker_read import at as marker_at  # pyrefly: ignore[missing-import]
 
 APT_GET = "/usr/bin/apt-get"
 # §16.10
 KEY_FILES = (".ssh/authorized_keys", ".ssh/authorized_keys2")
 UNLISTED_MOST = 64
 # §16.10
-MARKER_MOST = 4096
-MARKER_READING = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_NOCTTY | os.O_CLOEXEC
+MARKER_OWNER = 0
 SAID_MOST = 512
 INST = re.compile(r"^Inst (\S+) .*\(([^)]*)\)")
 # §7.7
@@ -107,26 +106,6 @@ def _file(path: str) -> str | None:
             return handle.read(1 << 16).decode("utf-8", "replace").strip()
     except OSError:
         return None
-
-
-def adopted(path: str) -> str | None:
-    """The adoption marker at path in base64, opened as J5's read opens it (no link at its name, never waiting, a
-    regular file by fstat) and read to MARKER_MOST + 1 bytes; None for anything else, or past MARKER_MOST."""
-    try:
-        descriptor = os.open(path, MARKER_READING)
-    except OSError:
-        return None
-    try:
-        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
-            return None
-        data = b""
-        while len(data) <= MARKER_MOST and (more := os.read(descriptor, MARKER_MOST + 1 - len(data))):
-            data += more
-    except OSError:
-        return None
-    finally:
-        os.close(descriptor)
-    return base64.b64encode(data).decode("ascii") if len(data) <= MARKER_MOST else None
 
 
 def _exists(path: str) -> bool:
@@ -616,7 +595,7 @@ def user_reads(
     if "keys" in asked:
         reads["keys"] = lambda: authorized(asked["keys"], home)
     if "adopted" in asked:
-        reads["adopted"] = lambda: adopted(str(asked["adopted"]))
+        reads["adopted"] = lambda: marker_at(str(asked["adopted"]), MARKER_OWNER)
     box: dict[str, Any] = {}
     simulation: threading.Thread | None = None
     key, known = "", False

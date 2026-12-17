@@ -11,6 +11,7 @@ import ast
 import hashlib
 import inspect
 import json
+import operator
 import os
 import re
 import shlex
@@ -22,6 +23,7 @@ import sys
 import sysconfig
 import tempfile
 import threading
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -33,7 +35,7 @@ from claude_vm.control import install, names, upkeep
 from claude_vm.control.job import units as job_units
 from claude_vm.control.keys import main as keys_main
 from claude_vm.control.keys import slots
-from claude_vm.control.service import kick, starter
+from claude_vm.control.service import jobs, kick, starter
 from claude_vm.control.service import main as service_main
 from claude_vm.control.updater import updater
 from claude_vm.fleet import passthrough
@@ -42,8 +44,12 @@ RELEASE = "1.2.3"
 NAME = "control.tailnet.ts.net"
 UNITS = install.units(RELEASE, NAME, 255)
 TASKS = REPO / "roles" / "controller" / "tasks" / "main.yml"
-MODE_CALLS = frozenset({"chmod", "fchmod", "lchmod", "mkdir", "makedirs", "open", "mknod", "mkfifo"})
+# where a call of os's, or a Path's method, that makes or sets a mode takes it (X30's B0)
+OS_MODE = {"chmod": 1, "fchmod": 1, "lchmod": 1, "mkdir": 1, "makedirs": 1, "mknod": 1, "mkfifo": 1, "open": 2}
+PATH_MODE = {"chmod": 0, "lchmod": 0, "mkdir": 0, "touch": 0}
+FOLDS = {ast.BitOr: operator.or_, ast.BitAnd: operator.and_, ast.BitXor: operator.xor}
 SET_ID = stat.S_ISUID | stat.S_ISGID
+Named = dict[str, list[ast.expr]]
 
 
 def _lines(text: str) -> list[str]:
@@ -117,6 +123,13 @@ def test_the_key_holder_keeps_its_identity_across_a_crash_and_its_memory_for_scr
     assert f"Wants={names.SSH_AGENT_UNIT}" in keys
 
 
+def test_the_jobs_slice_holds_twenty_deploy_jobs_peaks_and_leaves_the_rest_of_a_4_gib_vm_to_the_others() -> None:
+    """X17 (card L21f): each deploy job peaked at 119 to 125 MiB by systemd's count; a 4 GiB control VM's kernel gives
+    3,915 MiB, and X17 leaves the service, the key holder and the system 768 MiB of it beside a bound jobs' slice."""
+    assert f"MemoryMax={install.JOBS_MEMORY_MIB}M" in _lines(UNITS[names.JOBS_SLICE])
+    assert jobs.DEPLOYS_MOST * 125 <= install.JOBS_MEMORY_MIB <= 3915 - 768
+
+
 def test_no_unit_sets_what_systemd_259_ignores_or_names_an_instance_s_spelling() -> None:
     """X1: CPUAccounting= is ignored on 259, and an Accept=yes instance is 0-<pid>-0 on 255 but not on 259."""
     every = "".join(UNITS.values())
@@ -124,38 +137,139 @@ def test_no_unit_sets_what_systemd_259_ignores_or_names_an_instance_s_spelling()
     assert re.search(r"@0-", every) is None
 
 
-def _set_id(node: ast.AST, constants: dict[str, object]) -> bool:
-    if isinstance(node, ast.Attribute | ast.Name):
-        named = node.attr if isinstance(node, ast.Attribute) else node.id
-        value = constants.get(named) if isinstance(node, ast.Name) else None
-        return named in {"S_ISUID", "S_ISGID"} or isinstance(value, int) and bool(value & SET_ID)
-    return isinstance(node, ast.Constant) and type(node.value) is int and bool(node.value & SET_ID)
+def _named(tree: ast.AST) -> Named:
+    """What each name of tree's is given: assigned, imported from a module, or a parameter's default."""
+    named: Named = {}
+    for node in tree.body if isinstance(tree, ast.Module) else ast.walk(tree):
+        if isinstance(node, ast.Assign | ast.AnnAssign | ast.AugAssign | ast.NamedExpr) and node.value is not None:
+            for target in node.targets if isinstance(node, ast.Assign) else [node.target]:
+                if isinstance(target, ast.Name):
+                    named.setdefault(target.id, []).append(node.value)
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            for alias in node.names:
+                imported = ast.Attribute(ast.Name(node.module.rsplit(".", 1)[-1]), alias.name)
+                named.setdefault(alias.asname or alias.name, []).append(imported)
+    if isinstance(tree, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda):
+        given = tree.args
+        positional = [*given.posonlyargs, *given.args]
+        positional = positional[len(positional) - len(given.defaults) :]
+        pairs: list[tuple[ast.arg, ast.expr | None]] = [*zip(positional, given.defaults, strict=True)]
+        pairs += zip(given.kwonlyargs, given.kw_defaults, strict=True)
+        for arg, default in pairs:
+            if default is not None:
+                named.setdefault(arg.arg, []).append(default)
+    return named
+
+
+def _folded(node: ast.AST, named: Named, modules: Mapping[str, list[Named]], seen: frozenset[object]) -> int | None:
+    """node's value where it is an int of constants, stat's names and | & ^ ~ of them; else None."""
+    match node:
+        case ast.Constant(value=int() as value) if type(value) is int:
+            return value
+        case ast.Attribute(value=ast.Name(id="stat"), attr=attr) if type(getattr(stat, attr, None)) is int:
+            return getattr(stat, attr)
+        case ast.Attribute(value=ast.Name(id=module), attr=attr) if (module, attr) not in seen:
+            there = [each for each in modules.get(module, ()) if len(each.get(attr, ())) == 1]
+            return _folded(there[0][attr][0], there[0], modules, seen | {(module, attr)}) if len(there) == 1 else None
+        case ast.Name(id=name) if name not in seen and len(named.get(name, ())) == 1:
+            return _folded(named[name][0], named, modules, seen | {name})
+        case ast.UnaryOp(op=ast.Invert(), operand=operand):
+            value = _folded(operand, named, modules, seen)
+            return None if value is None else ~value
+        case ast.BinOp(left=left, op=op, right=right) if type(op) in FOLDS:
+            one, other = _folded(left, named, modules, seen), _folded(right, named, modules, seen)
+            return None if one is None or other is None else FOLDS[type(op)](one, other)
+    return None
+
+
+def _asks(
+    node: ast.AST, named: Named, modules: Mapping[str, list[Named]], seen: frozenset[object] = frozenset()
+) -> bool:
+    """Whether a mode written as node may hold a setuid or setgid bit: by its value where it folds, else by any st_mode
+    read and not masked, and a name by every value it is given."""
+    value = _folded(node, named, modules, seen)
+    if value is not None:
+        return bool(value & SET_ID)
+    match node:
+        case ast.Attribute(attr="st_mode") | ast.UnaryOp(op=ast.Invert()):
+            return True
+        case ast.Attribute(value=ast.Name(id=module), attr=attr) if (module, attr) not in seen:
+            given = [(each, value) for each in modules.get(module, ()) for value in each.get(attr, ())]
+            return any(_asks(value, each, modules, seen | {(module, attr)}) for each, value in given)
+        case ast.Name(id=name) if name not in seen:
+            return any(_asks(value, named, modules, seen | {name}) for value in named.get(name, ()))
+        case ast.BinOp(left=left, op=ast.BitAnd(), right=right):
+            return _asks(left, named, modules, seen) and _asks(right, named, modules, seen)
+    children = [child for child in ast.iter_child_nodes(node) if isinstance(child, ast.expr)]
+    return any(_asks(child, named, modules, seen) for child in children)
+
+
+def _mode(call: ast.Call) -> ast.expr | None:
+    func = call.func
+    if not isinstance(func, ast.Attribute):
+        return None
+    at = (OS_MODE if isinstance(func.value, ast.Name) and func.value.id == "os" else PATH_MODE).get(func.attr)
+    named = {keyword.arg: keyword.value for keyword in call.keywords}
+    return None if at is None else named.get("mode", call.args[at] if len(call.args) > at else None)
+
+
+def _asked(trees: Mapping[str, ast.Module]) -> list[str]:
+    """Each call in trees, each a module's by its path, whose mode may hold a setuid or setgid bit, as path:line."""
+    modules: dict[str, list[Named]] = {}
+    for path, tree in trees.items():
+        modules.setdefault(Path(path).stem, []).append(_named(tree))
+    asked: list[str] = []
+
+    def walked(node: ast.AST, named: Named, path: str) -> None:
+        for child in ast.iter_child_nodes(node):
+            if isinstance(child, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda):
+                inner = _named(child)
+                walked(child, {name: [*named.get(name, ()), *inner.get(name, ())] for name in named | inner}, path)
+                continue
+            mode = _mode(child) if isinstance(child, ast.Call) else None
+            if mode is not None and _asks(mode, named, modules):
+                asked.append(f"{path}:{child.lineno}")
+            walked(child, named, path)
+
+    for path, tree in trees.items():
+        walked(tree, _named(tree), path)
+    return asked
 
 
 def test_no_write_of_the_controller_s_programs_asks_a_setuid_or_setgid_mode() -> None:
-    """The service's and the jobs' units take RestrictSUIDSGID=yes, whose filter refuses any make or set of a setuid
-    or setgid mode with EPERM: X30's B0, every job lost at its launch to the service's chmod keeping the jobs' folder's
-    setgid bit (card L17c; tests/unit/test_control_jobs.py holds the folder's group, the controller scenario a job
-    started through the service under its unit as installed)."""
+    """The service's and the jobs' units take RestrictSUIDSGID=yes, whose filter refuses with EPERM any make or set of
+    a setuid or setgid mode (X30's B0, card L17c). No call in control/ asks one, its mode folded, any st_mode in it
+    masked; the engine's modules a job loads are not read here, and test_control_jobs.py's _restricted refuses such a
+    call of the service's and the job's own writes the tests run."""
     assert {"RestrictSUIDSGID=yes"} <= set(_lines(UNITS[names.SERVICE_UNIT])) & set(_lines(UNITS[names.JOB_UNIT]))
-    asked: list[str] = []
-    for path in sorted((REPO / "lib" / "claude_vm" / "control").rglob("*.py")):
-        tree = ast.parse(path.read_text(), str(path))
-        constants = {
-            node.target.id: node.value.value
-            for node in tree.body
-            if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name)
-            if isinstance(node.value, ast.Constant)
-        }
-        for call in ast.walk(tree):
-            if not isinstance(call, ast.Call):
-                continue
-            func = call.func
-            name = func.attr if isinstance(func, ast.Attribute) else func.id if isinstance(func, ast.Name) else ""
-            given = [*call.args, *(keyword.value for keyword in call.keywords)]
-            if name in MODE_CALLS and any(_set_id(node, constants) for arg in given for node in ast.walk(arg)):
-                asked.append(f"{path.relative_to(REPO)}:{call.lineno}")
-    assert asked == []
+    paths = sorted((REPO / "lib" / "claude_vm" / "control").rglob("*.py"))
+    assert _asked({str(path.relative_to(REPO)): ast.parse(path.read_text(), str(path)) for path in paths}) == []
+
+
+@pytest.mark.parametrize(
+    ("body", "asked"),
+    [
+        ("kept = 0o770 | os.fstat(handle).st_mode & stat.S_ISGID\n    os.fchmod(handle, kept)", ["jobs.py:7"]),
+        ("os.fchmod(handle, os.fstat(handle).st_mode | stat.S_ISVTX)", ["jobs.py:6"]),
+        ("os.fchmod(handle, stat.S_IMODE(os.fstat(handle).st_mode))", ["jobs.py:6"]),
+        ("os.fchmod(handle, ASKED)", ["jobs.py:6"]),
+        ("os.fchmod(handle, jobs.ASKED)", ["jobs.py:6"]),
+        ("Path(path).touch(mode=0o2640)", ["jobs.py:6"]),
+        ("path.mkdir(0o2750, parents=True)", ["jobs.py:6"]),
+        ("os.mkdir(path, mode)", ["jobs.py:6"]),
+        ("mode |= stat.S_ISUID\n    os.chmod(path, mode & 0o4777)", ["jobs.py:7"]),
+        ("os.fchmod(handle, os.fstat(handle).st_mode & 0o777)", []),
+        ("os.fchmod(handle, 0o2770 & ~stat.S_ISGID & ~stat.S_ISUID)", []),
+        ("os.fchmod(handle, KEPT)", []),
+        ("os.mkdir(path, mode & 0o777)", []),
+        ("open(path, 'rb', 1024).close()", []),
+        ("os.open(path, os.O_RDONLY | os.O_DIRECTORY, dir_fd=handle)", []),
+    ],
+)
+def test_the_scan_finds_a_setid_mode_however_it_is_spelled(body: str, asked: list[str]) -> None:
+    """Review 556's M1: a local name, a copied st_mode, a constant of | or another module's, touch; never a buffer."""
+    header = "import os, stat\nfrom pathlib import Path\nASKED = 0o770 | stat.S_ISGID\nKEPT = ASKED & 0o777\n"
+    assert _asked({"jobs.py": ast.parse(f"{header}def made(handle, path, mode=0o2700):\n    {body}\n")}) == asked
 
 
 def test_a_job_s_unit_hides_the_other_jobs_processes_from_systemd_257_on() -> None:

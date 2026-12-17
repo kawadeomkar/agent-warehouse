@@ -21,17 +21,22 @@ import os
 import socket
 import sqlite3
 import stat
+import sys
 import tempfile
 from collections.abc import AsyncIterator, Callable, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
+from types import FrameType
 
 import pytest
 
+import claude_vm
+from claude_vm.control import names
 from claude_vm.control.names import Role
 from claude_vm.control.service import api, jobs, store
 from claude_vm.runs import job as runs
 
+SET_ID = stat.S_ISUID | stat.S_ISGID
 STEP = 0.01
 TEMPLATE = "template:pve"
 METHODS = frozenset({"hello", "deploy", "rebuild", jobs.FOLLOW, jobs.CANCEL})
@@ -48,6 +53,41 @@ def _deploy(arguments: Mapping[str, object]) -> jobs.Locks:
 
 DEPLOY = jobs.Plan(_deploy, lambda arguments: STAGES)
 REBUILD = jobs.Plan(lambda arguments: {TEMPLATE: jobs.Mode.EXCLUSIVE}, lambda arguments: ["template"])
+PRODUCT = os.path.dirname(claude_vm.__file__) + os.sep
+# where each call systemd's RestrictSUIDSGID= filters takes its mode (X30's B0)
+FILTERED = {"chmod": 1, "fchmod": 1, "lchmod": 1, "mkdir": 1, "mknod": 1, "mkfifo": 1, "open": 2}
+
+
+@pytest.fixture(autouse=True)
+def _filtered(monkeypatch: pytest.MonkeyPatch) -> None:
+    _restricted(monkeypatch)
+
+
+def _restricted(monkeypatch: pytest.MonkeyPatch) -> None:
+    """os's calls of the product's that make or set a setuid or setgid mode refused EPERM, as RestrictSUIDSGID= refuses
+    a chmod, mkdir, mknod (a FIFO's too) and an open with O_CREAT under the service's and the jobs' units (X30's B0);
+    a test's own calls are let through."""
+
+    def refusing(name: str, call: Callable[..., object], at: int) -> Callable[..., object]:
+        def called(*given: object, **named: object) -> object:
+            mode = named.get("mode", given[at] if len(given) > at else 0)
+            flags = named.get("flags", given[1] if len(given) > 1 else 0) if name == "open" else os.O_CREAT
+            asked = isinstance(mode, int) and mode & SET_ID and isinstance(flags, int) and flags & os.O_CREAT
+            if asked and _product(sys._getframe(1)):
+                raise PermissionError(errno.EPERM, "Operation not permitted")
+            return call(*given, **named)
+
+        return called
+
+    for name, at in FILTERED.items():
+        if hasattr(os, name):
+            monkeypatch.setattr(os, name, refusing(name, getattr(os, name), at))
+
+
+def _product(frame: FrameType | None) -> bool:
+    while frame is not None and not frame.f_code.co_filename.startswith(PRODUCT):
+        frame = frame.f_back
+    return frame is not None
 
 
 class StandIn:
@@ -174,6 +214,7 @@ async def _service(
         await opened.write(_put)
         made = jobs.Jobs(opened, unit, audit, folder, STEP, fault=fault)
         operations = (made.operation("deploy", "deploy", DEPLOY), made.operation("rebuild", None, REBUILD))
+        operations += (made.operation(names.READ_STATUS, None, jobs.Plan(lambda arguments: {}, lambda given: [])),)
         try:
             served = api.Api("3.1.0", (*operations, made.follower(), made.canceller(unit.cancel)))
             yield Service(opened, made, served, unit, folder, faults)
@@ -619,27 +660,10 @@ async def test_a_failed_look_at_a_job_is_said_and_its_watch_and_a_restart_go_on(
     assert restarted == [(later[0], "the unit's manager did not answer")]
 
 
-def _restricted(monkeypatch: pytest.MonkeyPatch) -> None:
-    """os's calls that make or set a mode refused EPERM where the mode is setuid or setgid, as systemd's
-    RestrictSUIDSGID= seccomp filter refuses them under the service's unit (X30's B0)."""
-
-    def refusing(call: Callable[..., object], at: int) -> Callable[..., object]:
-        def called(*given: object, **named: object) -> object:
-            mode = named.get("mode", given[at] if len(given) > at else 0)
-            if isinstance(mode, int) and mode & (stat.S_ISUID | stat.S_ISGID):
-                raise PermissionError(errno.EPERM, "Operation not permitted")
-            return call(*given, **named)
-
-        return called
-
-    for name, at in (("chmod", 1), ("fchmod", 1), ("lchmod", 1), ("mkdir", 1), ("open", 2), ("mknod", 1)):
-        if hasattr(os, name):
-            monkeypatch.setattr(os, name, refusing(getattr(os, name), at))
-
-
 @pytest.mark.anyio
+@pytest.mark.parametrize("umask", [0o022, 0o077])
 async def test_a_job_s_folder_is_its_group_s_whatever_the_umask_and_nothing_in_it_is_followed_or_waited_on(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, umask: int
 ) -> None:
     """Under the unit's RestrictSUIDSGID= no write of the service's asks a setuid or setgid mode: the job's folder
     takes the jobs' folder's group from its setgid at mkdir, and inputs.json is given that group, never by a chmod that
@@ -649,14 +673,18 @@ async def test_a_job_s_folder_is_its_group_s_whatever_the_umask_and_nothing_in_i
     group = next((each for each in os.getgroups() if each != os.getegid()), os.getegid())
     os.chown(jobs_folder, -1, group)
     os.chmod(jobs_folder, 0o2770)
-    _restricted(monkeypatch)
-    kept = os.umask(0o022)
+    # the group asked, held where the account has no second group (review 556's L1)
+    chowned: list[int] = []
+    fchown = os.fchown
+    monkeypatch.setattr(os, "fchown", lambda handle, uid, gid: chowned.append(gid) or fchown(handle, uid, gid))
+    kept = os.umask(umask)
     try:
         async with _service(tmp_path) as service:
             job = await service.started(request_id="r1", names=["alpha"])
     finally:
         os.umask(kept)
     folder = jobs_folder / job
+    assert chowned == [group]
     assert (folder.stat().st_gid, (folder / jobs.INPUTS).stat().st_gid) == (group, group)
     outside = tmp_path / "outside"
     outside.write_text(json.dumps({"seq": 1, "outcome": "succeeded"}) + "\n")
@@ -669,7 +697,7 @@ async def test_a_job_s_folder_is_its_group_s_whatever_the_umask_and_nothing_in_i
     handle = os.open(linked, os.O_RDONLY | os.O_DIRECTORY)
     try:
         with pytest.raises(FileExistsError):
-            jobs._new(handle, jobs.INPUTS, b"{}\n", jobs.INPUTS_MODE)
+            jobs._new(handle, jobs.INPUTS, b"{}\n", jobs.INPUTS_MODE, os.getegid())
     finally:
         os.close(handle)
     # the sticky bit: a job, every one the same account, replaces no file of the service's here (review 470 H2)
@@ -828,3 +856,26 @@ async def test_a_cancel_sets_an_open_job_cancelling_with_its_audit_row_and_asks_
         await service.until(job, "cancelled")
         assert _code(await service.ask(jobs.CANCEL, id=job)) == jobs.OVER
         assert service.unit.cancelled == [(job, "laptop1")]
+
+
+@pytest.mark.anyio
+async def test_the_twenty_first_open_deploy_is_refused_full_binding_nothing_and_admitted_once_one_ends(
+    tmp_path: Path,
+) -> None:
+    """X17 (card L21f): a deploy job takes about 115 MiB of a 4 GiB control VM, so twenty open at once are its most. The
+    twenty-first is refused controller.full, audited alone with no row, lock or request_id bound, and the same request
+    is admitted once one of the twenty has ended; a status job, about 0.1 GiB, is not counted and starts beside them."""
+    reader = dataclasses.replace(LAPTOP, methods=LAPTOP.methods | {names.READ_STATUS})
+    async with _service(tmp_path) as service:
+        twenty = [await service.started(request_id=f"d{n}", names=[f"vm{n}"]) for n in range(jobs.DEPLOYS_MOST)]
+        refused = await service.ask("deploy", request_id="d21", names=["vm21"])
+        bound = await service.rows("SELECT count(*) FROM jobs WHERE request_id = 'd21'")
+        status = await service.started(names.READ_STATUS, reader, request_id="s1")
+        service.unit.end(twenty[0], "failed")
+        await service.until(twenty[0], "failed")
+        admitted = await service.started(request_id="d21", names=["vm21"])
+        acts = await service.rows("SELECT job, outcome FROM audit WHERE operation = 'deploy' ORDER BY seq")
+    error = refused["error"]
+    assert isinstance(error, dict) and (_code(refused), error["message"]) == (api.FULL, api.ERRORS[api.FULL].message)
+    assert bound == [(0,)] and service.unit.started == [*twenty, status, admitted]
+    assert acts[jobs.DEPLOYS_MOST :] == [(None, api.FULL), (twenty[0], "failed"), (admitted, "admitted")]

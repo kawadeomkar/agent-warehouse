@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import stat
 import subprocess
 import sys
 import sysconfig
@@ -145,7 +146,7 @@ def _own_inputs(container: str) -> None:
     folder = f"{names.JOBS_STATE}/{service.OWN}"
     docker(container, "mkdir", folder)
     docker(container, "chown", f"{names.SERVICE}:{names.JOB}", folder)
-    docker(container, "chmod", f"{jobs.FOLDER_MODE | 0o3000:o}", folder)
+    docker(container, "chmod", f"{jobs.FOLDER_MODE | stat.S_ISVTX:o}", folder)
     inputs = json.dumps({"method": "hold", "arguments": {}}).encode()
     docker(container, "sh", "-c", f"cat > {folder}/{jobs.INPUTS}", given=inputs)
     docker(container, "chown", f"{names.JOB}:{names.JOB}", f"{folder}/{jobs.INPUTS}")

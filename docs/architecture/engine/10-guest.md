@@ -208,7 +208,7 @@ the fourth line's day a real one - and gives its two fields, `Fields(fleet, cont
 and fourth lines beside them (`adopted`, `configured`; equality leaves them out), the first line being information
 alone, or `Unreadable("content")` for any other bytes: the one line the branch `feat/machines` wrote, and a newer release's marker this one cannot parse, among
 them. Either carries the SHA-256 of the bytes it was read from (`digest`, card J6a's), which its equality leaves out:
-the token a decision is made on (16.4), so that a marker changed after its question never matches it. It is read, written and removed by three verbs of the helper, `lib/claude_vm/guest/helper/marker.py`, sent by
+the token a decision is made on (16.4), so that a marker changed after its question never matches it. It is read, written and removed by three verbs of the helper, `lib/claude_vm/guest/helper/marker.py`, its read in a file of its own, `marker_read.py`, which the verbs carry before their own file (`bundle.NEEDS`) and aw status's probe carries too (card J21), sent by
 `remote.py`'s `helper` alone, with its bounds and its `sudo` rule, under a wall clock of 20 seconds (`LIMITS`); the
 marker's bytes to write are the verb's standard input, and nothing variable is on a command line. `marker-read` runs as
 the machine's account, no `sudo`: it `lstat`s the name alone, never walking the folders above it, since under
@@ -294,7 +294,7 @@ Python 3.10, on F30's stand-in machines, and with a real `sshd` on a lane for th
 The reading half (card J19) is a file of its own, `lib/claude_vm/guest/helper/keylines_read.py`: a line read as sshd
 reads it, its key's fingerprint, a word expanded, a file opened read-only (its folder `O_DIRECTORY`, the file
 `O_RDONLY | O_NOFOLLOW | O_NONBLOCK`), and a file's key lines listed (`listed`). The four verbs carry it before their
-own file (`bundle.NEEDS`), and aw status's probe carries it with its own three files, so that the probe's script, held
+own file (`bundle.NEEDS`), and aw status's probe carries it with its own files, so that the probe's script, held
 to reads, carries no writer: `keylines.py`, with `rewritten`, its lock and its replace, is never in it. `deploy --only
 configure --remove-key <fingerprint>` reads and removes through these verbs on a VM and on an adopted machine alike:
 `holding(target, fingerprint, ...)` refuses as 3.0 did before it reads anything (`keys.held`, then `keys.refusal`: a
@@ -1602,7 +1602,9 @@ with no terminal: in a session of its own (so `/dev/tty` fails at once), out of 
 keeper forked away from it, which the system then holds, carrying nothing of the stand-in's environment, as `sshd`'s
 process carries nothing of its caller's - a run's mark among it, which the run's end follows ([§16.8](8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run)) - starts the
 command, waits for it and hands its status back on a pipe), on pipes the stand-in holds, with that home, its `bin/`
-first on `PATH` and the test's own failing stand-ins next, and nothing else of the test's environment; its standard
+first on `PATH` and the test's own failing stand-ins next, `GIT_CONFIG_NOSYSTEM`, since a VM's git reads no system
+config of this computer's (its credential helper, macOS's login keychain), and nothing else of the test's environment;
+its standard
 input is copied to the command's whole, and the
 command's output and error to its own until both end, whatever ends its caller hands it: one it left nonblocking, or
 one socket for input and output, as an `rsync` hands its `-e` command, is waited on where it would block, as `ssh`

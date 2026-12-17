@@ -40,6 +40,7 @@ if TYPE_CHECKING:
 
 FIRST: Final = 3
 LINE_MOST: Final = 4096
+WHY_MOST: Final = 1024
 INVOCATION_HEX: Final = 32
 MODE: Final = 0o644
 RESULT_MODE: Final = 0o600
@@ -78,7 +79,7 @@ class Refused(Exception):
 class Events:
     """A job's numbered event file, open as handle, which it takes: each event one line, numbered on from the last
     whole line there, read by a follower as soon as add returns; a torn last line is ended first, so what follows is a
-    line of its own."""
+    line of its own. ended keeps each machine's last end, its outcome and why, for the exit record."""
 
     def __init__(self, handle: int) -> None:
         if not stat.S_ISREG(os.fstat(handle).st_mode):
@@ -87,6 +88,7 @@ class Events:
         self.handle = handle
         self.seq, self.torn = _numbered(handle)
         self.secrets: list[Secret] = []
+        self.ended: dict[str, dict[str, object]] = {}
         self.lock = threading.Lock()
 
     @classmethod
@@ -110,6 +112,9 @@ class Events:
                 left = left[os.write(self.handle, left) :]
             self.torn = False
             self.seq += 1
+            if kind == "end" and isinstance(said["machine"], str):
+                outcome = said["data"].get("outcome") if isinstance(said["data"], dict) else None
+                self.ended[said["machine"]] = {"outcome": outcome, "why": one_line(said["text"], WHY_MOST)}
             return self.seq
 
     def heard(self, event: runs.Event) -> None:
@@ -598,6 +603,8 @@ class Job:
             await self.keys.aclose()
         self.record.update(outcome=outcome, exit=0, ended=time.time(), why=why)
         self.events.add("end", None, why, outcome=outcome)
+        if self.events.ended:
+            self.record["machine_outcomes"] = dict(self.events.ended)
         self.events.close()
         self._write()
         notify("STOPPING=1", self.environ)

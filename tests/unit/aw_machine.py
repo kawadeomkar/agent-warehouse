@@ -27,28 +27,28 @@
   words and the names of its environment's variables to that machine's `calls.log`; runs the command after the address
   with /bin/sh -c in the machine's home as sshd runs one with no terminal, in a session of its own out of its own
   process tree (a keeper forked away from it, with nothing of its environment, as sshd's own process, waits for the
-  command and hands its status back on a pipe), on pipes it
-  holds, with that HOME, its bin/ first on PATH, the test's own failing stand-ins next and the system's folders last,
-  and nothing else of the test's environment, the home's `.bashrc` read first where it has one, as bash run by sshd
-  reads it; copies its standard input to the command's, and the command's output and error to its own until both end, so
-  that its own end, or an attached run's end of everything under it, closes the command's input, output and error and
-  sends it nothing (experiment X26: a command that never reads or writes them goes on); exits 255 at SIGHUP, SIGINT,
-  SIGQUIT and SIGTERM, as ssh's client loop does; and records the session by its leader's pid in the test's stand-ins
-  folder (aw_kit.SESSIONS), where `left(machine)` finds what still runs and engine_guard ends it once the test ends
-  (aw_kit.end_sessions). -O check and -O stop answer as a live master would; a forward (-L) is recorded and never
-  opened, but one with ExitOnForwardFailure=yes whose bind address `forward_held(machine, address)` named fails at
-  once, 255, as ssh fails at a port held there; a command's SSH_CONNECTION is the one `reached_over(machine, address)`
-  names, and none is set otherwise. A ProxyCommand other than none, the first given, is run as ssh runs one
+  command and hands its status back on a pipe), on pipes it holds, with that HOME, its bin/ first on PATH, the test's
+  own failing stand-ins next and the system's folders last, GIT_CONFIG_NOSYSTEM, since a VM's git reads no system config
+  of this computer's, and nothing else of the test's environment, the home's `.bashrc` read first where it has one, as
+  bash run by sshd reads it; copies its standard input to the command's, and the command's output and error to its own
+  until both end, so that its own end, or an attached run's end of everything under it, closes the command's input,
+  output and error and sends it nothing (experiment X26: a command that never reads or writes them goes on); exits 255
+  at SIGHUP, SIGINT, SIGQUIT and SIGTERM, as ssh's client loop does; and records the session by its leader's pid in the
+  test's stand-ins folder (aw_kit.SESSIONS), where `left(machine)` finds what still runs and engine_guard ends it once
+  the test ends (aw_kit.end_sessions). -O check and -O stop answer as a live master would; a forward (-L) is recorded
+  and never opened, but one with ExitOnForwardFailure=yes whose bind address `forward_held(machine, address)` named
+  fails at once, 255, as ssh fails at a port held there; a command's SSH_CONNECTION is the one `reached_over(machine,
+  address)` names, and none is set otherwise. A ProxyCommand other than none, the first given, is run as ssh runs one
   before the key is checked, its %-tokens expanded, its standard error ssh's own, and the connection goes on only where
-  it answers as an SSH server first does. ssh -G is answered by
-  this computer's own ssh, by its path, given the test's own configuration (-F with HOME's .ssh/config, or /dev/null,
-  where the line gives no -F), which dials nothing and reads nothing of the developer's - after the seconds a file
-  slow-G beside it holds, or ended by a signal where a file killed-G is there, as a person's Match exec may make it; it
-  never runs this computer's ssh otherwise, never reads or writes this computer's own ~/.ssh, and refuses a command that
-  names a sudo by its path, which on a lane would be this computer's own and run as root on the runner. One
-  line alone is taken: aw status's probe, word for word as status/reach.py sends it, run by the machine's own sudo as
-  the account, in the test's own Python (STATUS_PROBE), which points what the probe reads at the machine's directory
-  and answers for apt itself, so that nothing of this computer's is read.
+  it answers as an SSH server first does. ssh -G is answered by this computer's own ssh, by its path, given the test's
+  own configuration (-F with HOME's .ssh/config, or /dev/null, where the line gives no -F), which dials nothing and
+  reads nothing of the developer's - after the seconds a file slow-G beside it holds, or ended by a signal where a file
+  killed-G is there, as a person's Match exec may make it; it never runs this computer's ssh otherwise, never reads or
+  writes this computer's own ~/.ssh, and refuses a command that names a sudo by its path, which on a lane would be this
+  computer's own and run as root on the runner. One line alone is taken: aw status's probe, word for word as
+  status/reach.py sends it, run by the machine's own sudo as the account, in the test's own Python (STATUS_PROBE), which
+  points what the probe reads at the machine's directory and answers for apt itself, so that nothing of this computer's
+  is read.
 - `hop(root)` makes a stand-in Proxmox host the hop to the machines (engine/routes.py), in the modes `hop_modes()` sets:
   its -O check and -O stop are answered from a file at the socket's path (live, or stale for a socket nothing listens
   at), its master's open writes that file or is refused as a login, after the seconds a slow login takes, and a forward
@@ -173,11 +173,12 @@ SSH_FOLDER = ".ssh-stand-in"
 # untouched; a wrong one is followed by "Sorry, try again." and the next line, up to sudo's three attempts
 # (passwd_tries), and the third ends with sudo's words, as experiment M-2 saw sudo 1.9.9 to 1.9.15 do. A standard
 # input that ends first is "no password was provided" (read from sudo's source, not run). Where it asks none, -S reads
-# nothing, as sudo does. The command runs as sudo's env_reset and secure_path leave it: HOME the target's (root/, or
-# the account's home for -u <account>), PATH the machine's (its bin/, the test's failing stand-ins, the system's
-# folders) whatever the caller's was, USER and LOGNAME the target, SUDO_USER the account, and STAND_IN, the stand-ins'
-# own, kept; -E keeps the caller's variables but PATH, and --preserve-env=<names> those named. -l lists, -v validates,
-# -k and -K with no command end at once, and the long options are sudo's; -i and -s, a shell, are refused.
+# nothing, as sudo does. The command runs as sudo's env_reset and secure_path leave it: HOME the target's (root/, or the
+# account's home for -u <account>), PATH the machine's (its bin/, the test's failing stand-ins, the system's folders)
+# whatever the caller's was, USER and LOGNAME the target, SUDO_USER the account, and STAND_IN, the stand-ins' own, and
+# GIT_CONFIG_NOSYSTEM, the machine's, kept; -E keeps the caller's variables but PATH, and --preserve-env=<names> those
+# named. -l lists, -v validates, -k and -K with no command end at once, and the long options are sudo's; -i and -s, a
+# shell, are refused.
 # The stand-in timeout, coreutils' `timeout DURATION COMMAND...` as the runner's far end uses it (runner.bounded), on
 # every system, macOS's having none: the command run in a group of timeout's own, the signals timeout passes on passed
 # on to it and the group; at DURATION seconds SIGTERM sent to both and 124 the status; else the command's status, or
@@ -239,7 +240,8 @@ sys.exit(status)
 
 # aw status's probe on a machine: the script on its standard input given to the bootstrap the line carried, argv[2],
 # what it is asked pointed at the machine's directory, argv[1], as test_status_vms.py's _vms points its probe's (its
-# adoption marker under slash/, the folder that stands for its / where the marker's helper reads it), and
+# adoption marker under slash/, the folder that stands for its / where the marker's helper reads it, owned by this
+# account in place of root, as the helper's STAND_IN owner is), and
 # apt's simulation, which would be this computer's, answered with nothing to install, and sshd -T asked of the machine's
 # stand-in sshd in place of this computer's.
 STATUS_PROBE = r"""
@@ -260,7 +262,8 @@ if "adopted" in asked:
     asked["adopted"] = os.path.join(machine, "slash", asked["adopted"].lstrip("/"))
 apt = "_last.apt_key = lambda: 'none'\n_last.upgrades = lambda timeout: {'upgrades': 0, 'security': 0}\n"
 sshd = f"_last.SSHD = {json.dumps(os.path.join(machine, 'bin', 'sshd'))}\n"
-sys.stdin = io.StringIO(f"{program}{apt}{sshd}_last.main(json.loads({json.dumps(json.dumps(asked))}))\n")
+owner = f"_last.MARKER_OWNER = {os.getuid()}\n"
+sys.stdin = io.StringIO(f"{program}{apt}{sshd}{owner}_last.main(json.loads({json.dumps(json.dumps(asked))}))\n")
 exec(bootstrap, {"__name__": "__main__"})
 """
 
@@ -416,8 +419,9 @@ else:
     env = {name: os.environ[name] for name in (preserved or []) if name in os.environ}
     env["HOME"] = home
 env.update({"PATH": record["path"], "USER": user, "LOGNAME": user, "SUDO_USER": account})
-if "STAND_IN" in os.environ:
-    env["STAND_IN"] = os.environ["STAND_IN"]
+for name in ("STAND_IN", "GIT_CONFIG_NOSYSTEM"):
+    if name in os.environ:
+        env[name] = os.environ[name]
 if "v" in flags and not args:
     log({**entry, "outcome": "validated"})
     sys.exit(0)
@@ -955,7 +959,7 @@ if valued.get("L") and os.path.exists(forward_held) and (first(options, "exitonf
             said(f"bind [{taken}]:{taken_port}: Address already in use\r\nchannel_setup_fwd_listener_tcpip: cannot"
                  f" listen to port: {taken_port}\r\nCould not request local forwarding.", 255)
 log(calls, "forward, never opened" if valued.get("L") else "ran")
-env = {"HOME": machine["home"], "PATH": machine["path"], "STAND_IN": machine["home"]}
+env = {"HOME": machine["home"], "PATH": machine["path"], "STAND_IN": machine["home"], "GIT_CONFIG_NOSYSTEM": "1"}
 if os.path.exists(os.path.join(machine["directory"], "connection")):
     with open(os.path.join(machine["directory"], "connection")) as reached:
         env["SSH_CONNECTION"] = reached.read().strip()

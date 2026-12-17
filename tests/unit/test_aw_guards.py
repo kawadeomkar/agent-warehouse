@@ -26,6 +26,7 @@ line, and the fake Proxmox leaves no file open at its fixture's end.
 from __future__ import annotations
 
 import ast
+import contextlib
 import copy
 import dataclasses
 import functools
@@ -765,6 +766,18 @@ def test_a_path_that_finds_this_machine_s_programs_first_fails_the_guard(engine_
     engine_guard.held("now")
 
 
+@pytest.mark.parametrize("lifted", ["gone", "", "0"])
+def test_a_test_s_process_without_git_config_nosystem_fails_the_guard(engine_guard, monkeypatch, lifted) -> None:
+    if lifted == "gone":
+        monkeypatch.delenv("GIT_CONFIG_NOSYSTEM")
+    else:
+        monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", lifted)
+    with pytest.raises(pytest.fail.Exception, match=r"^now, this test's own process had no GIT_CONFIG_NOSYSTEM=1"):
+        engine_guard.held("now")
+    monkeypatch.undo()
+    engine_guard.held("now")
+
+
 @pytest.mark.parametrize("where", ["/usr/bin", "/bin", "relative/bin", "the test's parent", "a link to /usr/bin"])
 def test_first_on_path_takes_only_a_folder_of_the_test_s_own(engine_guard, home, tmp_path, where) -> None:
     folder: str | Path = where
@@ -792,7 +805,7 @@ def test_path_home_is_the_test_s_own_without_asking_for_home(aw_home) -> None:
 
 
 def test_an_engine_test_s_own_process_keeps_the_names_listed_alone(engine_guard, aw_home) -> None:
-    kit = {*aw_kit.home_variables(aw_home), "BROWSER", aw_kit.PYTEST_OWN}
+    kit = {*aw_kit.home_variables(aw_home), "BROWSER", "GIT_CONFIG_NOSYSTEM", aw_kit.PYTEST_OWN}
     assert [name for name in os.environ if name not in PASSED_ON | kit and not name.startswith("LC_")] == []
     assert os.environ["BROWSER"] == str(engine_guard.stand_ins / ".desktop" / "open")
 
@@ -1609,10 +1622,12 @@ def test_a_run_inherits_the_names_listed_and_the_home_s_alone(home, monkeypatch)
         "XDG_CACHE_HOME",
         "XDG_RUNTIME_DIR",
         "BROWSER",
+        "GIT_CONFIG_NOSYSTEM",
     }
     assert [name for name in env if name not in PASSED_ON | kit and not name.startswith("LC_")] == []
     assert env[paths.VARIABLE] == env["HOME"] == str(home)
-    assert all(Path(env[name]).is_relative_to(home) for name in kit - {"BROWSER", "XDG_RUNTIME_DIR"})
+    elsewhere = {"BROWSER", "XDG_RUNTIME_DIR", "GIT_CONFIG_NOSYSTEM"}
+    assert all(Path(env[name]).is_relative_to(home) for name in kit - elsewhere) and env["GIT_CONFIG_NOSYSTEM"] == "1"
     assert env["XDG_RUNTIME_DIR"] == str(aw_kit.runtime(home))
 
 
@@ -1637,7 +1652,264 @@ def _forget_the_calls(root: Path) -> None:
         (root / folder / "calls.log").unlink(missing_ok=True)
 
 
-@pytest.mark.parametrize("name", ["PATH", "HOME", "BROWSER", paths.VARIABLE, "XDG_CONFIG_HOME", "XDG_RUNTIME_DIR"])
+def test_no_git_of_an_engine_test_s_reads_a_system_config_so_none_asks_this_computer_s_keychain(home, tmp_path) -> None:
+    """macOS's git names its login keychain's credential helper, osxkeychain, in a system config (Xcode's in a file
+    GIT_CONFIG_SYSTEM leaves read) and runs it for a credential it is handed: an engine test's own process and a run of
+    the kit's give git GIT_CONFIG_NOSYSTEM, as a stand-in machine's commands have it, checked before git runs. A system
+    config of the test's own naming a recording stand-in by its path is then never read, nor any but the test's own
+    files, as git config --list --show-origin, which runs no helper, says before git is handed the credential."""
+    stand_in = harness._executable(tmp_path / "git-credential-osxkeychain", harness.DESKTOP_STAND_IN)
+    (tmp_path / "gitconfig").write_text(f"[credential]\n\thelper = {stand_in}\n")
+    handed = "protocol=https\nhost=github.com\nusername=x-access-token\npassword=made-up\n\n"
+    approve = ["git", "credential", "approve"]
+    read_config = ["git", "config", "--list", "--show-origin"]
+    for each in (dict(os.environ), environment(home)):
+        assert each.get("GIT_CONFIG_NOSYSTEM") == "1"
+        env = {**each, "GIT_CONFIG_SYSTEM": str(tmp_path / "gitconfig"), "GIT_CEILING_DIRECTORIES": str(tmp_path)}
+        # First what git reads, which runs no helper: only the test's own files, never a system config (Xcode's).
+        said = subprocess.run(read_config, env=env, cwd=tmp_path, capture_output=True, text=True, check=False)
+        origins = {line.split("\t", 1)[0] for line in said.stdout.splitlines()}
+        assert all(origin.startswith(f"file:{tmp_path}{os.sep}") for origin in origins), said.stdout + said.stderr
+        done = subprocess.run(approve, input=handed, env=env, cwd=tmp_path, capture_output=True, text=True, check=False)
+        assert done.returncode == 0 and harness._text(tmp_path / "calls.log") == "", done.stderr
+
+
+CREDENTIAL = re.compile(
+    r"credential\.\S*helper|credential[\"',\s]+(?:fill|approve|reject)|git-credential|x-access-token"
+)
+
+
+def test_only_an_engine_test_hands_git_a_credential() -> None:
+    """A git handed a credential or a credential helper is an engine test's (conftest.ENGINE_FILES), which reads no
+    system config: no other test file names one, in a command line or a list of words, tracked or new."""
+    texts = repo_texts("tests/unit", untracked=True)
+    outside = [(path, text) for path, text in texts if path.name.startswith("test_") and path.suffix == ".py"]
+    outside = [(path, text) for path, text in outside if not path.name.startswith(ENGINE_FILES)]
+    assert outside
+    assert [path.name for path, text in outside if CREDENTIAL.search(text)] == []
+    assert CREDENTIAL.search('["git", "credential", "fill"]') and CREDENTIAL.search("git credential approve")
+
+
+# The mappings a process of tests/ is started with (env=, or os.execve's and the like's) built from nothing - none of
+# os.environ, aw_kit.environment or harness.GIT_ENV, in an engine test's process each carrying the guard's
+# GIT_CONFIG_NOSYSTEM - that never name it either, counted by file, each file with why no git of those runs reads this
+# computer's system config with a credential at hand. A new one names GIT_CONFIG_NOSYSTEM, or its file's count and
+# why change here.
+FROM_NOTHING = {
+    "aw_machine.py": (
+        2,
+        "ssh's keeper, python -I -S given nothing; its command, given ssh's own mapping (naming it) by its words",
+    ),
+    "conftest.py": (1, "git rev-parse of the checkout: no remote, so no credential helper"),
+    "harness.py": (
+        2,
+        "ansible on the stand-in hosts, whose python sets it itself (STAND_INS); a terminal's run, its caller's"
+        " mapping: environment()'s, _env's for a play, or a shell's built on one",
+    ),
+    "live_kit.py": (1, "piped, its caller's mapping: environment()'s"),
+    "test_ansible_config.py": (2, "a python probe of ansible's config and ansible-inventory: no git"),
+    "test_aw_access_objects.py": (1, "the access script under sh, the Proxmox host's commands stand-ins: no git"),
+    "test_aw_access_script.py": (2, "the access script under sh, the Proxmox host's commands stand-ins: no git"),
+    "test_aw_aliases.py": (2, "ssh -G, and ssh to a stand-in machine: no git"),
+    "test_aw_children.py": (2, "a run's start of a program of the test's own: no git"),
+    "test_aw_cli_parse.py": (1, "a hint's sh under the system's PATH alone: no git"),
+    "test_aw_cli_rules.py": (1, "python -I of a program of the test's own: no git"),
+    "test_aw_engine_init.py": (2, "the init script under sh, the Proxmox host's commands stand-ins: no git"),
+    "test_aw_engine_seed.py": (1, "the seal's script with stand-ins: no git"),
+    "test_aw_guards.py": (4, "a child pytest, whose engine tests' processes the guard gives it"),
+    "test_aw_guest_helper.py": (1, "a guest helper's python, the machine's commands stand-ins: no git"),
+    "test_aw_guest_reader.py": (3, "the reader's gate and probe: no git"),
+    "test_aw_guest_wiring.py": (1, "python -I of a question: no git"),
+    "test_aw_image.py": (1, "ansible-playbook --list-tasks, which runs no task"),
+    "test_aw_layer1_events.py": (1, "the holder's child, given layer1.environment(os.environ) through its words"),
+    "test_aw_layer1_play.py": (
+        3,
+        "ansible-playbook --list-tasks, which runs no task; layer1.run's refusals of a mapping",
+    ),
+    "test_aw_machine.py": (1, "a child pytest, whose engine tests' processes the guard gives it"),
+    "test_aw_mcp_jobs.py": (1, "the MCP server under python -I, its aw a stand-in: no git"),
+    "test_aw_mcp_server.py": (1, "a python -I probe of the server's imports: no git"),
+    "test_aw_person_key.py": (5, "ssh-add, and layer 1's plays on stand-in machines, whose ssh's mapping names it"),
+    "test_aw_release_signature.py": (1, "git verify-tag in a repository of the test's own: no remote"),
+    "test_aw_session_notes.py": (8, "a guest helper under a PATH of the test's stand-ins alone, which holds no git"),
+    "test_aw_trials.py": (1, "sleep: no git"),
+    "test_ci.py": (2, "a workflow's step under bash, its git on repositories of the test's own, a local origin"),
+    "test_control_bridge.py": (1, "the bridge under python -I -S: no git"),
+    "test_control_github.py": (1, "the fake gh, and the fake standing as git: never git itself"),
+    "test_control_install.py": (2, "the agent's start script: no git"),
+    "test_control_jump.py": (1, "ssh -G: no git"),
+    "test_control_relay.py": (2, "ssh-add -l, and ssh to a stand-in: no git"),
+    "test_control_updater.py": (3, "the updater under the distribution's python, and uv's finder: no git"),
+    "test_control_wiring.py": (1, "the job's program as its unit runs it: no git"),
+    "test_galaxy_install.py": (2, "ansible-galaxy against a stand-in on loopback: no git"),
+    "test_golden.py": (2, "the golden scrub's sh with stand-ins: no git"),
+    "test_harness.py": (1, "a stand-in host's python, which sets it itself"),
+    "test_justfile.py": (
+        12,
+        "just, env-run and tools/check on the checkout or repositories of the test's own: no remote",
+    ),
+    "test_processes.py": (4, "ansible on a stand-in host, a child pytest, sleep and a probe of the test's own: no git"),
+    "test_route.py": (1, "ssh with a stand-in hop: no git"),
+    "test_shards.py": (2, "a child pytest, whose engine tests' processes the guard gives it"),
+    "test_test_live.py": (2, "a child pytest, and python of a crash: no git"),
+}
+STARTERS = frozenset({"run", "Popen", "check_output", "check_call", "call", "create_subprocess_exec", "open_process"})
+# A starter given the mapping by position, and that position.
+EXECS = {"execve": 2, "execvpe": 2, "spawnve": 3}
+BUILT_ON = re.compile(
+    r"\*\*os\.environ\b|dict\(os\.environ\)|os\.environ\.copy\(\)|\bos\.environ\s*\||\benvironment\(|\bGIT_ENV\b"
+    r"|GIT_CONFIG_NOSYSTEM"
+)
+SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
+
+
+def _sources(text: str) -> Iterator[tuple[str, ast.Module]]:
+    """A Python file's text and tree, then each of its module's strings that is Python of its own: a stand-in's."""
+    tree = ast.parse(text)
+    yield text, tree
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str):
+            with contextlib.suppress(SyntaxError):
+                yield node.value.value, ast.parse(node.value.value)
+
+
+def _binds(scope: ast.AST) -> tuple[dict[str, list[ast.AST]], dict[str, list[ast.AST]], set[str]]:
+    """What a scope binds each name to, what changes each in place (an item set, an update), and its parameters."""
+    bound: dict[str, list[ast.AST]] = {}
+    changed: dict[str, list[ast.AST]] = {}
+    params = set()
+    if isinstance(scope, SCOPES):
+        params = {arg.arg for arg in ast.walk(scope.args) if isinstance(arg, ast.arg)}
+    stack = list(ast.iter_child_nodes(scope))
+    while stack:
+        node = stack.pop()
+        if isinstance(node, (*SCOPES, ast.ClassDef)):
+            if not isinstance(node, ast.Lambda):
+                bound.setdefault(node.name, []).append(node)
+            continue
+        targets = []
+        if isinstance(node, ast.Assign):
+            targets = node.targets
+        elif isinstance(node, (ast.AugAssign, ast.AnnAssign, ast.For, ast.AsyncFor, ast.comprehension)):
+            targets = [node.target]
+        elif isinstance(node, ast.withitem) and node.optional_vars is not None:
+            targets = [node.optional_vars]
+        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+            if isinstance(node.func.value, ast.Name) and node.func.attr in ("update", "setdefault"):
+                changed.setdefault(node.func.value.id, []).append(node)
+        for target in targets:
+            if isinstance(target, ast.Subscript) and isinstance(target.value, ast.Name):
+                changed.setdefault(target.value.id, []).append(node)
+                continue
+            for name in ast.walk(target):
+                if isinstance(name, ast.Name):
+                    bound.setdefault(name.id, []).append(node)
+        stack.extend(ast.iter_child_nodes(node))
+    return bound, changed, params
+
+
+def _mappings(text: str, tree: ast.Module) -> Iterator[tuple[int, str]]:
+    """Each mapping a process is started with in tree: its line, and its text with the text of what binds or changes
+    each name in it, followed out through the scopes around it as Python finds a name, a method of self by its name."""
+    parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
+    methods: dict[str, list[ast.AST]] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ClassDef):
+            for item in node.body:
+                if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    methods.setdefault(item.name, []).append(item)
+    scopes: dict[int, tuple] = {}
+    for call in ast.walk(tree):
+        if not isinstance(call, ast.Call):
+            continue
+        name = call.func.attr if isinstance(call.func, ast.Attribute) else getattr(call.func, "id", "")
+        if name in STARTERS:
+            value = next((each.value for each in call.keywords if each.arg == "env"), None)
+        else:
+            value = call.args[EXECS[name]] if name in EXECS and len(call.args) > EXECS[name] else None
+        if value is None:
+            continue
+        chain, node = [], call
+        while node in parents:
+            node = parents[node]
+            if isinstance(node, (*SCOPES, ast.Module)):
+                chain.append(node)
+        texts, todo, seen = [], [value], set()
+        while todo:
+            node = todo.pop()
+            texts.append(ast.get_source_segment(text, node) or "")
+            for each in ast.walk(node):
+                if isinstance(each, ast.Attribute) and isinstance(each.value, ast.Name) and each.value.id == "self":
+                    if f"self.{each.attr}" not in seen:
+                        seen.add(f"self.{each.attr}")
+                        todo.extend(methods.get(each.attr, []))
+                    continue
+                if not isinstance(each, ast.Name) or each.id in seen:
+                    continue
+                seen.add(each.id)
+                for scope in chain:
+                    bound, changed, params = scopes.setdefault(id(scope), _binds(scope))
+                    todo.extend(changed.get(each.id, []))
+                    if each.id in bound or each.id in params:
+                        todo.extend(bound.get(each.id, []))
+                        break
+        yield call.lineno, "\n".join(texts)
+
+
+def _from_nothing(texts: Iterable[tuple[Path, str]]) -> dict[str, list[int]]:
+    """Each Python file's mappings built from nothing that never name GIT_CONFIG_NOSYSTEM, by their lines."""
+    found: dict[str, list[int]] = {}
+    for path, text in texts:
+        if path.suffix == ".py":
+            for source, tree in _sources(text):
+                for line, built in _mappings(source, tree):
+                    if not BUILT_ON.search(built):
+                        found.setdefault(path.name, []).append(line)
+    return found
+
+
+def test_an_env_from_nothing_names_git_config_nosystem() -> None:
+    """A test that builds a process's environment from nothing takes the guard's GIT_CONFIG_NOSYSTEM away from it:
+    a git there on macOS reads the system config, which names the login keychain's helper, and runs it for a
+    credential it is handed. So every such mapping in tests/ - the stand-ins' own sources among them - names it, or
+    its file stands in FROM_NOTHING with why no git there holds a credential."""
+    found = _from_nothing(repo_texts("tests", untracked=True))
+    assert {name: len(lines) for name, lines in found.items()} == {
+        name: count for name, (count, _) in FROM_NOTHING.items()
+    }, {name: lines for name, lines in found.items() if len(lines) != FROM_NOTHING.get(name, (0,))[0]}
+
+
+@pytest.mark.parametrize(
+    "made",
+    [
+        'subprocess.run(["git", "clone", url], env={"PATH": os.defpath, "HOME": str(home), "LC_ALL": "C"})',
+        'env = {"HOME": home}\nenv["PATH"] = path\nos.execve("/usr/bin/git", ["git", "fetch"], env)',
+        "def start(env):\n    return subprocess.Popen(argv, env=env)",
+        'S = """\nimport os\nos.execve(p, [p], {"HOME": h})\n"""',
+    ],
+)
+def test_a_mapping_from_nothing_is_found_its_helpers_and_stand_ins_sources_among_them(made) -> None:
+    found = _from_nothing([(Path("test_x.py"), made)])
+    assert list(found) == ["test_x.py"] and len(found["test_x.py"]) == 1, found
+
+
+@pytest.mark.parametrize(
+    "made",
+    [
+        'subprocess.run(argv, env={**os.environ, "HOME": h})',
+        'subprocess.run(argv, env={**GIT_ENV, "HOME": h})',
+        'subprocess.run(argv, env={"HOME": h, "GIT_CONFIG_NOSYSTEM": "1"})',
+        'env = environment(home)\n\ndef run():\n    env["PATH"] = path\n    subprocess.run(argv, env=env)',
+        "os.execve(p, [p], dict(os.environ))",
+    ],
+)
+def test_a_mapping_built_on_the_environment_or_naming_git_config_nosystem_is_not_listed(made) -> None:
+    assert _from_nothing([(Path("test_x.py"), made)]) == {}
+
+
+@pytest.mark.parametrize(
+    "name", ["PATH", "HOME", "BROWSER", paths.VARIABLE, "GIT_CONFIG_NOSYSTEM", "XDG_CONFIG_HOME", "XDG_RUNTIME_DIR"]
+)
 def test_a_test_s_env_never_lifts_a_guard(home, name) -> None:
     lifted = {name: "/elsewhere"}
     for run in (
@@ -1647,8 +1919,9 @@ def test_a_test_s_env_never_lifts_a_guard(home, name) -> None:
     ):
         with pytest.raises(pytest.fail.Exception, match=rf"never sets {name}\b.*first_on_path=\(dir, \.\.\.\)"):
             run()
-    # Any other variable is the test's to set.
+    # Any other variable is the test's to set, and GIT_CONFIG_NOSYSTEM to the kit's own value.
     assert environment(home, {"AW_TEST_OWN": "yes"})["AW_TEST_OWN"] == "yes"
+    assert environment(home, {"GIT_CONFIG_NOSYSTEM": "1"})["GIT_CONFIG_NOSYSTEM"] == "1"
 
 
 def test_first_on_path_goes_ahead_of_the_stand_ins_and_keeps_them(home, tmp_path) -> None:

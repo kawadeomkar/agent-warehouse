@@ -23,6 +23,7 @@ import io
 import json
 import os
 import re
+import shutil
 import tempfile
 import threading
 import time
@@ -582,6 +583,31 @@ def test_the_job_s_events_are_numbered_one_writer_at_a_time_whichever_thread_wri
         os.close(events.handle)
     seqs = [json.loads(line)["seq"] for line in (tmp_path / jobs.EVENTS).read_text().splitlines() if line]
     assert seqs == list(range(1, 4501))
+
+
+def test_a_failed_deploy_job_s_record_keeps_its_failed_task_s_message_once_its_runtime_folder_is_gone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """X17 (card L21f): a layer-1 run's own folder is in the job's runtime directory, which goes with its unit; the
+    record in the job's folder keeps each machine's last end, the failed task's sentence in the base's words."""
+    Links(monkeypatch)
+    said = configure.TASK_FAILED.format(name="alpha", task="Upgrade the packages", message="E: Could not get lock")
+
+    async def failing(run: Run, host: object, chosen: object, plan: object, **more: object) -> object:
+        run.emit("end", "id-alpha", said, outcome="failed")
+        return (_ended("alpha", "failed"),)
+
+    async def unstopped() -> bool:
+        return False
+
+    monkeypatch.setattr(configure, "configure", failing)
+    kind = verbs.Deploy(_opening(_host(), Run("/failed-job")))
+    with _short() as folder:
+        asyncio.run(_job(folder, {"names": ["alpha"], verbs.HOSTED: HOST}, kind, False, unstopped))
+        shutil.rmtree(folder / "run")
+        record = json.loads((folder / "jobs" / JOB / runs.RECORD).read_text())
+    assert record["outcome"] == "failed"
+    assert record["machine_outcomes"] == {"id-alpha": {"outcome": "failed", "why": said}}
 
 
 def test_with_no_reach_a_deploy_job_runs_on_no_host() -> None:

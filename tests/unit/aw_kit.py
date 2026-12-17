@@ -5,25 +5,27 @@ A test of the new engine is a file tests/unit/test_aw_*.py, or the add-on's test
 marks every test there `engine`, which `just test engine` runs alone, and registers this kit, so that its fixtures are
 every test's:
 
-- `engine_guard`, which no test asks for: for every test the marker selects, and no other, its own process gets HOME
-  and the XDG folders in the test's own home (conftest.py's `aw_home`, AGENT_WAREHOUSE_HOME), XDG_RUNTIME_DIR a folder
-  at 0700 beside it (`runtime`), where aw vault's document goes, vault_verb.SHM a folder of its own (`shm`), and
-  vaultkey.undumpable a stand-in that records each call (`Guard.undumpable`), failing stand-ins first
-  on PATH and BROWSER one of them, every variable gone but harness.PASSED_ON's and the kit's own, and no connection
-  over IP but to loopback; once the test ends, a stand-in that was reached or a connection that was refused fails it,
-  and every process still in a session the stand-in ssh started a machine's command in is ended (`end_sessions`);
+- `engine_guard`, which no test asks for: for every test the marker selects, and no other, its own process gets HOME and
+  the XDG folders in the test's own home (conftest.py's `aw_home`, AGENT_WAREHOUSE_HOME), XDG_RUNTIME_DIR a folder at
+  0700 beside it (`runtime`), where aw vault's document goes, vault_verb.SHM a folder of its own (`shm`), and
+  vaultkey.undumpable a stand-in that records each call (`Guard.undumpable`), failing stand-ins first on PATH and
+  BROWSER one of them, GIT_CONFIG_NOSYSTEM, every variable gone but harness.PASSED_ON's and the kit's own, and no
+  connection over IP but to loopback; once the test ends, a stand-in that was reached or a connection that was refused
+  fails it, and every process still in a session the stand-in ssh started a machine's command in is ended
+  (`end_sessions`);
 - `home`: that home, made.
 
 A test reaches the program through this kit and no other way (tests/unit/test_aw_guards.py reads every test file's
 syntax tree for one):
 
 - `run_aw(*words, home=...)`: tools/aw under `python -I`, in an environment built from a list of names
-  (`harness.PASSED_ON`) and the home's own, never this process's whole one; with failing stand-ins first on PATH, for
-  a browser opener, a clipboard and this machine's tailscale, gh and claude (`harness._desktop`), and for its ssh,
+  (`harness.PASSED_ON`) and the home's own, never this process's whole one; with failing stand-ins first on PATH, for a
+  browser opener, a clipboard and this machine's tailscale, gh and claude (`harness._desktop`), and for its ssh,
   ansible-playbook and login keychain (`harness._refused`), and a test's own programs ahead of them only by
-  `first_on_path`; stdin /dev/null unless a test gives one, a process group of its own, ended whole on a timeout; a
-  run of `aw vault` with its sweep's places the test's own (`OWN_SHM`: SHM `shm`, and TMPDIR `temporary` where the
-  test gives none); and a test that fails if the run reached a stand-in;
+  `first_on_path`; GIT_CONFIG_NOSYSTEM, so that no git there runs the system config's credential helper (macOS's login
+  keychain); stdin /dev/null unless a test gives one, a process group of its own, ended whole on a timeout; a run of
+  `aw vault` with its sweep's places the test's own (`OWN_SHM`: SHM `shm`, and TMPDIR `temporary` where the test gives
+  none); and a test that fails if the run reached a stand-in;
 - `aw_at_a_terminal(*words, home=...)`: the same at a pseudo-terminal of its own (`harness._at_a_pseudo_terminal`);
   with `background=True`, in a process group of its own that is never the terminal's foreground, as a shell's `aw init
   &` starts it, under a session leader of the kit's own that ends it, and fails the test, where the terminal stops it;
@@ -90,9 +92,12 @@ LAUNCHER = harness.REPO / "aw"
 ENTRY = "claude_vm.cli.main"
 # A module imports_of is asked about: a dotted name, each part an identifier, held whole before it goes into -c.
 MODULE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*")
-# What a test's env= never sets, beside every XDG_ variable: what points a run at its home or finds the stand-ins. The
-# home is home=, and a program of the test's own goes first on PATH by first_on_path.
-HELD = frozenset({"PATH", "HOME", "BROWSER", paths.VARIABLE})
+# What a test's env= never sets, beside every XDG_ variable: what points a run at its home or finds the stand-ins, and
+# GIT_CONFIG_NOSYSTEM, which keeps git off this computer's system config and its credential helper. The home is home=,
+# a program of the test's own goes first on PATH by first_on_path, and GIT_CONFIG_NOSYSTEM may be said again as itself.
+HELD = frozenset({"PATH", "HOME", "BROWSER", paths.VARIABLE, "GIT_CONFIG_NOSYSTEM"})
+# What a held name may be set to all the same: the value the kit gives it already.
+HELD_AS = {"GIT_CONFIG_NOSYSTEM": "1"}
 # pytest's own, which it sets again for each phase of a test: kept in an engine test's process, never passed to a run.
 PYTEST_OWN = "PYTEST_CURRENT_TEST"
 
@@ -318,7 +323,14 @@ class Guard:
 
     def held(self, when: str) -> None:
         """Fail the test where its own process's PATH no longer finds every tool a stand-in stands in for at the
-        stand-in, or at a folder the test put first: a PATH of the test's own took the stand-ins away."""
+        stand-in, or at a folder the test put first: a PATH of the test's own took the stand-ins away. Or where its
+        process no longer has GIT_CONFIG_NOSYSTEM=1: its git would read this computer's system config again, and
+        macOS's names the login keychain's credential helper."""
+        if os.environ.get("GIT_CONFIG_NOSYSTEM") != "1":
+            pytest.fail(
+                f"{when}, this test's own process had no GIT_CONFIG_NOSYSTEM=1, which the guard gave it: never lift"
+                " it - a git of the test's would read this computer's system config and run its credential helper"
+            )
         found = off_path(os.environ.get("PATH", ""), self.stand_ins, self.first)
         if found:
             pytest.fail(
@@ -394,13 +406,14 @@ def _kept_dumpable(monkeypatch: pytest.MonkeyPatch, guard: Guard, home: Path) ->
 def engine_guard(request, aw_home: Path) -> Iterator[Guard | None]:
     """An engine test's own process kept off this machine, as a run of tools/aw is: for every test the `engine` marker
     selects, and no other, so that no test asks for it. HOME and the XDG folders in aw_home; the stand-ins first on PATH
-    and BROWSER one of them; every variable removed but harness.PASSED_ON's, the locale's, the kit's own and pytest's
-    PYTEST_CURRENT_TEST; no lookup or connection over IP but to loopback. All of it is a MonkeyPatch of the guard's own,
-    undone at its own teardown, so a test's monkeypatch.undo() leaves it in place. Once the test's call ends, and again
-    at teardown, a PATH that finds this machine's own programs ahead of the stand-ins fails it; once the test ends, a
-    stand-in that was reached, or a connection that was refused, fails it. PATH is what holds a program here: one
-    started by its absolute path, /usr/bin/security say, is not caught. pytest makes a fixture of a wider scope before
-    this and ends it after: tests/unit/test_aw_guards.py holds every such fixture of an engine file to a list."""
+    and BROWSER one of them; GIT_CONFIG_NOSYSTEM; every variable removed but harness.PASSED_ON's, the locale's, the
+    kit's own and pytest's PYTEST_CURRENT_TEST; no lookup or connection over IP but to loopback. All of it is a
+    MonkeyPatch of the guard's own, undone at its own teardown, so a test's monkeypatch.undo() leaves it in place. Once
+    the test's call ends, and again at teardown, a PATH that finds this machine's own programs ahead of the stand-ins
+    fails it; once the test ends, a stand-in that was reached, or a connection that was refused, fails it. PATH is what
+    holds a program here: one started by its absolute path, /usr/bin/security say, is not caught. pytest makes a fixture
+    of a wider scope before this and ends it after: tests/unit/test_aw_guards.py holds every such fixture of an engine
+    file to a list."""
     if request.node.get_closest_marker("engine") is None:
         yield None
         return
@@ -414,6 +427,7 @@ def engine_guard(request, aw_home: Path) -> Iterator[Guard | None]:
             patch.setenv(name, value)
         patch.setenv("PATH", _path(root, (), os.environ.get("PATH", os.defpath)))
         patch.setenv("BROWSER", str(root / ".desktop" / "open"))
+        patch.setenv("GIT_CONFIG_NOSYSTEM", "1")
         guard = Guard(root, [], aw_home.parent, patch)
         _offline(patch, guard)
         _kept_dumpable(patch, guard, aw_home)
@@ -456,22 +470,26 @@ def environment(
 ) -> dict[str, str]:
     """The environment of a run of tools/aw from home: the names harness.PASSED_ON lists (and LC_*) from this process,
     home's variables over them, first_on_path's folders first on PATH - each a folder of the test's own directory,
-    home's parent - the stand-ins next and BROWSER one of them; then env, a test's own, which never sets what HELD
-    names or an XDG_ variable: that would lift a guard unsaid."""
+    home's parent - the stand-ins next and BROWSER one of them; GIT_CONFIG_NOSYSTEM; then env, a test's own, which
+    never sets what HELD names, but to the value HELD_AS gives it, or an XDG_ variable: that would lift a guard
+    unsaid."""
     first_on_path = [_own_folder(folder, home.parent) for folder in first_on_path]
     given = dict(env or {})
-    held = sorted(name for name in given if name in HELD or name.startswith("XDG_"))
+    held = sorted(
+        name for name in given if (name in HELD and given[name] != HELD_AS.get(name)) or name.startswith("XDG_")
+    )
     if held:
         pytest.fail(
-            f"env= never sets {', '.join(held)}, which would take the kit's home or stand-ins away: a program of the"
-            " test's own goes first on PATH by first_on_path=(dir, ...), ahead of the stand-ins, which it keeps,"
-            " and the home is home="
+            f"env= never sets {', '.join(held)}, which would take the kit's home, its stand-ins or git's want of a"
+            " system config away: a program of the test's own goes first on PATH by first_on_path=(dir, ...), ahead"
+            " of the stand-ins, which it keeps, and the home is home="
         )
     root = stand_ins(home)
     built = {name: value for name, value in os.environ.items() if _passed_on(name)}
     built.update(home_variables(home))
     built["PATH"] = _path(root, first_on_path, os.environ.get("PATH", os.defpath))
     built["BROWSER"] = str(root / ".desktop" / "open")
+    built["GIT_CONFIG_NOSYSTEM"] = "1"
     built.update(given)
     return built
 

@@ -141,7 +141,11 @@ the job already made and refuses one with other arguments (`request.reused`), re
 holder's job, its kind and the resource it holds (`lock.held`), and writes the job, its lock rows and its audit row, all of them
 or none: so there is no lock order, no queue and no deadlock, and a partial unique index on a resource held exclusively
 refuses a second holder in the store itself. `validate_only` returns the locks, the refusals from live state and the
-stages, and writes nothing.
+stages, and writes nothing. At most twenty `deploy` jobs are open at once (`jobs.DEPLOYS_MOST`): X17 measured a deploy
+job at about 115 MiB of the control VM, so that twenty at once left about 1 GiB of a 4 GiB VM and thirty 62 MiB. The
+same transaction refuses the twenty-first `controller.full`, audited alone, with no row, lock or `request_id` bound, so
+the same request asked once one of the twenty has ended is admitted; no other kind is counted (a status read's job is
+about 0.1 GiB), and the job socket's `MaxConnections=` bounds every kind together.
 A job's folder in the jobs' state directory is made its group's whatever the umask, and its inputs are written into it
 as a new file, never through a link, before it is started through a `Starter` (the job's unit). A job ends, its state
 set and its lock rows deleted in one transaction, only once its unit is gone, the program its stop runs included: from
@@ -452,7 +456,10 @@ connections alone stay in its private `/tmp` (`/tmp/cp`, short enough for a 32-c
 directory), which no other job sees. The controller's role refuses a machine whose `/run` lies on no tmpfs (`findmnt
 --target`), naming what it is. Nor does a job's memory reach a disk another way: its unit keeps no core of it or of
 its children (`LimitCORE=0`, and `CoredumpFilter=0` for a core handler that ignores the limit) and gives it no swap
-(`MemorySwapMax=0`); a cap on the jobs' slice, which bounds their share of `/run`, is L16's sizing. Every job runs as
+(`MemorySwapMax=0`). The jobs' slice is bounded, `MemoryMax=` 3072 MiB (`install.JOBS_MEMORY_MIB`), their share of
+`/run` counted in it: twenty deploy jobs peaked at 2,346 MiB in X17's trial, and the bound leaves 843 MiB of the 3,915
+MiB a 4 GiB VM's kernel gives (about 0.5 GiB used at idle), so a burst past the twenty ends a job, never the service or
+the key holder. Every job runs as
 the one account, and `ProtectSystem=strict` leaves `/run` writable and `PrivateDevices=` the machine's `/dev/shm`, so
 `/run` is read-only in each unit (`ReadOnlyPaths=`) but for its own runtime directory; every other job's is out of its
 sight, an empty tmpfs over the jobs' runtime folder with its own bound back (`TemporaryFileSystem=`, `BindPaths=`),
@@ -478,8 +485,9 @@ free for the start asked again. The job makes every write of its own (its record
 descriptor. A descriptor opened in the service's mount namespace is bound by no mount of the unit's, so `..` from it
 reaches the jobs' folder: that folder gives the jobs' group nothing (`aw-service:aw-job` 2700, setgid so each job's
 folder is made the group's; the service's chmod of a job's folder, sticky and 1770 whatever the umask, sets no setgid
-bit, which its unit's `RestrictSUIDSGID=` refuses, and the service, in that group, gives the group what it makes there),
-and the starter hands no folder from a jobs' folder of another mode. So no job
+bit, which its unit's `RestrictSUIDSGID=` refuses; the service, in that group, gives `inputs.json` the folder's group,
+and its other files there, `unit.json` and the exit record, are its own group's), and the starter hands no folder from
+a jobs' folder of another mode. So no job
 reaches another's folder, by path or through its descriptor; and since each job is undumpable from its first step, which
 makes its `/proc/<pid>/fd` root's, neither another job nor a child of its own lists its descriptors. Only then does the
 starter open the grant the job's admitted method and arguments ask (the `jobs` row's, never a file a job can write) at
@@ -501,7 +509,10 @@ each line written whole and read at once, a torn last line ended first. A stop, 
 or systemd's SIGTERM, runs one ladder over the children its work started and those of each base run its work registered
 (`runs/children.py`): SIGINT to each Ansible child's group, the grace ended as soon as none lives and no window the work
 holds open (`Context.shielded`) is, or at 30 seconds, SIGTERM to the rest, the job's own masters closed with `-O exit`, then the exit record, the base's `job.json`, all well
-within the unit's stop bound. A line on the connection it cannot read ends the job as failed. The program the stop runs,
+within the unit's stop bound. A line on the connection it cannot read ends the job as failed. The record keeps each
+machine's last end among the job's events, its outcome and why (`machine_outcomes`, each why cut at `WHY_MOST`), so a
+deploy's failed task, said in the base's words with its message, is still read once the unit and its runtime directory
+are gone. The program the stop runs,
 `lib/claude_vm/control/job/exit.py`, holds no descriptor of the folder: it writes systemd's result into the file the job
 handed the service, and once the unit is gone the service writes it into that record as the unit's word, whatever the
 job wrote. The job could have written that file itself, so it decides nothing: a job that wrote no outcome is `failed`,

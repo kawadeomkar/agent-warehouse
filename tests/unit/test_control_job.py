@@ -45,6 +45,7 @@ from collections.abc import AsyncIterator, Callable, Generator, Iterator, Mappin
 from pathlib import Path
 
 import pytest
+from test_control_jobs import _restricted
 
 from claude_vm import route
 from claude_vm.control import names
@@ -66,6 +67,11 @@ INVOCATION = "0f" * 16
 GRANT = "grant-for-the-job"
 VALUE = "hunter2-the-probe-key"
 FOREVER = 30
+
+
+@pytest.fixture(autouse=True)
+def _filtered(monkeypatch: pytest.MonkeyPatch) -> None:
+    _restricted(monkeypatch)
 
 
 @pytest.fixture
@@ -597,8 +603,8 @@ def test_the_units_run_the_job_under_its_account_with_the_mixed_kill_and_a_stop_
     assert units.STOP - (units.GRACE + 3 * main.SETTLE + main.MASTER_WAIT) >= 5
     assert units.RUN == f"%t/{names.JOBS_RUNTIME}/%i" and units.CONTROL.startswith("/tmp/")
     assert names.JOB in names.GROUPS[names.API_CLIENTS] and names.JOB in names.GROUPS[names.KEY_CLIENTS]
-    # the service in the jobs' group: a chmod by an owner outside a folder's group drops its setgid, and a job's folder
-    # without it makes inputs.json the service's group's, which the job cannot read (the job scenario, 481)
+    # the service in the jobs' group: its fchown gives inputs.json a job's folder's group, which the job reads it by
+    # (the job scenario, 481; L17c)
     assert names.OWN_GROUPS == {names.JOB: (names.SERVICE,)} and set(names.OWN_GROUPS) <= set(names.ACCOUNTS)
     assert names.JOB != names.SERVICE and not any(line.startswith("StateDirectory=") for line in service)
     # no job writes the jobs' folder but through the descriptor of its own the service hands it (review 474 A)

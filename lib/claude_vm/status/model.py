@@ -737,16 +737,10 @@ def _drift_item(vm: Part, drift: Part, settings: Part) -> Record | None:
 
 def _vm_items(vm: Part, settings: Part, live: bool) -> list[Record]:
     """The attention items of one VM, from what was read of it; of a machine read over SSH alone, which has no Proxmox
-    half, its alias's (_unaliased) and that its marker names no whole configure yet (status/found.py's unfinished)."""
+    half, its alias's (_unaliased) and its marker's (_marker_items)."""
     items: list[Record] = []
     if vm.get("kind") == "machine":
-        items = _unaliased(vm, settings)
-        if vm.get("unfinished"):
-            from ..schema import printer
-
-            deploy = printer.line("deploy", {"names": [str(vm.get("name"))]}, refused=False, host_flag="")
-            _add(items, str(vm.get("name")), "todo", _for_machine("unfinished"), deploy)
-        return items
+        return [*_unaliased(vm, settings), *_marker_items(vm)]
     name = vm.get("name") or f"VMID {vm.get('vmid')}"
     # With more than one host, what ends each aw line, so that pasted later it reaches this host's VM.
     on = _host_flag(settings)
@@ -931,6 +925,73 @@ MACHINE_LINES: dict[str, str] = {
     "restart_busy": "restart it once they are done",
     "unfinished": "no deploy of it in this fleet has yet run every part, so a deploy with --tags refuses it",
 }
+
+
+# What a listed machine's marker says that refuses a run (status/found.py's held; §16.4), each said by _marker_items
+# with the deploy that takes it: by its state, or by its reason where something stands in its way or a newer release's.
+MARKER_LINES: dict[str, tuple[str, str, str]] = {
+    "absent": (
+        "todo",
+        "it carries no marker, so it is not adopted into this fleet: a run that names it with nobody there to answer"
+        " refuses it, and one that names none leaves it out",
+        "{deploy} at a terminal asks before it adopts it, and {adopt} adopts it with nobody there",
+    ),
+    "other-fleet": (
+        "problem",
+        "its marker names fleet {fleet}, another fleet's, so this fleet's runs refuse it: a machine is in one fleet"
+        " at a time",
+        "{deploy} at a terminal takes it from that fleet once you type {name}, and {adopt} with nobody there",
+    ),
+    "controller": (
+        "problem",
+        "its marker names a controller, {controller}, which holds it, so this fleet's runs refuse it",
+        "{deploy} at a terminal takes it from that controller once you type {name}",
+    ),
+    "unreadable": (
+        "problem",
+        "its marker cannot be read ({reason}), so this fleet's runs refuse it",
+        "{deploy} at a terminal replaces it once you type {name}",
+    ),
+    "content": (
+        "problem",
+        "its marker cannot be read ({reason}): a newer release may have written it, so this fleet's runs refuse it",
+        "{deploy} at a terminal replaces it once you type {name}",
+    ),
+    "directory": (
+        "problem",
+        "a directory stands where its marker goes, {path}, so this fleet's runs refuse it",
+        "remove that by hand, then {deploy} at a terminal asks before it adopts it",
+    ),
+    "not-a-regular-file": (
+        "problem",
+        "something that is not a folder stands on the way to its marker, {path}, so this fleet's runs refuse it",
+        "remove that by hand, then {deploy} at a terminal asks before it adopts it",
+    ),
+}
+
+
+def _marker_items(vm: Part) -> list[Record]:
+    """What a listed machine's marker, as its probe read it, says that refuses a run (MARKER_LINES), or that it names no
+    whole configure yet (status/found.py's unfinished), or why it was not read; none for this fleet's finished marker,
+    or none asked."""
+    from ..guest import marker
+    from ..schema import printer
+
+    name = str(vm.get("name"))
+    deploy = printer.line("deploy", {"names": [name]}, refused=False, host_flag="")
+    if vm.get("unfinished"):
+        return [_item("todo", name, _for_machine("unfinished"), deploy)]
+    held = (vm.get("ssh") or {}).get("marker") or {}
+    if held.get("unread"):
+        return [_item("unread", name, f"its marker was not read: {held['unread']}")]
+    reason = held.get("reason")
+    key = reason if reason in MARKER_LINES else held.get("state")
+    if key not in MARKER_LINES:
+        return []
+    level, text, way = MARKER_LINES[key]
+    adopt = printer.line("deploy", {"names": [name], "adopt": True}, refused=False, host_flag="")
+    values = {**held, "name": name, "path": marker.PATH, "deploy": deploy, "adopt": adopt}
+    return [_item(level, name, text.format(**values), way.format(**values))]
 
 
 def _is_machine(vm: Part) -> bool:

@@ -36,11 +36,11 @@ from test_aw_status_pool import API_ONLY, LISTED, _aw, _report, _tree, made  # n
 from test_status import PROMISED_KEYS
 
 from claude_vm.cli import status, status_inputs, status_pool
-from claude_vm.engine import configure
+from claude_vm.engine import adoption, configure
 from claude_vm.fleet import hosts, paths, sealed, vaultkey
 from claude_vm.fleet import record as fleet_record
+from claude_vm.guest import bundle, marker
 from claude_vm.guest import keys as guest_keys
-from claude_vm.guest import marker
 from claude_vm.runs import children
 from claude_vm.secret import Secret
 from claude_vm.ssh import runner
@@ -93,6 +93,17 @@ def _keyed(home: Path, one) -> None:
     known.parent.mkdir(parents=True, exist_ok=True)
     with known.open("a") as handle:
         handle.write(f"{runner.listed_identity(one.name)} {one.key}\n")
+
+
+def _marked(one, data: bytes = b"") -> Path:
+    """one's adoption marker under slash/, data in it where given, at J5's write's mode (0644) whatever the umask: this
+    account owns it, as the stand-in's probe takes for root (aw_machine.py's STATUS_PROBE)."""
+    at = one.directory / "slash" / marker.PATH.lstrip("/")
+    at.parent.mkdir(parents=True, exist_ok=True)
+    if data:
+        at.write_bytes(data)
+        at.chmod(0o644)
+    return at
 
 
 def _aliased(home: Path, *names: str) -> None:
@@ -167,6 +178,10 @@ def test_a_listed_machine_is_one_entry_more_than_the_fleet_s_report_and_each_vm_
     pi = machine(tmp_path / "machines", "pi")
     _keyed(home, pi)
     _aliased(home, "pi")
+    # Card J21: adopted, and its first whole configure done, so its marker says nothing for status to say.
+    ours = fleet_record.read(paths.home(REPO))
+    assert ours is not None
+    _marked(pi, marker.render("pi", datetime.date(2026, 12, 16), ours.fleet, configured=datetime.date(2026, 12, 16)))
     first = ssh_stand_in(tmp_path / "ssh", [pi])
     alone = _report(_aw(made, home, tmp_path, "--json", "--only", API_ONLY, first=first))
     _listed(pi)
@@ -220,9 +235,7 @@ def test_a_machine_is_read_by_the_probe_under_its_identity_and_one_not_keyed_is_
     where = paths.home(REPO)
     ours = fleet_record.read(where)
     assert ours is not None
-    adopted = pi.directory / "slash" / marker.PATH.lstrip("/")
-    adopted.parent.mkdir(parents=True)
-    adopted.write_bytes(marker.render("pi", datetime.date(2026, 12, 16), ours.fleet))
+    _marked(pi, marker.render("pi", datetime.date(2026, 12, 16), ours.fleet))
     sealed.put(where, vaultkey.open(where, key_file="", key_command=()), "vm_password", Secret(PASSWORD))
     first = ssh_stand_in(tmp_path / "ssh", [pi, nas])
     ran = _aw(made, home, tmp_path, "--json", "--only", "access,sign-ins,system,work", first=first)
@@ -277,6 +290,59 @@ def test_a_machine_is_read_by_the_probe_under_its_identity_and_one_not_keyed_is_
     assert rows["nas"]["unfinished"] is False, rows["nas"]
     after = {path.name: (path.read_bytes(), path.stat().st_mtime_ns) for path in (pi.home / ".ssh").iterdir()}
     assert after == before
+
+
+def test_each_marker_a_run_refuses_is_said_on_its_machine_as_a_problem_with_the_deploy_that_takes_it(
+    made,  # noqa: F811
+    home,
+    tmp_path,
+) -> None:
+    """Card J21, through the program over stand-in machines, one in each state X77 found status silent on: a link at
+    the marker's name (to this fleet's own), a file the account may not read (root's 0600, read as an account), another
+    fleet's, a folder, and bad content. Each is a problem of its machine's with its reason or the other fleet's ID, and
+    its way out the deploy that takes it; the report ends 1, never nothing wrong, and never says a byte of a marker."""
+    ours = fleet_record.read(paths.home(REPO))
+    assert ours is not None
+    mine = marker.render("pi", datetime.date(2026, 12, 16), ours.fleet)
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.write_bytes(mine)
+    planted = {
+        "link": lambda one: _marked(one).symlink_to(elsewhere),
+        "shut": lambda one: _marked(one, mine).chmod(0),
+        "other": lambda one: _marked(one, marker.render("other", datetime.date(2026, 12, 16), OTHERS)),
+        "folder": lambda one: _marked(one).mkdir(),
+        "bad": lambda one: _marked(one, b"the-bytes-of-a-bad-marker\n"),
+    }
+    machines = [machine(tmp_path / "machines", name) for name in planted]
+    _listed(*machines)
+    for one in machines:
+        _keyed(home, one)
+        planted[one.name](one)
+    first = ssh_stand_in(tmp_path / "ssh", machines)
+    ran = _aw(made, home, tmp_path, *planted, "--json", "--only", "vms", first=first)
+    report = _report(ran)
+    assert ran.returncode == report["exit"] == 1, ran.stderr[-2000:]
+    rows = {vm["name"]: vm["ssh"]["marker"] for vm in report["vms"] if vm["kind"] == "machine"}
+    assert rows == {
+        "link": {"state": "unreadable", "reason": "link"},
+        "shut": {"state": "unreadable", "reason": "permission"},
+        "other": {"state": "other-fleet", "fleet": OTHERS, "controller": "none"},
+        "folder": {"state": "unreadable", "reason": "directory"},
+        "bad": {"state": "unreadable", "reason": "content"},
+    }, rows
+    said = {item["vm"]: item for item in report["attention"] if item["vm"] in planted and "marker" in item["text"]}
+    words = {
+        "link": "its marker cannot be read (link)",
+        "shut": "its marker cannot be read (permission)",
+        "other": f"its marker names fleet {OTHERS}, another fleet's",
+        "folder": f"a directory stands where its marker goes, {marker.PATH}",
+        "bad": "its marker cannot be read (content)",
+    }
+    for name, text in words.items():
+        item = said[name]
+        assert item["level"] == "problem" and text in item["text"] and f"/aw deploy {name} " in item["command"], item
+    assert "the-bytes-of-a-bad-marker" not in ran.stdout + ran.stderr
+    assert report["counts"]["problem"] == len(planted), report["counts"]
 
 
 def test_a_machine_is_read_where_proxmox_refuses_and_is_not_where_the_pool_lists_its_name(
@@ -505,48 +571,134 @@ def test_a_machine_s_lines_name_its_own_account_and_port_never_proxmox_or_a_conf
 PROBE = load_module("lib/claude_vm/guest/helper/status_probe.py", "status_probe_of_machines", register=False)
 
 
-def test_the_probe_reads_the_marker_as_j5_does_and_nothing_at_a_link_a_non_file_or_past_its_bound(tmp_path) -> None:
-    # Review 529's L3: the probe's own read of a listed machine's marker opens it as J5's read does, so a link at its
-    # name, a FIFO (never waited on), a folder, a file past guest/marker.py's MOST and no file each read as none, and
-    # a marker of MOST bytes reads whole; MARKER_MOST is guest/marker.py's MOST, the bound parse holds.
-    assert PROBE.MARKER_MOST == marker.MOST
-    assert not PROBE.MARKER_READING & (os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND)
-    text = marker.render("pi", datetime.date.today(), "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b")
-    (tmp_path / "adopted").write_bytes(text)
-    (tmp_path / "edge").write_bytes(b"x" * marker.MOST)
-    (tmp_path / "big").write_bytes(b"x" * (marker.MOST + 1))
-    (tmp_path / "link").symlink_to(tmp_path / "adopted")
-    os.mkfifo(tmp_path / "fifo")
-    (tmp_path / "folder").mkdir()
-    read = {name: PROBE.adopted(str(tmp_path / name)) for name in ("adopted", "edge")}
-    assert [base64.b64decode(each) for each in read.values()] == [text, b"x" * marker.MOST]
-    none = ("link", "fifo", "folder", "big", "absent")
-    assert {name: PROBE.adopted(str(tmp_path / name)) for name in none} == dict.fromkeys(none)
+def test_the_probe_reads_the_marker_by_j5_s_own_read_for_root() -> None:
+    # Card J21 (review 557's H1, its F2): no copy of J5's read: the probe carries guest/helper/marker_read.py, the
+    # marker verbs' own reading half, and asks it of root's marker, which tests/unit/test_aw_marker.py holds case for
+    # case. Only the stand-in machines' probe names another owner (tests/unit/aw_machine.py).
+    assert PROBE.MARKER_OWNER == 0
+    assert PROBE.marker_at is sys.modules["ansible.module_utils.marker_read"].at
+    assert "marker_read" in bundle.PROBE and "marker_read" in bundle.NEEDS["marker"]
 
 
-def test_a_listed_machine_s_marker_is_unfinished_only_where_it_is_this_fleet_s_and_names_no_whole_configure() -> None:
-    # Card J7e: what the probe read of the marker (its bytes in base64, or None) against this fleet's ID, through
-    # found.py's unfinished, which ssh_found hands a listed machine's part; a VM's settings name no fleet_id.
-    mine, other = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b", "0b9e8d7c-6f5a-4b3c-9d2e-1f0a9b8c7d6e"
-    day = datetime.date.today()
-    three = marker.render("pi", day, mine)
+# Card J21: the fleet's ID, another's and a controller's, and the marker's bytes of each, as J6's table classes them.
+MINE, OTHERS, HOLDER = (
+    "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b",
+    "0b9e8d7c-6f5a-4b3c-9d2e-1f0a9b8c7d6e",
+    "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+)
+DAY = datetime.date(2026, 12, 16)
 
-    def coded(data: bytes) -> str:
-        return base64.b64encode(data).decode("ascii")
 
-    cases = [
-        (coded(three), mine, True),
-        (coded(marker.render("pi", day, mine, configured=day)), mine, False),
-        (coded(marker.render("pi", day, other)), mine, False),
-        (coded(three), "", False),
-        (coded(b"adopted"), mine, False),
-        ("not base64!", mine, False),
-        (None, mine, False),
-    ]
-    assert [found.unfinished(encoded, fleet) for encoded, fleet, _ in cases] == [each for *_, each in cases]
-    settings = {"fleet_id": mine, "claude": {}, "github": {}, "tailscale": {}, "projects_dir": "", "vpn": "off"}
-    part = found.ssh_found({"user": {"adopted": coded(three)}, "root": {}}, settings, "pi", "pi", (), False)
-    assert part["unfinished"] is True, part
+def _held_by(fleet: str, controller: str) -> bytes:
+    return f"adopted as pi on {DAY}\nfleet={fleet}\ncontroller={controller}\n".encode("ascii")
+
+
+def _answer(data: bytes) -> dict:
+    return {"state": "present", "data": base64.b64encode(data).decode("ascii")}
+
+
+WORDS = "it carries no marker, so it is not adopted into this fleet"
+ADOPTS = "aw deploy pi at a terminal asks before it adopts it, and aw deploy pi --adopt adopts it with nobody there"
+TAKES = "aw deploy pi at a terminal takes it from that controller once you type pi"
+REPLACES = "aw deploy pi at a terminal replaces it once you type pi"
+BY_HAND = "remove that by hand, then aw deploy pi at a terminal asks before it adopts it"
+# Each marker's answer from the probe: what status/found.py's held says of it, and its line - its level, its words and
+# its way - or none.
+HELD = {
+    "absent": ({"state": "absent"}, {"state": "absent"}, ("todo", WORDS, ADOPTS)),
+    "this fleet's, finished": (
+        _answer(marker.render("pi", DAY, MINE, configured=DAY)),
+        {"state": "this-fleet", "unfinished": False},
+        None,
+    ),
+    "this fleet's, unfinished": (
+        _answer(marker.render("pi", DAY, MINE)),
+        {"state": "this-fleet", "unfinished": True},
+        ("todo", "no deploy of it in this fleet has yet run every part", "aw deploy pi"),
+    ),
+    "another fleet's": (
+        _answer(marker.render("pi", DAY, OTHERS)),
+        {"state": "other-fleet", "fleet": OTHERS, "controller": "none"},
+        (
+            "problem",
+            f"its marker names fleet {OTHERS}, another fleet's, so this fleet's runs refuse it",
+            "aw deploy pi at a terminal takes it from that fleet once you type pi, and aw deploy pi --adopt with"
+            " nobody there",
+        ),
+    ),
+    "a controller's of this fleet": (
+        _answer(_held_by(MINE, HOLDER)),
+        {"state": "controller", "fleet": MINE, "controller": HOLDER},
+        ("problem", f"its marker names a controller, {HOLDER}, which holds it", TAKES),
+    ),
+    "a controller's of another": (
+        _answer(_held_by(OTHERS, HOLDER)),
+        {"state": "controller", "fleet": OTHERS, "controller": HOLDER},
+        ("problem", f"its marker names a controller, {HOLDER}, which holds it", TAKES),
+    ),
+    "bad content": (
+        _answer(b"hello\n"),
+        {"state": "unreadable", "reason": "content"},
+        ("problem", "its marker cannot be read (content): a newer release may have written it", REPLACES),
+    ),
+    **{
+        f"unreadable, {reason}": (
+            {"state": "unreadable", "reason": reason},
+            {"state": "unreadable", "reason": reason},
+            ("problem", f"its marker cannot be read ({reason}), so this fleet's runs refuse it", REPLACES),
+        )
+        for reason in sorted(marker.REASONS - {"directory", "not-a-regular-file"})
+    },
+    "a folder": (
+        {"state": "unreadable", "reason": "directory"},
+        {"state": "unreadable", "reason": "directory"},
+        ("problem", f"a directory stands where its marker goes, {marker.PATH}", BY_HAND),
+    ),
+    "not a folder on its way": (
+        {"state": "unreadable", "reason": "not-a-regular-file"},
+        {"state": "unreadable", "reason": "not-a-regular-file"},
+        ("problem", f"something that is not a folder stands on the way to its marker, {marker.PATH}", BY_HAND),
+    ),
+}
+
+
+def test_a_listed_machine_s_marker_says_j6_s_state_and_each_state_a_run_refuses_is_a_line_of_its_own() -> None:
+    # Card J21 (X77's gap: status said nothing is wrong of a marker every run refused): what the probe read, through
+    # status/found.py's held, is J6's state of it (adoption.state_of, by guest/marker.py's state, read_line deploy's
+    # own), with what a person is shown and never a byte of it; each state a run refuses is a line of the machine's,
+    # the deploy that takes it its way, no marker and this fleet's unfinished one a thing to do and every other a
+    # problem (exit 1); this fleet's finished marker, none; no fleet's ID, nothing. Review 557's L1: a read the probe
+    # reports failed, or an answer of no such shape, is unread, as a machine not reached is (exit 2), never dropped.
+    assert marker.STATES == tuple(adoption.State)
+    assert set(model.MARKER_LINES) == {*marker.STATES, marker.CONTENT, *adoption.IN_THE_WAY} - {marker.THIS}
+    settings = {"fleet_id": MINE, "claude": {}, "github": {}, "tailscale": {}, "projects_dir": "", "vpn": "off"}
+    fleet = {"settings": {**AW_SETTINGS, "direct_route": True}, "vms": [_row()]}
+    for name, (answer, held, line) in HELD.items():
+        read = marker.read_line(answer)
+        assert found.held(answer, MINE) == held and held["state"] == adoption.state_of(MINE, read), name
+        part = found.ssh_found({"user": {"adopted": answer}, "root": {}}, settings, "pi", "pi", (), False)
+        assert (part["marker"], part["unfinished"]) == (held, held.get("unfinished", False)), name
+        assert "hello" not in json.dumps(part["marker"]) and "data" not in part["marker"], name
+        ssh = {"reached": True, "marker": held, "unfinished": part["unfinished"]}
+        report = model.status_report({"localhost": {"fleet": fleet}, "pi": {"ssh": ssh}}, commands=model.LINE_LIMIT)
+        said = [(item["level"], item["text"], item["command"]) for item in report["attention"] if item["vm"] == "pi"]
+        if line is None:
+            assert said == [] and report["exit"] == 0, (name, said)
+            continue
+        [(level, text, command)] = said
+        assert (level, command) == line[::2] and line[1] in text, (name, said)
+        assert report["exit"] == (1 if level == "problem" else 0), (name, report["exit"])
+        assert not {"Proxmox", "configure", "dev@", "VM"} & set(f"{text} {command}".split()), (name, said)
+    assert found.held(_answer(marker.render("pi", DAY, MINE)), "") is None
+    failed = {"failed": True, "msg": "it took longer than 25 s"}
+    shapeless = ({"state": "present"}, {"state": "unreadable", "reason": "x"}, None)
+    for answer, why in ((failed, failed["msg"]), *((each, marker.BAD_ANSWER) for each in shapeless)):
+        part = found.ssh_found({"user": {"adopted": answer}, "root": {}}, settings, "pi", "pi", (), False)
+        assert (part["marker"], part["unfinished"]) == ({"unread": why}, False), answer
+        ssh = {"reached": True, "marker": part["marker"], "unfinished": False}
+        report = model.status_report({"localhost": {"fleet": fleet}, "pi": {"ssh": ssh}}, commands=model.LINE_LIMIT)
+        said = [(item["level"], item["text"], item["command"]) for item in report["attention"] if item["vm"] == "pi"]
+        assert said == [("unread", f"its marker was not read: {why}", "")] and report["exit"] == 2, (answer, said)
 
 
 def test_a_machine_s_keys_lines_name_its_configure_as_a_vm_s_do() -> None:
