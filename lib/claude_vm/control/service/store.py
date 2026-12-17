@@ -34,6 +34,8 @@ CREATE TABLE devices (
     node TEXT,
     added_at INTEGER NOT NULL,
     revoked_at INTEGER,
+    approve TEXT NOT NULL DEFAULT 'destructive_only' CHECK (approve IN ('destructive_only', 'every_change')),
+    CHECK (approve = 'destructive_only' OR kind = 'agent'),
     CHECK ((public_key IS NULL) = (fingerprint IS NULL)),
     CHECK (public_key IS NOT NULL OR node IS NOT NULL),
     CHECK (node IS NULL OR kind = 'computer')
@@ -68,9 +70,13 @@ CREATE TABLE enrolments (
     attempts INTEGER NOT NULL CHECK (attempts >= 0),
     made_at INTEGER NOT NULL,
     expires_at INTEGER NOT NULL,
-    kind TEXT NOT NULL DEFAULT 'passkey' CHECK (kind IN ('passkey', 'computer', 'agent', 'editor')),
+    kind TEXT NOT NULL DEFAULT 'passkey' CHECK (kind IN ('passkey', 'phone', 'computer', 'agent', 'editor')),
     name TEXT,
-    CHECK ((kind = 'passkey') = (name IS NULL))
+    approve TEXT NOT NULL DEFAULT 'destructive_only' CHECK (approve IN ('destructive_only', 'every_change')),
+    handle TEXT UNIQUE,
+    CHECK (approve = 'destructive_only' OR kind = 'agent'),
+    CHECK ((kind = 'passkey') = (name IS NULL)),
+    CHECK ((kind IN ('phone', 'computer')) = (handle IS NOT NULL))
 ) STRICT;
 CREATE TABLE approvals (
     id TEXT PRIMARY KEY,

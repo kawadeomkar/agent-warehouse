@@ -182,7 +182,8 @@ launcher.
 | &emsp;`--nameserver <address>` | The control VM's name server, an IP address: its gateway where not given [a host's name or an IP address: letters, digits, dots, colons and hyphens, e.g. 192.0.2.1], held to `[A-Za-z0-9.:-]*` |
 | &emsp;`--name <name>` | The control VM's name on Proxmox, when it is not aw-control [a VM's name: letters, digits, dots, underscores and hyphens, starting with a letter or a digit, e.g. aw-control], held to `[A-Za-z0-9][A-Za-z0-9._,-]*` |
 | &emsp;`--no-tpm` | Give the control VM no virtual TPM: its store opens by the passphrase alone, asked after every restart |
-| &emsp;`--add-device <kind>` | A single-use link for a new device of that kind; an agent's or an editor's key is made here and enrolled by it [one of passkey, computer, agent, editor], held to <code>(passkey&#124;computer&#124;agent&#124;editor)?</code> |
+| &emsp;`--add-device <kind>` | A single-use link for a new device of that kind; an agent's or an editor's key is made here and enrolled by it, a phone or a computer opens it itself [one of passkey, phone, computer, agent, editor], held to <code>(passkey&#124;phone&#124;computer&#124;agent&#124;editor)?</code> |
+| &emsp;`--join` | On a new computer with the fleet's folder copied: read a computer's single-use link at the terminal, join the controller by it and make this computer's client folder; its passkey comes next |
 | &emsp;`--update <version>` | Update the controller to that release, once a person approves it [a release as its tag names it: three numbers of 1 to 9 digits joined by dots, with or without a v before them, e.g. v3.0.0], held to `(v?[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}(-[0-9a-z]+(\.[0-9a-z]+)*)?)?` |
 | &emsp;`--reboot` | Reboot the controller, once a person approves it |
 | &emsp;`<word>` | unlock: the controller's passphrase, typed hidden here, to its key holder after a reboot [unlock], held to `(unlock)?` |

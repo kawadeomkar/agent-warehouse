@@ -385,7 +385,9 @@ def _pending(device: str, connection: sqlite3.Connection) -> bool:
 
 
 def _swept(now: int, connection: sqlite3.Connection) -> None:
-    connection.execute("DELETE FROM enrolments WHERE expires_at <= ? OR attempts >= ?", (now, ATTEMPTS))
+    connection.execute(
+        "DELETE FROM enrolments WHERE (expires_at <= ? OR attempts >= ?) AND handle IS NULL", (now, ATTEMPTS)
+    )
     connection.execute(
         "DELETE FROM devices WHERE public_key IS NULL AND revoked_at IS NULL "
         "AND NOT EXISTS (SELECT 1 FROM passkeys WHERE passkeys.device = devices.id) "

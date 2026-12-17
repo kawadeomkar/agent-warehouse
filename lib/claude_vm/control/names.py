@@ -240,6 +240,7 @@ RENEW_GITHUB: Final = "credentials.renew"
 MINT_GITHUB: Final = "credentials.mint"
 MAKE_GITHUB_APP: Final = "credentials.app"
 READ_STATUS: Final = "status.read"
+CHECK_API_KEY: Final = "apikey.check"
 DEPLOY: Final = "deploy"
 DESTROY: Final = "destroy"
 START_SIGNIN: Final = "signin.start"
@@ -251,6 +252,7 @@ JOB_KINDS: Final = (
     MINT_GITHUB,
     MAKE_GITHUB_APP,
     READ_STATUS,
+    CHECK_API_KEY,
     START_SIGNIN,
     COMPLETE_SIGNIN,
     BUILD_IMAGES,

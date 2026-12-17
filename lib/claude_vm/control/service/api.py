@@ -30,6 +30,7 @@ JSONRPC: Final = "2.0"
 HELLO: Final = "hello"
 ATTACH: Final = "bridge.attach"
 NOT_ADMITTED: Final = "method.not_admitted"
+UNNAMED: Final = "method"
 SAID_EVERY: Final = 60.0
 KEPT_MOST: Final = 1024
 
@@ -114,6 +115,10 @@ class Refused(Exception):
         super().__init__(code)
         self.code = code
         self.facts = facts
+
+
+class Audited(Refused):
+    """A refusal whose audit row its handler wrote, in the transaction that refused it."""
 
 
 class Notices:
@@ -213,9 +218,9 @@ class Operation:
 
 class Api:
     """The registry of operations, hello among them, and the table of errors made from it; audit is given each refusal
-    of admission, an agent's at most once a minute for its device and method by clock. Raises ValueError for a method
-    out of its form, given twice or bridge.attach, a verb the table has not got, or a refusal of a code in the table or
-    of a class but live state's."""
+    of admission, and an agent's refusal at most once a minute for its device and method by clock. Raises ValueError
+    for a method out of its form, given twice or bridge.attach, a verb the table has not got, or a refusal of a code in
+    the table or of a class but live state's."""
 
     def __init__(
         self,
@@ -264,10 +269,13 @@ class Api:
 
     async def dispatch(self, request: Request, caller: Caller) -> dict[str, object]:
         """The one way a request is served, the socket's and a form's alike: {"result": ...}, or {"error": ...} with a
-        code of the table; a method the caller is not admitted to is refused and given to audit; a refusal by a code
-        or facts the table has not got, or any other exception or a handler's exit, is internal."""
+        code of the table; a method the caller is not admitted to, and an agent's request refused where its handler
+        wrote no row, are given to audit; a refusal by a code or facts the table has not got, or any other exception or
+        a handler's exit, is internal."""
         operation = self.operations.get(request.method)
         if operation is None:
+            if caller.agent:
+                await self.agents_refusal(caller, UNNAMED, "method.unknown")
             return {"error": self.error("method.unknown")}
         try:
             if operation.method not in caller.methods:
@@ -280,6 +288,8 @@ class Api:
         except Refused as refused:
             known = self.errors.get(refused.code)
             if known is not None and set(refused.facts) == set(known.facts):
+                if caller.agent and not isinstance(refused, Audited):
+                    await self.agents_refusal(caller, operation.method, refused.code)
                 return {"error": self.error(refused.code, refused.facts)}
             failed: Exception | SystemExit = refused
         except (Exception, SystemExit) as error:
@@ -288,17 +298,36 @@ class Api:
             self.fault(operation.method, failed)
         return {"error": self.error("internal")}
 
+    def _quiet(self, caller: Caller, method: str) -> bool:
+        """Whether an agent's refusal of method goes unwritten: one was written for its device and method within the
+        minute, admission's and a handler's alike, or KEPT_MOST are kept; else it is taken as written now."""
+        now = self.clock()
+        self._said = {key: at for key, at in self._said.items() if now - at < SAID_EVERY}
+        if (caller.device, method) in self._said or len(self._said) >= KEPT_MOST:
+            return True
+        self._said[caller.device, method] = now
+        return False
+
+    async def agents_refusal(self, caller: Caller, method: str, code: str) -> None:
+        """An agent's request refused with no row its handler wrote, given to audit once a minute for its device and
+        method by clock, at most KEPT_MOST kept, so its asks cannot fill the trail; a failure to write it, to fault."""
+        if self.audit is None:
+            return
+        if self._quiet(caller, method):
+            return
+        try:
+            await self.audit(caller, method, code)
+        except Exception as error:
+            if self.fault is not None:
+                self.fault(method, error)
+
     async def not_admitted(self, caller: Caller, method: str) -> None:
         """A refusal of admission's, method.not_admitted, given to audit: an agent's once a minute for its device and
         method, at most KEPT_MOST kept, so its asks cannot fill the page's trail."""
         if self.audit is None:
             return
-        if caller.agent:
-            now = self.clock()
-            self._said = {key: at for key, at in self._said.items() if now - at < SAID_EVERY}
-            if (caller.device, method) in self._said or len(self._said) >= KEPT_MOST:
-                return
-            self._said[caller.device, method] = now
+        if caller.agent and self._quiet(caller, method):
+            return
         await self.audit(caller, method, NOT_ADMITTED)
 
     async def answer(self, line: bytes, caller: Caller) -> bytes | None:

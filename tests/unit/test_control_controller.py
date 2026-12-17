@@ -33,7 +33,7 @@ def _key(fill: int) -> str:
 
 
 KEY, OTHER = _key(1), _key(2)
-ACTS = frozenset({controller.UPDATE, controller.REBOOT, controller.ADD, controller.ENROL})
+ACTS = frozenset({controller.UPDATE, controller.REBOOT, controller.ADD, controller.ENROL, controller.SET})
 LAPTOP = api.Caller(ACTS, 1000, Role.BRIDGE, "laptop1")
 PHONE = api.Caller(ACTS, 1000, Role.BRIDGE, "phone1")
 PAGE = api.Caller(frozenset({approvals.GET, approvals.APPROVE}), None, Role.SERVICE, "laptop1")
@@ -308,9 +308,9 @@ async def test_a_device_s_link_is_minted_once_approved_and_single_use_and_its_en
         replaced = await acts.ask(controller.ENROL, token=str(phone["token"]), key=OTHER)
         by_page = await acts.ask(controller.ENROL, token=str(newer["token"]), key=OTHER)
         page_tries = await acts.rows("SELECT attempts FROM enrolments WHERE kind = 'passkey'")
-        computer = _approval(await acts.ask(controller.ADD, kind="computer", request_id="c1"))
+        computer = _approval(await acts.ask(controller.ADD, kind="computer", name="desk2", request_id="c1"))
         await acts.approve(computer)
-        machine = (await acts.ask(controller.ADD, kind="computer", request_id="c1"))["result"]
+        machine = (await acts.ask(controller.ADD, kind="computer", name="desk2", request_id="c1"))["result"]
         assert isinstance(machine, dict)
         taken = await acts.ask(controller.ENROL, token=str(machine["token"]), key=OTHER)
         machines = await acts.rows("SELECT name FROM devices WHERE name = ?", machine["device"])
@@ -402,16 +402,65 @@ async def test_an_act_s_reason_says_its_road_and_each_road_refuses_the_other_s(t
     assert _code(again) == "approval.unknown" and spent["result"] == {"approval": update, "said": "Done."}
     asker, approval = approvals.Runs.ASKER, approvals.Runs.APPROVAL
     reason = approvals.Reason
-    runs = {reason.DEVICE: approval, reason.CONTROLLER: asker, reason.ENROL: asker, reason.SETTING: asker}
-    runs |= {reason.SECRET: asker}
-    assert approvals.RUNS == runs
+    asked = {reason.CONTROLLER: asker, reason.ENROL: asker, reason.SETTING: asker, reason.CHANGE: asker}
+    assert approvals.RUNS == {reason.DEVICE: approval, reason.SECRET: asker, **asked}
+
+
+@pytest.mark.anyio
+async def test_an_agent_s_device_is_given_every_change_at_its_enrolment_behind_a_passkey_and_changed_by_an_act_alone(
+    tmp_path: Path,
+) -> None:
+    """X30's case 4 (card L30b): approve is an agent's device's alone, given when the device is added, so the passkey
+    that approves the device signs it, destructive_only where none is given; device.set changes it only once a passkey
+    approved it, and only for an agent's device not revoked; no agent's device asks either act."""
+    async with _acts(tmp_path) as acts:
+        unagent = await acts.ask(controller.ADD, kind="computer", approve=approvals.EVERY, request_id="c1")
+        unknown = await acts.ask(controller.ADD, kind="agent", approve="always", request_id="a0")
+        approval = _approval(await acts.ask(controller.ADD, kind="agent", approve=approvals.EVERY, request_id="a1"))
+        shown = (await acts.ask(approvals.GET, PAGE, approval=approval))["result"]
+        await acts.approve(approval)
+        minted = (await acts.ask(controller.ADD, kind="agent", approve=approvals.EVERY, request_id="a1"))["result"]
+        plain = _approval(await acts.ask(controller.ADD, kind="agent", request_id="a2"))
+        await acts.approve(plain)
+        other = (await acts.ask(controller.ADD, kind="agent", request_id="a2"))["result"]
+        assert isinstance(shown, dict) and isinstance(minted, dict) and isinstance(other, dict)
+        await acts.ask(controller.ENROL, token=str(minted["token"]), key=KEY)
+        await acts.ask(controller.ENROL, token=str(other["token"]), key=OTHER)
+        enrolled = await acts.rows("SELECT name, approve FROM devices WHERE kind = 'agent' ORDER BY id")
+        setting = _approval(
+            await acts.ask(controller.SET, device=str(other["device"]), approve=approvals.EVERY, request_id="s1")
+        )
+        before = await acts.rows("SELECT approve FROM devices WHERE name = ?", other["device"])
+        changed = await acts.approve(setting)
+        after = await acts.rows("SELECT approve FROM devices WHERE name = ?", other["device"])
+        computer = _approval(await acts.ask(controller.SET, device="laptop1", approve=approvals.EVERY, request_id="s2"))
+        refused = await acts.approve(computer)
+        kept = await acts.rows("SELECT approve FROM devices WHERE name = 'laptop1'")
+        revoke = "UPDATE devices SET revoked_at = 1 WHERE name = ?"
+        await acts.store.write(lambda connection: connection.execute(revoke, (str(minted["device"]),)))
+        gone = _approval(
+            await acts.ask(controller.SET, device=str(minted["device"]), approve=approvals.DESTRUCTIVE, request_id="s3")
+        )
+        unset = await acts.approve(gone)
+        still = await acts.rows("SELECT approve FROM devices WHERE name = ?", minted["device"])
+    assert _code(unagent) == controller.UNAGENT and _code(unknown) == f"{controller.ADD}.approve:value"
+    assert shown["operation"]["arguments"]["approve"] == approvals.EVERY
+    assert enrolled == [
+        ("agent1", approvals.DESTRUCTIVE),
+        (minted["device"], approvals.EVERY),
+        (other["device"], approvals.DESTRUCTIVE),
+    ]
+    assert before == [(approvals.DESTRUCTIVE,)] and after == [(approvals.EVERY,)]
+    assert changed["result"] == {"approval": setting, "device": other["device"], "approve": approvals.EVERY}
+    assert _code(refused) == controller.NO_AGENT and kept == [(approvals.DESTRUCTIVE,)]
+    assert _code(unset) == controller.NO_AGENT and still == [(approvals.EVERY,)]
 
 
 def test_the_acts_are_a_computer_s_through_the_bridge_the_page_s_but_the_update_and_no_agent_s_or_editor_s() -> None:
     operations = {operation.method: operation for operation in _operations()}
     seats = admission.table(operations)
     assert ACTS <= seats[Role.BRIDGE, admission.Kind.COMPUTER]
-    assert ACTS & seats[Role.SERVICE, None] == ACTS - {controller.UPDATE}
+    assert ACTS & seats[Role.SERVICE, None] == ACTS - {controller.UPDATE, controller.SET}
     for seat in ((Role.BRIDGE, admission.Kind.AGENT), (Role.BRIDGE, admission.Kind.EDITOR)):
         assert not ACTS & seats[seat], seat
 

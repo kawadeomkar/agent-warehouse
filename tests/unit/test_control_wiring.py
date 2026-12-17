@@ -32,7 +32,7 @@ import test_control_keyfiles
 from test_control_job import _handed, _serving
 
 from claude_vm.control import names
-from claude_vm.control.job import github, github_app, images, status_read, verbs
+from claude_vm.control.job import apikey, github, github_app, images, status_read, verbs
 from claude_vm.control.job import main as job
 from claude_vm.control.job import units as job_units
 from claude_vm.control.keys import service as keys
@@ -105,6 +105,7 @@ OPERATIONS = sorted(
         controller.REBOOT,
         controller.ADD,
         controller.ENROL,
+        controller.SET,
         controls.DEVICES,
         controls.TRAIL,
         controls.RUNNING,
@@ -383,6 +384,7 @@ def test_a_kind_missing_from_the_job_s_table_or_its_grants_is_refused_when_the_s
         signins.START: {signins.MACHINE: "alpha", signins.IDENTITY: IDENTITY},
         signins.COMPLETE: {signins.MACHINE: "alpha", signins.IDENTITY: IDENTITY, signins.ATTEMPT: "b" * 32},
         names.READ_STATUS: {},
+        names.CHECK_API_KEY: {},
         names.RENEW_GITHUB: {},
         names.MINT_GITHUB: {"machine": IDENTITY},
         names.MAKE_GITHUB_APP: {},
@@ -396,6 +398,7 @@ def test_a_kind_missing_from_the_job_s_table_or_its_grants_is_refused_when_the_s
         signins.START: (signins.START, "alpha"),
         signins.COMPLETE: (signins.COMPLETE, "alpha"),
         names.READ_STATUS: (names.READ_STATUS, status_read.TARGET),
+        names.CHECK_API_KEY: (names.CHECK_API_KEY, apikey.TARGET),
         names.RENEW_GITHUB: (names.RENEW_GITHUB, github.CONTROLLER),
         names.MINT_GITHUB: (names.MINT_GITHUB, IDENTITY),
         names.MAKE_GITHUB_APP: (names.MAKE_GITHUB_APP, github.CONTROLLER),

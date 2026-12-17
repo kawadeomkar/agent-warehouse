@@ -6,7 +6,7 @@ sign-ins and changes, and the jobs open now, each read through the API's one dis
 it offers is a method of admission's PAGE posted to /call and run only behind a passkey's approval, as the page's module
 drives it: the restart and a device's link at the asker's repeat once approved, a revoke, a passkey's removal and an
 editor's machines at the approval; each first ask changes nothing, and two removals approved at once leave one passkey.
-A computer's link from the terminal is spent on that computer's own page with the new key. An editor device gets a jump
+An agent's link the page made is spent there with the agent's key. An editor device gets a jump
 line only for a machine it holds whose address is known; the guard's refusals are audited, so many kept at most, and the
 trail's counts are its own queries. Both weaker points of the five-program design are said where they bear. Driven in
 this process through httpx's transport, the software passkey of test_control_approvals.py and a stand-in updater; L41's
@@ -27,7 +27,7 @@ import httpx2
 import pytest
 from test_control_approvals import COPY, CREDENTIAL, OTHER_SCALAR, RP, Soft, Unit
 from test_control_keyfiles import _key
-from test_control_passkeys import LAPTOP, NODES, PHONE, STRANGER, Holder, Page, _code, _none, _put
+from test_control_passkeys import NODES, PHONE, STRANGER, Holder, Page, _code, _none, _put
 
 from claude_vm.control.names import Role
 from claude_vm.control.service import (
@@ -263,7 +263,7 @@ async def test_each_act_runs_through_call_only_behind_its_approval(tmp_path: Pat
         keys = await page.rows("SELECT id, revoked_at FROM passkeys ORDER BY added_at, id")
         listed = (await page.post(f"/call/{controls.DEVICES}", {})).json()["result"]["passkeys"]
         own = await _acted(page, more, phone, controller.ADD, {"kind": "passkey"}, "a1")
-        added = await _acted(page, more, phone, controller.ADD, {"kind": "computer"}, "a2")
+        added = await _acted(page, more, phone, controller.ADD, {"kind": "agent"}, "a2")
         token = added["result"]["token"]
         commented = (await page.post(f"/call/{controller.ENROL}", {"token": token, "key": f"{NEW_KEY} me@new"})).json()
         enrolled = (await page.post(f"/call/{controller.ENROL}", {"token": token, "key": NEW_KEY})).json()
@@ -278,38 +278,12 @@ async def test_each_act_runs_through_call_only_behind_its_approval(tmp_path: Pat
     assert _code(again) == "passkey.unknown"
     assert keys == [(CREDENTIAL, None), (COPY, NOW)] and listed[0]["used_at"] == NOW
     assert own["result"]["kind"] == "passkey" and own["result"]["device"] == "phone1"
-    assert added["result"]["kind"] == "computer" and str(added["result"]["link"]).startswith(f"https://{RP}/enrol#")
-    assert _code(commented) == controller.BAD_KEY and enrolled["result"]["kind"] == "computer"
-    assert new == [("computer", NEW_KEY, None)]
+    assert added["result"]["kind"] == "agent" and str(added["result"]["link"]).startswith(f"https://{RP}/enrol#")
+    assert _code(commented) == controller.BAD_KEY and enrolled["result"]["kind"] == "agent"
+    assert new == [("agent", NEW_KEY, None)]
     assert any(line.endswith(f'bridge {added["result"]["device"]}" {NEW_KEY}') for line in written)
     assert revoked["result"]["revoked"] is True and gone is None
     assert not any("laptop1" in line for line in page.sent[-1][BRIDGE])
-
-
-@pytest.mark.anyio
-async def test_a_computer_s_link_from_the_terminal_is_enrolled_on_that_computer_s_own_page(tmp_path: Path) -> None:
-    terminal = api.Caller(frozenset({controller.ADD}), 1000, Role.BRIDGE, "laptop1")
-    async with _control(tmp_path) as (page, more):
-        phone = Soft()
-        await page.enrol(phone)
-        await page.store.write(_desk)
-        before = await _state(page, more)
-        nodeless = await page.api.dispatch(api.Request(controller.ADD, {"kind": "computer", "request_id": "t0"}), DESK)
-        unchanged = await _state(page, more) == before
-        pending = await page.rows("SELECT count(*) FROM approvals")
-        ask = api.Request(controller.ADD, {"kind": "computer", "request_id": "t1"})
-        asked: Any = await page.api.dispatch(ask, terminal)
-        await page.post(f"/call/{approvals.APPROVE}", await _signed(page, phone, asked["error"]["data"]["approval"]))
-        minted: Any = (await page.api.dispatch(ask, terminal))["result"]
-        given = {"token": str(minted["link"]).rpartition("#")[2], "key": NEW_KEY}
-        other = (await page.post(f"/call/{controller.ENROL}", given)).json()
-        laptop = await session.opened(page.store, "laptop1", "nLAPTOP1", clock=lambda: page.clock[0])
-        page.cookies[LAPTOP] = laptop or ""
-        enrolled = (await page.post(f"/call/{controller.ENROL}", given, LAPTOP)).json()
-        new = await page.rows("SELECT kind, public_key FROM devices WHERE name = ?", minted["device"])
-    assert _code(nodeless) == controller.NODELESS and unchanged and pending == [(0,)]
-    assert _code(other) == controller.OTHER
-    assert enrolled["result"]["device"] == minted["device"] and new == [("computer", NEW_KEY)]
 
 
 @pytest.mark.anyio

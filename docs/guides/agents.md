@@ -196,17 +196,30 @@ any. The installed program has no branch: the server runs its release.
 With a control VM, the controller holds what an agent may do, by who asks: an agent's device is a device of kind
 `agent`, and nothing it holds approves anything.
 
-- **A listed request waits for you.** A destroy, and a change to the whole fleet with no names (`deploy` with
-  `only="configure"` or `tags`, and no names), are refused `approval.required`, with the approval's ID, the link to
-  the page it is approved on, the operation and its digest, and the sentence that a person approves it on the page or
-  at a terminal and an agent cannot. You approve it with your passkey; the agent polls the approval by its ID and,
-  once you have, reads `approved` with the job's ID. A request that says it is approved (`approve`, `state`) waits all
-  the same: the controller drops those fields unread. A create, or a configure of VMs it names, starts at once; a
-  deploy that would create and names no VM is refused, as standalone: the default VM is never implied for an agent.
+- **A listed request waits for you.** A destroy, a change to the whole fleet with no names (`deploy` with
+  `only="configure"` or `tags`, and no names), and the start of a stopped VM (`deploy` with `start`) are refused
+  `approval.required`, with the approval's ID, the link to the page it is approved on, the operation and its digest,
+  and the sentence that a person approves it on the page or at a terminal and an agent cannot. You approve it with
+  your passkey, and a destroy only once you have typed the names of the VMs it deletes: an agent's request never
+  carries them. The agent polls the approval by its ID and, once you have approved it, reads `approved` with the job's
+  ID. A request that says it is approved (`approve`, `state`) waits all the same: the controller drops those fields
+  unread. A create, or a configure of VMs it names, starts at once; a deploy that would create and names no VM is
+  refused, as standalone: the default VM is never implied for an agent.
+- **An agent's device can wait for you on every change.** A device enrolled as `every_change` waits for your approval on
+  each change it asks - a create, a configure, a sign-in's start, a setting changed or reset - as on a listed request; a
+  dry run (`check`) does not. The default, `destructive_only`, waits on the list above alone. Which one a device is, is
+  given when you add it, in what your passkey approves, and changed only by an act you approve with your passkey
+  (`device.set`).
 - **The cap is the controller's, across the fleet.** It counts, from its own record of the jobs, the VMs agents'
-  devices asked it to make that the fleet still holds or that a run is making, every host's together, and refuses a
-  create past `agents_vm_cap` when it is asked, before you are asked to approve it, and again when you approve it. Your
+  devices asked it to make that no destroy has deleted since or that a run is making, every host's together, and
+  refuses a create past `agents_vm_cap` when it is asked, before you are asked to approve it, and again when you
+  approve it. A VM made counts from its create on, however its run ended and whatever the fleet's list of VMs says,
+  until a destroy of it succeeds. A name is compared exactly, as a run makes a VM: `Web` and `web` are two. Your
   own creates are not counted.
+- **Every refusal is on the record.** Whatever the controller refuses an agent's device - a method it has not got, an
+  argument the agent may not give, a fleet not yet opened - is a row of the controller's audit trail: one the
+  controller itself decides (the cap, a lock held, a wait for your approval) every time, any other once a minute for
+  the same device and method.
 - **No Claude Code session runs on or near a controller.** A claude.ai login is one small file. Copied to a second
   computer, it signs that computer in as your whole account, and Claude Code there lists every Remote Control session
   of the account, on every host, by title. Its command line could not steer another host's live session when this

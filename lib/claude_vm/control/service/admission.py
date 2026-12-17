@@ -24,7 +24,7 @@ from claude_vm.control.names import Role
 from claude_vm.control.service import api
 from claude_vm.control.service.api import ATTACH, HELLO, Caller, Operation
 from claude_vm.control.service.approvals import APPROVE, GET, READ
-from claude_vm.control.service.controller import ADD, ENROL, REBOOT, UPDATE
+from claude_vm.control.service.controller import ADD, ENROL, REBOOT, SET, UPDATE
 from claude_vm.control.service.controls import DEVICES, MACHINES, REMOVE, RUNNING, TRAIL
 from claude_vm.control.service.credentials import REPLACE
 from claude_vm.control.service.health import HEALTH
@@ -98,7 +98,7 @@ ROLES: Final = MappingProxyType(
         Role.JOB: Methods(frozenset({HELLO})),
         Role.BRIDGE: Methods(
             frozenset(
-                {HELLO, FOLLOW, CANCEL, HEALTH, START, COMPLETE, READ, UPDATE, REBOOT, ADD, ENROL, LIST, COLLECTED}
+                {HELLO, FOLLOW, CANCEL, HEALTH, START, COMPLETE, READ, UPDATE, REBOOT, ADD, ENROL, SET, LIST, COLLECTED}
             )
             | {VAULT, HOST},
             persons=True,
@@ -109,7 +109,7 @@ KINDS: Final = MappingProxyType(
     {
         Kind.COMPUTER: Methods(
             frozenset(
-                {HELLO, FOLLOW, CANCEL, HEALTH, START, COMPLETE, READ, UPDATE, REBOOT, ADD, ENROL, LIST, COLLECTED}
+                {HELLO, FOLLOW, CANCEL, HEALTH, START, COMPLETE, READ, UPDATE, REBOOT, ADD, ENROL, SET, LIST, COLLECTED}
             )
             | {VAULT, HOST},
             persons=True,
@@ -122,7 +122,7 @@ PAGE: Final = Methods(
     frozenset(
         {HELLO, HEALTH, GET, APPROVE, START, COMPLETE, FOLLOW, CANCEL, REVOKE}
         | {REBOOT, ADD, ENROL, DEVICES, TRAIL, RUNNING, MACHINES, REMOVE}
-        | {TASKS, ANSWER}
+        | {TASKS, ANSWER, names.CHECK_API_KEY}
         | {REPLACE}
     ),
     persons=True,
@@ -371,6 +371,10 @@ def _revoke(name: str, now: int, already: bool, connection: sqlite3.Connection) 
     else:
         query = "UPDATE devices SET revoked_at = ? WHERE name = ? AND revoked_at IS NULL"
         marked = connection.execute(query, (now, name)).rowcount
+    connection.execute(
+        "DELETE FROM enrolments WHERE device IN (SELECT id FROM devices WHERE name = ? AND revoked_at IS NOT NULL)",
+        (name,),
+    )
     kept = connection.execute(
         "SELECT name, kind, public_key, fingerprint FROM devices "
         "WHERE revoked_at IS NULL AND public_key IS NOT NULL ORDER BY name"

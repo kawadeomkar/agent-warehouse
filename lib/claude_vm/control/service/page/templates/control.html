@@ -38,10 +38,12 @@
   <form method="post" class="act row" data-method="device.add" id="add">
     <label class="field"><span>Add a device</span><select name="kind">
       <option value="passkey">A passkey for this device</option>
+      <option value="phone">A phone</option>
       <option value="computer">A computer</option>
       <option value="agent">An agent</option>
       <option value="editor">An editor</option>
     </select></label>
+    <label class="field"><span>A computer's name: lower-case letters and digits</span><input type="text" name="name" autocomplete="off" spellcheck="false"></label>
     <button class="btn" type="submit">Add a device</button>
     <span class="cmd"><code>aw control --add-device</code><button class="copy" type="button" data-copy="aw control --add-device">Copy</button></span>
   </form>
@@ -51,9 +53,10 @@
       <div class="cline"><code id="added-link"></code><button class="copy" type="button" id="added-copy" data-copy="">Copy</button></div>
       <p class="small muted">The page it opens shows the code <b id="added-code"></b>.</p>
     </div>
+    <div id="added-qr" hidden></div>
   </div>
   <form class="row" id="enrol" method="post">
-    <label class="field grow"><span>A new device's token: the one aw control --add-device computer printed on this computer, or Add a device here filled in</span><input type="text" name="link" autocomplete="off" spellcheck="false"></label>
+    <label class="field grow"><span>An agent's or an editor's token, which Add a device here filled in</span><input type="text" name="link" autocomplete="off" spellcheck="false"></label>
     <label class="field grow"><span>Its SSH public key: its type and key, without the comment</span><input type="text" name="key" autocomplete="off" spellcheck="false"></label>
     <button class="btn" type="submit">Enrol it</button>
   </form>

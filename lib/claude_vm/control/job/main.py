@@ -24,7 +24,7 @@ from types import MappingProxyType
 from typing import IO, TYPE_CHECKING, Final, Protocol
 
 from claude_vm.control import names
-from claude_vm.control.job import github, github_app, github_manifest, images, signin, status_read, units, verbs
+from claude_vm.control.job import apikey, github, github_app, github_manifest, images, signin, status_read, units, verbs
 from claude_vm.control.service.jobs import AGENT, EVENTS, INPUTS, RECORD_MOST
 from claude_vm.runs import children
 from claude_vm.runs import job as runs
@@ -899,6 +899,7 @@ def works(reach: Reach | None = None) -> Mapping[str, Work]:
                 names.MINT_GITHUB: github_app.mint,
                 names.MAKE_GITHUB_APP: github_manifest.make,
                 names.READ_STATUS: status_read.work(),
+                names.CHECK_API_KEY: apikey.work,
                 names.BUILD_IMAGES: images.Build(),
                 names.COLLECT_IMAGES: images.Collect(),
                 names.DEPLOY: verbs.Deploy(),
@@ -916,6 +917,7 @@ def works(reach: Reach | None = None) -> Mapping[str, Work]:
             names.MINT_GITHUB: github_app.Mint(machine=named, opted=reach.opted),
             names.MAKE_GITHUB_APP: github_manifest.make,
             names.READ_STATUS: status_read.work(),
+            names.CHECK_API_KEY: apikey.work,
             names.BUILD_IMAGES: images.Build(hosts=reach.hosts),
             names.COLLECT_IMAGES: images.Collect(hosts=reach.hosts),
             names.DEPLOY: verbs.Deploy(opened=reach.opened, opted=reach.opted),

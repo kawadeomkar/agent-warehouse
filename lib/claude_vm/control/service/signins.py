@@ -213,7 +213,8 @@ class Signins:
     """The sign-in attempts of store, each started and completed by a job of made's; audit writes a refusal's row in its
     own transaction; machines gives the machine a name is; put hands a code to the key holder; clock is the service's,
     which keeps an attempt's deadline; fault is given each exception a watch of an attempt's job, or a put, goes on
-    past; a start and a code wait up to wait seconds for the machine's lock."""
+    past; a start and a code wait up to wait seconds for the machine's lock; changing, where given, holds a start an
+    agent's device at every_change asks for a person's approval."""
 
     def __init__(
         self,
@@ -225,6 +226,7 @@ class Signins:
         clock: Callable[[], int] = _now,
         fault: Callable[[str, BaseException], None] | None = None,
         wait: float = WAIT,
+        changing: approvals.Approvals | None = None,
     ) -> None:
         self.store = store
         self.jobs = made
@@ -234,6 +236,7 @@ class Signins:
         self.clock = clock
         self.fault = fault
         self.wait = wait
+        self.hold = None if changing is None else changing.changing(START)
         made.plans[START] = made.plans[COMPLETE] = PLAN
         made.follows[SIGNIN] = self._follows
         self._watching: dict[tuple[str, str], asyncio.Task[None]] = {}
@@ -326,6 +329,8 @@ class Signins:
 
     async def _start(self, arguments: Mapping[str, object], caller: api.Caller) -> object:
         name, request = str(arguments[MACHINE]), str(arguments[jobs.REQUEST_ID])
+        if self.hold is not None:
+            await self.hold({MACHINE: name}, request, caller)
         found = [one for one in await self.machines("login", {"names": [name]}) if one.name == name]
         return await self.start(name, found[0].identity if len(found) == 1 else None, request, caller)
 
@@ -444,7 +449,7 @@ class Signins:
     ) -> api.Refused:
         role = None if caller.role is None else str(caller.role)
         self.audit(connection, jobs.Act(device, role, method, None, code))
-        return api.Refused(code, **facts)
+        return api.Audited(code, **facts)
 
     async def _launched(self, attempt: str, job: str, method: str, given: Mapping[str, object]) -> None:
         try:

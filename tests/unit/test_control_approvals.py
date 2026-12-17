@@ -13,6 +13,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import contextlib
+import dataclasses
 import hashlib
 import inspect
 import json
@@ -28,7 +29,7 @@ from fido2.cose import ES256
 from fido2.webauthn import AttestationObject, AttestedCredentialData, AuthenticatorData
 
 from claude_vm.control.names import Role
-from claude_vm.control.service import admission, api, approvals, attention, audit, jobs, store
+from claude_vm.control.service import admission, api, approvals, attention, audit, jobs, settings, signins, store
 from claude_vm.fleet import registry
 from claude_vm.mcp import confirm
 
@@ -119,7 +120,7 @@ class Service:
 
 @contextlib.asynccontextmanager
 async def _service(
-    tmp_path: Path, fleet: approvals.Read = approvals.unread, cap: jobs.Cap | None = None
+    tmp_path: Path, fleet: approvals.Read = approvals.unread, cap: jobs.Cap | None = None, signing: bool = False
 ) -> AsyncIterator[Service]:
     folder = tmp_path / "state"
     (folder / "jobs").mkdir(parents=True)
@@ -135,11 +136,19 @@ async def _service(
             work.operation("vm.destroy", "destroy", PLAN),
             work.operation("deploy", "deploy", PLAN),
             work.operation("settings", "settings", SETTING),
+            work.operation("status", "status", PLAN),
+            settings.operations(opened, made)[1],
         )
-        served = api.Api("3.1.0", (*operations, *made.operations(work)))
+        held = None
+        if signing:
+            held = signins.Signins(opened, work, trail.job, _machines, clock=lambda: clock[0], changing=made)
+        starts = () if held is None else held.operations()
+        served = api.Api("3.1.0", (*operations, *made.operations(work), *starts), audit=trail.refused)
         try:
             yield Service(opened, made, served, unit, clock, faults)
         finally:
+            if held is not None:
+                await held.aclose()
             await work.aclose()
             await trail.aclose()
 
@@ -984,9 +993,10 @@ async def test_an_agent_s_creates_past_agents_vm_cap_are_refused_at_admission_fr
     tmp_path: Path,
 ) -> None:
     """The cap counts, from the job rows, the VMs agents' devices asked to make that the fleet still holds or whose job
-    is open, names alike but for - and _; a create past it is refused agents.cap, audited, nothing started, a listed one
-    at the ask and at its approval; a held VM's configure, a person's create and a repeat are not; a VM gone or a failed
-    job's lowers the count; unread, every name counts; 0 is no cap; an agent's nameless create is refused before all."""
+    is open, names compared exactly; a create past it is refused agents.cap, audited, nothing started, a listed one at
+    the ask and at its approval; a held VM's configure, a person's create and a repeat are not; a VM a destroy deleted
+    after it lowers the count; unread, every name counts; 0 is no cap; an agent's nameless create is refused before
+    all."""
     held: list[frozenset[str] | None] = [frozenset({"alpha", "beta", "my-vm"})]
     most = [2]
 
@@ -1009,7 +1019,7 @@ async def test_an_agent_s_creates_past_agents_vm_cap_are_refused_at_admission_fr
             await create("a3", "epsilon"),
             await create("a1", "gamma"),
             await create("a4", "alpha"),
-            await create("a9", "my_vm"),
+            await create("a9", "my-vm"),
             await create("p1", "zeta", caller=LAPTOP),
             await create("u1"),
             await create("u2", only="provision"),
@@ -1018,6 +1028,7 @@ async def test_an_agent_s_creates_past_agents_vm_cap_are_refused_at_admission_fr
         started = len(service.unit.started)
         held[0] = frozenset({"alpha", "beta", "gamma"})
         await service.write("UPDATE jobs SET state = 'failed' WHERE request_id = 'a2'")
+        await _job(service, "d2", "vm.destroy", "delta")
         listed = _facts(await service.ask("deploy", AGENT_SEAT, request_id="a6", names=["eta"], start=True))
         said.append(await create("a5", "epsilon"))
         held[0] = frozenset({"alpha", "beta", "gamma", "epsilon"})
@@ -1057,3 +1068,240 @@ async def test_two_agent_creates_asked_at_once_at_cap_1_admit_one(tmp_path: Path
         )
         made = await service.rows("SELECT creates FROM jobs WHERE creates IS NOT NULL")
     assert sorted(str(_code(each)) for each in both) == ["None", jobs.CAP] and len(made) == 1
+
+
+class _Fleet:
+    """The cap's reads of the fleet, stood in: the setting's most and the names the listing holds, as a test sets; a
+    read waits on held_back where it is set, holding what it read."""
+
+    def __init__(self, most: int, held: frozenset[str]) -> None:
+        self.most, self.held = most, held
+        self.held_back: asyncio.Event | None = None
+
+    async def read_most(self) -> int:
+        return self.most
+
+    async def read_held(self) -> frozenset[str] | None:
+        read, waiting = self.held, self.held_back
+        if waiting is not None:
+            self.held_back = None
+            await waiting.wait()
+        return read
+
+    def cap(self) -> jobs.Cap:
+        return jobs.Cap(self.read_most, self.read_held)
+
+
+async def _job(service: Service, job: str, kind: str, name: str, state: str = jobs.SUCCEEDED) -> None:
+    await service.write(
+        "INSERT INTO jobs (id, kind, state, request_id, arguments, created_at) VALUES (?, ?, ?, ?, ?, 0)",
+        job,
+        kind,
+        state,
+        job,
+        json.dumps({"names": [name], "confirm": name}),
+    )
+
+
+async def _counted(service: Service, fleet: _Fleet) -> list[str]:
+    capped = jobs.Capped(fleet.most, fleet.held, (), frozenset({"vm.destroy"}), frozenset({"deploy"}))
+    return await service.store.write(lambda connection: sorted(jobs._agents_made(capped, connection)))
+
+
+@pytest.mark.anyio
+async def test_every_ended_create_counts_until_a_later_destroy_of_it_succeeds_whatever_the_listing_says(
+    tmp_path: Path,
+) -> None:
+    """X30's case 2 and reviews 569's H2 and M2 and 575's H1 (card L30b): a create counts from its ask whatever its run
+    ended in, the listing lagging its clone, holding it or lacking it after; only a destroy that succeeded after it, not
+    a failed one or one before it, frees it, so a person's VM made later under its name is not the agents'."""
+    fleet = _Fleet(3, frozenset())
+    async with _service(tmp_path, cap=fleet.cap()) as service:
+        await _job(service, "d0", "vm.destroy", "kappa")
+
+        async def create(request: str, name: str, ended: str | None = None) -> object:
+            said = _code(await service.ask("deploy", AGENT_SEAT, request_id=request, names=[name]))
+            if ended is not None:
+                await service.write("UPDATE jobs SET state = ? WHERE request_id = ?", ended, request)
+            return said
+
+        said = [await create("a1", "kappa", "cancelled"), await create("a2", "lam", "failed")]
+        said += [await create("a3", "mu", "lost"), await create("a4", "nu")]
+        fleet.held = frozenset({"kappa", "lam", "mu"})
+        said.append(await create("a5", "nu"))
+        fleet.held = frozenset()
+        said.append(await create("a6", "nu"))
+        await _job(service, "d1", "vm.destroy", "lam", "failed")
+        said.append(await create("a7", "nu"))
+        await _job(service, "d2", "vm.destroy", "kappa")
+        said.append(await create("a8", "nu"))
+        fleet.held = frozenset({"kappa", "lam", "mu"})
+        counted = await _counted(service, fleet)
+    assert said == [None, None, None, jobs.CAP, jobs.CAP, jobs.CAP, jobs.CAP, None]
+    assert counted == ["lam", "mu", "nu"]
+
+
+@pytest.mark.anyio
+async def test_a_listing_read_before_another_ask_s_never_lets_a_create_past_the_cap(tmp_path: Path) -> None:
+    """Review 575's P1 (card L30b): a create's listing read held back past another ask that read the listing holding a
+    cancelled create's VM is judged after it; the cancelled create counts all the same, and the late create is
+    refused."""
+    fleet = _Fleet(1, frozenset())
+    async with _service(tmp_path, cap=fleet.cap()) as service:
+        first = _code(await service.ask("deploy", AGENT_SEAT, request_id="r1", names=["x"]))
+        await service.write("UPDATE jobs SET state = 'cancelled' WHERE request_id = 'r1'")
+        fleet.held_back = asyncio.Event()
+        released = fleet.held_back
+        late = asyncio.ensure_future(service.ask("deploy", AGENT_SEAT, request_id="r2", names=["y"]))
+        while fleet.held_back is not None:
+            await asyncio.sleep(0)
+        fleet.held = frozenset({"x"})
+        between = _code(await service.ask("deploy", AGENT_SEAT, request_id="r3", names=["z"]))
+        released.set()
+        after = _code(await late)
+        made = await service.rows("SELECT request_id, creates FROM jobs WHERE creates IS NOT NULL ORDER BY rowid")
+    assert [first, between, after] == [None, jobs.CAP, jobs.CAP]
+    assert made == [("r1", '["x"]')]
+
+
+@pytest.mark.anyio
+async def test_the_cap_compares_names_exactly_and_a_destroyed_name_is_a_create_until_made_again(tmp_path: Path) -> None:
+    """Reviews 569's H1 and H2 and 575's M1 (card L30b): a run finds a VM by its exact name, so mine, Mine and MINE are
+    three creates and Web beside the fleet's web one more; a name the listing holds past a destroy of it that succeeded
+    is a create until a job, anyone's, made it again, so a person's VM made again is a configure."""
+    fleet = _Fleet(1, frozenset({"web", "pers"}))
+    async with _service(tmp_path, cap=fleet.cap()) as service:
+
+        async def create(request: str, name: str, **more: object) -> object:
+            return _code(await service.ask("deploy", AGENT_SEAT, request_id=request, names=[name], **more))
+
+        said = [await create(f"c{index}", name) for index, name in enumerate(["mine", "Mine", "MINE", "Web", "WEB"])]
+        fleet.most = 2
+        await _job(service, "d1", "vm.destroy", "web")
+        await _job(service, "d2", "vm.destroy", "pers")
+        await _job(service, "p2", "deploy", "pers")
+        said.append(await create("c5", "web"))
+        said.append(await create("c6", "pers", only="configure"))
+        said.append(await create("c7", "other"))
+        made = await service.rows("SELECT request_id, creates FROM jobs WHERE creates IS NOT NULL ORDER BY rowid")
+        counted = await _counted(service, fleet)
+    assert said == [None, jobs.CAP, jobs.CAP, jobs.CAP, jobs.CAP, None, None, jobs.CAP]
+    assert made == [("c0", '["mine"]'), ("c5", '["web"]')]
+    assert counted == ["mine", "web"]
+
+
+@pytest.mark.anyio
+async def test_each_refusal_of_an_agent_s_is_one_row_of_the_trail_whichever_wrote_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Reviews 569's M3 and 575's M2 (card L30b), through the service's own api and trail: the cap at the ask, a lock at
+    admission, a sign-in's refusal and a setting's at its check and at its write, each written by its handler, and a
+    deploy that names nothing, written by the dispatch, are one row each, the dispatch's minute passed between."""
+    fleet = _Fleet(1, frozenset())
+    checking, calls = settings._check, [0]
+
+    def check(given: Mapping[str, object], agent: bool = False) -> str | None:
+        calls[0] += 1
+        return settings.VALUE if given.get("name") == "vm_cores" and calls[0] > 1 else checking(given, agent=agent)
+
+    monkeypatch.setattr(settings, "_check", check)
+    async with _service(tmp_path, cap=fleet.cap(), signing=True) as service:
+        now = [0.0]
+        service.api.clock = lambda: now[0]
+        seat = dataclasses.replace(AGENT_SEAT, methods=AGENT_SEAT.methods | {settings.SET})
+        asks = [
+            ("deploy", {"names": ["one"]}),
+            ("deploy", {"names": ["two"]}),
+            ("deploy", {"names": ["one"]}),
+            ("deploy", {}),
+            (signins.START, {"machine": "in-one"}),
+            (signins.START, {"machine": "in-one"}),
+            (settings.SET, {"name": "vm_user", "value": "someone"}),
+            (settings.SET, {"name": "vm_cores", "value": "4"}),
+        ]
+        said = []
+        for index, (method, given) in enumerate(asks):
+            calls[0] = 0
+            said.append(_code(await service.ask(method, seat, request_id=f"w{index}", **given)))
+            now[0] += api.SAID_EVERY
+        rows = await service.rows(
+            "SELECT audit.operation, audit.outcome, count(*) FROM audit JOIN devices ON devices.id = audit.device "
+            "WHERE devices.name = 'agent1' AND audit.outcome NOT IN ('admitted', 'starting') "
+            "GROUP BY audit.operation, audit.outcome ORDER BY min(audit.seq)"
+        )
+    assert said == [None, jobs.CAP, "lock.held", jobs.UNNAMED, None, signins.TAKEN, settings.AGENT, settings.VALUE]
+    assert rows == [
+        ("deploy", jobs.CAP, 1),
+        ("deploy", "lock.held", 1),
+        ("deploy", jobs.UNNAMED, 1),
+        (signins.START, signins.TAKEN, 1),
+        (settings.SET, settings.AGENT, 1),
+        (settings.SET, settings.VALUE, 1),
+    ]
+
+
+@pytest.mark.anyio
+async def test_an_agent_at_every_change_waits_for_each_change_and_one_at_destructive_only_for_the_list_alone(
+    tmp_path: Path,
+) -> None:
+    """X30's case 4 and review 575's H2 (card L30b): the same requests from two agents' devices answer differently. At
+    every_change a create, a named configure, a sign-in's start and each setting changed wait for a person, the reason
+    change, and a dry run and a read for none; at destructive_only, the default, only the list's wait. A person's
+    passkey lets each through once: the create's job admitted at the approval, the start run by its repeat."""
+    async with _service(tmp_path, signing=True) as service:
+        soft = Soft()
+        await _enrolled(service, soft)
+        await service.write(
+            "INSERT INTO devices (name, kind, public_key, fingerprint, added_at, approve) VALUES (?, ?, ?, ?, 0, ?)",
+            "agent2",
+            "agent",
+            "ssh-ed25519 agent2",
+            "SHA256:agent2",
+            approvals.EVERY,
+        )
+        plain = dataclasses.replace(AGENT_SEAT, methods=AGENT_SEAT.methods | {settings.SET, "status"})
+        every = dataclasses.replace(plain, device="agent2")
+        said: dict[str, list[object]] = {}
+        replies: dict[str, list[dict[str, object]]] = {}
+        for seat, cores, saves in ((plain, "4", "false"), (every, "8", "true")):
+            asks = [
+                ("deploy", {"names": [f"new-{seat.device}"]}),
+                ("deploy", {"names": [f"old-{seat.device}"], "only": "configure"}),
+                ("deploy", {"names": [f"dry-{seat.device}"], "check": True}),
+                (signins.START, {"machine": f"in-{seat.device}"}),
+                ("deploy", {"only": "configure"}),
+                ("vm.destroy", {"names": ["alpha"]}),
+                ("status", {}),
+                (settings.SET, {"name": "vm_cores", "value": cores}),
+                (settings.SET, {"name": "destroy_save_sessions", "value": saves}),
+                (settings.SET, {"name": "vm_default_name", "value": f"by-{seat.device}"}),
+            ]
+            for index, (method, given) in enumerate(asks):
+                reply = await service.ask(method, seat, request_id=f"r{index}", **given)
+                replies.setdefault(str(seat.device), []).append(reply)
+                said.setdefault(str(seat.device), []).append(_code(reply))
+        why = await service.rows(
+            "SELECT audit.detail FROM audit JOIN devices ON devices.id = audit.device "
+            "WHERE devices.name = 'agent2' AND audit.outcome = ? ORDER BY audit.seq",
+            approvals.REQUIRED,
+        )
+        create, configure, start = (_approval(replies["agent2"][index]) for index in (0, 1, 3))
+        shown = (await service.ask(approvals.GET, PAGE, approval=configure))["result"]
+        admitted = await _approve(service, create, soft.asserted(await _challenge(service, create), 0))
+        marked = await _approve(service, start, soft.asserted(await _challenge(service, start), 1))
+        started = await service.ask(signins.START, every, request_id="r3", machine="in-agent2")
+        again = await service.ask(signins.START, every, request_id="r3", machine="in-agent2")
+        repeated = await service.ask(signins.START, plain, request_id="r3", machine="in-agent1")
+        kept = await service.rows("SELECT name, value FROM settings ORDER BY name")
+    required = approvals.REQUIRED
+    assert said["agent1"] == [None, None, None, None, required, required, None, None, None, None]
+    assert said["agent2"] == [required, required, None, required, required, required, "lock.held", *[required] * 3]
+    assert why == [*[("change",)] * 3, ("fleet",), ("destroy",), *[("change",)] * 3]
+    assert kept == [("destroy_save_sessions", "false"), ("vm_cores", "4"), ("vm_default_name", '"by-agent1"')]
+    assert isinstance(shown, dict) and shown["operation"]["machines"] == [
+        {"name": "old-agent2", "identity": "identity-old-agent2", "vmid": 4100}
+    ]
+    assert isinstance(admitted["result"], dict) and admitted["result"]["state"] == "running", admitted
+    assert marked["result"] == {"approval": start, "state": approvals.APPROVED}
+    assert isinstance(started["result"], dict) and started["result"]["state"] == "starting", started
+    assert _code(again) == _code(repeated) == signins.TAKEN, (again, repeated)

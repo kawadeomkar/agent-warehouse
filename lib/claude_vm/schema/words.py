@@ -1095,7 +1095,13 @@ _VERBS: tuple[Verb, ...] = (
                 "device_kind",
                 "kind",
                 "A single-use link for a new device of that kind; an agent's or an editor's key is made here and "
-                "enrolled by it",
+                "enrolled by it, a phone or a computer opens it itself",
+                refused(NO_TOOL_CONTROL),
+            ),
+            _flag(
+                "join",
+                "On a new computer with the fleet's folder copied: read a computer's single-use link at the terminal, "
+                "join the controller by it and make this computer's client folder; its passkey comes next",
                 refused(NO_TOOL_CONTROL),
             ),
             _value(

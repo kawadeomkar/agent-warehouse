@@ -138,7 +138,7 @@ class Saves:
             await asyncio.to_thread(self._removed, save)
         await self.act(caller, COLLECTED, refused or ADMITTED, save)
         if refused is not None:
-            raise api.Refused(refused)
+            raise api.Audited(refused)
         return {"removed": save}
 
     def _removed(self, save: str) -> None:

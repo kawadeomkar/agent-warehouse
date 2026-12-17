@@ -202,7 +202,10 @@ CASES: dict[str, tuple[list[str], list[str]]] = {
     # test_code_refuses_an_editor_it_cannot_open_before_the_playbook.
     "editor": (["vscode", "zed", ""], ["emacs", "VSCode", "vscode,zed", '"}', "$(x)", "-e"]),
     "control_word": (["unlock", ""], ["Unlock", "lock", "unlock,unlock", "unlock ", "-u"]),
-    "device_kind": (["passkey", "computer", "agent", "editor", ""], ["phone", "Agent", "agent,editor", "laptop", "-a"]),
+    "device_kind": (
+        ["passkey", "phone", "computer", "agent", "editor", ""],
+        ["tablet", "Agent", "agent,editor", "laptop", "-a"],
+    ),
     # test_just_lists_every_recipe_and_help_names_each_option, help with each recipe's name; the refused this file's
     # own.
     "verb": (

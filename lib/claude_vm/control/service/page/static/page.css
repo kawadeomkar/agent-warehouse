@@ -234,3 +234,5 @@ details.task > summary { display: flex; flex-wrap: wrap; align-items: center; ga
   border-radius: 6px; background: var(--bad-soft);
 }
 .masked { -webkit-text-security: disc; }
+.qr { display: block; width: 14rem; height: 14rem; margin-top: 0.5rem; background: #fff; shape-rendering: crispEdges; }
+.qr rect { fill: #000; }
