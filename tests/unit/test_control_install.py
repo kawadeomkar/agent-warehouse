@@ -35,7 +35,7 @@ from claude_vm.control import install, names, upkeep
 from claude_vm.control.job import units as job_units
 from claude_vm.control.keys import main as keys_main
 from claude_vm.control.keys import slots
-from claude_vm.control.service import kick, starter
+from claude_vm.control.service import jobs, kick, starter
 from claude_vm.control.service import main as service_main
 from claude_vm.control.updater import updater
 from claude_vm.fleet import passthrough
@@ -121,6 +121,13 @@ def test_the_key_holder_keeps_its_identity_across_a_crash_and_its_memory_for_scr
     assert int(memory.removesuffix("M")) * 2**20 >= 1.1 * 2**30
     assert any(line.startswith("StartLimitBurst=") for line in keys)
     assert f"Wants={names.SSH_AGENT_UNIT}" in keys
+
+
+def test_the_jobs_slice_holds_twenty_deploy_jobs_peaks_and_leaves_the_rest_of_a_4_gib_vm_to_the_others() -> None:
+    """X17 (card L21f): each deploy job peaked at 119 to 125 MiB by systemd's count; a 4 GiB control VM's kernel gives
+    3,915 MiB, and X17 leaves the service, the key holder and the system 768 MiB of it beside a bound jobs' slice."""
+    assert f"MemoryMax={install.JOBS_MEMORY_MIB}M" in _lines(UNITS[names.JOBS_SLICE])
+    assert jobs.DEPLOYS_MOST * 125 <= install.JOBS_MEMORY_MIB <= 3915 - 768
 
 
 def test_no_unit_sets_what_systemd_259_ignores_or_names_an_instance_s_spelling() -> None:

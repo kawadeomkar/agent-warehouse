@@ -320,6 +320,9 @@ def running(container: str, failed: list[str]) -> None:
         failed.append(f"the loaded table is the converge's: {OWNER}, named by the side effect's runs, is not in it")
     if sh(container, "systemctl is-enabled nftables.service") == "enabled":
         failed.append("nftables.service is enabled")
+    bound = sh(container, f"systemctl show {names.JOBS_SLICE} -p MemoryMax --value")
+    if bound != str(install.JOBS_MEMORY_MIB << 20):
+        failed.append(f"{names.JOBS_SLICE} is bounded at {bound!r}, not {install.JOBS_MEMORY_MIB} MiB")
 
 
 def current(container: str, failed: list[str]) -> None:

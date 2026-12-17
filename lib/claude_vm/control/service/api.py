@@ -49,6 +49,7 @@ _NEEDED = frozenset({"jsonrpc", "id", "method"})
 _TYPES = {"value": "a string", "flag": "true or false", "repeatable": "a list of strings", "counted": "a whole number"}
 DROPPED: Final = frozenset({"approve", "approved", "approval", "state"})
 BUSY: Final = "controller.busy"
+FULL: Final = "controller.full"
 
 
 @dataclass(frozen=True)
@@ -91,6 +92,11 @@ ERRORS: Final[Mapping[str, Error]] = {
         "the controller is busy switching to another release, and starts no job until it has: nothing was started;"
         " ask again in a minute. Where it lasts, an update was cut short (health's update_pending): ask for that"
         " update again, which starts jobs again first",
+    ),
+    FULL: Error(
+        LIVE,
+        "as many deploy jobs run at the controller as it runs at once, and it starts no other until one of them has"
+        " ended: nothing was started; ask again once one has ended",
     ),
     "store.sealed": Error(SEALED, "the store is sealed"),
     "internal": Error(INTERNAL, "the service failed to answer"),
