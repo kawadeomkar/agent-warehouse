@@ -1,7 +1,7 @@
 """The page's application behind the guard: a session read from its cookie and its node, a POST taken only with the
 exact Origin and Sec-Fetch-Site, every request of a method served by the API's one dispatch, a value posted for the
-key holder handed on and kept nowhere, a job's events streamed, and one template environment
-(docs/architecture/engine/11-control.md §16.11)."""
+key holder handed on and kept nowhere, a job's events streamed, the guard's refusals audited, and one template
+environment (docs/architecture/engine/11-control.md §16.11)."""
 
 from __future__ import annotations
 
@@ -14,10 +14,11 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Final, Protocol, cast
 
 from claude_vm.control.keys.service import DEVICE_METHODS, ERRORS, INPUT_PUT, PUT
+from claude_vm.control.names import Role
 from claude_vm.control.service import api
 from claude_vm.control.service.audit import ADMITTED
 from claude_vm.control.service.jobs import FOLLOW, UNKNOWN
-from claude_vm.control.service.page import ceremony, guard, screens, session, stream
+from claude_vm.control.service.page import ceremony, control, guard, screens, session, stream
 
 if TYPE_CHECKING:
     import jinja2
@@ -215,7 +216,17 @@ def application(page: Page) -> guard.App:
     if page.passkeys is not None:
         routes.extend(ceremony.routes(page, page.passkeys, caller_of, posted))
     routes.extend(screens.routes(page, caller_of, time.time))
+    routes.extend(control.routes(page, caller_of, time.time))
     app = Starlette(routes=routes, max_body_size=BODY_MOST)
     app.state.templates = Jinja2Templates(env=environment())
     inner = app if page.passkeys is None else ceremony.Gated(app, page.passkeys)
-    return guard.Guard(inner, page.name, page.whois, page.admission.node)
+
+    async def guarded(why: str, node: str | None) -> None:
+        caller = api.Caller(frozenset(), None, Role.SERVICE)
+        try:
+            await page.act(caller, guard.GUARDED, why, None if node is None else f"node:{node}")
+        except Exception as error:
+            if page.fault is not None:
+                page.fault(guard.GUARDED, error)
+
+    return guard.Guard(inner, page.name, page.whois, page.admission.node, guarded)

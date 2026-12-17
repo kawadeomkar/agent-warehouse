@@ -1,8 +1,8 @@
 """The key files sshd reads for the bridge's and the jump's accounts (§16.11): a line for each device not revoked,
-forcing its key to the bridge with its name, and a line for each editor device with one permitopen for each of its
-machines. A name, key or address outside its form is left out and said; check holds a line to its one form, which the
-updater runs again before it writes a file: the standard library and names.py alone, read by its path there. written
-is the service's call of the updater's request that writes them."""
+forcing its key to the bridge with its name, and a line for each editor device with one permitopen for each machine
+it holds, by the address known for it. A name, key or address outside its form is left out and said; check holds a
+line to its one form, which the updater runs again before it writes a file: the standard library and names.py alone,
+read by its path there. written is the service's call of the updater's request that writes them."""
 
 from __future__ import annotations
 
@@ -58,7 +58,7 @@ OUT_OF_FORM: Final = "The updater answered out of form."
 
 Files = Mapping[str, tuple[str, ...]]
 Send = Callable[[Files], Awaitable[None]]
-Machines = Callable[[str], Sequence[object]]
+Address = Callable[[str], object]
 
 
 class Refused(ValueError):
@@ -71,7 +71,7 @@ class Unwritten(Exception):
 
 class Left(NamedTuple):
     """A part left out of the files: the device whose line it was, which part (NAME, KEY or ADDRESS), and the part, or,
-    for an editor's machines that cannot be read, what machines gave or raised."""
+    for a machine an editor holds whose address cannot be read, what address gave or raised, its name where None."""
 
     device: str
     part: str
@@ -95,13 +95,17 @@ class Enrolled(Protocol):
     @property
     def public_key(self) -> str: ...
 
+    @property
+    def machines(self) -> tuple[str, ...]: ...
+
 
 class Key(NamedTuple):
-    """A device not revoked, as the device table holds it."""
+    """A device not revoked, as the device table holds it, with the machines it holds where it is an editor."""
 
     name: str
     kind: str
     public_key: str
+    machines: tuple[str, ...] = ()
 
 
 def _key(key: str) -> bool:
@@ -153,30 +157,26 @@ def _machines(addresses: Iterable[object]) -> list[str]:
     return [str(held) for held in sorted({_address(address) for address in addresses})]
 
 
-def _opened(device: str, machines: Machines, left: list[Left]) -> list[str]:
-    try:
-        found = machines(device)
-        addresses = tuple(found) if isinstance(found, (list, tuple)) else None
-    except Exception as error:
-        left.append(Left(device, ADDRESS, error))
-        return []
-    if addresses is None:
-        left.append(Left(device, ADDRESS, found))
-        return []
+def _opened(device: Enrolled, address: Address, left: list[Left]) -> list[str]:
     held: set[ipaddress.IPv4Address] = set()
-    for address in addresses:
+    for machine in device.machines:
         try:
-            held.add(_address(address))
+            found = address(machine)
+        except Exception as error:
+            left.append(Left(device.name, ADDRESS, error))
+            continue
+        try:
+            held.add(_address(found))
         except Refused:
-            left.append(Left(device, ADDRESS, address))
-    return [str(address) for address in sorted(held)]
+            left.append(Left(device.name, ADDRESS, machine if found is None else found))
+    return [str(each) for each in sorted(held)]
 
 
-def files(devices: Iterable[Enrolled], machines: Machines) -> Made:
+def files(devices: Iterable[Enrolled], address: Address) -> Made:
     """Both files' lines, by path: a bridge line for each device, and a jump line for each editor device with a machine
-    (machines(name), a list or tuple of its addresses), devices by name and addresses in order, each once; a device
-    whose name or key is outside its form, an address outside it, and an editor's machines that raise or give no list
-    or tuple, left out and named in left."""
+    whose address is known (address(machine), a string), devices by name and addresses in order, each once; a device
+    whose name or key is outside its form, an address outside it, and a machine whose address raises or is not given,
+    left out and named in left."""
     bridge: list[str] = []
     jump: list[str] = []
     left: list[Left] = []
@@ -187,7 +187,7 @@ def files(devices: Iterable[Enrolled], machines: Machines) -> Made:
             part = refused.args[0]
             left.append(Left(device.name, part, device.name if part == NAME else device.public_key))
             continue
-        opened = _opened(device.name, machines, left) if device.kind == EDITOR else []
+        opened = _opened(device, address, left) if device.kind == EDITOR else []
         if opened:
             jump.append(jump_line(device.public_key, opened))
     held = MappingProxyType({names.AUTHORIZED_KEYS: tuple(bridge), names.JUMP_AUTHORIZED_KEYS: tuple(jump)})
@@ -244,12 +244,26 @@ async def written(files: Files, path: str = names.UPDATER_SOCKET, seconds: float
     raise Unwritten(refusal if isinstance(refusal, str) else OUT_OF_FORM)
 
 
+def held(connection: sqlite3.Connection) -> Mapping[str, tuple[str, ...]]:
+    """The machines each editor device not revoked holds, by the device's name, each device's in order."""
+    rows = connection.execute(
+        "SELECT devices.name, editor_machines.machine FROM editor_machines JOIN devices ON devices.id = "
+        "editor_machines.device WHERE devices.revoked_at IS NULL AND devices.kind = ? ORDER BY 1, 2",
+        (EDITOR,),
+    )
+    found: dict[str, tuple[str, ...]] = {}
+    for device, machine in rows:
+        found[device] = (*found.get(device, ()), machine)
+    return MappingProxyType(found)
+
+
 def kept(connection: sqlite3.Connection) -> tuple[Key, ...]:
-    """The device table's devices not revoked that hold an SSH key."""
+    """The device table's devices not revoked that hold an SSH key, each editor with the machines it holds."""
+    machines = held(connection)
     rows = connection.execute(
         "SELECT name, kind, public_key FROM devices WHERE revoked_at IS NULL AND public_key IS NOT NULL ORDER BY name"
     )
-    return tuple(Key(*row) for row in rows)
+    return tuple(Key(name, kind, key, machines.get(name, ())) for name, kind, key in rows)
 
 
 def _read(path: str) -> str | None:
@@ -261,27 +275,27 @@ def _read(path: str) -> str | None:
 
 
 class Keyfiles:
-    """The writer an enrolment and a revoke call: under one lock, both files made whole from store's devices not
-    revoked and machines, given to send (the updater's request that writes them), then each part left out to left
-    (the service's log and audit row); the devices a caller passes are not read, so a later call never sends older
-    files. read is a file's present text, None where it cannot be read."""
+    """The writer an enrolment, a revoke and an editor's machines call: under one lock, both files made whole from
+    store's devices not revoked and each editor's machines at address's addresses, given to send (the updater's
+    request), then each part left out to left (the service's log and audit row); the devices a caller passes are not
+    read, so a later call never sends older files. read is a file's present text, None where it cannot be read."""
 
     def __init__(
         self,
         store: Store,
         send: Send,
-        machines: Machines,
+        address: Address,
         left: Callable[[Left], Awaitable[None]],
         read: Callable[[str], str | None] = _read,
     ) -> None:
         self.store = store
         self.send = send
-        self.machines = machines
+        self.address = address
         self.left = left
         self.read = read
         self._lock: asyncio.Lock | None = None
 
-    async def __call__(self, devices: Sequence[Enrolled] = ()) -> None:
+    async def __call__(self, devices: Sequence[object] = ()) -> None:
         await self._make(every=True)
 
     async def start(self) -> tuple[str, ...]:
@@ -294,7 +308,7 @@ class Keyfiles:
 
         self._lock = self._lock or asyncio.Lock()
         async with self._lock:
-            made = files(await self.store.read(kept), self.machines)
+            made = files(await self.store.read(kept), self.address)
             stale = tuple(path for path, lines in made.files.items() if every or self.read(path) != text(lines))
             if stale:
                 await self.send(made.files)

@@ -43,6 +43,7 @@ from claude_vm.control.service import (
     approvals,
     audit,
     controller,
+    controls,
     jobs,
     keyfiles,
     listing,
@@ -99,6 +100,11 @@ OPERATIONS = sorted(
         controller.REBOOT,
         controller.ADD,
         controller.ENROL,
+        controls.DEVICES,
+        controls.TRAIL,
+        controls.RUNNING,
+        controls.MACHINES,
+        controls.REMOVE,
         saves.LIST,
         saves.COLLECTED,
         *names.JOB_KINDS,
@@ -148,8 +154,8 @@ class Fleet:
     def seeded(self, host: str) -> bool:
         return host == "lab"
 
-    def editors(self, device: str) -> Sequence[str]:
-        return ()
+    def address(self, machine: str) -> str | None:
+        return None
 
     async def changed(self) -> None:
         self.waited += 1

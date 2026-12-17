@@ -138,13 +138,10 @@ def _public(seed: int) -> str:
 
 DEVICES = (
     keyfiles.Key("laptop1", "computer", _public(1)),
-    keyfiles.Key("editor1", "editor", _public(2)),
+    keyfiles.Key("editor1", "editor", _public(2), ("alpha",)),
     keyfiles.Key("phone1", "computer", _public(3)),
 )
-FILES = {
-    path: list(lines)
-    for path, lines in keyfiles.files(DEVICES, lambda name: ["192.0.2.3"] if name == "editor1" else []).files.items()
-}
+FILES = {path: list(lines) for path, lines in keyfiles.files(DEVICES, {"alpha": "192.0.2.3"}.get).files.items()}
 
 
 def _run(argv: list[str], cwd: Path | None = None) -> str:
@@ -1523,7 +1520,7 @@ def test_a_keys_request_alone_is_read_whole_past_4096_bytes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     many = tuple(keyfiles.Key(f"laptop{seed}", "computer", _public(seed)) for seed in range(40))
-    files = {path: list(lines) for path, lines in keyfiles.files(many, lambda _: []).files.items()}
+    files = {path: list(lines) for path, lines in keyfiles.files(many, lambda _: None).files.items()}
     asked = tmp_path / "asked"
     asked.write_bytes(_line(request="keyfiles", files=files))
     assert asked.stat().st_size > updater.LINE

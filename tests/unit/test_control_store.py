@@ -41,6 +41,7 @@ TABLES = {
     "audit",
     "schedules",
     "attention_marks",
+    "editor_machines",
     "signins",
     "enrolments",
 }

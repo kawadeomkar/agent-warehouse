@@ -97,12 +97,13 @@ the service wrote (a `request.too_long` answer). It runs as `python3 -I -S` with
 reading `names.py` from its own path (`tests/unit/test_control_bridge.py`). The key files `sshd` reads for the
 bridge's and the jump's accounts are made by `lib/claude_vm/control/service/keyfiles.py`: the bridge's a line for each
 device not revoked, its key forced to the bridge with the device's name and nothing else allowed; the jump's a line for
-each editor device, with a forward to port 22 of each of that device's own machines, in order, and no session. `sshd`
+each editor device, with a forward to port 22 of each machine that device holds, at the address the service's `Fleet`
+gives for it, in order, and no session. `sshd`
 takes the first line whose key matches, so an editor's machines are all on its one line, and an editor with no machine
 has none, since a line with no `permitopen` would forward anywhere. A machine's address is one IPv4 address, a string,
 that a machine can have: never a loopback, unspecified, broadcast, multicast, link-local or reserved one. A device
-whose name or key is outside its form, an address outside it, and an editor's jump line where its machines raise or
-give no list or tuple, are left out of the files and given to the writer's report, never the whole kept: an allow list
+whose name or key is outside its form, an address outside it, and a machine whose address raises, is not known or is
+no string, are left out of the files and given to the writer's report, never the whole kept: an allow list
 fails closed by leaving a line out, so one bad row cannot keep a revoked device's lines. The writer makes both files
 whole from the store's devices at send time, under one lock, so a later rewrite never sends older files, and hands
 them to the updater, which writes them as root, since `sshd`'s `StrictModes` refuses a key file the service's account
@@ -114,8 +115,11 @@ same module, which imports the standard library and `names.py` alone, so the upd
 again before it writes (`tests/unit/test_control_keyfiles.py`). The service's parts are given the writer, sending
 through `written`, and call its start before the sockets are served, which sends both files where either differs from
 the store; each part left out is said on its log and in an audit row of the device, never the part (L46,
-`tests/unit/test_control_wiring.py`). The cards to come do the rest: the enrolment refuses a name or key out of form where it enters and holds which machines each editor device
-opens (L35, the service's `Fleet` giving none until then), and the controller's role installs the bridge
+`tests/unit/test_control_wiring.py`). Which machines each editor device holds is the store's `editor_machines`, set on
+the controller's page (L35a, below); the writer reads it with the devices in its one read (`keyfiles.held`), and the
+`Fleet`'s `address(machine)` gives each its address, synchronous and with no call out, `None` for a machine it does not
+know, which is said as left out (the service's `Fleet` knows none until the fleet is opened, L46a). The enrolment
+refuses a name or key out of form where it enters (L35), and the controller's role installs the bridge
 as a wrapper that runs it under `python3 -I -S` and `sshd`'s configuration (L17).
 
 The service's store is `lib/claude_vm/control/service/store.py`: one SQLite file in the service's state directory, on
@@ -440,9 +444,9 @@ to the key holder, so the key reaches `sshd` only once the device is enrolled; w
 enrolled and the answer says so (`enrolment.unwritten`), and a push that fails goes to the service's fault, the answer
 saying the key holder is not yet told (`pushed`). A passkey's link is said, with its code, to open in this computer's
 browser, from its own tailnet node (the passkey it makes may be a phone's, through the browser), and a computer's on
-that computer: a passkey's enrolment is the controller's page's (L35); a computer's link is taken by the controller's
-enrolment of a computer (L35a), never by the page, which reads a passkey's rows alone, and until it lands nothing takes
-it; `device.enrol` refuses both, counting no try for a passkey's token. An agent's and an editor's key is made at the
+that computer: a passkey's enrolment is the controller's page's (L35), and `device.enrol` refuses its token, counting no
+try; a computer's link is enrolled on the controller's page, `/control`, by the asking computer's person, who pastes
+the new computer's SSH public key (L35a, below), and the bridge refuses it (`enrolment.passkey`), counting a try. An agent's and an editor's key is made at the
 client (ed25519, by `cryptography`) and enrolled by the link at once: an agent's in a state folder of its own,
 `controller/agents/<device>/`, of the client's three files, which `client/state.py` reads; the editor's as
 `controller/editor_key`. The client holds the answer to the kind asked and the device's name to both forms before it
@@ -1088,6 +1092,30 @@ constant list in the Claude app, drawn where Remote Control runs, never a URL a 
 value is a whole `machine_path(host, name)`, the environment's one maker of such a path, which holds both to their
 patterns and makes each one segment, and the scan refuses any other (`tests/unit/test_control_screens.py`,
 `tests/unit/test_control_page.py`).
+
+The controller's page, `/control`, is `page/control.py` over one template, served to a session's caller alone, as the
+screens are, and read as that caller through `Api.dispatch`: the health record, and three reads of the page's own in
+`lib/claude_vm/control/service/controls.py`, each a method of admission's `PAGE` alone: `device.list` (the devices not
+revoked with each editor's machines, the session's own named, and the passkeys not removed with when each last signed),
+`audit.list` (the newest 50 rows of the sign-ins, unlocks, enrolments, revokes, approvals, the controller's acts, the
+key files' parts left out and the guard's refusals) and `job.list` (the jobs open now). A read that fails is said and
+its part drawn empty; the rest of the page is drawn. Every act it offers is posted to `/call` and runs only behind a
+passkey's approval, as the page's module drives it: it asks with a fresh `request_id`, takes `approval.required`'s
+approval through `approval.get` and the passkey to `approval.approve`, and asks again with the same `request_id` where
+the approval answers `approved`. `controller.reboot` and `device.add` run at that repeat (`asker`), `device.revoke`,
+`passkey.remove` and `device.machines` at the approval (`approval`). `passkey.remove` marks a passkey of a device not
+revoked removed, refusing the last that approves (`passkey.last`); the device's sessions stay open. `device.machines`
+sets the machines an editor device holds, a comma-separated list of VM names, at most 64, and has L8's writer write
+both key files, so the editor gets a jump line for each machine with a known address and none without; a writer that
+fails is audited and answered `machines.unwritten`, the machines kept for the next rewrite. `device.add` of a computer,
+an agent or an editor shows its link and code, then takes the device's pasted key to `device.enrol`, the one road by
+which a computer is enrolled; that computer's passkey and its client's state folder are still to come, since the guard
+admits no node that is not yet a device. The guard's refusals are audited (operation `page`, outcome `page.host`,
+`page.node` or `page.device`, with the node where one was named), once a minute for each reason and node and at most
+1024 kept, so a stranger's requests cannot fill the trail. Both weaker points of the design's review are said on the
+page where each bears: beside every act, that the passkey's approval is checked by the same service that serves the
+page (item 8); beside the revoke, that the device's connections end at once and its next login fails once its key
+file is rewritten (item 13) (`tests/unit/test_control_controller_page.py`).
 
 The updater is `lib/claude_vm/control/updater/updater.py`, root's one program the service may ask: systemd hands it each
 connection to the updater's socket (`names.UPDATER_SOCKET`), and it answers only a peer the kernel says runs as the
