@@ -1,6 +1,7 @@
 """The adoption marker: its three lines, the fourth that says its first whole configure succeeded (card J7e), and its
 read, write and remove by the helper's verbs marker-read, marker-write and marker-remove (lib/claude_vm/guest/marker.py
-and guest/helper/marker.py; docs/architecture/engine/10-guest.md §16.10).
+and guest/helper/marker.py, its read guest/helper/marker_read.py's, which aw status's probe carries too;
+docs/architecture/engine/10-guest.md §16.10).
 
 The verbs run as the test's own account against a folder of the test's own that stands for `/`, the expected owner the
 account itself (marker.py's `stand_in`, which no code of the product passes): in this process where a table holds the
@@ -12,7 +13,8 @@ is the `marker` Molecule scenario's (molecule/marker/, docs/architecture/testing
 - Reading (M-2's cases): a normal marker; no file; no folder; a link to another fleet's marker, to a file of secrets,
   to itself, to /dev/zero, each `link` and its target never opened; a FIFO, one held open too; a directory, a socket;
   8 MiB, a sparse file, a 5000-byte line; mode 0200 (`permission`); a file of another owner's or one others may write
-  (`not-root-only`); the name replaced between the look and the open (`changed`); every content case `content`.
+  (`not-root-only`), the account's own read for root too; a folder the account may not search (`permission`); the
+  name replaced or removed between the look and the open (`changed`); every content case `content`.
 - Writing: written whole and read back; again, `changed: false`; the folder made at 0755 under a umask of 0077; over a
   link (the link replaced, its target unchanged) and a FIFO; over a directory, refused; the disk full, the old marker
   whole and no temporary file left; a remove of a link refused; the verb's own time, exit 9 and no line, and no
@@ -55,6 +57,7 @@ from test_aw_guest_helper import FLOOR, FLOOR_CHECK, _floor_python, _ran
 from claude_vm.fleet import paths
 from claude_vm.guest import bundle, marker, remote
 from claude_vm.guest.helper import marker as verb
+from claude_vm.guest.helper import marker_read as reader
 from claude_vm.runs import job as jobs
 from claude_vm.secret import Secret
 from claude_vm.ssh import runner
@@ -67,6 +70,19 @@ MARKER = marker.render("alpha", DAY, FLEET)
 NEWER = marker.render("alpha", datetime.date(2026, 12, 7), FLEET)
 SECRET = b"canary-a-secret-the-reader-never-opens\n"
 VERB_FILE = REPO / "lib" / "claude_vm" / "guest" / "helper" / "marker.py"
+READER_FILE = REPO / "lib" / "claude_vm" / "guest" / "helper" / "marker_read.py"
+# What a Python of the test's own runs first: the verbs' reading half defined as the helper's script defines it, then
+# the verbs' file as marker, which imports it (verb).
+LOADED = f"""
+import importlib.util, sys
+for name in ("ansible", "ansible.module_utils"):
+    sys.modules[name] = type(sys)(name)
+for name, path in (("ansible.module_utils.marker_read", {str(READER_FILE)!r}), ("marker", {str(VERB_FILE)!r})):
+    spec = importlib.util.spec_from_file_location(name, path)
+    sys.modules[name] = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(sys.modules[name])
+verb = sys.modules["marker"]
+"""
 LIB = REPO / "lib" / "claude_vm"
 OWNER = (os.getuid(), os.getgid())
 RIGHT = "the-right-one"
@@ -94,7 +110,7 @@ def _slash(tmp_path: Path, folder: bool = True) -> tuple[Path, Path]:
     (root / "var" / "lib").mkdir(parents=True)
     if folder:
         (root / "var" / "lib" / "agent-warehouse").mkdir(mode=0o755)
-    return root, root.joinpath(*verb.FOLDER, verb.NAME)
+    return root, root.joinpath(*reader.FOLDER, reader.NAME)
 
 
 def _marker(name: Path, data: bytes = MARKER, mode: int = 0o644) -> None:
@@ -251,15 +267,15 @@ def test_marker_read_answers_each_case_and_opens_nothing_but_a_regular_file_of_t
     # In a Python of its own, an audit hook (PEP 578) set once the verb is loaded: each case's answer, and every open.
     program = f"""
 import importlib.util, json, sys
-spec = importlib.util.spec_from_file_location("marker", {str(VERB_FILE)!r})
-verb = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(verb)
+spec = importlib.util.spec_from_file_location("marker_read", {str(READER_FILE)!r})
+reader = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(reader)
 opened = []
 sys.addaudithook(lambda event, args: event == "open" and opened.append(str(args[0])))
 found = {{}}
 for case in {sorted(expected)!r}:
     before = len(opened)
-    answer = verb.read(str({str(folder)!r} + "/" + case + "/slash"), {list(OWNER)!r})
+    answer = reader.read(str({str(folder)!r} + "/" + case + "/slash"), {list(OWNER)!r})
     found[case] = [answer, opened[before:]]
 print(json.dumps(found))
 """
@@ -276,24 +292,46 @@ print(json.dumps(found))
     assert opens == {case: [names[case]] for case in ("a normal marker", "4096 bytes", "mode 0200")}, opens
 
 
-def test_the_name_replaced_between_the_look_and_the_open_is_changed(tmp_path, monkeypatch) -> None:
+def test_the_name_replaced_or_removed_between_the_look_and_the_open_is_changed(tmp_path, monkeypatch) -> None:
+    # Review 557's F3 and F5 each fail it: the name gone at the open is no marker absent, and a regular file put in
+    # its place is no marker read.
     root, name = _slash(tmp_path)
     looked = os.lstat
     other = name.with_name("other")
+    between = {
+        "a marker of its own": lambda: (_marker(other), os.replace(other, name)),
+        "a link": lambda: (other.symlink_to(tmp_path / "elsewhere"), os.replace(other, name)),
+        "nothing": name.unlink,
+    }
+    now: list[str] = []
 
-    def replaced(path, *rest, **named):
+    def changed(path, *rest, **named):
         seen = looked(path, *rest, **named)
         if str(path) == str(name):
-            os.replace(other, name)
+            between[now[-1]]()
         return seen
 
-    monkeypatch.setattr(os, "lstat", replaced)
-    answers = []
-    for replace in (lambda: _marker(other), lambda: other.symlink_to(tmp_path / "elsewhere")):
+    monkeypatch.setattr(os, "lstat", changed)
+    answers = {}
+    for case in between:
+        name.unlink(missing_ok=True)
         _marker(name)
-        replace()
-        answers.append(verb.read(str(root), OWNER))
-    assert answers == [_unreadable("changed")] * 2
+        now.append(case)
+        answers[case] = reader.read(str(root), OWNER)
+    assert answers == dict.fromkeys(between, _unreadable("changed"))
+
+
+def test_a_folder_the_account_may_not_search_and_a_marker_not_the_owner_s_are_each_unreadable(tmp_path) -> None:
+    # Review 557's F4 and F1 each fail it: lstat refused at the folder is permission, never absent; and the
+    # account's own 0644 marker, read for root as the product reads it, is not root's.
+    root, name = _slash(tmp_path)
+    _marker(name)
+    assert reader.read(str(root)) == _unreadable("not-root-only")
+    name.parent.chmod(0)
+    try:
+        assert reader.read(str(root), OWNER) == _unreadable("permission")
+    finally:
+        name.parent.chmod(0o755)
 
 
 @pytest.mark.parametrize(
@@ -312,8 +350,8 @@ def test_the_name_replaced_between_the_look_and_the_open_is_changed(tmp_path, mo
     ],
 )
 def test_what_stat_shows_is_refused_by_its_kind_its_owner_and_its_size(mode, uid, size, reason) -> None:
-    assert verb.refusal(mode, uid, size, 0) == reason
-    assert set(verb.REASONS) == marker.REASONS
+    assert reader.refusal(mode, uid, size, 0) == reason
+    assert set(reader.REASONS) == marker.REASONS and reader.MOST == marker.MOST
 
 
 # ---------------------------------------------------------------- the verbs, write and remove ----
@@ -416,10 +454,7 @@ def test_where_takes_nothing_or_a_test_s_stand_in_and_nothing_else() -> None:
 
 def test_the_verb_ends_itself_out_of_its_time_with_9_and_no_line(tmp_path) -> None:
     program = f"""
-import importlib.util, sys
-spec = importlib.util.spec_from_file_location("marker", {str(VERB_FILE)!r})
-verb = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(verb)
+{LOADED}
 verb.DEADLINE = 0.3
 sys.exit(verb.main("write", {{}}))
 """
@@ -442,10 +477,8 @@ def test_the_verb_s_own_time_ending_a_write_leaves_no_temporary_file(tmp_path, s
     _marker(name)
     asked = json.dumps({"root": str(root), "owner": list(OWNER)})
     program = f"""
-import importlib.util, json, os, sys, time
-spec = importlib.util.spec_from_file_location("marker", {str(VERB_FILE)!r})
-verb = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(verb)
+import json, os, time
+{LOADED}
 verb.DEADLINE = 0.3
 os.{slow} = lambda *given: time.sleep(10)
 sys.exit(verb.main("write", json.loads({asked!r})))
@@ -484,7 +517,9 @@ def test_a_folder_that_stands_already_keeps_its_mode_and_owner(tmp_path, monkeyp
 def test_the_verbs_run_on_python_3_10(tmp_path) -> None:
     floor, env = _floor_python(tmp_path / "empty")
     packed = bundle.sources(marker.READ)
-    assert list(packed) == ["marker", bundle.DISPATCHER] and packed["marker"] == VERB_FILE.read_text()
+    read_as = "ansible.module_utils.marker_read"
+    assert list(packed) == [read_as, "marker", bundle.DISPATCHER] and packed["marker"] == VERB_FILE.read_text()
+    assert packed[read_as] == READER_FILE.read_text()
     assert all(bundle.sources(each) == packed for each in (marker.WRITE, marker.REMOVE, marker.BASE))
     checked = _ran([*floor, "-I", "-B", "-c", FLOOR_CHECK], json.dumps(packed), env)
     assert (checked.returncode, checked.stderr) == (0, b""), checked.stderr.decode()[-3000:]
@@ -492,8 +527,13 @@ def test_the_verbs_run_on_python_3_10(tmp_path) -> None:
     # Each verb's own path on the floor's Python, in a folder of its own there.
     program = """
 import json, os, sys, tempfile
-verb = type(sys)("marker")
-exec(compile(sys.stdin.read(), "marker.py", "exec"), verb.__dict__)
+packed = json.loads(sys.stdin.read())
+for name in ("ansible", "ansible.module_utils"):
+    sys.modules[name] = type(sys)(name)
+for name in ("ansible.module_utils.marker_read", "marker"):
+    sys.modules[name] = type(sys)(name)
+    exec(compile(packed[name], name, "exec"), sys.modules[name].__dict__)
+verb = sys.modules["marker"]
 root = tempfile.mkdtemp()
 os.makedirs(os.path.join(root, "var", "lib"))
 owner = (os.getuid(), os.getgid())
@@ -502,7 +542,7 @@ found = [verb.write(content, root, owner), verb.write(content, root, owner), ver
 found += [verb.remove(root, owner), verb.read(root, owner), verb.base(root)["family"]]
 print(json.dumps(found))
 """
-    ran = _ran([*floor, "-I", "-B", "-c", program], VERB_FILE.read_text(), env)
+    ran = _ran([*floor, "-I", "-B", "-c", program], json.dumps(packed), env)
     assert (ran.returncode, ran.stderr) == (0, b""), ran.stderr.decode()[-3000:]
     assert json.loads(ran.stdout) == [
         [0, {"changed": True}],

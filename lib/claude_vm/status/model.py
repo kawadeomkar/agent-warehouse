@@ -972,7 +972,8 @@ MARKER_LINES: dict[str, tuple[str, str, str]] = {
 
 def _marker_items(vm: Part) -> list[Record]:
     """What a listed machine's marker, as its probe read it, says that refuses a run (MARKER_LINES), or that it names no
-    whole configure yet (status/found.py's unfinished); none for this fleet's finished marker, or none read."""
+    whole configure yet (status/found.py's unfinished), or why it was not read; none for this fleet's finished marker,
+    or none asked."""
     from ..guest import marker
     from ..schema import printer
 
@@ -981,6 +982,8 @@ def _marker_items(vm: Part) -> list[Record]:
     if vm.get("unfinished"):
         return [_item("todo", name, _for_machine("unfinished"), deploy)]
     held = (vm.get("ssh") or {}).get("marker") or {}
+    if held.get("unread"):
+        return [_item("unread", name, f"its marker was not read: {held['unread']}")]
     reason = held.get("reason")
     key = reason if reason in MARKER_LINES else held.get("state")
     if key not in MARKER_LINES:

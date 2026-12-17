@@ -105,7 +105,8 @@ def cases(container: str) -> dict[str, object]:
         held(name, seen, seen == marker.Unreadable(reason))
 
     sh(container, f"rm -rf {NAME} {TARGET} {COPIED} && mkdir {COPIED}")
-    for file in (REPO / "lib" / "claude_vm" / "guest" / "helper" / "marker.py", HERE / "race.py"):
+    helper = REPO / "lib" / "claude_vm" / "guest" / "helper"
+    for file in (helper / "marker_read.py", helper / "marker.py", HERE / "race.py"):
         copy = ["docker", "cp", str(file), f"{container}:{COPIED}/"]
         subprocess.run(copy, capture_output=True, timeout=60, check=True)
     raced = json.loads(sh(container, f"/usr/bin/python3 -I {COPIED}/race.py {ACCOUNT} {SECONDS}"))

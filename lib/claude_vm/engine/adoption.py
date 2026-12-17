@@ -1,8 +1,8 @@
 """A listed machine's one decision before any change (cards J6, J6a, J7, J9, J13a, J16; §16.4): `decide` of this
 fleet's ID, its marker as guest/marker.py read it and how the run was asked gives change, adopt or refuse, the question
 and the sentence; `decide_party` the same for a party `party_of` gives, with who carries it out and the read's token;
-`finishing` a machine a retire has still to finish; `kept` a changing read's targets by what the run decided at its
-start; `run_exit` a run's exit status; `status_line` what status says of the marker; `strangers` a take's key lines."""
+`finishing` a machine a retire has still to finish; `kept` a changing read's targets; `run_exit` a run's exit status;
+`status_line` the marker's line of init --check, a take's question and release; `strangers` a take's key lines."""
 
 from __future__ import annotations
 
@@ -230,8 +230,9 @@ def decide(
 
 
 def status_line(fleet: str, read: marker.Absent | marker.Fields | marker.Unreadable, *, machine: str) -> str | None:
-    """status's line for machine: the refusal's sentence up to its way out at a terminal; a directory in the way with
-    its way out, which needs none; None where the marker is this fleet's. Raises as decide."""
+    """The marker's line for machine that init --check, a take's question and release say: the refusal's sentence up to
+    its way out at a terminal; a directory in the way with its way out, which needs none; None where the marker is this
+    fleet's. Raises as decide."""
     state, values = state_of(fleet, read), _values(fleet, read, machine)
     if state is State.THIS:
         return None

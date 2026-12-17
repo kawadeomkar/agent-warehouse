@@ -293,7 +293,8 @@ lib/claude_vm/guest/              inside a machine: the helper, the system layer
                                   and a VM's held probe through sudo -n, their lines and sudoers rule, and what a read
                                   sends to either (L14);
                                   marker.py, a machine's adoption marker: its lines, and its read, write and
-                                  remove by the helper's verbs in helper/marker.py; keylines.py, an account's key
+                                  remove by the helper's verbs in helper/marker.py and helper/marker_read.py, its
+                                  read; keylines.py, an account's key
                                   lines on a machine, listed by fingerprint and removed by key, by the helper's
                                   verbs in helper/keylines.py and helper/keylines_read.py, its reading half;
                                   bundle.py, the helper of helper/ (below) as one script for a machine's standard
@@ -306,7 +307,8 @@ lib/claude_vm/guest/helper/       the helper's files, programs for a machine tha
                                   main.py, its dispatcher, and its verbs present.py, held.py (the probe as the
                                   reader's key runs it, its input held), clones.py, export.py,
                                   signin.py, marker.py and keylines.py; keylines_read.py, the key lines' reading
-                                  half, which the keylines verbs and status's probe carry;
+                                  half, which the keylines verbs and status's probe carry; marker_read.py, the
+                                  marker's read, which the marker verbs and status's probe carry;
                                   basic.py, its stand-in of Ansible's AnsibleModule, by which aw code's modules
                                   beside it run by their own main (§7.6): claude_sessions_info, git_checkouts_info
                                   (reads, here and on the VM), claude_sessions_copy (the VM's copies, their four

@@ -696,12 +696,12 @@ refused. A read with no Proxmox host lands a fleet with no template (`status_fle
 `hostless`), so no STORAGE line says one; and the ACCESS table's LAN column is as wide as its longest address and two
 spaces, at most 17 (an IPv4 address and two), so a 15-character address never runs into the next and a row stays
 within the report's 100 columns: a longer host name is cut with `…`, two spaces still before the next column. The probe
-reads its adoption marker as its account, as J5's helper reads it (`lib/claude_vm/guest/helper/status_probe.py`'s
-`adopted`, a copy of `guest/helper/marker.py`'s `read`, which the probe cannot carry beside its writer, held answer for
-answer to it: `/var/lib/agent-warehouse/adopted` looked at by `lstat`, opened `O_NOFOLLOW` and `O_NONBLOCK` only as a
-regular file of root's that root alone may write, at most `MARKER_MOST` bytes, which equals `guest/marker.py`'s `MOST`,
-and confirmed the same by `fstat`; absent, unreadable with the reader's reason, or present), asked of a listed machine
-alone. `status/found.py`'s `held` takes the answer by `guest/marker.py`'s `read_line`, deploy's own, and says its state
+reads its adoption marker as its account by J5's own read (`lib/claude_vm/guest/helper/marker_read.py`'s `at`, the
+reading half of the helper's marker verbs, which the probe carries as it carries `keylines_read.py`, so that its script
+carries no writer: `/var/lib/agent-warehouse/adopted` looked at by `lstat`, opened `O_NOFOLLOW` and `O_NONBLOCK` only
+as a regular file of root's, `status_probe.py`'s `MARKER_OWNER`, that root alone may write, at most `MOST` bytes, which
+equals `guest/marker.py`'s, and confirmed the same by `fstat`; absent, unreadable with the reader's reason, or present),
+asked of a listed machine alone. `status/found.py`'s `held` takes the answer by `guest/marker.py`'s `read_line`, deploy's own, and says its state
 by `state`, the rule J6's `state_of` reads (16.4), against this fleet's ID (`fleet_id`, from `fleet.json`): the
 machine's `ssh.marker` in the JSON, its state, the reason, the other fleet's and the controller's IDs as `parse` held
 them, never a byte of the marker. Each state a run refuses is a line of the machine's (card J21, `MARKER_LINES`, with
@@ -709,17 +709,19 @@ the deploy that takes it): no marker a thing to do (`aw deploy <name>` at a term
 a controller's, one that cannot be read (with its reason) and something in its way each a problem, so the report ends
 1 and never says nothing is wrong; a marker of this fleet that names no first whole configure (card J7e, 16.4) is one
 line to do, `MACHINE_LINES`' `unfinished` with its `aw deploy <name>`. The read decides nothing: deploy reads the
-marker again by J5's helper.
+marker again by J5's helper. A read the probe reports failed (one past its limit), or an answer of no such shape, is
+an unread line of the machine's, `its marker was not read: ...`, and the exit 2, as for a machine not reached (review
+557's L1): never nothing said.
 `tests/unit/test_aw_status_machines.py` holds it: the fleet's report
 with one machine added, aw's own with none listed but for the machine's row, a machine read under its identity, strict
 options first and no password though the vault holds one, beside one never dialled; one read with Proxmox's listing
 refused, and none where the pool lists its name; two hosts and one machine read once; no request to the fake where no
 host is read, exit 0, or 2 where a machine is unread, and nothing written but the status cache; an unfinished marker's
-line through the program, and each state a run refuses (a link, a file root may not read, another fleet's, a folder,
-bad content) through one run of the program over stand-in machines; the probe's marker read giving J5's helper's own
-answer for each stand-in at the marker's name, `MARKER_MOST` held equal to `MOST`; the state of every marker J6's
-table holds equal to `state_of`'s, and its line in-process; and each of a machine's own lines, the floor's and the
-unfinished marker's among them.
+line through the program, and each state a run refuses (a link, a file the account may not read (root's 0600), another
+fleet's, a folder, bad content) through one run of the program over stand-in machines; the probe reading by
+`marker_read.py`'s `at` for root (`MARKER_OWNER` 0), whose every case `tests/unit/test_aw_marker.py` holds; the state
+of every marker J6's table holds equal to `state_of`'s, and its line in-process, a read that failed and an answer of no
+such shape unread; and each of a machine's own lines, the floor's and the unfinished marker's among them.
 
 **The agents' tools: `cli/mcp_backend.py`.** The backend of the agents' server
 ([§7.12](../custom-code.md#712-libclaude_vmmcp--the-agents-servers-parts)), whose 2.x backend over the recipes K27

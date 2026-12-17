@@ -18,14 +18,13 @@ Its sources are read by `sources()` and `installed()` alone, through `_files()`,
 package's own folder, found from this module's own place, never the working directory. A release is a checkout of a
 signed tag, so it holds the same files. A verb's sources keep the names a module of Ansible's imported them by,
 `ansible.module_utils.<name>` for what the modules share, so each runs on a machine as it did. A script packs its own
-verb's sources alone: the probe's four for `probe`, and for a verb of the helper's own files (`OWN`: `clones`, the
+verb's sources alone: the probe's five for `probe`, and for a verb of the helper's own files (`OWN`: `clones`, the
 checkouts' writer, `export`, a save's list, `present`, layer 1's states, the adoption marker's four (its read, write
 and removal, and layer 1's base read), an account's key lines' four, and the four of Claude's sign-in kept on the
-machine, the add-on's), that file, after what it imports
-(`NEEDS`: the key lines' reading half, `keylines_read.py`, which the probe carries too), so that the probe's script,
-held to reads, carries no writer. The script defines `ansible` and `ansible.module_utils` as empty modules, each
-source put in `sys.modules` before the one that imports it, so the probe's own imports resolve on a machine with no
-Ansible.
+machine, the add-on's), that file, after what it imports (`NEEDS`: the key lines' reading half, `keylines_read.py`,
+and the marker's, `marker_read.py`, both of which the probe carries too), so that the probe's script, held to reads,
+carries no writer. The script defines `ansible` and `ansible.module_utils` as empty modules, each source put in
+`sys.modules` before the one that imports it, so the probe's own imports resolve on a machine with no Ansible.
 
 `reach.probe_script`, status's bundler of the probe for aw status, is not this module's: the two live side by side,
 held to the same document by `tests/unit/test_aw_guest_helper.py`.
@@ -82,7 +81,7 @@ FLOOR_REFUSAL = (
 PACKAGES = ("ansible", "ansible.module_utils")
 # The probe's sources, as their modules name them, in the order the script defines them: each imports only those
 # before it.
-PROBE = ("agent_warehouse", "git_checkouts", "keylines_read", "status_probe")
+PROBE = ("agent_warehouse", "git_checkouts", "keylines_read", "marker_read", "status_probe")
 # The name the script defines the dispatcher (helper/main.py) under, and calls last.
 DISPATCHER = "helper"
 # The verbs whose sources are the helper's own files, each by its verb: the file of this package and the name the
@@ -108,7 +107,7 @@ OWN = {
 # §16.10
 WITH_PROBE = frozenset({"present"})
 # §16.10
-NEEDS = {"keylines": ("keylines_read",)}
+NEEDS = {"keylines": ("keylines_read",), "marker": ("marker_read",)}
 MODULES = {
     "claude_config_info": ("agent_warehouse",),
     "claude_config_carry": ("agent_warehouse",),
@@ -171,8 +170,8 @@ def _files(verb: str) -> dict[str, Path]:
 
 def sources(verb: str = "probe") -> dict[str, str]:
     """Every source the script for verb packs, by the module name the script defines it under, in that order: a verb
-    of OWN's, its file, after the probe's four for one of WITH_PROBE and its NEEDS; of MODULES', helper/basic.py, its
-    module_utils and its module; any other, the probe's four; each read from HELPER, then the dispatcher. OSError
+    of OWN's, its file, after the probe's five for one of WITH_PROBE and its NEEDS; of MODULES', helper/basic.py, its
+    module_utils and its module; any other, the probe's five; each read from HELPER, then the dispatcher. OSError
     where one cannot be read."""
     return {name: path.read_text(encoding="utf-8") for name, path in _files(verb).items()}
 
