@@ -5,7 +5,6 @@ writer puts in the bridge's key file once the device is enrolled, a computer's o
 
 from __future__ import annotations
 
-import base64
 import binascii
 import functools
 import hashlib
@@ -133,12 +132,6 @@ async def asked(request: Mapping[str, object], path: str = names.UPDATER_SOCKET,
     return words
 
 
-def fingerprint(key: str) -> str:
-    """The SHA256 fingerprint of an OpenSSH public key line, as ssh-keygen -l prints it."""
-    blob = binascii.a2b_base64(key.split(" ")[1], strict_mode=True)
-    return "SHA256:" + base64.b64encode(hashlib.sha256(blob).digest()).decode("ascii").rstrip("=")
-
-
 class Controller:
     """The four operations on store: approving's act gates the three a person asks, the updater is asked by send, the
     link is https:// and rp_id, and an enrolment ends with write (L8's writer, both key files whole from the store)
@@ -221,7 +214,7 @@ class Controller:
         key = str(arguments[KEY])
         try:
             keyfiles.bridge_line("device", key)
-            held: str | None = fingerprint(key)
+            held: str | None = keyfiles.fingerprint(key)
         except (keyfiles.Refused, binascii.Error, IndexError):
             held = None
         enrolled = functools.partial(self._enrolled, _digest(str(arguments[TOKEN])), key, held, caller, self.clock())

@@ -601,8 +601,9 @@ async def test_an_attempt_a_stopped_service_left_starting_is_heard_by_recover_at
 async def test_the_start_sends_the_key_files_forgets_gone_marks_and_puts_the_rows_again_at_each_change_of_the_fleet(
     tmp_path: Path, short: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The start sends both key files made from the store, a device's part left out said in an audit row, the writer
-    the one admission rewrites by; it forgets a gone mark, and puts the rows of the fleet it reads: an empty fleet the
+    """The start sends both key files made from the store, a device's part left out said in an audit row, and the
+    jump's sessions the updater ended of it and those it could not read in rows of their own, the writer the one
+    admission rewrites by; it forgets a gone mark, and puts the rows of the fleet it reads: an empty fleet the
     renewal's alone, and each minted machine's, two machines alike but for their last letter each its own. At each
     change of the fleet after: a host's status read, build and collection rows put, due now, their due times kept where
     nothing changed; the minted machines unread change none; a machine gone from the opt-in loses its row; an empty
@@ -616,6 +617,13 @@ async def test_the_start_sends_the_key_files_forgets_gone_marks_and_puts_the_row
         await made.store.write(
             lambda connection: connection.execute("INSERT INTO attention_marks VALUES ('template.repair', 'gone', 1)")
         )
+        sending = made.keyfiles.send
+
+        async def ending(files: keyfiles.Files) -> keyfiles.Ended:
+            await sending(files)
+            return keyfiles.Ended({f"SHA256:{pasted[0]}": 2}, 1)
+
+        made.keyfiles.send = ending
         await main.started(made)
         left = await made.store.read(
             lambda connection: connection.execute(
@@ -652,7 +660,11 @@ async def test_the_start_sends_the_key_files_forgets_gone_marks_and_puts_the_row
         await _changed(fleet)
         emptied = await _schedules(made)
     assert sent == [{names.AUTHORIZED_KEYS: (), names.JUMP_AUTHORIZED_KEYS: ()}]
-    assert left == [(keyfiles.REQUEST, test_control_keyfiles.PASTED[0], main.LEFT)]
+    assert left == [
+        (keyfiles.REQUEST, test_control_keyfiles.PASTED[0], main.LEFT),
+        (keyfiles.REQUEST, test_control_keyfiles.PASTED[0], keyfiles.ENDED),
+        (keyfiles.REQUEST, None, keyfiles.UNREAD),
+    ]
     assert made.admission.rewrite is made.keyfiles
     assert marks == 0 and again == []
     mint, other = main.mint_row(IDENTITY), main.mint_row(OTHER)

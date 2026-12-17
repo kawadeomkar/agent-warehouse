@@ -1115,7 +1115,8 @@ a failure to reach it as `internal`. `device.revoke` is the page's alone and
 waits on the approval list as a listed job does: the transaction that consumes the approval refuses the last
 computer holding a passkey (`device.last`, so the fleet keeps a device that can approve) and marks the device revoked,
 so two approved at once never leave none; then admission's revoke above ends the device's connections and streams,
-its sessions no longer admit it and the key files are written again. A revoke whose key files or key holder were not
+its sessions no longer admit it and the key files are written again, which ends an editor's forwards through the jump
+(the updater's `keyfiles`, below). A revoke whose key files or key holder were not
 told is audited and answered `device.unwritten`, the device revoked all the same. The weaker point of item 13, the revoke in the design's review: a login by the device's SSH key stops at the
 key files' rewrite, not at a look-up of the store at each login, so a revoke whose rewrite fails leaves that key's
 line until the next write succeeds (`tests/unit/test_control_passkeys.py`).
@@ -1171,8 +1172,8 @@ node where one was named), once a minute for each reason and node and at most 10
 cannot fill the store. Both weaker points of the design's review are said on the page where each bears: beside every
 act, that the passkey's approval is checked by the same service that serves the page (item 8); beside the revoke, that
 the device's connections to the controller and its sessions end at once and its next login fails once its key file is
-rewritten (item 13). Beside the revoke and an editor's machines it also says that an editor's forward through the jump,
-open already, runs until it closes: ending it is card L35b (`tests/unit/test_control_controller_page.py`).
+rewritten (item 13). Beside the revoke and an editor's machines it also says that an editor's forwards through the jump
+end with that rewrite (`tests/unit/test_control_controller_page.py`).
 
 The first run's second leg is the hosting plan's task list, `lib/claude_vm/control/service/setup.py`, served at `/setup`
 by `page/tasks.py`: GitHub, how Claude signs in, the VM defaults, notifications and the first VM, each changeable later.
@@ -1356,6 +1357,24 @@ refuses a revoked device's attach), and the answer names the files written. One 
 releases': a second request at once is refused, never run twice, and an update under way holds no revoke's rewrite
 back. Each lock is a file of its folder that only root may open (0600, root's), never the folder itself, which any
 account that may read it could lock (`tests/unit/test_control_updater.py`).
+
+A rewrite ends no session of `sshd`'s (experiment X10's A2), and a session's `permitopen` is the line its login read, so
+one left open after its key's line loses an address could still open a forward there, whichever machine it forwards to
+now. So, under the same lock, the updater reads the jump's file it replaces, and once the new one is written, `lost` of
+the check's module names the keys whose line forwards to an address the new line does not, or which have no line now (a
+revoke, an editor's machines narrowed, an address changed). An old line of the jump's shape is read whole, in its one
+form or not, since `sshd` reads it all the same. It then ends every session of the jump's logged in with such a key, by
+its own pid: a session is a process all of whose uids are the jump's account's, whose parent is root's, both running the
+same OpenSSH server program of a fixed list (`sshd`, or `sshd-session` from 9.8); its key is the fingerprint of the
+newest `Accepted publickey for aw-jump` line journald holds from that parent, root's (`_UID=0`), which logs it before it
+starts the session's process, so the newest such line of a parent with such a child is that login's own. The session's
+process is held by a pidfd, checked again, and sent `SIGTERM`, never a process found by its name alone. It looks twice,
+a second apart, so that a login that read the old file and started its process after the first look is ended too. The
+editor's other forwards end with it, and its client opens again those to the machines it still holds, which the new line
+allows. The answer gives the sessions ended by each key's fingerprint and how many sessions' keys could not be read; the
+service audits each as a row of the device that holds that fingerprint, revoked or not (`jump.ended`), and the unread as
+one row (`jump.unread`), never a key or an address (`tests/unit/test_control_updater.py`,
+`tests/unit/test_control_keyfiles.py`, the `controller` scenario's jump case).
 
 The controller's upkeep is `lib/claude_vm/control/upkeep.py`, the text of each file the controller's role writes for it,
 and the updater's `patch`. **The interpreter** is patched by a weekly timer (`names.PATCH_TIMER`, randomised by six

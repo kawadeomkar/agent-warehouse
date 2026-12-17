@@ -44,6 +44,7 @@ import pwd
 import re
 import shlex
 import shutil
+import signal
 import socket
 import stat
 import struct
@@ -1393,6 +1394,8 @@ def test_a_write_that_fails_between_the_two_leaves_the_bridge_s_file_and_names_t
         "ok": False,
         "said": f"The updater failed: {failed}. Key files written before it: {JUMP}.",
         "written": [JUMP],
+        "ended": {},
+        "unread": 0,
     }
     after = _written(host)
     assert (after[Path(JUMP).name][0], after[Path(BRIDGE).name]) == ("", made[Path(BRIDGE).name])
@@ -1530,6 +1533,111 @@ def test_a_keys_request_alone_is_read_whole_past_4096_bytes(
         monkeypatch.setattr(sys, "stdin", read)
         assert updater.main([]) == 0
     assert json.loads(capsys.readouterr().out) == {"ok": True}
+
+
+JUMPER = 4242
+HOLDERS = (
+    keyfiles.Key("editor1", "editor", _public(2), ("alpha",)),
+    keyfiles.Key("editor2", "editor", _public(4), ("alpha", "beta")),
+    keyfiles.Key("editor3", "editor", _public(5), ("beta",)),
+)
+HELD = {"alpha": "192.0.2.3", "beta": "192.0.2.4"}
+ONE, TWO, THREE = (keyfiles.fingerprint(holder.public_key) for holder in HOLDERS)
+SSHD = "/usr/sbin/sshd"
+SESSION = "/usr/lib/openssh/sshd-session"
+
+
+def _holding(*held: keyfiles.Key) -> dict[str, list[str]]:
+    return {path: list(lines) for path, lines in keyfiles.files(held, HELD.get).files.items()}
+
+
+def _process(proc: Path, pid: int, uid: int, parent: int, program: str) -> None:
+    folder = proc / str(pid)
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "status").write_text(f"Name:\tsshd\nPPid:\t{parent}\nUid:\t{uid}\t{uid}\t{uid}\t{uid}\n")
+    with contextlib.suppress(FileExistsError):
+        (folder / "exe").symlink_to(program)
+
+
+def _accepted(pid: int, key: str, account: str = names.JUMP) -> str:
+    message = f"Accepted publickey for {account} from 192.0.2.1 port 50022 ssh2: ED25519 {key}"
+    return json.dumps({"_PID": str(pid), "MESSAGE": message})
+
+
+def test_a_rewrite_ends_the_jump_s_sessions_of_each_key_it_takes_an_address_from_by_their_own_pids(host: Host) -> None:
+    """A session's permitopen is the line its login read: once the jump's file is written, each session of the jump
+    (a process of the jump's account alone whose parent is root's, both one OpenSSH server program) logged in with a
+    key whose line lost an address is ended by its own pid, its key the newest login journald holds from its parent;
+    a second look ends a session whose process came after the first. Never another account's, another program's, a pid
+    used again before its signal, or one whose key is not read, which is counted."""
+    proc = host.root / "proc"
+    root = os.geteuid()
+    (proc / "self").mkdir(parents=True)
+    sessions = {
+        100: (SSHD + updater.DELETED, ONE),
+        200: (SESSION, TWO),
+        210: (SESSION, TWO),
+        300: (SSHD, THREE),
+        400: (SSHD, None),
+        500: ("/usr/bin/python3", ONE),
+    }
+    for monitor, (program, _) in sessions.items():
+        _process(proc, monitor, root, 1, program)
+        _process(proc, monitor + 1, JUMPER, monitor, program)
+    _process(proc, 600, root, 1, SSHD)
+    _process(proc, 601, root + 1, 600, SSHD)
+    logins = {monitor: [_accepted(monitor, key)] for monitor, (_, key) in sessions.items() if key}
+    logins[300] = [_accepted(300, ONE), "not json", _accepted(300, THREE), json.dumps({"_PID": "300", "MESSAGE": "x"})]
+    logins[400] = [_accepted(400, ONE, names.BRIDGE)]
+    logins |= {600: [_accepted(600, ONE)], 700: [_accepted(700, ONE)]}
+    asked: list[list[int]] = []
+    ended: list[tuple[int, bool]] = []
+
+    def journal(pids: list[int]) -> str:
+        asked.append(pids)
+        _process(proc, 700, root, 1, SSHD)
+        _process(proc, 701, JUMPER, 700, SSHD)
+        return "\n".join(line for pid in sorted({*pids, 600}) for line in logins.get(pid, ()))
+
+    def end(pid: int, still: Callable[[], bool]) -> bool:
+        if pid == 211:
+            _process(proc, 211, root, 210, SESSION)
+        ended.append((pid, still()))
+        return ended[-1][1]
+
+    host.place = dataclasses.replace(host.place, proc=proc, jump=JUMPER, journal=journal, end=end, settle=0)
+    assert host.ask(request="keyfiles", files=_holding(*HOLDERS))["written"] == [JUMP, BRIDGE]
+    assert (asked, ended) == ([], [])
+    narrowed = _holding(HOLDERS[1]._replace(machines=("beta",)), HOLDERS[2])
+    assert host.ask(request="keyfiles", files=narrowed) == {
+        "ok": True,
+        "said": f"Key files written: {JUMP}, {BRIDGE}. Sessions of the jump ended: 3.",
+        "written": [JUMP, BRIDGE],
+        "ended": {ONE: 2, TWO: 1},
+        "unread": 1,
+    }
+    assert asked == [[100, 200, 210, 300, 400], [300, 400, 700]]
+    assert sorted(ended) == [(101, True), (201, True), (211, False), (701, True)]
+
+    def unread(pids: list[int]) -> str:
+        raise updater.Refused("journalctl ended with exit 1: it said nothing.")
+
+    host.place = dataclasses.replace(host.place, journal=unread)
+    said = host.ask(request="keyfiles", files=_holding(HOLDERS[2]))
+    assert (said["ended"], said["unread"], len(ended)) == ({}, 5, 4)
+
+
+@pytest.mark.skipif(not hasattr(os, "pidfd_open"), reason="pidfds are Linux's")
+def test_a_session_is_signalled_through_its_pidfd_only_while_it_is_still_the_process_meant() -> None:
+    sleeping = subprocess.Popen(["sleep", "30"])
+    try:
+        assert updater._end(sleeping.pid, lambda: False) is False
+        assert sleeping.poll() is None
+        assert updater._end(sleeping.pid, lambda: True) is True
+        assert sleeping.wait(timeout=10) == -signal.SIGTERM
+    finally:
+        sleeping.kill()
+        sleeping.wait()
 
 
 @pytest.fixture
