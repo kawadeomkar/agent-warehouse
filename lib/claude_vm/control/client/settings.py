@@ -36,8 +36,8 @@ EACH_HOST: Final = (
 )
 UNTYPED: Final = "error: {why}: nothing was asked of the controller {controller}"
 SECRET_SHAPED: Final = (
-    "{name}'s value has the shape of a secret the vault holds (a GitHub token, a Tailscale key or an age key), which no"
-    " setting keeps; it was not printed, but your shell's history may keep it"
+    "{name}'s value has the shape of a secret the vault holds (a GitHub token, a Tailscale key, an Anthropic key or an"
+    " age key), which no setting keeps; it was not printed, but your shell's history may keep it"
 )
 EACH_HOST_SAID: Final = "each host's own, which the controller {controller} keeps no value of"
 NOW: Final = "{name} is now {value}, on the controller {controller}."

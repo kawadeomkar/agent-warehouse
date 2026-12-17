@@ -93,14 +93,20 @@ async def test_the_controller_keeps_a_setting_and_a_listed_one_runs_at_its_appro
         await saves.Saves(served.opened, _acted, tmp_path / "jobs").keep(["age1" + "q" * 58, "age1" + "p" * 58])
         shown = await served.ask(settings.SHOWN)
         trail = await served.rows("SELECT subject, approval, outcome FROM audit WHERE operation = 'settings.set'")
+        whole = await served.rows("SELECT * FROM audit")
     assert cores["result"] == {"approval": None, "name": "vm_cores", "value": 4, "set": True}
     assert waits["error"]["data"]["code"] == approvals.REQUIRED
     assert (before, unchanged, after) == (7, 7, 2)
     assert ran["result"] == {"approval": approval, "name": "agents_vm_cap", "value": 2, "set": True}
     assert reset["result"]["set"] is False and shown["result"] == {"settings": {"agents_vm_cap": 2}}
-    assert ("vm_cores", None, "set") in trail and ("agents_vm_cap", None, "set") in trail
-    assert ("vm_cores", None, "reset") in trail and (None, approval, "admitted") in trail
-    assert not any("4" == str(cell) or "2" == str(cell) for row in trail for cell in row)
+    assert trail == [
+        ("vm_cores", None, "set"),
+        (None, approval, approvals.REQUIRED),
+        (None, approval, "admitted"),
+        ("agents_vm_cap", approval, "set"),
+        ("vm_cores", None, "reset"),
+    ]
+    assert not any(isinstance(cell, str) and cell in {"4", "2"} for row in whole for cell in row)
 
 
 async def _acted(*given: object) -> None:
@@ -116,6 +122,9 @@ REFUSED = (
     (LAPTOP, {"name": "vm_user"}, settings.UNCHANGED),
     (LAPTOP, {"name": "git_user_name", "value": "ghp_" + "a1" * 18}, settings.SECRET),
     (LAPTOP, {"name": "git_user_name", "value": "tskey-auth-" + "k" * 20}, settings.SECRET),
+    (LAPTOP, {"name": "git_user_name", "value": "github_pat_" + "A1_" * 10}, settings.SECRET),
+    (LAPTOP, {"name": "git_user_name", "value": "gho_" + "b2" * 18}, settings.SECRET),
+    (LAPTOP, {"name": "git_user_name", "value": "sk-ant-api03-" + "x" * 30}, settings.SECRET),
     (LAPTOP, {"name": "git_user_name", "value": AGE_KEY}, settings.SECRET),
     (LAPTOP, {"name": "vm_extra_packages", "value": '["\\u0041' + AGE_KEY[1:] + '"]'}, settings.SECRET),
     (LAPTOP, {"name": "ssh_identity_file", "value": "/tmp/k"}, settings.REFUSED),
@@ -134,17 +143,23 @@ async def test_the_controller_refuses_what_it_does_not_keep_a_secret_s_shape_and
             await served.ask(settings.SET, caller, request_id=f"r{n}", **given)
             for n, (caller, given, _) in enumerate(REFUSED)
         ]
+        await served.opened.write(lambda c: c.execute("UPDATE devices SET revoked_at = 1 WHERE name = 'laptop1'"))
+        revoked = await served.ask(settings.SET, request_id="gone", name="vm_cores", value="3")
         kept = await served.rows("SELECT name, value FROM settings")
         asked = await served.rows("SELECT count(*) FROM approvals")
         trail = await served.rows("SELECT subject, outcome FROM audit WHERE operation = 'settings.set'")
+        whole = await served.rows("SELECT * FROM audit")
         written = await served.opened.write(
-            functools.partial(settings._written, lambda *_: None, {"name": "proxmox_node", "value": "x"}, LAPTOP)
+            functools.partial(settings._written, lambda *_: None, {"name": "proxmox_node", "value": "x"}, AGENT)
         )
         spent = served.listing.acts[settings.SET].check({"name": "vm_cores"}, None)  # type: ignore[arg-type]
     assert [_code(reply) for reply in replies] == [code for _, _, code in REFUSED]
     assert sorted(kept) == [("vm_cores", "2"), ("vm_user", '"alice"')] and asked == [(0,)]
-    assert ("vm_user", settings.AGENT) in trail and ("vm_user", settings.UNCHANGED) in trail and len(trail) == 10
-    assert not any("ghp_" in str(reply) or "tskey-" in str(reply) or "AGE-" in str(reply) for reply in replies)
+    assert ("vm_user", settings.AGENT) in trail and ("vm_user", settings.UNCHANGED) in trail and len(trail) == 14
+    assert _code(revoked) == settings.NOT_ADMITTED and trail[-1] == ("vm_cores", settings.NOT_ADMITTED)
+    values = [str(given["value"])[-16:] for _, given, code in REFUSED if code == settings.SECRET]
+    told = [str(reply) for reply in replies] + [str(cell) for row in whole for cell in row if isinstance(cell, str)]
+    assert not any(value in each for value in values for each in told)
     assert (written, spent) == (settings.UNKNOWN, settings.UNCHANGED)
 
 
@@ -156,8 +171,8 @@ async def test_the_list_names_every_setting_that_gives_a_party_something_and_wid
     from claude_vm.fleet import passthrough
 
     program = {name for name, why in verbs.DEPLOY_REFUSED.items() if why == verbs.PROGRAM}
-    widening = approvals.WIDENS - {"tls_ca_file"}
-    assert approvals.LISTED == (set(verbs.DEPLOY_REFUSED) - program - widening) | {"claude_code_settings"}
+    widening = approvals.WIDENS - {"tls_ca_file", "github_app_api_url"}
+    assert approvals.LISTED == set(verbs.DEPLOY_REFUSED) - program - widening
     option = next(each.name for each in passthrough.options() if each.refused is None)
     reasons = {
         name: approvals.listed("settings", {approvals.SETTING: name, "value": "x"}, approvals.OFF)
@@ -240,9 +255,10 @@ def test_a_client_refuses_what_the_controller_does_not_keep_and_writes_its_own_r
         ({"name": "edit"}, "opens this computer's files in an editor"),
         ({"name": "proxmox_node", "value": "pve2"}, "proxmox_node is each host's own"),
         ({"name": "vm_cores", "value": "many"}, "nothing was asked of the controller"),
+        ({"name": "git_user_name", "value": "x ghp_" + "c3" * 18}, "the shape of a secret the vault holds"),
     ):
         got, _, err = _asked(tmp_path, values, session)
-        assert got == EXITS["refused"] and said in err and err.count("\n") == 1
+        assert got == EXITS["refused"] and said in " ".join(err.split()) and "c3c3" not in err and err.count("\n") == 1
     written: list[dict[str, object]] = []
     monkeypatch.setattr(settings_verb, "settings", lambda run, **given: written.append(given) or EXITS["done"])
     assert _asked(tmp_path, {"name": "editor", "value": "cursor"}, session)[0] == EXITS["done"]

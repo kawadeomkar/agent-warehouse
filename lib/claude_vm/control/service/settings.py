@@ -1,7 +1,8 @@
 """aw settings at a controller (§16.11): SHOWN, the fleet's settings the controller keeps in its store, each a name of
 a fleet-wide row and its value; SET, one changed or reset, behind the approval the list names for it (approvals.LIST),
-and an agent's only where the agents' server lets an agent change it. Each change and refusal of SET is audited, naming
-the setting, never its value. cap reads agents_vm_cap from them."""
+and an agent's only where the agents' server lets an agent change it. Each change and each refusal of SET's own is
+audited, naming the setting, never its value (the API's refusals before it, as for every operation, are not).
+cap reads agents_vm_cap from them."""
 
 from __future__ import annotations
 
@@ -32,16 +33,19 @@ SECRET: Final = "setting.secret"
 AGENT: Final = "setting.agent"
 UNCHANGED: Final = "setting.unchanged"
 REFUSED: Final = "setting.refused"
+NOT_ADMITTED: Final = "method.not_admitted"
 CHANGED: Final = "set"
 RESET: Final = "reset"
-SHAPES: Final = re.compile(r"gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|tskey-[A-Za-z0-9-]{10,}")
+SHAPES: Final = re.compile(
+    r"gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|tskey-[A-Za-z0-9-]{10,}|sk-ant-[A-Za-z0-9_-]{20,}"
+)
 REFUSALS: Final[Mapping[str, api.Error]] = {
     UNKNOWN: api.Error(api.LIVE, "that is no setting the controller keeps: the fleet's, one value for every host"),
     VALUE: api.Error(api.LIVE, "that value is not one the setting takes"),
     SECRET: api.Error(
         api.LIVE,
-        "that value has the shape of a secret the vault holds (a GitHub token, a Tailscale key or an age key), which no"
-        " setting keeps: it was neither kept nor said back",
+        "that value has the shape of a secret the vault holds (a GitHub token, a Tailscale key, an Anthropic key or an"
+        " age key), which no setting keeps: it was neither kept nor said back",
     ),
     AGENT: api.Error(api.LIVE, "an agent changes only the settings the agents' server lets it"),
     UNCHANGED: api.Error(api.LIVE, "settings.set takes --value or --reset"),
@@ -56,7 +60,8 @@ def operations(opened: Store, approving: approvals.Approvals) -> tuple[api.Opera
     rules rest on the check before the list is asked, the agents' with the caller's device; the spend's (no caller) and
     the write's hold them again where the arguments reach them some other way. Each tool its MCP tool's at the API."""
     shown = api.Operation(SHOWN, "settings", functools.partial(_shown, opened), tool=SHOWN_TOOL)
-    act = approvals.Act(_spent, functools.partial(_set, opened, approving.audit), approvals.Reason.SETTING)
+    run = functools.partial(_set, opened, approving.audit)
+    act = approvals.Act(_spent, run, approvals.Reason.SETTING, named=True)
     asked = approving.act(SET, act, {}, REFUSALS, verb="settings")
 
     async def checked(given: Mapping[str, object], caller: api.Caller) -> object:
@@ -99,7 +104,8 @@ class Secret(ValueError):
 
 
 def secret(texts: list[str]) -> bool:
-    """Whether any of texts holds a secret's shape: a GitHub token, a Tailscale key (SHAPES) or an age key."""
+    """Whether any of texts holds a secret's shape: a GitHub token, a Tailscale key, an Anthropic key (SHAPES) or an age
+    key."""
     from claude_vm.fleet import secrets
 
     return secrets.typed_in(texts) or any(SHAPES.search(text) for text in texts)
@@ -160,18 +166,20 @@ def _audit(
     device: int | None,
     connection: sqlite3.Connection,
 ) -> None:
-    name = given.get("name")
+    name, spent = given.get("name"), given.get(approvals.APPROVAL)
     subject = name if isinstance(name, str) and row_of(name) is not None else None
     role = None if caller.role is None else str(caller.role)
-    audit(connection, jobs.Act(device, role, SET, None, outcome, subject=subject))
+    approval = spent if isinstance(spent, str) else None
+    audit(connection, jobs.Act(device, role, SET, None, outcome, approval, subject=subject))
 
 
 def _audited(
     audit: jobs.Audit, given: Mapping[str, object], caller: api.Caller, connection: sqlite3.Connection
 ) -> str | None:
-    """The code that refuses given, audited where it refuses; None where it may be asked."""
+    """The code that refuses given, audited where it refuses; None where it may be asked. A caller naming a device no
+    row holds unrevoked (revoked in flight) is refused as the API refuses it, method.not_admitted."""
     device, agent = _asker(caller, connection)
-    refused = _check(given, agent=agent)
+    refused = NOT_ADMITTED if caller.device is not None and device is None else _check(given, agent=agent)
     if refused is not None:
         _audit(audit, caller, given, refused, device, connection)
     return refused

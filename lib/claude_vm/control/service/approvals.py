@@ -163,7 +163,6 @@ LISTED: Final = frozenset(
         "claude_code_remote_control_permission_mode",
         "claude_code_remote_control_service",
         "claude_code_remote_control_spawn",
-        "claude_code_settings",
         "claude_code_version",
         "claude_ssh_config",
         "claude_ssh_config_include",
@@ -179,6 +178,7 @@ LISTED: Final = frozenset(
         "github_auth",
         "github_auth_method",
         "github_login_scopes",
+        "github_app_api_url",
         "github_projects_api_url",
         "github_projects_clone_protocol",
         "github_projects_home",
@@ -299,6 +299,10 @@ def _settings(arguments: Mapping[str, object], fleet: Fleet) -> Reason | None:
     return Reason.SETTING if changes and isinstance(name, str) and listed_setting(name) else None
 
 
+def _spending(act: Act, given: Mapping[str, object], approval: str) -> Mapping[str, object]:
+    return {**given, APPROVAL: approval} if act.named else given
+
+
 def listed_setting(name: str) -> bool:
     """Whether a change of name waits for an approval whatever the opt-in says: one of LISTED, or a role's option passed
     through, which runs on every machine as its role does."""
@@ -333,11 +337,12 @@ ACTS: Final = "control"
 class Act:
     """An act of the service's own on the list, run when RUNS says for its reason: check, in the transaction that
     admits it (the approval's or the asker's repeat's), the refusal's code that stops it, None where it may run; run,
-    after that transaction, its answer."""
+    after that transaction, its answer; named, whether run is given the approval it spent, under APPROVAL."""
 
     check: Callable[[Mapping[str, object], sqlite3.Connection], str | None]
     run: Callable[[Mapping[str, object], api.Caller], Awaitable[Mapping[str, object]]]
     reason: Reason = Reason.DEVICE
+    named: bool = False
 
 
 @dataclass(frozen=True)
@@ -553,7 +558,7 @@ class Approvals:
             answer = await self._ask(method, ACTS, given, str(arguments[jobs.REQUEST_ID]), caller, act.reason)
             if not isinstance(answer, _Spent):
                 raise api.Refused("request.reused")
-            return {APPROVAL: answer.approval, **await act.run(given, caller)}
+            return {APPROVAL: answer.approval, **await act.run(_spending(act, given, answer.approval), caller)}
 
         taken = {**own, jobs.REQUEST_ID: api.Own("value", api._ID.fullmatch, True)}
         return api.Operation(method, verb, asked, refusals, taken)
@@ -693,7 +698,7 @@ class Approvals:
             return {APPROVAL: approval, "state": APPROVED}
         act = self.acts.get(answer.method)
         if act is not None:
-            return {APPROVAL: approval, **await act.run(answer.given, answer.caller)}
+            return {APPROVAL: approval, **await act.run(_spending(act, answer.given, approval), answer.caller)}
         try:
             launched = await made.launch(job, answer.method, answer.given, answer.approved)
         except api.Refused as refused:
