@@ -592,9 +592,10 @@ its line alone, as the new engine's held session sends it
 ([§16.10](engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)): a shell that names
 sudo's process runs sudo in the C locale, Python first says it runs (`held_bootstrap`), and only then is the script
 sent. Where sudo says it asks again first, that process is ended by SIGKILL from a second connection (`_end`), so a
-wrong password costs one failure where PAM counts them, never the three its script's lines read as attempts would;
-the VM's row says sudo did not take it, and the run's engine sends it to that VM no more (`engine.py`'s
-`not_taken`). The first line of the script is a mark the bootstrap looks for, so a `sudo` that asks for none, leaving
+wrong password costs one failure where PAM counts them, never the three its script's lines read as attempts would; the
+VM's row says sudo refused the password, not sent again in the run, which reads a VM once (`_not_taken`, its words
+before sudo's, which are struck of every form of the password, `remote.forms_of`, as the held session strikes them). The
+first line of the script is a mark the bootstrap looks for, so a `sudo` that asks for none, leaving
 the password unread, never hands it to Python, whose syntax error would say the line.
 
 **The probe** (`lib/claude_vm/guest/helper/status_probe.py`), the one program of status's on a VM but the kill of its

@@ -474,11 +474,6 @@ class Run:
                 self.passwords[name] = self.config["password"](name)
             return self.passwords[name]
 
-    def not_taken(self, name: str) -> None:
-        """The VM user's password, which sudo did not take on the VM called ``name``: sent to it no more in the run."""
-        with self.password_lock:
-            self.passwords[name] = ""
-
     def asked(self, vm_settings: Part, key: str, sections: Collection[str] | None = None) -> Record:
         wanted = vm_found.parts_wanted(self.sections if sections is None else sections)
         # The VM user's keys go with the access section: aw status's settings alone ask them (cli/status_inputs.py).
@@ -521,8 +516,6 @@ class Run:
 
         try:
             read = reach.read(how, self.asked(vm_settings, key, sections), early, lambda: self.password(name))
-            if read.get("not_taken"):
-                self.not_taken(name)
             land(read)
         except Exception as error:  # a failure, or what its root sent, is that VM's, said as not read
             read = {"failed": True, "msg": str(error) or type(error).__name__}

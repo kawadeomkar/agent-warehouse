@@ -1,12 +1,13 @@
-"""How aw status reaches a VM: one connection, the probe (guest/helper/status_probe.py) on its standard
-input, its answer read a line at a time.
+"""How aw status reaches a VM: a connection, the probe (guest/helper/status_probe.py) on its standard input, its
+answer read a line at a time.
 
 Over OpenSSH: status's own options, the host key held to what this machine knows (cli/status_inputs.py's OWN_SSH),
 then the person's vm_ssh_options, the port and the key, and BatchMode. Root through sudo (become_exe):
 without a password first, and only where that is refused with the VM user's password, on standard input and never on
 a command line, its line alone, the script only once Python says it runs; where sudo asks again first, that sudo is
-ended by SIGKILL, as guest/remote.py's held session ends it, so a wrong password costs one failure where PAM counts
-them, and it is sent to that VM no more in the run. Where sudo cannot be had at all, as the VM user, Tailscale said
+ended by SIGKILL, its own process by the number its shell said, as the VM user, from a connection of its own, as
+guest/remote.py's held session ends it, so a wrong password costs one failure where PAM counts them; a run reads a VM
+once, so it is sent to that VM no more in the run. Where sudo cannot be had at all, as the VM user, Tailscale said
 not to have been read.
 
 What a VM sends is held to a size, a time and a shape, and is only ever data: its root chooses every byte.
@@ -44,6 +45,12 @@ TAKE_SECONDS = 2
 # never handing the password to Python, whose syntax error would say the line.
 MARK = "#!status-probe"
 BOOTSTRAP = f"import sys; d = sys.stdin.read(); exec(d[d.index({MARK!r}):])"
+# How much of a connection's standard error is kept.
+ERRORS_KEPT = 1 << 16
+# What a VM's row says where sudo did not run the probe with the password (guest/remote.py's NOT_TAKEN and NOT_ENDED,
+# short), before sudo's own words, so that the row's cut (model.FIELD_LIMIT) ends those alone.
+NOT_TAKEN = "not sent again this run"
+NOT_ENDED = "sudo not ended at its asking again, a second failure"
 
 # The connections still open, each started and added in one step under the lock end_all takes (_attempt), as route.py
 # starts its ssh (route._started), so that an end_all waiting for it (TAKE_SECONDS at most) never runs between the two;
@@ -187,8 +194,8 @@ def _attempt(
     under the lock end_all takes: an end_all meanwhile waits for the start, TAKE_SECONDS at most, and ends it with the
     rest, and once one has run, none is started (OSError). With ``password``, its line alone first, and ``stdin``
     only once the helper's line says Python runs ("ran"); where sudo asks again first ("again"), ``end`` is handed the
-    last process the shell named, and says whether it ended it ("ended"), and nothing more is sent. ``seconds``:
-    SECONDS."""
+    last process the shell named, and says whether it ended it ("ended"), and nothing more is sent; "near" where what
+    sudo said came near ERRORS_KEPT. ``seconds``: SECONDS."""
     import subprocess  # only where a connection is made: imported with the package, it would slow every run's start
 
     from .. import proc
@@ -221,7 +228,8 @@ def _attempt(
     start_timer = threading.Timer(START_SECONDS, said_nothing)
     start_timer.start()
     errors: list[str] = []
-    # Where a password is sent: whether Python ran or sudo asked again first, and each process the shell named.
+    # Where a password is sent: whether Python ran or sudo asked again first, and the last process the shell named,
+    # one slot.
     heard = threading.Event()
     state = {"ran": False, "again": False, "ended": False}
     named: list[int] = []
@@ -229,16 +237,16 @@ def _attempt(
 
     def watch():
         kept: list[str] = []
-        for line in iter(lambda: readline(1 << 16), ""):
-            if sum(map(len, kept)) < 1 << 16:
+        for line in iter(lambda: readline(ERRORS_KEPT), ""):
+            if sum(map(len, kept)) < ERRORS_KEPT:
                 kept.append(line)
             if not heard.is_set() and remote.asks_again(line):
                 state["again"] = True
                 state["ended"] = bool(named) and end is not None and end(named[-1])
                 heard.set()
-        errors.append("".join(kept)[: 1 << 16])
+        errors.append("".join(kept)[:ERRORS_KEPT])
 
-    drain = threading.Thread(target=watch if password else lambda: errors.append(err.read(1 << 16)), daemon=True)
+    drain = threading.Thread(target=watch if password else lambda: errors.append(err.read(ERRORS_KEPT)), daemon=True)
     drain.start()
 
     def send():
@@ -264,7 +272,7 @@ def _attempt(
             process.kill()
             break
         if password and not heard.is_set() and (found := remote.PROCESS_LINE.fullmatch(text[:-1])):
-            named.append(int(found[1]))
+            named[:] = [int(found[1])]
             continue
         try:
             said = loads(text)
@@ -299,6 +307,7 @@ def _attempt(
         "silent": silent.is_set(),
         "rc": process.returncode,
         "errors": (errors[0] if errors else "").strip(),
+        "near": len(errors[0] if errors else "") >= ERRORS_KEPT - remote.CUT_NEAR,
         "cut": cut,
         **state,
     }
@@ -317,28 +326,23 @@ def _end(how: Record, process: int) -> bool:
 
 
 def _not_taken(done: Record, secret: str) -> str:
-    """What sudo said where it did not run the probe with the password, as guest/remote.py's held session says it:
-    every form of the password struck, cut at its asking again where it was ended there."""
+    """What a VM's row says where sudo did not run the probe with the password: NOT_TAKEN, NOT_ENDED where it asked
+    again and was not ended, then sudo's words as guest/remote.py's sudo_said says them, every form of the password
+    struck, an end that begins one too where they came near ERRORS_KEPT."""
     from ..guest import remote
     from ..secret import Secret
 
-    return remote.not_taken(done["errors"], remote._forms(Secret(secret)), done["again"], done["ended"])
+    again, ended = done["again"], done["ended"]
+    said = remote.sudo_said(done["errors"], remote.forms_of(Secret(secret)), done["near"], again and ended)
+    why = "; ".join([NOT_TAKEN, *([NOT_ENDED] if again and not ended else [])])
+    return f"sudo refused the password ({why})" + (f": {said}" if said else "")
 
 
 def read(how: Record, asked: Record, early: Callable[[Record], object], password: Callable[[], object]) -> Record:
     """What this host's probe found: {"user": ..., "root": ...}, or {"unreachable": True, "msg": ssh's words}, or
     {"failed": True, "msg": why}. ``early`` is told the reads but apt's the moment only that is left; ``password`` is
-    called for the VM user's password only where sudo asks for one, and where sudo did not run the probe with it, what
-    was found says so ("not_taken": True), so that the run sends it to this host no more. A reader's key is sent what
-    its line takes alone (guest/reader.py), and is never asked again with a password or as the VM user."""
-    refused: list[bool] = []
-    found = _read(how, asked, early, password, refused)
-    return {**found, "not_taken": True} if refused else found
-
-
-def _read(
-    how: Record, asked: Record, early: Callable[[Record], object], password: Callable[[], object], refused: list[bool]
-) -> Record:
+    called for the VM user's password only where sudo asks for one. A reader's key is sent what its line takes alone
+    (guest/reader.py), and is never asked again with a password or as the VM user."""
     if how.get("reader"):
         return _held(how, asked, early)
     script = probe_script(asked)
@@ -353,14 +357,13 @@ def _read(
         return {"unreachable": True, "msg": done["errors"]}
     if how["become"] and not done["started"] and done["rc"] != -9:
         # sudo said no before Python started: with the password, then as the VM user alone, Tailscale's reads left out.
-        said = done["errors"]
+        refused = f"sudo refused: {done['errors']}"
         secret = password()
         if secret:
             given = str(secret)
             done = _attempt(command(how, password=True), script, early, given, lambda process: _end(how, process))
             if not done["ran"]:
-                said = _not_taken(done, given)
-                refused.append(True)
+                refused = _not_taken(done, given)
         if not done["started"]:
             alone = _attempt(
                 command(how, as_root=False), probe_script({k: v for k, v in asked.items() if k != "tailscale"}), early
@@ -368,7 +371,7 @@ def _read(
             if below := _below(alone):
                 return below
             if alone["final"] is not None:
-                return {**_theirs(alone["final"]), "root": {"failed": True, "msg": f"sudo refused: {said}"}}
+                return {**_theirs(alone["final"]), "root": {"failed": True, "msg": refused}}
             done = alone
     if below := _below(done):
         return below

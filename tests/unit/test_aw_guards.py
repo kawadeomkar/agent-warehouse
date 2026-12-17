@@ -122,9 +122,10 @@ REVEALS: dict[str, str] = {
     "lib/claude_vm/pve/access.py": "an administrator's one-time code, read in _answer alone to hold it to its digits"
     " and wrapped again at once as the second step's password, totp:<code>, which the transport sends (card B14): never"
     " written or said",
-    "lib/claude_vm/guest/remote.py": "the VM user's sudo password, read in _forms alone, once a run at its first ask,"
-    " to make the forms a machine may say it back in, each wrapped again at once as a Secret and struck from what the"
-    " machine said (card F33): never sent on, written or said",
+    "lib/claude_vm/guest/remote.py": "the VM user's sudo password, read in forms_of alone, once a run at its first ask"
+    " and by aw status for a password a VM's sudo did not take (card J22), to make the forms a machine may say it back"
+    " in, each wrapped again at once as a Secret and struck from what the machine said (card F33): never sent on,"
+    " written or said",
     "lib/claude_vm/guest/signin/github.py": "the one-time code of GitHub's device flow (card F18), read in attend"
     " alone for the one line that shows it, given to the caller's show (in a run the agents' server started, written"
     " on the descriptor it handed, runs/detached.py's handed, card I8) or, only where the job is attached and its"
