@@ -1540,23 +1540,28 @@ scheduler's (no device), a key's check (`apikey.check`), a revoked device or one
 and a push says the words of its state (A run is done, failed, was cancelled, declined, lost) and opens the run's page,
 never a word of the run's: WebKit's declarative push, `{"web_push": 8030, "notification": {title, navigate, tag,
 lang}}`, which the iPhone shows with no worker's code (experiment X18). `push.py`, about 120 lines over `cryptography`,
-makes the one request: the message encrypted as RFC 8291 has it in RFC 8188's `aes128gcm` as one record, and signed by
-RFC 8292's VAPID, an ES256 token for the endpoint's origin, 12 hours long, its contact the controller's own URL, with a
-TTL of 12 hours, urgency high and one topic, so an undelivered push is replaced by the next;
-`tests/unit/test_control_push.py` holds it to those RFCs' own examples byte for byte and decrypts each request a
-stand-in push service records. The signing key is a credential of the service's unit, `agent-warehouse-push` by
-`ImportCredential=` (no separate unit for notifications), which `main.signing` reads from the unit's credentials folder;
-none, or one that is no P-256 private key, is said once and no push is made. The request leaves the controller by a send
-function alone, which is open point 17 (from the VM itself, or by a host's relay), not chosen here: until it is, the
-service runs with none, `setup.tasks` says notifications cannot start and `/setup` draws no form for them. Where both
-are given, a save of `/setup`'s notifications with Turn on chosen asks the system's permission in its tap, subscribes
-through the page's push manager (`window.pushManager`, WebKit's declarative one, or the worker's) with the controller's
-public key and sends the subscription with `push.subscribe` (the page's alone, admission `PAGE`), which keeps one
-subscription for the caller's device in place of the last, its endpoint an https URL of Apple's, Google's or Mozilla's
-push service with no port or user and its keys a P-256 point and a 16-octet secret, else `push.subscription`, audited
-either way; the answer is kept after it. A push the push service answers 404 or 410 takes the subscription out; any
-other failure is said on the service's standard error with its job. A run's page closes its stream as it is hidden and
-opens it again from its cursor as it is shown, so the stream a page holds is the service's word that the run is in view.
+makes the one request: the message, at most the 3,993 octets every push service takes (RFC 8291 section 4, a body of
+4,096), encrypted as RFC 8291 has it in RFC 8188's `aes128gcm` as one record with a fresh salt and a fresh sender's key,
+and signed by RFC 8292's VAPID, an ES256 token for the endpoint's origin, 12 hours long, its contact the controller's
+own URL, with a TTL of 12 hours, urgency high and the run's ID as its topic and its tag, so a run's notice is replaced
+by none but its own; `tests/unit/test_control_push.py` holds it to those RFCs' own examples byte for byte and decrypts
+each request a stand-in push service records. The signing key is a credential of the service's unit,
+`agent-warehouse-push` by `ImportCredential=` (no separate unit for notifications), which `main.signing` reads from the
+unit's credentials folder; with none no push is made, and one that is there but cannot be read, or is no P-256 private
+key, is said once and no push is made. The request leaves the controller by a send function alone, which is open point
+17 (from the VM itself, or by a host's relay), not chosen here, and whose contract is one POST of the request to its URL
+as given, no redirect followed (one would hand the VAPID token to another origin), and the answer's status alone read,
+waited for 30 seconds at most: until it is, the service runs with none, `setup.tasks` says notifications cannot start
+and `/setup` draws no form for them. Where both are given, a save of `/setup`'s notifications with Turn on chosen asks
+the system's permission in its tap, subscribes through the page's push manager (`window.pushManager`, WebKit's
+declarative one, or the worker's) with the controller's public key and sends the subscription with `push.subscribe` (the
+page's alone, admission `PAGE`), which keeps one subscription for the caller's device in place of the last, its endpoint
+an https URL of Apple's, Google's or Mozilla's push service with no port or user and its keys a P-256 point and a
+16-octet secret, else `push.subscription`, audited either way; the answer is kept after it. A push the push service
+answers 404 or 410 takes that device's subscription out, and no other; any other answer but a 2xx (a refused VAPID key's
+403, a 429, a 5xx), a send that fails or one past its 30 seconds is said on the service's standard error with its job
+and the status where there is one, and keeps the subscription. A run's page closes its stream as it is hidden and opens
+it again from its cursor as it is shown, so the stream a page holds is the service's word that the run is in view.
 
 The fleet-wide screens, `/settings`, `/hosts` and `/credentials`, are `page/fleetwide.py`, and All operations,
 `/operations`, is `page/operations.py`; each is served to a session's caller alone and asks the service through

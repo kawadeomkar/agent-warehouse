@@ -34,7 +34,7 @@ FIELDS: Final = ("endpoint", "p256dh", "auth")
 HOSTS: Final = frozenset({"web.push.apple.com", "fcm.googleapis.com", "updates.push.services.mozilla.com"})
 ENDPOINT: Final = re.compile(r"https://[a-z0-9.-]{1,253}/[!-~]{1,2000}")
 GONE: Final = frozenset({404, 410})
-TOPIC: Final = "runs"
+WAIT: Final = 30.0
 DECLARATIVE: Final = 8030
 LEFT_OUT: Final = frozenset({names.CHECK_API_KEY})
 TITLES: Final = {
@@ -48,6 +48,10 @@ KEPT: Final = f"{setup.KEPT}{setup.NOTIFICATIONS}"
 
 Act = Callable[[api.Caller, str, str, str | None], Awaitable[None]]
 Shown = Callable[[str, str], bool]
+
+
+class Unanswered(Exception):
+    """A push service's answer other than a 2xx or one of GONE."""
 
 
 def subscription(endpoint: str, key: str, auth: str) -> push.Subscription:
@@ -67,17 +71,18 @@ def subscription(endpoint: str, key: str, auth: str) -> push.Subscription:
 
 def message(name: str, job: str, state: str) -> dict[str, object]:
     """The declarative push of job's end in state, which opens the run's page on the control VM named name: words of
-    TITLES and the job's ID alone, never a word of the run's."""
+    TITLES and the job's ID alone, its tag, never a word of the run's."""
     from claude_vm.control.service.page import runs
 
-    notification = {"title": TITLES[state], "navigate": f"https://{name}{runs.path(job)}", "tag": TOPIC, "lang": "en"}
+    notification = {"title": TITLES[state], "navigate": f"https://{name}{runs.path(job)}", "tag": job, "lang": "en"}
     return {"web_push": DECLARATIVE, "notification": notification}
 
 
 class Notices:
     """The notifications of store, on the control VM named name: each subscription and its refusal one audit row
-    written by act (the trail's); shown, whether a device's page shows a run; key, the signing key, and send, open
-    point 17's; on only with both; fault is given each failure of a push, with its job."""
+    written by act (the trail's); shown, whether a device's page shows a run; key, the signing key; send, open point
+    17's, one POST to the request's URL, no redirect followed, its status alone returned, waited for wait seconds; on
+    only with key and send; fault is given each failure of a push, with its job (and a refusal's status)."""
 
     def __init__(
         self,
@@ -88,7 +93,8 @@ class Notices:
         key: ec.EllipticCurvePrivateKey | None = None,
         send: push.Send | None = None,
         clock: Callable[[], float] = time.time,
-        fault: Callable[[str, BaseException], None] | None = None,
+        fault: Callable[..., None] | None = None,
+        wait: float = WAIT,
     ) -> None:
         self.store = store
         self.act = act
@@ -98,6 +104,7 @@ class Notices:
         self.send = send
         self.clock = clock
         self.fault = fault
+        self.wait = wait
         self.sending: set[asyncio.Task[None]] = set()
 
     @property
@@ -142,6 +149,8 @@ class Notices:
         return {}
 
     async def _told(self, job: str, state: str) -> None:
+        import asyncio
+
         from claude_vm.control.service import push
 
         try:
@@ -152,13 +161,20 @@ class Notices:
             if kind in LEFT_OUT or self.shown(device, job):
                 return
             contact = f"https://{self.name}"
-            asked = push.request(made, message(self.name, job, state), self.key, contact, int(self.clock()), TOPIC)
-            if await self.send(asked) in GONE:
+            asked = push.request(made, message(self.name, job, state), self.key, contact, int(self.clock()), job)
+            async with asyncio.timeout(self.wait):
+                status = await self.send(asked)
+            if status in GONE:
                 await self.store.write(functools.partial(_gone, device, made.endpoint))
+            elif not 200 <= status < 300:
+                self._failed(job, str(status), Unanswered())
         except Exception as error:
-            if self.fault is not None:
-                with contextlib.suppress(Exception):
-                    self.fault(job, error)
+            self._failed(job, error)
+
+    def _failed(self, *given: object) -> None:
+        if self.fault is not None:
+            with contextlib.suppress(Exception):
+                self.fault(*given)
 
 
 def _on(connection: sqlite3.Connection) -> bool:

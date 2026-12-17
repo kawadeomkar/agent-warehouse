@@ -67,6 +67,8 @@ JOBS = {
     "gone": "8a2b3c4d5e6f7a8b",
     "after": "9a2b3c4d5e6f7a8b",
     "failing": "0b2b3c4d5e6f7a8b",
+    "other": "1b2b3c4d5e6f7a8b",
+    "seen": "2b2b3c4d5e6f7a8b",
 }
 
 
@@ -118,10 +120,12 @@ def test_the_body_is_rfc_8291_s_example_byte_for_byte_in_rfc_8188_s_one_record()
     first, second = push.encrypted(PLAIN, made), push.encrypted(PLAIN, made)
     assert first[:16] != second[:16] and first[21:86] != second[21:86]
     assert _decrypted(first, fresh, made.auth) == PLAIN
-    most = push.RECORD - 1 - push.TAG
-    assert _decrypted(push.encrypted(b"x" * most, made), fresh, made.auth) == b"x" * most
+    longest = push.encrypted(b"x" * push.MOST, made)
+    assert len(longest) == push.RECORD and _decrypted(longest, fresh, made.auth) == b"x" * push.MOST
     with pytest.raises(push.Unfit):
-        push.encrypted(b"x" * (most + 1), made)
+        push.encrypted(b"x" * (push.MOST + 1), made)
+    with pytest.raises(push.Unfit):
+        push.coded(b"x" * (push.RECORD - push.TAG), made.auth, made.auth)
     for unfit in (b"\x04" + bytes(64), made.key[:64], b"\x02" + made.key[1:33]):
         with pytest.raises(push.Unfit):
             push.encrypted(PLAIN, push.Subscription(ENDPOINT, unfit, made.auth))
@@ -156,14 +160,16 @@ class PushService:
 
     receiver: ec.EllipticCurvePrivateKey = field(default_factory=lambda: ec.generate_private_key(ec.SECP256R1()))
     auth: bytes = field(default_factory=lambda: os.urandom(16))
-    status: int | Exception = 201
+    status: int | Exception | None = 201
     asked: list[push.Request] = field(default_factory=list[push.Request])
 
     async def __call__(self, request: push.Request) -> int:
         self.asked.append(request)
         if isinstance(self.status, Exception):
             raise self.status
-        return self.status
+        if self.status is None:
+            await asyncio.Event().wait()
+        return 0 if self.status is None else self.status
 
     def subscription(self, endpoint: str = ENDPOINT) -> dict[str, str]:
         key = push.b64u(self.receiver.public_key().public_bytes(*push.X962))
@@ -191,6 +197,7 @@ class Gone:
 
 
 PHONE = api.Caller(frozenset({notices.SUBSCRIBE, setup.ANSWER, setup.TASKS}), role=Role.SERVICE, device="phone1")
+LAPTOP = api.Caller(PHONE.methods, role=Role.SERVICE, device="laptop1")
 
 
 def _devices(connection: Any) -> None:
@@ -277,7 +284,7 @@ async def test_a_run_s_end_is_one_push_the_stand_in_decrypts_made_while_the_stor
         "notification": {
             "title": "A run is done",
             "navigate": f"https://{NAME}/runs/{JOBS['deploy']}",
-            "tag": "runs",
+            "tag": JOBS["deploy"],
             "lang": "en",
         },
     }
@@ -293,14 +300,22 @@ async def test_a_run_s_end_is_one_push_the_stand_in_decrypts_made_while_the_stor
         "content-type": "application/octet-stream",
         "ttl": "43200",
         "urgency": "high",
-        "topic": "runs",
+        "topic": JOBS["deploy"],
     }
+
+
+def _rows(connection: Any) -> list[tuple[str, str]]:
+    query = "SELECT devices.name, endpoint FROM push_subscriptions JOIN devices ON devices.id = device ORDER BY 1"
+    return connection.execute(query).fetchall()
 
 
 @pytest.mark.anyio
 async def test_no_push_for_a_run_a_page_shows_a_scheduled_one_a_key_s_check_another_device_or_while_turned_off(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Each push the service makes has its own salt and its own sender's key, never the signing key (review 604 H1);
+    a page of another run's, or another device's page of this run, holds back no push (M4); a run settled twice is
+    told once (L2)."""
     async with _made(tmp_path, monkeypatch) as made:
         await made.ask(notices.SUBSCRIBE, **made.service.subscription())
         await made.ask(setup.ANSWER, task=setup.NOTIFICATIONS, on="on")
@@ -312,8 +327,6 @@ async def test_no_push_for_a_run_a_page_shows_a_scheduled_one_a_key_s_check_anot
         await made.ended(JOBS["check"], names.CHECK_API_KEY, "phone1", "failed")
         holding = made.parts.page.streams.open("phone1", JOBS["shown"])
         await made.ended(JOBS["shown"], names.DEPLOY, "phone1")
-        assert holding is not None
-        made.parts.page.streams.left("phone1", holding)
         await made.ended(JOBS["unsubscribed"], names.DEPLOY, "laptop1")
         await made.ended(JOBS["revoked"], names.DEPLOY, "gone1")
         assert made.service.asked == []
@@ -321,16 +334,42 @@ async def test_no_push_for_a_run_a_page_shows_a_scheduled_one_a_key_s_check_anot
         await made.ended(JOBS["off"], names.DEPLOY, "phone1")
         assert made.service.asked == []
         await made.ask(setup.ANSWER, task=setup.NOTIFICATIONS, on="on")
-        made.service.status = RuntimeError("the push service did not answer")
-        await made.ended(JOBS["failing"], names.DEPLOY, "phone1", "failed")
-        made.service.status = 410
-        await made.ended(JOBS["gone"], names.DEPLOY, "phone1", "cancelled")
-        await made.ended(JOBS["after"], names.DEPLOY, "phone1")
-        query = "SELECT count(*) FROM push_subscriptions WHERE device = 1"
-        held = await made.parts.store.read(lambda connection: connection.execute(query).fetchone()[0])
-    said = [cast(Any, made.service.said(request))["notification"]["title"] for request in made.service.asked]
-    assert said == ["A run failed", "A run was cancelled"] and held == 0
-    assert f"{names.SERVICE}: notices: {JOBS['failing']}: RuntimeError" in capsys.readouterr().err
+        await made.ended(JOBS["other"], names.DEPLOY, "phone1", "failed")
+        assert holding is not None and made.parts.page.streams.open("laptop1", JOBS["seen"]) is not None
+        await made.ended(JOBS["seen"], names.DEPLOY, "phone1")
+        assert await made.parts.jobs.settle(JOBS["seen"]) == "succeeded"
+        await asyncio.gather(*made.parts.notices.sending)
+        signing = push.unb64u(str(made.parts.page.push_key))
+    said = [cast(Any, made.service.said(request))["notification"]["tag"] for request in made.service.asked]
+    assert said == [JOBS["other"], JOBS["seen"]]
+    first, second = (request.body for request in made.service.asked)
+    assert first[:16] != second[:16] and first[21:86] != second[21:86] and signing not in (first[21:86], second[21:86])
+
+
+@pytest.mark.anyio
+async def test_a_404_or_410_takes_out_that_device_s_subscription_alone_any_other_failure_is_said_and_kept(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Review 604's M1 to M3: a 410 or a 404 takes out the device's own row, never another device's on the same
+    endpoint; a 403, a 429, a 500, a send that fails and one that never answers by its deadline are each said with the
+    job and keep the row."""
+    async with _made(tmp_path, monkeypatch) as made:
+        made.parts.notices.wait = 0.05
+        await made.ask(setup.ANSWER, task=setup.NOTIFICATIONS, on="on")
+        await made.ask(notices.SUBSCRIBE, LAPTOP, **made.service.subscription())
+        kept: list[list[tuple[str, str]]] = []
+        for at, status in enumerate((403, 429, 500, RuntimeError("no answer"), None, 410, 404)):
+            made.service.status = status
+            await made.ask(notices.SUBSCRIBE, **made.service.subscription())
+            await made.ended(f"{at}c2b3c4d5e6f7a8b", names.DEPLOY, "phone1", "failed")
+            kept.append(await made.parts.store.read(_rows))
+    assert len(made.service.asked) == 7
+    both, alone = [("laptop1", ENDPOINT), ("phone1", ENDPOINT)], [("laptop1", ENDPOINT)]
+    assert kept == [both] * 5 + [alone] * 2
+    err = capsys.readouterr().err
+    whys = ("403: Unanswered", "429: Unanswered", "500: Unanswered", "RuntimeError", "TimeoutError")
+    said = [f"{names.SERVICE}: notices: {at}c2b3c4d5e6f7a8b: {why}" for at, why in enumerate(whys)]
+    assert [line for line in said if line not in err] == [] and "5c2b3c4d5e6f7a8b" not in err
 
 
 @pytest.mark.anyio
@@ -345,6 +384,8 @@ async def test_a_device_s_subscription_is_one_of_a_push_service_s_kept_in_place_
             {**good, "endpoint": ENDPOINT.replace("web.push.apple.com", "web.push.apple.com:8443")},
             {**good, "endpoint": ENDPOINT.replace("https://", "https://me@")},
             {**good, "endpoint": ENDPOINT.replace("apple.com", "apple.com.example.net")},
+            {**good, "endpoint": ENDPOINT.replace("web.push.apple.com", "xweb.push.apple.com")},
+            {**good, "endpoint": "https://evil.fcm.googleapis.com/QGuB9cVxH2N0iW5bqOq3"},
             {**good, "endpoint": "https://web.push.apple.com"},
             {**good, "p256dh": push.b64u(b"\x04" + bytes(64))},
             {**good, "p256dh": good["p256dh"] + "="},
