@@ -133,7 +133,7 @@ PLAY = (
 )
 ROLE_CONFIG = (
     "[defaults]\nroles_path = {roles}\nhome = {scratch}/home\nlocal_tmp = {scratch}/tmp\nretry_files_enabled = false\n"
-    f"interpreter_python = {SYSTEM_PYTHON}\ncollections_path = {{scratch}}/none\n"
+    f"interpreter_python = {SYSTEM_PYTHON}\ncollections_path = {{scratch}}/none\ninject_facts_as_vars = false\n"
     "[inventory]\nenable_plugins = host_list\n"
 )
 RECAP = re.compile(r"^localhost\s+:.*?\bchanged=([0-9]+)", re.M)

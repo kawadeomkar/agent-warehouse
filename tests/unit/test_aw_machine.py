@@ -1434,6 +1434,8 @@ OWN_SSH: dict[str, str] = {
     "test_aw_children.py": "a stand-in that says the marker it was handed, for route.ssh_shown's: what a child"
     " carries, not a machine",
     "test_aw_guards.py": "the guard's own tests of first_on_path: a program of the test's own ahead of the stand-ins",
+    "test_control_bootstrap.py": "control's step 4 reaches the control VM's bootstrap account, never a machine, by an"
+    " ssh of its own: a stand-in that records its words and what it reads, and answers as the updater does (card L18b)",
     "test_aw_person_key.py": "the real ssh, run with -F and a configuration of the test's own that sends the"
     " runner's address of RFC 5737's to an sshd of the test's own on loopback: what it tests is the person's agent and"
     " keys against a real sshd, which no stand-in plays (card B38)",
