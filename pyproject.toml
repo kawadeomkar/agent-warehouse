@@ -76,6 +76,13 @@ control = [
     "starlette==1.10.0",
     "uvicorn==0.55.0",
 ]
+# The browser job (tests/browser/, CI's job browser): Playwright for Python, greenlet with it, drives the
+# Chromium its own `playwright install` downloads through the page at a phone's widths and its passkey ceremonies, with
+# Chromium's virtual authenticator. Not one of default-groups, and no install syncs it: the job syncs it itself
+# (docs/development/testing.md).
+browser = [
+    "playwright==1.66.0",
+]
 
 [tool.uv]
 # Not a Python package: uv installs the dependencies and never builds this project.

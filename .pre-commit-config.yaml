@@ -10,12 +10,18 @@ repos:
   # code, and pre-commit executes whatever it resolves to, in CI included.
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c  # v6.0.0
+    # axe-core's one file, vendored for the browser job, is held whole by its SHA-256
+    # (tests/unit/test_control_phone.py): neither fixer may touch it, and it is larger than
+    # the hook's 500 KB.
     hooks:
       - id: end-of-file-fixer
+        exclude: ^tests/browser/axe\.min\.js$
       - id: trailing-whitespace
+        exclude: ^tests/browser/axe\.min\.js$
       - id: check-yaml
         args: [--allow-multiple-documents]
       - id: check-added-large-files
+        exclude: ^tests/browser/axe\.min\.js$
       - id: detect-private-key
       - id: check-merge-conflict
 

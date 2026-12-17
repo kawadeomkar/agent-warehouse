@@ -39,7 +39,7 @@
     </div>
     {% for w in m.warnings %}<p class="warnline">{{ w.text }}</p>{% if w != m.action %}{% if w.shown %}<div class="cline"><code>{{ w.shown }}</code>{% if w.command %}<button class="copy" type="button" data-copy="{{ w.command }}">Copy</button>{% endif %}</div>{% endif %}{% endif %}{% endfor %}
     <details class="more">
-      <summary><span class="summarks">{% for s in m.signins %}<span class="prov" data-s="{{ s.mark }}" title="{{ s.name }}: {{ s.words }}"><span class="dot"></span>{{ s.name }}</span>{% endfor %}</span></summary>
+      <summary aria-label="More about {{ m.name }}"><span class="summarks">{% for s in m.signins %}<span class="prov" data-s="{{ s.mark }}" title="{{ s.name }}: {{ s.words }}"><span class="dot"></span>{{ s.name }}</span>{% endfor %}</span></summary>
       <div class="morebody">
         <ul class="signins">{% for s in m.signins %}<li class="prov" data-s="{{ s.mark }}"><span class="dot"></span><b>{{ s.name }}</b> <span class="muted">{{ s.words }}</span></li>{% endfor %}</ul>
         <dl class="kv">

@@ -125,9 +125,55 @@ test, then fail where anything is still working in that folder. They need `ssh`,
 they take a few minutes. CI runs them on Ubuntu and on macOS by hand alone, the job `trials`
 ([§12](../architecture/ci.md)), and keeps the folder as an artifact.
 
+## The browser job
+
+`tests/browser/` drives the controller's page in a real Chromium, with Playwright for Python, at a phone's widths. It
+starts the page's service in-process on a stand-in store and fleet, its own certificate for a stand-in tailnet name,
+and a proxy that plays Tailscale Serve, so the browser reaches `https://<name>` as a phone would, in a secure context,
+and nothing leaves the machine. It is a job of its own, never the unit suite's: Playwright is the `browser` dependency
+group, which no install syncs, and its Chromium is Playwright's own download. On Linux (it needs Chromium's system
+libraries and installs them with `sudo apt`, so a disposable machine or a container, never your own):
+
+```bash
+UV_PROJECT_ENVIRONMENT="$(tools/env-run python -c 'import sys; print(sys.prefix)')" tools/env-run uv sync --locked --inexact --group control --group browser
+tools/env-run playwright install --with-deps --only-shell chromium
+tools/env-run pytest tests/browser
+```
+
+What it holds:
+
+- the passkey ceremonies, with Chromium's virtual authenticator, which sets the user-verification flag: a first passkey
+  made from its link, the code compared and the fragment dropped from the address, a sign-in by it, one refused where
+  the user is not verified, and the unlock;
+- every screen at 360, 384, 402 and 767 px (the widest below 768 px), its folded sections open: nothing scrolls
+  sideways, one column, every control at least 44 px each way, text fields at 16 px, a name field the keyboard never
+  changes, the policy headers on each document, and no console error or violation of the policy;
+- the screens' scripts: Copy, a machine's card, a folded section, the delete's Continue, and markup in a value shown
+  as text;
+- a run's stream after the page sleeps through events, and after a fresh load while behind: every event once;
+- the installed page: a manifest Chromium finds installable, the worker that keeps the offline page and the
+  stylesheet alone, and that page in place of every screen while the control VM is out of reach, never a fleet document;
+- axe-core's WCAG 2.2 A and AA rules on every screen, at a phone's width and the desktop's, light and dark. axe-core is
+  one vendored file, `tests/browser/axe.min.js`, whose SHA-256 the tests hold: a new release is its file and its hash
+  in one change.
+
+What only a phone settles stays a list checked by hand for each release, on an iPhone on the tailnet, and on an
+Android phone where one is at hand (optional, never a release's gate):
+
+1. The page added to the home screen opens standalone, with its icon and name, and its status bar keeps to the
+   page's colours, light and dark.
+2. A first passkey made from a link on the phone, saved to the phone's own keychain or password manager, then a
+   sign-in and an unlock by it, with the phone's own face or fingerprint check.
+3. The page left in the background through a run, then brought back: the run's lines go on with none lost.
+4. With Tailscale off, the page added to the home screen shows the offline page, then the screen asked for once it
+   is back on.
+5. Each screen at the phone's own width with the keyboard up: nothing hidden behind the keyboard or the notch, and a
+   name field never capitalised or corrected.
+6. Copy on a command puts it on the phone's clipboard, and the Claude app link opens the app.
+
 ## Continuous integration
 
-`.github/workflows/ci.yml` runs lint and the unit tests, every Molecule scenario, a dependency review
+`.github/workflows/ci.yml` runs lint and the unit tests, every Molecule scenario, the browser job, a dependency review
 and, weekly, a canary against what the project installs from outside the repository. The engine's
 tests (`just test engine`) run there in two halves on a hosted macOS runner, on Python 3.13 and 3.14, and on
 Ubuntu on 3.13 (on 3.14 the unit tests run them), with `tests/unit/test_processes.py` beside them on macOS (`proc.py`, which ends every run of `aw`'s), so a change is tried on macOS on a throwaway machine, never on your own. What each job does is

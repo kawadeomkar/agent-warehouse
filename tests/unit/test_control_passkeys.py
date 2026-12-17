@@ -560,7 +560,7 @@ async def test_no_ceremony_is_served_to_a_stranger_a_cross_site_post_or_a_body_o
         typed = {path: (await page.post(path, {}, **{"content-type": "text/plain"})).status_code for path in posts}
         shaped = (await page.post("/enrol/begin", {"link": "x", "more": "y"})).status_code
         style, script, other = [await page.get(f"/static/{name}") for name in ("page.css", "ceremony.js", "base.html")]
-    assert len(served) == 16 and set(strangers.values()) == {403}
+    assert len(served) == 17 and set(strangers.values()) == {403}
     assert waiting == [403, 403, 200, 200] and signed == 200
     assert set(crossed.values()) == {403} and set(typed.values()) == {415}
     assert shaped == 400
