@@ -1,7 +1,7 @@
 """aw mcp at a controller's client (§16.11): the agents' server registered with an agent device of its own, never as
-this computer: the newest agent device's folder made here already, once the controller lets it in, else one enrolled
-now, behind a person's approval, by control --add-device agent's road, one aw mcp at a time; the server then gives every
-run it starts that device (state.AGENT_DEVICE)."""
+this computer: the newest agent device's folder made here already, once the controller lets it in; where it refuses it,
+or none is here, one enrolled now, behind a person's approval, by control --add-device agent's road; an unreachable
+controller said, nothing enrolled. One aw mcp at a time; the server gives every run it starts that device."""
 
 from __future__ import annotations
 
@@ -63,7 +63,10 @@ def asked(
             return EXITS["refused"]
         held = held_device(controller)
         if held is not None:
-            why = _shut(controller, held, control_dir, connect)
+            why, unasked = _shut(controller, held, control_dir, connect)
+            if unasked:
+                print(unasked, file=err)
+                return EXITS["failed"]
             if not why:
                 print(KEPT.format(device=held, **named), file=out)
                 return (register or registered)(run, values, held)
@@ -92,19 +95,23 @@ def _alone(controller: state.Controller) -> Generator[bool]:
             locks.folder_let_go(held)
 
 
-def _shut(controller: state.Controller, device: str, control_dir: Path, connect: Connect | None) -> str:
-    """Why the controller does not let device's own folder in, at its hello; "" where it does."""
+def _shut(controller: state.Controller, device: str, control_dir: Path, connect: Connect | None) -> tuple[str, str]:
+    """Why the controller refuses device's own folder at its hello, and what kept it from being asked (a controller
+    unreachable or of another schema), said: both "" where it lets the device in."""
     try:
         agent = state.read(controller.folder / state.AGENTS / device, controller.controller)
         session = (connect or transport.connect)(agent, control_dir)
     except state.Unenrolled as unread:
-        return unread.why
+        return unread.why, ""
     except transport.Lost as lost:
-        return lost.why
+        if lost.refusal:
+            return lost.why, ""
+        named = {"controller": controller.controller, "address": controller.address, "why": lost.why}
+        return "", transport.UNREACHABLE.format(**named)
     except transport.Skewed as skewed:
-        return str(skewed)
+        return "", str(skewed)
     session.close()
-    return ""
+    return "", ""
 
 
 def held_device(controller: state.Controller) -> str | None:

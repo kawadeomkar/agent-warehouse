@@ -24,12 +24,14 @@ from pathlib import Path
 from typing import Any, TypeVar
 
 import pytest
+from test_aw_mcp_confirm import _accept, _talk
 from test_aw_mcp_jobs import World, _call, _serve, _text, made_world
 
 from claude_vm.cli import mcp_runs, mcp_serve
 from claude_vm.control.client import agents, control, remote, state, transport
 from claude_vm.control.names import Role
 from claude_vm.control.service import admission, api, approvals, audit, jobs, lists, store
+from claude_vm.control.service import settings as kept
 from claude_vm.fleet import record
 from claude_vm.runs import locks
 from claude_vm.schema import check
@@ -128,7 +130,8 @@ class _Served:
         self.stack.push_async_callback(work.aclose)
         operations = (work.operation("destroy", "destroy", PLAN), work.operation("deploy", "deploy", PLAN))
         listed = lists.operations(_unheld, _hosts)
-        self.api = api.Api("3.1.0", (*operations, *listed, *made.operations(work)), audit=trail.refused)
+        held = (*listed, *kept.operations(self.store, made), *made.operations(work))
+        self.api = api.Api("3.1.0", (*operations, *held), audit=trail.refused)
         self.admitted = admission.Admission(self.api, self.store, {BRIDGE_UID: Role.BRIDGE}, _rewrite, lambda: NOW)
 
     def close(self) -> None:
@@ -419,10 +422,10 @@ def test_the_agents_server_s_tools_reach_the_controller_as_its_device_and_its_de
             destroyed = await _call(client, "destroy", {"names": ["alpha"]})
             found = re.search(r"approval ([0-9a-f]{32})", _text(destroyed))
             read = await _call(client, "approval_read", {"approval_id": found[1] if found else "0" * 32})
-            return [hosts, destroyed, read]
+            return [hosts, destroyed, read, client.instructions]
 
         try:
-            hosts, destroyed, read = _serve(world, script)
+            hosts, destroyed, read, instructions = _serve(world, script)
         finally:
             bridge.close()
         runs = world.notes("program")
@@ -433,10 +436,50 @@ def test_the_agents_server_s_tools_reach_the_controller_as_its_device_and_its_de
     assert not read.is_error and f"Approval {pending[0][0]} waits for a person" in _text(read), _text(read)
     assert len(pending) == 1 and pending[0][1] == AGENT and served.rows("SELECT count(*) FROM jobs") == [(0,)]
     assert [run["device"] for run in runs] == [AGENT] * 3 and len(bridge.attached) == 3
-    assert all(caller.agent for caller in bridge.attached)
+    assert all(caller.agent for caller in bridge.attached) and instructions == mcp_serve.DEVICE_INSTRUCTIONS
     verbs = [word for run in runs for word in ("host", "destroy", "control") if word in run["argv"]]
     assert verbs == ["host", "destroy", "control"]
     assert not any("--json" in run["argv"] or "--confirm" in run["argv"] for run in runs)
+
+
+def test_with_a_device_the_server_s_words_hold_its_settings_set_waits_on_nothing_and_release_is_a_terminal_s(
+    tmp_path: Path, home: Path, served: _Served, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review 594's M1, L1 and L4, through tools/mcp registered with --device: a listed setting's settings_set is
+    answered its approval, said for approval_read, never waited on; an unlisted one is written and its report read;
+    release is refused before any dialog; a destroy from a client that cannot show the prompt runs nothing; and the
+    tools are described as they hold with a controller."""
+    filled = {"@VARIABLE@": state.AGENT_DEVICE, "@FLEET@": repr(FLEET), "@CONTROLLER@": repr(CONTROLLER)}
+    child = CHILD
+    for mark, value in filled.items():
+        child = child.replace(mark, value)
+    monkeypatch.setattr(World, "args", lambda self, given=World.args: [*given(self), f"--device={AGENT}"])
+    with made_world(tmp_path / "server", home, child) as world:
+        folder = _folder(world.control / "fleet-state" / state.FOLDER, COMPUTER)
+        _folder(folder / state.AGENTS / AGENT, AGENT)
+        bridge = _Bridge(served, world.control / "bridge")
+        steps = [
+            ("release", {"name": "m1"}),
+            ("settings_set", {"name": "github_projects_include_forks", "value": "true"}),
+            ("settings_set", {"name": "vm_cores", "value": "4"}),
+        ]
+        try:
+            tools, asked, (release, listed, unlisted) = _talk(world, steps, _accept)
+            _, _, (destroyed,) = _talk(world, [("destroy", {"names": ["alpha"]})], None, ("claude-code", "2.1.308"))
+        finally:
+            bridge.close()
+        runs = [run["argv"] for run in world.notes("program")]
+    pending = served.rows("SELECT approvals.id, devices.name FROM approvals JOIN devices ON devices.id = device")
+    written = served.rows("SELECT name, value FROM settings")
+    assert release.is_error and "at a terminal" in _text(release) and len(asked) == 2, asked
+    assert listed.is_error and len(pending) == 1 and pending[0][1] == AGENT, _text(listed)
+    assert f"approval_read tool, with approval_id {pending[0][0]}" in " ".join(_text(listed).split())
+    assert not unlisted.is_error and ("vm_cores", "4") in written, _text(unlisted)
+    assert destroyed.is_error and not [argv for argv in runs if "destroy" in argv or "release" in argv]
+    assert "approval_read" in tools["destroy"].description and "dialog" not in tools["destroy"].description
+    assert "names" in tools["hosts"].description and "address" not in tools["hosts"].description
+    assert "terminal" in tools["release"].description and "logs and log" in tools["job"].description
+    assert len(mcp_serve.DEVICE_INSTRUCTIONS) < 800 and "approval_read" in mcp_serve.DEVICE_INSTRUCTIONS
 
 
 def test_each_word_the_server_fills_for_an_agent_is_refused_from_its_device_or_never_asked(
@@ -563,14 +606,23 @@ def test_aw_mcp_at_a_client_registers_the_newest_agent_device_the_controller_let
 ) -> None:
     """L30a's Build, and review 590's M2, L5 and L7: aw mcp at a client registers the newest whole agent folder held
     whose device the controller lets in at its hello, else says why and enrols one behind its approval by --add-device
-    agent's road; a removal enrols nothing; a folder naming another device is no device's; an enrolment that leaves
-    other than one new folder registers none; and one aw mcp enrols at a time."""
+    agent's road, the person's page opener handed on; a removal enrols nothing; a folder naming another device is no
+    device's; an enrolment that leaves other than one new folder registers none; an unreachable or skewed controller is
+    said and nothing enrolled (review 594's L2 and L4); and one aw mcp enrols at a time."""
     folder = _folder(tmp_path / state.FOLDER, COMPUTER)
     computer = state.Controller(CONTROLLER, ADDRESS, COMPUTER, folder)
     registered: list[tuple[Mapping[str, object], str]] = []
     made = iter(("agent00000001", "agent00000003", "agent00000004 agent00000005"))
-    shut = {"agent00000002": transport.Lost("it refused this connection (device.revoked: revoked)")}
+    shut: dict[str, Exception] = {
+        "agent00000002": transport.refused(transport.Answered("device.revoked", "revoked", {})),
+        "agent00000006": transport.Lost("ssh: connect to host ctl.example port 22: Operation timed out"),
+        "agent00000007": transport.Skewed("error: the controller runs another schema"),
+    }
     hellos: list[str] = []
+    opened: list[object] = []
+
+    def opener(link: str) -> bool:
+        return False
 
     def register(run: object, values: Mapping[str, object], device: str) -> int:
         registered.append((dict(values), device))
@@ -578,6 +630,7 @@ def test_aw_mcp_at_a_client_registers_the_newest_agent_device_the_controller_let
 
     def enrol(controller: state.Controller, control_dir: Path, values: Mapping[str, object], **rest: object) -> int:
         assert controller.device == COMPUTER and dict(values) == {control.ADD_DEVICE: "agent"}
+        opened.append(rest.get("browse"))
         for name in next(made).split():
             _folder(controller.folder / state.AGENTS / name, name)
         return EXITS["done"]
@@ -594,7 +647,9 @@ def test_aw_mcp_at_a_client_registers_the_newest_agent_device_the_controller_let
 
     def asked(values: Mapping[str, object]) -> tuple[int, str, str]:
         out, err = io.StringIO(), io.StringIO()
-        status = agents.asked(computer, tmp_path, RUN, values, connect=connect, register=register, out=out, err=err)
+        status = agents.asked(
+            computer, tmp_path, RUN, values, connect=connect, register=register, out=out, err=err, browse=opener
+        )
         return status, out.getvalue(), err.getvalue()
 
     base = int(time.time()) - 1000
@@ -614,13 +669,20 @@ def test_aw_mcp_at_a_client_registers_the_newest_agent_device_the_controller_let
         revoked = asked({})
         os.utime(folder / state.AGENTS / "agent00000003" / state.FILE, (base - 30, base - 30))
         unmade = asked({})
+        aged("agent00000006", int(time.time()) + 100)
+        unreachable = asked({})
+        aged("agent00000007", int(time.time()) + 200)
+        skewed = asked({})
         with open(folder / locks.FOLDER_LOCK, "a") as held:
             fcntl.flock(held, fcntl.LOCK_EX)
             busy = asked({})
     assert removed[0] == first[0] == again[0] == revoked[0] == EXITS["done"]
     assert [device for _, device in registered] == ["", "agent00000001", "agent00000001", "agent00000003"]
     assert registered[1][0] == {"attended": "1"} and "enrolled here already" in again[1]
-    assert hellos == ["agent00000001", "agent00000002", "agent00000002"]
+    assert hellos == ["agent00000001", "agent00000002", "agent00000002", "agent00000006", "agent00000007"]
+    assert opened == [opener] * 3
+    assert unreachable[0] == skewed[0] == EXITS["failed"] and "cannot be reached" in unreachable[2]
+    assert "another schema" in skewed[2] and "enrolling another" not in unreachable[1] + skewed[1]
     assert "agent00000002" in revoked[1] and "device.revoked" in revoked[1] and "enrolling another" in revoked[1]
     assert unmade[0] == EXITS["failed"] and "no new one is here to name" in unmade[2] and len(registered) == 4
     assert busy[0] == EXITS["refused"] and "another aw mcp" in busy[2] and len(registered) == 4
