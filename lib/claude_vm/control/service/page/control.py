@@ -47,7 +47,9 @@ PASSKEY_NOTE: Final = (
 )
 RECOVERY_NOTE: Final = (
     "A save is sealed to this computer's key and to each recovery key kept here. Removing one keeps the saves sealed"
-    " from then on from it; a save already waiting still opens with it until it is collected. The last one stays."
+    " from then on from it; a save already waiting still opens with it until it is collected, and so does one a delete"
+    " asked before the removal seals, since a delete reads the keys when it is asked (its approval waits up to 5"
+    " minutes, and its job may still be running). The last one stays."
 )
 RESTART_WAIT: Final = (
     "Asked: the updater restarts the controller once no job runs, which can take up to an hour. This page waits for"

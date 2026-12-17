@@ -716,7 +716,12 @@ the third such run), the first call is refused `saves.keep.full`, before any rec
 (`saves.unkeep.last`), audited with the fingerprint as its subject (`recovery:<fingerprint>`), never a key; then the
 hand-over is run again. Both are the page's alone (admission's `PAGE`). A removal changes the saves sealed from then
 on: a save already waiting was sealed to the key removed and still opens with it until it is collected, since the
-controller holds no identity to seal it again.
+controller holds no identity to seal it again. So does a save sealed after the removal by a destroy asked before it:
+a destroy reads the keys at its ask (`verbs.py`'s `sealed` argument, stored with its approval), so one whose approval
+was given after the removal (up to `TTL`, 300 s) or whose job was still running seals to the keys kept at its ask
+(review 603's M1; no refusal is built). The removal's row and the keep's both name keys by fingerprint
+(`saves.recipients`' row the kept keys' fingerprints, joined), never a key; a key keeps the time it was first kept,
+which a removal or a keep again does not change.
 Since the link and the recovery key are shown at the terminal alone, a run whose standard output is no terminal is
 refused `NO_SCREEN` before anything is made (beside `NO_TERMINAL`), until step 10 is passed: the bootstrap's record
 then says `saved` (`tests/unit/test_control_handover.py`, `tests/unit/test_control_bootstrap.py`,
@@ -1381,8 +1386,10 @@ patterns and makes each one segment, and the scan refuses any other (`tests/unit
 `tests/unit/test_control_page.py`).
 
 The controller's page, `/control`, is `page/control.py` over one template, served to a session's caller alone, as the
-screens are, and read as that caller through `Api.dispatch`: the health record, and three reads of the page's own in
-`lib/claude_vm/control/service/controls.py`, each a method of admission's `PAGE` alone: `device.list` (the devices not
+screens are, and read as that caller through `Api.dispatch`: the health record, three reads of the page's own in
+`lib/claude_vm/control/service/controls.py`, each a method of admission's `PAGE` alone, and a fourth, `saves.kept`
+(`lib/claude_vm/control/service/saves.py`, `PAGE`'s alone too: each recovery key's fingerprint and when it was kept,
+drawn under Recovery keys with a Remove button for `saves.unkeep`): `device.list` (the devices not
 revoked with each editor's machines, the session's own named, the passkeys not removed with when each last signed
 in or approved, and the agents' cap: `agents_vm_cap`, each name it counts and those only ended creates count, each
 drawn with a Free button for `agents.free`), `audit.list` (the newest 50 rows of the sign-ins, unlocks, enrolments, revokes, approvals and the

@@ -213,7 +213,7 @@ async def test_the_service_keeps_the_keys_lists_the_saves_and_removes_one_only_f
         assert removed["result"] == {"removed": SAVE}
     assert list((tmp_path / "jobs" / JOB).iterdir()) == []
     assert rows == [
-        (None, waiting.RECIPIENTS, ADMITTED, both),
+        (None, waiting.RECIPIENTS, ADMITTED, " ".join(map(waiting.fingerprint, both.split()))),
         ("laptop1", waiting.COLLECTED, waiting.UNKNOWN, f"{JOB}-2"),
         ("laptop1", waiting.COLLECTED, waiting.UNOPENED, SAVE),
         ("laptop1", waiting.COLLECTED, ADMITTED, SAVE),
@@ -260,7 +260,8 @@ async def test_root_keeps_the_computer_s_key_with_a_recovery_key_once_and_a_run_
     assert [reply.get("result", {}).get("recoveries") for reply in (*later, counted)] == [2, 3, 3]
     assert [reply["error"]["data"]["code"] for reply in full] == [waiting.FULL] * 2  # type: ignore[index]
     assert last == " ".join([again[2], again[3], again[1], kept])
-    assert rows[0] == (Role.ROOT, waiting.RECIPIENTS, ADMITTED, both) and len(rows) == 3
+    named = " ".join(map(waiting.fingerprint, both.split()))
+    assert rows[0] == (Role.ROOT, waiting.RECIPIENTS, ADMITTED, named) and len(rows) == 3
 
 
 def test_the_hand_over_makes_this_computer_s_key_once_at_0600_and_mints_a_recovery_key_unkept(tmp_path: Path) -> None:

@@ -4,8 +4,9 @@ lib/claude_vm/control/service/controls.py (docs/architecture/engine/11-control.m
 The page draws the controller's health, its devices with the machines each editor holds, its passkeys, the audit trail's
 sign-ins and changes, and the jobs open now, each read through the API's one dispatch as the session's caller. Every act
 it offers is a method of admission's PAGE posted to /call and run only behind a passkey's approval, as the page's module
-drives it: the restart and a device's link at the asker's repeat once approved, a revoke, a passkey's removal and an
-editor's machines at the approval; each first ask changes nothing, and two removals approved at once leave one passkey.
+drives it: the restart and a device's link at the asker's repeat once approved, a revoke, a passkey's removal, an
+editor's machines and a recovery key's removal (saves.unkeep, listed by saves.kept) at the approval; each first ask
+changes nothing, and two removals approved at once leave one passkey, or one recovery key.
 An agent's link the page made is spent there with the agent's key. An editor device gets a jump
 line only for a machine it holds whose address is known; the guard's refusals are audited, so many kept at most, and the
 trail's counts are its own queries. Both weaker points of the five-program design are said where they bear. Driven in
@@ -17,6 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import html.parser
 import sqlite3
 from collections.abc import AsyncIterator, Mapping, MutableMapping
 from dataclasses import dataclass, field
@@ -289,7 +291,8 @@ async def test_a_recovery_key_is_removed_at_its_approval_audited_and_a_full_set_
     tmp_path: Path,
 ) -> None:
     """saves.unkeep (card L35d), the page's at its passkey's approval: the page lists each recovery key kept with
-    Remove; a full set refuses a new computer's pair until one is removed, then keeps it; the computer's own key, a
+    Remove, whose form's own fields remove it and whose line the trail then says; a full set refuses a new computer's
+    pair until one is removed, then keeps it; the computer's own key, a
     fingerprint not kept and the last recovery key are refused, and an agent's or a computer's ask is not admitted; the
     row names the fingerprint alone; a save sealed after opens with a key left and not with the one removed."""
     age = sealing.age()
@@ -316,7 +319,9 @@ async def test_a_recovery_key_is_removed_at_its_approval_audited_and_a_full_set_
             bridged.append((await page.api.dispatch(asked, caller))["error"]["data"]["code"])
         own = await _acted(page, more, phone, saves.UNKEEP, {"fingerprint": fp(old)}, "k1")
         unknown = await _acted(page, more, phone, saves.UNKEEP, {"fingerprint": "0" * 16}, "k2")
-        removed = await _acted(page, more, phone, saves.UNKEEP, {"fingerprint": fp(third)}, "k3")
+        form = next(fields for fields in _forms(drawn, saves.UNKEEP) if fp(third) in fields.values())
+        removed = await _acted(page, more, phone, saves.UNKEEP, form, "k3")
+        trail = (await page.get("/control")).text
         made = await page.api.dispatch(api.Request(saves.KEEP, pair), root)
         listed = (await page.post(f"/call/{saves.KEPT}", {})).json()["result"]["recoveries"]
         kept = await more.saves.recipients()
@@ -335,6 +340,7 @@ async def test_a_recovery_key_is_removed_at_its_approval_audited_and_a_full_set_
     assert full["error"]["data"]["code"] == saves.FULL and bridged == [api.NOT_ADMITTED] * 2
     codes = [one["error"]["data"]["code"] for one in (own, unknown, last)]
     assert codes == [f"{saves.UNKEEP}.computer", f"{saves.UNKEEP}.unknown", f"{saves.UNKEEP}.last"]
+    assert "Recovery key removed" in trail and f"recovery key {fp(third)}" in trail
     answered = {key: value for key, value in removed["result"].items() if key != approvals.APPROVAL}
     assert answered == {"fingerprint": shown[2], "removed": True}
     assert made["result"] == {"recipients": [new, fresh, first, second], "changed": True, "recoveries": 3}
@@ -347,6 +353,75 @@ async def test_a_recovery_key_is_removed_at_its_approval_audited_and_a_full_set_
     subjects = [f"recovery:{fp(each)}" for each in (third, fresh, first)]
     assert [subject for outcome, subject in rows if outcome == ADMITTED] == subjects
     assert not [row for row in rows if any(key in str(row) for key in (old, first, second, third, new, fresh))]
+
+
+class _Forms(html.parser.HTMLParser):
+    """Each form of data-method method in a drawn page: its inputs' names and values."""
+
+    def __init__(self, method: str) -> None:
+        super().__init__()
+        self.method, self.found, self.open = method, list[dict[str, str]](), False
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        given = dict(attrs)
+        if tag == "form":
+            self.open = given.get("data-method") == self.method
+            if self.open:
+                self.found.append({})
+        elif tag == "input" and self.open and given.get("name"):
+            self.found[-1][str(given["name"])] = given.get("value") or ""
+
+    def handle_endtag(self, tag: str) -> None:
+        self.open = self.open and tag != "form"
+
+
+def _forms(drawn: str, method: str) -> list[dict[str, str]]:
+    parsed = _Forms(method)
+    parsed.feed(drawn)
+    return parsed.found
+
+
+@pytest.mark.anyio
+async def test_two_recovery_key_removals_approved_at_once_leave_one_and_a_key_keeps_its_time(tmp_path: Path) -> None:
+    """Review 603's M2: two removals of the last two recovery keys, approved together, remove one and refuse the other
+    saves.unkeep.last, the check and the removal one transaction; the key left keeps the time it was kept, and a key
+    kept with no time keeps none (L3)."""
+    age = sealing.age()
+    computer, first, second = (str(age.x25519.Identity.generate().to_public()) for _ in range(3))
+    async with _control(tmp_path) as (page, more):
+        assert more.saves is not None
+        phone, laptop = Soft(), Soft(OTHER_SCALAR, COPY)
+        await page.enrol(phone)
+        registration, options = await page.passkeys.approvals.enrol("laptop1")
+        await page.passkeys.approvals.enrolled(registration, laptop.registered(options))
+        page.clock[0] = NOW - 3600
+        await more.saves.keep((computer, first, second))
+        page.clock[0] = NOW
+        signed = []
+        for each, signer, request in ((first, phone, "u1"), (second, laptop, "u2")):
+            given = {"fingerprint": saves.fingerprint(each), "request_id": request}
+            asked = await page.post(f"/call/{saves.UNKEEP}", given)
+            signed.append(await _signed(page, signer, asked.json()["error"]["data"]["approval"]))
+        approved = await asyncio.gather(*(page.post(f"/call/{approvals.APPROVE}", one) for one in signed))
+        kept = str(await more.saves.recipients()).split()
+        listed = (await page.post(f"/call/{saves.KEPT}", {})).json()["result"]["recoveries"]
+        third = str(age.x25519.Identity.generate().to_public())
+        await page.store.write(
+            lambda connection: connection.execute(
+                "UPDATE settings SET value = ? WHERE name = ?", (" ".join([*kept, third]), saves.RECIPIENTS)
+            )
+        )
+        page.clock[0] = NOW + 600
+        given = {"fingerprint": saves.fingerprint(kept[1]), "request_id": "u3"}
+        asked = await page.post(f"/call/{saves.UNKEEP}", given)
+        signing = await _signed(page, phone, asked.json()["error"]["data"]["approval"])
+        await page.post(f"/call/{approvals.APPROVE}", signing)
+        after = (await page.post(f"/call/{saves.KEPT}", {})).json()["result"]["recoveries"]
+    answers = [one.json() for one in approved]
+    codes = sorted(str(one.get("error", {}).get("data", {}).get("code")) for one in answers)
+    assert codes == ["None", f"{saves.UNKEEP}.last"] and len(kept) == 2 and kept[0] == computer
+    assert [one["kept_at"] for one in listed] == [NOW - 3600]
+    assert after == [{"fingerprint": saves.fingerprint(third), "kept_at": None}]
 
 
 @pytest.mark.anyio
