@@ -462,6 +462,7 @@ def parts(
         hosts=read.hosts,
         held=keys.held,
         joins=acting,
+        ready=credentials.ready(approving),
     )
     parted = (served, admitted, page, held, approving, listed, read, writer, waiting, watching)
     return Parts(opened, trail, keys, made, scheduler, record, *parted)

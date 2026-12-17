@@ -1201,8 +1201,10 @@ never runs for the page), and kept in no row, log line or audit row: the act's r
 a refusal is answered in the API's error shape, and a failure's type name given to the service's fault line. A secret
 posted to `/secret` (its name, its value and a request ID; card L21j) is put only at the repeat that spends
 `secret.replace`'s approval of that entry, which a script asks first with no value (`/call/secret.replace`, the same
-request ID); posted before it is approved, again once it is spent, empty, or under a name no fleet secret has, nothing
-is put and the value is dropped, the approval's own answer said in its place. A job's
+request ID): a value of another kind than its entry's is refused `secret.value` before anything is spent, and one
+posted under a request ID whose approval is not approved (never asked, still waiting, or spent) is refused
+`secret.unapproved` and makes no approval; empty, or under a name no fleet secret has, nothing is put, and every
+refusal drops the value. The spend's audit row names the entry, never the value. A job's
 events stream as server-sent events written by hand from the follower in the same process, admitted as `job.follow`
 is: a retry, numbered frames, a heartbeat every 15 seconds as a real event, and the job's end with its state, resumed
 from the browser's `Last-Event-ID`, or else the query's `after`. A stream is held under its device as the bridge's
@@ -1319,7 +1321,11 @@ words; a key not accepted, unchecked too, is said so and neither the answer nor 
 as a mint opens GitHub's, through the proxy the fleet's `network_proxy` chooses and with `tls_ca_file`'s
 certificates, from the settings its table gives it; until the fleet's settings reach a job it is given none, so it goes
 through the environment's proxy and the computer's certificates. An accepted key goes to the key holder's `secret.put`
-once its answer is kept, as any value posted to the page does, and into no row, argument or event; a key with another
+once its answer is kept and `secret.replace`'s approval of `anthropic_api_key` is spent (card L21j: a page session is
+opened only by a passkey's enrolment or sign-in, so `/setup` always has a passkey to approve with): the form's first
+save of a key asks the approval under the form's request and drops the key, saying it waits; once approved, the key
+pasted and saved again under the same request is checked, its answer kept, the approval spent and the key put. It goes
+into no row, argument or event; a key with another
 secret's shape is refused unsaid, never checked. The check is `/setup`'s alone: the page's own `POST /secret` and a
 computer's `vault anthropic_api_key` through the bridge keep a key unchecked. A way that leaves the key behind takes it
 out through the key holder's `secret.remove`, the service's alone and for that one name, audited, so the key never
@@ -1412,7 +1418,8 @@ sealed or silent, never a value. A secret of the fleet's is replaced only behind
 (`service/credentials.py`, the page's and a computer's, reason `secret`) asks the approval for the entry, never
 the value, which the script sends only once it is approved, at the asker's repeat that spends it (the approval's page
 titles it `Replace the secret <entry>?`), and the page hands it to `secret.put` as the shell above does and says it kept
-in place; an empty value never asks; a host's API token has no road at the controller and says so. `/operations` lists
+in place; an empty value never asks, and one of another kind than its entry's is said not taken before the approval
+is spent; a host's API token has no road at the controller and says so. `/operations` lists
 each operation of a verb of the persons' the caller may ask, marked where the approval list may hold it, linked to its
 screen written by hand (`destroy`'s the fleet's, where each machine has its Delete) or else its form generated from the
 verb's JSON Schema (`mcp_backend`'s), posted through the same dispatch: a job's answer goes to its run's page, a read's
@@ -1634,8 +1641,9 @@ rewritten, the rewrite made whether or not the hook raises), known and not revok
 nothing is read before it; the device's kind narrows the three verbs (a computer all three, an agent an input alone, an
 editor none), and a revoke, or a device left out, closes its connections; a bridge's put (card L21j) is taken only once
 the service has said a passkey approved that entry for that device, once, within `APPROVED_LIFE` (two minutes), and is
-otherwise refused `secret.unapproved`, after its name and value are checked, so a value of the wrong kind spends
-nothing; a put or an unlock checks its peer again once
+otherwise refused `secret.unapproved` (a refused write's line of the release log, as any), the approval spent only
+once its name and value are checked, the log opened and the store held, so a value of the wrong kind or a log that
+cannot be written spends nothing; a put or an unlock checks its peer again once
 it holds the store, and an unlock once more after its passphrase opens the identity and before the identity is held, so
 nothing lands after a revoke. What a person types on a device, the bridge relays to the key holder, never through the
 service; a value posted to the service's own page reaches it through the service's `secret.put` and `input.put`. Either

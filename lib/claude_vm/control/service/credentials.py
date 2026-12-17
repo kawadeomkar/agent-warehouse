@@ -1,7 +1,7 @@
 """A fleet secret replaced by a person, at the page or a computer's vault <name>: REPLACE asks the passkey's approval
-for its entry alone, never its value, and its asker's repeat spends that approval; the page then hands the value to
-the key holder's secret.put, and for a computer's bridge the key holder is told to take that entry from its device
-once (docs/architecture/engine/11-control.md §16.11)."""
+for its entry alone, never its value, and its asker's repeat spends that approval, its audit row naming the entry; the
+page then hands the value to the key holder's secret.put, and for a computer's bridge the key holder is told to take
+that entry from its device once (docs/architecture/engine/11-control.md §16.11)."""
 
 from __future__ import annotations
 
@@ -23,11 +23,26 @@ REFUSALS: Final = {
 }
 
 Approved = Callable[[str, str], Awaitable[None]]
+Ready = Callable[[api.Caller, str, str], Awaitable[bool]]
 
 
 def entries() -> frozenset[str]:
     """The entries a person may replace: each secret of the vault's list kept for the whole fleet."""
     return frozenset(row.name for row in secrets.ROWS if row.scope != "host")
+
+
+def fits(entry: str, value: str) -> bool:
+    """Whether value, whole, is of the kind of entry, one of entries()."""
+    return any(row.name == entry and row.scope != "host" and secrets.held(row, value) for row in secrets.ROWS)
+
+
+def ready(approving: approvals.Approvals) -> Ready:
+    """Whether a caller's REPLACE of an entry under a request ID waits approved, so that its repeat spends it."""
+
+    async def approved(caller: api.Caller, entry: str, request: str) -> bool:
+        return await approving.ready(REPLACE, {NAME: entry}, request, caller)
+
+    return approved
 
 
 def _free(given: Mapping[str, object], connection: sqlite3.Connection) -> str | None:
@@ -48,5 +63,5 @@ def operation(approving: approvals.Approvals, approved: Approved) -> api.Operati
                 raise api.Refused(UNTOLD) from None
         return {NAME: entry}
 
-    act = approvals.Act(_free, named, approvals.Reason.SECRET)
+    act = approvals.Act(_free, named, approvals.Reason.SECRET, subject=NAME)
     return approving.act(REPLACE, act, {NAME: api.Own("value", entries().__contains__, True)}, REFUSALS)

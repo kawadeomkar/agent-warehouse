@@ -17,7 +17,7 @@
   {% else %}
   <form class="form" method="post" action="/setup">
     <input type="hidden" name="task" value="{{ t.task.name }}">
-    {% if t.task.rows %}<input type="hidden" name="request" value="{{ request_id }}">{% endif %}
+    {% if t.task.rows or t.task.secret %}<input type="hidden" name="request" value="{{ request_id }}">{% endif %}
     {% for f in t.fields %}{% set value = t.answers.get(f.name, f.default) %}
     {% if f.choices %}
     <fieldset class="choices"><legend>{{ f.label }}</legend>

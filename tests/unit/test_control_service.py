@@ -32,6 +32,7 @@ from claude_vm.control.service import (
     audit,
     controller,
     controls,
+    credentials,
     holder,
     jobs,
     main,
@@ -321,12 +322,28 @@ async def test_one_function_makes_and_joins_the_service_s_parts_on_one_store_and
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(admission, "accounts", lambda: {})
+    told: list[tuple[str, str]] = []
+
+    async def approved(keys: holder.Holder, device: str, name: str) -> None:
+        told.append((device, name))
+        if name == "tailscale_auth_key":
+            raise api.Refused("internal")
+
+    monkeypatch.setattr(holder.Holder, "approved", approved)
     with _folder() as folder:
         async with await store.Store.open(folder / "store.sqlite") as opened:
             trail = await audit.Trail.open(opened, path=str(folder / "no-journal"))
             made = main.parts(opened, trail, NAME, "3.1.0")
             most = await made.jobs.cap.most() if made.jobs.cap is not None else None
             await trail.aclose()
+    replacing = made.approvals.acts[credentials.REPLACE].run
+    bridge = api.Caller(frozenset(), None, Role.BRIDGE, "laptop1")
+    assert await replacing({credentials.NAME: "github_token"}, bridge) == {credentials.NAME: "github_token"}
+    with pytest.raises(api.Refused) as untold:
+        await replacing({credentials.NAME: "tailscale_auth_key"}, bridge)
+    assert untold.value.code == credentials.UNTOLD
+    assert told == [("laptop1", "github_token"), ("laptop1", "tailscale_auth_key")]
+    assert made.page.ready is not None
     kinds = ["approval.approve", "approval.get", "approval.read", "health", "hello", "job.cancel", "job.follow"]
     kinds += ["scheduler.kick", "device.revoke", "enrol.link", "save.collected", "save.list", "setup.answer"]
     kinds += ["setup.tasks", "secret.replace"]
