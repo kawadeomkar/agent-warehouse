@@ -302,11 +302,11 @@ globs that name the files it rests on as well as they can, and its test holds it
 - **Tests never touch the login keychain, an engine test's own process is guarded as a run is, and a test reaches
   `tools/aw` only through its kit.** Read [§11.1](docs/architecture/testing.md#111-unit--just-test-unit) first.
   `tests/unit/aw_kit.py`'s `engine_guard` holds every `engine` test: failing stand-ins first on `PATH`, `BROWSER` one of
-  them (the desktop's openers, clipboards and keychains, `tailscale`, `gh`, `claude`, `ssh`, `ansible-playbook`), a test
-  that reached one failing at its teardown even if the code swallowed the error, and the network refused past loopback.
-  A test never sets `PATH`, `HOME`, `BROWSER`, `AGENT_WAREHOUSE_HOME` or an `XDG_` variable (`first_on_path` instead),
-  reaches `tools/aw` only through `run_aw`, and names a fixture wider than one test in `WIDER_THAN_A_TEST`; only
-  `REVEALS`'s modules call `Secret.reveal()`. `test_aw_guards.py` and `test_aw_fleet_vaultkey.py` hold it.
+  them (the desktop's openers and keychains, `gh`, `ssh` and more), one reached failing the test, no network past
+  loopback, and `GIT_CONFIG_NOSYSTEM=1`, which an `env=` built from nothing names or is listed. A test never sets
+  `PATH`, `HOME`, `BROWSER`, `AGENT_WAREHOUSE_HOME` or an `XDG_` variable (`first_on_path`), reaches `tools/aw` by
+  `run_aw` alone, names a wider fixture in `WIDER_THAN_A_TEST`; only `REVEALS`'s modules call `Secret.reveal()`.
+  `test_aw_fleet_vaultkey.py` and `test_aw_guards.py` hold it (`test_an_env_from_nothing_names_git_config_nosystem`).
 - **`aw init` writes only what is still unset, only at a terminal or as given, and the vault only sealed.** Read
   [§4.12](docs/architecture/lifecycle.md#412-aw-init-the-fleet-and-what-it-makes-on-the-host) first.
   `lib/claude_vm/engine/init.py` asks, through `runs/ask.py` alone, only where a value is unset; a value given that
