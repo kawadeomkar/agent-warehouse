@@ -120,7 +120,8 @@ class Saves:
         if not verbs.recipients_of(joined):
             raise ValueError("the keys a save is sealed to are one to four age recipients")
         await self.store.write(functools.partial(_keeping, tuple(recipients), self.clock()))
-        await self.act(caller or api.Caller(frozenset(), None, Role.SERVICE), RECIPIENTS, ADMITTED, joined)
+        named = " ".join(fingerprint(each) for each in recipients)
+        await self.act(caller or api.Caller(frozenset(), None, Role.SERVICE), RECIPIENTS, ADMITTED, named)
 
     def listed(self) -> list[dict[str, object]]:
         """Each save waiting, its record's LISTED members, oldest first."""
@@ -328,9 +329,10 @@ def _held(connection: sqlite3.Connection) -> tuple[list[str], dict[str, int]]:
 
 
 def _keeping(recipients: Sequence[str], now: int, connection: sqlite3.Connection) -> None:
-    _, at = _held(connection)
+    held, at = _held(connection)
     _kept(RECIPIENTS, " ".join(recipients), now, connection)
-    _kept(KEPT_AT, json.dumps({each: at.get(each, now) for each in recipients}), now, connection)
+    times = {each: at[each] if each in held else now for each in recipients if each in at or each not in held}
+    _kept(KEPT_AT, json.dumps(times), now, connection)
 
 
 def _kept(name: str, value: str, now: int, connection: sqlite3.Connection) -> None:
