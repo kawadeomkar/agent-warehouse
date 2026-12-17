@@ -677,16 +677,21 @@ refusal is said by the service's own sentence.
 Steps 8 to 10 (card L18h) go over the tailnet as step 7, each a hand-over step. Step 8, `passkey`: where root's
 `enrol.signers` (the computers whose passkeys sign, root's alone) does not name this computer, root's `enrol.link`
 mints a first passkey's one-time link for the row `device.first` wrote (that row, its key kept, from its own node
-only), and the run says the link and its comparison code for this computer's browser; then `approvers`, a wait of
-`WAIT_STEP` seconds at most a call (the step reads `enrol.signers` a `PAUSE` apart), until it signs. Step 9 waits the
-same way for a second approver, the phone added by L35c's road (`device.add`, its QR code, approved by the first
-passkey), saying the way only where it is missing. Waits that end in vain are refused, what was made staying; a run
-again makes a new link where no passkey signs yet. Step 10: this computer's key to the saves (`saves_key`, age's
-identity file, 0600) is made in its client folder where none is (`client/saves.py`'s `ensured`), and its recipient
-given to root's `saves.keep` (`service/saves.py`): where the controller keeps it, nothing changes; else a recovery key
-is minted, shown once at the terminal beside its question alone (`ask`'s `shown`, in no event, record or log), and
-only on a yes that it is written down are both recipients kept, audited as root; a no keeps nothing and is refused
-(`tests/unit/test_control_handover.py`, `tests/unit/test_control_bootstrap.py`, `tests/unit/test_control_saves.py`).
+only); the link and its comparison code are shown at the terminal alone beside a question (`ask`'s `shown`, in no
+event, record or log, and refused where standard output is no terminal), and on a yes `approvers` waits, `WAIT_STEP`
+seconds at most a call (the step reads `enrol.signers` a `PAUSE` apart; `WAIT_STEP` stays under the step's bound and,
+with one call's `API_MOST`, under the ssh's), until it signs. `enrol.signers` names each computer not revoked with a
+passkey not revoked once, never an agent. Step 9 waits the same way for a second signer beside this computer, the
+phone added by L35c's road (`device.add`, its QR code, approved by the first passkey), saying the way only where it
+is missing. A no, and waits that end in vain, are refused, what was made staying; a run again makes a new link where
+no passkey signs yet. Step 10: this computer's key to the saves (`saves_key`, age's identity file, 0600) is made in its
+client folder where none is (`client/saves.py`'s `ensured`), and its recipient given to root's `saves.keep`
+(`service/saves.py`): where the controller keeps it, nothing changes; else a recovery key is minted, shown once the
+same way, and only on a yes that it is written down are both recipients kept, audited as root, beside every recovery
+key kept before (a run again after `saves_key` alone was removed: the answer says how many, which still open what is
+sealed; refused `saves.keep.full` past `RECIPIENTS_MOST`); a no keeps nothing and is refused, and a keep the
+controller refuses is said (`tests/unit/test_control_handover.py`, `tests/unit/test_control_bootstrap.py`,
+`tests/unit/test_control_saves.py`, `tests/unit/test_control_passkeys.py`).
 The rest of the hand-over (the bootstrap key taken off and `names.HANDED`, the record naming the controller: card
 L18i) is not built yet, and the run says so.
 `--retire` is card L25's.
@@ -1265,7 +1270,9 @@ serves the page. A first passkey comes by a one-time link: `enrol.link`, root's 
 a passkey, names a device and a tailnet node's stable ID and writes the device, a computer with no SSH key and that
 node, before the phone opens it, so the guard admits that node, to `/enrol` and the static files alone until its
 passkey is enrolled; the device goes with its last link where that link expires or ends unused (a name another
-node's, a key's, or revoked is `device.taken`, a node another live device's `node.taken`). The link carries 128 random bits in its
+node's, no computer's, or revoked is `device.taken`, a node another live device's `node.taken`). The row
+`device.first` wrote is taken as it is, its key kept (card L18h); having a key it is not pending, so its node reaches
+`/signin` as well as `/enrol` and is sent there from the rest, with no passkey to sign in with until it enrols one. The link carries 128 random bits in its
 fragment, never sent in a request line or a `Referer`; the store keeps their SHA-256, the device, a comparison code of
 six letters from an alphabet with no look-alikes, shown on the computer and the page, five attempts and ten minutes.
 Each open of the link counts an attempt, the fifth refused before a registration is made, and an open from another

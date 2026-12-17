@@ -1193,13 +1193,24 @@ def test_two_questions_asked_at_once_take_turns_at_the_terminal(home, monkeypatc
     assert waits == [("alpha", "alpha's key"), ("alpha", ""), ("beta", "beta's key"), ("beta", "")], waits
 
 
+class _Screen(io.StringIO):
+    """Standard output at the terminal: what is written kept, its descriptor the terminal's."""
+
+    def __init__(self, fd: int) -> None:
+        super().__init__()
+        self.fd = fd
+
+    def fileno(self) -> int:
+        return self.fd
+
+
 def test_what_a_question_shows_is_written_just_before_it_at_the_terminal_and_in_no_event(home, monkeypatch) -> None:
-    # Card L18h's recovery key: shown once with its question, never a run's event, record or log.
+    # Card L18h's recovery key: shown once with its question, never a run's event, record or log; and only where
+    # standard output is the terminal (review 596's L2), else neither shown nor asked.
     master, slave = pty.openpty()
     given = os.fdopen(slave, "r")
-    out = io.StringIO()
+    out, piped = _Screen(slave), io.StringIO()
     monkeypatch.setattr(sys, "stdin", given)
-    monkeypatch.setattr(sys, "stdout", out)
     monkeypatch.setattr(os, "tcgetpgrp", lambda fd: os.getpgrp())
     heard: list[jobs.Event] = []
     shown = Secret("SHOWN-ONCE-unit-only\n\n")
@@ -1207,12 +1218,16 @@ def test_what_a_question_shows_is_written_just_before_it_at_the_terminal_and_in_
         with _job() as made:
             made.listen(heard.append)
             typing = _Typing(made, master, [b"yes\n"])
+            monkeypatch.setattr(sys, "stdout", piped)
+            with pytest.raises(asking.Unshown, match="standard output is no terminal"):
+                asyncio.run(asking.ask(typing, "Written down?", Secret(""), hidden=True, shown=shown))
+            monkeypatch.setattr(sys, "stdout", out)
             answer = asyncio.run(asking.ask(typing, "Written down?", Secret(""), hidden=True, shown=shown))
             kept = b"".join(path.read_bytes() for path in made.folder.rglob("*") if path.is_file())
     finally:
         given.close()
         os.close(master)
-    assert isinstance(answer, Secret) and answer.reveal() == "yes"
+    assert isinstance(answer, Secret) and answer.reveal() == "yes" and piped.getvalue() == ""
     assert out.getvalue() == "SHOWN-ONCE-unit-only\nWritten down? \n"
     assert b"SHOWN-ONCE" not in kept and not [event for event in heard if "SHOWN-ONCE" in repr(event)]
 

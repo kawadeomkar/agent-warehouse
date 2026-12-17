@@ -81,12 +81,17 @@ HANDED: Final = (
     " control VM marked handed over, the fleet's record naming the controller) is not built yet; once it is, control"
     " goes on from all of this: {line}"
 )
-WAIT_STEP: Final = 240
+WAIT_STEP: Final = 200
 PASSKEY_WAITS: Final = 3
 SECOND_WAITS: Final = 8
 LINKED: Final = (
     "Open this link in this computer's browser, check that its page shows the code {code}, and enrol your passkey"
-    " there; the link holds for 10 minutes: {link}"
+    " there; the link, shown only here, holds for 10 minutes:\n\n    {link}\n"
+)
+LINK_ASKED: Final = "Is your passkey enrolled there? (yes/no)"
+UNSHOWN: Final = (
+    "error: {what} was not shown, as {why}: what was made stays, and control run again with its output at the"
+    " terminal goes on"
 )
 SECOND: Final = (
     "Now add your phone as the second approver: on the controller's page in this computer's browser, add a phone,"
@@ -109,6 +114,10 @@ RECOVERY_ASKED: Final = "Is the recovery key written down? (yes/no)"
 UNRECOVERED: Final = (
     "error: the recovery key was not written down, so it was not kept: what was made stays, and control run again"
     " shows a new one"
+)
+UNKEPT: Final = (
+    "error: the controller did not keep the recovery key ({said}): what was made stays, and control run again shows"
+    " a new one"
 )
 UNCLIENTED: Final = (
     "error: {folder} is no whole client's folder ({why}): what was made stays, and control run again goes on"
@@ -1209,8 +1218,11 @@ def control(run: Any, **values: object) -> int:
                 link, code = answer.get("link"), answer.get("code")
                 if not (isinstance(link, str) and isinstance(code, str)):
                     raise Refused(HANDOVER_LOST.format(why="its passkey answer named no link"))
-                say(LINKED.format(code=one_line(code, 20), link=one_line(link, 300)))
-                await approved(dialled, device, 1, PASSKEY_WAITS, UNPASSKEYED.format(device=device))
+                shown = Hidden(LINKED.format(code=one_line(code, 20), link=one_line(link, 300)))
+                unpasskeyed = UNPASSKEYED.format(device=device)
+                if await asked(LINK_ASKED, "the passkey's link", shown, enter="yes") != "yes":
+                    raise Refused(unpasskeyed)
+                answer = {"said": await approved(dialled, device, 1, PASSKEY_WAITS, unpasskeyed)}
             first = one_line(str(answer["said"]), 300)
             request = {"device": device, "approvers": 2, "seconds": 0}
             second = await over(dialled, handover.APPROVERS, request)
@@ -1225,10 +1237,18 @@ def control(run: Any, **values: object) -> int:
             if answer.get("kept") is not True:
                 key, recovery = client_saves.minted()
                 shown = Hidden(RECOVERY_SHOWN.format(key=key))
-                if await ask.ask(ctx, RECOVERY_ASKED, "no", ("yes", "no"), shown=shown) != "yes":
+                if await asked(RECOVERY_ASKED, "the recovery key", shown) != "yes":
                     raise Refused(UNRECOVERED)
                 answer = await over(dialled, handover.SAVES, {"computer": computer, "recovery": recovery})
+                if answer.get("kept") is not True:
+                    raise Refused(UNKEPT.format(said=one_line(str(answer.get("said")), 300)))
             return one_line(str(answer["said"]), 300)
+
+        async def asked(question: str, what: str, shown: Hidden, enter: str = "") -> object:
+            try:
+                return await ask.ask(ctx, question, "no", ("yes", "no"), shown=shown, enter=enter)
+            except ask.Unshown as unshown:
+                raise Refused(UNSHOWN.format(what=what, why=unshown)) from None
 
         def stage_refused(refusal: template.Refused) -> str:
             why = one_line(str(refusal), None).removeprefix("error: ")
