@@ -99,8 +99,8 @@ NOW_HANDED: Final = (
     " from all of this: {line}"
 )
 UNHELD: Final = (
-    "error: this computer's bootstrap key ({key}) is missing, or is not the key {key}.pub names, so the last step can"
-    " be neither sent nor confirmed: what was made stays; put that key back and run control again"
+    "error: this computer's bootstrap key ({key}) is missing, is no ed25519 key, or is not the key {key}.pub names, so"
+    " the last step can be neither sent nor confirmed: what was made stays; put that key back and run control again"
 )
 FORGOTTEN: Final = (
     "This computer's copy of the bootstrap key is removed, so that a key the control VM's cloud-init writes back"
@@ -280,6 +280,10 @@ SIZE: Final = Size(2, 4096, 16)
 
 class Refused(Exception):
     """The bootstrap stops, in one sentence; what it made before stays, and a run again goes on from it."""
+
+
+class Unanswered(Refused):
+    """Refused where the ssh ended with no answer line: ssh's own words, never the controller's (review 602's L3)."""
 
 
 @dataclass(frozen=True)
@@ -1052,7 +1056,7 @@ async def _sent(job: Any, words: list[str], given: bytes, most: float, lost: str
     found = answered(out)
     if found is None:
         why = one_line(err.decode(errors="replace"), 300) or f"it ended with exit {process.returncode}"
-        raise Refused(lost.format(why=why))
+        raise Unanswered(lost.format(why=why))
     return found
 
 
@@ -1319,7 +1323,7 @@ def control(run: Any, **values: object) -> int:
             say("Handing the controller over in this last ssh: the agents' bridge named, the bootstrap key removed.")
             try:
                 answer = await over(at, handover.HAND, {"name": full, "address": plan.ip}, INSTALL_MOST)
-            except Refused as refusal:
+            except Unanswered as refusal:
                 if not (before and DENIED in str(refusal)):
                     raise
                 answer = {"said": KEY_GONE}

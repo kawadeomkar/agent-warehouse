@@ -726,13 +726,18 @@ account's `~/.ssh/authorized_keys` is removed. The VM's cloud-init `sshkeys` sta
 cloud-init configuration (its address, name server, user or keys, or a Proxmox that computes another instance ID)
 makes the next boot a new instance, which writes the host keys again and also the default user's keys and sudo rule,
 so the bootstrap account's line comes back (review 601's M2). The computer's copy is therefore removed, both halves
-(`FORGOTTEN`), once the record says `handed`, and the line that comes back opens nothing. The bootstrap's record is
+(`FORGOTTEN`), once the record says `handed` and never before, so the line that comes back opens nothing for that
+copy. The bootstrap account itself stays: open to sshd, which reads its `~/.ssh/authorized_keys`, with cloud-init's
+sudo rule and no key; so any other copy of the private half, taken before the hand-over (a backup of the computer's
+state folder made between step 2 and the last step), opens root after a new cloud-init instance, over the tailnet
+(review 602's L4). Closing the account in sshd itself at the hand-over is L18j's to weigh. The bootstrap's record is
 marked `handing` before the step is sent and `handed` once it answers; a run again with `handing` asks nothing and
-first checks that `bootstrap_key` is there and is the key its `.pub` names, refused `UNHELD` with `handing` kept where
-it is not (review 601's M1: ssh refuses a missing or another key in the same words as a key the controller no longer
-takes), then goes to the last step alone, at the name `controller.json` keeps, where a refusal of the bootstrap key
-(`DENIED`) is taken as the key removed (`KEY_GONE`); any other refusal keeps `handing`, and with `handed` it sends
-nothing (`WAS_OVER`). A run again that sends the step itself says so (`NOW_HANDED`); `REHANDED` is for a hand-over an
+first checks that `bootstrap_key` is there, is an ed25519 key and is the key its `.pub` names, refused `UNHELD` with
+`handing` kept where it is not (review 601's M1: ssh refuses a missing or another key in the same words as a key the
+controller no longer takes), then goes to the last step alone, at the name `controller.json` keeps, where ssh's own
+refusal of the bootstrap key (`DENIED`, on `_sent`'s road where no answer came, `Unanswered`) is taken as the key
+removed (`KEY_GONE`); a refusal the controller answered, whatever its words, and any other keeps `handing` and the
+key, and with `handed` it sends nothing (`WAS_OVER`). A run again that sends the step itself says so (`NOW_HANDED`); `REHANDED` is for a hand-over an
 earlier run made. The fleet's record
 naming the controller (format 2) is not built yet, and the run says so.
 `--retire` is card L25's.
