@@ -506,19 +506,56 @@ def test_an_approval_read_says_its_job_once_approved_and_the_controller_s_refusa
     assert control.SPENT == approvals.SPENT and "runs as job" not in said[2][1]
 
 
-def test_an_approval_line_names_the_approval_read_tool_for_an_agent_device_and_the_command_for_the_computer(
+def test_an_agent_device_s_approval_line_names_the_approval_read_tool_and_a_person_s_is_no_such_line(
     tmp_path: Path,
 ) -> None:
     """Review 590's L2: an agents' server's run names the tool it reads its approval with, as aw control --approval
-    at a terminal is the computer's and answers approval.unknown for an agent's approval."""
+    at a terminal is the computer's; a person's run waits on its approval instead (card L33), said no such line."""
     approval = "b" * 32
-    answered = transport.Answered(remote.REQUIRED, "waits", {"approval": approval, "link": "https://x/a"})
+    answered = transport.Answered(control.REQUIRED, "waits", {"approval": approval, "link": "https://x/a"})
     computer = state.Controller(CONTROLLER, ADDRESS, COMPUTER, tmp_path / state.FOLDER)
     agent = state.Controller(CONTROLLER, ADDRESS, AGENT, tmp_path / state.FOLDER / state.AGENTS / AGENT)
     command = Line("destroy", host_flag="")
     by_agent, by_person = (" ".join(remote.awaits(answered, command, each).split()) for each in (agent, computer))
     assert f"approval_read tool, with approval_id {approval}" in by_agent and "aw control" not in by_agent
-    assert f"aw control --approval {approval}" in by_person and "approval_read" not in by_person
+    assert by_person == ""
+
+
+def test_an_agent_device_s_run_opens_no_page_and_waits_on_no_approval_where_a_person_s_does_both(
+    tmp_path: Path, served: _Served, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review 590's M1, with card L33: an agents' server's destroy is answered its approval, which it says for
+    approval_read and returns, its run handed no page opener; a person's same destroy opens the approval's page and
+    waits on it (stopped here by its Ctrl-C)."""
+    folder = _folder(tmp_path / "fleet-state" / state.FOLDER, COMPUTER)
+    _folder(folder / state.AGENTS / AGENT, AGENT)
+    opened: list[str] = []
+    waited: list[str] = []
+    handed: list[object] = []
+
+    def wait(approval: str, session: object, reopen: object) -> tuple[str, object]:
+        waited.append(approval)
+        raise remote.Unapproved(approval, remote.WAIT_STOPPED)
+
+    monkeypatch.setattr(control, "browse", lambda link: opened.append(link) or True)
+    monkeypatch.setattr(remote, "_approved", wait)
+    agent = _client(tmp_path, served, monkeypatch, "destroy", {"names": ["alpha"]}, **{state.AGENT_DEVICE: AGENT})
+    by_agent = (list(opened), list(waited))
+    person = _client(tmp_path, served, monkeypatch, "destroy", {"names": ["beta"], "confirm": "beta"})
+    pending = [str(row[0]) for row in served.rows("SELECT id FROM approvals ORDER BY rowid")]
+
+    def asked(*args: object, browse: object = None, **rest: object) -> int:
+        handed.append(browse)
+        return EXITS["done"]
+
+    monkeypatch.setattr(remote, "asked", asked)
+    _client(tmp_path, served, monkeypatch, "destroy", {"names": ["alpha"]}, **{state.AGENT_DEVICE: AGENT})
+    _client(tmp_path, served, monkeypatch, "destroy", {"names": ["alpha"]})
+    assert agent[0] == EXITS["refused"] and by_agent == ([], []) and len(pending) == 2
+    assert f"approval_read tool, with approval_id {pending[0]}" in " ".join(agent[2].split())
+    assert person[0] == EXITS["cancelled"] and waited == [pending[1]]
+    assert opened == [f"https://{RP}/approvals/{pending[1]}"] and "still waits" in person[2]
+    assert handed[0] is None and handed[1] is not None
 
 
 def test_aw_mcp_at_a_client_registers_the_newest_agent_device_the_controller_lets_in_or_enrols_one(
@@ -610,11 +647,14 @@ def test_aw_mcp_at_a_client_is_agents_py_s_and_asks_as_the_computer(
         controller: state.Controller, control_dir: Path, run: object, values: Mapping[str, object], **_: object
     ) -> int:
         handed.append((controller.device, dict(values)))
+        opener.append(_.get("browse"))
         return EXITS["done"]
 
+    opener: list[object] = []
     monkeypatch.setattr(agents, "asked", asked)
     status = _client(tmp_path, served, monkeypatch, "mcp", {"attended": "1"})[0]
     assert (status, handed, served.sessions) == (EXITS["done"], [(COMPUTER, {"attended": "1"})], [])
+    assert opener == [control.browse]
     assert state.read(folder, CONTROLLER).device == COMPUTER
 
 
