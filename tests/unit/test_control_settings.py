@@ -14,6 +14,7 @@ import sqlite3
 import types
 from collections.abc import AsyncIterator, Mapping
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -194,12 +195,12 @@ async def test_the_list_names_every_setting_that_gives_a_party_something_and_wid
 
 @pytest.mark.anyio
 async def test_approvals_cli_takes_a_passkey_under_both_values_and_typed_runs_the_named_computer_s_listed_change(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A change to approvals_cli waits for a passkey under page and under typed alike; typed names an enrolled computer
-    with a key and not revoked, when asked and again when written, and key is refused as not built yet, each before
-    anything is asked; under typed the named computer's change of a listed setting runs at once, its approval spent and
-    its audit row naming approvals_cli:typed."""
+    with a key and not revoked, when asked and again in the write's own transaction, and key is refused as not built
+    yet, each before anything is asked; under typed the named computer's change of a listed setting runs at once, its
+    approval spent and its audit row naming approvals_cli:typed."""
     approve = "UPDATE approvals SET state = 'approved' WHERE id = ?"
     put = (
         "INSERT INTO devices (name, kind, public_key, fingerprint, node, added_at, revoked_at)"
@@ -220,8 +221,15 @@ async def test_approvals_cli_takes_a_passkey_under_both_values_and_typed_runs_th
         ]
         desk = await served.ask(settings.SET, request_id="k1", name=approvals.CLI, value="typed:desk1")
         await served.opened.write(lambda c: c.execute(approve, (desk["error"]["data"]["approval"],)))
-        await served.opened.write(lambda c: c.execute("UPDATE devices SET revoked_at = 2 WHERE name = 'desk1'"))
+        written = settings._written
+
+        def revoked(*given: Any) -> object:
+            given[-1].execute("UPDATE devices SET revoked_at = 2 WHERE name = 'desk1'")
+            return written(*given)
+
+        monkeypatch.setattr(settings, "_written", revoked)
         unwritten = await served.ask(settings.SET, request_id="k1", name=approvals.CLI, value="typed:desk1")
+        monkeypatch.setattr(settings, "_written", written)
         kept = await served.rows("SELECT count(*) FROM settings")
         first = await served.ask(settings.SET, request_id="c1", name=approvals.CLI, value="typed:laptop1")
         approval = first["error"]["data"]["approval"]
