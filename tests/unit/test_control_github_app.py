@@ -408,7 +408,7 @@ async def test_a_mint_then_a_base_run_clones_the_machine_s_list_as_the_app_s_bot
     port = fake.base.rsplit(":", 1)[1]
     helper, url = f"credential.https://127.0.0.1:{port}.helper", f"https://127.0.0.1:{port}/{OWNER}/Zeta.git"
     git = ["env", "GIT_TERMINAL_PROMPT=0", "git", "-c", f"http.sslCAInfo={fake.ca}"]
-    git += ["-c", f"{helper}=!gh auth git-credential"]
+    git += ["-c", "credential.helper=", "-c", f"{helper}=!gh auth git-credential"]
     limits = runner.Limits(seconds=60.0, silent=None)
     cloned = await reached.run([*git, "clone", "-q", url, str(tmp_path / "over-https")], limits=limits)
     assert isinstance(cloned, runner.Done) and cloned.status == 0, cloned

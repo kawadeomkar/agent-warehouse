@@ -139,7 +139,10 @@ children start as the machine would start them; a run of `aw vault` through the 
 program of the test's own starts inside a kit's run, a stand-in editor's put say, by `aw_kit.nested_aw`'s argv, so that
 its sweep lists and deletes nothing of the machine's own; failing stand-ins first on `PATH`, for a browser opener, a clipboard and this machine's
 `tailscale`, `gh` and `claude` (`harness._desktop`), and for its `ssh`, `ansible-playbook` and login keychain, macOS's
-`security` and Linux's `secret-tool` (`harness._refused`), with `BROWSER` one of them; every variable removed but
+`security` and Linux's `secret-tool` (`harness._refused`), with `BROWSER` one of them; `GIT_CONFIG_NOSYSTEM`, as every
+command of a stand-in machine has it, since macOS's git names the login keychain's credential helper, `osxkeychain`, in
+a system config (Xcode's in a file of its own, which `GIT_CONFIG_SYSTEM` leaves read) and runs it for every credential
+it is handed, and no test file but an engine test's hands git one (`tests/unit/test_aw_guards.py`); every variable removed but
 `harness.PASSED_ON`'s names, the locale's, the kit's own and pytest's `PYTEST_CURRENT_TEST`; and `socket.getaddrinfo`
 and a socket's `connect` refused for anything over IP that is not loopback, with a sentence that names the fakes. Once
 the test ends, a stand-in that was reached or a connection that was refused fails it, even where the code swallowed
