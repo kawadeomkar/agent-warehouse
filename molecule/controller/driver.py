@@ -8,7 +8,9 @@ that stops. verify.yml runs `driver.py verify <container>`: one line of JSON, th
 only where none did. Its job case asks the service for a deploy through the bridge under its unit as installed. Its
 last case updates twice, each time to a release it signs in a repository there, which the
 updater fetches and builds itself (uv's own from PyPI, the interpreter this checkout's), a job started at the first
-switch refused as a busy controller, then once to one whose install adds a file, which the updater refuses.
+switch refused as a busy controller, then once to one whose install adds a file, which the updater refuses; that
+release is then installed as control's step 4 installs one, over the bootstrap account's SSH, and its install's file
+written, which this checkout's install does not write, and run again it changes nothing.
 """
 
 from __future__ import annotations
@@ -27,7 +29,7 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 sys.path.insert(0, str(REPO / "lib"))
 
-from claude_vm.control import install, names
+from claude_vm.control import bootstrap, install, names
 from claude_vm.control.client import jump as client_jump
 from claude_vm.control.client import state as client_state
 from claude_vm.control.job import units as job_units
@@ -145,6 +147,9 @@ ADDED = (
     "def files(*given, **named):\n"
     f"    return (*_files(*given, **named), _file({ADDED_FILE!r}, 'added\\n'))\n"
 )
+# the computer's state folder step 4's ssh reads, standing on the container for the control VM's own
+BOOTSTRAP = "/root/scenario-bootstrap"
+SUDOERS = f"/etc/sudoers.d/90-{names.BOOTSTRAP}"
 SIGNING = "/root/scenario-release"
 ORIGIN = "/root/scenario-origin.git"
 WORK = "/root/scenario-work"
@@ -753,7 +758,7 @@ def _origin(container: str) -> None:
     the updater's uv syncs from, and the first release's lib/; and names.PYTHONS holding this checkout's interpreter
     under uv's key for it (_managed), so that uv's sync finds its Python there and downloads none."""
     docker(container, "sh", "-c", f"rm -rf {ORIGIN} {WORK}; git init -q --bare {ORIGIN}; git init -q -b main {WORK}")
-    copied(container, REPO, WORK, ["pyproject.toml", "uv.lock"])
+    copied(container, REPO, WORK, ["pyproject.toml", "uv.lock", "roles/controller"])
     first = install.release_folder(RELEASE)
     cached = f"find {WORK}/lib -name __pycache__ -prune -exec rm -rf {{}} +"
     docker(container, "sh", "-c", f"cp -a {first}/lib {WORK}/; {cached}")
@@ -778,7 +783,7 @@ def _tagged(container: str, tag: str, public: str, added: str = "") -> None:
         f"echo '# {tag}' >> lib/claude_vm/control/__init__.py; "
         f"cat {ADDING} >> lib/claude_vm/control/install.py; "
         f"printf '%s\\n' '{PRINCIPAL} namespaces=\"git\" {public}' '# {tag}' > {names.SIGNERS_NAME}; "
-        f"git add lib pyproject.toml uv.lock {names.SIGNERS_NAME}; git {IDENTITY} commit -q -m {tag}; "
+        f"git add lib roles pyproject.toml uv.lock {names.SIGNERS_NAME}; git {IDENTITY} commit -q -m {tag}; "
         f"git {IDENTITY} {signing} tag -s -m 'release {tag}' {tag}; "
         f"git push -q {ORIGIN} HEAD:refs/heads/main refs/tags/{tag}"
     )
@@ -880,6 +885,53 @@ def updates(container: str, failed: list[str]) -> dict[str, object]:
     return said
 
 
+def installs(container: str, failed: list[str]) -> dict[str, object]:
+    """L18b: REFUSED, which an update refused, installed as control's step 4 installs a release, by its argv and STUB
+    over the bootstrap account's SSH with this checkout's updater: taken by its tag, checked and synced, its own role
+    run, which writes ADDED_FILE from its own install.py, and current switched to it; run again, nothing changed."""
+    account = names.BOOTSTRAP
+    sh(
+        container,
+        f"id {account} >/dev/null 2>&1 || useradd -m -s /bin/bash {account}; "
+        f"echo '{account} ALL=(ALL) NOPASSWD:ALL' > {SUDOERS}; chmod 0440 {SUDOERS}; "
+        f"mkdir -p -m 0700 {BOOTSTRAP}; [ -e {BOOTSTRAP}/{bootstrap.KEY} ] || "
+        f"ssh-keygen -q -t ed25519 -N '' -C {account} -f {BOOTSTRAP}/{bootstrap.KEY}; "
+        f"install -d -m 0700 -o {account} -g {account} /home/{account}/.ssh; "
+        f"install -m 0600 -o {account} -g {account} {BOOTSTRAP}/{bootstrap.KEY}.pub "
+        f"/home/{account}/.ssh/authorized_keys",
+    )
+    address = sh(container, "ip -o -4 address show dev eth0 | awk '{print $4}' | cut -d/ -f1")
+    host_key = " ".join(docker(container, "cat", bootstrap.HOST_KEY).split()[:2])
+    pinned = f"{address} {host_key}\n".encode()
+    docker(container, "sh", "-c", f"cat > {BOOTSTRAP}/{client_state.KNOWN_HOSTS}", given=pinned)
+    request = {
+        "version": REFUSED,
+        "repository": ORIGIN,
+        "signers": docker(container, "cat", names.SIGNERS) + "\n",
+        "name": NAME,
+        "agents": BRIDGE,
+        "address": address,
+    }
+    files = {name: (REPO / "lib" / "claude_vm" / name).read_text(encoding="utf-8") for name in bootstrap.SENT}
+    given = json.dumps({"files": files, "request": request}).encode()
+    asked = ["docker", "exec", "-i", "-u", "root", container, *bootstrap.argv(Path(BOOTSTRAP), address)]
+    said: dict[str, object] = {}
+    for run in ("install", "again"):
+        done = subprocess.run(asked, input=given, capture_output=True, timeout=1800, check=False)
+        said[run] = bootstrap.answered(done.stdout) or {"unread": done.stdout.decode(errors="replace")[-600:]}
+        said[f"{run} error"] = done.stderr.decode(errors="replace")[-600:]
+    installed = said["install"]
+    if not (isinstance(installed, dict) and installed.get("ok") and installed.get("release") == REFUSED):
+        failed.append(f"step 4's install of {REFUSED}: {said['install']} {said['install error']}")
+    if sh(container, f"test -e {ADDED_FILE} && echo there") != "there":
+        failed.append(f"step 4's install of {REFUSED} did not write {ADDED_FILE}, which its own install.py adds")
+    _runs_from(container, REFUSED, failed)
+    nothing = {"ok": True, "said": f"{REFUSED} runs, installed as its role has it: nothing changed."}
+    if said["again"] != {**nothing, "release": REFUSED, "changed": 0}:
+        failed.append(f"step 4 run again: {said['again']} {said['again error']}")
+    return said
+
+
 def verify(container: str) -> dict[str, object]:
     failed: list[str] = []
     accounts(container, failed)
@@ -893,6 +945,7 @@ def verify(container: str) -> dict[str, object]:
     said |= services(container, failed)
     said |= {"job": job(container, failed)}
     said |= updates(container, failed)
+    said |= {"installs": installs(container, failed)}
     journal = ""
     if failed:
         journal = sh(container, "journalctl --no-pager -o cat -u 'aw-*' | tail -40")

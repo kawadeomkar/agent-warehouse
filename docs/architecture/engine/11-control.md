@@ -405,7 +405,7 @@ makes a path, and removes only what its run made, where the controller refuses t
 answer is lost or another's, it keeps the key and says where, and how to revoke it
 (`tests/unit/test_control_controller.py`).
 
-**The control VM made: `bootstrap.py`** (card L18, its first part). `aw control --address <ip>/<prefix> --gateway <ip>`,
+**The control VM made: `bootstrap.py`** (cards L18 and L18b). `aw control --address <ip>/<prefix> --gateway <ip>`,
 at a computer whose fleet names no controller, makes the control VM (`names.CONTROL_VM` unless `--name`) on the current
 host's `proxmox_node`, a full clone of the base template (`proxmox_template_vmid`, refused before the `yes` unless it
 is a template), in no pool, so that no verb of the fleet's ever counts, changes or destroys it (`pve/outside.py`'s calls, [§16.5](5-pve.md#165-pve--the-typed-proxmox-client-and-the-one-table-of-privileges)). Its
@@ -438,10 +438,24 @@ ed25519 host key read through the agent (`/etc/ssh/ssh_host_ed25519_key.pub`) an
 `known_hosts` by its address, another key there
 refused. The administrator's credential - the password, the one-time code, the ticket and its CSRF value - is held in
 memory for the run alone: nothing written to the control VM's configuration, which cloud-init hands it, nor to the state
-folder holds it (`tests/unit/test_control_bootstrap.py`). The controller's install from its release's signed tag, and
-the hand-over (the store's passphrase and the tokens to the key holder, the tailnet, the first device and the second
-approver, the bootstrap key taken off), are the card's later parts; until then the run says so. `--retire` is card
-L25's.
+folder holds it (`tests/unit/test_control_bootstrap.py`). Then step 4 installs the release this program runs (its
+`release.json` and `release_signers`; a checkout, which has none, is refused before anything is asked) by the
+updater's own road: one `ssh` to `names.BOOTSTRAP` at the address, with no configuration read, the bootstrap key alone,
+the pinned host key, no master and nothing forwarded, runs as root (`sudo -n`) the distribution's `python3 -I -S` on a
+stub that writes the updater and `names.py` sent on its standard input into a folder of its own and runs the updater's
+`first` on the request sent with them. `first`, under the updater's lock, takes the computer's tag where `current` names
+none, the same or an older one, and otherwise the release `current` names (review 538: a newer release, which an update
+refuses, is installed here, its whole plan applied); refuses naming `control --update` while an update a crash cut
+short stands; checks a kept release again, or fetches the tag as an update does (`_fetched`: the signature against the
+computer's signers, then `_synced`'s walk, every file root's alone); runs the release's own role by its own
+`ansible-playbook` from its own `roles/` and `lib/`, so that the plan is made from the release installed and never from
+a checkout, with a play and configuration of its own; and only then makes `current` name it by one rename. The control
+VM's name and agents' bridge are placeholders until the hand-over gives them, the owner's interface is the one that
+holds the address, so that the firewall admits this SSH and the next, and `controller_listen` is none. A refusal or an
+answer lost is said as what was made stays, and a run again goes on: run again, `first` changes nothing
+(`tests/unit/test_control_updater.py`, `molecule/controller/`'s `installs`). The hand-over (the store's passphrase and
+the tokens to the key holder, the tailnet, the first device and the second approver, the bootstrap key taken off) is
+card L18c's; until then the run says so. `--retire` is card L25's.
 
 A job runs in a unit of its own: `lib/claude_vm/control/job/units.py` holds the job socket, which the service's account
 alone may open and which makes one instance of the job's template a connection, and the template, run as the job's

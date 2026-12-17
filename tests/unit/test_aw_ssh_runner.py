@@ -2128,10 +2128,16 @@ OWN_MASTERS = {
     " end, with no run of the engine's: no other job rides them (card L13, X4)",
     "lib/claude_vm/control/client/transport.py": "a controller's client reaches the bridge's account on the controller,"
     " never a machine, with its own fixed options, device key and pinned host key (card L21, N-13 section 1)",
+    "lib/claude_vm/control/bootstrap.py": "control's step 4 reaches the control VM's bootstrap account, never a"
+    " machine, once, with its own fixed options, the bootstrap key and the host key pinned by address (card L18b)",
 }
 # How many bare words each module of OWN_MASTERS holds, the program its reason names: a second is an ssh child the row
 # would let through unseen (review 470 L2).
-OWN_MASTERS_BARE = {"lib/claude_vm/control/job/main.py": 1, "lib/claude_vm/control/client/transport.py": 1}
+OWN_MASTERS_BARE = {
+    "lib/claude_vm/control/job/main.py": 1,
+    "lib/claude_vm/control/client/transport.py": 1,
+    "lib/claude_vm/control/bootstrap.py": 1,
+}
 
 
 def test_a_child_named_ssh_is_started_only_in_ssh() -> None:
