@@ -847,8 +847,8 @@ def control(run: Any, **values: object) -> int:
         again = Line(
             "control", {key: value for key, value in values.items() if value not in (None, False)}, host_flag=""
         )
-        filled = {"name": plan.name, "vmid": done.vmid, "address": plan.ip, "folder": folder, "installed": put}
-        filled["line"] = again
+        filled: dict[str, object] = {"name": plan.name, "vmid": done.vmid, "address": plan.ip, "folder": folder}
+        filled |= {"installed": put, "line": again}
         said.append(printer.said(HANDED, filled))
         return EXITS["done"]
 
