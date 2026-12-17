@@ -78,6 +78,7 @@ def test_every_row_is_well_formed(each: Row) -> None:
     assert each.values is None or (isinstance(each.values, ValueRule) and each.type == "str")
     assert each.form is None or (isinstance(each.form, ValueRule) and each.type == "str")
     assert each.least is None or (type(each.least) is int and each.type == "int")
+    assert each.most is None or (type(each.most) is int and each.type == "int")
     if callable(each.default):
         assert each.default in registry.COMPUTED
     else:
@@ -88,6 +89,8 @@ def test_every_row_is_well_formed(each: Row) -> None:
             assert each.form.allows(each.default), each.name
         if each.least is not None:
             assert each.default >= each.least, each.name
+        if each.most is not None:
+            assert each.default <= each.most, each.name
     if each.choices:
         assert each.type == "str", "choices are a string's"
 
@@ -313,6 +316,7 @@ PLACED = {
     "run_detached_limit": ("int", "global", "fleet", 120, ()),
     "machine_claims": ("str", "global", "fleet", "inform", ("inform", "refuse")),
     "agents_vm_cap": ("int", "global", "fleet", 5, ()),
+    "claude_signin_code_seconds": ("int", "global", "fleet", 120, ()),
     "proxmox_audit_scope": ("str", "host", "host", "node", ("node", "pool")),
     "proxmox_template_route": ("str", "host", "host", "ssh", ("ssh", "api")),
     "proxmox_template_file_storage": ("str", "host", "host", "", ()),
@@ -429,6 +433,11 @@ def test_five_rows_are_held_to_more_than_their_type_by_one_rule_each() -> None:
         "run_detached_limit": 0,
         "agents_vm_cap": 0,
         "github_projects_clone_jobs": 1,
+        "claude_signin_code_seconds": 1,
+    }
+    # And the most: how soon the sign-in card says to paste Claude's code, which Claude took at 119 s, not at 308 s.
+    assert {each.name: each.most for each in registry.rows() if each.most is not None} == {
+        "claude_signin_code_seconds": 300
     }
     assert registry.row("run_lock").choices == locks.POLICIES
 
@@ -490,11 +499,18 @@ def test_the_image_s_own_accounts_are_each_refused_where_the_computer_running_th
     [
         ("int", {"form": registry.GITHUB_USER}, "has a form, which only a string's value is held to"),
         ("str", {"least": 1}, "has a least value, which only an integer's is held to"),
+        ("str", {"most": 1}, "has a most value, which only an integer's is held to"),
+        ("int", {"least": 5, "most": 1}, "has a most value, which only an integer's is held to, at its least or above"),
     ],
 )
 def test_a_form_is_a_string_s_and_a_least_value_an_integer_s(type_: str, marks: dict, refused: str) -> None:
     with pytest.raises(ValueError, match=re.escape(refused)):
         Row("made_up", type_, (), "", "global", "fleet", "common", "A setting of no one's.", **marks)
+
+
+def test_a_row_s_default_is_within_its_most() -> None:
+    with pytest.raises(ValueError, match="made_up's default is past its most"):
+        Row("made_up", "int", (), 301, "global", "fleet", "common", "A setting of no one's.", most=300)
 
 
 def test_the_one_size_with_a_unit_is_the_disk_s_which_deploy_s_disk_stands_for() -> None:

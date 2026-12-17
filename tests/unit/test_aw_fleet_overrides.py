@@ -1251,6 +1251,9 @@ def test_a_proxy_s_user_and_password_still_reach_the_transport_as_a_secret_from_
         ("proxmox_pool", "1fleet", "proxmox_pool takes a pool's name"),
         ("proxmox_pool", "fleet/aw", "proxmox_pool takes a pool's name"),
         ("proxmox_pool", "aw fleet", "proxmox_pool takes a pool's name"),
+        # How soon to paste Claude's code: Claude took one at 119 s and refused one at 308 s (X9a).
+        ("claude_signin_code_seconds", "301", "claude_signin_code_seconds takes a whole number of at most 300"),
+        ("claude_signin_code_seconds", "0", "claude_signin_code_seconds takes a whole number of at least 1"),
     ],
 )
 def test_a_row_held_to_more_than_its_type_refuses_what_its_reader_could_not_use(home, name, text, said) -> None:

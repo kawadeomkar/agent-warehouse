@@ -620,13 +620,21 @@ def test_the_one_environment_escapes_every_value_and_refuses_an_undefined_one(tm
     for host, name in (("pve", "a/../b"), ("pve", "javascript:go()"), ("PVE", "alpha"), ("pve", None)):
         with pytest.raises(ValueError):
             env.from_string("{{ machine_path(host, name) }}").render(host=host, name=name)
+    assert env.from_string("{{ run_path('3f9a0c1e7b2d4a58') }}").render() == "/runs/3f9a0c1e7b2d4a58"
+    for job in ("3F9A0C1E7B2D4A58", "../3f9a0c1e7b2d4a5", "javascript:go()", None):
+        with pytest.raises(ValueError):
+            env.from_string("{{ run_path(job) }}").render(job=job)
+    assert env.from_string("{{ approval_path('" + "c" * 32 + "') }}").render() == "/approvals/" + "c" * 32
+    for approval in ("C" * 32, "../" + "c" * 29, None):
+        with pytest.raises(ValueError):
+            env.from_string("{{ approval_path(approval) }}").render(approval=approval)
     with pytest.raises(jinja2.UndefinedError):
         env.get_template("base.html").render()
 
 
 EXPRESSION = re.compile(r"\{\{|\{%")
 UNSAFE = re.compile(r"\|\s*safe\b|\bautoescape\s+false\b|\bMarkup\b")
-PATHED = re.compile(r"\{\{ *(?:machine_path|delete_path)\([\w., ]*\) *\}\}")
+PATHED = re.compile(r"\{\{ *(?:machine_path|delete_path|run_path|approval_path)\([\w., ]*\) *\}\}")
 URL_ATTRIBUTES = frozenset(
     {"href", "src", "action", "formaction", "srcset", "poster", "data", "cite", "background", "manifest", "ping"}
 )
@@ -659,7 +667,7 @@ class _Scan(HTMLParser):
 def scanned(text: str) -> list[str]:
     """Where a template puts a value that escaping for HTML does not hold: |safe or autoescape off anywhere, or a
     value inside a script, a style, a style or event attribute, or an attribute that is a URL, but a path of the page's
-    own that machine_path makes whole."""
+    own that machine_path, delete_path, run_path or approval_path makes whole."""
     scan = _Scan()
     scan.feed(text)
     scan.close()
@@ -676,6 +684,9 @@ def test_no_template_marks_a_value_safe_or_puts_one_in_a_script_style_or_url_pos
         "enrol.html",
         "fleet.html",
         "machine.html",
+        "new.html",
+        "run.html",
+        "runs.html",
         "setup.html",
         "signin.html",
         "unlock.html",
@@ -699,6 +710,11 @@ def test_no_template_marks_a_value_safe_or_puts_one_in_a_script_style_or_url_pos
         '<a href="/vm/{{ said }}">a</a>': ["<a href>"],
         '<a href="{{ machine_path(m.host, m.name) }}?go={{ said }}">a</a>': ["<a href>"],
         '<a href="{{ machine_path(m.host, m.name)|lower }}">a</a>': ["<a href>"],
+        '<a href="{{ run_path(run.id) }}">a</a>': [],
+        '<a href="/runs/{{ run.id }}">a</a>': ["<a href>"],
+        '<a href="{{ run_path(run.id) }}/signins?x={{ said }}">a</a>': ["<a href>"],
+        '<a href="{{ approval_path(form.approval) }}">a</a>': [],
+        '<a href="/approvals/{{ form.approval }}">a</a>': ["<a href>"],
         '<a href="{{ other_path(said) }}">a</a>': ["<a href>"],
         '<a href="{{ delete_path(machine.name, machine.host) }}">a</a>': [],
         '<a href="{{ delete_path(machine.name, machine.host) }},{{ said }}">a</a>': ["<a href>"],

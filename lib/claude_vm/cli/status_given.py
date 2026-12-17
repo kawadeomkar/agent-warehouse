@@ -13,7 +13,7 @@ from collections.abc import Callable, Mapping
 from typing import Any, Final
 
 from claude_vm.cli import status_inputs
-from claude_vm.fleet import hosts, overrides, paths, sealed
+from claude_vm.fleet import hosts, overrides, paths
 from claude_vm.hosts import model
 from claude_vm.schema.printer import said
 from claude_vm.schema.words import Line
@@ -51,6 +51,8 @@ def settings(fleet: paths.Home, host: str, *, environ: Mapping[str, str], key: S
     """host's settings as a read job's arguments carry them, LISTED's the listed machines': status_inputs.load's dict
     (hostless's) as data, no secret and no function in it, desired worked out here for each VM of the host's pool and
     each with settings of its own; a name it could not list, or whose digest cannot be worked out, is left out."""
+    from claude_vm.pve import outside
+
     opts = status_inputs.Opts(emit=True, json=True)
     if host == status_inputs.LISTED:
         config = status_inputs.hostless(fleet, opts, environ=environ)
@@ -88,7 +90,7 @@ def settings(fleet: paths.Home, host: str, *, environ: Mapping[str, str], key: S
             "anchor": reached.anchor,
             "fingerprint": fields.fingerprint if reached.anchor is not None else "",
             "ca_file": value["tls_ca_file"] or None,
-            "token_id": f"{fields.token_user}!{fields.token_id}",
+            "token_id": f"{fields.token_user}!{outside.AUDIT}",
             "proxy": proxy.choose(str(value["network_proxy"]), environ, url),
         },
         base={name: value[name] for name in BASE},
@@ -110,15 +112,6 @@ def _members(client: Any, pool: str) -> set[str]:
     except (ProxmoxError, TransportError, OSError, ValueError):
         return set()
     return {member.name for member in listed.members if member.type == "qemu" and member.name}
-
-
-def token(fleet: paths.Home, host: str, key: Secret) -> Secret:
-    """host's token's secret from the vault key opens: what the key holder keeps as the host's audit token."""
-    found = status_inputs._secrets(sealed.read(fleet, key) or {})
-    secret = found.get(("token", host))
-    if secret is None:
-        raise Refused(f"the vault holds no token for {host}")
-    return secret
 
 
 def readers(config: dict[str, Any], home: str) -> None:

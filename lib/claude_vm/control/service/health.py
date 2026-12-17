@@ -23,6 +23,8 @@ from claude_vm.control.service import api, jobs
 from claude_vm.control.service.attention import newest_read
 
 if TYPE_CHECKING:
+    import asyncio
+
     from claude_vm.control.service.schedule import Scheduler, Sealed
     from claude_vm.control.service.store import Store
 
@@ -36,6 +38,7 @@ TABLE_MOST: Final = 1 << 20
 REPORT: Final = b'{"request": "report"}\n'
 REPORT_MOST: Final = 1 << 16
 ASKED: Final = 30.0
+REPORT_FOR: Final = 15.0
 _IN_OPEN: Final = f"({', '.join('?' * len(jobs.OPEN))})"
 
 Backup = Callable[[], Awaitable[Mapping[str, object] | None]]
@@ -98,11 +101,36 @@ def _free(folder: str | Path) -> int | None:
     return said.f_bavail * said.f_frsize
 
 
+class Cached:
+    """report's answer, or None where it failed, kept for seconds by clock: the calls meanwhile answered from it, and
+    one asked at a time, so that no number of health calls starts root's updater more than once in seconds
+    (reviews 465 and 467)."""
+
+    def __init__(self, report: Report, seconds: float, clock: Callable[[], float]) -> None:
+        self.report = report
+        self.seconds = seconds
+        self.clock = clock
+        self._said: Mapping[str, object] | None = None
+        self._at: float | None = None
+        self._lock: asyncio.Lock | None = None
+
+    async def __call__(self) -> Mapping[str, object] | None:
+        import asyncio
+
+        if self._lock is None:
+            self._lock = asyncio.Lock()
+        async with self._lock:
+            if self._at is None or self.clock() - self._at >= self.seconds:
+                self._said = await _part(self.report)
+                self._at = self.clock()
+            return self._said
+
+
 class Health:
     """The record of the service whose store, scheduler and release are given; sealed is the seal's state, backup the
     last backup's record ({"at", "check"}, or None); the machine slot's key is slot's record, the free disk folder's,
-    the addresses sshd's port's in tables, a restart pending is reboot's existence, and report the updater's; uptime
-    is a monotonic clock read once at the start."""
+    the addresses sshd's port's in tables, a restart pending is reboot's existence, and report the updater's, asked
+    once in report_for seconds by clock (Cached); uptime is a monotonic clock read once at the start."""
 
     def __init__(
         self,
@@ -118,6 +146,8 @@ class Health:
         report: Report = reported,
         slot: str | Path = names.SLOT_KEY,
         uptime: Callable[[], float] = time.monotonic,
+        report_for: float = REPORT_FOR,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.store = store
         self.scheduler = scheduler
@@ -127,7 +157,7 @@ class Health:
         self.folder = folder
         self.tables = tuple(tables)
         self.reboot = Path(reboot)
-        self.report = report
+        self.report = Cached(report, report_for, clock)
         self.slot = slot
         self.uptime = uptime
         self.started = uptime()

@@ -112,7 +112,7 @@ def drop_in(credential: str) -> str:
 
 def asked(method: str, params: Mapping[str, str], path: str | Path = names.KEYS_SOCKET) -> object:
     """The key holder's result for method with params, asked on its socket at path as root; Refused with the code of an
-    error it answers."""
+    error it answers and the facts it names."""
     request = json.dumps({"jsonrpc": JSONRPC, "id": 1, "method": method, "params": dict(params)}) + "\n"
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
         connection.settimeout(WAIT)
@@ -121,7 +121,9 @@ def asked(method: str, params: Mapping[str, str], path: str | Path = names.KEYS_
         with connection.makefile("rb") as reader:
             answer = json.loads(reader.readline(LINE_MOST + 1))
     if "error" in answer:
-        raise Refused(str(answer["error"]["data"]["code"]))
+        data = answer["error"]["data"]
+        facts = {key: value for key, value in data.items() if key != "code" and isinstance(value, str)}
+        raise Refused(str(data["code"]), **facts)
     return answer["result"]
 
 

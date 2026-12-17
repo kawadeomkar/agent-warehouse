@@ -166,7 +166,17 @@ DEFAULT = {
         {"storage": "local", "type": "dir", "content": "iso,vztmpl,backup"},
     ],
     "bridges": ["vmbr0"],
-    "roles": {"PVEAuditor": ["VM.Audit", "Datastore.Audit", "SDN.Audit", "Sys.Audit"]},
+    "roles": {
+        "PVEAuditor": [
+            "Datastore.Audit",
+            "Mapping.Audit",
+            "Pool.Audit",
+            "SDN.Audit",
+            "Sys.Audit",
+            "VM.Audit",
+            "VM.GuestAgent.Audit",
+        ]
+    },
     "users": {"root@pam": {}},
     "acls": [],
     "tokens": {},

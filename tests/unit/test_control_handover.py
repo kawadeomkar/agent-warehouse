@@ -1,0 +1,437 @@
+"""The hand-over's steps as root on the control VM (lib/claude_vm/control/handover.py, card L18c; §16.11), in this
+process against the key holder served as root's peer: the store made or opened by its passphrase, its two keys made
+once, its tokens put, the machine slot made only where asked and none is; the tailnet joined with the key on
+tailscale's standard input alone, as a tagged node or logged out again, Serve set once; the program's one line."""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import io
+import json
+import subprocess
+import sys
+import tempfile
+import types
+from collections.abc import Mapping
+from pathlib import Path
+
+import pytest
+
+from claude_vm.control import handover, names
+from claude_vm.control.keys import slots, store
+from claude_vm.control.keys.service import Holder, Peer
+from claude_vm.control.names import Role
+from claude_vm.control.service.api import Refused
+from claude_vm.fleet import sealed
+from claude_vm.secret import Secret
+
+ROOT = Peer(0, Role.ROOT)
+PASSPHRASE = "made up passphrase l18c"
+OTHER = "another made up passphrase"
+HOST_UUID = "01234567-89ab-cdef-0123-456789abcdef"
+AUDIT = "fedcba98-7654-3210-fedc-ba9876543210"
+SECRETS = {"token@lab": HOST_UUID, "audit_token@lab": AUDIT}
+KEY = "tskey-auth-unitTestsOnlyNotAKey-000000000000"
+NAME = "aw-control.tailnet-unit.ts.net"
+JOINED = {
+    "BackendState": "Running",
+    "Self": {"DNSName": f"{NAME}.", "ID": "nUnitTestNode1CNTRL", "TailscaleIPs": ["100.64.0.9"], "Tags": ["tag:aw"]},
+}
+
+
+@pytest.fixture(autouse=True)
+def quick(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Each slot wrapped by a stand-in for age's passphrase, whose scrypt takes seconds, as test_control_keys.py's."""
+
+    def wrapped(identity: object, secret: Secret) -> str:
+        return json.dumps([str(identity), hashlib.sha256(secret.reveal().encode()).hexdigest()])
+
+    def unwrapped(wrapped: str, secret: Secret) -> object:
+        identity, digest = json.loads(wrapped)
+        if digest != hashlib.sha256(secret.reveal().encode()).hexdigest():
+            return None
+        return sealed.age().x25519.Identity.from_str(identity)
+
+    monkeypatch.setattr(store, "_wrapped", wrapped)
+    monkeypatch.setattr(store, "_unwrapped", unwrapped)
+
+
+def _asking(holder: Holder, loop: asyncio.AbstractEventLoop):
+    """slots.asked's stand-in: one request to holder as root's peer, answered on loop, a refusal raised as asked
+    raises it."""
+    calls: list[str] = []
+
+    def ask(method: str, params: Mapping[str, str]) -> object:
+        calls.append(method)
+        line = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": dict(params)}).encode()
+        reply = json.loads(asyncio.run_coroutine_threadsafe(holder.answer(line, ROOT), loop).result(10))
+        if "error" in reply:
+            data = reply["error"]["data"]
+            raise Refused(str(data["code"]), **{key: value for key, value in data.items() if key != "code"})
+        return reply["result"]
+
+    return ask, calls
+
+
+async def _stored(holder: Holder, request: dict, tmp_path: Path, made: list[str] | None = None):
+    ask, calls = _asking(holder, asyncio.get_running_loop())
+
+    def make() -> str:
+        assert made is not None, "the machine slot was made where it was not asked"
+        made.append("machine")
+        ask("slot.add", {"slot": "machine", "secret": "a made up machine secret"})
+        (tmp_path / "slot-key").write_text("tpm2\n")
+        return "tpm2"
+
+    answer = await asyncio.to_thread(handover.stored, request, ask, make, str(tmp_path / "slot-key"))
+    return answer, calls
+
+
+def _request(passphrase: str = PASSPHRASE, machine: bool = False, secrets: Mapping[str, str] = SECRETS) -> dict:
+    return {"passphrase": passphrase, "machine": machine, "secrets": dict(secrets)}
+
+
+@pytest.mark.anyio
+async def test_the_store_is_made_its_keys_made_there_its_tokens_put_and_a_run_again_changes_only_their_versions(
+    tmp_path: Path,
+) -> None:
+    holder = Holder({}, tmp_path / "keys")
+    answer, calls = await _stored(holder, _request(), tmp_path)
+    assert answer["ok"] is True and answer["made"] is True and answer["slot"] is None
+    assert calls == ["status", "slot.add", "keys.make", "secret.put", "secret.put"]
+    held = holder.store
+    assert held is not None and set(held.kept) == {store.FLEET_KEY, store.PROBE_KEY, *SECRETS}
+    public = answer["public"]
+    assert set(public) == {store.FLEET_KEY, store.PROBE_KEY} and all(
+        line.startswith("ssh-ed25519 ") for line in public.values()
+    )
+    assert held.get("token@lab")[0].reveal() == HOST_UUID
+    again, calls = await _stored(holder, _request(), tmp_path)
+    assert calls == ["status", "unlock", "keys.make", "secret.put", "secret.put"]
+    assert (again["made"], again["public"]) == (False, public)
+    assert held.names() == {store.FLEET_KEY: 1, store.PROBE_KEY: 1, "audit_token@lab": 2, "token@lab": 2}
+    # The key holder restarted: its store sealed, opened again by the passphrase, its keys never made again.
+    restarted = Holder({}, tmp_path / "keys")
+    assert restarted.store is not None and restarted.store.sealed
+    opened, calls = await _stored(restarted, _request(secrets={}), tmp_path)
+    assert calls == ["status", "unlock", "keys.make"] and opened["public"] == public
+
+
+@pytest.mark.anyio
+async def test_a_passphrase_that_does_not_open_the_store_is_refused_and_nothing_is_put(tmp_path: Path) -> None:
+    holder = Holder({}, tmp_path / "keys")
+    await _stored(holder, _request(), tmp_path)
+    with pytest.raises(handover.Unhanded) as refused:
+        await _stored(holder, _request(OTHER), tmp_path)
+    assert str(refused.value) == handover.UNOPENED
+    assert holder.store is not None and holder.store.names()["token@lab"] == 1
+
+
+@pytest.mark.anyio
+async def test_the_machine_slot_is_made_only_where_it_is_asked_and_none_is(tmp_path: Path) -> None:
+    holder, made = Holder({}, tmp_path / "keys"), []
+    answer, _ = await _stored(holder, _request(machine=True), tmp_path, made)
+    assert made == ["machine"] and answer["slot"] == "tpm2"
+    assert holder.store is not None and set(holder.store.slots) == {"passphrase", "machine"}
+    again, _ = await _stored(holder, _request(machine=True), tmp_path, made)
+    assert made == ["machine"] and again["slot"] == "tpm2"
+    unasked = Holder({}, tmp_path / "unasked")
+    answer, _ = await _stored(unasked, _request(), tmp_path / "none")
+    assert answer["slot"] is None
+
+
+@pytest.mark.parametrize(
+    "request_",
+    [
+        {**_request(), "more": 1},
+        {**_request(), "passphrase": ""},
+        {**_request(), "passphrase": "two\nlines"},
+        {**_request(), "machine": "yes"},
+        {**_request(), "secrets": {"token@lab": 1}},
+    ],
+)
+def test_a_store_request_out_of_its_form_is_refused_before_anything_is_asked(request_: dict) -> None:
+    def ask(method: str, params: Mapping[str, str]) -> object:
+        raise AssertionError(f"{method} was asked")
+
+    with pytest.raises(handover.Unhanded, match="not of its form"):
+        handover.stored(request_, ask)
+
+
+class Tailscale:
+    """tailscale's stand-in: each call's words and input kept, its status (each of coming in turn first, one a read),
+    Serve's, and what up (after_up, else joined) and logout change."""
+
+    def __init__(
+        self,
+        status: dict | None = None,
+        served: bool = False,
+        tags: bool = True,
+        coming: tuple[dict, ...] = (),
+        after_up: tuple[dict, ...] = (),
+    ) -> None:
+        self.status = status or {"BackendState": "NeedsLogin"}
+        self.served, self.tags, self.coming, self.after_up = served, tags, list(coming), after_up
+        self.calls: list[tuple[list[str], bytes]] = []
+
+    def __call__(self, words: list[str], **given: object) -> subprocess.CompletedProcess[bytes]:
+        self.calls.append((words, given["input"]))
+        out, verb = b"", words[1:3]
+        if verb == ["status", "--json"]:
+            self.status = self.coming.pop(0) if self.coming else self.status
+            out = json.dumps(self.status).encode()
+        elif verb[0] == "up" and self.after_up:
+            self.coming = json.loads(json.dumps(list(self.after_up)))
+        elif verb[0] == "up":
+            joined = json.loads(json.dumps(JOINED))
+            if not self.tags:
+                joined["Self"]["Tags"] = None
+            self.status = joined
+        elif verb[0] == "logout":
+            self.status = {"BackendState": "NeedsLogin"}
+        elif verb == ["serve", "status"]:
+            out = json.dumps({"Web": {f"{NAME}:443": {}}} if self.served else {}).encode()
+        elif verb == ["serve", "--bg"]:
+            self.served = True
+        return subprocess.CompletedProcess(words, 0, out, b"")
+
+
+def _tailnet(key: str | None = None, https: bool = True) -> dict:
+    return {"key": key, "hostname": "aw-control", "https": https}
+
+
+def test_the_tailnet_is_joined_with_the_key_on_standard_input_alone_and_serve_is_set_once() -> None:
+    tailscale = Tailscale()
+    asked = handover.joined(_tailnet(), run=tailscale)
+    assert asked["joined"] is False and [words[1] for words, _ in tailscale.calls] == ["status"]
+    answer = handover.joined(_tailnet(KEY), run=tailscale)
+    ups = [(words, given) for words, given in tailscale.calls if words[1] == "up"]
+    assert ups == [(["tailscale", "up", "--auth-key=file:/dev/stdin", "--hostname=aw-control"], KEY.encode())]
+    assert all(KEY not in " ".join(words) for words, _ in tailscale.calls)
+    serves = [words for words, _ in tailscale.calls if words[1:3] == ["serve", "--bg"]]
+    assert serves == [["tailscale", "serve", "--bg", "--https=443", f"unix:{names.PAGE_SOCKET}"]]
+    assert {key: answer[key] for key in ("joined", "served", "name", "node", "addresses")} == {
+        "joined": True,
+        "served": True,
+        "name": NAME,
+        "node": "nUnitTestNode1CNTRL",
+        "addresses": ["100.64.0.9"],
+    }
+    tailscale.calls.clear()
+    again = handover.joined(_tailnet(KEY), run=tailscale)
+    assert again["served"] is True and [words[1:3] for words, _ in tailscale.calls] == [
+        ["status", "--json"],
+        ["serve", "status"],
+    ]
+
+
+def test_an_untagged_join_is_logged_out_again_and_refused() -> None:
+    tailscale = Tailscale(tags=False)
+    with pytest.raises(handover.Unhanded) as refused:
+        handover.joined(_tailnet(KEY), run=tailscale)
+    assert str(refused.value) == handover.UNTAGGED
+    assert [words[1] for words, _ in tailscale.calls][-1] == "logout" and tailscale.status["BackendState"] != "Running"
+
+
+def test_a_serve_that_does_not_take_and_a_key_out_of_its_form_are_refused() -> None:
+    tailscale = Tailscale(status=JOINED)
+
+    def unserved(words: list[str], **given: object) -> subprocess.CompletedProcess[bytes]:
+        done = tailscale(words, **given)
+        tailscale.served = False
+        return done
+
+    with pytest.raises(handover.Unhanded, match="Serve did not take"):
+        handover.joined(_tailnet(), run=unserved)
+    with pytest.raises(handover.Unhanded, match="no Tailscale auth key"):
+        handover.joined(_tailnet("tskey-api-notAKeyOfAnyKindAtAll0000"), run=Tailscale())
+    no_https = handover.joined(_tailnet(https=False), run=Tailscale(status=JOINED))
+    assert no_https["served"] is False
+
+
+def test_the_program_answers_one_line_and_refuses_another_step(monkeypatch, capsys) -> None:
+    monkeypatch.setattr(handover, "joined", lambda request: {"ok": True, "said": "joined"})
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(json.dumps(_tailnet()).encode())))
+    assert handover.main(["tailnet"]) == 0
+    assert json.loads(capsys.readouterr().out) == {"ok": True, "said": "joined"}
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(b"{}")))
+    assert handover.main(["first"]) == 1
+    assert json.loads(capsys.readouterr().out)["ok"] is False
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(b"not json")))
+    assert handover.main(["store"]) == 1
+    assert json.loads(capsys.readouterr().out)["said"] == "The request is no JSON: nothing was done."
+
+
+@pytest.fixture
+def settles(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A clock of the test's own that each pause moves on: the settle counted in reads, never in wall-clock time."""
+    clock = [0.0]
+
+    def sleep(seconds: float) -> None:
+        clock[0] += seconds
+
+    monkeypatch.setattr(handover, "time", types.SimpleNamespace(monotonic=lambda: clock[0], sleep=sleep))
+
+
+def _state(state: str, node_key: bool = True) -> dict:
+    return {"BackendState": state, "HaveNodeKey": node_key}
+
+
+def _held(state: str, way: str) -> str:
+    return handover.HELD.format(state=state, way=way)
+
+
+@pytest.mark.parametrize(
+    ("coming", "said"),
+    [
+        ((_state("Stopped"),), _held("Stopped", handover.HELD_WAYS["Stopped"])),
+        ((_state("NeedsMachineAuth"),), _held("NeedsMachineAuth", handover.HELD_WAYS["NeedsMachineAuth"])),
+        ((_state("Starting"), _state("NeedsLogin")), _held("NeedsLogin", handover.HELD_WAYS["NeedsLogin"])),
+        ((_state("Starting", False),), _held("Starting", handover.UNHELD_WAY)),
+        ((_state("NoState", False),), _held("NoState", handover.HELD_WAYS["NoState"])),
+        (({"HaveNodeKey": False},), handover.STATELESS),
+    ],
+    ids=["stopped", "awaiting-approval", "login-expired", "never-settled", "settled-nostate", "no-state"],
+)
+def test_a_node_with_a_login_or_unsettled_is_refused_by_its_state_and_given_no_key(settles, coming, said) -> None:
+    """tailscale#19501: a key is given only from a settled NeedsLogin with no node key (reviews 574's H1, 580's L2)."""
+    tailscale = Tailscale(coming=coming)
+    with pytest.raises(handover.Unhanded) as refused:
+        handover.joined(_tailnet(KEY), run=tailscale)
+    assert str(refused.value) == said
+    assert [words[1] for words, _ in tailscale.calls] == ["status"] * len(tailscale.calls)
+    assert all(not given for _, given in tailscale.calls)
+
+
+def test_a_state_that_settles_is_read_until_it_does_and_a_node_running_or_with_no_login_is_taken(settles) -> None:
+    """NoState or Starting read again until Running takes no key (review 580's P2); until NeedsLogin with no node key,
+    asks for one; never past SETTLE_MOST / PAUSE + 1 reads."""
+    for coming in ((_state("Starting"), _state("Starting")), (_state("NoState", False),)):
+        running = Tailscale(coming=(*coming, {**JOINED, "HaveNodeKey": True}))
+        assert handover.joined(_tailnet(KEY), run=running)["joined"] is True
+        verbs = [words[1] for words, _ in running.calls]
+        assert verbs.count("status") == len(coming) + 1 and "up" not in verbs
+    asked = Tailscale(coming=(_state("NoState", False), _state("NeedsLogin", False)))
+    assert handover.joined(_tailnet(), run=asked)["joined"] is False
+    assert [words[1] for words, _ in asked.calls] == ["status", "status"]
+    unsettled = Tailscale(coming=(_state("Starting", False),))
+    with pytest.raises(handover.Unhanded):
+        handover.joined(_tailnet(), run=unsettled)
+    assert len(unsettled.calls) == handover.SETTLE_MOST / handover.PAUSE + 1
+
+
+@pytest.mark.parametrize(
+    ("after", "said"),
+    [
+        ((_state("Starting", False), _state("Starting", False), JOINED), None),
+        (
+            (_state("NeedsMachineAuth"),),
+            handover.GIVEN.format(state="NeedsMachineAuth", way=handover.HELD_WAYS["NeedsMachineAuth"]),
+        ),
+        ((_state("NeedsLogin", False),), handover.GIVEN.format(state="NeedsLogin", way=handover.UNTAKEN_WAY)),
+    ],
+    ids=["settles-to-running", "awaiting-approval", "key-not-taken"],
+)
+def test_after_up_the_state_is_settled_again_and_one_not_running_is_said_with_the_key_given(settles, after, said):
+    """Review 580's P3c and its L1: the key given once, its state settled after up, and what is not running said."""
+    tailscale = Tailscale(after_up=after)
+    if said is None:
+        assert handover.joined(_tailnet(KEY), run=tailscale)["joined"] is True
+    else:
+        with pytest.raises(handover.Unhanded) as refused:
+            handover.joined(_tailnet(KEY), run=tailscale)
+        assert str(refused.value) == said
+    verbs = [words[1] for words, _ in tailscale.calls]
+    assert verbs.count("up") == 1 and verbs[verbs.index("up") + 1 :].count("status") >= len(after)
+
+
+def _found(**self_: object) -> dict:
+    return {**JOINED, "Self": {**JOINED["Self"], **self_}}
+
+
+@pytest.mark.parametrize(
+    ("tailscale", "request_", "said"),
+    [
+        (Tailscale(status=_found(ID="n/1")), _tailnet(), "names no node"),
+        (Tailscale(status=_found(TailscaleIPs="100.64.0.9")), _tailnet(), "names no address"),
+        (Tailscale(), {**_tailnet(KEY), "hostname": "aw control"}, "not of its form"),
+    ],
+    ids=["node-id", "addresses", "hostname"],
+)
+def test_an_answer_or_a_request_out_of_its_form_is_refused(tailscale, request_, said) -> None:
+    with pytest.raises(handover.Unhanded, match=said):
+        handover.joined(request_, run=tailscale)
+    assert "up" not in [words[1] for words, _ in tailscale.calls]
+
+
+def test_serve_is_set_where_only_another_name_s_page_is_served() -> None:
+    tailscale = Tailscale(status=JOINED)
+
+    def another(words: list[str], **given: object) -> subprocess.CompletedProcess[bytes]:
+        done = tailscale(words, **given)
+        if words[1:3] == ["serve", "status"] and not tailscale.served:
+            return subprocess.CompletedProcess(words, 0, json.dumps({"Web": {"another.ts.net:443": {}}}).encode(), b"")
+        return done
+
+    assert handover.joined(_tailnet(), run=another)["served"] is True
+    assert ["serve", "--bg"] in [words[1:3] for words, _ in tailscale.calls]
+
+
+def test_a_request_past_its_bound_is_refused_unread(monkeypatch, capsys) -> None:
+    monkeypatch.setattr(handover, "joined", lambda request: {"ok": True, "said": "joined"})
+    padded = json.dumps(_tailnet()).encode().ljust(handover.REQUEST_MOST + 1)
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(padded)))
+    assert handover.main(["tailnet"]) == 1
+    assert json.loads(capsys.readouterr().out)["ok"] is False
+
+
+class Agent:
+    """The key holder's ssh-agent's stand-in: each key it is given."""
+
+    def __init__(self) -> None:
+        self.given: list[str | None] = []
+
+    def load(self, key: Secret | None) -> None:
+        self.given.append(None if key is None else key.reveal())
+
+
+@pytest.mark.anyio
+async def test_the_fleet_key_made_is_loaded_into_the_agent(tmp_path: Path) -> None:
+    agent = Agent()
+    holder = Holder({}, tmp_path / "keys", agent=agent)
+    await _stored(holder, _request(), tmp_path)
+    assert holder.store is not None and agent.given[-1] == holder.store.get(store.FLEET_KEY)[0].reveal()
+
+
+@pytest.mark.anyio
+async def test_a_wrong_passphrase_s_backoff_is_said_with_its_seconds_through_the_key_holder_s_socket(
+    tmp_path: Path,
+) -> None:
+    """slots.asked keeps the facts of the error the key holder answers (review 574's L1)."""
+    await _stored(Holder({}, tmp_path / "keys"), _request(), tmp_path)
+    holder = Holder({}, tmp_path / "keys", clock=lambda: 1000.0)
+
+    async def served(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        writer.write((await holder.answer(await reader.readline(), ROOT)).rstrip(b"\n") + b"\n")
+        await writer.drain()
+        writer.close()
+
+    with tempfile.TemporaryDirectory(prefix="l18c-", dir="/tmp") as folder:
+        path = f"{folder}/keys.sock"
+        server = await asyncio.start_unix_server(served, path)
+        try:
+
+            def ask(method: str, params: Mapping[str, str]) -> object:
+                return slots.asked(method, params, path)
+
+            said = []
+            for _ in range(2):
+                try:
+                    await asyncio.to_thread(handover.stored, _request(OTHER), ask, lambda: "", str(tmp_path / "slot"))
+                except handover.Unhanded as refused:
+                    said.append(str(refused))
+        finally:
+            server.close()
+            await server.wait_closed()
+    assert said == [handover.UNOPENED, handover.WAITS.format(seconds="1")]

@@ -1,17 +1,21 @@
 """The administrator's calls on the control VM, which the fleet's pool never holds (card L18; §16.5): a clone
 into no pool with notes of its own, its configuration written and its disk grown with the digest they were read at, its
-start, and one file read through its guest agent. Each is sent once, by the client's own sending (Exists, Locked and
-DigestMismatch told as every write's are), and decides nothing; privileges.CONTROL_CALLS holds the rows."""
+start, one file read through its guest agent, and the status reads' read-only token (card L18c). Each is sent once, by
+the client's own sending (Exists, Locked and DigestMismatch told as every write's are), and decides nothing;
+privileges.CONTROL_CALLS holds the rows."""
 
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Final
+from typing import TYPE_CHECKING, Final
 
 from . import answers
 from .access import Administrator
 from .answers import Malformed, Task
 from .client import DISK, NO_AGENT, REFUSED_STATUS, SIZE, VM_NAME, NoAgent, NotRunning, Refused, _node, _stopped, _vmid
+
+if TYPE_CHECKING:
+    from ..secret import Secret
 
 QEMU: Final = "nodes/{node}/qemu/{vmid}"
 FILE_MOST: Final = 16384
@@ -19,6 +23,9 @@ NOTES: Final = (
     "agent-warehouse's control VM, made by its bootstrap outside the fleet's pool: never one of its machines."
 )
 MARK: Final = "mark="
+AUDIT: Final = "audit"
+AUDITOR: Final = "PVEAuditor"
+AUDIT_NOTE: Final = "agent-warehouse: the control VM's status reads, read-only (control)"
 
 
 def notes(mark: str) -> str:
@@ -90,3 +97,22 @@ def read_file(admin: Administrator, node: str, vmid: int, path: str, deadline: f
     if not isinstance(content, str) or len(content) > FILE_MOST or (isinstance(said, dict) and said.get("truncated")):
         raise Malformed(f"Proxmox answered GET {asked} with no whole file")
     return content
+
+
+class Taken(Exception):
+    """The token the fleet runs on is named AUDIT: never deleted."""
+
+
+def audit_token(admin: Administrator, user: str, fleet: str) -> Secret:
+    """user's token AUDIT made with privilege separation, where user holds it deleted first with every grant naming it,
+    so that no secret a run stopped before keeping is left good and no setting or grant of another's is kept; granted
+    AUDITOR on /, which separation narrows to user's own: the secret. Taken, before any call, where fleet, the name of
+    the token the fleet runs on, is AUDIT."""
+    if fleet == AUDIT:
+        raise Taken(f"{user}!{AUDIT} is the token the fleet runs on")
+    held = {token.id for each in admin.users() if each.userid == user for token in each.tokens}
+    if f"{user}!{AUDIT}" in held:
+        admin.token_delete(user, AUDIT)
+    token = admin.token_make(user, AUDIT, AUDIT_NOTE, True)
+    admin.acl_set("/", AUDITOR, token.id)
+    return token.secret

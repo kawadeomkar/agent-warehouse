@@ -103,7 +103,7 @@ TABLE = {
     ],
     "bridge": ["input.put", "secret.put", "unlock"],
     "job": ["grant.redeem"],
-    "root": ["rekey", "slot.add", "slot.remove"],
+    "root": ["keys.make", "rekey", "secret.put", "slot.add", "slot.remove", "status", "unlock"],
     "on a grant": ["input.take", "secret.get", "secret.put", "sign.jwt", "store.export"],
 }
 DEVICE_TABLE = {"computer": ["input.put", "secret.put", "unlock"], "agent": ["input.put"], "editor": []}
@@ -695,6 +695,29 @@ async def test_root_adds_and_removes_slots_and_a_rekey_keeps_every_secret(tmp_pa
     assert await _ok(holder, SERVICE, "unlock", slot="passphrase", secret=OTHER_PASSPHRASE) == {"sealed": False}
     assert holder.store is not None and holder.store.get("token@lab")[1] == 1
     assert holder.store.get("token@lab")[0].reveal() == HOST_UUID
+
+
+@pytest.mark.anyio
+async def test_root_s_keys_make_makes_the_fleet_key_and_the_probe_key_once_and_only_while_unsealed(
+    tmp_path: Path, quick: None
+) -> None:
+    """The hand-over's (card L18c): both keys made in the key holder alone, once, their secrets never said."""
+    folder = tmp_path / "keys"
+    holder = Holder({}, folder)
+    assert _code(await _call(holder, ROOT, "keys.make")) == "store.none"
+    await _ok(holder, ROOT, "slot.add", slot="passphrase", secret=PASSPHRASE)
+    assert _code(await _call(Holder({}, folder), ROOT, "keys.make")) == "store.sealed"
+    unmade = store.Store.load(folder)
+    assert unmade is not None and unmade.names() == {}
+    first = await _ok(holder, ROOT, "keys.make")
+    assert first["made"] == [store.FLEET_KEY, store.PROBE_KEY]
+    public = first["public"]
+    assert isinstance(public, dict) and all(line.startswith("ssh-ed25519 ") for line in public.values())
+    assert store.ARMOR not in json.dumps(first)
+    assert await _ok(holder, ROOT, "keys.make") == {"made": [], "public": public}
+    assert holder.store is not None and holder.store.names() == {store.FLEET_KEY: 1, store.PROBE_KEY: 1}
+    assert _code(await _call(Holder({}, folder), ROOT, "keys.make")) == "store.sealed"
+    assert _code(await _call(holder, SERVICE, "keys.make")) == "method.not_admitted"
 
 
 OPEN = {"job_id": "job-1", "kind": names.READ_STATUS, "target": "lab", "unit": UNIT_A}

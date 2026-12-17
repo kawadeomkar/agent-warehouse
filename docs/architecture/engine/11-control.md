@@ -531,9 +531,35 @@ VM's name and agents' bridge are placeholders until the hand-over gives them, th
 holds the address, so that the firewall admits this SSH and the next, and `controller_listen` is none. A refusal is said
 as what was made stays; a busy updater and an answer lost, as what a run again goes on from: run again, `first` changes
 nothing
-(`tests/unit/test_control_updater.py`, `molecule/controller/`'s `installs`). The hand-over (the store's passphrase and
-the tokens to the key holder, the tailnet, the first device and the second approver, the bootstrap key taken off) is
-card L18c's; until then the run says so. `--retire` is card L25's.
+(`tests/unit/test_control_updater.py`, `molecule/controller/`'s `installs`).
+
+The hand-over's first steps (card L18c) follow, each one `ssh` as step 4's but running, as root, the release `current`
+names (`python -I -m claude_vm.control.handover <step>`, `lib/claude_vm/control/handover.py`), its request one JSON
+object on its standard input alone, which holds every secret, and its answer one line. Before the login a host whose token
+ID is `outside.AUDIT` is refused, naming it (control would delete the token the fleet runs on, and `audit_token` itself
+refuses to), and before the yes the host's token is read from the computer's vault (none there is refused, naming `aw
+vault`). After the yes the store's passphrase is
+asked hidden twice at the terminal, and only then, with the login still open, the status reads' read-only token is made
+as the administrator (`outside.audit_token`: `outside.AUDIT` of the host's token user, with privilege separation,
+`PVEAuditor` on `/`, which separation narrows to the user's own; where one of that name is there, it is deleted first
+with every grant naming it and made again, so that a stopped run leaves no secret good that nothing keeps and no
+setting or grant of another's is taken). The read settings name that token (`status_given.settings`' `token_id`), and
+the key holder keeps its secret as `audit_token@<host>`. Step 5, `store`: the store made with the passphrase
+(`slot.add passphrase`) or, where it is made, opened by it (`unlock`, a passphrase that does not open it refused, and
+the key holder's backoff said with its seconds); the machine slot made where the plan has a TPM and none is;
+`keys.make`; then both tokens put (`secret.put`, `token@<host>` and `audit_token@<host>`). Step 6, `tailnet`: HTTPS
+asked first, with what Serve's certificate puts in public logs (a no stops the run: the page, and every passkey with it,
+needs it); then `tailscale status` read until it is neither `NoState` nor `Starting` (30 s at most), and the key,
+single-use, tagged and pre-authorised, which the person pastes, hidden, asked only from a settled `NeedsLogin` with
+no `HaveNodeKey`, as the guest's own step takes it: a node with a login (`Stopped`, `NeedsMachineAuth`, an ended login),
+a `NoState` or `Starting` still there at the bound, and a status naming no state are each refused by name and never
+given one (tailscale#19501). The key is sent to `tailscale up --auth-key=file:/dev/stdin` and never put on a command
+line, written or kept, and no Tailscale API credential asked for; after `up` the state is settled again, and one not
+`Running` is refused saying the key was given; a node joined with no tag is logged out again and refused; then Serve to the page's socket where `serve status` names none. Each step reads what is there before it acts, so a
+stop at either is finished by running again (`tests/unit/test_control_handover.py`,
+`tests/unit/test_control_bootstrap.py`). The rest of the hand-over (the first computer's row and enrolment, the second
+approver, the record naming the controller, the bootstrap key taken off) is not built yet, and the run says so.
+`--retire` is card L25's.
 
 A job runs in a unit of its own: `lib/claude_vm/control/job/units.py` holds the job socket, which the service's account
 alone may open and which makes one instance of the job's template a connection, and the template, run as the job's
@@ -874,7 +900,9 @@ time and check, when the newest status read ended, sealed or not, free disk in t
 addresses a socket listens on at `sshd`'s port by the kernel's tables, whether a restart is pending, the key the
 machine slot rests on, and, from the updater's report, whether an update was cut short (`update_pending`), which may
 have left the job socket stopped until the updater's next request; a part that raises or cannot be read is null, and an agent's device is not told the oldest open
-job, which may be another device's.
+job, which may be another device's. The updater's report is asked once in 15 seconds however many calls come (`Cached`:
+calls at once share one answer, and a failure is kept as none for as long), so that no device's polling starts the
+updater's root work more often (reviews 465 and 467, card L18c; `tests/unit/test_control_schedule.py`).
 
 Approvals are `lib/claude_vm/control/service/approvals.py`. A request on the list waits for a person's approval, whoever
 asked: an agent asks exactly where the page or a terminal does, and can never give one. The list keys on the verb and
@@ -1199,6 +1227,42 @@ or computes anything the check reads (`tests/unit/test_control_delete_screens.py
 said as given already, ended or never made (404), a fault of the service's as 503. The page draws no Refuse: an approval
 ends unsigned at its expiry.
 
+A new VM and the runs, `/new`, `/runs` and `/runs/<id>`, are `page/runs.py` over three templates and one script,
+`static/runs.js`, each served to a session's caller alone and acting as that caller through `Api.dispatch`, so the page
+adds no method of its own. The form is written by hand and held before the fact by the `deploy` operation itself, asked
+with `validate_only` as each field changes: a value off its pattern is said under its field in the pattern's own words,
+a host the fleet has not under the host, a lock another job holds above the form, and Create waits while any is said;
+the command the form makes is shown as the printer writes it, with Copy. The page refuses nothing itself: a form with no
+name is `deploy`'s default VM, refused by `deploy` only where a sign-in is to follow. Create asks `deploy` alone, with
+the form's own `request_id` and `then: signin` while its box is ticked (the default): its admission refuses what
+`validate_only` said, a lock held in the same words, and answers a repeat of the request with its own job though that
+job still holds the lock, so a second tap or a reload while the create runs reaches that run; its answer is a 303 to the
+run's screen. A refusal that is the request's own, its `request_id` taken already with other arguments
+(`request.reused`) or its approval asked with another `then` (`approval.then_differs`), draws the form again with a
+fresh `request_id`, said to be sent as a new request. A create that waits for a person's approval is said so, with a
+link to the approval's page, a whole `approval_path(id)`, the page the approval is given on. `/runs` lists what `logs`
+answers, newest first, a command drawn only for a kind that is a verb, and a run's screen is one job the caller may
+follow, titled by `logs` of that job, its link a whole `run_path(id)`, a maker of a path beside `machine_path` and
+`delete_path`, which holds the ID to a job's pattern. The script draws the run from its stream through `textContent`
+alone: the steps `run.declared` lists, each marked as its `stage` events say, the line now running and the last lines of
+its output. It counts the named heartbeat (`hb`, every 15 s) and opens the stream again from its own cursor after 35 s
+without an event or a beat, as the page comes back to the front (`visibilitychange`, `pageshow`) and after an error, so
+a phone that slept takes up where it left, none lost or doubled. Cancel is drawn only while the job is admitted or
+running. The same screen reads, from `/runs/<id>/signins`, the sign-in attempts the create started or the job acted on,
+the newest of each machine, so the create, the sign-in card and its paste field are one screen with no further tap:
+three taps, New VM, Create and the sign-in's link, reach claude.ai. The link is drawn only where it is the page claude
+printed and opens in a new tab, the run's screen staying where it was; beside the paste field the card says to paste the
+code within `claude_signin_code_seconds` of Claude showing it (120 by default, at most 300: Claude took a code at 119 s
+and refused one at 308 s), as the controller keeps it (`settings.whole`; a change waits for an approval, as every guard
+setting's does), and the attempt's own `expires_at` stays how long the link works. The `aw login` and `aw code` lines
+the card offers name the machine's host by the create's rule: none in a fleet of one host; in a fleet of several, the
+host the create named, or, for a sign-in started on its own, the one host of the fleet whose status holds the machine,
+and no line where that cannot be told. Only the chain's own starts are drawn as the create's: `signin.start` refuses a
+client's `request_id` in the chain's form, `signin:<job>:<n>`. A paste is held to the code's form, `<code>#<state>`, in
+the script and again by `signin.complete`, before anything reaches claude, which ends an attempt at the first code it
+refuses; a refused code leaves the attempt `failed` with claude's own words and Start a new sign-in offered
+(`tests/unit/test_control_runs.py`).
+
 The updater is `lib/claude_vm/control/updater/updater.py`, root's one program the service may ask: systemd hands it each
 connection to the updater's socket (`names.UPDATER_SOCKET`), and it answers only a peer the kernel says runs as the
 service's account (`SO_PEERCRED`). From that connection it reads one JSON line, a request of five (`update` to a release
@@ -1373,7 +1437,10 @@ is (one JSON-RPC 2.0 request a line, at most 262,144 bytes), with an error table
 back. A verb is admitted by the peer's account, read when the connection is accepted: the service may unlock, put a
 secret, put an input, ask the state, lock, give the devices, revoke one, and open a grant for one job (its ID, its kind,
 its target and its unit) or end one; the bridge may unlock, put a secret and put an input; root may add and remove a
-slot and re-key; and none of the service's or the bridge's verbs answers with a value. The bridge's first line on the
+slot, re-key, ask the state, unlock, put a secret, and make the keys the hand-over makes (`keys.make`, card L18c: the
+fleet key and the probe key, each made in the key holder where the store keeps none, never again, its public line
+alone answered and the fleet key loaded in the agent); and none of the service's or the bridge's verbs answers with a
+value. The bridge's first line on the
 socket is its attach, as on the API but by the device's name alone (the bridge's account can read the key file, so its
 fingerprint would add nothing), never answered: the device it states must be one the service gave the key holder
 (`devices.set`, at the service's start, and `device.revoke`, from a hook admission's revoke calls before the key file is

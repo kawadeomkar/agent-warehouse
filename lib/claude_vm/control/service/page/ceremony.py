@@ -21,7 +21,11 @@ if TYPE_CHECKING:
     from claude_vm.control.service.passkeys import Passkeys
 
 STATIC: Final = Path(__file__).parent / "static"
-FILES: Final = {"page.css": "text/css; charset=utf-8", "ceremony.js": "text/javascript; charset=utf-8"}
+FILES: Final = {
+    "page.css": "text/css; charset=utf-8",
+    "ceremony.js": "text/javascript; charset=utf-8",
+    "runs.js": "text/javascript; charset=utf-8",
+}
 JSON: Final = "application/json"
 ENROLLING: Final = frozenset({"/enrol", "/enrol/begin", "/enrol/done", "/enrol/end"})
 

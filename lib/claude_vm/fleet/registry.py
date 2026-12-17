@@ -12,8 +12,8 @@ the role whose variables `settings <role>` lists it with (`common` for a setting
 (`secret`), so that it is never shown, never said back and never taken for one run; whether an agent may ask to change
 it (`agent`), which the agents' server reads; for such a setting whose type lets more through than an agent may
 give, the values an agent may give it (`values`); and, where its readers need more than its type, the form every value
-of a string must have (`form`) or the least an integer may be (`least`), which fleet/overrides.py holds a value to. A
-row that names a secret and that an agent may change cannot be built.
+of a string must have (`form`) or the least and most an integer may be (`least`, `most`), which fleet/overrides.py
+holds a value to. A row that names a secret and that an agent may change cannot be built.
 
 `ROWS` holds the settings the inventory's example file documented, each under its name, with its type and choices
 from the argument spec of the role variable it feeds, its default from the project's defaults or the role's, and its
@@ -88,6 +88,7 @@ class Row:
     values: ValueRule | None = None
     form: ValueRule | None = None
     least: int | None = None
+    most: int | None = None
 
     def __post_init__(self) -> None:
         if self.secret and self.agent:
@@ -98,6 +99,10 @@ class Row:
             raise ValueError(f"{self.name} has a form, which only a string's value is held to")
         if self.least is not None and self.type != "int":
             raise ValueError(f"{self.name} has a least value, which only an integer's is held to")
+        if self.most is not None and (self.type != "int" or self.least is not None and self.most < self.least):
+            raise ValueError(f"{self.name} has a most value, which only an integer's is held to, at its least or above")
+        if self.most is not None and isinstance(self.default, int) and self.default > self.most:
+            raise ValueError(f"{self.name}'s default is past its most")
 
 
 # ---------------------------------------------------------------- the defaults that are worked out ----
@@ -215,10 +220,13 @@ def _fleet(
     values: ValueRule | None = None,
     form: ValueRule | None = None,
     least: int | None = None,
+    most: int | None = None,
 ) -> Row:
     """A setting kept in the fleet's settings.yml: one value for the whole fleet, or at scope machine one for each
     machine, in the file's map machines."""
-    return Row(name, type_, choices, default, scope, "fleet", group, description, secret, agent, values, form, least)
+    return Row(
+        name, type_, choices, default, scope, "fleet", group, description, secret, agent, values, form, least, most
+    )
 
 
 def _host(
@@ -1262,6 +1270,19 @@ ADDED: tuple[Row, ...] = (
         "How many VMs on a host agents' runs may have made and still have there (with a control VM, across the "
         "fleet): a deploy an agent asks for that would make one more is refused, naming this setting. 0: no cap.",
         least=0,
+    ),
+    _fleet(
+        "claude_signin_code_seconds",
+        "int",
+        120,
+        "common",
+        "How soon to paste the code claude.ai shows when a machine signs in to Claude from a control VM's page, in "
+        "seconds: the sign-in card says to paste it within this long of Claude showing it, a fixed number, since "
+        "nothing sees the code being shown. Claude's code has a clock of its own, which took a code at 119 s and "
+        "refused one at 308 s: at most 300 until a narrower bracket is measured. How long the card's link works is "
+        "the sign-in attempt's own.",
+        least=1,
+        most=300,
     ),
     # Proxmox and the VMs.
     _host(

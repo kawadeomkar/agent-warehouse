@@ -54,6 +54,7 @@ NAME: Final = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[
 RELEASE: Final = re.compile(r"[0-9A-Za-z][0-9A-Za-z.+-]{0,63}")
 MINT_ROW: Final = "github.mint."
 CAP: Final = "agents_vm_cap"
+CODE_SECONDS: Final = "claude_signin_code_seconds"
 STATUS_ROWS: Final = "status."
 IMAGES_ROWS: Final = "images."
 MACHINE: Final = "machine"
@@ -176,9 +177,9 @@ async def _no_backup() -> None:
 class Fleet(Protocol):
     """The controller's fleet as the service reads it (§16.11): its hosts' names, None where unread; each host's
     settings for a status read, worked out at the ask; the machines a request names; the opt-in and machines the
-    approvals list and the agents' cap read at each ask, and agents_vm_cap; the identities the App's opt-in mints for,
-    None where unread; whether a host takes the seed route; a machine's address, None where unknown, with no wait; and
-    changed, which suspends until the fleet may have changed since it was last called (at first: its making)."""
+    approvals list and the agents' cap read at each ask, agents_vm_cap and claude_signin_code_seconds; the identities
+    the App's opt-in mints for, None where unread; whether a host takes the seed route; a machine's address, None where
+    unknown, with no wait; and changed, which suspends until the fleet may have changed since it was last called."""
 
     async def hosts(self) -> Sequence[str] | None: ...
 
@@ -189,6 +190,8 @@ class Fleet(Protocol):
     async def approving(self) -> approvals.Fleet: ...
 
     async def agents_cap(self) -> int: ...
+
+    async def code_seconds(self) -> int: ...
 
     async def minted(self) -> Sequence[str] | None: ...
 
@@ -224,6 +227,12 @@ class Unopened:
 
         most = registry.row(CAP).default
         return most if isinstance(most, int) else 0
+
+    async def code_seconds(self) -> int:
+        from claude_vm.fleet import registry
+
+        seconds = registry.row(CODE_SECONDS).default
+        return seconds if isinstance(seconds, int) else 0
 
     async def minted(self) -> Sequence[str] | None:
         return None
@@ -443,6 +452,9 @@ def parts(
         fault=_fault("page"),
         passkeys=ceremonies,
         attention=listed,
+        signins=held,
+        code_seconds=functools.partial(settings.whole, opened, settings.CODE_SECONDS, read.code_seconds),
+        hosts=read.hosts,
     )
     parted = (served, admitted, page, held, approving, listed, read, writer, waiting, watching)
     return Parts(opened, trail, keys, made, scheduler, record, *parted)

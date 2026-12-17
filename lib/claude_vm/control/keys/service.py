@@ -64,6 +64,7 @@ SLOT_ADD: Final = "slot.add"
 SLOT_REMOVE: Final = "slot.remove"
 REKEY: Final = "rekey"
 AGENT_LOAD: Final = "agent.load"
+KEYS_MAKE: Final = "keys.make"
 START: Final = "start"
 
 KEY_ROLES: Final = (Role.SERVICE, Role.JOB, Role.BRIDGE, Role.ROOT)
@@ -74,7 +75,7 @@ METHODS: Final[Mapping[Role, frozenset[str]]] = MappingProxyType(
         ),
         Role.BRIDGE: frozenset({UNLOCK, PUT, INPUT_PUT}),
         Role.JOB: frozenset({REDEEM}),
-        Role.ROOT: frozenset({SLOT_ADD, SLOT_REMOVE, REKEY}),
+        Role.ROOT: frozenset({SLOT_ADD, SLOT_REMOVE, REKEY, STATUS, UNLOCK, PUT, KEYS_MAKE}),
     }
 )
 DEVICE_METHODS: Final[Mapping[Kind, frozenset[str]]] = MappingProxyType(
@@ -107,8 +108,10 @@ PARAMS: Final[Mapping[str, frozenset[str]]] = MappingProxyType(
         SLOT_REMOVE: frozenset({"slot"}),
         REKEY: frozenset({"secret"}),
         AGENT_LOAD: frozenset(),
+        KEYS_MAKE: frozenset(),
     }
 )
+MADE_KEYS: Final = (store.FLEET_KEY, store.PROBE_KEY)
 DEVICE_MEMBERS: Final = frozenset({"device", "kind", "revoked"})
 KEY_CHANNELS: Final = frozenset({"input"})
 
@@ -405,6 +408,7 @@ class Holder:
             SLOT_REMOVE: self._slot_remove,
             REKEY: self._rekey,
             AGENT_LOAD: self._agent_load,
+            KEYS_MAKE: self._keys_make,
         }
 
     def peer(self, sock: socket.socket) -> Peer:
@@ -888,6 +892,21 @@ class Holder:
                 raise Refused("agent.unloaded")
         return {}
 
+    async def _keys_make(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
+        """MADE_KEYS made here where the store keeps none, so neither exists anywhere else: which were made, and each
+        one's public line."""
+        import asyncio
+
+        async with self._serial():
+            held = self._made()
+            if held.sealed:
+                raise Refused("store.sealed")
+            made = await asyncio.to_thread(_keys_made, held)
+            if store.FLEET_KEY in made and not await self._loaded(KEYS_MAKE):
+                raise Refused("agent.unloaded")
+            public = _publics(held)
+        return {"made": made, "public": public}
+
     async def _rekey(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
         import asyncio
 
@@ -961,3 +980,35 @@ def _jwt(key: Secret, issuer: str, now: int) -> str:
     claims = {"iat": now - JWT_BACK, "exp": now + JWT_LIFE, "iss": issuer}
     signed = f"{head}.{_b64(json.dumps(claims, separators=(',', ':')).encode())}"
     return f"{signed}.{_b64(private.sign(signed.encode(), padding.PKCS1v15(), hashes.SHA256()))}"
+
+
+def _keys_made(held: store.Store) -> list[str]:
+    """Each of MADE_KEYS held keeps none of, made and put: their names."""
+    made = [entry for entry in MADE_KEYS if entry not in held.kept]
+    for entry in made:
+        held.put(entry, Secret(_ed25519()))
+    return made
+
+
+def _publics(held: store.Store) -> dict[str, str]:
+    """Each of MADE_KEYS' public line."""
+    return {entry: _public(held.get(entry)[0]) for entry in MADE_KEYS}
+
+
+def _ed25519() -> str:
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import ed25519
+
+    made = ed25519.Ed25519PrivateKey.generate()
+    kept = made.private_bytes(
+        serialization.Encoding.PEM, serialization.PrivateFormat.OpenSSH, serialization.NoEncryption()
+    )
+    return kept.decode("ascii")
+
+
+def _public(key: Secret) -> str:
+    from cryptography.hazmat.primitives import serialization
+
+    private = serialization.load_ssh_private_key(key.reveal().encode(), password=None)
+    said = private.public_key().public_bytes(serialization.Encoding.OpenSSH, serialization.PublicFormat.OpenSSH)
+    return said.decode("ascii")

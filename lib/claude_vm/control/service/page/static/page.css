@@ -175,9 +175,34 @@ input[type=text], select {
   font: 16px var(--sans); color: var(--fg); background: var(--surface); border: 1px solid var(--line);
   border-radius: 9px; padding: 8px 11px; min-height: 44px; width: 100%; min-width: 0;
 }
+.pill.busy { color: var(--accent); background: var(--accent-soft); }
+input.bad { border-color: var(--bad); }
+.field small { color: var(--muted); font-size: 12.5px; }
+.field small.err { color: var(--bad); }
+.grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.ck { display: flex; align-items: center; gap: 8px; min-height: 44px; font-size: 14px; }
+.ck input { width: 20px; height: 20px; }
+.act { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.btn.ghost { background: transparent; border-color: transparent; color: var(--accent); }
+.steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+.steps li { display: flex; gap: 8px; align-items: center; }
+.steps li::before {
+  content: ""; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--line); flex: none;
+}
+.steps li.done::before { background: var(--ok); border-color: var(--ok); }
+.steps li.now::before { border-color: var(--accent); background: var(--accent-soft); }
+.steps li.bad::before { background: var(--bad); border-color: var(--bad); }
+.steps li.skip { color: var(--faint); }
+.nexts { margin: 0; padding-left: 18px; font-size: 13.5px; }
+.log {
+  margin: 0; max-height: 320px; overflow: auto; font: 12px/1.45 var(--mono); background: var(--surface-2);
+  border-radius: 8px; padding: 10px; white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.signcard h2 { font-size: 17px; }
 @media (max-width: 767px) {
   .r { flex-wrap: wrap; }
   .r .btn.sm, .r form { min-height: 44px; }
+  .grid3 { grid-template-columns: minmax(0, 1fr); }
 }
 .signcard { border: 1px solid var(--accent); }
 .mc.faded { opacity: .62; }
