@@ -733,6 +733,8 @@ for line in sys.stdin:
                 sys.stderr.write("Connection closed by remote host\\n")
                 sys.exit(255)
         say({"method": "job.ended", "params": {"id": params["id"], "state": "succeeded"}})
+    elif method == "secret.replace":
+        say({"id": ident, "result": {"approval": "a" * 32, "name": params["name"]}})
     elif method == "secret.put":
         import hashlib
         digest = hashlib.sha256(params["value"].encode()).hexdigest()
@@ -818,8 +820,9 @@ def test_through_ssh_a_master_is_opened_once_hello_comes_first_and_a_job_is_foll
 def test_through_ssh_a_secret_put_is_on_the_input_channel_s_standard_input_alone(
     tmp_path: Path, stand_in: tuple[Path, Path]
 ) -> None:
-    """Card L21h: vault <name> at a client sends secret.put on the bridge's input channel, opened on the master; the
-    value is on no ssh's command line, in no file the run leaves, and said on neither stream."""
+    """Card L21h: vault <name> at a client sends secret.put on the bridge's input channel, opened on the master, after
+    its entry's approval is spent on the API's (card L21j); the value is on no ssh's command line, in no file the run
+    leaves, and said on neither stream."""
     from claude_vm.control.client import vault
 
     bin_, control_dir = stand_in
@@ -831,7 +834,7 @@ def test_through_ssh_a_secret_put_is_on_the_input_channel_s_standard_input_alone
     status = vault.asked(controller, control_dir, named, read=lambda _: value, out=out, err=err)
     assert (status, err.getvalue()) == (EXITS["done"], "") and value not in out.getvalue()
     calls = _calls(bin_)
-    assert [call[-1] for call in calls if "ControlMaster=no" in call] == ["input"]
+    assert [call[-1] for call in calls if "ControlMaster=no" in call] == ["api", "input"]
     assert not any(value in word for call in calls for word in call)
     assert (bin_ / "put").read_text() == f"{hashlib.sha256(value.encode()).hexdigest()} tailscale_api_token"
     left = [path for root in (tmp_path, control_dir) for path in root.rglob("*") if path.is_file()]

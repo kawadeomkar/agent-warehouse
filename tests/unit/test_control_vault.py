@@ -1,8 +1,9 @@
-"""aw vault and aw host at a controller's client (docs/architecture/engine/11-control.md §16.11, card L21h): the
-controller's vault and host, control/service/lists.py, list the vault's closed list the key holder keeps, by name only,
-and the fleet's hosts; the clients, control/client/vault.py and control/client/hosts.py, show them, and vault <name>
-hands one secret to the key holder's secret.put on the bridge's input channel, never said back. Every other form is
-refused with what it is at a controller, nothing asked.
+"""aw vault and aw host at a controller's client (docs/architecture/engine/11-control.md §16.11, cards L21h and L21j):
+the controller's vault and host, control/service/lists.py, list the vault's closed list the key holder keeps, by name
+only, and the fleet's hosts; the clients, control/client/vault.py and control/client/hosts.py, show them, and vault
+<name> asks secret.replace's approval for the entry, waits for a passkey, then hands one secret to the key holder's
+secret.put on the bridge's input channel, never said back, which the key holder takes once the service told it of the
+spent approval. Every other form is refused with what it is at a controller, nothing asked.
 """
 
 from __future__ import annotations
@@ -12,10 +13,13 @@ import hashlib
 import io
 import json
 import os
+import re
+import socket
+import sqlite3
 import sys
 import tempfile
 import types
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 import harness
@@ -24,8 +28,11 @@ from aw_kit import environment
 from harness import REPO
 
 from claude_vm.control.client import control, hosts, remote, state, transport, vault
+from claude_vm.control.keys import service as key_holder
+from claude_vm.control.keys.store import Store as KeyStore
 from claude_vm.control.names import Role
-from claude_vm.control.service import api, holder, lists, store
+from claude_vm.control.service import api, approvals, audit, credentials, holder, lists, store
+from claude_vm.control.service.admission import Kind
 from claude_vm.fleet import vaultkey
 from claude_vm.schema.words import EXITS, VERBS
 
@@ -33,6 +40,8 @@ CONTROLLER = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b"
 RUN = types.SimpleNamespace(detach=False, detached_run=False, set=(), verbosity=0)
 VALUE = "ghp_" + "Zq9" * 12
 LAPTOP = api.Caller(frozenset({lists.VAULT, lists.HOST}), 1000, Role.BRIDGE, "laptop1")
+NOW = 1_000_000
+SPENT = {"approval": "a" * 32, "name": "github_token"}
 
 
 # ---------------------------------------------------------------- the controller's lists ----
@@ -91,6 +100,91 @@ async def test_the_controller_lists_the_closed_list_s_names_it_keeps_and_its_hos
 def _code(reply: Mapping[str, object]) -> object:
     error = reply.get("error")
     return error["data"]["code"] if isinstance(error, dict) else None
+
+
+async def _machines(verb: str, given: Mapping[str, object]) -> list[approvals.Machine]:
+    return []
+
+
+async def _untold(device: str, name: str) -> None:
+    raise OSError("the key holder did not answer")
+
+
+@pytest.mark.anyio
+async def test_a_computer_s_put_is_refused_until_a_passkey_s_approval_of_its_entry_is_spent_then_taken_once() -> None:
+    """Card L21j, the bridge's road whole: a computer's secret.replace asks the approval of its entry; the key holder
+    refuses the bridge's put (secret.unapproved) until a passkey approved it and its repeat spent it, which tells the
+    key holder through the service's Holder, and then takes it once; the page's spend tells it nothing; the approval
+    and its audit rows name the entry, never a value; a spend the key holder was not told of is secret.untold."""
+    asking = api.Caller(frozenset({credentials.REPLACE}), 1000, Role.BRIDGE, "laptop1")
+    paged = api.Caller(frozenset({credentials.REPLACE}), None, Role.SERVICE, "laptop1")
+    bridge = key_holder.Peer(1000, Role.BRIDGE, device="laptop1")
+
+    def device(connection: sqlite3.Connection) -> None:
+        connection.execute(
+            "INSERT INTO devices (name, kind, public_key, fingerprint, added_at) VALUES (?, ?, ?, ?, 0)",
+            ("laptop1", "computer", "ssh-ed25519 l", "SHA256:l"),
+        )
+
+    async def put() -> object:
+        reply = await keys.dispatch(api.Request(key_holder.PUT, {"name": "github_token", "value": VALUE}), bridge)
+        return reply.get("result", _code(reply))
+
+    with tempfile.TemporaryDirectory(prefix="l21j-", dir="/tmp") as folder:
+        root = Path(folder)
+        keys = key_holder.Holder({os.getuid(): Role.SERVICE}, root / "keys")
+        keys.store = KeyStore.create(root / "keys", {})
+        keys.devices = {"laptop1": key_holder.Device(Kind.COMPUTER, False)}
+        async with await store.Store.open(root / "store.sqlite") as opened:
+            await opened.write(device)
+            trail = await audit.Trail.open(opened, str(root / "journal"), lambda: NOW, lambda fault: None)
+            listing = approvals.Approvals(opened, trail.job, _machines, "https://ctl.example", lambda: NOW)
+            told = holder.Holder(opened, root / "k", wait=2)
+            served = api.Api("3.1.0", (credentials.operation(listing, told.approved),))
+
+            async def asked(request: str, caller: api.Caller = asking) -> dict[str, object]:
+                given = {credentials.NAME: "github_token", "request_id": request}
+                return await served.dispatch(api.Request(credentials.REPLACE, given), caller)
+
+            async def approve(reply: Mapping[str, object]) -> None:
+                error = reply["error"]
+                assert isinstance(error, dict), reply
+                query = "UPDATE approvals SET state = 'approved' WHERE id = ?"
+                await opened.write(lambda connection: connection.execute(query, (error["data"]["approval"],)))
+
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+                sock.bind(str(root / "k"))
+                sock.listen()
+                server = await keys.serve(sock)
+                try:
+                    first = await asked("1" * 32)
+                    puts = [await put()]
+                    await approve(first)
+                    puts.append(await put())
+                    spent = await asked("1" * 32)
+                    puts += [await put(), await put()]
+                    await approve(await asked("2" * 32, paged))
+                    by_page = await asked("2" * 32, paged)
+                finally:
+                    server.close()
+                    server.abort_clients()
+                    await server.wait_closed()
+            told_nothing = dict(keys.approved)
+            unheard = api.Api("3.1.0", (credentials.operation(listing, _untold),))
+            given = {credentials.NAME: "github_token", "request_id": "3" * 32}
+            await approve(await unheard.dispatch(api.Request(credentials.REPLACE, given), asking))
+            untold = await unheard.dispatch(api.Request(credentials.REPLACE, given), asking)
+            kept = await opened.read(lambda connected: connected.execute("SELECT operation FROM approvals").fetchall())
+            rows = await opened.read(lambda connected: connected.execute("SELECT * FROM audit").fetchall())
+            await trail.aclose()
+    assert _code(first) == approvals.REQUIRED
+    assert puts == ["secret.unapproved", "secret.unapproved", {"version": 1}, "secret.unapproved"]
+    approval = json.loads(json.dumps(first))["error"]["data"]["approval"]
+    assert spent == {"result": {"approval": approval, "name": "github_token"}}
+    assert json.loads(json.dumps(by_page))["result"]["name"] == "github_token" and told_nothing == {}
+    assert _code(untold) == credentials.UNTOLD
+    assert [json.loads(row[0])["arguments"] for row in kept] == [{"name": "github_token"}] * 3
+    assert VALUE not in repr(kept) + repr(rows) + json.dumps([first, spent, by_page, untold])
 
 
 # ---------------------------------------------------------------- the client ----
@@ -177,13 +271,23 @@ class _Input(_Session):
         super().__init__(secret_put=list(answers) or [{"version": 1}])
 
 
+def _spent() -> _Session:
+    """The API's session stood in, secret.replace answered as an approval spent."""
+    return _Session(secret_replace=[SPENT])
+
+
 def _put(
-    tmp_path: Path, values: dict[str, object], typed: object = VALUE, session: _Input | None = None
-) -> tuple[int, str, str, _Input, list[str]]:
+    tmp_path: Path,
+    values: dict[str, object],
+    typed: object = VALUE,
+    session: _Input | None = None,
+    asking: _Session | None = None,
+    sleep: Callable[[float], None] = lambda _: None,
+) -> tuple[int, str, str, _Input, list[str], _Session]:
     """vault with values at the client, typed given at its hidden prompt (an exception raised), the input channel
-    session: the exit, out, err, the session and each prompt said."""
+    session and the API's: the exit, out, err, the input session, each prompt said and the API's session."""
     out, err, prompts = io.StringIO(), io.StringIO(), []
-    session = session or _Input()
+    session, asking = session or _Input(), asking or _spent()
 
     def read(prompt: str) -> str | None:
         prompts.append(prompt)
@@ -191,22 +295,64 @@ def _put(
             raise typed
         return typed if isinstance(typed, str) or typed is None else None
 
-    got = vault.asked(_controller(tmp_path), tmp_path, values, opened=lambda *_: session, read=read, out=out, err=err)
-    return got, out.getvalue(), err.getvalue(), session, prompts
+    got = vault.asked(
+        _controller(tmp_path),
+        tmp_path,
+        values,
+        connect=lambda *_: asking,
+        opened=lambda *_: session,
+        read=read,
+        sleep=sleep,
+        out=out,
+        err=err,
+    )
+    return got, out.getvalue(), err.getvalue(), session, prompts, asking
 
 
 def test_a_client_puts_one_secret_typed_hidden_through_the_key_holder_and_never_says_it(tmp_path: Path) -> None:
-    got, out, err, session, prompts = _put(tmp_path, {"name": "github_token"})
+    got, out, err, session, prompts, asking = _put(tmp_path, {"name": "github_token"})
     assert (got, err) == (EXITS["done"], "")
     assert out == f"Put github_token in the vault of the controller {CONTROLLER}.\n"
     assert session.calls == [(vault.PUT, {"name": "github_token", "value": VALUE})] and session.closed
     assert prompts == ["github_token, typed hidden, then Enter: "] and VALUE not in out + err
+    [(method, params)] = asking.calls
+    assert (method, sorted(params), params["name"]) == (credentials.REPLACE, ["name", "request_id"], "github_token")
+    assert re.fullmatch(r"[0-9a-f]{32}", str(params["request_id"])) and asking.closed
     held = tmp_path / "token"
     held.write_text(VALUE + "\n")
     held.chmod(0o600)
-    got, out, err, session, prompts = _put(tmp_path, {"name": "github_token", "file": str(held)})
+    got, out, err, session, prompts, _ = _put(tmp_path, {"name": "github_token", "file": str(held)})
     assert (got, prompts, VALUE in out + err) == (EXITS["done"], [], False)
     assert session.calls == [(vault.PUT, {"name": "github_token", "value": VALUE})]
+
+
+def test_a_client_waits_for_the_entry_s_approval_before_it_sends_the_value_and_sends_none_where_none_is_spent(
+    tmp_path: Path,
+) -> None:
+    """Card L21j: vault <name> asks secret.replace for the entry alone, says it waits for a person, reads the approval
+    until it is approved, then asks again with the same request_id and puts; stopped while it waits, refused (the key
+    holder not told) or expired, the value is never sent and never said."""
+    approval = "b" * 32
+    required = transport.Answered(control.REQUIRED, "waits for an approval", {"approval": approval})
+    asking = _Session(secret_replace=[required, SPENT], approval_read=[{"state": "pending"}, {"state": "approved"}])
+    got, out, err, session, _, _ = _put(tmp_path, {"name": "github_token"}, asking=asking)
+    assert got == EXITS["done"] and f"Approval {approval} waits for a person" in err, err
+    assert [method for method, _ in asking.calls] == [credentials.REPLACE, *[control.READ] * 2, credentials.REPLACE]
+    assert asking.calls[0] == asking.calls[-1] and len(session.calls) == 1
+    untold = transport.Answered(credentials.UNTOLD, credentials.REFUSALS[credentials.UNTOLD].message, {})
+    gone = transport.Answered(control.UNKNOWN_APPROVAL, "no such approval", {})
+
+    def stopped(_: float) -> None:
+        raise KeyboardInterrupt
+
+    for asked, sleep, status, said in (
+        (_Session(secret_replace=[required]), stopped, EXITS["cancelled"], "expires unsigned"),
+        (_Session(secret_replace=[untold]), lambda _: None, EXITS["refused"], "was not told of it"),
+        (_Session(secret_replace=[required], approval_read=[gone]), lambda _: None, EXITS["refused"], "expired"),
+    ):
+        got, out, err, session, _, _ = _put(tmp_path, {"name": "github_token"}, asking=asked, sleep=sleep)
+        assert (got, out, session.calls) == (status, "", []) and said in " ".join(err.split()), err
+        assert VALUE not in err + repr(asked.calls)
 
 
 SHAPED = "ghp_" + "q7" * 18
@@ -231,9 +377,9 @@ def test_a_client_refuses_each_form_a_controller_does_not_take_saying_no_value_a
     tmp_path: Path,
 ) -> None:
     for values, typed, said in REFUSED:
-        got, out, err, session, _ = _put(tmp_path, values, typed)
+        got, out, err, session, _, asking = _put(tmp_path, values, typed)
         assert got in (EXITS["refused"], EXITS["cancelled"]) and out == "" and err.count("\n") == 1, (values, err)
-        assert said in " ".join(err.split()) and session.calls == [], (values, err)
+        assert said in " ".join(err.split()) and session.calls == asking.calls == [], (values, err)
         assert "q7q7" not in err and "secret word" not in err and VALUE not in err
 
 
@@ -243,7 +389,7 @@ def test_a_key_holder_s_refusal_a_lost_session_and_a_stop_after_the_send_each_sa
         (transport.Lost("Broken pipe"), EXITS["failed"], "whether it was put is not known here"),
         (KeyboardInterrupt(), EXITS["cancelled"], "may have put it. aw vault --list says whether it is set"),
     ):
-        got, out, err, session, _ = _put(tmp_path, {"name": "github_token"}, session=_Input(answer))
+        got, out, err, session, _, _ = _put(tmp_path, {"name": "github_token"}, session=_Input(answer))
         assert (got, out, err.count("\n")) == (status, "", 1) and said in " ".join(err.split()), err
         sure = "never which value it keeps, so put it again to be sure" in " ".join(err.split())
         assert sure is (status != EXITS["refused"]), err
@@ -253,8 +399,10 @@ def test_a_key_holder_s_refusal_a_lost_session_and_a_stop_after_the_send_each_sa
     def lost(*_: object) -> _Input:
         raise transport.Lost("no route")
 
-    named = {"name": "github_token"}
-    got = vault.asked(_controller(tmp_path), tmp_path, named, opened=lost, read=lambda _: VALUE, out=out, err=err)
+    named, spent = {"name": "github_token"}, _spent()
+    got = vault.asked(
+        _controller(tmp_path), tmp_path, named, connect=lambda *_: spent, opened=lost, read=lambda _: VALUE, err=err
+    )
     assert got == EXITS["refused"] and "cannot be reached" in err.getvalue() and VALUE not in err.getvalue()
 
 
@@ -294,8 +442,11 @@ def test_a_client_is_kept_from_a_core_before_it_reads_a_secret_in_a_put_and_in_c
         return VALUE if len(seen) == 1 else ""
 
     session, out, err = _Input(), io.StringIO(), io.StringIO()
-    named = {"name": "github_token"}
-    got = vault.asked(_controller(tmp_path), tmp_path, named, opened=lambda *_: session, read=read, out=out, err=err)
+    named, spent = {"name": "github_token"}, _spent()
+    controller = _controller(tmp_path)
+    got = vault.asked(
+        controller, tmp_path, named, connect=lambda *_: spent, opened=lambda *_: session, read=read, out=out, err=err
+    )
     unlock = {control.WORD: control.UNLOCK}
     unlocked = control.asked(_controller(tmp_path), tmp_path, unlock, opened=lambda *_: session, read=read, err=err)
     assert (got, unlocked, seen) == (EXITS["done"], EXITS["refused"], [["_put"], ["_put", "_unlock"]])
@@ -309,7 +460,7 @@ def test_a_client_is_kept_from_a_core_before_it_reads_a_secret_in_a_put_and_in_c
         err = io.StringIO()
         status = word.asked(_controller(tmp_path), tmp_path, values, opened=lambda *_: session, read=read, err=err)
         assert (status, err.getvalue()) == (EXITS["refused"], failed + "\n")
-    assert len(seen) == 2 and len(session.calls) == 1
+    assert len(seen) == 2 and len(session.calls) == len(spent.calls) == 1
 
 
 # The client run at a pseudo-terminal of its own, vault <name> with no read given, its put stood in: what the put got
@@ -319,6 +470,13 @@ import hashlib, sys
 sys.path.insert(0, {lib!r})
 from pathlib import Path
 from claude_vm.control.client import state, vault
+class Api:
+    def call(self, method, params):
+        return {{"approval": "a" * 32, "name": params["name"]}}
+    def close(self):
+        pass
+    def end(self):
+        pass
 class Put:
     def call(self, method, params):
         value = hashlib.sha256(params["value"].encode()).hexdigest()
@@ -329,7 +487,8 @@ class Put:
     def end(self):
         pass
 controller = state.Controller({controller!r}, "ctl.example", "laptop1", Path(sys.argv[2]))
-sys.exit(vault.asked(controller, Path(sys.argv[2]), {{"name": "github_token"}}, opened=lambda *_: Put()))
+sys.exit(vault.asked(controller, Path(sys.argv[2]), {{"name": "github_token"}}, connect=lambda *_: Api(),
+    opened=lambda *_: Put()))
 """
 
 

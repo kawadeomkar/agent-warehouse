@@ -100,7 +100,7 @@ ROLES: Final = MappingProxyType(
             frozenset(
                 {HELLO, FOLLOW, CANCEL, HEALTH, START, COMPLETE, READ, UPDATE, REBOOT, ADD, ENROL, SET, LIST, COLLECTED}
             )
-            | {VAULT, HOST},
+            | {VAULT, HOST, REPLACE},
             persons=True,
         ),
     }
@@ -111,7 +111,7 @@ KINDS: Final = MappingProxyType(
             frozenset(
                 {HELLO, FOLLOW, CANCEL, HEALTH, START, COMPLETE, READ, UPDATE, REBOOT, ADD, ENROL, SET, LIST, COLLECTED}
             )
-            | {VAULT, HOST},
+            | {VAULT, HOST, REPLACE},
             persons=True,
         ),
         Kind.AGENT: Methods(frozenset({HELLO, FOLLOW, CANCEL, HEALTH, START, READ}), persons=True),

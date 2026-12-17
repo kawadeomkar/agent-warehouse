@@ -1,6 +1,6 @@
 """The service's side of the key holder: the device table pushed on every connection the service makes to it, a revoke
 told within a bound and followed by a push where it fails, the seal and the names read, and a value the page was
-posted handed on or taken out (docs/architecture/engine/11-control.md §16.11)."""
+posted handed on or taken out, and a device's put approved (docs/architecture/engine/11-control.md §16.11)."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
 from claude_vm.control import names
-from claude_vm.control.keys.service import DEVICE_REVOKE, DEVICES_SET, INPUT_PUT, PUT, REMOVE, STATUS, UNLOCK
+from claude_vm.control.keys.service import APPROVED, DEVICE_REVOKE, DEVICES_SET, INPUT_PUT, PUT, REMOVE, STATUS, UNLOCK
 from claude_vm.control.keys.store import PASSPHRASE
 from claude_vm.control.service.api import Refused
 
@@ -114,6 +114,11 @@ class Holder:
     async def put(self, name: str, value: str) -> None:
         """A secret the page was posted, put into the key holder's store; Refused with the key holder's code."""
         await self._ask(PUT, {"name": name, "value": value})
+
+    async def approved(self, device: str, name: str) -> None:
+        """The key holder told a passkey approved device's put of the secret name, which it then takes from that
+        device's bridge once; Refused with the key holder's code."""
+        await self._ask(APPROVED, {"device": device, "name": name})
 
     async def input(self, job: str, name: str, value: str) -> None:
         """An input the page was posted, put on the key holder's shelf for job; Refused with the key holder's code."""

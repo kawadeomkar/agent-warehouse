@@ -49,6 +49,7 @@ UNLOCK: Final = "unlock"
 PUT: Final = "secret.put"
 REMOVE: Final = "secret.remove"
 INPUT_PUT: Final = "input.put"
+APPROVED: Final = "secret.approved"
 STATUS: Final = "status"
 LOCK: Final = "lock"
 OPEN: Final = "grant.open"
@@ -72,7 +73,8 @@ DEVICE_ROLES: Final = frozenset({Role.SERVICE, Role.BRIDGE})
 METHODS: Final[Mapping[Role, frozenset[str]]] = MappingProxyType(
     {
         Role.SERVICE: frozenset(
-            {UNLOCK, PUT, REMOVE, INPUT_PUT, STATUS, LOCK, OPEN, CLOSE, DEVICES_SET, DEVICE_REVOKE, AGENT_LOAD}
+            {UNLOCK, PUT, REMOVE, INPUT_PUT, APPROVED, STATUS, LOCK, OPEN, CLOSE, DEVICES_SET, DEVICE_REVOKE}
+            | {AGENT_LOAD}
         ),
         Role.BRIDGE: frozenset({UNLOCK, PUT, INPUT_PUT}),
         Role.JOB: frozenset({REDEEM}),
@@ -95,6 +97,7 @@ PARAMS: Final[Mapping[str, frozenset[str]]] = MappingProxyType(
         PUT: frozenset({"name", "value"}),
         REMOVE: frozenset({"name"}),
         INPUT_PUT: frozenset({"job_id", "name", "value"}),
+        APPROVED: frozenset({"device", "name"}),
         STATUS: frozenset(),
         LOCK: frozenset(),
         OPEN: frozenset({"job_id", "kind", "target", "unit"}),
@@ -120,6 +123,7 @@ KEY_CHANNELS: Final = frozenset({"input"})
 CEILING: Final = 900
 LONGEST: Final = CEILING.bit_length() + 1
 INPUT_LIFE: Final = 600
+APPROVED_LIFE: Final = 120
 JWT_BACK: Final = 60
 JWT_LIFE: Final = 540
 DEVICES_MOST: Final = 1024
@@ -163,6 +167,7 @@ ERRORS: Final[Mapping[str, Error]] = MappingProxyType(
         "secret.unset": Error(LIVE, "that secret is not set"),
         "secret.kept": Error(LIVE, "that secret is never taken out"),
         "secret.device": Error(LIVE, "a device puts or takes out only a secret of the vault's list for the fleet"),
+        "secret.unapproved": Error(LIVE, "a secret is put only once, after a passkey approved its entry"),
         "grant.kind": Error(LIVE, "no kind of job the key holder grants"),
         "grant.unknown": Error(LIVE, "no grant of that ID waits to be redeemed"),
         "grant.unit": Error(LIVE, "the peer is not in the unit the grant names"),
@@ -396,12 +401,14 @@ class Holder:
         self.attached: dict[str, set[Peer]] = {}
         self.grants: dict[str, Grant] = {}
         self.shelf: dict[tuple[str, str], tuple[Secret, float]] = {}
+        self.approved: dict[tuple[str, str], float] = {}
         self._lock: asyncio.Lock | None = None
         self._handlers: dict[str, Handler] = {
             UNLOCK: self._unlock,
             PUT: self._put,
             REMOVE: self._remove,
             INPUT_PUT: self._input_put,
+            APPROVED: self._approved,
             STATUS: self._status,
             LOCK: self._lock_store,
             OPEN: self._open,
@@ -752,6 +759,7 @@ class Holder:
     def _sweep(self) -> None:
         now = self.clock()
         self.shelf = {key: item for key, item in self.shelf.items() if item[1] > now}
+        self.approved = {key: until for key, until in self.approved.items() if until > now}
 
     async def _unlock(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
         import asyncio
@@ -788,6 +796,8 @@ class Holder:
         elif _device(peer):
             _fleet_s(entry)
         async with self._writing(peer, PUT) as written:
+            if peer.role is Role.BRIDGE:
+                self._spent(peer, entry, given["value"])
             version = await self._stored(entry, Secret(given["value"]), written)
         return {"version": version}
 
@@ -798,6 +808,15 @@ class Holder:
         if entry == store.FLEET_KEY and not held.sealed:
             await self._loaded(PUT)
         return version
+
+    def _spent(self, peer: Peer, entry: str, value: str) -> None:
+        """A bridge's put of value as entry let through once, the log and the store held: refused as the store refuses
+        it, or secret.unapproved where the service has not said a passkey approved entry for its device in time."""
+        if not store.rule(entry).allows(value):
+            raise Refused("secret.value")
+        self._sweep()
+        if self.approved.pop((str(peer.device), entry), None) is None:
+            raise Refused("secret.unapproved")
 
     async def _remove(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
         entry = given["name"]
@@ -816,6 +835,15 @@ class Holder:
             raise Refused("arguments")
         self._sweep()
         self.shelf[job_id, name] = (Secret(given["value"]), self.clock() + INPUT_LIFE)
+        return {}
+
+    async def _approved(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
+        device, entry = given["device"], given["name"]
+        if not api._ID.fullmatch(device):
+            raise Refused("arguments")
+        store.rule(entry)
+        self._sweep()
+        self.approved[device, entry] = self.clock() + APPROVED_LIFE
         return {}
 
     async def _status(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:

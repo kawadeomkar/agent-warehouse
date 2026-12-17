@@ -144,6 +144,10 @@ class Shown:
         return await self.client.post(path, content=urllib.parse.urlencode(body), headers=sent)
 
 
+async def _told(device: str, name: str) -> None:
+    raise AssertionError("the page's spend tells the key holder of no device's put")
+
+
 async def _machines(verb: str, given: Mapping[str, object]) -> list[approvals.Machine]:
     return []
 
@@ -198,7 +202,7 @@ async def _shown(tmp_path: Path, names: Sequence[str] | None = None) -> AsyncIte
                 api.Operation("logs", "logs", stand_in("logs")),
                 api.Operation("deploy", "deploy", stand_in("deploy"), own=request),
                 *kept.operations(opened, listing),
-                credentials.operation(listing),
+                credentials.operation(listing, _told),
             ),
         )
         admitted = admission.Admission(served, opened, {}, rewrite, clock=lambda: NOW)
