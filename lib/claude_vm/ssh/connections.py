@@ -236,6 +236,12 @@ def _read(stream: IO[bytes]) -> str:
     return os.pread(stream.fileno(), MOST, 0).decode("utf-8", "replace")
 
 
+def _jump_key(ssh: str, address: str, account: str, port: int, given: Sequence[str]) -> tuple[object, ...]:
+    """What the jump the person's configuration gives an address is kept under, read once a run: ssh, the address,
+    the account, the port and the person's options as words."""
+    return (ssh, address, account, port, tuple(given))
+
+
 def _shown(lines: str) -> str:
     """The jump ssh -G shows, as `Option value`: its ProxyJump, else a ProxyCommand that is not none; "" for none."""
     shown = {}
@@ -415,11 +421,16 @@ class Connections:
         `{usable, why, said, banner}`), and of the far end's words only whether they begin as an SSH server's do. Only
         for a machine that takes the hop, where the route goes through the host: what a run asks once, of the first
         such machine by name, before any connection to one."""
-        import asyncio
-
         self._own(target)
         if target.is_host or target.hop is None:
             raise runner.Refused("a forward through the hop is made for a machine that takes it (target_for)")
+        return await self.forward_at(target.address, target.port, settled)
+
+    async def forward_at(self, address: str, port: int, settled: Mapping[str, object]) -> Verdict:
+        """forward's check to address at port, for an ssh of its own outside the runner that takes the hop's command to
+        that address (routes.way): its verdict, made where the settled route goes through the host."""
+        import asyncio
+
         if not isinstance(settled, Mapping) or settled.get("route") != "host":
             raise runner.Refused("a forward through the hop is made where the settled route goes through the host")
         hop = settled["hop"]
@@ -428,9 +439,9 @@ class Connections:
         return await asyncio.to_thread(
             route.hop_forward,
             dict(hop),
-            target.address,
+            address,
             str(settled["policy"]),
-            port=target.port,
+            port=port,
             process_group=OWN_GROUP,
             preexec_fn=OWN_SIGNALS,
         )
@@ -477,7 +488,7 @@ class Connections:
         return dataclasses.replace(candidate, routed_as=mark, routed_from=runner.decided_from(candidate))
 
     def _key(self, target: runner.Target) -> tuple[object, ...]:
-        return (target.ssh, target.address, target.account, target.port, tuple(runner.given_words(target)))
+        return _jump_key(target.ssh, target.address, target.account, target.port, runner.given_words(target))
 
     async def _configured_jump(self, job: Job, target: runner.Target) -> str:
         """The jump the person's own ssh configuration gives target's address (configured), read once a run for each
@@ -491,7 +502,7 @@ class Connections:
         """The jump the person's own ssh configuration gives address, as ssh -G resolves it with given (their options'
         words), -l and -p on the line: `Option value`, "" for none, read once a run. runner.Refused, with ssh's words,
         where ssh could not read it: the connection would read the same configuration."""
-        key = (ssh, address, account, port, tuple(given))
+        key = _jump_key(ssh, address, account, port, given)
         if key not in self._configured:
             words = [ssh, "-G", *given, "-l", account, "-p", str(port)]
             ended = await self._child(job, [*words, "--", address], route.LIMITS["config"])

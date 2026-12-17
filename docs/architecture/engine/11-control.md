@@ -442,10 +442,12 @@ folder holds it (`tests/unit/test_control_bootstrap.py`); the login is closed on
 the release this program runs (its `release.json` and `release_signers`; a checkout, which has none, and a release of
 a repository that is no `https://` address, which the control VM could not clone, are refused before anything is asked)
 by the updater's own road: one `ssh` to `names.BOOTSTRAP` at the address, by the route a run settles for the host
-([§16.4](4-engine.md): `engine/routes.py`'s `way`, through the host's hop where `vm_ssh_route` says so, its login made
-first, and a jump of the person's own kept, their ssh configuration then read for it, with no configuration read
-otherwise), with the bootstrap key alone, the pinned host key, no master and nothing forwarded first on its line, runs as
-root (`sudo -n`) the distribution's `python3 -I -S` on a
+([§16.4](4-engine.md): `engine/routes.py`'s `way`, settled before the yes: under any route a jump of the person's own,
+from their `vm_ssh_options` or their ssh configuration, kept, that configuration then read for it; else nothing more
+where the route is direct, and through the host the hop's `ProxyCommand`, its login and a forward made first, the hop
+made sure of again before the `ssh`, with no configuration read but for a jump), its `ssh` the host's `ssh_executable`
+and its port named, with the bootstrap key alone, the pinned host key, no master and nothing forwarded first on its
+line, runs as root (`sudo -n`) the distribution's `python3 -I -S` on a
 stub that writes the updater and `names.py` sent on its standard input into a folder of its own and runs the updater's
 `first` on the request sent with them. `first` runs only before the hand-over: once the hand-over's mark
 (`names.HANDED`, card L18c's) stands it refuses, naming `control --update`. Under the updater's lock, it takes the
