@@ -478,8 +478,9 @@ free for the start asked again. The job makes every write of its own (its record
 descriptor. A descriptor opened in the service's mount namespace is bound by no mount of the unit's, so `..` from it
 reaches the jobs' folder: that folder gives the jobs' group nothing (`aw-service:aw-job` 2700, setgid so each job's
 folder is made the group's; the service's chmod of a job's folder, sticky and 1770 whatever the umask, sets no setgid
-bit, which its unit's `RestrictSUIDSGID=` refuses, and the service, in that group, gives the group what it makes there),
-and the starter hands no folder from a jobs' folder of another mode. So no job
+bit, which its unit's `RestrictSUIDSGID=` refuses; the service, in that group, gives `inputs.json` the folder's group,
+and its other files there, `unit.json` and the exit record, are its own group's), and the starter hands no folder from
+a jobs' folder of another mode. So no job
 reaches another's folder, by path or through its descriptor; and since each job is undumpable from its first step, which
 makes its `/proc/<pid>/fd` root's, neither another job nor a child of its own lists its descriptors. Only then does the
 starter open the grant the job's admitted method and arguments ask (the `jobs` row's, never a file a job can write) at
