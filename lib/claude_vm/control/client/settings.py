@@ -1,0 +1,204 @@
+"""aw settings at a controller's client (§16.11): a read shows the fleet's settings as the controller keeps them, with
+this computer's own (client.yml's) beside them; --value and --reset change a fleet-wide one on the controller through
+settings.set, waiting for its approval where the list names one, and one of this computer's own here, as at a computer.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import json
+import secrets
+import sys
+import time
+from collections.abc import Callable, Mapping
+from pathlib import Path
+from typing import IO, Any, Final
+
+from claude_vm.control.client import control, remote, state, transport
+from claude_vm.fleet import overrides, paths, settings_verb
+from claude_vm.schema import printer
+from claude_vm.schema.words import EXITS, PLACEHOLDER, Line
+
+SHOWN: Final = "settings"
+SET: Final = "settings.set"
+REQUEST_ID: Final = "request_id"
+HOST: Final = (
+    "error: {command}: the controller {controller} keeps the fleet's settings, one value for every host, and this"
+    " computer keeps no host: --host is not taken here, so nothing was asked of it"
+)
+EDIT: Final = (
+    "error: {command} opens this computer's files in an editor, and the fleet's settings are the controller"
+    " {controller}'s: change each with {set}, so nothing was asked of it"
+)
+EACH_HOST: Final = (
+    "error: {name} is each host's own, and the controller {controller} keeps the fleet's settings alone: nothing was"
+    " asked of it"
+)
+UNTYPED: Final = "error: {why}: nothing was asked of the controller {controller}"
+AGE_KEY: Final = "{name} would hold an age key in the clear"
+NOW: Final = "{name} is now {value}, on the controller {controller}."
+RESET: Final = "{name} is at its default now, on the controller {controller}."
+APPROVED: Final = " (approval {approval})"
+UNREAD: Final = "error: the controller {controller} answered {command} in a form this aw does not read"
+SECRETS: Final = (
+    "the fleet's secrets are the controller's key holder's, which says none back, so whether each is set is not shown"
+    " here"
+)
+
+Connect = Callable[[state.Controller, Path], transport.Session]
+
+
+def asked(
+    controller: state.Controller,
+    control_dir: Path,
+    values: Mapping[str, object],
+    run: object,
+    *,
+    connect: Connect | None = None,
+    sleep: Callable[[float], None] = time.sleep,
+    clock: Callable[[], float] = time.monotonic,
+    out: IO[str] | None = None,
+    err: IO[str] | None = None,
+) -> int:
+    """aw settings with values at a client of controller: its exit status, each line said on out or err."""
+    out, err = out or sys.stdout, err or sys.stderr
+    given = {name: value for name, value in values.items() if value not in (None, False)}
+    name = given.get("name")
+    command = Line(SHOWN, {"name": name} if isinstance(name, str) else {}, host_flag="")
+    named = {"command": command, "controller": controller.controller}
+    if given.get("host"):
+        print(printer.said(HOST, named), file=err)
+        return EXITS["refused"]
+    if name == settings_verb.EDIT:
+        set_line = Line(SHOWN, {"name": PLACEHOLDER, "value": PLACEHOLDER})
+        print(printer.said(EDIT, {**named, "set": set_line}), file=err)
+        return EXITS["refused"]
+    if "value" in given or given.get("reset") is True:
+        return _changed(controller, control_dir, given, run, connect or transport.connect, sleep, clock, out, err)
+    if not name and given.get("all") is not True and given.get("changed") is not True:
+        with contextlib.redirect_stdout(out):
+            return settings_verb.usage(given.get("json") is True)
+    held = _held(controller, control_dir, command, connect or transport.connect, err)
+    if isinstance(held, int):
+        return held
+    return _shown(controller, held, given, out, err)
+
+
+def _held(
+    controller: state.Controller, control_dir: Path, command: Line, connect: Connect, err: IO[str]
+) -> Mapping[str, object] | int:
+    """The settings the controller keeps, or the exit status its asking ended with, said on err."""
+    try:
+        session = connect(controller, control_dir)
+    except (KeyboardInterrupt, transport.Skewed, transport.Lost) as cause:
+        return remote._unasked(cause, command, controller, err)
+    try:
+        answer = session.call(SHOWN, {})
+    except KeyboardInterrupt:
+        session.end()
+        print(printer.said(remote.UNASKED, {"command": command}), file=err)
+        return EXITS["cancelled"]
+    except transport.Answered as answered:
+        session.close()
+        print(remote.refusal(answered, command, controller, session), file=err)
+        return EXITS["refused"]
+    except transport.Lost as lost:
+        session.end()
+        print(remote._unreached(controller, lost), file=err)
+        return EXITS["failed"]
+    session.close()
+    found = answer.get("settings") if isinstance(answer, dict) else None
+    if not isinstance(found, dict):
+        print(printer.said(UNREAD, {"controller": controller.controller, "command": command}), file=err)
+        return EXITS["failed"]
+    return found
+
+
+class Controlled(settings_verb.Read):
+    """A read whose fleet-wide values are the controller's, this computer's own its client.yml's; no vault opened."""
+
+    def __init__(self, home: paths.Home, environ: Mapping[str, str], held: Mapping[str, object], controller: str):
+        named = Path(f"the controller {controller}")
+        fleet = overrides._file(named, json.dumps(dict(held)).encode(), overrides.FLEET, environ)[0]
+        client = overrides.read(home, None, environ=environ).client
+        super().__init__(home, None, False, environ, overrides.Layers(fleet, None, client))
+        self.where[overrides.FLEET] = str(named)
+
+    def open_vault(self) -> None:
+        self.unread = SECRETS
+
+
+def _shown(
+    controller: state.Controller, held: Mapping[str, object], given: Mapping[str, Any], out: IO[str], err: IO[str]
+) -> int:
+    """The base read's forms (settings_verb.show), the values Controlled's."""
+
+    def made(home: paths.Home, host: str | None, many: bool, environ: Mapping[str, str]) -> settings_verb.Read:
+        return Controlled(home, environ, held, controller.controller)
+
+    taken = {key: given[key] for key in ("name", "all", "changed", "json") if key in given}
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        return settings_verb.show(None, made=made, **taken)
+
+
+def _changed(
+    controller: state.Controller,
+    control_dir: Path,
+    given: Mapping[str, Any],
+    run: object,
+    connect: Connect,
+    sleep: Callable[[float], None],
+    clock: Callable[[], float],
+    out: IO[str],
+    err: IO[str],
+) -> int:
+    """One setting changed: this computer's own by the base write here; a fleet-wide one by settings.set, typed here
+    first as the controller types it again."""
+    from claude_vm.control.service import settings as kept
+
+    name = str(given.get("name") or "")
+    named = {"controller": controller.controller, "name": name}
+    row, why, _ = settings_verb.settable(name)
+    if row is not None and row.home == overrides.CLIENT:
+        return settings_verb.settings(run, **given)
+    if row is None:
+        print(printer.said(UNTYPED, {**named, "why": why}), file=err)
+        return EXITS["refused"]
+    if kept.row_of(name) is None:
+        print(printer.said(EACH_HOST, named), file=err)
+        return EXITS["refused"]
+    params: dict[str, object] = {REQUEST_ID: secrets.token_hex(16), "name": name}
+    value = given.get("value")
+    if isinstance(value, str):
+        try:
+            kept.typed(row, value)
+        except overrides.Refused as refused:
+            print(printer.said(UNTYPED, {**named, "why": str(refused).removeprefix("error: ")}), file=err)
+            return EXITS["refused"]
+        except ValueError:
+            print(printer.said(UNTYPED, {**named, "why": printer.said(AGE_KEY, named)}), file=err)
+            return EXITS["refused"]
+        params["value"] = value
+    else:
+        params["reset"] = True
+    acting = control._Acting(controller, control_dir, connect, sleep, clock, err)
+    try:
+        answer = control.acted(acting, SET, params)
+    except control.Ended as ended:
+        return ended.status
+    finally:
+        acting.close()
+    if answer is None:
+        print(control.ANSWER_LOST.format(act=SET, controller=controller.controller), file=err)
+        return EXITS["failed"]
+    if not isinstance(answer, dict) or not isinstance(answer.get("set"), bool):
+        print(printer.said(UNREAD, {**named, "command": Line(SHOWN, {"name": name}, host_flag="")}), file=err)
+        return EXITS["failed"]
+    approval = answer.get("approval")
+    said = printer.said(NOW if answer["set"] else RESET, {**named, "value": settings_verb.shown(_row(answer))})
+    print(said + (APPROVED.format(approval=approval) if isinstance(approval, str) else ""), file=out)
+    return EXITS["done"]
+
+
+def _row(answer: Mapping[str, object]) -> Mapping[str, object]:
+    return {"kind": "value", "value": answer.get("value")}

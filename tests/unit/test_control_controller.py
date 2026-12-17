@@ -402,7 +402,8 @@ async def test_an_act_s_reason_says_its_road_and_each_road_refuses_the_other_s(t
     assert _code(again) == "approval.unknown" and spent["result"] == {"approval": update, "said": "Done."}
     asker, approval = approvals.Runs.ASKER, approvals.Runs.APPROVAL
     reason = approvals.Reason
-    assert approvals.RUNS == {reason.DEVICE: approval, reason.CONTROLLER: asker, reason.ENROL: asker}
+    runs = {reason.DEVICE: approval, reason.CONTROLLER: asker, reason.ENROL: asker, reason.SETTING: asker}
+    assert approvals.RUNS == runs
 
 
 def test_the_acts_are_a_computer_s_through_the_bridge_and_no_agent_s_editor_s_or_the_page_s() -> None:

@@ -178,9 +178,10 @@ held to it at the ask too, so none past it is put to a person, and again at its 
 person's own create is not counted, and a configure of a VM the fleet holds, a dry run and a repeat of an admitted
 request are not creates. A `deploy` of an agent's that may create (no `check`, `only` none or `provision`) and names no
 VM is refused `agents.unnamed` before the gate, in the words the MCP server refuses it with standalone: the default VM
-is never implied for an agent. The setting and the fleet's machines are read through the service's `Fleet` at the ask:
-until the controller's fleet is opened (L46) the setting is its default and every name an agent's deploy gives is
-counted as one it makes (`tests/unit/test_control_approvals.py`).
+is never implied for an agent. The setting is read at the ask from the settings the controller keeps (`settings.set`,
+below), and the service's `Fleet`'s where it keeps none; the fleet's machines through that `Fleet`: until the
+controller's fleet is opened (L46) its setting is the default and every name an agent's deploy gives is counted as one
+it makes (`tests/unit/test_control_approvals.py`, `tests/unit/test_control_settings.py`).
 
 **The command line as a client.** Where the fleet's record names a controller, `cli/dispatch.py` hands every verb but
 `init` and `install` to `lib/claude_vm/control/client/remote.py`, loaded by name as a verb's handler is, so nothing of
@@ -235,8 +236,36 @@ is not current, and `--json`'s top keys are the first host's); `--only` and name
 of every host, where a computer reads only those sections and names on the current host; and the attention list is
 kept whole under `--only`. `release` is
 refused at a client: the controller holds no command that writes or removes a marker, and a release is carried out at
-the person's computer. Every other verb is refused at a client until
-the controller serves it (`tests/unit/test_control_client.py`).
+the person's computer.
+
+**`logs`, `settings`, `vault` and `host` at a client.** `logs` with no job, and `logs <job>` without `--follow`, ask the
+controller's `logs` (`lib/claude_vm/control/service/listing.py`), which starts and writes nothing: with no job, the jobs
+the caller may follow, newest first, 200 at most, each with its kind, state, start, end, the device that asked and its
+command as the printer writes it from the job's arguments (a device of kind `agent` lists its own alone, as `job.follow`
+follows); with a job, that job's events from a byte offset of its `events.jsonl` on, 128 KiB a page at most and whole
+lines alone, with the next offset, a line longer than a page passed over (`skip`), and a job past what the caller may
+follow is `job.unknown`, as `job.follow` says it. `client/logs.py` draws the list in `aw logs`' columns with who asked,
+and a job's events as its run said them (a line said on a stream as it is, any other as `-v` says it), page by page to
+the file's end; with `--save` it keeps that copy in this computer's logs folder (`runs/textlog.py`'s, a new file
+`<start>-job-<id>.log`, 0600, never through a link) and says where. `settings` reads and changes the fleet-wide settings
+the controller keeps in its store's `settings` table (`lib/claude_vm/control/service/settings.py`): `settings` answers
+every one kept, and `settings.set` changes or resets one row that `settings_verb.settable` takes whose home is the
+fleet's and whose scope is not each host's, the value typed at the service as `overrides.typed` types it, an age key
+refused. Its check runs before the list is asked, where the approval is spent and in the transaction that writes, and a
+device of kind `agent` changes only a row its agents' server lets it. It is an act of the list's (`Approvals.act` with
+the verb `settings`, the reason `setting`, run at the asker's repeat) only where the list names the change: a setting of
+`approvals.LISTED` (the VMs' user, keys, packages and route, the GitHub and Tailscale settings that decide a machine's
+reach, Claude Code's, a custom template, `agents_vm_cap`) changed or reset, or one that widens repositories under the
+opt-in; any other runs at once. The client (`client/settings.py`) shows the base's forms with the controller's values
+as the fleet's layer (`Read`'s `layers`, `overrides.resolve`'s), this computer's client rows beside them, the vault left
+unopened with a note; `--value` and `--reset` of a client row write this computer's file as at a computer, and of a
+fleet-wide one ask `settings.set`, typed here first, waiting for an approval as `control`'s words wait; `--host`,
+`edit` and a row each host keeps are refused with nothing asked. Jobs at the controller do not read the kept settings
+yet, the agents' cap aside: the service's `Fleet` (L46a) is to read them as the fleet's layer. `vault` and `host` are
+refused in a sentence that says what each is at a controller: the fleet's secrets are the key holder's, which hands none
+back, and its hosts are the controller's, which `status` shows. `code` and `mcp` are refused at a client until the
+controller serves them (`tests/unit/test_control_client.py`, `tests/unit/test_control_logs.py`,
+`tests/unit/test_control_settings.py`).
 
 **The editor's road to a machine at a client.** `lib/claude_vm/control/client/jump.py` gives a machine its alias in the
 managed SSH config as `lib/claude_vm/engine/aliases.py` writes every alias, under its rules (one plain word, `ssh -G`

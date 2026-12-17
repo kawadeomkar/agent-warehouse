@@ -1,8 +1,8 @@
 """A verb at a controller's client (cli/dispatch.py hands it here where the fleet's record names a controller): a job's
-verb asked as its method with a fresh request_id and followed to its end, drawn by runs/live.py's view as at the
-computer (control/job/drawn.py), exiting as the same run would, a destroy's saves then collected (client/saves.py);
-cancel as job.cancel; logs <job> --follow as job.follow; status and control as client/status.py and client/control.py
-draw and ask them; release, which the person's computer carries out, and any other verb refused (§16.11)."""
+verb asked as its method with a fresh request_id, followed to its end, drawn as at a computer (control/job/drawn.py),
+exiting as the run would, a destroy's saves then collected (client/saves.py); cancel as job.cancel; logs <job> --follow
+as job.follow; status, control, settings and the logs' list as their client modules ask them; vault and host refused
+saying what each is at a controller; release, which the person's computer carries out, and any other verb refused."""
 
 from __future__ import annotations
 
@@ -37,6 +37,18 @@ EXIT_OF: Final = {
     "lost": EXITS["failed"],
 }
 NOT_YET: Final = "error: {command} is not built yet at a client of the controller {controller}: nothing was asked of it"
+AT_A_CONTROLLER: Final = {
+    "vault": (
+        "error: {command} at a client of the controller {controller}: the fleet's secrets are its key holder's, sealed"
+        " on the controller, which hands none back to read, list or edit, and this computer keeps no vault of the"
+        " fleet's: nothing was asked of it"
+    ),
+    "host": (
+        "error: {command} at a client of the controller {controller}: the fleet's hosts are the controller's, a run"
+        " reaching the one its --host names or the fleet's one host, and this computer keeps no current host; {status}"
+        " shows each host the controller reads: nothing was asked of it"
+    ),
+}
 UNKNOWN: Final = "error: the controller {controller}, release {release}, does not run {command}: nothing was run"
 REFUSED: Final = "error: the controller refused {command}: {message}"
 HELD: Final = "error: the controller refused {command}: {message} (job {holder} holds it)"
@@ -120,8 +132,20 @@ def asked(
         return status.asked(controller, control_dir, plain, connect=connect, out=out, err=err)
     if verb.name == CONTROL:
         return control.asked(controller, control_dir, plain, connect=connect, out=out, err=err)
+    if verb.name in AT_A_CONTROLLER:
+        named = {"command": command, "controller": controller.controller, "status": Line("status", host_flag="")}
+        print(printer.said(AT_A_CONTROLLER[verb.name], named), file=err)
+        return EXITS["refused"]
     job = plain.get(JOB)
     following = verb.name == "logs" and isinstance(job, str) and plain.get("follow") is True and not plain.get("save")
+    if verb.name == "logs" and not following:
+        from claude_vm.control.client import logs
+
+        return logs.asked(controller, control_dir, plain, run, connect=connect, out=out, err=err)
+    if verb.name == "settings":
+        from claude_vm.control.client import settings
+
+        return settings.asked(controller, control_dir, plain, run, connect=connect, out=out, err=err)
     if verb.name not in JOBS and not following and not (verb.name == "cancel" and isinstance(job, str)):
         print(printer.said(NOT_YET, {"command": command, "controller": controller.controller}), file=err)
         return EXITS["refused"]
