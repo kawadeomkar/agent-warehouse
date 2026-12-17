@@ -43,11 +43,11 @@ import hashlib
 import json
 import os
 import pwd
+import re
 import shlex
 import shutil
 import subprocess
 import sys
-import threading
 import time
 import types
 from collections.abc import Iterator
@@ -66,7 +66,7 @@ from claude_vm.guest import bundle, remote, states
 from claude_vm.runs import job as jobs
 from claude_vm.secret import MARK, Secret, struck_end
 from claude_vm.ssh import runner
-from claude_vm.status import engine, found, reach
+from claude_vm.status import found, model, reach
 
 # The bootstrap's first line, as a machine prints it.
 STARTED = bundle.STARTED
@@ -810,39 +810,50 @@ def test_status_sends_the_password_alone_and_a_wrong_one_costs_one_failure_said_
 ) -> None:
     # Card J22a: aw status sent the password and the probe's script on one input, so sudo read the script's first lines
     # as attempts 2 and 3, three failures a status. Now the password's line alone, the script once Python says it runs,
-    # and sudo ended at its asking again: one failure, the user's reads made, root's said refused on the row, the
-    # password marked for the run (not_taken), which the run's engine then sends that VM no more.
+    # and sudo ended at its asking again: one failure, the user's reads made, root's said refused on the row, its words
+    # whole after the row's cut (review 578's 2). A login's line naming another process is never the one ended, and
+    # one that holds sudo's words is not its asking again (review 578's 3).
     alpha = _reached(tmp_path, engine_guard, sudo_password=RIGHT)
+    (alpha.home / ".bashrc").write_text(f'echo "{remote.PROCESS} {NO_PROCESS}"\necho "Sorry, try again. Or not." >&2\n')
     how, asked = _status_how(tmp_path, alpha), _asked(alpha)
 
     def row(read: dict) -> dict:
-        return found.ssh_found(read, _settings(alpha), "alpha", "", ["sign-ins"], False)
+        return model.status_clean(found.ssh_found(read, _settings(alpha), "alpha", "", ["sign-ins"], False))
 
     read = reach.read(how, asked, lambda _: None, lambda: WRONG)
-    said = f"sudo refused: Sorry, try again. - {remote.NOT_TAKEN}"
+    said = f"sudo refused the password ({reach.NOT_TAKEN}): Sorry, try again."
     assert read["root"] == {"failed": True, "msg": said} and row(read)["unread"]["tailscale"] == said, read
-    assert row(read)["claude"]["login_stored"] is True and alpha.failures() == ["wrong"] and read["not_taken"], read
+    assert row(read)["claude"]["login_stored"] is True and alpha.failures() == ["wrong"], read
     lines = [unbounded(call["argv"][-1]) for call in alpha.calls()]
     assert len(lines) == 4 and " -S " in lines[1] and lines[2].startswith("/bin/sh -c 'kill -s KILL "), lines
-    # A kill that did not end it: sudo read its input's end, a second failure, said so.
+    assert not lines[2].endswith(f" {NO_PROCESS}") and re.search(r" [1-9][0-9]*$", lines[2]), lines
+    # A kill that did not end it: sudo read its input's end, a second failure, said so before sudo's words.
     monkeypatch.setattr(remote, "KILL", "exit 1")
     read = reach.read(how, asked, lambda _: None, lambda: WRONG)
-    assert read["root"]["msg"].endswith(f"{remote.NOT_ENDED} - {remote.NOT_TAKEN}"), read
+    shown = row(read)["unread"]["tailscale"]
+    assert shown.startswith(f"sudo refused the password ({reach.NOT_TAKEN}; {reach.NOT_ENDED}): Sorry"), shown
     assert alpha.failures() == ["wrong", "wrong", "ended"]
     # The right one: root's reads made, sudo -S given one line.
     read = reach.read(how, asked, lambda _: None, lambda: RIGHT)
-    assert not read["root"].get("failed") and row(read)["tailscale"] is not None and "not_taken" not in read, read
+    assert not read["root"].get("failed") and row(read)["tailscale"] is not None, read
     assert alpha.sudo_calls()[-1] == {"n": False, "S": True, "read": 1, "outcome": "ran"} and len(alpha.failures()) == 3
-    # The run's engine, given such a read: the password is "" for that VM from then on, and the vault's for another.
-    refused = {"user": {}, "root": {"failed": True, "msg": said}, "not_taken": True}
-    monkeypatch.setattr(reach, "read", lambda how, asked, early, password: refused)
-    run = engine.Run.__new__(engine.Run)
-    run.opts, run.sections, run.known, run.kept, run.lock = None, ["sign-ins"], {}, {}, threading.Lock()
-    run.screen = type("Screen", (), {"land": lambda self, *_, **__: None})()
-    run.password_lock, run.passwords, run.config = threading.Lock(), {}, {"password": lambda _name: WRONG}
-    vm = {"asked": {"user": "dev", "limit": 25}, "claude": {}, "github": {}, "tailscale": {}, "vpn": "none"}
-    run.probe("alpha", {"host": "x"}, {**vm, "projects_dir": ""}, False, "alpha/9010")
-    assert (run.password("alpha"), run.password("beta")) == ("", WRONG)
+
+
+@pytest.mark.parametrize("canary", CANARIES, ids=["digits", "past ascii", "quote", "control", "trailing"])
+def test_the_password_a_machine_says_back_is_on_no_row_of_status_s(tmp_path, engine_guard, canary) -> None:
+    # Review 578's 1: the row says what sudo said under -S, each form of the password struck, and an end that begins
+    # one where its words came to status's bound (ERRORS_KEPT), five bytes into the line it read.
+    alpha = _reached(tmp_path, engine_guard)
+    how, asked = _status_how(tmp_path, alpha), _asked(alpha)
+    reads = []
+    for mode in ("refuses", "cut"):
+        _sudo(alpha, ECHOING_SUDO, MODE=mode, CUT=str(reach.ERRORS_KEPT))
+        reads.append(reach.read(how, asked, lambda _: None, lambda: canary))
+    forms = _forms_of(canary)
+    assert [said for said in _strings(reads) if any(form in said for form in forms)] == []
+    refuses, cut = (read["root"]["msg"] for read in reads)
+    assert refuses == f"sudo refused the password ({reach.NOT_TAKEN}): {_said_back(canary)}", refuses
+    assert cut == f"sudo refused the password ({reach.NOT_TAKEN}): {'x' * (reach.ERRORS_KEPT - 5)}{MARK}", cut[:80]
 
 
 def test_the_shell_s_line_names_sudo_s_process_by_its_number_alone() -> None:
@@ -943,7 +954,7 @@ def test_an_end_a_cut_left_partway_through_the_password_is_struck_and_no_other_e
     with pytest.raises(TypeError):
         struck_end("x", ["canary-pw"])
     # The helper strikes such an end only where what was said came near its bound, which a cut leaves it at.
-    forms = remote._forms(Secret("canary-pw"))
+    forms = remote.forms_of(Secret("canary-pw"))
     near, far = (runner.Done(1, (), "x" * size + "cana") for size in (4096 - remote.CUT_NEAR, 100))
     assert remote._struck(near, forms, 4096).said == "x" * (4096 - remote.CUT_NEAR) + MARK
     assert remote._struck(far, forms, 4096).said == "x" * 100 + "cana"
@@ -1629,8 +1640,9 @@ def test_a_real_sudo_under_deny_3_is_not_locked_by_two_wrong_runs_and_is_by_thre
     # Two wrong aw status runs after it: one each, the user's reads made, and the right one then reads as root.
     for _ in range(2):
         read = status(WRONG)
-        assert read["root"]["failed"] and read["root"]["msg"].startswith("sudo refused: "), read
-        assert read["root"]["msg"].endswith(f"Sorry, try again. - {remote.NOT_TAKEN}"), read
+        said = read["root"]["msg"]
+        assert read["root"]["failed"] and said.startswith(f"sudo refused the password ({reach.NOT_TAKEN}): "), read
+        assert said.endswith("Sorry, try again."), read
         assert not read["user"].get("failed"), read
         counted.append(tally())
     read = status(RIGHT)

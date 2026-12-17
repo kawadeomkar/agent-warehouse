@@ -163,9 +163,13 @@ on the input the session still holds; then the session ends. Where the kill does
 input's end once the session closes it, a second failure, and the outcome says so (`NOT_ENDED`), sudo's words after its
 asking again kept (`not_taken`). A machine whose sudoers changes `badpass_message` or sets `insults` says another
 line, and its wrong password costs two, the session ending by the call's time as before. `aw status` sends a VM its
-password the same way (`lib/claude_vm/status/reach.py`, card J22a): its line alone, the probe's script only once
-Python says it runs (`held_bootstrap`), sudo ended at its asking again by the same words (`ending`) from a connection
-of status's own, `not_taken`'s words on the VM's row, and the password sent to that VM no more in the run. And
+password the same way (`lib/claude_vm/status/reach.py`, card J22a): its line alone, the probe's script only once Python
+says it runs (`held_bootstrap`), sudo ended at its asking again by the same words (`ending`) from a connection of
+status's own, as the VM user, to its own process by the number its shell said. The VM's row says sudo refused the
+password, not sent again this run, and that sudo was not ended where the kill did not land (`reach.NOT_TAKEN`,
+`NOT_ENDED`, short, before sudo's words so that the row's cut ends those alone), sudo's words struck as the held session
+strikes them (`sudo_said`, `forms_of`; an end that begins a form where they came near status's bound, `ERRORS_KEPT`); a
+run reads a VM once, so the password is sent to it no more in the run. And
 where it was sent and the bootstrap's line never came, however the session ended (by itself, at sudo's asking again,
 by the call's time, cut or not reached), the machine's `Password` is marked refused, and the run sends it to that machine
 no more: that call's outcome says so, once, and every later one takes `sudo -n`'s refusal as it is, since a password sent
@@ -175,8 +179,8 @@ a read, never the account. The run's first send settles it: calls side by side w
 time, and then send it only where sudo took it. `Password(source)` is made once by a run for a machine and handed to
 each call on it: its source is asked at the first call that needs it, and never again. Where sudo asks nothing, no
 password is sent. The password is
-read from its `Secret` by the runner alone, to send it, and by `remote.py`'s `_forms` alone, once a run at its first ask
-(`REVEALS`), to make the forms a machine may say it back in, each a `Secret`: as sent; as the runner reads it, plain
+read from its `Secret` by the runner alone, to send it, and by `remote.py`'s `forms_of` alone, once a run at its first ask
+(`REVEALS`; and by `aw status` for a password a VM's sudo did not take), to make the forms a machine may say it back in, each a `Secret`: as sent; as the runner reads it, plain
 (`text.plain_text`) and stripped; one plain line; JSON's escapes, in ASCII and not; and a C string's and a shell's
 backslashes (`printf %q` of printable text). Each is put as its mark (`secret.struck_all`) wherever a machine says it
 back: in what it said on its standard error, and where that came within 1 KiB of its bound (`CUT_NEAR`), an end of it
@@ -212,10 +216,11 @@ side by side, one failure counted and the call ended at once where sudo asks aga
 failure in its machine's `failed.log`, as pam_faillock counts them), and on a real Ubuntu 24.04 container with
 pam_faillock at `deny=3` two wrong runs, and two wrong `aw status` reads, leaving the account unlocked and a third run
 locking it, a kill that does not end sudo said so, status's wrong password one failure on its stand-in machine, a
-password a stand-in `sudo` says back in each form above, a quote, a control character and a space at its
-end among them, and cut by the bound five bytes in, in no field of an outcome, of the states' record or of the job's
-folder, a `.bashrc` that prints, the states equal to `found.py`'s records of status's probe on the same machine, and a
-layer-2 step that asks whether Claude is signed in, in a Python of its own, with no Ansible loaded.
+password a stand-in `sudo` says back in each form above, a quote, a control character and a space at its end among them,
+and cut by the bound five bytes in, in no field of an outcome, of the states' record or of the job's folder, nor on
+status's row (cut at its own bound, `ERRORS_KEPT`), status's kill held to the last process its shell named and to sudo's
+asking again as a whole line, a `.bashrc` that prints, the states equal to `found.py`'s records of status's probe on the
+same machine, and a layer-2 step that asks whether Claude is signed in, in a Python of its own, with no Ansible loaded.
 
 **An adopted machine's marker** (card J5). A machine the person lists is adopted, never owned, and says so in one
 file, `/var/lib/agent-warehouse/adopted`: three lines, each ending in a newline, `adopted as <name> on

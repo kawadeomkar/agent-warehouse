@@ -27,7 +27,7 @@ refused and sent to the machine no more in the run, which says so once, in that 
 settles it: calls side by side wait for it, and send it only once sudo took it. Where sudo asks nothing, no password is
 sent, since it would reach the program's standard input. The password is a `Secret`, read from it by the runner alone,
 in the one write of its line to the child's standard input, and here once, at the run's first ask, to make the forms a
-machine may say it back in (`_forms`: as sent; as the runner reads it, plain and stripped; one plain line; JSON's
+machine may say it back in (`forms_of`: as sent; as the runner reads it, plain and stripped; one plain line; JSON's
 escapes; a C string's and a shell's backslashes), each put as its mark (`secret.struck_all`) wherever a machine says it
 back: in what it said on its standard error, and an end of that which begins a form where the runner may have cut it
 there; in every line before it is parsed, in every string after, and in why it was cut. Not struck: a number a machine
@@ -221,7 +221,7 @@ class Password:
             if given is not None and not isinstance(given, Secret):
                 raise runner.Refused("a sudo password is a Secret")
             self._secret = given
-            self._forms = () if given is None else _forms(given)
+            self._forms = () if given is None else forms_of(given)
         return None if self._refused else self._secret
 
     def forms(self) -> tuple[Secret, ...]:
@@ -292,11 +292,12 @@ def _backslashed(value: str, quoted: frozenset[str], shell: bool = False) -> str
     return "".join(out)
 
 
-def _forms(secret: Secret) -> tuple[Secret, ...]:
+def forms_of(secret: Secret) -> tuple[Secret, ...]:
     """The forms a machine may say secret back in, each a Secret: as sent; as the runner reads a line (text.plain_text)
     and its standard error (stripped too), and one plain line (text.one_line); JSON's escape, in ASCII and not; and
-    backslashed, as a C string and a shell's printf %q write printable text. Made once, at the run's first ask: the one
-    place this module reads a secret's value (tests/unit/test_aw_guards.py's REVEALS), each form wrapped at once."""
+    backslashed, as a C string and a shell's printf %q write printable text. Made by Password at its source's first ask,
+    and by aw status for a password a VM's sudo did not take: the one place this module reads a secret's value
+    (tests/unit/test_aw_guards.py's REVEALS), each form wrapped at once."""
     value = secret.reveal()
     written = {
         value,
@@ -329,11 +330,18 @@ def ending(process: int) -> list[str]:
 
 
 def not_taken(said: str, forms: tuple[Secret, ...], again: bool = False, ended: bool = False) -> str:
-    """What a call says where sudo did not run the program with the password: said, one plain line, forms struck, cut
-    at sudo's asking again where it was ended there, else NOT_ENDED after it where it asked again; then NOT_TAKEN."""
-    said = _one_line(said, forms)
-    said = _until_asked(said) if again and ended else said
+    """What a call says where sudo did not run the program with the password: said as sudo_said says it, then
+    NOT_ENDED where it asked again and was not ended, then NOT_TAKEN."""
+    said = sudo_said(said, forms, ended=again and ended)
     return " - ".join([*([said] if said else []), *([] if ended or not again else [NOT_ENDED]), NOT_TAKEN])
+
+
+def sudo_said(said: str, forms: tuple[Secret, ...], near: bool = False, ended: bool = False) -> str:
+    """said, sudo's, one plain line, each of forms struck, and an end that begins one where said came near its bound
+    (near); cut at sudo's asking again where it was ended there (ended)."""
+    said = _one_line(said, forms)
+    said = struck_end(said, forms) if near and forms else said
+    return _until_asked(said) if ended else said
 
 
 def _one_line(value: str, forms: tuple[Secret, ...] = ()) -> str:
@@ -551,7 +559,7 @@ async def _came(
     lines: AsyncGenerator[str], until: float, started: Callable[[str], bool], named: list[int] | None = None
 ) -> bool:
     """Whether a line of lines that started takes came before until (time.monotonic's), each before it dropped, and
-    each process a line before it names (PROCESS_LINE) put in named."""
+    the last process a line before it names (PROCESS_LINE) kept in named, its one slot."""
     import asyncio
 
     while (left := until - time.monotonic()) > 0:
@@ -559,7 +567,7 @@ async def _came(
         if started(line):
             return True
         if named is not None and (found := PROCESS_LINE.fullmatch(line)):
-            named.append(int(found[1]))
+            named[:] = [int(found[1])]
     return False
 
 
