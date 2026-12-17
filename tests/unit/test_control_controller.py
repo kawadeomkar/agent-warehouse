@@ -521,6 +521,24 @@ async def test_root_writes_the_first_computer_s_row_with_its_key_and_node_once_a
     ]
 
 
+@pytest.mark.anyio
+async def test_under_typed_a_device_added_or_revoked_waits_for_a_passkey_and_a_reboot_runs_at_once(
+    tmp_path: Path,
+) -> None:
+    """approvals_cli typed:laptop1: laptop1's device added and device revoked each wait for a passkey, nothing minted
+    or revoked; its reboot, an act run at its asker, runs at once, audited approvals_cli:typed."""
+    cli = "INSERT INTO settings (name, value, changed_at) VALUES (?, '\"typed:laptop1\"', 0)"
+    async with _acts(tmp_path) as acts:
+        await acts.store.write(lambda connection: connection.execute(cli, (approvals.CLI,)))
+        added = await acts.ask(controller.ADD, kind="agent", request_id="a1")
+        revoke = await acts.ask(REVOKE, REVOKER, device="phone1", request_id="r1")
+        reboot = await acts.ask(controller.REBOOT, request_id="b1")
+        minted = await acts.rows("SELECT count(*) FROM enrolments")
+        typed = await acts.rows("SELECT operation FROM audit WHERE subject = ?", approvals.BY_TYPED)
+    assert (_code(added), _code(revoke), acts.revoked, minted) == (approvals.REQUIRED, approvals.REQUIRED, [], [(0,)])
+    assert reboot["result"]["said"] == "Done." and len(acts.asked) == 1 and typed == [(controller.REBOOT,)]
+
+
 def test_the_acts_are_a_computer_s_through_the_bridge_the_page_s_but_the_update_and_no_agent_s_or_editor_s() -> None:
     operations = {operation.method: operation for operation in _operations()}
     seats = admission.table(operations)

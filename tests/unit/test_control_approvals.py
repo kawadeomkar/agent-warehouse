@@ -1358,10 +1358,11 @@ async def test_under_typed_the_named_computer_s_typed_names_admit_its_destroy_an
 ) -> None:
     """Under approvals_cli typed:laptop1 a destroy laptop1 asks with the names typed is admitted at once: its approval
     made and consumed in the transaction that admits the job, its audit row naming approvals_cli:typed, the job given
-    what an approved destroy is, and a repeat answered with that job. phone1, an agent's device, laptop1's agents'
-    server and laptop1 under page each wait for a passkey; names that differ are refused by destroy's rule, as under
-    page."""
+    what an approved destroy is, and a repeat answered with that job; one its admission refuses (busy) leaves no
+    approval and no job, and its repeat runs. phone1, an agent's device, a caller with the agent flag, laptop1's page
+    session and laptop1 under page each wait for a passkey; names that differ are refused by destroy's rule."""
     agent_flag = dataclasses.replace(LAPTOP, agent=True)
+    page_session = dataclasses.replace(LAPTOP, role=Role.SERVICE)
     phone = _caller("phone1", Role.BRIDGE)
     async with _service(tmp_path) as service:
         under_page = await service.ask("vm.destroy", LAPTOP, request_id="p1", names=["alpha"], confirm="alpha")
@@ -1373,10 +1374,20 @@ async def test_under_typed_the_named_computer_s_typed_names_admit_its_destroy_an
         others = [
             await service.ask("vm.destroy", caller, request_id=f"o{n}", names=["beta"], **confirmed)
             for n, (caller, confirmed) in enumerate(
-                [(phone, {"confirm": "beta"}), (AGENT, {}), (agent_flag, {"confirm": "beta"})]
+                [
+                    (phone, {"confirm": "beta"}),
+                    (AGENT, {}),
+                    (agent_flag, {"confirm": "beta"}),
+                    (page_session, {"confirm": "beta"}),
+                ]
             )
         ]
         differs = await service.ask("vm.destroy", LAPTOP, request_id="d1", names=["beta"], confirm="alpha")
+        service.unit.stopped = True
+        busy = await service.ask("vm.destroy", LAPTOP, request_id="t2", names=["beta"], confirm="beta")
+        left = await service.rows("SELECT count(*) FROM approvals WHERE request_id = 't2'")
+        service.unit.stopped = False
+        repeat = await service.ask("vm.destroy", LAPTOP, request_id="t2", names=["beta"], confirm="beta")
         job = str(typed["result"]["id"])
         inputs = json.loads((tmp_path / "state" / "jobs" / job / jobs.INPUTS).read_text())
         [(approval, state, passkey)] = await service.rows(
@@ -1384,8 +1395,9 @@ async def test_under_typed_the_named_computer_s_typed_names_admit_its_destroy_an
         )
         trail = await service.rows("SELECT job, outcome, subject, detail FROM audit WHERE approval = ?", approval)
     assert _code(under_page) == approvals.REQUIRED and typed["result"] == {"id": job, "state": "running"}
-    assert again["result"]["id"] == job and service.unit.started == [job]
-    assert [_code(reply) for reply in others] == [approvals.REQUIRED] * 3 and _code(differs) == "vm.destroy:destroy.2"
+    assert again["result"]["id"] == job and service.unit.started == [job, repeat["result"]["id"]]
+    assert [_code(reply) for reply in others] == [approvals.REQUIRED] * 4 and _code(differs) == "vm.destroy:destroy.2"
+    assert (_code(busy), left) == (api.BUSY, [(0,)])
     assert (state, passkey) == (approvals.CONSUMED, None)
     assert trail == [(job, "admitted", None, None), (job, approvals.APPROVED, approvals.BY_TYPED, "destroy")]
     machines = [{"name": "alpha", "identity": FLEET["alpha"].identity, "vmid": 4010}]

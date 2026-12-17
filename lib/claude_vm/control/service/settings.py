@@ -211,9 +211,9 @@ def _audited(
 
 
 def _computer(value: object, connection: sqlite3.Connection) -> bool:
-    """Whether approvals_cli's value names no device, or one computer enrolled and not revoked."""
+    """Whether approvals_cli's value names no device, or one computer enrolled with a key and not revoked."""
     named = approvals.typed_device(value)
-    query = "SELECT 1 FROM devices WHERE name = ? AND kind = ? AND revoked_at IS NULL"
+    query = "SELECT 1 FROM devices WHERE name = ? AND kind = ? AND public_key IS NOT NULL AND revoked_at IS NULL"
     return named is None or connection.execute(query, (named, approvals.APPROVER)).fetchone() is not None
 
 
