@@ -27,6 +27,7 @@ ADD_DEVICE: Final = "add_device"
 UPDATE: Final = "update"
 REBOOT: Final = "reboot"
 APPROVAL: Final = "approval"
+APPROVE: Final = "approve"
 FIELDS: Final = (WORD, ADD_DEVICE, UPDATE, REBOOT, APPROVAL)
 JOIN: Final = "join"
 UNLOCK: Final = "unlock"
@@ -73,6 +74,10 @@ UPDATER_LOST: Final = (
 )
 ONE: Final = (
     "error: control takes one of unlock, --add-device, --update, --reboot and --approval at a time: nothing was asked"
+)
+UNAPPROVED: Final = (
+    "error: --approve is a word of --add-device agent's, the device it adds waiting for a person on that: nothing was"
+    " asked"
 )
 PENDS: Final = (
     "Approval {approval} waits for a person on the controller {controller}: {operation}, approved at {link} or at a"
@@ -282,6 +287,9 @@ def asked(
     if len(given) != 1:
         print(ONE.format(**named), file=err)
         return EXITS["refused"]
+    if values.get(APPROVE) and values.get(ADD_DEVICE) != "agent":
+        print(UNAPPROVED, file=err)
+        return EXITS["refused"]
     if given == [WORD]:
         return _unlock(controller, control_dir, opened or _input, read or _hidden, out, err)
     if given == [APPROVAL]:
@@ -295,6 +303,7 @@ def asked(
         params["version"] = values[word]
     elif word == ADD_DEVICE:
         params["kind"] = values[word]
+        params |= {APPROVE: values[APPROVE]} if values.get(APPROVE) else {}
         if values[word] == "computer":
             params["name"] = f"computer{secrets.token_hex(4)}"
     acting = _Acting(controller, control_dir, connect or transport.connect, sleep, clock, err, browse)

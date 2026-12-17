@@ -67,9 +67,14 @@ CREATES: Final = frozenset({"deploy"})
 DESTROYS: Final = "destroy"
 SUCCEEDED: Final = "succeeded"
 _MADE: Final = (
-    "SELECT jobs.rowid, jobs.creates, jobs.state FROM jobs JOIN devices ON devices.id = jobs.device "
+    "SELECT jobs.rowid, jobs.creates, jobs.state, jobs.freed FROM jobs JOIN devices ON devices.id = jobs.device "
     "WHERE devices.kind = ? AND jobs.creates IS NOT NULL ORDER BY jobs.rowid"
 )
+CLONING: Final = "cloning"
+FREE: Final = "agents.free"
+UNCOUNTED: Final = "agents.uncounted"
+RUNNING: Final = "agents.running"
+FREED: Final = "freed"
 DEFAULTED: Final = frozenset({None, "", "provision"})
 AGENT: Final = "agent"
 
@@ -289,10 +294,28 @@ class Jobs:
             return None
         from claude_vm.control.service import saves
 
-        ended = await asyncio.to_thread(_exit, self.folder / job) or LOST
+        record = await asyncio.to_thread(_record, self.folder / job)
+        ended = _outcome(record) or LOST
         await asyncio.to_thread(saves.unrecorded, self.folder / job)
-        await self.store.write(functools.partial(_close, self.audit, job, ended, self.clock()))
+        await self.store.write(functools.partial(_close, self.audit, job, ended, self.clock(), made=cloned(record)))
         return ended
+
+    async def counted(self) -> Mapping[str, object]:
+        """The agents' cap as it stands: most, agents_vm_cap (0 for none, and where no cap is given); counted, each name
+        it counts; and ended, those only ended creates count, which a person may free (agents.free)."""
+        most = 0 if self.cap is None else await self.cap.most()
+        counting = await self.store.read(functools.partial(_counting, self._capped()))
+        ended = sorted(name for name, open_ in counting.items() if not open_)
+        return {"most": most, "counted": sorted(counting), "ended": ended}
+
+    def freeing(self, given: Mapping[str, object], connection: sqlite3.Connection) -> str | None:
+        """agents.free's check, in its approval's transaction: given's name freed on each ended create of an agent's
+        that counts it, None; agents.running where an open one counts it, agents.uncounted where none does."""
+        return _freeing(self._capped(), str(given["name"]), connection)
+
+    def _capped(self) -> Capped:
+        destroys = frozenset(each for each, verb in self.verbs.items() if verb == DESTROYS)
+        return Capped(0, None, (), destroys)
 
     async def follow(self, job: str, after: int = 0) -> AsyncGenerator[Notice]:
         """Each event of the job numbered past after, in order and once, as its job appends it, until the job has ended
@@ -567,7 +590,7 @@ def _read(folder: Path, name: str, start: int, most: int) -> bytes:
         os.close(where)
 
 
-def _exit(folder: Path) -> str | None:
+def _record(folder: Path) -> Mapping[str, object] | None:
     try:
         said = _read(folder, runs.RECORD, 0, RECORD_MOST + 1)
     except OSError:
@@ -576,8 +599,25 @@ def _exit(folder: Path) -> str | None:
         record = json.loads(said, parse_constant=_constant, parse_float=_finite) if len(said) <= RECORD_MOST else None
     except (ValueError, RecursionError):
         return None
-    outcome = record.get("outcome") if isinstance(record, dict) else None
+    return record if isinstance(record, dict) else None
+
+
+def _exit(folder: Path) -> str | None:
+    return _outcome(_record(folder))
+
+
+def _outcome(record: Mapping[str, object] | None) -> str | None:
+    outcome = None if record is None else record.get("outcome")
     return outcome if isinstance(outcome, str) and outcome in runs.OUTCOMES else None
+
+
+def cloned(record: Mapping[str, object] | None) -> frozenset[str] | None:
+    """The names a job's exit record says a clone of was started or a machine is held by: each its end found sent and
+    unseen ended (cloning) and each it names a machine by (names); None where the job wrote no word of its clones."""
+    sent, held = (None, None) if record is None else (record.get(CLONING), record.get("names"))
+    if not isinstance(sent, dict) or not isinstance(held, dict):
+        return None
+    return frozenset({*map(str, sent), *map(str, held.values())})
 
 
 def _tail(folder: Path, start: int, most: int) -> bytes:
@@ -685,13 +725,36 @@ def _checked(caller: api.Caller, locks: Locks, connection: sqlite3.Connection) -
 
 def _agents_made(capped: Capped, connection: sqlite3.Connection) -> set[str]:
     """The names agents' rows record that count, compared exactly, as a run finds a VM: an open job's, and an ended
-    job's, whatever it ended in, until a destroy of the name succeeds after it; the listing is no way out, being read
-    outside the transaction that judges it."""
-    made, gone = set[str](), _named(capped.destroys, connection)
-    for row, creates, state in connection.execute(_MADE, (AGENT,)).fetchall():
+    job's, whatever it ended in, until a destroy of the name succeeds after it or the name is freed on its row; the
+    listing is no way out, being read outside the transaction that judges it."""
+    return set(_counting(capped, connection))
+
+
+def _counting(capped: Capped, connection: sqlite3.Connection) -> dict[str, bool]:
+    """Each name _agents_made counts, and whether an open job counts it."""
+    counting: dict[str, bool] = {}
+    gone = _named(capped.destroys, connection)
+    for row, creates, state, freed in connection.execute(_MADE, (AGENT,)).fetchall():
         names = set(json.loads(creates))
-        made |= names if state in OPEN else {name for name in names if gone.get(name, 0) < row}
-    return made
+        if state in OPEN:
+            counting |= dict.fromkeys(names, True)
+            continue
+        kept = names - set(json.loads(freed or "[]"))
+        counting |= {name: counting.get(name, False) for name in kept if gone.get(name, 0) < row}
+    return counting
+
+
+def _freeing(capped: Capped, name: str, connection: sqlite3.Connection) -> str | None:
+    counting = _counting(capped, connection)
+    if name not in counting:
+        return UNCOUNTED
+    if counting[name]:
+        return RUNNING
+    for row, creates, _, freed in connection.execute(_MADE, (AGENT,)).fetchall():
+        kept = json.loads(freed or "[]")
+        if name in json.loads(creates) and name not in kept:
+            connection.execute("UPDATE jobs SET freed = ? WHERE rowid = ?", (json.dumps(sorted({*kept, name})), row))
+    return None
 
 
 def _named(methods: frozenset[str], connection: sqlite3.Connection) -> dict[str, int]:
@@ -790,9 +853,18 @@ def _admit(
     return _Taken(job, "admitted", True)
 
 
-def _close(audit: Audit, job: str, state: str, now: int, connection: sqlite3.Connection) -> None:
-    row = connection.execute(f"SELECT kind FROM jobs WHERE id = ? AND {_IN_OPEN}", (job, *OPEN)).fetchone()
+def _close(
+    audit: Audit, job: str, state: str, now: int, connection: sqlite3.Connection, made: frozenset[str] | None = None
+) -> None:
+    """job closed in state at now, its lock rows with it; each name it creates freed that made, its exit record's
+    word, holds not, and said in its audit row's detail."""
+    row = connection.execute(f"SELECT kind, creates FROM jobs WHERE id = ? AND {_IN_OPEN}", (job, *OPEN)).fetchone()
     if row is not None:
-        connection.execute("UPDATE jobs SET state = ?, ended_at = ? WHERE id = ?", (state, now, job))
+        freed = [] if row[1] is None or made is None else sorted(set(json.loads(row[1])) - made)
+        connection.execute(
+            "UPDATE jobs SET state = ?, ended_at = ?, freed = ? WHERE id = ?",
+            (state, now, json.dumps(freed) if freed else None, job),
+        )
         connection.execute("DELETE FROM job_locks WHERE job = ?", (job,))
-        audit(connection, Act(None, None, row[0], job, state))
+        detail = f"{FREED}: {', '.join(freed)}" if freed else None
+        audit(connection, Act(None, None, row[0], job, state, detail=detail))

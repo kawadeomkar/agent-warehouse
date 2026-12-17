@@ -417,6 +417,20 @@ def test_an_agent_s_key_and_state_folder_are_made_here_and_its_public_key_enroll
     assert out == control.ADDED.format(kind="agent", device=DEVICE, path=agent.key) + "\n"
 
 
+def test_approve_goes_with_an_agent_s_device_add_and_beside_any_other_word_asks_nothing(tmp_path: Path) -> None:
+    """Review 590's M3 (card L30c): --add-device agent --approve every_change asks device.add with it, which the
+    approval's page lists; beside another kind, or alone, nothing is asked."""
+    controller = _keyed(tmp_path / "controller")
+    fake, editor, none = _added("agent"), Fake({}), Fake({})
+    status = _ask(controller, {"add_device": "agent", "approve": "every_change"}, fake)[0]
+    refused = _ask(controller, {"add_device": "editor", "approve": "every_change"}, editor)
+    alone = _ask(controller, {"approve": "every_change"}, none)
+    assert status == EXITS["done"] and fake.calls[0] == (acts.ADD, {**fake.calls[0][1], "approve": "every_change"})
+    assert fake.calls[0][1]["kind"] == "agent"
+    assert refused[:3] == (EXITS["refused"], "", control.UNAPPROVED + "\n") and editor.calls == []
+    assert alone[:3] == (EXITS["refused"], "", control.ONE + "\n") and none.calls == []
+
+
 def test_an_editor_s_key_is_the_client_s_editor_key_once_and_a_refused_enrolment_keeps_nothing(tmp_path: Path) -> None:
     controller = _keyed(tmp_path / "controller")
     path = controller.folder / state.EDITOR_KEY

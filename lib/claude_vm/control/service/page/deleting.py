@@ -72,6 +72,7 @@ ACTED: Final = {
     settings.SET: "Change the setting {name}?",
     controls.REMOVE: "Remove a passkey?",
     controls.MACHINES: "Set the machines {device} holds?",
+    controls.FREE: "Free the name {name} from the agents' cap?",
     credentials.REPLACE: "Replace the secret {name}?",
 }
 DIGEST_SHOWN: Final = 16

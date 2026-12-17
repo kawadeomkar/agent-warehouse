@@ -25,7 +25,7 @@ from typing import IO, TYPE_CHECKING, Final, Protocol
 
 from claude_vm.control import names
 from claude_vm.control.job import apikey, github, github_app, github_manifest, images, signin, status_read, units, verbs
-from claude_vm.control.service.jobs import AGENT, EVENTS, INPUTS, RECORD_MOST
+from claude_vm.control.service.jobs import AGENT, CLONING, EVENTS, INPUTS, RECORD_MOST
 from claude_vm.runs import children
 from claude_vm.runs import job as runs
 from claude_vm.schema import patterns
@@ -612,9 +612,10 @@ class Job:
             await self.keys.aclose()
         self.record.update(outcome=outcome, exit=0, ended=time.time(), why=why)
         self.events.add("end", None, why, outcome=outcome)
+        named = _runs_named(run.read() for run in self.runs)
         if self.events.ended:
-            named = _runs_named(run.read() for run in self.runs)
-            self.record.update(machine_outcomes=dict(self.events.ended), **named)
+            self.record.update(machine_outcomes=dict(self.events.ended))
+        self.record.update(named)
         self.events.close()
         self._write()
         notify("STOPPING=1", self.environ)
@@ -625,13 +626,16 @@ class Job:
 
 
 def _runs_named(records: Iterable[Mapping[str, object]]) -> dict[str, object]:
-    """The machines the base runs' records name, as the base's record names them (§16.11)."""
-    named: dict[str, object] = {"machines": [], "making": {}, "names": {}}
+    """The machines the base runs' records name, as the base's record names them, and each clone they sent that no
+    run saw end (cloning), by its name (§16.11)."""
+    named: dict[str, object] = {"machines": [], "making": {}, "names": {}, CLONING: {}}
     for record in records:
         for field, kept in named.items():
             found = record.get(field)
             if isinstance(kept, list) and isinstance(found, list):
                 kept.extend(each for each in found if isinstance(each, str) and each not in kept)
+            elif field == CLONING and isinstance(kept, dict) and isinstance(found, dict):
+                kept.update((str(key), value) for key, value in found.items())
             elif isinstance(kept, dict) and isinstance(found, dict):
                 kept.update((key, value) for key, value in found.items() if isinstance(value, str))
     return named

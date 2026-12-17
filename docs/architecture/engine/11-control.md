@@ -190,7 +190,13 @@ case, `-` and `_`, where the fold makes more wait for a person. An ended create,
 failed or lost run leaves its clone to land after it), counts until a destroy that names it has succeeded after it,
 whatever the listing says: the listing is read outside the transaction that judges it, so a read older than another
 ask's may lack a VM that is there, and none passes the cap while the listing lags the job's end (X30); a person's VM
-made later under that name is never the agents'. A name made that never landed counts until L30c frees it. A name the
+made later under that name is never the agents'. A name freed is no longer counted, by the job's own word or a
+person's: a create's names its exit record says no clone of was started (no key of its `cloning`, the clones its base
+runs sent that none saw end, and no value of its `names`, the machines its runs hold), written by the job at its end,
+are freed as the service closes it (`freed` on its row, said in the close's audit row), never inferred from the
+listing; a record the job wrote no `cloning` in (a job killed, a unit's word alone, no record) frees nothing; and
+`agents.free`, an act of the page's run at its approval, frees a name only ended creates count on each such row,
+audited (`agents.running` where an open one counts it, `agents.uncounted` where none does). A name the
 listing still holds past a destroy of it that succeeded is a create all the same until a job of a creating verb,
 anyone's, has succeeded after that destroy naming it (`jobs._stale`), so a person's VM made again is a configure. A
 listed create is
@@ -473,7 +479,9 @@ so the client opens its connection again, for up to 300 s, and holds the run to 
 release says the update did not take or its updater still waits, the journal saying which. `device.add` takes a kind
 (`passkey`, `phone`, `computer`, `agent`, `editor`); for an agent's alone (`enrolment.approve`), its `approve`,
 `every_change` or `destructive_only`, the default, kept on the link's row and written on the device's, so the passkey
-that approves the device added signs which it is; and, for a computer alone, the `name` the new computer takes (of the
+that approves the device added signs which it is (`aw control --add-device agent --approve every_change`, and
+`aw mcp --approve every_change` at a client for the device it enrols, which with a device it holds the controller lets
+in is refused, nothing registered); and, for a computer alone, the `name` the new computer takes (of the
 key files' form, `enrolment.name` where it is given for another kind or missing for a computer, `enrolment.taken` where
 a device or a live link holds it), all refused unasked; a passkey's is refused unasked too (`enrolment.node`) where the
 asking computer has no tailnet node, since its link opens from that node alone, and that refusal is the passkey's alone
@@ -774,7 +782,8 @@ or systemd's SIGTERM, runs one ladder over the children its work started and tho
 holds open (`Context.shielded`) is, or at 30 seconds, SIGTERM to the rest, the job's own masters closed with `-O exit`, then the exit record, the base's `job.json`, all well
 within the unit's stop bound. A line on the connection it cannot read ends the job as failed. The record keeps each
 machine's last end among the job's events, its outcome, stage and why (`machine_outcomes`, the base's shape, each why
-cut at `WHY_MOST`), and the machines its base runs named (`machines`, `making`, `names`, as the base's record), so a
+cut at `WHY_MOST`), and, at every end, the machines its base runs named (`machines`, `making`, `names`, as the base's
+record) and the clones they sent that none saw end (`cloning`), which the agents' cap reads (above), so a
 deploy's failed task, said in the base's words with its message, is still read once the unit and its runtime directory
 are gone. The program the stop runs,
 `lib/claude_vm/control/job/exit.py`, holds no descriptor of the folder: it writes systemd's result into the file the job
@@ -1339,8 +1348,9 @@ patterns and makes each one segment, and the scan refuses any other (`tests/unit
 The controller's page, `/control`, is `page/control.py` over one template, served to a session's caller alone, as the
 screens are, and read as that caller through `Api.dispatch`: the health record, and three reads of the page's own in
 `lib/claude_vm/control/service/controls.py`, each a method of admission's `PAGE` alone: `device.list` (the devices not
-revoked with each editor's machines, the session's own named, and the passkeys not removed with when each last signed
-in or approved), `audit.list` (the newest 50 rows of the sign-ins, unlocks, enrolments, revokes, approvals and the
+revoked with each editor's machines, the session's own named, the passkeys not removed with when each last signed
+in or approved, and the agents' cap: `agents_vm_cap`, each name it counts and those only ended creates count, each
+drawn with a Free button for `agents.free`), `audit.list` (the newest 50 rows of the sign-ins, unlocks, enrolments, revokes, approvals and the
 controller's acts, an ask of a method not admitted left out; the count of those refused in the last day, a revoke, an
 enrolment or an editor's machines whose key file was not written counted done, not refused; and, apart, the day's
 audited refusals of the guard, the day's asks not admitted by device, and the parts of the key files left out now, as
@@ -1350,7 +1360,7 @@ its part drawn empty; the rest of the page is drawn. Every act it offers is post
 passkey's approval, as the page's module drives it: it asks with a fresh `request_id`, takes `approval.required`'s
 approval through `approval.get` and the passkey to `approval.approve`, and asks again with the same `request_id` where
 the approval answers `approved`. `controller.reboot` and `device.add` run at that repeat (`asker`), `device.revoke`,
-`passkey.remove` and `device.machines` at the approval (`approval`); each first ask writes its pending
+`passkey.remove`, `device.machines` and `agents.free` at the approval (`approval`); each first ask writes its pending
 approval and its audit row, and changes nothing else. `passkey.remove` marks a passkey of a device not revoked removed, in the approval's transaction, refusing the
 last that approves (`passkey.last`), so two removals approved at once leave one; the device's sessions stay open, and
 the page says to revoke the device to end them. The restart's answer waits for the updater, which waits for the jobs
@@ -1429,7 +1439,8 @@ session is sent to `/signin#/approvals/<id>`, whose script opens that approval o
 kind, for a verb's own job (`destroy`, `deploy`) its `aw` line whole, printed from the verb's own fields alone (the host
 the service's `hosted` where the request named none), and those arguments listed, the line too where it cannot be
 printed, never the method alone; for an act of the service's own (verb `approvals.ACTS`: `device.revoke`, `device.add`,
-`controller.update`, `controller.reboot`, `settings.set`, `passkey.remove`, `device.machines`; one the page has no title
+`controller.update`, `controller.reboot`, `settings.set`, `passkey.remove`, `device.machines`, `agents.free`; one the
+page has no title
 for is `Approve <method>?`) no `aw` line, a title naming the act and every argument stored but the service's own (a
 setting's name and value, a device, a version, a kind); for a destroy, what it does to the sessions and the releases
 (each `--set` of `destroy_save_sessions`, `destroy_release` and `destroy_allow_unrecorded` as `overrides.run_values`

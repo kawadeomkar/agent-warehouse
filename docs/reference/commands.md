@@ -183,6 +183,7 @@ launcher.
 | &emsp;`--name <name>` | The control VM's name on Proxmox, when it is not aw-control [a VM's name: letters, digits, dots, underscores and hyphens, starting with a letter or a digit, e.g. aw-control], held to `[A-Za-z0-9][A-Za-z0-9._,-]*` |
 | &emsp;`--no-tpm` | Give the control VM no virtual TPM: its store opens by the passphrase alone, asked after every restart |
 | &emsp;`--add-device <kind>` | A single-use link for a new device of that kind; an agent's or an editor's key is made here and enrolled by it, a phone or a computer opens it itself [one of passkey, phone, computer, agent, editor], held to <code>(passkey&#124;phone&#124;computer&#124;agent&#124;editor)?</code> |
+| &emsp;`--approve <when>` | With --add-device agent: every_change to have a person approve each change the agent asks, not only a deletion and what the approvals list names (destructive_only, the default) [every_change or destructive_only], held to <code>(every&#95;change&#124;destructive&#95;only)?</code> |
 | &emsp;`--join` | On a new computer with the fleet's folder copied: read a computer's single-use link at the terminal, join the controller by it and make this computer's client folder; its passkey comes next |
 | &emsp;`--update <version>` | Update the controller to that release, once a person approves it [a release as its tag names it: three numbers of 1 to 9 digits joined by dots, with or without a v before them, e.g. v3.0.0], held to `(v?[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}(-[0-9a-z]+(\.[0-9a-z]+)*)?)?` |
 | &emsp;`--reboot` | Reboot the controller, once a person approves it |
@@ -193,6 +194,7 @@ launcher.
 | &emsp;`--attended <attended>` | Whether someone is at this machine's screen for the sign-ins: 1, as for Claude Desktop, or 0; unset, the server decides per session [0 or 1], held to <code>(0&#124;1)?</code> |
 | &emsp;`--browser <browser>` | What opens the sign-in pages for the runs it starts, when the default does not (BROWSER) [one line of text, with no control character], held to `[^\x00-\x1f\x7f]*` |
 | &emsp;`--project-dir <folder>` | Register it for this one project's folder only (Claude Code's local scope), not for every project [a path that starts with / or ~, with no control character, e.g. ~/projects/app], held to `([/~][^\x00-\x1f\x7f]*)?` |
+| &emsp;`--approve <when>` | At a controller's client: the agent device the server asks as waits for a person on every_change, or on destructive_only; one it enrols is given it, and one held here is set to it behind an approval [every_change or destructive_only], held to <code>(every&#95;change&#124;destructive&#95;only)?</code> |
 | &emsp;`--remove` | Take the server out of Claude Code again |
 | &emsp;`--show` | Print the command, and an entry for Claude Desktop, and register nothing |
 | &emsp;`--vault-key-file <file>` | The file that holds the vault's key, for the runs the server starts with no terminal [a path that starts with / or ~, with no control character, e.g. ~/keys/fleet.key], held to `([/~][^\x00-\x1f\x7f]*)?` |

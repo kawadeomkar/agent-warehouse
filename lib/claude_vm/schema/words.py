@@ -1098,6 +1098,14 @@ _VERBS: tuple[Verb, ...] = (
                 "enrolled by it, a phone or a computer opens it itself",
                 refused(NO_TOOL_CONTROL),
             ),
+            _value(
+                "approve",
+                "agent_approve",
+                "when",
+                "With --add-device agent: every_change to have a person approve each change the agent asks, not only "
+                "a deletion and what the approvals list names (destructive_only, the default)",
+                refused(NO_TOOL_CONTROL),
+            ),
             _flag(
                 "join",
                 "On a new computer with the fleet's folder copied: read a computer's single-use link at the terminal, "
@@ -1174,6 +1182,14 @@ _VERBS: tuple[Verb, ...] = (
                 "path",
                 "folder",
                 "Register it for this one project's folder only (Claude Code's local scope), not for every project",
+                refused(NO_TOOL_MCP),
+            ),
+            _value(
+                "approve",
+                "agent_approve",
+                "when",
+                "At a controller's client: the agent device the server asks as waits for a person on every_change, or "
+                "on destructive_only; one it enrols is given it, and one held here is set to it behind an approval",
                 refused(NO_TOOL_MCP),
             ),
             _flag("remove", "Take the server out of Claude Code again", refused(NO_TOOL_MCP)),

@@ -425,7 +425,9 @@ def parts(
     left, ended = functools.partial(_left, trail), functools.partial(_ended, trail)
     writer = keyfiles.Keyfiles(opened, send or keyfiles.written, read.address, left, ended=ended)
     acting = controller.Controller(opened, approving, trail.job, writer, keys.push, name, fault=_fault("key holder"))
-    page_calls = controls.Controls(opened, approving, trail.act, writer, read.address)
+    page_calls = controls.Controls(
+        opened, approving, trail.act, writer, read.address, counted=made.counted, freeing=made.freeing
+    )
     operations = (
         made.follower(),
         made.canceller(cancel),

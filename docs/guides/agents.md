@@ -223,13 +223,19 @@ With a control VM, the controller holds what an agent may do, by who asks: an ag
   each change it asks - a create, a configure, a sign-in's start, a setting changed or reset - as on a listed request; a
   dry run (`check`) does not. The default, `destructive_only`, waits on the list above alone. Which one a device is, is
   kept on the controller, in what your passkey approves. `aw mcp` and `aw control --add-device agent` enrol it
-  `destructive_only`: no command at your computer adds one at `every_change` or changes it yet.
+  `destructive_only` unless given `--approve every_change`, which the page you approve the device on lists. A device
+  keeps what it was enrolled with: `aw mcp --approve every_change` with a device already enrolled registers nothing,
+  and to change it you revoke the device on the controller's page and run that again, which enrols another.
 - **The cap is the controller's, across the fleet.** It counts, from its own record of the jobs, the VMs agents'
   devices asked it to make that no destroy has deleted since or that a run is making, every host's together, and
   refuses a create past `agents_vm_cap` when it is asked, before you are asked to approve it, and again when you
   approve it. A VM made counts from its create on, however its run ended and whatever the fleet's list of VMs says,
   until a destroy of it succeeds. A name is compared exactly, as a run makes a VM: `Web` and `web` are two. Your
-  own creates are not counted.
+  own creates are not counted. A name whose run ended without starting its clone - its record says no clone of it
+  was sent and no VM holds it, such as a create that failed before its clone - is freed at the run's end; one whose
+  clone was sent counts on, since the VM may be there. The controller's page shows the count beside `agents_vm_cap`
+  and each name it counts, and frees a name whose create has ended that you know was never made, behind your
+  passkey, on the record.
 - **Every refusal is on the record.** Whatever the controller refuses an agent's device - a method it has not got, an
   argument the agent may not give, a fleet not yet opened - is a row of the controller's audit trail: one the
   controller itself decides (the cap, a lock held, a wait for your approval) every time, any other once a minute for

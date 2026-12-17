@@ -92,6 +92,29 @@ def _desk(connection: sqlite3.Connection) -> None:
     )
 
 
+async def _three() -> int:
+    return 3
+
+
+async def _unread() -> frozenset[str] | None:
+    return None
+
+
+def _creates(connection: sqlite3.Connection) -> None:
+    """agent1's creates: gamma's failed and running delta's, and one whose eps its record freed."""
+    agent = connection.execute("SELECT id FROM devices WHERE name = 'agent1'").fetchone()[0]
+    for job, state, creates, freed in (
+        ("1" * 16, "failed", '["gamma"]', None),
+        ("2" * 16, "running", '["delta"]', None),
+        ("3" * 16, "lost", '["eps", "gamma"]', '["eps"]'),
+    ):
+        connection.execute(
+            "INSERT INTO jobs (id, kind, state, device, request_id, arguments, creates, freed, created_at) "
+            "VALUES (?, 'deploy', ?, ?, ?, '{}', ?, ?, 0)",
+            (job, state, agent, job, creates, freed),
+        )
+
+
 @dataclass
 class More:
     trail: audit.Trail | None = None
@@ -133,13 +156,18 @@ async def _control(tmp_path: Path) -> AsyncIterator[tuple[Page, More]]:
         await opened.write(_put)
         trail = more.trail = await audit.Trail.open(opened, str(folder / "journal"), lambda: clock[0])
         approving = approvals.Approvals(opened, trail.job, _none, RP, lambda: clock[0])
-        work = jobs.Jobs(opened, Unit(), trail.job, folder / "jobs", 0.01, lambda: clock[0], gate=approving.gate)
+        capped = jobs.Cap(_three, _unread)
+        work = jobs.Jobs(
+            opened, Unit(), trail.job, folder / "jobs", 0.01, lambda: clock[0], gate=approving.gate, cap=capped
+        )
         held = passkeys.Passkeys(
             opened, approving, trail.job, trail.act, revoke, holder.unlock, holder.sealed, lambda: clock[0]
         )
         writer = keyfiles.Keyfiles(opened, send, ADDRESSES.get, left)
         acting = controller.Controller(opened, approving, trail.job, writer, nothing, RP, updater, lambda: clock[0])
-        calls = controls.Controls(opened, approving, trail.act, writer, ADDRESSES.get, lambda: clock[0])
+        calls = controls.Controls(
+            opened, approving, trail.act, writer, ADDRESSES.get, lambda: clock[0], work.counted, work.freeing
+        )
         operations = (
             work.follower(),
             api.Operation(health.HEALTH, None, record),
@@ -284,6 +312,37 @@ async def test_each_act_runs_through_call_only_behind_its_approval(tmp_path: Pat
     assert any(line.endswith(f'bridge {added["result"]["device"]}" {NEW_KEY}') for line in written)
     assert revoked["result"]["revoked"] is True and gone is None
     assert not any("laptop1" in line for line in page.sent[-1][BRIDGE])
+
+
+@pytest.mark.anyio
+async def test_a_name_the_agents_cap_counts_is_shown_and_freed_by_a_person_s_approved_act_audited(
+    tmp_path: Path,
+) -> None:
+    """Card L30c: the page shows the agents' cap's count beside agents_vm_cap and each name it counts, a Free button
+    beside one only ended creates count; agents.free frees it behind a passkey's approval, audited, and is refused for
+    a name an open create counts and for one the cap does not count."""
+    async with _control(tmp_path) as (page, more):
+        phone = Soft()
+        await page.enrol(phone)
+        await page.store.write(_agent)
+        await page.store.write(_creates)
+        shown = (await page.get("/control")).text
+        freed = await _acted(page, more, phone, controls.FREE, {"name": "gamma"}, "f1")
+        running = await _acted(page, more, phone, controls.FREE, {"name": "delta"}, "f2")
+        uncounted = await _acted(page, more, phone, controls.FREE, {"name": "gamma"}, "f3")
+        after = (await page.post(f"/call/{controls.DEVICES}", {})).json()["result"]["agents"]
+        rows = await page.rows("SELECT id, freed FROM jobs ORDER BY id")
+        query = "SELECT outcome, subject FROM audit WHERE operation = ? AND subject IS NOT NULL"
+        acts = await page.rows(query, controls.FREE)
+        trail = (await page.get("/control")).text
+    assert "Agents' VMs" in shown and "2 of agents_vm_cap&#39;s 3" in shown
+    assert shown.count('data-method="agents.free"') == 1 and 'name="name" value="gamma"' in shown
+    assert {**freed["result"], "approval": None} == {"name": "gamma", "freed": True, "approval": None}
+    assert _code(running) == jobs.RUNNING and _code(uncounted) == jobs.UNCOUNTED
+    assert after == {"most": 3, "counted": ["delta"], "ended": []}
+    assert rows == [("1" * 16, '["gamma"]'), ("2" * 16, None), ("3" * 16, '["eps", "gamma"]')]
+    assert acts == [("admitted", "name:gamma")]
+    assert "Name freed from the agents&#39; cap" in trail and "name gamma" in trail
 
 
 @pytest.mark.anyio

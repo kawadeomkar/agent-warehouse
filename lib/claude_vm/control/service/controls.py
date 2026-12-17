@@ -1,7 +1,7 @@
-"""The controller's page's own calls: the devices, their passkeys and the machines each editor device holds; the audit
-trail's sign-ins and changes; the jobs open now; and two acts on the approvals' list, each run at its approval, a
-passkey removed and the machines an editor device holds set, which L8's writer puts in the jump's key file
-(docs/architecture/engine/11-control.md §16.11)."""
+"""The controller's page's own calls: the devices, their passkeys, the machines each editor device holds and the names
+the agents' cap counts; the audit trail's sign-ins and changes; the jobs open now; and three acts on the approvals'
+list, each run at its approval: a passkey removed, the machines an editor device holds set, which L8's writer puts in
+the jump's key file, and a name the agents' cap counts freed (docs/architecture/engine/11-control.md §16.11)."""
 
 from __future__ import annotations
 
@@ -27,6 +27,7 @@ MACHINES: Final = "device.machines"
 REMOVE: Final = "passkey.remove"
 TRAIL: Final = "audit.list"
 RUNNING: Final = "job.list"
+FREE: Final = jobs.FREE
 TRAIL_MOST: Final = 50
 DAY: Final = 86400
 RUNNING_MOST: Final = 20
@@ -56,6 +57,7 @@ SHOWN: Final = (
     controller.UPDATE,
     MACHINES,
     REMOVE,
+    FREE,
 )
 HOLDING: Final = MappingProxyType(
     {
@@ -63,6 +65,12 @@ HOLDING: Final = MappingProxyType(
         UNWRITTEN: api.Error(
             api.LIVE, "the machines are the editor's, but its key files were not written: the next rewrite writes them"
         ),
+    }
+)
+FREEING: Final = MappingProxyType(
+    {
+        jobs.UNCOUNTED: api.Error(api.LIVE, "the agents' cap counts no VM of that name"),
+        jobs.RUNNING: api.Error(api.LIVE, "an agent's create of that name still runs: it counts until it ends"),
     }
 )
 REMOVING: Final = MappingProxyType(
@@ -73,6 +81,8 @@ REMOVING: Final = MappingProxyType(
 )
 
 Act = Callable[[api.Caller, str, str, str | None], Awaitable[None]]
+Counted = Callable[[], Awaitable[Mapping[str, object]]]
+Freeing = Callable[[Mapping[str, object], "sqlite3.Connection"], str | None]
 
 
 def _now() -> int:
@@ -89,8 +99,9 @@ def names(value: str) -> tuple[str, ...] | None:
 
 
 class Controls:
-    """The page's calls on store: approving's act gates the two acts, act writes an act's row after its approval's
-    transaction, write is L8's writer, both key files whole from the store, and address its machines' addresses."""
+    """The page's calls on store: approving's act gates the acts, act writes an act's row after its approval's
+    transaction, write is L8's writer, both key files whole from the store, and address its machines' addresses;
+    counted reads the agents' cap and freeing frees a name it counts (jobs.Jobs's), where given."""
 
     def __init__(
         self,
@@ -100,8 +111,12 @@ class Controls:
         write: Callable[[], Awaitable[None]],
         address: keyfiles.Address,
         clock: Callable[[], int] = _now,
+        counted: Counted | None = None,
+        freeing: Freeing | None = None,
     ) -> None:
         self.store = store
+        self.counted = counted
+        self.freeing = freeing
         self.approving = approving
         self.act = act
         self.write = write
@@ -109,17 +124,22 @@ class Controls:
         self.clock = clock
 
     def operations(self) -> tuple[api.Operation, ...]:
-        """device.list, audit.list and job.list, the page's reads; device.machines and passkey.remove, acts the
-        approval runs."""
+        """device.list, audit.list and job.list, the page's reads; device.machines, passkey.remove and, with freeing,
+        agents.free, acts the approval runs."""
         device = {"device": api.Own("value", keyfiles.DEVICE.fullmatch, True)}
         held = {**device, "machines": api.Own("value", lambda value: names(value) is not None, True)}
         removed = {"passkey": api.Own("value", PASSKEY.fullmatch, True)}
+        named = {
+            "name": api.Own("value", lambda value: len(value) <= NAME_MOST and patterns.full("vm_name", value), True)
+        }
+        freeing = () if self.freeing is None else (approvals.Act(self.freeing, self._freed),)
         return (
             api.Operation(DEVICES, None, self._devices),
             api.Operation(TRAIL, None, self._trail),
             api.Operation(RUNNING, None, self._running),
             self.approving.act(MACHINES, approvals.Act(_holding, self._held), held, HOLDING),
             self.approving.act(REMOVE, approvals.Act(self._removable, self._removed), removed, REMOVING),
+            *(self.approving.act(FREE, act, named, FREEING) for act in freeing),
         )
 
     async def _devices(self, arguments: Mapping[str, object], caller: api.Caller) -> object:
@@ -128,7 +148,8 @@ class Controls:
             {**one, **({"machines": list(held.get(str(one["name"]), ()))} if one["kind"] == "editor" else {})}
             for one in devices
         ]
-        return {"device": caller.device, "devices": shown, "passkeys": keys}
+        counted = {} if self.counted is None else {"agents": await self.counted()}
+        return {"device": caller.device, "devices": shown, "passkeys": keys, **counted}
 
     async def _trail(self, arguments: Mapping[str, object], caller: api.Caller) -> object:
         trail = await self.store.read(functools.partial(_trail, self.clock() - DAY))
@@ -147,6 +168,11 @@ class Controls:
             await self.act(caller, MACHINES, UNWRITTEN, device)
             raise api.Refused(UNWRITTEN) from None
         return {"device": device, "machines": list(names(str(given["machines"])) or ())}
+
+    async def _freed(self, given: Mapping[str, object], caller: api.Caller) -> Mapping[str, object]:
+        name = str(given["name"])
+        await self.act(caller, FREE, ADMITTED, f"name:{name}")
+        return {"name": name, "freed": True}
 
     def _removable(self, given: Mapping[str, object], connection: sqlite3.Connection) -> str | None:
         passkey = bytes.fromhex(str(given["passkey"]))

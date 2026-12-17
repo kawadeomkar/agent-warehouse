@@ -238,6 +238,9 @@ PATTERNS: dict[str, Pattern] = {
         ("agent",),
         shown=False,
     ),
+    "agent_approve": Pattern(
+        "(every_change|destructive_only)?", "every_change or destructive_only", ("every_change",), shown=False
+    ),
     # install's --without: the optional part an installed program goes without.
     "dependency_group": Pattern("(mcp)?", "mcp", ("mcp",), shown=False),
     "release_tree": Pattern(

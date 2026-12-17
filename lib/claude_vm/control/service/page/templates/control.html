@@ -62,6 +62,18 @@
   </form>
 </details>
 <details class="sect">
+  <summary><b>Agents' VMs</b> <span class="muted">{{ control.agents.words }}</span></summary>
+  <div class="rows">
+  {% for name in control.agents.counted %}
+    <div class="r">
+      <div class="grow"><b>{{ name }}</b><span>{% if name in control.agents.ended %}its create ended{% else %}its create runs{% endif %}</span></div>
+      {% if name in control.agents.ended %}<form method="post" class="act" data-method="agents.free"><input type="hidden" name="name" value="{{ name }}"><button class="btn sm" type="submit">Free</button></form>{% endif %}
+    </div>
+  {% else %}<p class="muted">No VM an agent made counts.</p>{% endfor %}
+  </div>
+  <p class="note">{{ free_note }}</p>
+</details>
+<details class="sect">
   <summary><b>Passkeys</b> <span class="muted">{{ control.passkeys|length }}</span></summary>
   <div class="rows">
   {% for p in control.passkeys %}
