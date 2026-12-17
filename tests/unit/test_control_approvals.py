@@ -1305,3 +1305,93 @@ async def test_an_agent_at_every_change_waits_for_each_change_and_one_at_destruc
     assert marked["result"] == {"approval": start, "state": approvals.APPROVED}
     assert isinstance(started["result"], dict) and started["result"]["state"] == "starting", started
     assert _code(again) == _code(repeated) == signins.TAKEN, (again, repeated)
+
+
+TYPED = "typed:laptop1"
+DEVICE, ENROL, SETTING_, CONTROLLER_ = (approvals.Reason[name] for name in ("DEVICE", "ENROL", "SETTING", "CONTROLLER"))
+# Each: approvals_cli's device, the reason, the arguments, the asking device, its kind and the caller's agent flag, and
+# whether typed admits it with no passkey.
+AT_ONCE = [
+    ("laptop1", approvals.Reason.DESTROY, {"names": ["alpha"]}, "laptop1", "computer", False, True),
+    ("laptop1", approvals.Reason.FLEET, {}, "laptop1", "computer", False, True),
+    ("laptop1", START, {}, "laptop1", "computer", False, True),
+    ("laptop1", REPOSITORIES, {}, "laptop1", "computer", False, True),
+    ("laptop1", PUSH, {}, "laptop1", "computer", False, True),
+    ("laptop1", CONTROLLER_, {}, "laptop1", "computer", False, True),
+    ("laptop1", SETTING_, {"name": "vm_user"}, "laptop1", "computer", False, True),
+    ("laptop1", SETTING_, {"name": approvals.CLI}, "laptop1", "computer", False, False),
+    ("laptop1", DEVICE, {}, "laptop1", "computer", False, False),
+    ("laptop1", ENROL, {}, "laptop1", "computer", False, False),
+    ("laptop1", approvals.Reason.DESTROY, {}, "phone1", "computer", False, False),
+    ("laptop1", approvals.Reason.DESTROY, {}, "laptop1", "computer", True, False),
+    ("agent1", approvals.Reason.DESTROY, {}, "agent1", "agent", False, False),
+    ("laptop1", approvals.Reason.DESTROY, {}, None, "computer", False, False),
+    (None, approvals.Reason.DESTROY, {}, "laptop1", "computer", False, False),
+]
+
+
+def test_approvals_cli_is_page_or_one_computer_s_typed_names() -> None:
+    """page is the default; typed: names the one computer, by its device as the controller's key lines name one, whose
+    typed names approve with no passkey, for no agent, and never a device added or revoked or a change to approvals_cli
+    itself; key is not built yet (experiment 12's second half, X12b), refused saying so at the client's typing and at
+    the service."""
+    from claude_vm.control.service import keyfiles, settings
+
+    row = registry.row(approvals.CLI)
+    assert (row.default, row.home, row.agent, row.form) == ("page", "fleet", False, registry.APPROVALS_CLI)
+    assert all(registry.APPROVALS_CLI.allows(value) for value in ("page", TYPED, "typed:" + "a" * 40))
+    for value in ("key", "typed:", "typed:Laptop1", "typed: laptop1", "typed:" + "a" * 41, "page2", "typed"):
+        assert not registry.APPROVALS_CLI.allows(value), value
+    assert registry.APPROVALS_CLI.pattern.endswith(keyfiles.DEVICE.pattern)
+    assert "key is not built yet" in registry.APPROVALS_CLI.said and "not built yet" in row.description
+    assert "not built yet" in settings.REFUSALS[settings.NOT_BUILT].message
+    assert settings._check({"name": approvals.CLI, "value": "key"}) == settings.NOT_BUILT
+    assert [approvals.typed_device(value) for value in ("page", TYPED, "typed:", None)] == [None, "laptop1", None, None]
+    assert approvals.CLI in approvals.LISTED and approvals.ALWAYS == {DEVICE, ENROL}
+    said = [approvals.admits_typed(*case[:6]) for case in AT_ONCE]
+    assert said == [case[6] for case in AT_ONCE]
+
+
+@pytest.mark.anyio
+async def test_under_typed_the_named_computer_s_typed_names_admit_its_destroy_and_any_other_asker_waits(
+    tmp_path: Path,
+) -> None:
+    """Under approvals_cli typed:laptop1 a destroy laptop1 asks with the names typed is admitted at once: its approval
+    made and consumed in the transaction that admits the job, its audit row naming approvals_cli:typed, the job given
+    what an approved destroy is, and a repeat answered with that job. phone1, an agent's device, laptop1's agents'
+    server and laptop1 under page each wait for a passkey; names that differ are refused by destroy's rule, as under
+    page."""
+    agent_flag = dataclasses.replace(LAPTOP, agent=True)
+    phone = _caller("phone1", Role.BRIDGE)
+    async with _service(tmp_path) as service:
+        under_page = await service.ask("vm.destroy", LAPTOP, request_id="p1", names=["alpha"], confirm="alpha")
+        await service.write(
+            "INSERT INTO settings (name, value, changed_at) VALUES (?, ?, 0)", approvals.CLI, '"typed:laptop1"'
+        )
+        typed = await service.ask("vm.destroy", LAPTOP, request_id="t1", names=["alpha"], confirm="alpha")
+        again = await service.ask("vm.destroy", LAPTOP, request_id="t1", names=["alpha"], confirm="alpha")
+        others = [
+            await service.ask("vm.destroy", caller, request_id=f"o{n}", names=["beta"], **confirmed)
+            for n, (caller, confirmed) in enumerate(
+                [(phone, {"confirm": "beta"}), (AGENT, {}), (agent_flag, {"confirm": "beta"})]
+            )
+        ]
+        differs = await service.ask("vm.destroy", LAPTOP, request_id="d1", names=["beta"], confirm="alpha")
+        job = str(typed["result"]["id"])
+        inputs = json.loads((tmp_path / "state" / "jobs" / job / jobs.INPUTS).read_text())
+        [(approval, state, passkey)] = await service.rows(
+            "SELECT id, state, passkey FROM approvals WHERE request_id = 't1'"
+        )
+        trail = await service.rows("SELECT job, outcome, subject, detail FROM audit WHERE approval = ?", approval)
+    assert _code(under_page) == approvals.REQUIRED and typed["result"] == {"id": job, "state": "running"}
+    assert again["result"]["id"] == job and service.unit.started == [job]
+    assert [_code(reply) for reply in others] == [approvals.REQUIRED] * 3 and _code(differs) == "vm.destroy:destroy.2"
+    assert (state, passkey) == (approvals.CONSUMED, None)
+    assert trail == [(job, "admitted", None, None), (job, approvals.APPROVED, approvals.BY_TYPED, "destroy")]
+    machines = [{"name": "alpha", "identity": FLEET["alpha"].identity, "vmid": 4010}]
+    assert inputs == {
+        "method": "vm.destroy",
+        "arguments": {"names": ["alpha"], "confirm": "alpha"},
+        "approval": approval,
+        "machines": machines,
+    }

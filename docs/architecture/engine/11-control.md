@@ -1068,6 +1068,22 @@ the string it relays and the names a person typed (`tests/unit/test_control_appr
 `control`, which `just install` syncs
 ([§13](../toolchain.md)), so the cases that verify run wherever the add-on lands.
 
+**A terminal's approval (`approvals_cli`, card L33).** The controller's setting `approvals_cli` (a listed one,
+`fleet/registry.py`'s `APPROVALS_CLI`) says how a person at a terminal approves: `page`, the default, where the client
+says the approval's ID and its page's link, opens that page with the sign-in's opener (`guest/signin`'s, started by
+`runs/children.py`'s `start_opener`) where its link is that approval's own `https` page, and reads the approval with
+`approval.read` every 3 s until it is given, then follows the job the approval admitted (`client/remote.py`); a Ctrl-C
+there exits 130 leaving the approval to expire, an approval expired or spent exits 1, and a connection not back in three
+tries exits as failed. `typed:<device>`, a stated opt-in, names the one computer whose names typed with the request are
+its approval: the gate (`Approvals.gate`, given the jobs) writes the approval and, in the transaction that writes it,
+admits the job through jobs' own admission and consumes it, auditing `approved` with the subject `approvals_cli:typed`;
+an act whose `RUNS` is `asker` is marked approved there and runs at once. It admits no agent's device and no caller
+under an agents' server, no other device, and never a device added or revoked (`Reason.DEVICE`, `Reason.ENROL`) or a
+change to `approvals_cli` itself, which take a passkey under every value; the service refuses a `typed:` naming no
+computer of the store not revoked (`setting.device`). `key`, a hardware key at the terminal, is X12b's and not built:
+the client's typing and the service (`setting.not_built`) refuse it (`tests/unit/test_control_approvals.py`,
+`tests/unit/test_control_settings.py`, `tests/unit/test_control_client.py`).
+
 Claude's sign-in is a resource of the service's, `lib/claude_vm/control/service/signins.py`, finished from any device.
 `signin.start` names a machine; in one transaction of the store, once the caller is checked, it refuses a name no
 machine has (`signin.no_machine`) and a machine whose attempt is still starting, waiting or completing (`signin.taken`,
@@ -1313,7 +1329,8 @@ the page's origin and a `request_id` the screen drew, so a reload asks the same 
 sends the browser to `/approvals/<id>`; any other answer is said above whatever stops the deletion, and a job started
 (the form resent once approved) is said with no form. The script keeps Continue off until the names typed are the
 machines' (commas, `-` and `_` alike, as `approvals.differs` compares them), which the service checks again. That page,
-the link an approval's answer names, so the one a terminal's request and an agent's end at too, draws the approval as
+the link an approval's answer names, so the one a terminal's request and an agent's end at too (a browser with no
+session is sent to `/signin#/approvals/<id>`, whose script opens that approval once signed in, L33), draws it as
 `approval.get` answers the session's caller - each machine's name, VM ID and identity, the device that asked and its
 kind, for a verb's own job (`destroy`, `deploy`) its `aw` line whole, printed from the verb's own fields alone (the host
 the service's `hosted` where the request named none), and those arguments listed, the line too where it cannot be

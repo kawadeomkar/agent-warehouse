@@ -167,9 +167,9 @@ _REFUSED: Final = (
     ),
     (
         GUARD,
-        "agents_vm_cap claude_signin_code_seconds claude_ssh_config claude_ssh_config_include claude_ssh_forward_agent"
-        " claude_ssh_host_domain configure_wait_for_cloud_init destroy_allow_unrecorded destroy_confirm"
-        " destroy_sessions_max_size login_desktop machine_claims run_detached_limit run_lock",
+        "agents_vm_cap approvals_cli claude_signin_code_seconds claude_ssh_config claude_ssh_config_include"
+        " claude_ssh_forward_agent claude_ssh_host_domain configure_wait_for_cloud_init destroy_allow_unrecorded"
+        " destroy_confirm destroy_sessions_max_size login_desktop machine_claims run_detached_limit run_lock",
     ),
 )
 DEPLOY_REFUSED: Final[Mapping[str, str]] = MappingProxyType(
