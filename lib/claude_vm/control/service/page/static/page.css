@@ -171,7 +171,19 @@ details.sect[open] { display: flex; flex-direction: column; gap: 10px; }
 .grow > span { color: var(--muted); font-size: 13px; }
 .btn.sm { min-height: 36px; padding: 4px 12px; font-size: 13px; }
 .held { padding: 0 0 8px; align-items: flex-end; }
-input[type=text], select {
+.switch { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); margin-left: auto; }
+.ifcmd { display: none; }
+body:has(#show-commands:checked) .ifcmd { display: flex; }
+.items { display: flex; flex-direction: column; }
+.items .item { display: flex; flex-direction: column; gap: 8px; padding: 12px 0; border-top: 1px solid var(--line-2); }
+.mono { font-family: var(--mono); }
+.val { overflow-wrap: anywhere; }
+.grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.stat { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.stat meter { width: 100%; }
+.ck { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+.answer { font: 12.5px/1.4 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+input[type=text], input[type=number], textarea, select {
   font: 16px var(--sans); color: var(--fg); background: var(--surface); border: 1px solid var(--line);
   border-radius: 9px; padding: 8px 11px; min-height: 44px; width: 100%; min-width: 0;
 }

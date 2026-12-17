@@ -17,12 +17,15 @@ from claude_vm.control.keys.service import DEVICE_METHODS, ERRORS, INPUT_PUT, PU
 from claude_vm.control.names import Role
 from claude_vm.control.service import api
 from claude_vm.control.service.audit import ADMITTED
+from claude_vm.control.service.holder import Names
 from claude_vm.control.service.jobs import FOLLOW, UNKNOWN
 from claude_vm.control.service.page import (
     ceremony,
     control,
     deleting,
+    fleetwide,
     guard,
+    operations,
     runs,
     screens,
     session,
@@ -67,7 +70,8 @@ class Page:
     trail's act for what the page serves itself, whois, the stream's heartbeat in seconds, the fault hook given each
     failure behind a value handed on, the streams open, the passkeys' ceremonies, none served where None, the
     attention list the fleet's screens read, none read where None, the sign-in attempts a run's screen shows, none
-    where None, how soon its card says to paste Claude's code, in seconds, and the fleet's hosts, unread at None."""
+    where None, how soon its card says to paste Claude's code, in seconds, the fleet's hosts, unread at None, and the
+    key holder's names as Holder.held says them, which Credentials reads, none where None."""
 
     name: str
     api: api.Api
@@ -84,6 +88,7 @@ class Page:
     signins: Signins | None = None
     code_seconds: Callable[[], Awaitable[int]] | None = None
     hosts: Callable[[], Awaitable[Sequence[str] | None]] | None = None
+    held: Callable[[], Awaitable[Names | None]] | None = None
 
 
 def refusal(code: str) -> dict[str, object]:
@@ -96,8 +101,8 @@ def refusal(code: str) -> dict[str, object]:
 
 def environment(folder: Path = TEMPLATES) -> jinja2.Environment:
     """The one template environment: autoescape on for every template, whatever its name, an undefined value an
-    error, and machine_path, delete_path, run_path and approval_path, the only ways a template names a path of the
-    page's that holds a value."""
+    error, and machine_path, delete_path, run_path, approval_path and operation_path, the only ways a template names a
+    path of the page's that holds a value."""
     import jinja2
 
     made = jinja2.Environment(
@@ -110,6 +115,7 @@ def environment(folder: Path = TEMPLATES) -> jinja2.Environment:
     cast("dict[str, object]", made.globals)["delete_path"] = screens.delete_path
     cast("dict[str, object]", made.globals)["run_path"] = runs.path
     cast("dict[str, object]", made.globals)["approval_path"] = runs.approval_path
+    cast("dict[str, object]", made.globals)["operation_path"] = operations.path
     return made
 
 
@@ -243,6 +249,8 @@ def application(page: Page) -> guard.App:
     routes.extend(tasks.routes(page, caller_of, posted, refused))
     routes.extend(deleting.routes(page, caller_of, posted, time.time))
     routes.extend(runs.routes(page, caller_of, posted, time.time))
+    routes.extend(fleetwide.routes(page, caller_of, posted, time.time))
+    routes.extend(operations.routes(page, caller_of, posted))
     app = Starlette(routes=routes, max_body_size=BODY_MOST)
     app.state.templates = Jinja2Templates(env=environment())
     inner = app if page.passkeys is None else ceremony.Gated(app, page.passkeys)

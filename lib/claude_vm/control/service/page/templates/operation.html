@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block shape %}main{% endblock %}
+{% block main %}
+<p class="small"><a href="/operations">All operations</a></p>
+<header class="ph"><h1 class="mono">{{ method }}</h1><label class="switch"><input type="checkbox" id="show-commands">Show commands</label></header>
+<p class="sub muted">{{ about }}. A form made from the operation's schema.</p>
+{% if said %}<p class="warnline" role="status">{{ said }}</p>{% endif %}
+{% if ran %}<div class="cline"><code>{{ ran }}</code></div>{% endif %}
+{% if answer %}<pre class="answer">{{ answer }}</pre>{% endif %}
+<form class="card asks" method="post" action="{{ operation_path(method) }}">
+  {% if asks %}<input type="hidden" name="request_id" value="{{ request_id }}">{% endif %}
+  {% for f in fields %}
+  {% if f.kind == "check" %}<label class="ck"><input type="checkbox" name="{{ f.name }}">{{ f.label }}</label><small class="muted">{{ f.help }}</small>
+  {% elif f.kind == "list" %}<label class="field"><span>{{ f.label }}{% if f.needed %} (needed){% endif %}</span><textarea name="{{ f.name }}" rows="2" autocapitalize="off" spellcheck="false"></textarea><small class="muted">{{ f.help }} One a line.</small></label>
+  {% elif f.kind == "number" %}<label class="field"><span>{{ f.label }}</span><input type="number" name="{{ f.name }}" min="0" inputmode="numeric"><small class="muted">{{ f.help }}</small></label>
+  {% else %}<label class="field"><span>{{ f.label }}{% if f.needed %} (needed){% endif %}</span><input type="text" name="{{ f.name }}" autocomplete="off" autocapitalize="off" spellcheck="false"{% if f.needed %} required{% endif %}><small class="muted">{{ f.help }}</small></label>
+  {% endif %}
+  {% endfor %}
+  <div class="row"><button class="btn primary" type="submit">Run</button></div>
+  <div class="cline ifcmd"><code>{{ line }}</code></div>
+  <p class="warnline said" role="status" hidden></p>
+</form>
+{% endblock %}

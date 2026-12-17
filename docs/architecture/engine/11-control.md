@@ -1273,6 +1273,26 @@ the script and again by `signin.complete`, before anything reaches claude, which
 refuses; a refused code leaves the attempt `failed` with claude's own words and Start a new sign-in offered
 (`tests/unit/test_control_runs.py`).
 
+The fleet-wide screens, `/settings`, `/hosts` and `/credentials`, are `page/fleetwide.py`, and All operations,
+`/operations`, is `page/operations.py`; each is served to a session's caller alone and asks the service through
+`Api.dispatch` as that caller. `/settings` lists the fleet-wide settings the controller keeps (`settings`), by role, a
+secret's row never, and changes or resets one through `settings.set` with a request ID of the page's: a setting of the
+approval list's answers 202, and the page's script asks the passkey in place and sends the same request again, which
+runs once; a value with the shape of a secret is refused as the operation refuses it, never said back. `/hosts` draws
+each host's machines, threads, CPU and memory from the status read jobs' newest documents with their age, as the fleet's
+screens do, and no switch of a current host, which a client of a controller keeps none of; adding a host is `init`'s
+line at the computer. `/credentials` says each secret of the vault's list, a host's for each host read, set or not set
+by the key holder's own names (`Holder.kept`), never a value, and hands a new one to `secret.put` as the shell above
+does; a host's API token has no road at the controller and says so. `/operations` lists each operation of a verb of the
+persons' the caller may ask, linked to its screen written by hand or else its form generated from the verb's JSON
+Schema (`mcp_backend`'s), posted through the same dispatch: a job's answer goes to its run's page, a read's is drawn, a
+listed one waits for its approval; and each verb barred from the page (`admission.BARRED`) as its line at the computer.
+Each field of every verb is written by hand, generated, or left out with a reason (`operations.outcomes`). With Show
+commands on, a screen shows the line its form stands for, by the printer: a form with its placeholders where no value is
+given, and where the service holds the values each `--set` whose setting's row is `public` (never a secret: a public
+key, a node's name) said whole and every other free text masked; Copy is offered only for a whole line, which parses
+back to the call it stands for (`tests/unit/test_control_fleetwide.py`).
+
 The updater is `lib/claude_vm/control/updater/updater.py`, root's one program the service may ask: systemd hands it each
 connection to the updater's socket (`names.UPDATER_SOCKET`), and it answers only a peer the kernel says runs as the
 service's account (`SO_PEERCRED`). From that connection it reads one JSON line, a request of five (`update` to a release
