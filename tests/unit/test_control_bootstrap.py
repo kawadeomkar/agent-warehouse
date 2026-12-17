@@ -32,6 +32,7 @@ from pathlib import Path
 
 import pytest
 from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import rsa as rsa_keys
 from fleet_fixture import with_port
 from harness import (
     ENGINE_POOL,
@@ -1019,7 +1020,8 @@ def test_a_run_again_after_the_last_step_was_sent_goes_to_it_alone_and_takes_the
     """The name step's request, then the last step (card L18i) over the tailnet with the controller's name and the
     control VM's address, marked before it is sent and once it answers, this computer's bootstrap key then removed; a
     run again once it was sent asks nothing and sends it alone, at the name controller.json keeps, a refusal of the
-    bootstrap key there taken as the key removed by an earlier run; once it answered, nothing is sent."""
+    bootstrap key there taken as the key removed by an earlier run, `handed` written and the key removed; once it
+    answered, nothing is sent and a key a drop left is removed (review 602's P7, P8)."""
     login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes"}
     given = {"address": "192.0.2.65/24", "gateway": "192.0.2.1", "name": "control-last"}
     status, _ = _control(host, pki, tmp_path / "first", monkeypatch, login, engine_guard, **given)
@@ -1036,6 +1038,9 @@ def test_a_run_again_after_the_last_step_was_sent_goes_to_it_alone_and_takes_the
     out_sent, err_sent = capsys.readouterr()
     [record_sent] = (tmp_path / "sent" / "state").rglob(control.RECORD)
     shutil.copytree(tmp_path / "first" / "state", tmp_path / "over" / "state")
+    [record_over] = (tmp_path / "over" / "state").rglob(control.RECORD)
+    control.bootstrap_key(record_over.parent)
+    (record_over.parent / f"{control.KEY}.pub").unlink()
     over = _control(host, pki, tmp_path / "over", monkeypatch, {}, engine_guard, **given)
     out_over = capsys.readouterr().out
     assert status == 0 and HANDED_OVER["said"] in first and marked == {control.HANDING: True, control.OVER: True}
@@ -1048,7 +1053,9 @@ def test_a_run_again_after_the_last_step_was_sent_goes_to_it_alone_and_takes_the
     assert sent_again == (0, []) and again["step"] == "hand" and f"{names.BOOTSTRAP}@{JOINED['name']}" in again["argv"]
     assert control.KEY_GONE in out_sent and out_sent.startswith("The control VM control-last (VMID ")
     assert "by an earlier run of control" in out_sent and not list(record_sent.parent.glob(f"{control.KEY}*"))
+    assert json.loads(record_sent.read_text())[control.OVER] is True
     assert over == (0, []) and control.WAS_OVER in out_over and not (tmp_path / "over" / "ssh" / "calls.jsonl").exists()
+    assert "by an earlier run of control" in out_over and not list(record_over.parent.glob(f"{control.KEY}*"))
 
 
 def test_a_refused_last_step_keeps_handing_without_handed_and_a_run_again_refused_alike_is_no_key_gone(
@@ -1077,6 +1084,8 @@ def test_a_refused_last_step_keeps_handing_without_handed_and_a_run_again_refuse
     assert first == {control.HANDING: True, control.OVER: None} and (kept.parent / control.KEY).exists()
     assert busy == (control.EXITS["failed"], []) and err_busy.strip() == failed and control.KEY_GONE not in out_busy
     assert {mark: json.loads(record_busy.read_text()).get(mark) for mark in marks} == first
+    halves = [control.KEY, f"{control.KEY}.pub"]
+    assert sorted(each.name for each in record_busy.parent.glob(f"{control.KEY}*")) == halves
     assert [each["step"] for each in map(json.loads, (tmp_path / "busy" / "ssh" / "calls.jsonl").open())] == ["hand"]
     assert done == (0, []) and out_done.startswith("The control VM control-busy (VMID ")
     assert "by this run of control" in out_done and f"{HANDED_OVER['said']} {control.FORGOTTEN}" in out_done
@@ -1113,9 +1122,56 @@ def test_a_run_again_whose_bootstrap_key_is_gone_or_another_is_refused_before_it
     assert found == [unsent, unsent]
 
 
+def test_handed_unwritten_keeps_the_key_and_an_answered_refusal_in_ssh_s_words_is_no_key_gone(
+    host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
+) -> None:
+    """Review 602's H1 (P6) and L3 (P10): `handed` failing to be written fails the run with `handing` alone and both
+    halves of the key kept; a run again whose last step the controller answers refused, its words holding ssh's
+    refusal of a key, or whose ssh is lost with other words, keeps `handing` and the key: only ssh's own refusal of
+    the key, where no answer came, is KEY_GONE."""
+    login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes"}
+    given = {"address": "192.0.2.69/24", "gateway": "192.0.2.1", "name": "control-unmarked"}
+    saved = control._saved
+
+    def unwritten(folder: Path, mark: str = control.SAVED) -> None:
+        if mark == control.OVER:
+            raise OSError(28, "No space left on device", str(folder / control.RECORD))
+        saved(folder, mark)
+
+    monkeypatch.setattr(control, "_saved", unwritten)
+    status = _control(host, pki, tmp_path / "first", monkeypatch, login, engine_guard, **given)[0]
+    monkeypatch.setattr(control, "_saved", saved)
+    capsys.readouterr()
+    [kept] = (tmp_path / "first" / "state").rglob(control.RECORD)
+    marks = (control.HANDING, control.OVER)
+    held = sorted(kept.parent.glob(f"{control.KEY}*"))
+    first = ({mark: json.loads(kept.read_text()).get(mark) for mark in marks}, held)
+    shutil.copytree(tmp_path / "first" / "state", tmp_path / "answered" / "state")
+    words = {"ok": False, "said": "aw-bootstrap@x: Permission denied (publickey)."}
+    again = _control(host, pki, tmp_path / "answered", monkeypatch, {}, engine_guard, steps={"hand": [words]}, **given)
+    out, err = capsys.readouterr()
+    [record] = (tmp_path / "answered" / "state").rglob(control.RECORD)
+    shutil.copytree(tmp_path / "first" / "state", tmp_path / "lost" / "state")
+    lost = {"raw": {"out": None, "err": "ssh: connect to host x port 22: Connection timed out\n", "status": 255}}
+    unreached = _control(host, pki, tmp_path / "lost", monkeypatch, {}, engine_guard, steps={"hand": [lost]}, **given)
+    out_lost = capsys.readouterr().out
+    [record_lost] = (tmp_path / "lost" / "state").rglob(control.RECORD)
+    halves = [control.KEY, f"{control.KEY}.pub"]
+    assert status == control.EXITS["failed"]
+    assert first == ({control.HANDING: True, control.OVER: None}, [kept.parent / each for each in halves])
+    assert again == (control.EXITS["failed"], []) and control.KEY_GONE not in out + err
+    assert err.strip() == control.HANDOVER_REFUSED.format(said=words["said"])
+    assert {mark: json.loads(record.read_text()).get(mark) for mark in marks} == first[0]
+    assert sorted(each.name for each in record.parent.glob(f"{control.KEY}*")) == halves
+    assert unreached == (control.EXITS["failed"], []) and control.KEY_GONE not in out_lost
+    assert {mark: json.loads(record_lost.read_text()).get(mark) for mark in marks} == first[0]
+    assert sorted(each.name for each in record_lost.parent.glob(f"{control.KEY}*")) == halves
+
+
 def test_the_name_the_last_step_dials_again_is_a_full_tailnet_name_alone(tmp_path: Path) -> None:
     """client_name (card L18i, review 601's L1): controller.json's address where it is a full tailnet name, else
-    UNHANDED; held_key refuses a private half that is no key."""
+    UNHANDED; held_key holds a key bootstrap_key made and refuses an RSA pair that matches itself and a private half
+    that is no key (review 602's L1)."""
     kept = tmp_path / control.state.FILE
     said = []
     for address in ("aw-control.tail0000.ts.net", "aw-control", None):
@@ -1125,12 +1181,23 @@ def test_the_name_the_last_step_dials_again_is_a_full_tailnet_name_alone(tmp_pat
         except control.Refused as refusal:
             said.append(str(refusal))
     control.bootstrap_key(tmp_path)
-    (tmp_path / control.KEY).write_text("no key\n")
-    with pytest.raises(control.Refused) as unkeyed:
-        control.held_key(tmp_path)
+    control.held_key(tmp_path)
+    rsa = rsa_keys.generate_private_key(65537, 1024)
+    other = rsa.private_bytes(
+        serialization.Encoding.PEM, serialization.PrivateFormat.OpenSSH, serialization.NoEncryption()
+    )
+    line = rsa.public_key().public_bytes(serialization.Encoding.OpenSSH, serialization.PublicFormat.OpenSSH)
+    refused = []
+    for private, public in ((other, line + b" aw-bootstrap\n"), (b"no key\n", None)):
+        (tmp_path / control.KEY).write_bytes(private)
+        if public is not None:
+            (tmp_path / f"{control.KEY}.pub").write_bytes(public)
+        with pytest.raises(control.Refused) as unkeyed:
+            control.held_key(tmp_path)
+        refused.append(str(unkeyed.value))
     unhanded = control.UNHANDED.format(folder=kept)
     assert said == ["aw-control.tail0000.ts.net", unhanded, unhanded]
-    assert str(unkeyed.value) == control.UNHELD.format(key=tmp_path / control.KEY)
+    assert refused == [control.UNHELD.format(key=tmp_path / control.KEY)] * 2 and "no ed25519 key" in refused[0]
 
 
 def test_a_tailnet_answer_with_no_full_name_is_refused_before_the_name_step_and_what_was_made_stays(
