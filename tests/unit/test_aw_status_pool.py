@@ -54,6 +54,7 @@ from claude_vm.fleet import record as fleet_record
 from claude_vm.guest import keys as guest_keys
 from claude_vm.pve import client, privileges
 from claude_vm.pve import record as block
+from claude_vm.runs import job as jobs
 from claude_vm.schema.words import EXITS, VERBS
 from claude_vm.status import engine, found, model, reach
 from claude_vm.vendors.transport import TimedOut, TransportError
@@ -455,21 +456,62 @@ def test_the_template_said_is_the_guest_at_proxmox_template_vmid_in_the_judge_s_
 def test_a_cut_build_s_vm_at_proxmox_template_vmid_is_said_with_the_line_that_removes_it_and_builds(
     made, home, tmp_path
 ) -> None:
-    """Card L18g: at 9100, a VM of the template's name whose notes are the build's record of a run's, naming its own
-    UUID, as a build over root SSH that was cut short leaves it: status says it in the judge's words, with the deploy
-    line that removes it and builds."""
+    """Card L18g: at 9100, a VM of the template's name whose notes are the build's record of a run of this computer's
+    that has ended, naming its own UUID, as a build over root SSH that was cut short leaves it: status says it in the
+    judge's words, with the deploy line that removes it and builds."""
     where = paths.home(REPO)
     overrides.set(where, "proxmox_template_vmid", 9100, HOST, overrides.read(where, HOST).host.digest)
     _pve_vm(made.base, 9100, "ubuntu-24.04-cloudinit", description="")
     identity = proxmox.smbios_uuid(_pve(made.base, "GET", "nodes/pve/qemu/9100/config")["data"])
-    marked = block.render("", {"kind": "build", "uuid": identity, "job": "c0ffee00c0ffee00"})
-    _pve(made.base, "PUT", "nodes/pve/qemu/9100/config", description=marked)
-    _pve(made.base, "PUT", "pools", poolid=ENGINE_POOL, vms="9100")
-    report = _report(_aw(made, home, tmp_path, "--json", "--only", "storage"))
+    ended = jobs.create(paths.jobs_dir(where), "deploy", "deploy", HOST, [], {"kind": "terminal"}, True)
+    try:
+        ended.update(outcome="cancelled")
+        marked = block.render("", {"kind": "build", "uuid": identity, "job": ended.id})
+        _pve(made.base, "PUT", "nodes/pve/qemu/9100/config", description=marked)
+        _pve(made.base, "PUT", "pools", poolid=ENGINE_POOL, vms="9100")
+        report = _report(_aw(made, home, tmp_path, "--json", "--only", "storage"))
+    finally:
+        jobs.drop(ended)
     [item] = [item for item in report["attention"] if item["vm"] == "template"]
     assert item["text"].startswith("ID 9100 holds the VM a build of the base template"), item
-    assert "(job c0ffee00c0ffee00): a build over root SSH removes it first" in item["text"], item
+    assert f"(job {ended.id}): a build over root SSH removes it first" in item["text"], item
     assert item["level"] == "todo" and item["command"].endswith("/aw deploy --only template"), item
+
+
+@pytest.mark.parametrize(
+    ("state", "seed", "words"),
+    [
+        pytest.param("running", False, None, id="its run still runs"),
+        pytest.param("cancelling", False, None, id="its run is stopping"),
+        pytest.param("cancelled", False, "", id="ended"),
+        pytest.param("failed", True, "On the seed route it is not removed through the API: remove it", id="seed"),
+        pytest.param(None, False, "It is left, since that run is no run of this computer's: remove it", id="none"),
+        pytest.param(OSError("unread"), False, "since this computer's jobs could not be read (unread)", id="unread"),
+    ],
+)
+def test_status_gives_a_cut_build_s_vm_the_line_the_run_would_take(monkeypatch, tmp_path, state, seed, words) -> None:
+    """Review 593's L3: nothing while the run that left it still runs; deploy's line where that run, this computer's,
+    has ended; on the seed route that route's way on; else qm destroy, as the build's refusal says."""
+    from claude_vm.pve import template
+
+    reader = status_pool.Pool({**_given(tmp_path), "seed": seed})
+
+    def find(folder: str, job: str) -> object:
+        if isinstance(state, OSError):
+            raise state
+        return None if state is None else object()
+
+    monkeypatch.setattr(status_pool.jobs, "find", find)
+    monkeypatch.setattr(status_pool.jobs, "state", lambda found: state)
+    compared = template.Compared(template.CUT, "t", 9000, "pve", ENGINE_POOL, job="c0ffee00c0ffee00")
+    said = reader._cut(compared)
+    if words is None:
+        assert said == []
+        return
+    [item] = said
+    assert item["text"].startswith(compared.said()) and words in item["text"], item
+    assert item["command"].endswith("aw deploy --only template") if words == "" else item["command"] == "", item
+    assert words == "" or item["text"].endswith("(qm destroy 9000).") or item["text"].endswith("to ssh."), item
 
 
 def test_a_job_another_computer_left_on_a_vm_is_said_with_its_logs_line(made, home, tmp_path) -> None:
@@ -1120,6 +1162,7 @@ def _given(tmp_path: Path) -> dict:
         "base": base,
         "want": {},
         "custom": False,
+        "seed": False,
         "known_hosts": str(tmp_path / "known_hosts"),
         "jobs": str(tmp_path / "jobs"),
         "vault_keys": frozenset(),

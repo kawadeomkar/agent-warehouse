@@ -507,7 +507,8 @@ of `engine/` and not the client.
   engine's made at the ID and was cut short before it ended: no template, in the pool on `proxmox_node`, named the
   template's name, its notes the build's record (kind `build`) naming its own UUID and the job of the run that made it
   (`Compared.job`), which a build over root SSH removes first where that run is one of this computer's that has ended
-  (16.4). `refused`: a container at the ID, a guest that is no member of the fleet's pool, a template on another node
+  (16.4); `aw status` gives deploy's line for it only there, nothing while that run still runs, on the seed route that
+  route's way on, and `qm destroy` otherwise. `refused`: a container at the ID, a guest that is no member of the fleet's pool, a template on another node
   than `proxmox_node`, a VM that is no template and no cut build's, a template of another name, and a template whose notes hold no record of this engine's build, one
   that cannot be read, a copy, or a record of another kind, each said in one sentence with the way on and left as it
   is, never rebuilt: so no VM of the new engine stands on a template it may not rebuild, and a person's own template at

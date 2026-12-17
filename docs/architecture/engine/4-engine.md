@@ -122,10 +122,12 @@ that run's under its UUID; `qm create` with the template's settings, the SMBIOS 
 its notes (kind `build`, naming that UUID and the run's job: the mark that makes it this run's build from its first
 write) and the fleet's pool; the disk imported; the cloud-init drive, the boot order and DHCP, with no `ciupgrade`; the
 template's record written over the build's (`described`); `qm template`; and the template read back and judged again,
-which must find it as its settings would build it. The run's stop is asked before each step from `qm create` on. Where
-a step from `qm create` on fails or the run is cut, the VM at the ID is removed (`qm destroy`) where it is still no
-template under the UUID this build made, read as root just before, and left otherwise; the failure says what is at the
-ID, and a cut says it as the seed route's does and is raised again; one that could not be removed is the next run's
+which must find it as its settings would build it. The run's stop is asked before the removal and before each step
+from `qm create` on, so that a stop asked during the image's fetch or customisation removes nothing. Where a step from
+`qm create` on fails or the run is cut, the VM at the ID is removed (`qm destroy`) where it is still no template under
+the UUID this build made, read as root just before, and left otherwise, a template it made that `qm template` converted
+before failing said as left for a run again; the failure says what is at the ID, and a cut says it as the seed route's
+does and is raised again; one that could not be removed is the next run's
 `cut`. The customised copy is removed whatever happens. What the build leaves on the host is recorded in `host.yml`'s
 `made` through `fleet/hosts.py`'s one writer as it is made (16.9): each image file it downloaded (`file`), the template
 by its ID, and each package of the image tool this run installed (`package`), none that was there before, so that a
