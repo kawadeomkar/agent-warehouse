@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import io
 import json
+import os
+import time
 import types
 from pathlib import Path
 
@@ -16,6 +18,9 @@ import pytest
 from claude_vm.control.client import remote, state, transport
 from claude_vm.control.names import Role
 from claude_vm.control.service import api, listing, store
+from claude_vm.fleet import paths
+from claude_vm.runs import listing as runs_listing
+from claude_vm.runs import textlog
 from claude_vm.schema.words import EXITS, VERBS
 
 OLDER, NEWER, THEIRS = "000000000000000a", "000000000000000b", "000000000000000c"
@@ -69,6 +74,8 @@ async def test_the_controller_lists_the_jobs_its_caller_may_follow_and_pages_a_j
         inside = (await ask(LAPTOP, job=OLDER, at=first["at"]))["result"]
         passed = (await ask(LAPTOP, job=OLDER, at=inside["at"]))["result"]
         refused = [await ask(AGENT, job=OLDER), await ask(LAPTOP, job=OLDER, follow=True)]
+        await opened.write(_many)
+        most = (await ask(LAPTOP))["result"]["jobs"]
     assert [each["id"] for each in everyone["jobs"]] == [NEWER, THEIRS, OLDER]
     assert everyone["jobs"][2] | {"command": None} == {
         "id": OLDER, "kind": "deploy", "state": "succeeded", "started": 10, "ended": 15, "device": "laptop1",
@@ -82,6 +89,18 @@ async def test_the_controller_lists_the_jobs_its_caller_may_follow_and_pages_a_j
     assert (inside["events"], inside["at"]) == ([], len(said) + listing.PAGE_MOST)
     assert [each["seq"] for each in passed["events"]] == [2]
     assert [reply["error"]["data"]["code"] for reply in refused] == [listing.UNKNOWN, listing.HERE]
+    assert len(most) == listing.LISTED_MOST and max(len(each["command"]) for each in most) <= listing.COMMAND_MOST
+
+
+def _many(connection: object) -> None:
+    named = json.dumps({"names": [f"box-{n:04}" for n in range(400)]})
+    query = (
+        "INSERT INTO jobs (id, kind, state, request_id, arguments, created_at) VALUES (?, 'deploy', 'running', ?, ?, ?)"
+    )
+    execute = connection.execute  # type: ignore[attr-defined]
+    execute(query, ("f" * 16, "big", named, 40))
+    for n in range(197):
+        execute(query, (f"e{n:015x}", f"r{n}", "{}", 50))
 
 
 class _Session:
@@ -120,24 +139,34 @@ def test_a_client_lists_the_controller_s_jobs_and_says_one_job_s_log_as_its_run_
     head, row = out.splitlines()
     assert head.split() == ["JOB", "STATE", "STARTED", "LENGTH", "COMMAND", "ASKED", "BY"]
     assert row.split()[:2] == [OLDER, "succeeded"] and "aw deploy box" in row and "\x1b" not in row
-    events = [_line(1, "run.said", "made box", {"stream": "stdout"}), _line(2, "step", "two", {"n": 1})]
+    said = _line(1, "run.said", "made \x1b[2Jb\rox", {"stream": "stdout"})
+    events = [said, _line(2, "step", "t\x1b[2Jw\ro", {"n": 1})]
     page = {"events": [{"seq": n, "event": json.loads(line)} for n, line in enumerate(events, 1)], "at": 90}
     end = {"events": [], "at": 90}
     session = _Session(page, end)
     got, out, _ = _asked(tmp_path, {"job": OLDER}, session)
     assert (got, out) == (EXITS["done"], "made box\nstep: two · n=1\n")
     assert [params["at"] for _, params in session.calls] == [0, 90]
+    folder = textlog.default_folder(paths.home(runs_listing.PROGRAM_ROOT, os.environ))
+    folder.mkdir(parents=True, exist_ok=True)
+    named = f"{time.strftime(textlog.STAMP, time.localtime(10))}-job-{OLDER}"
+    (folder / f"{named}.log").write_text("keep\n")
+    (tmp_path / "target").write_text("mine\n")
+    (folder / f"{named}-2.log").symlink_to(tmp_path / "target")
     session = _Session(page | {"started": 10}, end | {"started": 10})
     got, out, _ = _asked(tmp_path, {"job": OLDER, "save": True}, session)
     kept = Path(out.rsplit(" is kept at ", 1)[1].strip())
     assert got == EXITS["done"] and kept.read_text() == "made box\nstep: two · n=1\n"
-    assert kept.name.endswith(f"-job-{OLDER}.log") and kept.stat().st_mode & 0o777 == 0o600
+    assert kept.name == f"{named}-3.log" and kept.stat().st_mode & 0o777 == 0o600
+    assert (folder / f"{named}.log").read_text() == "keep\n" and (tmp_path / "target").read_text() == "mine\n"
 
 
 def test_a_client_refuses_save_without_a_job_and_says_a_refusal_or_an_answer_out_of_form(tmp_path: Path) -> None:
     session = _Session()
     got, _, err = _asked(tmp_path, {"save": True}, session)
     assert (got, session.calls) == (EXITS["refused"], []) and "--save is for one job" in err
+    got, _, err = _asked(tmp_path, {"job": OLDER, "follow": True, "save": True}, session)
+    assert (got, session.calls) == (EXITS["refused"], []) and "one at a time" in err
     unknown = transport.Answered(listing.UNKNOWN, "no job of that ID", {})
     got, _, err = _asked(tmp_path, {"job": OLDER}, _Session(unknown))
     assert got == EXITS["refused"] and "no job of that ID" in err and err.count("\n") == 1

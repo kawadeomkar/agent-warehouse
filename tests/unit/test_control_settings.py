@@ -6,24 +6,27 @@ them; the client, control/client/settings.py, shows them in the base's forms and
 
 from __future__ import annotations
 
+import contextlib
+import dataclasses
+import functools
 import io
 import sqlite3
 import types
-from collections.abc import Mapping
+from collections.abc import AsyncIterator, Mapping
 from pathlib import Path
 
 import pytest
 
 from claude_vm.control.client import control, remote, state, transport
 from claude_vm.control.names import Role
-from claude_vm.control.service import api, approvals, audit, settings, store
+from claude_vm.control.service import api, approvals, audit, saves, settings, store
 from claude_vm.fleet import settings_verb
 from claude_vm.schema.words import EXITS, VERBS
 
 CONTROLLER = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b"
 METHODS = frozenset({settings.SHOWN, settings.SET})
 LAPTOP = api.Caller(METHODS, 1000, Role.BRIDGE, "laptop1")
-AGENT = api.Caller(METHODS, 1000, Role.BRIDGE, "agent1")
+AGENT = api.Caller(METHODS, 1000, Role.BRIDGE, "agent1", agent=True)
 RUN = types.SimpleNamespace(detach=False, detached_run=False, set=(), verbosity=0)
 
 
@@ -43,56 +46,135 @@ async def _seven() -> int:
     return 7
 
 
-@pytest.mark.anyio
-async def test_the_controller_keeps_a_setting_and_a_listed_one_runs_at_its_approved_repeat(tmp_path: Path) -> None:
-    faults: list[BaseException] = []
+@contextlib.asynccontextmanager
+async def _served(tmp_path: Path, fleet: approvals.Read = approvals.unread) -> AsyncIterator[_Served]:
     async with await store.Store.open(tmp_path / "store.sqlite") as opened:
         await opened.write(_put)
-        trail = await audit.Trail.open(opened, str(tmp_path / "journal"), lambda: 100, faults.append)
-        listing = approvals.Approvals(opened, trail.job, _machines, "https://ctl.example", lambda: 100)
+        trail = await audit.Trail.open(opened, str(tmp_path / "journal"), lambda: 100, lambda fault: None)
+        listing = approvals.Approvals(opened, trail.job, _machines, "https://ctl.example", lambda: 100, fleet=fleet)
         served = api.Api("3.1.0", settings.operations(opened, listing))
+        try:
+            yield _Served(opened, listing, served)
+        finally:
+            await trail.aclose()
 
-        async def ask(method: str, caller: api.Caller = LAPTOP, **params: object) -> dict[str, object]:
-            return await served.dispatch(api.Request(method, params), caller)
 
-        before = await settings.cap(opened, _seven)
-        cores = await ask(settings.SET, request_id="r1", name="vm_cores", value="4")
-        waits = await ask(settings.SET, request_id="r2", name="agents_vm_cap", value="2")
-        unchanged = await settings.cap(opened, _seven)
+@dataclasses.dataclass
+class _Served:
+    opened: store.Store
+    listing: approvals.Approvals
+    api: api.Api
+
+    async def ask(self, method: str, caller: api.Caller = LAPTOP, **params: object) -> dict[str, object]:
+        return await self.api.dispatch(api.Request(method, params), caller)
+
+    async def rows(self, query: str) -> list[tuple[object, ...]]:
+        return await self.opened.read(lambda connection: connection.execute(query).fetchall())
+
+
+def _code(reply: Mapping[str, object]) -> object:
+    error = reply.get("error")
+    return error["data"]["code"] if isinstance(error, dict) else None
+
+
+@pytest.mark.anyio
+async def test_the_controller_keeps_a_setting_and_a_listed_one_runs_at_its_approved_repeat(tmp_path: Path) -> None:
+    async with _served(tmp_path) as served:
+        before = await settings.cap(served.opened, _seven)
+        cores = await served.ask(settings.SET, request_id="r1", name="vm_cores", value="4")
+        waits = await served.ask(settings.SET, request_id="r2", name="agents_vm_cap", value="2")
+        unchanged = await settings.cap(served.opened, _seven)
         approval = waits["error"]["data"]["approval"]
-        await opened.write(lambda c: c.execute("UPDATE approvals SET state = 'approved' WHERE id = ?", (approval,)))
-        ran = await ask(settings.SET, request_id="r2", name="agents_vm_cap", value="2")
-        after = await settings.cap(opened, _seven)
-        reset = await ask(settings.SET, request_id="r3", name="vm_cores", reset=True)
-        shown = await ask(settings.SHOWN)
-        await trail.aclose()
+        approve = "UPDATE approvals SET state = 'approved' WHERE id = ?"
+        await served.opened.write(lambda c: c.execute(approve, (approval,)))
+        ran = await served.ask(settings.SET, request_id="r2", name="agents_vm_cap", value="2")
+        after = await settings.cap(served.opened, _seven)
+        reset = await served.ask(settings.SET, request_id="r3", name="vm_cores", reset=True)
+        await saves.Saves(served.opened, _acted, tmp_path / "jobs").keep(["age1" + "q" * 58, "age1" + "p" * 58])
+        shown = await served.ask(settings.SHOWN)
+        trail = await served.rows("SELECT subject, approval, outcome FROM audit WHERE operation = 'settings.set'")
     assert cores["result"] == {"approval": None, "name": "vm_cores", "value": 4, "set": True}
     assert waits["error"]["data"]["code"] == approvals.REQUIRED
     assert (before, unchanged, after) == (7, 7, 2)
     assert ran["result"] == {"approval": approval, "name": "agents_vm_cap", "value": 2, "set": True}
     assert reset["result"]["set"] is False and shown["result"] == {"settings": {"agents_vm_cap": 2}}
+    assert ("vm_cores", None, "set") in trail and ("agents_vm_cap", None, "set") in trail
+    assert ("vm_cores", None, "reset") in trail and (None, approval, "admitted") in trail
+    assert not any("4" == str(cell) or "2" == str(cell) for row in trail for cell in row)
+
+
+async def _acted(*given: object) -> None:
+    return None
+
+
+AGE_KEY = "AGE-SECRET-KEY-1" + "Q" * 58
+REFUSED = (
+    (LAPTOP, {"name": "proxmox_node", "value": "pve2"}, settings.UNKNOWN),
+    (LAPTOP, {"name": "vm_cores", "value": "many"}, settings.VALUE),
+    (AGENT, {"name": "vm_user", "value": "someone"}, settings.AGENT),
+    (AGENT, {"name": "vm_cores", "value": "2"}, None),
+    (LAPTOP, {"name": "vm_user"}, settings.UNCHANGED),
+    (LAPTOP, {"name": "git_user_name", "value": "ghp_" + "a1" * 18}, settings.SECRET),
+    (LAPTOP, {"name": "git_user_name", "value": "tskey-auth-" + "k" * 20}, settings.SECRET),
+    (LAPTOP, {"name": "git_user_name", "value": AGE_KEY}, settings.SECRET),
+    (LAPTOP, {"name": "vm_extra_packages", "value": '["\\u0041' + AGE_KEY[1:] + '"]'}, settings.SECRET),
+    (LAPTOP, {"name": "ssh_identity_file", "value": "/tmp/k"}, settings.REFUSED),
+)
 
 
 @pytest.mark.anyio
-async def test_the_controller_refuses_a_change_it_does_not_keep_and_an_agent_s_past_its_server(tmp_path: Path) -> None:
-    async with await store.Store.open(tmp_path / "store.sqlite") as opened:
-        await opened.write(_put)
-        listing = approvals.Approvals(opened, lambda *_: None, _machines, "https://ctl.example", lambda: 100)
-        served = api.Api("3.1.0", settings.operations(opened, listing))
+async def test_the_controller_refuses_what_it_does_not_keep_a_secret_s_shape_and_an_agent_past_its_server(
+    tmp_path: Path,
+) -> None:
+    async with _served(tmp_path) as served:
+        await served.opened.write(
+            lambda c: c.execute("INSERT INTO settings (name, value, changed_at) VALUES ('vm_user', '\"alice\"', 0)")
+        )
         replies = [
-            await served.dispatch(api.Request(settings.SET, {"request_id": f"r{n}", **given}), caller)
-            for n, (caller, given) in enumerate(
-                (
-                    (LAPTOP, {"name": "proxmox_node", "value": "pve2"}),
-                    (LAPTOP, {"name": "vm_cores", "value": "many"}),
-                    (AGENT, {"name": "vm_user", "value": "someone"}),
-                    (AGENT, {"name": "vm_cores", "value": "2"}),
-                )
-            )
+            await served.ask(settings.SET, caller, request_id=f"r{n}", **given)
+            for n, (caller, given, _) in enumerate(REFUSED)
         ]
-        asked = await opened.read(lambda c: c.execute("SELECT count(*) FROM approvals").fetchone()[0])
-    codes = [reply.get("error", {}).get("data", {}).get("code") for reply in replies]
-    assert codes == [settings.UNKNOWN, settings.VALUE, settings.AGENT, None] and asked == 0
+        kept = await served.rows("SELECT name, value FROM settings")
+        asked = await served.rows("SELECT count(*) FROM approvals")
+        trail = await served.rows("SELECT subject, outcome FROM audit WHERE operation = 'settings.set'")
+        written = await served.opened.write(
+            functools.partial(settings._written, lambda *_: None, {"name": "proxmox_node", "value": "x"}, LAPTOP)
+        )
+        spent = served.listing.acts[settings.SET].check({"name": "vm_cores"}, None)  # type: ignore[arg-type]
+    assert [_code(reply) for reply in replies] == [code for _, _, code in REFUSED]
+    assert sorted(kept) == [("vm_cores", "2"), ("vm_user", '"alice"')] and asked == [(0,)]
+    assert ("vm_user", settings.AGENT) in trail and ("vm_user", settings.UNCHANGED) in trail and len(trail) == 10
+    assert not any("ghp_" in str(reply) or "tskey-" in str(reply) or "AGE-" in str(reply) for reply in replies)
+    assert (written, spent) == (settings.UNKNOWN, settings.UNCHANGED)
+
+
+@pytest.mark.anyio
+async def test_the_list_names_every_setting_that_gives_a_party_something_and_widening_only_under_the_opt_in(
+    tmp_path: Path,
+) -> None:
+    from claude_vm.control.job import verbs
+    from claude_vm.fleet import passthrough
+
+    program = {name for name, why in verbs.DEPLOY_REFUSED.items() if why == verbs.PROGRAM}
+    widening = approvals.WIDENS - {"tls_ca_file"}
+    assert approvals.LISTED == (set(verbs.DEPLOY_REFUSED) - program - widening) | {"claude_code_settings"}
+    option = next(each.name for each in passthrough.options() if each.refused is None)
+    reasons = {
+        name: approvals.listed("settings", {approvals.SETTING: name, "value": "x"}, approvals.OFF)
+        for name in (*approvals.LISTED, option, "vm_cores")
+    }
+    assert set(reasons.values()) == {approvals.Reason.SETTING, None} and reasons["vm_cores"] is None
+    assert [name for name, reason in reasons.items() if reason is None] == ["vm_cores"]
+
+    async def off() -> approvals.Fleet:
+        return approvals.OFF
+
+    async with _served(tmp_path) as served:
+        held = await served.ask(settings.SET, request_id="w1", name="github_projects", value="a,b")
+    (tmp_path / "off").mkdir()
+    async with _served(tmp_path / "off", off) as served:
+        unheld = await served.ask(settings.SET, request_id="w1", name="github_projects", value="a,b")
+    assert _code(held) == approvals.REQUIRED and unheld["result"]["set"] is True
 
 
 class _Session:
@@ -126,12 +208,14 @@ def _asked(tmp_path: Path, values: dict[str, object], session: _Session) -> tupl
 
 
 def test_a_client_shows_the_controller_s_settings_in_the_base_s_forms(tmp_path: Path) -> None:
-    session = _Session(settings=[{"settings": {"vm_cores": 6}}, {"settings": {"vm_cores": 6}}])
+    session = _Session(settings=[{"settings": {"vm_cores": 6}}] * 3)
     got, out, _ = _asked(tmp_path, {"name": "vm_cores"}, session)
     assert got == EXITS["done"] and "6" in out and f"the controller {CONTROLLER}" in out
     got, out, _ = _asked(tmp_path, {"all": True}, session)
     assert got == EXITS["done"] and "key holder" in " ".join(out.split())
-    assert [method for method, _ in session.calls] == ["settings", "settings"]
+    got, out, _ = _asked(tmp_path, {"name": "proxmox_node"}, session)
+    assert got == EXITS["done"] and "each host's own" in " ".join(out.split()) and "--value" not in out
+    assert [method for method, _ in session.calls] == ["settings"] * 3
 
 
 def test_a_client_asks_a_listed_change_through_its_approval(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
