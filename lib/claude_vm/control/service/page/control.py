@@ -12,7 +12,6 @@ from typing import TYPE_CHECKING, Final
 from claude_vm.control.client import status as told
 from claude_vm.control.service import api, approvals, controls, health
 from claude_vm.control.service.audit import ADMITTED
-from claude_vm.control.service.page import guard
 from claude_vm.text import one_line
 
 if TYPE_CHECKING:
@@ -34,9 +33,24 @@ CUT_SHORT: Final = "The last update was cut short."
 WAITING: Final = "Waiting for a restart: {units}."
 DISK: Final = "Under 2 GiB free on the controller's disk."
 REVOKE_NOTE: Final = (
-    "Revoking asks your passkey. The device's open connections end at once; its next login fails a moment later, once"
-    " its key file is rewritten."
+    "Revoking asks your passkey. The device's connections to the controller and its sign-ins here end at once, and its"
+    " next login fails once its key file is rewritten, a moment later. An editor's forward to a machine through the"
+    " jump, open already, runs until it closes."
 )
+HELD_NOTE: Final = (
+    "A machine taken from an editor is closed to its next forward once its key file is rewritten; a forward through"
+    " the jump open already runs until it closes."
+)
+PASSKEY_NOTE: Final = (
+    "Removing a passkey stops it signing in, unlocking and approving; its device stays signed in: revoke the device to"
+    " end its sessions."
+)
+RESTART_WAIT: Final = (
+    "Asked: the updater restarts the controller once no job runs, which can take up to an hour. This page waits for"
+    " its answer."
+)
+GUARDED_SAID: Final = "Requests refused by the page's guard in the last day: {count}, the last {ago}"
+LEFT_SAID: Final = "Parts left out of the key files in the last day: {count}; the service's log says which"
 APPROVE_NOTE: Final = (
     "Each change on this page asks your passkey, which signs that one operation. It is checked by the same service on"
     " the control VM that serves this page."
@@ -55,14 +69,6 @@ OPERATIONS: Final = {
     "passkey.remove": ("A passkey's removal", "Passkey removed"),
     "controller.reboot": ("A restart", "Restart asked of the updater"),
     "controller.update": ("An update", "Update asked of the updater"),
-    guard.GUARDED: ("A request of the page", "Admitted"),
-    "keyfiles": ("A key file's line", "Written"),
-}
-REFUSED: Final = {
-    guard.HOST: "Refused: not forwarded for this controller",
-    guard.UNNAMED: "Refused: no person's node of the tailnet",
-    guard.STRANGER: "Refused: a node that is no device of the fleet",
-    "left": "Left out of the key files",
 }
 
 Caller = Callable[["Request"], Awaitable[api.Caller | None]]
@@ -122,7 +128,8 @@ class Job:
 @dataclass(frozen=True)
 class Control:
     """The page as drawn: notices of reads not answered, the health card, the devices, the passkeys, the trail with its
-    count of refusals in the last day, and the jobs open now."""
+    count of refusals in the last day and its lines of the guard's refusals and the key files' parts left, and the jobs
+    open now."""
 
     notices: tuple[str, ...]
     health: Health
@@ -130,6 +137,7 @@ class Control:
     passkeys: tuple[Passkey, ...]
     trail: tuple[Entry, ...]
     failed: int
+    summary: tuple[str, ...]
     jobs: tuple[Job, ...]
 
 
@@ -215,17 +223,16 @@ def entry(one: Mapping[str, object], now: float) -> Entry:
     """A row of the audit trail as the page says it."""
     operation, outcome = _text(one.get("operation")), _text(one.get("outcome"))
     noun, done = OPERATIONS.get(operation, (operation, operation))
-    left = operation == "keyfiles"
-    if outcome in DONE and not left:
+    if outcome in DONE:
         title, failed = done, False
     elif outcome == approvals.REQUIRED:
         title, failed = f"{noun} asked, waiting for a passkey", False
     else:
-        title, failed = REFUSED.get("left" if left else outcome, f"{noun} refused"), True
+        title, failed = f"{noun} refused", True
     device, subject = _text(one.get("device")), _text(one.get("subject"))
     words = [_subject(subject)] if subject else []
     words += [f"by {device}"] if device else []
-    words += [outcome] if failed and outcome not in REFUSED else []
+    words += [outcome] if failed else []
     return Entry(_ago(one.get("at"), now) or "at a time it does not say", title, ", ".join(words), failed)
 
 
@@ -239,11 +246,6 @@ def _listed(answer: Mapping[str, object], key: str) -> list[Mapping[str, object]
     result = answer.get("result")
     found = result.get(key) if isinstance(result, Mapping) else None
     return [one for one in found if isinstance(one, Mapping)] if isinstance(found, list) else []
-
-
-def _within(one: Mapping[str, object], now: float) -> bool:
-    at = one.get("at")
-    return isinstance(at, (int, float)) and told.number(at) and now - at < DAY
 
 
 def control(
@@ -262,11 +264,18 @@ def control(
     this = listed.get("device") if isinstance(listed, Mapping) else None
     devices = tuple(_device(one, this) for one in _listed(answers.get(controls.DEVICES, {}), "devices"))
     keys = tuple(_passkey(one, now) for one in _listed(answers.get(controls.DEVICES, {}), "passkeys"))
-    rows = _listed(answers.get(controls.TRAIL, {}), "entries")
-    trail = tuple(entry(one, now) for one in rows)
-    failed = sum(1 for one, said in zip(rows, trail, strict=True) if said.failed and _within(one, now))
+    trail = tuple(entry(one, now) for one in _listed(answers.get(controls.TRAIL, {}), "entries"))
+    counted = answers.get(controls.TRAIL, {}).get("result")
+    counts = counted if isinstance(counted, Mapping) else {}
+    failed, guarded, left = (_count(counts.get(key)) for key in ("refused", "guarded", "left"))
+    summary = [GUARDED_SAID.format(count=guarded, ago=_ago(counts.get("guarded_at"), now) or "at a time unsaid")]
+    summary = (summary if guarded else []) + ([LEFT_SAID.format(count=left)] if left else [])
     jobs = tuple(_job(one, now) for one in _listed(answers.get(controls.RUNNING, {}), "jobs"))
-    return Control(tuple(notices), card, devices, keys, trail, failed, jobs)
+    return Control(tuple(notices), card, devices, keys, trail, failed, tuple(summary), jobs)
+
+
+def _count(value: object) -> int:
+    return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else 0
 
 
 def routes(page: Page, caller_of: Caller, clock: Callable[[], float]) -> list[Route]:
@@ -283,7 +292,8 @@ def routes(page: Page, caller_of: Caller, clock: Callable[[], float]) -> list[Ro
         answers = {method: await page.api.dispatch(api.Request(method, {}), caller) for method in reads}
         drawn = control(page.name.partition(".")[0], answers, clock())
         context = {"title": "Controller", "ceremony": "control", "control": drawn}
-        context |= {"revoke_note": REVOKE_NOTE, "approve_note": APPROVE_NOTE}
+        context |= {"revoke_note": REVOKE_NOTE, "approve_note": APPROVE_NOTE, "held_note": HELD_NOTE}
+        context |= {"passkey_note": PASSKEY_NOTE, "restart_wait": RESTART_WAIT}
         return request.app.state.templates.TemplateResponse(request, "control.html", context)
 
     return [Route(PATH, shown, methods=["GET"])]
