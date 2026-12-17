@@ -332,7 +332,8 @@ ROWS: tuple[Row, ...] = (
         what=(
             "what `aw control` makes the control VM with: the VMID it took, with the plan it took it for (the host,"
             " node, name, address, gateway, name server and TPM), the mark its clone's notes carry and, once the"
-            " controller keeps this computer's key to the saves, that it does (card L18h), the key its"
+            " controller keeps this computer's key to the saves, that it does (card L18h), and that the last step was"
+            " sent and answered (card L18i), the key its"
             " bootstrap account takes, and the control VM's host key, pinned by its address and by the controller's"
             " ID; then this computer's client folder: the controller's ID, its tailnet name and this computer's device"
             " in `controller.json`, the device's own key, and its key to the controller's saves (age's identity file,"
@@ -347,9 +348,9 @@ ROWS: tuple[Row, ...] = (
             " each, with the tailnet's name"
         ),
         removed_by=(
-            "nothing yet: the hand-over's last steps, not built yet, take the bootstrap key off the control VM (card"
-            " L18i); `aw control` gives `bootstrap.json` up itself where its VMID holds another's VM; you remove the"
-            " client's files once the device is revoked"
+            "nothing yet: the hand-over's last step takes the bootstrap key off the control VM (card L18i), so the"
+            " copy kept here opens nothing; `aw control` gives `bootstrap.json` up itself where its VMID holds"
+            " another's VM; you remove the client's files once the device is revoked"
         ),
         sources=("lib/claude_vm/control/bootstrap.py", "lib/claude_vm/control/client/saves.py"),
     ),

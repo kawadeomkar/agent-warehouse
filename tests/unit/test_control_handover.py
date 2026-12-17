@@ -750,8 +750,76 @@ def test_a_hand_over_step_s_request_or_answer_out_of_form_or_refused_is_said(ste
 
 def test_the_program_gives_each_new_step_its_request(monkeypatch, capsys) -> None:
     given: list[tuple[str, dict]] = []
-    for step, name in ((handover.PASSKEY, "linked"), (handover.APPROVERS, "waited"), (handover.SAVES, "kept")):
+    news = ((handover.NAME, "named"), (handover.PASSKEY, "linked"), (handover.APPROVERS, "waited"))
+    for step, name in (*news, (handover.SAVES, "kept"), (handover.HAND, "hand")):
         monkeypatch.setattr(handover, name, lambda request, step=step: given.append((step, request)) or {"ok": True})
         monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(b'{"device": "laptop"}')))
         assert handover.main([step]) == 0 and json.loads(capsys.readouterr().out) == {"ok": True}
     assert given == [(step, {"device": "laptop"}) for step in handover.STEPS[3:]]
+
+
+NAMED = {"name": "control.tail0123.ts.net", "agents": "agents0", "address": "192.0.2.30"}
+
+
+def test_the_name_step_installs_the_release_again_under_the_tailnet_s_name_and_says_a_refusal() -> None:
+    """Step 7's name (card L18i): the updater's renamed given the name, the bridge and the address, its answer said;
+    its refusal said as the hand-over's; a request out of form refused before the updater is asked."""
+    asked: list[tuple[object, ...]] = []
+
+    def rename(place: object, *given: str) -> dict[str, object]:
+        asked.append((type(place).__name__, *given))
+        return {"ok": True, "said": "v1.0.0 is installed: 2 of its role's tasks changed something.", "changed": 2}
+
+    def refusing(place: object, *given: str) -> dict[str, object]:
+        return {"ok": False, "said": "No release of control's is installed here: control installs one first."}
+
+    made = handover.named(NAMED, rename=rename)
+    with pytest.raises(handover.Unhanded) as refused:
+        handover.named(NAMED, rename=refusing)
+    unformed = []
+    for changed in ({"name": "control"}, {"name": "Control.ts.net"}, {"agents": "agents 0"}, {"address": "::1"}):
+        with pytest.raises(handover.Unhanded) as out_of_form:
+            handover.named({**NAMED, **changed}, rename=rename)
+        unformed.append(str(out_of_form.value))
+    with pytest.raises(handover.Unhanded):
+        handover.named({**NAMED, "listen": []}, rename=rename)
+    said = "The controller answers as control.tail0123.ts.net: v1.0.0 is installed: 2 of its role's tasks changed"
+    assert made == {"ok": True, "said": f"{said} something."}
+    assert asked == [("Place", "control.tail0123.ts.net", "agents0", "192.0.2.30")]
+    assert str(refused.value) == (
+        "The updater did not install the release under the name control.tail0123.ts.net: No release of control's is"
+        " installed here: control installs one first."
+    )
+    assert unformed == ["The name's request is not of its form: nothing was done."] * 4
+
+
+def test_the_last_step_hands_over_once_removes_the_bootstrap_key_and_keeps_it_where_the_updater_refuses(
+    tmp_path: Path,
+) -> None:
+    """The last step (card L18i): unmarked, the updater's bridged given the name and the address, then the bootstrap
+    account's key file removed; marked, the updater not asked and the key file's absence no refusal; the updater's
+    refusal said, the key kept; a request out of form refused before anything."""
+    place = types.SimpleNamespace(handed=tmp_path / "handed.json")
+    keys = tmp_path / "home" / ".ssh" / "authorized_keys"
+    keys.parent.mkdir(parents=True)
+    keys.write_text("ssh-ed25519 AAAA aw-bootstrap\n")
+    asked: list[tuple[str, ...]] = []
+
+    def bridge(where: object, *given: str) -> dict[str, object]:
+        asked.append(given)
+        return {"ok": False, "said": "A job runs (x): nothing is installed."} if len(asked) == 1 else {"ok": True}
+
+    request = {"name": "control.tail0123.ts.net", "address": "192.0.2.30"}
+    with pytest.raises(handover.Unhanded) as refused:
+        handover.hand(request, bridge=bridge, place=place, home=tmp_path / "home")
+    kept = keys.exists()
+    made = handover.hand(request, bridge=bridge, place=place, home=tmp_path / "home")
+    place.handed.write_text("{}\n")
+    again = handover.hand(request, bridge=bridge, place=place, home=tmp_path / "home")
+    with pytest.raises(handover.Unhanded) as out_of_form:
+        handover.hand({**request, "agents": "eth0"}, bridge=bridge, place=place, home=tmp_path / "home")
+    said = "The controller control.tail0123.ts.net is handed over: the agents' bridge named and the bootstrap account's"
+    assert made == again == {"ok": True, "said": f"{said} key removed.", "handed": True}
+    assert str(refused.value) == "The updater did not hand the controller over: A job runs (x): nothing is installed."
+    assert kept and not keys.exists() and asked == [tuple(request.values())] * 2
+    assert str(out_of_form.value) == "The hand-over's request is not of its form: nothing was done."

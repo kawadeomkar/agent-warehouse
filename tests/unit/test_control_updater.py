@@ -2431,6 +2431,49 @@ def test_the_first_install_holds_the_updater_s_lock_refuses_while_a_job_runs_and
     assert answered["ok"] is False and str(answered["said"]).startswith("No one interface"), answered
 
 
+def test_the_installed_release_is_installed_again_under_the_tailnet_s_name_and_handed_over_once(forge: Forge) -> None:
+    """renamed and bridged (card L18i): with no release installed, refused, nothing run; with one, current's release
+    checked against the machine's signers file and its role run again under the name given, nothing switched; bridged
+    names the address's interface the agents' bridge and none the owner's, then marks the controller, and is refused
+    once it is marked."""
+    host = forge.host
+    ip = host.root / "ip"
+    ip.write_text(f"#!/bin/sh\necho '2: eth0    inet {ADDRESS}/24 brd 192.0.2.255 scope global eth0'\n")
+    ip.chmod(0o755)
+    place = dataclasses.replace(host.place, ip=str(ip))
+    named = "control.tail0123.ts.net"
+    refused = updater.renamed(place, named, "agents0", ADDRESS)
+    forge.release("v1.0.0", 1)
+    forge.install("v1.0.0")
+    (host.root / "role-changed").write_text("2")
+    kept = (host.place.releases / "v1.0.0").stat().st_ino
+    answered = updater.renamed(place, named, "agents0", ADDRESS)
+    assert refused == {"ok": False, "said": "No release of control's is installed here: control installs one first."}
+    said = "v1.0.0 is installed: 2 of its role's tasks changed something."
+    assert answered == {"ok": True, "said": said, "release": "v1.0.0", "changed": 2}
+    [played] = _played(forge)
+    assert played["given"] == {
+        "controller_release": "v1.0.0",
+        "controller_name": named,
+        "controller_bridge": "agents0",
+        "controller_owner_interface": "eth0",
+        "controller_listen": [],
+    }
+    assert (host.place.releases / "v1.0.0").stat().st_ino == kept
+    (host.root / "role-changed").write_text("1")
+    bridged = updater.bridged(place, named, ADDRESS)
+    assert bridged["ok"] is True and _played(forge)[1]["given"] == {
+        "controller_release": "v1.0.0",
+        "controller_name": named,
+        "controller_bridge": "eth0",
+        "controller_owner_interface": "",
+        "controller_listen": [],
+    }
+    assert json.loads(host.place.handed.read_text()) == {"name": named}
+    assert updater.bridged(place, named, ADDRESS)["said"].startswith("This controller was handed over")
+    assert len(_played(forge)) == 2
+
+
 def test_the_first_install_runs_only_before_the_hand_over_and_names_control_update_after_it(forge: Forge) -> None:
     """Once the hand-over marks the controller (place.handed, card L18c), the first install refuses, nothing fetched
     and current as it was, naming the road that is open then (review 560's M1)."""

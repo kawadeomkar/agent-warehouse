@@ -86,7 +86,7 @@ STAND_IN = (
     "if sys.argv[1:2] == ['-G']:\n"
     "    sys.exit(0)\n"
     "given = sys.stdin.buffer.read()\n"
-    "words = ('store', 'tailnet', 'computer', 'passkey', 'approvers', 'saves')\n"
+    "words = ('store', 'tailnet', 'computer', 'name', 'passkey', 'approvers', 'saves', 'hand')\n"
     "step = next((w for w in words if w in sys.argv[-1].split()), 'stub')\n"
     "with open(here / 'calls.jsonl', 'a') as calls:\n"
     "    calls.write(json.dumps({'step': step, 'argv': sys.argv[1:], 'stdin': given.decode()}) + '\\n')\n"
@@ -122,6 +122,8 @@ COMPUTED = {
     "node": "nLAPTOP",
     "fingerprint": "SHA256:laptop",
 }
+RENAMED = {"ok": True, "said": "The controller answers as aw-control.tail0000.ts.net: v1.0.0 is installed."}
+HANDED_OVER = {"ok": True, "handed": True, "said": "The controller aw-control.tail0000.ts.net is handed over."}
 SIGNED = {"ok": True, "signed": True, "said": "The passkey of laptop is enrolled: it approves."}
 LINKED = {
     "ok": True,
@@ -763,19 +765,22 @@ def _released(root: Path) -> Path:
     return root
 
 
-HANDED = {"passkey": [SIGNED], "approvers": [APPROVED], "saves": [KEPT]}
+HANDED = {"name": [RENAMED], "passkey": [SIGNED], "approvers": [APPROVED], "saves": [KEPT], "hand": [HANDED_OVER]}
 
 
 def _ssh(folder: Path, guard, answer: object, status: int = 0, said: str = "", **steps: list[object]) -> Path:
     """A stand-in ssh first on PATH: the words it is given and what it reads put in folder, then, for the stub, answer
     said as one line on its output, said on its error, and status its exit; for each hand-over step, its answers in
-    turn (STORED, JOINED, COMPUTED, SIGNED, APPROVED and KEPT unless given), each a line on its output."""
+    turn (STORED, JOINED, COMPUTED, RENAMED, SIGNED, APPROVED, KEPT and HANDED_OVER unless given), each a line on its
+    output, or, where it is one, an answer's own {"raw": {"out", "err", "status"}}."""
     (folder / "bin").mkdir(parents=True, exist_ok=True)
     (folder / "ssh.py").write_text(STAND_IN)
     answers = {"stub": [answer], "store": [STORED], "tailnet": [JOINED], "computer": [COMPUTED], **HANDED, **steps}
     told = {
         step: [
-            {"out": each, "err": said if step == "stub" else "", "status": status if step == "stub" else 0}
+            each["raw"]
+            if isinstance(each, dict) and "raw" in each
+            else {"out": each, "err": said if step == "stub" else "", "status": status if step == "stub" else 0}
             for each in listed
         ]
         for step, listed in answers.items()
@@ -896,7 +901,7 @@ def test_control_asks_the_yes_after_the_login_and_files_the_vmid_before_the_clon
     assert status == 0 and [each["address"] for each in seen] == ["192.0.2.30/24"]
     vmid = seen[0]["vmid"]
     assert out.startswith(f"The control VM control-asked (VMID {vmid}) runs at 192.0.2.30")
-    handed = [INSTALLED, STORED, JOINED, COMPUTED, SIGNED, APPROVED, KEPT]
+    handed = [INSTALLED, STORED, JOINED, COMPUTED, RENAMED, SIGNED, APPROVED, KEPT, HANDED_OVER]
     assert f"{' '.join(each['said'] for each in handed)} The rest of the hand-over" in out
     # Step 4's ssh, once the login is closed, takes the words way gave, a jump of the person's own read with their
     # configuration (review 563's M1).
@@ -976,7 +981,8 @@ def test_a_run_again_after_the_clone_s_answer_was_lost_goes_on_from_its_clone(
         access.Administrator, "resources", lambda self, kind: lagging.pop() if lagging else listed(self, kind)
     )
     status, _ = _control(host, pki, tmp_path / "again", monkeypatch, login, engine_guard, **given)
-    assert (status, control.recorded(folder), lagging) == (0, {**kept, control.SAVED: True}, [])
+    marked = {control.SAVED: True, control.HANDING: True, control.OVER: True}
+    assert (status, control.recorded(folder), lagging) == (0, {**kept, **marked}, [])
     named = [
         entry
         for entry in _pve(base, "GET", "cluster/resources", type="vm")["data"]
@@ -989,6 +995,62 @@ def test_a_run_again_after_the_clone_s_answer_was_lost_goes_on_from_its_clone(
 
 def _store_requests(folder: Path) -> list[dict]:
     return [json.loads(each["stdin"]) for each in _calls(folder, "store")]
+
+
+def _before_the_last_step(state: Path, into: Path, *marks: str) -> Path:
+    """state copied into into, its bootstrap record without the last step's marks (but those given): its record."""
+    shutil.copytree(state, into)
+    [kept] = into.rglob(control.RECORD)
+    said = json.loads(kept.read_text())
+    for mark in {control.HANDING, control.OVER} - set(marks):
+        said.pop(mark, None)
+    kept.write_text(json.dumps(said))
+    return kept
+
+
+def test_a_run_again_after_the_last_step_was_sent_goes_to_it_alone_and_takes_the_key_refused_as_removed(
+    host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
+) -> None:
+    """The last step (card L18i) over the tailnet with the controller's name and the control VM's address, marked
+    before it is sent and once it answers; a run again once it was sent asks nothing and sends it alone, at the name
+    controller.json keeps, a refusal of the bootstrap key there taken as the key removed; once it answered, nothing
+    is sent."""
+    login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes"}
+    given = {"address": "192.0.2.65/24", "gateway": "192.0.2.1", "name": "control-last"}
+    status, _ = _control(host, pki, tmp_path / "first", monkeypatch, login, engine_guard, **given)
+    first = capsys.readouterr().out
+    [sent] = _calls(tmp_path / "first" / "ssh", "hand")
+    [kept] = (tmp_path / "first" / "state").rglob(control.RECORD)
+    marked = {mark: json.loads(kept.read_text()).get(mark) for mark in (control.HANDING, control.OVER)}
+    denied = {"raw": {"out": None, "err": "aw-bootstrap@x: Permission denied (publickey).\n", "status": 255}}
+    _before_the_last_step(tmp_path / "first" / "state", tmp_path / "sent" / "state", control.HANDING)
+    steps = {"hand": [denied]}
+    sent_again = _control(host, pki, tmp_path / "sent", monkeypatch, {}, engine_guard, steps=steps, **given)
+    out_sent, err_sent = capsys.readouterr()
+    shutil.copytree(tmp_path / "first" / "state", tmp_path / "over" / "state")
+    over = _control(host, pki, tmp_path / "over", monkeypatch, {}, engine_guard, **given)
+    out_over = capsys.readouterr().out
+    assert status == 0 and HANDED_OVER["said"] in first and marked == {control.HANDING: True, control.OVER: True}
+    assert json.loads(sent["stdin"]) == {"name": JOINED["name"], "address": "192.0.2.65"}
+    assert f"{names.BOOTSTRAP}@{TAILNET_IP}" in sent["argv"]
+    assert sent_again == (0, []), err_sent
+    [again] = [json.loads(each) for each in (tmp_path / "sent" / "ssh" / "calls.jsonl").read_text().splitlines()]
+    assert sent_again == (0, []) and again["step"] == "hand" and f"{names.BOOTSTRAP}@{JOINED['name']}" in again["argv"]
+    assert control.KEY_GONE in out_sent and out_sent.startswith("The control VM control-last (VMID ")
+    assert over == (0, []) and control.WAS_OVER in out_over and not (tmp_path / "over" / "ssh" / "calls.jsonl").exists()
+
+
+def test_a_tailnet_answer_with_no_full_name_is_refused_before_the_name_step_and_what_was_made_stays(
+    host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
+) -> None:
+    """Step 6 answering a bare name (MagicDNS off): UNNAMED said after step 7, and nothing more sent (card L18i)."""
+    login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes"}
+    given = {"address": "192.0.2.68/24", "gateway": "192.0.2.1", "name": "control-unnamed"}
+    steps = {"tailnet": [{**JOINED, "name": "aw-control"}]}
+    status, _ = _control(host, pki, tmp_path, monkeypatch, login, engine_guard, steps=steps, **given)
+    sent = [json.loads(each)["step"] for each in (tmp_path / "ssh" / "calls.jsonl").read_text().splitlines()]
+    assert (status, capsys.readouterr().err.strip()) == (control.EXITS["failed"], control.UNNAMED)
+    assert sent == ["stub", "store", "tailnet", "computer"]
 
 
 def test_the_hand_over_sends_its_secrets_on_standard_input_alone_and_a_run_again_goes_on(
@@ -1027,7 +1089,7 @@ def test_the_hand_over_sends_its_secrets_on_standard_input_alone_and_a_run_again
         token = f"{FIELDS.token_user}!{outside.AUDIT}"
         assert [(each.id, each.privsep) for each in user.tokens] == [(token, True)]
         assert [(each.path, each.role) for each in admin.acl() if each.subject == token] == [("/", outside.AUDITOR)]
-    shutil.copytree(tmp_path / "first" / "state", tmp_path / "again" / "state")
+    _before_the_last_step(tmp_path / "first" / "state", tmp_path / "again" / "state")
     status, asked = _control(host, pki, tmp_path / "again", monkeypatch, login, engine_guard, **given)
     [again] = _store_requests(tmp_path / "again" / "ssh")
     assert status == 0 and control.TAILNET_KEY not in asked and again["secrets"]["audit_token@pve"] != audit
@@ -1072,7 +1134,7 @@ def test_this_computer_is_enrolled_over_the_tailnet_from_its_own_node_and_its_cl
     assert call["argv"][-1] == f"{shlex.join([*control.HANDOVER, 'computer'])} {handover.PEER}"
     [stored] = _calls(tmp_path / "first" / "ssh", "store")
     assert hop.words[1] in stored["argv"] and hop.words[1] not in call["argv"]
-    shutil.copytree(tmp_path / "first" / "state", tmp_path / "again" / "state")
+    _before_the_last_step(tmp_path / "first" / "state", tmp_path / "again" / "state")
     monkeypatch.setattr(control, "device_name", lambda: "another")
     steps = {"computer": [None]}
     status, _ = _control(host, pki, tmp_path / "again", monkeypatch, login, engine_guard, steps=steps, **given)
@@ -1136,7 +1198,7 @@ def test_the_first_passkey_and_the_second_approver_are_waited_for_and_each_stop_
         said, reported[:] = reported[:], []
         shown = f"{linked}\n{control.LINK_ASKED}" in asked
         seen.append((status, err.strip(), shown, control.SECOND in said, waits, len(_sent(ssh, "saves"))))
-        handed = f"{COMPUTED['said']} {ONE['said']} {APPROVED['said']} {KEPT['said']}" in out
+        handed = f"{COMPUTED['said']} {RENAMED['said']} {ONE['said']} {APPROVED['said']} {KEPT['said']}" in out
         files = [path for path in (tmp_path / run).rglob("*") if path.is_file() and ssh not in path.parents]
         token = LINKED["link"].split("#")[1]
         every = b"".join(path.read_bytes() for path in files)
@@ -1556,7 +1618,7 @@ def test_with_no_guest_at_the_template_s_vmid_the_template_stage_builds_it_and_t
         return await foreseen(*args, **kwargs)
 
     monkeypatch.setattr(template, "foreseen", counted)
-    shutil.copytree(tmp_path / "first" / "state", tmp_path / "again" / "state")
+    _before_the_last_step(tmp_path / "first" / "state", tmp_path / "again" / "state")
     status, asked = _unbuilt_run(
         unbuilt, pki, tmp_path / "again", monkeypatch, engine_guard, "192.0.2.71/24", proxmox_template_vmid=free
     )
