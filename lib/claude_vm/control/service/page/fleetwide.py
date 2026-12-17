@@ -440,7 +440,7 @@ def routes(page: Page, caller_of: Caller, posted: Posted, clock: Callable[[], fl
         await page.act(caller, PUT, outcome, name if outcome == ADMITTED else None)
         if outcome == ADMITTED:
             if scripted(request):
-                return JSONResponse({"go": f"{CREDENTIALS}#{name}"})
+                return JSONResponse({"said": TAKEN.format(name=name), "kept": name})
             return await credentials_drawn(request, caller, TAKEN.format(name=name))
         said = NOT_TAKEN.format(said=screens._text(refusal(outcome)["message"], screens.LINE_MOST))
         return said_back(request, said, 422) or await credentials_drawn(request, caller, said, 422)

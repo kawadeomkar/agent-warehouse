@@ -36,7 +36,7 @@ JSON: Final = "application/json"
 SHOWN_MOST: Final = 1 << 16
 FIELDS_MOST: Final = 64
 METHOD: Final = re.compile(r"[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*")
-SCREENS: Final = {"status": "/", "settings": "/settings", "settings.set": "/settings", "destroy": "/delete"}
+SCREENS: Final = {"status": "/", "settings": "/settings", "settings.set": "/settings", "destroy": "/"}
 WRITTEN: Final = {
     "settings": {"name": "/settings", "value": "/settings", "reset": "/settings"},
     "destroy": {"names": "/delete", "host": "/delete", "confirm": "/delete"},
@@ -156,8 +156,8 @@ def schema(verb: str) -> dict[str, object]:
 
 
 def generated(made: Mapping[str, object]) -> tuple[Field, ...]:
-    """The fields of a form generated from made, a schema: a boolean a check, an integer a number, an array a list of
-    one item a line, any other a text, each with its description as its help."""
+    """The fields of a form generated from made, a schema: a boolean a check, an array a list of one item a line, any
+    other a text, each with its description as its help."""
     properties = cast("Mapping[str, Mapping[str, object]]", made.get("properties") or {})
     required = made.get("required")
     needed = {str(name) for name in required} if isinstance(required, list) else set[str]()

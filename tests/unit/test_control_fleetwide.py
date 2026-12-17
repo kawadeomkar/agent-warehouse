@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import json
 import re
 import shlex
 import urllib.parse
@@ -275,7 +276,7 @@ def test_every_field_of_every_verb_is_written_by_hand_generated_or_left_out_with
     persons = {key for key, (kind, _) in found.items() if operations.barred(key[0]) is None}
     assert {key for key in persons if found[key][0] != operations.GENERATED} == NOT_GENERATED
     assert {said for kind, said in found.values() if kind == operations.HAND} == {fleetwide.SETTINGS, "/delete"}
-    assert operations.path("destroy") == "/delete" and operations.schema("destroy")["properties"] == {}
+    assert operations.path("destroy") == "/" and operations.schema("destroy")["properties"] == {}
     for verb in VERBS:
         made = operations.schema(verb)["properties"]
         assert isinstance(made, Mapping)
@@ -295,7 +296,11 @@ async def test_the_forms_hold_each_field_written_by_hand_or_generated_and_no_oth
             generated = set(operations.schema(verb)["properties"])  # type: ignore[arg-type]
             asks = {"request_id"} if method == "deploy" else set()
             assert _read(answer.text).names == generated | asks
-        listed = _words((await shown.get("/operations")).text)
+        every = (await shown.get("/operations")).text
+        for link in sorted(set(re.findall(r'<a href="(/[^"]*)"', every))):
+            assert (await shown.get(link)).status_code == 200, link
+        assert (await shown.get(operations.path("destroy"))).status_code == 200
+        listed = _words(every)
         for verb in sorted(verb for verb in VERBS if operations.barred(verb) is not None):
             assert operations.form_line(verb) and operations.form_line(verb) in listed
         for method in ("settings.set", "status", "settings", "nothing", "hello"):
@@ -350,6 +355,8 @@ async def test_a_line_the_page_shows_parses_back_to_the_call_it_stands_for(tmp_p
         assert _given(filled["line"]) == ("deploy", {"names": ["alpha", "beta"]})
         masked = (await shown.post("/operations/deploy/line", {"set": f"github_token={TOKEN_VALUE}"})).json()
         assert masked["whole"] is False and TOKEN_VALUE not in masked["line"]
+        typed = (await shown.post("/operations/deploy/line", {"set": "vm_ssh_public_keys=ssh-ed25519 AAAA me"})).json()
+        assert typed["whole"] is False and "ssh-ed25519" not in typed["line"]
         listed = _read((await shown.get("/operations")).text)
         assert listed.copies and all(operations.whole(_given(line)[0], {}, line) for line in listed.copies)
 
@@ -424,6 +431,7 @@ async def test_a_credential_is_said_set_or_not_never_its_value_and_a_new_one_goe
         assert "github_token word Set" in text and "tailscale_auth_key auth_key Not set" in text
         assert "token pve uuid Set" in text and "token nuc uuid Not set" in text and fleetwide.HOST_TOKEN in text
         assert _read(page.text).names == {"name", "value", "do", "request_id"} and 'value="token@pve"' not in page.text
+        assert re.search(r'<input type="password" name="value"[^>]* required>', page.text)
         ask = {"name": "github_token", "value": "", "do": "ask", "request_id": "2" * 32}
         asked = await shown.post("/credentials", ask, SCRIPTED)
         assert asked.status_code == 202 and approvals._ID.fullmatch(approval := asked.json()["approval"])
@@ -433,8 +441,15 @@ async def test_a_credential_is_said_set_or_not_never_its_value_and_a_new_one_goe
         assert early.status_code == 409 and shown.keys.put_ == [] and TOKEN_VALUE not in early.text
         await shown.approve(approval)
         replaced = await shown.post("/credentials", given, SCRIPTED)
-        assert replaced.json() == {"go": "/credentials#github_token"}
+        assert replaced.json() == {"said": fleetwide.TAKEN.format(name="github_token"), "kept": "github_token"}
         assert shown.keys.put_ == [("github_token", TOKEN_VALUE)]
+        spent = await shown.post("/credentials", given, SCRIPTED)
+        assert spent.status_code == 422 and len(shown.keys.put_) == 1
+        other = {**ask, "request_id": "4" * 32}
+        await shown.approve((await shown.post("/credentials", other, SCRIPTED)).json()["approval"])
+        other_set = {**other, "name": "tailscale_auth_key", "value": TOKEN_VALUE, "do": "set"}
+        elsewhere = await shown.post("/credentials", other_set)
+        assert elsewhere.status_code == 422 and len(shown.keys.put_) == 1
         assert [said[1:] for said in shown.acts] == [(PUT, ADMITTED, "github_token")]
         assert TOKEN_VALUE not in await shown.dumped() and "github_token" in await shown.dumped()
         assert all(TOKEN_VALUE not in repr(said) for said in shown.acts)
@@ -447,6 +462,10 @@ async def test_a_credential_is_said_set_or_not_never_its_value_and_a_new_one_goe
         for entry in OWN_ENTRIES:
             assert (await shown.post("/credentials", {**ask, "name": entry})).status_code == 400, entry
             assert (await shown.post("/credentials", {**given, "name": entry})).status_code == 400, entry
+        direct = {**FORWARDED, **ORIGIN, "content-type": "application/json", **shown.cookie}
+        body = json.dumps({"name": "fleet_ssh_key", "request_id": "5" * 32})
+        called = await shown.client.post(f"/call/{credentials.REPLACE}", content=body, headers=direct)
+        assert called.json()["error"]["code"] == api.ARGUMENTS and "approval" not in called.text
         assert len(shown.keys.put_) == 1
         shown.answers["status"] = api.Refused("internal")
         unread = await shown.get("/credentials")
@@ -501,3 +520,5 @@ def test_a_line_from_values_the_service_holds_says_a_public_setting_whole_and_ma
     with pytest.raises(ValueError, match="never public"):
         registry.Row("x", "str", (), "", "global", "fleet", "common", "x", secret=True, public=True)
     assert re.fullmatch(r"aw code <name>", operations.form_line("code"))
+    assert operations.whole("logs", {"job": JOB}, f"aw logs {JOB}")
+    assert not operations.whole("logs", {"job": JOB}, "aw logs " + "e" * 16)

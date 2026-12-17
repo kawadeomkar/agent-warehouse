@@ -66,12 +66,11 @@ class Keys(Protocol):
 
 @dataclass(frozen=True)
 class Page:
-    """What the page serves from: the control VM's full name, the API, admission, the jobs, the key holder, the audit
-    trail's act for what the page serves itself, whois, the stream's heartbeat in seconds, the fault hook given each
-    failure behind a value handed on, the streams open, the passkeys' ceremonies, none served where None, the
-    attention list the fleet's screens read, none read where None, the sign-in attempts a run's screen shows, none
-    where None, how soon its card says to paste Claude's code, in seconds, the fleet's hosts, unread at None, and the
-    key holder's names as Holder.held says them, which Credentials reads, none where None."""
+    """What the page serves from: the control VM's name, the API, admission, the jobs, the key holder, the audit trail's
+    act for what the page serves itself, whois, the stream's beat in seconds, the fault hook for a value handed on, the
+    streams open, the passkeys' ceremonies, the fleet's attention list, a run's sign-in attempts, how soon its card says
+    to paste Claude's code, the fleet's hosts, and the key holder's names (Holder.held): each None not served or
+    read."""
 
     name: str
     api: api.Api
