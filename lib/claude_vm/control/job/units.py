@@ -17,6 +17,8 @@ GRACE: Final = 30
 STOP: Final = 45
 WATCHDOG: Final = 60
 RUNTIME: Final = "2h"
+SLICE_MEMORY_MIB: Final = 3072  # §16.11
+OOM: Final = "oom-kill"
 CONTROL: Final = "/tmp/cp"
 RUN: Final = f"{names.in_unit(names.JOBS_RUN)}/%i"
 RESULT: Final = "result"
@@ -102,6 +104,7 @@ def units(python: str, private_pids: bool = False) -> Mapping[str, str]:
         "KillMode=mixed\n"
         f"TimeoutStopSec={STOP}\n"
         "Restart=no\n"
+        "OOMPolicy=kill\n"
         f"Slice={names.JOBS_SLICE}\n" + "".join(f"{line}\n" for line in (*SANDBOX, *(PRIVATE_PIDS * private_pids)))
     )
     return {

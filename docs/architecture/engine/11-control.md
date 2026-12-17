@@ -456,10 +456,12 @@ connections alone stay in its private `/tmp` (`/tmp/cp`, short enough for a 32-c
 directory), which no other job sees. The controller's role refuses a machine whose `/run` lies on no tmpfs (`findmnt
 --target`), naming what it is. Nor does a job's memory reach a disk another way: its unit keeps no core of it or of
 its children (`LimitCORE=0`, and `CoredumpFilter=0` for a core handler that ignores the limit) and gives it no swap
-(`MemorySwapMax=0`). The jobs' slice is bounded, `MemoryMax=` 3072 MiB (`install.JOBS_MEMORY_MIB`), their share of
+(`MemorySwapMax=0`). The jobs' slice is bounded, `MemoryMax=` 3072 MiB (`units.SLICE_MEMORY_MIB`), their share of
 `/run` counted in it: twenty deploy jobs peaked at 2,346 MiB in X17's trial, and the bound leaves 843 MiB of the 3,915
 MiB a 4 GiB VM's kernel gives (about 0.5 GiB used at idle), so a burst past the twenty ends a job, never the service or
-the key holder. Every job runs as
+the key holder. The job's unit takes `OOMPolicy=kill`, so the job the kernel picks goes whole with its children,
+never through its stop as though cancelled, and the service says a unit that left `oom-kill`, where the job wrote no
+outcome or a cancel, as stopped at the jobs' memory bound (`starter.BOUND`). Every job runs as
 the one account, and `ProtectSystem=strict` leaves `/run` writable and `PrivateDevices=` the machine's `/dev/shm`, so
 `/run` is read-only in each unit (`ReadOnlyPaths=`) but for its own runtime directory; every other job's is out of its
 sight, an empty tmpfs over the jobs' runtime folder with its own bound back (`TemporaryFileSystem=`, `BindPaths=`),
@@ -510,7 +512,8 @@ or systemd's SIGTERM, runs one ladder over the children its work started and tho
 (`runs/children.py`): SIGINT to each Ansible child's group, the grace ended as soon as none lives and no window the work
 holds open (`Context.shielded`) is, or at 30 seconds, SIGTERM to the rest, the job's own masters closed with `-O exit`, then the exit record, the base's `job.json`, all well
 within the unit's stop bound. A line on the connection it cannot read ends the job as failed. The record keeps each
-machine's last end among the job's events, its outcome and why (`machine_outcomes`, each why cut at `WHY_MOST`), so a
+machine's last end among the job's events, its outcome, stage and why (`machine_outcomes`, the base's shape, each why
+cut at `WHY_MOST`), and the machines its base runs named (`machines`, `making`, `names`, as the base's record), so a
 deploy's failed task, said in the base's words with its message, is still read once the unit and its runtime directory
 are gone. The program the stop runs,
 `lib/claude_vm/control/job/exit.py`, holds no descriptor of the folder: it writes systemd's result into the file the job

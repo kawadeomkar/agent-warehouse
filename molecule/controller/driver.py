@@ -30,6 +30,7 @@ sys.path.insert(0, str(REPO / "lib"))
 from claude_vm.control import install, names
 from claude_vm.control.client import jump as client_jump
 from claude_vm.control.client import state as client_state
+from claude_vm.control.job import units as job_units
 from claude_vm.control.keys.service import STATUS
 from claude_vm.control.service import api, jobs, keyfiles
 from claude_vm.control.service import store as service_store
@@ -321,8 +322,10 @@ def running(container: str, failed: list[str]) -> None:
     if sh(container, "systemctl is-enabled nftables.service") == "enabled":
         failed.append("nftables.service is enabled")
     bound = sh(container, f"systemctl show {names.JOBS_SLICE} -p MemoryMax --value")
-    if bound != str(install.JOBS_MEMORY_MIB << 20):
-        failed.append(f"{names.JOBS_SLICE} is bounded at {bound!r}, not {install.JOBS_MEMORY_MIB} MiB")
+    if bound != str(job_units.SLICE_MEMORY_MIB << 20):
+        failed.append(f"{names.JOBS_SLICE} is bounded at {bound!r}, not {job_units.SLICE_MEMORY_MIB} MiB")
+    if (policy := sh(container, f"systemctl show {PROBE} -p OOMPolicy --value")) != "kill":
+        failed.append(f"a job's unit takes OOMPolicy={policy}, not kill")
 
 
 def current(container: str, failed: list[str]) -> None:

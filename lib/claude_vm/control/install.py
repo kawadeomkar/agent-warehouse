@@ -45,7 +45,6 @@ JOBS_MODE: Final = 0o2700
 SOCKET: Final = 0o660
 OWN_SOCKET: Final = 0o600
 KEYS_MEMORY: Final = "1200M"
-JOBS_MEMORY_MIB: Final = 3072  # §16.11
 AGENT_WAIT: Final = "'i=0; until [ -S \"$$0\" ]; do i=$$((i+1)); [ $$i -lt 100 ] || exit 1; sleep 0.1; done'"
 START_LIMIT: Final = (60, 5)
 MAX_SESSIONS: Final = 10
@@ -348,7 +347,9 @@ def units(release: str, name: str, systemd: int) -> dict[str, str]:
             f"ExecStart={run} -I -m claude_vm.control.service.kick\n"
         ),
         **job_units.units(run, systemd >= job_units.PRIVATE_PIDS_FROM),
-        names.JOBS_SLICE: f"[Unit]\nDescription=agent-warehouse: the jobs\n\n[Slice]\nMemoryMax={JOBS_MEMORY_MIB}M\n",
+        names.JOBS_SLICE: (
+            f"[Unit]\nDescription=agent-warehouse: the jobs\n\n[Slice]\nMemoryMax={job_units.SLICE_MEMORY_MIB}M\n"
+        ),
         names.KEYS_SOCKET_UNIT: _socket(
             "the key holder's socket", names.KEYS_SOCKET, (names.KEYS_SOCKET_UNIT, names.KEYS_UNIT), names.KEY_CLIENTS
         ),

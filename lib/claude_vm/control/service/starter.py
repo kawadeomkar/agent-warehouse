@@ -41,6 +41,10 @@ INVOCATION: Final = re.compile(r"[0-9a-f]{32}")
 SAID_MOST: Final = 64
 JOBS_MODE: Final = 0o2700
 LEFT: Final = ("result", "code", "status")
+BOUND: Final = (
+    f"The job was stopped at the jobs' memory bound, {units.SLICE_MEMORY_MIB} MiB of {names.JOBS_SLICE}: its unit left"
+    f" {units.OOM} ({{code}}, {{status}}). Ask again once fewer jobs run."
+)
 
 Grants = Callable[[str, Mapping[str, object]], tuple[str, str] | None]
 Show = Callable[[str], Awaitable[tuple[str, str]]]
@@ -62,9 +66,12 @@ class Held:
 
 def ended(record: Mapping[str, object], result: str | None, code: str = "", status: str = "") -> tuple[str, str] | None:
     """The outcome and why the exit record takes where the job wrote no outcome: failed, with the result, code and
-    status its unit left (None: none), which the job could have written and so decide nothing; None where it keeps the
-    job's own."""
-    if record.get("outcome") in runs.OUTCOMES:
+    status its unit left (None: none), which the job could have written and so decide nothing; an oom-kill, over no
+    outcome or a cancel, said as the jobs' memory bound; None where it keeps the job's own."""
+    own = record.get("outcome")
+    if result == units.OOM and own in (None, "cancelled"):
+        return "failed", BOUND.format(code=code, status=status)
+    if own in runs.OUTCOMES:
         return None
     if result is None:
         return "failed", "The job ended without saying how; its unit left no result."
