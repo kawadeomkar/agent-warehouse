@@ -487,8 +487,8 @@ to the key holder, so the key reaches `sshd` only once the device is enrolled; w
 enrolled and the answer says so (`enrolment.unwritten`), and a push that fails goes to the service's fault, the answer
 saying the key holder is not yet told (`pushed`). A passkey's link is said, with its code, to open in this computer's
 browser, from its own tailnet node (the passkey it makes may be a phone's, through the browser): a passkey's enrolment
-is the controller's page's (L35), and `device.enrol` refuses its token, counting no try, as it refuses a phone's and a
-computer's (`enrolment.passkey`), which `device.enrol` never spends.
+is the controller's page's (L35), and `device.enrol` refuses its token, counting no try; it refuses a phone's or a
+computer's too (`enrolment.passkey`), which it never spends, counting one of that link's five tries.
 
 **A second device: the one-time link** (card L35c, the owner's choice of 2026-12-17). A phone's or a computer's link is
 asked from a device already enrolled and approved with its passkey, the approval naming the kind and a computer's name;
@@ -512,7 +512,8 @@ certificates) and, from an answer held to form, writes the client's state folder
 host key under the controller's name), or nothing; where the answer is lost it says the computer may be added and how
 to revoke it (`tests/unit/test_control_join.py`). The approval, the link's making (`join.link`), its use and every
 refusal of it (`join`, with the node) and its expiry unused (`join.expired`, audited by the next sweep of the links)
-are audited, the token never; a link ends at its first use or ten minutes, whichever comes first. An agent's and an editor's key is made at the
+are audited, the token never; a link ends at its first use or ten minutes, whichever comes first, and with the device
+that asked for it: a link is read only while that device is not revoked, and a revoke deletes its links. An agent's and an editor's key is made at the
 client (ed25519, by `cryptography`) and enrolled by the link at once: an agent's in a state folder of its own,
 `controller/agents/<device>/`, of the client's three files, which `client/state.py` reads; the editor's as
 `controller/editor_key`. The client holds the answer to the kind asked and the device's name to both forms before it

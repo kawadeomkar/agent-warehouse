@@ -371,6 +371,10 @@ def _revoke(name: str, now: int, already: bool, connection: sqlite3.Connection) 
     else:
         query = "UPDATE devices SET revoked_at = ? WHERE name = ? AND revoked_at IS NULL"
         marked = connection.execute(query, (now, name)).rowcount
+    connection.execute(
+        "DELETE FROM enrolments WHERE device IN (SELECT id FROM devices WHERE name = ? AND revoked_at IS NOT NULL)",
+        (name,),
+    )
     kept = connection.execute(
         "SELECT name, kind, public_key, fingerprint FROM devices "
         "WHERE revoked_at IS NULL AND public_key IS NOT NULL ORDER BY name"

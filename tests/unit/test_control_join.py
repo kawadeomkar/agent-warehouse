@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import functools
 import io
 import json
 import os
@@ -31,6 +32,7 @@ from test_control_keyfiles import _key
 from test_control_passkeys import PHONE, Holder, Page, _code, _none, _put
 from test_control_words import _public
 
+from claude_vm.cli import parse
 from claude_vm.control.client import control as client
 from claude_vm.control.client import remote, state
 from claude_vm.control.service import (
@@ -58,7 +60,9 @@ BRIDGE = "/etc/agent-warehouse/authorized_keys"
 
 
 @contextlib.asynccontextmanager
-async def _joining(tmp_path: Path, host_key: str | None = HOST_LINE) -> AsyncIterator[tuple[Page, list[str]]]:
+async def _joining(
+    tmp_path: Path, host_key: str | None = HOST_LINE
+) -> AsyncIterator[tuple[Page, list[str], controller.Controller]]:
     folder = tmp_path / "state"
     (folder / "jobs").mkdir(parents=True)
     clock, sent, holder, faults = [NOW], [], Holder(), []
@@ -105,7 +109,8 @@ async def _joining(tmp_path: Path, host_key: str | None = HOST_LINE) -> AsyncIte
             async with httpx2.AsyncClient(
                 transport=httpx2.ASGITransport(app=app), base_url="http://localhost", headers={"x-forwarded-host": RP}
             ) as http:
-                yield Page(http, app, opened, held, served, admitted, holder, clock, sent, [], folder, [False]), faults
+                made = Page(http, app, opened, held, served, admitted, holder, clock, sent, [], folder, [False])
+                yield made, faults, acting
         finally:
             await work.aclose()
             await trail.aclose()
@@ -147,7 +152,7 @@ async def _secret_free(page: Page, *tokens: str) -> bool:
 
 @pytest.mark.anyio
 async def test_a_phone_adds_a_second_phone_by_a_link_its_node_opens_once_behind_the_approval(tmp_path: Path) -> None:
-    async with _joining(tmp_path) as (page, _):
+    async with _joining(tmp_path) as (page, _, _):
         phone = Soft()
         await page.enrol(phone)
         minted = (await _approved(page, phone, {"kind": "phone"}, "j1"))["result"]
@@ -157,10 +162,20 @@ async def test_a_phone_adds_a_second_phone_by_a_link_its_node_opens_once_behind_
         files = [(await page.get(f"{joined}{name}", PHONE2)).status_code for name in ("page.css", "ceremony.js")]
         others = [
             (await page.get(path, PHONE2)).status_code
-            for path in ("/control", "/static/page.css", "/enrol", "/", f"/join/{'0' * 32}/", f"/join/{handle}")
+            for path in (
+                "/control",
+                "/static/page.css",
+                "/enrol",
+                "/",
+                f"/join/{'0' * 32}/",
+                f"/join/{handle}",
+                f"/join/{handle}/x",
+                f"/join/{handle}/open/",
+            )
         ]
         keyed = (await page.post(f"{joined}open", {"link": token, "key": _key(22)}, PHONE2)).json()
-        wrong = (await page.post(f"{joined}open", {"link": "A" * 22}, PHONE2)).json()
+        wrong = (await page.post(f"{joined}open", {"link": "A" * 22, "key": _key(22)}, PHONE2)).json()
+        counted = await page.rows("SELECT attempts FROM enrolments WHERE handle = ?", handle)
         used = (await page.post(f"{joined}open", {"link": token}, PHONE2)).json()["result"]
         device = await page.rows("SELECT kind, public_key, node FROM devices WHERE name = ?", minted["device"])
         spent = [(await page.get(joined, at)).status_code for at in (PHONE2, "100.64.0.8", TAGGED)]
@@ -176,7 +191,7 @@ async def test_a_phone_adds_a_second_phone_by_a_link_its_node_opens_once_behind_
     assert minted["kind"] == "phone" and name.startswith("phone") and controller.HANDLE.fullmatch(handle)
     assert {len(row) for row in minted["qr"]} == {len(minted["qr"])} and set("".join(minted["qr"])) == {"0", "1"}
     assert shown.status_code == 200 and 'data-ceremony="join"' in shown.text and files == [200, 200]
-    assert others == [403] * 6
+    assert others == [403] * 8 and counted == [(1,)]
     assert _code(keyed) == controller.JOIN_KIND and _code(wrong) == controller.JOIN_UNKNOWN
     assert used["device"] == name and used["code"] == minted["code"] and "host_key" not in used
     assert str(used["link"]).startswith(f"https://{RP}/enrol#") and device == [("computer", None, "nPHONE2")]
@@ -197,7 +212,7 @@ async def test_a_phone_adds_a_named_computer_that_joins_by_aw_with_its_own_key_f
 ) -> None:
     out, err = io.StringIO(), io.StringIO()
     folder = tmp_path / "home" / "controller"
-    async with _joining(tmp_path) as (page, faults):
+    async with _joining(tmp_path) as (page, faults, _):
         phone = Soft()
         await page.enrol(phone)
         await page.store.write(_desk)
@@ -241,7 +256,7 @@ async def test_a_phone_adds_a_named_computer_that_joins_by_aw_with_its_own_key_f
 
 @pytest.mark.anyio
 async def test_a_stranger_without_a_live_approved_link_is_refused_and_each_end_is_audited(tmp_path: Path) -> None:
-    async with _joining(tmp_path) as (page, _):
+    async with _joining(tmp_path) as (page, _, _):
         phone = Soft()
         await page.enrol(phone)
         named = [
@@ -255,7 +270,21 @@ async def test_a_stranger_without_a_live_approved_link_is_refused_and_each_end_i
         first = (await _approved(page, phone, {"kind": "phone"}, "e1"))["result"]
         handle, token = _parts(str(first["link"]))
         device = (await page.post(f"/join/{handle}/open", {"link": token}, PHONE)).json()
-        live = (await page.get(f"/join/{handle}/", PHONE2)).status_code
+        devices = await page.rows("SELECT count(*) FROM devices")
+        at, opened = f"/join/{handle}/", f"/join/{handle}/open"
+        body = json.dumps({"link": token}).encode()
+        unaddressed = {key: value for key, value in page.headers(PHONE2).items() if key != "x-forwarded-for"}
+        elsewhere = {"x-forwarded-host": "other.example"}
+        outside = [
+            (await page.get(at, TAGGED)).status_code,
+            (await page.post(opened, {"link": token}, TAGGED)).status_code,
+            (await page.client.get(at)).status_code,
+            (await page.client.post(opened, content=body, headers=unaddressed)).status_code,
+            (await page.client.get(at, headers={"x-forwarded-for": PHONE2, **elsewhere})).status_code,
+            (await page.post(opened, {"link": token}, PHONE2, **elsewhere)).status_code,
+        ]
+        kept = await page.rows("SELECT count(*) FROM devices")
+        live = (await page.get(at, PHONE2)).status_code
         page.clock[0] += passkeys.LINK_LIFE
         expired = [(await page.get(f"/join/{handle}/", PHONE2)).status_code for _ in range(2)]
         page.clock[0] = NOW
@@ -269,6 +298,7 @@ async def test_a_stranger_without_a_live_approved_link_is_refused_and_each_end_i
         unsaid = await _secret_free(page, token, token2)
     assert named == [controller.NAMED, controller.NAMED, controller.TAKEN] and unasked == [(0,)]
     assert stranger == 403 and _code(device) == controller.JOIN_DEVICE and live == 200
+    assert outside == [403] * 6 and kept == devices
     assert expired == [403, 403] and over == 403
     assert ends == [(f"device:{first['device']}",), (f"device:{tried['device']}",)]
     assert approvals_audited[0][0] >= 2 and unsaid
@@ -276,7 +306,7 @@ async def test_a_stranger_without_a_live_approved_link_is_refused_and_each_end_i
 
 @pytest.mark.anyio
 async def test_a_computer_s_link_is_not_spent_where_the_controller_s_host_key_cannot_be_read(tmp_path: Path) -> None:
-    async with _joining(tmp_path, host_key=None) as (page, _):
+    async with _joining(tmp_path, host_key=None) as (page, _, _):
         phone = Soft()
         await page.enrol(phone)
         minted = (await _approved(page, phone, {"kind": "computer", "name": "laptop3"}, "h1"))["result"]
@@ -349,15 +379,24 @@ def test_control_join_at_a_client_is_handed_to_join_before_any_folder_is_read(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     given: list[tuple[Path, str]] = []
-    monkeypatch.setattr(client, "joined", lambda where, named: given.append((where, named)) or EXITS["done"])
+    real = client.joined
+    monkeypatch.setattr(client, "joined", lambda where, named, values: given.append((where, named)) or EXITS["done"])
     record = type("Record", (), {"controller": CONTROLLER})()
     row = type("Row", (), {"name": "control"})()
     home = type("Home", (), {"state": tmp_path / "state"})()
-    status = remote.client(home, record, row, None, {"join": True}, environ={})  # type: ignore[arg-type]
+    alone = parse.read(["control", "--join"]).values
+    status = remote.client(home, record, row, None, alone, environ={})  # type: ignore[arg-type]
     assert status == EXITS["done"] and given == [(tmp_path / "state" / "controller", CONTROLLER)]
+    for more in (["--reboot"], ["--add-device", "phone"], ["--update", "3.1.0"], ["unlock"]):
+        err = io.StringIO()
+        values = parse.read(["control", "--join", *more]).values
+        read = lambda: pytest.fail("read")  # noqa: E731
+        refused = real(tmp_path / "other" / "controller", CONTROLLER, values=values, read=read, err=err)
+        assert refused == EXITS["refused"] and err.getvalue() == client.JOIN_ALONE + "\n", more
+        assert not (tmp_path / "other").exists()
 
 
-def test_the_guard_admits_a_node_no_device_holds_to_a_link_s_own_paths_alone() -> None:
+def test_the_guard_s_path_pattern_holds_a_link_s_four_paths_alone() -> None:
     handle = "0123456789abcdef" * 2
     admitted = [f"/join/{handle}/", f"/join/{handle}/open", f"/join/{handle}/page.css", f"/join/{handle}/ceremony.js"]
     refused = [
@@ -371,3 +410,54 @@ def test_the_guard_admits_a_node_no_device_holds_to_a_link_s_own_paths_alone() -
     ]
     assert all(guard.JOIN_PATH.fullmatch(path) for path in admitted)
     assert not any(guard.JOIN_PATH.fullmatch(path) for path in refused)
+
+
+@pytest.mark.anyio
+async def test_a_link_ends_with_the_revoke_of_the_device_that_asked_for_it(tmp_path: Path) -> None:
+    async with _joining(tmp_path) as (page, _, _):
+        phone = Soft()
+        await page.enrol(phone)
+        links = [
+            _parts(str((await _approved(page, phone, given, f"r{at}"))["result"]["link"]))
+            for at, given in enumerate(({"kind": "phone"}, {"kind": "computer", "name": "laptop7"}))
+        ]
+        held = await page.rows("SELECT count(*) FROM enrolments WHERE handle IS NOT NULL")
+        await page.store.write(lambda c: c.execute("UPDATE devices SET revoked_at = ? WHERE name = 'phone1'", (NOW,)))
+        unread = [
+            (await page.get(f"/join/{handle}/", at)).status_code
+            for (handle, _), at in zip(links, (PHONE, DESK2), strict=True)
+        ]
+        left = await page.rows("SELECT count(*) FROM enrolments WHERE handle IS NOT NULL")
+        await page.store.write(lambda c: c.execute("UPDATE devices SET revoked_at = NULL WHERE name = 'phone1'"))
+        assert await page.admission.revoke("phone1")
+        gone = await page.rows("SELECT count(*) FROM enrolments WHERE handle IS NOT NULL")
+        own = (await page.get(f"/join/{links[0][0]}/", PHONE)).status_code
+        opened = (await page.post(f"/join/{links[0][0]}/open", {"link": links[0][1]}, PHONE)).status_code
+        computer = {"link": links[1][1], "key": _key(24)}
+        fresh = (await page.post(f"/join/{links[1][0]}/open", computer, DESK2)).status_code
+        written = await page.rows("SELECT name FROM devices WHERE revoked_at IS NULL ORDER BY name")
+    assert held == left == [(2,)] and unread == [403, 403]
+    assert gone == [(0,)] and own == opened == fresh == 403 and written == [("editor1",), ("laptop1",)]
+
+
+@pytest.mark.anyio
+async def test_the_mint_and_the_open_hold_a_name_and_a_node_their_transaction_finds_taken(tmp_path: Path) -> None:
+    async with _joining(tmp_path) as (page, _, acting):
+        phone = Soft()
+        await page.enrol(phone)
+        first = (await _approved(page, phone, {"kind": "computer", "name": "laptop8"}, "t1"))["result"]
+        row = (controller._digest("T" * 22), "phone1", "ACDEFG", NOW, NOW + 600, "computer", "laptop8", "f" * 32)
+        minted = await page.store.write(functools.partial(controller._minted, row, DESK, lambda c, act: None))
+        made = await page.rows("SELECT count(*) FROM enrolments WHERE name = 'laptop8'")
+        links = [
+            _parts(str((await _approved(page, phone, {"kind": "phone"}, f"t{at}"))["result"]["link"])) for at in (2, 3)
+        ]
+        answers = []
+        for handle, token in links:
+            try:
+                answers.append(await acting.joined(handle, token, "nDESK2", None))
+            except api.Refused as refused:
+                answers.append(refused.code)
+        on_node = await page.rows("SELECT count(*) FROM devices WHERE node = 'nDESK2'")
+    assert first["device"] == "laptop8" and minted == controller.TAKEN and made == [(1,)]
+    assert isinstance(answers[0], Mapping) and answers[1] == controller.JOIN_NODE and on_node == [(1,)]

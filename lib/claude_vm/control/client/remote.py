@@ -89,7 +89,7 @@ def client(
     from claude_vm.fleet import paths
 
     if verb.name == CONTROL and values.get(control.JOIN) is True:
-        return control.joined(state.folder(where), record.controller)
+        return control.joined(state.folder(where), record.controller, values=values)
     try:
         controller = state.switch(where, record)
     except state.Unenrolled as unenrolled:

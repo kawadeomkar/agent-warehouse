@@ -23,6 +23,7 @@ if TYPE_CHECKING:
     from claude_vm.control.service.passkeys import Passkeys
 
 STATIC: Final = Path(__file__).parent / "static"
+JOINED_FILES: Final = ("page.css", "ceremony.js")
 FILES: Final = {
     "page.css": "text/css; charset=utf-8",
     "ceremony.js": "text/javascript; charset=utf-8",
@@ -262,6 +263,6 @@ def routes(page: Page, held: Passkeys, caller_of: Caller, posted: Posted) -> lis
         Route("/unlock/begin", unlock_begin, methods=["POST"]),
         Route("/unlock", unlock, methods=["POST"]),
         Route("/join/{handle}/", join_page, methods=["GET"]),
-        *(Route(f"/join/{{handle}}/{name}", join_file, methods=["GET"]) for name in FILES),
+        *(Route(f"/join/{{handle}}/{name}", join_file, methods=["GET"]) for name in JOINED_FILES),
         Route("/join/{handle}/open", join_open, methods=["POST"]),
     ]
