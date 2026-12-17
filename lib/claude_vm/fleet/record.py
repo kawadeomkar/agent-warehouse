@@ -54,7 +54,7 @@ from claude_vm.text import plain_text
 # The record's file, in the fleet's folder, which a person copies to a second computer.
 FILE = "fleet.json"
 # The format of fleet.json that this program reads and writes.
-FORMAT = 1
+FORMAT = 2
 # The stores this computer keeps of a fleet, each with a format number in the record, in the order a sentence names
 # them: the vault (vault.age), the settings (settings.yml and each host's), the hosts (hosts/<name>/), and the jobs
 # (the state folder's jobs/, whose job.json carries no number of its own).

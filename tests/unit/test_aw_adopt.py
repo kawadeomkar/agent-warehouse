@@ -140,11 +140,11 @@ def test_kept_holds_a_changing_read_to_the_run_s_start_and_keeps_every_vm() -> N
     vm, pi, nas, box = _Target("alpha", "vm"), *(_Target(name, "machine") for name in ("pi", "nas", "box"))
     reads = {
         "pi": marker.Absent(),
-        "nas": marker.Fields(OTHER, marker.NONE),
-        "box": marker.Fields(fleet_id, marker.NONE),
+        "nas": marker.Fields(OTHER, marker.NONE, "0" * 64),
+        "box": marker.Fields(fleet_id, marker.NONE, "1" * 64),
     }
     asked = dict.fromkeys(reads, adoption.Asked.PLAIN) | {"pi": adoption.Asked.YES}
-    decided = adoption.Decided(fleet_id, reads, asked)
+    decided = adoption.Decided(fleet_record.first(fleet_id), reads, asked)
     # pi adopted on a y, box this fleet's; nas another fleet's with no answer that takes it; a machine not decided left.
     assert adoption.kept(decided, [vm, pi, nas, box, _Target("old", "machine")]) == (vm, pi, box)
     assert adoption.kept(None, [vm, pi]) == (vm,)
@@ -349,8 +349,8 @@ def _configured(job: jobs.Job, fleet_id: str, name: str) -> tuple[configure.Conf
             job=job, cancelled=asyncio.Event(), stopping=threading.Event(), emit=job.emit, shield=_open
         )
         where = paths.home(REPO)
-        read = {name: marker.Fields(fleet_id, marker.NONE)}
-        decided = adoption.Decided(fleet_id, read, {name: adoption.Asked.PLAIN})
+        read = {name: marker.Fields(fleet_id, marker.NONE, "0" * 64)}
+        decided = adoption.Decided(fleet_record.first(fleet_id), read, {name: adoption.Asked.PLAIN})
         with fleet.connect(where, hosts.reach(hosts.Layout(where), Request())) as opened:
             host = dataclasses.replace(opened, fleet=dataclasses.replace(opened.fleet, fleet=fleet_id))
             return await configure.configure(ctx, host, (name,), configure.Plan(decided=decided))
@@ -408,12 +408,12 @@ def test_adopt_with_no_terminal_takes_an_unmarked_machine_and_another_fleet_s_an
     job.listen(heard.append)
 
     first = _adopting(job, mine, "pi", "nas", "box", "old", adopt=True)
-    outcomes = [(decision.state, decision.outcome) for decision in first.decisions]
+    outcomes = [(decision.relation, decision.outcome) for decision in first.decisions]
     assert outcomes == [
-        (adoption.State.ABSENT, adoption.Outcome.ADOPT),
-        (adoption.State.OTHER, adoption.Outcome.ADOPT),
-        (adoption.State.CONTROLLER, adoption.Outcome.REFUSE),
-        (adoption.State.UNREADABLE, adoption.Outcome.REFUSE),
+        (adoption.Relation.ABSENT, adoption.Outcome.ADOPT),
+        (adoption.Relation.OTHER_FLEET, adoption.Outcome.ADOPT),
+        (adoption.Relation.OTHER_FLEET_CONTROLLER, adoption.Outcome.REFUSE),
+        (adoption.Relation.UNREADABLE, adoption.Outcome.REFUSE),
     ], [decision.sentence for decision in first.decisions]
     assert adoption.run_exit(first.decisions, failed=first.failed) == EXITS["machine_refused"] and first.failed == 0
     assert [_marker(machines[name]).read_bytes() for name in ("pi", "nas")] == [_three("pi", mine), _three("nas", mine)]
@@ -426,7 +426,7 @@ def test_adopt_with_no_terminal_takes_an_unmarked_machine_and_another_fleet_s_an
     for taker, giver in ((OTHER, mine), (mine, OTHER)):
         del heard[:]
         turn = _adopting(job, taker, "pi", adopt=True)
-        assert [decision.state for decision in turn.decisions] == [adoption.State.OTHER]
+        assert [decision.relation for decision in turn.decisions] == [adoption.Relation.OTHER_FLEET]
         assert adoption.run_exit(turn.decisions) == EXITS["done"]
         assert _marker(machines["pi"]).read_bytes() == _three("pi", taker)
         line = f"pi: taken from fleet {giver}, no controller (--adopt), into this fleet, {taker}."
@@ -460,12 +460,12 @@ def test_adopt_beside_tags_takes_no_machine_whose_first_configure_it_would_cut_a
     heard[:] = []
     tags = dataclasses.replace(configure.Plan.read("common"), asked={"set": ["common_apt_upgrade=true"]})
     started = _adopting(job, mine, "pi", "nas", "box", "old", configuring=tags, adopt=True)
-    outcomes = [(decision.state, decision.outcome) for decision in started.decisions]
+    outcomes = [(decision.relation, decision.outcome) for decision in started.decisions]
     assert outcomes == [
-        (adoption.State.ABSENT, adoption.Outcome.REFUSE),
-        (adoption.State.OTHER, adoption.Outcome.REFUSE),
-        (adoption.State.THIS, adoption.Outcome.CHANGE),
-        (adoption.State.THIS, adoption.Outcome.REFUSE),
+        (adoption.Relation.ABSENT, adoption.Outcome.REFUSE),
+        (adoption.Relation.OTHER_FLEET, adoption.Outcome.REFUSE),
+        (adoption.Relation.EQUAL, adoption.Outcome.CHANGE),
+        (adoption.Relation.EQUAL, adoption.Outcome.REFUSE),
     ], [decision.sentence for decision in started.decisions]
     assert adoption.run_exit(started.decisions, failed=started.failed) == EXITS["machine_refused"]
     named = [SimpleNamespace(name=name, kind=fleet.MACHINE) for name in machines]
@@ -516,11 +516,11 @@ def test_a_run_that_may_write_no_marker_refuses_an_adoption_and_an_unfinished_on
     heard: list[jobs.Event] = []
     job.listen(heard.append)
     started = _adopting(job, mine, "pi", "box", "old", adopt=True, marking=False)
-    outcomes = [(decision.state, decision.outcome) for decision in started.decisions]
+    outcomes = [(decision.relation, decision.outcome) for decision in started.decisions]
     assert outcomes == [
-        (adoption.State.ABSENT, adoption.Outcome.REFUSE),
-        (adoption.State.THIS, adoption.Outcome.CHANGE),
-        (adoption.State.THIS, adoption.Outcome.REFUSE),
+        (adoption.Relation.ABSENT, adoption.Outcome.REFUSE),
+        (adoption.Relation.EQUAL, adoption.Outcome.CHANGE),
+        (adoption.Relation.EQUAL, adoption.Outcome.REFUSE),
     ], [decision.sentence for decision in started.decisions]
     named = [SimpleNamespace(name=name, kind=fleet.MACHINE) for name in machines]
     assert [each.name for each in adoption.kept(started.decided, named)] == ["box"]
@@ -585,7 +585,8 @@ def test_finished_writes_the_configured_line_after_six_parts_alone_and_a_read_or
 
     def finished(parts: tuple[str, ...], start: object, now: object = ours, wrote: object = None) -> list[str]:
         made = object.__new__(configure.Configuring)
-        decided = adoption.Decided(mine, {"pi": start}, {"pi": adoption.Asked.ADOPT})  # type: ignore[dict-item]
+        held = fleet_record.first(mine)
+        decided = adoption.Decided(held, {"pi": start}, {"pi": adoption.Asked.ADOPT})  # type: ignore[dict-item]
         plan = SimpleNamespace(decided=decided, parts=parts, asked={})
         host = SimpleNamespace(environ={}, password=None)
         for key, value in {"target": pi, "plan": plan, "host": host, "ctx": SimpleNamespace(job=None)}.items():
@@ -717,16 +718,19 @@ def test_at_a_terminal_the_typed_name_alone_takes_each_marker_it_is_asked_for_af
         assert _marker(machines[name]).read_bytes() == _three(name, mine), name
     left = ("nas", "box", "caps", "ctl", "nbsp")
     assert all(_marker(machines[name]).read_bytes() == others[name] for name in left)
-    assert [decisions[name].state for name in left] == [adoption.State.OTHER] * len(left)
+    assert [decisions[name].relation for name in left] == [adoption.Relation.OTHER_FLEET] * len(left)
     assert _marker(machines["swap"]).read_bytes() == _three("swap", THIRD) and not _marker(machines["vanish"]).exists()
     assert _marker(machines["late"]).read_bytes() == _three("late", OTHER)
     assert _marker(machines["same"]).read_bytes() == _three("same", OTHER)
     assert _marker(machines["bytes"]).read_bytes() == UNKNOWN + b"and more\n"
-    assert [decisions[name].state for name in ("same", "bytes")] == [adoption.State.OTHER, adoption.State.UNREADABLE]
+    assert [decisions[name].relation for name in ("same", "bytes")] == [
+        adoption.Relation.OTHER_FLEET,
+        adoption.Relation.UNREADABLE,
+    ]
     stale = "{}: its marker changed while the question was asked, so the answer takes nothing; it is decided again."
     assert all(stale.format(name) in _reports(heard) for name in meanwhile), _reports(heard)
     assert f"fleet {THIRD}" in decisions["swap"].sentence, decisions["swap"].sentence
-    assert decisions["vanish"].state is adoption.State.ABSENT, decisions["vanish"].sentence
+    assert decisions["vanish"].relation is adoption.Relation.ABSENT, decisions["vanish"].sentence
     assert f"fleet {OTHER}" in decisions["late"].sentence and mine in decisions["late"].sentence
     assert _marker(machines["gone"]).is_dir() and sorted(written_at) == sorted(taken)
     assert [_writes(machines[name]) > 0 for name in machines] == [name in taken for name in machines]
@@ -785,7 +789,11 @@ def test_no_unattended_run_and_no_agent_gets_past_what_the_typed_name_takes_and_
     machines_yml.write_text(f"pi:\n  address: {machines['pi'].address}\n  user: owner2\n")
     second = _adopting(job, OTHER, "pi")
     [refused] = second.decisions
-    assert (refused.state, refused.outcome, second.failed) == (adoption.State.OTHER, adoption.Outcome.REFUSE, 0)
+    assert (refused.relation, refused.outcome, second.failed) == (
+        adoption.Relation.OTHER_FLEET,
+        adoption.Outcome.REFUSE,
+        0,
+    )
     assert f"A machine is in one fleet at a time, so taking it takes it from fleet {mine}: " in refused.sentence
     assert _marker(machines["pi"]).read_bytes() == _three("pi", mine)
 
@@ -885,7 +893,7 @@ def test_at_a_terminal_a_first_use_shows_the_key_s_fingerprint_and_a_y_alone_fil
     # A second computer of the fleet's: the vault keeps each key a y filed, and its run takes them before a first use.
     product.write_text("")
     again = _adopting(job, mine, "pi", "box", "seen")
-    assert again.failed == 0 and {decision.state for decision in again.decisions} == {adoption.State.THIS}, said
+    assert again.failed == 0 and {decision.relation for decision in again.decisions} == {adoption.Relation.EQUAL}, said
     assert all(filed[name] == hostkeys.kept(product, runner.listed_identity(name)) for name in ("pi", "box", "seen"))
 
 
@@ -1020,7 +1028,9 @@ def test_at_a_terminal_a_changed_key_is_replaced_on_a_y_to_both_keys_and_kept_on
         assert f"answered this run with is ssh-ed25519 {new[name].fingerprint}" in question, question
         assert "installed again, or when something else answers at its address" in question, question
         assert question.endswith(f"Replace the SSH host key of {name} and go on? [y/N]"), question
-    assert [decision.state for decision in started.decisions] == [adoption.State.THIS] and started.failed == 2, said
+    assert [decision.relation for decision in started.decisions] == [adoption.Relation.EQUAL] and started.failed == 2, (
+        said
+    )
     left = "{}: its SSH host key was not replaced, so nothing was changed on it, and the key kept for it stays."
     assert left.format("kept") in said and left.format("quiet") in said, said
 
@@ -1063,7 +1073,7 @@ def test_at_a_terminal_a_changed_key_is_replaced_on_a_y_to_both_keys_and_kept_on
     # A second computer: no key filed here, and the vault's is the new one.
     product.write_text("")
     again = _adopting(job, mine, "moved")
-    assert again.failed == 0 and [decision.state for decision in again.decisions] == [adoption.State.THIS]
+    assert again.failed == 0 and [decision.relation for decision in again.decisions] == [adoption.Relation.EQUAL]
     assert held("moved") == ((new["moved"],), (new["moved"].text,))
 
 

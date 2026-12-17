@@ -909,10 +909,10 @@ that a marker changed after its question never matches it; `any` only for a type
 `Unreadable(permission)` or `Unreadable(not-root-only)`, which root sees otherwise. A way out that runs `control` again
 names it through the printer (`CONTROL`, a `Line`), which writes it once the add-on adds control's row to the verbs'
 table: until then such a sentence is `Unwritten`. `party_of` refuses a record of a format it does not know (`FORMATS`)
-or one below `CONTROLLED` that names a controller. Nothing of 3.0 calls it, and no program of the base reads a record
-that names a controller: `FORMAT` stays 1 until the add-on's card that first writes a controller's record raises it,
-and that change routes every decision of a listed machine (`deploy`'s `adopting`, `kept`) through `party_of` and
-`decide_party`, never J6's `decide`, which reads a client's record as a computer's (a tripwire test fails otherwise). `tests/unit/test_aw_adoption_parties.py` holds M-3's 26 rows by five ways of asking
+or one below `CONTROLLED` that names a controller. Card L18j, the first to write a controller's record, raised
+`FORMAT` to 2 (`CONTROLLED`) and routes every decision of a listed machine (`deploy`'s `adopting` and `--check`,
+`kept`, `login`) through `party_of` and `decide_party`, never J6's `decide`, which reads a client's record as a
+computer's (a tripwire test fails otherwise); the sentences of a computer's cells are J6's own. `tests/unit/test_aw_adoption_parties.py` holds M-3's 26 rows by five ways of asking
 with the corrections of N-23 section 13, every cell's outcome, actor, question, token and sentence, the exhaustive
 checks over the three kinds of party, 20,000 fuzzed markers and the mutants; J6's two scans count `decide_party` as a
 decision and as a reader of a marker's read.
@@ -1006,9 +1006,8 @@ marker named (a machine its retire had still to finish among them), or whose ret
 marker now holds (experiment M-5's case 1c: its root wrote another fleet's there): the record's own keys alone, never
 an active controller's, by J17's `keylines.remove` from every file `sshd` reads for the account, each file's count
 said, and a line left (a file it refuses, no answer) said with `--remove-key`'s line and counted as the run's failure.
-Taking the machine off the retire's list is the retire run again's (16.9), which `FINISHED` says to run. Until `FORMAT`
-rises, `adopting` decides by J6's `decide`, whose sentences a retiring machine then gets; the routing through
-`decide_party` gives it J16's. `tests/unit/test_aw_retiring.py` holds it, with the release's refusal.
+Taking the machine off the retire's list is the retire run again's (16.9), which `FINISHED` says to run. `adopting`
+decides through `decide_party` (card L18j), which gives a retiring machine J16's sentences. `tests/unit/test_aw_retiring.py` holds it, with the release's refusal.
 
 **A machine's first use, before the yes: `deploy.py`'s `_first`** (card J8, from X23). The fleet's vault gives first
 each key it keeps of a machine this computer files none of (`fleet_keys.taken`). A machine whose identity still has no
@@ -1846,8 +1845,8 @@ is left and said as not this project's; no session is saved. Then the alias
 (`aliases.unlist`: this fleet's block alone, another fleet's or a host's VM's of the name kept and said), then the
 marker (J5's remove), kept where a step failed, so that a product login that could not be read or ended fails the run
 (2) and a later release goes on from the marker; an alias that could not be removed fails it too. Then, where this
-fleet's record names controllers (`FleetRecord.controllers`, card J13a: active and retired alike, a format this program
-does not yet write), their key lines (`own_lines`): each controller's key taken out by J17's `keylines.remove` from
+fleet's record names controllers (`FleetRecord.controllers`, card J13a: active and retired alike, at the format card
+L18j raised), their key lines (`own_lines`): each controller's key taken out by J17's `keylines.remove` from
 every file `sshd` reads for the account, from a machine whose marker was this fleet's, is gone or names another fleet,
 since removing one's own lines is no change of the machine (N-23 section 13, point 22); each file's count said, and a
 file left holding one, a removal refused or a machine that gave no answer fails the run. A release refused for its

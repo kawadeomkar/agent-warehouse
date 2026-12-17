@@ -200,7 +200,7 @@ def test_a_machine_still_to_finish_is_taken_by_its_typed_name_alone_and_refused_
         assert (found.outcome, found.question, found.sentence, found.exit) == want, (machine, name, asked, named)
     # Only a listed machine is decided, and none carries the VM's name; a run keeps the VM whatever it decided.
     targets = [SimpleNamespace(kind="vm", name=VM), SimpleNamespace(kind=adoption.KIND, name="nas")]
-    decided = adoption.Decided(F, {"nas": read}, {"nas": Asked.PLAIN})
+    decided = adoption.Decided(record.first(F), {"nas": read}, {"nas": Asked.PLAIN})
     assert machines_yml.name_refusal(VM) and adoption.kept(decided, targets) == (targets[0],)
     # The list's names are compared in any case, as the runs take them.
     assert adoption.finishing(dataclasses.replace(RETIRING, to_finish=frozenset({"Pi"})), read, machine=M)

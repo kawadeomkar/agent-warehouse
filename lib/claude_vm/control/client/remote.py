@@ -108,11 +108,13 @@ def client(
     *,
     environ: Mapping[str, str],
 ) -> int:
-    """The verb run at the client of the controller record names, as its state folder in where says to reach it."""
+    """The verb run at the client of the controller record names, as its state folder in where says to reach it, a
+    bootstrap key a hand-over left there removed first."""
     from claude_vm.fleet import paths
 
     if verb.name == CONTROL and values.get(control.JOIN) is True:
         return control.joined(state.folder(where), record.controller, values=values)
+    control.unbootstrapped(state.folder(where), record.controller, sys.stderr)
     try:
         controller = state.switch(where, record, environ.get(state.AGENT_DEVICE))
     except state.Unenrolled as unenrolled:

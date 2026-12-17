@@ -1,8 +1,8 @@
 """control's later words at a controller's client (§16.11): unlock hands the passphrase, read hidden, to the key
-holder through the bridge's input channel; --update and --reboot ask the service for the updater's two requests;
---add-device asks for a single-use link, then makes and enrols an agent's or an editor's key here, each of the three
-waiting for a person's approval; --join, on a new computer, spends a computer's link to make this computer's client
-folder; --approval reads one approval this device asked for, once, as the agents' server's approval_read tool does."""
+holder through the bridge's input channel; sync collects every save waiting (client/saves.py); --update and --reboot
+ask the service for the updater's two requests; --add-device asks for a single-use link, then makes and enrols an
+agent's or an editor's key here, each of the three waiting for a person's approval; --join, on a new computer, spends a
+computer's link to make this computer's client folder; --approval reads one approval this device asked for, once."""
 
 from __future__ import annotations
 
@@ -31,6 +31,11 @@ APPROVE: Final = "approve"
 FIELDS: Final = (WORD, ADD_DEVICE, UPDATE, REBOOT, APPROVAL)
 JOIN: Final = "join"
 UNLOCK: Final = "unlock"
+SYNC: Final = "sync"
+UNBOOTSTRAPPED: Final = (
+    "The bootstrap key a hand-over left in {folder} is removed: the fleet's record names the controller {controller}."
+)
+BOOTSTRAP_KEPT: Final = "error: the bootstrap key a hand-over left in {folder} could not be removed ({why}): remove it"
 SLOT: Final = "passphrase"
 INPUT: Final = "input"
 REQUEST_ID: Final = "request_id"
@@ -290,6 +295,8 @@ def asked(
     if values.get(APPROVE) and values.get(ADD_DEVICE) != "agent":
         print(UNAPPROVED, file=err)
         return EXITS["refused"]
+    if given == [WORD] and values[WORD] == SYNC:
+        return _synced(controller, control_dir, err)
     if given == [WORD]:
         return _unlock(controller, control_dir, opened or _input, read or _hidden, out, err)
     if given == [APPROVAL]:
@@ -320,6 +327,36 @@ def asked(
         print(SAID.format(said=_field(answer, "said"), **named), file=out)
         return EXITS["done"]
     return _added(acting, str(values[word]), answer, out, err, params.get("name"))
+
+
+def unbootstrapped(folder: Path, controller: str, err: IO[str]) -> None:
+    """The bootstrap key's halves a hand-over cut short between the fleet's record and their removal left in the
+    client's folder removed, and said; one that cannot be removed said (§16.11)."""
+    found = [each for end in ("", ".pub") if os.path.lexists(each := folder / f"{state.BOOTSTRAP_KEY}{end}")]
+    try:
+        for each in found:
+            each.unlink()
+    except OSError as error:
+        why = error.strerror or type(error).__name__
+        print(BOOTSTRAP_KEPT.format(folder=folder, why=why), file=err)
+        return
+    if found:
+        print(UNBOOTSTRAPPED.format(folder=folder, controller=controller), file=err)
+
+
+def _synced(controller: state.Controller, control_dir: Path, err: IO[str]) -> int:
+    from claude_vm.control.client import saves
+
+    try:
+        root = saves.root()
+    except ValueError as error:
+        print(f"error: {error}: the saves wait on the controller", file=err)
+        return EXITS["refused"]
+    try:
+        return saves.sync(controller, control_dir, root, err=err)
+    except KeyboardInterrupt:
+        print(saves.STOPPED, file=err)
+        return EXITS["cancelled"]
 
 
 class Ended(Exception):

@@ -698,3 +698,37 @@ async def test_a_sealed_save_its_job_left_with_no_record_is_removed_when_the_job
         await service.until(job, "succeeded")
         left = sorted(path.name for path in (service.folder / job).glob("save-*"))
     assert left == ["save-2.age", "save-2.json"]
+
+
+def test_control_sync_at_a_client_collects_into_this_computer_s_root_and_says_a_root_it_cannot_hold(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, enrolled: state.Controller
+) -> None:
+    """Card L18j: `aw control sync` reaches sync with this computer's root and the run's control folder, gives its
+    status, says a stop as STOPPED (130), and refuses a root that cannot be held, nothing fetched."""
+    from claude_vm.cli import parse
+    from claude_vm.control.client import control as later
+
+    values = parse.read(["control", "sync"]).values
+    given: list[tuple[object, ...]] = []
+    monkeypatch.setattr(collecting, "root", lambda: tmp_path / "sessions")
+    monkeypatch.setattr(collecting, "sync", lambda *args, err: given.append(args) or EXITS["failed"])
+    err = io.StringIO()
+    assert later.asked(enrolled, tmp_path / "control", values, err=err) == EXITS["failed"]
+    assert given == [(enrolled, tmp_path / "control", tmp_path / "sessions")] and err.getvalue() == ""
+
+    def stopped(*_args: object, err: object) -> int:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(collecting, "sync", stopped)
+    assert later.asked(enrolled, tmp_path / "control", values, err=err) == EXITS["cancelled"]
+    assert err.getvalue().strip() == collecting.STOPPED
+
+    def unheld() -> Path:
+        raise ValueError("destroy_sessions_dir is not an absolute path")
+
+    monkeypatch.setattr(collecting, "root", unheld)
+    monkeypatch.setattr(collecting, "sync", lambda *args, err: pytest.fail("fetched"))
+    err = io.StringIO()
+    assert later.asked(enrolled, tmp_path / "control", values, err=err) == EXITS["refused"]
+    said = "error: destroy_sessions_dir is not an absolute path: the saves wait on the controller"
+    assert err.getvalue().strip() == said

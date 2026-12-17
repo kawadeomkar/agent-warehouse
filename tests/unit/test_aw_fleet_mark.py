@@ -98,14 +98,14 @@ def test_a_record_reads_back_as_written_and_its_file_is_the_owner_s_alone() -> N
     where = _home()
     assert record.read(where) is None and not where.root.exists(), "a read makes nothing"
     written = record.first(FLEET)
-    assert written == FleetRecord(1, FLEET, {"vault": 3, "settings": 1, "hosts": 1, "jobs": 1})
+    assert written == FleetRecord(2, FLEET, {"vault": 3, "settings": 1, "hosts": 1, "jobs": 1})
     record.write(where, written)
     found = record.path(where)
     assert found == paths.fleet_dir(where) / "fleet.json"
     assert record.read(where) == written
     assert found.read_text() == (
-        '{\n  "format": 1,\n  "fleet": "' + FLEET + '",\n  "stores": {\n    "vault": 3,\n    "settings": 1,\n'
-        '    "hosts": 1,\n    "jobs": 1\n  }\n}\n'
+        '{\n  "format": 2,\n  "fleet": "' + FLEET + '",\n  "stores": {\n    "vault": 3,\n    "settings": 1,\n'
+        '    "hosts": 1,\n    "jobs": 1\n  },\n  "controller": "none"\n}\n'
     )
     assert [_mode(each) for each in (where.root, found.parent, found)] == [0o700, 0o700, 0o600]
     assert sorted(path.name for path in found.parent.iterdir()) == ["fleet.json"], "no scratch file is left"
@@ -211,11 +211,11 @@ def test_a_record_in_a_newer_format_is_refused_by_name_and_never_read(home, monk
     found = record.path(where)
     found.parent.mkdir(parents=True)
     # A field a later release adds comes with a raise of the format: this program reads nothing of it.
-    found.write_text('{"format": 2, "fleet": "' + FLEET + '", "stores": {}, "controllers": ["' + NOTE + '"]}')
+    found.write_text('{"format": 3, "fleet": "' + FLEET + '", "stores": {}, "controllers": ["' + NOTE + '"]}')
     with pytest.raises(record.Newer) as refused:
         record.read(where)
     assert str(refused.value) == (
-        "error: this fleet keeps its record (fleet.json) in format 2, where this program reads 1 at most: run the"
+        "error: this fleet keeps its record (fleet.json) in format 3, where this program reads 2 at most: run the"
         " release of agent-warehouse that wrote it, or a newer one"
     )
     assert isinstance(refused.value, record.Unreadable)
@@ -340,7 +340,7 @@ def test_two_writers_of_fleet_json_under_the_lock_lose_neither_change(home) -> N
             if each.poll() is None:
                 each.kill()
                 each.wait()
-    assert record.read(where) == FleetRecord(1, FLEET, {"vault": 63, "settings": 1, "hosts": 1, "jobs": 61})
+    assert record.read(where) == FleetRecord(2, FLEET, {"vault": 63, "settings": 1, "hosts": 1, "jobs": 61})
     assert sorted(path.name for path in record.path(where).parent.iterdir()) == ["fleet.json"]
 
 

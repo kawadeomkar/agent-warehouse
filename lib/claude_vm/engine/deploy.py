@@ -525,7 +525,7 @@ class Adopting:
     the run's route, settled once."""
 
     decided: adoption.Decided
-    decisions: tuple[adoption.Decision, ...]
+    decisions: tuple[adoption.PartyDecision, ...]
     failed: int
     route: routes.Route
 
@@ -537,11 +537,11 @@ def _asked(asked: Asked) -> adoption.Asked:
 
 
 async def adopting(ctx: Context, host: fleet.Host, asked: Asked) -> Adopting | None:
-    """Each listed machine the run names read for its marker and decided (adoption.decide) before anything changes on
-    any, one with no key filed, or a key ssh refused (_rekeyed), by a first use at a terminal alone (_first), whose key
-    a question shows and a yes files; layer 1's base read first; at a terminal no as Enter's answer, or the name's
-    (_typed); a y, --adopt or the name writes its marker, not beside a short --tags, nor an unfinished one, nor where
-    not asked.marking (WHOLE_FIRST, UNFINISHED, MARKED_AT_THE_COMPUTER); one unreached is skipped (§16.4, §16.11)."""
+    """Each listed machine the run names read for its marker and decided (adoption.decide_party) before anything
+    changes on any, one with no key filed, or a key ssh refused (_rekeyed), by a first use at a terminal alone
+    (_first), whose key a question shows and a yes files; layer 1's base read first; at a terminal no as Enter's answer,
+    or the name's (_typed); a y, --adopt or the name writes its marker, not beside a short --tags, nor an unfinished
+    one, nor where not asked.marking (WHOLE_FIRST, UNFINISHED, MARKED_AT_THE_COMPUTER); one unreached is skipped."""
     import asyncio
     import datetime
 
@@ -557,9 +557,10 @@ async def adopting(ctx: Context, host: fleet.Host, asked: Asked) -> Adopting | N
     route = await routes.settle(ctx, host, vms=len(asked.machines) < len(asked.chosen))
     reached = await route.targets(found.targets)
     env, fleet_id, way = dict(host.environ), host.fleet.fleet, _asked(asked)
+    party = adoption.party_of(host.fleet)
     reads: dict[str, marker.Absent | marker.Fields | marker.Unreadable] = {}
     how: dict[str, adoption.Asked] = {}
-    decisions: list[adoption.Decision] = []
+    decisions: list[adoption.PartyDecision] = []
     failed = 0
     for target, at in zip(found.targets, reached, strict=True):
         again = line("deploy", {"names": [target.name]}, refused=False, host_flag="")
@@ -590,7 +591,7 @@ async def adopting(ctx: Context, host: fleet.Host, asked: Asked) -> Adopting | N
                 _stopped(ctx, target.identity, NOT_FILED.format(name=target.name, why=one_line(str(refused), None)))
                 failed += 1
                 continue
-        first_decision, given = adoption.decide(fleet_id, read, way, machine=target.name), way
+        first_decision, given = adoption.decide_party(party, read, way, machine=target.name), way
         asking = (
             first_decision.outcome is adoption.Outcome.REFUSE and asked.terminal and way is not adoption.Asked.AGENT
         )
@@ -637,14 +638,13 @@ async def adopting(ctx: Context, host: fleet.Host, asked: Asked) -> Adopting | N
             if adoption.token_of(now) != token:
                 report.say(ctx, target.identity, "vm", STALE.format(name=target.name), "")
                 read, given = now, way
-        decision = adoption.decide(fleet_id, read, given, machine=target.name)
+        decision = adoption.decide_party(party, read, given, machine=target.name)
         unfinished = decision.outcome is adoption.Outcome.CHANGE and marker.unfinished(fleet_id, read)
         if not asked.marking and (decision.outcome is ADOPTED or unfinished):
             text = said(MARKED_AT_THE_COMPUTER, {"name": target.name})
             report.say(ctx, target.identity, "vm", text, "")
             ctx.emit("end", target.identity, text, outcome="failed")
-            refused = adoption.Outcome.REFUSE, adoption.Question.REFUSED, text, EXITS["machine_refused"]
-            decisions.append(adoption.Decision(decision.state, *refused))
+            decisions.append(_overruled(decision, text))
             continue
         if (decision.outcome is ADOPTED or unfinished) and asked.configuring.parts != configure.CONFIGURE_ROLES:
             whole = {"names": [target.name], **({} if unfinished else {"adopt": True})}
@@ -653,8 +653,7 @@ async def adopting(ctx: Context, host: fleet.Host, asked: Asked) -> Adopting | N
             text = claims.given_again(filled, asked.configuring.asked)
             report.say(ctx, target.identity, "vm", text, line("deploy", whole, refused=False, host_flag=""))
             ctx.emit("end", target.identity, text, outcome="failed")
-            refused = adoption.Outcome.REFUSE, adoption.Question.REFUSED, text, EXITS["machine_refused"]
-            decisions.append(adoption.Decision(decision.state, *refused))
+            decisions.append(_overruled(decision, text))
             continue
         if decision.sentence and decision.outcome is not ADOPTED:
             report.say(ctx, target.identity, "vm", decision.sentence, again)
@@ -676,7 +675,13 @@ async def adopting(ctx: Context, host: fleet.Host, asked: Asked) -> Adopting | N
             ctx.emit("end", target.identity, decision.sentence, outcome="failed")
         reads[target.name], how[target.name] = read, given
         decisions.append(decision)
-    return Adopting(adoption.Decided(fleet_id, reads, how), tuple(decisions), failed, route)
+    return Adopting(adoption.Decided(host.fleet, reads, how), tuple(decisions), failed, route)
+
+
+def _overruled(decision: adoption.PartyDecision, sentence: str) -> adoption.PartyDecision:
+    """decision turned to a refusal the run's own rule makes, with sentence."""
+    outcome, question, exit_ = adoption.Outcome.REFUSE, adoption.Question.REFUSED, EXITS["machine_refused"]
+    return dataclasses.replace(decision, outcome=outcome, question=question, sentence=sentence, exit=exit_)
 
 
 def _file_said(word: str) -> str:
@@ -1027,7 +1032,7 @@ async def _checked(
             return said(CHECK_VAULT_OTHER, fields), True
         shown = "" if kept else _shown(target, at, key)
         before = said(CHECK_VAULT if same else CHECK_VAULT_TYPE, fields) + "\n" if kept else ""
-    decision = adoption.decide(fleet_id, read, way, machine=target.name)
+    decision = adoption.decide_party(adoption.party_of(host.fleet), read, way, machine=target.name)
     unfinished = decision.outcome is adoption.Outcome.CHANGE and marker.unfinished(fleet_id, read)
     if unfinished and asked.configuring.parts != configure.CONFIGURE_ROLES:
         whole = Line("deploy", {"names": [target.name]}, host_flag="")

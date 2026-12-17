@@ -704,6 +704,7 @@ DECIDES = {"claude_vm.engine.adoption.decide", "claude_vm.engine.adoption.decide
 READERS = {
     "claude_vm.guest.marker.read",
     *DECIDES,
+    "claude_vm.engine.adoption.party_of",
     "claude_vm.engine.adoption.status_line",
     "len",
     "list",

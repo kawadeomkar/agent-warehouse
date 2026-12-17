@@ -183,7 +183,8 @@ def test_list_prints_the_fleet_s_id_and_writes_nothing(lab, capsys, monkeypatch)
 
 def _found(fleet: str, named: str, stores: dict[str, int] | None = None) -> importing.Export:
     """An export of fleet whose fleet.json names named, at stores."""
-    document = {"format": record.FORMAT, "fleet": named, "stores": dict(stores or record.first(named).stores)}
+    held = dict(stores or record.first(named).stores)
+    document = {"format": record.FORMAT, "fleet": named, "stores": held, "controller": record.NONE}
     return importing.Export(fleet, "now", None, {record.FILE: json.dumps(document).encode()}, Secret("unused"))
 
 
