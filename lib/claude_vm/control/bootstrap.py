@@ -1,8 +1,7 @@
-"""control's bootstrap at a computer, its first part (card L18; docs/architecture/engine/11-control.md §16.11): the plan
-and the yes, then, as the administrator, the control VM cloned outside the fleet's pool, configured, started, and its
-host key read through its guest agent and pinned in the client's state folder. Each step reads what is there before it
-acts, so a run that stopped is run again; the administrator's credential is held in memory alone and never sent to the
-control VM."""
+"""control's bootstrap at a computer (cards L18, L18b; docs/architecture/engine/11-control.md §16.11): the plan and the
+yes; as the administrator, the control VM cloned outside the fleet's pool, configured, started, its host key pinned;
+then, over the bootstrap account's SSH, this program's release installed there by the updater's road. Each step reads
+what is there before it acts, so a run that stopped is run again; the administrator's credential never leaves memory."""
 
 from __future__ import annotations
 
@@ -72,8 +71,45 @@ UNDER_WAY: Final = (
 )
 GONE: Final = "error: the run stopped: what was made stays, and control run again goes on"
 HANDED: Final = (
-    "The control VM {name} (VMID {vmid}) runs at {address}, its host key pinned in {folder}. Installing the controller"
-    " and the hand-over are not built yet (card L18's split); once they are, it goes on from all of this: {line}"
+    "The control VM {name} (VMID {vmid}) runs at {address}, its host key pinned in {folder}. {installed} The hand-over"
+    " is not built yet (card L18c); once it is, control goes on from all of this: {line}"
+)
+SSH: Final = "ssh"
+SUDO: Final = ("sudo", "-n", "/usr/bin/python3", "-I", "-S", "-c")
+RELEASE_FILE: Final = "release.json"
+SIGNERS: Final = names.SIGNERS_NAME
+SENT: Final = ("control/names.py", "control/updater/updater.py")
+BRIDGE: Final = "agents0"
+UNJOINED: Final = "{name}.invalid"
+INSTALL_MOST: Final = 3600.0
+CONNECT: Final = 10
+UNRELEASED: Final = (
+    "error: {folder} is no installed release (its record and signers file): control installs on the control VM"
+    " the release this program runs, so install one first with {install}; nothing was made"
+)
+INSTALL_REFUSED: Final = (
+    "error: the control VM's updater did not install the release: {said} What was made stays, and control run again"
+    " goes on"
+)
+INSTALL_LOST: Final = (
+    "error: the control VM's install of the release did not answer ({why}): what was made stays, and control run again"
+    " goes on"
+)
+STUB: Final = (
+    "import json, os, shutil, subprocess, sys, tempfile\n"
+    "given = json.loads(sys.stdin.buffer.read())\n"
+    "folder = tempfile.mkdtemp(prefix='control-first-')\n"
+    "try:\n"
+    "    for name, text in given['files'].items():\n"
+    "        path = os.path.join(folder, name)\n"
+    "        os.makedirs(os.path.dirname(path), exist_ok=True)\n"
+    "        with open(path, 'w', encoding='utf-8') as file:\n"
+    "            file.write(text)\n"
+    "    asked = [sys.executable, '-I', '-S', os.path.join(folder, 'control', 'updater', 'updater.py'), 'first']\n"
+    "    request = json.dumps(given['request']).encode()\n"
+    "    sys.stdout.buffer.write(subprocess.run(asked, input=request, stdout=subprocess.PIPE, check=False).stdout)\n"
+    "finally:\n"
+    "    shutil.rmtree(folder, ignore_errors=True)\n"
 )
 
 
@@ -546,6 +582,117 @@ def made(
     return Made(vmid, fingerprint, tuple(did))
 
 
+def released(root: Path) -> tuple[str, str, str]:
+    """The release this program runs: its tag and repository from root's RELEASE_FILE, and its SIGNERS' text; Refused,
+    saying UNRELEASED, where root holds no installed release."""
+    try:
+        record = json.loads((root / RELEASE_FILE).read_text(encoding="utf-8"))
+        signers = (root / SIGNERS).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError, ValueError):
+        record, signers = None, ""
+    if not (isinstance(record, dict) and all(isinstance(record.get(key), str) for key in ("version", "repository"))):
+        record = None
+    if record is None or not signers.strip():
+        raise Refused(printer.said(UNRELEASED, {"folder": root, "install": Line("install", {})}))
+    return record["version"], record["repository"], signers
+
+
+def payload(plan: Plan, root: Path) -> bytes:
+    """What STUB reads on the control VM: SENT's files from root's tree, and the updater's FIRST request for root's
+    release, the control VM's placeholder name and bridge (card L18c gives both), and its address."""
+    version, repository, signers = released(root)
+    files = {name: (root / "lib" / "claude_vm" / name).read_text(encoding="utf-8") for name in SENT}
+    request = {
+        "version": version,
+        "repository": repository,
+        "signers": signers,
+        "name": UNJOINED.format(name=plan.name),
+        "agents": BRIDGE,
+        "address": plan.ip,
+    }
+    return json.dumps({"files": files, "request": request}).encode()
+
+
+def argv(folder: Path, ip: str) -> list[str]:
+    """The ssh to the bootstrap account at ip that runs STUB as root: no configuration read, the bootstrap key alone,
+    the host key pinned in folder's known_hosts by ip, nothing forwarded and no master."""
+    import shlex
+
+    from ..checks import vm_ssh_word
+
+    pairs = {
+        "BatchMode": "yes",
+        "IdentitiesOnly": "yes",
+        "IdentityFile": vm_ssh_word(folder / KEY),
+        "IdentityAgent": "none",
+        "StrictHostKeyChecking": "yes",
+        "UserKnownHostsFile": vm_ssh_word(folder / state.KNOWN_HOSTS),
+        "GlobalKnownHostsFile": "none",
+        "HostKeyAlias": ip,
+        "UpdateHostKeys": "no",
+        "CheckHostIP": "no",
+        "ForwardAgent": "no",
+        "ForwardX11": "no",
+        "ClearAllForwardings": "yes",
+        "PermitLocalCommand": "no",
+        "RequestTTY": "no",
+        "ConnectTimeout": str(CONNECT),
+        "ServerAliveInterval": "15",
+        "ServerAliveCountMax": "3",
+        "LogLevel": "ERROR",
+        "ControlPath": "none",
+    }
+    options = [word for name, value in pairs.items() for word in ("-o", f"{name}={value}")]
+    return [SSH, "-F", "none", "-T", *options, f"{names.BOOTSTRAP}@{ip}", shlex.join([*SUDO, STUB])]
+
+
+def answered(out: bytes) -> dict[str, Any] | None:
+    """The updater's answer, the last line of out, where it is one: ok, said, and on ok the release and its count."""
+    lines = out.decode(errors="replace").strip().splitlines()
+    try:
+        found = json.loads(lines[-1]) if lines else None
+    except ValueError:
+        return None
+    if not (isinstance(found, dict) and isinstance(found.get("ok"), bool) and isinstance(found.get("said"), str)):
+        return None
+    return found
+
+
+async def installed(job: Any, folder: Path, plan: Plan, root: Path | None = None, most: float = INSTALL_MOST) -> str:
+    """Step 4 (§16.11): root's release, PROGRAM_ROOT's by default, installed on the control VM by its updater's FIRST,
+    over the bootstrap account's SSH: what it said; Refused, saying what was made stays, where it refused or did not
+    answer in most."""
+    import asyncio
+
+    from ..runs import children
+    from ..ssh import runner
+
+    given = payload(plan, root or PROGRAM_ROOT)
+    pipe = asyncio.subprocess.PIPE
+    try:
+        process = await children.start(
+            job, argv(folder, plan.ip), children.GROUP, dict(os.environ), pipe, pipe, pipe, children.PROGRAM
+        )
+    except OSError as error:
+        raise Refused(INSTALL_LOST.format(why=f"it did not start: {error.strerror or error}")) from None
+    try:
+        out, err = await asyncio.wait_for(process.communicate(given), most)
+    except TimeoutError:
+        runner._kill(process)
+        await process.wait()
+        raise Refused(INSTALL_LOST.format(why=f"it took longer than {most:g} s")) from None
+    except BaseException:
+        runner._kill(process)
+        raise
+    found = answered(out)
+    if found is None:
+        why = one_line(err.decode(errors="replace"), 300) or f"it ended with exit {process.returncode}"
+        raise Refused(INSTALL_LOST.format(why=why))
+    if not found["ok"]:
+        raise Refused(INSTALL_REFUSED.format(said=one_line(found["said"], 600)))
+    return one_line(found["said"], 300)
+
+
 def _refused(sentence: str) -> int:
     import sys
 
@@ -583,8 +730,8 @@ def _place(environ: Mapping[str, str]) -> _Place:
 def control(run: Any, **values: object) -> int:
     """control's handler (words.py's row) at a computer whose fleet names no controller: the plan from the current
     host's settings, then, under the fleet's lock, the administrator's login, the privileges checked, the yes asked at
-    the terminal, and the control VM made (§16.11); the controller's later words refused (client/control.py's
-    computer). The exit status."""
+    the terminal, the control VM made and this program's release installed there (§16.11); the controller's later
+    words refused (client/control.py's computer). The exit status."""
     import sys
 
     from .. import runs
@@ -602,6 +749,10 @@ def control(run: Any, **values: object) -> int:
         return _refused(str(refusal))
     if ask.terminal() is None:
         return _refused(NO_TERMINAL)
+    try:
+        released(PROGRAM_ROOT)
+    except Refused as refusal:
+        return _refused(str(refusal))
     try:
         place = _place(dict(os.environ))
     except (paths.Refused, hosts.Refused, overrides.Refused, opened.Refused, ValueError) as error:
@@ -678,6 +829,8 @@ def control(run: Any, **values: object) -> int:
                 say=say,
                 waits=waits,
             )
+            say("Installing this program's release on the control VM over the bootstrap account's SSH.")
+            put = await installed(ctx.job, folder, plan)
         except Refused as refusal:
             said.append(str(refusal))
             return EXITS["failed"]
@@ -694,7 +847,8 @@ def control(run: Any, **values: object) -> int:
         again = Line(
             "control", {key: value for key, value in values.items() if value not in (None, False)}, host_flag=""
         )
-        filled = {"name": plan.name, "vmid": done.vmid, "address": plan.ip, "folder": folder, "line": again}
+        filled = {"name": plan.name, "vmid": done.vmid, "address": plan.ip, "folder": folder, "installed": put}
+        filled["line"] = again
         said.append(printer.said(HANDED, filled))
         return EXITS["done"]
 

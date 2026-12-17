@@ -1,16 +1,23 @@
-"""control's bootstrap at a computer, its first part (lib/claude_vm/control/bootstrap.py, card L18; §16.11): the values
+"""control's bootstrap at a computer (lib/claude_vm/control/bootstrap.py, cards L18 and L18b; §16.11): the values
 to their forms, the configuration the control VM lacks, the record, the plan it keeps and the bootstrap key kept across
 runs, the host key pinned once, the privileges checked; against the fake Proxmox (tests/molecule/fake_pve_api.py) as an
 administrator, the control VM cloned into no pool, configured, grown, started and, once its first boot is done, its host
 key read through its agent; a run again changing nothing, a stop at each step and a clone under way finished by running
 again, a VMID that holds another's guest given up and one named as the plan but not it refused, the waits' bounds and
 the run's stop, and no credential of the administrator's reaching the control VM; and its handler, in this process: the
-login, its refusal, the yes, the template and the record before the clone, and a run again after a lost answer."""
+login, its refusal, the yes, the template and the record before the clone, and a run again after a lost answer. Step 4,
+against a stand-in ssh: a checkout refused first, the one ssh call's options, what it sends and the answer said, a
+refusal and a lost answer each said as what a run again goes on from, and the stub the control VM runs as root."""
 
 from __future__ import annotations
 
+import asyncio
 import dataclasses
+import json
+import shlex
 import shutil
+import subprocess
+import sys
 import threading
 import types
 import urllib.parse
@@ -18,7 +25,7 @@ from pathlib import Path
 
 import pytest
 from cryptography.hazmat.primitives import serialization
-from harness import _pve, _pve_requests, fake_fleet
+from harness import REPO, _pve, _pve_requests, fake_fleet
 from pki import proxmox_pki
 
 from claude_vm.control import bootstrap as control
@@ -28,6 +35,7 @@ from claude_vm.fleet import paths
 from claude_vm.pve import access, client, outside, pin, privileges
 from claude_vm.pve.answers import Malformed, ProxmoxError
 from claude_vm.runs import ask
+from claude_vm.runs import job as jobs
 from claude_vm.schema import check
 from claude_vm.schema.words import VERBS
 from claude_vm.secret import Secret
@@ -37,6 +45,27 @@ EACH_WORKER = {"pki", "host"}
 ADMIN = "admin@pve"
 # Low in entropy, so that gitleaks takes it for no key.
 PASSWORD = "unit-test-administrator-password"
+ORIGIN = "https://releases.invalid/agent-warehouse.git"
+SIGNERS = 'releases@agent-warehouse namespaces="git" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAISignersOfTheUnitTestsOnly\n'
+INSTALLED = {
+    "ok": True,
+    "said": "v1.0.0 is installed: 3 of its role's tasks changed something; it runs now.",
+    "release": "v1.0.0",
+    "changed": 3,
+}
+# A stand-in ssh: its words and what it read put beside it, then the answer file's output, error and exit status.
+STAND_IN = (
+    "import json, sys\n"
+    "from pathlib import Path\n"
+    "here = Path(__file__).parent\n"
+    "(here / 'argv.json').write_text(json.dumps(sys.argv[1:]))\n"
+    "(here / 'stdin').write_bytes(sys.stdin.buffer.read())\n"
+    "answer = json.loads((here / 'answer').read_text())\n"
+    "if answer['out'] is not None:\n"
+    "    print('a line before', json.dumps(answer['out']), sep='\\n')\n"
+    "sys.stderr.write(answer['err'])\n"
+    "sys.exit(answer['status'])\n"
+)
 NODE, TEMPLATE, POOL, STORAGE = "pve", 9000, "aw-fleet", "local-lvm"
 PUBLIC = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBootstrapKeyOfTheUnitTestsOnly000000000000 aw-bootstrap"
 WAITS = control._Waits(sleep=lambda _: None)
@@ -617,10 +646,40 @@ def test_with_no_terminal_control_asks_nothing_and_retire_is_not_built(capsys) -
     assert (status, capsys.readouterr().err.strip()) == (1, control.UNBUILT)
 
 
-def _control(host, pki, tmp_path: Path, monkeypatch, answers: dict, **values) -> tuple[int, list[str]]:
+def _released(root: Path) -> Path:
+    """root made a release of this program as aw install leaves one: its record, its signers file, and the two files of
+    its tree step 4 sends."""
+    for name in control.SENT:
+        (root / "lib" / "claude_vm" / name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(REPO / "lib" / "claude_vm" / name, root / "lib" / "claude_vm" / name)
+    (root / control.RELEASE_FILE).write_text(json.dumps({"version": "v1.0.0", "repository": ORIGIN}))
+    (root / control.SIGNERS).write_text(SIGNERS)
+    return root
+
+
+def _ssh(folder: Path, guard, answer: object, status: int = 0, said: str = "") -> Path:
+    """A stand-in ssh first on PATH: the words it is given and what it reads put in folder, then answer said as one line
+    on its output, said on its error, and status its exit."""
+    (folder / "bin").mkdir(parents=True, exist_ok=True)
+    (folder / "ssh.py").write_text(STAND_IN)
+    (folder / "answer").write_text(json.dumps({"out": answer, "err": said, "status": status}))
+    (folder / "bin" / "ssh").write_text(f'#!/bin/sh\nexec {shlex.quote(sys.executable)} -I {folder / "ssh.py"} "$@"\n')
+    (folder / "bin" / "ssh").chmod(0o755)
+    guard.first_on_path(folder / "bin")
+    return folder
+
+
+def _control(
+    host, pki, tmp_path: Path, monkeypatch, answers: dict, guard, release: bool = True, **values
+) -> tuple[int, list[str]]:
     """control's handler run in this process with the real run, at a terminal stood in, against the fake, in a home of
     its own at tmp_path (a run's locks are its process's for as long as it lives): the current host's place given, each
-    question answered by the first of answers whose label ends it, else its default."""
+    question answered by the first of answers whose label ends it, else its default; this program a release (or not),
+    and the control VM's updater a stand-in ssh that answers INSTALLED."""
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    root = _released(tmp_path / "release") if release else tmp_path
+    monkeypatch.setattr(control, "PROGRAM_ROOT", root)
+    _ssh(tmp_path / "ssh", guard, INSTALLED)
     home = paths.Home(tmp_path, tmp_path / "state", tmp_path / "key", "variable")
     place = control._Place(home, "pve", "pve", host[0], pin.kept(pki["ca"]), None, SETTINGS)
     monkeypatch.setattr(control, "_place", lambda _environ: place)
@@ -636,14 +695,16 @@ def _control(host, pki, tmp_path: Path, monkeypatch, answers: dict, **values) ->
 
 
 def test_control_asks_the_yes_after_the_login_and_files_the_vmid_before_the_clone(
-    host, pki, tmp_path: Path, monkeypatch, capsys
+    host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
 ) -> None:
     """A no makes and files nothing; a yes files the VMID and the plan before the clone's call, makes the control VM,
     and its last line runs it again with every option given."""
     base, _ = host
     login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD)}
     given = {"address": "192.0.2.30/24", "gateway": "192.0.2.1", "nameserver": "192.0.2.53", "name": "control-asked"}
-    status, asked = _control(host, pki, tmp_path / "no", monkeypatch, {**login, "(yes/no)": "no"}, **given, no_tpm=True)
+    status, asked = _control(
+        host, pki, tmp_path / "no", monkeypatch, {**login, "(yes/no)": "no"}, engine_guard, **given, no_tpm=True
+    )
     assert (status, capsys.readouterr().err.strip()) == (1, control.LEFT)
     folder = tmp_path / "no" / "state" / "controller"
     assert asked[-1].startswith("control makes the control VM control-asked, VMID ") and len(asked) == 3
@@ -657,12 +718,16 @@ def test_control_asks_the_yes_after_the_login_and_files_the_vmid_before_the_clon
 
     monkeypatch.setattr(outside, "clone", clone)
     status, asked = _control(
-        host, pki, tmp_path / "yes", monkeypatch, {**login, "(yes/no)": "yes"}, **given, no_tpm=True
+        host, pki, tmp_path / "yes", monkeypatch, {**login, "(yes/no)": "yes"}, engine_guard, **given, no_tpm=True
     )
     out = capsys.readouterr().out.strip().splitlines()[-1]
     assert status == 0 and [each["address"] for each in seen] == ["192.0.2.30/24"]
     vmid = seen[0]["vmid"]
     assert out.startswith(f"The control VM control-asked (VMID {vmid}) runs at 192.0.2.30")
+    assert f"{INSTALLED['said']} The hand-over is not built yet (card L18c)" in out
+    sent = json.loads((tmp_path / "yes" / "ssh" / "argv.json").read_text())
+    assert sent[-2:] == [f"{names.BOOTSTRAP}@192.0.2.30", shlex.join([*control.SUDO, control.STUB])]
+    assert PASSWORD not in (tmp_path / "yes" / "ssh" / "stdin").read_text()
     assert out.endswith(
         "aw control --address 192.0.2.30/24 --gateway 192.0.2.1 --nameserver 192.0.2.53 --name control-asked --no-tpm"
     )
@@ -670,11 +735,11 @@ def test_control_asks_the_yes_after_the_login_and_files_the_vmid_before_the_clon
 
 
 def test_a_login_proxmox_refuses_another_plan_and_a_privilege_lacking_are_said_and_nothing_is_asked_after(
-    host, pki, tmp_path: Path, monkeypatch, capsys
+    host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
 ) -> None:
     given = {"address": "192.0.2.40/24", "gateway": "192.0.2.1", "name": "control-said"}
     wrong = {"Administrator:": ADMIN, "Password:": Secret("not-the-password")}
-    status, asked = _control(host, pki, tmp_path / "wrong", monkeypatch, wrong, **given)
+    status, asked = _control(host, pki, tmp_path / "wrong", monkeypatch, wrong, engine_guard, **given)
     err = capsys.readouterr().err
     assert status == 1 and err.startswith("error: Proxmox refused the administrator's login") and "Traceback" not in err
     assert len(asked) == 2 and not (tmp_path / "wrong" / "state" / "controller").exists()
@@ -682,12 +747,12 @@ def test_a_login_proxmox_refuses_another_plan_and_a_privilege_lacking_are_said_a
     folder.mkdir(parents=True, mode=0o700)
     control._record(folder, _plan("control-said", address="192.0.2.41/24"), 9052)
     right = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD)}
-    status, asked = _control(host, pki, tmp_path / "planned", monkeypatch, right, **given)
+    status, asked = _control(host, pki, tmp_path / "planned", monkeypatch, right, engine_guard, **given)
     err = capsys.readouterr().err
     assert status == 1 and "keeps control's plan for VMID 9052" in err and "--address 192.0.2.41/24" in err
     assert len(asked) == 2
     monkeypatch.setattr(control, "lacking", lambda _admin: ["VM.PowerMgmt"])
-    status, asked = _control(host, pki, tmp_path / "unheld", monkeypatch, right, **given)
+    status, asked = _control(host, pki, tmp_path / "unheld", monkeypatch, right, engine_guard, **given)
     err = capsys.readouterr().err
     assert (
         status == 1 and err.startswith(f"error: the administrator {ADMIN} lacks VM.PowerMgmt on /") and len(asked) == 2
@@ -695,7 +760,7 @@ def test_a_login_proxmox_refuses_another_plan_and_a_privilege_lacking_are_said_a
 
 
 def test_a_run_again_after_the_clone_s_answer_was_lost_goes_on_from_its_clone(
-    host, pki, tmp_path: Path, monkeypatch, capsys
+    host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
 ) -> None:
     """The first run's clone was sent and its answer lost; the second run, its listing lagging past its own clone's
     Exists, waits for the listing and goes on from the VM its record's mark names: the record kept, one control VM."""
@@ -710,7 +775,7 @@ def test_a_run_again_after_the_clone_s_answer_was_lost_goes_on_from_its_clone(
 
     monkeypatch.setattr(outside, "clone", lost)
     monkeypatch.setattr(control, "EVERY", 0.0)
-    status, _ = _control(host, pki, tmp_path / "first", monkeypatch, login, **given)
+    status, _ = _control(host, pki, tmp_path / "first", monkeypatch, login, engine_guard, **given)
     assert status == control.EXITS["failed"] and "the clone's answer was lost" in capsys.readouterr().err
     monkeypatch.setattr(outside, "clone", cloned)
     folder = tmp_path / "again" / "state" / "controller"
@@ -720,7 +785,7 @@ def test_a_run_again_after_the_clone_s_answer_was_lost_goes_on_from_its_clone(
     monkeypatch.setattr(
         access.Administrator, "resources", lambda self, kind: lagging.pop() if lagging else listed(self, kind)
     )
-    status, _ = _control(host, pki, tmp_path / "again", monkeypatch, login, **given)
+    status, _ = _control(host, pki, tmp_path / "again", monkeypatch, login, engine_guard, **given)
     assert (status, control.recorded(folder), lagging) == (0, kept, [])
     named = [
         entry
@@ -733,12 +798,14 @@ def test_a_run_again_after_the_clone_s_answer_was_lost_goes_on_from_its_clone(
 
 
 def test_a_state_folder_that_cannot_be_written_is_said_and_no_traceback(
-    host, pki, tmp_path: Path, monkeypatch, capsys
+    host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
 ) -> None:
     login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes"}
     folder = tmp_path / "state" / "controller"
     (folder / control.KEY).mkdir(parents=True)
-    status, _ = _control(host, pki, tmp_path, monkeypatch, login, address="192.0.2.60/24", gateway="192.0.2.1")
+    status, _ = _control(
+        host, pki, tmp_path, monkeypatch, login, engine_guard, address="192.0.2.60/24", gateway="192.0.2.1"
+    )
     err = capsys.readouterr().err
     assert (
         status == control.EXITS["failed"]
@@ -748,9 +815,128 @@ def test_a_state_folder_that_cannot_be_written_is_said_and_no_traceback(
     assert not (folder / control.RECORD).exists()
 
 
-def test_the_template_is_checked_before_the_yes(host, pki, tmp_path: Path, monkeypatch, capsys) -> None:
+def test_the_template_is_checked_before_the_yes(host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys) -> None:
     login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes"}
     monkeypatch.setitem(SETTINGS, "proxmox_template_vmid", 9010)
-    status, asked = _control(host, pki, tmp_path, monkeypatch, login, address="192.0.2.61/24", gateway="192.0.2.1")
+    status, asked = _control(
+        host, pki, tmp_path, monkeypatch, login, engine_guard, address="192.0.2.61/24", gateway="192.0.2.1"
+    )
     assert status == 1 and "VMID 9010 on pve is no template" in capsys.readouterr().err and len(asked) == 2
     assert not (tmp_path / "state" / "controller" / control.RECORD).exists()
+
+
+def test_control_refuses_before_anything_is_asked_where_this_program_is_no_installed_release(
+    host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
+) -> None:
+    """Step 4 installs the release this program runs, so a checkout's run, which has none, is refused first."""
+    with pytest.raises(control.Refused, match="install one first with aw install; nothing was made"):
+        control.released(tmp_path)
+    (tmp_path / control.RELEASE_FILE).write_text(json.dumps({"version": "v1.0.0", "repository": ORIGIN}))
+    with pytest.raises(control.Refused, match="is no installed release"):
+        control.released(tmp_path)
+    status, asked = _control(
+        host,
+        pki,
+        tmp_path / "run",
+        monkeypatch,
+        {},
+        engine_guard,
+        release=False,
+        address="192.0.2.62/24",
+        gateway="192.0.2.1",
+    )
+    assert (status, asked) == (control.EXITS["refused"], []) and "is no installed release" in capsys.readouterr().err
+    assert not (tmp_path / "run" / "state" / "controller").exists()
+
+
+def test_step_4_runs_the_stub_as_root_over_the_bootstrap_key_and_the_pinned_host_key_and_says_the_answer(
+    tmp_path: Path, engine_guard
+) -> None:
+    """Step 4's one call: ssh with no configuration read, the bootstrap key alone, the host key pinned by address, no
+    master and nothing forwarded, to the bootstrap account, running STUB as root; on its standard input the updater and
+    names.py of this release's tree and FIRST's request for this release, the control VM's address and placeholders for
+    its name and bridge. The updater's answer said; its refusal, and an answer lost, each said as what control run again
+    goes on from."""
+    root, folder = _released(tmp_path / "release"), tmp_path / "state"
+    plan = _plan("control-four", address="192.0.2.70/24")
+    home = paths.Home(tmp_path, tmp_path / "home-state", tmp_path / "key", "variable")
+    job = jobs.create(paths.jobs_dir(home), "control", "control", "pve", [], {"kind": "terminal"}, True)
+
+    def installed(answer: object, status: int = 0, said: str = "") -> str:
+        _ssh(tmp_path / "ssh", engine_guard, answer, status, said)
+        return asyncio.run(control.installed(job, folder, plan, root=root, most=60.0))
+
+    try:
+        assert installed(INSTALLED) == INSTALLED["said"]
+        words = json.loads((tmp_path / "ssh" / "argv.json").read_text())
+        options = dict(each.split("=", 1) for each in words[4:-2:2])
+        assert words[:4] == ["-F", "none", "-T", "-o"] and set(words[3:-2:2]) == {"-o"}
+        assert {key: options[key] for key in ("BatchMode", "IdentitiesOnly", "IdentityAgent", "ControlPath")} == {
+            "BatchMode": "yes",
+            "IdentitiesOnly": "yes",
+            "IdentityAgent": "none",
+            "ControlPath": "none",
+        }
+        assert options["IdentityFile"] == f'"{folder / control.KEY}"' and options["HostKeyAlias"] == "192.0.2.70"
+        assert options["UserKnownHostsFile"] == f'"{folder / "known_hosts"}"'
+        assert options["StrictHostKeyChecking"] == "yes"
+        assert (options["GlobalKnownHostsFile"], options["ForwardAgent"], options["ClearAllForwardings"]) == (
+            "none",
+            "no",
+            "yes",
+        )
+        assert words[-2:] == [f"{names.BOOTSTRAP}@192.0.2.70", shlex.join([*control.SUDO, control.STUB])]
+        sent = json.loads((tmp_path / "ssh" / "stdin").read_text())
+        assert sent["files"] == {name: (REPO / "lib" / "claude_vm" / name).read_text() for name in control.SENT}
+        assert sent["request"] == {
+            "version": "v1.0.0",
+            "repository": ORIGIN,
+            "signers": SIGNERS,
+            "name": "control-four.invalid",
+            "agents": control.BRIDGE,
+            "address": "192.0.2.70",
+        }
+        refused = {"ok": False, "said": "Another request to the updater is under way: ask again when it has ended."}
+        with pytest.raises(control.Refused) as caught:
+            installed(refused)
+        assert str(caught.value) == control.INSTALL_REFUSED.format(said=refused["said"])
+        with pytest.raises(control.Refused) as caught:
+            installed(None, 255, "ssh: connect to host 192.0.2.70 port 22: Connection refused\n")
+        why = "ssh: connect to host 192.0.2.70 port 22: Connection refused"
+        assert str(caught.value) == control.INSTALL_LOST.format(why=why)
+    finally:
+        jobs.drop(job)
+
+
+def test_the_stub_writes_what_it_is_sent_runs_the_updater_it_was_sent_on_the_request_and_leaves_nothing(
+    tmp_path: Path,
+) -> None:
+    """STUB as root runs it on the control VM: the files written in a folder of its own, the updater run there by the
+    same Python, isolated and with no site, with FIRST and the request on its standard input, its answer said, and the
+    folder removed."""
+    updater = (
+        "import json, os, sys\n"
+        "here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))\n"
+        "names = open(os.path.join(here, 'names.py')).read()\n"
+        "flags = [sys.flags.isolated, sys.flags.no_site]\n"
+        "print(json.dumps({'argv': sys.argv[1:], 'request': json.load(sys.stdin), 'names': names, 'flags': flags}))\n"
+    )
+    request = {"version": "v1.0.0", "address": "192.0.2.70"}
+    given = {"files": {"control/names.py": "BOOTSTRAP = 'aw-bootstrap'\n", "control/updater/updater.py": updater}}
+    (tmp_path / "tmp").mkdir()
+    done = subprocess.run(
+        [sys.executable, "-I", "-S", "-c", control.STUB],
+        input=json.dumps({**given, "request": request}).encode(),
+        capture_output=True,
+        env={"PATH": "/usr/bin:/bin", "TMPDIR": str(tmp_path / "tmp")},
+        timeout=60,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    assert json.loads(done.stdout) == {
+        "argv": ["first"],
+        "request": request,
+        "names": "BOOTSTRAP = 'aw-bootstrap'\n",
+        "flags": [1, 1],
+    }
+    assert list((tmp_path / "tmp").iterdir()) == []

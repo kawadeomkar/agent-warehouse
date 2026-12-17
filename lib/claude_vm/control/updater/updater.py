@@ -1,8 +1,8 @@
-"""The updater (cards L15, L16, L34a, L17a, L17b; docs/architecture/engine/11-control.md §16.11): one JSON line on the
-connection systemd hands it from names.UPDATER_SOCKET asks root for one of five things, update to a release and apply
-its plan, reboot, restart the service, report, or write the key files sshd reads, and one JSON line answers; with PATCH
-it patches the release's Python. Run as `python3 -I -S` by the distribution's interpreter, it imports the standard
-library alone and reads names.py by its path; for the key files, their check by its path, from the tree above it."""
+"""The updater (cards L15, L16, L34a, L17a, L17b, L18b; §16.11): one JSON line on names.UPDATER_SOCKET's connection asks
+root to update to a release and apply its plan, reboot, restart the service, report, or write sshd's key files, and one
+JSON line answers; with PATCH it patches the release's Python, with FIRST it installs control's first release. Run as
+`python3 -I -S` by the distribution's Python, it imports the standard library alone and reads names.py by its path; for
+the key files, their check by its path, from the tree above it."""
 
 from __future__ import annotations
 
@@ -123,6 +123,20 @@ PLANS = (
 )
 APPLIED = ("units", "tree", "restarted")
 RUN = "/run"
+FIRST = "first"
+FIRST_TAKES = ("version", "repository", "signers", "name", "agents", "address")
+ROLE = "controller"
+SYSTEM_PYTHON = "/usr/bin/python3"
+PLAY = (
+    "- name: Install the control VM from its release\n  hosts: localhost\n  gather_facts: true\n  roles:\n"
+    f"    - role: {ROLE}\n"
+)
+ROLE_CONFIG = (
+    "[defaults]\nroles_path = {roles}\nhome = {scratch}/home\nlocal_tmp = {scratch}/tmp\nretry_files_enabled = false\n"
+    f"interpreter_python = {SYSTEM_PYTHON}\ncollections_path = {{scratch}}/none\n"
+    "[inventory]\nenable_plugins = host_list\n"
+)
+RECAP = re.compile(r"^localhost\s+:.*?\bchanged=([0-9]+)", re.M)
 
 
 class Refused(Exception):
@@ -188,6 +202,7 @@ class Place:
     inputs: Path = Path(names.INPUTS)
     mounts: Path = Path("/proc/self/mountinfo")
     group: int = dataclasses.field(default_factory=os.getegid)
+    ip: str = "ip"
 
 
 @dataclasses.dataclass(frozen=True)
@@ -227,6 +242,10 @@ def main(argv: list[str] | None = None) -> int:
             sys.stderr.write(f"{_plain(str(failed))}\n")
             return 1
         sys.stdout.write(f"{said}\n")
+        return 0
+    if (sys.argv[1:] if argv is None else argv) == [FIRST]:
+        os.umask(0o022)
+        sys.stdout.write(json.dumps(installing(sys.stdin.buffer.read(KEYS_LINE + 1), Place())) + "\n")
         return 0
     try:
         peer(sys.stdin.fileno(), names.SERVICE)
@@ -829,6 +848,119 @@ def _stopped_through(
         raise
     _act(place, "start", *units)
     _restarted(place, plan)
+
+
+def installing(line: bytes, place: Place) -> dict[str, Any]:
+    """The answer to control's FIRST request, line read whole from standard input: ok, what was done, the release
+    installed and how many of its role's tasks changed something; or not ok and why."""
+    try:
+        return first(place, _first_request(line))
+    except Refused as refused:
+        return {"ok": False, "said": str(refused)}
+    except OSError as error:
+        return {"ok": False, "said": f"The updater failed: {_plain(str(error))}."}
+
+
+def _first_request(line: bytes) -> dict[str, str]:
+    """line held to FIRST's one form: a JSON object of FIRST_TAKES' strings alone, no member twice, its version a
+    release's tag and its address an IPv4 address; Refused otherwise, in words that never copy the line."""
+    import ipaddress
+
+    if len(line) > KEYS_LINE:
+        raise Refused(f"A request is one line of {KEYS_LINE} bytes at most.")
+    try:
+        request = json.loads(line, object_pairs_hook=_once)
+    except ValueError:
+        raise Refused("A request is one JSON object on one line, with no member twice.") from None
+    if not (isinstance(request, dict) and set(request) == set(FIRST_TAKES)) or not all(
+        isinstance(request[key], str) for key in FIRST_TAKES
+    ):
+        raise Refused(f"{FIRST} takes {', '.join(FIRST_TAKES)}, each a string, and nothing more.")
+    if not RELEASE.match(request["version"]):
+        raise Refused(f"{FIRST} names a release by its tag: three numbers joined by dots, with or without a v first.")
+    try:
+        ipaddress.IPv4Address(request["address"])
+    except ValueError:
+        raise Refused(f"{FIRST} names the control VM's address, an IPv4 address.") from None
+    return request
+
+
+def first(place: Place, request: Mapping[str, str]) -> dict[str, Any]:
+    """control's install over the bootstrap account's SSH (§16.11): request's version, or the release current names
+    where that is newer, kept and checked again or fetched, each checked against request's signers as an update checks
+    one; its role run by its own ansible-playbook; then current switched to it by one rename. Refused while an update
+    cut short is pending or a job runs."""
+    import tempfile
+
+    _made(place, place.releases)
+    with _held(place), tempfile.TemporaryDirectory(prefix="first-") as scratch:
+        running = _record(place.current)
+        if _pending(place) is not None:
+            raise Refused("An update was cut short: control --update to its release finishes it; nothing is installed.")
+        if running is not None:
+            _idle(place, False)
+        version, here = request["version"], Path(scratch)
+        if running is not None and running["version"] != version and not _newer(version, running["version"]):
+            version, repository = running["version"], running["repository"]
+        else:
+            repository = request["repository"]
+        signers = here / names.SIGNERS_NAME
+        signers.write_text(request["signers"], encoding="utf-8")
+        checking, folder = dataclasses.replace(place, signers=signers), place.releases / version
+        if _record(folder) is not None:
+            _kept(checking, folder, version)
+        else:
+            _fetched(checking, version, repository, folder)
+        variables = {
+            "controller_release": version,
+            "controller_name": request["name"],
+            "controller_bridge": request["agents"],
+            "controller_owner_interface": _interface(place, request["address"]),
+            "controller_listen": [],
+        }
+        changed = _role(folder, version, variables, here)
+        moved = os.path.realpath(place.current) != os.path.realpath(folder)
+        if moved:
+            switch(place, version)
+    if not (changed or moved):
+        said = f"{version} runs, installed as its role has it: nothing changed."
+    else:
+        said = f"{version} is installed: {changed} of its role's tasks changed something{'; it runs now' * moved}."
+    return {"ok": True, "said": said, "release": version, "changed": changed}
+
+
+def _interface(place: Place, address: str) -> str:
+    """The one interface that holds address, as ip says it; Refused where none does."""
+    said = _out([place.ip, "-o", "-4", "address", "show", "to", f"{address}/32"], "/", "ip address show")
+    found = {
+        words[1].partition("@")[0]
+        for words in (line.split() for line in said.splitlines())
+        if len(words) > 3 and words[3].partition("/")[0] == address
+    }
+    if len(found) != 1:
+        raise Refused(f"No one interface of this machine holds {address}, which control's connection comes in on.")
+    return found.pop()
+
+
+def _role(folder: Path, tag: str, variables: Mapping[str, Any], scratch: Path) -> int:
+    """The role of tag's release run on this machine by the release's own ansible-playbook, from its roles/ and lib/
+    alone, with variables and a play and configuration of scratch's: how many tasks changed something; Refused, with
+    its last words, where it fails."""
+    config, play, given = scratch / "ansible.cfg", scratch / "controller.yml", scratch / "variables.json"
+    (scratch / "none").mkdir()
+    config.write_text(ROLE_CONFIG.format(roles=folder / "roles", scratch=scratch), encoding="utf-8")
+    play.write_text(PLAY, encoding="utf-8")
+    given.write_text(json.dumps(variables), encoding="utf-8")
+    env = {**ENV, "HOME": str(scratch), "ANSIBLE_CONFIG": str(config), "PYTHONDONTWRITEBYTECODE": "1"}
+    playbook = str(folder / ENVIRONMENT / "bin" / "ansible-playbook")
+    argv = [playbook, "-i", "localhost,", "-c", "local", "-e", f"@{given}", str(play)]
+    status, out, err = _call(argv, scratch, env, SYNC)
+    said = out.decode(errors="replace")
+    found = RECAP.search(said)
+    if status != 0 or found is None:
+        last = _plain(f"{said} {err.decode(errors='replace')}"[-SAID:])
+        raise Refused(f"{tag}'s role ended with exit {status}: {last or 'it said nothing'}")
+    return int(found.group(1))
 
 
 def _planned(place: Place, folder: Path, version: str, running: str) -> Plan:
