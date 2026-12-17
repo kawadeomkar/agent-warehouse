@@ -339,8 +339,10 @@ async def test_a_session_is_its_device_s_from_the_node_it_was_made_from_for_twel
 
 @pytest.mark.anyio
 async def test_a_post_needs_the_exact_origin_and_sec_fetch_site_and_its_own_content_type(tmp_path: Path) -> None:
-    headers = {
-        "no origin": {"origin": ""},
+    headers: dict[str, dict[str, str | None]] = {
+        "no origin": {"origin": None},
+        "a null origin": {"origin": "null"},
+        "an empty origin": {"origin": ""},
         "a port": {"origin": f"{ORIGIN}:443"},
         "a slash": {"origin": f"{ORIGIN}/"},
         "plain http": {"origin": f"http://{NAME}"},
@@ -353,9 +355,13 @@ async def test_a_post_needs_the_exact_origin_and_sec_fetch_site_and_its_own_cont
     async with _shell(tmp_path) as shell:
         token = await shell.token()
         base = _posting(token, **{"content-type": "application/json"})
-        statuses = {
-            why: (await shell.client.post("/call/hello", headers={**base, **given}, content=b"{}")).status_code
+        sent = {
+            why: {key: value for key, value in {**base, **given}.items() if value is not None}
             for why, given in headers.items()
+        }
+        statuses = {
+            why: (await shell.client.post("/call/hello", headers=each, content=b"{}")).status_code
+            for why, each in sent.items()
         }
         got = await shell.client.get("/call/hello", headers=base)
     assert statuses == {**dict.fromkeys(headers, 403), "a form's type": 415}
@@ -830,6 +836,7 @@ def test_no_template_marks_a_value_safe_or_puts_one_in_a_script_style_or_url_pos
         "join.html",
         "machine.html",
         "new.html",
+        "offline.html",
         "operation.html",
         "operations.html",
         "run.html",

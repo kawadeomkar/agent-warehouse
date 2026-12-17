@@ -197,12 +197,18 @@ LINKS = [
     ({"name": "laptop1", "node": "nPHONE1"}, "device.taken"),
     ({"name": "editor1", "node": "nPHONE1"}, "device.taken"),
     ({"name": "phone1", "node": "nLAPTOP1"}, "node.taken"),
+    ({"name": "laptop0", "node": "nLAPTOP0"}, "device.taken"),
 ]
+REVOKED = (
+    "INSERT INTO devices (name, kind, public_key, fingerprint, node, added_at, revoked_at)"
+    " VALUES ('laptop0', 'computer', ?, 'SHA256:laptop0', 'nLAPTOP0', 0, 1)"
+)
 
 
 @pytest.mark.anyio
 async def test_root_mints_a_first_link_for_a_node_its_device_written_before_the_phone_opens_it(tmp_path: Path) -> None:
     async with _page(tmp_path) as page:
+        await page.store.write(lambda connection: connection.execute(REVOKED, (_key(3),)))
         before = (await page.get("/enrol")).status_code
         refused = [_code(await page.api.dispatch(api.Request(passkeys.LINK, given), ROOT)) for given, _ in LINKS]
         unwritten = await page.rows("SELECT count(*) FROM enrolments")
@@ -248,6 +254,54 @@ async def test_root_links_the_first_passkey_of_the_computer_device_first_wrote_a
     assert before == {"signers": []} and done.json() == {"result": {"device": "laptop1"}}
     assert after == {"signers": ["laptop1"]} and kept == [("computer", LAPTOP_KEY, "nLAPTOP1")]
     assert _code(later) == "enrol.not_first"
+
+
+SIGNERS_ROWS = (
+    ("phone1", "computer", None),
+    ("oldphone", "computer", 1),
+    ("agent1", "agent", None),
+    ("phone2", "computer", None),
+)
+WRITTEN = (
+    "SELECT devices.name, passkeys.revoked_at IS NOT NULL FROM passkeys JOIN devices ON devices.id = passkeys.device"
+)
+HELD = (("laptop1", None), ("laptop1", None), ("phone1", 1), ("oldphone", None), ("agent1", None))
+
+
+def _devices(connection: sqlite3.Connection) -> None:
+    for name, kind, revoked in SIGNERS_ROWS:
+        node, key = (f"n{name.upper()}", None) if kind == "computer" else (None, f"ssh-ed25519 {name}")
+        connection.execute(
+            "INSERT INTO devices (name, kind, public_key, fingerprint, node, added_at, revoked_at)"
+            " VALUES (?, ?, ?, ?, ?, 0, ?)",
+            (name, kind, key, key and f"SHA256:{name}", node, revoked),
+        )
+
+
+def _signing(connection: sqlite3.Connection, held: tuple[tuple[str, int | None], ...]) -> None:
+    for name, revoked in held:
+        connection.execute(
+            "INSERT INTO passkeys (id, device, credential, counter, backup_eligible, backed_up, added_at, revoked_at)"
+            " SELECT ?, id, ?, 0, 0, 0, 0, ? FROM devices WHERE name = ?",
+            (os.urandom(16), os.urandom(16), revoked, name),
+        )
+
+
+@pytest.mark.anyio
+async def test_the_signers_are_each_live_computer_with_a_live_passkey_once(tmp_path: Path) -> None:
+    """Review 596's H1: two passkeys of one computer count it once; a revoked passkey, a revoked computer's and an
+    agent's (its row in the store's own shape, review 597's L1) never; a computer with none is no signer until its
+    passkey is there."""
+    signers = api.Caller(frozenset({passkeys.SIGNERS}), 0, Role.ROOT)
+    async with _page(tmp_path) as page:
+        await page.store.write(_devices)
+        await page.store.write(lambda connection: _signing(connection, HELD))
+        written = await page.store.read(lambda connection: connection.execute(WRITTEN).fetchall())
+        before = (await page.api.dispatch(api.Request(passkeys.SIGNERS, {}), signers)).get("result")
+        await page.store.write(lambda connection: _signing(connection, (("phone2", None),)))
+        after = (await page.api.dispatch(api.Request(passkeys.SIGNERS, {}), signers)).get("result")
+    assert (before, after) == ({"signers": ["laptop1"]}, {"signers": ["laptop1", "phone2"]})
+    assert sorted(written) == sorted((name, revoked is not None) for name, revoked in HELD)
 
 
 @pytest.mark.anyio
@@ -369,6 +423,8 @@ async def test_a_sign_in_opens_a_session_of_the_node_s_device_by_that_device_s_o
         trail = await page.rows("SELECT outcome, subject FROM audit WHERE operation = 'signin' ORDER BY seq")
     assert NO_PASSKEY not in shown[0] and NO_PASSKEY in shown[1] and none == "signin.none"
     assert allowed == [_b64(CREDENTIAL)]
+    asked = [one["publicKey"]["userVerification"] for one in (begun, unlocking)]
+    assert asked == ["required", "required"]
     assert signed.json() == {"result": {"device": "phone1"}} and session.COOKIE in signed.headers["set-cookie"]
     assert [replayed, purpose, another, elsewhere] == [*["signin.unknown"] * 2, "assertion.invalid", "signin.unknown"]
     assert bounded == "signin.unknown" and kept == passkeys.HELD_MOST
@@ -506,7 +562,7 @@ async def test_no_ceremony_is_served_to_a_stranger_a_cross_site_post_or_a_body_o
         typed = {path: (await page.post(path, {}, **{"content-type": "text/plain"})).status_code for path in posts}
         shaped = (await page.post("/enrol/begin", {"link": "x", "more": "y"})).status_code
         style, script, other = [await page.get(f"/static/{name}") for name in ("page.css", "ceremony.js", "base.html")]
-    assert len(served) == 16 and set(strangers.values()) == {403}
+    assert len(served) == 17 and set(strangers.values()) == {403}
     assert waiting == [403, 403, 200, 200] and signed == 200
     assert set(crossed.values()) == {403} and set(typed.values()) == {415}
     assert shaped == 400

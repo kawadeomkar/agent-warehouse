@@ -1,9 +1,11 @@
 """The ceremonies' screens and requests: /signin, /enrol and /unlock, served from the service's passkeys behind the
-guard, with the page's one stylesheet and one ES module; and /join/<handle>/, a phone's or a computer's one-time link,
-its page and files under its own path (docs/architecture/engine/11-control.md §16.11)."""
+guard, with the page's static files (its stylesheet, its modules, the installed page's manifest, icons and service
+worker) and /offline; and /join/<handle>/, a phone's or a computer's one-time link, its page and files under its own
+path (docs/architecture/engine/11-control.md §16.11)."""
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Awaitable, Callable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Protocol
@@ -23,12 +25,20 @@ if TYPE_CHECKING:
     from claude_vm.control.service.passkeys import Passkeys
 
 STATIC: Final = Path(__file__).parent / "static"
+KEPT: Final = tuple(Path(__file__).parent / "templates" / name for name in ("base.html", "offline.html"))
 JOINED_FILES: Final = ("page.css", "ceremony.js")
 FILES: Final = {
     "page.css": "text/css; charset=utf-8",
     "ceremony.js": "text/javascript; charset=utf-8",
     "runs.js": "text/javascript; charset=utf-8",
+    "sw.js": "text/javascript; charset=utf-8",
+    "manifest.webmanifest": "application/manifest+json",
+    "icon-192.png": "image/png",
+    "icon-512.png": "image/png",
 }
+WORKER: Final = "sw.js"
+WORKER_SCOPE: Final = {"service-worker-allowed": "/"}
+SHELL_CACHE: Final = b'"page-shell"'
 JSON: Final = "application/json"
 ENROLLING: Final = frozenset({"/enrol", "/enrol/begin", "/enrol/done", "/enrol/end"})
 
@@ -85,6 +95,13 @@ class Gated:
         await self.app(scope, receive, send)
 
 
+def worker(files: Mapping[str, bytes]) -> bytes:
+    """files' sw.js with its cache named for what it keeps, the stylesheet and the offline page's templates, so that a
+    release that changes either has every installed page install afresh."""
+    kept = hashlib.sha256(files["page.css"] + b"".join(path.read_bytes() for path in KEPT)).hexdigest()[:16]
+    return files[WORKER].replace(SHELL_CACHE, f'"page-shell-{kept}"'.encode())
+
+
 def routes(page: Page, held: Passkeys, caller_of: Caller, posted: Posted) -> list[Route]:
     """The routes of held's ceremonies and, where page has joins, a one-time link's; caller_of reading a request's
     session and posted checking a POST's origin and type, as the rest of the page does."""
@@ -94,6 +111,7 @@ def routes(page: Page, held: Passkeys, caller_of: Caller, posted: Posted) -> lis
     from claude_vm.control.service.page.app import refusal
 
     files = {name: (STATIC / name).read_bytes() for name in FILES}
+    files[WORKER] = worker(files)
 
     def refused(status: int) -> Response:
         return PlainTextResponse("Not admitted.\n" if status in (401, 403) else "Refused.\n", status)
@@ -125,7 +143,10 @@ def routes(page: Page, held: Passkeys, caller_of: Caller, posted: Posted) -> lis
         name = request.path_params["name"]
         if name not in files:
             return refused(404)
-        return Response(files[name], media_type=FILES[name])
+        return Response(files[name], media_type=FILES[name], headers=WORKER_SCOPE if name == WORKER else None)
+
+    async def offline_page(request: Request) -> Response:
+        return shown(request, "offline.html", "", title="Cannot reach the control VM")
 
     async def signin_page(request: Request) -> Response:
         device, _ = who(request)
@@ -251,6 +272,7 @@ def routes(page: Page, held: Passkeys, caller_of: Caller, posted: Posted) -> lis
 
     return [
         Route("/static/{name}", static, methods=["GET"]),
+        Route("/offline", offline_page, methods=["GET"]),
         Route("/signin", signin_page, methods=["GET"]),
         Route("/signin/begin", signin_begin, methods=["POST"]),
         Route("/signin/done", signin_done, methods=["POST"]),

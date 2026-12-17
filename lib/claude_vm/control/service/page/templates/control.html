@@ -27,7 +27,7 @@
     {% if d.editor %}
     <form method="post" class="act row held" data-method="device.machines">
       <input type="hidden" name="device" value="{{ d.name }}">
-      <label class="field grow"><span>Machines {{ d.name }} may open, comma-separated</span><input type="text" name="machines" value="{{ d.machines }}" autocomplete="off" spellcheck="false"></label>
+      <label class="field grow"><span>Machines {{ d.name }} may open, comma-separated</span><input type="text" name="machines" value="{{ d.machines }}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
       <button class="btn sm" type="submit">Set</button>
     </form>
     {% endif %}
@@ -43,7 +43,7 @@
       <option value="agent">An agent</option>
       <option value="editor">An editor</option>
     </select></label>
-    <label class="field"><span>A computer's name: lower-case letters and digits</span><input type="text" name="name" autocomplete="off" spellcheck="false"></label>
+    <label class="field"><span>A computer's name: lower-case letters and digits</span><input type="text" name="name" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
     <button class="btn" type="submit">Add a device</button>
     <span class="cmd"><code>aw control --add-device</code><button class="copy" type="button" data-copy="aw control --add-device">Copy</button></span>
   </form>
@@ -60,6 +60,18 @@
     <label class="field grow"><span>Its SSH public key: its type and key, without the comment</span><input type="text" name="key" autocomplete="off" spellcheck="false"></label>
     <button class="btn" type="submit">Enrol it</button>
   </form>
+</details>
+<details class="sect">
+  <summary><b>Agents' VMs</b> <span class="muted">{{ control.agents.words }}</span></summary>
+  <div class="rows">
+  {% for name in control.agents.counted %}
+    <div class="r">
+      <div class="grow"><b>{{ name }}</b><span>{% if name in control.agents.ended %}its create ended{% else %}its create runs{% endif %}</span></div>
+      {% if name in control.agents.ended %}<form method="post" class="act" data-method="agents.free"><input type="hidden" name="name" value="{{ name }}"><button class="btn sm" type="submit">Free</button></form>{% endif %}
+    </div>
+  {% else %}<p class="muted">No VM an agent made counts.</p>{% endfor %}
+  </div>
+  <p class="note">{{ free_note }}</p>
 </details>
 <details class="sect">
   <summary><b>Passkeys</b> <span class="muted">{{ control.passkeys|length }}</span></summary>

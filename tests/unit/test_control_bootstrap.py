@@ -681,6 +681,7 @@ def test_the_row_and_its_calls() -> None:
     assert {option.field for option in check.options_of(row) if option.until is None} == {
         *making,
         "add_device",
+        "approve",
         "join",
         "update",
         "reboot",
@@ -721,11 +722,12 @@ def test_a_file_is_read_on_the_agent_s_transport_and_only_whole() -> None:
 
 
 def test_the_controller_s_later_words_at_a_computer_and_the_bootstrap_s_options_at_a_client_are_refused(capsys) -> None:
-    """One row, two roads: at a computer whose fleet names no controller, unlock, --add-device, --update and --reboot
-    are refused as L22 refuses them, nothing asked; at a controller's client, the bootstrap's options and --retire are
-    refused before anything is asked of the controller."""
+    """One row, two roads: at a computer whose fleet names no controller, unlock, --add-device, --approve (card L30c),
+    --update and --reboot are refused as L22 refuses them, nothing asked; at a controller's client, the bootstrap's
+    options and --retire are refused before anything is asked of the controller."""
     approval = {"approval": "0123456789abcdef0123456789abcdef"}
-    for values in ({"word": "unlock"}, {"add_device": "agent"}, {"update": "v3.0.0"}, {"reboot": True}, approval):
+    words = ({"word": "unlock"}, {"add_device": "agent"}, {"approve": "every_change"}, {"update": "v3.0.0"})
+    for values in (*words, {"reboot": True}, approval):
         status = control.control(None, address="192.0.2.20/24", gateway="192.0.2.1", **values)
         assert (status, capsys.readouterr().err.strip()) == (1, later.AT_A_COMPUTER)
     controller, asked = types.SimpleNamespace(controller="c"), []
@@ -803,6 +805,7 @@ def _control(
     steps=None,
     fields=FIELDS,
     stage: bool = False,
+    piped: bool = False,
     **values,
 ) -> tuple[int, list[str]]:
     """control's handler run in this process with the real run, at a terminal stood in, against the fake, in a home of
@@ -810,7 +813,8 @@ def _control(
     vault's token HOST_UUID, each question answered by the first of answers, then HANDING, whose label ends it, else
     its default; this program a release (or not), its host's fields those given, the control VM a stand-in ssh that
     answers INSTALLED, then each hand-over step's answers of steps (STORED and JOINED unless given), and, unless stage,
-    the template stage's judgement stood in as the base template SETTINGS name found usable."""
+    the template stage's judgement stood in as the base template SETTINGS name found usable; standard output a terminal
+    unless piped, and an answer that is an exception raised."""
     tmp_path.mkdir(parents=True, exist_ok=True)
     root = _released(tmp_path / "release") if release else tmp_path
     monkeypatch.setattr(control, "PROGRAM_ROOT", root)
@@ -820,6 +824,7 @@ def _control(
     monkeypatch.setattr(control, "_place", lambda _environ: place)
     monkeypatch.setattr(control, "fleet_token", lambda _place, _environ: Secret(HOST_UUID))
     monkeypatch.setattr(ask, "terminal", lambda: 0)
+    monkeypatch.setattr(ask, "shows", lambda: not piped)
     if not stage:
 
         async def usable(_ctx, _host, _settings, **_kwargs):
@@ -833,7 +838,10 @@ def _control(
 
     async def answered(_running, text, default, choices=(), hidden=False, shown=None, **_kwargs):
         asked.append(text if shown is None else f"{shown.reveal()}\n{text}")
-        return next((answer for label, answer in labels.items() if text.endswith(label)), default)
+        found = next((answer for label, answer in labels.items() if text.endswith(label)), default)
+        if isinstance(found, Exception):
+            raise found
+        return found
 
     monkeypatch.setattr(ask, "ask", answered)
     return control.control(None, **values), asked
@@ -968,7 +976,7 @@ def test_a_run_again_after_the_clone_s_answer_was_lost_goes_on_from_its_clone(
         access.Administrator, "resources", lambda self, kind: lagging.pop() if lagging else listed(self, kind)
     )
     status, _ = _control(host, pki, tmp_path / "again", monkeypatch, login, engine_guard, **given)
-    assert (status, control.recorded(folder), lagging) == (0, kept, [])
+    assert (status, control.recorded(folder), lagging) == (0, {**kept, control.SAVED: True}, [])
     named = [
         entry
         for entry in _pve(base, "GET", "cluster/resources", type="vm")["data"]
@@ -1098,39 +1106,51 @@ def _reports(monkeypatch) -> list[str]:
 def test_the_first_passkey_and_the_second_approver_are_waited_for_and_each_stop_is_gone_on_from(
     host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
 ) -> None:
-    """Steps 8 and 9 (card L18h) after step 7, each over the tailnet as step 7: the first passkey's link and code said
-    and waited for, then the second approver's way said and waited for, each wait a hand-over call of WAIT_STEP at
-    most; a run that waited in vain says what stays, and a run again makes a new link where no passkey signs yet, and
-    asks the second approver only where one is still missing."""
+    """Steps 8 and 9 (card L18h) after step 7, each over the tailnet as step 7: the first passkey's link and code shown
+    with a question alone, never reported or filed, and waited for; then the second approver's way said and waited
+    for, each wait a hand-over call of WAIT_STEP at most; a run that waited in vain says what stays, and a run again
+    makes a new link where no passkey signs yet, and asks the second approver only where one is still missing. A no
+    at the link's question waits for nothing, and says so (review 597's L3)."""
     login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes"}
     given = {"address": "192.0.2.76/24", "gateway": "192.0.2.1", "name": "control-passkeyed"}
     monkeypatch.setattr(control, "device_name", lambda: "laptop")
     monkeypatch.setattr(control, "SECOND_WAITS", 1)
     linked = control.LINKED.format(code=LINKED["code"], link=LINKED["link"])
     reported = _reports(monkeypatch)
+    unpasskeyed = control.UNPASSKEYED.format(device="laptop")
     runs = (
-        ("first", {"passkey": [LINKED], "approvers": [UNAPPROVED]}, control.UNPASSKEYED.format(device="laptop")),
+        ("first", {"passkey": [LINKED]}, control.UNLINKED),
+        ("waited", {"passkey": [LINKED], "approvers": [UNAPPROVED]}, unpasskeyed),
         ("again", {"passkey": [LINKED], "approvers": [ONE, UNAPPROVED]}, control.UNAPPROVED),
-        ("last", {"approvers": [UNAPPROVED, APPROVED]}, ""),
+        ("last", {"passkey": [LINKED], "approvers": [ONE, UNAPPROVED, APPROVED]}, ""),
     )
     seen = []
     for run, steps, _ in runs:
         if run != "first":
             shutil.copytree(tmp_path / "first" / "state", tmp_path / run / "state")
-        status, _ = _control(host, pki, tmp_path / run, monkeypatch, login, engine_guard, steps=steps, **given)
+        answers = {"enrolled there? (yes/no)": "no", **login} if run == "first" else login
+        status, asked = _control(host, pki, tmp_path / run, monkeypatch, answers, engine_guard, steps=steps, **given)
         out, err = capsys.readouterr()
         ssh = tmp_path / run / "ssh"
         waits = [(each["approvers"], each["seconds"]) for each in _sent(ssh, "approvers")]
         said, reported[:] = reported[:], []
-        seen.append((status, err.strip(), linked in said, control.SECOND in said, waits, len(_sent(ssh, "saves"))))
+        shown = f"{linked}\n{control.LINK_ASKED}" in asked
+        seen.append((status, err.strip(), shown, control.SECOND in said, waits, len(_sent(ssh, "saves"))))
+        handed = f"{COMPUTED['said']} {ONE['said']} {APPROVED['said']} {KEPT['said']}" in out
+        files = [path for path in (tmp_path / run).rglob("*") if path.is_file() and ssh not in path.parents]
+        token = LINKED["link"].split("#")[1]
+        every = b"".join(path.read_bytes() for path in files)
+        assert token.encode() not in every and not [each for each in [*said, out, err] if token in each]
         assert _sent(ssh, "passkey") == [{"device": "laptop", "node": COMPUTED["node"]}]
         assert [each["argv"][-1] for each in _calls(ssh, "passkey")] == [shlex.join([*control.HANDOVER, "passkey"])]
     failed, most = control.EXITS["failed"], control.WAIT_STEP
     assert seen == [
-        (failed, runs[0][2], True, False, [(1, most)] * control.PASSKEY_WAITS, 0),
-        (failed, runs[1][2], True, True, [(1, most), (2, 0), (2, most)], 0),
-        (0, "", False, True, [(2, 0), (2, most)], 1),
+        (failed, control.UNLINKED, True, False, [], 0),
+        (failed, unpasskeyed, True, False, [(1, most)] * control.PASSKEY_WAITS, 0),
+        (failed, runs[2][2], True, True, [(1, most), (2, 0), (2, most)], 0),
+        (0, "", True, True, [(1, most), (2, 0), (2, most)], 1),
     ]
+    assert handed and LINKED["said"] not in out
 
 
 def test_the_recovery_key_is_shown_once_and_kept_only_once_it_is_written_down(
@@ -1138,8 +1158,9 @@ def test_the_recovery_key_is_shown_once_and_kept_only_once_it_is_written_down(
 ) -> None:
     """Step 10 (card L18h): this computer's key to the saves made at 0600 in the client's folder and its recipient
     sent; where the controller keeps none yet, a recovery key minted, shown once with the question alone, and its
-    recipient sent beside the computer's only on a yes. A no keeps nothing and says so; a run again keeps the
-    computer's key and shows a new recovery key; neither secret reaches a file, a call or the output."""
+    recipient sent beside the computer's only on a yes. A no keeps nothing and says so, as does a keep the controller
+    refuses (review 596's L3); a run again keeps the computer's key and shows a new recovery key; no secret reaches a
+    file, a call or the output."""
     login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes"}
     given = {"address": "192.0.2.77/24", "gateway": "192.0.2.1", "name": "control-recovered"}
     monkeypatch.setattr(control, "device_name", lambda: "laptop")
@@ -1150,22 +1171,82 @@ def test_the_recovery_key_is_shown_once_and_kept_only_once_it_is_written_down(
     )
     assert (status, capsys.readouterr().err.strip()) == (control.EXITS["failed"], control.UNRECOVERED)
     key = tmp_path / "first" / "state" / "controller" / client_saves.KEY
-    computer = client_saves.recipient(client_saves.key_of(key.read_bytes()))
+    computer = str(client_saves.key_of(key.read_bytes()).to_public())  # type: ignore[attr-defined]
     assert key.stat().st_mode & 0o777 == 0o600
     assert _sent(tmp_path / "first" / "ssh", "saves") == [{"computer": computer, "recovery": None}]
+    shutil.copytree(tmp_path / "first" / "state", tmp_path / "refused" / "state")
+    refused = {"saves": [UNKEPT, UNKEPT]}
+    status, kept = _control(host, pki, tmp_path / "refused", monkeypatch, login, engine_guard, steps=refused, **given)
+    unkept = control.UNKEPT.format(said=UNKEPT["said"])
+    assert (status, capsys.readouterr().err.strip()) == (control.EXITS["failed"], unkept)
     shutil.copytree(tmp_path / "first" / "state", tmp_path / "again" / "state")
     status, again = _control(host, pki, tmp_path / "again", monkeypatch, login, engine_guard, steps=steps, **given)
     out, err = capsys.readouterr()
     sent = _sent(tmp_path / "again" / "ssh", "saves")
-    shown = [re.findall(r"AGE-SECRET-KEY-1\S+", each) for each in (*asked, *again)]
-    [first], [last] = [each for each in shown if each]
-    recovery = client_saves.recipient(client_saves.key_of(last.encode()))
-    assert status == 0 and KEPT["said"] in out and first != last and recovery != computer
+    shown = [re.findall(r"AGE-SECRET-KEY-1\S+", each) for each in (*asked, *kept, *again)]
+    [first], [second], [last] = [each for each in shown if each]
+    recovery = str(client_saves.key_of(last.encode()).to_public())  # type: ignore[attr-defined]
+    assert status == 0 and KEPT["said"] in out and len({first, second, last}) == 3 and recovery != computer
     assert sent == [{"computer": computer, "recovery": None}, {"computer": computer, "recovery": recovery}]
+    records = (key.parent, tmp_path / "again" / "state" / "controller")
+    assert [control.recorded(each).get(control.SAVED) for each in records] == [None, True]
     files = [path for path in tmp_path.rglob("*") if path.is_file() and path.name != client_saves.KEY]
     every = b"".join(path.read_bytes() for path in files) + (out + err).encode()
     held = [line for line in key.read_text().splitlines() if line.startswith(client_saves.KEY_LINE)]
-    assert len(held) == 1 and not [secret for secret in (first, last, *held) if secret.encode() in every]
+    assert len(held) == 1 and not [secret for secret in (first, second, last, *held) if secret.encode() in every]
+
+
+def test_what_the_hand_over_cannot_show_or_keep_is_refused_before_a_key_is_made_or_a_wait_begun(
+    host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
+) -> None:
+    """Review 597's M1 and L2: a kept set too full for a new pair refused at step 10's first call, no recovery key
+    made; ask's Unshown at the link's question or the recovery key's refused UNSHOWN, nothing waited for or kept."""
+    login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes"}
+    given = {"address": "192.0.2.78/24", "gateway": "192.0.2.1", "name": "control-unshown"}
+    monkeypatch.setattr(control, "device_name", lambda: "laptop")
+    unshown = ask.Unshown(ask.UNSHOWN)
+    full = {"ok": False, "said": "The controller's service refused saves.keep: no room (saves.keep.full)."}
+    runs = (
+        ("full", {"saves": [full]}, login, "(saves.keep.full)"),
+        ("link", {"passkey": [LINKED]}, {"enrolled there? (yes/no)": unshown, **login}, "the passkey's link"),
+        ("key", {"saves": [UNKEPT]}, {"written down? (yes/no)": unshown, **login}, "the recovery key"),
+    )
+    seen = []
+    for run, steps, answers, what in runs:
+        if run != "full":
+            shutil.copytree(tmp_path / "full" / "state", tmp_path / run / "state")
+        status, asked = _control(host, pki, tmp_path / run, monkeypatch, answers, engine_guard, steps=steps, **given)
+        err, ssh = capsys.readouterr().err.strip(), tmp_path / run / "ssh"
+        refused = err if run == "full" else control.UNSHOWN.format(what=what, why=ask.UNSHOWN)
+        minted = [each for each in asked if "AGE-SECRET-KEY-1" in each]
+        sent = [len(_sent(ssh, step)) for step in ("approvers", "saves")]
+        seen.append((status, what in err and err == refused, len(minted), *sent))
+    failed = control.EXITS["failed"]
+    assert seen == [(failed, True, 0, 1, 1), (failed, True, 0, 0, 0), (failed, True, 1, 1, 1)]
+
+
+def test_a_first_run_whose_output_is_no_terminal_is_refused_before_anything_is_made(
+    host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
+) -> None:
+    """Review 597's L4: where standard output is no terminal, control is refused NO_SCREEN with nothing made, until a
+    run at the terminal has passed step 10 and its record says so; a run again then goes on as at the terminal."""
+    login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes"}
+    given = {"address": "192.0.2.79/24", "gateway": "192.0.2.1", "name": "control-piped"}
+    monkeypatch.setattr(control, "device_name", lambda: "laptop")
+    status, asked = _control(host, pki, tmp_path / "piped", monkeypatch, login, engine_guard, piped=True, **given)
+    assert (status, capsys.readouterr().err.strip(), asked) == (control.EXITS["refused"], control.NO_SCREEN, [])
+    assert not (tmp_path / "piped" / "state").exists() and not (tmp_path / "piped" / "ssh" / "calls.jsonl").exists()
+    status, _ = _control(host, pki, tmp_path / "made", monkeypatch, login, engine_guard, **given)
+    shutil.copytree(tmp_path / "made" / "state", tmp_path / "again" / "state")
+    again, _ = _control(host, pki, tmp_path / "again", monkeypatch, login, engine_guard, piped=True, **given)
+    assert (status, again) == (0, 0) and KEPT["said"] in capsys.readouterr().out
+
+
+def test_each_wait_ends_inside_the_hand_over_s_bound_and_the_ssh_s() -> None:
+    """Review 596's L4: a wait the step refuses past WAIT_MOST, or that ssh kills past HANDOVER_MOST with one last
+    enrol.signers call of API_MOST begun, never ends a hand-over."""
+    assert control.WAIT_STEP <= handover.WAIT_MOST
+    assert control.WAIT_STEP + handover.API_MOST < control.HANDOVER_MOST
 
 
 @pytest.mark.parametrize(

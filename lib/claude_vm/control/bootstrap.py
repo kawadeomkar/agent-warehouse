@@ -37,6 +37,7 @@ NAME: Final = names.CONTROL_VM
 RECORD: Final = "bootstrap.json"
 KEY: Final = "bootstrap_key"
 FORMAT: Final = 1
+SAVED: Final = "saved"
 HOST_KEY: Final = "/etc/ssh/ssh_host_ed25519_key.pub"
 BOOT_FINISHED: Final = "/var/lib/cloud/instance/boot-finished"
 TPM: Final = "tpmstate0"
@@ -48,6 +49,10 @@ LISTING_LAG: Final = 15.0
 PROGRAM_ROOT: Final = Path(__file__).resolve().parents[3]
 NO_TERMINAL: Final = (
     "error: control asks an administrator's credential at a terminal, and standard input is none: nothing was made"
+)
+NO_SCREEN: Final = (
+    "error: control shows the first passkey's link and the recovery key at the terminal alone, and standard output is"
+    " none: nothing was made"
 )
 UNBUILT: Final = "error: control --retire is not built yet (card L25): nothing was asked"
 UNSAID: Final = "error: control makes the control VM at its static address: give {flags}; nothing was made"
@@ -81,12 +86,17 @@ HANDED: Final = (
     " control VM marked handed over, the fleet's record naming the controller) is not built yet; once it is, control"
     " goes on from all of this: {line}"
 )
-WAIT_STEP: Final = 240
+WAIT_STEP: Final = 200
 PASSKEY_WAITS: Final = 3
 SECOND_WAITS: Final = 8
 LINKED: Final = (
     "Open this link in this computer's browser, check that its page shows the code {code}, and enrol your passkey"
-    " there; the link holds for 10 minutes: {link}"
+    " there; the link, shown only here, holds for 10 minutes:\n\n    {link}\n"
+)
+LINK_ASKED: Final = "Is your passkey enrolled there? (yes/no)"
+UNSHOWN: Final = (
+    "error: {what} was not shown, as {why}: what was made stays, and control run again with its output at the"
+    " terminal goes on"
 )
 SECOND: Final = (
     "Now add your phone as the second approver: on the controller's page in this computer's browser, add a phone,"
@@ -97,6 +107,7 @@ UNPASSKEYED: Final = (
     "error: no passkey of {device} was enrolled while control waited: what was made stays, and control run again"
     " makes a new link"
 )
+UNLINKED: Final = "error: the passkey was not enrolled: what was made stays, and control run again makes a new link"
 UNAPPROVED: Final = (
     "error: no second approver was enrolled while control waited: what was made stays, and control run again goes on"
     " from here"
@@ -109,6 +120,10 @@ RECOVERY_ASKED: Final = "Is the recovery key written down? (yes/no)"
 UNRECOVERED: Final = (
     "error: the recovery key was not written down, so it was not kept: what was made stays, and control run again"
     " shows a new one"
+)
+UNKEPT: Final = (
+    "error: the controller did not keep the recovery key ({said}): what was made stays, and control run again shows"
+    " a new one"
 )
 UNCLIENTED: Final = (
     "error: {folder} is no whole client's folder ({why}): what was made stays, and control run again goes on"
@@ -386,6 +401,23 @@ def _record(folder: Path, plan: Plan, vmid: int) -> dict[str, Any]:
     said = {"format": FORMAT, **plan.kept, "vmid": vmid, "mark": secrets.token_hex(8)}
     atomic.replace(folder / RECORD, json.dumps(said, indent=2) + "\n", 0o600)
     return said
+
+
+def _saved(folder: Path) -> None:
+    """The record in folder marked: step 10 passed, the controller keeping this computer's key to the saves."""
+    from .. import store as atomic
+
+    said = recorded(folder)
+    if said is not None and said.get(SAVED) is not True:
+        atomic.replace(folder / RECORD, json.dumps({**said, SAVED: True}, indent=2) + "\n", 0o600)
+
+
+def _was_saved(folder: Path) -> bool:
+    try:
+        said = recorded(folder)
+    except Refused:
+        return False
+    return said is not None and said.get(SAVED) is True
 
 
 def _line(kept: Mapping[str, Any]) -> Line:
@@ -1088,7 +1120,7 @@ def control(run: Any, **values: object) -> int:
     from .client import control as later
     from .keys import store as store_names
 
-    if any(values.get(field) not in (None, False, "") for field in (*later.FIELDS, later.JOIN)):
+    if any(values.get(field) not in (None, False, "") for field in (*later.FIELDS, later.JOIN, later.APPROVE)):
         return later.computer(run, **values)
     if values.get("retire") is True:
         return _refused(UNBUILT)
@@ -1123,6 +1155,8 @@ def control(run: Any, **values: object) -> int:
         tpm=tpm,
     )
     folder = state.folder(place.home)
+    if not ask.shows() and not _was_saved(folder):
+        return _refused(NO_SCREEN)
     said: list[str] = []
     program = str(place.values["ssh_executable"].value or SSH)
     machine = (f"the control VM {plan.name}", plan.ip, names.BOOTSTRAP, program, PORT)
@@ -1209,8 +1243,11 @@ def control(run: Any, **values: object) -> int:
                 link, code = answer.get("link"), answer.get("code")
                 if not (isinstance(link, str) and isinstance(code, str)):
                     raise Refused(HANDOVER_LOST.format(why="its passkey answer named no link"))
-                say(LINKED.format(code=one_line(code, 20), link=one_line(link, 300)))
-                await approved(dialled, device, 1, PASSKEY_WAITS, UNPASSKEYED.format(device=device))
+                shown = Hidden(LINKED.format(code=one_line(code, 20), link=one_line(link, 300)))
+                if await asked(LINK_ASKED, "the passkey's link", shown, enter="yes") != "yes":
+                    raise Refused(UNLINKED)
+                unpasskeyed = UNPASSKEYED.format(device=device)
+                answer = {"said": await approved(dialled, device, 1, PASSKEY_WAITS, unpasskeyed)}
             first = one_line(str(answer["said"]), 300)
             request = {"device": device, "approvers": 2, "seconds": 0}
             second = await over(dialled, handover.APPROVERS, request)
@@ -1225,10 +1262,19 @@ def control(run: Any, **values: object) -> int:
             if answer.get("kept") is not True:
                 key, recovery = client_saves.minted()
                 shown = Hidden(RECOVERY_SHOWN.format(key=key))
-                if await ask.ask(ctx, RECOVERY_ASKED, "no", ("yes", "no"), shown=shown) != "yes":
+                if await asked(RECOVERY_ASKED, "the recovery key", shown) != "yes":
                     raise Refused(UNRECOVERED)
                 answer = await over(dialled, handover.SAVES, {"computer": computer, "recovery": recovery})
+                if answer.get("kept") is not True:
+                    raise Refused(UNKEPT.format(said=one_line(str(answer.get("said")), 300)))
+            await asyncio.to_thread(_saved, folder)
             return one_line(str(answer["said"]), 300)
+
+        async def asked(question: str, what: str, shown: Hidden, enter: str = "") -> object:
+            try:
+                return await ask.ask(ctx, question, "no", ("yes", "no"), shown=shown, enter=enter)
+            except ask.Unshown as unshown:
+                raise Refused(UNSHOWN.format(what=what, why=unshown)) from None
 
         def stage_refused(refusal: template.Refused) -> str:
             why = one_line(str(refusal), None).removeprefix("error: ")

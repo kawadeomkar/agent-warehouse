@@ -57,6 +57,12 @@ UNADMITTED_SAID: Final = (
     "Asks of a method not admitted to their device in the last day, an agent's one a minute for each method at most:"
     " {counts}"
 )
+AGENTS_SAID: Final = "{count} of agents_vm_cap's {most}"
+NO_CAP: Final = "{count}; agents_vm_cap is 0, no cap"
+FREE_NOTE: Final = (
+    "A name counts from an agent's create until a destroy of it succeeds, or the run's own record says it sent no"
+    " clone for it. Free one that was never made: it asks your passkey."
+)
 LEFT_SAID: Final = "Parts left out of the key files now: {count}; the service's log says which"
 UNWRITTEN_SAID: Final = "{done}; its key file not yet written"
 APPROVE_NOTE: Final = (
@@ -78,6 +84,7 @@ OPERATIONS: Final = {
     "join.expired": ("A new device's one-time link", "New device's one-time link expired unused"),
     "device.machines": ("An editor's machines", "Editor's machines set"),
     "passkey.remove": ("A passkey's removal", "Passkey removed"),
+    "agents.free": ("A name's freeing from the agents' cap", "Name freed from the agents' cap"),
     "controller.reboot": ("A restart", "Restart asked of the updater"),
     "controller.update": ("An update", "Update asked of the updater"),
 }
@@ -137,10 +144,20 @@ class Job:
 
 
 @dataclass(frozen=True)
+class Agents:
+    """The agents' cap: its line, with the count and agents_vm_cap, each name it counts, and those a person may free,
+    which only ended creates count."""
+
+    words: str
+    counted: tuple[str, ...]
+    ended: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class Control:
     """The page as drawn: notices of reads not answered, the health card, the devices, the passkeys, the trail with its
-    count of refusals in the last day and its lines of the guard's refusals and the key files' parts left, and the jobs
-    open now."""
+    count of refusals in the last day and its lines of the guard's refusals and the key files' parts left, the jobs
+    open now, and the agents' cap."""
 
     notices: tuple[str, ...]
     health: Health
@@ -150,6 +167,7 @@ class Control:
     failed: int
     summary: tuple[str, ...]
     jobs: tuple[Job, ...]
+    agents: Agents = Agents("", (), ())
 
 
 def _text(value: object, most: int = FIELD_MOST) -> str:
@@ -225,7 +243,7 @@ def _subject(subject: str) -> str:
     kind, _, rest = subject.partition(":")
     if kind == "passkey" and rest:
         return f"passkey {rest[:8]}"
-    if kind in ("node", "device") and rest:
+    if kind in ("node", "device", "name") and rest:
         return f"{kind} {rest}"
     return subject
 
@@ -289,7 +307,21 @@ def control(
     summary += [UNADMITTED_SAID.format(counts=named)] if named else []
     summary += [LEFT_SAID.format(count=left)] if left else []
     jobs = tuple(_job(one, now) for one in _listed(answers.get(controls.RUNNING, {}), "jobs"))
-    return Control(tuple(notices), card, devices, keys, trail, failed, tuple(summary), jobs)
+    agents = _agents(listed.get("agents") if isinstance(listed, Mapping) else None)
+    return Control(tuple(notices), card, devices, keys, trail, failed, tuple(summary), jobs, agents)
+
+
+def _agents(said: object) -> Agents:
+    if not isinstance(said, Mapping):
+        return Agents("", (), ())
+    counted, ended = (said.get(key) for key in ("counted", "ended"))
+    names = tuple(_text(one) for one in counted if isinstance(one, str)) if isinstance(counted, list) else ()
+    free = (
+        tuple(_text(one) for one in ended if isinstance(one, str) and one in names) if isinstance(ended, list) else ()
+    )
+    most = _count(said.get("most"))
+    words = AGENTS_SAID.format(count=len(names), most=most) if most else NO_CAP.format(count=len(names))
+    return Agents(words, names, free)
 
 
 def _count(value: object) -> int:
@@ -311,7 +343,7 @@ def routes(page: Page, caller_of: Caller, clock: Callable[[], float]) -> list[Ro
         drawn = control(page.name.partition(".")[0], answers, clock())
         context = {"title": "Controller", "ceremony": "control", "control": drawn}
         context |= {"revoke_note": REVOKE_NOTE, "approve_note": APPROVE_NOTE, "held_note": HELD_NOTE}
-        context |= {"passkey_note": PASSKEY_NOTE, "restart_wait": RESTART_WAIT}
+        context |= {"passkey_note": PASSKEY_NOTE, "restart_wait": RESTART_WAIT, "free_note": FREE_NOTE}
         return request.app.state.templates.TemplateResponse(request, "control.html", context)
 
     return [Route(PATH, shown, methods=["GET"])]

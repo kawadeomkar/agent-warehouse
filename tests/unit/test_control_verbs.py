@@ -585,17 +585,22 @@ def test_the_job_s_events_are_numbered_one_writer_at_a_time_whichever_thread_wri
     assert seqs == list(range(1, 4501))
 
 
+UNSEEN = {"beta": {"vmid": 4011, "node": "pve", "source": 9000, "upid": "", "at": 1.0}}
+
+
 def test_a_failed_deploy_job_s_record_keeps_its_failed_task_s_message_once_its_runtime_folder_is_gone(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """X17 (card L21f): a layer-1 run's own folder is in the job's runtime directory, which goes with its unit; the
-    record in the job's folder keeps each machine's last end, the failed task's sentence in the base's words."""
+    record in the job's folder keeps each machine's last end, the failed task's sentence in the base's words, each
+    clone its runs sent that none saw end and each name they sent one for, none where a job refused before any run."""
     Links(monkeypatch)
     said = configure.TASK_FAILED.format(name="alpha", task="Upgrade the packages", message="E: Could not get lock")
 
     class Named(Run):
         def read(self) -> dict[str, object]:
-            return {"started": 0.0, "machines": ["id-alpha"], "names": {"id-alpha": "alpha"}}
+            named = {"machines": ["id-alpha"], "names": {"id-alpha": "alpha"}}
+            return {"started": 0.0, **named, "cloning": UNSEEN, "sent": ["gamma"]}
 
     async def failing(run: Run, host: object, chosen: object, plan: object, **more: object) -> object:
         run.emit("stage", "id-alpha", "configure")
@@ -611,9 +616,29 @@ def test_a_failed_deploy_job_s_record_keeps_its_failed_task_s_message_once_its_r
         asyncio.run(_job(folder, {"names": ["alpha"], verbs.HOSTED: HOST}, kind, False, unstopped))
         shutil.rmtree(folder / "run")
         record = json.loads((folder / "jobs" / JOB / runs.RECORD).read_text())
+    with _short() as folder:
+        adopting = {"names": ["alpha"], verbs.HOSTED: HOST, "adopt": True}
+        asyncio.run(_job(folder, adopting, kind, False, unstopped))
+        refused = json.loads((folder / "jobs" / JOB / runs.RECORD).read_text())
     assert record["outcome"] == "failed"
     assert record["machine_outcomes"] == {"id-alpha": {"outcome": "failed", "stage": "configure", "why": said}}
     assert (record["machines"], record["making"], record["names"]) == (["id-alpha"], {}, {"id-alpha": "alpha"})
+    assert (record["cloning"], record["sent"]) == (UNSEEN, ["gamma"])
+    assert refused["outcome"] == "failed" and "machine_outcomes" not in refused
+    assert (refused["cloning"], refused["sent"], refused["names"]) == ({}, [], {})
+
+
+def test_a_job_whose_run_s_record_lacks_a_word_of_its_clones_writes_none_of_them() -> None:
+    """Review 598's M1: a run's record unread (its read gives {}) or with no `cloning` or no `sent` makes the job's
+    record name no clone, so that its close frees nothing; whole records' are merged, each name once."""
+    whole = {"cloning": UNSEEN, "sent": ["gamma"], "names": {"id-alpha": "alpha"}}
+    merged = job_main._runs_named([whole, {"cloning": {}, "sent": ["gamma", "delta"], "names": {}}])
+    assert (merged["cloning"], merged["sent"]) == (UNSEEN, ["gamma", "delta"])
+    assert jobs.cloned(merged) == {"alpha", "beta", "gamma", "delta"}
+    for lacking in ({}, {"cloning": {}, "names": {}}, {"sent": [], "names": {}}, {"cloning": [], "sent": []}):
+        named = job_main._runs_named([whole, lacking])
+        assert "cloning" not in named and "sent" not in named and named["names"] == {"id-alpha": "alpha"}
+        assert jobs.cloned(named) is None
 
 
 def test_with_no_reach_a_deploy_job_runs_on_no_host() -> None:

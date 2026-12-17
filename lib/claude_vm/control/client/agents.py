@@ -1,7 +1,8 @@
 """aw mcp at a controller's client (§16.11): the agents' server registered with an agent device of its own, never as
 this computer: the newest agent device's folder made here already, once the controller lets it in; where it refuses it,
-or none is here, one enrolled now, behind a person's approval, by control --add-device agent's road; an unreachable
-controller said, nothing enrolled. One aw mcp at a time; the server gives every run it starts that device."""
+or none is here, one enrolled now, behind a person's approval, by control --add-device agent's road, given --approve's
+word; an unreachable controller said, nothing enrolled. One aw mcp at a time; the server gives every run it starts that
+device."""
 
 from __future__ import annotations
 
@@ -30,6 +31,12 @@ SHUT: Final = (
     "The controller {controller} does not let in the agent device {device} held here ({why}): enrolling another,"
     " behind a person's approval."
 )
+APPROVE: Final = control.APPROVE
+ENROLLED: Final = (
+    "error: the agent device {device} held here was enrolled on the controller {controller} already, and --approve"
+    " gives only a device it enrols: run {mcp} without --approve to keep it, or revoke it on the controller's page and"
+    " run this again to enrol another: nothing was registered"
+)
 UNMADE: Final = (
     "error: the controller {controller} enrolled an agent device, but no new one is here to name: nothing was"
     " registered"
@@ -52,8 +59,13 @@ def asked(
     browse: control.Browse | None = None,
 ) -> int:
     """aw mcp at a client of controller: its exit status, the enrolment's page opened by browse. A removal, and a
-    registration shown, enrol nothing."""
+    registration shown, enrol nothing, and are refused beside --approve."""
     out, err = out or sys.stdout, err or sys.stderr
+    if values.get(APPROVE) and (values.get("remove") or values.get("show")):
+        from claude_vm.engine import mcp
+
+        print(mcp.UNENROLLING, file=err)
+        return EXITS["refused"]
     if values.get("remove") or values.get("show"):
         return (register or registered)(run, values, held_device(controller) or "")
     named = {"controller": controller.controller}
@@ -67,14 +79,16 @@ def asked(
             if unasked:
                 print(unasked, file=err)
                 return EXITS["failed"]
+            if not why and values.get(APPROVE):
+                print(printer.said(ENROLLED, {**named, "device": held, "mcp": Line("mcp")}), file=err)
+                return EXITS["refused"]
             if not why:
                 print(KEPT.format(device=held, **named), file=out)
                 return (register or registered)(run, values, held)
             print(SHUT.format(device=held, why=why, **named), file=out)
         before = set(_devices(controller))
-        status = control.asked(
-            controller, control_dir, {control.ADD_DEVICE: KIND}, connect=connect, out=out, err=err, browse=browse
-        )
+        added = {control.ADD_DEVICE: KIND, APPROVE: values.get(APPROVE)}
+        status = control.asked(controller, control_dir, added, connect=connect, out=out, err=err, browse=browse)
         if status != EXITS["done"]:
             return status
         made = sorted(set(_devices(controller)) - before)

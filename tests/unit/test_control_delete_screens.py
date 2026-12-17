@@ -57,7 +57,7 @@ AGENT = api.Caller(frozenset({names.DESTROY}), 1000, Role.BRIDGE, "agent1", agen
 LAPTOP = api.Caller(frozenset({names.DESTROY}), 1000, Role.BRIDGE, "laptop1")
 ACTING = frozenset(
     {passkeys.REVOKE, controller.ADD, controller.UPDATE, controller.REBOOT, controls.REMOVE, controls.MACHINES}
-    | {credentials.REPLACE, controller.SET, names.START_SIGNIN}
+    | {credentials.REPLACE, controller.SET, names.START_SIGNIN, controls.FREE}
 )
 SETTING = api.Caller(frozenset({settings.SET}), 1000, Role.BRIDGE, "agent1", agent=True)
 LONG = [f"machine-with-a-rather-long-name-{at:05d}" for at in range(8)]
@@ -192,6 +192,7 @@ async def _browser(tmp_path: Path, fleet: Sequence[str] = ("pve", "nuc")) -> Asy
             made.act(controller.REBOOT, approvals.Act(free, ran, approvals.Reason.CONTROLLER), {}, {}),
             made.act(controls.REMOVE, approvals.Act(free, ran), {"passkey": value}, {}),
             made.act(controls.MACHINES, approvals.Act(free, ran), {"device": value, "machines": value}, {}),
+            made.act(controls.FREE, approvals.Act(free, ran), {"name": value}, {}),
             credentials.operation(made, _untold),
             made.act(controller.SET, approvals.Act(free, ran), {"device": value, "approve": value}, {}),
             made.act(names.START_SIGNIN, approvals.Act(free, ran, approvals.Reason.CHANGE), {"machine": value}, {}),
@@ -387,6 +388,7 @@ async def test_an_act_s_approval_is_titled_by_the_act_and_lists_what_it_approves
         controller.REBOOT: ({}, laptop, "Reboot the controller?"),
         controls.REMOVE: ({"passkey": "ab" * 32}, laptop, "Remove a passkey?"),
         controls.MACHINES: ({"device": "editor1", "machines": "alpha,beta"}, laptop, "Set the machines editor1 holds?"),
+        controls.FREE: ({"name": "alpha"}, laptop, "Free the name alpha from the agents' cap?"),
         credentials.REPLACE: ({"name": "github_token"}, laptop, "Replace the secret github_token?"),
         controller.SET: (
             {controller.DEVICE: "agent2", controller.APPROVE: approvals.EVERY},

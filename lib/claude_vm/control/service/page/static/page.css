@@ -19,6 +19,7 @@ html { -webkit-text-size-adjust: 100%; }
 body {
   margin: 0; background: var(--page); color: var(--fg); font: 15px/1.5 var(--sans);
   padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 a { color: var(--accent); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -150,11 +151,11 @@ details.sect[open] { display: flex; flex-direction: column; gap: 10px; }
 .prov[data-s="need"] .dot { background: var(--warn-mark); }
 .prov[data-s="bad"] { border-color: var(--bad); }
 .prov[data-s="bad"] .dot { background: var(--bad); }
-.prov[data-s="off"] { color: var(--faint); border-style: dashed; }
+.prov[data-s="off"] { color: var(--muted); border-style: dashed; }
 .prov[data-s="off"] .dot { background: var(--faint); }
 .kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 16px; margin: 0; font-size: 13.5px; }
-.kv dt { color: var(--muted); }
-.kv dd { margin: 0; overflow-wrap: anywhere; }
+.kv dt { grid-column: 1; color: var(--muted); }
+.kv dd { grid-column: 2; margin: 0; overflow-wrap: anywhere; }
 .step { display: flex; flex-direction: column; gap: 6px; padding: 6px 0; }
 .btn[aria-disabled="true"] { opacity: .5; cursor: not-allowed; align-self: flex-start; }
 @media (max-width: 767px) {
@@ -171,7 +172,7 @@ details.sect[open] { display: flex; flex-direction: column; gap: 10px; }
 .grow > span { color: var(--muted); font-size: 13px; }
 .btn.sm { min-height: 36px; padding: 4px 12px; font-size: 13px; }
 .held { padding: 0 0 8px; align-items: flex-end; }
-.switch { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); margin-left: auto; }
+.switch { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); margin-left: auto; min-height: 44px; }
 .ifcmd { display: none; }
 body:has(#show-commands:checked) .ifcmd { display: flex; }
 .items { display: flex; flex-direction: column; }
@@ -213,7 +214,7 @@ input.bad { border-color: var(--bad); }
 .signcard h2 { font-size: 17px; }
 @media (max-width: 767px) {
   .r { flex-wrap: wrap; }
-  .r .btn.sm, .r form { min-height: 44px; }
+  .r .btn.sm, .r form, .held .btn.sm { min-height: 44px; }
   .grid3 { grid-template-columns: minmax(0, 1fr); }
 }
 .signcard { border: 1px solid var(--accent); }

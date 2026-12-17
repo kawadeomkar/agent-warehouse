@@ -225,9 +225,12 @@ async def test_root_keeps_the_computer_s_key_with_a_recovery_key_once_and_a_run_
     tmp_path: Path, keys
 ) -> None:
     """saves.keep (card L18h), root's at the hand-over: refused while this computer's recipient is not kept and no
-    recovery key, or the computer's own, comes with it; kept with one, audited as root; then answered unchanged."""
+    recovery key, or the computer's own, comes with it; kept with one, audited as root; then answered unchanged. A new
+    computer's key (its saves_key removed) keeps each recovery key kept before beside the new pair (review 596's M2),
+    while RECIPIENTS_MOST leaves room; then refused full at its first call, before a recovery key is made (597's M1)."""
     laptop, recovery, both = keys
     computer, kept = str(laptop.to_public()), str(recovery.to_public())
+    again = [str(sealed.age().x25519.Identity.generate().to_public()) for _ in range(6)]
     root = api.Caller(frozenset({waiting.KEEP}), 0, Role.ROOT)
     async with await store.Store.open(tmp_path / "store.sqlite") as opened:
         rows: list[tuple[object, ...]] = []
@@ -244,13 +247,20 @@ async def test_root_keeps_the_computer_s_key_with_a_recovery_key_once_and_a_run_
         refused = [await asked(computer=computer), await asked(computer=computer, recovery=computer)]
         unformed = await asked(computer=computer, recovery="age1")
         made = await asked(computer=computer, recovery=kept)
-        again = await asked(computer=computer)
+        unchanged = await asked(computer=computer)
         recipients = await held.recipients()
+        later = [await asked(computer=again[n], recovery=again[n + 1]) for n in (0, 2)]
+        full = [await asked(computer=again[4]), await asked(computer=again[4], recovery=again[5])]
+        counted = await asked(computer=again[2])
+        last = await held.recipients()
     codes = [reply["error"]["data"]["code"] for reply in (*refused, unformed)]  # type: ignore[index]
     assert codes == [waiting.UNRECOVERED, waiting.UNRECOVERED, "saves.keep.recovery:value"]
-    assert made["result"] == {"recipients": [computer, kept], "changed": True} and recipients == both
-    assert again["result"] == {"recipients": [computer, kept], "changed": False}
-    assert rows == [(Role.ROOT, waiting.RECIPIENTS, ADMITTED, both)]
+    assert made["result"] == {"recipients": [computer, kept], "changed": True, "recoveries": 1} and recipients == both
+    assert unchanged["result"] == {"recipients": [computer, kept], "changed": False, "recoveries": 1}
+    assert [reply.get("result", {}).get("recoveries") for reply in (*later, counted)] == [2, 3, 3]
+    assert [reply["error"]["data"]["code"] for reply in full] == [waiting.FULL] * 2  # type: ignore[index]
+    assert last == " ".join([again[2], again[3], again[1], kept])
+    assert rows[0] == (Role.ROOT, waiting.RECIPIENTS, ADMITTED, both) and len(rows) == 3
 
 
 def test_the_hand_over_makes_this_computer_s_key_once_at_0600_and_mints_a_recovery_key_unkept(tmp_path: Path) -> None:
@@ -262,7 +272,7 @@ def test_the_hand_over_makes_this_computer_s_key_once_at_0600_and_mints_a_recove
     line, recovery = collecting.minted()
     assert collecting.ensured(folder) == made and (folder / collecting.KEY).read_bytes() == data
     assert (folder / collecting.KEY).stat().st_mode & 0o777 == 0o600 and verbs.RECIPIENT.fullmatch(made)
-    assert collecting.recipient(collecting.key_of(line.encode())) == recovery != made
+    assert str(collecting.key_of(line.encode()).to_public()) == recovery != made  # type: ignore[attr-defined]
     assert list(folder.iterdir()) == [folder / collecting.KEY]
 
 

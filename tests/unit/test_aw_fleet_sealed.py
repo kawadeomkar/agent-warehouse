@@ -1126,18 +1126,20 @@ def _holding(tree: ast.AST) -> set[int]:
 
 
 MINTS = "lib/claude_vm/control/client/saves.py"
+MAKER = "_public_of"
+MAKERS = ("minted", "ensured")
 
 
 def _minting(tree: ast.AST) -> set[int]:
-    """The ids of the to_public attributes in recipient of the client's saves, card L18h: the recipient of this
-    computer's own key to the controller's saves, or of a recovery key it mints, never the vault key's public half."""
-    return {
-        id(node)
-        for function in ast.walk(tree)
-        if isinstance(function, ast.FunctionDef) and function.name == "recipient"
-        for node in ast.walk(function)
-        if isinstance(node, ast.Attribute) and node.attr == "to_public"
-    }
+    """The ids of the to_public attributes in the client's saves' MAKER, card L18h, and of the calls of it in MAKERS
+    alone: the recipient of this computer's own key to the saves, or of a recovery key it mints, never the vault's."""
+    allowed = set()
+    for function in ast.walk(tree):
+        if isinstance(function, ast.FunctionDef) and function.name in (MAKER, *MAKERS):
+            word = "to_public" if function.name == MAKER else MAKER
+            named = (getattr(node, "attr", getattr(node, "id", None)) for node in ast.walk(function))
+            allowed |= {id(node) for node, name in zip(ast.walk(function), named, strict=True) if name == word}
+    return allowed
 
 
 def _public_half(rel: str, text: str) -> list[str]:
@@ -1153,11 +1155,11 @@ def _public_half(rel: str, text: str) -> list[str]:
     docstrings = _docstrings(tree)
     found = []
     for node in ast.walk(tree):
-        if isinstance(node, ast.Attribute) and node.attr in PUBLIC and id(node) not in allowed:
+        if isinstance(node, ast.Attribute) and node.attr in (*PUBLIC, MAKER) and id(node) not in allowed:
             found.append(f"{rel}:{node.lineno}: {node.attr}")
-        elif isinstance(node, ast.Name) and node.id in PUBLIC:
+        elif isinstance(node, ast.Name) and node.id in (*PUBLIC, MAKER) and id(node) not in allowed:
             found.append(f"{rel}:{node.lineno}: {node.id}")
-        elif isinstance(node, ast.alias) and node.name.rsplit(".", 1)[-1] in PUBLIC:
+        elif isinstance(node, ast.alias) and node.name.rsplit(".", 1)[-1] in (*PUBLIC, MAKER):
             found.append(f"{rel}:{node.lineno}: import {node.name}")
         elif isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in docstrings:
             found.extend(f"{rel}:{node.lineno}: {word!r}" for word in PUBLIC if word in node.value)
@@ -1189,7 +1191,8 @@ def test_no_module_writes_or_prints_the_key_s_public_half() -> None:
     assert len(_saved(ast.parse(programs[SAVES]))) == 1, "guest/export.py's _recipients parses a save's keys once"
     holding = len(_holding(ast.parse(programs[HOLDS])))
     assert holding == 5, "keys/store.py's recipient: made at a create and a rekey, checked at an unlock, parsed twice"
-    assert len(_minting(ast.parse(programs[MINTS]))) == 1, "client/saves.py's recipient makes a save's key's once"
+    minting = len(_minting(ast.parse(programs[MINTS])))
+    assert minting == 3, "client/saves.py's _public_of makes a save's key's recipient, called by minted and ensured"
 
 
 @pytest.mark.parametrize(
@@ -1212,6 +1215,9 @@ def test_no_module_writes_or_prints_the_key_s_public_half() -> None:
         (SAVES, "def _sealed(text):\n    return age.x25519.Recipient.from_str(text)\n"),
         (SAVES, "def _recipients(identity):\n    return identity.to_public()\n"),
         (MINTS, "def minted(identity):\n    return identity.to_public()\n"),
+        (MINTS, "def other(identity):\n    return _public_of(identity)\n"),
+        ("lib/claude_vm/fleet/vaultkey.py", "def f(identity):\n    return saves._public_of(identity)\n"),
+        ("lib/claude_vm/fleet/vaultkey.py", "from claude_vm.control.client.saves import _public_of\n"),
     ],
     ids=[
         "printed",
@@ -1231,6 +1237,9 @@ def test_no_module_writes_or_prints_the_key_s_public_half() -> None:
         "save-elsewhere",
         "save-public-half",
         "minted-elsewhere",
+        "maker-called-elsewhere",
+        "maker-called-from-another-module",
+        "maker-imported",
     ],
 )
 def test_the_scan_finds_the_public_half_made_or_named_anywhere_but_the_one_call(rel: str, planted: str) -> None:

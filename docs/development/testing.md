@@ -125,9 +125,66 @@ test, then fail where anything is still working in that folder. They need `ssh`,
 they take a few minutes. CI runs them on Ubuntu and on macOS by hand alone, the job `trials`
 ([§12](../architecture/ci.md)), and keeps the folder as an artifact.
 
+## The browser job
+
+`tests/browser/` drives the controller's page in a real Chromium, with Playwright for Python, at a phone's widths. It
+starts the page's service in-process on a stand-in store and fleet, its own certificate for a stand-in tailnet name,
+and a proxy that plays Tailscale Serve, so the browser reaches `https://<name>` as a phone would, in a secure context,
+and nothing leaves the machine. The key holder and the updater are stand-ins too, and a test fails where anything of
+the page tries a socket of the machine's own, the real key holder's or updater's above all. It is a job of its own, never the unit suite's: Playwright is the `browser` dependency
+group, which no install syncs, and its Chromium is Playwright's own download. On Linux (it needs Chromium's system
+libraries and installs them with `sudo apt`, so a disposable machine or a container, never your own):
+
+```bash
+UV_PROJECT_ENVIRONMENT="$(tools/env-run python -c 'import sys; print(sys.prefix)')" tools/env-run uv sync --locked --inexact --group control --group browser
+tools/env-run playwright install --with-deps --only-shell chromium
+tools/env-run pytest tests/browser
+```
+
+What it holds:
+
+- the passkey ceremonies, with Chromium's virtual authenticator, which sets the user-verification flag: a first passkey
+  made from its link, the code compared and the fragment dropped from the address, a sign-in by it, one the browser
+  refuses where the user is not verified, the unlock, and an approval of a delete signed by it;
+- every form the browser posts by itself (the delete's, a new VM's, `/setup`'s) past the guard with the page's own
+  `Origin`, which the referrer policy, `same-origin`, keeps;
+- Trusted Types: no policy but the worker's, made once, no default, no markup or worker by a string, and the worker's
+  policy refusing any other script's URL;
+- every screen at 360, 384, 402 and 767 px (the widest below 768 px), its folded sections open: the fleet, each
+  machine, a new VM, the runs and a run, the delete and its approval's page, the settings, hosts, credentials, every
+  operation `/operations` lists, the controller with an editor's machines, `/setup` with its later tasks open, the
+  sign-in, unlock and first-passkey screens, a one-time link's page and the offline page: nothing scrolls sideways
+  past the viewport (`clientWidth`), one column, every control at least 44 px each way, text fields at 16 px, a name
+  field the keyboard never changes, the policy headers on each document, and no console error or violation of the
+  policy;
+- the screens' scripts: Copy, a machine's card, a folded section, the delete's Continue, and markup in a value shown
+  as text;
+- a run's stream: one left open but silent while the page sleeps reopens by the 35 s stale rule, one cut reopens by
+  its error within seconds, and a fresh load while behind draws from the start: every event once;
+- the installed page: a manifest Chromium finds installable, the worker that keeps the offline page and the
+  stylesheet alone in a cache named for them, that page in place of every screen while the control VM is out of
+  reach, never a fleet document, its Try again the screen asked for, and no worker under a one-time link;
+- axe-core's WCAG 2.2 A and AA rules on the same screens, at a phone's width and the desktop's, light and dark.
+  axe-core is one vendored file, `tests/browser/axe.min.js`, whose SHA-256 `tests/unit/test_control_phone.py` holds: a
+  new release is its file and its hash in one change.
+
+What only a phone settles stays a list checked by hand for each release, on an iPhone on the tailnet, and on an
+Android phone where one is at hand (optional, never a release's gate):
+
+1. The page added to the home screen opens standalone, with its icon and name, and its status bar keeps to the
+   page's colours, light and dark.
+2. A first passkey made from a link on the phone, saved to the phone's own keychain or password manager, then a
+   sign-in and an unlock by it, with the phone's own face or fingerprint check.
+3. The page left in the background through a run, then brought back: the run's lines go on with none lost.
+4. With Tailscale off, the page added to the home screen shows the offline page, then the screen asked for once it
+   is back on.
+5. Each screen at the phone's own width with the keyboard up: nothing hidden behind the keyboard or the notch, and a
+   name field never capitalised or corrected.
+6. Copy on a command puts it on the phone's clipboard, and the Claude app link opens the app.
+
 ## Continuous integration
 
-`.github/workflows/ci.yml` runs lint and the unit tests, every Molecule scenario, a dependency review
+`.github/workflows/ci.yml` runs lint and the unit tests, every Molecule scenario, the browser job, a dependency review
 and, weekly, a canary against what the project installs from outside the repository. The engine's
 tests (`just test engine`) run there in two halves on a hosted macOS runner, on Python 3.13 and 3.14, and on
 Ubuntu on 3.13 (on 3.14 the unit tests run them), with `tests/unit/test_processes.py` beside them on macOS (`proc.py`, which ends every run of `aw`'s), so a change is tried on macOS on a throwaway machine, never on your own. What each job does is

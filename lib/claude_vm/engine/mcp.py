@@ -24,7 +24,15 @@ SDK = "import mcp.server.mcpserver"
 READS = ("status", "settings", "logs", "log", "jobs", "job", "hosts", "approval_read")
 ASKED = ("deploy", "login", "code", "cancel")
 BY_HAND = ("destroy", "release", "settings")
-FIELDS = ("any_branch", "attended", "browser", "project_dir", "remove", "show", "vault_key_file", "extra")
+FIELDS = ("any_branch", "approve", "attended", "browser", "project_dir", "remove", "show", "vault_key_file", "extra")
+UNENROLLING = (
+    "error: --approve is given to an agent device this command enrols, and --remove and --show enrol none: nothing was"
+    " registered or removed"
+)
+UNCONTROLLED = (
+    "error: --approve says what an agent device at a controller's client waits for a person on, and this computer's"
+    " fleet names no controller: nothing was registered"
+)
 
 
 class Refused(Exception):
@@ -49,6 +57,7 @@ def mcp(
     run: Any,
     *,
     any_branch: bool | None = None,
+    approve: str | None = None,
     attended: str | None = None,
     browser: str | None = None,
     project_dir: str | None = None,
@@ -58,7 +67,14 @@ def mcp(
     extra: object = None,
     device: str = "",
 ) -> int:
-    """aw mcp: the exit status; device, the agent device at a controller the server's runs ask as (client/agents.py)."""
+    """aw mcp: the exit status; device, the agent device at a controller the server's runs ask as (client/agents.py),
+    which approve is client/agents.py's alone, never beside remove or show."""
+    if approve and (remove or show):
+        print(UNENROLLING, file=sys.stderr)
+        return EXITS["refused"]
+    if approve and not device:
+        print(UNCONTROLLED, file=sys.stderr)
+        return EXITS["refused"]
     env = dict(os.environ)
     asked = Asked(
         bool(any_branch),

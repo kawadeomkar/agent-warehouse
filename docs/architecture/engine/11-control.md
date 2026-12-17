@@ -190,7 +190,15 @@ case, `-` and `_`, where the fold makes more wait for a person. An ended create,
 failed or lost run leaves its clone to land after it), counts until a destroy that names it has succeeded after it,
 whatever the listing says: the listing is read outside the transaction that judges it, so a read older than another
 ask's may lack a VM that is there, and none passes the cap while the listing lags the job's end (X30); a person's VM
-made later under that name is never the agents'. A name made that never landed counts until L30c frees it. A name the
+made later under that name is never the agents'. A name freed is no longer counted, by the job's own word or a
+person's: a create's names its exit record says no clone was sent for (no key of its `cloning`, the clones its base
+runs sent that none saw end, none of its `sent`, each name they sent a clone for whatever its end, and no value of its
+`names`, the machines its runs hold), written by the job at its end, are freed as the service closes it (`freed` on
+its row, said in the close's audit row), never inferred from the listing: a clone sent and seen failed counts on,
+since a VM Proxmox failed to clean up may be there. A record the job wrote no `cloning` or `sent` in (a job killed, a
+unit's word alone, no record, or a base run's record without either, unread among them) frees nothing; and
+`agents.free`, an act of the page's run at its approval, frees a name only ended creates count on each such row,
+audited (`agents.running` where an open one counts it, `agents.uncounted` where none does). A name the
 listing still holds past a destroy of it that succeeded is a create all the same until a job of a creating verb,
 anyone's, has succeeded after that destroy naming it (`jobs._stale`), so a person's VM made again is a configure. A
 listed create is
@@ -473,7 +481,9 @@ so the client opens its connection again, for up to 300 s, and holds the run to 
 release says the update did not take or its updater still waits, the journal saying which. `device.add` takes a kind
 (`passkey`, `phone`, `computer`, `agent`, `editor`); for an agent's alone (`enrolment.approve`), its `approve`,
 `every_change` or `destructive_only`, the default, kept on the link's row and written on the device's, so the passkey
-that approves the device added signs which it is; and, for a computer alone, the `name` the new computer takes (of the
+that approves the device added signs which it is (`aw control --add-device agent --approve every_change`, and
+`aw mcp --approve every_change` at a client for the device it enrols, which with a device it holds the controller lets
+in is refused, nothing registered); and, for a computer alone, the `name` the new computer takes (of the
 key files' form, `enrolment.name` where it is given for another kind or missing for a computer, `enrolment.taken` where
 a device or a live link holds it), all refused unasked; a passkey's is refused unasked too (`enrolment.node`) where the
 asking computer has no tailnet node, since its link opens from that node alone, and that refusal is the passkey's alone
@@ -677,16 +687,29 @@ refusal is said by the service's own sentence.
 Steps 8 to 10 (card L18h) go over the tailnet as step 7, each a hand-over step. Step 8, `passkey`: where root's
 `enrol.signers` (the computers whose passkeys sign, root's alone) does not name this computer, root's `enrol.link`
 mints a first passkey's one-time link for the row `device.first` wrote (that row, its key kept, from its own node
-only), and the run says the link and its comparison code for this computer's browser; then `approvers`, a wait of
-`WAIT_STEP` seconds at most a call (the step reads `enrol.signers` a `PAUSE` apart), until it signs. Step 9 waits the
-same way for a second approver, the phone added by L35c's road (`device.add`, its QR code, approved by the first
-passkey), saying the way only where it is missing. Waits that end in vain are refused, what was made staying; a run
-again makes a new link where no passkey signs yet. Step 10: this computer's key to the saves (`saves_key`, age's
-identity file, 0600) is made in its client folder where none is (`client/saves.py`'s `ensured`), and its recipient
-given to root's `saves.keep` (`service/saves.py`): where the controller keeps it, nothing changes; else a recovery key
-is minted, shown once at the terminal beside its question alone (`ask`'s `shown`, in no event, record or log), and
-only on a yes that it is written down are both recipients kept, audited as root; a no keeps nothing and is refused
-(`tests/unit/test_control_handover.py`, `tests/unit/test_control_bootstrap.py`, `tests/unit/test_control_saves.py`).
+only); the link and its comparison code are shown at the terminal alone beside a question (`ask`'s `shown`, in no
+event, record or log, and refused where standard output is no terminal), and on a yes `approvers` waits, `WAIT_STEP`
+seconds at most a call (the step reads `enrol.signers` a `PAUSE` apart; `WAIT_STEP` stays under the step's bound and,
+with one call's `API_MOST`, under the ssh's), until it signs. `enrol.signers` names each computer not revoked with a
+passkey not revoked once, never an agent. Step 9 waits the same way for a second signer beside this computer, the
+phone added by L35c's road (`device.add`, its QR code, approved by the first passkey), saying the way only where it
+is missing. A no (said as no wait) and waits that end in vain are refused, what was made staying; a run again makes a
+new link where no passkey signs yet. Step 10: this computer's key to the saves (`saves_key`, age's identity file, 0600)
+is made in its client folder where none is (`client/saves.py`'s `ensured`), and its recipient given to root's
+`saves.keep` (`service/saves.py`): where the controller keeps it, nothing changes, and the answer counts the recovery
+keys kept; else a recovery key is minted, shown once the same way, and only on a yes that it is written down are both
+recipients kept, audited as root, beside every recovery key kept before (a run again after `saves_key` alone was
+removed: the answer says how many, which still open what is sealed); a no keeps nothing and is refused, and a keep the
+controller refuses is said. Where the kept set leaves no room for the new pair under `RECIPIENTS_MOST` (four, so at
+the third such run), the first call is refused `saves.keep.full`, before any recovery key is minted. Its way out,
+until a rotation of the saves exists: on the controller, as root, the oldest recovery key (the last word of the
+`saves.recipients` setting, in the `settings` table of the service's store,
+`/var/lib/agent-warehouse/service/store.sqlite`) removed by hand, with Python's `sqlite3`, and the hand-over run
+again; that change is no audited one.
+Since the link and the recovery key are shown at the terminal alone, a run whose standard output is no terminal is
+refused `NO_SCREEN` before anything is made (beside `NO_TERMINAL`), until step 10 is passed: the bootstrap's record
+then says `saved` (`tests/unit/test_control_handover.py`, `tests/unit/test_control_bootstrap.py`,
+`tests/unit/test_control_saves.py`, `tests/unit/test_control_passkeys.py`).
 The rest of the hand-over (the bootstrap key taken off and `names.HANDED`, the record naming the controller: card
 L18i) is not built yet, and the run says so.
 `--retire` is card L25's.
@@ -761,7 +784,9 @@ or systemd's SIGTERM, runs one ladder over the children its work started and tho
 holds open (`Context.shielded`) is, or at 30 seconds, SIGTERM to the rest, the job's own masters closed with `-O exit`, then the exit record, the base's `job.json`, all well
 within the unit's stop bound. A line on the connection it cannot read ends the job as failed. The record keeps each
 machine's last end among the job's events, its outcome, stage and why (`machine_outcomes`, the base's shape, each why
-cut at `WHY_MOST`), and the machines its base runs named (`machines`, `making`, `names`, as the base's record), so a
+cut at `WHY_MOST`), and, at every end, the machines its base runs named (`machines`, `making`, `names`, as the base's
+record), the clones they sent that none saw end (`cloning`) and each name they sent a clone for (`sent`), neither of
+the two where a run's record lacks either, which the agents' cap reads (above), so a
 deploy's failed task, said in the base's words with its message, is still read once the unit and its runtime directory
 are gone. The program the stop runs,
 `lib/claude_vm/control/job/exit.py`, holds no descriptor of the folder: it writes systemd's result into the file the job
@@ -1233,8 +1258,10 @@ is a device's not revoked, looked up at every request, so a revoke holds at once
 a live one-time link's own paths alone (L35c, above). Only a clear answer is kept 60
 seconds, a node or `peer not found`; any other failure is asked again at the next request. Every
 answer, a refusal too, carries the policy headers (a content security policy of the page's own origin with Trusted
-Types required, `nosniff`, no referrer, the opener and resource policies of the same origin, passkeys to the page
-alone, `no-store`). A session is a random token in a `__Host-` cookie (`Secure`, `HttpOnly`, `SameSite=Strict`,
+Types required and one policy of them allowed, `page-worker`, by which the page registers its worker; `nosniff`; the
+referrer sent to the page's own origin alone, `same-origin`, since under `no-referrer` a form the browser posts by
+itself sends `Origin: null`, which the check below refuses; the opener and resource policies of the same origin,
+passkeys to the page alone, `no-store`). A session is a random token in a `__Host-` cookie (`Secure`, `HttpOnly`, `SameSite=Strict`,
 `Path=/`, twelve hours), stored by its SHA-256 with its device and the node it was made from, and a request is its
 session's only from that node, its device being that node's. A POST is taken only with the exact `Origin`, `https://`
 and the name, and `Sec-Fetch-Site: same-origin`, and its own content type; nothing changes on a GET; a body is at most
@@ -1259,13 +1286,27 @@ with 429, so one device's tabs never take uvicorn's 64 connections from the rest
 every template, autoescape on whatever a template's name and an undefined value an error, and no template marks a value
 safe or puts one in a script, a style, an event or style attribute or a URL (`tests/unit/test_control_page.py`).
 
+On a phone (card L41, the hosting plan's 17.5) the page is one column below 768 px, scrolls sideways at no width from
+360 px, keeps a control at 44 px each way and a text field's text at 16 px, and is installable: `base.html` links a
+manifest, `static/manifest.webmanifest`, standalone, its scope and start the whole page, with two icons, and
+`static/ceremony.js` registers one service worker, `static/sw.js`, served with `Service-Worker-Allowed: /` (the script
+URL passes through the `page-worker` policy, which takes that one URL alone). The worker keeps two answers, the offline
+page, `/offline`, which says the control VM cannot be reached, and the stylesheet; a page loaded fails over to that
+page alone, whose Try again reloads the screen asked for, and the worker keeps nothing else: never a fleet document, a
+run or a ceremony's answer. Its cache is named, as `sw.js` is served, by the SHA-256 of the stylesheet and the offline
+page's templates (`ceremony.worker`), so a release that changes either has each installed page install afresh. The
+browser job, `tests/browser/`, holds each of these in a real Chromium
+([Testing § the browser job](../../development/testing.md#the-browser-job)).
+
 The page's ceremonies are `lib/claude_vm/control/service/passkeys.py`, served by `page/ceremony.py` with one stylesheet
 and one ES module of the page's own, every assertion checked by the approvals' one check above, in the process that
 serves the page. A first passkey comes by a one-time link: `enrol.link`, root's alone and only while no computer holds
 a passkey, names a device and a tailnet node's stable ID and writes the device, a computer with no SSH key and that
 node, before the phone opens it, so the guard admits that node, to `/enrol` and the static files alone until its
 passkey is enrolled; the device goes with its last link where that link expires or ends unused (a name another
-node's, a key's, or revoked is `device.taken`, a node another live device's `node.taken`). The link carries 128 random bits in its
+node's, no computer's, or revoked is `device.taken`, a node another live device's `node.taken`). The row
+`device.first` wrote is taken as it is, its key kept (card L18h); having a key it is not pending, so its node reaches
+`/signin` as well as `/enrol` and is sent there from the rest, with no passkey to sign in with until it enrols one. The link carries 128 random bits in its
 fragment, never sent in a request line or a `Referer`; the store keeps their SHA-256, the device, a comparison code of
 six letters from an alphabet with no look-alikes, shown on the computer and the page, five attempts and ten minutes.
 Each open of the link counts an attempt, the fifth refused before a registration is made, and an open from another
@@ -1310,8 +1351,9 @@ patterns and makes each one segment, and the scan refuses any other (`tests/unit
 The controller's page, `/control`, is `page/control.py` over one template, served to a session's caller alone, as the
 screens are, and read as that caller through `Api.dispatch`: the health record, and three reads of the page's own in
 `lib/claude_vm/control/service/controls.py`, each a method of admission's `PAGE` alone: `device.list` (the devices not
-revoked with each editor's machines, the session's own named, and the passkeys not removed with when each last signed
-in or approved), `audit.list` (the newest 50 rows of the sign-ins, unlocks, enrolments, revokes, approvals and the
+revoked with each editor's machines, the session's own named, the passkeys not removed with when each last signed
+in or approved, and the agents' cap: `agents_vm_cap`, each name it counts and those only ended creates count, each
+drawn with a Free button for `agents.free`), `audit.list` (the newest 50 rows of the sign-ins, unlocks, enrolments, revokes, approvals and the
 controller's acts, an ask of a method not admitted left out; the count of those refused in the last day, a revoke, an
 enrolment or an editor's machines whose key file was not written counted done, not refused; and, apart, the day's
 audited refusals of the guard, the day's asks not admitted by device, and the parts of the key files left out now, as
@@ -1321,7 +1363,7 @@ its part drawn empty; the rest of the page is drawn. Every act it offers is post
 passkey's approval, as the page's module drives it: it asks with a fresh `request_id`, takes `approval.required`'s
 approval through `approval.get` and the passkey to `approval.approve`, and asks again with the same `request_id` where
 the approval answers `approved`. `controller.reboot` and `device.add` run at that repeat (`asker`), `device.revoke`,
-`passkey.remove` and `device.machines` at the approval (`approval`); each first ask writes its pending
+`passkey.remove`, `device.machines` and `agents.free` at the approval (`approval`); each first ask writes its pending
 approval and its audit row, and changes nothing else. `passkey.remove` marks a passkey of a device not revoked removed, in the approval's transaction, refusing the
 last that approves (`passkey.last`), so two removals approved at once leave one; the device's sessions stay open, and
 the page says to revoke the device to end them. The restart's answer waits for the updater, which waits for the jobs
@@ -1400,7 +1442,8 @@ session is sent to `/signin#/approvals/<id>`, whose script opens that approval o
 kind, for a verb's own job (`destroy`, `deploy`) its `aw` line whole, printed from the verb's own fields alone (the host
 the service's `hosted` where the request named none), and those arguments listed, the line too where it cannot be
 printed, never the method alone; for an act of the service's own (verb `approvals.ACTS`: `device.revoke`, `device.add`,
-`controller.update`, `controller.reboot`, `settings.set`, `passkey.remove`, `device.machines`; one the page has no title
+`controller.update`, `controller.reboot`, `settings.set`, `passkey.remove`, `device.machines`, `agents.free`; one the
+page has no title
 for is `Approve <method>?`) no `aw` line, a title naming the act and every argument stored but the service's own (a
 setting's name and value, a device, a version, a kind); for a destroy, what it does to the sessions and the releases
 (each `--set` of `destroy_save_sessions`, `destroy_release` and `destroy_allow_unrecorded` as `overrides.run_values`

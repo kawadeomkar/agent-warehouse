@@ -63,6 +63,8 @@ HREFS = {
     "/",
     "/control",
     "/static/page.css",
+    "/static/manifest.webmanifest",
+    "/static/icon-192.png",
     "/vm/pve/alpha",
     "/vm/pve/beta",
     "/vm/pve/app",
@@ -331,7 +333,8 @@ async def test_every_value_a_machine_supplied_reaches_the_page_as_one_escaped_li
         assert "<script>alert" not in whole and "&lt;script&gt;alert(1)&lt;/script&gt; second line red" in whole
         assert "<img src=x" not in whole and "&lt;img src=x onerror=&#34;go()&#34;&gt;" in whole
         said = _read(whole)
-        assert said.hrefs == {"/control", "/static/page.css", "/vm/pve/alpha", screens.REMOTE_CONTROL, "/new", "/runs"}
+        shell = {"/static/page.css", "/static/manifest.webmanifest", "/static/icon-192.png"}
+        assert said.hrefs == {"/control", *shell, "/vm/pve/alpha", screens.REMOTE_CONTROL, "/new", "/runs"}
         assert "aw deploy alpha --only configure" in said.copies
         one = (await shown.page("/vm/pve/alpha")).text
         said, keys = _read(one), status_inputs.ways("alpha", "")["keys"]

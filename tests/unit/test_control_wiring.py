@@ -113,6 +113,7 @@ OPERATIONS = sorted(
         controls.RUNNING,
         controls.MACHINES,
         controls.REMOVE,
+        controls.FREE,
         saves.LIST,
         saves.COLLECTED,
         saves.KEEP,
