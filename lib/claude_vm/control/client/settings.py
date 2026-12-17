@@ -12,7 +12,7 @@ import sys
 import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import IO, Any, Final
+from typing import IO, Any, Final, override
 
 from claude_vm.control.client import control, remote, state, transport
 from claude_vm.fleet import overrides, paths, settings_verb
@@ -124,6 +124,7 @@ class Controlled(settings_verb.Read):
         super().__init__(home, None, False, environ, overrides.Layers(fleet, None, client))
         self.where[overrides.FLEET] = str(named)
 
+    @override
     def open_vault(self) -> None:
         self.unread = SECRETS
 

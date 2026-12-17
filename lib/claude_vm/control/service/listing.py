@@ -13,26 +13,28 @@ from typing import TYPE_CHECKING, Final
 
 from claude_vm.control import names
 from claude_vm.control.service import api, jobs
-from claude_vm.schema import patterns
+from claude_vm.schema import check, patterns, printer
+from claude_vm.schema.words import VERBS
 
 if TYPE_CHECKING:
     from claude_vm.control.service.store import Store
 
 LOGS: Final = "logs"
+JOB: Final = VERBS[LOGS].words.field if VERBS[LOGS].words else ""
 AT: Final = "at"
 LISTED_MOST: Final = 200
 PAGE_MOST: Final = 1 << 17
-COMMAND_MOST: Final = 400
 HERE: Final = "logs.here"
+UNKNOWN: Final = "logs.unknown"
 REFUSALS: Final[Mapping[str, api.Error]] = {
     HERE: api.Error(api.LIVE, "--follow and --save are the computer's own: a job is followed by job.follow"),
-    jobs.UNKNOWN: api.Error(api.LIVE, "no job of that ID"),
+    UNKNOWN: api.Error(api.LIVE, "no job of that ID"),
 }
 
 
 def operation(opened: Store, folder: Path | str = names.JOBS_STATE) -> api.Operation:
-    """LOGS over opened's jobs and each job's folder under folder: a job past what its caller may follow is
-    job.unknown, as job.follow says it; a --follow or --save given is HERE."""
+    """LOGS over opened's jobs and each job's folder under folder: a job past what its caller may follow is UNKNOWN,
+    as job.follow refuses it; a --follow or --save given is HERE."""
     own = {AT: api.Own("counted")}
     return api.Operation(LOGS, "logs", functools.partial(_answer, opened, Path(folder)), REFUSALS, own)
 
@@ -42,14 +44,14 @@ async def _answer(opened: Store, folder: Path, given: Mapping[str, object], call
 
     if given.get("follow") is True or given.get("save") is True:
         raise api.Refused(HERE)
-    job = given.get("job")
+    job = given.get(JOB)
     if job is None:
         return {"jobs": await opened.read(functools.partial(_listed, caller))}
     if not isinstance(job, str) or not patterns.full("job_id", job):
-        raise api.Refused(jobs.UNKNOWN)
+        raise api.Refused(UNKNOWN)
     found = await opened.read(functools.partial(_one, job, caller))
     if isinstance(found, str):
-        raise api.Refused(found)
+        raise api.Refused(UNKNOWN if found == jobs.UNKNOWN else found)
     kind, state, started = found
     at = given.get(AT)
     start = at if isinstance(at, int) else 0
@@ -64,7 +66,7 @@ def _page(chunk: bytes, start: int) -> tuple[list[dict[str, object]], int]:
     end = chunk.rfind(b"\n")
     if end < 0:
         return [], start + len(chunk) if len(chunk) >= PAGE_MOST else start
-    events = []
+    events: list[dict[str, object]] = []
     for line in chunk[:end].split(b"\n"):
         notice = jobs._notice(line)
         if notice is not None:
@@ -112,9 +114,6 @@ def _one(job: str, caller: api.Caller, connection: sqlite3.Connection) -> tuple[
 
 def _said(kind: str, arguments: str) -> str:
     """A job's command as the printer writes it from its arguments, for a kind that is a verb; else its kind."""
-    from claude_vm.schema import check, printer
-    from claude_vm.schema.words import VERBS
-
     verb = VERBS.get(kind)
     if verb is None:
         return kind
@@ -125,6 +124,6 @@ def _said(kind: str, arguments: str) -> str:
     fields = {option.field for option in check.options_of(verb)} | ({verb.words.field} if verb.words else set())
     values = {name: value for name, value in given.items() if name in fields} if isinstance(given, dict) else {}
     try:
-        return printer.line(kind, values, refused=True, host_flag="")[:COMMAND_MOST]
+        return printer.line(kind, values, refused=True, host_flag="")
     except (KeyError, TypeError, ValueError):
         return kind

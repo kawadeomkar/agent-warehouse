@@ -244,7 +244,7 @@ the caller may follow, newest first, 200 at most, each with its kind, state, sta
 command as the printer writes it from the job's arguments (a device of kind `agent` lists its own alone, as `job.follow`
 follows); with a job, that job's events from a byte offset of its `events.jsonl` on, 128 KiB a page at most and whole
 lines alone, with the next offset, a line longer than a page passed over, and a job past what the caller may
-follow is `job.unknown`, as `job.follow` says it. `client/logs.py` draws the list in `aw logs`' columns with who asked,
+follow is `logs.unknown`, as `job.follow` refuses it. `client/logs.py` draws the list in `aw logs`' columns with who asked,
 and a job's events as its run said them (a line said on a stream as it is, any other as `-v` says it), page by page to
 the file's end; with `--save` it keeps that copy in this computer's logs folder (`runs/textlog.py`'s, a new file
 `<start>-job-<id>.log`, 0600, never through a link) and says where. `settings` reads and changes the fleet-wide settings
