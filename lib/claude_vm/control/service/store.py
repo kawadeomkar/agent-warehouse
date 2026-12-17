@@ -70,11 +70,13 @@ CREATE TABLE enrolments (
     attempts INTEGER NOT NULL CHECK (attempts >= 0),
     made_at INTEGER NOT NULL,
     expires_at INTEGER NOT NULL,
-    kind TEXT NOT NULL DEFAULT 'passkey' CHECK (kind IN ('passkey', 'computer', 'agent', 'editor')),
+    kind TEXT NOT NULL DEFAULT 'passkey' CHECK (kind IN ('passkey', 'phone', 'computer', 'agent', 'editor')),
     name TEXT,
     approve TEXT NOT NULL DEFAULT 'destructive_only' CHECK (approve IN ('destructive_only', 'every_change')),
+    handle TEXT UNIQUE,
     CHECK (approve = 'destructive_only' OR kind = 'agent'),
-    CHECK ((kind = 'passkey') = (name IS NULL))
+    CHECK ((kind = 'passkey') = (name IS NULL)),
+    CHECK ((kind IN ('phone', 'computer')) = (handle IS NOT NULL))
 ) STRICT;
 CREATE TABLE approvals (
     id TEXT PRIMARY KEY,

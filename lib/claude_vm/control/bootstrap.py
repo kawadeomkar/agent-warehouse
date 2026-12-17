@@ -926,7 +926,7 @@ def control(run: Any, **values: object) -> int:
     from .client import control as later
     from .keys import store as store_names
 
-    if any(values.get(field) not in (None, False, "") for field in later.FIELDS):
+    if any(values.get(field) not in (None, False, "") for field in (*later.FIELDS, later.JOIN)):
         return later.computer(run, **values)
     if values.get("retire") is True:
         return _refused(UNBUILT)

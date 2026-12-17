@@ -464,13 +464,17 @@ words (`controller.refused`, said so at the client), an updater never reached (`
 answer was lost after the request was sent (`controller.unanswered`); an update restarts the service before it answers,
 so the client opens its connection again, for up to 300 s, and holds the run to the release `hello` then says: another
 release says the update did not take or its updater still waits, the journal saying which. `device.add` takes a kind
-(`passkey`, `computer`, `agent`, `editor`) and, for an agent's alone (`enrolment.approve`), its `approve`,
+(`passkey`, `phone`, `computer`, `agent`, `editor`); for an agent's alone (`enrolment.approve`), its `approve`,
 `every_change` or `destructive_only`, the default, kept on the link's row and written on the device's, so the passkey
-that approves the device added signs which it is; a passkey's and a computer's are refused unasked (`enrolment.node`)
-where the asking computer has no tailnet node, since the one opens and the other is pasted on the page from that node
-alone (a computer enrolled by `device.enrol` has none until L35c). It names the device (the asking computer's own for a passkey, else the
-kind and eight hex digits, of both the client's and the key files' forms) and answers a single-use link, `https://<the
-control VM's name>/enrol#<token>`, of 128 bits, with a comparison code, good for ten minutes and five tries: a row of
+that approves the device added signs which it is; and, for a computer alone, the `name` the new computer takes (of the
+key files' form, `enrolment.name` where it is given for another kind or missing for a computer, `enrolment.taken` where
+a device or a live link holds it), all refused unasked; a passkey's is refused unasked too (`enrolment.node`) where the
+asking computer has no tailnet node, since its link opens from that node alone, and that refusal is the passkey's alone
+(L35c): a phone's or a computer's link is opened by the new device itself. It names the device (the asking computer's
+own for a passkey, the name given for a computer, else the kind and eight hex digits, of both the client's and the key
+files' forms) and answers a single-use link, `https://<the control VM's name>/enrol#<token>`, of 128 bits (a phone's or
+a computer's `https://<the control VM's name>/join/<handle>/#<token>`, below), with a comparison code, good for ten
+minutes and five tries: a row of
 `enrolments`, the one table of the page's first-passkey link (L35), whose page reads and spends a passkey's rows alone,
 keeping the token's SHA-256 alone, the device it is bound to (the passkey's own, or the computer that asked, which alone
 may spend a keyed link), the code, the tries, when it was made and when it ends, and of this card's the `kind` and, for
@@ -482,11 +486,33 @@ try counted): it writes the device's row, has L8's writer rewrite both key files
 to the key holder, so the key reaches `sshd` only once the device is enrolled; where the writer fails the device stays
 enrolled and the answer says so (`enrolment.unwritten`), and a push that fails goes to the service's fault, the answer
 saying the key holder is not yet told (`pushed`). A passkey's link is said, with its code, to open in this computer's
-browser, from its own tailnet node (the passkey it makes may be a phone's, through the browser), and a computer's on
-that computer: a passkey's enrolment is the controller's page's (L35), and `device.enrol` refuses its token, counting no
-try; a computer's token, which the terminal prints alone, never as a link, or one the page made, is pasted on the
-controller's page, `/control`, in the asking computer's own browser, beside the new computer's SSH public key (L35a,
-below), and the bridge refuses it (`enrolment.passkey`), counting a try. An agent's and an editor's key is made at the
+browser, from its own tailnet node (the passkey it makes may be a phone's, through the browser): a passkey's enrolment
+is the controller's page's (L35), and `device.enrol` refuses its token, counting no try, as it refuses a phone's and a
+computer's (`enrolment.passkey`), which `device.enrol` never spends.
+
+**A second device: the one-time link** (card L35c, the owner's choice of 2026-12-17). A phone's or a computer's link is
+asked from a device already enrolled and approved with its passkey, the approval naming the kind and a computer's name;
+only then is it minted, with a QR code of it on the page (`segno`), and the row keeps a `handle` of 128 random bits,
+the path's, beside the token's SHA-256, the token itself in the fragment alone. The page's guard admits a node of a
+person's that no device holds to that link's own paths alone, `/join/<handle>/`, its stylesheet, its module and
+`/join/<handle>/open`, and only while the row lives; every other path stays refused to such a node, and a handle that
+is not a live row's is refused as any stranger is. The new device opens the link once: its open posts the token
+(`/join/<handle>/open`, with a computer's SSH public key, ed25519, made there), and in one transaction the token is
+compared, a wrong one counted (`join.unknown`, the fifth try ending the link), the kind held to the key (`join.kind`),
+the node held to be no live device's (`join.node`; a device's own node asking is `join.device`), the key to the key
+files' form and no device's (`join.key`); the device is written with its node (a phone a computer with no SSH key, as
+L35's first passkey is, a computer with its key), the link deleted, spent at its first use, and a first-passkey link
+of L35's bound to the new device is minted with the same comparison code, so the new device's browser goes on to
+`/enrol` and enrols its own passkey there. A computer's open answers the controller's host key too (`join.host_key`
+where it cannot be read, nothing spent), has L8's writer rewrite both key files and pushes the devices, as
+`device.enrol` does. On the new computer, with the fleet's folder copied to it, `aw control --join` reads the link at
+the terminal, makes the key, posts it over HTTPS to the link's host (the page's origin, verified by the vendors'
+certificates) and, from an answer held to form, writes the client's state folder, `controller/`, whole (its
+`controller.json` with the fleet's controller and the link's host as its address, its key, its `known_hosts` of the
+host key under the controller's name), or nothing; where the answer is lost it says the computer may be added and how
+to revoke it (`tests/unit/test_control_join.py`). The approval, the link's making (`join.link`), its use and every
+refusal of it (`join`, with the node) and its expiry unused (`join.expired`, audited by the next sweep of the links)
+are audited, the token never; a link ends at its first use or ten minutes, whichever comes first. An agent's and an editor's key is made at the
 client (ed25519, by `cryptography`) and enrolled by the link at once: an agent's in a state folder of its own,
 `controller/agents/<device>/`, of the client's three files, which `client/state.py` reads; the editor's as
 `controller/editor_key`. The client holds the answer to the kind asked and the device's name to both forms before it
@@ -1107,7 +1133,8 @@ The page's shell is `lib/claude_vm/control/service/page/`. The guard is plain AS
 application: a request is admitted only where it holds one `X-Forwarded-For`, an address, and one `X-Forwarded-Host`,
 the control VM's name, as Serve sends them, and `tailscale whois --json` for that address, run as a child within a
 bound, names a node of a person's (a tagged node, `tagged-devices`, or one with no login is refused) whose stable ID
-is a device's not revoked, looked up at every request, so a revoke holds at once. Only a clear answer is kept 60
+is a device's not revoked, looked up at every request, so a revoke holds at once; a node no device holds is admitted to
+a live one-time link's own paths alone (L35c, above). Only a clear answer is kept 60
 seconds, a node or `peer not found`; any other failure is asked again at the next request. Every
 answer, a refusal too, carries the policy headers (a content security policy of the page's own origin with Trusted
 Types required, `nosniff`, no referrer, the opener and resource policies of the same origin, passkeys to the page
@@ -1199,12 +1226,11 @@ the page says to revoke the device to end them. The restart's answer waits for t
 running, up to an hour: the page says so while it waits, and gives a refusal in the updater's own words. `device.machines`
 sets the machines an editor device holds, a comma-separated list of VM names, at most 64, and has L8's writer write
 both key files, so the editor gets a jump line for each machine with a known address and none without; a writer that
-fails is audited and answered `machines.unwritten`, the machines kept for the next rewrite. `device.add` of a computer,
-an agent or an editor shows no link, only the field its key is pasted in, its token filled; the page takes a link or
-token from `aw control --add-device computer` there too, and gives it with the key to `device.enrol`, which the asking
-computer's own session alone may spend, the one road by which a computer is enrolled. That computer's passkey and its
-client's state folder, and a second phone's way in, are card L35c, since the guard admits no node that is not yet a
-device. The guard's refusals are audited (operation `page`, outcome `page.host`, `page.node` or `page.device`, with the
+fails is audited and answered `machines.unwritten`, the machines kept for the next rewrite. `device.add` of an agent
+or an editor shows no link, only the field its key is pasted in, its token filled, and gives it with the key to
+`device.enrol`, which the asking computer's own session alone may spend; of a phone or a computer it shows the one-time
+link, its QR code and its comparison code, and the new device opens it itself (L35c, above): the one road by which a
+second phone or a new computer, with its own passkey and its own client's state folder, comes in. The guard's refusals are audited (operation `page`, outcome `page.host`, `page.node` or `page.device`, with the
 node where one was named), once a minute for each reason and node and at most 1024 kept, so a stranger's requests
 cannot fill the store. Both weaker points of the design's review are said on the page where each bears: beside every
 act, that the passkey's approval is checked by the same service that serves the page (item 8); beside the revoke, that

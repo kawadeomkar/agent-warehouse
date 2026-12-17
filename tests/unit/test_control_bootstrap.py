@@ -633,6 +633,7 @@ def test_the_row_and_its_calls() -> None:
     assert {option.field for option in check.options_of(row) if option.until is None} == {
         *making,
         "add_device",
+        "join",
         "update",
         "reboot",
     }

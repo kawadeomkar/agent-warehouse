@@ -308,9 +308,9 @@ async def test_a_device_s_link_is_minted_once_approved_and_single_use_and_its_en
         replaced = await acts.ask(controller.ENROL, token=str(phone["token"]), key=OTHER)
         by_page = await acts.ask(controller.ENROL, token=str(newer["token"]), key=OTHER)
         page_tries = await acts.rows("SELECT attempts FROM enrolments WHERE kind = 'passkey'")
-        computer = _approval(await acts.ask(controller.ADD, kind="computer", request_id="c1"))
+        computer = _approval(await acts.ask(controller.ADD, kind="computer", name="desk2", request_id="c1"))
         await acts.approve(computer)
-        machine = (await acts.ask(controller.ADD, kind="computer", request_id="c1"))["result"]
+        machine = (await acts.ask(controller.ADD, kind="computer", name="desk2", request_id="c1"))["result"]
         assert isinstance(machine, dict)
         taken = await acts.ask(controller.ENROL, token=str(machine["token"]), key=OTHER)
         machines = await acts.rows("SELECT name FROM devices WHERE name = ?", machine["device"])

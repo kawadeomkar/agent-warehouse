@@ -69,8 +69,8 @@ class Page:
     """What the page serves from: the control VM's name, the API, admission, the jobs, the key holder, the audit trail's
     act for what the page serves itself, whois, the stream's beat in seconds, the fault hook for a value handed on, the
     streams open, the passkeys' ceremonies, the fleet's attention list, a run's sign-in attempts, how soon its card says
-    to paste Claude's code, the fleet's hosts, and the key holder's names (Holder.held): each None not served or
-    read."""
+    to paste Claude's code, the fleet's hosts, the key holder's names (Holder.held), and the one-time links of a phone
+    or a computer joining: each None not served or read."""
 
     name: str
     api: api.Api
@@ -88,6 +88,7 @@ class Page:
     code_seconds: Callable[[], Awaitable[int]] | None = None
     hosts: Callable[[], Awaitable[Sequence[str] | None]] | None = None
     held: Callable[[], Awaitable[Names | None]] | None = None
+    joins: ceremony.Joins | None = None
 
 
 def refusal(code: str) -> dict[str, object]:
@@ -262,4 +263,5 @@ def application(page: Page) -> guard.App:
             if page.fault is not None:
                 page.fault(guard.GUARDED, error)
 
-    return guard.Guard(inner, page.name, page.whois, page.admission.node, guarded)
+    joining = None if page.joins is None or page.passkeys is None else page.joins.joining
+    return guard.Guard(inner, page.name, page.whois, page.admission.node, guarded, joining=joining)
