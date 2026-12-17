@@ -307,8 +307,12 @@ and `vault.unreached` where the key holder does not say. The client (`client/vau
 list set or not set, a host's token once for each host, with `--host` that host's alone, and with no `--list` a sentence
 on why no editor opens. `vault <name>` puts one of the fleet's secrets: the process made undumpable first
 (`vaultkey.undumpable`, as `control unlock` is before the passphrase), typed hidden at the terminal (`control.py`'s own
-read) or read from `--file`, held to its kind, and handed to the key holder's `secret.put` on the bridge's input
-channel, which the key holder admits from a device of kind `computer` alone and which never passes through the service;
+read) or read from `--file`, held to its kind, then its entry's approval asked through the service's `secret.replace`
+(the entry alone, with a request ID) and waited for as `control`'s acts wait (`control._Acting`: the approval read
+until a passkey approves it on the page, then the same request asked again, which spends it and has the service tell
+the key holder `secret.approved` for this device and entry; stopped, refused or expired, nothing is sent), and only
+then handed to the key holder's `secret.put` on the bridge's input channel, which the key holder admits from a device
+of kind `computer` alone, once for that approval, and which never passes through the service;
 the value is on that session's standard input alone, never on a command line, and no line says it back. A send whose
 answer is lost or stopped is said unknown: `--list` says set or not set, never which value, so it says to put it again.
 A host's token (renewed by `init --host` at a computer), `--remove` and `--rotate` are refused with what each is at a
@@ -1194,7 +1198,11 @@ their audit rows hold for the page as for the socket. A value posted for the key
 handed to its `secret.put` or `input.put` only where the key holder's own table of methods by device kind gives the
 session's device that method (the service reaches the key holder under its own role, so the key holder's check by kind
 never runs for the page), and kept in no row, log line or audit row: the act's row names the secret, its value never;
-a refusal is answered in the API's error shape, and a failure's type name given to the service's fault line. A job's
+a refusal is answered in the API's error shape, and a failure's type name given to the service's fault line. A secret
+posted to `/secret` (its name, its value and a request ID; card L21j) is put only at the repeat that spends
+`secret.replace`'s approval of that entry, which a script asks first with no value (`/call/secret.replace`, the same
+request ID); posted before it is approved, again once it is spent, empty, or under a name no fleet secret has, nothing
+is put and the value is dropped, the approval's own answer said in its place. A job's
 events stream as server-sent events written by hand from the follower in the same process, admitted as `job.follow`
 is: a retry, numbered frames, a heartbeat every 15 seconds as a real event, and the job's end with its state, resumed
 from the browser's `Last-Event-ID`, or else the query's `after`. A stream is held under its device as the bridge's
@@ -1400,8 +1408,8 @@ refused as the operation refuses it, never said back. `/hosts` draws each host's
 the status read jobs' newest documents with their age, as the fleet's screens do, and no switch of a current host, which
 a client of a controller keeps none of; adding a host is `init`'s line at the computer. `/credentials` says each secret
 of the vault's list, a host's for each host read, set or not set by `Holder.held`, not known where the key holder is
-sealed or silent, never a value. A secret of the fleet's is replaced only behind a passkey: the page's own
-`secret.replace` (`service/credentials.py`, the page's alone, reason `secret`) asks the approval for the entry, never
+sealed or silent, never a value. A secret of the fleet's is replaced only behind a passkey: `secret.replace`
+(`service/credentials.py`, the page's and a computer's, reason `secret`) asks the approval for the entry, never
 the value, which the script sends only once it is approved, at the asker's repeat that spends it (the approval's page
 titles it `Replace the secret <entry>?`), and the page hands it to `secret.put` as the shell above does and says it kept
 in place; an empty value never asks; a host's API token has no road at the controller and says so. `/operations` lists
@@ -1612,8 +1620,9 @@ package that manages a repository, each repository's component and architecture,
 The key holder is `lib/claude_vm/control/keys/service.py`, one process behind the key holder's socket, framed as the API
 is (one JSON-RPC 2.0 request a line, at most 262,144 bytes), with an error table of its own that never says the input
 back. A verb is admitted by the peer's account, read when the connection is accepted: the service may unlock, put a
-secret, put an input, ask the state, lock, give the devices, revoke one, and open a grant for one job (its ID, its kind,
-its target and its unit) or end one; the bridge may unlock, put a secret and put an input; root may add and remove a
+secret, put an input, say a device's put approved (`secret.approved`), ask the state, lock, give the devices, revoke
+one, and open a grant for one job (its ID, its kind, its target and its unit) or end one; the bridge may unlock, put a
+secret and put an input; root may add and remove a
 slot, re-key, ask the state, unlock, put a secret, and make the keys the hand-over makes (`keys.make`, card L18c: the
 fleet key and the probe key, each made in the key holder where the store keeps none, never again, its public line
 alone answered and the fleet key loaded in the agent); and none of the service's or the bridge's verbs answers with a
@@ -1623,7 +1632,10 @@ fingerprint would add nothing), never answered: the device it states must be one
 (`devices.set`, at the service's start, and `device.revoke`, from a hook admission's revoke calls before the key file is
 rewritten, the rewrite made whether or not the hook raises), known and not revoked, or the connection is closed, and
 nothing is read before it; the device's kind narrows the three verbs (a computer all three, an agent an input alone, an
-editor none), and a revoke, or a device left out, closes its connections; a put or an unlock checks its peer again once
+editor none), and a revoke, or a device left out, closes its connections; a bridge's put (card L21j) is taken only once
+the service has said a passkey approved that entry for that device, once, within `APPROVED_LIFE` (two minutes), and is
+otherwise refused `secret.unapproved`, after its name and value are checked, so a value of the wrong kind spends
+nothing; a put or an unlock checks its peer again once
 it holds the store, and an unlock once more after its passphrase opens the identity and before the identity is held, so
 nothing lands after a revoke. What a person types on a device, the bridge relays to the key holder, never through the
 service; a value posted to the service's own page reaches it through the service's `secret.put` and `input.put`. Either

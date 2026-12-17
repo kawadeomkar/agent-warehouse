@@ -99,6 +99,7 @@ TABLE = {
         "grant.open",
         "input.put",
         "lock",
+        "secret.approved",
         "secret.put",
         "secret.remove",
         "status",
@@ -324,6 +325,49 @@ def test_the_table_of_verbs_by_peer_is_this_literal() -> None:
     assert set(service.PARAMS) == set().union(*service.METHODS.values(), service.GRANTED)
 
 
+TOKEN = "ghp_" + "Zq9" * 12
+
+
+@pytest.mark.anyio
+async def test_a_computer_s_put_is_taken_once_and_only_after_the_service_says_a_passkey_approved_its_entry(
+    tmp_path: Path,
+) -> None:
+    """Card L21j: a bridge's secret.put is taken only where the service said (secret.approved, the service's alone) that
+    a passkey approved that entry for the bridge's device, once, within APPROVED_LIFE; a value its entry refuses spends
+    nothing; no value is said, and none is in the key holder's files but sealed."""
+    now = [1_000_000.0]
+    folder = tmp_path / "keys"
+    holder = _unsealed(folder, clock=lambda: now[0])
+    holder.devices["desk"] = Device(Kind.COMPUTER, False)
+    desk = Peer(103, Role.BRIDGE, device="desk")
+    put = {"name": "github_token", "value": TOKEN}
+    approve = {"device": "laptop", "name": "github_token"}
+    said = [await _call(holder, BRIDGE, "secret.put", **put), await _call(holder, BRIDGE, "secret.approved", **approve)]
+    assert await _ok(holder, SERVICE, "secret.approved", **approve) == {}
+    said += [
+        await _call(holder, BRIDGE, "secret.put", name="tailscale_auth_key", value="tskey-auth-" + "k" * 20),
+        await _call(holder, desk, "secret.put", **put),
+        await _call(holder, BRIDGE, "secret.put", name="github_token", value="a\tb"),
+    ]
+    assert await _ok(holder, BRIDGE, "secret.put", **put) == {"version": 1}
+    said.append(await _call(holder, BRIDGE, "secret.put", **put))
+    await _ok(holder, SERVICE, "secret.approved", **approve)
+    now[0] += service.APPROVED_LIFE
+    said.append(await _call(holder, BRIDGE, "secret.put", **put))
+    said += [
+        await _call(holder, SERVICE, "secret.approved", device="not a device", name="github_token"),
+        await _call(holder, SERVICE, "secret.approved", device="laptop", name="no_such"),
+    ]
+    unapproved = "secret.unapproved"
+    assert [_code(reply) for reply in said] == [
+        *(unapproved, "method.not_admitted", unapproved, unapproved, "secret.value", unapproved, unapproved),
+        *("arguments", "secret.unknown"),
+    ]
+    assert holder.store is not None and holder.store.kept["github_token"].version == 1
+    assert holder.approved == {} and TOKEN not in json.dumps(said)
+    assert not any(TOKEN.encode() in path.read_bytes() for path in folder.rglob("*") if path.is_file())
+
+
 @pytest.mark.anyio
 async def test_a_secret_put_while_sealed_is_got_after_the_unlock(tmp_path: Path) -> None:
     folder = tmp_path / "keys"
@@ -331,6 +375,7 @@ async def test_a_secret_put_while_sealed_is_got_after_the_unlock(tmp_path: Path)
     holder = _holder(folder)
     sealed = {"made": True, "sealed": True, "secrets": {}, "slots": ["passphrase"], "refused": [], "grants": 0}
     assert await _ok(holder, SERVICE, "status") == sealed
+    assert await _ok(holder, SERVICE, "secret.approved", device="laptop", name="github_token") == {}
     assert await _ok(holder, BRIDGE, "secret.put", name="github_token", value=CODE) == {"version": 1}
     assert await _ok(holder, SERVICE, "secret.put", name="vm_password", value=CODE) == {"version": 1}
     _kept(holder, {"audit_token@lab": AUDIT, "probe_key": PROBE})
@@ -759,6 +804,7 @@ async def test_no_verb_of_the_service_or_the_bridge_returns_a_value(tmp_path: Pa
     calls = {
         "unlock": {"slot": "passphrase", "secret": PASSPHRASE},
         "secret.put": {"name": "github_token", "value": CODE},
+        "secret.approved": {"device": "laptop", "name": "github_token"},
         "secret.remove": {"name": "anthropic_api_key"},
         "input.put": {"job_id": "job-1", "name": "code", "value": CODE},
         "status": {},
@@ -1140,6 +1186,7 @@ async def test_the_store_keeps_a_key_of_its_own_never_the_vault_s_and_never_says
     said = [await _call(holder, ROOT, "slot.add", slot="passphrase", secret=PASSPHRASE)]
     held = holder.store
     assert held is not None and held.recipient != str(vault.to_public())
+    await _ok(holder, SERVICE, "secret.approved", device="laptop", name="github_token")
     said.append(await _call(holder, BRIDGE, "secret.put", name="github_token", value=CODE))
     _kept(holder, {"probe_key": PROBE})
     said.append(await _call(holder, BRIDGE, "input.put", job_id="job-1", name="code", value=CODE))
@@ -1231,6 +1278,7 @@ async def test_a_bridge_attaches_on_its_first_line_unanswered_and_nothing_is_rea
     holder = Holder({ME: Role.BRIDGE}, tmp_path / "keys")
     holder.store = store.Store.create(tmp_path / "keys", {})
     holder.devices = dict(DEVICES)
+    await _ok(holder, SERVICE, "secret.approved", device="laptop", name="probe_key")
     async with _listening(holder) as path:
         reader, writer = await asyncio.open_unix_connection(path)
         writer.write(_attach("laptop"))
@@ -1254,6 +1302,7 @@ async def test_an_unlock_that_finds_the_recipient_changed_says_so_and_counts_not
     document = json.loads((folder / store.FILE).read_text())
     (folder / store.FILE).write_text(json.dumps({**document, "recipient": str(swapper.to_public())}))
     holder = _holder(folder, fault=lambda method, error: faults.append((method, type(error))))
+    await _ok(holder, SERVICE, "secret.approved", device="laptop", name="github_token")
     assert await _ok(holder, BRIDGE, "secret.put", name="github_token", value=CODE) == {"version": 1}
     assert holder.store is not None
     opened = json.loads(sealed.age().decrypt(holder.store.kept["github_token"].age.encode(), [swapper]))
@@ -1375,6 +1424,7 @@ async def test_a_put_or_an_unlock_waiting_on_the_store_lands_nothing_after_its_p
     grant = await _opened(holder, "job-1", "test.put")
     job = _job(GROUP_A)
     await _ok(holder, job, "grant.redeem", grant=grant)
+    await _ok(holder, SERVICE, "secret.approved", device="laptop", name="github_token")
     peer, name = (job, "audit_token@lab") if ending == "grant.close" else (BRIDGE, "github_token")
     ends = {
         "device.revoke": {"device": "laptop"},

@@ -435,7 +435,7 @@ def parts(
         listing.operation(opened, folder),
         *lists.operations(keys.held, read.hosts),
         *settings.operations(opened, approving),
-        credentials.operation(approving),
+        credentials.operation(approving, keys.approved),
         *kinds,
         *approving.operations(made),
         *ceremonies.operations(),
