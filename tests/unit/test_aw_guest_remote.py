@@ -47,6 +47,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import types
 from collections.abc import Iterator
@@ -54,17 +55,18 @@ from pathlib import Path
 
 import pytest
 from aw_kit import environment, searched_for
-from aw_machine import Machine, filed, left, machine, ssh_stand_in, target, unbounded
+from aw_machine import Machine, filed, known_hosts, left, machine, ssh_stand_in, target, unbounded
 from harness import REPO, _executable, _text
 from test_status_vms import CASES, EDITORS
 
 from claude_vm import text
+from claude_vm.cli import status_inputs
 from claude_vm.fleet import paths
 from claude_vm.guest import bundle, remote, states
 from claude_vm.runs import job as jobs
 from claude_vm.secret import MARK, Secret, struck_end
 from claude_vm.ssh import runner
-from claude_vm.status import found, reach
+from claude_vm.status import engine, found, reach
 
 # The bootstrap's first line, as a machine prints it.
 STARTED = bundle.STARTED
@@ -753,8 +755,94 @@ def test_a_wrong_password_costs_one_failure_ends_the_call_at_once_and_is_sent_to
 )
 def test_sudo_s_asking_again_is_its_own_line_alone(line, again) -> None:
     # The lines sudo 1.9.15 and sudo-rs 0.2.13 said on Ubuntu 24.04 and 26.04 (card J22's probe): only a line that asks
-    # again ends sudo, never its lecture before the first read or a refusal that ends it by itself.
-    assert bool(remote.ASKED_AGAIN.fullmatch(line)) is again
+    # again ends sudo, never its lecture before the first read or a refusal that ends it by itself. Each as the session
+    # reads sudo's standard error (review 559's L2), with its newline.
+
+    async def said():
+        yield f"{line}\n"
+
+    assert asyncio.run(remote._asked_again(said())) is again
+
+
+def test_a_sudo_the_kill_did_not_end_is_said_to_have_counted_a_second_failure(
+    tmp_path, engine_guard, job, monkeypatch
+) -> None:
+    # Review 559's L1: where the kill does not say it ended sudo (its connection failed or was slow, or sudo kept the
+    # account from signalling it), sudo reads its input's end, a second failure, which the outcome says, sudo's words
+    # after its asking again kept; through the helper and through run_as_root alike.
+    alpha = _reached(tmp_path, engine_guard, sudo_password=RIGHT)
+    monkeypatch.setattr(remote, "KILL", "exit 1")
+    password = remote.Password(lambda: Secret(WRONG))
+    answer = _helper(job, alpha, asked={}, as_root=True, password=password)
+    assert isinstance(answer, remote.NotRun) and answer.sudo and password.refused, answer
+    ended = "sudo: no password was provided sudo: 1 incorrect password attempt"
+    told = f"{ended} - {remote.NOT_ENDED} - {remote.NOT_TAKEN}"
+    assert answer.said == f"Sorry, try again. {told}" and alpha.failures() == ["wrong", "ended"], answer
+    password = remote.Password(lambda: Secret(WRONG))
+    limits = runner.Limits(seconds=60)
+    environ = dict(os.environ)
+    given = {"password": password, "become_exe": "sudo"}
+    ran = asyncio.run(remote.run_as_root(job, target(alpha), ("true",), None, limits, environ, **given))
+    assert ran == remote.NotRun(f"Sorry, try again. {told}", sudo=True), ran
+    assert alpha.failures() == ["wrong", "ended", "wrong", "ended"]
+
+
+def _status_how(tmp_path: Path, made: Machine) -> dict:
+    """How aw status reaches made, as cli/status_inputs.py's reach has it for a VM: its Python and sudo by their paths,
+    which the stand-in ssh runs as made's own, made's key checked strictly under its identity."""
+    held = f"-o UserKnownHostsFile={known_hosts(made)} -o HostKeyAlias={made.identity}"
+    return {
+        "user": made.account,
+        "port": "",
+        "key": "",
+        "host": made.address,
+        "python": status_inputs.PYTHON,
+        "become": True,
+        "become_exe": status_inputs.BECOME_EXE,
+        "ssh_executable": "ssh",
+        "ssh_args": f"{status_inputs.OWN_SSH} {held}",
+        "control_dir": str(tmp_path / "cp"),
+    }
+
+
+def test_status_sends_the_password_alone_and_a_wrong_one_costs_one_failure_said_on_the_row(
+    tmp_path, engine_guard, monkeypatch
+) -> None:
+    # Card J22a: aw status sent the password and the probe's script on one input, so sudo read the script's first lines
+    # as attempts 2 and 3, three failures a status. Now the password's line alone, the script once Python says it runs,
+    # and sudo ended at its asking again: one failure, the user's reads made, root's said refused on the row, the
+    # password marked for the run (not_taken), which the run's engine then sends that VM no more.
+    alpha = _reached(tmp_path, engine_guard, sudo_password=RIGHT)
+    how, asked = _status_how(tmp_path, alpha), _asked(alpha)
+
+    def row(read: dict) -> dict:
+        return found.ssh_found(read, _settings(alpha), "alpha", "", ["sign-ins"], False)
+
+    read = reach.read(how, asked, lambda _: None, lambda: WRONG)
+    said = f"sudo refused: Sorry, try again. - {remote.NOT_TAKEN}"
+    assert read["root"] == {"failed": True, "msg": said} and row(read)["unread"]["tailscale"] == said, read
+    assert row(read)["claude"]["login_stored"] is True and alpha.failures() == ["wrong"] and read["not_taken"], read
+    lines = [unbounded(call["argv"][-1]) for call in alpha.calls()]
+    assert len(lines) == 4 and " -S " in lines[1] and lines[2].startswith("/bin/sh -c 'kill -s KILL "), lines
+    # A kill that did not end it: sudo read its input's end, a second failure, said so.
+    monkeypatch.setattr(remote, "KILL", "exit 1")
+    read = reach.read(how, asked, lambda _: None, lambda: WRONG)
+    assert read["root"]["msg"].endswith(f"{remote.NOT_ENDED} - {remote.NOT_TAKEN}"), read
+    assert alpha.failures() == ["wrong", "wrong", "ended"]
+    # The right one: root's reads made, sudo -S given one line.
+    read = reach.read(how, asked, lambda _: None, lambda: RIGHT)
+    assert not read["root"].get("failed") and row(read)["tailscale"] is not None and "not_taken" not in read, read
+    assert alpha.sudo_calls()[-1] == {"n": False, "S": True, "read": 1, "outcome": "ran"} and len(alpha.failures()) == 3
+    # The run's engine, given such a read: the password is "" for that VM from then on, and the vault's for another.
+    refused = {"user": {}, "root": {"failed": True, "msg": said}, "not_taken": True}
+    monkeypatch.setattr(reach, "read", lambda how, asked, early, password: refused)
+    run = engine.Run.__new__(engine.Run)
+    run.opts, run.sections, run.known, run.kept, run.lock = None, ["sign-ins"], {}, {}, threading.Lock()
+    run.screen = type("Screen", (), {"land": lambda self, *_, **__: None})()
+    run.password_lock, run.passwords, run.config = threading.Lock(), {}, {"password": lambda _name: WRONG}
+    vm = {"asked": {"user": "dev", "limit": 25}, "claude": {}, "github": {}, "tailscale": {}, "vpn": "none"}
+    run.probe("alpha", {"host": "x"}, {**vm, "projects_dir": ""}, False, "alpha/9010")
+    assert (run.password("alpha"), run.password("beta")) == ("", WRONG)
 
 
 def test_the_shell_s_line_names_sudo_s_process_by_its_number_alone() -> None:
@@ -1458,19 +1546,22 @@ auth required pam_permit.so
 PAM
 sed -i '1i account required pam_faillock.so' /etc/pam.d/common-account
 """
+# The container's own end, where a worker killed before the fixture's own (review 559's L5) never removes it.
+FAILLOCK_SECONDS = 600
 
 
 @pytest.fixture
 def faillocked(tmp_path, engine_guard) -> Iterator[tuple[runner.Target, Path, str]]:
-    """A container of FAILLOCK_IMAGE, set up by FAILLOCK_SETUP, with no network, removed after the test; and a Target
-    whose ssh, first on this test's PATH, runs the command it is given in it as FAILLOCK_ACCOUNT; docker; its name."""
+    """A container of FAILLOCK_IMAGE, set up by FAILLOCK_SETUP, with no network, removed after the test, and by itself
+    after FAILLOCK_SECONDS where nothing removed it; and a Target whose ssh, first on this test's PATH, runs the command
+    it is given in it as FAILLOCK_ACCOUNT; docker; its name."""
     docker = shutil.which("docker")
     inspected = [docker or "docker", "image", "inspect", FAILLOCK_IMAGE]
     if not docker or subprocess.run(inspected, capture_output=True, timeout=60).returncode != 0:
         pytest.skip(f"no docker with {FAILLOCK_IMAGE} pulled here (a Linux lane has it)")
     name = f"aw-j22-faillock-{os.getpid()}-{time.monotonic_ns()}"
     started = [docker, "run", "-d", "--rm", "--network", "none", "--name", name, "--entrypoint", "sleep"]
-    subprocess.run([*started, FAILLOCK_IMAGE, "infinity"], check=True, capture_output=True, timeout=120)
+    subprocess.run([*started, FAILLOCK_IMAGE, str(FAILLOCK_SECONDS)], check=True, capture_output=True, timeout=120)
     try:
         subprocess.run([docker, "exec", "-i", name, "sh"], input=FAILLOCK_SETUP.encode(), check=True, timeout=120)
         folder = tmp_path / "ssh"
@@ -1485,10 +1576,29 @@ def faillocked(tmp_path, engine_guard) -> Iterator[tuple[runner.Target, Path, st
         subprocess.run([docker, "rm", "-f", name], capture_output=True, timeout=120)
 
 
-def test_a_real_sudo_under_deny_3_is_not_locked_by_two_wrong_runs_and_is_by_three(faillocked, job) -> None:
+def test_a_real_sudo_under_deny_3_is_not_locked_by_two_wrong_runs_and_is_by_three(faillocked, job, tmp_path) -> None:
     # Card J22: each run whose password sudo refuses costs pam_faillock one failure, not the two that sudo's asking
-    # again would cost, so deny=3 locks the account at a third wrong run, as it says, and never at a second.
+    # again would cost, so deny=3 locks the account at a third wrong run, as it says, and never at a second. And J22a:
+    # each aw status whose password sudo refuses costs one, not the three its script's lines read as attempts cost.
     at, docker, name = faillocked
+    how = {
+        "user": FAILLOCK_ACCOUNT,
+        "port": "",
+        "key": "",
+        "host": at.address,
+        "python": status_inputs.PYTHON,
+        "become": True,
+        "become_exe": status_inputs.BECOME_EXE,
+        "ssh_executable": "ssh",
+        "ssh_args": "",
+        "control_dir": str(tmp_path / "status-cp"),
+    }
+
+    def status(given: str) -> dict:
+        began = time.monotonic()
+        read = reach.read(how, {"user": FAILLOCK_ACCOUNT}, lambda _: None, lambda: given)
+        assert time.monotonic() - began < 30, read
+        return read
 
     def tally() -> int:
         said = subprocess.run(
@@ -1516,8 +1626,18 @@ def test_a_real_sudo_under_deny_3_is_not_locked_by_two_wrong_runs_and_is_by_thre
         refused()
     right = run(RIGHT)
     assert counted == [1, 2] and isinstance(right, runner.Done) and right.status == 0, (counted, right)
+    # Two wrong aw status runs after it: one each, the user's reads made, and the right one then reads as root.
+    for _ in range(2):
+        read = status(WRONG)
+        assert read["root"]["failed"] and read["root"]["msg"].startswith("sudo refused: "), read
+        assert read["root"]["msg"].endswith(f"Sorry, try again. - {remote.NOT_TAKEN}"), read
+        assert not read["user"].get("failed"), read
+        counted.append(tally())
+    read = status(RIGHT)
+    assert counted == [1, 2, 1, 2] and read["root"] == {} and not read["user"].get("failed"), (counted, read)
+    counted.clear()
     # The right password's success cleared the tally; three wrong runs, and the right one is refused at the lock.
     for _ in range(3):
         refused()
     locked = run(RIGHT)
-    assert counted == [1, 2, 1, 2, 3] and isinstance(locked, remote.NotRun) and locked.sudo, (counted, locked)
+    assert counted == [1, 2, 3] and isinstance(locked, remote.NotRun) and locked.sudo, (counted, locked)

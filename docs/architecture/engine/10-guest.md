@@ -158,8 +158,14 @@ sudo 1.9 says `Sorry, try again.` on its standard error after a wrong password a
 sudo 1.9.15 and pam 1.5.3, where an SSH login does not clear the count, so a second wrong run would lock an account at
 `deny=3`. So where that line comes before the bootstrap's, the process the shell named is ended by SIGKILL, which it
 cannot catch, from a connection of the account's own (`_end_sudo`, `END_SECONDS` at most), while its second read waits
-on the input the session still holds; then the session ends. A machine whose sudoers changes `badpass_message` or sets
-`insults` says another line, and its wrong password costs two, the session ending by the call's time as before. And
+on the input the session still holds; then the session ends. Where the kill does not say it ended sudo (its own exit
+0) - its connection failed or took past `END_SECONDS`, or a sudo kept the account from signalling it - sudo reads its
+input's end once the session closes it, a second failure, and the outcome says so (`NOT_ENDED`), sudo's words after its
+asking again kept (`not_taken`). A machine whose sudoers changes `badpass_message` or sets `insults` says another
+line, and its wrong password costs two, the session ending by the call's time as before. `aw status` sends a VM its
+password the same way (`lib/claude_vm/status/reach.py`, card J22a): its line alone, the probe's script only once
+Python says it runs (`held_bootstrap`), sudo ended at its asking again by the same words (`ending`) from a connection
+of status's own, `not_taken`'s words on the VM's row, and the password sent to that VM no more in the run. And
 where it was sent and the bootstrap's line never came, however the session ended (by itself, at sudo's asking again,
 by the call's time, cut or not reached), the machine's `Password` is marked refused, and the run sends it to that machine
 no more: that call's outcome says so, once, and every later one takes `sudo -n`'s refusal as it is, since a password sent
@@ -204,7 +210,9 @@ canary of a verb's words, its ask, its input and the password in no word of `ssh
 `sudo`'s rule call by call, a wrong password sent once however its session ended and however many calls were under way
 side by side, one failure counted and the call ended at once where sudo asks again (the stand-in `sudo` keeps each
 failure in its machine's `failed.log`, as pam_faillock counts them), and on a real Ubuntu 24.04 container with
-pam_faillock at `deny=3` two wrong runs leaving the account unlocked and a third locking it, a password a stand-in `sudo` says back in each form above, a quote, a control character and a space at its
+pam_faillock at `deny=3` two wrong runs, and two wrong `aw status` reads, leaving the account unlocked and a third run
+locking it, a kill that does not end sudo said so, status's wrong password one failure on its stand-in machine, a
+password a stand-in `sudo` says back in each form above, a quote, a control character and a space at its
 end among them, and cut by the bound five bytes in, in no field of an outcome, of the states' record or of the job's
 folder, a `.bashrc` that prints, the states equal to `found.py`'s records of status's probe on the same machine, and a
 layer-2 step that asks whether Claude is signed in, in a Python of its own, with no Ansible loaded.
