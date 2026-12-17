@@ -53,7 +53,17 @@ TABLE = {
     ("bridge", "agent"): sorted([*READS, "signin.start"]),
     ("bridge", "editor"): ["hello"],
     ("service", None): sorted(
-        [*FOLLOWS, *CONTROLS, "approval.approve", "approval.get", "device.revoke", "signin.complete", "signin.start"]
+        [
+            *FOLLOWS,
+            *CONTROLS,
+            "approval.approve",
+            "approval.get",
+            "device.revoke",
+            "setup.answer",
+            "setup.tasks",
+            "signin.complete",
+            "signin.start",
+        ]
     ),
 }
 BARRED = {

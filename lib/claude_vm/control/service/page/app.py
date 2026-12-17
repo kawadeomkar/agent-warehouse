@@ -18,7 +18,7 @@ from claude_vm.control.names import Role
 from claude_vm.control.service import api
 from claude_vm.control.service.audit import ADMITTED
 from claude_vm.control.service.jobs import FOLLOW, UNKNOWN
-from claude_vm.control.service.page import ceremony, control, guard, screens, session, stream
+from claude_vm.control.service.page import ceremony, control, guard, screens, session, stream, tasks
 
 if TYPE_CHECKING:
     import jinja2
@@ -217,6 +217,7 @@ def application(page: Page) -> guard.App:
         routes.extend(ceremony.routes(page, page.passkeys, caller_of, posted))
     routes.extend(screens.routes(page, caller_of, time.time))
     routes.extend(control.routes(page, caller_of, time.time))
+    routes.extend(tasks.routes(page, caller_of, posted))
     app = Starlette(routes=routes, max_body_size=BODY_MOST)
     app.state.templates = Jinja2Templates(env=environment())
     inner = app if page.passkeys is None else ceremony.Gated(app, page.passkeys)

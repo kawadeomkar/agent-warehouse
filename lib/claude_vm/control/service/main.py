@@ -344,6 +344,7 @@ def parts(
         saves,
         schedule,
         settings,
+        setup,
         signins,
     )
     from claude_vm.control.service.page import app as page_app
@@ -401,6 +402,13 @@ def parts(
     ungranted = sorted(set(made.plans) - set(granting()))
     if ungranted:
         raise Refused(f"No grant is given for {', '.join(ungranted)}, which an operation starts.")
+    shown = status_read.shown(opened, status_read.Documents(folder))
+
+    async def counted() -> int | None:
+        answer = await shown.handler({}, api.Caller(frozenset(), role=names.Role.SERVICE))
+        return setup.machines(answer)
+
+    tasks = setup.Setup(opened, trail.act, keys.held, counted)
     writer = keyfiles.Keyfiles(opened, send or keyfiles.written, read.address, functools.partial(_left, trail))
     acting = controller.Controller(opened, approving, trail.job, writer, keys.push, name, fault=_fault("key holder"))
     page_calls = controls.Controls(opened, approving, trail.act, writer, read.address)
@@ -409,7 +417,7 @@ def parts(
         made.canceller(cancel),
         scheduler.operation(),
         record.operation(),
-        status_read.shown(opened, status_read.Documents(folder)),
+        shown,
         listing.operation(opened, folder),
         *settings.operations(opened, approving),
         *kinds,
@@ -418,6 +426,7 @@ def parts(
         *acting.operations(),
         *page_calls.operations(),
         *waiting.operations(),
+        *tasks.operations(),
     )
     served = api.Api(release, operations, _fault("operation"), trail.refused)
     admitted = admission.Admission(served, opened, roles, writer, revoked=keys.revoked)

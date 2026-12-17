@@ -52,6 +52,7 @@ from claude_vm.control.service import (
     saves,
     schedule,
     settings,
+    setup,
     signins,
     store,
 )
@@ -107,6 +108,8 @@ OPERATIONS = sorted(
         controls.REMOVE,
         saves.LIST,
         saves.COLLECTED,
+        setup.TASKS,
+        setup.ANSWER,
         *names.JOB_KINDS,
     }
 )

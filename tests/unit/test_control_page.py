@@ -667,7 +667,16 @@ def scanned(text: str) -> list[str]:
 
 def test_no_template_marks_a_value_safe_or_puts_one_in_a_script_style_or_url_position() -> None:
     templates = sorted(page_app.TEMPLATES.rglob("*"))
-    shown = ["base.html", "control.html", "enrol.html", "fleet.html", "machine.html", "signin.html", "unlock.html"]
+    shown = [
+        "base.html",
+        "control.html",
+        "enrol.html",
+        "fleet.html",
+        "machine.html",
+        "setup.html",
+        "signin.html",
+        "unlock.html",
+    ]
     assert [path.name for path in templates] == shown
     assert {path.name: scanned(path.read_text()) for path in templates} == dict.fromkeys(shown, [])
     bad = {

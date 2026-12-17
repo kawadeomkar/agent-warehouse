@@ -328,7 +328,8 @@ async def test_one_function_makes_and_joins_the_service_s_parts_on_one_store_and
             most = await made.jobs.cap.most() if made.jobs.cap is not None else None
             await trail.aclose()
     kinds = ["approval.approve", "approval.get", "approval.read", "health", "hello", "job.cancel", "job.follow"]
-    kinds += ["scheduler.kick", "device.revoke", "enrol.link", "save.collected", "save.list"]
+    kinds += ["scheduler.kick", "device.revoke", "enrol.link", "save.collected", "save.list", "setup.answer"]
+    kinds += ["setup.tasks"]
     kinds += [controller.UPDATE, controller.REBOOT, controller.ADD, controller.ENROL]
     kinds += [controls.DEVICES, controls.TRAIL, controls.RUNNING, controls.MACHINES, controls.REMOVE]
     kinds += [*names.JOB_KINDS, status_read.SHOWN, "logs", "settings", "settings.set"]
