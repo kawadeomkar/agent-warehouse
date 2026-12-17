@@ -137,9 +137,9 @@ def _read(session: transport.Session, job: str, out: IO[str] | None) -> tuple[li
     """job's events read page by page from its first, each said as its line (printed on out where given): the lines,
     and the last answer, None where one is not of LOGS's form."""
     lines: list[str] = []
-    at, skip, last = 0, False, None
+    at, last = 0, None
     for _ in range(PAGES_MOST):
-        answer = session.call(LOGS, {"job": job, "at": at, "skip": skip})
+        answer = session.call(LOGS, {"job": job, "at": at})
         page = answer.get("events") if isinstance(answer, dict) else None
         after = answer.get("at") if isinstance(answer, dict) else None
         if not isinstance(page, list) or not isinstance(after, int) or isinstance(after, bool) or after < at:
@@ -151,8 +151,7 @@ def _read(session: transport.Session, job: str, out: IO[str] | None) -> tuple[li
                 lines.append(line)
                 if out is not None:
                     print(line, file=out, flush=True)
-        skip = answer.get("skip") is True
-        if after == at and not skip:
+        if after == at:
             break
         at = after
     return lines, last

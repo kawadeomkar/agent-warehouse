@@ -67,7 +67,7 @@ async def test_the_controller_lists_the_jobs_its_caller_may_follow_and_pages_a_j
         own = (await ask(AGENT))["result"]
         first = (await ask(LAPTOP, job=OLDER))["result"]
         inside = (await ask(LAPTOP, job=OLDER, at=first["at"]))["result"]
-        passed = (await ask(LAPTOP, job=OLDER, at=inside["at"], skip=True))["result"]
+        passed = (await ask(LAPTOP, job=OLDER, at=inside["at"]))["result"]
         refused = [await ask(AGENT, job=OLDER), await ask(LAPTOP, job=OLDER, follow=True)]
     assert [each["id"] for each in everyone["jobs"]] == [NEWER, THEIRS, OLDER]
     assert everyone["jobs"][2] | {"command": None} == {
@@ -78,9 +78,9 @@ async def test_the_controller_lists_the_jobs_its_caller_may_follow_and_pages_a_j
     assert [each["id"] for each in own["jobs"]] == [THEIRS]
     event = json.loads(said)
     del event["seq"]
-    assert (first["events"], first["at"], first["skip"]) == ([{"seq": 1, "event": event}], len(said), False)
-    assert (inside["events"], inside["skip"]) == ([], True)
-    assert [each["seq"] for each in passed["events"]] == [2] and passed["skip"] is False
+    assert (first["events"], first["at"]) == ([{"seq": 1, "event": event}], len(said))
+    assert (inside["events"], inside["at"]) == ([], len(said) + listing.PAGE_MOST)
+    assert [each["seq"] for each in passed["events"]] == [2]
     assert [reply["error"]["data"]["code"] for reply in refused] == ["job.unknown", listing.HERE]
 
 
