@@ -31,6 +31,7 @@ from types import FrameType
 import pytest
 
 import claude_vm
+from claude_vm.control import names
 from claude_vm.control.names import Role
 from claude_vm.control.service import api, jobs, store
 from claude_vm.runs import job as runs
@@ -213,6 +214,7 @@ async def _service(
         await opened.write(_put)
         made = jobs.Jobs(opened, unit, audit, folder, STEP, fault=fault)
         operations = (made.operation("deploy", "deploy", DEPLOY), made.operation("rebuild", None, REBUILD))
+        operations += (made.operation(names.READ_STATUS, None, jobs.Plan(lambda arguments: {}, lambda given: [])),)
         try:
             served = api.Api("3.1.0", (*operations, made.follower(), made.canceller(unit.cancel)))
             yield Service(opened, made, served, unit, folder, faults)
@@ -854,3 +856,26 @@ async def test_a_cancel_sets_an_open_job_cancelling_with_its_audit_row_and_asks_
         await service.until(job, "cancelled")
         assert _code(await service.ask(jobs.CANCEL, id=job)) == jobs.OVER
         assert service.unit.cancelled == [(job, "laptop1")]
+
+
+@pytest.mark.anyio
+async def test_the_twenty_first_open_deploy_is_refused_full_binding_nothing_and_admitted_once_one_ends(
+    tmp_path: Path,
+) -> None:
+    """X17 (card L21f): a deploy job takes about 115 MiB of a 4 GiB control VM, so twenty open at once are its most. The
+    twenty-first is refused controller.full, audited alone with no row, lock or request_id bound, and the same request
+    is admitted once one of the twenty has ended; a status job, about 0.1 GiB, is not counted and starts beside them."""
+    reader = dataclasses.replace(LAPTOP, methods=LAPTOP.methods | {names.READ_STATUS})
+    async with _service(tmp_path) as service:
+        twenty = [await service.started(request_id=f"d{n}", names=[f"vm{n}"]) for n in range(jobs.DEPLOYS_MOST)]
+        refused = await service.ask("deploy", request_id="d21", names=["vm21"])
+        bound = await service.rows("SELECT count(*) FROM jobs WHERE request_id = 'd21'")
+        status = await service.started(names.READ_STATUS, reader, request_id="s1")
+        service.unit.end(twenty[0], "failed")
+        await service.until(twenty[0], "failed")
+        admitted = await service.started(request_id="d21", names=["vm21"])
+        acts = await service.rows("SELECT job, outcome FROM audit WHERE operation = 'deploy' ORDER BY seq")
+    error = refused["error"]
+    assert isinstance(error, dict) and (_code(refused), error["message"]) == (api.FULL, api.ERRORS[api.FULL].message)
+    assert bound == [(0,)] and service.unit.started == [*twenty, status, admitted]
+    assert acts[jobs.DEPLOYS_MOST :] == [(None, api.FULL), (twenty[0], "failed"), (admitted, "admitted")]

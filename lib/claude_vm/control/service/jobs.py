@@ -47,6 +47,7 @@ THEN: Final = "then"
 EVENTS: Final = "events.jsonl"
 INPUTS: Final = "inputs.json"
 AGENT: Final = "agent"
+DEPLOYS_MOST: Final = 20  # §16.11
 FOLDER_MODE: Final = 0o770
 INPUTS_MODE: Final = 0o640
 STEP: Final = 0.25
@@ -342,7 +343,8 @@ class Jobs:
     ) -> api.Refused | None:
         """job admitted as method of given, the request of caller, by approval, in the transaction connection is in,
         held to capped where its device is an agent's: None where its row, its lock rows and its audit row are written,
-        else the refusal, its audit row written: api.BUSY, before any row of the job, while the starter is busy."""
+        else the refusal, its audit row written: api.BUSY, before any row of the job, while the starter is busy;
+        api.FULL for a deploy while DEPLOYS_MOST deploy jobs are open."""
         locks = dict(self.plans[method].locks(given))
         said = json.dumps(given, sort_keys=True, separators=(",", ":"))
         now = self.clock()
@@ -596,6 +598,11 @@ def _state(job: str, connection: sqlite3.Connection) -> tuple[str] | None:
     return connection.execute("SELECT state FROM jobs WHERE id = ?", (job,)).fetchone()
 
 
+def _deploying(connection: sqlite3.Connection) -> int:
+    query = f"SELECT count(*) FROM jobs WHERE kind = ? AND {_IN_OPEN}"
+    return int(connection.execute(query, (names.DEPLOY, *OPEN)).fetchone()[0])
+
+
 def _open(connection: sqlite3.Connection) -> list[tuple[str, str]]:
     return connection.execute(f"SELECT id, state FROM jobs WHERE {_IN_OPEN} ORDER BY id", OPEN).fetchall()
 
@@ -732,6 +739,8 @@ def _admit(
     creates = _creates(capped, device, connection)
     if creates is None:
         return refused(CAP)
+    if method == names.DEPLOY and _deploying(connection) >= DEPLOYS_MOST:
+        return refused(api.FULL)
     held = _holders(locks, connection)
     if held:
         return refused("lock.held", holder=held[0][0], resource=held[0][1], kind=held[0][2])
