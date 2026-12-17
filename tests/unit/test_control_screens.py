@@ -69,6 +69,10 @@ HREFS = {
     "/vm/nuc/web",
     screens.REMOTE_CONTROL,
     "/unlock",
+    "/delete?names=alpha&host=pve",
+    "/delete?names=beta&host=pve",
+    "/delete?names=app&host=pve",
+    "/delete?names=web&host=nuc",
 }
 
 

@@ -616,6 +616,7 @@ def test_the_one_environment_escapes_every_value_and_refuses_an_undefined_one(tm
     assert "<script>alert" not in rendered and "&lt;script&gt;alert(1)&lt;/script&gt;" in rendered
     assert page_app.environment(tmp_path).get_template("plain.txt").render(said="<b>") == "&lt;b&gt;"
     assert env.from_string("{{ machine_path('pve', 'dev-2.lab') }}").render() == "/vm/pve/dev-2.lab"
+    assert env.from_string("{{ delete_path('dev-2.lab', 'pve') }}").render() == "/delete?names=dev-2.lab&amp;host=pve"
     for host, name in (("pve", "a/../b"), ("pve", "javascript:go()"), ("PVE", "alpha"), ("pve", None)):
         with pytest.raises(ValueError):
             env.from_string("{{ machine_path(host, name) }}").render(host=host, name=name)
@@ -625,7 +626,7 @@ def test_the_one_environment_escapes_every_value_and_refuses_an_undefined_one(tm
 
 EXPRESSION = re.compile(r"\{\{|\{%")
 UNSAFE = re.compile(r"\|\s*safe\b|\bautoescape\s+false\b|\bMarkup\b")
-PATHED = re.compile(r"\{\{ *machine_path\([\w., ]*\) *\}\}")
+PATHED = re.compile(r"\{\{ *(?:machine_path|delete_path)\([\w., ]*\) *\}\}")
 URL_ATTRIBUTES = frozenset(
     {"href", "src", "action", "formaction", "srcset", "poster", "data", "cite", "background", "manifest", "ping"}
 )
@@ -668,8 +669,10 @@ def scanned(text: str) -> list[str]:
 def test_no_template_marks_a_value_safe_or_puts_one_in_a_script_style_or_url_position() -> None:
     templates = sorted(page_app.TEMPLATES.rglob("*"))
     shown = [
+        "approve.html",
         "base.html",
         "control.html",
+        "delete.html",
         "enrol.html",
         "fleet.html",
         "machine.html",
@@ -697,5 +700,8 @@ def test_no_template_marks_a_value_safe_or_puts_one_in_a_script_style_or_url_pos
         '<a href="{{ machine_path(m.host, m.name) }}?go={{ said }}">a</a>': ["<a href>"],
         '<a href="{{ machine_path(m.host, m.name)|lower }}">a</a>': ["<a href>"],
         '<a href="{{ other_path(said) }}">a</a>': ["<a href>"],
+        '<a href="{{ delete_path(machine.name, machine.host) }}">a</a>': [],
+        '<a href="{{ delete_path(machine.name, machine.host) }},{{ said }}">a</a>': ["<a href>"],
+        '<a href="/delete?names={{ said }}">a</a>': ["<a href>"],
     }
     assert {text: scanned(text) for text in bad} == bad

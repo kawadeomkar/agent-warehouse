@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block shape %}main{% endblock %}
+{% block main %}
+<p class="small"><a href="/">Fleet</a></p>
+<header class="ph"><h1>{{ title }}</h1></header>
+<div class="card">
+  {% for problem in delete.problems %}<p class="warnline bad">{{ problem }}</p>{% endfor %}
+  {% if delete.going and not delete.problems %}
+  <form method="post" action="/delete" id="asked">
+    <label class="field"><span>Type the names to delete</span><input type="text" name="confirm" id="typed" data-names="{{ delete.names|join(',') }}" placeholder="{{ delete.names|join(',') }}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" required><small id="differs">Compared exactly. Several names: separate them with commas.</small></label>
+    <input type="hidden" name="names" value="{{ delete.names|join(',') }}">
+    <input type="hidden" name="host" value="{{ delete.host }}">
+    <input type="hidden" name="request_id" value="{{ delete.request }}">
+    {% if delete.said %}<p class="warnline bad" role="alert">{{ delete.said }}</p>{% endif %}
+    {% for one in delete.going %}
+    <details class="sect" open>
+      <summary><b>{{ one.name }}</b> <span class="muted">{{ one.host }} · VM {{ one.vmid }}</span></summary>
+      <dl class="kv">
+        <dt>Saved first</dt><dd>Its Claude Code sessions and their auto memory, sealed on the controller for your computer to collect (destroy_save_sessions)</dd>
+        <dt>Released</dt><dd>Claude, GitHub and Tailscale (destroy_release)</dd>
+        <dt>State</dt><dd>{{ one.state }}{% if one.state == "Stopped" %}: started for the save, then deleted{% endif %}</dd>
+      </dl>
+    </details>
+    {% endfor %}
+    <p class="note">The VM IDs travel with the names: if a name has come to mean another VM, the delete is refused. A save that fails keeps its VM.</p>
+    <div class="row stretch"><button class="btn danger" type="submit" id="go" disabled>Continue to your passkey</button></div>
+  </form>
+  {% endif %}
+  {% if delete.command %}<div class="cline"><code>{{ delete.command }}</code><button class="copy" type="button" data-copy="{{ delete.command }}">Copy</button></div>{% endif %}
+</div>
+{% endblock %}
