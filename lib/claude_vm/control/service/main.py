@@ -177,8 +177,8 @@ class Fleet(Protocol):
     """The controller's fleet as the service reads it (§16.11): its hosts' names, None where unread; each host's
     settings for a status read, worked out at the ask; the machines a request names; the opt-in and machines the
     approvals list and the agents' cap read at each ask, and agents_vm_cap; the identities the App's opt-in mints for,
-    None where unread; whether a host takes the seed route; the addresses an editor device opens; and changed, which
-    suspends until the fleet may have changed since it was last called (at first: its making), raising nothing."""
+    None where unread; whether a host takes the seed route; a machine's address, None where unknown, with no wait; and
+    changed, which suspends until the fleet may have changed since it was last called (at first: its making)."""
 
     async def hosts(self) -> Sequence[str] | None: ...
 
@@ -194,7 +194,7 @@ class Fleet(Protocol):
 
     def seeded(self, host: str) -> bool: ...
 
-    def editors(self, device: str) -> Sequence[str]: ...
+    def address(self, machine: str) -> str | None: ...
 
     async def changed(self) -> None: ...
 
@@ -202,8 +202,8 @@ class Fleet(Protocol):
 class Unopened:
     """No fleet on the controller: no host and no machine known, nothing minted, so no row is put; a status read asked
     is refused (UNOPENED); the approvals list reads the fleet unread, so each request it lists waits for a person, and
-    the agents' cap, at the setting's default, counts each VM an agent's deploy names as one it makes; an editor opens
-    no machine; and the fleet never changes."""
+    the agents' cap, at the setting's default, counts each VM an agent's deploy names as one it makes; no machine's
+    address is known, so an editor device opens none; and the fleet never changes."""
 
     async def hosts(self) -> Sequence[str] | None:
         return None
@@ -231,8 +231,8 @@ class Unopened:
     def seeded(self, host: str) -> bool:
         return False
 
-    def editors(self, device: str) -> Sequence[str]:
-        return ()
+    def address(self, machine: str) -> str | None:
+        return None
 
     async def changed(self) -> None:
         import asyncio
@@ -334,6 +334,7 @@ def parts(
         approvals,
         attention,
         controller,
+        controls,
         health,
         holder,
         jobs,
@@ -400,8 +401,9 @@ def parts(
     ungranted = sorted(set(made.plans) - set(granting()))
     if ungranted:
         raise Refused(f"No grant is given for {', '.join(ungranted)}, which an operation starts.")
-    writer = keyfiles.Keyfiles(opened, send or keyfiles.written, read.editors, functools.partial(_left, trail))
+    writer = keyfiles.Keyfiles(opened, send or keyfiles.written, read.address, functools.partial(_left, trail))
     acting = controller.Controller(opened, approving, trail.job, writer, keys.push, name, fault=_fault("key holder"))
+    page_calls = controls.Controls(opened, approving, trail.job, trail.act, writer)
     operations = (
         made.follower(),
         made.canceller(cancel),
@@ -414,6 +416,7 @@ def parts(
         *approving.operations(made),
         *ceremonies.operations(),
         *acting.operations(),
+        *page_calls.operations(),
         *waiting.operations(),
     )
     served = api.Api(release, operations, _fault("operation"), trail.refused)

@@ -1,6 +1,6 @@
 """The guard: plain ASGI middleware that admits a request only from a tailnet node, named by `tailscale whois --json`
-for the address Serve forwards, whose stable ID is a device's, and gives every response the policy headers
-(docs/architecture/engine/11-control.md §16.11)."""
+for the address Serve forwards, whose stable ID is a device's, gives every response the policy headers, and has each
+refusal audited, once a minute for each reason and node (docs/architecture/engine/11-control.md §16.11)."""
 
 from __future__ import annotations
 
@@ -39,12 +39,19 @@ POLICY: Final = (
     (b"cache-control", b"no-store"),
 )
 REFUSED: Final = b"Not admitted.\n"
+GUARDED: Final = "page"
+HOST: Final = "page.host"
+UNNAMED: Final = "page.node"
+STRANGER: Final = "page.device"
+SAID_EVERY: Final = 60.0
+KEPT_MOST: Final = 1024
 
 Scope = MutableMapping[str, Any]
 Receive = Callable[[], Awaitable[MutableMapping[str, Any]]]
 Send = Callable[[MutableMapping[str, Any]], Awaitable[None]]
 App = Callable[[Scope, Receive, Send], Awaitable[None]]
 Device = Callable[[str], Awaitable[str | None]]
+Refusal = Callable[[str, str | None], Awaitable[None]]
 
 
 def node_of(said: bytes) -> str | None:
@@ -165,13 +172,33 @@ def _address(said: str | None) -> str | None:
 class Guard:
     """app behind the guard: a request admitted only where Serve forwarded it for host name, from an address whois
     names a node of, whose stable ID device names a device of, with the node and device in its scope's state; every
-    response given the policy headers, a refusal 403."""
+    response given the policy headers, a refusal 403 and given to refused, its reason and node, at most once each
+    SAID_EVERY seconds of clock."""
 
-    def __init__(self, app: App, name: str, whois: Callable[[str], Awaitable[str | None]], device: Device) -> None:
+    def __init__(
+        self,
+        app: App,
+        name: str,
+        whois: Callable[[str], Awaitable[str | None]],
+        device: Device,
+        refused: Refusal | None = None,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
         self.app = app
         self.name = name
         self.whois = whois
         self.device = device
+        self.refused = refused
+        self.clock = clock
+        self._said: dict[tuple[str, str | None], float] = {}
+
+    async def _refused(self, why: str, node: str | None) -> None:
+        now = self.clock()
+        self._said = {key: at for key, at in self._said.items() if now - at < SAID_EVERY}
+        if self.refused is None or (why, node) in self._said or len(self._said) >= KEPT_MOST:
+            return
+        self._said[why, node] = now
+        await self.refused(why, node)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] == "lifespan":
@@ -194,6 +221,8 @@ class Guard:
         if node is None or device is None:
             await sent({"type": "http.response.start", "status": 403, "headers": [(b"content-type", b"text/plain")]})
             await sent({"type": "http.response.body", "body": REFUSED})
+            unasked = address is None or _one(scope, FORWARDED_HOST) != self.name
+            await self._refused(HOST if unasked else UNNAMED if node is None else STRANGER, node)
             return
         state = scope.setdefault("state", {})
         state[NODE], state[DEVICE] = node, device

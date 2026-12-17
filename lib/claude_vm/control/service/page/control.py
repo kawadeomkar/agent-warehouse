@@ -1,0 +1,289 @@
+"""The controller's page, /control: its health and the restart, the devices with the machines each editor holds and the
+passkeys, each revoked, removed, set or added behind an approval, the audit trail's sign-ins and changes and the jobs
+open now, each read through the API's one dispatch as the session's caller, every value one line of plain text
+(docs/architecture/engine/11-control.md §16.11)."""
+
+from __future__ import annotations
+
+from collections.abc import Awaitable, Callable, Mapping, Sequence
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Final
+
+from claude_vm.control.client import status as told
+from claude_vm.control.service import api, approvals, controls, health
+from claude_vm.control.service.audit import ADMITTED
+from claude_vm.control.service.page import guard
+from claude_vm.text import one_line
+
+if TYPE_CHECKING:
+    from starlette.requests import Request
+    from starlette.responses import Response
+    from starlette.routing import Route
+
+    from claude_vm.control.service.page.app import Page
+
+PATH: Final = "/control"
+FIELD_MOST: Final = 120
+DISK_LOW: Final = 2 << 30
+DAY: Final = 86400
+DONE: Final = frozenset({ADMITTED, approvals.APPROVED})
+UNANSWERED: Final = "The controller did not answer its {what}: {said}"
+LOCKED: Final = "The store is locked: nothing that needs it runs until it opens."
+RESTART: Final = "Restart needed: an installed update asks for it."
+CUT_SHORT: Final = "The last update was cut short."
+WAITING: Final = "Waiting for a restart: {units}."
+DISK: Final = "Under 2 GiB free on the controller's disk."
+REVOKE_NOTE: Final = (
+    "Revoking asks your passkey. The device's open connections end at once; its next login fails a moment later, once"
+    " its key file is rewritten."
+)
+APPROVE_NOTE: Final = (
+    "Each change on this page asks your passkey, which signs that one operation. It is checked by the same service on"
+    " the control VM that serves this page."
+)
+OPERATIONS: Final = {
+    "signin": ("A sign-in", "Signed in"),
+    "unlock": ("An unlock", "Store unlocked"),
+    "enrol": ("A passkey's enrolment", "Passkey enrolled"),
+    "enrol.end": ("A one-time link's end", "One-time link ended"),
+    "enrol.link": ("A first passkey's link", "First passkey's link made"),
+    "device.revoke": ("A revoke", "Device revoked"),
+    "approval.approve": ("An approval", "Approved"),
+    "device.add": ("A device's link", "Device's link made"),
+    "device.enrol": ("A device's enrolment", "Device enrolled"),
+    "device.machines": ("An editor's machines", "Editor's machines set"),
+    "passkey.remove": ("A passkey's removal", "Passkey removed"),
+    "controller.reboot": ("A restart", "Restart asked of the updater"),
+    "controller.update": ("An update", "Update asked of the updater"),
+    guard.GUARDED: ("A request of the page", "Admitted"),
+    "keyfiles": ("A key file's line", "Written"),
+}
+REFUSED: Final = {
+    guard.HOST: "Refused: not forwarded for this controller",
+    guard.UNNAMED: "Refused: no person's node of the tailnet",
+    guard.STRANGER: "Refused: a node that is no device of the fleet",
+    "left": "Left out of the key files",
+}
+
+Caller = Callable[["Request"], Awaitable[api.Caller | None]]
+
+
+@dataclass(frozen=True)
+class Health:
+    """The health card: the controller's name, its pill and words, its age line, and each warning."""
+
+    name: str
+    pill: str
+    words: str
+    age: str
+    warnings: tuple[str, ...]
+    sealed: bool
+
+
+@dataclass(frozen=True)
+class Device:
+    """A device not revoked: its name, its line, whether it is the session's own, and an editor's machines, joined."""
+
+    name: str
+    words: str
+    this: bool
+    editor: bool
+    machines: str
+
+
+@dataclass(frozen=True)
+class Passkey:
+    """A passkey not removed: its ID in hex, its device and its line."""
+
+    passkey: str
+    device: str
+    words: str
+
+
+@dataclass(frozen=True)
+class Entry:
+    """A row of the audit trail: how long ago, what was done, of what and by whom, and whether it was refused."""
+
+    when: str
+    title: str
+    words: str
+    failed: bool
+
+
+@dataclass(frozen=True)
+class Job:
+    """A job open now: its kind, who started it and when, and its state."""
+
+    kind: str
+    words: str
+    state: str
+
+
+@dataclass(frozen=True)
+class Control:
+    """The page as drawn: notices of reads not answered, the health card, the devices, the passkeys, the trail with its
+    count of refusals in the last day, and the jobs open now."""
+
+    notices: tuple[str, ...]
+    health: Health
+    devices: tuple[Device, ...]
+    passkeys: tuple[Passkey, ...]
+    trail: tuple[Entry, ...]
+    failed: int
+    jobs: tuple[Job, ...]
+
+
+def _text(value: object, most: int = FIELD_MOST) -> str:
+    return one_line(value, most) if isinstance(value, (str, int)) and not isinstance(value, bool) else ""
+
+
+def _ago(at: object, now: float) -> str:
+    return told.ago(now - float(at)) if isinstance(at, (int, float)) and told.number(at) else ""
+
+
+def span(seconds: object) -> str:
+    """An uptime in words: whole days, else hours, else minutes."""
+    whole = int(seconds) if isinstance(seconds, (int, float)) and told.number(seconds) else 0
+    for size, unit in ((DAY, "day"), (3600, "hour"), (60, "minute")):
+        if whole >= size:
+            count = whole // size
+            return f"{count} {unit}{'' if count == 1 else 's'}"
+    return "under a minute"
+
+
+def _health(name: str, answer: Mapping[str, object]) -> tuple[Health, str | None]:
+    record = answer.get("result")
+    if not isinstance(record, Mapping):
+        return Health(name, "warn", "Not read", "", (), False), _said("health", answer)
+    sealed = record.get("sealed") is True
+    warnings = [LOCKED] if sealed else []
+    warnings += [RESTART] if record.get("restart_pending") is True else []
+    warnings += [CUT_SHORT] if record.get("update_pending") is True else []
+    units = record.get("restart")
+    if isinstance(units, list) and units:
+        warnings.append(WAITING.format(units=_text(", ".join(str(unit) for unit in units))))
+    free = record.get("disk_free")
+    warnings += [DISK] if isinstance(free, (int, float)) and told.number(free) and free < DISK_LOW else []
+    pill, words = ("warn", "Needs attention") if warnings else ("ok", "Healthy")
+    age = f"Up {span(record.get('uptime'))} · release {_text(record.get('release'))}"
+    return Health(name, pill, words, age, tuple(warnings), sealed), None
+
+
+def _said(what: str, answer: Mapping[str, object]) -> str:
+    error = answer.get("error")
+    message = error.get("message") if isinstance(error, Mapping) else None
+    return UNANSWERED.format(what=what, said=_text(message) or "no answer")
+
+
+def _short(fingerprint: str) -> str:
+    return fingerprint if len(fingerprint) <= 16 else f"{fingerprint[:10]}…{fingerprint[-3:]}"
+
+
+def _device(one: Mapping[str, object], this: object) -> Device:
+    name, kind = _text(one.get("name")), _text(one.get("kind"))
+    machines = one.get("machines")
+    held = [_text(machine) for machine in machines if isinstance(machine, str)] if isinstance(machines, list) else []
+    parts = [kind.capitalize() or "A device"]
+    if kind == "editor":
+        parts.append(f"may open {', '.join(held)}" if held else "opens no machine")
+    if kind == "agent":
+        parts.append("asks, never approves")
+    fingerprint = _text(one.get("fingerprint"))
+    parts += [f"key {_short(fingerprint)}"] if fingerprint else []
+    parts += ["uses the page"] if one.get("page") is True else []
+    parts += ["this device"] if name and name == this else []
+    return Device(name, " · ".join(parts), bool(name) and name == this, kind == "editor", ",".join(held))
+
+
+def _passkey(one: Mapping[str, object], now: float) -> Passkey:
+    made, used = _ago(one.get("added_at"), now), _ago(one.get("used_at"), now)
+    words = [f"Made {made}" if made else "Made", f"used {used}" if used else "not used yet"]
+    words += ["synced"] if one.get("synced") is True else []
+    return Passkey(_text(one.get("passkey"), 2046), _text(one.get("device")), " · ".join(words))
+
+
+def _subject(subject: str) -> str:
+    kind, _, rest = subject.partition(":")
+    if kind == "passkey" and rest:
+        return f"passkey {rest[:8]}"
+    if kind in ("node", "device") and rest:
+        return f"{kind} {rest}"
+    return subject
+
+
+def entry(one: Mapping[str, object], now: float) -> Entry:
+    """A row of the audit trail as the page says it."""
+    operation, outcome = _text(one.get("operation")), _text(one.get("outcome"))
+    noun, done = OPERATIONS.get(operation, (operation, operation))
+    left = operation == "keyfiles"
+    if outcome in DONE and not left:
+        title, failed = done, False
+    elif outcome == approvals.REQUIRED:
+        title, failed = f"{noun} asked, waiting for a passkey", False
+    else:
+        title, failed = REFUSED.get("left" if left else outcome, f"{noun} refused"), True
+    device, subject = _text(one.get("device")), _text(one.get("subject"))
+    words = [_subject(subject)] if subject else []
+    words += [f"by {device}"] if device else []
+    words += [outcome] if failed and outcome not in REFUSED else []
+    return Entry(_ago(one.get("at"), now) or "at a time it does not say", title, ", ".join(words), failed)
+
+
+def _job(one: Mapping[str, object], now: float) -> Job:
+    device, ago = _text(one.get("device")), _ago(one.get("created_at"), now)
+    words = f"started by {device}" if device else "started by the controller"
+    return Job(_text(one.get("kind")), f"{words} {ago}".strip(), _text(one.get("state")).capitalize())
+
+
+def _listed(answer: Mapping[str, object], key: str) -> list[Mapping[str, object]]:
+    result = answer.get("result")
+    found = result.get(key) if isinstance(result, Mapping) else None
+    return [one for one in found if isinstance(one, Mapping)] if isinstance(found, list) else []
+
+
+def _within(one: Mapping[str, object], now: float) -> bool:
+    at = one.get("at")
+    return isinstance(at, (int, float)) and told.number(at) and now - at < DAY
+
+
+def control(
+    name: str,
+    answers: Mapping[str, Mapping[str, object]],
+    now: float,
+) -> Control:
+    """The page from the answers of health and the page's three reads (controls.DEVICES, TRAIL and RUNNING) at now:
+    each read that was not answered said as a notice, its part drawn empty."""
+    card, unread = _health(name, answers.get(health.HEALTH, {}))
+    notices = [unread] if unread is not None else []
+    for method, what in ((controls.DEVICES, "devices"), (controls.TRAIL, "audit trail"), (controls.RUNNING, "jobs")):
+        if not isinstance(answers.get(method, {}).get("result"), Mapping):
+            notices.append(_said(what, answers.get(method, {})))
+    listed = answers.get(controls.DEVICES, {}).get("result")
+    this = listed.get("device") if isinstance(listed, Mapping) else None
+    devices = tuple(_device(one, this) for one in _listed(answers.get(controls.DEVICES, {}), "devices"))
+    keys = tuple(_passkey(one, now) for one in _listed(answers.get(controls.DEVICES, {}), "passkeys"))
+    rows = _listed(answers.get(controls.TRAIL, {}), "entries")
+    trail = tuple(entry(one, now) for one in rows)
+    failed = sum(1 for one, said in zip(rows, trail, strict=True) if said.failed and _within(one, now))
+    jobs = tuple(_job(one, now) for one in _listed(answers.get(controls.RUNNING, {}), "jobs"))
+    return Control(tuple(notices), card, devices, keys, trail, failed, jobs)
+
+
+def routes(page: Page, caller_of: Caller, clock: Callable[[], float]) -> list[Route]:
+    """/control, served only to a session's caller, each part read through the API's dispatch as that caller."""
+    from starlette.responses import RedirectResponse
+    from starlette.routing import Route
+
+    reads: Sequence[str] = (health.HEALTH, controls.DEVICES, controls.TRAIL, controls.RUNNING)
+
+    async def shown(request: Request) -> Response:
+        caller = await caller_of(request)
+        if caller is None:
+            return RedirectResponse("/signin", 303)
+        answers = {method: await page.api.dispatch(api.Request(method, {}), caller) for method in reads}
+        drawn = control(page.name.partition(".")[0], answers, clock())
+        context = {"title": "Controller", "ceremony": "control", "control": drawn}
+        context |= {"revoke_note": REVOKE_NOTE, "approve_note": APPROVE_NOTE}
+        return request.app.state.templates.TemplateResponse(request, "control.html", context)
+
+    return [Route(PATH, shown, methods=["GET"])]

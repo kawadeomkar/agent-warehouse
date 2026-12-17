@@ -25,6 +25,7 @@ from claude_vm.control.service import api
 from claude_vm.control.service.api import ATTACH, HELLO, Caller, Operation
 from claude_vm.control.service.approvals import APPROVE, GET, READ
 from claude_vm.control.service.controller import ADD, ENROL, REBOOT, UPDATE
+from claude_vm.control.service.controls import DEVICES, MACHINES, REMOVE, RUNNING, TRAIL
 from claude_vm.control.service.health import HEALTH
 from claude_vm.control.service.jobs import CANCEL, FOLLOW
 from claude_vm.control.service.passkeys import LINK, REVOKE
@@ -112,7 +113,13 @@ KINDS: Final = MappingProxyType(
         Kind.EDITOR: Methods(frozenset({HELLO})),
     }
 )
-PAGE: Final = Methods(frozenset({HELLO, HEALTH, GET, APPROVE, START, COMPLETE, FOLLOW, CANCEL, REVOKE}), persons=True)
+PAGE: Final = Methods(
+    frozenset(
+        {HELLO, HEALTH, GET, APPROVE, START, COMPLETE, FOLLOW, CANCEL, REVOKE}
+        | {REBOOT, ADD, ENROL, DEVICES, TRAIL, RUNNING, MACHINES, REMOVE}
+    ),
+    persons=True,
+)
 
 Seat = tuple[Role, Kind | None]
 

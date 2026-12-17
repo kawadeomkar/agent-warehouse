@@ -3,14 +3,15 @@
 
 sshd looks nothing up at a login: the bridge's account reads a file with one line for each device not revoked, its key
 forced to the bridge with the device's name and nothing else allowed, and the jump's a file with one line for each
-editor device, a forward to port 22 of each of its own machines and no session. sshd takes the first line whose key
-matches, so an editor's machines are all on its one line, and an editor with no machine has none: a line with no
-permitopen would forward anywhere. A name, key or address outside its form is left out of the files and said, never
-the whole kept: an allow list fails closed by leaving a line out, so one bad row cannot keep a revoked device's lines
-(review 362's H1). The files are made from the store at send time under one lock, so a later rewrite never sends
-older files (review 352's L5). The check holds a line to its one form, which the updater runs again before it writes.
-A revoked device's next login fails when its file is rewritten, not at a live look-up: the weaker of the owner's B's
-two points for item 13. At the service's start the files that differ from the device table are found and sent again.
+editor device, a forward to port 22 of each machine it holds, at the address known for it, and no session. sshd takes
+the first line whose key matches, so an editor's machines are all on its one line, and an editor with no machine has
+none: a line with no permitopen would forward anywhere. A name, key or address outside its form is left out of the
+files and said, never the whole kept: an allow list fails closed by leaving a line out, so one bad row cannot keep a
+revoked device's lines (review 362's H1). The files are made from the store at send time under one lock, so a later
+rewrite never sends older files (review 352's L5). The check holds a line to its one form, which the updater runs again
+before it writes. A revoked device's next login fails when its file is rewritten, not at a live look-up: the weaker of
+the owner's B's two points for item 13. At the service's start the files that differ from the device table are found
+and sent again.
 """
 
 from __future__ import annotations
@@ -57,18 +58,20 @@ SECOND = _key(8)
 THIRD = _key(9)
 PASTED = ("pasted1", "computer", f"{_key(7)} me@laptop", None)
 DEVICES = (
-    Key("laptop1", "computer", LAPTOP),
-    Key("editor1", "editor", EDITOR),
+    Key("laptop1", "computer", LAPTOP, ("epsilon",)),
+    Key("editor1", "editor", EDITOR, ("alpha", "beta", "gamma")),
     Key("agent1", "agent", AGENT),
-    Key("editor2", "editor", SECOND),
+    Key("editor2", "editor", SECOND, ("delta",)),
     Key("editor3", "editor", THIRD),
 )
-MACHINES: Mapping[str, Sequence[object]] = {
-    "editor1": ["192.0.2.20", "192.0.2.3", "192.0.2.20"],
-    "editor2": ["198.51.100.30"],
-    "laptop1": ["192.0.2.9"],
+MACHINES: Mapping[str, object] = {
+    "alpha": "192.0.2.20",
+    "beta": "192.0.2.3",
+    "gamma": "192.0.2.20",
+    "delta": "198.51.100.30",
+    "epsilon": "192.0.2.9",
 }
-OUT_OF_FORM: Mapping[str, Sequence[object]] = {**MACHINES, "editor1": [*MACHINES["editor1"], "2001:db8::1"]}
+OUT_OF_FORM: Mapping[str, object] = {**MACHINES, "gamma": "2001:db8::1"}
 SAID = [Left("editor1", ADDRESS, "2001:db8::1"), Left("pasted1", KEY, PASTED[2])]
 LINES = {
     BRIDGE: (
@@ -86,28 +89,41 @@ LINES = {
 }
 
 
-def _machines(name: str) -> Sequence[object]:
-    return MACHINES.get(name, ())
+def _machines(name: str) -> object:
+    return MACHINES.get(name)
 
 
 def test_a_device_s_line_in_its_exact_form_for_each_file() -> None:
-    """Each editor opens its own machines alone; a computer's machines open nothing, an editor with none has no line."""
+    """Each editor opens its own machines alone, at the addresses known for them; a computer's machines open nothing,
+    an editor with none has no line, and none whose machines have no address known."""
     made = keyfiles.files(DEVICES, _machines)
     assert (dict(made.files), made.left) == (LINES, ())
     assert all(keyfiles.check(path, line) for path, lines in made.files.items() for line in lines)
     assert keyfiles.text(made.files[BRIDGE]) == "".join(f"{line}\n" for line in LINES[BRIDGE])
-    assert dict(keyfiles.files(DEVICES, lambda _: ()).files) == {BRIDGE: LINES[BRIDGE], JUMP: ()}
+    unknown = keyfiles.files(DEVICES, lambda _: None)
+    assert dict(unknown.files) == {BRIDGE: LINES[BRIDGE], JUMP: ()}
+    held = [Left(device.name, ADDRESS, machine) for device in DEVICES[1::2] for machine in device.machines]
+    assert unknown.left == tuple(held)
     with pytest.raises(keyfiles.Refused):
         keyfiles.jump_line(EDITOR, [])
 
 
-def _put(devices: Iterable[tuple[str, str, str | None, int | None]], connection: sqlite3.Connection) -> None:
+def _put(
+    devices: Iterable[tuple[str, str, str | None, int | None]],
+    connection: sqlite3.Connection,
+    held: Iterable[Key] = (),
+) -> None:
     for name, kind, key, revoked in devices:
         fingerprint, node = (f"SHA256:{name}", None) if key is not None else (None, f"n{name}")
         connection.execute(
             "INSERT INTO devices (name, kind, public_key, fingerprint, node, added_at, revoked_at) "
             "VALUES (?, ?, ?, ?, ?, 0, ?)",
             (name, kind, key, fingerprint, node, revoked),
+        )
+    for device in held:
+        connection.executemany(
+            "INSERT INTO editor_machines (device, machine) SELECT id, ? FROM devices WHERE name = ?",
+            [(machine, device.name) for machine in device.machines],
         )
 
 
@@ -117,7 +133,9 @@ async def _store(
 ) -> AsyncIterator[store.Store]:
     rows = [(device.name, device.kind, device.public_key, None) for device in DEVICES]
     async with await store.Store.open(tmp_path / "store.sqlite") as opened:
-        await opened.write(lambda connection: _put([*rows, ("gone1", "editor", _key(4), 10), *more], connection))
+        gone = Key("gone1", "editor", _key(4), ("beta",))
+        held = [*DEVICES, gone]
+        await opened.write(lambda connection: _put([*rows, ("gone1", "editor", _key(4), 10), *more], connection, held))
         yield opened
 
 
@@ -125,7 +143,7 @@ def _writer(
     opened: store.Store,
     sent: list[dict[str, tuple[str, ...]]],
     said: list[Left],
-    machines: Mapping[str, Sequence[object]] = MACHINES,
+    machines: Mapping[str, object] = MACHINES,
     read: Callable[[str], str | None] | None = None,
 ) -> keyfiles.Keyfiles:
     async def send(files: keyfiles.Files) -> None:
@@ -134,10 +152,9 @@ def _writer(
     async def left(part: Left) -> None:
         said.append(part)
 
-    found = machines.get
     if read is None:
-        return keyfiles.Keyfiles(opened, send, lambda name: found(name, ()), left)
-    return keyfiles.Keyfiles(opened, send, lambda name: found(name, ()), left, read)
+        return keyfiles.Keyfiles(opened, send, machines.get, left)
+    return keyfiles.Keyfiles(opened, send, machines.get, left, read)
 
 
 def _bridge(*gone: str) -> tuple[str, ...]:
@@ -156,7 +173,7 @@ async def test_a_revoked_device_and_one_with_no_key_have_no_lines_at_the_rewrite
 
 @pytest.mark.anyio
 async def test_a_revoke_sends_both_files_without_its_device_while_another_row_is_out_of_form(tmp_path: Path) -> None:
-    """Review 362's P2 and P2b: another device's key carries its comment, and an editor's machine reports an IPv6
+    """Review 362's P2 and P2b: another device's key carries its comment, and an editor's machine has an IPv6
     address. Each revoke still sends both files without the revoked device, the jump's line included, the row and the
     address left out and said."""
     sent: list[dict[str, tuple[str, ...]]] = []
@@ -175,8 +192,8 @@ async def test_a_revoke_sends_both_files_without_its_device_while_another_row_is
 UNREAD = KeyError("editor2")
 
 
-def _raising(name: str) -> Sequence[object]:
-    if name == "editor2":
+def _raising(name: str) -> object:
+    if name == "delta":
         raise UNREAD
     return _machines(name)
 
@@ -185,18 +202,19 @@ def _raising(name: str) -> Sequence[object]:
     ("machines", "given"),
     [
         pytest.param(_raising, UNREAD, id="raises"),
-        pytest.param(lambda name: None if name == "editor2" else _machines(name), None, id="none"),
+        pytest.param(lambda name: None if name == "delta" else _machines(name), "delta", id="unknown"),
         pytest.param(
-            lambda name: "198.51.100.30" if name == "editor2" else _machines(name), "198.51.100.30", id="a-string"
+            lambda name: ["198.51.100.30"] if name == "delta" else _machines(name), ["198.51.100.30"], id="a-list"
         ),
     ],
 )
 @pytest.mark.anyio
 async def test_a_revoke_sends_both_files_without_its_device_while_an_editor_s_machines_cannot_be_read(
-    tmp_path: Path, machines: keyfiles.Machines, given: object
+    tmp_path: Path, machines: keyfiles.Address, given: object
 ) -> None:
-    """Review 365's M1: another editor's machines raise, or give no list or tuple. Its jump line is left out and said,
-    as a bad address is, and the revoke still sends both files without the revoked device."""
+    """Review 365's M1: another editor's machine's address raises, is not known (its name said) or is no string. Its
+    jump line is left out and said, as a bad address is, and the revoke still sends both files without the revoked
+    device."""
     sent: list[dict[str, tuple[str, ...]]] = []
     said: list[Left] = []
 
@@ -226,7 +244,7 @@ async def test_a_report_that_fails_never_keeps_the_old_files(tmp_path: Path) -> 
         raise RuntimeError(part)
 
     async with _store(tmp_path, [PASTED]) as opened:
-        writer = keyfiles.Keyfiles(opened, send, lambda name: OUT_OF_FORM.get(name, ()), left)
+        writer = keyfiles.Keyfiles(opened, send, OUT_OF_FORM.get, left)
         with pytest.raises(RuntimeError):
             await admission.Admission(api.Api("3.1.0"), opened, {}, writer).revoke("laptop1")
     assert sent == [{BRIDGE: _bridge("laptop1"), JUMP: LINES[JUMP]}]
@@ -311,13 +329,14 @@ def test_a_name_key_or_address_outside_its_form_is_left_out_and_said(
     """A device whose name or key is outside its form loses both its lines; an address outside its form leaves its
     editor's line with the machines in form. Each is said in left, as the part was."""
     agent = Key("agent1", "agent", AGENT)
-    held = keyfiles.files([agent, device or DEVICES[1]], lambda _: ["192.0.2.27", address])
+    editor = Key("editor1", "editor", EDITOR, ("alpha", "beta"))
+    held = keyfiles.files([agent, device or editor], {"alpha": "192.0.2.27", "beta": address}.get)
     if device is None:
         assert dict(held.files) == {
             BRIDGE: (LINES[BRIDGE][0], LINES[BRIDGE][1]),
             JUMP: (f'restrict,port-forwarding,permitopen="192.0.2.27:22",command="/usr/sbin/nologin" {EDITOR}',),
         }
-        assert held.left == (Left("editor1", part, address),)
+        assert held.left == (Left("editor1", part, "beta" if address is None else address),)
     else:
         assert dict(held.files) == {BRIDGE: (LINES[BRIDGE][0],), JUMP: ()}
         assert held.left == (Left(device.name, part, device.name if part == NAME else device.public_key),)
@@ -407,7 +426,7 @@ def test_a_line_of_any_other_form_is_refused_by_the_check(path: object, line: ob
 async def test_a_file_that_differs_from_the_device_table_is_found_and_sent_at_start(
     tmp_path: Path, present: dict[str, str], stale: tuple[str, ...]
 ) -> None:
-    """The store holds a row out of form and an editor's machine an IPv6 address: start sends all the same, the row
+    """The store holds a row out of form and an editor's machine has an IPv6 address: start sends all the same, the row
     and the address left out and said."""
     sent: list[dict[str, tuple[str, ...]]] = []
     said: list[Left] = []

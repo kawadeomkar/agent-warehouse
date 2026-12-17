@@ -154,6 +154,11 @@ CREATE TABLE signins (
     ended_at INTEGER
 ) STRICT;
 CREATE UNIQUE INDEX signins_open ON signins (identity) WHERE state IN ('starting', 'waiting', 'completing');
+CREATE TABLE editor_machines (
+    device INTEGER NOT NULL REFERENCES devices (id),
+    machine TEXT NOT NULL,
+    PRIMARY KEY (device, machine)
+) STRICT;
 CREATE TABLE attention_marks (
     kind TEXT NOT NULL,
     machine TEXT NOT NULL,

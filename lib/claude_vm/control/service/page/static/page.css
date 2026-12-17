@@ -161,3 +161,20 @@ details.sect[open] { display: flex; flex-direction: column; gap: 10px; }
   .signins { flex-direction: column; }
   .signins .prov { width: 100%; min-height: 44px; }
 }
+.row.spread { justify-content: space-between; }
+.rows { display: flex; flex-direction: column; }
+.r { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line-2); min-width: 0; }
+.r:first-child { border-top: 0; }
+.r .age { min-width: 64px; }
+.grow { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
+.grow > span { color: var(--muted); font-size: 13px; }
+.btn.sm { min-height: 36px; padding: 4px 12px; font-size: 13px; }
+.held { padding: 0 0 8px; align-items: flex-end; }
+input[type=text], select {
+  font: 16px var(--sans); color: var(--fg); background: var(--surface); border: 1px solid var(--line);
+  border-radius: 9px; padding: 8px 11px; min-height: 44px; width: 100%; min-width: 0;
+}
+@media (max-width: 767px) {
+  .r { flex-wrap: wrap; }
+  .r .btn.sm, .r form { min-height: 44px; }
+}
