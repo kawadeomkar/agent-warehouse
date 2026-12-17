@@ -793,12 +793,17 @@ def test_the_name_step_installs_the_release_again_under_the_tailnet_s_name_and_s
     assert unformed == ["The name's request is not of its form: nothing was done."] * 4
 
 
+def _unasked(where: object, *given: str) -> dict[str, object]:
+    raise AssertionError(f"the updater was asked once the controller was marked: {given}")
+
+
 def test_the_last_step_hands_over_once_removes_the_bootstrap_key_and_keeps_it_where_the_updater_refuses(
     tmp_path: Path,
 ) -> None:
     """The last step (card L18i): unmarked, the updater's bridged given the name and the address, then the bootstrap
     account's key file removed; marked, the updater not asked and the key file's absence no refusal; the updater's
-    refusal said, the key kept; a request out of form refused before anything."""
+    refusal said, the key kept; marked with the key file still there (a drop between the two), the key removed and
+    the updater not asked; a request out of form refused before anything."""
     place = types.SimpleNamespace(handed=tmp_path / "handed.json")
     keys = tmp_path / "home" / ".ssh" / "authorized_keys"
     keys.parent.mkdir(parents=True)
@@ -815,11 +820,13 @@ def test_the_last_step_hands_over_once_removes_the_bootstrap_key_and_keeps_it_wh
     kept = keys.exists()
     made = handover.hand(request, bridge=bridge, place=place, home=tmp_path / "home")
     place.handed.write_text("{}\n")
-    again = handover.hand(request, bridge=bridge, place=place, home=tmp_path / "home")
+    keys.write_text("ssh-ed25519 AAAA aw-bootstrap\n")
+    dropped = handover.hand(request, bridge=_unasked, place=place, home=tmp_path / "home")
+    again = handover.hand(request, bridge=_unasked, place=place, home=tmp_path / "home")
     with pytest.raises(handover.Unhanded) as out_of_form:
         handover.hand({**request, "agents": "eth0"}, bridge=bridge, place=place, home=tmp_path / "home")
     said = "The controller control.tail0123.ts.net is handed over: the agents' bridge named and the bootstrap account's"
-    assert made == again == {"ok": True, "said": f"{said} key removed.", "handed": True}
+    assert made == dropped == again == {"ok": True, "said": f"{said} key removed.", "handed": True}
     assert str(refused.value) == "The updater did not hand the controller over: A job runs (x): nothing is installed."
     assert kept and not keys.exists() and asked == [tuple(request.values())] * 2
     assert str(out_of_form.value) == "The hand-over's request is not of its form: nothing was done."

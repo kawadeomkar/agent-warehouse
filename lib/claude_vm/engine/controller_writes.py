@@ -348,9 +348,11 @@ ROWS: tuple[Row, ...] = (
             " each, with the tailnet's name"
         ),
         removed_by=(
-            "nothing yet: the hand-over's last step takes the bootstrap key off the control VM (card L18i), so the"
-            " copy kept here opens nothing; `aw control` gives `bootstrap.json` up itself where its VMID holds"
-            " another's VM; you remove the client's files once the device is revoked"
+            "`aw control` removes `bootstrap_key` and its `.pub` once the record says `handed` (card L18i): the last"
+            " step takes the key off the control VM, but a new cloud-init instance writes the VM's kept cloud-init SSH"
+            " keys back into the bootstrap account, so a copy kept here would open root there again; `aw control`"
+            " gives `bootstrap.json` up itself where its VMID holds another's VM; you remove the client's files once"
+            " the device is revoked"
         ),
         sources=("lib/claude_vm/control/bootstrap.py", "lib/claude_vm/control/client/saves.py"),
     ),

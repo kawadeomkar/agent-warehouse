@@ -723,10 +723,17 @@ interface holding the control VM's LAN address as the agents' bridge and no owne
 two cannot be one; from here new SSH is answered on the tailnet alone), then writes `names.HANDED` under its lock, after
 which `first` is refused and a release is reached by `control --update` alone (review 560's M1). Then the bootstrap
 account's `~/.ssh/authorized_keys` is removed. The VM's cloud-init `sshkeys` stay as they are: a change of its
-cloud-init configuration makes the next boot a new instance, which writes the host keys again. The bootstrap's
-record is marked `handing` before the step is sent and `handed` once it answers; a run again with `handing` asks
-nothing and goes to the last step alone, at the name `controller.json` keeps, where a refusal of the bootstrap key
-(`DENIED`) is taken as the key removed (`KEY_GONE`), and with `handed` it sends nothing (`WAS_OVER`). The fleet's record
+cloud-init configuration (its address, name server, user or keys, or a Proxmox that computes another instance ID)
+makes the next boot a new instance, which writes the host keys again and also the default user's keys and sudo rule,
+so the bootstrap account's line comes back (review 601's M2). The computer's copy is therefore removed, both halves
+(`FORGOTTEN`), once the record says `handed`, and the line that comes back opens nothing. The bootstrap's record is
+marked `handing` before the step is sent and `handed` once it answers; a run again with `handing` asks nothing and
+first checks that `bootstrap_key` is there and is the key its `.pub` names, refused `UNHELD` with `handing` kept where
+it is not (review 601's M1: ssh refuses a missing or another key in the same words as a key the controller no longer
+takes), then goes to the last step alone, at the name `controller.json` keeps, where a refusal of the bootstrap key
+(`DENIED`) is taken as the key removed (`KEY_GONE`); any other refusal keeps `handing`, and with `handed` it sends
+nothing (`WAS_OVER`). A run again that sends the step itself says so (`NOW_HANDED`); `REHANDED` is for a hand-over an
+earlier run made. The fleet's record
 naming the controller (format 2) is not built yet, and the run says so.
 `--retire` is card L25's.
 
