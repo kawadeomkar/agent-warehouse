@@ -388,7 +388,8 @@ when a loop ends; a typed name that finishes a machine (16.4) takes the controll
 since no code path from a marker's read reaches a write of `fleet.json` (J6's scan), and the retire run again reads it
 back and takes it off.
 An export carries the record whole with `fleet.json`. `raised` keeps every field; this program writes
-`FORMAT` 1, so it refuses the add-on's record by name, as any newer one.
+`FORMAT` 2 (`CONTROLLED`, card L18j), so a record it reads at format 1 is raised once, and a release before it refuses
+the record by name, as any newer one.
 `read(where)` returns the record of the fleet at a home, or none before `init`;
 anything there that is no record is `Unreadable`, said by its path and what is wrong, never by what it holds, and a
 `fleet.json` in a format newer than this program reads is `Newer`, refused by name. `refuse_newer(record, known)` is
@@ -458,8 +459,8 @@ commands that change the fleet's mode or bring a record in, and never by a read.
 with the mark's controller: the record itself where it names it already, at `CONTROLLED` where the mark names a control
 VM, its hand-over under way kept (card J15; none once the mark names that control VM with no machine left to hand over),
 and refused, nothing written, where the mark is another fleet's (naming both IDs), where it names another control VM
-than the hand-over's (naming both), and where the copy's format is above `record.FORMAT`, the one this program writes,
-until the add-on raises it. Its callers hold the fleet's lock (or a staging folder of their own), read the mark and
+than the hand-over's (naming both), and where the copy's format is above `record.FORMAT`, the one this program writes
+(none since card L18j raised it to `CONTROLLED`). Its callers hold the fleet's lock (or a staging folder of their own), read the mark and
 write `fleet.json` through `record.write`, only where the copy changes
 it (`engine/init.py`'s `mark_copied`). On base-next they are two: every init whose host step read the mark (with the
 token given) or wrote or found it (the access script), a later run and a further host's included, the copy its write's

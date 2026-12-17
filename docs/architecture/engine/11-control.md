@@ -448,9 +448,9 @@ key: `key_of`), into this computer's own `destroy_sessions_dir` (`root`, held as
 save's name held to the service's form before a path is made of it, fetched into a file of its own, refused past the
 most a sealed save of 4G may be or for a digest that differs, opened, and unpacked by `export.unseal` with the base's
 bounded unpacker into `<vm>-<time>/` with `sessions.json`, and then removed on the controller. A device without the
-key says each save waits, and a key there but unreadable says so; `sync` at the computer that holds it collects every
-save waiting, the word `control sync` wired with the `control` command's words, into the same `root`
-(`tests/unit/test_control_saves.py`).
+key says each save waits, and a key there but unreadable says so; `aw control sync` at the computer that holds it
+collects every save waiting into the same `root` (card L18j: `client/control.py`'s `sync` word;
+`tests/unit/test_control_saves.py`).
 
 **`control`'s later words at a client.** `remote.py` hands `control` to `client/control.py`, one word at a time; the
 verb's row (`schema/words.py`, with the fleet's lock, one row with L18's bootstrap below) gives `unlock` and the
@@ -629,7 +629,8 @@ computer's signers, then `_synced`'s walk, every file root's alone); runs the re
 `ansible-playbook` from its own `roles/` and `lib/`, so that the plan is made from the release installed and never from
 a checkout, with a play and configuration of its own, whose task makes `current` where none is (a first install); and
 otherwise only then makes `current` name it by one rename. The control
-VM's name and agents' bridge are placeholders until the hand-over gives them, the owner's interface is the one that
+VM's name (until `controller.json` keeps the tailnet's, which a run again's step 4 sends: card L18j) and agents' bridge
+are placeholders until the hand-over gives them, the owner's interface is the one that
 holds the address, so that the firewall admits this SSH and the next, and `controller_listen` is none. A refusal is said
 as what was made stays; a busy updater and an answer lost, as what a run again goes on from: run again, `first` changes
 nothing
@@ -687,7 +688,8 @@ refusal is said by the service's own sentence.
 Then, over the tailnet as well, the `name` step (card L18i, review 596's M1) installs the release current names
 again by the updater's `first` (`updater.renamed`: its record's version and repository, the machine's own signers
 file) under the full name step 6 answers, so that `--name`, the passkeys' RP ID and the page's host are the tailnet's
-before step 8's link is made; step 4's placeholder `<--name>.invalid` stands only until then. A tailnet answer that
+before step 8's link is made; step 4's placeholder `<--name>.invalid` stands only until then, and step 4 run again
+sends the name `controller.json` keeps (card L18j). A tailnet answer that
 names no full name (MagicDNS off) is refused `UNNAMED`, what was made staying. The bridge stays step 4's placeholder,
 and the owner's interface the LAN's, until the last step.
 
@@ -723,32 +725,47 @@ was given after the removal (up to `TTL`, 300 s) or whose job was still running 
 (`saves.recipients`' row the kept keys' fingerprints, joined), never a key; a key keeps the time it was first kept,
 which a removal or a keep again does not change.
 Since the link and the recovery key are shown at the terminal alone, a run whose standard output is no terminal is
-refused `NO_SCREEN` before anything is made (beside `NO_TERMINAL`), until step 10 is passed: the bootstrap's record
-then says `saved` (`tests/unit/test_control_handover.py`, `tests/unit/test_control_bootstrap.py`,
-`tests/unit/test_control_saves.py`, `tests/unit/test_control_passkeys.py`).
-The last step, `hand` (card L18i), goes over the tailnet too and is the bootstrap key's last ssh. Where the controller
-is not marked handed over, the updater's `bridged` installs the release again under the tailnet's name with the
-interface holding the control VM's LAN address as the agents' bridge and no owner's interface (review 560's L4: the
-two cannot be one; from here new SSH is answered on the tailnet alone), then writes `names.HANDED` under its lock, after
-which `first` is refused and a release is reached by `control --update` alone (review 560's M1). Then the bootstrap
-account's `~/.ssh/authorized_keys` is removed. The VM's cloud-init `sshkeys` stay as they are: a change of its
-cloud-init configuration (its address, name server, user or keys, or a Proxmox that computes another instance ID)
-makes the next boot a new instance, which writes the host keys again and also the default user's keys and sudo rule,
-so the bootstrap account's line comes back (review 601's M2). The computer's copy is therefore removed, both halves
-(`FORGOTTEN`), once the record says `handed` and never before, so the line that comes back opens nothing for that
-copy. The bootstrap account itself stays: open to sshd, which reads its `~/.ssh/authorized_keys`, with cloud-init's
-sudo rule and no key; so any other copy of the private half, taken before the hand-over (a backup of the computer's
-state folder made between step 2 and the last step), opens root after a new cloud-init instance, over the tailnet
-(review 602's L4). Closing the account in sshd itself at the hand-over is L18j's to weigh. The bootstrap's record is
-marked `handing` before the step is sent and `handed` once it answers; a run again with `handing` asks nothing and
-first checks that `bootstrap_key` is there, is an ed25519 key and is the key its `.pub` names, refused `UNHELD` with
-`handing` kept where it is not (review 601's M1: ssh refuses a missing or another key in the same words as a key the
-controller no longer takes), then goes to the last step alone, at the name `controller.json` keeps, where ssh's own
-refusal of the bootstrap key (`DENIED`, on `_sent`'s road where no answer came, `Unanswered`) is taken as the key
-removed (`KEY_GONE`); a refusal the controller answered, whatever its words, and any other keeps `handing` and the
-key, and with `handed` it sends nothing (`WAS_OVER`). A run again that sends the step itself says so (`NOW_HANDED`); `REHANDED` is for a hand-over an
-earlier run made. The fleet's record
-naming the controller (format 2) is not built yet, and the run says so.
+refused `NO_SCREEN` before anything is made (beside `NO_TERMINAL`), until the last step was sent: the fleet's record
+then hands the fleet over, and a run again sends that step alone and shows nothing (card L18j;
+`tests/unit/test_control_handover.py`, `tests/unit/test_control_bootstrap.py`, `tests/unit/test_control_saves.py`,
+`tests/unit/test_control_passkeys.py`). A fleet with no record (`fleet.json`) is refused `UNRECORDED` before that: the
+hand-over hands over the fleet `aw init` made.
+The last step, `hand` (cards L18i and L18j), goes over the tailnet too and is the bootstrap key's last ssh. Where the
+controller is not marked handed over, the updater's `bridged` installs the release again under the tailnet's name with
+the interface holding the control VM's LAN address as the agents' bridge and no owner's interface (review 560's L4:
+the two cannot be one; from here new SSH is answered on the tailnet alone), then writes `names.HANDED` under its lock,
+after which `first` is refused and a release is reached by `control --update` alone (review 560's M1). Then the
+bootstrap account is expired (`usermod --expiredate 1`) and its `~/.ssh/authorized_keys` removed, each again where
+`names.HANDED` is there and the key file still is (a run stopped between them), the updater not asked; an expiry that
+fails is said and the key file kept. The VM's cloud-init `sshkeys` stay as they are: a change of its cloud-init
+configuration (its address, name server, user or keys, or a Proxmox that computes another instance ID) makes the next
+boot a new instance, which writes the host keys again and also the default user's keys and sudo rule, so the bootstrap
+account's line comes back (review 601's M2). The expiry closes the account against that (review 602's L4): sshd's
+account check (PAM's, or its own reading of the shadow file without PAM) refuses an expired account whatever key it
+holds, as sudo's refuses its rule, and cloud-init, which makes a user only where it is missing, leaves the expiry as it
+is (to be seen on a real Proxmox by L43's run). sshd's own configuration was weighed and not taken: the role writes
+its drop-in inside `bridged`, before `names.HANDED`, so an account closed there would be closed by a run that may yet
+fail, and its refusal of the key read as `KEY_GONE` by a run again with nothing marked; the expiry comes after the
+mark. The computer's copy is removed, both halves (`FORGOTTEN`), once the fleet's record names the controller and
+never before, so that no road leaves the hand-over with the key gone and the record not saying so.
+
+The fleet's record carries the hand-over (card L18j, format 2, `CONTROLLED`, which `raised` writes at every
+`fleet.json` the next verb reads): before the step is sent it is written handing the fleet over to the controller
+`controller.json` names, no machine with it (`handing_over`), and once the step answers, or its key is taken as removed,
+as naming that controller, the hand-over done; the bootstrap's record keeps its VMID, plan and mark alone. A run again
+with the hand-over under way asks nothing and first checks that it goes to the controller `controller.json` names
+(`ELSEWHERE` otherwise), that `bootstrap_key` is there, is an ed25519 key and is the key its `.pub` names, refused
+`UNHELD` with the hand-over kept where it is not (review 601's M1: ssh refuses a missing or another key in the same
+words as a key the controller no longer takes), then goes to the last step alone, at the name `controller.json` keeps,
+where ssh's own refusal of the bootstrap key (`DENIED`, on `_sent`'s road where no answer came, `Unanswered`) is taken
+as the key removed (`KEY_GONE`); a refusal the controller answered, whatever its words, and any other keeps the
+hand-over and the key. A run again that sends the step itself says so (`NOW_HANDED`); `REHANDED` is for a hand-over an
+earlier run made. Once the record names the controller every verb but `init` and `install` is the controller's
+([§16.4](4-engine.md#164-engine--the-workflows-one-module-a-verb)'s dispatch): `aw control` with the bootstrap's options is refused `MADE`, and any verb at the client first
+removes a bootstrap key a run stopped between the record and the key's removal left (`client/control.py`'s
+`unbootstrapped`, said). The run's last line (`RECORDED`) says the record names the controller, every verb is asked
+of it, and `aw control sync` collects the sessions a destroy saves there. The pool's mark still names no controller,
+and no machine of the fleet is handed over here: both are card L19's ([§16.9](9-fleet.md#169-fleet--the-fleets-files-the-settings-the-secrets-and-the-fleets-mark)).
 `--retire` is card L25's.
 
 A job runs in a unit of its own: `lib/claude_vm/control/job/units.py` holds the job socket, which the service's account

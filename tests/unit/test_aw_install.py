@@ -1849,7 +1849,8 @@ def _fleet_record(vault: int) -> None:
     where = record.path(paths.home(REPO))
     where.parent.mkdir(parents=True, exist_ok=True)
     stores = {**record.KNOWN, "vault": vault}
-    where.write_text(json.dumps({"format": record.FORMAT, "fleet": str(uuid.uuid4()), "stores": stores}) + "\n")
+    held = {"format": record.FORMAT, "fleet": str(uuid.uuid4()), "stores": stores, "controller": record.NONE}
+    where.write_text(json.dumps(held) + "\n")
 
 
 def _raised_kept(world: World, *, jobs: bool = False) -> None:

@@ -378,7 +378,7 @@ class Recorded:
 def test_the_record_gives_the_kind_of_party_and_any_other_shape_is_a_fault_of_the_party_s_own() -> None:
     first = record.first(F)
     named = record.FleetRecord(record.CONTROLLED, F, record.KNOWN, C)
-    assert (first.controller, record.FORMAT, record.CONTROLLED) == (NONE, 1, 2)
+    assert (first.controller, record.FORMAT, record.CONTROLLED) == (NONE, 2, 2)
     assert adoption.party_of(first) == COMPUTER
     assert adoption.party_of(named) == CLIENT
     assert adoption.party_of(named, own=C) == CONTROLLER
@@ -411,39 +411,37 @@ def test_the_record_gives_the_kind_of_party_and_any_other_shape_is_a_fault_of_th
         with pytest.raises(Fault, match="a fault in this party's own files"):
             adoption.party_of(given)  # type: ignore[arg-type]
     assert (adoption.party_of(Recorded(1, F, NONE)), adoption.party_of(Recorded(2, F, C))) == (COMPUTER, CLIENT)
-    assert adoption.FORMATS == {1, record.CONTROLLED} and (adoption.CONTROLLED, record.FORMAT) == (record.CONTROLLED, 1)
+    assert adoption.FORMATS == {1, record.CONTROLLED} and (adoption.CONTROLLED, record.FORMAT) == (record.CONTROLLED, 2)
     for given in (named, {"fleet": F, "controller": C}):
         with pytest.raises(TypeError):
             adoption.decide_party(given, ABSENT, Asked.PLAIN, machine=M)  # type: ignore[arg-type]
 
 
-def test_the_add_on_s_format_names_the_controller_reads_back_as_written_and_is_refused_here_by_name(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    # The add-on raises FORMAT to CONTROLLED, and nothing else changes: the record is written with its controller, read
-    # back equal, and raised with it kept. This program, at FORMAT 1, refuses that record by name.
+def test_the_format_that_names_the_controller_reads_back_as_written_and_a_newer_one_is_refused_by_name() -> None:
+    # Card L18j raised FORMAT to CONTROLLED, and nothing else changed: the record is written with its controller, read
+    # back equal, and raised with it kept; one at format 1 is read with none named. A newer format is refused by name.
     where = paths.home(REPO)
     found = record.path(where)
-    with monkeypatch.context() as patched:
-        patched.setattr(record, "FORMAT", record.CONTROLLED)
-        lower = record.FleetRecord(record.CONTROLLED, F, {**record.KNOWN, "vault": 1}, C)
-        record.write(where, lower)
-        assert json.loads(found.read_text())["controller"] == C and record.read(where) == lower
-        assert record.raised(where) == dataclasses.replace(lower, stores=record.KNOWN) == record.read(where)
-        found.write_text(json.dumps({"format": 1, "fleet": F, "stores": dict(record.KNOWN), "controller": NONE}))
-        with pytest.raises(record.Unreadable, match="record of format 1: it holds a field that one has not"):
-            record.read(where)
-        found.write_text(json.dumps({"format": 2, "fleet": F, "stores": dict(record.KNOWN)}))
-        with pytest.raises(record.Unreadable, match="it names no controller"):
-            record.read(where)
-    with pytest.raises(record.Newer, match=r"its record \(fleet\.json\) in format 2, where this program reads 1"):
-        record.read(where)
+    lower = record.FleetRecord(record.CONTROLLED, F, {**record.KNOWN, "vault": 1}, C)
+    record.write(where, lower)
+    assert json.loads(found.read_text())["controller"] == C and record.read(where) == lower
+    assert record.raised(where) == dataclasses.replace(lower, stores=record.KNOWN) == record.read(where)
     found.write_text(json.dumps({"format": 1, "fleet": F, "stores": dict(record.KNOWN), "controller": NONE}))
-    with pytest.raises(record.Unreadable, match="it holds a field that one has not"):
+    with pytest.raises(record.Unreadable, match="record of format 1: it holds a field that one has not"):
+        record.read(where)
+    found.write_text(json.dumps({"format": 2, "fleet": F, "stores": dict(record.KNOWN)}))
+    with pytest.raises(record.Unreadable, match="it names no controller"):
+        record.read(where)
+    found.write_text(json.dumps({"format": 3, "fleet": F, "stores": dict(record.KNOWN), "controller": C}))
+    with pytest.raises(record.Newer, match=r"its record \(fleet\.json\) in format 3, where this program reads 2"):
         record.read(where)
     found.unlink()
+    computer = record.FleetRecord(1, F, record.KNOWN)
+    record.write(where, computer)
+    assert "controller" not in json.loads(found.read_text()) and record.read(where) == computer
+    found.unlink()
     record.write(where, record.first(F))
-    assert "controller" not in json.loads(found.read_text()) and record.read(where) == record.first(F)
+    assert json.loads(found.read_text())["controller"] == NONE and record.read(where) == record.first(F)
 
 
 # ---------------------------------------------------------------- the exhaustive checks ----

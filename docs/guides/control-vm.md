@@ -1,0 +1,102 @@
+# A control VM
+
+A control VM is an always-on VM of the fleet's own that runs the fleet's work in your place: `aw control` makes one
+on your Proxmox host and hands the fleet over to it. From then on every `aw` command at this computer, but `aw init`
+and `aw install`, is asked of the control VM, which runs it. Without one, `aw` runs everything from this computer, as
+the rest of this wiki describes; nothing below is needed for that.
+
+## What a control VM gives
+
+Twenty-six things need something resident, a second account or a second party. This is the list of what a control VM
+adds; everything else the product does, it does from the command line alone. The third column says what a fleet
+without a control VM has in the place of each.
+
+| # | What a control VM gives | What a fleet without one has instead |
+|---|---|---|
+| 1 | A page, and every operation from a phone | The command line. The page is the control VM's client |
+| 2 | Notifications | The terminal's bell and the tab's title, for a run at a terminal; nothing for a detached job |
+| 3 | A run that goes on while the computer is asleep, closed or off | A detached run outlives its terminal and its session, and never its computer |
+| 4 | A scheduler: a daily look, and warnings before a login or a credential lapses | `status` when asked, or from your own scheduler; a lapse is seen after it happens |
+| 5 | Status at once, with ages, and the last known state of a machine that is off | A live read of about two seconds; nothing for a machine that does not answer |
+| 6 | GitHub as the owner with no sign-in on each VM, no limit of ten, and tokens of at most eight hours renewed round the clock | A sign-in on each VM, counted against GitHub's ten, or one pasted token on every VM |
+| 7 | A GitHub App's hourly token narrowed to one VM | Refused by name; a fine-grained token with an expiry is the narrow choice |
+| 8 | Approvals a second party verifies: a passkey, two approvers | A typed confirmation that only the command itself checks: the names, or `--confirm`; for an agent, a dialog with a code |
+| 9 | `every_change` for an agent, and a gate on a change to the whole fleet and on starting a stopped VM | The two gates on a destroy and a setting; the rest under Claude Code's own rules |
+| 10 | A cap on an agent's VMs that the agent's own account cannot reach around | The MCP server holds the cap, and a shell passes it |
+| 11 | Accounts kept apart: broker, reader, key holder | One account, yours, holds the engine and both tokens in one process tree |
+| 12 | A unit and a control group for each job: containment by the kernel, a sandbox, a watchdog, an exit record from systemd | A walk of the process table, with a sweep by marker; `lost` after a kill |
+| 13 | Devices enrolled and revoked one at a time | A second computer by a copy of the fleet's folder; one computer is revoked only by new tokens and a key removed from the machines |
+| 14 | A lock that holds whichever computer asks | A lock for each machine on one computer; across computers, Proxmox's own locks |
+| 15 | An audit trail the acting account cannot rewrite, with a line for each secret released and each signature made | Job records and logs; Proxmox's own task log; each machine's log of its SSH logins and its sudo |
+| 16 | A store that seals again, opens itself after a restart, slows wrong attempts and has a recovery key | A vault opened at each run by a key in a file at mode 0600, or by the keychain, a command or a typed passphrase |
+| 17 | A backup made on a schedule | A copy made by hand or from your own scheduler |
+| 18 | Sessions saved encrypted until collected, when a destroy is asked from another device | Saved straight to the computer that asked |
+| 19 | Claude's sign-in finished from a device with no route to the machine | The forward or the paste, at a computer that reaches the machine |
+| 20 | The editor's jump through the controller, limited to one machine | The Proxmox host's `sshd` as a jump, or a route of your own |
+| 21 | A golden image built in the background and removed on a clock | Built as the last link of a deploy, and collected at the next one |
+| 22 | An updater your account cannot rewrite, a weekly patch of the interpreter, and a client and a controller one release apart | `aw install`, run by you, which checks a release's signature too |
+| 23 | A fleet key that is no person's, with a key for reads alone | Your own keys on every machine, for automation and for you alike |
+| 24 | No standing authority of the administrator on your computer for template builds | A root SSH key, or a storage grant on the change token, so that a rebuild needs nobody there |
+| 25 | One store and one set of overrides for every device | Two computers are two copies that can drift |
+| 26 | A job's files that never touch a disk | A directory under the per-user temporary directory, which holds no secret |
+
+On an adopted machine ([Machines of your own](machines.md)) rows 5, 14 and 23 hold in a weaker form: the control VM
+holds no key for reads there by default, the lock binds the product's own clients alone, and the fleet's key logs in
+to the owner's own account.
+
+What a control VM asks of you in return: a tailnet, a phone, two passkeys (this computer's and the phone's), a
+passphrase, and a recovery key written down.
+
+## Making one
+
+At a computer whose fleet `aw init` made, and at a terminal (the run shows a link and a recovery key that go nowhere
+else):
+
+```sh
+aw control --address 192.0.2.30/24 --gateway 192.0.2.1
+```
+
+`--nameserver`, `--name` and `--no-tpm` are optional. You sign in as a Proxmox administrator once; the administrator's
+password reaches neither the control VM nor any file. The run says its plan and asks a yes, then clones the control VM
+from the base template, installs a signed release on it, and asks along the way for a Tailscale auth key
+(single-use, tagged, pre-authorised), whether to serve the page over HTTPS on your tailnet, this computer's passkey
+(a link and its comparison code), your phone as the second approver, and whether the recovery key it shows once is
+written down.
+
+A run that stops anywhere is run again with the same options: each step reads what is there first and goes on from
+where the last run got to. A run whose output is no terminal is refused before anything is made, until a run at the
+terminal has reached the last step.
+
+## The hand-over
+
+The last step hands the fleet over. Before it is sent, the fleet's record (`fleet.json`) says the fleet is being
+handed over to the control VM; once the control VM answers, the record names it as the fleet's controller. On the
+control VM, the account the bootstrap logged in with is closed (expired) and its key taken off; on this computer, the
+bootstrap key is removed only then. A run cut short between the record and that removal leaves the key behind; the
+next `aw` command at this computer removes it and says so.
+
+The last line says the record names the controller. From then on:
+
+- every `aw` command but `aw init` and `aw install` is asked of the control VM;
+- `aw control` with the bootstrap's options (`--address` and the rest) is refused: the control VM is made;
+- `aw control sync` collects every session a destroy saved on the control VM into this computer's
+  `destroy_sessions_dir`, and needs this computer's key to the saves.
+
+The pool's mark on Proxmox, and the machines of the fleet, are not handed over by `aw control` yet.
+
+## The machine slot's way out
+
+Where the control VM keeps a machine slot, its key holder opens its store at a start with no person, through a
+credential systemd sealed to that VM (its TPM, where it has one). A credential that no longer opens (the VM's TPM
+state lost, a disk moved to another VM) is passed over, and the key holder starts sealed. The way out: as root on the
+control VM, take the machine slot out (`remove` in `lib/claude_vm/control/keys/slots.py`, run by the installed
+release's own Python), then unlock the store with the passphrase (`aw control unlock`), as on a control VM with no
+machine slot.
+
+## The recovery key
+
+The recovery key opens a save of a VM's Claude Code sessions without this computer. It is shown once, during the
+hand-over, and kept nowhere: write it down and keep it apart from this computer. A run of `aw control` that makes this
+computer's key to the saves again shows a new one, and the control VM keeps it beside the ones before. The
+controller's page lists the recovery keys kept, each by its fingerprint, and removes one at your passkey's approval:
+[Tearing down](destroy.md) says what that changes for the saves.

@@ -1048,7 +1048,8 @@ _VERBS: tuple[Verb, ...] = (
             False,
             "word",
             "control_word",
-            "unlock: the controller's passphrase, typed hidden here, to its key holder after a reboot",
+            "unlock: the controller's passphrase, typed hidden here, to its key holder after a reboot; sync: every"
+            " session a destroy saved on the controller collected into this computer's destroy_sessions_dir",
             refused(NO_TOOL_CONTROL),
         ),
         options=(

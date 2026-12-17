@@ -128,9 +128,8 @@ def _releasing(job: jobs.Job, name: str, *, terminal: bool = False) -> int:
 
 
 def test_the_record_keeps_each_controller_it_named_written_exported_and_read_back_equal(monkeypatch, tmp_path) -> None:
-    # The add-on's format alone (CONTROLLED, which this program does not yet write): each controller once, with its key
+    # The add-on's format alone (CONTROLLED, which control writes since card L18j): each controller once, with its key
     # line's key and its state, carried whole by an export; any other shape refused, and below it none at all.
-    monkeypatch.setattr(record, "FORMAT", record.CONTROLLED)
     where, key = _made()
     found = record.path(where)
     fleet_id = record.read(where).fleet  # type: ignore[union-attr]
@@ -414,9 +413,9 @@ def test_after_a_take_every_line_of_another_controller_s_keys_is_listed_kept_on_
     assert "(3 of ~/.ssh/authorized_keys, 1 of ~/.ssh/authorized_keys2)" in said, said
 
 
-def test_aw_release_at_a_client_is_refused_by_the_record_s_format_and_nothing_on_the_machine_changes(made) -> None:
-    # A client's record names its controller, which this program, at FORMAT 1, refuses by name before anything (the
-    # coordinator's word of 2026-12-07 on J6a: the refusal at a client is 3.0's format refusal; L44 carries one out).
+def test_aw_release_at_a_client_is_asked_of_its_controller_and_nothing_on_the_machine_changes(made) -> None:
+    # A client's record names its controller, so release is the controller's to run (card L18j's dispatch): with no
+    # controller.json saying how to reach it, refused before anything (the coordinator's word of 2026-12-07 on J6a).
     machines = _listed(made, pi={})
     pi = machines["pi"]
     fleet_id = _fleet_id()
@@ -430,5 +429,7 @@ def test_aw_release_at_a_client_is_refused_by_the_record_s_format_and_nothing_on
     ran = run_aw("release", "pi", "--confirm=pi", home=made.home, timeout=120, first_on_path=(made.root / SSH_FOLDER,))
     said = " ".join((ran.stdout + ran.stderr).split())
     assert ran.returncode == EXITS["refused"], said[-3000:]
-    assert "its record (fleet.json) in format 2, where this program reads 1 at most" in said, said[-3000:]
+    assert f"names the controller {C1}, and" in said and "does not say how this computer reaches it" in said, said[
+        -3000:
+    ]
     assert _tree(pi) == before and pi.calls() == []
