@@ -911,7 +911,7 @@ def first(place: Place, request: Mapping[str, str]) -> dict[str, Any]:
             _kept(checking, folder, version)
         else:
             _fetched(checking, version, repository, folder)
-        variables = {
+        variables: dict[str, Any] = {
             "controller_release": version,
             "controller_name": request["name"],
             "controller_bridge": request["agents"],
