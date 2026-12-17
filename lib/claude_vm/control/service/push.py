@@ -21,6 +21,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
 RECORD: Final = 4096
+MOST: Final = 3993
 POINT: Final = 65
 AUTH: Final = 16
 SALT: Final = 16
@@ -105,7 +106,10 @@ def encrypted(
     sender: ec.EllipticCurvePrivateKey | None = None,
     salt: bytes | None = None,
 ) -> bytes:
-    """plain encrypted for subscription as RFC 8291 has it, by sender's key and salt, each new where not given."""
+    """plain encrypted for subscription as RFC 8291 has it, by sender's key and salt, each new where not given;
+    Unfit where plain is longer than MOST, which every push service takes (RFC 8291 section 4)."""
+    if len(plain) > MOST:
+        raise Unfit("a message longer than a push service takes")
     sender = sender or ec.generate_private_key(ec.SECP256R1())
     salt = os.urandom(SALT) if salt is None else salt
     own = sender.public_key().public_bytes(*X962)
