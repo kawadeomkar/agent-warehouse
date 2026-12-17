@@ -20,7 +20,6 @@ if TYPE_CHECKING:
 
 LOGS: Final = "logs"
 AT: Final = "at"
-SKIP: Final = "skip"
 LISTED_MOST: Final = 200
 PAGE_MOST: Final = 1 << 17
 COMMAND_MOST: Final = 400
@@ -34,7 +33,7 @@ REFUSALS: Final[Mapping[str, api.Error]] = {
 def operation(opened: Store, folder: Path | str = names.JOBS_STATE) -> api.Operation:
     """LOGS over opened's jobs and each job's folder under folder: a job past what its caller may follow is
     job.unknown, as job.follow says it; a --follow or --save given is HERE."""
-    own = {AT: api.Own("counted"), SKIP: api.Own("flag")}
+    own = {AT: api.Own("counted")}
     return api.Operation(LOGS, "logs", functools.partial(_answer, opened, Path(folder)), REFUSALS, own)
 
 
@@ -52,31 +51,25 @@ async def _answer(opened: Store, folder: Path, given: Mapping[str, object], call
     if isinstance(found, str):
         raise api.Refused(found)
     kind, state, started = found
-    at, skip = given.get(AT), given.get(SKIP) is True
+    at = given.get(AT)
     start = at if isinstance(at, int) else 0
     chunk = await asyncio.to_thread(jobs._tail, folder / job, start, PAGE_MOST)
-    events, after, skipping = _page(chunk, start, skip)
-    return {"id": job, "kind": kind, "state": state, "started": started, "events": events, AT: after, SKIP: skipping}
+    events, after = _page(chunk, start)
+    return {"id": job, "kind": kind, "state": state, "started": started, "events": events, AT: after}
 
 
-def _page(chunk: bytes, start: int, skip: bool) -> tuple[list[dict[str, object]], int, bool]:
-    """The whole lines of chunk, read from start, as events (a line no event's passed over), the byte the next page
-    starts at, and whether it starts inside a line too long for a page, which it passes over to its newline (skip)."""
-    if skip:
-        cut = chunk.find(b"\n")
-        if cut < 0:
-            return [], start + len(chunk), len(chunk) > 0
-        chunk, start = chunk[cut + 1 :], start + cut + 1
+def _page(chunk: bytes, start: int) -> tuple[list[dict[str, object]], int]:
+    """The whole lines of chunk, read from start, as events, and the byte the next page starts at: past a page with no
+    newline, so that a line longer than a page is passed over, its rest no event's and dropped as any such line is."""
     end = chunk.rfind(b"\n")
     if end < 0:
-        whole = len(chunk) >= PAGE_MOST
-        return [], start + len(chunk) if whole else start, whole
+        return [], start + len(chunk) if len(chunk) >= PAGE_MOST else start
     events = []
     for line in chunk[:end].split(b"\n"):
         notice = jobs._notice(line)
         if notice is not None:
             events.append({"seq": notice.seq, "event": dict(notice.event)})
-    return events, start + end + 1, False
+    return events, start + end + 1
 
 
 def _listed(caller: api.Caller, connection: sqlite3.Connection) -> list[dict[str, object]]:
