@@ -338,9 +338,11 @@ def parts(
         holder,
         jobs,
         keyfiles,
+        listing,
         passkeys,
         saves,
         schedule,
+        settings,
         signins,
     )
     from claude_vm.control.service.page import app as page_app
@@ -363,7 +365,7 @@ def parts(
     async def fleet_machines() -> frozenset[str] | None:
         return (await read.approving()).machines
 
-    capping = jobs.Cap(read.agents_cap, fleet_machines)
+    capping = jobs.Cap(functools.partial(settings.cap, opened, read.agents_cap), fleet_machines)
     made = jobs.Jobs(opened, starting, trail.job, folder, fault=_fault("jobs"), gate=approving.gate, cap=capping)
 
     async def cancel(job_id: str, by: str) -> bool:
@@ -406,6 +408,8 @@ def parts(
         scheduler.operation(),
         record.operation(),
         status_read.shown(opened, status_read.Documents(folder)),
+        listing.operation(opened, folder),
+        *settings.operations(opened, approving),
         *kinds,
         *approving.operations(made),
         *ceremonies.operations(),

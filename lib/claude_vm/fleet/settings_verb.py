@@ -220,12 +220,19 @@ def _host_flag(host: str | None, many: bool, row_home: str, scope: str) -> str:
 class Read:
     """One read of the fleet's settings, for one host: the files, every value with its layer, and the rows built."""
 
-    def __init__(self, home: paths.Home, host: str | None, many: bool, environ: Mapping[str, str]):
+    def __init__(
+        self,
+        home: paths.Home,
+        host: str | None,
+        many: bool,
+        environ: Mapping[str, str],
+        layers: overrides.Layers | None = None,
+    ):
         self.home = home
         self.host = host
         self.many = many
         self.environ = environ
-        self.values = overrides.resolve(home, host, environ=environ)
+        self.values = overrides.resolve(home, host, environ=environ, layers=layers)
         fleet, own, client = overrides.files(home, host)
         self.where = {
             overrides.DEFAULT: "default",
@@ -598,8 +605,10 @@ def show(
     changed: bool = False,
     json: bool = False,
     host: str | None = None,
+    made: Callable[[paths.Home, str | None, bool, Mapping[str, str]], Read] | None = None,
 ) -> int:
-    """aw settings's reads, each form its documented output (the module's docstring). Returns the exit status."""
+    """aw settings's reads, each form its documented output (the module's docstring), read by made (Read where None).
+    Returns the exit status."""
     every = all is True or (changed is True and not name)
     if not name and not every:
         return usage(json is True)
@@ -607,7 +616,7 @@ def show(
     try:
         home = paths.home(PROGRAM_ROOT, environ)
         where, many = _host(home, host, environ)
-        read = Read(home, where, many, environ)
+        read = (made or Read)(home, where, many, environ)
         if every:
             rows, target = read.everything(vault=all is True), {"kind": "all"}
         elif name in registry.GROUPS or name in passthrough.described():
