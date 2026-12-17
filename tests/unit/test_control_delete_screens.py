@@ -39,6 +39,7 @@ from claude_vm.control.service import (
     credentials,
     jobs,
     passkeys,
+    saves,
     settings,
     store,
 )
@@ -57,7 +58,7 @@ AGENT = api.Caller(frozenset({names.DESTROY}), 1000, Role.BRIDGE, "agent1", agen
 LAPTOP = api.Caller(frozenset({names.DESTROY}), 1000, Role.BRIDGE, "laptop1")
 ACTING = frozenset(
     {passkeys.REVOKE, controller.ADD, controller.UPDATE, controller.REBOOT, controls.REMOVE, controls.MACHINES}
-    | {credentials.REPLACE, controller.SET, names.START_SIGNIN, controls.FREE}
+    | {credentials.REPLACE, controller.SET, names.START_SIGNIN, controls.FREE, saves.UNKEEP}
 )
 SETTING = api.Caller(frozenset({settings.SET}), 1000, Role.BRIDGE, "agent1", agent=True)
 LONG = [f"machine-with-a-rather-long-name-{at:05d}" for at in range(8)]
@@ -193,6 +194,7 @@ async def _browser(tmp_path: Path, fleet: Sequence[str] = ("pve", "nuc")) -> Asy
             made.act(controls.REMOVE, approvals.Act(free, ran), {"passkey": value}, {}),
             made.act(controls.MACHINES, approvals.Act(free, ran), {"device": value, "machines": value}, {}),
             made.act(controls.FREE, approvals.Act(free, ran), {"name": value}, {}),
+            made.act(saves.UNKEEP, approvals.Act(free, ran), {"fingerprint": value}, {}),
             credentials.operation(made, _untold),
             made.act(controller.SET, approvals.Act(free, ran), {"device": value, "approve": value}, {}),
             made.act(names.START_SIGNIN, approvals.Act(free, ran, approvals.Reason.CHANGE), {"machine": value}, {}),
@@ -396,6 +398,7 @@ async def test_an_act_s_approval_is_titled_by_the_act_and_lists_what_it_approves
             "Set agent2 to wait for a person on every_change?",
         ),
         names.START_SIGNIN: ({"machine": "alpha"}, laptop, "Start a sign-in on alpha?"),
+        saves.UNKEEP: ({"fingerprint": "0123456789abcdef"}, laptop, "Remove the recovery key 0123456789abcdef?"),
     }
     async with _browser(tmp_path) as browser:
         for number, (method, (given, caller, title)) in enumerate(acts.items()):

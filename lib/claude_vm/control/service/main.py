@@ -392,7 +392,7 @@ def parts(
         opened, status_read.Documents(folder), keys.sealed, said=functools.partial(_said, made)
     )
     watching: set[asyncio.Task[None]] = set()
-    waiting = saves.Saves(opened, trail.act, folder)
+    waiting = saves.Saves(opened, trail.act, folder, approving)
     renew = {"signin": api.Own("flag"), "deliver": api.Own("flag")}
     mint = {MACHINE: api.Own("value", github.WORD.fullmatch, needed=True)}
     kinds = (

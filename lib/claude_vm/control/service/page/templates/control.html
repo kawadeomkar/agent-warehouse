@@ -86,6 +86,18 @@
   <p class="note">{{ passkey_note }}</p>
 </details>
 <details class="sect">
+  <summary><b>Recovery keys</b> <span class="muted">{{ control.recoveries|length }}</span></summary>
+  <div class="rows">
+  {% for k in control.recoveries %}
+    <div class="r">
+      <div class="grow"><b>{{ k.fingerprint }}</b><span>{{ k.words }}</span></div>
+      <form method="post" class="act" data-method="saves.unkeep"><input type="hidden" name="fingerprint" value="{{ k.fingerprint }}"><button class="btn sm" type="submit">Remove</button></form>
+    </div>
+  {% else %}<p class="muted">No recovery key is kept.</p>{% endfor %}
+  </div>
+  <p class="note">{{ recovery_note }}</p>
+</details>
+<details class="sect">
   <summary><b>Sign-ins and changes</b> <span class="muted">{{ control.failed }} refused in the last day</span></summary>
   {% for line in control.summary %}<p class="warnline">{{ line }}</p>{% endfor %}
   <div class="rows">

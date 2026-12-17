@@ -1,7 +1,7 @@
-"""The controller's page, /control: its health and the restart, the devices with the machines each editor holds and the
-passkeys, each revoked, removed, set or added behind an approval, the audit trail's sign-ins and changes and the jobs
-open now, each read through the API's one dispatch as the session's caller, every value one line of plain text
-(docs/architecture/engine/11-control.md §16.11)."""
+"""The controller's page, /control: its health and the restart, the devices with the machines each editor holds, the
+passkeys and the saves' recovery keys, each revoked, removed, set or added behind an approval, the audit trail's
+sign-ins and changes and the jobs open now, each read through the API's one dispatch as the session's caller, every
+value one line of plain text (docs/architecture/engine/11-control.md §16.11)."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
 from claude_vm.control.client import status as told
-from claude_vm.control.service import api, approvals, controls, health
+from claude_vm.control.service import api, approvals, controls, health, saves
 from claude_vm.control.service.audit import ADMITTED
 from claude_vm.text import one_line
 
@@ -44,6 +44,10 @@ HELD_NOTE: Final = (
 PASSKEY_NOTE: Final = (
     "Removing a passkey stops it signing in, unlocking and approving; its device stays signed in: revoke the device to"
     " end its sessions."
+)
+RECOVERY_NOTE: Final = (
+    "A save is sealed to this computer's key and to each recovery key kept here. Removing one keeps the saves sealed"
+    " from then on from it; a save already waiting still opens with it until it is collected. The last one stays."
 )
 RESTART_WAIT: Final = (
     "Asked: the updater restarts the controller once no job runs, which can take up to an hour. This page waits for"
@@ -85,6 +89,7 @@ OPERATIONS: Final = {
     "device.machines": ("An editor's machines", "Editor's machines set"),
     "passkey.remove": ("A passkey's removal", "Passkey removed"),
     "agents.free": ("A name's freeing from the agents' cap", "Name freed from the agents' cap"),
+    "saves.unkeep": ("A recovery key's removal", "Recovery key removed"),
     "controller.reboot": ("A restart", "Restart asked of the updater"),
     "controller.update": ("An update", "Update asked of the updater"),
 }
@@ -125,6 +130,14 @@ class Passkey:
 
 
 @dataclass(frozen=True)
+class Recovery:
+    """A recovery key kept: its fingerprint and when it was kept."""
+
+    fingerprint: str
+    words: str
+
+
+@dataclass(frozen=True)
 class Entry:
     """A row of the audit trail: how long ago, what was done, of what and by whom, and whether it was refused."""
 
@@ -157,7 +170,7 @@ class Agents:
 class Control:
     """The page as drawn: notices of reads not answered, the health card, the devices, the passkeys, the trail with its
     count of refusals in the last day and its lines of the guard's refusals and the key files' parts left, the jobs
-    open now, and the agents' cap."""
+    open now, the agents' cap, and the saves' recovery keys."""
 
     notices: tuple[str, ...]
     health: Health
@@ -168,6 +181,7 @@ class Control:
     summary: tuple[str, ...]
     jobs: tuple[Job, ...]
     agents: Agents = Agents("", (), ())
+    recoveries: tuple[Recovery, ...] = ()
 
 
 def _text(value: object, most: int = FIELD_MOST) -> str:
@@ -243,6 +257,8 @@ def _subject(subject: str) -> str:
     kind, _, rest = subject.partition(":")
     if kind == "passkey" and rest:
         return f"passkey {rest[:8]}"
+    if kind == "recovery" and rest:
+        return f"recovery key {rest}"
     if kind in ("node", "device", "name") and rest:
         return f"{kind} {rest}"
     return subject
@@ -284,11 +300,12 @@ def control(
     answers: Mapping[str, Mapping[str, object]],
     now: float,
 ) -> Control:
-    """The page from the answers of health and the page's three reads (controls.DEVICES, TRAIL and RUNNING) at now:
-    each read that was not answered said as a notice, its part drawn empty."""
+    """The page from the answers of health and the page's four reads (controls.DEVICES, TRAIL and RUNNING, and
+    saves.KEPT) at now: each read that was not answered said as a notice, its part drawn empty."""
     card, unread = _health(name, answers.get(health.HEALTH, {}))
     notices = [unread] if unread is not None else []
-    for method, what in ((controls.DEVICES, "devices"), (controls.TRAIL, "audit trail"), (controls.RUNNING, "jobs")):
+    read = ((controls.DEVICES, "devices"), (controls.TRAIL, "audit trail"), (controls.RUNNING, "jobs"))
+    for method, what in (*read, (saves.KEPT, "recovery keys")):
         if not isinstance(answers.get(method, {}).get("result"), Mapping):
             notices.append(_said(what, answers.get(method, {})))
     listed = answers.get(controls.DEVICES, {}).get("result")
@@ -308,7 +325,8 @@ def control(
     summary += [LEFT_SAID.format(count=left)] if left else []
     jobs = tuple(_job(one, now) for one in _listed(answers.get(controls.RUNNING, {}), "jobs"))
     agents = _agents(listed.get("agents") if isinstance(listed, Mapping) else None)
-    return Control(tuple(notices), card, devices, keys, trail, failed, tuple(summary), jobs, agents)
+    kept = tuple(_recovery(one, now) for one in _listed(answers.get(saves.KEPT, {}), "recoveries"))
+    return Control(tuple(notices), card, devices, keys, trail, failed, tuple(summary), jobs, agents, kept)
 
 
 def _agents(said: object) -> Agents:
@@ -324,6 +342,11 @@ def _agents(said: object) -> Agents:
     return Agents(words, names, free)
 
 
+def _recovery(one: Mapping[str, object], now: float) -> Recovery:
+    kept = _ago(one.get("kept_at"), now)
+    return Recovery(_text(one.get("fingerprint")), f"Kept {kept}" if kept else "Kept")
+
+
 def _count(value: object) -> int:
     return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else 0
 
@@ -333,7 +356,7 @@ def routes(page: Page, caller_of: Caller, clock: Callable[[], float]) -> list[Ro
     from starlette.responses import RedirectResponse
     from starlette.routing import Route
 
-    reads: Sequence[str] = (health.HEALTH, controls.DEVICES, controls.TRAIL, controls.RUNNING)
+    reads: Sequence[str] = (health.HEALTH, controls.DEVICES, controls.TRAIL, controls.RUNNING, saves.KEPT)
 
     async def shown(request: Request) -> Response:
         caller = await caller_of(request)
@@ -344,6 +367,7 @@ def routes(page: Page, caller_of: Caller, clock: Callable[[], float]) -> list[Ro
         context = {"title": "Controller", "ceremony": "control", "control": drawn}
         context |= {"revoke_note": REVOKE_NOTE, "approve_note": APPROVE_NOTE, "held_note": HELD_NOTE}
         context |= {"passkey_note": PASSKEY_NOTE, "restart_wait": RESTART_WAIT, "free_note": FREE_NOTE}
+        context |= {"recovery_note": RECOVERY_NOTE}
         return request.app.state.templates.TemplateResponse(request, "control.html", context)
 
     return [Route(PATH, shown, methods=["GET"])]
