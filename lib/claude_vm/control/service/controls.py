@@ -12,7 +12,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Final
 
-from claude_vm.control.service import api, approvals, controller, jobs, keyfiles, passkeys
+from claude_vm.control.service import api, approvals, controller, jobs, keyfiles, passkeys, saves
 from claude_vm.control.service.audit import ADMITTED
 from claude_vm.control.service.page import guard
 from claude_vm.schema import patterns
@@ -58,6 +58,7 @@ SHOWN: Final = (
     MACHINES,
     REMOVE,
     FREE,
+    saves.UNKEEP,
 )
 HOLDING: Final = MappingProxyType(
     {

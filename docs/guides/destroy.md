@@ -100,7 +100,10 @@ computer fetches each save, checks its size and digest, opens it with its key an
 `destroy_sessions_dir`, as above; only then does the controller delete its copy. A destroy asked from another device,
 which holds no key, says the save waits; the computer that holds the key collects every
 save waiting with `control sync`, a word of the `control` command that comes with it. The recovery key opens a save
-too, should that computer be lost. At a controller one VM's save holds at most 4G.
+too, should that computer be lost. At a controller one VM's save holds at most 4G. The controller keeps three
+recovery keys at most beside the computer's: the controller's page lists them under Recovery keys, each by its
+fingerprint and when it was kept, and Remove takes one off at your passkey's approval (never the last), after which
+the saves are sealed without it; a save already waiting still opens with it until it is collected.
 
 On the controller's page, a VM's screen has Delete: it lists what would go, each VM with its host and VM ID and what is
 saved first and released (unless the host's settings turn either off), under a field where you type the names, and

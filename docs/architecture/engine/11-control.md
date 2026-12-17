@@ -708,11 +708,15 @@ keys kept; else a recovery key is minted, shown once the same way, and only on a
 recipients kept, audited as root, beside every recovery key kept before (a run again after `saves_key` alone was
 removed: the answer says how many, which still open what is sealed); a no keeps nothing and is refused, and a keep the
 controller refuses is said. Where the kept set leaves no room for the new pair under `RECIPIENTS_MOST` (four, so at
-the third such run), the first call is refused `saves.keep.full`, before any recovery key is minted. Its way out,
-until a rotation of the saves exists: on the controller, as root, the oldest recovery key (the last word of the
-`saves.recipients` setting, in the `settings` table of the service's store,
-`/var/lib/agent-warehouse/service/store.sqlite`) removed by hand, with Python's `sqlite3`, and the hand-over run
-again; that change is no audited one.
+the third such run), the first call is refused `saves.keep.full`, before any recovery key is minted. Its way out
+(card L35d) is the page's: under Recovery keys, `saves.kept` lists each recovery key kept by its fingerprint (the first
+16 hex digits of its recipient's SHA-256) and when it was kept (`saves.kept_at`, written with `saves.recipients`), and
+`saves.unkeep` removes one at its passkey's approval, in the approval's transaction, refusing a fingerprint not kept
+(`saves.unkeep.unknown`), the computer's own key (`saves.unkeep.computer`) and the last recovery key
+(`saves.unkeep.last`), audited with the fingerprint as its subject (`recovery:<fingerprint>`), never a key; then the
+hand-over is run again. Both are the page's alone (admission's `PAGE`). A removal changes the saves sealed from then
+on: a save already waiting was sealed to the key removed and still opens with it until it is collected, since the
+controller holds no identity to seal it again.
 Since the link and the recovery key are shown at the terminal alone, a run whose standard output is no terminal is
 refused `NO_SCREEN` before anything is made (beside `NO_TERMINAL`), until step 10 is passed: the bootstrap's record
 then says `saved` (`tests/unit/test_control_handover.py`, `tests/unit/test_control_bootstrap.py`,
@@ -1391,7 +1395,7 @@ its part drawn empty; the rest of the page is drawn. Every act it offers is post
 passkey's approval, as the page's module drives it: it asks with a fresh `request_id`, takes `approval.required`'s
 approval through `approval.get` and the passkey to `approval.approve`, and asks again with the same `request_id` where
 the approval answers `approved`. `controller.reboot` and `device.add` run at that repeat (`asker`), `device.revoke`,
-`passkey.remove`, `device.machines` and `agents.free` at the approval (`approval`); each first ask writes its pending
+`passkey.remove`, `saves.unkeep`, `device.machines` and `agents.free` at the approval (`approval`); each first ask writes its pending
 approval and its audit row, and changes nothing else. `passkey.remove` marks a passkey of a device not revoked removed, in the approval's transaction, refusing the
 last that approves (`passkey.last`), so two removals approved at once leave one; the device's sessions stay open, and
 the page says to revoke the device to end them. The restart's answer waits for the updater, which waits for the jobs
@@ -1470,7 +1474,7 @@ session is sent to `/signin#/approvals/<id>`, whose script opens that approval o
 kind, for a verb's own job (`destroy`, `deploy`) its `aw` line whole, printed from the verb's own fields alone (the host
 the service's `hosted` where the request named none), and those arguments listed, the line too where it cannot be
 printed, never the method alone; for an act of the service's own (verb `approvals.ACTS`: `device.revoke`, `device.add`,
-`controller.update`, `controller.reboot`, `settings.set`, `passkey.remove`, `device.machines`, `agents.free`; one the
+`controller.update`, `controller.reboot`, `settings.set`, `passkey.remove`, `saves.unkeep`, `device.machines`, `agents.free`; one the
 page has no title
 for is `Approve <method>?`) no `aw` line, a title naming the act and every argument stored but the service's own (a
 setting's name and value, a device, a version, a kind); for a destroy, what it does to the sessions and the releases
