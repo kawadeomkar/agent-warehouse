@@ -535,8 +535,10 @@ nothing
 
 The hand-over's first steps (card L18c) follow, each one `ssh` as step 4's but running, as root, the release `current`
 names (`python -I -m claude_vm.control.handover <step>`, `lib/claude_vm/control/handover.py`), its request one JSON
-object on its standard input alone, which holds every secret, and its answer one line. Before the yes the host's token
-is read from the computer's vault (none there is refused, naming `aw vault`). After the yes the store's passphrase is
+object on its standard input alone, which holds every secret, and its answer one line. Before the login a host whose token
+ID is `outside.AUDIT` is refused, naming it (control would delete the token the fleet runs on, and `audit_token` itself
+refuses to), and before the yes the host's token is read from the computer's vault (none there is refused, naming `aw
+vault`). After the yes the store's passphrase is
 asked hidden twice at the terminal, and only then, with the login still open, the status reads' read-only token is made
 as the administrator (`outside.audit_token`: `outside.AUDIT` of the host's token user, with privilege separation,
 `PVEAuditor` on `/`, which separation narrows to the user's own; where one of that name is there, it is deleted first
@@ -548,11 +550,12 @@ the key holder's backoff said with its seconds); the machine slot made where the
 `keys.make`; then both tokens put (`secret.put`, `token@<host>` and `audit_token@<host>`). Step 6, `tailnet`: HTTPS
 asked first, with what Serve's certificate puts in public logs (a no stops the run: the page, and every passkey with it,
 needs it); then `tailscale status` read until it is neither `NoState` nor `Starting` (30 s at most), and the key,
-single-use, tagged and pre-authorised, which the person pastes, hidden, asked only from `NeedsLogin`, or a settled
-`NoState`, with no `HaveNodeKey`: a node with a login (`Stopped`, `NeedsMachineAuth`, an ended login) is refused by its
-state and never given one (tailscale#19501). The key is sent to `tailscale up --auth-key=file:/dev/stdin` and never
-put on a command line, written or kept, and no Tailscale API credential asked for; a node joined with no tag is logged
-out again and refused; then Serve to the page's socket where `serve status` names none. Each step reads what is there before it acts, so a
+single-use, tagged and pre-authorised, which the person pastes, hidden, asked only from a settled `NeedsLogin` with
+no `HaveNodeKey`, as the guest's own step takes it: a node with a login (`Stopped`, `NeedsMachineAuth`, an ended login),
+a `NoState` or `Starting` still there at the bound, and a status naming no state are each refused by name and never
+given one (tailscale#19501). The key is sent to `tailscale up --auth-key=file:/dev/stdin` and never put on a command
+line, written or kept, and no Tailscale API credential asked for; after `up` the state is settled again, and one not
+`Running` is refused saying the key was given; a node joined with no tag is logged out again and refused; then Serve to the page's socket where `serve status` names none. Each step reads what is there before it acts, so a
 stop at either is finished by running again (`tests/unit/test_control_handover.py`,
 `tests/unit/test_control_bootstrap.py`). The rest of the hand-over (the first computer's row and enrolment, the second
 approver, the record naming the controller, the bootstrap key taken off) is not built yet, and the run says so.

@@ -99,10 +99,17 @@ def read_file(admin: Administrator, node: str, vmid: int, path: str, deadline: f
     return content
 
 
-def audit_token(admin: Administrator, user: str) -> Secret:
+class Taken(Exception):
+    """The token the fleet runs on is named AUDIT: never deleted."""
+
+
+def audit_token(admin: Administrator, user: str, fleet: str) -> Secret:
     """user's token AUDIT made with privilege separation, where user holds it deleted first with every grant naming it,
     so that no secret a run stopped before keeping is left good and no setting or grant of another's is kept; granted
-    AUDITOR on /, which separation narrows to user's own: the secret."""
+    AUDITOR on /, which separation narrows to user's own: the secret. Taken, before any call, where fleet, the name of
+    the token the fleet runs on, is AUDIT."""
+    if fleet == AUDIT:
+        raise Taken(f"{user}!{AUDIT} is the token the fleet runs on")
     held = {token.id for each in admin.users() if each.userid == user for token in each.tokens}
     if f"{user}!{AUDIT}" in held:
         admin.token_delete(user, AUDIT)
