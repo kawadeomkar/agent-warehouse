@@ -25,6 +25,7 @@ from aw_kit import Guard
 from cryptography.hazmat.primitives import serialization
 
 from claude_vm.cli import parse
+from claude_vm.control import bootstrap
 from claude_vm.control.client import control, remote, state, transport
 from claude_vm.control.keys import service as keys_service
 from claude_vm.control.keys import store as keys_store
@@ -123,7 +124,9 @@ def test_the_words_literals_are_the_key_holder_s_and_the_service_s() -> None:
 def test_control_at_a_computer_whose_record_names_no_controller_is_refused(capsys: pytest.CaptureFixture[str]) -> None:
     assert control.computer(None, word="unlock") == EXITS["refused"]
     assert capsys.readouterr().err == control.AT_A_COMPUTER + "\n"
-    assert VERBS["control"].handler == "control.client.control:computer"
+    assert VERBS["control"].handler == "control.bootstrap:control"
+    assert bootstrap.control(None, word="unlock") == EXITS["refused"]
+    assert capsys.readouterr().err == control.AT_A_COMPUTER + "\n"
 
 
 def test_one_word_at_a_time_is_refused_with_nothing_asked(tmp_path: Path) -> None:

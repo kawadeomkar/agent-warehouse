@@ -314,7 +314,6 @@ USAGE_WORDS = {
     "cancel": ["[<job>]"],
     "control": ["[<word>]"],
     "mcp": [],
-    "control": [],
 }
 
 

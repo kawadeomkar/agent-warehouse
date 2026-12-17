@@ -23,6 +23,7 @@ from pki import proxmox_pki
 
 from claude_vm.control import bootstrap as control
 from claude_vm.control import names
+from claude_vm.control.client import control as later
 from claude_vm.fleet import paths
 from claude_vm.pve import access, client, outside, pin, privileges
 from claude_vm.pve.answers import Malformed, ProxmoxError
@@ -546,15 +547,16 @@ def test_the_row_and_its_calls() -> None:
         "fleet",
         True,
         False,
-        "L18",
+        "L22",
     )
+    making = {"address", "gateway", "nameserver", "name", "no_tpm"}
     assert {option.field for option in check.options_of(row) if option.until is None} == {
-        "address",
-        "gateway",
-        "nameserver",
-        "name",
-        "no_tpm",
+        *making,
+        "add_device",
+        "update",
+        "reboot",
     }
+    assert set(later.MAKING) == making
     functions = {
         name for name, value in vars(outside).items() if callable(value) and value.__module__ == outside.__name__
     }
@@ -584,6 +586,28 @@ def test_a_file_is_read_on_the_agent_s_transport_and_only_whole() -> None:
     for answer in ({"content": "cut", "truncated": True}, {"content": "x" * (outside.FILE_MOST + 1)}, {}):
         with pytest.raises(Malformed, match="no whole file"):
             outside.read_file(admin(answer), NODE, 9001, control.HOST_KEY)
+
+
+def test_the_controller_s_later_words_at_a_computer_and_the_bootstrap_s_options_at_a_client_are_refused(capsys) -> None:
+    """One row, two roads: at a computer whose fleet names no controller, unlock, --add-device, --update and --reboot
+    are refused as L22 refuses them, nothing asked; at a controller's client, the bootstrap's options and --retire are
+    refused before anything is asked of the controller."""
+    for values in ({"word": "unlock"}, {"add_device": "agent"}, {"update": "v3.0.0"}, {"reboot": True}):
+        status = control.control(None, address="192.0.2.20/24", gateway="192.0.2.1", **values)
+        assert (status, capsys.readouterr().err.strip()) == (1, later.AT_A_COMPUTER)
+    controller, asked = types.SimpleNamespace(controller="c"), []
+
+    def connect(*_args):
+        asked.append(_args)
+        raise AssertionError("the controller was asked")
+
+    for values, said in (
+        ({"address": "192.0.2.20/24", "gateway": "192.0.2.1"}, later.MADE.format(controller="c")),
+        ({"no_tpm": True, "word": "unlock"}, later.MADE.format(controller="c")),
+        ({"retire": True}, later.RETIRING),
+    ):
+        status = later.asked(controller, Path("/nonexistent"), values, connect=connect, opened=connect, read=connect)
+        assert (status, capsys.readouterr().err.strip(), asked) == (1, said, [])
 
 
 def test_with_no_terminal_control_asks_nothing_and_retire_is_not_built(capsys) -> None:

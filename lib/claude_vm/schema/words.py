@@ -1086,7 +1086,8 @@ _VERBS: tuple[Verb, ...] = (
             ),
             _flag(
                 "no-tpm",
-                "Give the control VM no virtual TPM: its store opens by the passphrase alone, asked after every restart",
+                "Give the control VM no virtual TPM: its store opens by the passphrase alone, asked after every "
+                "restart",
                 refused(NO_TOOL_CONTROL),
             ),
             _value(
@@ -1106,7 +1107,10 @@ _VERBS: tuple[Verb, ...] = (
             ),
             _flag("reboot", "Reboot the controller, once a person approves it", refused(NO_TOOL_CONTROL)),
             _flag(
-                "retire", "Give the fleet back to this computer and remove the control VM", refused(NO_TOOL_CONTROL), "L25"
+                "retire",
+                "Give the fleet back to this computer and remove the control VM",
+                refused(NO_TOOL_CONTROL),
+                "L25",
             ),
         ),
         rules=(),

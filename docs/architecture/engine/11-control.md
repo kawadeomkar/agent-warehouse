@@ -351,9 +351,11 @@ save waiting, the word `control sync` wired with the `control` command's words, 
 (`tests/unit/test_control_saves.py`).
 
 **`control`'s later words at a client.** `remote.py` hands `control` to `client/control.py`, one word at a time; the
-verb's row (`schema/words.py`, with the fleet's lock) gives `unlock` and the fields `add_device`, `update` and `reboot`,
-and at a computer whose fleet's record names no controller it is refused with nothing asked (L18 adds the bare
-`control`, the bootstrap). `unlock` reads the passphrase at standard input's terminal with its echo off
+verb's row (`schema/words.py`, with the fleet's lock, one row with L18's bootstrap below) gives `unlock` and the
+fields `add_device`, `update` and `reboot`; at a computer whose fleet's record names no controller the row's handler,
+`bootstrap.py`'s, hands them to `computer`, which refuses them with nothing asked, and at a client the bootstrap's
+options (`MAKING`) are refused as the controller made already, and `--retire` as L25's, before anything is asked of it
+(`tests/unit/test_control_bootstrap.py`). `unlock` reads the passphrase at standard input's terminal with its echo off
 (`fleet/vault_verb.py`'s read), refuses with nothing sent where there is no terminal or nothing was typed, and hands it
 to the key holder's `unlock` of the slot `passphrase` on the bridge's `input` channel, on the client's master: the
 passphrase is only ever on `ssh`'s standard input, never in an argument, a line said, an event or a file
@@ -404,10 +406,11 @@ at a computer whose fleet names no controller, makes the control VM (`names.CONT
 host's `proxmox_node`, a full clone of the base template (`proxmox_template_vmid`, refused before the `yes` unless it
 is a template), in no pool, so that no verb of the fleet's ever counts, changes or destroys it (`pve/outside.py`'s calls, [§16.5](5-pve.md#165-pve--the-typed-proxmox-client-and-the-one-table-of-privileges)). Its
 values are held to their forms before anything is asked (an IPv4 address, a name Proxmox takes); a run without a
-terminal asks nothing, and `control` offers no `--detach`. Under the fleet's lock the administrator logs in as `init`
-asks one (`engine/init_api.py`'s `signed_in`, its refusal said), its privileges are checked on `/` against
-`CONTROL_CALLS`, the plan is said with the VMID it takes, and only a `yes` goes on. Each step reads what is there
-first, so a run that stopped anywhere is run again, and each is said as it is done: after the `yes` and before the
+terminal asks nothing, and `control` offers no `--detach` (`Verb.detach`: a job that asks at the terminal it was
+typed at), its row a job's (`changes`) for the bootstrap's run. Under the fleet's lock the administrator
+logs in as `init` asks one (`engine/init_api.py`'s `signed_in`, its refusal said), its privileges are checked on `/`
+against `CONTROL_CALLS`, the plan is said with the VMID it takes, and only a `yes` goes on. Each step reads what is
+there first, so a run that stopped anywhere is run again, and each is said as it is done: after the `yes` and before the
 clone, the VMID and the plan (its host, name, node, address, gateway, name server and TPM) are filed in the client's
 state folder (`bootstrap.json`, 0600, in `controller/`, 0700) with a random mark the clone's `POST` writes into its
 notes, as `create` ties a clone to its job ([§16.4](4-engine.md#164-engine--the-workflows-one-module-a-verb)), and a
