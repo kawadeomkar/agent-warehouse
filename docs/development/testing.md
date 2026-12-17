@@ -130,7 +130,8 @@ they take a few minutes. CI runs them on Ubuntu and on macOS by hand alone, the 
 `tests/browser/` drives the controller's page in a real Chromium, with Playwright for Python, at a phone's widths. It
 starts the page's service in-process on a stand-in store and fleet, its own certificate for a stand-in tailnet name,
 and a proxy that plays Tailscale Serve, so the browser reaches `https://<name>` as a phone would, in a secure context,
-and nothing leaves the machine. It is a job of its own, never the unit suite's: Playwright is the `browser` dependency
+and nothing leaves the machine. The key holder and the updater are stand-ins too, and a test fails where anything of
+the page tries a socket of the machine's own, the real key holder's or updater's above all. It is a job of its own, never the unit suite's: Playwright is the `browser` dependency
 group, which no install syncs, and its Chromium is Playwright's own download. On Linux (it needs Chromium's system
 libraries and installs them with `sudo apt`, so a disposable machine or a container, never your own):
 

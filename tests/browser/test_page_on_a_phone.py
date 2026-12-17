@@ -95,6 +95,15 @@ def page_served() -> Iterator[Served]:
         yield running
 
 
+@pytest.fixture(autouse=True)
+def reaches_no_socket_of_the_machine(page_served: Served) -> Iterator[None]:
+    """Each test fails where anything of the page tried a socket outside the stand-in's folder, the machine's own key
+    holder's above all (review 599 L1)."""
+    yield
+    reached, page_served.keys.reached[:] = list(page_served.keys.reached), []
+    assert reached == []
+
+
 @pytest.fixture(scope="module")
 def chromium(page_served: Served) -> Iterator[Browser]:
     with sync_playwright() as playwright:
@@ -355,6 +364,8 @@ def test_a_run_s_stream_stalled_while_asleep_reopens_from_its_cursor_by_the_stal
     _declared(page_served, RUN_JOB)
     watched = _context(chromium, page_served, WIDTHS[0])
     page = watched.context.new_page()
+    opened: list[str] = []
+    page.on("request", lambda request: opened.append(request.url) if "/events?" in request.url else None)
     page.clock.install()
     page.goto(f"{ORIGIN}/runs/{RUN_JOB}")
     expect(page.locator("#log")).to_contain_text("line 5")
@@ -364,9 +375,13 @@ def test_a_run_s_stream_stalled_while_asleep_reopens_from_its_cursor_by_the_stal
     page_served.said(RUN_JOB, *_reports(6, 10))
     devtools.send("Page.setWebLifecycleState", {"state": "active"})
     page.clock.run_for(30_000)
+    page.wait_for_timeout(500)
+    assert opened == [f"{ORIGIN}/jobs/{RUN_JOB}/events?after=0"]
     assert _logged(page) == [f"line {at}" for at in range(1, 6)]
     page.clock.run_for(6_000)
     expect(page.locator("#log")).to_contain_text("line 10")
+    # The cursor is the last event's number: the declaration and five lines.
+    assert opened == [f"{ORIGIN}/jobs/{RUN_JOB}/events?after={at}" for at in (0, 6)]
     assert _logged(page) == [f"line {at}" for at in range(1, 11)] and _cut(watched, page) == []
     page.goto(f"{ORIGIN}/runs")
     page_served.said(RUN_JOB, *_reports(11, 15))
@@ -391,11 +406,15 @@ def test_a_run_s_stream_cut_reopens_from_its_cursor_after_its_error_well_before_
     page.clock.install()
     page.goto(f"{ORIGIN}/runs/{QUIET_JOB}")
     expect(page.locator("#log")).to_contain_text("line 5")
+    # The worker installed first, so the cut ends the stream alone, never the worker's fetch of its own files.
+    assert page.evaluate("navigator.serviceWorker.ready.then((ready) => ready.active !== null)")
     page_served.cut(False)
     page_served.said(QUIET_JOB, *_reports(6, 10))
     page.clock.run_for(4_000)
     expect(page.locator("#log")).to_contain_text("line 10")
-    assert _logged(page) == [f"line {at}" for at in range(1, 11)] and _cut(watched, page) == []
+    logged = _logged(page)
+    assert logged == [f"line {at}" for at in range(1, 11)], logged
+    assert _cut(watched, page) == []
     watched.context.close()
 
 
@@ -446,12 +465,14 @@ def test_a_one_time_link_s_page_registers_no_worker(page_served: Served, chromiu
     try:
         watched = _watched(chromium.new_context(viewport={"width": 360, "height": 800}, is_mobile=True, has_touch=True))
         page = watched.context.new_page()
-        asked: list[str] = []
-        page.on("request", lambda request: asked.append(request.url))
+        before = len(page_served.forwarding.asked)
         page.goto(f"{ORIGIN}/join/{HANDLE}/")
         page.wait_for_load_state("networkidle")
         assert page.evaluate("navigator.serviceWorker.getRegistrations().then((each) => each.length)") == 0
-        assert [url for url in asked if url.endswith("/sw.js")] == [] and watched.broken(page) == []
+        # The worker's script is fetched by the browser, never as one of the page's requests: Serve's stand-in sees it.
+        asked = page_served.forwarding.asked[before:]
+        assert f"/join/{HANDLE}/" in asked and [path for path in asked if path.endswith("/sw.js")] == []
+        assert watched.broken(page) == []
         watched.context.close()
     finally:
         page_served.forwarding.address = PHONE
