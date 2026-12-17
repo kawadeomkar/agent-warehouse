@@ -38,7 +38,7 @@ from test_aw_deploy import Run as LinksRun
 from test_control_client import JOB, Fake, _asked
 from test_control_job import INVOCATION, UNIT, _events, _handed, _opened, _said
 from test_control_job import _asked as _handshake
-from test_control_keys import AUDIT, HOST_UUID, _call, _code, _ok, _redeemed, _unsealed
+from test_control_keys import AUDIT, HOST_UUID, _call, _code, _kept, _ok, _redeemed, _unsealed
 
 from claude_vm.control import names
 from claude_vm.control.client import remote, transport
@@ -744,11 +744,7 @@ async def test_a_deploy_s_grant_gives_its_host_s_token_and_the_vault_s_values_an
     api_rows = {"tailscale_api_token", "tailscale_oauth_client_id", "tailscale_oauth_client_secret"}
     assert allowed == service.Allowed(frozenset(row.name for row in secrets.ROWS) - api_rows, agent=True)
     holder = _unsealed(tmp_path / "keys")
-    from test_control_keys import SERVICE
-
-    for name, value in (("token@lab", HOST_UUID), ("token@nuc", HOST_UUID), ("vm_password", PASSWORD)):
-        await _ok(holder, SERVICE, "secret.put", name=name, value=value)
-    await _ok(holder, SERVICE, "secret.put", name="audit_token@lab", value=AUDIT)
+    _kept(holder, {"token@lab": HOST_UUID, "token@nuc": HOST_UUID, "vm_password": PASSWORD, "audit_token@lab": AUDIT})
     peer = await _redeemed(holder, "job-1", names.DEPLOY)
     assert await _ok(holder, peer, "secret.get", name="token@lab") == {"value": HOST_UUID, "version": 1}
     assert await _ok(holder, peer, "secret.get", name="vm_password") == {"value": PASSWORD, "version": 1}

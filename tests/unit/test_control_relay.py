@@ -54,6 +54,7 @@ ME = os.getuid()
 DEPLOY = "l11.deploy"
 KINDS = {DEPLOY: Allowed(frozenset(), agent=True), names.READ_STATUS: service.GRANTS[names.READ_STATUS]}
 SERVICE = Peer(101, Role.SERVICE)
+ROOT = Peer(0, Role.ROOT)
 PASSPHRASE = "made up passphrase l11"
 REMOVE_ALL = 19
 
@@ -533,7 +534,7 @@ async def test_the_key_is_the_agent_s_while_unsealed_alone(
     known.write_text(_filed(_alias(), host))
     holder = Holder({}, folder, agent=Agent(known, agent))
     assert holder.store is not None and holder.store.sealed
-    assert await _ok(holder, SERVICE, "secret.put", name=store.FLEET_KEY, value=fleet) == {"version": 1}
+    assert holder.store.put(store.FLEET_KEY, Secret(fleet)) == 1
     await asyncio.to_thread(Agent(known, agent).load, Secret(fleet))
     key = relay.fingerprint(base64.b64decode(public.split()[1]))
     assert _listed(agent) == [key]
@@ -544,7 +545,7 @@ async def test_the_key_is_the_agent_s_while_unsealed_alone(
         more.write(_filed(_alias(), host))
     assert await _ok(holder, SERVICE, "agent.load") == {} and _listed(agent) == [key]
     renewed = relay.fingerprint(base64.b64decode(_key(ssh, "renewed").split()[1]))
-    put = await _ok(holder, SERVICE, "secret.put", name=store.FLEET_KEY, value=(ssh / "renewed").read_text())
+    put = await _ok(holder, ROOT, "secret.put", name=store.FLEET_KEY, value=(ssh / "renewed").read_text())
     assert put == {"version": 2} and _listed(agent) == [renewed]
     assert await _ok(holder, SERVICE, "lock") == {"sealed": True} and _listed(agent) == []
     assert _code(await _call(holder, SERVICE, "agent.load")) == "store.sealed"

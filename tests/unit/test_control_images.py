@@ -36,7 +36,7 @@ from harness import _pve
 from test_aw_create import DIGEST
 from test_aw_engine_golden import BUILD_PREFIX, PREFIX, THIS_KEY, Lab, lab, pki, where  # noqa: F401
 from test_aw_engine_template import API_GRANTS, FREE, Api, _ApiRun, api  # noqa: F401
-from test_control_keys import HOST_UUID
+from test_control_keys import HOST_UUID, _kept
 from test_control_relay import SERVICE, _call, _code, _group, _ok, _unit
 from test_control_schedule import Read, _service
 
@@ -231,8 +231,7 @@ async def test_a_build_alone_may_sign_through_the_relay_and_is_granted_its_own_h
     assert service.GRANTS[COLLECT] == service.Allowed(frozenset({store.CHANGE_TOKEN}), every_host=True)
     holder = service.Holder({os.getuid(): Role.JOB}, tmp_path, group=lambda pid: "", kinds=service.GRANTS)
     holder.store = store.Store.create(tmp_path, {})
-    for host in HOSTS:
-        await _ok(holder, SERVICE, "secret.put", name=f"{store.CHANGE_TOKEN}@{host}", value=HOST_UUID)
+    _kept(holder, {f"{store.CHANGE_TOKEN}@{host}": HOST_UUID for host in HOSTS})
     jobs = {BUILD: ("job-1", {images.HOST: "lab"}), COLLECT: ("job-2", {})}
     tokens: dict[str, list[object]] = {}
     for kind, (job, given) in jobs.items():

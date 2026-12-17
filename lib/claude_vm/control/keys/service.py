@@ -1,8 +1,8 @@
 """The key holder: the sealed store behind its socket, one JSON-RPC 2.0 request a line as the service's API frames it,
-each verb admitted by the peer's account, a bridge's by the kind of the device it attaches; a grant redeemed on the
-job's own connection from the unit the service named, an input taken once, and every release, and every refusal on a
-grant, a line of a log the key holder's account alone writes; a job's unit found by its pid in the jobs slice's
-cgroup.procs, never /proc (docs/architecture/engine/11-control.md §16.11)."""
+each verb admitted by the peer's account, a bridge's by its device's kind, a device's put or removal for the closed
+list's fleet-wide names alone; a grant redeemed on the job's own connection from its unit, an input taken once; every
+release, every refusal on a grant and every device's put or removal a line of a log the key holder alone writes; a
+job's unit found in the jobs slice's cgroup.procs, never /proc (docs/architecture/engine/11-control.md §16.11)."""
 
 from __future__ import annotations
 
@@ -68,6 +68,7 @@ KEYS_MAKE: Final = "keys.make"
 START: Final = "start"
 
 KEY_ROLES: Final = (Role.SERVICE, Role.JOB, Role.BRIDGE, Role.ROOT)
+DEVICE_ROLES: Final = frozenset({Role.SERVICE, Role.BRIDGE})
 METHODS: Final[Mapping[Role, frozenset[str]]] = MappingProxyType(
     {
         Role.SERVICE: frozenset(
@@ -87,6 +88,7 @@ DEVICE_METHODS: Final[Mapping[Kind, frozenset[str]]] = MappingProxyType(
 )
 GRANTED: Final = frozenset({GET, PUT, INPUT_TAKE, SIGN, EXPORT})
 REMOVABLE: Final = frozenset({"anthropic_api_key"})
+WRITES: Final = frozenset({PUT, REMOVE})
 PARAMS: Final[Mapping[str, frozenset[str]]] = MappingProxyType(
     {
         UNLOCK: frozenset({"slot", "secret"}),
@@ -160,6 +162,7 @@ ERRORS: Final[Mapping[str, Error]] = MappingProxyType(
         "secret.value": Error(ARGUMENTS, "a value that is not of its secret's kind"),
         "secret.unset": Error(LIVE, "that secret is not set"),
         "secret.kept": Error(LIVE, "that secret is never taken out"),
+        "secret.device": Error(LIVE, "a device puts or takes out only a secret of the vault's list for the fleet"),
         "grant.kind": Error(LIVE, "no kind of job the key holder grants"),
         "grant.unknown": Error(LIVE, "no grant of that ID waits to be redeemed"),
         "grant.unit": Error(LIVE, "the peer is not in the unit the grant names"),
@@ -187,6 +190,7 @@ class Allowed:
 
 
 TAILSCALE_API: Final = frozenset({"tailscale_api_token", "tailscale_oauth_client_id", "tailscale_oauth_client_secret"})
+FLEETS: Final = frozenset(row.name for row in ROWS if row.scope == "global")
 GRANTS: Final[Mapping[str, Allowed]] = MappingProxyType(
     {
         names.READ_STATUS: Allowed(frozenset({store.AUDIT_TOKEN, store.PROBE_KEY}), every_host=True),
@@ -451,10 +455,11 @@ class Holder:
 
     async def dispatch(self, request: api.Request, peer: Peer) -> dict[str, object]:
         """{"result": ...}, or {"error": ...} with a code of ERRORS, a line of the release log where peer holds a
-        grant; a refusal of a code or facts ERRORS has not got, or any other exception, is internal and given to
-        fault."""
+        grant or is a device's put or removal; a refusal of a code or facts ERRORS has not got, or any other exception,
+        is internal and given to fault."""
         handler = self._handlers.get(request.method)
         grant = peer.grant
+        written = request.method in WRITES and _device(peer)
         failed: Exception | None = None
         code: str = "internal"
         facts: Mapping[str, str] = {}
@@ -474,10 +479,13 @@ class Holder:
             failed = error
         if failed is not None:
             self._failed(request.method, failed)
-        if grant is not None:
+        if grant is not None or written:
             try:
                 verb, name = (request.method, _named(request.method, request.params)) if handler else (None, None)
-                self.log(grant, verb, name, refused=code)
+                if grant is not None:
+                    self.log(grant, verb, name, refused=code)
+                else:
+                    self._wrote(peer, request.method, name, None, code)
             except Exception as error:
                 self._failed(request.method, error)
         return {"error": self.error(code, facts)}
@@ -689,6 +697,9 @@ class Holder:
         finally:
             os.close(written)
 
+    def _wrote(self, peer: Peer, verb: str, name: str | None, version: int | None, refused: str | None = None) -> None:
+        self.log(None, verb, name, version, refused, device=peer.device, role=peer.role)
+
     def _granted(self, grant: Grant, entry: str, allowed: frozenset[str]) -> None:
         store.rule(entry)
         name, at, owner = entry.partition(AT)
@@ -731,6 +742,8 @@ class Holder:
         entry = given["name"]
         if peer.grant is not None:
             self._granted(peer.grant, entry, peer.grant.allowed.put)
+        elif _device(peer):
+            _fleet_s(entry)
         async with self._serial():
             self._still(PUT, peer)
             held = self._made()
@@ -739,14 +752,21 @@ class Holder:
                 await self._loaded(PUT)
         if peer.grant is not None:
             self.log(peer.grant, PUT, entry, version)
+        elif _device(peer):
+            self._wrote(peer, PUT, entry, version)
         return {"version": version}
 
     async def _remove(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
-        if given["name"] not in REMOVABLE:
+        entry = given["name"]
+        if _device(peer):
+            _fleet_s(entry)
+        if entry not in REMOVABLE:
             raise Refused("secret.kept")
         async with self._serial():
             self._still(REMOVE, peer)
-            self._made().remove(given["name"])
+            self._made().remove(entry)
+        if _device(peer):
+            self._wrote(peer, REMOVE, entry, None)
         return {}
 
     async def _input_put(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
@@ -950,6 +970,16 @@ def _devices(given: object) -> dict[str, Device]:
             raise Refused("arguments")
         found[name] = Device(Kind(kind), revoked)
     return found
+
+
+def _device(peer: Peer) -> bool:
+    return peer.grant is None and peer.role in DEVICE_ROLES
+
+
+def _fleet_s(entry: str) -> None:
+    store.rule(entry)
+    if entry not in FLEETS:
+        raise Refused("secret.device")
 
 
 def _named(method: str, params: object) -> str | None:
