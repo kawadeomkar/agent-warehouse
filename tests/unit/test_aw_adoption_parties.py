@@ -880,7 +880,7 @@ def test_a_way_out_by_control_is_the_printer_s_line_and_unwritten_until_the_add_
     assert f": run {CONTROLLING} again to finish the hand-over." in found.sentence
     source = (REPO / "lib" / "claude_vm" / "engine" / "adoption.py").read_text()
     assert re.findall(r"\brun control\b", source, re.IGNORECASE) == []
-    monkeypatch.delitem(words.VERBS, "control")
+    monkeypatch.setattr(printer, "VERBS", {name: row for name, row in words.VERBS.items() if name != "control"})
     with pytest.raises(printer.Unwritten):
         adoption.decide_party(HANDING, _fields(F, C), Asked.TYPED, machine=M)
     assert adoption.decide_party(CLIENT, ABSENT, Asked.PLAIN, machine=M).outcome is R
