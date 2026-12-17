@@ -4,6 +4,7 @@
 <p class="small"><a href="/">Fleet</a></p>
 <header class="ph"><h1>New VM</h1></header>
 {% for said in form.said %}<p class="warnline bad" role="alert">{{ said }}</p>{% endfor %}
+{% if form.approval %}<p><a class="btn primary" href="{{ approval_path(form.approval) }}">Open the approval</a></p>{% endif %}
 <form class="card" id="new" method="post" action="/new" novalidate>
   <input type="hidden" name="request_id" value="{{ form.request }}">
   <label class="field"><span>Name</span><input type="text" name="name" value="{{ form.values.name }}" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off" inputmode="text"{% if "name" in form.refused %} class="bad" aria-invalid="true"{% endif %}><small data-for="name"{% if "name" in form.refused %} class="err"{% endif %}>{{ form.refused.get("name", form.hints.name) }}</small></label>

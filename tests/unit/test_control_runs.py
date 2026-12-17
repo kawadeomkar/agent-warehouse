@@ -3,18 +3,23 @@
 
 /new is a form written by hand, held before the fact by the deploy operation's own validate_only, as the session's
 caller, so a value off its pattern, a host the fleet has not and a lock another job holds are said before anything is
-asked; Create starts deploy with `then: signin` and answers 303 to the run's screen. /runs lists the jobs logs answers
-(L21d's operation, stood in here in its shape) and /runs/<id> is one run, which the page's script draws from its stream
-through textContent, resumed by its own cursor, a Cancel only while the job may be cancelled. The run's screen reads the
-sign-in attempts its create started, so the create, the sign-in card and the paste field are one screen with no further
-tap: three taps make a VM and reach the sign-in. A paste is held to the form of the code claude.ai shows before it is
-sent, and the card says how soon to paste it from claude_signin_code_seconds. The jobs here are stand-ins that write
-their events and exit record at once, in the test's own process; no browser runs (L41's browser job does).
+asked. Create asks deploy alone, with the form's request_id and `then: signin`: its admission refuses what
+validate_only said, answers a repeat of the request (a second tap, a reload) with its own job though that job still
+holds its locks, and names the approval a create waits for, whose page the form links. Each job answers 303 to its
+run's screen. /runs lists the jobs L21d's logs answers, and /runs/<id> is one run, which the page's script draws from
+its stream through textContent, resumed by its own cursor, a Cancel only while the job may be cancelled. The run's
+screen reads the sign-in attempts its create started, so the create, the sign-in card and the paste field are one
+screen with no further tap: three taps make a VM and reach the sign-in. A paste is held to the form of the code
+claude.ai shows before it is sent, the card says how soon to paste it from claude_signin_code_seconds as the
+controller keeps it, and the lines it offers name the host in a fleet of several. The jobs here are stand-ins that
+write their events and exit record at once, in the test's own process; no browser runs (L41's browser job does), so
+the script's own half is held by reading it alone.
 """
 
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import json
 import re
 from collections.abc import AsyncIterator, Mapping
@@ -27,7 +32,7 @@ import pytest
 
 from claude_vm.control import names
 from claude_vm.control.job import verbs
-from claude_vm.control.service import admission, api, approvals, audit, jobs, signins, store
+from claude_vm.control.service import admission, api, approvals, audit, jobs, listing, settings, signins, store
 from claude_vm.control.service.page import app as page_app
 from claude_vm.control.service.page import runs, session, stream
 from claude_vm.fleet import overrides, registry
@@ -70,10 +75,11 @@ def _signin(job: str, given: Mapping[str, object], state: str, text: str) -> dic
 class Starter:
     """The job units, stood in: each job writes its events and its exit record as it starts, a deploy's those of a
     create, a sign-in's start claude waiting with its page, and a code's claude's answer to the code put for it; a job
-    named in held stays alive."""
+    named in held, or every job while kept, stays alive."""
 
     codes: dict[str, str] = field(default_factory=dict)
     held: set[str] = field(default_factory=set)
+    kept: bool = False
     started: list[tuple[str, str]] = field(default_factory=list)
 
     async def start(self, job: str, folder: Path, method: str, arguments: Mapping[str, object]) -> None:
@@ -98,14 +104,14 @@ class Starter:
             events = [_signin(job, arguments, "signed_in" if good else "failed", "signed in" if good else REFUSED)]
         lines = [json.dumps({"seq": seq, "time": NOW, **event}) for seq, event in enumerate(events, 1)]
         (folder / jobs.EVENTS).write_text("".join(f"{line}\n" for line in lines))
-        if job not in self.held:
+        if job not in self.held and not self.kept:
             (folder / "job.json").write_text(json.dumps({"outcome": "succeeded"}))
 
     def busy(self) -> bool:
         return False
 
     async def alive(self, job: str) -> bool:
-        return job in self.held
+        return job in self.held or self.kept
 
     async def cancel(self, job: str, by: str) -> bool:
         return True
@@ -151,14 +157,16 @@ class Screens:
         return await self.store.read(lambda connection: connection.execute(query).fetchall())
 
 
-async def _logs(opened: store.Store, given: Mapping[str, object], caller: api.Caller) -> object:
-    query = (
-        "SELECT jobs.id, jobs.kind, jobs.state, jobs.created_at, jobs.ended_at, devices.name FROM jobs"
-        " LEFT JOIN devices ON devices.id = jobs.device ORDER BY jobs.created_at DESC, jobs.rowid DESC"
-    )
-    rows = await opened.read(lambda connection: connection.execute(query).fetchall())
-    keys = ("id", "kind", "state", "started", "ended", "device")
-    return {"jobs": [{**dict(zip(keys, row, strict=True)), "command": f"aw {row[1]}"} for row in rows]}
+WAITED = "a" * 32
+
+
+async def _gate(
+    method: str, verb: str | None, given: Mapping[str, object], request: str, caller: api.Caller
+) -> Mapping[str, object] | None:
+    if given.get("repos") != "needs-approval":
+        return None
+    link = f"{ORIGIN}{approvals.PAGE}{WAITED}"
+    raise api.Refused(approvals.REQUIRED, approval=WAITED, link=link, operation=method, digest="0" * 64)
 
 
 @contextlib.asynccontextmanager
@@ -174,7 +182,7 @@ async def _screens(tmp_path: Path, code_seconds: int = 120) -> AsyncIterator[Scr
     async def logs(given: Mapping[str, object], caller: api.Caller) -> object:
         if answers:
             raise api.Refused("internal")
-        return await _logs(opened, given, caller)
+        return await listed.handler(given, caller)
 
     async def hosts() -> list[str]:
         return ["nuc", "pve"]
@@ -202,13 +210,14 @@ async def _screens(tmp_path: Path, code_seconds: int = 120) -> AsyncIterator[Scr
             )
         )
         trail = await audit.Trail.open(opened, path=str(tmp_path / "no-journal"), clock=lambda: NOW)
-        made = jobs.Jobs(opened, starter, trail.job, folder=folder, step=0.01)
+        made = jobs.Jobs(opened, starter, trail.job, folder=folder, step=0.01, gate=_gate)
+        listed = listing.operation(opened, folder)
         held = signins.Signins(opened, made, trail.job, machines, put=put, wait=2.0)
         operations = (
             made.follower(),
             made.canceller(starter.cancel),
             api.Operation("status", "status", status),
-            api.Operation(runs.LOGS, "logs", logs),
+            dataclasses.replace(listed, handler=logs),
             held.then(verbs.operation(made, hosts)),
             *held.operations(),
         )
@@ -267,10 +276,32 @@ async def test_three_taps_make_a_vm_and_reach_the_sign_in_on_the_run_s_one_scree
         said = await screens.attempts(job, "waiting")
         (attempt,) = said["attempts"]
         assert attempt["machine"] == "delta" and attempt["page"] == PAGE and attempt["offered"] is False
-        assert said["paste"] == "2 minutes" and attempt["login"] == "aw login delta --only claude"
+        assert said["paste"] == "2 minutes" and attempt["login"] == "aw login delta --only claude --host pve"
         assert 0 < attempt["left"] <= 600
         again = await screens.post("/new", _form(name="delta", host="pve", signin="on", request_id=request[1]))
         assert again.headers["location"] == created.headers["location"]
+        other = await screens.post("/new", _form(name="echo", host="nuc", request_id="r-echo"))
+        echo = other.headers["location"].removeprefix("/runs/")
+        assert echo != job and (await screens.get(f"/runs/{echo}/signins")).json()["attempts"] == []
+
+
+@pytest.mark.anyio
+async def test_a_second_tap_or_a_reload_while_the_create_runs_reaches_that_run_and_another_create_is_held(
+    tmp_path: Path,
+) -> None:
+    async with _screens(tmp_path) as screens:
+        screens.starter.kept = True
+        body = _form(name="delta", host="pve", signin="on", request_id="r-kept")
+        created = await screens.post("/new", body)
+        job = created.headers["location"].removeprefix("/runs/")
+        assert await screens.rows(f"SELECT state FROM jobs WHERE id = '{job}'") in ([("running",)], [("admitted",)])
+        again = await screens.post("/new", body)
+        assert (again.status_code, again.headers["location"]) == (303, runs.path(job))
+        other = await screens.post("/new", _form(name="delta", host="pve", request_id="r-other"))
+        assert other.status_code == 400
+        assert runs.HELD.format(holder=job, kind=names.DEPLOY, resource="vm:pve/delta") in other.text
+        assert [one for one, _ in screens.starter.started].count(job) == 1
+        assert len(await screens.rows("SELECT id FROM jobs")) == 1
 
 
 @pytest.mark.anyio
@@ -285,6 +316,8 @@ async def test_the_form_is_held_by_the_deploy_operation_s_own_validate_only_befo
                 [],
             ),
             _form(name="", host="pve", signin="on"): ({"name": runs.UNNAMED}, []),
+            _form(name="", host="pve"): ({}, []),
+            _form(name="delta", host="nuc", repos="needs-approval"): ({}, []),
             _form(name="-delta", host="pve"): (
                 {
                     "name": "Not " + "a VM's name: letters, digits, dots, underscores and"
@@ -306,6 +339,7 @@ async def test_the_form_is_held_by_the_deploy_operation_s_own_validate_only_befo
             assert (answer["refused"], answer["said"]) == (refused, said), body
         line = (await screens.post("/new/check", next(iter(cases)))).json()["line"]
         assert line == "aw deploy delta --cores 4 --memory 8G --disk 64G --repos my-app,my-lib --host pve"
+        assert (await screens.post("/new/check", _form(name="", host="pve"))).json()["line"] == "aw deploy --host pve"
         await screens.store.write(
             lambda connection: (
                 connection.execute(
@@ -324,6 +358,12 @@ async def test_the_form_is_held_by_the_deploy_operation_s_own_validate_only_befo
         refused = await screens.post("/new", _form(name="delta", host="pve", cores="0", request_id="r1"))
         assert refused.status_code == 400 and 'class="err"' in refused.text and " open>" in refused.text
         assert 'name="cores" value="0"' in refused.text and 'value="r1"' in refused.text
+        locked = await screens.post("/new", _form(name="delta", host="pve", request_id="r2"))
+        assert locked.status_code == 400
+        assert runs.HELD.format(holder="1111222233334444", kind="deploy", resource="vm:pve/delta") in locked.text
+        waits = await screens.post("/new", _form(name="delta", host="nuc", repos="needs-approval", request_id="r3"))
+        assert waits.status_code == 400 and runs.WAITING in waits.text.replace("&#39;", "'")
+        assert f'href="{approvals.PAGE}{WAITED}"' in waits.text and runs.approval_path(WAITED) == f"/approvals/{WAITED}"
         assert await screens.rows("SELECT id FROM jobs") == [("1111222233334444",)]
         assert screens.starter.started == []
         assert (await screens.post("/new/check", "name=a&name=b")).status_code == 400
@@ -357,7 +397,7 @@ async def test_a_paste_is_held_to_the_code_s_form_and_a_refused_code_offers_a_ne
         done = await screens.call(signins.COMPLETE, attempt=newest[0]["attempt"], code=GOOD, request_id="c2")
         assert done["result"]["state"] == "completing"
         ready = (await screens.attempts(job, "signed_in"))["attempts"][0]
-        assert ready["code"] == "aw code delta" and ready["page"] == PAGE
+        assert ready["code"] == "aw code delta --host pve" and ready["page"] == PAGE
         kept = [*await screens.rows("SELECT * FROM jobs"), *await screens.rows("SELECT * FROM signins")]
         assert GOOD not in repr(kept) and wrong not in repr(kept)
 
@@ -392,6 +432,7 @@ async def test_runs_lists_what_logs_answers_and_a_run_s_screen_is_its_caller_s_w
                 [
                     ("aaaa000000000001", "deploy", "running", "r1", NOW - 120),
                     ("aaaa000000000002", "destroy", "failed", "r2", NOW - 60),
+                    ("aaaa000000000003", signins.START, "failed", "r3", NOW - 30),
                 ],
             )
         )
@@ -399,11 +440,14 @@ async def test_runs_lists_what_logs_answers_and_a_run_s_screen_is_its_caller_s_w
         listed = await screens.get("/runs")
         assert listed.status_code == 200
         assert [href for href in _hrefs(listed.text) if href.startswith("/runs/")] == [
+            "/runs/aaaa000000000003",
             "/runs/aaaa000000000002",
             "/runs/aaaa000000000001",
         ]
         assert "Create or configure" in listed.text and "Failed" in listed.text and "aw logs" in listed.text
+        assert "Sign in to Claude" in listed.text and f">{signins.START}<" not in listed.text
         running = await screens.get("/runs/aaaa000000000001")
+        assert "<title>Create or configure" in running.text or ">Create or configure<" in running.text
         assert re.search(r'id="cancel">Cancel', running.text) and "aw cancel aaaa000000000001" in running.text
         assert "aw logs aaaa000000000001 --follow" in running.text
         ended = await screens.get("/runs/aaaa000000000002")
@@ -417,11 +461,12 @@ async def test_runs_lists_what_logs_answers_and_a_run_s_screen_is_its_caller_s_w
         screens.logs.append("refused")
         unread = await screens.get("/runs")
         assert runs.UNLISTED.format(said="an internal error") in unread.text or "did not answer" in unread.text
-        assert (await screens.get("/runs/aaaa000000000001")).status_code == 200
+        alone = await screens.get("/runs/aaaa000000000001")
+        assert alone.status_code == 200 and '<h1 id="title">Run</h1>' in alone.text
 
 
 @pytest.mark.anyio
-async def test_a_stream_dropped_in_the_background_is_taken_up_from_the_script_s_cursor_none_lost_or_doubled(
+async def test_a_run_s_stream_asked_again_from_after_gives_only_the_events_past_it(
     tmp_path: Path,
 ) -> None:
     async with _screens(tmp_path) as screens:
@@ -449,6 +494,8 @@ def test_the_script_reopens_its_stream_by_its_own_cursor_and_draws_with_text_alo
         'link.target = "_blank"',
         "PAGE.test(attempt.page)",
         "CODE.test(code)",
+        "if (!Number.isInteger(number) || number <= seq) return;",
+        "field.blur();",
     ):
         assert held in SCRIPT, held
     for unheld in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval(", "new Function"):
@@ -461,7 +508,7 @@ def test_a_run_s_path_is_held_to_a_job_s_id_and_the_code_s_life_to_its_bracket()
     for wrong in ("3F9A0C1E7B2D4A58", "../x", "3f9a0c1e7b2d4a5", None, "3f9a0c1e7b2d4a58/x"):
         with pytest.raises(ValueError):
             runs.path(wrong)
-    row = registry.row(runs.CODE_SECONDS)
+    row = registry.row(settings.CODE_SECONDS)
     assert (row.type, row.default, row.least, row.most, row.home, row.agent) == ("int", 120, 1, 300, "fleet", False)
     assert overrides.typed(row, "300") == 300
     for text, said in (("301", "of at most 300"), ("0", "of at least 1")):
@@ -469,3 +516,35 @@ def test_a_run_s_path_is_held_to_a_job_s_id_and_the_code_s_life_to_its_bracket()
             overrides.typed(row, text)
     cases = {120: "2 minutes", 60: "1 minute", 90: "90 seconds", 1: "1 second", 300: "5 minutes"}
     assert {seconds: runs.minutes(seconds) for seconds in cases} == cases
+
+
+def test_an_attempt_s_link_is_claude_s_page_alone_and_its_lines_name_the_host_where_given() -> None:
+    shown = {"attempt": "b" * 32, "machine": "delta", "state": "waiting", "page": PAGE, "expires_at": NOW + 90}
+    drawn = runs.attempt(shown, NOW, "pve")
+    assert (drawn["page"], drawn["left"], drawn["code"]) == (PAGE, 90, "aw code delta --host pve")
+    assert runs.attempt(shown, NOW)["login"] == "aw login delta --only claude"
+    for page in ("https://evil.example/oauth/authorize?x=1", "javascript:go()", PAGE + " x", 7):
+        assert runs.attempt({**shown, "page": page}, NOW)["page"] == "", page
+    for wrong in ("A" * 32, "a" * 31, "../x", None):
+        with pytest.raises(ValueError):
+            runs.approval_path(wrong)
+
+
+@pytest.mark.anyio
+async def test_the_code_s_life_is_read_from_the_controller_s_store_within_its_bracket_its_default_under_it(
+    tmp_path: Path,
+) -> None:
+    async def otherwise() -> int:
+        return 120
+
+    async with await store.Store.open(tmp_path / "store.sqlite") as opened:
+        assert await settings.whole(opened, settings.CODE_SECONDS, otherwise) == 120
+        for kept, read in (("200", 200), ("301", 120), ("0", 120), ("true", 120), ("300", 300)):
+            await opened.write(
+                lambda connection, kept=kept: connection.execute(
+                    "INSERT OR REPLACE INTO settings (name, value, changed_at) VALUES (?, ?, 0)",
+                    (settings.CODE_SECONDS, kept),
+                )
+            )
+            assert await settings.whole(opened, settings.CODE_SECONDS, otherwise) == read, kept
+    assert settings.CODE_SECONDS in approvals.LISTED

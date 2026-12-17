@@ -4,7 +4,7 @@
 <p class="small"><a href="/runs">Runs</a></p>
 <div class="run" id="run" data-job="{{ run.id }}" data-state="{{ run.state }}" data-cancel="{{ methods.cancel }}" data-start="{{ methods.start }}" data-complete="{{ methods.complete }}">
 <header class="ph"><h1 id="title">{{ run.title }}</h1><span class="pill {{ run.pill }}" id="pill">{{ run.words }}</span></header>
-<p class="sub muted small">{% if run.device %}Started by {{ run.device }}{% else %}Started by the controller{% endif %}{% if run.ago %} {{ run.ago }}{% endif %} · job {{ run.id }}</p>
+<p class="sub muted small">{% if run.ago %}Started {{ run.ago }} · {% endif %}job {{ run.id }}</p>
 <section class="card signcard" id="signin" aria-live="polite" hidden></section>
 <div class="card">
   <ol class="steps" id="steps"></ol>
