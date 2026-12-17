@@ -513,7 +513,7 @@ def _made(folder: Path, inputs: bytes) -> None:
         os.close(handle)
 
 
-def _new(folder: int, name: str, said: bytes, mode: int, group: int = -1) -> None:
+def _new(folder: int, name: str, said: bytes, mode: int, group: int) -> None:
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
     handle = os.open(name, flags, mode, dir_fd=folder)
     try:
