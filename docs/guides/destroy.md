@@ -103,10 +103,12 @@ save waiting with `control sync`, a word of the `control` command that comes wit
 too, should that computer be lost. At a controller one VM's save holds at most 4G.
 
 On the controller's page, a VM's screen has Delete: it lists what would go, each VM with its host and VM ID and what is
-saved first and released, under a field where you type the names, and Continue stays off until they match. Every
-destroy waits for a passkey's approval, whoever asked: the page then opens the approval, which names each VM and its
-host, and your passkey approves it. A destroy asked at a terminal or by an agent ends at the same page; an agent gives
-no names, so the page asks you to type them before your passkey.
+saved first and released (unless the host's settings turn either off), under a field where you type the names, and
+Continue stays off until they match. Every destroy waits for a passkey's approval, whoever asked: the page then opens
+the approval, which names each VM and its host, the `aw` line that runs, and what it does to the sessions: saved first,
+or deleted unsaved where the request gives `--set destroy_save_sessions=false`, and any `--set
+destroy_allow_unrecorded=true` or `--take-over`. Your passkey approves it. A destroy asked at a terminal or by an agent
+ends at the same page; an agent gives no names, so the page asks you to type them before your passkey.
 
 ## Reaching a VM
 
